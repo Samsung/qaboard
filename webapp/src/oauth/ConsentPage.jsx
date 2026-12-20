@@ -3,14 +3,16 @@
 // answer, the browser goes back to the app, with a code or with access_denied.
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Callout, Card, Classes, Icon, Intent } from "@blueprintjs/core";
+import { Button, Card, Classes, Icon, Intent } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 
 import { http, errorMessage } from "../api/http";
 import { Link } from "../router";
 import { goTo } from "../login/api";
 import { PageShell, RequireLogin } from "../components/PageShell";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
+import { useAppName } from "../hooks";
+import { Callout, Heading } from "../components/headings";
 
 
 // `request`: the authorization request's query string, as the app sent it
@@ -29,9 +31,10 @@ const card_style = { maxWidth: 560 };
 
 // The request can't be answered: an unknown app, or an error the app should hear about (with `redirect_to`)
 const RequestError = ({ error }) => {
+  const app_name = useAppName();
   const { redirect_to } = error.response?.data ?? {};
   return <Card style={card_style}>
-    <Callout intent={Intent.DANGER} title="QA-Board can't sign you in to this app" role="alert">
+    <Callout intent={Intent.DANGER} title={`${app_name} can't sign you in to this app`} role="alert">
       {errorMessage(error)}
     </Callout>
     {redirect_to && <Button style={{ marginTop: 12 }} icon="arrow-left" text="Back to the app" onClick={() => goTo(redirect_to)}/>}
@@ -40,6 +43,7 @@ const RequestError = ({ error }) => {
 
 
 const Consent = ({ request, user }) => {
+  const app_name = useAppName();
   const { data: consent, isPending, error } = useQuery(consentQuery(request));
   const [busy, setBusy] = useState(null);
   const [answer_error, setAnswerError] = useState(null);
@@ -61,9 +65,9 @@ const Consent = ({ request, user }) => {
 
   const { client, redirect_host, scopes, resource } = consent;
   return <Card style={card_style}>
-    <h4 className={Classes.HEADING}>Allow {client.name} to use QA-Board as you?</h4>
+    <Heading look={4}>Allow {client.name} to use {app_name} as you?</Heading>
     <p>
-      {client.name} will get tokens to use QA-Board as <strong>{user.full_name || user.user_name}</strong>
+      {client.name} will get tokens to use {app_name} as <strong>{user.full_name || user.user_name}</strong>
       {user.full_name && user.full_name !== user.user_name && <> ({user.user_name})</>}. It will be able to:
     </p>
     <ul className={Classes.LIST_UNSTYLED} style={{ marginBottom: 16 }}>
@@ -79,7 +83,7 @@ const Consent = ({ request, user }) => {
       </tbody>
     </table>
     <p className={Classes.TEXT_MUTED}>
-      It can't change anything. Your QA-Board admins registered this app. You can revoke its access anytime
+      It can't change anything. Your {app_name} admins registered this app. You can revoke its access anytime
       in <Link to="/settings/apps">Settings → Connected apps</Link>.
     </p>
     {answer_error && <Callout intent={Intent.DANGER} style={{ marginBottom: 12 }} role="alert">{answer_error}</Callout>}
@@ -92,9 +96,10 @@ const Consent = ({ request, user }) => {
 
 
 export const ConsentPage = () => {
+  const app_name = useAppName();
   const location = useLocation();
   const request = location.search.replace(/^\?/, '');
-  return <PageShell title="Allow an app" description="An app asks to use QA-Board as you.">
+  return <PageShell title="Allow an app" description={`An app asks to use ${app_name} as you.`}>
     <RequireLogin what="allow this app">
       {user => <Consent key={request} request={request} user={user}/>}
     </RequireLogin>

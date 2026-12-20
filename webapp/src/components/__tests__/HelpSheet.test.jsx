@@ -19,6 +19,8 @@ test('"?" opens it', async () => {
   fireEvent.keyDown(document.body, { key: '?' });
   expect(await screen.findByRole('dialog', { name: /Cheat sheet/ })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /User guide/ })).toHaveAttribute('href', '/qa/docs/user-guide/overview');
+  // its words link to the picture of how they fit together
+  expect(screen.getByRole('link', { name: /How they fit together/ })).toHaveAttribute('href', '/qa/docs/get-started/concepts');
 });
 
 test('"?" types in text boxes', () => {

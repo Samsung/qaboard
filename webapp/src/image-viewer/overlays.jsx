@@ -7,19 +7,20 @@ import { renderDiff } from './diffRenderer';
 import { drawHighlight } from './highlightRenderer';
 import { HIGHLIGHT } from './histogram';
 import { MASK } from './imageAnalysis';
-import { cellFont, formatNumber, formatSigned, MIN_CELL, textColorOn, visiblePixels } from './pixels';
+import { cellFont, formatNumber, formatSigned, MIN_CELL, subtractValues, textColorOn, visiblePixels } from './pixels';
 import { clipRegion } from './regions';
+import { onTiles } from './serverTiles';
 import { imageKey, thumbnailUrl } from './sources';
 
 // Redraws after the viewers draw (once per frame), and when `deps` change
-const useRedraw = (controller, draw, deps) => {
+export const useRedraw = (controller, draw, deps) => {
   const redraw = useEffectEvent(draw);
   useEffect(() => controller.onDraw(() => redraw()), [controller]);
   // oxlint-disable-next-line react/exhaustive-deps
   useEffect(() => redraw(), deps);
 };
 
-const sizeCanvas = (canvas, width, height, ratio) => {
+export const sizeCanvas = (canvas, width, height, ratio) => {
   const w = Math.max(1, Math.round(width * ratio));
   const h = Math.max(1, Math.round(height * ratio));
   if (canvas.width !== w || canvas.height !== h) {
@@ -31,24 +32,40 @@ const sizeCanvas = (canvas, width, height, ratio) => {
 
 // The difference of the two images, as displayed. Computed only while `active`.
 // order: the images as they show, ['a', 'b'] or ['b', 'a']: the difference is the first − the second
-export const DiffLayer = ({ controller, order = ['a', 'b'], diff, active, width, height, canvasRef, onError }) => {
+// maskRef: where the images' own values differ, from the app (DiffValuesLayer): drawn again when its tiles arrive
+// versus, if given: { controller, pane }, the viewer of what both images are compared with (their target), in step
+// with this one. Once it shows the same region, the difference of the images' errors against it shows (diffRenderer.js);
+// until then, nothing new. `versus: null` waits for it.
+const near = (x, y) => Math.abs(x - y) <= 1e-6 * Math.max(1, Math.abs(x), Math.abs(y));
+const sameViewport = (a, b) => !!a && !!b && near(a.zoom, b.zoom) && near(a.center.x, b.center.x) && near(a.center.y, b.center.y);
+export const DiffLayer = ({ controller, order = ['a', 'b'], diff, active, width, height, canvasRef, onError, maskRef, versus }) => {
   const canvas = useRef(null);
   useLayoutEffect(() => {
     if (canvasRef) canvasRef.current = canvas.current;
   });
-  useRedraw(controller, () => {
+  const draw = () => {
     const a = controller.canvas(order[0]);
     const b = controller.canvas(order[1]);
     if (!active || !a || !b || !canvas.current) return;
     // until both viewers drew the same region
     if (!controller.aligned()) return;
+    const target = versus ? versus.controller.canvas(versus.pane) : null;
+    // the target isn't there yet: nothing rather than the images' own difference
+    if (versus !== undefined && (!target || target.width !== a.width || target.height !== a.height
+      || !sameViewport(versus.controller.viewportOf(versus.pane), controller.viewportOf(order[0])))) return;
     try {
-      renderDiff(canvas.current, a, b, diff);
+      const mask = target ? null : maskRef?.current?.(Math.min(a.width, b.width), Math.min(a.height, b.height)) ?? null;
+      renderDiff(canvas.current, a, b, diff, mask, target);
       onError(null);
     } catch (error) {
       onError(error.message);
     }
-  }, [active, diff?.method, diff?.gain, diff?.max, width, height, order.join()]);
+  };
+  useRedraw(controller, draw, [active, diff?.method, diff?.gain, diff?.max, diff?.scale, width, height, order.join(), versus?.controller, versus?.pane]);
+  const redraw = useEffectEvent(draw);
+  useEffect(() => maskRef ? onTiles(() => redraw()) : undefined, [maskRef]);
+  const versus_controller = versus?.controller;
+  useEffect(() => versus_controller?.onDraw(() => redraw()), [versus_controller]);
   return <canvas ref={canvas} className="qiv-diff" style={{ width, height }} />;
 };
 
@@ -72,27 +89,30 @@ export const HighlightLayer = ({ controller, pane, highlight, active, width, hei
 
 
 // The pixels of a pane's image within a range of its own values (raw, 16-bit…), picked on the histogram of the image
-// values: the mask of the pixels read (highlightMask in imageAnalysis.js), in the image's pixels. It follows the image
-// as users pan and zoom; the pixels not read show as they are.
+// values: the mask of the pixels read (highlightMask in imageAnalysis.js), or the app's (highlightFromApp), in the
+// image's pixels. It follows the image as users pan and zoom; the pixels not read show as they are.
 const rgba = ([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, ${a})`;
 
 // The chunks of a mask as alpha masks: { inside, outside } canvases, made once per mask
 const mask_canvases = new WeakMap();
+// A chunk has the state of each pixel (states: MASK), or, downsampled by `scale`, the share of each cell's pixels in the
+// range and out of it (inside, outside: 0 to 255, highlightFromApp)
 const canvasesOf = chunk => {
   let canvases = mask_canvases.get(chunk);
   if (canvases) return canvases;
   const { w, h, states } = chunk;
-  const make = state => {
+  const make = (state, alphas) => {
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
     const context = canvas.getContext('2d');
     const image = context.createImageData(w, h);
-    for (let p = 0; p < states.length; p++) if (states[p] === state) image.data[4 * p + 3] = 255;
+    if (alphas) for (let p = 0; p < alphas.length; p++) image.data[4 * p + 3] = alphas[p];
+    else for (let p = 0; p < states.length; p++) if (states[p] === state) image.data[4 * p + 3] = 255;
     context.putImageData(image, 0, 0);
     return canvas;
   };
-  canvases = { inside: make(MASK.in), outside: make(MASK.out) };
+  canvases = { inside: make(MASK.in, chunk.inside), outside: make(MASK.out, chunk.outside) };
   mask_canvases.set(chunk, canvases);
   return canvases;
 };
@@ -138,7 +158,11 @@ export const ImageHighlightLayer = ({ controller, pane, mask, active, width, hei
       target_context.globalCompositeOperation = 'source-over';
       target_context.imageSmoothingEnabled = scale < 1;
       target_context.setTransform(scale, 0, 0, scale, transform.origin.x * ratio, transform.origin.y * ratio);
-      for (const chunk of mask.chunks) target_context.drawImage(canvasesOf(chunk)[which], chunk.x, chunk.y);
+      for (const chunk of mask.chunks) {
+        const cell = chunk.scale ?? 1;
+        target_context.imageSmoothingEnabled = scale * cell < 1 || cell > 1;
+        target_context.drawImage(canvasesOf(chunk)[which], chunk.x, chunk.y, chunk.w * cell, chunk.h * cell);
+      }
       target_context.setTransform(1, 0, 0, 1, 0, 0);
       target_context.globalCompositeOperation = 'source-in';
       target_context.fillStyle = fill(target_context);
@@ -230,8 +254,8 @@ const drawPixelValues = (element, { controller, pane, order = ['a', 'b'], source
       const value_a = tiles.get(images[order[0]], x, y);
       const value_b = tiles.get(images[order[1]], x, y);
       if (value_a === undefined || value_b === undefined) loading = true;
-      if (!value_a || !value_b || value_a.length !== value_b.length) return undefined;
-      return value_a.map((v, c) => v - value_b[c]);
+      // e.g. a gray (raw) image and an RGB one: gray is compared with each color
+      return subtractValues(value_a, value_b) ?? undefined;
     }
     if (!image_values) return [displayed[k], displayed[k + 1], displayed[k + 2]];
     const value = tiles.get(images[pane], x, y);
@@ -364,7 +388,7 @@ export const GuideLine = ({ controller, guide }) => {
 };
 
 
-// Where the view is in the whole image, when zoomed in. Click or drag to go elsewhere.
+// Where the view is in the whole image, when zoomed in. Click or drag to go elsewhere. Not on phones (image-viewer.css).
 export const Minimap = ({ controller, image, size }) => {
   const [region, setRegion] = useState(null);
   const update = useEffectEvent(() => {
@@ -378,7 +402,6 @@ export const Minimap = ({ controller, image, size }) => {
   const src = thumbnailUrl(image, null, 120) ?? image?.url ?? (typeof image === 'string' ? image : null);
   if (!src) return null;
   const width = 96 * size.width / size.height > 128 ? 128 : Math.round(96 * size.width / size.height);
-  const height = Math.round(width * size.height / size.width);
   const go = event => {
     const rect = event.currentTarget.getBoundingClientRect();
     controller.panToImagePoint(
@@ -389,7 +412,8 @@ export const Minimap = ({ controller, image, size }) => {
   };
   return <div
     className="qiv-minimap"
-    style={{ width, height }}
+    // its height from its width: on small stages it gets narrower, on phones it's hidden (image-viewer.css)
+    style={{ width, aspectRatio: `${size.width} / ${size.height}` }}
     title="Where you are in the image: click or drag to move"
     onPointerDown={event => {
       event.stopPropagation();

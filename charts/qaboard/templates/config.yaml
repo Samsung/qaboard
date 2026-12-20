@@ -39,9 +39,17 @@ data:
   {{- fail "config.QABOARD_URL and mcp.publicUrl differ: MCP clients would refuse QA-Board's OAuth metadata. Leave mcp.publicUrl empty" }}
   {{- end }}
   {{- end }}
+  {{- if and (include "qaboard.filesUrl" .) (not (hasKey .Values.config "QABOARD_FILES_URL")) }}
+  # Users' files on hosts of their own (ingress.filesHost): the backend links files there
+  QABOARD_FILES_URL: {{ include "qaboard.filesUrl" . | quote }}
+  {{- end }}
   {{- if and .Values.cantaloupe.enabled (not (hasKey .Values.config "QABOARD_IMAGE_SERVERS")) }}
   # The web app gets image tiles from /iiif/2/<path of the image> (see cantaloupe.yaml)
   QABOARD_IMAGE_SERVERS: '{"default": "/iiif/2/"}'
+  {{- end }}
+  {{- if and .Values.embeddings.enabled (not (hasKey .Values.config "QABOARD_EMBEDDINGS_URL")) }}
+  # Smart search: the model's service (embeddings.yaml)
+  QABOARD_EMBEDDINGS_URL: {{ printf "http://%s-embeddings:8000" (include "qaboard.fullname" .) | quote }}
   {{- end }}
   {{- with .Values.runners.kubernetes }}
   {{- if .enabled }}

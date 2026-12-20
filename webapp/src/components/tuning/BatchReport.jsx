@@ -2,7 +2,8 @@
 // what may be wrong, where the batch is defined, and the batch files it read
 import React from "react";
 import styled from "styled-components";
-import { Callout, Classes, Colors, Icon, Intent, Tooltip } from "@blueprintjs/core";
+import { Classes, Colors, Icon, Intent, Tooltip } from "@blueprintjs/core";
+import { Callout } from "../headings";
 
 
 // `qa save-artifacts` => <code>qa save-artifacts</code>
@@ -71,9 +72,9 @@ export const batchFileInfo = (file, context = {}) => {
     const name = file.path.replace(/\.ya?ml$/, "");
     const open = context.onOpen ? () => context.onOpen({ file: name, batch: file.batches?.[0] }) : undefined;
     if (name === context.shared)
-      return { icon: "people", label: "Shared batches", short: "the shared batches", hint: "Open in Available Tests", onClick: open };
+      return { icon: "people", label: "Shared batches", short: "the shared batches", hint: "Open in Test lists", onClick: open };
     if (name === context.user)
-      return { icon: "lock", label: "Your private batches", short: "your private batches", hint: "Open in Available Tests", onClick: open };
+      return { icon: "lock", label: "Your private batches", short: "your private batches", hint: "Open in Test lists", onClick: open };
     return { icon: "lock", label: `${name}'s private batches`, short: `${name}'s private batches`, hint: `Only ${name} can see this file.` };
   }
   if (file.source === "sent") {
@@ -138,7 +139,7 @@ const Sources = styled.div`
 `;
 
 /**
- * A batch file: a link to it in the repository, or in Available Tests.
+ * A batch file: a link to it in the repository, or in Test lists.
  */
 export function BatchFileChip({ file, context, list = false }) {
   const info = batchFileInfo(file, context);

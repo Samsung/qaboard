@@ -1,23 +1,29 @@
 // Shared by the settings and the admin pages: dates, scopes, audit actions, sign-in methods.
 import { Classes, Intent, Tag, Tooltip } from "@blueprintjs/core";
 import { DateTime } from "luxon";
+import { toRelative, formatDateTime } from '../utils/dates';
 
 // The server's dates are UTC, with or without their offset
 export const parseDate = iso => iso ? DateTime.fromISO(iso, { zone: 'utc' }).toLocal() : null;
 
-// "3 days ago", "just now" rather than "0 seconds ago"
-export const relativeTime = date => Math.abs(date.diffNow('seconds').seconds) < 45 ? 'just now' : date.toRelative();
+// "3 days ago", "just now" rather than "0 seconds ago", and "in a few seconds" for what's about to happen (a code that
+// expires), not "just now"
+export const relativeTime = date => {
+  const seconds = date.diffNow('seconds').seconds;
+  if (Math.abs(seconds) >= 45) return toRelative(date);
+  return seconds > 1 ? 'in a few seconds' : 'just now';
+};
 
 // "3 days ago", the full date on hover. `never` when there is no date.
 export const Time = ({ iso, never = "Never" }) => {
   const date = parseDate(iso);
   if (!date?.isValid) return <span className={Classes.TEXT_MUTED} style={{ whiteSpace: 'nowrap' }}>{never}</span>;
-  return <Tooltip content={date.toLocaleString(DateTime.DATETIME_FULL)} hoverOpenDelay={300}>
+  return <Tooltip content={formatDateTime(date, DateTime.DATETIME_FULL)} hoverOpenDelay={300}>
     <time dateTime={iso} style={{ whiteSpace: 'nowrap' }}>{relativeTime(date)}</time>
   </Tooltip>;
 };
 
-export const formatDate = iso => parseDate(iso)?.toLocaleString(DateTime.DATE_MED) ?? '';
+export const formatDate = iso => { const date = parseDate(iso); return date ? formatDateTime(date, DateTime.DATE_MED) : ''; };
 
 
 // What tokens can do (design/user-management.md §7). `admin` is only offered to admins.
@@ -28,7 +34,9 @@ export const scopes = [
   { id: 'act', label: 'Act', description: 'Redo, delete and tune runs, edit milestones.' },
   { id: 'admin', label: 'Admin', description: 'Use the admin API: users, tokens, settings.', admin_only: true },
 ];
-const scope_descriptions = Object.fromEntries(scopes.map(scope => [scope.id, scope.description]));
+// For service accounts only, and alone on a token: an agent's (qa agent run). It is refused everywhere else.
+export const agent_scope = { id: 'agent', label: 'Agent', description: 'Run the batches people start, on your machines (qa agent run): its account needs the developer role. Nothing else: choose it alone.', exclusive: true };
+const scope_descriptions = Object.fromEntries([...scopes, agent_scope].map(scope => [scope.id, scope.description]));
 
 export const ScopeTags = ({ scopes: token_scopes = [] }) => <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4 }}>
   {token_scopes.map(scope => <Tooltip key={scope} content={scope_descriptions[scope] ?? scope} hoverOpenDelay={300}>

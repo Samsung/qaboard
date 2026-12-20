@@ -23,6 +23,32 @@ def all_storage_roots():
   return [*storage_roots, *locations.paths()]
 
 
+def shared_folders() -> bool:
+  """
+  Whether clients may say where files are (storage.shared_folders): runs their output folder, projects their storage
+  in qaboard.yaml. Off, the server only knows the folders it chose itself (backend/uploads.py) and its data folders.
+  """
+  from .settings import setting
+  return bool(setting('storage.shared_folders'))
+
+
+def shared_paths() -> bool:
+  """
+  Whether people open the server's folders from their own machines, at the same paths (or Windows ones, with
+  QABOARD_PATH_MAPPINGS): what copying a run's folder, exporting to a folder and the Inputs tab's "out of reach" mean.
+  Today the same fact as `shared_folders`: a server whose runs send their files has no storage people open either.
+  A setting of its own the day a server needs them apart. Sent to clients in /api/v1/config's `storage`.
+  """
+  return shared_folders()
+
+
+# `qa` says the first sentence, then its own fix (qaboard/conventions.py storage_fix: it knows QA_STORAGE)
+NO_SHARED_FOLDERS = (
+  "This QA-Board server has no storage shared with runs: they send it their files. "
+  "Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload)."
+)
+
+
 def _real(path) -> Path:
   return Path(os.path.realpath(path))
 

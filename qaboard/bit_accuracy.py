@@ -49,11 +49,11 @@ if custom_cmp:
     # https://docs.python.org/3/library/importlib.html#importing-a-source-file-directly
     import importlib.util
     spec = importlib.util.spec_from_file_location('custom-cmp', str(cmp_source))
-    assert spec
+    assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     sys.path.insert(0, str(cmp_source.parent))
-    spec.loader.exec_module(module) # type: ignore
-    cmp_func = module.cmp # type: ignore
+    spec.loader.exec_module(module)
+    cmp_func = module.cmp
   except Exception:
     import traceback
     exc_type, exc_value, exc_traceback = sys.exc_info()
@@ -583,8 +583,7 @@ def find_current_run(current: CommitRuns, run_context: RunContext) -> list[Path]
 @click.option('--strict', is_flag=True, help="By default only files existing in current/ref runs are checked. This files ensure we fail if some files exist in one run and not the other.")
 def check_bit_accuracy_manifest(ctx, batches, batches_files, strict):
     """
-    Checks the bit accuracy of the results in the current output directory
-    versus the latest commit on origin/develop.
+    Check that the runs of this commit match the manifests saved next to their inputs, file by file.
     """
     # Some projects run costly metadata logic only at the batch level
     # to skip runs. They rely on this to identify metadata calls at the run-level
@@ -651,8 +650,7 @@ def check_bit_accuracy_manifest(ctx, batches, batches_files, strict):
 @click.option('--reference-match', type=click.Choice(REFERENCE_MATCHES), default='exact', show_default=True, help="Compare with the reference's run with the same configurations, platform and tuning parameters, or with the closest one on the same input, like the web app.")
 def check_bit_accuracy(ctx, reference, batches, batches_files, strict, reference_label, reference_platform, reference_match):
     """
-    Checks the bit accuracy of the results in the current output directory
-    versus the latest commit on origin/develop.
+    Check that the runs of this commit have the same files as the reference's, bit for bit.
     """
     from .config import is_in_git_repo, commit_branch, commit_id, is_ci, reference_branch
     from .git_hosts import lastest_successful_ci_commit

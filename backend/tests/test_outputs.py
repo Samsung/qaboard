@@ -134,7 +134,7 @@ def test_unknown_outputs(outputs_api, dummy_app, method, call):
   outputs_api.Output.query.filter.return_value.one.side_effect = outputs_api.NoResultFound
   with dummy_app.test_request_context("/api/v1/output/7/", method=method, json={}):
     response, status = call(outputs_api)
-  assert status == 404 and response.get_json() == {"error": "Cannot find output 7"}
+  assert status == 404 and response.get_json() == {"error": "There is no run 7, or you can't see it.", "reason": "not_found"}
 
 
 def test_a_run_says_where_it_is(outputs_api, dummy_app):
@@ -142,7 +142,7 @@ def test_a_run_says_where_it_is(outputs_api, dummy_app):
   import backend.api.auth as auth
   auth.is_authorized_user.return_value = True
   output = outputs_api.test_output
-  output.batch = SimpleNamespace(id=3, label="nightly", ci_commit=SimpleNamespace(project_id="group/repo", hexsha="abc123"))
+  output.batch = SimpleNamespace(id=3, public_id=None, label="nightly", ci_commit=SimpleNamespace(project_id="group/repo", hexsha="abc123"))
   outputs_api.Output.query.filter.return_value.one.side_effect = None
   outputs_api.Output.query.filter.return_value.one.return_value = output
   with dummy_app.test_request_context("/api/v1/output/7"):
@@ -240,7 +240,7 @@ def test_added_metrics_need_a_token_and_the_project(outputs_api, dummy_app, adde
   monkeypatch.setattr(auth.ingest_access, "return_value", (ALICE, None))
   monkeypatch.setattr(auth.is_authorized_user, "return_value", False)
   response, status = add_metrics(outputs_api, dummy_app, {"metrics": {"x": 1}})
-  assert status == 403
+  assert status == 404 and response.get_json()["reason"] == "not_found"
   outputs_api.Output.query.filter.return_value.with_for_update.return_value.one.side_effect = outputs_api.NoResultFound
   response, status = add_metrics(outputs_api, dummy_app, {"metrics": {"x": 1}})
   assert status == 404
@@ -537,8 +537,9 @@ def test_progress_needs_access_to_the_project(outputs_api, dummy_app, running_ru
   assert status == 403 and running_run.metrics == {}
   monkeypatch.setattr(auth.ingest_access, "return_value", (ALICE, None))
   monkeypatch.setattr(auth.is_authorized_user, "return_value", False)
+  # the same answer as runs that don't exist
   _, status = report_progress(outputs_api, dummy_app, {"metrics": {"x": 1}})
-  assert status == 403
+  assert status == 404
   # refused callers take no lock on the run
   outputs_api.Output.query.filter.return_value.with_for_update.assert_not_called()
   outputs_api.Output.query.filter.return_value.one.side_effect = outputs_api.NoResultFound
@@ -639,3 +640,31 @@ def test_clients_cant_say_their_patch_is_allowed(outputs_api, dummy_app, monkeyp
   monkeypatch.setattr(local_changes, "setting", lambda key: "summary" if key == "runs.local_changes" else None)
   post(outputs_api, dummy_app, data={"local_changes": {**LOCAL_CHANGES, "level": "off"}})
   assert outputs_api.test_output.data["local_changes"]["patch"] == {"bytes": 10, "omitted": "level"}
+
+
+def test_a_runs_input_metadata_is_written_when_it_changes(outputs_api, dummy_app, monkeypatch):
+  """Runs send their input's metadata every time: written (and the Inputs page's cached facets told) only when it changes"""
+  test_input = SimpleNamespace(id=1, data={"metadata": {"iso": 100}}, file_missing_since=None)
+  outputs_api.TestInput.get_or_create.return_value = test_input
+  written, told = [], []
+  monkeypatch.setattr(outputs_api, "flag_modified", lambda instance, key: written.append(key) if instance is test_input else None)
+  monkeypatch.setattr(outputs_api, "input_metadata_changed_in", told.append)
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, input_metadata={"iso": 100})
+  assert (written, told) == ([], [])
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, input_metadata={"iso": 800})
+  assert test_input.data == {"metadata": {"iso": 800}} and written == ["data"] and len(told) == 1
+  # nothing sent: nothing changes
+  notify(outputs_api, dummy_app, is_pending=False, metrics={})
+  assert test_input.data == {"metadata": {"iso": 800}} and len(told) == 1
+
+
+def test_runs_say_when_their_commit_lacks_their_input(outputs_api, dummy_app):
+  """qa says it of inputs in the repository (qaboard/git.py input_git_state): null when committed, it forgets the state of before"""
+  output = outputs_api.test_output
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"input_git": "untracked"})
+  assert output.data["input_git"] == "untracked"
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"input_git": None})
+  assert "input_git" not in output.data
+  # only what qa says
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"input_git": "<script>"})
+  assert "input_git" not in output.data

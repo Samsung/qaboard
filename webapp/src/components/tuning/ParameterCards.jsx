@@ -6,18 +6,24 @@ import { useInView } from "react-intersection-observer";
 import { useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
 import {
-  Button, Callout, Classes, HTMLSelect, Icon, Intent, SegmentedControl, Slider, Tag, Tooltip,
+  Button, Classes, HTMLSelect, Icon, Intent, SegmentedControl, Slider, Tag, Tooltip,
 } from "@blueprintjs/core";
 
 import { OutputCard } from "../../viewers/OutputCard";
 import { manifestQuery } from "../../api/queries";
-import { updateSelected, useSelected } from "../../hooks";
+import { updateSelected, useLabels, useSelected } from "../../hooks";
 import { format } from "../../utils";
 import { differences, initial_values, neighbours, profile, resolve, valid_values, with_value } from "./explore";
-import { plural, value_text } from "./report";
+import { short_value } from "./analysis";
+import { distinct_label, distinct_labels, plural, value_text } from "./report";
+import { Callout } from "../headings";
 
 const choice_text = (value, parameter) => value === undefined ? 'default' : value_text(value, parameter);
 const values_text = (values, parameters) => parameters.map(p => `${p.name}: ${choice_text(values[p.name], p)}`).join(', ');
+// in a control, long values (a command line...) by what tells them apart, as in Tuning analysis: the full value is in its tooltip
+const choice_label = (value, parameter) => value === undefined ? 'default' : distinct_label(value, parameter);
+// a segmented control is for a few short values: longer ones would push it out of its card
+const fits_segments = labels => labels.every(l => l.length <= 16) && labels.join('').length <= 48;
 
 const parse = text => {
   if (!text) return null;
@@ -41,8 +47,11 @@ const Controls = styled.div`
   border: 1px solid var(--qa-border);
   background: var(--qa-surface-alt);
   .qa-param { min-width: 180px; max-width: 360px; flex: 1 1 200px; }
-  .qa-param-head { display: flex; align-items: baseline; gap: 6px; font-size: 12px; margin-bottom: 2px; }
-  .qa-param-head code { font-weight: 600; }
+  .qa-param-head { display: flex; align-items: baseline; gap: 6px; font-size: 12px; margin-bottom: 2px; min-width: 0; }
+  .qa-param-head code { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; max-width: 60%; }
+  .qa-param-head .${Classes.TAG} { min-width: 0; max-width: 100%; }
+  .qa-param .${Classes.HTML_SELECT} select { text-overflow: ellipsis; }
+  .qa-closest { flex: 1 0 100%; overflow-wrap: anywhere; }
   .qa-param .${Classes.SLIDER} { margin: 0 8px; width: calc(100% - 16px); min-width: 0; }
   .qa-test-name { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
   .qa-test-name .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -100,7 +109,7 @@ const ParameterControl = ({ parameter, value, shown, onChange, points, metric_la
       labelRenderer={(i, opts) => opts?.isHandleTooltip ? choice_text(choices[i], parameter) : <span className={Classes.TEXT_SMALL}>{choice_text(choices[i], parameter)}</span>}
       aria-label={parameter.name}
     />;
-  else if (choices.length <= 5)
+  else if (choices.length <= 5 && fits_segments(choices.map(c => choice_text(c, parameter))))
     control = <SegmentedControl
       size="small"
       value={String(index)}
@@ -108,19 +117,22 @@ const ParameterControl = ({ parameter, value, shown, onChange, points, metric_la
       options={choices.map((c, i) => ({ value: String(i), label: choice_text(c, parameter) }))}
       aria-label={parameter.name}
     />;
-  else
+  else {
+    const labels = distinct_labels(parameter);
     control = <HTMLSelect
       fill
       value={String(index)}
       onChange={e => onChange(choices[Number(e.target.value)])}
-      options={choices.map((c, i) => ({ value: String(i), label: choice_text(c, parameter) }))}
+      options={choices.map((c, i) => ({ value: String(i), label: c === undefined ? 'default' : labels.get(value_text(c, parameter)) }))}
+      title={choice_text(value, parameter)}
       aria-label={parameter.name}
     />;
+  }
   return <div className="qa-param" data-testid={`parameter-${parameter.name}`}>
     <div className="qa-param-head">
-      <code>{parameter.name}</code>
-      {mismatch && <Tooltip content={`No run of this test has these values: showing ${parameter.name} = ${choice_text(shown, parameter)}, the closest`}>
-        <Tag minimal intent={Intent.WARNING} icon="warning-sign">{choice_text(shown, parameter)}</Tag>
+      <code title={parameter.name}>{parameter.name}</code>
+      {mismatch && <Tooltip content={`No run of this test has these values: showing ${parameter.name} = ${short_value(choice_text(shown, parameter), 200)}, the closest`} targetProps={{ style: { minWidth: 0 } }}>
+        <Tag minimal intent={Intent.WARNING} icon="warning-sign">{choice_label(shown, parameter)}</Tag>
       </Tooltip>}
     </div>
     {control}
@@ -138,6 +150,14 @@ const ParameterCard = ({ test, parameters, total_sets, wanted, moved, onChange, 
   const run = found.run;
   const compared = pinned ? resolve(test, parameters, pinned) : null;
   const output_ref = compared ? compared.run.output : ref_batch?.outputs?.[run.output.reference_id];
+  // against pinned values, both images are runs of this batch: the viewers name them by their values, not by the
+  // page's new and reference
+  const page_labels = useLabels();
+  const labels = compared ? {
+    ...page_labels,
+    new: short_value(values_text(run.params, parameters), 60),
+    reference: `pinned: ${short_value(values_text(compared.run.params, parameters), 60)}`,
+  } : undefined;
 
   const change = (name, value) => {
     if (own) {
@@ -186,8 +206,8 @@ const ParameterCard = ({ test, parameters, total_sets, wanted, moved, onChange, 
         points={metric ? profile(test, parameters, values, p, metric) : null}
         metric_label={metric_label}
       />)}
-      {shown_differs.length > 0 && <div className={`${Classes.TEXT_SMALL} ${Classes.TEXT_MUTED}`} style={{ flex: '1 0 100%' }}>
-        <Icon icon="info-sign" size={12}/> No run of this test has exactly these values: this is the closest, {values_text(run.params, parameters)}.
+      {shown_differs.length > 0 && <div className={`qa-closest ${Classes.TEXT_SMALL} ${Classes.TEXT_MUTED}`}>
+        <Icon icon="info-sign" size={12}/> No run of this test has exactly these values: this is the closest, {short_value(values_text(run.params, parameters), 300)}.
       </div>}
     </Controls>
     <OutputCard
@@ -196,6 +216,7 @@ const ParameterCard = ({ test, parameters, total_sets, wanted, moved, onChange, 
       output_type={run.output.output_type}
       output_new={run.output}
       output_ref={output_ref}
+      labels={labels ?? card_props?.labels}
       keep_files
     />
   </div>;
@@ -217,7 +238,7 @@ export const ParameterCards = ({ explored, ref_batch, metrics, card_props }) => 
     return () => clearTimeout(timer);
   }, [wanted, moved]);
 
-  // opened on a test (Tuning Analysis' Test by test): its card, once
+  // opened on a test (Tuning analysis' Test by test): its card, once
   const focus = query.test;
   useEffect(() => {
     if (!focus) return;

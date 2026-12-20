@@ -15,6 +15,7 @@ from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, Foreign
 from sqlalchemy.dialects.postgresql import JSONB
 
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 class InputProject(Base):
@@ -26,9 +27,15 @@ class InputProject(Base):
   last_run_at = Column(DateTime, nullable=False, default=clock.utcnow)
   # how many outputs were created on the input: not decremented when they are deleted
   runs = Column(Integer, nullable=False, default=0, server_default='0')
+  # the Inputs page's live filter (input_catalog.refresh_hidden): every run of the project on the input was deleted when
+  # it had this many runs. Hidden while `runs` is still that: a new run shows it at once. NULL: it has live runs.
+  hidden_runs = Column(Integer, nullable=True)
 
   __table_args__ = (
-    Index('ix_input_projects_project_id_last_run_at', 'project_id', last_run_at.desc()),
+    # the Inputs page's order (input_catalog.ORDERS['last_run']): the page reads its rows only. With what the facets'
+    # version counts (input_catalog.FACETS_VERSION_SQL), read from the index alone
+    Index('ix_input_projects_project_id_last_run_at_id', 'project_id', last_run_at.desc(), test_input_id.desc(),
+          postgresql_include=['runs', 'hidden_runs']),
   )
 
 
@@ -36,6 +43,8 @@ class Collection(Base):
   __tablename__ = 'collections'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   project_id = Column(String(), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False)
   # "night/hard-cases": "/" nests groups
   name = Column(String(), nullable=False)

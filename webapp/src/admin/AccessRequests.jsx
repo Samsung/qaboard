@@ -3,18 +3,19 @@
 // Requests for a role on a project are listed too: they're decided like on the project's Access page.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Classes, HTMLSelect, Intent, NonIdealState, Tag } from "@blueprintjs/core";
+import { Alert, Button, Card, Classes, HTMLSelect, Intent, Tag } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { UserAvatar } from "../components/avatars";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time } from "../settings/format";
-import { Loading } from "../settings/states";
+import { Loading, NonIdealState } from "../components/states";
 import { AdminError } from "./states";
 import { accessRequestsQuery, updateUser } from "./api";
 import { decideRequest } from "../access/api";
 import { path_segment } from "../selection";
+import { ref } from '../publicIds';
 
 
 export const request_status_tags = {
@@ -111,7 +112,7 @@ export const AccessRequests = () => {
               {request.user && <UserAvatar user={request.user} size="32px" alt=""/>}
               <div style={{ minWidth: 0 }}>
                 {request.user
-                  ? <Link to={`/admin/users/${request.user.id}`}><strong>{request.user.full_name || request.user.user_name}</strong></Link>
+                  ? <Link to={`/admin/users/${ref(request.user)}`}><strong>{request.user.full_name || request.user.user_name}</strong></Link>
                   : <strong className={Classes.TEXT_MUTED}>Deleted user</strong>}
                 <div className={Classes.TEXT_MUTED} style={{ fontSize: 12, overflowWrap: 'anywhere' }}>
                   {request.user?.full_name && <>{request.user.user_name} · </>}

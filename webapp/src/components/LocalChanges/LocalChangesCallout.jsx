@@ -1,10 +1,11 @@
 // Above the runs of local batches: which code they ran, said once for all the runs when they share it.
 import { useState } from "react";
-import { Button, Callout, Intent } from "@blueprintjs/core";
+import { Button, Intent } from "@blueprintjs/core";
 
 import { updateSelected } from "../../hooks";
 import { LocalChangesDialogLoader } from "./LocalChangesTag";
 import { changes_sentence, local_changes_view, saved_file, short_sha, unpushed_text } from "./localChanges";
+import { Callout } from "../headings";
 
 const showLocalChangesView = () => updateSelected({ selected_views: local_changes_view });
 
@@ -50,8 +51,9 @@ export const LocalChangesCallout = ({ groups, find_reference }) => {
     : kind === 'clean'
       ? <>Local runs on {sha}, without local changes{unpushed_suffix}</>
       : <>Local runs on {sha}: git couldn't tell whether they had local changes{unpushed_suffix}</>;
-  // the same tones as the runs' tags: a fact, a warning only when we can't say which code ran
-  const intent = kind === 'clean' ? (changes.pushed === false ? Intent.NONE : Intent.SUCCESS) : kind === 'unknown' || !saved_file(changes, 'patch') ? Intent.WARNING : Intent.NONE;
+  // a fact, a warning only when we can't say which code ran: changes whose patch the server didn't keep are still
+  // listed (files, lines) in the dialog
+  const intent = kind === 'clean' ? (changes.pushed === false ? Intent.NONE : Intent.SUCCESS) : kind === 'unknown' ? Intent.WARNING : Intent.NONE;
   return <Callout
     icon={kind === 'changes' ? 'git-new-branch' : kind === 'clean' ? 'git-commit' : 'help'}
     intent={intent}

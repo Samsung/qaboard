@@ -44,16 +44,16 @@ Data is deleted when the server runs `qaboard_clean` (see the [server's cron job
 
 To also allow deleting results on the reference branch (the latest commit is kept), set `storage.garbage.can_delete_reference_branch: true`.
 
-Commits whose branch QA-Board doesn't know are deleted like the others. A commit's runs and its artifacts are deleted separately: a commit whose artifacts were deleted (e.g. by *Delete old artifacts*) still gets its old runs deleted.
+Commits whose branch QA-Board doesn't know are deleted like the others. A commit's runs and its artifacts are deleted separately: a commit whose artifacts were deleted (e.g. by *Delete old artifacts*) still gets its old runs deleted. Old commits with nothing left, no batches and no artifacts, are removed from QA-Board; those that still have artifacts stay in the lists of commits, so people can run tests on them again.
 
 :::note
 The server reads the project's git repository to know which commits `project.milestones` protects: projects that list some and that it can't clone are skipped, with a warning (see [connecting your git host](/docs/project-init#optional-connect-your-git-host)). Without `project.milestones`, it keeps the latest commit it knows on the reference branch, and doesn't need git.
 :::
 
 ## Deleting results from the web application
-Logged-in users can also delete results from a commit's page, in the batch's menu (see the [user guide](/docs/user-guide/commit-page)):
+Logged-in users can also delete results from a commit's page, in the **⋯** menu of its row, under **Delete** (see the [user guide](/docs/user-guide/commit-page)):
 - **Delete failed runs** or **Delete all runs** of a batch.
-- With the *Delete files, keep metadata* switch, only the files are deleted, and the runs stay listed (they can be redone later). You can then also give a file pattern, like `*.png` or `**/*.py`, to delete only the matching files.
+- With the *Delete files, keep metadata* switch, in their dialog, only the files are deleted, and the runs stay listed (they can be redone later). You can then also give a file pattern, like `*.png` or `**/*.py`, to delete only the matching files.
 - **Delete multiple batches** at once.
 
 Deleted runs stay listed, as deleted, until an admin deletes them for good ([cleaning the storage](/docs/backend-admin/storage)).

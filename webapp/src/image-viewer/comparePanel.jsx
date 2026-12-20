@@ -1,7 +1,7 @@
 // With more than two images: the pixel under the pointer in every image, and how far apart the images are.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
-import { distanceMatrix, formatDistance, readCanvas } from './grid';
+import { distanceMatrix, formatDistance, formatSize, readCanvas, sizesDiffer } from './grid';
 import { BaseToggle, ImageValues, PinnedTag, useImageValue, Values } from './panels';
 import { Icon } from './ui';
 
@@ -63,7 +63,7 @@ export const useDistances = (controllers, { enabled, anchor, full }) => {
 const Square = ({ entry, number }) => <span className="qiv-square" style={{ background: entry.color, color: entry.textColor }} title={entry.name}>{number}</span>;
 
 // The values of an image's pixel, and how they differ from the anchor's
-const ValueRow = ({ entry, number, point, tiles, base, anchorDisplay }) => {
+const ValueRow = ({ entry, number, point, tiles, base, anchorDisplay, anchorSize }) => {
   // It reads its viewer as it renders, like the readout
   'use no memo';
   const { controller, image, name } = entry;
@@ -77,7 +77,7 @@ const ValueRow = ({ entry, number, point, tiles, base, anchorDisplay }) => {
   return <div className="qiv-compare-row">
     <Square entry={entry} number={number} />
     {!controller ? <span className="qiv-muted">{name}: {image?.loading ? 'loading…' : 'no image'}</span>
-      : !point ? <span className="qiv-muted">{name}{size?.width ? ` ${size.width}×${size.height}` : ''}</span>
+      : !point ? <span className="qiv-muted" title={formatSize(size) ?? undefined}>{name}{sizesDiffer(size, anchorSize) ? ` ${formatSize(size)}` : ''}</span>
       : <ImageValues label={name} intent="neutral" pixel={pixel} display={display} image={value} base={base} />}
     {entry.anchor && <span className="qiv-compare-anchor" title="The anchor: the other images are compared with it"><Icon icon="anchor" size={12} /></span>}
     {delta && <span className="qiv-readout-image qiv-compare-delta" title={`${name} − the anchor, as displayed`}>
@@ -108,15 +108,14 @@ export const ComparePanel = ({ entries, main, tiles, base, onToggleBase, distanc
         <span>Under the pointer</span>
         {anchor_pixel && <span className="qiv-coordinates">x {anchor_pixel.x} y {anchor_pixel.y}</span>}
         {pinned && <PinnedTag onUnpin={() => main.unpin()} />}
-        {!point && <span className="qiv-muted">hover a pixel · click to pin it{unavailable && <> · <span className="qiv-warning-text">{unavailable}</span></>}</span>}
+        {!point && unavailable && <span className="qiv-warning-text">{unavailable}</span>}
         {point && <BaseToggle base={base} onToggle={onToggleBase} />}
       </div>
-      {entries.map((entry, i) => <ValueRow key={entry.index} entry={entry} number={i + 1} point={point} tiles={tiles} base={base} anchorDisplay={anchor_display} />)}
+      {entries.map((entry, i) => <ValueRow key={entry.index} entry={entry} number={i + 1} point={point} tiles={tiles} base={base} anchorDisplay={anchor_display} anchorSize={anchor?.controller?.getSnapshot().a} />)}
     </div>
     <div className="qiv-compare-distances">
-      <div className="qiv-compare-title" title="The mean difference of the colors of the views, as displayed, in levels (0–255). It follows the zoom: zoom in to compare a detail.">
+      <div className="qiv-compare-title" title="The mean difference of the colors of the views, as displayed, in levels (0–255). It follows the zoom: zoom in to compare a detail. Click a pair to see it alone.">
         <span>How far apart</span>
-        <span className="qiv-muted">on screen, in levels (0–255) · click a pair to see it alone</span>
       </div>
       <table className="qiv-distances">
         <thead>
@@ -144,7 +143,6 @@ export const ComparePanel = ({ entries, main, tiles, base, onToggleBase, distanc
           </tr>)}
         </tbody>
       </table>
-      {anchor && <span className="qiv-muted qiv-compare-hint">Click an image's name to compare the others with it.</span>}
     </div>
   </div>;
 };

@@ -36,6 +36,13 @@ describe('provenance', () => {
     expect(provenance({ batch: 'nightly' }, context(new_commit))).toEqual({ kind: 'same-commit', name: 'nightly' });
     expect(provenance({ batch: 'default' }, context(new_commit)).kind).toBe('same-runs');
   });
+  it("knows the same runs when the commit shows its only batch, whatever was asked for", () => {
+    // e.g. local runs, "@alice| default", compared with the default reference: the same commit, its only batch
+    const commit = { ...new_commit, batches: { '@alice| default': {} } };
+    expect(provenance({ batch: 'default' }, context(commit, { new_batch: '@alice| default' })).kind).toBe('same-runs');
+    const two = { ...new_commit, batches: { '@alice| default': {}, default: {} } };
+    expect(provenance({ batch: 'default' }, context(two, { new_batch: '@alice| default' })).kind).toBe('same-commit');
+  });
   it('falls back to the commit', () => {
     expect(provenance({}, context({ id: 'c000000000', branch: 'other' })).kind).toBe('commit');
   });

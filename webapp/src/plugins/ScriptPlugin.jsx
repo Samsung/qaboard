@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Button, Classes, PopoverNext, SegmentedControl, Tooltip } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { useSiteConfig } from "../hooks";
+import { useSharedPaths, useSiteConfig } from "../hooks";
 import { path_segment } from "../selection";
 import { copyWithToast } from "../utils/clipboard";
 import { CodeBlock } from "../components/CodeBlock";
@@ -38,7 +38,7 @@ export const python_snippet = (url, requirements = ['qaboard']) => `${script_hea
 
 for run in qb.runs("${url}"):                       # the runs this page shows, with the filter
     run.input, run.configs, run.params, run.metrics  # what each run is, and its metrics
-    run.output_dir / "output.png"                    # its files
+    run.local_path("output.png")                     # its files, downloaded when not on this machine
     # run.log_metrics({"sharpness": 0.4})            # add metrics: who, when and which script are recorded
     # run.log_artifact("sharpness/map.png", path)    # add a file to the run
 `;
@@ -49,7 +49,7 @@ from qaboard import Metric
 
 def score(run):
     # Compute a number from the run's files, with the tools you know (numpy, OpenCV...)
-    image = run.output_dir / "output.png"
+    image = run.local_path("output.png")
     return 0.0
 
 for run in qb.runs("${url}"):       # the runs of this page
@@ -58,8 +58,10 @@ for run in qb.runs("${url}"):       # the runs of this page
     run.log_metrics({"my_score": Metric(value, smaller_is_better=False)})
 `;
 
-export const shell_snippet = url => `qa runs "${url}"               # one folder per line
+// The runs' folders, one per line: only where people open the server's folders (useSharedPaths)
+export const shell_snippet = (url, { shared_paths = true } = {}) => shared_paths ? `qa runs "${url}"               # one folder per line
 qa runs "${url}" --json        # inputs, configs, params, metrics, folders...
+` : `qa runs "${url}" --json        # inputs, configs, params, metrics...
 `;
 
 export const install_command = (requirements = ['qaboard']) => `pip install --upgrade ${requirements.map(r => (/[\s@#]/.test(r) ? `'${r}'` : r)).join(' ')}`;
@@ -104,10 +106,11 @@ export const MetricsScript = ({ compact = false, ...props }) => {
 // A snippet that lists the runs shown, for people who want to post-process them from a script
 const ScriptPlugin = props => {
   const { docs_root, cli_requirements } = useSiteConfig();
+  const shared_paths = useSharedPaths();
   const [language, setLanguage] = useState('python');
   const url = runs_url(props);
   const requirements = cli_requirements?.length ? cli_requirements : ['qaboard'];
-  const snippet = language === 'python' ? python_snippet(url, requirements) : shell_snippet(url);
+  const snippet = language === 'python' ? python_snippet(url, requirements) : shell_snippet(url, { shared_paths });
   const content = <Content>
     <p className={Classes.TEXT_MUTED} style={{ marginBottom: 8 }}>
       Work on the runs shown from a script: read their metrics and files, add metrics or files to them. The filter is in the address.

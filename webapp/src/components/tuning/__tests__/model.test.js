@@ -8,7 +8,7 @@ import {
   count_combinations, count_runs,
   with_code_result,
 } from '../model';
-import { evaluate_code } from '../code';
+import { run_code } from '../code';
 import { parse_value, format_value, split_values, range_values, compact_json } from '../values';
 import { transformCDERegisters, model_from_registers } from '../registers';
 import { prefill_form } from '../prefill';
@@ -16,7 +16,7 @@ import { describe_request, form_from_request, request_batches } from '../history
 import { grid_to_space } from '../optimize_config';
 
 // code runs in a worker in the form: here, right away
-const run = text => with_code_result(model_from_text(text), evaluate_code(text));
+const run = text => with_code_result(model_from_text(text), run_code(text));
 
 describe('the model of the values to try', () => {
   it('reads the text, and says when the table cannot show it', () => {

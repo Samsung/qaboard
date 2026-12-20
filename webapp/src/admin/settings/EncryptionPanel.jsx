@@ -2,7 +2,7 @@
 // decrypts, and what admins must do about it. The key itself is never sent to the browser.
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Callout, Classes, Collapse, Icon, Intent, Tag } from "@blueprintjs/core";
+import { Alert, Button, Classes, Collapse, Icon, Intent, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { errorMessage } from "../../api/http";
@@ -10,6 +10,7 @@ import { toaster } from "../../toaster";
 import { CopyCode } from "./values";
 import { formatDate } from "../../settings/format";
 import { rotateEncryptionKey } from "../api";
+import { Callout } from "../../components/headings";
 
 
 const Panel = styled.div`

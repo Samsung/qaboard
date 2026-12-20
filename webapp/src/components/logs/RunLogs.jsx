@@ -3,8 +3,8 @@ import styled from "styled-components";
 import { useInView } from "react-intersection-observer";
 import { Button, Classes, Collapse, Colors } from "@blueprintjs/core";
 
-import { ConfigurationsTags, PlatformTag, RunBadges, RunMenuButton, StatusTag } from "../tags";
-import { configurationSummary } from "../../configurations/tokens";
+import { ConfigurationsTags, PlatformTag, RunBadges, RunMenuButton, StatusTag, runName } from "../tags";
+import { configurationSummary, distinctSummary } from "../../configurations/tokens";
 import { RunName } from "../runNames";
 import { LogViewer } from "./LogViewer";
 import { LsfReport, LsfTag } from "./LsfReport";
@@ -15,6 +15,7 @@ import { runTime } from "../RunInfoMenu";
 import { attemptLogs } from "../../utils/attempts";
 import { resourcesDetails, resourcesText } from "../../utils/resources";
 import { OutputViewer } from "../../viewers/OutputViewer";
+import { Heading } from "../headings";
 
 
 // A list of runs, each with its logs
@@ -59,7 +60,7 @@ export const Header = styled.div`
   & > .${Classes.BUTTON}, & > .${Classes.TAG}, & > .${Classes.POPOVER_TARGET}:not(.run-name-target) {
     flex: none;
   }
-  h5 {
+  .${Classes.HEADING} {
     flex: 1 1 auto;
     min-width: 0;
     margin: 0;
@@ -76,12 +77,6 @@ export const Header = styled.div`
     flex: 1 1 0;
     min-width: 0;
     font-size: 12px;
-  }
-  .runtime {
-    flex: none;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
   }
   .run-name-target, .summary {
     white-space: nowrap;
@@ -111,15 +106,11 @@ const Details = styled.div`
   margin-bottom: 8px;
   max-width: 1400px;
   font-size: 12px;
-  .label {
-    margin-right: 8px;
+  .dot {
+    margin: 0 6px;
   }
   .input {
-    margin-right: 12px;
     overflow-wrap: anywhere;
-  }
-  .resources {
-    flex-basis: 100%;
   }
 `
 
@@ -138,28 +129,42 @@ const input_path = output => output.test_input_database
 // The samples of what the run used (qaboard/system_metrics.py): what `qa run` and start_run() write
 const SYSTEM_METRICS_FILE = 'system.series.json'
 
-// The configuration as tags (to copy it), with the batch and the full input path, and what the run used of its
-// machine. `onPlot`: shows or hides the plots of it
+// One quiet line above the logs: the full input path when the name doesn't say it, how long the run took, what it
+// used of its machine (`onPlot`: shows or hides the plots of it). The configuration as tags (to copy it) only when
+// asked: the row already says how this run differs from the others.
 const RunDetails = ({ output, plotted, onPlot }) => {
+  const [show_configuration, setShowConfiguration] = useState(false)
   const has_configurations = (output.configurations ?? []).length > 0 || Object.keys(output.extra_parameters ?? {}).length > 0
   const has_badges = (output.params?.badges ?? []).length > 0
+  const path = input_path(output)
+  // the name is the input path, maybe with the batch and database: we don't repeat it
+  const name = runName(output)
+  const plain = path?.replace(/^\.\//, '')
+  const show_path = !!plain && name !== plain && !name.endsWith(` › ${plain}`)
+  const runtime = runTime(output)
   // what it used of its machine
   const resources = resourcesText(output)
-  return <Details>
-    <span className={`input ${Classes.TEXT_MUTED}`}>
-      {!!output.data?.batch && <span title="Batch">{output.data.batch} › </span>}
-      <span title="Input path">{input_path(output)}</span>
-    </span>
-    {has_configurations && <span className={`label ${Classes.TEXT_MUTED}`}>Configuration</span>}
-    <PlatformTag platform={output.platform} />
-    {has_configurations && <ConfigurationsTags configurations={output.configurations ?? []} tuning={output.extra_parameters} collapse={false} />}
-    {has_badges && <RunBadges output={output} />}
-    {!!resources && <span className={`resources ${Classes.TEXT_MUTED}`}>
-      <span title={resourcesDetails(output)}>{resources}</span>
-      {!!output.output_dir_url && <Button size="small" variant="minimal" icon="timeline-line-chart" active={plotted} onClick={onPlot}
+  const parts = [
+    show_path && <span key="input" className="input" title="Input path">{path}</span>,
+    !!runtime && <span key="runtime" title="Compute time">{runtime}</span>,
+    !!resources && <span key="resources" title={resourcesDetails(output)}>{resources}</span>,
+  ].filter(Boolean)
+  return <>
+    <Details className={Classes.TEXT_MUTED}>
+      {parts.map((part, index) => <React.Fragment key={index}>{index > 0 && <span className="dot">·</span>}{part}</React.Fragment>)}
+      {!!resources && !!output.output_dir_url && <Button size="small" variant="minimal" icon="timeline-line-chart" active={plotted} onClick={onPlot}
         aria-expanded={plotted} style={{ marginLeft: 6 }}>{plotted ? 'Hide the plots' : 'Plot'}</Button>}
-    </span>}
-  </Details>
+      {has_configurations && <Button size="small" variant="minimal" icon={show_configuration ? "chevron-down" : "chevron-right"}
+        aria-expanded={show_configuration} onClick={() => setShowConfiguration(!show_configuration)} style={{ marginLeft: parts.length ? 6 : 0 }}>
+        Configuration
+      </Button>}
+      {has_badges && <RunBadges output={output} />}
+    </Details>
+    {has_configurations && show_configuration && <Details>
+      <PlatformTag platform={output.platform} />
+      <ConfigurationsTags configurations={output.configurations ?? []} tuning={output.extra_parameters} collapse={false} />
+    </Details>}
+  </>
 }
 
 
@@ -182,7 +187,8 @@ const emptyHints = output => ({
  * Lists can have 100s of runs: keep props stable, so that toggling a run doesn't render the others,
  * and keep the header light: plain text, the same as soon as it renders.
  */
-export const RunLogs = memo(function RunLogs({ id, output, project, commit, expanded, onToggle, title }) {
+// `shared`: what the runs listed share (shared_configuration): the row shows the rest
+export const RunLogs = memo(function RunLogs({ id, output, project, commit, expanded, onToggle, title, shared = null }) {
   const { ref, inView } = useInView({ triggerOnce: true, rootMargin: '300px 0px' })
   const [lsf, setLsf] = useState({ status: 'unknown', report: null })
   // pending runs look again for log.lsf.txt: each look has a new number
@@ -193,8 +199,7 @@ export const RunLogs = memo(function RunLogs({ id, output, project, commit, expa
   const base = output.output_dir_url
   const is_pending = !!output.is_pending
   const is_batch = output.output_type === "batch"
-  const summary = useMemo(() => is_batch ? '' : configurationSummary(output), [is_batch, output])
-  const runtime = is_batch ? null : runTime(output)
+  const summary = useMemo(() => is_batch ? '' : distinctSummary(output, shared), [is_batch, output, shared])
 
   // Is there a log.lsf.txt? For failed runs, what does LSF's report say?
   // We don't care about LSF's report for runs that didn't fail: lists can have 100s of them.
@@ -261,14 +266,13 @@ export const RunLogs = memo(function RunLogs({ id, output, project, commit, expa
       />
       {!is_batch && <StatusTag output={output} />}
       {title
-        ? <h5 className={Classes.HEADING}>{title}</h5>
+        ? <Heading look={5}>{title}</Heading>
         : <RunName output={output} project={project} commit={commit} />
       }
       <LsfTag report={lsf.report} onClick={showLsfLog} />
       {summary
         ? <span className={`summary ${Classes.TEXT_MUTED}`} title={summary}>{summary}</span>
         : <span className="summary" />}
-      {!!runtime && <span className={`runtime ${Classes.TEXT_MUTED}`} title="Compute time">{runtime}</span>}
       <span className="actions">
         {/* the batch's section has them */}
         {!!base && !is_batch && <DirectoryActions url={base} />}

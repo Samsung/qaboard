@@ -7,6 +7,7 @@ import { useSiteConfig } from "../hooks";
 import { AdminTag, Time, loginTypeLabel, profileLine } from "./format";
 import { usePrefsStore } from "../stores/prefs";
 import { MyGroups } from "../access/MyGroups";
+import { Heading } from "../components/headings";
 
 
 // Project pages show users their commits: those whose author's email is theirs, or one of these
@@ -45,7 +46,7 @@ export const ProfileTab = ({ user }) => {
     <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 20 }}>
       <Avatar src={userAvatarUrl(user, avatar_url_template)} name={display_name} size="96px"/>
       <div style={{ minWidth: 0 }}>
-        <h3 className={Classes.HEADING} style={{ margin: 0 }}>{display_name}</h3>
+        <Heading look={3} style={{ margin: 0 }}>{display_name}</Heading>
         {job && <div style={{ marginTop: 4 }}>{job}</div>}
         <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
           {user.is_admin && <AdminTag/>}

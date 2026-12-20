@@ -89,14 +89,13 @@ def check_for_updates():
 
   # Check for a latest version at most daily
   now = datetime.datetime.now()
-  seconds_since_last_check = (now - datetime.datetime.fromtimestamp(latest['when_checked'])).total_seconds() if latest else None
-  if not latest or seconds_since_last_check > 3600 * 24:
+  if latest and (now - datetime.datetime.fromtimestamp(latest['when_checked'])).total_seconds() <= 3600 * 24:
+    latest_version = latest['version']
+  else:
     latest_version = latest_qaboard_version()
     if latest_version:
       with qaboard_latest_update.open('w') as f:
         json.dump({"version": latest_version, "when_checked": now.timestamp()}, f)
-  else:
-    latest_version = latest['version']
 
 
   from qaboard import __version__ as current_version

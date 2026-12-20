@@ -52,6 +52,7 @@ dependencies = [
     "flask-swagger-ui>=5.17",
     # /metrics for Prometheus (backend/monitoring.py)
     "prometheus-client>=0.21",
+    "boto3>=1.36",
 ]
 
 [tool.setuptools.packages.find]
@@ -111,8 +112,11 @@ dev = [
     # tests don't monkeypatch the shared mocks' attributes: 9.2 deletes them when it undoes it (tests/TESTING.md)
     "pytest>=9.2",
     "pytest-cov>=7.0.0",
+    # -n 4 in CI (.github/workflows/ci.yaml): each worker its own database (integration_tests/conftest.py)
+    "pytest-xdist>=3.8",
     "diff-cover>=9.0.0",
     "responses>=0.26.3",
     # tests/test_openapi.py
     "openapi-spec-validator",
+    "moto[s3,server,sts]>=5",
 ]

@@ -1,17 +1,19 @@
 // Monaco is ~1MB gzipped: it is only downloaded when an editor is (about to be) rendered.
-import { lazy, Suspense } from "react";
-import { Button, Callout, Classes, Intent, TextArea } from "@blueprintjs/core";
+import { Button, Classes, Intent, TextArea } from "@blueprintjs/core";
 
 import { ErrorBoundary } from "./ErrorBoundary";
 import { InlineErrorFallback } from "./ErrorFallback";
+import { loadable } from "../utils/loadable";
+import { Callout } from "./headings";
 
 // Viewers call it as soon as they show, so that Monaco loads while they fetch their files
 export const preloadMonaco = () => import("./MonacoEditorImpl");
 
-const Editor = lazy(preloadMonaco);
-const DiffEditor = lazy(() => preloadMonaco().then(m => ({ default: m.MonacoDiffEditorImpl })));
-
+// Meanwhile, their space. Shown as soon as Monaco is there (see utils/loadable.tsx)
 const placeholder = ({width, height}) => <div style={{width, height}}/>
+
+const Editor = loadable(preloadMonaco, { fallback: placeholder });
+const DiffEditor = loadable(() => preloadMonaco().then(m => ({ default: m.MonacoDiffEditorImpl })), { fallback: placeholder });
 
 // When Monaco crashes, e.g. on text people pasted, they keep editing the same text, as plain text: nothing is lost
 const PlainTextEditor = ({ value, onChange, options, width = '100%', height = 300, retry, retries }) => <div style={{ width }}>
@@ -32,9 +34,7 @@ const PlainTextEditor = ({ value, onChange, options, width = '100%', height = 30
 </div>;
 
 const MonacoEditor = props => <ErrorBoundary name="editor" fallback={fallback => <PlainTextEditor {...props} {...fallback}/>}>
-  <Suspense fallback={placeholder(props)}>
-    <Editor {...props}/>
-  </Suspense>
+  <Editor {...props}/>
 </ErrorBoundary>
 
 export const MonacoDiffEditor = props => <ErrorBoundary
@@ -42,9 +42,7 @@ export const MonacoDiffEditor = props => <ErrorBoundary
   resetKeys={[props.original, props.value]}
   fallback={fallback => <InlineErrorFallback {...fallback} title="Could not show the changes" description="The diff crashed."/>}
 >
-  <Suspense fallback={placeholder(props)}>
-    <DiffEditor {...props}/>
-  </Suspense>
+  <DiffEditor {...props}/>
 </ErrorBoundary>
 
 export default MonacoEditor;

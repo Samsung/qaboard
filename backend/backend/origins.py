@@ -1,6 +1,6 @@
 """
 Where runs come from, and who started them: saved on runs (output.data.origin) and batches (Batch.origin, user_name,
-user_id), so that pages can show users their own work and hide the CI's (see docs/home-and-project-pages-proposal.md).
+user_id), so that pages can show users their own work and hide the CI's (see docs/rfcs/home-and-project-pages.md).
 
 - `webapp`: started from QA-Board (tuning, Run Tests, redo). The server records them in batch.data.submissions, and
   `qa batch` sends their id as its command id (QA_BATCH_COMMAND_ID), or the run's root_command_id.

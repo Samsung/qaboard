@@ -5,10 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
 import { DateTime } from "luxon";
-import { Icons } from "@blueprintjs/icons";
+import { formatDateTime } from '../utils/dates';
 import {
   Button,
-  Callout,
   Classes,
   Colors,
   Icon,
@@ -33,6 +32,7 @@ import { useMilestones, useMilestoneActions, useLegacyMilestones, count_legacy }
 import { openMilestoneDialog } from "./MilestoneDialog";
 import { openManageMilestones } from "./ManageMilestones";
 import { SideTags, side_tag_style } from "./SideTags";
+import { Callout } from "../components/headings";
 
 
 const Panel = styled(Menu)`
@@ -193,11 +193,6 @@ const ShowAll = ({ hidden, onClick }) => <MenuItem
   text={<span className={Classes.TEXT_MUTED}>Show {hidden} older milestone{hidden > 1 ? 's' : ''}</span>}
   onClick={onClick}
 />;
-
-// The icons of the menu, loaded once the page is idle: else the first time it opens, each row loads its own
-const menu_icons = ['star', 'crown', 'heart', 'link', 'edit', 'info-sign', 'layers', 'comment', 'filter', 'folder-open', 'folder-close', 'chevron-down', 'chevron-right', 'search', 'properties', 'manual', 'more', 'git-branch', 'database', 'layout-skew-grid', 'help'];
-const preload_icons = () => Icons.load(menu_icons, 16).catch(() => {});
-if (typeof window !== 'undefined') (window.requestIdleCallback ?? (f => setTimeout(f, 2000)))(preload_icons);
 
 // Hovering a milestone for a moment starts loading its results: picking it then shows them right away
 const useHoverPrefetch = () => {
@@ -420,7 +415,7 @@ const FavoriteGroup = ({ section, group, milestones, expand, ...props }) => {
 };
 
 
-const full_date = date => DateTime.fromISO(date).toLocaleString(DateTime.DATETIME_MED);
+const full_date = date => formatDateTime(DateTime.fromISO(date), DateTime.DATETIME_MED);
 // "3 days ago" for each row, each time the menu opens, adds up: we remember them for a minute
 const relative_dates = new Map();
 const short_relative_date = date => {

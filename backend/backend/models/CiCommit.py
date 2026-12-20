@@ -23,11 +23,12 @@ from qaboard.api import dir_to_url
 
 from backend.models import Base, Batch, Output, batches_stats, no_stats, outputs_of_batches
 from ..git_hosts import committer_avatar_url, committers
-from ..fs_utils import rm_empty_parents, rmtree
+from ..fs_utils import rm_empty_parents, rmtree, freed_by_deleting
 from ..storage import check_storage_path, check_inside, UnsafePathError
 from ..git_utils import find_branch
 from ..reference_branch import reference_branch_of
 from ..artifacts import UPLOADED_ARTIFACTS, MAX_CHECKED_FILES, artifacts_status, protected_by_siblings, is_kept, read_manifest, rmtree_except, ArtifactsUnavailable
+from ..artifacts import normalize as normalize_path
 from .. import recreate_artifacts, locations, uploads
 
 logger = logging.getLogger(__name__)
@@ -84,6 +85,11 @@ class CiCommit(Base):
   parents = Column(JSON())
 
   commit_dir_override = Column(String())
+  # Where the artifacts `qa save-artifacts` sent are in the project's bucket for artifacts (backend/buckets.py), like
+  # outputs.storage_url: "s3://bucket/prefix/<project>/-/<commit>/artifacts/". Set by the server only, the first time
+  # a file goes there; None: all on the server (uploaded_artifacts_dir) or in a shared storage. The manifests and the
+  # files the server reads stay on the server (api/commit_artifacts.py `server_keeps`)
+  storage_url = Column(String(), nullable=True)
   # Right now we don't really use this field, it's always "git".
   # The client uses "local" in case there is no git info, but
   # even then it doesn't send the information!
@@ -95,6 +101,8 @@ class CiCommit(Base):
                          order_by=Batch.created_date,
                         )
 
+  # When runs were last sent (or batches started from the web app). None: it never got any, e.g. a commit only
+  # `qa save-artifacts` sent. The lists show commits that have batches or had runs (api.py commit_is_listed).
   latest_output_datetime = Column(DateTime(timezone=True))
   # Whether its artifacts were deleted (what `qa save-artifacts` saved), nothing about its runs: they have their own `deleted`
   artifacts_deleted = Column(Boolean(), default=False)
@@ -219,7 +227,7 @@ class CiCommit(Base):
     self.authored_datetime = authored_datetime
     self.committer_name = committer_name if committer_name else 'unknown'
     self.commit_type = commit_type
-    self.latest_output_datetime = authored_datetime
+    self.latest_output_datetime = None  # until it gets runs
     self.data = {}
 
 
@@ -230,6 +238,8 @@ class CiCommit(Base):
     """
     import tempfile
     from ..git_utils import git_pull
+    from ..server_actions import require
+    require('restore_artifacts')
     # workaround for SIRC, trying to save artifacts will crash because the storage assumes a product name
     if self.project.id_relative.endswith("tests/products"):
       return
@@ -258,7 +268,19 @@ class CiCommit(Base):
 
   def artifacts_status(self, max_checked_files=MAX_CHECKED_FILES):
     """Can we run from this commit's artifacts? See artifacts.artifacts_status."""
-    status = artifacts_status(self.artifacts_dir, self.repo_artifacts_dir, is_subproject=bool(self.project.id_relative), max_checked_files=max_checked_files)
+    elsewhere, bucket_warning = None, None
+    if self.storage_url:
+      # most files are in the project's bucket for artifacts (api/commit_artifacts.py): one listing, not a request per file
+      from ..api.commit_artifacts import commit_bucket, bucket_objects
+      try:
+        in_bucket = bucket_objects(self, commit_bucket(self))
+        elsewhere = in_bucket.__contains__
+      except Exception as e:
+        bucket_warning = f"Could not list the artifacts in the project's bucket ({self.storage_url}): {e}"
+        elsewhere = lambda path: True  # noqa: E731 (batches will say what's missing)
+    status = artifacts_status(self.artifacts_dir, self.repo_artifacts_dir, is_subproject=bool(self.project.id_relative), max_checked_files=max_checked_files, elsewhere=elsewhere)
+    if bucket_warning:
+      status["warnings"].append(bucket_warning)
     if self.artifacts_deleted:
       # When only some artifacts were kept (storage.garbage.artifacts.keep), the files that are left look fine
       status["ok"] = False
@@ -296,6 +318,8 @@ class CiCommit(Base):
     Returns {status: restored|recreating|failed, message, ...}
     """
     settings = self.recreate_artifacts_settings
+    if refused := recreate_artifacts.refused(settings):
+      return refused
     if settings:
       recreation = self.data.get('artifacts_recreation')
       if not force and recreate_artifacts.in_progress(recreation):
@@ -357,9 +381,9 @@ class CiCommit(Base):
     Files that other (sub)projects of the same commit still use are kept (it needs `session` to find them).
     NOTE: We don't touch batches/outputs, you have to deal with them yourself.
           See hard_delete() in api/webhooks.py and clean.py
-    Returns {nb_deleted, errors, kept}
+    Returns {nb_deleted, errors, kept, bytes}: `bytes` freed in the server's storage (or that would be, with `dryrun`)
     """
-    summary = {"nb_deleted": 0, "errors": [], "kept": 0}
+    summary = {"nb_deleted": 0, "errors": [], "kept": 0, "bytes": 0}
     try:
       check_storage_path(self.repo_artifacts_dir)
       check_storage_path(self.artifacts_dir)
@@ -373,9 +397,13 @@ class CiCommit(Base):
       logger.info("Deleting the artifacts of %s: keeping the files used by %s", self, ', '.join(c.project_id for c in siblings))
 
     manifest_dir = self.artifacts_dir / 'manifests'
-    manifests = sorted(manifest_dir.iterdir()) if manifest_dir.is_dir() else []
+    # manifests/ can hold folders: groups named with a / (`__src/x` saves manifests/__src/x.json), or folders build
+    # pipelines left there. Only files are manifests; when there are none, we delete the whole folder below.
+    manifests = sorted(p for p in manifest_dir.rglob('*') if p.is_file()) if manifest_dir.is_dir() else []
+    # the files the manifests list that we delete: in the project's bucket too, when the artifacts are there
+    bucket_files = set()
     for manifest in manifests:
-      group = manifest.stem
+      group = manifest.relative_to(manifest_dir).with_suffix('').as_posix()
       if keep and group in keep:
         continue
       logger.debug("Deleting the artifacts of %s in %s", self, manifest.name)
@@ -395,11 +423,13 @@ class CiCommit(Base):
           summary["kept"] += 1
           continue
         file_to_delete = self.repo_artifacts_dir / file
+        bucket_files.add(normalize_path(file))
         try:
           # manifests are written by users
           check_inside(file_to_delete, self.repo_artifacts_dir)
           if os.path.lexists(file_to_delete):
             logger.debug("Deleting %s", file_to_delete)
+            summary["bytes"] += freed_by_deleting(file_to_delete)
             if not dryrun:
               rmtree(file_to_delete)
               rm_empty_parents(file_to_delete)
@@ -419,11 +449,15 @@ class CiCommit(Base):
         if is_protected:
           summary["nb_deleted"] += rmtree_except(self.artifacts_dir, self.repo_artifacts_dir, is_protected, rmtree, dryrun=dryrun)
         else:
+          summary["bytes"] += freed_by_deleting(self.artifacts_dir)
           summary["nb_deleted"] += 1 if dryrun else rmtree(self.artifacts_dir)
           if not dryrun:
             rm_empty_parents(self.artifacts_dir)
       except Exception as e:
         summary["errors"].append(str(e))
+
+    if self.storage_url:
+      self._delete_bucket_files(bucket_files, everything=not keep and not ignore and not summary["kept"], dryrun=dryrun, summary=summary)
 
     if summary["errors"]:
       logger.warning("Deleting the artifacts of %s: %d errors: %s", self, len(summary["errors"]), "; ".join(summary["errors"]))
@@ -439,6 +473,35 @@ class CiCommit(Base):
       }}
       flag_modified(self, "data")
     return summary
+
+  def _delete_bucket_files(self, paths, everything: bool, dryrun: bool, summary: dict) -> None:
+    """
+    Deletes `paths` (in the repository) of the commit's artifacts in its bucket, or with `everything` all it has there,
+    like Output.delete_bucket_files. Never raises: a bucket that is gone, or that QA-Board may not delete from, leaves
+    them to its owners (data.artifacts_bucket_left says why).
+    """
+    from .. import buckets
+    left = None
+    try:
+      bucket = buckets.of_url(self.storage_url, self.project_id)
+      if bucket is None:
+        left = 'no bucket is connected for these artifacts anymore'
+      elif not bucket.deletes:
+        left = "QA-Board doesn't delete from this bucket"
+      elif dryrun:
+        prefix = buckets.key_of(self.storage_url)
+        summary["nb_deleted"] += sum(1 for item in buckets.list_objects(bucket, prefix) if everything or item['key'][len(prefix):] in paths)
+      else:
+        deleted = buckets.delete_prefix(bucket, buckets.key_of(self.storage_url), keep=None if everything else (lambda path: path not in paths))
+        summary["nb_deleted"] += deleted
+        logger.debug("Deleted %s artifacts of %s in %s", deleted, self, self.storage_url)
+    except Exception as e:
+      logger.warning("Could not delete the artifacts of %s in %s: %s", self, self.storage_url, e)
+      left = str(e)[:300]
+      summary["errors"].append(f"The project's bucket: {left}")
+    if not dryrun:
+      self.data = {**(self.data or {}), 'artifacts_bucket_left': left} if left else {k: v for k, v in (self.data or {}).items() if k != 'artifacts_bucket_left'}
+      flag_modified(self, "data")
 
   @staticmethod
   def get_or_create(session, hexsha, project_id, data=None, existing_only=False):
@@ -475,6 +538,10 @@ class CiCommit(Base):
           is_initialization = not project.data or 'qatools_config' not in project.data
           reference_branch = reference_branch_of(project.data, data["qaboard_config"])
           is_reference = data.get("commit_branch") == reference_branch
+          if is_reference and not is_initialization:
+            # the branch is what the sender says: only those who speak for the project change its configuration
+            from backend.sender_trust import speaks_for_branch
+            is_reference = speaks_for_branch(project_id, reference_branch)
           if is_initialization or is_reference:
             # FIXME: We put in Project.data.git the content of
             #       https://docs.gitlab.com/ee/user/project/integrations/webhooks.html#push-events

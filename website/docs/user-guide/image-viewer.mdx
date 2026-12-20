@@ -14,7 +14,7 @@ preset for each test, and let QA-Board find where the images differ.
 />
 
 ## The basics {/* #the-basics */}
-Images show in the **Visualizations** view of a commit, in each run's card, and in **Output Files** when you pick an
+Images show in the **Visualizations** view of a commit, in each run's card, and in **Output files** when you pick an
 image file.
 
 ### Pick how to compare {/* #comparison-modes */}
@@ -29,8 +29,7 @@ Above each pair of images, pick a mode, or press its key:
 
 <kbd>t</kbd> never changes the mode: to go from the difference back to the images, pick **Side by side** or **Single**.
 The mode applies to every image viewer of the page, and the page's link keeps it: whoever opens the link sees the same
-comparison. It's also in the **View options**, under **Viewers** › **Compare images**. The keys work anywhere on the
-page, not only over an image. With more than two images, the modes work on tiles: see
+comparison. The keys work anywhere on the page, not only over an image. With more than two images, the modes work on tiles: see
 [several references at once](#several-references-at-once).
 
 <Clip id="commit/image-compare-modes" />
@@ -53,13 +52,17 @@ Scroll (or pinch, or press <kbd>+</kbd> <kbd>-</kbd>) to zoom, drag to pan: the 
 images of the same input on the page, in the other runs' cards and the run's other visualizations, as long as their
 proportions match, whatever their resolution.
 
+On a phone or a tablet, one finger scrolls the page: pinch to zoom and move the images with two fingers, like a map in
+a web page. A tap shows the values of the pixel. In full screen, one finger moves the images.
+
 On the commit page, the toolbar's secondary tools (zoom, regions, adjustments, pixel values, copy, shortcuts) and the
 hints show when you point at the viewer or tab into it: the comparison modes, full screen and what's on, e.g. adjusted
 colors or a blind test, always show. They always show in full screen and on touch screens.
 
-The toolbar shows the zoom: **100%** is one image pixel per screen pixel, **1:1** goes there, and a click on the
-percentage (or <kbd>0</kbd>) fits the whole image again. Zoomed in, a minimap in the corner shows where you are: click
-or drag it to go elsewhere.
+Scroll or pinch to zoom (or <kbd>+</kbd> <kbd>-</kbd>), drag to pan. The toolbar shows the zoom: **100%** is one image
+pixel per screen pixel, **1:1** goes there, and a click on the percentage (or <kbd>0</kbd>) fits the whole image again.
+Zoomed in, a minimap in the corner shows where you are: click or drag it to go elsewhere. Phones don't show it: it
+would hide too much of the images.
 
 <Shot
   id="commit/image-sbs"
@@ -253,7 +256,9 @@ on the pixel under your mouse in each. Press <kbd>4</kbd> again, or the three-co
 difference alone, larger. Where the images don't differ, a faded copy of the image tells you where you are, and a legend
 says what the colors mean.
 
-Pick how to measure it next to the modes, and its maximum or amplification:
+Pick how to measure it next to the modes, and its maximum or amplification. **Log**, next to them, puts the colors
+on a log scale: small differences get more of the colors, e.g. to see noise next to large differences. The legend
+then says *log*.
 
 | Measure | What it shows | Use it for |
 |---|---|---|
@@ -261,13 +266,36 @@ Pick how to measure it next to the modes, and its maximum or amplification:
 | **ΔE 2000** | The CIEDE2000 color difference, up to a maximum of ΔE 1 to 20 (5 by default). Under 1 you can't see it; about 2.3 is barely noticeable. | Color: white balance, the color correction matrix, chroma denoising. It tells whether a change is visible. |
 | **Absolute** | Each channel of \|new − reference\|, amplified ×1 to ×64 (×4 by default). Black means identical. | Which channel changed: a cast in one channel, a demosaicing change on red and blue. |
 | **Signed** | The luma (brightness) of new − reference: red where new is brighter, blue where it's darker, amplified. | Brightness shifts: the tone curve, the black level, exposure, the bright and dark rims of halos. |
-| **Any change** | In red, every pixel whose displayed value changed at all. | Changes that should be none, like a refactor. Zoom to 100% or more. |
+| **Any change** | In red, every pixel whose value changed at all. | Changes that should be none, like a refactor. |
 
-:::caution[The difference is of what you see]
-It's computed on what the viewer displays: 8-bit colors, at your screen's resolution. 16-bit images are converted to 8
-bits first, and zoomed out, a screen pixel averages many image pixels: small differences can average out. Zoom to 100%
-or more to compare every pixel, let the server compare the full images ([where they differ](#find-where-images-differ)),
-and for bit-exact outputs, use the [bit accuracy checks](/docs/bit-accuracy).
+:::info[The difference of the images' values]
+Signed in, when the images have the same size, QA-Board's server also compares the images' own values. A spinner
+turns in the legend meanwhile: you see the difference of the displayed colors. Then the legend says nothing more,
+its tooltip does; a warning shows only when the server could not compare them (hover it to see why):
+- **Any change** shows every pixel that differs, even by less than a displayed step (1/256 of the range) in a 16-bit,
+  float or raw image.
+- **Absolute** amplifies those small differences.
+- The other measures stay computed on the displayed colors. Where those look the same, or too close to color, but the
+  values differ, they show their faintest color: never more than a larger difference.
+
+Zoomed out, a point of the screen covers many pixels of the image. It shows the largest of their differences: a
+single pixel that changed still shows. With **Absolute**, a menu next to the amplification picks what it shows
+instead:
+
+| Zoomed out | A point shows | Use it for |
+|---|---|---|
+| **largest** (default) | The largest difference of the pixels under it. | Checking that nothing changed: nothing hides. With noise, everything lights up. |
+| **RMS** | Their root mean square: how strong the differences are around there, where large ones count more. | Noise, like what a codec loses: where it's stronger shows, as a local PSNR would. |
+| **mean** | Their average. | The overall level of the differences. A few pixels that differ a lot fade away. |
+
+At 1:1 or closer, the three are the same. The other measures compare the displayed colors, which average when
+zoomed out: the menu is for **Absolute**, when the server compares the values.
+
+Otherwise, the difference is of what the viewer displays: 8-bit colors, at your screen's resolution. Changes smaller
+than a displayed step don't show, and the legend says **8-bit display**; zoomed out, a screen pixel averages many
+image pixels. Hover a pixel for the difference of the [image values](#pixel-values-the-images-or-the-displayed-ones),
+let the server find [where the images differ](#find-where-images-differ), and for bit-exact outputs, use the
+[bit accuracy checks](/docs/bit-accuracy).
 :::
 
 <Shot
@@ -284,15 +312,25 @@ and for bit-exact outputs, use the [bit accuracy checks](/docs/bit-accuracy).
 - Swapping the sides keeps the difference between the images. It's of the image shown first minus the other: in
   **Signed**, red is where the image shown first is brighter, and the legend names it.
 - **Copy the difference** and **Save the difference (PNG)** are in the copy button's menu, in **Difference** mode.
+- The blue to red colors (**Signed**, and [which image is further](#compare-both-with-a-target) from a target) have
+  even steps on both sides: small differences get as much contrast as large ones. The faintest color is still a
+  visible tint, so that a small difference doesn't look like the faded image around it.
 
 </details>
 
 ## Compare with another file {/* #compare-with-another-file-of-the-run */}
 To compare an image with its ground truth, the input or another stage, instead of the reference, click
-**vs reference ▾** next to the modes (or **vs** the name you gave the reference). The menu lists the run's other
-images, the likeliest first: the same name in another folder (`gt/0001.png` for `out/0001.png`), then names that start
-alike in the same folder. Type to find one, then click it or press <kbd>Enter</kbd>. It takes the reference's place in
-every mode, with its file name on a teal label.
+**vs reference ▾** next to the modes (or **vs** the name you gave the reference). The menu lists the run's input
+first, then the run's other images, the likeliest first: the same name in another folder (`gt/0001.png` for
+`out/0001.png`), then names that start alike in the same folder. Type to find one, then click it or press
+<kbd>Enter</kbd>. It takes the reference's place in every mode, with its file name on a teal label (**input** for the
+input).
+
+The input is listed when it's an image (or a format your site's image servers open, like raw files) the server
+reads: in the storage, a [data folder](/docs/backend-admin/storage#data-folders) your admins added, or a
+[bucket connected for the project's inputs](/docs/inputs-in-buckets). When QA-Board can't read it (it's on the
+machines that run only, or its bucket isn't connected), the menu says so in the input's place, greyed out: hover it
+for what to do. Inputs in your project's repository aren't listed.
 
 <Shot id="commit/image-vs-file" />
 
@@ -307,6 +345,36 @@ runs of the page. A run without the file compares with its reference, with a war
   other images don't show the menu.
 - The file you pick is for the page: on another commit or batch, images compare with their reference again.
   Switching references keeps it.
+- A project can pick for you: tests can say what their images are compared with when the page opens (the menu's
+  button then says *the test's view*), see [each test's own view](/docs/visualizations#per-test-views). Your pick wins.
+
+### Compare both with a target {/* #compare-both-with-a-target */}
+When what matters is how far each image is from a third one, like the input a codec compressed or a ground truth,
+keep the reference and make that image the **target**: in the **vs** menu, under **With reference**, pick **As the
+target of both** (instead of **Instead of it**), then the image. The button reads *vs reference · target input*,
+and **Difference** shows:
+
+- on each side, the difference of new, and of the reference, with the target: each one's error, with *− input* under
+  its name;
+- between them, **which is further**: red where the image shown first (new, unless you swapped) is further from the
+  target than the other, blue where it is closer, and the faded target where they are as far. The legend's ends are the measure's
+  maximum, or 255 over the amplification: one image right, the other that wrong.
+
+Nobody has to save difference images: the viewer computes them from the files. **With the images** (or <kbd>4</kbd>)
+shows *which is further* alone, larger. The measure, its maximum and **Log** apply to all three. In the other modes
+you see new and the reference, as usual.
+
+<details>
+<summary>Good to know</summary>
+
+- Like the file picked, the target is for the page, for all its runs or **This run**. Without a reference (or when
+  the files are identical), the image picked is simply compared with the image.
+- With a target, the differences are of the displayed colors, also for 16-bit or raw images: the server's comparison
+  of the images' values is for the difference of two images.
+- With [several references](#several-references-at-once), a target set before shows each image's difference with it,
+  without *which is further*; the menu doesn't offer to set one there.
+
+</details>
 
 ## Several references at once {/* #several-references-at-once */}
 To see new next to the last release and the latest `main` at once, stack those references (see
@@ -321,13 +389,18 @@ included, or the ⚓ of its row in the page's header, to make it the anchor. <kb
 it to the next and previous reference; with new as the anchor, they only change the reference the rest of the page
 compares new with. The page's link keeps the anchor.
 
+**Flip through the images** to see what changes: keep your eyes on one place, press <kbd>t</kbd> (or **Flip through**
+in the toolbar), and each image shows in turn, in place, where the anchor was. <kbd>Shift</kbd> <kbd>t</kbd> goes
+back, <kbd>1</kbd> shows them all again. It works from any mode, flips every run's viewer of the page together, and
+leaves the anchor as it is.
+
 The tiles stay in the rows' order, whatever the anchor. The four modes, keys <kbd>1</kbd> to <kbd>4</kbd>, become:
 
 | Mode | Key | What you see |
 |---|---|---|
 | **Grid** | <kbd>1</kbd> | Each image in its tile, with how far it is from the anchor, e.g. *5.1 from master*. |
 | **Wipe** | <kbd>2</kbd> | Each image against the anchor, the earlier one in the rows' order on the left. The dividers move together. |
-| **Single** | <kbd>3</kbd> | One image at a time, in place: <kbd>t</kbd> or a click shows the next, <kbd>Shift</kbd> <kbd>t</kbd> the previous, <kbd>Shift</kbd> <kbd>1</kbd>…<kbd>9</kbd> that image. Every run's viewer flips together. |
+| **Single** | <kbd>3</kbd> | One image at a time, in place, where <kbd>t</kbd> takes you from the other modes: <kbd>t</kbd> or a click shows the next, <kbd>Shift</kbd> <kbd>t</kbd> the previous, <kbd>Shift</kbd> <kbd>1</kbd>…<kbd>9</kbd> that image. Every run's viewer flips together. |
 | **Difference** | <kbd>4</kbd> | Each image's difference with the anchor: the earlier one in the rows' order minus the later one, e.g. new − reference, as with two images. The anchor's tile shows the anchor. |
 
 Switching modes or references moves no tile, and neither do references that are still loading (*Loading v1.2…*) or
@@ -382,7 +455,8 @@ There are two kinds of values, and the line says which is which:
 
 8-bit images (`L`, `RGB`, `RGBA`) show one set of values, the image's: the screen shows them as they are, and a swatch
 shows the color. **Δ** is the difference of the image values when both images have the same size, else of the
-displayed ones. The measure (perceptual, ΔE...) is always on the displayed colors. **dec** at the end of the line
+displayed ones. A gray image (e.g. raw) compared with an RGB one is subtracted from each color channel, and the line says
+so: *1 vs 3 channels*. The measure (perceptual, ΔE...) is always on the displayed colors. **dec** at the end of the line
 switches the values to hexadecimal.
 
 **Click a pixel to pin it**: its values stay in the line while you move the mouse, e.g. to select and copy them, or to
@@ -392,8 +466,9 @@ again, or leave the viewer and come back: the viewer's toolbar, values and analy
 **Single**, where a click shows the other image, <kbd>Shift</kbd>+click pins.
 
 Zoom in until the pixels are large enough to hold their numbers (around 3000%) and the values are written **on the
-pixels**, in black or white so that you can read them. A badge under the images says which ones you're reading:
-*Values: image (I;16)* or *Values: displayed, 8-bit*. Pick them with the **123** button above the images (**Image
+pixels**, in black or white so that you can read them. They are the image's values: a quiet badge under the images
+gives their format when it isn't 8-bit, e.g. *I;16*, with a spinner while they load, and says *displayed values, 8-bit*
+when you read those instead. Pick them with the **123** button above the images (**Image
 values**, **Displayed values** or **Off**); <kbd>p</kbd> hides or shows them. Your browser remembers the choice.
 
 <Shot id="commit/pixel-values" />
@@ -414,7 +489,9 @@ values**, **Displayed values** or **Off**); <kbd>p</kbd> hides or shows them. Yo
 
 ## Histograms, profiles and statistics {/* #analysis */}
 The analysis button, in the toolbar above the images, left of the zoom (or <kbd>a</kbd>), opens a panel under the images with three views: **Histogram**,
-**Row / column** profiles and **Statistics**. Your browser remembers the view you picked last. The three views measure
+**Row / column** profiles and **Statistics**. The page scrolls to show it, and when you scroll it
+out of sight, a **Histogram below** button (or **Statistics below**) at the bottom of the images brings
+it back. Your browser remembers the view you picked last. The three views measure
 what the images show (the displayed values, from 0 to 255) in the view: zoom on a region to measure that region. Click
 **R**, **G**, **B** or **Y** (luminance) at the top right to show one channel alone, click it again to show them all
 (<kbd>Shift</kbd>+click shows or hides one channel).
@@ -422,7 +499,12 @@ what the images show (the displayed values, from 0 to 255) in the view: zoom on 
 ### Histograms {/* #histograms */}
 The histogram shows the red, green, blue and luminance (**Y**) histograms of what the images show, new in solid
 lines and the reference dashed. Zoom on a region to see its histograms. Hover them to read the share of the pixels at a
-value, in each channel. They count the displayed values, from 0 to 255.
+value in each channel, and how many (pixels of the screen: the displayed values are counted on what's drawn). They
+count the displayed values, from 0 to 255. In the histogram's corner:
+- **log y** puts the counts on a log scale: a few clipped or hot pixels show.
+- **fit each** scales each curve to its own highest bin, to compare their shapes when one channel or image has far more
+  pixels at a value, e.g. a blue sky. Their heights don't compare then.
+- The last button makes the histogram taller, without full screen; click it again to make it shorter.
 
 **Highlight a range of values** by dragging on the histogram: stripes mark the pixels in the range on the images, the
 rest is dimmed, and below the histogram you read the share of each image in the range. A pixel is highlighted when all
@@ -504,27 +586,40 @@ automatic** also goes back to the metadata.
 - **Statistics** adds the mean without the black level, the SNR from it, the share of values at or under the black
   level and at the white level, and the ratios R/G, B/G (the white balance) and Gr/Gb (the greens' imbalance).
 - **Row / column** plots each channel, averaged over a period of the CFA, with the black and white levels.
-- **Histogram** shows each channel's values, on a linear or log scale. Drag on it to highlight a range of values on the
-  images, like on the displayed values: the pixels of the channels shown within the range, one sensor pixel at a time,
-  e.g. click **R** to find the reds near the white level. Below the histogram, the share of each image in the range.
+- **Histogram** shows each channel's values, from 0 to the white level or the highest value, whichever is higher:
+  nothing is cut at 255. **log x** and **log y**, in its corner, put the values and the counts on a log scale: the dark
+  values of HDR and linear images spread out (integers keep one bin each for the small values), rare values show.
+  Log x isn't offered when values go below 0. **fit each** and the button to make it taller work like on the displayed
+  values. Hovering it reads the share of each channel's values in a bin, and how many. Drag on it to highlight a range of values on the images, like on the
+  displayed values: the pixels of the channels shown within the range, one sensor pixel at a time, e.g. click **R** to
+  find the reds near the white level. Below the histogram, the share of each image in the range.
 
 <details>
 <summary>What is read</summary>
 
-- Views of up to 2 million pixels are read whole. Larger ones are read in strips across them, evenly spaced, and the
-  views say how many rows and columns: zoom in to read every pixel. The range you highlight then shows on those strips
-  only.
+- The server measures every pixel of the view, however large, where the image is: your browser only receives the
+  results. A 100-megapixel view takes about a second. Zoomed out, the range you highlight is shown at about the
+  screen's resolution.
+- 16-bit color images (PNG, TIFF) keep their 16 bits, and TIFFs of floats in color are read too.
 - Without a black level, the statistics use 0. Set it with the **Sensor** button: your browser remembers it for the
   project.
-- Without metadata, the bit depth comes from the largest value: 10-bit values in a 16-bit file read as 10-bit.
+- Without metadata, the bit depth comes from the largest value seen in the views: 10-bit values in a 16-bit file read as
+  10-bit, until a larger value shows.
 
 </details>
 
 ## Adjust the display {/* #adjust-the-display */}
-The adjustments button changes how the images look: **Brightness**, **Contrast**, **Gamma**, **Sharpen**, one
-**Channel** (**R**, **G**, **B** or **Luma**) as gray levels, **False colors** (Turbo, Viridis or Inferno) and
-**Invert**. Raise the gamma to look into the shadows of a night shot at ISO 3200, show one channel to see its noise
-alone, or spread small gray-level changes over a false-color palette.
+The adjustments button changes how the images look: **Exposure** (a gain, in stops), **Brightness**, **Contrast**,
+**Gamma**, **Sharpen**, one **Channel** (**R**, **G**, **B** or **Luma**) as gray levels, **False colors** (Turbo,
+Viridis or Inferno) and **Invert**. Raise the exposure of a 10-bit image stored in 16 bits, raise the gamma to look into
+the shadows of a night shot at ISO 3200, show one channel to see its noise alone, or spread small gray-level changes
+over a false-color palette.
+
+Images with more than 8 bits (16-bit, float, raw) show as 8 bits: stretched by a gain, their steps would show as
+bands. Signed in, QA-Board's server applies the exposure, gamma, brightness, contrast and channel to the images' own
+values instead: the viewer shows its 8-bit version while you move the sliders, then the server's, all at once, when
+it arrives. Not for raw images that your site's own image server renders into colors (a server set for their
+extensions): QA-Board can't render them the same way, so the adjustments apply to what that server shows, in 8 bits.
 
 The adjustments apply to both images, and to the same visualization in the other runs' cards, so that they stay
 comparable. Only the display changes: the pixel values, the difference and the histograms are the images'. A dot on the
@@ -557,7 +652,9 @@ images when that makes them larger, and the analysis panel (<kbd>a</kbd>) under 
 
 <Shot id="commit/image-fullscreen" />
 
-The button at the top right of each card shows the whole card in full screen instead, with its file picker.
+Each viewer has its own full screen: images here, [videos](/docs/user-guide/video-viewer#full-screen) and
+[logged media](/docs/user-guide/other-viewers#logged-media) in theirs. Run cards have none: for a plot or a report, your browser's
+full screen (<kbd>F11</kbd>) gives the page the whole screen.
 
 ## Contact sheet {/* #contact-sheet */}
 To scan many runs at once, turn on **Images as a contact sheet** in the
@@ -598,7 +695,7 @@ opens the original files.
 ## Keyboard shortcuts {/* #keyboard-shortcuts */}
 The keys work anywhere on the page, also while you scroll. They go to the viewer in full screen, else the one under
 your mouse, else the one you used last if it's in view, else the first one in view. They're ignored while you type in a
-text box. The keyboard button in the viewer's toolbar lists them.
+text box. The keyboard button in the viewer's toolbar lists them (phones don't show it).
 
 | Key | What it does |
 |---|---|
@@ -607,7 +704,7 @@ text box. The keyboard button in the viewer's toolbar lists them.
 | <kbd>Shift</kbd> <kbd>t</kbd>, <kbd>Shift</kbd> <kbd>1</kbd>…<kbd>9</kbd> | With [several references](#several-references-at-once), in **Single**: the previous image, or that image. |
 | <kbd>+</kbd> <kbd>-</kbd> <kbd>0</kbd> | Zoom in, zoom out, fit the whole image. |
 | Wheel, pinch | Zoom. |
-| Drag | Pan. Drag the divider to wipe. |
+| Drag | Pan. Drag the divider to wipe. On touch screens, outside full screen: with two fingers. |
 | Click | Pin the pixel under the pointer: its values stay while you move the mouse away. In **Single**: <kbd>Shift</kbd>+click. |
 | <kbd>Esc</kbd> | Follow the pointer again, after pinning a pixel. |
 | Double-click | Zoom in. |

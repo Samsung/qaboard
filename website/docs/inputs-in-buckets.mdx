@@ -1,0 +1,175 @@
+---
+id: inputs-in-buckets
+title: Keep inputs in a bucket
+sidebar_label: Inputs in a bucket
+description: "Name your inputs s3://bucket/folder and connect the bucket to your project: qa downloads what each run needs, and QA-Board reads the inputs too, for thumbnails, the viewers and the list of tests. No credentials on the machines that run."
+---
+
+When the QA-Board server can't see the disk your inputs are on (a hosted QA-Board, runs in CI or on laptops),
+it only knows their names: thumbnails are the small previews runs send, and the viewers can't compare an output with
+its input. Keep the inputs in an S3 bucket instead, and connect it to the project: everyone reads the same files,
+the machines that run and QA-Board alike.
+
+- `qa batch` finds the inputs in the bucket, `qa run` downloads the one it runs on. Your code still gets a path.
+- QA-Board reads the files: thumbnails, the image and video viewers'
+  [comparison with the input](/docs/user-guide/image-viewer), the Inputs page, the tests listed when people
+  [start runs from the web app](/docs/user-guide/running-from-the-webapp).
+- The machines that run need **no credentials for the bucket**: QA-Board keeps them, and signs a short-lived link
+  for each file a run needs.
+
+It's the setup we recommend whenever QA-Board and your runs don't share a disk
+([which to choose](/docs/inputs#where-to-keep-inputs)).
+
+:::caution[Experimental]
+Inputs in buckets are new: names and limits may change. [What isn't there yet](#limits).
+:::
+
+:::info[What you need]
+- To be an **owner of the project** in QA-Board, on a server that lets projects connect buckets. Storages other
+  than Amazon S3 and Cloudflare R2 must be [listed by its administrators](/docs/backend-admin/uploads#buckets).
+- On each machine that runs: `QABOARD_URL` and a [token](/docs/storage/uploads#set-it-up) that reads the project,
+  as for sending results, and network access to the bucket's address. `qa` asks QA-Board before each run, also for
+  inputs it already downloaded.
+- It works whether your runs' files go to a shared storage or over HTTP.
+:::
+
+## Set it up {/* #setup */}
+1. **Put the inputs in a bucket**, under a folder: `s3://team-datasets/camera/`. Amazon S3, Cloudflare R2, MinIO
+   and other storages that speak S3's API work.
+2. **Connect the bucket**: in the project, **Admin → Storage → Connect a bucket**, tick **Inputs** (it unticks
+   the rest: a bucket of inputs is only read, never where runs' files go), name the bucket and the folder, and give
+   credentials that only read. The form shows the policy to give them (read the
+   folder's files, list them) and tests it by listing the folder and reading the start of a file: nothing is
+   written. The other steps are those of [your own bucket](/docs/storage/buckets#connect).
+3. **Name the inputs by their URL** in *qaboard.yaml*:
+
+   ```yaml title="qaboard.yaml" {2}
+   inputs:
+     database: s3://team-datasets/camera
+     globs:
+       - '*.png'
+   ```
+
+4. **Run.** Inputs are paths in that folder, as before:
+
+   ```bash
+   qa run --input night/0001.png
+   qa batch nightly
+   ```
+
+   ```text
+   Fetched s3://team-datasets/camera/night/0001.png: 2 files, 48.1 of 48.1 MB downloaded to ~/.cache/qaboard/inputs/team-datasets/camera
+   ```
+
+`qa doctor` checks that a bucket connected to QA-Board reaches the database, and says where this machine downloads.
+With a [mount](#mounts) it only checks the folder.
+
+Batches name inputs as before ([batches](/docs/batches-running-on-multiple-inputs)): files, folders and
+wildcards are matched on what the bucket lists. A batch can read another folder or bucket with its own `database`,
+and `qa --database s3://other-bucket/folder batch ...` does it for one command.
+
+## What a run downloads, and where {/* #cache */}
+`qa run` downloads its input before your code starts: the file, with the files next to it that share its name
+(`0001.png` comes with `0001.metadata.yaml`), or all of a folder when the input is a folder. Your code reads
+`context.input_path` as always.
+
+[Files that come with inputs](/docs/backend-admin/thumbnails#sidecars) by your site's rules
+(`QABOARD_INPUT_SIDECARS`, e.g. `{stem}/{stem}.cde` or `calib/*.json`) are downloaded too, when they're in the
+database. Nothing else is: code that also reads a file no rule names doesn't find it. Add a rule, make the input the
+folder that holds what a run reads ([`use_parent_folder`](/docs/inputs#identifying-inputs)), or
+[mount the bucket](#mounts).
+
+Files go to a folder that mirrors the bucket, and are downloaded once: a file that is there with the size and
+modification time of the bucket's is used as it is. Runs started from code download their input too:
+`qaboard.start_run(input="night/0001.png", database="s3://team-datasets/camera")`
+([logging from code](/docs/log-from-code)).
+
+| Where | How |
+|---|---|
+| `~/.cache/qaboard/inputs` | the default |
+| A folder you choose | `inputs.cache: /scratch/qaboard-inputs` in *qaboard.yaml*, or `QABOARD_INPUTS_CACHE` in the environment (it wins) |
+
+**On a cluster, put it on a disk the machines share.** Inputs are then downloaded for all of them, not once per
+machine. Runs that start together on one input download it once: the others wait for it (where the disk supports
+file locks, as local disks and NFSv4 do):
+
+```yaml title="qaboard.yaml" {3}
+inputs:
+  database: s3://team-datasets/camera
+  cache: /shared/scratch/qaboard-inputs
+```
+
+*qaboard.yaml* is every machine's: when laptops don't have that disk, set `QABOARD_INPUTS_CACHE` on the cluster's
+machines instead. `qa` never deletes from this folder: clean it like any scratch space, deleting only costs
+downloads.
+
+**In CI and on Kubernetes**, machines start empty and download their inputs each time. Keep the folder between
+jobs: your CI's cache step on `~/.cache/qaboard/inputs`, or `QABOARD_INPUTS_CACHE` on a volume that stays.
+
+## Use files the machine already has {/* #mounts */}
+When the machines that run already have the bucket's files (the bucket is mounted with
+[Mountpoint for Amazon S3](https://github.com/awslabs/mountpoint-s3) or rclone, synced by a job, or the bucket is a
+copy of a disk they mount), tell `qa` where, and it downloads nothing. On those machines, in their environment
+(several are separated by commas):
+
+```bash
+export QABOARD_INPUTS_MOUNTS="s3://team-datasets/camera=/mnt/datasets/camera"
+```
+
+or for everyone, in *qaboard.yaml*. Machines that don't have the folder download as usual:
+
+```yaml title="qaboard.yaml" {3-4}
+inputs:
+  database: s3://team-datasets/camera
+  mounts:
+    s3://team-datasets/camera: /mnt/datasets/camera
+```
+
+`qa` then lists and reads the inputs in that folder, and never asks the server for them. Runs still record the
+input as `s3://team-datasets/camera/...`: QA-Board shows the same input whichever machine ran, and reads it from the
+bucket. Windows machines give `{linux: ..., windows: ...}` paths, like other locations.
+
+Download or mount? Download is the default and needs nothing on the machines. Mount when inputs are huge or runs
+read a small part of them, or when the files are there anyway.
+
+## Several buckets {/* #several */}
+Connect as many buckets of inputs as the project reads: one per dataset, per team, per region. Each has its own
+credentials, and QA-Board reads an input through the bucket connected for the longest folder that holds it.
+A bucket connected for a group serves all its projects; administrators can connect one for every project.
+
+A bucket's name must mean the same storage for the whole server: `s3://team-datasets` can't be an Amazon S3 bucket
+for one project and a MinIO bucket for another.
+
+## Who reads the inputs {/* #access */}
+- **Who reads the project reads the inputs of the folder you connect**, in the web app and through `qa`: connect
+  the folder the project needs, not the whole bucket. In public projects, that is everyone.
+- Credentials stay on the server, encrypted. `qa` gets links signed for one file each, valid for an hour.
+- QA-Board never writes to a bucket of inputs, and the policy the form gives can't.
+- When two projects connect the same files with different credentials, each reads with its own.
+
+## When things go wrong {/* #troubleshooting */}
+- **"No bucket of inputs connected for ... reaches s3://..."**: the bucket isn't connected for this project, or for
+  another folder. An owner connects it in **Admin → Storage**, for **Inputs**.
+- **The web app says "QA-Board can't read it: its bucket isn't connected"** where it would offer the input: same
+  cause. Runs made on a machine that has the files (a mount) still work; the viewers show the preview runs sent,
+  and say it isn't the file.
+- **"bucket not reached"** on an input: the bucket refused QA-Board or didn't answer. Test the connection in
+  **Admin → Storage**: each step says what to fix.
+- **A file changed in the bucket and runs read the old one**: `qa` downloads a file again when its size or
+  modification time in the bucket changes (with QA-Board servers older than December 2026, only its size). Delete
+  it from the cache to be sure, and give new data new names: results stay comparable.
+- **"has more files than QA-Board signs URLs for at once"**: a folder input with more than 5,000 files.
+  [Mount the bucket](#mounts) on the machines that run.
+- **The connection test asks for a file**: it reads one to check the credentials. Put an input in the folder first.
+
+## What isn't there yet {/* #limits */}
+- **S3's API only**: no Google Cloud Storage or Azure Blob URLs (their S3-compatible endpoints work).
+- `qa batch` lists at most 100,000 files per database at once: name a folder in the batch's inputs for more.
+- A batch with `only` or `exclude` and a custom `metadata()` downloads every input it lists, where `qa batch` runs,
+  since `metadata()` may read them: put the cache on a disk the runs share. Your own `iter_inputs` sees inputs that
+  aren't downloaded yet ([not stable](/docs/metadata-integration-external-databases#integrating-with-external-input-databases)).
+  With a [mount](#mounts) both work as before.
+- The server makes thumbnails and pixel readouts from a copy of the file, up to 1 GB a file: bigger inputs have no
+  thumbnail. The viewers stream them from the bucket.
+- Regions from an annotation app aren't shown on inputs in buckets.
+- Batches started from the web app on a [team's machine](/docs/backend-admin/agents) don't list their inputs in the form yet.

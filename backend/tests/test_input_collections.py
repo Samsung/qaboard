@@ -135,6 +135,12 @@ class TestSearchesAndPages:
     # ranges of numbers, a bound can be left out
     assert clean_metadata_filters('{"iso": {"min": 200, "max": 800}, "lux": {"max": 0.5}, "weather": "rain"}') == {
       'iso': {'min': 200, 'max': 800}, 'lux': {'min': None, 'max': 0.5}, 'weather': ['rain']}
+    # values to leave out
+    assert clean_metadata_filters('{"scene": {"not": ["tunnel", 3]}, "hdr": {"not": true}, "x": {"not": []}}') == {
+      'scene': {'not': ['tunnel', '3']}, 'hdr': {'not': ['true']}}
+    for wrong in ('{"scene": {"not": ["a"], "min": 1}}', json.dumps({"scene": {"not": [str(i) for i in range(1000)]}})):
+      with pytest.raises(CollectionError):
+        clean_metadata_filters(wrong)
     for wrong in ('rain', '[1]', '{"": ["a"]}', json.dumps({f"k{i}": "v" for i in range(11)}),
                   '{"iso": {}}', '{"iso": {"min": "1"}}', '{"iso": {"min": true}}', '{"iso": {"from": 1}}',
                   '{"iso": {"min": 2, "max": 1}}', '{"iso": {"min": NaN}}', '{"": {"min": 1}}'):
@@ -151,8 +157,12 @@ class TestSearchesAndPages:
 
   def test_sort_and_flags(self):
     assert clean_sort(None) == 'last_run' and clean_sort('path') == 'path'
-    with pytest.raises(CollectionError):
-      clean_sort('id; DROP TABLE')
+    assert [clean_sort(s) for s in ('first_run', 'runs', 'path_desc', 'name')] == ['first_run', 'runs', 'path_desc', 'name']
+    # by a metadata key, whatever its name: it's a parameter of the query
+    assert clean_sort('meta:iso') == 'meta:iso' and clean_sort("meta_desc:a:b' --") == "meta_desc:a:b' --"
+    for wrong in ('id; DROP TABLE', 'meta:', 'meta', 'meta:' + 'k' * 201, 'other:iso', ['path']):
+      with pytest.raises(CollectionError):
+        clean_sort(wrong)
     assert flag(None, True) and not flag('0', True) and flag('1', False) and flag('true', False) and not flag('no', True)
 
   def test_thumbnail_sizes(self):
@@ -178,10 +188,10 @@ class TestAnswers:
   def test_input(self):
     row = {'id': 7, 'database': '/data', 'path': 'night/street a.png', 'data': None, 'runs': 3, 'first_run_at': DATE, 'last_run_at': DATE}
     assert serialize_input(row, 'group/repo') == {
-      'id': 7, 'database': '/data', 'path': 'night/street a.png', 'name': 'street a.png', 'folder': 'night', 'data': {},
+      'id': 7, 'public_id': None, 'database': '/data', 'path': 'night/street a.png', 'name': 'street a.png', 'folder': 'night', 'data': {},
       'full_path': '/data/night/street a.png',
       'runs': 3, 'first_run_at': "2026-11-20T10:30:00Z", 'last_run_at': "2026-11-20T10:30:00Z",
-      'thumbnail_url': "/api/v1/inputs/7/thumbnail?project=group%2Frepo", 'url': "/s/data/night/street%20a.png",
+      'file_missing_since': None, 'thumbnail_url': "/api/v1/inputs/7/thumbnail?project=group%2Frepo", 'url': "/s/data/night/street%20a.png",
     }
     flat = serialize_input({'id': 1, 'database': 'rel', 'path': 'a.png', 'data': {'metadata': {'x': 1}}, 'position': 0}, 'a')
     assert (flat['name'], flat['folder'], flat['runs'], flat['url'], flat['position'], flat['data']) == ('a.png', '', 0, None, 0, {'metadata': {'x': 1}})
@@ -200,9 +210,9 @@ class TestAnswers:
   def test_collection(self):
     data = serialize_collection(self.collection(), 'a', favorite=True, pins=[{'id': None, 'name': None}], user_group_ids=[], can_edit=True)
     assert data == {
-      'id': 3, 'project': 'a', 'name': 'night/hard', 'description': '',
-      'created_by': {'id': 1, 'user_name': 'alice', 'full_name': 'Alice A'},
-      'updated_by': {'id': 2, 'user_name': 'bob', 'full_name': 'Bob B'},
+      'id': 3, 'public_id': None, 'project': 'a', 'name': 'night/hard', 'description': '',
+      'created_by': {'id': 1, 'public_id': None, 'user_name': 'alice', 'full_name': 'Alice A'},
+      'updated_by': {'id': 2, 'public_id': None, 'user_name': 'bob', 'full_name': 'Bob B'},
       'created_at': "2026-11-20T10:30:00Z", 'updated_at': "2026-11-20T10:30:00Z", 'archived': False, 'archived_at': None,
       'latest_version': 2, 'size': 10, 'favorite': True, 'pinned_for': [{'id': None, 'name': None}], 'pinned': True,
       'can_edit': True, 'shared': True, 'mine': False, 'can_pin_everyone': False, 'ref': 'night/hard', 'inherited': False,

@@ -18,6 +18,15 @@ class TestConventions(unittest.TestCase):
     self.assertEqual(location_from_spec("/mnt/{subproject.parts[0]}", {"subproject": Path("x/y")}), Path("/mnt/x"))
     self.assertEqual(location_from_spec("/mnt/{subproject_parts[0]}", {"subproject_parts": ["x","y"]}), Path("/mnt/x"))
     self.assertEqual(location_from_spec("/mnt/{subproject.name}", {"subproject": Path("x/y")}), Path("/mnt/y"))
+    # no private attributes: they reach any module's globals, e.g. os.environ
+    with self.assertRaises(ValueError):
+      location_from_spec("/mnt/{subproject.__class__.__init__.__globals__[os].environ}", {"subproject": Path("x/y")})
+    # the server reads qaboard.yaml with only the variables its admins allow (backend/backend/config.py)
+    with mock.patch.dict(os.environ, {'XXXXX': 'user', 'ROOT': '/data'}), mock.patch('qaboard.conventions.EXPAND_ENVIRONMENT_VARIABLES', frozenset({'ROOT'})):
+      self.assertEqual(location_from_spec("$ROOT/${ROOT}/$XXXXX"), Path("/data/data/$XXXXX"))
+    # the server reads qaboard.yaml without its own environment (backend/backend/config.py)
+    with mock.patch.dict(os.environ, {'XXXXX': 'user'}), mock.patch('qaboard.conventions.EXPAND_ENVIRONMENT_VARIABLES', False):
+      self.assertEqual(location_from_spec("/mnt/$XXXXX/{subproject.name}", {"subproject": Path("x/y")}), Path("/mnt/$XXXXX/y"))
     # https://docs.python.org/3/library/string.html#formatspec
     # https://www.python.org/dev/peps/pep-3101
     # self.assertEqual(location_from_spec("/mnt/{subproject_parts[-1]}", {"subproject_parts": ["x","y"]}), Path("/mnt/y"))

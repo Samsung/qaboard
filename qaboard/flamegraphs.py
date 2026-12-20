@@ -268,7 +268,8 @@ def _signed(value: int) -> int:
 def _ints(wire: int, value: int | bytes) -> list[int]:
   """A repeated integer field: packed (length-delimited) or not"""
   if wire != 2:
-    return [value]  # type: ignore
+    assert isinstance(value, int)
+    return [value]
   assert isinstance(value, bytes)
   out, i = [], 0
   while i < len(value):
@@ -301,7 +302,7 @@ def read_pprof(data: bytes, sample_type: None | int | str = None) -> Profile:
     elif number == 1:
       assert isinstance(value, bytes)
       fields = {n: v for n, _, v in _fields(value)}
-      sample_types.append((int(fields.get(1, 0)), int(fields.get(2, 0))))  # type: ignore
+      sample_types.append((int(fields.get(1, 0)), int(fields.get(2, 0))))
     elif number == 2:
       assert isinstance(value, bytes)
       location_ids: list[int] = []
@@ -318,26 +319,26 @@ def read_pprof(data: bytes, sample_type: None | int | str = None) -> Profile:
       function_ids: list[int] = []
       for n, _, v in _fields(value):
         if n == 1:
-          location_id = int(v)  # type: ignore
+          location_id = int(v)
         elif n == 2:
-          mapping_id = int(v)  # type: ignore
+          mapping_id = int(v)
         elif n == 3:
-          address = int(v)  # type: ignore
+          address = int(v)
         elif n == 4:
           assert isinstance(v, bytes)
           line = {ln: lv for ln, _, lv in _fields(v)}
-          function_ids.append(int(line.get(1, 0)))  # type: ignore
+          function_ids.append(int(line.get(1, 0)))
       locations[location_id] = (mapping_id, address, function_ids)
     elif number == 5:
       assert isinstance(value, bytes)
       fields = {n: v for n, _, v in _fields(value)}
-      functions[int(fields.get(1, 0))] = int(fields.get(2, 0))  # type: ignore
+      functions[int(fields.get(1, 0))] = int(fields.get(2, 0))
     elif number == 3:
       assert isinstance(value, bytes)
       fields = {n: v for n, _, v in _fields(value)}
-      mappings[int(fields.get(1, 0))] = int(fields.get(5, 0))  # type: ignore
+      mappings[int(fields.get(1, 0))] = int(fields.get(5, 0))
     elif number == 14:
-      default_sample_type = int(value)  # type: ignore
+      default_sample_type = int(value)
 
   def string(index: int) -> str:
     return strings[index] if 0 <= index < len(strings) else ''

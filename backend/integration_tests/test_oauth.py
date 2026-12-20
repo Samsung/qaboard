@@ -39,11 +39,13 @@ def app_client(logged_in):
 
 
 def authorization(app_client, **params):
+  """The parameters of an authorization request, without those set to None"""
   verifier, challenge = pkce()
-  return verifier, {
+  params = {
     "client_id": app_client["client_id"], "redirect_uri": REDIRECT_URI, "response_type": "code", "scope": "read",
     "code_challenge": challenge, "code_challenge_method": "S256", "state": "xyz", "resource": RESOURCE, **params,
   }
+  return verifier, {k: v for k, v in params.items() if v is not None}
 
 
 def allow(browser, app_client, approve=True, **params):
@@ -63,10 +65,11 @@ def allow(browser, app_client, approve=True, **params):
 
 
 def exchange(client, app_client, code, verifier, **form):
-  return client.post('/api/v1/oauth/token', data={
+  form = {
     "grant_type": "authorization_code", "code": code, "redirect_uri": REDIRECT_URI, "code_verifier": verifier,
     "client_id": app_client["client_id"], "client_secret": app_client["client_secret"], "resource": RESOURCE, **form,
-  })
+  }
+  return client.post('/api/v1/oauth/token', data={k: v for k, v in form.items() if v is not None})
 
 
 def basic(app_client) -> dict:
@@ -74,10 +77,9 @@ def basic(app_client) -> dict:
   return {"Authorization": f"Basic {base64.b64encode(credentials).decode()}"}
 
 
-def refresh(client, app_client, refresh_token):
-  return client.post('/api/v1/oauth/token', headers=basic(app_client), data={
-    "grant_type": "refresh_token", "refresh_token": refresh_token, "resource": RESOURCE,
-  })
+def refresh(client, app_client, refresh_token, resource=RESOURCE):
+  form = {"grant_type": "refresh_token", "refresh_token": refresh_token, "resource": resource}
+  return client.post('/api/v1/oauth/token', headers=basic(app_client), data={k: v for k, v in form.items() if v is not None})
 
 
 def tokens_of(client, app_client, browser):
@@ -123,9 +125,9 @@ def test_the_whole_flow(app_client, logged_in, make_client):
   assert me["user_name"] == "alice" and me["token"]["kind"] == "oauth" and me["token"]["scopes"] == ["read"]
   assert me["token"]["name"] == "Open WebUI"
   assert app.get('/api/v1/projects', headers=bearer(tokens["access_token"])).status_code == 200
-  # read-only
-  response = app.post('/api/v1/user/preferences', json={}, headers=bearer(tokens["access_token"]))
-  assert response.status_code == 403 and response.get_json()["reason"] == "missing_scope"
+  # for the MCP server: what it doesn't call is refused
+  response = app.get('/api/v1/user/apps', headers=bearer(tokens["access_token"]))
+  assert response.status_code == 403 and response.get_json()["reason"] == "mcp_token"
   # it can't create tokens
   assert app.post('/api/v1/user/tokens', json={"name": "x", "scopes": ["read"]}, headers=bearer(tokens["access_token"])).status_code == 403
 
@@ -225,7 +227,7 @@ def test_unknown_apps_and_redirect_uris_get_an_error_page(app_client, client):
 ])
 def test_other_errors_go_back_to_the_app(app_client, client, params, error):
   _, request = authorization(app_client, **params)
-  response = client.get(f'/api/v1/oauth/authorize?{urlencode({k: v for k, v in request.items() if v is not None})}')
+  response = client.get(f'/api/v1/oauth/authorize?{urlencode(request)}')
   assert response.status_code == 302 and response.headers["Location"].startswith(REDIRECT_URI)
   assert query(response.headers["Location"])["error"] == error and query(response.headers["Location"])["state"] == "xyz"
 
@@ -281,6 +283,36 @@ def test_a_refresh_token_used_twice_revokes_the_grant(app_client, logged_in, mak
   # who stole it, or the app, lost everything
   assert app.get('/api/v1/user/me/', headers=bearer(refreshed["access_token"])).status_code == 401
   assert refresh(app, app_client, refreshed["refresh_token"]).get_json()["error"] == "invalid_grant"
+
+
+@pytest.mark.parametrize("resource", [None, "http://localhost/mcp"])
+def test_tokens_for_the_mcp_server_only_call_what_it_calls(app_client, logged_in, make_client, resource):
+  """Apps that ask for the MCP server, or say nothing (MCP clients before RFC 8707): actor.MCP_TOKEN_ENDPOINTS"""
+  app = make_client()
+  verifier, back = allow(logged_in('alice'), app_client, resource=resource)
+  tokens = exchange(app, app_client, query(back)["code"], verifier, resource=resource).get_json()
+  for path in ('/api/v1/user/me/', '/api/v1/projects', '/api/v1/commits?project=nope'):
+    assert app.get(path, headers=bearer(tokens["access_token"])).status_code in (200, 404), path
+  # nginx asks whether it reads the runs' files the MCP server fetches
+  response = app.get('/api/v1/files/authorize?path=/nope/file.txt', headers=bearer(tokens["access_token"]))
+  assert (response.get_json(silent=True) or {}).get("reason") != "mcp_token"
+  for path in ('/api/v1/user/apps', '/api/v1/user/tokens', '/api/v1/user/audit'):
+    response = app.get(path, headers=bearer(tokens["access_token"]))
+    assert response.status_code == 403 and response.get_json()["reason"] == "mcp_token", path
+  # refreshed tokens too
+  refreshed = refresh(app, app_client, tokens["refresh_token"], resource=resource)
+  assert app.get('/api/v1/user/apps', headers=bearer(refreshed.get_json()["access_token"])).get_json()["reason"] == "mcp_token"
+
+
+@pytest.mark.parametrize("resource", ["http://localhost", "http://localhost/api/v1"])
+def test_tokens_for_the_api_read_the_api(app_client, logged_in, make_client, resource):
+  app = make_client()
+  verifier, back = allow(logged_in('alice'), app_client, resource=resource)
+  tokens = exchange(app, app_client, query(back)["code"], verifier, resource=resource).get_json()
+  assert app.get('/api/v1/user/apps', headers=bearer(tokens["access_token"])).status_code == 200
+  # read-only all the same
+  response = app.post('/api/v1/user/preferences', json={}, headers=bearer(tokens["access_token"]))
+  assert response.status_code == 403 and response.get_json()["reason"] == "missing_scope"
 
 
 def test_unused_grants_expire(app_client, logged_in, make_client):

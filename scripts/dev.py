@@ -55,7 +55,7 @@ FILESERVER = REPO / 'docs-media' / 'demo' / 'local-stack' / 'fileserver.py'
 
 DB_USER, DB_PASSWORD, DB_NAME = 'qaboard', 'password', 'qaboard'
 ADMIN_USER, ADMIN_PASSWORD = 'admin', 'qaboard-dev'
-DOCKER_IMAGE = 'postgres:12-alpine'   # like docker-compose.yml
+DOCKER_IMAGE = 'postgres:19-alpine'   # docker-compose.yml's default
 MARKER_PREFIX = 'qaboard-dev '
 SERVICES = ('redis', 'backend', 'proxy', 'jobs-worker', 'webapp', 'mcp')
 # Variables that point `qa` or the backend somewhere else, or say they run in a CI: never inherited
@@ -441,6 +441,8 @@ def docker_postgres_up(state: dict):
   if inspect.returncode != 0:
     result = subprocess.run(['docker', 'run', '-d', '--name', name, '-e', f'POSTGRES_USER={DB_USER}',
                              '-e', f'POSTGRES_PASSWORD={DB_PASSWORD}', '-e', 'POSTGRES_DB=postgres',
+                             # where the volume is: images 18+ keep their data elsewhere by default
+                             '-e', 'PGDATA=/var/lib/postgresql/data',
                              '-p', f"127.0.0.1:{pg['port']}:5432", '-v', f'{name}:/var/lib/postgresql/data', DOCKER_IMAGE],
                             capture_output=True, text=True)
     if result.returncode != 0:
@@ -561,6 +563,16 @@ def backend_env(state: dict) -> Dict[str, str]:
     'QABOARD_METRICS': '1',
     'QABOARD_METRICS_DIR': str(STATE_DIR / 'metrics'),
   }
+  # buckets projects bring (backend/buckets.py): which S3-compatible endpoints they may use, e.g. a local one to try
+  # the feature: `QABOARD_BUCKET_ENDPOINTS=http://127.0.0.1:5999 uv run scripts/dev.py up` (.claude/skills/dev-server)
+  # and the image server's secret, to try Cantaloupe on them (services/cantaloupe/delegates.rb)
+  # where the server starts batches (backend/server_runner.py): unset, it starts none: `QABOARD_TUNING_RUNNER=local`
+  # the Inputs page's smart search (backend/embeddings.py): `QABOARD_EMBEDDINGS_URL=http://127.0.0.1:8765` with
+  # `QABOARD_CLIP_MODEL=toy/colors QABOARD_EMBEDDINGS_PORT=8765 uv run services/embeddings/server.py` (no weights to download)
+  for name in ('QABOARD_BUCKET_ENDPOINTS', 'QABOARD_PROJECT_BUCKETS', 'QABOARD_INLINE_MAX', 'QABOARD_IMAGE_SERVER_SECRET', 'QABOARD_TUNING_RUNNER',
+               'QABOARD_EMBEDDINGS_URL'):
+    if os.environ.get(name):
+      env[name] = os.environ[name]
   if state.get('redis_port'):
     env.update({'REDIS_HOST': '127.0.0.1', 'REDIS_PORT': str(state['redis_port'])})
   else:

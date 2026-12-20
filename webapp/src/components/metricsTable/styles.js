@@ -34,6 +34,41 @@ export const Toolbar = styled.div`
   }
 `;
 
+// What the cells' colors mean (legend.jsx): one muted line, over the table
+export const Legend = styled.p`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 16px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--qa-text-muted);
+  .item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .swatches {
+    display: inline-flex;
+  }
+  .swatch {
+    width: 10px;
+    height: 10px;
+  }
+  .swatch:first-child {
+    border-radius: 2px 0 0 2px;
+  }
+  .swatch:last-child {
+    border-radius: 0 2px 2px 0;
+  }
+  strong {
+    color: var(--qa-text);
+  }
+  .better { color: var(--qa-text-success); }
+  .worse { color: var(--qa-text-danger); }
+`;
+
 const row_line = 'color-mix(in srgb, var(--qa-border) 50%, transparent)';
 const edge_shadow = '6px 0 6px -4px rgba(0, 0, 0, 0.2)';
 
@@ -239,7 +274,7 @@ export const Table = styled(HTMLTable)`
     display: inline-block;
   }
 
-  /* several results per metric (the Metrics Table with 2 references or more): a column per result, in its color.
+  /* several results per metric (the Metrics table with 2 references or more): a column per result, in its color.
      The base's column is tinted, the other cells say their change under their value, the best value is bold. */
   && .side-header {
     font-weight: 600;

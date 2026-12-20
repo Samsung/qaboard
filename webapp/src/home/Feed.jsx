@@ -6,7 +6,7 @@ import { Button, Classes, Collapse, Icon, Intent, Spinner, Tag, Tooltip } from "
 import { Link } from "../router";
 import { batch_name, batch_url, BatchStatus, DefaultMetric } from "../BatchList";
 import { usePrefsStore } from "../stores/prefs";
-import { useSiteConfig, useUser } from "../hooks";
+import { useUser } from "../hooks";
 import { metrics_fill_defaults } from "../utils";
 import { runningQuery, failedQuery, recentQuery, othersQuery, recent_size, attention_days } from "./api";
 import { is_running, needs_attention } from "./logic";
@@ -130,31 +130,6 @@ export const FromYourProjects = ({ projects }) => {
         </Rows>}
       </div>
     </Collapse>
-  </Section>;
-};
-
-
-// New users: how their batches get here
-export const GetStarted = () => {
-  const { docs_root } = useSiteConfig();
-  const steps = [
-    { icon: 'key', title: 'Sign your runs', body: <>Run <code className={Classes.CODE}>qa auth login</code> in your terminal: the runs you send then show here, as yours. <a href={`${docs_root}docs/installation#signing-in`}>How to sign in</a></> },
-    { icon: 'play', title: 'Run your first batch', body: <>Run <code className={Classes.CODE}>qa batch</code> in your project, or <strong>Run Tests / Tuning</strong> from a commit's page. <a href={`${docs_root}docs/user-guide/running-from-the-webapp`}>Run from the web app</a> · <a href={`${docs_root}docs/batches-running-on-multiple-inputs`}>Write a batch</a></> },
-    { icon: 'projects', title: 'Explore the projects', body: <>See what your teammates run, and pin your projects with their star. <Link to="/projects">Explore all projects</Link></> },
-  ];
-  return <Section id="get-started" title="Get started" icon="flag">
-    <p className={Classes.TEXT_MUTED} style={{ margin: '4px 0 8px' }}>Your batches will show here: what runs now, what failed, what ended.</p>
-    <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-      {steps.map(({ icon, title, body }, i) => <li key={title} style={{ display: 'flex', gap: 12, padding: '10px 0', borderTop: i ? '1px solid var(--qa-border)' : undefined }}>
-        <span style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: '50%', background: 'var(--qa-hover)', color: 'var(--qa-link)' }}>
-          <Icon icon={icon}/>
-        </span>
-        <div style={{ minWidth: 0 }}>
-          <strong>{i + 1}. {title}</strong>
-          <p style={{ margin: '2px 0 0' }}>{body}</p>
-        </div>
-      </li>)}
-    </ol>
   </Section>;
 };
 

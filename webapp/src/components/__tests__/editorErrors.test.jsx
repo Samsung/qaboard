@@ -48,10 +48,10 @@ it('a section that crashes leaves the rest of the page', () => {
   const Broken = () => { throw new Error('section boom'); };
   renderWithProviders(<>
     <SectionErrorBoundary><Broken/></SectionErrorBoundary>
-    <p>Metrics Table</p>
+    <p>Metrics table</p>
   </>);
   expect(screen.getByText('This part of the page crashed')).toBeInTheDocument();
-  expect(screen.getByText('Metrics Table')).toBeInTheDocument();
+  expect(screen.getByText('Metrics table')).toBeInTheDocument();
   expect(analytics.captureException).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ tags: { error_boundary: 'section' } }));
 });
 

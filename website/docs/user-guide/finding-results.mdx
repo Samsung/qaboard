@@ -13,34 +13,46 @@ you land on **your batches**: what you ran in the project, from the web app or y
 [Yours or everyone's](#yours-or-everyones)). Click **Everyone** for the **commit list**, the latest commits with
 results on all branches, newest first. From there, find a commit in one of three ways:
 
-- **Scroll the list.** Commits are grouped by day. On the right of each row, the **N runs** button (e.g. **5 runs**)
-  opens the commit page.
+- **Scroll the list.** Commits are grouped by day. Click a commit's message, or the **N runs** button on the right of
+  its row (e.g. **5 runs**), to open the commit page.
 - **Search for it.** Type a word of its message, a committer's name or the start of its hash in the search box at the
-  top right (*Search commits, or go to a branch or commit…*). It searches all the project's commits, not only the
+  top right (*Search commits, or go to a branch, committer or commit…*). It searches all the project's commits, not only the
   latest. See [Search commits](#searching-commits).
 - **Open its branch.** Click the branch name in any row, or the reference branch at the top of the sidebar, to see
   only that branch's commits.
 
 <Shot
   id="commits/feed"
-  caption="Each row says how its CI batch went: the median p99 and its average over the runs, and 1 failed in red on the batcher change that crashed a run."
+  caption="Each row says how its batch went: the median p99 and its average over the runs, and 1 failed in red on the batcher change that crashed a run."
 />
 
 :::tip
-The list shows the last 3 days. If your commit isn't there, search for it, or pick earlier dates at the top left.
+The list shows the last 3 days. If your commit isn't there, search for it, or pick earlier dates at the top left
+(**From** … **to** …).
 :::
 
 ## Yours or everyone's {/* #yours-or-everyones */}
 Signed in, a project's page starts with your work: **Yours** lists the batches you started, the latest first, with their
-progress while they run. On top, **Latest on** the project's reference branch (e.g. **Latest on main**) shows where
+progress while they run. Each row leads with its commit's message, which opens the batch, then the batch's name when it
+isn't the CI's `default` (e.g. *tune-strength*), where it was run from (**CI**, **web app**, **local**), and the
+commit's hash, branch, date and author. On top, **Latest on** the project's reference branch (e.g. **Latest on main**) shows where
 the reference is, whoever committed it.
 
-- **See everyone's**: click **Everyone**, or the *N commits by everyone* count. The page remembers your choice for the
-  project, and the link you copy says which you see.
-- **Leave out the CI**: turn on **Hide the CI** to see what people ran from the web app or their terminal. With
-  **Everyone**, that's how you look at your teammates' experiments.
-- **Batches or commits**: **Batches** lists runs as you started them, **Commits** groups them by commit, as before.
+- **See everyone's**: click **Everyone**. In **Commits**, the count on the left says how many commits that is in the
+  dates picked. The page remembers your choice for the project, and the link you copy says which you see.
+- **The CI's batches**: **Hide the CI** is on by default, to show what people ran from the web app or their terminal;
+  with **Everyone**, that's your teammates' experiments. Turn it off to see the CI's results too: the page remembers it
+  for the project. Projects where nobody ran anything outside the CI show the CI's. Branch pages always start with them.
+- **Batches or commits**: **Batches** lists runs as you started them, **Commits** groups them by commit, by day. The
+  page starts with **Batches** if you ran something in the project, else with **Commits**, and then remembers which
+  you picked; picking whose, or hiding the CI, never switches it. Both lists are
+  **Comfortable** or **Compact** (one line each).
+- **Deleted batches**: **Batches** still lists the batches that were deleted, marked **Deleted**, with who deleted
+  them and **Run tests** to run them again on their commit. Their commits stay in **Yours** and with the CI hidden.
 - **Compare two batches**: tick them in **Batches**, then **Compare**. The first is compared with the second, the reference.
+
+Searching looks at all the project's commits, whatever you picked: yours or not, with the CI's, and those whose
+batches were deleted.
 
 <Shot
   id="commits/yours"
@@ -50,11 +62,11 @@ the reference is, whoever committed it.
 <details>
 <summary>What counts as yours</summary>
 
-- The batches you started: from the web app (**Run Tests / Tuning**, redoing runs), or with `qa` from your terminal.
+- The batches you started: from the web app (**Run tests / tuning**, redoing runs), or with `qa` from your terminal.
   Runs sent without a token count too, by the user name `qa` gives (`$USER` or `QA_USER`).
 - The commits you wrote: their author's email is your account's. If your git config uses another email, add it in
   **Settings → Profile** (*Your other git emails*).
-- The commits where you ran a batch.
+- The commits where you ran a batch, also if it was deleted since.
 
 If you have nothing in a project yet, its page shows everyone's.
 </details>
@@ -62,12 +74,18 @@ If you have nothing in a project yet, its page shows everyone's.
 ## Start from your home page {/* #home */}
 Signed in, the home page is about you. Signed out, it's [Explore](#projects-list).
 
+Until you have batches, **Get started** gives the commands that send results to your server, its address filled in:
+install `qa`, sign in with `qa auth login`, then `qa upload` your first test report. When the server lets you create
+projects in your own namespace (your user name), the upload names one there, like `alice/my-project`; else it says
+why, and whom to ask.
+
 - **Your projects** (left): where you ran batches, committed or looked in the last 90 days, and those you pinned, the
   most recent first. **Explore all projects** lists every project.
 - **Running now**: your batches whose runs wait or run, with their progress and their **Logs**. It refreshes by itself.
 - **Needs attention**: your batches with failed runs in the last 7 days. Dismiss one with its **×**: it comes back if
   more runs fail.
-- **Recent**: your batches that ended, with the project's main metric.
+- **Recent**: your batches that ended, with the project's main metric. Each leads with its commit's message (click it
+  to open the batch), then the batch's name if it isn't `default`, the project, branch and date.
 - **From your projects**: open it to see what your teammates ran there from the web app or their terminal (not the CI).
 
 On the right, what's new in QA-Board, how much storage your runs take, and guides for what you haven't tried yet.
@@ -80,7 +98,7 @@ On the right, what's new in QA-Board, how much storage your runs take, and guide
 <details>
 <summary>Nothing of yours shows up</summary>
 
-Your batches show up once you run some: from the web app (**Run Tests / Tuning**), or with `qa batch` after signing in
+Your batches show up once you run some: from the web app (**Run tests / tuning**), or with `qa batch` after signing in
 with `qa auth login`, so that your runs count as yours. Runs sent without a token count too, by the user name `qa`
 gives (`$USER` or `QA_USER`). See [what counts as yours](#yours-or-everyones).
 </details>
@@ -116,6 +134,8 @@ their path: those you pinned first, then the ones people used most recently.
   remembers what you opened.
 - **Pin one** on top of the list with its star. Pinned projects never fade.
 - **Source** opens the project's git repository.
+- **Things to try**, under the projects your admins feature: views worth opening first, like two tunings compared
+  image by image. The project's page shows them all on top, until you hide them ([for admins](/docs/backend-admin/branding#things-to-try)).
 
 Click a project to open its commit list.
 
@@ -149,16 +169,18 @@ On a project's page, a **Subprojects** card above the commits links to its subpr
 sidebar links to the parent projects (`group / repo /`).
 
 ## Read the commit list {/* #commit-list */}
-Each row is a commit: its message, short hash, branch, and when and by whom it was committed. On the right, how its
-CI batch went:
+Each row is a commit: its message, which opens the commit page, then its short hash, branch, and when and by whom it
+was committed. On the right, how its batch went (the CI's, called `default`):
 
 - the project's main metric over the batch's runs, median and average. Hover `…` for all the aggregated metrics;
-- **N failed** in red, or **N running** and **N pending** while the CI batch runs;
+- **N failed** in red, or **N running** and **N pending** while the batch runs;
 - **N other batches**: hover it to list the commit's tuning experiments and local runs, and open one;
 - **N runs**, which opens the commit page.
 
 **Waiting for results** means the CI may still be running. **No results** means no run was uploaded for the commit's
-CI batch: check its CI pipeline, or open one of its other batches.
+`default` batch: check its CI pipeline, or open one of its other batches. **Batches deleted: run tests** means the commit had
+runs and all its batches were deleted: click it to [run tests](/docs/user-guide/running-from-the-webapp) on it again.
+The list keeps those commits until the [cleanup of old data](/docs/storage/deleting-old-data) removes them.
 
 The list refreshes every minute. The 50 latest commits show up first, more come as you scroll down (or click
 **More commits**). To see more commits at once, pick **Compact** above the list: one line per commit (see below).
@@ -168,16 +190,17 @@ The list refreshes every minute. The 50 latest commits show up first, more come 
 
 | Where | What | Click it to... |
 |---|---|---|
+| Message | The commit | open the commit page |
 | Avatar | The committer | see all their commits |
 | Short hash | The commit | open the commit's diff on your git server |
 | Copy icon, next to the hash | | copy the full hash |
 | Star icon | The commit has [milestones](/docs/user-guide/milestones): hover it for their names | |
-| Menu icon (☰) | | copy the commit's directory (Windows or Linux path), view its files in the browser, delete its runs |
+| Menu icon (☰) | | copy the commit's directory (Windows or Linux path, or its link on a server whose storage you don't open from your computer, e.g. in the cloud), view its files in the browser, delete its runs |
 | Branch name | The commit's branch | see the branch's commits |
 | "2 hours ago by ..." | Commit date and committer | see the committer's commits |
-| **N failed** | Runs of the CI batch that failed | open the commit page |
+| **N failed** | Runs of the batch that failed | open the commit page |
 | **N other batches** | The commit's other batches (tuning, local runs...) | hover it, then pick one to open it |
-| **N runs** | The CI batch's finished runs | open the commit page |
+| **N runs** | The batch's finished runs | open the commit page |
 
 </details>
 
@@ -185,7 +208,7 @@ The list refreshes every minute. The 50 latest commits show up first, more come 
 <summary>The compact list: one line per commit</summary>
 
 To see more commits at once, pick **Compact** above the list (**Comfortable** brings back the rows above). Each
-commit then takes one line, in columns that line up like a table: an icon for the CI batch's status (finished, failed,
+commit then takes one line, in columns that line up like a table: an icon for the batch's status (finished, failed,
 running, waiting), the short hash, the message, the branch, the committer, the date, then the batch's results and the
 ☰ menu. The web app remembers your choice: signed in, on every computer. **Settings → Preferences** sets it too.
 
@@ -205,11 +228,14 @@ The copy icon for the full hash shows up when you hover a row, or reach it with 
 </details>
 
 ### Change the dates {/* #date-range */}
-By default, the list shows the **last 3 days**. Pick other dates at the top left (the picker has shortcuts like
-"Past week"), and click the refresh button next to them to check for new commits.
+By default, the list shows the **last 3 days**. Pick other dates at the top left, **From** the first day **to** the
+last (the picker has shortcuts like "Past week"), and click the refresh button next to them to check for new commits.
+Dates are written the way your browser's language writes them, with the month's name (*Dec 5, 2026*, *5 déc. 2026*);
+you can type them that way, with numbers in your language's order, or as `2026-12-05`.
 
-- At the end of the list, **Older commits** looks 7 more days back.
-- When no commit has results in the range, **Search 7 more days** does the same.
+- At the end of the list, **Older commits** looks 7 more days back, or further, to the next older commit. When there is
+  none, the list says **No older commits**.
+- When no commit has results in the range, **Search 7 more days** looks 7 more days back.
 - Searches ignore the dates: they look at all the commits.
 
 ## Follow a branch or a committer {/* #branches-and-committers */}
@@ -217,7 +243,9 @@ By default, the list shows the **last 3 days**. Pick other dates at the top left
   `/<project>/commits/<branch>`. For a branch QA-Board has no results of (a typo, a branch whose CI doesn't run
   `qa`), it says so and links to the branches with a similar name.
 - **A committer**: click an avatar or a committer's name to see their commits on all branches:
-  `/<project>/committer/<name>`.
+  `/<project>/committer/<name>`. Or type their name in the search box: it offers **Commits by** the committers
+  of the listed commits whose name matches. <kbd>Enter</kbd> opens it when you typed their full name or
+  `committer:<name>`; otherwise pick it with <kbd>↓</kbd>.
 
 A branch's page starts with a **Trends** card, closed at first: click it to open it, and it stays as you leave
 it. When the runs have test reports or benchmarks, it shows their headline numbers (see
@@ -235,7 +263,7 @@ input on its own, open [Trends](/docs/user-guide/trends).
 On a branch page, all the branch's commits in the date range come at once (up to 1000), for the chart.
 
 ## Search commits {/* #searching-commits */}
-The search box at the top right of the commit list (*Search commits, or go to a branch or commit…*) searches **all
+The search box at the top right of the commit list (*Search commits, or go to a branch, committer or commit…*) searches **all
 the project's commits**, not only those in the date range. On a branch page, it searches the branch's commits.
 Results come as you pause typing, newest first, under a "Searching all commits" banner that counts the matches.
 
@@ -331,7 +359,7 @@ and the **?** icon in the box recalls the syntax.
 
 <Shot
   id="commit/output-filter"
-  caption="The filter “low-light -gradient” keeps the low-light runs except the sky gradient's: the counter under the box and the Metrics Table only count what's left."
+  caption="The filter “low-light -gradient” keeps the low-light runs except the sky gradient's: the counter under the box and the Metrics table only count what's left."
 />
 
 Filters are case-insensitive and are saved in the page's link, so a shared link shows the same runs.

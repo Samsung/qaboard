@@ -4,6 +4,7 @@ reports, benchmark files, profiles, coverage, logs.
 
     pytest --junitxml=junit.xml --benchmark-json=pytest.benchmarks.json
     qa upload junit.xml pytest.benchmarks.json
+    qa upload allure-results/          # Allure's folder: its results also go in one file, allure-results.json
 
 It is `qaboard.start_run()` from the shell (qaboard/active_run.py): the run has the same identity as any run (project,
 commit, batch, input, configurations), so the web app compares it with the reference's. The files are saved in the
@@ -14,10 +15,13 @@ import glob
 from importlib import import_module
 import json
 import os
+import posixpath
 import shlex
+import shutil
 import sys
+import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import click
 
@@ -30,7 +34,8 @@ def trends_url(run: Any, metrics: dict[str, Any] | None) -> str | None:
   grouped = any(getattr(metric, 'definition', {}).get('group') for metric in (metrics or {}).values())
   branch = run._setup.commit_data.get('commit_branch') if hasattr(run, '_setup') else None
   server = getattr(run, 'server', None)
-  if not (grouped and getattr(run, 'sent', False) and server and run.project and branch):
+  # (runs outside git have no branch: their placeholder, "<local:alice>", isn't one)
+  if not (grouped and getattr(run, 'sent', False) and server and run.project and branch) or branch.startswith('<'):
     return None
   return f"{server}/{quote(run.project)}/trends/{quote(branch)}"
 
@@ -97,9 +102,42 @@ def files_of(paths: list[Path], rename: str | None = None, skipped: Path | None 
   return files
 
 
+def with_allure_results(files: dict[str, Path], folder: Path) -> dict[str, Path]:
+  """
+  `files`, and for each folder of Allure results among them (allure-results/<uuid>-result.json, one per test and
+  retry), the same results in one file next to it (written in `folder`): allure-results.json for allure-results/,
+  else <folder>.allure-results.json. The test viewer, the comparison with the reference, Trends and the tests' metrics
+  read that file like any test report; the folder is saved as it is, attachments included.
+  """
+  from .test_reports import combine_allure_results, is_allure_result
+  parents = sorted({posixpath.dirname(name) for name in files if is_allure_result(name)})
+  added = dict(files)
+  for parent in parents:
+    if not parent:
+      name = 'allure-results.json'
+    elif posixpath.basename(parent).lower().endswith('allure-results'):
+      name = f"{parent}.json"
+    else:
+      name = f"{parent}.allure-results.json"
+    if name in added:
+      continue  # theirs
+    results = [file for file_name, file in files.items() if is_allure_result(file_name) and posixpath.dirname(file_name) == parent]
+    try:
+      combined = combine_allure_results(results)
+    except ValueError:
+      continue  # none is valid
+    path = folder / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(combined)
+    click.secho(f"qaboard: {parent or '.'}/ has {len(results)} Allure results: saved together as {name}, that the test viewer opens", dim=True, err=True)
+    added[name] = path
+  return added
+
+
 def read_metrics(files: dict[str, Path]) -> dict[str, Any]:
   """The metrics of the test reports and benchmark files among `files`, recognized by their names like the web app does"""
-  from .junit import is_junit, read_junit, junit_metrics, merge_reports
+  from .junit import junit_metrics, merge_reports
+  from .test_reports import is_test_report, read_test_report
   from .benchmarks import is_benchmarks, benchmark_metrics
   metrics: dict[str, Any] = {}
   reports: list[list[dict[str, Any]]] = []
@@ -107,10 +145,10 @@ def read_metrics(files: dict[str, Path]) -> dict[str, Any]:
   benchmark_files = [name for name in files if is_benchmarks(name)]
   for name, file in files.items():
     try:
-      if is_junit(name):
+      if is_test_report(name):
         # several reports are one suite in pieces (Maven and Gradle write a file per class): their tests add up.
         # A test in several of them (junit.xml and the re-run of its failures, rerun.junit.xml) counts once
-        reports.append(read_junit(file))
+        reports.append(read_test_report(file))
         has_reports = True
       elif name in benchmark_files:
         # several benchmark files: their file's name tells apart benchmarks with the same name, and their charts
@@ -124,14 +162,31 @@ def read_metrics(files: dict[str, Path]) -> dict[str, Any]:
     metrics.update(junit_metrics(merge_reports(reports)))
   for name, file in files.items():
     # a test report under another name is only a file: say how to make it more
-    if name.lower().endswith('.xml') and not is_junit(name) and file.stat().st_size < 50e6:
-      try:
-        read_junit(file)
-      except Exception:
-        continue
-      click.secho(f"NOTE: {file} looks like a test report, but isn't named like one (junit.xml, *.junit.xml, *-junit.xml, TEST-*.xml): it is saved as any file. "
-                  "For the test viewer and the tests' metrics, save it with --as junit.xml.", fg='yellow', err=True)
+    suggested = unnamed_report(name, file)
+    if suggested:
+      click.secho(f"NOTE: {file} looks like a test report, but isn't named like one (junit.xml, *.junit.xml, TEST-*.xml, go-test.json, "
+                  f"*.trx, ctrf-report.json, *.tap, allure-results/): it is saved as any file. For the test viewer and the tests' metrics, save it with --as {suggested}.", fg='yellow', err=True)
   return metrics
+
+
+# The name to give a test report of each format with --as
+REPORT_NAMES = {'junit': 'junit.xml', 'go': 'go-test.json', 'ctrf': 'ctrf-report.json'}
+
+
+def unnamed_report(name: str, file: Path) -> str | None:
+  """The name to give `file`, a test report under a name that isn't one, else None"""
+  from .test_reports import detect_format, is_allure_result, is_test_report, read_test_report
+  if is_test_report(name) or is_allure_result(name) or not name.lower().endswith(('.xml', '.json', '.jsonl', '.ndjson')) or file.stat().st_size >= 50e6:
+    return None
+  try:
+    with file.open('rb') as f:
+      format = detect_format(f.read(2048))
+    if format not in REPORT_NAMES:
+      return None
+    # benchmarks.json, metrics.json...: only what reads as tests
+    return REPORT_NAMES[format] if read_test_report(file) else None
+  except Exception:
+    return None
 
 
 def given_metrics(pairs: tuple[str, ...], metrics_file: str | None) -> dict[str, Any]:
@@ -189,7 +244,7 @@ def default_input(paths: list[Path]) -> str:
 @click.pass_context
 def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metrics_file, no_read, failed, project, commit):
   """
-  Saves files as a run in QA-Board, without a run() function: test reports, benchmark files, profiles, any file.
+  Save files as a run in QA-Board, without a run() function: test reports, benchmark files, profiles, any file.
 
   \b
       qa upload junit.xml
@@ -198,17 +253,20 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
       qa -c O3 upload --input codec cpu.folded -m throughput_mbps=812.5
 
   A file keeps its name in the run, a folder its name and content. The web app opens files with the viewer their
-  name picks, next to the reference run's: junit.xml and *.junit.xml are test reports, *.benchmarks.json benchmark
-  files, *.folded flame graphs... Test reports and benchmark files also give the run its metrics.
+  name picks, next to the reference run's: junit.xml, *.trx, go-test.json, ctrf-report.json and *.tap are test reports, *.benchmarks.json benchmark
+  files, *.folded flame graphs... Test reports and benchmark files also give the run its metrics. Allure's
+  allure-results/ folder is saved with its results in one file too, allure-results.json, that the test viewer opens.
 
   The run is identified like those of `qa run`: the project, the commit, the batch (`qa --label`), its input (--input)
   and configurations (`qa --configuration`). Uploading the same again replaces it.
 
-  Files need a token: `qa auth login` on your machine, QABOARD_TOKEN or the CI's ID token in CI.
-  It needs a QA-Board server (QABOARD_URL) that accepts files, or a storage shared with it (`storage` in qaboard.yaml).
+  Files need a token: `qa auth login --server <url>` once on your machine (it also says which server), QABOARD_URL
+  and QABOARD_TOKEN or the CI's ID token in CI. The server must accept files, else the project needs a storage shared
+  with it (`storage` in qaboard.yaml). Outside a project, `qa upload` writes nothing in the current folder.
   `qa --dryrun upload` says what it would send, without a server.
   """
-  from .active_run import plan_run, start_run, RunArgumentError
+  from .active_run import plan_run, start_run, uploads_cache, RunArgumentError, RunRefused
+  from .ui import fail
   from .credentials import default_server
   # (not `from . import config`: the package has the project's configuration under that name)
   config = import_module('qaboard.config')
@@ -221,7 +279,8 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
   dryrun = bool(group.get('dryrun'))
   server, server_source = default_server()
   if server_source is None and not dryrun:
-    raise click.UsageError("Which QA-Board server? Set QABOARD_URL, e.g. QABOARD_URL=https://qaboard.example.com")
+    fail("Which QA-Board server? Sign in to it first.",
+         hint=["qa auth login --server https://qaboard.example.com", "In CI: set QABOARD_URL and QABOARD_TOKEN."])
   if config.project is None and not project and not ci_project():
     raise click.UsageError("Which project? Give --project group/repo, or run `qa upload` in a project (a folder with a qaboard.yaml).")
   found = expand(paths)
@@ -239,8 +298,10 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
 
   # everything is checked before anything is sent
   runs = []
-  for run_paths in ([[path] for path in found] if each else [found]):
-    files = files_of(run_paths, rename, skipped=local_runs)
+  # Allure's results in one file, until the runs are sent
+  combined = Path(ctx.with_resource(tempfile.TemporaryDirectory(prefix='qa-upload-')))
+  for index, run_paths in enumerate([[path] for path in found] if each else [found]):
+    files = with_allure_results(files_of(run_paths, rename, skipped=local_runs), combined / str(index))
     runs.append((input_name or default_input(run_paths), files, {**({} if no_read else read_metrics(files)), **metrics}))
   if len({name for name, _, _ in runs}) != len(runs):
     raise click.UsageError("--each names each run after its path, without its extension: some of these paths would be the same run. Upload them one by one, with --input.")
@@ -249,7 +310,7 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
     configs=configurations, label=group.get('label'), batch=batch_name, project=project, commit=commit,
     platform=group.get('platform'), share=True,
     # a project that keeps its storage: from where it isn't mounted (a GitHub runner...), over HTTP
-    _upload_without_storage=True,
+    _from_upload=True,
   )
   if dryrun:
     # what start_run() would do: the project, the commit, the batch, where the files go
@@ -294,8 +355,10 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
     except RunArgumentError as e:
       # in the words of qa upload's options rather than start_run()'s arguments
       raise click.UsageError(e.cli)
+    except RunRefused as e:
+      remove_copy(e.output_dir, uploads_cache())
+      refused_run(e)
     except (ValueError, TypeError) as e:
-      from .ui import fail
       fail(str(e))
     try:
       for file_name, file in files.items():
@@ -308,7 +371,6 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
         run.log_metrics(run_metrics)
     except Exception as e:
       run.fail(e)
-      from .ui import fail
       fail(str(e))
     if failed:
       run.fail("qa upload --failed: what made these files failed.")
@@ -321,5 +383,36 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
     if not run.sent:
       # the same would happen to the next runs
       missing = "all the files of the run" if run.id is not None else "the run"
-      from .ui import fail
       fail(f"QA-Board doesn't have {missing} {name}: see above.")
+    remove_copy(run.output_dir, uploads_cache())
+
+
+def remove_copy(run_dir: Path, cache: Path) -> None:
+  """The server has the run: the copy qa upload made of its files outside a project isn't needed anymore"""
+  try:
+    run_dir, cache = run_dir.resolve(), cache.resolve()
+    if not run_dir.is_relative_to(cache) or run_dir == cache:
+      return
+    shutil.rmtree(run_dir, ignore_errors=True)
+    # and the folders left empty above it
+    for parent in run_dir.parents:
+      if parent == cache or not parent.is_relative_to(cache) or any(parent.iterdir()):
+        break
+      parent.rmdir()
+  except OSError:
+    pass
+
+
+def refused_run(e: Any) -> NoReturn:
+  """The server refused the run when it started: why, and what to do, once. Nothing was sent: the files are where they were."""
+  from .http_client import TOKEN_REASONS
+  from .ui import fail
+  reason = e.error.reason
+  if reason in TOKEN_REASONS:
+    signed_out = reason in ('login_required', 'sign_in_required', 'ingest_token_required')
+    fail(f"Not signed in to {e.server}: QA-Board needs a token to save files." if signed_out else f"{e.server} refused your token ({reason}).",
+         hint=[f"qa auth login --server {e.server}, then run this qa upload again", "In CI: set QABOARD_TOKEN to a token with the ingest scope."])
+  from .conventions import STORAGE_REFUSALS, storage_fix, storage_refusal
+  if reason in STORAGE_REFUSALS:
+    fail(f"QA-Board refused the run: {storage_refusal(reason, e.error.body.get('error')) or e.error}", hint=[fix for fix in (storage_fix(reason), "Then run this qa upload again.") if fix])
+  fail(f"QA-Board refused the run: {e.error}", hint="Nothing was sent: run this qa upload again once that is fixed.")

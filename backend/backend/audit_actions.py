@@ -30,6 +30,7 @@ CATEGORIES = {
   'jobs': Category("Jobs", 'time'),
   'settings': Category("Server settings", 'cog'),
   'audit': Category("Audit log", 'history'),
+  'feedback': Category("Feedback", 'chat'),
 }
 
 
@@ -47,6 +48,16 @@ ACTIONS = {
   'auth.login_failed': Action("Failed to sign in", 'sign_in'),
   'auth.logout': Action("Signed out", 'sign_in'),
   'auth.signup': Action("Signed up", 'sign_in'),
+  # auth.signups_per_day: the new account waits for an admin (backend/sign_in/signup_limits.py)
+  'auth.signup_held': Action("Signed up over the day's limit of new accounts: waits for an admin", 'sign_in'),
+  # auth.signups_per_address_per_day (the first refusal per address and day), the cap of twice auth.signups_per_day
+  # (the first refusal of the day), auth.blocked_email_domains
+  'auth.signup_refused': Action("Was refused signing up", 'sign_in'),
+  'auth.email_verify': Action("Confirmed their email", 'sign_in'),
+  'auth.email_verify_resend': Action("Asked for the link to confirm their email again", 'sign_in'),
+  # "Forgot your password?" (backend/sign_in/password_reset.py): anyone can ask for an account, its owner gets the email
+  'auth.password_reset_request': Action("Asked for an email to reset a password", 'sign_in'),
+  'auth.password_reset_complete': Action("Reset their password with the link we emailed", 'sign_in'),
   'session.revoke': Action("Signed out a session", 'sign_in'),
   'session.revoke_all': Action("Signed out all sessions", 'sign_in'),
   'identity.link': Action("Linked a sign-in identity", 'sign_in'),
@@ -79,6 +90,10 @@ ACTIONS = {
   'user.password_change': Action("Changed their password", 'users'),
   'user.password_change_failed': Action("Failed to change their password", 'users'),
   'user.password_reset': Action("Reset a password", 'users'),
+  # what admins set for one person instead of the server's limits on runs and requests (backend/limits.py)
+  'user.limits': Action("Changed a person's limits", 'users'),
+  # accounts that never got in (waiting for an admin, or to confirm their email), in bulk: meta.users has their names
+  'user.delete_pending': Action("Deleted accounts that waited for an admin", 'users'),
   'group.create': Action("Created a group", 'users'),
   'group.update': Action("Changed a group", 'users'),
   'group.delete': Action("Deleted a group", 'users'),
@@ -105,6 +120,10 @@ ACTIONS = {
   'batch.start': Action("Started a batch", 'runs', project=True),
   'batch.redo': Action("Re-ran runs", 'runs', project=True),
   'batch.stop': Action("Stopped a batch", 'runs', project=True),
+  'batch.claim': Action("An agent took a batch to run", 'runs', project=True),
+  'batch.dispatch': Action("Started the CI workflow that runs a batch", 'runs', project=True),
+  'agent_dispatch.set': Action("Set the CI workflow that runs batches", 'runs', project=True),
+  'agent_dispatch.delete': Action("Removed the CI workflow that runs batches", 'runs', project=True),
   'batch.rename': Action("Renamed a batch", 'runs', project=True),
   'batch.move': Action("Moved runs to another batch", 'runs', project=True),
   'batch.delete': Action("Deleted a batch", 'runs', project=True),
@@ -115,6 +134,8 @@ ACTIONS = {
   'jenkins.build': Action("Started a Jenkins build", 'ci', project=True),
   'ci.gitlab_job_play': Action("Started a GitLab job", 'ci', project=True),
   'ci.github_workflow_dispatch': Action("Started a GitHub workflow", 'ci', project=True),
+  # a webhook or Jenkins build of the integrations that sent secrets (project_secrets.py)
+  'project_secret.use': Action("Sent the project's secrets with an integration", 'ci', project=True),
   # from the source code (git checkout && qa save-artifacts on the server) or by the CI (recreate_artifacts)
   'artifacts.restore': Action("Restored a commit's artifacts", 'ci', project=True),
   # Milestones
@@ -124,6 +145,7 @@ ACTIONS = {
   'milestone.import': Action("Imported milestones", 'milestones', project=True),
   # Collections of inputs (api/collections.py)
   'input.add': Action("Added inputs", 'collections', project=True),
+  'input.check_files': Action("Checked inputs' files", 'collections', project=True),
   'collection.create': Action("Saved a collection", 'collections', project=True),
   'collection.update': Action("Changed a collection", 'collections', project=True),
   'collection.version': Action("Saved a version of a collection", 'collections', project=True),
@@ -136,16 +158,32 @@ ACTIONS = {
   'namespace.create': Action("Created a namespace", 'projects'),
   # Project settings
   'project_settings.update': Action("Changed the project's settings", 'projects', project=True),
+  'project_secret.create': Action("Added a secret for the integrations", 'projects', project=True),
+  'project_secret.update': Action("Changed a secret of the integrations", 'projects', project=True),
+  'project_secret.delete': Action("Removed a secret of the integrations", 'projects', project=True),
   # Storage
   'storage.delete': Action("Deleted runs' files", 'storage'),
   'storage.delete_exports': Action("Deleted exports", 'storage'),
+  # exports made later (backend/export_jobs.py): a zip to download from a link... meta.destination says which
+  'storage.start_export': Action("Started an export", 'storage', project=True),
+  # an agent took an export to write into a folder of its machine (backend/export_agents.py)
+  'storage.claim_export': Action("An agent took an export to write", 'storage', project=True),
   'storage.delete_paths': Action("Deleted untracked files", 'storage'),
   'storage.delete_scan': Action("Deleted a storage scan", 'storage'),
   'storage.import_runs': Action("Imported runs from a scan", 'storage'),
+  'quota.set': Action("Set a storage quota", 'storage', project=True),
+  'quota.remove': Action("Removed a storage quota", 'storage', project=True),
+  'quota_request.create': Action("Asked for a bigger storage quota", 'storage', project=True),
+  'quota_request.approved': Action("Approved a storage quota request", 'storage', project=True),
+  'quota_request.denied': Action("Denied a storage quota request", 'storage', project=True),
+  'quota_request.cancelled': Action("Cancelled a storage quota request", 'storage', project=True),
   'storage.garbage_collect': Action("Deleted old results", 'storage', project=True),
   'storage_location.create': Action("Added a storage location", 'storage'),
   'storage_location.update': Action("Changed a storage location", 'storage'),
   'storage_location.delete': Action("Removed a storage location", 'storage'),
+  'bucket.create': Action("Connected a bucket", 'storage', project=True),
+  'bucket.update': Action("Changed a bucket", 'storage', project=True),
+  'bucket.delete': Action("Disconnected a bucket", 'storage', project=True),
   'data_folder.add': Action("Added a data folder", 'storage'),
   'data_folder.remove': Action("Removed a data folder", 'storage'),
   # Jobs
@@ -160,10 +198,14 @@ ACTIONS = {
   'setting.update': Action("Changed a setting", 'settings'),
   'setting.import_env': Action("Saved a setting from the environment", 'settings'),
   'setting.test_email': Action("Sent a test email", 'settings'),
+  'setting.test_notification': Action("Sent a test notification", 'settings'),
   'encryption.rotate': Action("Re-encrypted the stored secrets", 'settings'),
   'encryption.show_key': Action("Printed the encryption key", 'settings'),
+  'smart_search.retry': Action("Had smart search try again the inputs it skipped", 'settings'),
   # Audit log
   'audit.purge': Action("Deleted old audit events", 'audit'),
+  # Feedback: what people tell the admins from the web app (backend/feedback.py). Admins are notified of it.
+  'feedback.send': Action("Sent feedback", 'feedback'),
 }
 
 assert all(action.category in CATEGORIES for action in ACTIONS.values())
@@ -184,6 +226,7 @@ NOT_AUDITED = {
   # Auditing each call would flood the log.
   'commit.py:api_ci_commit': "ingest: CI says which commit it builds",
   'commit_artifacts.py:upload_commit_artifact': "ingest: a commit's artifacts",
+  'commit_artifacts.py:plan_commit_artifacts': "ingest: where a commit's artifacts go; remembers the bucket, nothing else changes",
   'batch.py:update_batch': "ingest: `qa batch` says which batch it runs",
   'batch.py:append_submission_log': "ingest: a batch's log, only with the batch's own token",
   'outputs.py:new_output_webhook': "ingest: a run's results",
@@ -191,12 +234,23 @@ NOT_AUDITED = {
   'outputs.py:report_output_progress': "ingest: a run's heartbeat",
   'outputs.py:authorize_upload': "ingest: checks a run may send its files",
   'outputs.py:upload_output_file': "ingest: a run's files",
+  'agents.py:agent_report': "an agent's progress on the batch it claimed (batch.claim), like runs' progress",
+  'export_agents.py:agent_export_report': "an agent's progress on the export it claimed (storage.claim_export), like the export job's",
+  'export_agents.py:agent_export_plan': "the agent of an export it claimed plans it (storage.claim_export): saves how many files, nothing else",
+  'export_agents.py:agent_export_report_files': "the report's files of an export an agent writes (storage.claim_export): reads only",
+  'inputs.py:put_input_preview': "ingest: a preview of a run's input, kept per project with the thumbnails (a cache)",
+  'outputs.py:plan_upload': "ingest: where a run sends its big files; nothing changes",
+  'outputs.py:plan_upload_parts': "ingest: the URLs of a run's file sent in parts; nothing changes",
+  'outputs.py:complete_upload_parts': "ingest: a run's file sent in parts",
+  'outputs.py:abort_upload_parts': "ingest: drops what a run sent of a file in parts, when it gives up",
+  'project_storage.py:preview_project_bucket': "reads: the policies to copy for a bucket's settings; nothing is saved or requested",
   'outputs.py:refresh_output_manifest': "derived data: lists a run's folder again, changes none of its outputs",
   'webhooks.py:gitlab_webhook': "git hosts' pushes: deleted branches' batches are audited as batch.delete",
   'webhooks.py:github_webhook': "git hosts' pushes: deleted branches' batches are audited as batch.delete",
   'webhooks.py:gitea_webhook': "git hosts' pushes: deleted branches' batches are audited as batch.delete",
   'webhooks.py:bitbucket_webhook': "git hosts' pushes: deleted branches' batches are audited as batch.delete",
   # POST, but they only read or compute
+  'auth.py:check_password_reset': "read-only: whether a link to reset a password still works, before people choose one",
   'tuning.py:check_tuning': "read-only: validates a batch before it starts",
   'tuning.py:groups': "read-only: lists the batches a project defines",
   'tuning.py:get_group': "read-only: one batch definition",
@@ -207,11 +261,12 @@ NOT_AUDITED = {
   'admin_jobs.py:admin_estimate_job': "read-only: what a job would do",
   'admin_sign_in.py:admin_test_provider': "read-only: tries a sign-in provider's configuration",
   'export_files.py:export_runs': "a download of files the caller can already read",
+  'export_zip.py:export_zip': "a download of files the caller can already read",
   'export_to_folder.py:export_to_folder': "copies runs the caller can read to a folder it shares",
   'integrations.py:gitlab_job': "read-only: a GitLab job's status",
   'integrations.py:github_workflow_run': "read-only: a GitHub workflow's status",
   'integrations.py:jenkins_build': "read-only: a Jenkins build's status (POST for its URL in the body)",
-  'integrations.py:proxy_webook': "forwards a project's own webhook; what it starts is audited by its target",
+  'integrations.py:proxy_webook': "forwards a project's own webhook; what it starts is audited by its target. With the project's secrets: project_secret.use",
   'storage.py:storage_measure_export': "read-only: measures an export's size",
   # The user's own conveniences
   'users.py:update_preferences': "the user's own preferences",

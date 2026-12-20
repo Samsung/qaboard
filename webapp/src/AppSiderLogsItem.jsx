@@ -1,4 +1,5 @@
-import { Intent, MenuItem, Tag } from "@blueprintjs/core";
+import { Intent, Tag } from "@blueprintjs/core";
+import { NavLink } from "./components/SiderNav";
 
 import { batchSubmissions, isStarting } from "./components/logs/submissions";
 
@@ -53,7 +54,7 @@ export const logs_hint_class = 'qa-logs-hint'
 export function LogsMenuItem({ batch, ...props }) {
   const hint = logsHint(batch)
   const is_danger = hint?.intent === Intent.DANGER
-  return <MenuItem
+  return <NavLink
     icon="console"
     text="Logs"
     intent={is_danger ? Intent.DANGER : undefined}

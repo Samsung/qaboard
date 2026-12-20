@@ -53,6 +53,10 @@ volumes:
   # all builds still available for smooth upgrades
   frontend_builds: {}
   website_builds: {}
+  # The maintenance page's switch, kept when the proxy is recreated: `deployments/deploy.py <env file> maintenance on`
+  maintenance: {}
+  # the models of the embeddings service, downloaded on its first start
+  embedding_models: {}
 
 configs:
   # pgAdmin's password for the database (services/pgadmin/servers.json): the database's, from .env.
@@ -65,13 +69,20 @@ services:
   # https://hub.docker.com/_/postgres
   # https://stackoverflow.com/questions/30848670/how-to-customize-the-configuration-file-of-the-official-postgresql-docker-image
   db:
-    image: postgres:12-alpine
+    # PostgreSQL's major version. A database only starts with the version that created it: existing deployments pin
+    # theirs (e.g. QABOARD_POSTGRES_VERSION=12 in their env file) until they upgrade it with a dump and a restore,
+    # see "Upgrading PostgreSQL" in website/docs/backend-admin/deployment.mdx. cron-backup-db (production.yml) follows it.
+    image: postgres:${QABOARD_POSTGRES_VERSION:-19}-alpine
     expose:
     - "5432"
     volumes:
       - db:/var/lib/postgresql/data
       - ./services/db:/opt
     environment:
+      # The data's place for every version: images 18+ default to /var/lib/postgresql/<major>/docker. Same place, so a
+      # version that isn't the database's refuses to start ("database files are incompatible with server") instead of
+      # starting an empty database
+      - PGDATA=/var/lib/postgresql/data
       - POSTGRES_USER=qaboard
       # Set QABOARD_DB_PASSWORD in .env, where the backend reads it too. It's only used when the database is created:
       # to change the password of an existing database, also run ALTER USER (see website/docs/backend-admin/deployment.mdx)
@@ -128,8 +139,17 @@ services:
     - QABOARD_JENKINS_ANONYMOUS_JOBS=${QABOARD_JENKINS_ANONYMOUS_JOBS:-}
     # Set it for the proxy too: the runs' HTML files can't act as whoever opens them (website/docs/viewers.mdx)
     - QABOARD_SANDBOX_HTML=${QABOARD_SANDBOX_HTML:-}
+    # Set it for the proxy too: users' files on hosts of their own (website/docs/backend-admin/deployment.mdx#files-host)
+    - QABOARD_FILES_URL=${QABOARD_FILES_URL:-}
+    # The proxy's limits per client on files, off unless set: the backend only shows them (Admin → Security). See the proxy
+    - QABOARD_FILES_REQUESTS_PER_SECOND=${QABOARD_FILES_REQUESTS_PER_SECOND:-}
+    - QABOARD_FILES_REQUESTS_BURST=${QABOARD_FILES_REQUESTS_BURST:-}
+    - QABOARD_FILES_CONNECTIONS=${QABOARD_FILES_CONNECTIONS:-}
+    - QABOARD_FILES_BYTES_PER_SECOND=${QABOARD_FILES_BYTES_PER_SECOND:-}
+    - QABOARD_FILES_THROTTLE_AFTER=${QABOARD_FILES_THROTTLE_AFTER:-}
     # Set in .env, not here (see above): single sign-on with OpenID Connect (QABOARD_OIDC_ISSUER, QABOARD_OIDC_CLIENT_ID,
-    # QABOARD_OIDC_CLIENT_SECRET, see website/docs/backend-admin/sign-in.mdx), and QABOARD_ENCRYPTION_KEY, that encrypts
+    # QABOARD_OIDC_CLIENT_SECRET, see website/docs/backend-admin/sign-in.mdx), Google, Microsoft, GitHub and GitLab
+    # (QABOARD_GITHUB_CLIENT_ID, QABOARD_GITHUB_CLIENT_SECRET...), and QABOARD_ENCRYPTION_KEY, that encrypts
     # the secrets of the sign-in providers added in the admin panel (long random text, e.g. `openssl rand -base64 32`)
     # Inside the Docker network: always 5672, whatever port the host publishes (QABOARD_PORT_RABBITMQ)
     - CELERY_BROKER_URL=pyamqp://${QABOARD_RABBITMQ_USER:-guest}:${QABOARD_RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//
@@ -144,6 +164,8 @@ services:
     - QABOARD_METRICS
     - QABOARD_METRICS_TOKEN
     - QABOARD_METRICS_ALLOWED_NETWORKS
+    # The Inputs page's smart search: http://embeddings:8000 with the `embeddings` profile (website/docs/backend-admin/smart-search.mdx)
+    - QABOARD_EMBEDDINGS_URL=${QABOARD_EMBEDDINGS_URL:-}
     # Used by docker and deployments/deploy.py to know when a replica is ready to serve traffic
     healthcheck:
       # Never through the http_proxy of the environment, it may not bypass localhost
@@ -237,6 +259,22 @@ services:
       timeout: 10s
       retries: 3
 
+  # The model of the Inputs page's smart search (services/embeddings/): finds images by what they show. Optional:
+  # COMPOSE_PROFILES=embeddings in your env file, or --profile embeddings, and QABOARD_EMBEDDINGS_URL=http://embeddings:8000
+  # in .env for the backend. QABOARD_CLIP_MODEL picks the model (open_clip's), downloaded on first start.
+  # See website/docs/backend-admin/smart-search.mdx
+  embeddings:
+    image: "${QABOARD_IMAGE:-ghcr.io/samsung/qaboard}:embeddings${QABOARD_VERSION:+-$QABOARD_VERSION}"
+    build:
+      context: services/embeddings
+    profiles: [embeddings]
+    environment:
+    - QABOARD_CLIP_MODEL=${QABOARD_CLIP_MODEL:-ViT-B-32/laion2b_s34b_b79k}
+    expose:
+    - "8000"
+    volumes:
+    - embedding_models:/models
+
   website:
     image: "${QABOARD_IMAGE:-ghcr.io/samsung/qaboard}:website${QABOARD_VERSION:+-$QABOARD_VERSION}"
     build:
@@ -275,6 +313,28 @@ services:
     - NGINX_USER=nginx
     # Set it for the backend too: the runs' HTML files can't act as whoever opens them (website/docs/viewers.mdx)
     - QABOARD_SANDBOX_HTML=${QABOARD_SANDBOX_HTML:-}
+    # Users' HTML files opened in a tab show in QA-Board's file page, framed (website/docs/backend-admin/security.mdx)
+    - QABOARD_FRAME_HTML=${QABOARD_FRAME_HTML:-}
+    # Users' files on hosts of their own, <label>.<its host> for each project, on another domain
+    # (website/docs/backend-admin/deployment.mdx#files-host): this server answers them too, with a wildcard TLS
+    # certificate. Files that need signing in go to QABOARD_URL
+    - QABOARD_FILES_URL=${QABOARD_FILES_URL:-}
+    - QABOARD_URL=${QABOARD_URL:-}
+    # Behind a load balancer, an ingress or a CDN that adds X-Forwarded-For: how many. The limits per client count the
+    # address they saw, like the backend's audit log and sign-up limits. deploy.py passes it from .env
+    - QABOARD_TRUSTED_PROXY_HOPS=${QABOARD_TRUSTED_PROXY_HOPS:-}
+    # Limits per client on runs' files (/s/) and images (/iiif/), all off unless set, for servers open to people outside
+    # a trusted team: requests per second (and bursts), downloads at once, bytes per second of each download after
+    # its first bytes. Set them for the backend too (above). See services/nginx/limits.sh and
+    # website/docs/backend-admin/deployment.mdx#limits-per-client
+    - QABOARD_FILES_REQUESTS_PER_SECOND=${QABOARD_FILES_REQUESTS_PER_SECOND:-}
+    - QABOARD_FILES_REQUESTS_BURST=${QABOARD_FILES_REQUESTS_BURST:-}
+    - QABOARD_FILES_CONNECTIONS=${QABOARD_FILES_CONNECTIONS:-}
+    - QABOARD_FILES_BYTES_PER_SECOND=${QABOARD_FILES_BYTES_PER_SECOND:-}
+    - QABOARD_FILES_THROTTLE_AFTER=${QABOARD_FILES_THROTTLE_AFTER:-}
+    # A PEM file of CAs to trust for projects' buckets besides the system's, e.g. a MinIO's private CA: mount it in the
+    # proxy and the backend at that path, the backend reads it from .env (website/docs/backend-admin/uploads.mdx#buckets-tls)
+    - QABOARD_BUCKET_CA_FILE=${QABOARD_BUCKET_CA_FILE:-}
     ports:
     - ${QABOARD_PORT_HTTP:-5151}:80
     volumes:
@@ -283,6 +343,8 @@ services:
     - website_builds:/docs:ro
     # nginx serves /s/<path> from /var/qaboard/<path>
     - results:/var/qaboard/mnt/qaboard:ro
+    # While it has a file named "on", every request gets the maintenance page (services/nginx/snippets/qaboard-errors.conf)
+    - maintenance:/etc/qaboard/maintenance
     depends_on:
     - backend
     - cantaloupe
@@ -306,6 +368,13 @@ services:
     environment:
       CANTALOUPE_MEM_START: 1g
       CANTALOUPE_MEM_MAX: 2g
+      # Images in projects' buckets: the image server asks the backend where they are, with requests signed with a
+      # secret the backend also has. Set QABOARD_IMAGE_SERVER_SECRET in .env (e.g. `openssl rand -hex 32`): the backend
+      # reads it there, deployments/deploy.py passes it here. Without it, images come from the storage only
+      # (services/cantaloupe/delegates.rb, website/docs/backend-admin/uploads.mdx#buckets)
+      QABOARD_IMAGE_SERVER_SECRET: ${QABOARD_IMAGE_SERVER_SECRET:-}
+      # the backend's plain HTTP port (backend/uwsgi.ini http-socket), not the proxy's
+      QABOARD_IMAGE_SERVER_BACKEND_URL: http://backend:3001
     command: sh -c 'java -Dcantaloupe.config=/etc/cantaloupe.properties -Dcom.sun.media.jai.disableMediaLib=true -Xms$${CANTALOUPE_MEM_START} -Xmx$${CANTALOUPE_MEM_MAX} -jar /usr/local/cantaloupe/cantaloupe-$${VERSION}.jar'
 
 
@@ -316,6 +385,8 @@ services:
   # https://www.pgadmin.org/docs/pgadmin4/development/container_deployment.html
   pgadmin:
     image: dpage/pgadmin4:9
+    # The image's entrypoint, and the account nginx signs QA-Board's admins in as, where pgAdmin trusts it (sirc.yml)
+    entrypoint: ["/bin/sh", "/qaboard-entrypoint.sh"]
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-user@domain.com}
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-SuperSecret}
@@ -327,11 +398,12 @@ services:
       - pgadmin:/root/.pgadmin
       # https://www.pgadmin.org/docs/pgadmin4/development/import_export_servers.html
       - ./services/pgadmin/servers.json:/pgadmin4/servers.json
+      - ./services/pgadmin/entrypoint.sh:/qaboard-entrypoint.sh:ro
     configs:
       - source: pgadmin-passfile
         target: /pgadmin4/passfile
     # Only on this host: it can read and change the whole database. From elsewhere: ssh -L 5050:localhost:5050 <host>,
-    # or serve it through nginx (like /pgadmin4/ in deployments/sirc/nginx/qaboard.conf)
+    # or serve it through nginx (like /pgadmin4/ in a site directory's nginx/qaboard.conf, e.g. SIRC's)
     ports:
     - "127.0.0.1:${PGADMIN_PORT:-5050}:80"
 

@@ -41,8 +41,8 @@ export const LocalChangesTag = ({ output, output_ref, style }) => {
   // the batch's callout already says it for all the runs
   if (shared !== null && shared === state_key(changes, output.id)?.key) return null;
   const text = dirty === null ? 'local changes unknown' : `uncommitted ${changes_lines(changes)}`;
-  // a fact, quiet; a warning only when we can't say which code ran
-  const warn = dirty === null || !saved_file(changes, 'patch');
+  // a fact, quiet; a warning only when we can't say which code ran (without the patch, the files and lines still say it)
+  const warn = dirty === null;
   return <>
     <Tooltip content={<TagTooltip changes={changes}/>} hoverOpenDelay={300} placement="bottom">
       <Tag

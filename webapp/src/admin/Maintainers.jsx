@@ -11,6 +11,7 @@ import { useSiteConfig } from "../hooks";
 import { repository_url } from "../components/Footer";
 import { docsUrl } from "./settings/SettingRow";
 import { overviewQuery, saveSetting } from "./api";
+import { Heading } from "../components/headings";
 
 
 const DOCS = '/docs/backend-admin/support';
@@ -37,7 +38,7 @@ export const Maintainers = ({ maintainers }) => {
   };
 
   return <Card id="maintainers" aria-label="Help from QA-Board's maintainers" style={{ maxWidth: 820, marginTop: 28 }}>
-    <h4 className={Classes.HEADING}>Help from QA-Board's maintainers</h4>
+    <Heading look={4}>Help from QA-Board's maintainers</Heading>
     <p>
       QA-Board's maintainers would love to help you make it work for your teams: setting up the server, integrating
       your projects, choosing runners, getting the most out of the viewers. If you have more advanced needs,

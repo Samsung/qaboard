@@ -31,6 +31,13 @@ export const categoryName = v => {
   return String(v);
 };
 
+/** How a category is labeled on its axis, in the legend and menus: the column's `categoryLabels` (short labels for long
+ * values, e.g. paths that differ by their end), else its name. Tooltips show the name. */
+export const categoryLabel = (column, name) => {
+  const labels = column.categoryLabels;
+  return labels && typeof name === 'string' && Object.hasOwn(labels, name) ? String(labels[name]) : name;
+};
+
 const trimZeros = s => s.includes('.') ? s.replace(/\.?0+$/, '') : s;
 const exponent = (x, digits) => {
   const [mantissa, exp] = x.toExponential(digits).split('e');
@@ -227,7 +234,8 @@ export const GEOMETRY = {
   max_missing_band: 16,
   tie_tolerance: 0.5,   // numbers closer than this (pixels) are tied
   tick_gap: 44,
-  label_gap: 13,        // the least distance between two tick labels
+  label_gap: 13,        // the least distance between two tick labels, a line of text
+  max_label_lines: 3,   // categories' labels wrap when there is room
   brush_margin: 14,     // brushes reach this far beyond the axes' ends
   curve: 0.5,           // where the curves' control points are between two axes: 0.5 gives horizontal tangents and symmetric S curves
 };
@@ -317,7 +325,7 @@ export function layoutAxis(column, { top, bottom, missing_y, log = false, flippe
       slots.push({ type: 'other', name: OTHER, y: other_y, count, band: missing_band(count), values: column.others });
       const k = slots.length - 1;
       for (let i = 0; i < n; i++) if (column.other[i] >= 0) slot[i] = k;
-      const label = column.others.length === 1 ? column.others[0].name : 'other';
+      const label = column.others.length === 1 ? categoryLabel(column, column.others[0].name) : 'other';
       ticks.push({ y: other_y, label, slot: k, count, title: column.others.map(o => `${o.name} (${o.count})`).join(', ') });
     }
   } else {
@@ -341,7 +349,9 @@ export function layoutAxis(column, { top, bottom, missing_y, log = false, flippe
     }
     // every category is labeled when there is room, or every other one...
     const every = Math.max(1, Math.ceil(G.label_gap / Math.max(spacing, 1e-6)));
-    ticks = slots.map((s, i) => ({ y: s.y, label: s.name, slot: i, count: s.count, title: s.name, hidden: i % every !== 0 }));
+    // ... on up to 3 lines when they are far apart, for long values
+    const lines = k > 1 ? Math.max(1, Math.min(G.max_label_lines, Math.floor((spacing * every - 3) / G.label_gap))) : G.max_label_lines;
+    ticks = slots.map((s, i) => ({ y: s.y, label: categoryLabel(column, s.name), slot: i, count: s.count, title: s.name, hidden: i % every !== 0, lines }));
   }
 
   if (column.n_missing > 0) {

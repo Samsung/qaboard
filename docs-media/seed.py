@@ -1154,7 +1154,7 @@ class Seeder:
     The backend stamps batches and outputs with its clock. Simulated times are all before T0, so anything of this
     commit dated after T0 was just created for real: move it to the batch's simulated start, keeping real durations
     (what a failed attempt left goes to the start). The same for the dates of `qa batch` commands and submissions in
-    batches.data, latest_output_datetime, and the files' modification times.
+    batches.data, the latest_output_datetime of batches, commits and projects, and the files' modification times.
     """
     sim_start = run.start.astimezone(UTC).replace(tzinfo=None)
     t0 = self.story.t0.astimezone(UTC).replace(tzinfo=None)
@@ -1226,6 +1226,10 @@ class Seeder:
   def update_latest_output_datetimes(self):
     pid = sql_str(self.story.id)
     stack.psql(f"""
+      -- what the backend sets when runs are sent (api/outputs.py): the lists of projects count batches by this date
+      UPDATE batches b SET latest_output_datetime = coalesce(
+        (SELECT max(o.created_date) FROM outputs o WHERE o.batch_id = b.id), b.created_date
+      ) FROM ci_commits c WHERE b.ci_commit_id = c.id AND c.project_id = {pid};
       UPDATE ci_commits c SET latest_output_datetime = GREATEST(c.authored_datetime, (
         SELECT max(o.created_date) AT TIME ZONE 'utc' FROM outputs o JOIN batches b ON o.batch_id = b.id WHERE b.ci_commit_id = c.id
       )) WHERE c.project_id = {pid};

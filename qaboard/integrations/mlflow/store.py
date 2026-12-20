@@ -330,10 +330,9 @@ class _QABoardStore(AbstractStore):
     return SearchUtils.paginate(runs, page_token, max_results)
 
   def log_inputs(self, run_id, datasets=None, models=None, **_):
-    if datasets:
-      unsupported.warn("datasets (mlflow.log_input)", "not kept: log the dataset's name and digest as parameters, before the first metric, to make them part of the run's identity")
     with self._lock:
       self._active(run_id)
+    _record_datasets(run_id, datasets, mirror=False)
 
   def log_outputs(self, run_id, models):
     with self._lock:
@@ -421,6 +420,20 @@ def _record(recorded: RecordedRun, metrics: list[Any], params: list[Any], tags: 
     _safe("metrics", lambda: recorded.log_metrics((m.key, m.value, m.step) for m in ordered), mirror)
 
 
+def _record_datasets(run_id: str, datasets: Any, mirror: bool) -> None:
+  """mlflow.log_input(): each dataset's digest, source type and context (training, eval...) as parameters"""
+  recorded = recorder.get(run_id)
+  if recorded is None or not datasets:
+    return
+
+  def info(entry: Any) -> tuple[str, dict[str, Any]]:
+    dataset = entry.dataset
+    # training, eval...: MLflow's default names ("dataset") are told apart by it
+    context = next((t.value for t in (entry.tags or []) if t.key == 'mlflow.data.context'), None)
+    return f"{context}/{dataset.name}" if context else str(dataset.name), {'digest': dataset.digest, 'source_type': dataset.source_type}
+  _safe("datasets", lambda: recorded.log_datasets([info(d) for d in datasets]), mirror)
+
+
 def _unimplemented(name: str) -> bool:
   """Whether AbstractStore leaves `name` to the stores: abstract, or raising NotImplementedError"""
   if name in getattr(AbstractStore, '__abstractmethods__', ()):
@@ -503,7 +516,7 @@ class MirrorRegistry:
   def __init__(self, delegate: Any, tracking_uri: str):
     self.__dict__.update(_delegate=delegate, _tracking_uri=tracking_uri)
 
-  @property  # type: ignore[misc]
+  @property
   def __class__(self) -> Any:
     return type(self._delegate)
 
@@ -530,7 +543,7 @@ class MirrorStore:
     self.__dict__['_delegate'] = delegate
     self.__dict__['_tracking_uri'] = tracking_uri
 
-  @property  # type: ignore[misc]
+  @property
   def __class__(self) -> Any:
     return type(self._delegate)
 
@@ -656,8 +669,7 @@ class MirrorStore:
 
   def log_inputs(self, run_id, *args, **kwargs):
     result = self._delegate.log_inputs(run_id, *args, **kwargs)
-    if (args and args[0]) or kwargs.get('datasets'):
-      unsupported.warn("datasets (mlflow.log_input)", "kept in MLflow only: log the dataset's name and digest as parameters, before the first metric, to make them part of the run's identity in QA-Board")
+    _record_datasets(run_id, args[0] if args else kwargs.get('datasets'), mirror=True)
     return result
 
   # --- logged models (MLflow 3): their files go to both stores too -------------------------------------------------

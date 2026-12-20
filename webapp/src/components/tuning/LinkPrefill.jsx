@@ -1,13 +1,14 @@
-// Links that open Run Tests / Tuning filled in (prefill_link.js): the commit page fills the form once, and the form
+// Links that open Run tests / tuning filled in (prefill_link.js): the commit page fills the form once, and the form
 // says what the link filled, until people dismiss it or undo it.
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
-import { Button, Callout, Classes, Intent } from "@blueprintjs/core";
+import { Button, Classes, Intent } from "@blueprintjs/core";
 
 import { usePrefsStore } from "../../stores/prefs";
 import { useSelected, updateSelected } from "../../selection";
 import { track } from "../../analytics";
 import { parse_prefill_link, form_from_link, describe_link } from "./prefill_link";
+import { Callout } from "../headings";
 
 // What the last link filled: {project, prefill, warnings, previous}. Not saved: a reload doesn't show it again.
 const useLinkPrefillStore = create(() => ({ notice: null }));

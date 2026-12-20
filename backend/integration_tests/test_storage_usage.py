@@ -121,10 +121,13 @@ def test_batches_commits_branches(alice, world, storage):
   ids = setup_runs(world, storage)
   batches = alice.get('/api/v1/storage/items?group=batch').get_json()
   assert batches["total"] == 3 and batches["totals"]["bytes"] == 39 * GB
-  assert [(i["key"], i["bytes"], i["runs"], i["milestone"]) for i in batches["items"]] == [
+  assert [(i["batch_id"], i["bytes"], i["runs"], i["milestone"]) for i in batches["items"]] == [
     (ids["big"], 30 * GB, 3, False), (ids["saved"], 5 * GB, 1, True), (ids["elsewhere"], 4 * GB, 2, False)]
   assert batches["items"][2]["folder"] == str(storage / 'users' / 'alice' / 'x')
+  # batches by their public id, commits by their project and sha (backend/public_ids.py)
+  assert all(i["key"] == i["batch_public_id"] and len(i["key"]) == 16 for i in batches["items"])
   commits = alice.get('/api/v1/storage/items?group=commit').get_json()["items"]
+  assert all(c["key"] == f'{c["project_id"]}@{c["hexsha"]}' for c in commits)
   assert [(c["hexsha"][:1], c["bytes"], c["batches"], c["milestones"]) for c in commits] == [('a', 35 * GB, 2, ['saved']), ('b', 4 * GB, 1, [])]
   branches = alice.get('/api/v1/storage/items?group=branch').get_json()["items"]
   assert [b["key"] for b in branches] == [['proj/a', 'feature'], ['proj/b', 'master']]
@@ -138,7 +141,7 @@ def test_batches_commits_branches(alice, world, storage):
   assert oldest[0]["runs"] == 3
   # page
   page = alice.get('/api/v1/storage/items?limit=1&offset=1').get_json()
-  assert page["total"] == 3 and [i["key"] for i in page["items"]] == [ids["saved"]]
+  assert page["total"] == 3 and [i["batch_id"] for i in page["items"]] == [ids["saved"]]
 
 
 def test_folders(alice, world, storage):
@@ -207,6 +210,27 @@ def test_delete_my_runs(alice, world, storage, monkeypatch):
   assert [j["id"] for j in alice.get('/api/v1/storage/jobs').get_json()["jobs"]] == [job["id"]]
 
 
+def test_several_projects_and_patterns(alice, world, storage):
+  """A monorepo's projects: several at once, or by pattern, to see and delete their runs"""
+  setup_runs(world, storage)
+  def total(query):
+    answer = alice.get(f'/api/v1/storage/overview?{query}').get_json()
+    return answer["totals"]["bytes"], sorted(p["project_id"] for p in answer["projects"])
+  assert total('projects=proj/*') == (39 * GB, ['proj/a', 'proj/b'])
+  assert total('projects=proj/a,proj/b') == (39 * GB, ['proj/a', 'proj/b'])
+  assert total('projects=*/b') == (4 * GB, ['proj/b'])
+  assert total('projects=proj/?') == (39 * GB, ['proj/a', 'proj/b'])
+  # patterns are patterns: _ and % are characters
+  assert total('projects=proj_*') == (0, [])
+  assert total('projects=proj/%') == (0, [])
+  assert alice.get('/api/v1/storage/items?group=commit&projects=*/a').get_json()["total"] == 1
+  # deleting what matches, in every project
+  preview = alice.post('/api/v1/storage/preview', json={"filters": {"projects": "proj/*"}}).get_json()
+  assert sorted(p["project_id"] for p in preview["projects"]) == ['proj/a', 'proj/b'] and preview["bytes"] == 34 * GB
+  preview = alice.post('/api/v1/storage/preview', json={"filters": {"project": ["proj/b"]}}).get_json()
+  assert [p["project_id"] for p in preview["projects"]] == ['proj/b']
+
+
 def test_delete_in_a_folder_and_by_filters(alice, world, storage):
   from backend.models import Output
   ids = setup_runs(world, storage)
@@ -224,6 +248,24 @@ def test_delete_in_a_folder_and_by_filters(alice, world, storage):
   # nothing left to delete there
   nothing = alice.post('/api/v1/storage/delete', json={"group": "batch", "keys": [ids["saved"]]})
   assert nothing.status_code == 400 and 'kept' in nothing.get_json()["error"]
+
+
+def test_viewers_dont_delete_runs(alice, world, storage):
+  """Deleting runs needs the developer role, like deleting a batch: a run that claims a viewer's name isn't theirs to delete"""
+  from backend.database import db_session
+  from backend.models import Setting
+  from backend import settings
+  ids = setup_runs(world, storage)
+  db_session.add(Setting(key='projects.signed_in_role', value={"value": 'viewer'}))
+  db_session.commit()
+  settings.invalidate_cache()
+  selection = {"group": "batch", "keys": [ids["big"]]}
+  preview = alice.post('/api/v1/storage/preview', json=selection).get_json()
+  assert (preview["runs"], preview["kept"]["others"]["runs"], preview["kept"]["others"]["users"]) == (0, 3, [])
+  refused = alice.post('/api/v1/storage/delete', json=selection)
+  assert refused.status_code == 400 and 'kept' in refused.get_json()["error"]
+  member(world, 'alice', 'proj/a')
+  assert alice.post('/api/v1/storage/preview', json=selection).get_json()["runs"] == 3
 
 
 def test_only_admins_delete_other_users_runs(alice, admin, logged_in, world, storage):
