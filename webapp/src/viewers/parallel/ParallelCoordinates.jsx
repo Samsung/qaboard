@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { Icon, Menu, MenuDivider, MenuItem, PopoverNext as Popover } from '@blueprintjs/core';
 
 import {
-  GEOMETRY, MISSING, OTHER, analyzeColumn, brushPixels, brushValues, brushedSlots, computeLayout, formatNumber, formatValue,
+  GEOMETRY, MISSING, OTHER, analyzeColumn, categoryLabel, brushPixels, brushValues, brushedSlots, computeLayout, formatNumber, formatValue,
   moveKey, nearestRow, orderColumns, rangeBrush, selectRows, shortLabel, slotRows, toggleSlot,
 } from './model';
 import { rowColors } from './colors';
@@ -117,7 +117,7 @@ function Legend({ legend }) {
   return <span className="qa-parallel-legend">
     {legend.items.map(item => <span className="qa-parallel-legend-item" key={item.name} title={`${item.name}: ${item.count} rows`}>
       <span className="qa-parallel-swatch" style={{ background: item.color }}/>
-      <span className="qa-parallel-legend-name">{item.name}</span>
+      <span className="qa-parallel-legend-name">{categoryLabel(column, item.name)}</span>
     </span>)}
     {legend.more > 0 && <span className="qa-parallel-muted">+ {legend.more} more</span>}
   </span>;
@@ -474,7 +474,7 @@ export function ParallelCoordinates({
       <MenuDivider title="Hidden columns: click to show"/>
       {hidden_columns.map(c => <MenuItem
         key={c.key} icon="eye-open" text={c.label} shouldDismissPopover={false}
-        labelElement={c.constant ? <span className="qa-parallel-constant" title="Every row has this value">= {c.constant_value}</span> : undefined}
+        labelElement={c.constant ? <span className="qa-parallel-constant" title={`Every row has this value: ${c.constant_value}`}>= {categoryLabel(c, c.constant_value)}</span> : undefined}
         onClick={() => setHidden(h => ({ ...h, [c.key]: false }))}
       />)}
       {hidden_columns.length > 3 && <>
@@ -634,7 +634,7 @@ export function ParallelCoordinates({
                     onFocus={e => hoverSlot(axis, tick.slot, e)} onBlur={() => setHover(null)}
                     onClick={() => setBrush(key, toggleSlot(axis, brush, slot.name))}
                   >
-                    <span className="qa-parallel-tick-text">{tick.label}</span>
+                    <span className={`qa-parallel-tick-text${tick.lines > 1 ? ' qa-parallel-tick-wrap' : ''}`} style={tick.lines > 1 ? { WebkitLineClamp: tick.lines } : undefined}>{tick.label}</span>
                     {show_count && <span className="qa-parallel-tick-count">{tick.count}</span>}
                   </button>
                 </div>;

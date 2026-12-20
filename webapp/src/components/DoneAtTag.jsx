@@ -3,6 +3,7 @@ import styled from "styled-components";
 
 import { DateTime } from 'luxon';
 import { Classes } from "@blueprintjs/core";
+import { toRelative } from '../utils/dates';
 
 
 const DoneAtTagUnstyled = ({ project, commit, className, style }) => {
@@ -14,7 +15,7 @@ const DoneAtTagUnstyled = ({ project, commit, className, style }) => {
   return (
     <span className={className} style={style}>
       <span title={commit.authored_datetime}>
-        {DateTime.fromISO(commit.authored_datetime, { zone: 'utc' }).toRelative()}
+        {toRelative(DateTime.fromISO(commit.authored_datetime, { zone: 'utc' }))}
       </span>
       {" "}
       <Link

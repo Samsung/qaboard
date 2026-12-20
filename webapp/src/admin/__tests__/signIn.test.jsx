@@ -72,6 +72,23 @@ describe('Sign-in', () => {
     expect(db.getByRole('button', { name: 'Delete Keycloak' })).toBeInTheDocument();
   });
 
+  it('has tabs: the sign-in methods, then the accounts and sessions settings', async () => {
+    const setting = {
+      key: 'sessions.idle_days', label: 'Idle sessions end after', group: 'sign_in', value: 30, default: 30, source: 'default', env: null, description: 'Days.',
+      type: 'int', choices: null, nullable: false, editable: true,
+      layers: { env: { name: null, set: false, value: null, error: null }, database: { set: false, value: null, updated_by: null, updated_at: null, error: null }, default: { value: 30, text: null } },
+    };
+    mockApi({ 'GET /api/v1/admin/sign-in': sign_in(), 'GET /api/v1/admin/settings': { settings: [setting], groups: [] } });
+    renderAt('/admin/sign-in', <SignIn/>);
+    expect(await screen.findByTestId('provider-sso')).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Sign-in methods', 'Accounts and sessions']);
+    expect(screen.queryByTestId('setting-sessions.idle_days')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Accounts and sessions' }));
+    expect(history.location.pathname).toBe('/admin/sign-in/accounts');
+    expect(await screen.findByTestId('setting-sessions.idle_days')).toBeInTheDocument();
+    expect(screen.queryByTestId('provider-sso')).not.toBeInTheDocument();
+  });
+
   it('shows the checks of a test, and looks up a user in LDAP', async () => {
     const fetch = mockApi({
       'GET /api/v1/admin/sign-in': sign_in(),
@@ -337,13 +354,14 @@ describe('Access requests', () => {
     expect(await screen.findByText('No one is waiting')).toBeInTheDocument();
   });
 
-  it('counts the pending users on the tab, and in the menu', async () => {
+  it('counts the pending users next to their section, and in the menu', async () => {
     mockApi({ 'GET /api/v1/admin/access-requests': { requests: [request(), request({ id: 6, user: { id: 8, user_name: 'dan' } })] } });
     const { route, match } = matchRoutes(app_routes, '/admin');
     expect(route.main).toBeDefined();
     renderAt('/admin', <RouteMatch match={match}><AdminPage/></RouteMatch>);
-    const tab = await screen.findByRole('tab', { name: /Access requests/ });
-    expect(await within(tab).findByText('2')).toBeInTheDocument();
+    const link = await screen.findByRole('link', { name: 'Access requests 2 pending' });
+    expect(link).toHaveAttribute('href', '/admin/requests');
+    expect(within(link).getByText('2')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Root: your account' }));
     expect(await screen.findByRole('menuitem', { name: /Admin/ })).toHaveAttribute('href', '/admin/requests');

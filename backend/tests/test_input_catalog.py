@@ -36,20 +36,20 @@ def db(request, monkeypatch):
     # Temporary tables hide the real ones, if any
     cursor.execute("""
       CREATE TEMPORARY TABLE projects (id text PRIMARY KEY) ON COMMIT DROP;
-      CREATE TEMPORARY TABLE users (id serial PRIMARY KEY, user_name text, full_name text) ON COMMIT DROP;
-      CREATE TEMPORARY TABLE groups (id serial PRIMARY KEY, name text) ON COMMIT DROP;
+      CREATE TEMPORARY TABLE users (id serial PRIMARY KEY, public_id varchar(32) UNIQUE, user_name text, full_name text) ON COMMIT DROP;
+      CREATE TEMPORARY TABLE groups (id serial PRIMARY KEY, public_id varchar(32) UNIQUE, name text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE group_members (id serial PRIMARY KEY, group_id integer, user_id integer) ON COMMIT DROP;
       CREATE TEMPORARY TABLE test_inputs (
-        id serial PRIMARY KEY, scope text NOT NULL DEFAULT '', path text NOT NULL, database text NOT NULL, data json NOT NULL DEFAULT '{}',
+        id serial PRIMARY KEY, public_id varchar(32) UNIQUE, scope text NOT NULL DEFAULT '', path text NOT NULL, database text NOT NULL, data json NOT NULL DEFAULT '{}',
         UNIQUE (scope, database, path),
         meta jsonb GENERATED ALWAYS AS (CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END) STORED,
         full_path text GENERATED ALWAYS AS (CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END) STORED,
         file_missing_since timestamp
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE ci_commits (id serial PRIMARY KEY, hexsha text, project_id text REFERENCES projects (id), branch text) ON COMMIT DROP;
-      CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, ci_commit_id integer, label text, origin text) ON COMMIT DROP;
+      CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, public_id varchar(32) UNIQUE, ci_commit_id integer, label text, origin text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE outputs (
-        id serial PRIMARY KEY, batch_id integer, test_input_id integer, created_date timestamp, deleted boolean,
+        id serial PRIMARY KEY, public_id varchar(32) UNIQUE, batch_id integer, test_input_id integer, created_date timestamp, deleted boolean,
         is_failed boolean, is_pending boolean, is_running boolean, platform text, configurations jsonb NOT NULL DEFAULT '[]',
         output_dir_override text, data json NOT NULL DEFAULT '{}'
       ) ON COMMIT DROP;
@@ -64,7 +64,7 @@ def db(request, monkeypatch):
       ) ON COMMIT DROP;
       CREATE INDEX ON input_projects (project_id, last_run_at DESC);
       CREATE TEMPORARY TABLE collections (
-        id serial PRIMARY KEY, project_id text NOT NULL REFERENCES projects (id) ON DELETE CASCADE, name text NOT NULL,
+        id serial PRIMARY KEY, public_id varchar(32) UNIQUE, project_id text NOT NULL REFERENCES projects (id) ON DELETE CASCADE, name text NOT NULL,
         description text NOT NULL DEFAULT '', created_by integer REFERENCES users (id) ON DELETE SET NULL,
         created_at timestamp NOT NULL, updated_at timestamp NOT NULL, archived_at timestamp, latest_version integer NOT NULL DEFAULT 1,
         shared boolean NOT NULL DEFAULT true,
@@ -121,6 +121,11 @@ def db(request, monkeypatch):
     # Redis: tests' versions (counts, ids) repeat
     monkeypatch.setattr(metadata_store, "_stores", {})
     monkeypatch.setattr(metadata_store, "SHARED", False)
+    # what requests leave for the background (backend/background.py) runs before they answer: on this connection
+    from backend import background
+    monkeypatch.setattr(background, "INLINE", True)
+    # which process refreshed the live filter isn't shared through Redis either: tests' projects and generations repeat
+    monkeypatch.setattr(catalog, "claim_refresh", lambda project_id, full, generation: True)
     yield SimpleNamespace(cursor=cursor, connection=connection)
   finally:
     connection.rollback()
@@ -259,7 +264,9 @@ def test_the_live_filter_hides_the_inputs_whose_runs_were_deleted_until_a_new_ru
   refreshed = []
   monkeypatch.setattr(catalog, "ensure_hidden", ORIGINAL_ENSURE_HIDDEN)
   monkeypatch.setattr(catalog, "_refreshed", {})
-  monkeypatch.setattr(catalog, "commit_refresh", lambda: refreshed.append('commit'))
+  # in the background for requests (backend/background.py): here before the query (the db fixture), to see what it writes
+  refresh_hidden_of = catalog.refresh_hidden_of
+  monkeypatch.setattr(catalog, "refresh_hidden_of", lambda todo, generation: refreshed.append(dict(todo)) or refresh_hidden_of(todo, generation))
   assert ('/data', 'day/sun.png') not in paths(catalog.list_inputs(['a'], InputFilters()))
   hidden = "SELECT hidden_runs FROM input_projects WHERE test_input_id = %s AND project_id = 'a'"
   assert one(db.cursor, hidden, inputs.sun)['hidden_runs'] == 1
@@ -269,7 +276,7 @@ def test_the_live_filter_hides_the_inputs_whose_runs_were_deleted_until_a_new_ru
   found = catalog.list_inputs(['a'], InputFilters(), with_facets=True)
   assert ('/data', 'day/sun.png') in paths(found) and found['total'] == 5
   assert catalog.list_input_ids(['a'], InputFilters())['total'] == 5
-  assert refreshed == ['commit'], "refreshed once, for the first query"
+  assert refreshed == [{'a': True}], "refreshed once, in full, for the first query"
   # its runs deleted: hidden once the runs' commit says so (live_changed)
   db.cursor.execute("UPDATE outputs SET deleted = true WHERE test_input_id = %s", (inputs.sun,))
   assert ('/data', 'day/sun.png') in paths(catalog.list_inputs(['a'], InputFilters()))
@@ -841,14 +848,14 @@ def test_favorites_and_pins(db, inputs, people):
   for changed in (True, False):
     assert catalog.set_pin(first, None, True, 1) is changed
     assert catalog.set_pin(first, 5, True, 2) is changed
-  assert catalog.pins_of([first, second]) == {first: [{'id': None, 'name': None}, {'id': 5, 'name': 'night-team'}]}
+  assert catalog.pins_of([first, second]) == {first: [{'id': None, 'public_id': None, 'name': None}, {'id': 5, 'public_id': None, 'name': 'night-team'}]}
   catalog.set_pin(first, None, False, 1)
-  assert catalog.pins_of([first]) == {first: [{'id': 5, 'name': 'night-team'}]}
+  assert catalog.pins_of([first]) == {first: [{'id': 5, 'public_id': None, 'name': 'night-team'}]}
   assert catalog.set_pin(first, 5, False, 2) is True and catalog.set_pin(first, 5, False, 2) is False
   assert catalog.pins_of([first]) == {} and catalog.pins_of([]) == {}
 
   db.cursor.execute("INSERT INTO group_members (group_id, user_id) VALUES (6, 2)")
-  assert catalog.groups_of(2) == [{'id': 6, 'name': 'day-team'}, {'id': 5, 'name': 'night-team'}] and catalog.groups_of(None) == []
+  assert catalog.groups_of(2) == [{'id': 6, 'public_id': None, 'name': 'day-team'}, {'id': 5, 'public_id': None, 'name': 'night-team'}] and catalog.groups_of(None) == []
   db.cursor.execute("DELETE FROM group_members WHERE group_id = 6")
   assert catalog.group_ids_of(2) == [5] and catalog.group_ids_of(1) == [] and catalog.group_ids_of(None) == []
   assert catalog.group_exists(6) and not catalog.group_exists(7)
@@ -1028,3 +1035,195 @@ def test_stores_kept_are_bounded(db, inputs, monkeypatch):
   for project in ('k1', 'k2'):
     assert catalog.list_inputs([project], InputFilters(), with_page=False)['metadata']
   assert list(metadata_store._stores) == ([('k2',)] if metadata_store.ENABLED else [])
+
+
+def test_facets_version_follows_what_the_facets_count(db, inputs):
+  # The facets stay cached while it's the same (input_catalog.FACETS_TTL is long): it must change with what they count
+  catalog.refresh_hidden('a')
+  version = catalog.facets_version(['a'])
+  assert version[4] == (1, inputs.sun), "day/sun.png is hidden: its runs were deleted"
+
+  assert catalog.facets_version(['a']) == version
+  # a new run shows an input the live filter hid
+  add_run(db.cursor, 'a', inputs.sun)
+  shown = catalog.facets_version(['a'])
+  assert shown != version and shown[:4] == version[:4], "the metadata store doesn't depend on the live filter"
+  # its runs deleted, once the live filter is refreshed (ensure_hidden, before the version is read)
+  db.cursor.execute("UPDATE outputs SET deleted = true WHERE test_input_id = %s", (inputs.sun,))
+  catalog.refresh_hidden('a')
+  assert catalog.facets_version(['a']) == version
+  # metadata changed by another project: inputs are shared
+  catalog.metadata_changed('another/project')
+  assert catalog.facets_version(['a'])[:4] != version[:4]
+  # a new input
+  changed = catalog.facets_version(['a'])
+  add_run(db.cursor, 'a', add_input(db.cursor, 'new.png'))
+  assert catalog.facets_version(['a'])[:4] != changed[:4]
+
+
+class FakeRedis:
+  """What metadata_store asks of Redis"""
+  def __init__(self):
+    self.data = {}
+  def get(self, key):
+    return self.data.get(key)
+  def mget(self, keys):
+    return [self.data.get(k) for k in keys]
+  def set(self, key, value, nx=False, ex=None):
+    if nx and key in self.data:
+      return None
+    self.data[key] = value if isinstance(value, bytes) else str(value).encode()
+    return True
+  def delete(self, *keys):
+    for k in keys:
+      self.data.pop(k, None)
+  def exists(self, key):
+    return int(key in self.data)
+  def pipeline(self, transaction=True):
+    redis = self
+    class Pipeline:
+      def __init__(self):
+        self.calls = []
+      def set(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
+        return self
+      def execute(self):
+        return [redis.set(*a, **k) for a, k in self.calls]
+    return Pipeline()
+
+
+@pytest.fixture
+def shared_stores(monkeypatch):
+  """metadata_store with a Redis of its own, and a build that says when it runs"""
+  import pickle
+  from backend import hybrid_cache
+  redis = FakeRedis()
+  monkeypatch.setattr(hybrid_cache, "redis_client", redis)
+  monkeypatch.setattr(hybrid_cache, "redis_available", lambda: True)
+  monkeypatch.setattr(metadata_store, "SHARED", True)
+  monkeypatch.setattr(metadata_store, "ENABLED", True)
+  monkeypatch.setattr(metadata_store, "_stores", {})
+  monkeypatch.setattr(metadata_store, "BUILD_WAIT_S", 2)
+  built = []
+  monkeypatch.setattr(metadata_store, "build_safely", lambda projects: built.append(projects) or f"built by {os.getpid()}")
+  key = metadata_store.REDIS_KEY.format(pickle.dumps(('p',)).hex())
+  return SimpleNamespace(redis=redis, built=built, key=key, pickle=pickle)
+
+
+def test_one_process_builds_a_store_the_others_wait_for_it(shared_stores):
+  import threading
+  s = shared_stores
+  # another process holds the lock: we wait for its copy, and don't build
+  s.redis.set(s.key + metadata_store.LOCK_SUFFIX, 1)
+  def other_process_done():
+    s.redis.set(s.key, s.pickle.dumps("built elsewhere"))
+    s.redis.set(s.key + metadata_store.VERSION_SUFFIX, s.pickle.dumps((1,)))
+    s.redis.delete(s.key + metadata_store.LOCK_SUFFIX)
+  threading.Timer(0.3, other_process_done).start()
+  assert metadata_store.store_of(['p'], (1,)) == "built elsewhere" and s.built == []
+  # another version: we build it (holding the lock meanwhile), and share it
+  assert metadata_store.store_of(['p'], (2,)).startswith("built by") and s.built == [['p']]
+  assert s.pickle.loads(s.redis.get(s.key + metadata_store.VERSION_SUFFIX)) == (2,)
+  assert not s.redis.exists(s.key + metadata_store.LOCK_SUFFIX)
+
+
+def test_a_store_is_built_here_when_its_builder_gives_up(shared_stores):
+  s = shared_stores
+  # the lock goes without a copy (the other process failed): we build it
+  s.redis.set(s.key + metadata_store.LOCK_SUFFIX, 1)
+  import threading
+  threading.Timer(0.3, lambda: s.redis.delete(s.key + metadata_store.LOCK_SUFFIX)).start()
+  assert metadata_store.store_of(['p'], (1,)).startswith("built by") and s.built == [['p']]
+
+
+def test_stores_not_shared_are_built_without_waiting(shared_stores, monkeypatch):
+  import time
+  s = shared_stores
+  monkeypatch.setattr(metadata_store, "SHARED", False)
+  s.redis.set(s.key + metadata_store.LOCK_SUFFIX, 1)
+  started = time.monotonic()
+  assert metadata_store.store_of(['p'], (1,)).startswith("built by")
+  assert time.monotonic() - started < 1
+
+
+def test_requests_dont_wait_for_the_live_filter(db, inputs, monkeypatch):
+  """The refresh of the hidden inputs runs in the background: queries read what the last one wrote"""
+  from backend import background
+  monkeypatch.setattr(catalog, "ensure_hidden", ORIGINAL_ENSURE_HIDDEN)
+  monkeypatch.setattr(catalog, "_refreshed", {})
+  submitted = []
+  monkeypatch.setattr(background, "submit", lambda key, work: submitted.append((key, work)))
+  # never refreshed: nothing is hidden yet, and the refresh is asked for once
+  assert ('/data', 'day/sun.png') in paths(catalog.list_inputs(['a'], InputFilters()))
+  assert ('/data', 'day/sun.png') in paths(catalog.list_inputs(['a'], InputFilters()))
+  assert [key for key, _ in submitted] == [('inputs-hidden', (('a', True),))]
+  submitted.pop()[1]()
+  assert ('/data', 'day/sun.png') not in paths(catalog.list_inputs(['a'], InputFilters()))
+  assert submitted == []
+  # a refresh that fails is asked for again by the next request
+  catalog.live_changed()
+  monkeypatch.setattr(catalog, "refresh_hidden_of", lambda todo, generation: 1 / 0)
+  catalog.list_inputs(['a'], InputFilters())
+  with pytest.raises(ZeroDivisionError):
+    submitted.pop()[1]()
+  catalog.list_inputs(['a'], InputFilters())
+  assert len(submitted) == 1
+
+
+def test_one_process_refreshes_the_live_filter(shared_stores, monkeypatch):
+  monkeypatch.setattr(catalog, "redis_client", shared_stores.redis)
+  monkeypatch.setattr(catalog, "redis_available", lambda: True)
+  generation = (b'3', b'1')
+  assert catalog.claim_refresh('p', False, generation)
+  assert not catalog.claim_refresh('p', False, generation), "another process did, for this generation"
+  assert catalog.claim_refresh('p', False, (b'4', b'1')), "runs were deleted since"
+  assert catalog.claim_refresh('p', True, (b'4', b'1')), "a full refresh looks at more rows"
+  assert not catalog.claim_refresh('p', True, (b'4', b'1'))
+  assert not catalog.claim_refresh('p', False, (b'4', b'1')), "a full refresh is also a live one"
+  # a refresh that failed: the others do it
+  catalog.release_refresh('p', True)
+  assert catalog.claim_refresh('p', True, (b'4', b'1'))
+
+
+def test_facets_are_served_with_the_last_store_while_the_next_is_built(db, inputs, monkeypatch):
+  """The API's facets don't wait for a store: counted with the scope's last one, `stale`, until the next is built"""
+  from backend import background
+  if not metadata_store.ENABLED:
+    return
+  c = db.cursor
+  i = add_input(c, 'm.png')
+  c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": {"camera": "A"}}), i))
+  add_run(c, 's', i)
+  submitted = []
+  monkeypatch.setattr(background, "submit", lambda key, work: submitted.append((key, work)))
+  def served():
+    facets = catalog.served_facets(['s'], InputFilters(), True, False)
+    return facets['stale'], facets['total'], [(v['value'], v['count']) for v in facets['metadata'][0]['values']]
+  # the first time ever: the request builds the store
+  assert served() == (False, 1, [('A', 1)]) and submitted == []
+  # a new input: the total is current, the metadata the last store's, and the next store is asked for
+  j = add_input(c, 'n.png')
+  c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": {"camera": "B"}}), j))
+  add_run(c, 's', j)
+  assert served() == (True, 2, [('A', 1)])
+  assert [key for key, _ in submitted] == [('metadata-store', ('s',))]
+  # built: counted with it, and cached
+  submitted.pop()[1]()
+  assert served() == (False, 2, [('A', 1), ('B', 1)]) and submitted == []
+
+
+def test_folders_of_inputs_in_buckets_keep_their_url(db, inputs):
+  c = db.cursor
+  for path, database in (('night/1.png', 's3://frames/drives'), ('day/1.png', 's3://frames/drives'), ('a.png', 's3://fruit'), ('x/1.png', '/data')):
+    add_run(c, 'cloud', add_input(c, path, database))
+  # a bucket is one folder at the root, never 's3:' then ''
+  found = catalog.list_inputs(['cloud'], InputFilters())
+  assert (found['root'], found['location']) == ('', '')
+  assert sorted((f['folder'], f['count']) for f in found['folders']) == [('/data', 1), ('s3://frames', 2), ('s3://fruit', 1)]
+  found = catalog.list_inputs(['cloud'], InputFilters(folder='s3://frames'))
+  assert (found['total'], found['location']) == (2, 's3://frames/drives')
+  assert [f['folder'] for f in found['folders']] == ['s3://frames/drives/day', 's3://frames/drives/night']
+  # buckets only: their common folder is the root, not 's3:/'
+  found = catalog.list_inputs(['cloud'], InputFilters(database='s3://frames/drives'))
+  assert found['location'] == 's3://frames/drives'
+  assert (catalog.common_folder('s3://frames/a.png', 's3://fruit/b.png'), catalog.common_folder('s3://frames/a.png', 's3://frames/b.png')) == ('', 's3://frames')

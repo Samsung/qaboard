@@ -44,6 +44,22 @@ class TestMake(unittest.TestCase):
     self.assertIsNone(input_previews.make(self.folder / 'missing.png'))
     self.assertIsNone(input_previews.make(self.folder))
 
+  def test_a_folder_is_shown_by_its_first_image(self):
+    """Folder inputs (use_parent_folder): a slice of a test set, a sequence"""
+    from PIL import Image
+    folder = self.folder / 'slices' / 'indoor'
+    (folder / 'images').mkdir(parents=True)
+    (folder / 'labels.json').write_text('{}')
+    Image.new('RGB', (40, 20), (0, 0, 255)).save(folder / 'images' / '2.png')
+    Image.new('RGB', (40, 20), (255, 0, 0)).save(folder / 'images' / '10.png')
+    self.assertEqual(input_previews.folder_image(folder), folder / 'images' / '10.png')
+    # right in the folder first
+    Image.new('RGB', (30, 30), (0, 255, 0)).save(folder / 'cover.jpg')
+    self.assertEqual(input_previews.folder_image(folder), folder / 'cover.jpg')
+    with Image.open(io.BytesIO(input_previews.make(folder))) as preview:
+      self.assertEqual(preview.size, (30, 30))
+    self.assertIsNone(input_previews.folder_image(self.folder / 'missing'))
+
   def test_the_sites_decoders_read_what_pillow_does_not(self):
     """The decoders of the "qaboard.thumbnails" entry points, the ones the server uses: tried first, in turn"""
     import numpy as np
@@ -118,6 +134,16 @@ class TestSending(unittest.TestCase):
     self.assertEqual(self.server.previews, {('group/repo', 7): JPEG})
     self.assertEqual(self.previews_sent(), [('/api/v1/inputs/7/preview?project=group%2Frepo', JPEG, 'Bearer token')])
     self.make.assert_called_once_with(self.input)
+
+  def test_servers_that_hide_integer_ids(self):
+    """The input is named by its public id (backend/integer_ids.py)"""
+    self.server.close()
+    self.server = FakeServer(input_preview='inputpublicidqqq', hide_integer_ids=True)
+    reporter = self.reporter()
+    reporter.start('runpublicidqqqqq')
+    reporter.send_input_preview({"id": 'runpublicidqqqqq', "input_preview": {"input_id": 'inputpublicidqqq'}}, 'group/repo', self.input)
+    reporter.finish()
+    self.assertEqual(self.server.previews, {('group/repo', 'inputpublicidqqq'): JPEG})
 
   def test_not_sent_when_the_server_does_not_ask(self):
     reporter = self.reporter()

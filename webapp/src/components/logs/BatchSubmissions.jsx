@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import styled from "styled-components";
-import { Button, Callout, Classes, Collapse, Colors, Intent, Spinner, Tag, Tooltip } from "@blueprintjs/core";
+import { Button, Classes, Collapse, Colors, Intent, Spinner, Tag, Tooltip } from "@blueprintjs/core";
 
 import { LogViewer } from "./LogViewer";
 import { LsfReport, withCode } from "./LsfReport";
@@ -12,6 +12,7 @@ import { DirectoryActions } from "./DirectoryActions";
 import { copyWithToast } from "../../utils/clipboard";
 import { BatchDefinitions, batchFileInfo, definitionsFiles } from "../tuning/BatchReport";
 import { openInAvailableTests, SHARED_BATCHES_FILE } from "../tuning/availableTests";
+import { Callout } from "../headings";
 
 
 const Meta = styled.span`

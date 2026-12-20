@@ -376,6 +376,27 @@ describe('MetricsSummary', () => {
     expect(ticks([1000, 1004, 1010], { plot_scale: 'linear' }).map(([label]) => label)).toEqual(['1000', '1005', '1010']);
   });
 
+  it('says which metrics not shown changed, and shows them on demand', () => {
+    const metrics = { available_metrics, summary_metrics: ['loss'] };
+    // time got worse in a run, loss is shown
+    const ref = { outputs: { r1: output('r1', { loss: 2, time: 3 }, { test_input_path: 'a.jpg' }) }, filtered: { outputs: ['r1'] } };
+    const batch = { ...new_batch, metrics_with_refs: new Set(['loss', 'time']) };
+    renderWithProviders(<MetricsSummary metrics={metrics} new_batch={batch} ref_batch={ref}/>, { siteConfig: {} });
+    expect(screen.getByText(/Not shown, but changed/)).toHaveTextContent('Not shown, but changed: time, 1 of 2 runs worse Show it');
+    fireEvent.click(screen.getByRole('button', { name: 'Show it' }));
+    expect(screen.getByRole('rowheader', { name: 'time' })).toBeInTheDocument();
+    expect(screen.queryByText(/Not shown, but changed/)).not.toBeInTheDocument();
+  });
+
+  it('says nothing of the metrics not shown when they did not change', () => {
+    const metrics = { available_metrics, summary_metrics: ['loss'] };
+    const ref = { outputs: { r1: output('r1', { loss: 2, time: 3 }, { test_input_path: 'a.jpg' }) }, filtered: { outputs: ['r1'] } };
+    const batch = { ...new_batch, outputs: { a: output('a', { loss: 1, time: 3 }, { reference_id: 'r1' }) }, filtered: { outputs: ['a'] }, metrics_with_refs: new Set(['loss', 'time']) };
+    renderWithProviders(<MetricsSummary metrics={metrics} new_batch={batch} ref_batch={ref}/>, { siteConfig: {} });
+    expect(screen.getByRole('rowheader', { name: 'loss' })).toBeInTheDocument();
+    expect(screen.queryByText(/Not shown, but changed/)).not.toBeInTheDocument();
+  });
+
   it('shows the summary metrics, until users choose others', () => {
     const metrics = { available_metrics, summary_metrics: ['loss'] };
     const { rerender } = renderWithProviders(<MetricsSummary metrics={metrics} new_batch={new_batch} ref_batch={ref_batch}/>);
@@ -437,5 +458,33 @@ describe('MetricsTags', () => {
     renderWithProviders(<MetricsTags metrics_new={metrics_new} available_metrics={available_metrics} selected_metrics={['zoom', 'missing']}/>);
     expect(screen.getByText('zoom')).toBeInTheDocument();
     expect(screen.queryByText('loss')).not.toBeInTheDocument();
+  });
+});
+
+
+describe('legends', () => {
+  it("explains the Metrics Table's colors: by target, else in blue by rank", () => {
+    const metrics = { ...available_metrics, loss: metric('loss', { target: 1.5 }) };
+    renderWithProviders(<TableKpi new_batch={new_batch} ref_batch={ref_batch} metrics={['loss', 'time']} available_metrics={metrics}/>);
+    const legend = screen.getByLabelText('What the colors mean');
+    expect(legend).toHaveTextContent('green beats it, yellow is close, red misses it');
+    expect(legend).toHaveTextContent('Blue: no target or direction, darker for larger values');
+    expect(legend).toHaveTextContent('“=”: the same as new');
+  });
+
+  it('says only what the Metrics Table shows', () => {
+    const metrics = { ...available_metrics, loss: metric('loss', { target: 1.5, target_passfail: true }) };
+    renderWithProviders(<TableKpi new_batch={new_batch} ref_batch={ref_batch} metrics={['loss']} available_metrics={metrics}/>);
+    const legend = screen.getByLabelText('What the colors mean');
+    expect(legend).toHaveTextContent('Green meets the target, red misses it');
+    expect(legend).not.toHaveTextContent('Blue');
+  });
+
+  it("explains the Metrics Diff's colors", () => {
+    renderWithProviders(<TableCompare new_batch={new_batch} ref_batch={ref_batch} metrics={['loss']} available_metrics={available_metrics}/>);
+    const legend = screen.getByLabelText('What the colors mean');
+    expect(legend).toHaveTextContent('Vs the matching reference run: green better, red worse');
+    expect(legend).not.toHaveTextContent('Blue');
+    expect(legend.querySelectorAll('.swatch.heat-cell')).toHaveLength(5);
   });
 });

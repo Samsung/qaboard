@@ -8,6 +8,7 @@ import { formatBytes } from "../storage/format";
 import { decideRequest } from "./api";
 import { showError, showSuccess } from "./dialogs";
 import { SizeInput, toBytes, toSize } from "./Meter";
+import { Heading } from "../components/headings";
 
 
 const who = request => request.user?.full_name ? `${request.user.full_name} (${request.user.user_name})` : request.user?.user_name ?? 'Someone';
@@ -50,7 +51,7 @@ export const QuotaRequests = ({ requests, title = "Requests for more storage" })
   const pending = requests.filter(request => request.status === 'pending');
   if (pending.length === 0) return null;
   return <section aria-label={title}>
-    <h5 className={Classes.HEADING}>{title} <Tag minimal round intent={Intent.WARNING}>{pending.length}</Tag></h5>
+    <Heading look={5} level={3}>{title} <Tag minimal round intent={Intent.WARNING}>{pending.length}</Tag></Heading>
     <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 8px' }}>Approve what was asked or another size. They get an email when you decide, if this server sends emails.</p>
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {pending.map(request => <PendingRequest key={request.id} request={request}/>)}

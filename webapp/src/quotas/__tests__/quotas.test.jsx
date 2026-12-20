@@ -55,6 +55,29 @@ describe('sizes', () => {
   });
 });
 
+describe('Your new runs this month', () => {
+  it('shows them against the limit admins set, and warns near it', async () => {
+    mockApi({
+      'GET /api/v1/storage/quotas': { ...mine, limited: false, user: meter(0, null), projects: [] },
+      'GET /api/v1/limits/me': { runs: { period: '2026-12', limit: 500, used: 450, resets_at: '2027-01-01T00:00:00Z', exempt: null, counted_for: null }, requests_per_minute: null },
+    });
+    render(<MyQuotas storageUrl={storageUrl}/>);
+    const card = await screen.findByTestId('runs-this-month');
+    expect(within(card).getByRole('meter', { name: 'New runs this month' })).toHaveAttribute('aria-valuetext', '450 of 500');
+    expect(card).toHaveTextContent('January 1 (UTC)');
+    expect(card).toHaveTextContent("ask QA-Board's administrators");
+    // no storage quota: said too
+    expect(screen.getByText('No storage quota limits you')).toBeInTheDocument();
+  });
+
+  it('shows nothing without a limit', async () => {
+    mockApi({ 'GET /api/v1/storage/quotas': mine, 'GET /api/v1/limits/me': { runs: { period: '2026-12', limit: null, used: 0, exempt: 'admin' } } });
+    render(<MyQuotas storageUrl={storageUrl}/>);
+    expect(await screen.findByTestId('quota-project')).toBeInTheDocument();
+    expect(screen.queryByTestId('runs-this-month')).not.toBeInTheDocument();
+  });
+});
+
 describe('Your quotas', () => {
   it('shows how full each limit is, and asks the owners for more', async () => {
     const fetch = mockApi({ 'GET /api/v1/storage/quotas': mine, 'POST /api/v1/storage/quotas/requests': { id: 1 } });

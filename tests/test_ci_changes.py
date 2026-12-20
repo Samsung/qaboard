@@ -100,14 +100,13 @@ class TestDecide(unittest.TestCase):
     self.assertEqual(runs(["webapp/src/a.jsx"], full="push to master"), ("full", ALL))
 
   def test_site_checks(self):
-    # the tests that send jobs to LSF (.gitlab-ci.yml)
+    # the tests that send jobs to LSF (the sites' pipelines ask for this check)
     self.assertTrue(ci_changes.needed(["qaboard/runners/lsf.py"], "lsf"))
-    self.assertTrue(ci_changes.needed([".gitlab-ci.yml"], "lsf"))
     self.assertTrue(ci_changes.needed([".github/scripts/ci_changes.py"], "lsf"))
     self.assertTrue(ci_changes.needed(None, "lsf"))
     self.assertFalse(ci_changes.needed(["qaboard/config.py", "webapp/src/a.jsx"], "lsf"))
     self.assertFalse(ci_changes.needed(["qaboard/runners/README.md"], "lsf"))
-    # and the jobs of ci.yaml, for .gitlab-ci.yml's unit tests
+    # and the jobs of ci.yaml
     self.assertTrue(ci_changes.needed(["qaboard/config.py"], "python"))
     self.assertFalse(ci_changes.needed(["webapp/src/a.jsx", "docs/ci.md"], "python"))
     self.assertTrue(ci_changes.needed(None, "python"))
@@ -116,7 +115,7 @@ class TestDecide(unittest.TestCase):
     self.assertTrue(ci_changes.matches("a/b/c.md", ["**.md"]))
     self.assertTrue(ci_changes.matches("Dockerfile", ["**/Dockerfile*"]))
     self.assertTrue(ci_changes.matches("webapp/Dockerfile.dockerignore", ["**/Dockerfile*"]))
-    self.assertFalse(ci_changes.matches("deployments/sirc/sirc.yml", ["deployments/*"]))
+    self.assertFalse(ci_changes.matches("deployments/example/production.env", ["deployments/*"]))
     self.assertFalse(ci_changes.matches("webapp/x", ["**", "!webapp/**"]))
     self.assertTrue(ci_changes.matches("charts/qaboard/values.yaml", ["!charts/**", "charts/qaboard/values.yaml"]))
 
@@ -164,3 +163,4 @@ class TestWorkflow(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+

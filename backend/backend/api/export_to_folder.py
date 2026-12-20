@@ -7,6 +7,8 @@ the run's folder, that Windows shares can't open ("wide links" are off by defaul
 Runs that keep their files in their project's bucket (backend/buckets.py): those files are downloaded, like
 /api/v1/exports does (export_files.list_bucket, fetch), even for links, up to the same
 limit per export (QABOARD_EXPORT_DOWNLOAD_MAX_MB): files past it are errors.
+Servers whose storage people don't open from their computers (storage.shared_paths) refuse it like /api/v1/exports
+(export_files.no_shared_paths_refusal): /api/v1/exports/zip sends zips.
 """
 import logging
 import os
@@ -21,18 +23,18 @@ from flask import request, jsonify, g, make_response
 from sqlalchemy.orm import joinedload
 
 
-from qaboard.compat import windows_to_linux_path
 from qaboard.conventions import serialize_config
 from qaboard.matching import run_distance
 from qaboard.filters import match_query, searched_text
 from backend import app, db_session
 
 from backend.fs_utils import as_user, mkdir_shared
-from backend.storage import check_storage_path, UnsafePathError
+from backend.storage import check_storage_path, UnsafePathError, shared_paths
 from ..models import CiCommit, Batch, slugify_hash
 from ..config import qaboard_url
 from .auth import login_required, require_project_access
-from .export_files import list_bucket, fetch, download_max
+from .export_files import list_bucket, fetch, download_max, no_shared_paths_refusal, chosen_folder, ExportError
+from ..export_destinations import refused_offer
 from ..buckets import human_size
 from ..actor import is_same_origin, error as error_response
 
@@ -144,6 +146,11 @@ def export_to_folder():
   # Cookies come with GETs from other websites' links: actor.py only checks the origin of other methods
   if request.method == 'GET' and g.actor.token is None and not is_same_origin():
     return error_response(403, 'cross_site_write', "Exports are sent with POST from QA-Board's pages: QA-Board refused this one, it could come from another website.")
+  # a folder of the server is no use to people who don't open its storage: they download zips (api/export_zip.py)
+  if not shared_paths():
+    return no_shared_paths_refusal()
+  if refused := refused_offer('folder'):
+    return refused
   project_id = request.args['project']
   ref_project_id = request.args.get('ref_project', project_id)
   # it creates links or copies in a folder: an action on the project's runs
@@ -189,9 +196,12 @@ def export_to_folder():
   query_string = f"{project_id} {new_commit.hexsha} {ref_commit.hexsha if ref_commit else ''} {new_batch.id} {ref_batch.id  if ref_batch else ''} {filter_new} {filter_ref}"
   m = hashlib.md5(query_string.encode('utf-8')).hexdigest()
 
-  if "export_dir" in request.args:
-    export_dir = Path(request.args['export_dir'])
-    export_dir = windows_to_linux_path(export_dir).resolve()
+  if request.args.get('export_dir', '').strip():
+    # Windows paths too, on the shares of the path mappings, in quotes or not, else refused (like /api/v1/exports)
+    try:
+      export_dir = chosen_folder(request.args['export_dir'])
+    except ExportError as e:
+      return jsonify(e.body()), e.status
   else:
     # all in one place if admins chose it (storage.exports_root), else next to the commit's runs
     from ..exports import default_dir
@@ -200,6 +210,10 @@ def export_to_folder():
     check_storage_path(export_dir)
   except UnsafePathError as e:
     return jsonify({"error": f"ERROR: {e}"}), 403
+  # the folders of the files runs send the server are its own: like api/export_files.py check_folder
+  from .. import uploads
+  if any(uploads.project_of(p) for p in {os.path.normpath(export_dir), os.path.realpath(export_dir)}):
+    return jsonify({"error": f"ERROR: '{export_dir}' is where the server keeps the files runs send it: exports can't go there."}), 403
 
   # In folders that were there before, we only add files: they're someone's, maybe not the user's.
   # We replace files only in the folders of our exports, and never delete folders.

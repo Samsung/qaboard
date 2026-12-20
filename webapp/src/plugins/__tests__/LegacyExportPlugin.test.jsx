@@ -54,4 +54,9 @@ describe('LegacyExportPlugin', () => {
     expect(await screen.findByDisplayValue('*.txt')).toBeInTheDocument();
     expect(screen.getByText('/exports/x')).toBeInTheDocument();
   });
+
+  it("isn't there where people don't open the server's folders: it exports into one", () => {
+    renderWithProviders(<LegacyExportPlugin project="p" new_commit_id="abc" selected_batch_new="default" config={{}}/>, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    expect(screen.queryByRole('button', { name: 'Export files (legacy)' })).not.toBeInTheDocument();
+  });
 });

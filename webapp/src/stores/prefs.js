@@ -2,6 +2,7 @@
 // which groups of milestones are collapsed. Kept in localStorage.
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { is_metrics_view, normalize_view } from "../views";
 
 const empty = {};
 const run_name_origins = ['auto', 'always', 'never'];
@@ -18,18 +19,16 @@ export const usePrefsStore = create()(persist(
     // "group/repo" => true (expanded) or false (collapsed): the groups users opened or closed in Explore.
     // Others have their default (src/explore/ExplorePage.jsx)
     exploreGroups: {},
-    // project => what's in the form of Run Tests / Tuning, until it is started: {experiment_name, selected_group (the
+    // project => what's in the form of Run tests / tuning, until it is started: {experiment_name, selected_group (the
     // batches, "ci, night-*"), parameter_search (the values to try, as text), values_mode ("table" or "text")...}.
     // What was started is remembered by the server with each batch: "Start from a previous batch" (tuning/history.js)
     tuning: {},
-    // which Run Tests / Tuning form people use: 'new' (the default) or 'previous', kept for a while (tuning/FormVersion.jsx)
+    // which Run tests / tuning form people use: 'new' (the default) or 'previous', kept for a while (tuning/FormVersion.jsx)
     tuningForm: 'new',
     // "system" (follows the OS), "light" or "dark", see src/theme.js
     theme: 'system',
     // how lists of commits look: "comfortable" (a few lines per commit) or "compact" (one line per commit)
     commitListDensity: 'comfortable',
-    // how run cards look: "comfortable" (their tags on their own lines) or "compact" (one line of header, less space)
-    outputCardDensity: 'comfortable',
     // a branch's commit list shows its Trends (numbers and chart above the commits): closed until users open it
     branchTrendsOpen: false,
     // what runs' names start with: their batch and database. "auto" when the runs shown come from several, "always" or "never"
@@ -50,6 +49,11 @@ export const usePrefsStore = create()(persist(
     comparisonDetails: 'line',
     // the run cards' metrics matrix: a row per result ('results'), per metric ('metrics'), or the longer list down the rows ('auto')
     metricsMatrixLayout: 'auto',
+    // the run cards' Plotly figures of a file zoom and pan with the same file's figures in the other cards (else only
+    // with their reference's, in the same card)
+    plotsZoomTogether: true,
+    // project => true: run cards are as wide as the page, whatever width qaboard.yaml sets them (outputs.style.width)
+    cardsFullWidth: {},
     // contact sheet: the image viewers show their images in one row, without their toolbar until users ask for it
     imageContactSheet: false,
     // project => what users said of the sensor of its raw images: CFA, black level... (see the image viewer's `sensor`)
@@ -65,19 +69,28 @@ export const usePrefsStore = create()(persist(
     shorten_long_settings: true,
     // project => the last scope users picked on its page: "mine" or "all"
     listScope: {},
+    // project => whether users last hid the CI's batches on its page (the default hides them, see useListScope)
+    listHideCi: {},
+    // what the project pages list, as users last picked: "batches" or "commits". null: the default (see CiCommitList)
+    listView: null,
     // other emails in users' git config: their commits are theirs too (the server reads it, see backend/mine.py)
     git_emails: [],
     // batch id => {failed, at}: the batches users dismissed from the home page's "Needs attention", with how many
     // runs had failed. They come back if more fail.
     homeDismissed: {},
-    // the metrics view the sidebar's "Metrics" opens: 'summary', 'table-kpi' (each run's values) or 'table-compare' (their changes)
+    // the metrics view the sidebar's "Metrics" opens: 'summary', 'metrics-table' (each run's values) or 'metrics-diff' (their
+    // changes). Saved before views were renamed: 'table-kpi', 'table-compare' (normalize_view reads them)
     metricsView: 'summary',
     // project => true: users hid the guide of the projects whose runs have neither visualizations nor metrics
     setupGuideDismissed: {},
+    // project => true: users folded the "Things to try" on top of the project's page (web.showcases)
+    showcasesFolded: {},
     // project => the settings of the last export: how files are named, the files, links or copies... (src/export/plan.js)
     exportLast: {},
     // export settings users saved: [{id, name, project (null: all projects), settings}]
     exportPresets: [],
+    // the Feedback button at the bottom right of the pages (feedback/Feedback.jsx). Hidden, feedback is in the cheat sheet and Ctrl+K
+    feedbackButton: true,
     // project => { [key]: true }: the logged media keys users pinned on top of run cards (viewers/media/)
     mediaPins: {},
     // project => { [group]: true }: the groups of logged media keys users collapsed
@@ -102,12 +115,18 @@ export const usePrefsStore = create()(persist(
       return { exploreGroups: !!expanded === default_expanded ? others : { ...others, [path]: !!expanded } };
     }),
     setTheme: theme => set({ theme }),
+    setFeedbackButton: shown => set({ feedbackButton: !!shown }),
     setSiderCollapsed: collapsed => set({ siderCollapsed: !!collapsed }),
     setImagePixelValues: values => set({ imagePixelValues: values }),
     setImageAnalysis: view => set({ imageAnalysis: view }),
     setImageAnalysisValues: values => set({ imageAnalysisValues: values }),
     setImageDetails: shown => set({ imageDetails: !!shown }),
     setImageContactSheet: on => set({ imageContactSheet: !!on }),
+    setPlotsZoomTogether: on => set({ plotsZoomTogether: !!on }),
+    setCardsFullWidth: (project, on) => set(state => {
+      const { [project ?? '']: _previous, ...others } = state.cardsFullWidth ?? {};
+      return { cardsFullWidth: on ? { ...others, [project ?? '']: true } : others };
+    }),
     setReferencesTogether: on => set({ referencesTogether: !!on }),
     setComparisonDetails: details => set({ comparisonDetails: details === 'matrices' ? 'matrices' : 'line' }),
     setMetricsMatrixLayout: layout => set({ metricsMatrixLayout: ['results', 'metrics'].includes(layout) ? layout : 'auto' }),
@@ -116,7 +135,6 @@ export const usePrefsStore = create()(persist(
     setAnnotationGroups: (source, choices) => set(state => ({ annotationGroups: { ...state.annotationGroups, [source]: { ...state.annotationGroups[source], ...choices } } })),
     setImageDiffSize: (project, size) => set(state => ({ imageDiffSize: { ...state.imageDiffSize, [project]: size } })),
     setCommitListDensity: density => set({ commitListDensity: density === 'compact' ? 'compact' : 'comfortable' }),
-    setOutputCardDensity: density => set({ outputCardDensity: density === 'compact' ? 'compact' : 'comfortable' }),
     setBranchTrendsOpen: open => set({ branchTrendsOpen: !!open }),
     setRunNameOrigin: origin => set({ runNameOrigin: run_name_origins.includes(origin) ? origin : 'auto' }),
     setGitEmails: emails => set({ git_emails: [...new Set(emails.map(e => e.trim().toLowerCase()).filter(e => e.includes('@')))] }),
@@ -128,9 +146,12 @@ export const usePrefsStore = create()(persist(
         [id]: { failed, latest, at: new Date(now).toISOString() },
       },
     })),
-    setMetricsView: view => set({ metricsView: ['summary', 'table-kpi', 'table-compare'].includes(view) ? view : 'summary' }),
+    setMetricsView: view => set({ metricsView: is_metrics_view(normalize_view(view)) ? normalize_view(view) : 'summary' }),
+    setShowcasesFolded: (project, folded) => set(state => ({ showcasesFolded: { ...state.showcasesFolded, [project]: !!folded } })),
     dismissSetupGuide: project => set(state => ({ setupGuideDismissed: { ...state.setupGuideDismissed, [project]: true } })),
     setListScope: (project, scope) => set(state => ({ listScope: { ...state.listScope, [project]: scope } })),
+    setListHideCi: (project, hide) => set(state => ({ listHideCi: { ...state.listHideCi, [project]: !!hide } })),
+    setListView: view => set({ listView: ['batches', 'commits'].includes(view) ? view : null }),
     setExportLast: (project, settings) => set(state => ({ exportLast: { ...state.exportLast, [project]: settings } })),
     // a preset with the same name, for the same projects, is replaced
     saveExportPreset: ({ name, project = null, settings }) => set(state => {
@@ -164,10 +185,10 @@ export const usePrefsStore = create()(persist(
   { name: 'qaboard-prefs', version: 1 },
 ));
 
+export const useCardsFullWidth = project => usePrefsStore(state => !!state.cardsFullWidth?.[project ?? '']);
 export const useTuningForm = project => usePrefsStore(state => state.tuning[project] ?? empty);
 // whatever was saved, "comfortable" or "compact"
 export const useCommitListDensity = () => usePrefsStore(state => state.commitListDensity === 'compact' ? 'compact' : 'comfortable');
-export const useOutputCardDensity = () => usePrefsStore(state => state.outputCardDensity === 'compact' ? 'compact' : 'comfortable');
 // "auto", "always" or "never"
 export const useRunNameOrigin = () => usePrefsStore(state => run_name_origins.includes(state.runNameOrigin) ? state.runNameOrigin : 'auto');
 

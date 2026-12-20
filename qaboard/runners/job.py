@@ -27,8 +27,8 @@ class Job:
       self.qaboard_output: dict[str, Any] | None = None # as returned by the API 
 
       self.run_context = deepcopy(run_context)
-      from . import runners
-      Runner = runners[run_context.job_options['type']]
+      from . import runner_class
+      Runner = runner_class(run_context.job_options['type'])
       self.runner = Runner(self.run_context)
 
     def start(self, blocking=True, **kwargs):
@@ -85,8 +85,8 @@ class JobGroup:
 
   # https://docs.python.org/3/library/dataclasses.html
   def __post_init__(self):
-    from . import runners
-    self.Runner = runners[self.job_options['type']]
+    from . import runner_class
+    self.Runner = runner_class(self.job_options['type'])
 
   def __len__(self):
     return len(self.jobs)

@@ -8,11 +8,17 @@ from .database import db_session
 from flask import Flask
 from flask_cors import CORS
 app = Flask(__name__)
+# <ref:output_id>: an integer id or a public id (backend/public_ids.py)
+from .public_ids import RefConverter
+app.url_map.converters['ref'] = RefConverter
 # first: it times the other hooks too
 register_requests(app)
 # Metrics for Prometheus at /metrics, if $QABOARD_METRICS is set: see backend/monitoring.py
 from . import monitoring
 monitoring.register(app)
+# where each request's time went, in its Server-Timing header (backend/server_timing.py)
+from . import server_timing
+server_timing.register(app)
 monitoring.process_started()
 
 # This key will be used to sign session cookies
@@ -93,17 +99,23 @@ import backend.api.commit
 import backend.api.commit_artifacts
 import backend.api.compare
 import backend.api.batch
+import backend.api.runs
 import backend.api.outputs
 import backend.api.webhooks
 import backend.api.integrations
 import backend.api.tuning
 import backend.api.export_to_folder
 import backend.api.export_files
+import backend.api.export_zip
+import backend.api.exports
 import backend.api.image
 import backend.api.annotations
 import backend.api.video
 import backend.api.milestones
 import backend.api.inputs
+import backend.api.agents
+import backend.api.project_secrets
+import backend.api.export_agents
 import backend.api.collections
 import backend.api.auth
 import backend.api.tokens
@@ -119,11 +131,13 @@ import backend.api.sign_in
 import backend.api.admin_sign_in
 import backend.api.admin_storage_locations
 import backend.api.project_storage
+import backend.api.input_buckets
 import backend.api.admin_data_folders
 import backend.api.admin_jobs
 import backend.api.storage
 import backend.api.admin_storage
 import backend.api.admin_services
+import backend.api.admin_smart_search
 import backend.api.activity
 import backend.api.tasks
 import backend.api.usage
@@ -134,6 +148,8 @@ import backend.api.projects
 import backend.api.admin_access
 import backend.api.openapi
 import backend.api.setup
+import backend.api.feedback
+import backend.api.limits
 from backend import server_actions
 
 
@@ -141,6 +157,10 @@ from backend import server_actions
 @app.errorhandler(server_actions.ServerActionDisabled)
 def server_action_disabled(e):
     return server_actions.response(e.action)
+
+# The database is down: 503 `unavailable` with Retry-After, not a 500 (backend/maintenance.py)
+from . import maintenance
+maintenance.register(app)
 
 # A new server: QABOARD_ADMIN_PASSWORD's admin, else the setup token in the logs (backend/first_admin.py)
 @app.before_request
@@ -151,6 +171,9 @@ def first_start():
 # Who is calling, and whether they may call the API at all: see backend/actor.py
 from .actor import register as register_actor
 register_actor(app)
+# api.hide_integer_ids: answers with public ids only, older `qa` told to upgrade (backend/integer_ids.py)
+from .integer_ids import register as register_integer_ids
+register_integer_ids(app)
 
 # Enable cross-origin requests to avoid development headaches
 # cors = CORS(app, resources={r"/api/*": {"origins": "*"}})

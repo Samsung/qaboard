@@ -347,6 +347,8 @@ def request_problem(e: BaseException) -> str:
   Why a request did not reach a server, in a few words: "connection refused", "timed out", "unknown host"...
   (the messages of requests are long). Without importing requests.
   """
+  if getattr(e, 'not_configured', False):  # credentials.check_destination
+    return "no QA-Board server is configured"
   text = str(e)
   lowered = text.lower()
   classes = _classes(e)

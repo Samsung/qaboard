@@ -5,7 +5,8 @@ title: Thumbnails of inputs
 description: "Show thumbnails of inputs in formats only your site reads, like raw sensor files, with a thumbnail decoder: a small Python function."
 ---
 The [Inputs page](/docs/user-guide/inputs-and-collections) shows thumbnails of the inputs. Out of the box, QA-Board
-makes them for the image formats Pillow reads and for videos' first frames. For other formats, like raw sensor files,
+makes them for the image formats Pillow reads, for videos' first frames, and for folder inputs from their first image
+(by name: PNG, JPEG, TIFF...). For other formats, like raw sensor files,
 install a **thumbnail decoder**: a Python function, in a package installed with the backend, that reads your format.
 
 ## Write a decoder
@@ -78,8 +79,14 @@ relative to the input's folder, by the input's suffix (`"*"` for all, replacing 
 input's name without its suffix) and `{name}`:
 
 ```bash
-QABOARD_INPUT_SIDECARS='{".raw": ["{stem}.imgprops", "{stem}/{stem}.cde"]}'
+QABOARD_INPUT_SIDECARS='{".raw": ["{stem}.imgprops", "{stem}/{stem}.cde", "{stem}.bmp"]}'
 ```
+
+The viewer shows the images among them (PNG, JPEG, BMP, WebP...) next to the input: users switch between them.
 
 Set it in the backend's environment, and in your [site package](/docs/installation#with-your-organizations-site-package)'s
 defaults for `qa` and scripts. Prefer exact names: each costs one check, while a glob (`{stem}.*`) lists the folder.
+
+Inputs [in a bucket](/docs/inputs-in-buckets) follow the same rules: `qa` downloads their sidecars with them, from
+the database's folder only. Rules for files outside `<stem>.*` next to the input cost the server a request to the
+bucket each.

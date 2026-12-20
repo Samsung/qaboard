@@ -5,8 +5,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Button, Callout, Classes, Collapse, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, Icon, InputGroup,
-  Intent, Radio, RadioGroup, Switch, Tag,
+  Alert, Button, Checkbox, Classes, Collapse, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, Icon, InputGroup,
+  Intent, Radio, RadioGroup, Switch, Tag, Tooltip,
 } from "@blueprintjs/core";
 import styled from "styled-components";
 
@@ -16,6 +16,8 @@ import { copyWithToast } from "../../utils/clipboard";
 import { Time } from "../../settings/format";
 import { Loading, QueryError } from "../../components/states";
 import { projectStorageQuery, previewBucket, saveBucket, changeBucket, disconnectBucket, binary_size, scope_text, is_project_scope } from "./api";
+import { Callout } from "../../components/headings";
+import { useExportDestinations } from "../../hooks";
 
 
 export const providers = [
@@ -161,26 +163,35 @@ const form_of = (bucket, server) => {
     role_arn: bucket?.role_arn ?? '',
     checksums: bucket?.checksums ?? true,
     delete: bucket?.delete ?? true,
+    // large downloads straight from the bucket to browsers: off unless owners say their users reach it
+    redirect_downloads: bucket?.redirect_downloads ?? false,
     // null: the server's default (server.default_max_file_size)
     max_file_size: bucket?.max_file_size ?? null,
     // what a TB costs per month there, as text while it is typed: for cost estimates (the project's quotas)
     price_per_tb_month: bucket?.price_per_tb_month != null ? String(bucket.price_per_tb_month) : '',
     addressing: bucket?.addressing ?? '',
-    // runs' files, commits' artifacts, or both: buckets from before purposes are for runs
+    // runs' files, commits' artifacts, exports, one or several: buckets from before purposes are for runs
     purposes: bucket?.purposes ?? ['runs'],
   };
 };
 
-// What a bucket is for, as the form's choice and back: "runs", "artifacts" or "both"
-export const purpose_choice = purposes => purposes?.includes('artifacts') ? (purposes.includes('runs') ? 'both' : 'artifacts') : 'runs';
-const purposes_of_choice = choice => choice === 'both' ? ['runs', 'artifacts'] : [choice];
-// "runs", "artifacts", "runs and artifacts": what a bucket receives
-export const purpose_text = bucket => ({ runs: 'runs', artifacts: 'artifacts', both: 'runs and artifacts' })[purpose_choice(bucket.purposes)];
+// What a bucket is for (backend/buckets.py PURPOSES), in this order: `noun` in "receives new runs", `long` in "For: runs' files"
 const purposes = [
-  { value: 'runs', label: "Runs' files", help: <>What <code>qa run</code> and the SDK send.</> },
-  { value: 'artifacts', label: "Commits' artifacts", help: <>What <code>qa save-artifacts</code> sends: the code and binaries batches started from QA-Board run. They usually need to stay longer than runs' files.</> },
-  { value: 'both', label: "Both" },
+  { value: 'runs', label: "Runs' files", noun: 'runs', long: "runs' files", help: <>What <code>qa run</code> and the SDK send.</> },
+  { value: 'artifacts', label: "Commits' artifacts", noun: 'artifacts', long: "commits' artifacts", help: <>What <code>qa save-artifacts</code> sends: the code and binaries batches started from QA-Board run. They usually need to stay longer than runs' files.</> },
+  { value: 'exports', label: "Exports", noun: 'exports', long: 'exports', help: <>Everyone who can open the project can export here ("The project's bucket"): QA-Board writes in <code>exports/</code>. People download with their own access to the bucket: give them read access to <code>exports/</code>. Its lifecycle rules decide how long files stay.</> },
+  { value: 'inputs', label: "Inputs", noun: 'inputs', long: 'inputs (read only)', help: <>The inputs your runs read are there: name them by URL, <code>inputs.database: s3://bucket/folder</code> in qaboard.yaml. QA-Board only reads them: it shows them in the viewers and the Inputs page, lists a batch's tests, and gives <code>qa</code> what it downloads to run. Everyone who can open the project can see the files under the folder. A project can connect several.</> },
 ];
+// what QA-Board writes to a bucket: not inputs, which it only reads (backend/buckets.py WRITTEN_PURPOSES)
+const written = bucket_purposes => (bucket_purposes?.length ? bucket_purposes : ['runs']).filter(purpose => purpose !== 'inputs');
+export const read_only = bucket => written(bucket.purposes).length === 0;
+const reads_inputs = bucket => !!bucket.purposes?.includes('inputs');
+// a bucket's purposes, in purposes' order: buckets from before purposes are for runs
+const purposes_of = bucket_purposes => purposes.filter(purpose => (bucket_purposes?.length ? bucket_purposes : ['runs']).includes(purpose.value));
+const and_list = words => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+// "runs", "artifacts", "runs and artifacts", "runs, artifacts and exports": what a bucket receives
+export const purpose_text = bucket => and_list(purposes_of(written(bucket.purposes)).map(purpose => purpose.noun));
+const purpose_long_text = bucket => and_list(purposes_of(bucket.purposes).map(purpose => purpose.long));
 
 // null without a price: no cost estimate
 const price_of = text => {
@@ -205,6 +216,7 @@ export const body_of = (scope, form, bucket) => {
     ...(form.credentials === 'role' ? { role_arn: form.role_arn.trim() } : {}),
     checksums: form.checksums,
     delete: form.delete,
+    redirect_downloads: !!form.redirect_downloads,
     ...(form.max_file_size != null ? { max_file_size: form.max_file_size } : {}),
     // null removes a price the bucket had
     ...(price_of(form.price_per_tb_month) != null || bucket?.price_per_tb_month != null ? { price_per_tb_month: price_of(form.price_per_tb_month) } : {}),
@@ -240,11 +252,13 @@ const usePreview = body => {
 // `bucket`: the one to change, else connects one. `scope`: who it is for; `scopeEditable`: admins type it.
 // `admin`: the server's administrators can also use the server's own credentials.
 export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, bucket = null, admin = false, onClose, onSaved }) => {
+  // the export dialog offers buckets only when the server's admins turn them on (storage.export_destinations)
+  const buckets_offered = useExportDestinations().includes('bucket');
   const queryClient = useQueryClient();
   const editing = bucket?.id != null;
   const [scope, setScope] = useState(given_scope ?? '');
   const [form, setForm] = useState(() => form_of(bucket, server));
-  const [advanced, setAdvanced] = useState(() => !!bucket && (!bucket.checksums || !bucket.delete || !!bucket.addressing));
+  const [advanced, setAdvanced] = useState(() => !!bucket && (!bucket.checksums || !bucket.delete || !!bucket.redirect_downloads || !!bucket.addressing));
   const [busy, setBusy] = useState(null);  // test | save
   const [test, setTest] = useState(null);
   const [refused, setRefused] = useState(false);  // the server tested before saving, and didn't save
@@ -295,7 +309,9 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
       .then(data => {
         setTest(data?.test ?? null);
         if (!data?.saved) return;
-        showSuccess(editing ? `Saved ${data.bucket?.url ?? 'the bucket'}` : `Connected ${data.bucket?.url ?? 'the bucket'}: new ${purpose_text(form)} go there`);
+        showSuccess(editing ? `Saved ${data.bucket?.url ?? 'the bucket'}` : read_only(form)
+          ? `Connected ${data.bucket?.url ?? 'the bucket'}: QA-Board reads the inputs there. Name them ${data.bucket?.url ?? 's3://…'}… in qaboard.yaml (inputs.database).`
+          : `Connected ${data.bucket?.url ?? 'the bucket'}: new ${purpose_text(form)} go there`);
         onSaved?.(data);
         onClose();
       })
@@ -328,14 +344,23 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
         <InputGroup id="bucket-scope" value={scope} onChange={e => { setScope(e.target.value); setTest(null); setError(null); }} placeholder="team-a/" className={Classes.MONOSPACE_TEXT} spellCheck={false} autoFocus/>
       </FormGroup>}
 
-      <FormGroup label="What this bucket is for" labelFor="bucket-purpose" helperText={purpose_choice(form.purposes) === 'runs'
-        ? <>Commits' artifacts stay where they are: on the QA-Board server, unless another bucket takes them.</>
-        : <>The manifests, qaboard.yaml and the batch files stay on the server, which reads them. Artifacts already saved stay where they are.</>}>
-        <RadioGroup name="bucket-purpose" aria-label="What this bucket is for" inline selectedValue={purpose_choice(form.purposes)} onChange={e => update({ purposes: purposes_of_choice(e.currentTarget.value) })}>
-          {purposes.map(purpose => <Radio key={purpose.value} value={purpose.value} label={purpose.label}/>)}
-        </RadioGroup>
-        {purposes.find(purpose => purpose.value === purpose_choice(form.purposes))?.help && <p className={`${Classes.TEXT_MUTED} qa-note`} style={{ margin: 0 }}>
-          {purposes.find(purpose => purpose.value === purpose_choice(form.purposes)).help}
+      <FormGroup label="What this bucket is for" helperText={form.purposes.includes('artifacts')
+        ? <>The manifests, qaboard.yaml and the batch files stay on the server, which reads them. Artifacts already saved stay where they are.</>
+        : form.purposes.includes('runs') ? <>Commits' artifacts stay where they are: on the QA-Board server, unless another bucket takes them.</> : null}>
+        <div role="group" aria-label="What this bucket is for">
+          {purposes.map(purpose => {
+            // at least one
+            const last = form.purposes.length === 1 && form.purposes.includes(purpose.value);
+            return <Checkbox key={purpose.value} inline checked={form.purposes.includes(purpose.value)} disabled={last}
+              labelElement={<Tooltip content="A bucket is for at least one thing" disabled={!last} placement="top"><span>{purpose.label}</span></Tooltip>}
+              // inputs are apart: a bucket QA-Board only reads is never also where it writes
+              onChange={e => update({ purposes: purpose.value === 'inputs' && e.target.checked ? ['inputs']
+                : purposes.map(p => p.value).filter(value => value !== 'inputs' || purpose.value === 'inputs').filter(value => value === purpose.value ? e.target.checked : form.purposes.includes(value)) })}/>;
+          })}
+        </div>
+        {purposes_of(form.purposes).map(purpose => <p key={purpose.value} className={`${Classes.TEXT_MUTED} qa-note`} style={{ margin: 0 }}>{purpose.help}</p>)}
+        {form.purposes.includes('exports') && !buckets_offered && <p className="qa-note" style={{ margin: '4px 0 0' }}>
+          This server doesn't offer exports to buckets: the export dialog shows this bucket once its administrators add <code>bucket</code> to <strong>Export destinations</strong> (Admin → Settings → Storage).
         </p>}
       </FormGroup>
 
@@ -367,7 +392,7 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
           <FormGroup label="Bucket name" labelFor="bucket-name" helperText={editing ? "Runs say where their files are: it can't change. Connect another bucket instead." : "Just the name, without s3://"}>
             <InputGroup id="bucket-name" value={form.bucket} onChange={e => update({ bucket: e.target.value })} disabled={editing} placeholder="my-team-results" className={Classes.MONOSPACE_TEXT} spellCheck={false} autoFocus={!scopeEditable && !editing}/>
           </FormGroup>
-          <FormGroup label="Folder in the bucket" labelInfo="(optional)" labelFor="bucket-prefix" helperText={editing ? null : "QA-Board only touches the files under it."}>
+          <FormGroup label="Folder in the bucket" labelInfo="(optional)" labelFor="bucket-prefix" helperText={editing ? null : read_only(form) ? "QA-Board only reads the files under it, and everyone who can open the project can see them." : "QA-Board only touches the files under it."}>
             <InputGroup id="bucket-prefix" value={form.prefix} onChange={e => update({ prefix: e.target.value })} disabled={editing} placeholder="qaboard" className={Classes.MONOSPACE_TEXT} spellCheck={false}/>
           </FormGroup>
           <FormGroup label="Region" labelInfo={aws ? null : "(optional)"} labelFor="bucket-region">
@@ -407,7 +432,7 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
         {preview?.data
           ? <>
             {form.provider === 'r2' && <p style={{ margin: '0 0 8px' }}>
-              In Cloudflare's dashboard, <strong>R2 → Manage API tokens → Create API token</strong>: permission <strong>Object Read &amp; Write</strong>,
+              In Cloudflare's dashboard, <strong>R2 → Manage API tokens → Create API token</strong>: permission <strong>{read_only(form) ? 'Object Read only' : <>Object Read &amp; Write</>}</strong>,
               applied to the bucket <code>{form.bucket.trim()}</code> only. Its access key id and secret are the credentials above.
             </p>}
             <PolicyBlock
@@ -437,17 +462,25 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
       </Step>
 
       <Button variant="minimal" size="small" icon={advanced ? 'chevron-down' : 'chevron-right'} text="Advanced" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)} style={{ marginBottom: 8 }}/>
-      <FormGroup label="Largest file a run can keep" labelFor="bucket-max-file-size" helperText={<>Bigger files are refused, and the run says which: most are there by mistake, like core dumps. Files from 100 MiB are sent in parts; above {binary_size(standard)}, runs need a recent <code>qa</code>. You can change it at any time.</>}>
+      {!read_only(form) && <FormGroup label="Largest file a run can keep" labelFor="bucket-max-file-size" helperText={<>Bigger files are refused, and the run says which: most are there by mistake, like core dumps. Files from 100 MiB are sent in parts; above {binary_size(standard)}, runs need a recent <code>qa</code>. You can change it at any time.</>}>
         <HTMLSelect id="bucket-max-file-size" value={form.max_file_size ?? standard} onChange={e => update({ max_file_size: Number(e.target.value) })}>
           {size_choices.map(size => <option key={size} value={size}>{binary_size(size)}{size === standard ? ' (default)' : ''}</option>)}
         </HTMLSelect>
-      </FormGroup>
+      </FormGroup>}
       <Collapse isOpen={advanced}>
         <Step aria-label="Advanced">
-          <Switch checked={form.checksums} onChange={e => update({ checksums: e.target.checked })} label="Check uploads with SHA-256"/>
-          <p className={`${Classes.TEXT_MUTED} qa-note`}>Turn it off only if the storage refuses checksums.</p>
-          <Switch checked={form.delete} onChange={e => update({ delete: e.target.checked })} label={purpose_choice(form.purposes) === 'runs' ? "QA-Board deletes the files of deleted runs" : purpose_choice(form.purposes) === 'artifacts' ? "QA-Board deletes the files of deleted artifacts" : "QA-Board deletes the files of deleted runs and artifacts"}/>
-          <p className={`${Classes.TEXT_MUTED} qa-note`}>When off, the policy has no <code>s3:DeleteObject</code>: the bucket's lifecycle rules decide what goes.</p>
+          {!read_only(form) && <>
+            <Switch checked={form.checksums} onChange={e => update({ checksums: e.target.checked })} label="Check uploads with SHA-256"/>
+            <p className={`${Classes.TEXT_MUTED} qa-note`}>Turn it off only if the storage refuses checksums.</p>
+            <Switch checked={form.delete} onChange={e => update({ delete: e.target.checked })} label={`QA-Board deletes the files of deleted ${purpose_text(form)}`}/>
+            <p className={`${Classes.TEXT_MUTED} qa-note`}>When off, the policy has no <code>s3:DeleteObject</code>: the bucket's lifecycle rules decide what goes.</p>
+          </>}
+          <Switch checked={form.redirect_downloads} disabled={!server.redirect_min_bytes && !form.redirect_downloads} onChange={e => update({ redirect_downloads: e.target.checked })} label="Large downloads come straight from the bucket"/>
+          <p className={`${Classes.TEXT_MUTED} qa-note`}>
+            {server.redirect_min_bytes
+              ? <>Files from {binary_size(server.redirect_min_bytes)} that people download or open in a tab go from the bucket to their browser with a link valid a few minutes, not through QA-Board: less bandwidth for the server. Turn it on only if your users' computers reach the storage. The viewers, HTML, SVG and XML files still go through QA-Board.</>
+              : <>The server's administrators turned this off: every file goes through QA-Board.</>}
+          </p>
           <FormGroup label="Price per TB per month" labelFor="bucket-price" labelInfo="(optional)" helperText={<>What 1000 GB cost you per month in this bucket, to show an estimate of what the project's files cost next to its quotas: QA-Board can't see your bill. List prices, for reference: about 23 USD on Amazon S3 Standard (us-east-1), 15 USD on Cloudflare R2.</>}>
             <InputGroup id="bucket-price" value={form.price_per_tb_month} onChange={e => update({ price_per_tb_month: e.target.value })} inputMode="decimal" placeholder="e.g. 23" style={{ width: 140 }}/>
           </FormGroup>
@@ -536,14 +569,19 @@ const credentials_text = bucket => bucket.credentials === 'role' ? <>role <span 
   : <>access key <span {...mono}>{bucket.access_key_id}</span></>;
 
 const runs_text = runs => `${runs ?? 0} run${runs === 1 ? '' : 's'}`;
-// what a bucket that receives nothing new is kept for: its runs, its commits' artifacts
+// what a bucket that receives nothing new is kept for: its runs, its commits' artifacts, its exports
 const kept_text = bucket => [
   ...(bucket.purposes?.includes('runs') || bucket.runs ? [runs_text(bucket.runs)] : []),
   ...(bucket.commits ? [`the artifacts of ${bucket.commits} commit${bucket.commits === 1 ? '' : 's'}`] : []),
+  ...(bucket.purposes?.includes('exports') ? ['the exports there'] : []),
 ].join(' and ') || runs_text(0);
 
 export const BucketUse = ({ bucket }) => bucket.enabled
-  ? <Tag intent={Intent.SUCCESS} minimal icon="cloud-upload">Receives new {purpose_text(bucket)}</Tag>
+  ? <>
+    {!read_only(bucket) && <Tag intent={Intent.SUCCESS} minimal icon="cloud-upload">Receives new {purpose_text(bucket)}</Tag>}
+    {reads_inputs(bucket) && <Tag intent={Intent.SUCCESS} minimal icon="cloud-download" style={read_only(bucket) ? undefined : { marginLeft: 4 }}>Inputs are read here</Tag>}
+  </>
+  : read_only(bucket) ? <Tag minimal icon="pause">Not read anymore</Tag>
   : <Tag minimal icon="eye-open">Kept to read {kept_text(bucket)}</Tag>;
 
 // The last test: when, and what failed
@@ -625,8 +663,9 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
     else showError(`The connection test of ${bucket.url} failed`);
   });
   const setEnabled = (bucket, enabled) => act(bucket, 'enabled', { enabled }, () => showSuccess(enabled
-    ? `New ${purpose_text(bucket)} go to ${bucket.url}`
-    : `New ${purpose_text(bucket)} don't go to ${bucket.url} anymore. What is there stays readable.`));
+    ? (read_only(bucket) ? `QA-Board reads the inputs in ${bucket.url}` : `New ${purpose_text(bucket)} go to ${bucket.url}`)
+    : (read_only(bucket) ? `QA-Board doesn't read the inputs in ${bucket.url} anymore: runs on them can't fetch them, the viewers can't show them.`
+      : `New ${purpose_text(bucket)} don't go to ${bucket.url} anymore. What is there stays readable.`)));
 
   return <>
     {buckets.length === 0
@@ -640,7 +679,7 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
             {bucket.enabled && bucket.runs > 0 && <span className={Classes.TEXT_MUTED}>{runs_text(bucket.runs)}</span>}
             {bucket.enabled && bucket.commits > 0 && <span className={Classes.TEXT_MUTED}>artifacts of {bucket.commits} commit{bucket.commits === 1 ? '' : 's'}</span>}
           </div>
-          <p className="qa-bucket-line">For: <strong>{({ runs: "runs' files", artifacts: "commits' artifacts", both: "runs' files and commits' artifacts" })[purpose_choice(bucket.purposes)]}</strong></p>
+          <p className="qa-bucket-line">For: <strong>{purpose_long_text(bucket)}</strong></p>
           <p className={`${Classes.TEXT_MUTED} qa-bucket-line`}>
             {provider_label(bucket.provider)}
             {bucket.endpoint && <> · <span {...mono}>{bucket.endpoint}</span></>}
@@ -648,6 +687,7 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
             {' · '}{credentials_text(bucket)}
             {!bucket.checksums && <> · no checksums</>}
             {!bucket.delete && <> · QA-Board never deletes its files</>}
+            {bucket.redirect_downloads && <> · large downloads straight from the bucket</>}
             {bucket.max_file_size != null && <> · files up to {binary_size(bucket.max_file_size)}</>}
           </p>
           <p className="qa-bucket-line">
@@ -658,8 +698,8 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
             <Button size="small" icon="exchange" text="Test" aria-label={`Test ${bucket.url}`} loading={busy === `${bucket.id}:test`} onClick={() => runTest(bucket)}/>
             <Button size="small" icon="edit" text="Edit" aria-label={`Edit ${bucket.url}`} onClick={() => setOpen(bucket)}/>
             {bucket.enabled
-              ? <Button size="small" icon="pause" text={`Stop sending new ${purpose_text(bucket)} here`} loading={busy === `${bucket.id}:enabled`} onClick={() => setEnabled(bucket, false)}/>
-              : <Button size="small" icon="play" text={`Send new ${purpose_text(bucket)} here`} loading={busy === `${bucket.id}:enabled`} onClick={() => setEnabled(bucket, true)}/>}
+              ? <Button size="small" icon="pause" text={read_only(bucket) ? 'Stop reading inputs here' : `Stop sending new ${purpose_text(bucket)} here`} loading={busy === `${bucket.id}:enabled`} onClick={() => setEnabled(bucket, false)}/>
+              : <Button size="small" icon="play" text={read_only(bucket) ? 'Read inputs here' : `Send new ${purpose_text(bucket)} here`} loading={busy === `${bucket.id}:enabled`} onClick={() => setEnabled(bucket, true)}/>}
             <Button size="small" variant="minimal" intent={Intent.DANGER} icon="disable" text="Disconnect" aria-label={`Disconnect ${bucket.url}`} onClick={() => setDisconnecting(bucket)}/>
           </div>}
         </li>)}
@@ -671,7 +711,7 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
       onClick={() => setOpen({})}
     />}
     {can_manage && buckets.some(bucket => bucket.enabled) && <p className={Classes.TEXT_MUTED} style={{ margin: '8px 0 0', fontSize: 12 }}>
-      One bucket at a time receives the new runs of {is_project_scope(scope) ? 'the project' : scope_text(scope)}, and one its commits' new artifacts: connecting another for the same use keeps this one to read what it has.
+      One bucket at a time receives the new runs of {is_project_scope(scope) ? 'the project' : scope_text(scope)}, one its commits' new artifacts, and one its exports: connecting another for the same use keeps this one to read what it has.
     </p>}
     <BucketDialog open={open} onClose={() => setOpen(null)} scope={scope} server={server} admin={admin}/>
     <Disconnect scope={scope} bucket={disconnecting} onClose={() => setDisconnecting(null)}/>

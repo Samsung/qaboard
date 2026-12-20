@@ -2,11 +2,11 @@
 id: metrics
 title: Reading metrics
 sidebar_label: Reading metrics
-description: "Did this commit make things better, and where? The Summary, the Metrics Diff and the Metrics Table, targets, and what the colors mean."
+description: "Did this commit make things better, and where? The Summary, the Metrics diff and the Metrics table, targets, and what the colors mean."
 ---
 Did this commit make things better, and where? The three **Metrics** views of the [commit page](/docs/user-guide/commit-page)
-answer it from the top down: the **Summary** for the big picture, the **Metrics Diff** for the runs that changed, the
-**Metrics Table** for each value against its target. Click **Metrics** in the sidebar, then switch between
+answer it from the top down: the **Summary** for the big picture, the **Metrics diff** for the runs that changed, the
+**Metrics table** for each value against its target. Click **Metrics** in the sidebar, then switch between
 **Summary**, **Table** and **Diff** at the top of the view; the arrow ▸ next to **Metrics** goes straight to one. The **Docs** and
 **Script** buttons next to **Export** link here and give a script to read or add metrics to the runs shown.
 
@@ -27,7 +27,7 @@ Arjun quantized the detector to int8, so that it fits the K3 robot's accelerator
      caption="The int8 model is 72% smaller and its median mAP barely moves; AP on small objects, in red, is what it costs."
    />
 
-2. **Metrics Diff**: one row per slice, with its change. The model is smaller everywhere and the warehouse slice even
+2. **Metrics diff**: one row per slice, with its change. The model is smaller everywhere and the warehouse slice even
    improves, but the indoor slice loses 35% of its mAP and 34% of its AP on small objects. The median hid it.
 
    <Shot
@@ -43,7 +43,7 @@ Arjun quantized the detector to int8, so that it fits the K3 robot's accelerator
      caption="From the Summary to each slice's change, then sorted by mAP, lowest first: the indoor slice, -35%, comes to the top."
    />
 
-4. **Metrics Table** (here with the filter cleared, fp32 runs included): the values themselves, colored by how far they
+4. **Metrics table** (here with the filter cleared, fp32 runs included): the values themselves, colored by how far they
    are from their target. Indoor and warehouse miss the 0.15 mAP target in fp32 already; int8 makes indoor worse.
 
 The verdict: int8 isn't ready to ship. The next commits fix the indoor slice: see the
@@ -65,6 +65,11 @@ and whiskers. On the Trends page, `dashboard_breakdown_by_tag` draws a lane per 
 Pick other metrics in the box at the top of the view. When the project doesn't choose its summary metrics, the
 Summary shows up to 8: those that changed the most vs the reference.
 
+A metric that isn't shown can still get worse. Under the table, a line names the metrics not shown whose runs changed
+vs their reference run, counted like the Metrics Diff's columns: those with runs worse, or a median change over 1%, e.g.
+*Not shown, but changed: Runtime, 4 of 8 runs worse*. **Show them** adds them to the Summary. When nothing hidden changed,
+there is no line.
+
 The Summary aggregates the finished runs, and only the reference's runs on the same inputs. Failed runs count only for
 the metrics they saved: check the **N failed** message above the views before you trust a median.
 
@@ -73,10 +78,10 @@ If the runs have different tuning parameters, a warning says the Summary mixes t
 (e.g. `threshold:0.5`) to compare like with like.
 :::
 
-## Metrics Diff {/* #metrics-diff */}
+## Metrics diff {/* #metrics-diff */}
 One row per run, and for each metric the difference with its reference run, `new − ref`, then the change in percent.
 The greener a cell, the more it improved; the redder, the more it got worse. Small changes are yellow, and a gray `=`
-means identical. Hover a cell for both values. Under each metric's name, a bar counts the runs that got better and
+means identical; a legend over the table says so. Hover a cell for both values. Under each metric's name, a bar counts the runs that got better and
 worse, e.g. *5 better · 2 worse*, and **Only runs that changed** hides the others.
 
 - It only shows the metrics the reference runs have too. If the reference has no matching runs, it says so: pick
@@ -87,17 +92,17 @@ worse, e.g. *5 better · 2 worse*, and **Only runs that changed** hides the othe
 - To bring the runs that changed most to the top, click a metric's name: it sorts the runs by the size of their
   change, better or worse, largest first. Click again for the smallest first. Runs without a reference value come
   last. It's **Change of …** in **Sort runs**, in the [View options](/docs/user-guide/commit-page#view-options), and
-  the same order applies to every view. In the Metrics Table, clicking a metric sorts by its values.
+  the same order applies to every view. In the Metrics table, clicking a metric sorts by its values.
   With [several references](/docs/user-guide/comparing-results#show-references-together) and new as the anchor,
   there is no single change: **Change of …** sorts by how far apart the results shown are (the largest value minus
   the smallest), to find the runs where they disagree most.
 
 :::tip
-The metrics box above the tables is shared by the Metrics Diff and the Metrics Table, and saved in the page's link:
+The metrics box above the tables is shared by the Metrics diff and the Metrics table, and saved in the page's link:
 whoever opens it sees the same columns.
 :::
 
-## Metrics Table {/* #metrics-table */}
+## Metrics table {/* #metrics-table */}
 One row per run, with its input, configuration and platform, and for each metric the **New** and **Ref** values side
 by side. Under each metric's name, the header gives its target, like `≥ 0.15`, else which way is better and its unit,
 and a summary of the column: the values' distribution, their median and, with a target, how many runs meet it, e.g.
@@ -110,6 +115,7 @@ and a summary of the column: the values' distribution, their median and, with a 
 
 - Cells are colored from red to green by how far they are from the metric's [target](#targets). Metrics without a
   target are shaded in blue: the darker, the larger the value compared with the other runs.
+  A legend over the table says which of these colors it uses.
 - A reference cell shows `=` when it's the same as the new value.
 - Failed runs have a red **Failed** tag and a red mark, and their values are muted. Runs still running show up when
   they finish.
@@ -126,7 +132,7 @@ aren't colored by their target then. Thirty columns are a lot: uncheck reference
 
 With many metrics, the table scrolls sideways and the runs' names stay on the left; its header stays at the top as you
 scroll down. **Copy**, next to the metrics box, copies either table to paste in a spreadsheet: the values, and the
-Metrics Diff's changes.
+Metrics diff's changes.
 
 By default, both tables show the project's main metrics. Without a choice, they show the declared metrics, and others
 up to 20 columns: pick more in the metrics box.
@@ -137,12 +143,12 @@ Green is better, red is worse, everywhere. What "better" means depends on the vi
 | Where | Green | Red | Neutral |
 |---|---|---|---|
 | **Summary**, and the changes on run cards | Better than the reference by more than 1% | Worse by more than 1% | Gray: a change under 1% |
-| **Metrics Diff** | Better than the reference run | Worse than the reference run | Yellow for small changes, `=` when equal |
-| **Metrics Table** | Beats the target, greener the further | Misses the target, redder the further | Yellow near the target, blue without a target |
+| **Metrics diff** | Better than the reference run | Worse than the reference run | Yellow for small changes, `=` when equal |
+| **Metrics table** | Beats the target, greener the further | Misses the target, redder the further | Yellow near the target, blue without a target |
 | The Summary's bars | Meets the target | Misses the target | No color without a target |
 | Metric tags on run cards | | Misses the target | Meets the target, or has none: only misses stand out |
 
-The Metrics Diff's colors are made for changes of a few percent: past about 10%, cells have their strongest color.
+The Metrics diff's colors are made for changes of a few percent: past about 10%, cells have their strongest color.
 Hover a metric's name for its full label and description, and a value for its exact number.
 
 :::note[Metrics in neutral colors]
@@ -156,12 +162,12 @@ so, and the Summary lists them. Ask the project's maintainers to
 ## Targets {/* #targets */}
 A target is the value a metric should reach: a mAP of at least 0.15, a latency under 25 ms. You see it:
 
-- in the Metrics Table's headers, `mAP [0.15]`, and in the cells' colors;
+- in the Metrics table's headers, `mAP [0.15]`, and in the cells' colors;
 - in the Summary, as the share of runs that meet it (hover the bar for the exact target) and the green and red zones of
   the box plots;
 - on the run cards, where the metric's tag is red when it misses it.
 
-Some targets are pass or fail: their cells are green or red, without shades. The Metrics Diff doesn't use targets: it
+Some targets are pass or fail: their cells are green or red, without shades. The Metrics diff doesn't use targets: it
 compares with the reference.
 
 Targets are set by the project, with the metric's definition: see
@@ -170,7 +176,7 @@ better: without it, cells stay blue.
 
 ## Metrics added after the run {/* #added-metrics */}
 Scripts can add metrics to a run once it's done, for instance a score computed later from its outputs. On the run
-cards and in the Metrics Diff and Metrics Table, their values have a small pencil mark: hover it to see who added the
+cards and in the Metrics diff and Metrics table, their values have a small pencil mark: hover it to see who added the
 metric, when, and with which script, and the run's own value if the script replaced it. Hovering a metric's name in
 the tables says how many runs have values added this way. To add metrics from your scripts, see
 [Add metrics to runs](/docs/apis#log).

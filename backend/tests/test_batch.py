@@ -29,6 +29,7 @@ def batch_api(monkeypatch):
   ci_commit = module.CiCommit.get_or_create.return_value
   ci_commit.data = {}
   ci_commit.get_or_create_batch.return_value.id = 1
+  ci_commit.get_or_create_batch.return_value.public_id = 'abcdefghijklmnop'
   ci_commit.get_or_create_batch.return_value.data = {}
   return module
 
@@ -38,7 +39,7 @@ def test_update_batch_commit(batch_api, dummy_app, commit):
   # The CLI also sends git_commit_sha for backward-compatibility, other clients don't have to
   body = {"project": "group/project", "batch_label": "default", **commit}
   with dummy_app.test_request_context("/api/v1/batch/", method="POST", json=body):
-    assert batch_api.update_batch().get_json() == {"status": "OK", "id": 1}
+    assert batch_api.update_batch().get_json() == {"status": "OK", "id": 1, "public_id": 'abcdefghijklmnop'}
   assert batch_api.CiCommit.get_or_create.call_args.kwargs["hexsha"] == HEXSHA
 
 
@@ -82,7 +83,7 @@ class FakeOutput:
 
 class FakeBatch:
   def __init__(self, label, outputs=()):
-    self.label, self.id, self.data = label, 1, {}
+    self.label, self.id, self.public_id, self.data = label, 1, None, {}
     self.outputs = list(outputs)
     self.deleted = False
     for o in self.outputs:
@@ -175,6 +176,54 @@ def test_qa_notify_requests_an_email(batch_api, monkeypatch):
   assert len(requests) == 1
 
 
+def test_commands_are_merged(batch_api):
+  commands = {'c1': {'argv': ['qa', 'batch'], 'user': 'jdoe'}, 'c2': {'argv': ['qa', 'batch', 'x']}}
+  merged = batch_api.merge_commands(commands, {'c1': {'failed': {'reason': 'disk_full'}}, 'c3': {'argv': []}})
+  assert merged == {
+    'c1': {'argv': ['qa', 'batch'], 'user': 'jdoe', 'failed': {'reason': 'disk_full'}},
+    'c2': {'argv': ['qa', 'batch', 'x']},
+    'c3': {'argv': []},
+  }
+  # not in place
+  assert 'failed' not in commands['c1']
+
+
+def test_failures_we_keep(batch_api):
+  assert batch_api.clean_failure({'reason': 'oops'}) is None
+  assert batch_api.clean_failure('disk_full') is None
+  failure = batch_api.clean_failure({'reason': 'disk_full', 'errno': 'ENOSPC', 'error': 'x' * 2000, 'path': '/storage/log.txt',
+                                     'at': '2026-12-15T10:00:00Z', 'html': '<b>', 'extra': {'a': 1}})
+  assert failure == {'reason': 'disk_full', 'errno': 'ENOSPC', 'error': 'x' * 500, 'path': '/storage/log.txt', 'at': '2026-12-15T10:00:00Z'}
+
+
+def test_qa_batch_out_of_disk_space(batch_api, monkeypatch):
+  """`qa batch` ran out of disk space where nobody watched it (qaboard/disk_full.py): who started it gets an email now"""
+  calls = []
+  def notify_failure(session, command_id, ci_commit, batch, user_name, failure, data=None):
+    calls.append((command_id, user_name, failure, data))
+    return MagicMock(recipient=f'{user_name}@example.com'), None
+  monkeypatch.setattr(batch_api, 'notify_failure', notify_failure)
+  monkeypatch.setattr(batch_api, 'request_batch_notification', MagicMock(side_effect=AssertionError('not when the runs end')))
+  failed = {'reason': 'disk_full', 'errno': 'ENOSPC', 'error': 'No space left on device', 'path': '/storage/log.txt'}
+  batch = MagicMock(data={'commands': {'c1': {'argv': ['qa', 'batch'], 'failed': failed}}})
+  data = {'job_type': 'local', 'batch_label': 'sweep', 'platform': 'linux'}
+  command = {'c1': {'failed': failed, 'user': 'jdoe', 'notify': {'channel': 'email'}}}
+  assert batch_api.failure_notification(data, command, None, batch) == {'channel': 'email', 'recipient': 'jdoe@example.com'}
+  assert calls == [('c1', 'jdoe', failed, {'source': 'cli', 'label': 'sweep', 'platform': 'linux'})]
+  # the CLI asked for an email of the failure, not of the batch's end
+  assert batch_api.cli_notification(data, command, None, batch) is None
+  # never for CI, nor anonymous
+  assert 'CI' in batch_api.failure_notification({**data, 'job_type': 'ci'}, command, None, batch)['error']
+  assert 'who you are' in batch_api.failure_notification(data, {'c1': {**command['c1'], 'user': None}}, None, batch)['error']
+  # without notify: saved with the command, no email
+  assert batch_api.failure_notification(data, {'c1': {'failed': failed}}, None, batch) is None
+  assert batch.data['commands']['c1']['failed'] == failed
+  assert len(calls) == 1
+  # what we don't know
+  assert 'error' in batch_api.failure_notification(data, {'c1': {'failed': {'reason': 'other'}}}, None, batch)
+  assert batch_api.failure_notification(data, {'c1': {'user': 'jdoe'}}, None, batch) is None
+
+
 @pytest.fixture
 def web_batch(batch_api, monkeypatch):
   """A batch the web app acts on, as a signed-in user"""
@@ -228,7 +277,7 @@ def test_unknown_batches(batch_api, dummy_app, web_batch, call):
     response, status = call(batch_api)
   finally:
     context.pop()
-  assert status == 404 and response.get_json() == {"error": "Batch 7 not found"}
+  assert status == 404 and response.get_json() == {"error": "There is no batch 7, or you can't see it.", "reason": "not_found"}
 
 
 def test_unknown_commits_are_json_errors(batch_api, dummy_app):

@@ -15,6 +15,7 @@
 //   'later'        a newer commit of the new commit's own branch
 //   'commit'       any other commit
 import { pretty_label } from "../utils";
+import { available_batch } from "../selectors/batches";
 
 export const short_sha = id => (id ?? '').slice(0, 7);
 
@@ -30,7 +31,9 @@ export const provenance = (side, { commit, new_commit, new_project, new_batch, n
   // projects of the same repository share their commits
   const same_project = !new_project || !side.project || side.project === new_project;
   if (same_project && new_commit?.id && commit.id === new_commit.id) {
-    if (batch === (new_batch || 'default') && (side.filter ?? '') === (new_filter ?? ''))
+    // the batches shown: a commit with one batch shows it whatever was asked for, e.g. "default" for "@alice| default"
+    const shown = label => available_batch(commit, label) ?? label;
+    if (shown(batch) === shown(new_batch || 'default') && (side.filter ?? '') === (new_filter ?? ''))
       return { kind: 'same-runs', name: 'same runs' };
     return { kind: 'same-commit', name: batch !== (new_batch || 'default') ? pretty_label({ label: batch }) : `filter ${side.filter || 'none'}` };
   }

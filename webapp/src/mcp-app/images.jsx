@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ImageViewer } from "../image-viewer";
 
 import { callTool, isDark, useHost, useLooking } from "./host";
-import { quoted, text } from "./format";
+import { isRunId, quoted, text } from "./format";
 
 // new, reference, new, reference...: pairs, the whole image first, then where they differ
 export function pairs(images) {
@@ -79,7 +79,7 @@ export function Images({ images, data }) {
   const pair = all[Math.min(shown, all.length - 1)];
   // the whole image streams; a region the tool was asked for, or a file the image server can't read, doesn't
   const whole = all[0]?.what === "whole image";
-  const [stream, trying] = useStream(data, whole && !!capabilities.serverTools && Number.isFinite(Number(data.run_id)) && typeof data.path === "string");
+  const [stream, trying] = useStream(data, whole && !!capabilities.serverTools && isRunId(data.run_id) && typeof data.path === "string");
   const streamed = !!stream && shown === 0;
 
   // Where they differ, outlined on the whole image: the regions are in the image's own pixels

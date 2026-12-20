@@ -101,6 +101,15 @@ def test_needs_to_sign_in(inputs, client):
   assert client.post('/api/v1/inputs/check-files', query_string={"project": PROJECT}, json={}).status_code == 401
 
 
+def test_viewers_dont_check_files(inputs, data, logged_in, monkeypatch):
+  """It hides inputs, also in the projects that share them, and reads the disk at length: developers only"""
+  monkeypatch.setenv('QABOARD_SIGNED_IN_ROLE', 'viewer')
+  carol = logged_in('carol')
+  response = carol.post('/api/v1/inputs/check-files', query_string={"project": PROJECT}, json={})
+  assert response.status_code == 403 and response.get_json()['reason'] == 'missing_role'
+  assert listed(carol, missing='only') == ([], 0)
+
+
 def test_inputs_out_of_the_servers_reach_are_hidden(inputs, data, logged_in, monkeypatch):
   """
   Folders the server doesn't see (an empty mount point here, users' homes on an automounter) are remembered: the web

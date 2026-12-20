@@ -1,15 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import * as THREE from "three";
-import { Button, Checkbox, Colors } from "@blueprintjs/core";
+import { Button, ButtonGroup, Checkbox, Colors, HTMLSelect, InputGroup, SegmentedControl, Slider, Spinner, Switch } from "@blueprintjs/core";
 
 import { fileQuery } from "../../api/queries";
 import { plot_color } from "../../sideColors";
 import { useIsDark } from "../../theme";
-import { OrbitControls } from "../tof/OrbitControls";
-import { ViewerError } from "../ViewerStates";
-import { parsePcd } from "./pcd";
 import { useLabels } from "../../hooks";
+import { ViewerError } from "../ViewerStates";
+import { MAX_POINTS } from "./cloud";
+import { color_labels, color_normals, color_values, COLORMAPS, format_value, gradient_css, label_counts, label_css, lut_of, value_range } from "./colors";
+import { frame_of, PointCloudScene } from "./scene";
+import { run_task } from "./tasks";
 
 const GROUNDTRUTH = Colors.GREEN4;
 
@@ -24,112 +25,231 @@ export const pointCloudLayers = (labels, is_dark) => {
   ];
 };
 
+// What points can be colored by. has: whether a cloud has what it needs. continuous: through a colormap
+export const colorModes = ({ clouds, labels }) => {
+  const loaded = Object.values(clouds).filter(Boolean);
+  const any = field => loaded.some(cloud => cloud[field]);
+  return [
+    { value: 'cloud', label: 'Cloud', available: true },
+    { value: 'height', label: 'Height (z)', available: loaded.length > 0, continuous: true },
+    { value: 'intensity', label: 'Intensity', available: any('intensity'), continuous: true },
+    { value: 'rgb', label: 'RGB', available: any('rgb') },
+    { value: 'label', label: 'Label', available: any('label') },
+    { value: 'normals', label: 'Normals', available: any('normals') },
+    { value: 'groundtruth', label: 'Distance to the ground truth', available: !!clouds.groundtruth && !!(clouds.new || clouds.reference), continuous: true, distance: true },
+    { value: 'reference', label: `Distance to ${labels.reference}`, available: !!clouds.new && !!clouds.reference, continuous: true, distance: true },
+  ];
+};
+
+// Which clouds are colored by their distance to which: { target, measured }
+const distance_of = mode => (mode === 'groundtruth'
+  ? { target: 'groundtruth', measured: ['new', 'reference'] }
+  : mode === 'reference' ? { target: 'reference', measured: ['new'] } : null);
+
+// What each cloud is colored with: { values, stride, offset, add, count } through the colormap, { rgb }, { labels },
+// { normals }, or null for its color (e.g. clouds without intensity, or the ground truth by distance to it)
+export const sources_of = (clouds, frame, mode, distances) => {
+  const result = {};
+  for (const key of ['groundtruth', 'reference', 'new']) {
+    const cloud = clouds[key];
+    if (!cloud) continue;
+    if (mode === 'height') result[key] = { values: cloud.positions, stride: 3, offset: 2, add: frame.shifts[key][2], count: cloud.count };
+    else if (mode === 'intensity' && cloud.intensity) result[key] = { values: cloud.intensity, count: cloud.count };
+    else if (mode === 'rgb' && cloud.rgb) result[key] = { rgb: cloud.rgb };
+    else if (mode === 'label' && cloud.label) result[key] = { labels: cloud.label };
+    else if (mode === 'normals' && cloud.normals) result[key] = { normals: cloud.normals };
+    else if (distances?.[key]) result[key] = { values: distances[key].distances, count: cloud.count };
+    else result[key] = null;
+  }
+  return result;
+};
+
+// The colors' range by default: distances from 0 to the 95th percentile of the farthest cloud's; other values from
+// the 1st to the 99th percentile of the clouds shown
+export const auto_range_of = (mode, sources, shown_keys, distances) => {
+  if (!mode.continuous) return null;
+  if (mode.distance) {
+    const p95 = Math.max(0, ...Object.values(distances ?? {}).map(d => d?.stats?.p95 ?? 0));
+    return distances ? [0, p95 > 0 ? p95 : 1] : null;
+  }
+  const shown = shown_keys.map(key => sources[key]).filter(source => source?.values);
+  return shown.length ? value_range(shown) : null;
+};
+
 const px = (value, fallback) => parseFloat(String(value ?? fallback).replace(/px$/, ''));
+const minus = (a, b) => a.map((v, i) => v - b[i]);
 
-// stable, so that files are parsed once
-const select = data => parsePcd(data);
-
-const usePointCloud = (url, is_running) => {
+// Read in a Web Worker (tasks.js): only the cloud is cached, not the file's bytes
+const useCloud = (url, is_running) => {
+  const file = fileQuery(url, { is_running, responseType: 'arraybuffer' });
   const query = useQuery({
-    ...fileQuery(url, { is_running, responseType: 'arraybuffer' }),
-    queryKey: ['file', url, 'arraybuffer'],
-    select,
+    queryKey: ['pointcloud', url, MAX_POINTS],
+    queryFn: async context => {
+      const buffer = await file.queryFn(context);
+      return run_task('parse', { buffer, max_points: MAX_POINTS }, buffer instanceof ArrayBuffer ? [buffer] : []);
+    },
+    enabled: !!url,
+    staleTime: file.staleTime,
   });
   return url ? query : { isPending: false, data: undefined };
 };
 
+const ordinal = n => {
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] ?? 'th';
+  return `${n}${suffix}`;
+};
+// "1,234 points", or "5,000,000 of 12,000,000 points (every 3rd)" for large clouds
+export const count_text = cloud => {
+  const points = cloud.step > 1
+    ? `${cloud.count.toLocaleString('en')} of ${cloud.total.toLocaleString('en')} points (every ${ordinal(cloud.step)})`
+    : `${cloud.count.toLocaleString('en')} points`;
+  return cloud.invalid ? `${points}, ${cloud.invalid.toLocaleString('en')} without coordinates` : points;
+};
 
-// Point clouds (PCD files) of the new run, its reference and an optional ground truth, on the same 3D axes, z up.
-// Drag to orbit, right-drag to pan, scroll to zoom.
-const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, style, point_size = 2, labels: labels_ }) => {
+// A bound of the colors' range, typed by people: applied on Enter or when they leave the field
+const RangeInput = ({ value, onChange, label }) => {
+  const [text, setText] = useState(null);
+  const commit = () => {
+    if (text === null) return;
+    const number = parseFloat(text);
+    if (Number.isFinite(number)) onChange(number);
+    setText(null);
+  };
+  return <InputGroup
+    size="small"
+    aria-label={label}
+    value={text ?? format_value(value)}
+    onChange={event => setText(event.target.value)}
+    onBlur={commit}
+    onKeyDown={event => event.key === 'Enter' && commit()}
+    style={{ width: 64, textAlign: 'center' }}
+  />;
+};
+
+
+// Point clouds (PCD, PLY, LAS files) of the new run, its reference and an optional ground truth, on the same 3D axes,
+// z up. Drag to orbit, right-drag to pan, scroll to zoom. Colored by cloud, height, intensity, RGB, label, normals or
+// distance to the ground truth or the reference; overlaid, or side by side with one camera.
+const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, style, point_size: initial_point_size = 2, color_by = 'cloud', labels: labels_ }) => {
   const labels = useLabels(labels_);
   const is_dark = useIsDark();
   const layers = pointCloudLayers(labels, is_dark);
   const width = px(style?.width, 840);
   const height = px(style?.height, 480);
   const url = (output, file) => output?.output_dir_url && file ? `${output.output_dir_url}/${file}` : undefined;
-  const cloud_new = usePointCloud(url(output_new, path), output_new?.is_running);
-  const cloud_reference = usePointCloud(url(output_ref, path), output_ref?.is_running);
-  const cloud_groundtruth = usePointCloud(url(output_new, path_groundtruth), output_new?.is_running);
-  const clouds = { new: cloud_new, reference: cloud_reference, groundtruth: cloud_groundtruth };
+  const query_new = useCloud(url(output_new, path), output_new?.is_running);
+  const query_reference = useCloud(url(output_ref, path), output_ref?.is_running);
+  const query_groundtruth = useCloud(url(output_new, path_groundtruth), output_new?.is_running);
+  const data_new = query_new.data?.count ? query_new.data : undefined;
+  const data_reference = query_reference.data?.count ? query_reference.data : undefined;
+  const data_groundtruth = query_groundtruth.data?.count ? query_groundtruth.data : undefined;
+  const clouds = useMemo(
+    () => ({ groundtruth: data_groundtruth, reference: data_reference, new: data_new }),
+    [data_groundtruth, data_reference, data_new],
+  );
+  // one frame for all clouds, their box, the grid
+  const frame = useMemo(() => frame_of(clouds), [clouds]);
+  const loaded = layers.filter(({ key }) => clouds[key]);
+  const is_pending = [query_new, query_reference, query_groundtruth].some(q => q.isPending && q.isFetching);
+
   const [hidden, setHidden] = useState({});
-  const canvas = useRef(null);
-  const view = useRef(null);
+  const [mode_chosen, setMode] = useState(color_by);
+  const [colormap, setColormap] = useState('viridis');
+  const [range_chosen, setRange] = useState(null);   // { mode, range }
+  const [point_size, setPointSize] = useState(initial_point_size);
+  const [split, setSplit] = useState(false);
+  const [show_grid, setShowGrid] = useState(true);
+  const [webgl_error, setWebglError] = useState(null);
+  const scene = useRef(null);
 
-  // the scene, once the clouds are there
-  const data_groundtruth = cloud_groundtruth.data;
-  const data_reference = cloud_reference.data;
-  const data_new = cloud_new.data;
-  const positions = useMemo(() => {
-    // in the layers' order
-    const data = { groundtruth: data_groundtruth, reference: data_reference, new: data_new };
-    return Object.fromEntries(Object.entries(data).filter(([, d]) => d?.count).map(([key, d]) => [key, d.positions]));
-  }, [data_groundtruth, data_reference, data_new]);
-  const loaded = layers.filter(({ key }) => clouds[key].data?.count);
-  const is_pending = Object.values(clouds).some(c => c.isPending && c.isFetching);
+  const modes = colorModes({ clouds, labels });
+  const mode = modes.find(m => m.value === mode_chosen && m.available) ?? modes[0];
+  const side_by_side = split && !!clouds.new && !!clouds.reference;
 
-  useEffect(() => {
-    if (!canvas.current || !Object.keys(positions).length) return;
-    const renderer = new THREE.WebGLRenderer({ canvas: canvas.current, antialias: true, alpha: true, preserveDrawingBuffer: true });
-    renderer.setPixelRatio(window.devicePixelRatio);
-    renderer.setSize(width, height, false);
-    const scene = new THREE.Scene();
-    const box = new THREE.Box3();
-    const points = {};
-    // in the layers' order. Their colors follow the theme: they're set below, without rebuilding the scene
-    for (const [key, cloud] of Object.entries(positions)) {
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.BufferAttribute(cloud, 3));
-      geometry.computeBoundingBox();
-      box.union(geometry.boundingBox);
-      const material = new THREE.PointsMaterial({ size: point_size, sizeAttenuation: false, transparent: true, opacity: 0.85 });
-      points[key] = new THREE.Points(geometry, material);
-      scene.add(points[key]);
+  // distances to the ground truth or the reference, computed in the worker when asked
+  const distance = distance_of(mode.value);
+  const measured = distance?.measured.filter(key => clouds[key]) ?? [];
+  const distances = useQuery({
+    queryKey: ['pointcloud-distances', distance?.target, ...measured, query_new.dataUpdatedAt, query_reference.dataUpdatedAt, query_groundtruth.dataUpdatedAt],
+    queryFn: async () => {
+      const target = clouds[distance.target];
+      const results = await run_task('distances', {
+        target: target.positions,
+        clouds: measured.map(key => ({ positions: clouds[key].positions, shift: minus(clouds[key].origin, target.origin) })),
+      });
+      return Object.fromEntries(measured.map((key, i) => [key, results[i]]));
+    },
+    enabled: !!distance && !!clouds[distance.target] && measured.length > 0,
+    staleTime: Infinity,
+    gcTime: 60 * 1000,
+  });
+  const distances_data = distance ? distances.data : undefined;
+
+  // what each cloud is colored with
+  const sources = sources_of(clouds, frame, mode.value, distances_data);
+  const shown_keys = loaded.map(({ key }) => key).filter(key => !hidden[key]).join();
+  // the colors' range: chosen, or from the values of the clouds shown
+  const { continuous, distance: by_distance } = mode;
+  const auto_range = auto_range_of({ continuous, distance: by_distance }, sources, shown_keys.split(','), distances_data);
+  const range = range_chosen?.mode === mode.value ? range_chosen.range : auto_range;
+  const legend_labels = mode.value === 'label' ? label_counts(shown_keys.split(',').map(key => sources[key]?.labels).filter(Boolean)) : [];
+
+  // the scene, once, with the canvas
+  const attach = useCallback(node => {
+    if (!node) return;
+    let created;
+    try {
+      created = new PointCloudScene(node);
+    } catch (error) {
+      setWebglError(error);
+      return;
     }
-    // z up, seen from the south-west and above, the whole box in view
-    const center = box.getCenter(new THREE.Vector3());
-    const radius = box.getBoundingSphere(new THREE.Sphere()).radius || 1;
-    const camera = new THREE.PerspectiveCamera(40, width / height, radius / 100, radius * 20);
-    camera.up.set(0, 0, 1);
-    const home = () => {
-      camera.position.copy(center).add(new THREE.Vector3(-0.45, -1.1, 1.0).normalize().multiplyScalar(radius * 1.8));
-      camera.lookAt(center);
-    };
-    home();
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.copy(center);
-    const render = () => renderer.render(scene, camera);
-    controls.addEventListener('change', render);
-    controls.update();
-    render();
-    view.current = {
-      render,
-      points,
-      reset: () => { home(); controls.target.copy(center); controls.update(); render(); },
-    };
+    scene.current = created;
     return () => {
-      controls.dispose();
-      Object.values(points).forEach(p => { p.geometry.dispose(); p.material.dispose(); });
-      renderer.dispose();
-      view.current = null;
+      created.dispose();
+      scene.current = null;
     };
-  }, [positions, width, height, point_size]);
+  }, []);
+  useEffect(() => { scene.current?.setSize(width, height); }, [width, height]);
 
-  // layers shown or hidden, and their colors, without rebuilding the scene
+  // the clouds: the camera is placed when the first arrives, and stays where people put it
+  useEffect(() => {
+    scene.current?.setClouds(Object.fromEntries(Object.entries(clouds).filter(([, cloud]) => cloud)), frame);
+  }, [clouds, frame]);
+
+  // colors
   const [color_groundtruth, color_reference, color_new] = layers.map(({ color }) => color);
   useEffect(() => {
-    if (!view.current) return;
-    const colors = { groundtruth: color_groundtruth, reference: color_reference, new: color_new };
-    for (const [key, p] of Object.entries(view.current.points)) {
-      p.visible = !hidden[key];
-      p.material.color.set(colors[key]);
+    const s = scene.current;
+    if (!s) return;
+    const solid = { groundtruth: color_groundtruth, reference: color_reference, new: color_new };
+    const lut = lut_of(colormap);
+    for (const [key, source] of Object.entries(sources)) {
+      let fill = null;
+      if (source?.values && range) fill = out => color_values({ ...source, range, lut, out });
+      else if (source?.rgb) fill = out => out.set(source.rgb);
+      else if (source?.labels) fill = out => color_labels(source.labels, out);
+      else if (source?.normals) fill = out => color_normals(source.normals, out);
+      s.setColors(key, { fill, color: solid[key] });
     }
-    view.current.render();
-  }, [hidden, positions, color_groundtruth, color_reference, color_new]);
+  }, [sources, range, colormap, color_groundtruth, color_reference, color_new, frame]);
 
-  if (clouds.new.isError) return <ViewerError path={path} error={clouds.new.error}/>;
+  useEffect(() => {
+    for (const key of ['groundtruth', 'reference', 'new']) scene.current?.setShown(key, !hidden[key]);
+  }, [hidden, frame]);
+  useEffect(() => { scene.current?.setPointSize(point_size); }, [point_size, frame]);
+  useEffect(() => { scene.current?.setGrid(show_grid, is_dark); }, [show_grid, is_dark]);
+  useEffect(() => { scene.current?.setSides(side_by_side ? [['new', 'groundtruth'], ['reference', 'groundtruth']] : null); }, [side_by_side]);
+
+  if (query_new.isError) return <ViewerError path={path} error={query_new.error}/>;
   const is_ready = !is_pending && loaded.length > 0;
+  const view = name => scene.current?.view(name);
+  const computing = !!distance && distances.isFetching;
   return <div className="pointcloud-viewer" data-state={is_ready ? 'ready' : 'loading'} style={{ width }}>
+    {query_reference.isError && <ViewerError path={path} error={query_reference.error}/>}
+    {query_groundtruth.isError && <ViewerError path={path_groundtruth} error={query_groundtruth.error}/>}
+    {webgl_error && <ViewerError path={path} error={new Error(`3D views need WebGL, which this browser doesn't give: ${webgl_error.message}`)}/>}
+
     <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', marginBottom: 4 }}>
       {loaded.map(({ key, label, css }) =>
         <Checkbox
@@ -141,13 +261,97 @@ const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, styl
           onChange={() => setHidden({ ...hidden, [key]: !hidden[key] })}
           labelElement={<>
             <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 5, background: css, marginRight: 6 }}/>
-            {label} <span className="bp6-text-muted">{clouds[key].data.count.toLocaleString()} points</span>
+            {label} <span className="bp6-text-muted" title={`${clouds[key].format}: ${clouds[key].fields.join(' ')}`}>{count_text(clouds[key])}</span>
           </>}
         />
       )}
-      {is_ready && <Button size="small" variant="minimal" icon="reset" onClick={() => view.current?.reset()}>Reset view</Button>}
+      {is_pending && <Spinner size={16} aria-label="Loading point clouds"/>}
     </div>
-    <canvas ref={canvas} aria-label="Point clouds, in 3D" style={{ width, height, display: 'block', cursor: 'grab' }}/>
+
+    {is_ready && <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 6, fontSize: 12 }}>
+      <HTMLSelect
+        minimal
+        size="small"
+        aria-label="Color the points by"
+        value={mode.value}
+        onChange={event => setMode(event.target.value)}
+        options={modes.filter(m => m.available).map(({ value, label }) => ({ value, label: `Color: ${label}` }))}
+      />
+      {mode.continuous && <HTMLSelect
+        minimal
+        size="small"
+        aria-label="Colormap"
+        value={colormap}
+        onChange={event => setColormap(event.target.value)}
+        options={Object.entries(COLORMAPS).map(([value, { label }]) => ({ value, label }))}
+      />}
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        Point size
+        <span style={{ width: 80, display: 'inline-block', margin: '0 20px 0 6px' }}>
+          <Slider
+            min={1} max={10} stepSize={0.5} labelRenderer={false}
+            value={point_size}
+            onChange={setPointSize}
+            handleHtmlProps={{ 'aria-label': 'Point size' }}
+          />
+        </span>
+      </span>
+      <ButtonGroup variant="minimal" size="small" aria-label="Views">
+        <Button icon="reset" onClick={() => view('home')} title="Back to the first view">Reset view</Button>
+        <Button onClick={() => view('top')} title="From above, looking down z, without perspective">Top</Button>
+        <Button onClick={() => view('front')} title="Looking along y, z up, without perspective">Front</Button>
+        <Button onClick={() => view('side')} title="Looking along x, z up, without perspective">Side</Button>
+      </ButtonGroup>
+      <Switch checked={show_grid} label="Grid" onChange={event => setShowGrid(event.target.checked)} style={{ marginBottom: 0 }}/>
+      {clouds.new && clouds.reference && <SegmentedControl
+        aria-label="Overlay or side by side"
+        size="small"
+        options={[{ value: 'overlay', label: 'Overlay' }, { value: 'split', label: 'Side by side' }]}
+        value={side_by_side ? 'split' : 'overlay'}
+        onValueChange={value => setSplit(value === 'split')}
+      />}
+    </div>}
+
+    <div style={{ position: 'relative', width, height }}>
+      <canvas ref={attach} aria-label="Point clouds, in 3D" style={{ width, height, display: 'block', cursor: 'grab' }}/>
+      {side_by_side && [['new', 0], ['reference', 1]].map(([key, s]) => {
+        const layer = layers.find(l => l.key === key);
+        return <span key={key} className="bp6-text-muted" style={{ position: 'absolute', top: 4, left: s * width / 2 + 8, fontSize: 12 }}>
+          <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, background: layer.css, marginRight: 4 }}/>
+          {layer.label}{clouds.groundtruth && !hidden.groundtruth ? ' and ground truth' : ''}
+        </span>;
+      })}
+      {side_by_side && <div style={{ position: 'absolute', top: 0, bottom: 0, left: width / 2, borderLeft: `1px solid ${is_dark ? Colors.DARK_GRAY5 : Colors.LIGHT_GRAY1}` }}/>}
+      {computing && <span style={{ position: 'absolute', top: 8, right: 8, display: 'flex', gap: 6, alignItems: 'center', fontSize: 12 }}>
+        <Spinner size={14}/> Computing distances…
+      </span>}
+    </div>
+
+    {is_ready && <div className="pointcloud-legend" style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', marginTop: 6, fontSize: 12 }}>
+      {mode.continuous && range && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }} aria-label="Colorbar">
+        <RangeInput label="Lowest value colored" value={range[0]} onChange={min => setRange({ mode: mode.value, range: [min, range[1]] })}/>
+        <span style={{ display: 'inline-block', width: 160, height: 10, borderRadius: 2, background: gradient_css(colormap) }}/>
+        <RangeInput label="Highest value colored" value={range[1]} onChange={max => setRange({ mode: mode.value, range: [range[0], max] })}/>
+        {range_chosen?.mode === mode.value && <Button size="small" variant="minimal" onClick={() => setRange(null)}>Auto</Button>}
+      </span>}
+      {mode.value === 'label' && legend_labels.slice(0, 12).map(({ label, count }) => <span key={label} title={`${count.toLocaleString('en')} points`}>
+        <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 2, background: label_css(label), marginRight: 4 }}/>
+        {format_value(label)}
+      </span>)}
+      {mode.value === 'label' && legend_labels.length > 12 && <span className="bp6-text-muted">{legend_labels.length - 12} more labels</span>}
+      {mode.distance && measured.map(key => {
+        const stats = distances.data?.[key]?.stats;
+        if (!stats) return null;
+        return <span key={key} className="pointcloud-distance-stats">
+          {layers.find(l => l.key === key).label}: median {format_value(stats.median)}, 95% under {format_value(stats.p95)}, RMSE {format_value(stats.rmse)}, max {format_value(stats.max)}
+        </span>;
+      })}
+      {frame && <span className="bp6-text-muted" title="In the files' units, often meters">
+        {show_grid && <>Grid cells: {format_value(frame.grid.step)} · </>}
+        Size: {frame.extent.map(format_value).join(' × ')}
+        {show_grid && <> · Axes: x red, y green, z blue, {frame.axes.at_origin ? 'at the origin' : 'at a corner of the grid'}</>}
+      </span>}
+    </div>}
   </div>;
 };
 

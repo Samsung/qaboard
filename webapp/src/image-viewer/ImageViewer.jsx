@@ -3,12 +3,12 @@
 // See README.md for the props.
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
-import { Comparison } from './comparison';
+import { Comparison, touchFirst } from './comparison';
 import { ComparePanel, useDistances } from './comparePanel';
-import { formatDistance, gridLayout, hasSource, nextShown, tileColor, tileName } from './grid';
+import { formatDistance, formatSize, gridLayout, hasSource, nextShown, sizesDiffer, tileColor, tileName } from './grid';
 import { Tile } from './tiles';
-import { candidateLabel, CompareWithMenu } from './compareWith';
-import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments } from './adjustments';
+import { candidateLabel, CompareWithMenu, normalizeComparedAs } from './compareWith';
+import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments, toneOf } from './adjustments';
 import { DEFAULT_DIFF, normalizeDiff } from './metrics';
 import { clipRegion, regionAsYaml } from './regions';
 import { DEFAULT_MODE, MODES } from './modes';
@@ -19,8 +19,9 @@ import { ANALYSES, normalizeAnalysis } from './analysis';
 import { AnalysisPanel } from './analysisPanel';
 import { normalizeSensorSetting } from './imageAnalysis';
 import { Crosshair, DiffLayer, GuideLine, HighlightLayer, ImageHighlightLayer, Minimap, PixelValues, RegionOutlines } from './overlays';
-import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, RegionsMenu, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel } from './panels';
-import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner } from './ui';
+import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, RegionsMenu, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
+import { DiffValuesLayer, LevelsLayer, levelsCandidates } from './serverLayers';
+import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner, useControllable } from './ui';
 import './image-viewer.css';
 
 const GAP = 4;
@@ -52,17 +53,6 @@ const keyboardViewerOf = event => {
   return keyboard_viewers.get(event);
 };
 
-// A prop users can control, or leave to the viewer
-const useControllable = (value, initial, onChange) => {
-  const [state, setState] = useState(initial);
-  const current = value !== undefined ? value : state;
-  const set = next => {
-    if (value === undefined) setState(next);
-    onChange?.(next);
-  };
-  return [current, set];
-};
-
 const ANALYSIS_ICONS = Object.fromEntries(ANALYSES.map(a => [a.value, a.icon]));
 // What the modes do with more than two images
 const N_WAY_TITLES = {
@@ -79,6 +69,7 @@ const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 
 // the toolbars of the page stay in view
 const DEFAULT_MAX_HEIGHT = window_height => window_height - 160;
+const ANALYSIS_BELOW = { histogram: 'Histogram below', profiles: 'Profiles below', stats: 'Statistics below' };
 
 const copyCanvas = async (canvas, filter) => {
   if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined')
@@ -106,6 +97,16 @@ const saveCanvas = async (canvas, filter, filename) => {
 };
 
 
+// One state for several layers of tiles ({ status, error }: serverLayers.jsx): loading while one is, failed when one
+// did, else shown, with the first error. null without any.
+const summarizeStates = states => {
+  const known = states.filter(state => state && state.status !== 'off');
+  if (!known.length) return null;
+  // what's on its way first, then what failed (it says the rest shows 8-bit steps)
+  const status = ['loading', 'failed', 'shown'].find(value => known.some(state => state.status === value));
+  return { status, error: known.map(state => state.error).find(Boolean) ?? null };
+};
+
 export const ImageViewer = ({
   image,
   reference = null,
@@ -125,6 +126,11 @@ export const ImageViewer = ({
   compared: compared_prop,
   defaultCompared = null,
   onComparedChange,
+  // What the image picked is when there's a reference too: 'image' (it takes the reference's place) or 'target' (the
+  // image and its reference are both compared with it: see compareWith.jsx)
+  comparedAs: compared_as_prop,
+  defaultComparedAs = 'image',
+  onComparedAsChange,
   compareScopes = [],
   compareScope: compare_scope_prop,
   onCompareScopeChange,
@@ -164,6 +170,15 @@ export const ImageViewer = ({
   blindTest: blind_prop,
   onBlindTestChange,
   getPixels,
+  // The analysis of the image's own values over a region, and the pixels in a range, computed by the app (e.g. on its
+  // server, over all the pixels). Without them, the viewer reads the region with getPixels.
+  getImageAnalysis,
+  getImageHighlight,
+  // Tiles computed by the app from the images' own values (see serverTiles.js, README.md): the display adjustments'
+  // tone applied to images with more than 8 bits, and the largest difference of their values for the difference.
+  // The viewer shows its own rendering at once, then theirs once they arrive.
+  getLevelsTile,
+  getDiffTile,
   imageValuesUnavailable,
   // Told when users use a feature: 'pixel_pin', 'histogram' or 'analysis' (the panel opens). Apps count usage with it.
   onUse,
@@ -191,7 +206,12 @@ export const ImageViewer = ({
   // with more than two images the anchor's: it's what the others are compared with.
   const [anchor_setting, setAnchor] = useControllable(anchor_prop, defaultAnchor, onAnchorChange);
   const sources = [normalizeImage(image), normalizeImage(reference), ...more.map(normalizeImage)];
-  const replaced = !alternative ? -1
+  // ...or, as the target, nobody's: the images are all compared with it, e.g. the input they come from. The
+  // difference shows how far each is from it, and for two images which is further.
+  const [compared_as_setting, setComparedAs] = useControllable(compared_as_prop, defaultComparedAs, onComparedAsChange);
+  const compared_as = normalizeComparedAs(compared_as_setting);
+  const target = alternative && compared_as === 'target' && sources[1] ? { ...normalizeImage(alternative.image), label: candidateLabel(alternative) } : null;
+  const replaced = !alternative || target ? -1
     : sources.filter(Boolean).length > 2 && Number.isInteger(anchor_setting) && anchor_setting > 0 && sources[anchor_setting] ? anchor_setting : 1;
   const given = sources.map((entry, index) => index === replaced ? { ...normalizeImage(alternative.image), label: candidateLabel(alternative) } : entry).filter(Boolean);
   // more than two: each has its name and its color, also when two of them show alone
@@ -277,8 +297,11 @@ export const ImageViewer = ({
     last_analysis = value;
     setAnalysisSetting(value);
   };
+  // Opened by users, the panel comes into view (see useRevealAnalysis)
+  const reveal_analysis = useRef(false);
   const toggleAnalysis = () => {
     if (!show_analysis) onUse?.(analysis === 'histogram' ? 'histogram' : 'analysis');
+    reveal_analysis.current = !show_analysis;
     setShowAnalysis(!show_analysis);
   };
   // The channels the analysis shows, and the range of values the histogram highlights on the images (with the channels shown)
@@ -305,6 +328,8 @@ export const ImageViewer = ({
   const [details_setting, setDetails] = useControllable(details_prop, defaultDetails, onDetailsChange);
   const show_details = details_setting !== false;
   const diff_canvas = useRef(null);
+  // where the images' own values differ, from the app (DiffValuesLayer): the difference draws it (DiffLayer)
+  const diff_mask = useRef(null);
 
   // Layout: as wide as we can, as high as the window allows. The header (toolbar, regions, values) is as wide as we can be.
   const root = useRef(null);
@@ -362,6 +387,8 @@ export const ImageViewer = ({
   const aspect = main_size ? main_size.height / main_size.width : 3 / 4;
   const side_by_side = mode === 'side-by-side';
   const diff_between = !n_way && mode === 'difference' && diff_layout === 'between';
+  // With a target, the difference is of each image with it
+  const versus = mode === 'difference' && !!target && hasSource(target);
   // The images show apart: side by side, or on each side of their difference
   const apart = side_by_side || diff_between;
   const columns = side_by_side ? 2 : diff_between ? 3 : 1;
@@ -373,13 +400,19 @@ export const ImageViewer = ({
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
   const can_fullscreen = typeof document !== 'undefined' && !!document.fullscreenEnabled;
+  // On touch screens, one finger scrolls the page, two move the images; in full screen, one moves them
+  const [touch_first] = useState(touchFirst);
+  const cooperative = touch_first && !fullscreen;
+  useEffect(() => controller.setCooperativeGestures(cooperative), [controller, cooperative]);
   // In full screen, the analysis panel shows under the images, without scrolling (it scrolls when it's taller than half
-  // the screen)
+  // the screen). Otherwise the images keep their size: the page scrolls to the panel when users open it, and a cue
+  // says it's below while it's out of view.
   const analysis_panel = useRef(null);
   const analysis_height = useHeight(analysis_panel, fullscreen && show_analysis);
   const max_height = Math.max(120, fullscreen
     ? window_height - header_height - (show_analysis ? analysis_height : 0) - 24
     : typeof maxHeight === 'function' ? maxHeight(window_height) : maxHeight);
+  const analysis_seen = useRevealAnalysis(analysis_panel, show_analysis && !fullscreen, reveal_analysis);
   const fit = (columns, rows) => Math.floor(Math.max(0, Math.min(
     (available - (columns - 1) * GAP) / columns,
     (max_height - (rows - 1) * GAP) / rows / aspect,
@@ -410,10 +443,11 @@ export const ImageViewer = ({
   });
   // The tiles follow the anchor through its sync group: without a key from the app, they get their own
   const own_key = `qiv-${useId()}`;
-  const sync_key = syncKey ?? (n_way ? own_key : null);
+  const tiled = n_way || versus;
+  const sync_key = syncKey ?? (tiled ? own_key : null);
   useEffect(() => controller.setSyncKey(sync_key), [controller, sync_key]);
   // ...from the start: else each tile fits its image by itself, rounds its zoom its own way, and isn't compared
-  useEffect(() => controller.setClaimsGroup(n_way), [controller, n_way]);
+  useEffect(() => controller.setClaimsGroup(tiled), [controller, tiled]);
 
   // Only viewers near the screen follow the others and compute the difference
   const stage = useRef(null);
@@ -430,6 +464,12 @@ export const ImageViewer = ({
 
   const first = swapped ? 'b' : 'a';
   const second = swapped ? 'a' : 'b';
+  // The images the difference compares, to say when their small changes don't show (16-bit, float, raw: see DiffLegend)
+  const sizes = { a: size_a, b: size_b };
+  const diff_compared = [first, second].map(name => ({ image: images[name], size: sizes[name], name: names[name] }));
+  // The difference of the images' own values, from the app: images of the same size
+  const diff_values = !n_way && !versus && !!getDiffTile && !!size_a && !!size_b && size_a.width === size_b.width && size_a.height === size_b.height;
+  const [diff_values_state, setDiffValuesState] = useState(null);
   const swap = () => setSwapped(!swapped);
   // The toggle (t, the swap button, a click on the image shown alone) never changes the mode: in single mode it shows
   // the other image, else the images swap sides, or the difference its order. With swapped shared by the viewers of a
@@ -450,6 +490,7 @@ export const ImageViewer = ({
   const flip = n_way ? () => cycle(1) : swap;
   const flip_title = n_way ? (single ? 'Show the next image' : 'Flip through the images one at a time, in place')
     : single ? `Show the ${names[second]} image`
+    : versus ? `Swap the sides: ${names[second]} | ${names[first]}`
     : diff_alone ? `Swap the difference: ${names[second]} − ${names[first]}`
     : `Swap the sides: ${names[second]} | ${names[first]}`;
   // Picking the mode shown again: Single flips the images, Difference shows or hides the images on its sides
@@ -533,8 +574,20 @@ export const ImageViewer = ({
     if (id !== null) last_other.current = id;
     setCompared(id);
     const candidate = id !== null ? compareWith.find(c => c.id === id) : null;
-    const what = candidate ? `Comparing with ${candidateLabel(candidate)}` : reference ? `Comparing with ${the_reference} again` : 'The image alone again';
+    const what = candidate && compared_as === 'target' && reference ? `${candidateLabel(candidate)} is the target: the images are compared with it`
+      : candidate ? `Comparing with ${candidateLabel(candidate)}` : reference ? `Comparing with ${the_reference} again` : 'The image alone again';
     notify(scope_phrase ? `${what} ${scope_phrase}` : what);
+    // the target shows in the difference
+    if (candidate && compared_as === 'target' && reference && mode !== 'difference') setMode('difference');
+  };
+  const pickComparedAs = value => {
+    if (value === compared_as) return;
+    setComparedAs(value);
+    if (!alternative || !reference) return;
+    if (value === 'target') {
+      notify(`${candidateLabel(alternative)} is the target: the images are compared with it`);
+      if (mode !== 'difference') setMode('difference');
+    } else notify(`Comparing with ${candidateLabel(alternative)}`);
   };
   const toggleCompared = () => {
     if (compared_id != null) return pickCompared(null);
@@ -588,6 +641,15 @@ export const ImageViewer = ({
   const filter_id = `qiv-filter-${useId().replace(/:/g, '')}`;
   const primitives = filterPrimitives(adjustments);
   const filter = primitives.length > 0 ? `url(#${filter_id})` : undefined;
+  // ...whose tone the app applies to the images' own values when they have more than 8 bits: over them, the rest
+  const tone = toneOf(adjustments);
+  const rest_primitives = filterPrimitives(adjustments, 'rest');
+  const rest_filter = rest_primitives.length > 0 ? `url(#${filter_id}-rest)` : undefined;
+  const deeper = useEightBitDisplay(getLevelsTile && tone ? tiles : null, levelsCandidates(images, sizes));
+  const levels = name => !n_way && !!getLevelsTile && !!tone && deeper.some(entry => entry.name === name);
+  // What users see of them, for the adjustments panel: 'loading', 'shown' or 'failed' (with an error), or null
+  const [levels_states, setLevelsStates] = useState({});
+  const levels_state = summarizeStates(['a', 'b'].filter(levels).map(name => levels_states[name]));
 
   const toggleFullscreen = () => {
     if (document.fullscreenElement === root.current) document.exitFullscreen?.();
@@ -716,16 +778,19 @@ export const ImageViewer = ({
     return style;
   };
 
-  const resolution = name => snapshot[name].width ? <span className="qiv-label-detail">{snapshot[name].width}×{snapshot[name].height}</span> : null;
+  // the sizes, only when they differ (n-way: each tile shows its own when it isn't the anchor's)
+  const sizes_differ = comparing && !n_way && sizesDiffer(snapshot.a, snapshot.b);
+  const resolution = name => sizes_differ ? <span className="qiv-label-detail">{formatSize(snapshot[name])}</span> : null;
+  const sizeTitle = name => formatSize(snapshot[name]) ? ` ${names[name]}: ${formatSize(snapshot[name])}.` : '';
   const label = (name, position) => !comparing ? null : <button
     key={`label-${name}-${position}`}
     type="button"
     className={`qiv-label qiv-label-${position} ${hidden ? 'qiv-neutral' : name === 'a' ? 'qiv-primary' : 'qiv-warning'}`}
-    title={`${flip_title} (t). ${hidden ? 'Blind test: which is new? Reveal with h' : 'Blind test: h'}`}
+    title={`${flip_title} (t). ${hidden ? 'Blind test: which is new? Reveal with h' : 'Blind test: h'}.${hidden ? '' : sizeTitle(name)}`}
     onClick={flip}
     onPointerDown={event => event.stopPropagation()}
   >
-    {name === 'b' && alternative && !hidden && <Icon icon="document" size={12} className="qiv-label-icon" />}
+    {name === 'b' && alternative && !target && !hidden && <Icon icon="document" size={12} className="qiv-label-icon" />}
     {names[name]}{resolution(name)}
   </button>;
 
@@ -779,13 +844,26 @@ export const ImageViewer = ({
     onPointerLeave={() => controller.unhover()}
   >
     <div className="qiv-osd" ref={element => { if (element) controller.attach(name, element); }} style={{ filter }} />
+    {levels(name) && <LevelsLayer
+      controller={controller}
+      pane={name}
+      image={images[name]}
+      size={sizes[name]}
+      tone={tone}
+      active={visible && shown(name)}
+      width={pane_width}
+      height={pane_height}
+      getLevelsTile={getLevelsTile}
+      filter={rest_filter}
+      onState={state => setLevelsStates(previous => ({ ...previous, [name]: state }))}
+    />}
     <HighlightLayer controller={controller} pane={name} highlight={highlight} active={visible && shown(name)} width={pane_width} height={pane_height} />
     <ImageHighlightLayer controller={controller} pane={name} mask={show_analysis ? image_masks?.[name] : null} active={visible && shown(name)} width={pane_width} height={pane_height} />
     {pixelValues(name)}
     {shown(name) && regionOutlines(name)}
     <Crosshair controller={controller} pane={name} />
     {show_analysis && <GuideLine controller={controller} guide={guide} />}
-    {n_way ? name === 'a' && !single && <span className="qiv-label qiv-label-left qiv-primary" title="The anchor: the other images are compared with it. Click another image's name to make it the anchor. To flip through the images one at a time, in place: t (Shift+t: back), or Flip through.">
+    {n_way ? name === 'a' && !single && <span className="qiv-label qiv-label-left qiv-primary" title={`The anchor: the other images are compared with it. Click another image's name to make it the anchor. To flip through the images one at a time, in place: t (Shift+t: back), or Flip through.${sizeTitle('a')}`}>
       <Icon icon="anchor" size={12} className="qiv-label-icon" />{names.a}{resolution('a')}
     </span> : apart && label(name, 'left')}
     {pane_error(name)}
@@ -832,7 +910,7 @@ export const ImageViewer = ({
 
   return <div
     ref={root}
-    className={`qiv ${fullscreen ? 'qiv-fullscreen' : ''} ${alternative && !hidden ? 'qiv-vs-other' : ''} ${n_way ? 'qiv-n-way' : ''} ${compact && !fullscreen ? `qiv-compact ${chrome ? 'qiv-chrome-open' : ''}` : ''} ${quietToolbar && !fullscreen ? 'qiv-quiet' : ''} ${className}`}
+    className={`qiv ${fullscreen ? 'qiv-fullscreen' : ''} ${alternative && !target && !hidden ? 'qiv-vs-other' : ''} ${n_way ? 'qiv-n-way' : ''} ${compact && !fullscreen ? `qiv-compact ${chrome ? 'qiv-chrome-open' : ''}` : ''} ${quietToolbar && !fullscreen ? 'qiv-quiet' : ''} ${className}`}
     data-theme={theme}
     style={{ ...imageColors(images.a, images.b), ...style }}
     onPointerEnter={() => { hovered_viewer = last_viewer = root.current; }}
@@ -845,6 +923,9 @@ export const ImageViewer = ({
     <svg className="qiv-filters" aria-hidden="true" width="0" height="0">
       <filter id={filter_id} colorInterpolationFilters="sRGB">
         {primitives.map((primitive, i) => <FilterPrimitive key={i} primitive={primitive} />)}
+      </filter>
+      <filter id={`${filter_id}-rest`} colorInterpolationFilters="sRGB">
+        {rest_primitives.map((primitive, i) => <FilterPrimitive key={i} primitive={primitive} />)}
       </filter>
     </svg>
     <div className="qiv-header" ref={header}>
@@ -864,9 +945,10 @@ export const ImageViewer = ({
           className={`qiv-compare-button ${alternative ? 'qiv-intent' : SECONDARY}`}
           disabled={hidden}
           title={hidden ? 'Pick what to compare with after the blind test'
+            : target ? `${labels.a} and ${labels.b} are both compared with ${target.label}, their target: Difference shows how far each is from it. Click to pick another image (c: back to ${the_reference} alone)`
             : `Compare with ${alternative ? candidateLabel(alternative) : reference ? the_reference : 'another image'}. Click to compare with another image (c: ${alternative ? `back to ${the_reference}` : 'the image picked last'})`}
         >
-          {comparing ? <><span className="qiv-compare-vs">vs</span> <span className="qiv-compare-current">{alternative ? candidateLabel(alternative) : reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}</> : 'Compare with…'}
+          {comparing ? <><span className="qiv-compare-vs">vs</span> <span className="qiv-compare-current">{target ? `${reference_name} · target ${target.label}` : alternative ? candidateLabel(alternative) : reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}</> : 'Compare with…'}
           <Icon icon="chevron-down" size={12} />
         </Button>}>
           {({ close }) => <CompareWithMenu
@@ -880,6 +962,8 @@ export const ImageViewer = ({
             scopes={compareScopes}
             scope={compare_scope}
             onScopeChange={setCompareScope}
+            as={compared_as}
+            onAsChange={n_way && !target ? undefined : pickComparedAs}
           />}
         </Popover>
         {alternative && !hidden && <Button
@@ -892,7 +976,8 @@ export const ImageViewer = ({
       {mode === 'difference' && !n_way && <Button
         icon="three-columns"
         text="With the images"
-        title={diff_between ? 'Show the difference alone (4)' : `Show the images on each side of the difference: ${names[first]} | difference | ${names[second]} (4)`}
+        title={versus ? (diff_between ? `Show alone which image is further from ${target.label} (4)` : `Show how far each image is from ${target.label} on each side (4)`)
+          : diff_between ? 'Show the difference alone (4)' : `Show the images on each side of the difference: ${names[first]} | difference | ${names[second]} (4)`}
         active={diff_between}
         aria-pressed={diff_between}
         onClick={toggleDiffLayout}
@@ -910,7 +995,7 @@ export const ImageViewer = ({
         aria-pressed={!!blind}
         onClick={nextBlindStep}
       />}
-      {mode === 'difference' && <DiffSettings diff={diff} onChange={value => setDiff({ ...value, layout: diff_layout })} />}
+      {mode === 'difference' && <DiffSettings diff={diff} onChange={value => setDiff({ ...value, layout: diff_layout })} aggregations={diff_values} />}
       <span className="qiv-notice">{notice}</span>
       <span className="qiv-spacer" />
       <span className="qiv-tools">
@@ -937,7 +1022,7 @@ export const ImageViewer = ({
         {({ close }) => <RegionsMenu sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close} />}
       </Popover>
       <Popover align="end" button={props => <Button {...props} icon="flash" title="Adjust the display: brightness, contrast, gamma, channels…" className={adjusted ? 'qiv-intent qiv-dot' : SECONDARY} />}>
-        <AdjustmentsPanel adjustments={adjustments} onChange={setAdjustments} />
+        <AdjustmentsPanel adjustments={adjustments} onChange={setAdjustments} values={levels_state} />
       </Popover>
       <Popover align="end" button={props => <Button
         {...props}
@@ -966,15 +1051,13 @@ export const ImageViewer = ({
         onClick={toggleAnalysis}
       />
       <span className={`qiv-group ${SECONDARY}`}>
-        <Button icon="zoom-out" title="Zoom out (−)" onClick={() => controller.zoomBy(1 / ZOOM_STEP)} />
-        <Button className="qiv-zoom" text={zoom ? `${zoom < 0.1 ? (100 * zoom).toFixed(1) : Math.round(100 * zoom)}%` : '–'} title="Fit (0). Scroll or pinch to zoom, drag to pan. 100%: one image pixel per screen pixel" onClick={() => controller.fit()} />
-        <Button icon="zoom-in" title="Zoom in (+)" onClick={() => controller.zoomBy(ZOOM_STEP)} />
+        <Button icon="search" className="qiv-zoom" text={zoom ? `${zoom < 0.1 ? (100 * zoom).toFixed(1) : Math.round(100 * zoom)}%` : '–'} title="Fit (0). Scroll or pinch to zoom, + and − too, drag to pan. 100%: one image pixel per screen pixel" onClick={() => controller.fit()} />
         <Button text="1:1" title="Actual pixels: one image pixel per screen pixel" onClick={() => controller.actualSize()} />
       </span>
       <Popover align="end" button={props => <Button {...props} icon="duplicate" title="Copy or save the images" className={SECONDARY} />}>
         {export_menu}
       </Popover>
-      <Popover align="end" button={props => <Button {...props} icon="key-command" title="Keyboard shortcuts" className={SECONDARY} />}>
+      <Popover align="end" button={props => <Button {...props} icon="key-command" title="Keyboard shortcuts" className={`qiv-shortcuts-button ${SECONDARY}`} />}>
         <Shortcuts />
       </Popover>
       {can_fullscreen && <Button
@@ -1016,6 +1099,7 @@ export const ImageViewer = ({
       base={base}
       onToggleBase={() => setBase(b => b === 10 ? 16 : 10)}
       pinHint={single ? 'Shift+click a pixel to pin it' : 'click a pixel to pin it'}
+      hint={touch_first ? `${single ? 'Tap to show the other image' : 'Tap a pixel for its values'} · pinch to zoom · ${cooperative ? 'two fingers to move' : 'drag to move'}` : undefined}
       sizes={{ a: size_a, b: size_b }}
       labeled={!single && comparing}
       unavailable={getPixels ? null : imageValuesUnavailable}
@@ -1023,7 +1107,9 @@ export const ImageViewer = ({
     </div>
     <div
       ref={stage}
-      className={`qiv-stage qiv-mode-${mode}`}
+      className={`qiv-stage qiv-mode-${mode}${cooperative ? ' qiv-cooperative' : ''}`}
+      // which values are written on the pixels, once they are (the badge is quiet): for tests and screenshots
+      data-values={pixel_source !== 'off' && values_drawn ? `${values_drawn.source}${values_drawn.loading ? ' loading' : ''}` : undefined}
       style={{ width: stage_width, height: stage_height }}
     >
       {pane('a')}
@@ -1034,10 +1120,11 @@ export const ImageViewer = ({
         name={tileName(other, place)}
         {...tileColor(other, place)}
         leader={controller}
-        anchor={images.a}
-        anchorName={names.a}
+        cooperative={cooperative}
+        anchor={versus ? target : images.a}
+        anchorName={versus ? target.label : names.a}
         anchorSize={size_a}
-        anchorFirst={anchor_index < place}
+        anchorFirst={versus ? false : anchor_index < place}
         mode={mode}
         hidden={single && shown_index !== place}
         active={visible}
@@ -1050,7 +1137,7 @@ export const ImageViewer = ({
         wipe={wipe_all}
         onWipeChange={setWipeAll}
         showLabel={!single}
-        note={single ? null : tileNote(place)}
+        note={single ? null : versus ? `− ${target.label}` : tileNote(place)}
         regions={outlines ? active_set?.regions : null}
         activeRegion={index}
         onSelectRegion={selectRegion}
@@ -1060,6 +1147,36 @@ export const ImageViewer = ({
         onClick={onTileClick}
         onAnchor={other?.canAnchor === false ? undefined : () => pickAnchor(place)}
         onController={value => registerTile(place, value)}
+      />)}
+      {versus && (n_way ? ['a'] : ['a', 'b']).map(name => <Tile
+        key={`versus-${name}`}
+        image={images[name]}
+        name={names[name]}
+        color={hidden ? '#5f6b7c' : name === 'a' ? 'var(--qiv-a, #2d72d2)' : 'var(--qiv-b, var(--qiv-reference))'}
+        textColor={hidden ? '#fff' : `var(--qiv-${name}-text, #fff)`}
+        leader={controller}
+        cooperative={cooperative}
+        anchor={target}
+        anchorName={target.label}
+        anchorSize={size_a}
+        mode="difference"
+        // the difference alone: the first one still shows the target, for the difference of the errors
+        hidden={!n_way && !diff_between}
+        active={visible && (n_way || diff_between || name === 'a')}
+        syncKey={sync_key}
+        left={paneStyle(name).left ?? 0}
+        top={paneStyle(name).top ?? 0}
+        zIndex={4}
+        width={pane_width}
+        height={pane_height}
+        filter={filter}
+        diff={diff}
+        note={`− ${target.label}`}
+        regions={outlines ? active_set?.regions : null}
+        activeRegion={index}
+        onSelectRegion={selectRegion}
+        onClick={n_way ? onTileClick : undefined}
+        onController={value => registerTile(`versus-${name}`, value)}
       />)}
       {n_way && single && <div className="qiv-picks" role="radiogroup" aria-label="The image shown">
         {list.map((entry, index) => <button
@@ -1091,19 +1208,32 @@ export const ImageViewer = ({
         onPointerMove={diff_between ? event => controller.hover('diff', event.clientX, event.clientY, event.currentTarget) : undefined}
         onPointerLeave={diff_between ? () => controller.unhover() : undefined}
       >
-        <DiffLayer controller={controller} order={[first, second]} diff={diff} active={visible} width={pane_width} height={pane_height} canvasRef={diff_canvas} onError={setDiffError} />
+        <DiffLayer controller={controller} order={[first, second]} diff={diff} active={visible} width={pane_width} height={pane_height} canvasRef={diff_canvas} onError={setDiffError} maskRef={diff_values ? diff_mask : undefined} versus={versus ? (tile_controllers['versus-a'] ? { controller: tile_controllers['versus-a'], pane: 'b' } : null) : undefined} />
+        {diff_values && <DiffValuesLayer
+          controller={controller}
+          first={images[first]}
+          second={images[second]}
+          size={size_a}
+          diff={diff}
+          active={visible}
+          width={pane_width}
+          height={pane_height}
+          getDiffTile={getDiffTile}
+          onState={setDiffValuesState}
+          maskRef={diff_mask}
+        />}
         {pixelValues('diff')}
         {regionOutlines('diff')}
         <Crosshair controller={controller} pane="diff" />
         {show_analysis && <GuideLine controller={controller} guide={guide} />}
         {diff_between && <>
-          <span className="qiv-label qiv-label-left qiv-label-diff" title={`${names[first]} − ${names[second]}`}>difference</span>
-          <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} /></div>
+          <span className="qiv-label qiv-label-left qiv-label-diff" title={versus ? `How far ${names[first]} is from ${target.label}, minus how far ${names[second]} is` : `${names[first]} − ${names[second]}`}>{versus ? 'which is further' : 'difference'}</span>
+          <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} tiles={tiles} compared={versus ? [] : diff_compared} values={diff_values ? diff_values_state : null} versus={versus ? target.label : null} /></div>
         </>}
         {diff_error && <div className="qiv-message qiv-pane-message">{diff_error}</div>}
       </div>}
       <div className="qiv-stage-notes" style={n_way ? { left: slot(anchor_index).left + 6, bottom: stage_height - slot(anchor_index).top - pane_height + 6, maxWidth: pane_width - 12 } : undefined}>
-        {mode === 'difference' && !diff_between && <DiffLegend diff={diff} names={n_way ? ['the earlier image', 'the later one'] : [names[first], names[second]]} />}
+        {mode === 'difference' && !diff_between && <DiffLegend diff={diff} names={n_way ? (versus ? ['each image', target.label] : ['the earlier image', 'the later one']) : [names[first], names[second]]} tiles={tiles} compared={versus ? [] : diff_compared} values={diff_values ? diff_values_state : null} versus={versus && !n_way ? target.label : null} />}
         <ValuesBadge drawn={pixel_source !== 'off' ? values_drawn : null} />
       </div>
       {mode === 'wipe' && !n_way && <>
@@ -1140,6 +1270,14 @@ export const ImageViewer = ({
       {mode === 'single' && !n_way && label(first, 'left')}
       <Minimap controller={controller} image={hidden ? images[first] : images.a} size={size_a} />
     </div>
+    {show_analysis && !fullscreen && analysis_seen === false && <div className="qiv-analysis-cue-wrap">
+      <button
+        type="button"
+        className="qiv-analysis-cue"
+        title="The analysis panel is open under the images: show it (a hides it)"
+        onClick={() => revealAnalysis(analysis_panel.current)}
+      ><Icon icon="chevron-down" size={14} />{ANALYSIS_BELOW[analysis]}</button>
+    </div>}
     {show_analysis && <div ref={analysis_panel} className="qiv-analysis-wrap"><AnalysisPanel
       controller={controller}
       comparing={comparing}
@@ -1159,6 +1297,8 @@ export const ImageViewer = ({
       images={images}
       sizes={{ a: size_a, b: size_b }}
       getPixels={getPixels}
+      getImageAnalysis={getImageAnalysis}
+      getImageHighlight={getImageHighlight}
       imageValuesUnavailable={imageValuesUnavailable}
       sensor={sensor}
       onSensorChange={setSensorSetting}
@@ -1181,6 +1321,58 @@ const useHeight = (ref, enabled) => {
     return () => observer.disconnect();
   }, [ref, enabled]);
   return height;
+};
+
+// Scrolls the page (or the viewer's scrolling parents) to show the analysis panel, its top first when it's taller than
+// the window
+const revealAnalysis = element => {
+  if (!element) return;
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const tall = element.getBoundingClientRect().height > 0.9 * window.innerHeight;
+  element.scrollIntoView({ block: tall ? 'start' : 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+};
+
+// Whether the analysis panel is in view (null: unknown, or not watched). When users open it (`revealRef` is set), it
+// comes into view.
+const useRevealAnalysis = (ref, enabled, revealRef) => {
+  const [seen, setSeen] = useState(null);
+  useEffect(() => {
+    const element = ref.current;
+    if (!enabled || !element) return;
+    let timer = null;
+    // while it scrolls into view, no cue: it'd flash
+    let latest = null;
+    let quiet = null;
+    if (revealRef.current) {
+      quiet = setTimeout(() => {
+        quiet = null;
+        if (latest !== null) setSeen(latest);
+      }, 900);
+      revealRef.current = false;
+      // once the panel drew its first view
+      timer = setTimeout(() => {
+        const { top, bottom } = element.getBoundingClientRect();
+        if (top > window.innerHeight - 48 || bottom > window.innerHeight) revealAnalysis(element);
+      }, 60);
+    }
+    if (typeof IntersectionObserver === 'undefined') return () => {
+      clearTimeout(timer);
+      clearTimeout(quiet);
+    };
+    // seen: some of it shows above the window's bottom 40 pixels
+    const observer = new IntersectionObserver(([entry]) => {
+      latest = entry.isIntersecting;
+      if (quiet === null || latest) setSeen(latest);
+    }, { rootMargin: '0px 0px -40px 0px' });
+    observer.observe(element);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(quiet);
+      observer.disconnect();
+      setSeen(null);
+    };
+  }, [ref, enabled, revealRef]);
+  return seen;
 };
 
 // Screen pixels per image pixel, updated as users zoom

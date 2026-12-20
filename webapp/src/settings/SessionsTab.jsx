@@ -2,13 +2,13 @@
 // Revoking one signs that browser out at its next request; revoking this one signs out here.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Classes, HTMLTable, Intent, NonIdealState, Tag } from "@blueprintjs/core";
+import { Alert, Button, Classes, HTMLTable, Intent, Tag } from "@blueprintjs/core";
 
 import { history } from "../router";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { sessionsQuery, revokeSession, revokeOtherSessions, loginUrl } from "../login/api";
-import { QueryError, Loading } from "../components/states";
+import { QueryError, Loading, NonIdealState } from "../components/states";
 import { Time } from "./format";
 
 

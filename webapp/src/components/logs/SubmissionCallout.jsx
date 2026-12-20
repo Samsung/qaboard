@@ -1,12 +1,14 @@
 import { useEffect, useRef } from "react";
 import styled from "styled-components";
 import { DateTime } from "luxon";
-import { Button, Callout, Classes, Intent, Spinner, Tooltip } from "@blueprintjs/core";
+import { Button, Classes, Intent, Spinner, Tooltip } from "@blueprintjs/core";
 
 import { updateSelected } from "../../selection";
 import { withCode } from "./LsfReport";
 import { lsfHint, lsfKilled, lsfReason } from "./lsf";
 import { batchSubmissions, is_final, useSubmissionStatus, whereItRuns } from "./submissions";
+import { Callout } from "../headings";
+import { toRelative, formatDateTime } from '../../utils/dates';
 
 // The callout above a batch's runs, on every view of the commit page: kept apart from the logs (BatchSubmissions.jsx),
 // so the commit page doesn't download the log viewer until the Logs are shown.
@@ -23,12 +25,12 @@ export const LastError = styled.code.attrs({ className: Classes.MONOSPACE_TEXT }
 
 export const relative = iso => {
   const date = DateTime.fromISO(iso ?? '', { zone: 'utc' })
-  return date.isValid ? date.toRelative() : ''
+  return date.isValid ? toRelative(date) : ''
 }
 
 export const absolute = iso => {
   const date = DateTime.fromISO(iso ?? '', { zone: 'utc' })
-  return date.isValid ? date.toLocal().toLocaleString(DateTime.DATETIME_FULL) : ''
+  return date.isValid ? formatDateTime(date.toLocal(), DateTime.DATETIME_FULL) : ''
 }
 
 
@@ -85,6 +87,16 @@ const LatestSubmissionCallout = ({ submission, has_runs, onFinished }) => {
     return <Callout icon="stop" title="This batch was stopped">
       <p><code className={Classes.CODE}>qa batch</code> was stopped before it started any run.</p>
       {show_logs}
+    </Callout>
+  // an agent of the project runs it (backend/agents.py): none took it yet
+  if (submission.runner === 'agent' && submission.status === 'submitting' && submission.agent_status === 'waiting')
+    return <Callout intent={Intent.PRIMARY} icon="time" title="Your batch is waiting for an agent" data-testid="submission-waits-for-agent">
+      <p>
+        {submission.dispatched
+          ? <>QA-Board started {submission.dispatched} {when}: its job runs the batch once your CI starts it.</>
+          : <>Asked {when}: the project's agents (<code className={Classes.CODE}>qa agent run</code>) run it when one is free. Its runs will show up here.</>}
+        {' '}If no agent asks for work for 15 minutes, it expires.
+      </p>
     </Callout>
   if (status.state === 'queued') {
     const cluster = submission.runner === 'kubernetes' ? 'Kubernetes' : 'LSF'

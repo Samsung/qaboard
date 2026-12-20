@@ -12,14 +12,22 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 class Milestone(Base):
   __tablename__ = 'milestones'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   # where the milestone is listed
   project_id = Column(String(), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
+  # what links and `#12` references use, unique in the project: 1, 2, 3... (backend/milestone_numbers.py next_number),
+  # never given twice, even after a deletion (projects.last_milestone_number). Shared and personal milestones share
+  # the numbering. Milestones from before kept their integer id as number, so that
+  # their links keep working. Null for milestones an older server saved, until the next one saved in the project.
+  number = Column(Integer, nullable=True)
   # who saved it. Milestones imported from older versions may have no owner: any logged-in user can edit them.
   user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
   shared = Column(Boolean, nullable=False, default=False, server_default='false')
@@ -49,6 +57,7 @@ class Milestone(Base):
   __table_args__ = (
     # the cleanup of old results looks for the batches of milestones
     Index('ix_milestones_commit_hexsha', 'commit_hexsha'),
+    Index('ix_milestones_project_number', 'project_id', 'number', unique=True),
   )
 
   @property

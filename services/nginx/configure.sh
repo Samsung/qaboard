@@ -19,6 +19,21 @@ case "$(printf %s "${QABOARD_SANDBOX_HTML:-true}" | tr '[:upper:]' '[:lower:]')"
   *) sandbox_html=on ;;
 esac
 echo "map \$host \$qaboard_sandbox_html { default $sandbox_html; }" > /etc/nginx.new/conf.d/qaboard-sandbox-html.conf
+# QABOARD_FRAME_HTML: users' HTML, SVG and XML files opened in a tab show in QA-Board's file page, in a frame that
+# says who uploaded them (conf.d/qaboard-files.conf). On by default, only with QABOARD_SANDBOX_HTML: it runs their
+# scripts sandboxed
+case "$(printf %s "${QABOARD_FRAME_HTML:-true}" | tr '[:upper:]' '[:lower:]')" in
+  0|false|no|off) frame_html=off ;;
+  *) frame_html=$sandbox_html ;;
+esac
+# Users' files on hosts of their own (QABOARD_FILES_URL, snippets/qaboard-files-host.conf): their names, and the app's URL.
+# There, files are served as they are, never in the file page
+sh /etc/nginx.new/files-host.sh /etc/nginx.new
+echo "map \$qaboard_on_files_host \$qaboard_frame_html { default $frame_html; 1 off; }" > /etc/nginx.new/conf.d/qaboard-frame-html.conf
+# The limits per client on files (QABOARD_FILES_*), and who the client is (QABOARD_TRUSTED_PROXY_HOPS). Off unless set
+sh /etc/nginx.new/limits.sh /etc/nginx.new
+# The CAs nginx verifies projects' buckets with: the system's, and QABOARD_BUCKET_CA_FILE's (services/nginx/bucket-cas.sh)
+sh /etc/nginx.new/bucket-cas.sh /etc/nginx.new
 # The DNS servers nginx asks for the hosts it only learns with a request: projects' buckets (/__qaboard/object in
 # snippets/qaboard-files-server.conf). The container's own (Docker's, the cluster's), or $NGINX_RESOLVER. In a
 # snippet only that location includes, not in http: a site's conf.d may set its own `resolver` there ("duplicate").

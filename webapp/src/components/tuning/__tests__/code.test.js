@@ -4,8 +4,10 @@
  */
 import { renderHook, waitFor, act, cleanup } from '@testing-library/react';
 
-import { evaluate_code, code_helpers, setup_code_editor } from '../code';
-import { useCodeResult, reset_code_runner, TIMEOUT_MS, timeout_error } from '../code_runner';
+import { run_code, code_helpers, setup_code_editor } from '../code';
+import { useCodeResult, reset_code_runner, TIMEOUT_MS, timeout_error, worker_url, no_worker_error } from '../code_runner';
+// oxlint-disable-next-line import/default -- Vite gives the file's text
+import code_source from '../code.js?raw';
 import { model_from_text, model_to_parameters, count_combinations, is_code, with_code_result } from '../model';
 import { looks_like_registers, convert_register_pastes } from '../registers';
 import templates from '../templates';
@@ -14,17 +16,17 @@ const { range, linspace, geomspace } = code_helpers;
 
 describe('code that returns the values to try', () => {
   it('runs a function body, like the text editor always did', () => {
-    expect(evaluate_code('return {a: [1, 2]}')).toEqual({ value: { a: [1, 2] } });
+    expect(run_code('return {a: [1, 2]}')).toEqual({ value: { a: [1, 2] } });
     // implicit globals and several returns, like the previous example
-    expect(evaluate_code('samples = 3;\nreturn [...Array(samples).keys()].map(i => ({a: i}))\nreturn {b: 1}')).toEqual({ value: [{ a: 0 }, { a: 1 }, { a: 2 }] });
+    expect(run_code('samples = 3;\nreturn [...Array(samples).keys()].map(i => ({a: i}))\nreturn {b: 1}')).toEqual({ value: [{ a: 0 }, { a: 1 }, { a: 2 }] });
     const loop = 'const search = []\nfor (let i = 0; i <= 2; i++) {\n  search.push({a: i})\n}\nreturn search';
-    expect(evaluate_code(loop).value).toEqual([{ a: 0 }, { a: 1 }, { a: 2 }]);
+    expect(run_code(loop).value).toEqual([{ a: 0 }, { a: 1 }, { a: 2 }]);
   });
 
   it('takes expressions: objects with comments and unquoted keys, lists, arrow functions', () => {
-    expect(evaluate_code('{\n  a: [1, 2], // two\n  "b.c": "x",\n}').value).toEqual({ a: [1, 2], 'b.c': 'x' });
-    expect(evaluate_code('[{a: 1}, {a: 2},]').value).toEqual([{ a: 1 }, { a: 2 }]);
-    expect(evaluate_code('() => ({a: range(3)})').value).toEqual({ a: [0, 1, 2] });
+    expect(run_code('{\n  a: [1, 2], // two\n  "b.c": "x",\n}').value).toEqual({ a: [1, 2], 'b.c': 'x' });
+    expect(run_code('[{a: 1}, {a: 2},]').value).toEqual([{ a: 1 }, { a: 2 }]);
+    expect(run_code('() => ({a: range(3)})').value).toEqual({ a: [0, 1, 2] });
   });
 
   it('has helpers like numpy, and works without them when the code declares the same names', () => {
@@ -37,22 +39,22 @@ describe('code that returns the values to try', () => {
     expect(geomspace(1, 1000, 4)).toEqual([1, 10, 100, 1000]);
     expect(() => range(0, 1, 0)).toThrow(/step/);
     expect(() => geomspace(0, 1, 3)).toThrow(/non-zero/);
-    expect(evaluate_code('return {a: linspace(0, 1, 3)}').value).toEqual({ a: [0, 0.5, 1] });
-    expect(evaluate_code('const range = [5, 6]\nreturn {a: range}').value).toEqual({ a: [5, 6] });
+    expect(run_code('return {a: linspace(0, 1, 3)}').value).toEqual({ a: [0, 0.5, 1] });
+    expect(run_code('const range = [5, 6]\nreturn {a: range}').value).toEqual({ a: [5, 6] });
   });
 
   it('says why it fails, and on which line', () => {
-    const thrown = evaluate_code('const a = 1\nconst b = 2\nreturn {x: [a, b, missing]}');
+    const thrown = run_code('const a = 1\nconst b = 2\nreturn {x: [a, b, missing]}');
     expect(thrown.error).toMatch(/ReferenceError: missing is not defined/);
     expect(thrown.line).toBe(3);
-    expect(evaluate_code('return {a: [1, 2]').error).toMatch(/SyntaxError/);
-    expect(evaluate_code('const a = 1').error).toMatch(/returns nothing/);
-    expect(evaluate_code('return 5').error).toMatch(/returns 5/);
-    expect(evaluate_code('return [1, 2]').error).toMatch(/returns \[1,2\]/);
+    expect(run_code('return {a: [1, 2]').error).toMatch(/SyntaxError/);
+    expect(run_code('const a = 1').error).toMatch(/returns nothing/);
+    expect(run_code('return 5').error).toMatch(/returns 5/);
+    expect(run_code('return [1, 2]').error).toMatch(/returns \[1,2\]/);
   });
 
   it('the example runs', () => {
-    const model = with_code_result(model_from_text(templates.function), evaluate_code(templates.function));
+    const model = with_code_result(model_from_text(templates.function), run_code(templates.function));
     expect(model.reason).toBe('function');
     expect(count_combinations(model)).toBe(30);
     expect(model_to_parameters(model)).toEqual({ 'my_block.enable': [0, 1], 'my_block.strength': [0, 0.25, 0.5, 0.75, 1], 'my_block.kernel': [3, 5, 7] });
@@ -66,7 +68,7 @@ describe('code that returns the values to try', () => {
     expect(count_combinations(code)).toBe(null);
     expect(with_code_result(code, { pending: true })).toMatchObject({ reason: 'function', pending: true });
     expect(model_to_parameters(with_code_result(code, { pending: true }))).toBe(null);
-    expect(with_code_result(code, evaluate_code(code.text))).toMatchObject({ sets: null, reason: 'invalid', error: expect.stringMatching(/x is not defined/), line: 1 });
+    expect(with_code_result(code, run_code(code.text))).toMatchObject({ sets: null, reason: 'invalid', error: expect.stringMatching(/x is not defined/), line: 1 });
     expect(model_to_parameters(with_code_result(code, { value: { a: 1 } }))).toEqual({ a: [1] });
     // code that doesn't compile says so at once
     expect(model_from_text('return {a: [1, 2}')).toMatchObject({ reason: 'invalid', error: expect.stringMatching(/SyntaxError/) });
@@ -85,13 +87,26 @@ describe('code that returns the values to try', () => {
 });
 
 describe('code runs in a worker, stopped when it takes too long', () => {
-  // a Worker that answers like code.worker.js, or never: like code that loops forever
+  // a Worker that runs the script of its URL, as a classic script with its own `self`, and answers, or never: like
+  // code that loops forever
   const fake_worker = ({ answers }) => {
     const workers = [];
     class FakeWorker extends EventTarget {
-      constructor() { super(); this.terminated = false; workers.push(this); }
-      postMessage({ id, text }) {
-        if (answers) setTimeout(() => !this.terminated && this.dispatchEvent(new MessageEvent('message', { data: { id, result: evaluate_code(text) } })), 10);
+      constructor(url) {
+        super();
+        this.url = url;
+        this.terminated = false;
+        workers.push(this);
+        const listeners = [];
+        const scope = {
+          addEventListener: (type, listener) => listeners.push(listener),
+          postMessage: data => setTimeout(() => !this.terminated && this.dispatchEvent(new MessageEvent('message', { data })), 10),
+        };
+        Function('self', decodeURIComponent(url.slice(url.indexOf(',') + 1)))(scope);
+        this.receive = data => listeners.forEach(listener => listener({ data }));
+      }
+      postMessage(data) {
+        if (answers) this.receive(data);
       }
       terminate() { this.terminated = true; }
     }
@@ -113,6 +128,24 @@ describe('code runs in a worker, stopped when it takes too long', () => {
     await waitFor(() => expect(result.current).toEqual({ value: { a: [0, 1] } }));
     rerender({ text: null });
     expect(result.current).toBe(null);
+  });
+
+  it("runs the code in an origin of its own, without the person's session", async () => {
+    const workers = fake_worker({ answers: true });
+    const { result } = renderHook(() => useCodeResult('const a = {}\na.self = a\nreturn {x: [a]}'));
+    // a data: URL: a worker loaded from QA-Board's URLs would have its origin, and send its cookies
+    expect(workers[0].url).toBe(worker_url);
+    expect(worker_url).toMatch(/^data:text\/javascript/);
+    // what isn't data doesn't go back to the page
+    await waitFor(() => expect(result.current.error).toMatch(/isn't data/));
+    // the worker runs code.js alone
+    expect(code_source).not.toMatch(/^\s*import\b/m);
+  });
+
+  it("doesn't run the code in the page when the worker can't start", async () => {
+    vi.stubGlobal('Worker', class { constructor() { throw new Error('blocked'); } });
+    const { result } = renderHook(() => useCodeResult('return {a: [1]}'));
+    await waitFor(() => expect(result.current).toEqual({ error: no_worker_error, line: null }));
   });
 
   it('stops code that runs too long, and the page goes on', async () => {

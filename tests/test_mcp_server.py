@@ -24,6 +24,9 @@ except ImportError:
 
 
 class FakeServer(unittest.TestCase):
+  # how answers name the reference's run (older than public ids): HidesIntegerIds
+  REF_RUN: object = 12
+
   @classmethod
   def setUpClass(cls):
     cls.server, cls.url = fake.start()
@@ -148,18 +151,20 @@ class TestCompare(FakeServer):
     # the medians moved one way, most tests the other: both are said, and 4 tests are too few to tell
     self.assertIn('| `psnr` | higher | 31.50 dB | 30.00 dB | -4.76% worse | +2.90% | 3/1/0 of 7 | too few tests |', text)
     self.assertIn('**3 failed** (2 new, 1 also failed in the reference)', text)
-    self.assertIn('- `crash/02` (run 6): also failed in the reference', text)
+    # the new commit's runs by their public id, the reference's (older than public ids) by their integer id
+    self.assertIn(f"- `crash/02` (run {fake.public_id(6)}): also failed in the reference", text)
     self.assertEqual((data['failed'], data['new_failures']), (3, 2))
     # the main metric first, and the metrics whose direction we don't know say so
     self.assertEqual([m['metric'] for m in data['metrics']], ['psnr', 'latency_ms'])
     self.assertIn("doesn't know which way is better for latency_ms", text)
-    self.assertIn('`night/02`: 28.00 → 25.00 (-10.71%), run 2 vs reference run 12', text)
-    self.assertEqual(data['movers'][0]['regressions'][0]['run_id'], 2)
-    self.assertEqual([i['run_id'] for i in data['movers'][0]['improvements']], [1, 3, 4])
+    self.assertIn(f"`night/02`: 28.00 → 25.00 (-10.71%), run {fake.public_id(2)} vs reference run {self.REF_RUN}", text)
+    self.assertEqual(data['movers'][0]['regressions'][0]['run_id'], fake.public_id(2))
+    self.assertEqual([i['run_id'] for i in data['movers'][0]['improvements']], [fake.public_id(1), fake.public_id(3), fake.public_id(4)])
+    # links to one run filter on its public id
+    self.assertIn(f"filter=id%3A{fake.public_id(2)}&", data['movers'][0]['regressions'][0]['url'])
     self.assertEqual(len(data['failures']), 3)
     self.assertIn('selected_views=table-compare', data['links']['metrics_diff'])
     self.assertIn(f"reference={fake.REF}", data['links']['metrics_diff'])
-    self.assertIn('filter=id%3A2%24', data['movers'][0]['regressions'][0]['url'])
     self.assertNotIn('Reruns', text)  # none only passed after another attempt
     self.assertEqual(data['view'], 'compare')
 
@@ -197,11 +202,12 @@ class TestFailures(FakeServer):
     groups = answer.data['groups']
     self.assertEqual([len(g['runs']) for g in groups], [2, 1])
     crash = {r['run_id']: r for r in groups[0]['runs']}
-    self.assertEqual((crash[5]['reference_failed'], crash[6]['reference_failed']), (False, True))
-    self.assertEqual(crash[5]['attempts'], 2)
+    five, six = crash[fake.public_id(5)], crash[fake.public_id(6)]
+    self.assertEqual((five['reference_failed'], six['reference_failed']), (False, True))
+    self.assertEqual(five['attempts'], 2)
     self.assertIn('1 new vs the reference', answer.text)
     self.assertIn('1 also failed in the reference', answer.text)
-    self.assertIn('`crash/01` (run 5, new), `crash/02` (run 6, also failed in the reference)', answer.text)
+    self.assertIn(f"`crash/01` (run {fake.public_id(5)}, new), `crash/02` (run {fake.public_id(6)}, also failed in the reference)", answer.text)
     self.assertIn('```log\nloading model\nKilled: out of memory\n```', answer.text)  # without the colors
     self.assertNotIn('\x1b', answer.text)
 
@@ -221,7 +227,7 @@ class TestOutputs(FakeServer):
     self.assertTrue(answer.text.split('\nAlso')[0].endswith('- `same.txt` (10 B, text, identical)'))
     # the type qaboard.yaml gives it
     self.assertIn('- `timings.txt` (700 B, benchmarks, changed)', answer.text)
-    self.assertIn('`reference_run_id=12`', answer.text)
+    self.assertIn(f'`reference_run_id={self.REF_RUN}`', answer.text)
     self.assertEqual(answer.data['view'], 'files')
     types = {f['path']: f['type'] for f in answer.data['files']}
     self.assertEqual(types, {'cpu.folded': 'flame', 'detections.json': 'text', 'figure.plotly.json': 'plotly', 'junit.xml': 'junit',
@@ -267,7 +273,7 @@ class TestOutputs(FakeServer):
     self.assertIn('Only in this run: `export/png`.', answer.text)
     self.assertIn('Geometric mean speedup: 0.974x', answer.text)
     data = answer.data
-    self.assertEqual((data['view'], data['kind'], data['reference_run_id']), ('table', 'benchmarks', 12))
+    self.assertEqual((data['view'], data['kind'], data['reference_run_id']), ('table', 'benchmarks', self.REF_RUN))
     self.assertEqual(data['columns'], ['benchmark', 'reference', 'new', 'change', 'spread (new)'])
     self.assertEqual(data['rows'][0], {'cells': ['render/tile_256', '4.210 ms', '5.000 ms', '+18.76% worse', '±2.4% iqr'], 'verdict': 'worse'})
     self.assertTrue(data['links']['file'].endswith('/s/mnt/qaboard/a1b2c3d4/night_02/kitefin.benchmarks.json'))
@@ -371,11 +377,11 @@ class TestOutputs(FakeServer):
     profile = gzip.compress(fake.profile_of_new().encode(), mtime=0)
     with mock.patch.dict(fake.FILES, {'cpu.folded.gz': {'st_size': len(bomb), 'md5': 'xyz'}}):
       with mock.patch.dict(fake.TEXTS, {'cpu.folded.gz': (bomb, profile)}):
-        with self.assertRaisesRegex(evidence.EvidenceError, r"`cpu.folded.gz` of run 2 is larger than 32.0 MB once decompressed: too large to compare here, open it from http.*/cpu.folded.gz$"):
+        with self.assertRaisesRegex(evidence.EvidenceError, r"`cpu.folded.gz` of run runcqqqqqqqqqqqq is larger than 32.0 MB once decompressed: too large to compare here, open it from http.*/cpu.folded.gz$"):
           evidence.look_at_output(self.api, 2, 'cpu.folded.gz')
       with mock.patch.dict(fake.TEXTS, {'cpu.folded.gz': (profile, bomb)}):
         answer = evidence.look_at_output(self.api, 2, 'cpu.folded.gz')
-    self.assertIn("Can't read the reference's file (`cpu.folded.gz` of run 12 is larger than 32.0 MB once decompressed", answer.text)
+    self.assertIn(f"Can't read the reference's file (`cpu.folded.gz` of run {self.REF_RUN} is larger than 32.0 MB once decompressed", answer.text)
     self.assertIn('parse (gateway.py)', [row['cells'][0] for row in answer.data['rows']])
 
   def test_top(self):
@@ -431,7 +437,7 @@ class TestOutputContent(FakeServer):
   def test_files_too_large_for_a_chat(self):
     with mock.patch.object(evidence, 'APP_BYTES', 100):
       # formats are read whole or not at all
-      with self.assertRaisesRegex(evidence.EvidenceError, r"junit.xml of run 2 is larger than 100 B: open it from http.*/junit.xml$"):
+      with self.assertRaisesRegex(evidence.EvidenceError, r"junit.xml of run runcqqqqqqqqqqqq is larger than 100 B: open it from http.*/junit.xml$"):
         evidence.output_content(self.api, 2, 'junit.xml', 12)
       # once decompressed too
       with mock.patch.dict(fake.TEXTS, {'cpu.folded.gz': (gzip.compress(b'main;work 1\n' * 1000, mtime=0),) * 2}):
@@ -444,13 +450,13 @@ class TestOutputContent(FakeServer):
 
   def test_binary_files(self):
     with mock.patch.dict(fake.TEXTS, {'weights.bin': (b'\x00\x01\x02',) * 2}):
-      with self.assertRaisesRegex(evidence.EvidenceError, 'weights.bin of run 2 is a binary file'):
+      with self.assertRaisesRegex(evidence.EvidenceError, 'weights.bin of run runcqqqqqqqqqqqq is a binary file'):
         evidence.output_content(self.api, 2, 'weights.bin')
 
   def test_unknown_runs_and_files(self):
     with self.assertRaisesRegex(evidence.EvidenceError, 'No run 999'):
       evidence.output_content(self.api, 999, 'junit.xml')
-    with self.assertRaisesRegex(evidence.EvidenceError, "Can't read nope.txt of run 2"):
+    with self.assertRaisesRegex(evidence.EvidenceError, "Can't read nope.txt of run runcqqqqqqqqqqqq"):
       evidence.output_content(self.api, 2, 'nope.txt')
 
 
@@ -575,12 +581,12 @@ class TestHistoryAndLists(FakeServer):
     self.assertIn('- `group/repo`: last results 2026-11-12', evidence.find_results(self.api).text)
     answer = evidence.find_results(self.api, fake.PROJECT)
     # compare finds shared milestones by label, the others by id
-    self.assertIn('Milestones (usable as `reference`): `v1.0`, `#2`', answer.text)
+    self.assertIn('Milestones (usable as `reference`): `v1.0`, `#7`', answer.text)
     self.assertIn('`default` 7 runs (3 failed)', answer.text)
 
   def test_runs_table(self):
     answer = evidence.runs_table(self.api, self.selection())
-    self.assertIn('run_id,input,status,latency_ms,psnr\n5,crash/01,failed,,\n', answer.text)
+    self.assertIn(f"run_id,input,status,latency_ms,psnr\n{fake.public_id(5)},crash/01,failed,,\n", answer.text)
 
 
 class TestMyWork(FakeServer):
@@ -821,6 +827,50 @@ class TestMcp(FakeServer):
         result = await client.call_tool('find_results', {'project': fake.PROJECT})
         return result.content[0].text
     self.assertIn('Milestones', asyncio.run(main()))
+
+
+class HidesIntegerIds:
+  """The same tests, with a server that hides integer ids (api.hide_integer_ids): run ids are public ids"""
+  REF_RUN = fake.public_id(12)
+
+  def setUp(self):
+    super().setUp()
+    patcher = mock.patch.object(fake.Handler, 'hide_integer_ids', True)
+    patcher.start()
+    self.addCleanup(patcher.stop)
+
+
+class TestCompareHidingIds(HidesIntegerIds, TestCompare):
+  pass
+
+
+class TestFailuresHidingIds(HidesIntegerIds, TestFailures):
+  pass
+
+
+class TestOutputsHidingIds(HidesIntegerIds, TestOutputs):
+  def test_runs_asked_by_their_integer_id(self):
+    answer = evidence.look_at_output(self.api, 2)
+    self.assertIn(f"## Files of run {fake.public_id(2)} ", answer.text)
+    # the web app's filter matches the public id it shows
+    self.assertTrue(answer.data['links']['run'].endswith(f"filter=id%3A{fake.public_id(2)}"))
+
+  def test_older_qa_are_told_to_upgrade(self):
+    import requests
+    answer = requests.get(f"{self.url}/api/v1/output/2", headers={'User-Agent': 'qaboard/1.1.0'})
+    self.assertEqual((answer.status_code, answer.json()['reason']), (409, 'client_outdated'))
+
+
+class TestOutputContentHidingIds(HidesIntegerIds, TestOutputContent):
+  pass
+
+
+class TestHistoryAndListsHidingIds(HidesIntegerIds, TestHistoryAndLists):
+  pass
+
+
+class TestMyWorkHidingIds(HidesIntegerIds, TestMyWork):
+  pass
 
 
 if __name__ == '__main__':

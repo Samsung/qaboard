@@ -3,18 +3,20 @@
 // Then the settings about who gets an account and how long sessions last.
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, ButtonGroup, Callout, Card, Classes, Icon, InputGroup, Intent, NonIdealState, Spinner, Tag, Tooltip } from "@blueprintjs/core";
+import { Alert, Button, ButtonGroup, Card, Classes, Icon, InputGroup, Intent, Spinner, Tag, Tooltip } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { copyWithToast } from "../utils/clipboard";
-import { Loading } from "../components/states";
+import { Loading, NonIdealState } from "../components/states";
 import { AdminError } from "./states";
 import { SettingsTable } from "./Settings";
 import { ProviderDialog, match_users_options } from "./ProviderDialog";
 import { ProviderLogo, has_logo } from "../login/ProviderLogo";
 import { signInAdminQuery, settingsQuery, deleteProvider, testProvider, reorderProviders } from "./api";
+import { Callout } from "../components/headings";
+import { AdminTabs, useAdminTab } from "./AdminTabs";
 
 
 const type_labels = { oidc: 'OIDC', ldap: 'LDAP', saml: 'SAML', local: 'Local accounts' };
@@ -23,7 +25,8 @@ const match_labels = Object.fromEntries(match_users_options.map(option => [optio
 // The settings shown with the providers, in this order
 const sign_in_settings = [
   'auth.require_sign_in', 'auth.sso_auto_redirect', 'auth.local_signup',
-  'auth.access_policy', 'auth.allowed_email_domains', 'auth.access_request_webhook',
+  'auth.signup_verify_email', 'auth.password_reset', 'auth.captcha', 'auth.captcha_site_key', 'auth.captcha_secret_key',
+  'auth.access_policy', 'auth.allowed_email_domains', 'notifications.rules',
   'sessions.idle_days', 'sessions.max_days',
 ];
 
@@ -166,7 +169,13 @@ const ProviderCard = ({ provider, onEdit, onDelete, onMove, is_first, is_last, f
 };
 
 
+export const sign_in_tabs = [
+  { id: 'methods', title: 'Sign-in methods', icon: 'log-in' },
+  { id: 'accounts', title: 'Accounts and sessions', icon: 'person' },
+];
+
 export const SignIn = () => {
+  const tab = useAdminTab(sign_in_tabs);
   const queryClient = useQueryClient();
   const { data, isPending, error, refetch } = useQuery(signInAdminQuery);
   const { data: settings } = useQuery(settingsQuery);
@@ -208,37 +217,39 @@ export const SignIn = () => {
   };
 
   return <section aria-label="Sign-in">
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
-      <p className={Classes.TEXT_MUTED} style={{ margin: 0, maxWidth: 680 }}>
-        The ways users sign in, in the order of the sign-in page: move them up or down to change it. Methods from the
-        server's environment can only be changed there. Add Google, Microsoft, GitHub or GitLab here, or any OpenID
-        Connect provider, e.g. Keycloak or Okta.
-      </p>
-      <Button intent={Intent.PRIMARY} icon="plus" text="Add a provider" onClick={() => setEditing('new')}/>
-    </div>
+    <AdminTabs section="sign-in" tabs={sign_in_tabs} selected={tab} label="Sign-in"/>
+    {tab.id === 'methods' && <>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
+        <p className={Classes.TEXT_MUTED} style={{ margin: 0, maxWidth: 680 }}>
+          The ways users sign in, in the order of the sign-in page: move them up or down to change it. Methods from the
+          server's environment can only be changed there. Add Google, Microsoft, GitHub or GitLab here, or any OpenID
+          Connect provider, e.g. Keycloak or Okta.
+        </p>
+        <Button intent={Intent.PRIMARY} icon="plus" text="Add a provider" onClick={() => setEditing('new')}/>
+      </div>
 
-    {providers.length === 0
-      ? <NonIdealState icon="log-in" title="No sign-in methods" description="Add a provider: Google, Microsoft, GitHub, GitLab or OpenID Connect."/>
-      : <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {providers.map((provider, index) => <ProviderCard
-          key={provider.id}
-          provider={provider}
-          onEdit={setEditing}
-          onDelete={setDeleting}
-          onMove={move}
-          is_first={index === 0}
-          is_last={index === providers.length - 1}
-          focus_move={moved?.id === provider.id ? moved : null}
-        />)}
-      </div>}
+      {providers.length === 0
+        ? <NonIdealState icon="log-in" title="No sign-in methods" description="Add a provider: Google, Microsoft, GitHub, GitLab or OpenID Connect."/>
+        : <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {providers.map((provider, index) => <ProviderCard
+            key={provider.id}
+            provider={provider}
+            onEdit={setEditing}
+            onDelete={setDeleting}
+            onMove={move}
+            is_first={index === 0}
+            is_last={index === providers.length - 1}
+            focus_move={moved?.id === provider.id ? moved : null}
+          />)}
+        </div>}
+    </>}
 
-    {shown_settings.length > 0 && <>
-      <h4 className={Classes.HEADING} style={{ marginTop: 32 }}>Accounts and sessions</h4>
-      <p className={Classes.TEXT_MUTED} style={{ maxWidth: 720 }}>
+    {tab.id === 'accounts' && <>
+      <p className={Classes.TEXT_MUTED} style={{ marginTop: 0, maxWidth: 720 }}>
         Who gets an account the first time they sign in, who hears about users waiting for approval, and how long
         users stay signed in. Also in Settings.
       </p>
-      <SettingsTable settings={shown_settings} label="Sign-in settings"/>
+      {!settings ? <Loading label="Loading the settings"/> : shown_settings.length > 0 && <SettingsTable settings={shown_settings} label="Sign-in settings"/>}
     </>}
 
     <ProviderDialog

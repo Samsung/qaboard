@@ -85,21 +85,21 @@ def test_admins_from_env(logged_in, monkeypatch, admins, directory):
 ])
 def test_local_accounts_cant_pass_for_env_admins(client, make_user, monkeypatch, user_name, email, admins):
   monkeypatch.setenv('QABOARD_ADMINS', admins)
-  response = client.post('/api/v1/user/signup/', data={"user_name": user_name, "password": "pw", "email": email})
+  response = client.post('/api/v1/user/signup/', data={"user_name": user_name, "password": "pw-secret", "email": email})
   if user_name.casefold() in admins:
     # sign-up refuses the names in QABOARD_ADMINS, whatever their case
     assert response.status_code == 409
-    make_user(user_name, password='pw', email=email)
+    make_user(user_name, password='pw-secret', email=email)
   else:
     assert response.status_code == 200
-  login(client, user_name, 'pw')
+  login(client, user_name, 'pw-secret')
   assert client.get('/api/v1/user/me/').get_json()["is_admin"] is False
   assert client.get('/api/v1/admin/overview').status_code == 403
 
 
 def test_user_names_are_unique_whatever_their_case(client, make_user):
   make_user('alice')
-  response = client.post('/api/v1/user/signup/', data={"user_name": "Alice", "password": "pw"})
+  response = client.post('/api/v1/user/signup/', data={"user_name": "Alice", "password": "pw-secret"})
   assert response.status_code == 409
 
 
@@ -231,6 +231,24 @@ def test_users_filter_admins_from_a_verified_oidc_email(people, make_user, monke
   answer = people.get('/api/v1/admin/users?admin=true').get_json()
   assert sorted(names(answer)) == ['erin', 'frank', 'root']
   assert answer["total"] == 3
+
+
+def test_users_sorted(people):
+  def sorted_by(sort):
+    return names(people.get(f'/api/v1/admin/users?sort={sort}').get_json())
+  # by name (the full name, else the user name), whatever the case
+  assert sorted_by('name') == ['alice', 'bob', 'carol', 'dave', 'erin', 'root']
+  assert sorted_by('-name') == ['root', 'erin', 'dave', 'carol', 'bob', 'alice']
+  # the newest accounts first
+  assert sorted_by('-created_date')[0] == 'erin'
+  # who signed in: last seen, the latest first; who never did, last either way
+  seen = sorted_by('-last_seen_at')
+  assert seen[:2] == ['bob', 'alice'] and set(seen[-3:]) == {'carol', 'dave', 'erin'}
+  assert set(sorted_by('last_seen_at')[-3:]) == {'carol', 'dave', 'erin'}
+  answer = people.get('/api/v1/admin/users?sort=-last_seen_at').get_json()
+  assert next(u for u in answer["users"] if u["user_name"] == "bob")["last_seen_at"]
+  assert sorted_by('-created_date&limit=2&offset=0') + sorted_by('-created_date&limit=2&offset=2') == sorted_by('-created_date')[:4]
+  assert people.get('/api/v1/admin/users?sort=password').status_code == 400
 
 
 def test_users_filters_validation(people):
@@ -520,7 +538,8 @@ def test_audit_keyset_pagination(people, make_client):
     before_id = answer["next_before_id"]
     if before_id is None:
       break
-    assert before_id == answer["events"][-1]["id"]
+    # the last event's public id (backend/public_ids.py)
+    assert before_id == answer["events"][-1]["public_id"]
   assert ids == sorted(ids, reverse=True) and len(set(ids)) == len(ids) == total
   assert pages == -(-total // 3)
   # with a filter
@@ -549,19 +568,22 @@ def settings_by_key(client):
 def test_settings_list(admin):
   settings = settings_by_key(admin)
   assert set(settings) == {
-    'auth.require_sign_in', 'auth.local_signup', 'auth.allowed_origins', 'ingest.auth', 'inputs.shared_by', 'inputs.previews', 'limits.requests_per_minute', 'limits.runs_per_day', 'limits.projects_per_namespace',
+    'auth.require_sign_in', 'auth.local_signup', 'auth.allowed_origins', 'ingest.auth', 'inputs.shared_by', 'inputs.previews', 'limits.requests_per_minute', 'limits.runs_per_day', 'limits.runs_per_person_month', 'limits.runs_per_day_total', 'limits.projects_per_namespace',
     'tokens.default_lifetime_days', 'tokens.max_lifetime_days', 'tokens.cli_idle_expiry_days', 'tokens.ci_lifetime_minutes', 'oauth.refresh_idle_expiry_days', 'audit.retention_days',
-    'auth.access_policy', 'auth.allowed_email_domains', 'auth.access_request_webhook', 'auth.provider_order', 'auth.sso_auto_redirect',
-    'sessions.idle_days', 'sessions.max_days', 'projects.default_visibility', 'projects.signed_in_role',
-    'storage.exports_root', 'storage.others_visible_to', 'jobs.failure_emails', 'jobs.failure_email_to',
-    'jenkins.anonymous_jobs', 'analytics.enabled',
-    'auth.login_hint', 'git.hosts', 'git.webhook_secret', 'git.gitlab_web_logins', 'jenkins.servers', 'jenkins.build_token',
+    'auth.access_policy', 'auth.allowed_email_domains', 'auth.provider_order', 'auth.sso_auto_redirect',
+    'auth.signup_verify_email', 'auth.password_reset', 'auth.captcha', 'auth.captcha_site_key', 'auth.captcha_secret_key',
+    'auth.signups_per_day', 'auth.signups_per_address_per_day', 'auth.blocked_email_domains',
+    'sessions.idle_days', 'sessions.max_days', 'projects.default_visibility', 'projects.signed_in_role', 'projects.hide_from_outsiders', 'api.hide_integer_ids', 'users.directory',
+    'storage.exports_root', 'storage.export_destinations', 'storage.export_link_from_mb', 'storage.export_link_days', 'storage.others_visible_to', 'jobs.failure_emails', 'jobs.failure_email_to',
+    'jenkins.anonymous_jobs', 'analytics.enabled', 'notifications.rules',
+    'auth.login_hint', 'git.hosts', 'git.webhook_secret', 'git.clones', 'git.gitlab_web_logins', 'jenkins.servers', 'jenkins.build_token',
     'email.smtp_host', 'email.smtp_security', 'email.smtp_port', 'email.smtp_user', 'email.smtp_password', 'email.smtp_timeout',
-    'email.from', 'email.reply_to', 'email.domain', 'email.timezone', 'web.app_name', 'web.logo_url', 'web.footer', 'web.support_url', 'web.docs_root', 'web.avatar_url',
+    'email.from', 'email.reply_to', 'email.domain', 'email.timezone', 'web.app_name', 'web.logo_url', 'web.footer', 'web.welcome_title', 'web.welcome_text', 'web.featured_projects', 'web.showcases', 'web.support_url', 'web.docs_root', 'web.avatar_url',
     'web.cli_requirements', 'web.webcde_installer', 'web.proxy_hosts', 'web.proxy_verify_tls', 'web.maintainers_contact', 'analytics.posthog_api_key', 'analytics.posthog_host',
-    'storage.image_cache_gb', 'metrics.skip_aggregation', 'runs.local_changes', 'projects.create', 'namespaces.create',
+    'storage.image_cache_gb', 'metrics.skip_aggregation', 'runs.local_changes', 'projects.create', 'namespaces.create', 'namespaces.reserved',
     'storage.quota_mode', 'storage.quota_emails', 'storage.quota_warn_at', 'storage.price_per_tb_month', 'storage.currency',
-    'storage.shared_folders', 'actions.restore_artifacts', 'actions.ci_jobs', 'actions.webhooks', 'actions.ssh_sessions',
+    'storage.shared_folders', 'storage.bucket_redirect_min_mb', 'smart_search.enabled', 'smart_search.projects', 'actions.restore_artifacts', 'actions.ci_jobs', 'actions.webhooks', 'actions.webhooks_private_networks', 'actions.ssh_sessions',
+    'banner.text', 'banner.level', 'banner.starts_at', 'banner.ends_at', 'maintenance.read_only', 'maintenance.read_only_message',
   }
   groups = {g["id"] for g in admin.get('/api/v1/admin/settings').get_json()["groups"]}
   assert {s["group"] for s in settings.values()} <= groups
@@ -603,21 +625,21 @@ def test_settings_validation(admin, body, message):
 
 
 def test_secret_settings_are_never_shown(admin):
-  """Webhook URLs are credentials: admins see the host, the audit log too"""
+  """Secrets are never shown again: not to admins, not in the audit log"""
   from backend.models import AuditEvent
-  from backend.settings import setting
-  url = 'https://hooks.slack.com/services/T000/B000/XXXX'
-  response = admin.post('/api/v1/admin/settings', json={"auth.access_request_webhook": url})
+  from backend.settings import setting, MASK
+  secret = 'webhook-secret-XXXX'
+  response = admin.post('/api/v1/admin/settings', json={"git.webhook_secret": secret})
   assert response.status_code == 200
-  described = {s["key"]: s for s in response.get_json()["settings"]}["auth.access_request_webhook"]
-  assert described["value"] == 'https://hooks.slack.com/…' and described["secret"] is True
-  assert setting('auth.access_request_webhook') == url
+  described = {s["key"]: s for s in response.get_json()["settings"]}["git.webhook_secret"]
+  assert described["value"] == MASK and described["secret"] is True
+  assert setting('git.webhook_secret') == secret
   event = AuditEvent.query.filter(AuditEvent.action == 'setting.update').one()
-  assert 'XXXX' not in str(event.changes) and event.changes["value"]["to"] == 'https://hooks.slack.com/…'
-  # saving what's shown would lose the real URL
-  response = admin.post('/api/v1/admin/settings', json={"auth.access_request_webhook": 'https://hooks.slack.com/…'})
+  assert 'XXXX' not in str(event.changes) and event.changes == {"value": {"from": "not set", "to": "set"}}
+  # saving what's shown would lose the real secret
+  response = admin.post('/api/v1/admin/settings', json={"git.webhook_secret": MASK})
   assert response.status_code == 400 and "hidden" in response.get_json()["error"]
-  assert setting('auth.access_request_webhook') == url
+  assert setting('git.webhook_secret') == secret
   assert 'XXXX' not in admin.get('/api/v1/admin/settings').get_data(as_text=True)
 
 
@@ -704,7 +726,7 @@ def test_default_token_lifetime_takes_effect(admin, logged_in):
 
 def test_local_signup_setting_takes_effect(admin, make_client):
   admin.post('/api/v1/admin/settings', json={"auth.local_signup": False})
-  response = make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw"})
+  response = make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw-secret"})
   assert response.status_code == 403 and response.get_json()["reason"] == "signup_disabled"
   assert make_client().get('/api/v1/config').get_json()["local_signup"] is False
 
@@ -717,7 +739,7 @@ def test_overview(people, make_client):
   new_token(login(make_client(), 'bob'))
   overview = people.get('/api/v1/admin/overview').get_json()
   # root, alice, bob signed in; erin is an admin from the env; carol disabled; dave pending
-  assert overview["counts"] == {"users": 6, "active_30d": 3, "admins": 2, "pending": 1, "disabled": 1, "active_tokens": 1}
+  assert overview["counts"] == {"users": 6, "active_30d": 3, "admins": 2, "pending": 1, "disabled": 1, "unverified": 0, "active_tokens": 1}
   checklist = {item["id"]: item for item in overview["checklist"]}
   assert set(checklist) >= {"require_sign_in", "ingest_auth", "sandbox_html", "https", "secret_key", "legacy_tokens", "local_signup"}
   for item in overview["checklist"]:
@@ -816,6 +838,31 @@ def test_overview_checklist_follows_settings(admin, monkeypatch):
   assert checklist["local_signup"]["ok"] is False and "qaboard-admin create-admin" in checklist["local_signup"]["detail"]
 
 
+def test_security_review(admin, logged_in, monkeypatch):
+  """Admin → Security: what the server has against what is recommended for exposed servers. Reading changes nothing."""
+  from backend.models import AuditEvent, Setting
+  assert logged_in('bob').get('/api/v1/admin/security').status_code == 403
+  monkeypatch.setenv('QABOARD_LOGIN_REQUIRED', 'false')
+  review = admin.get('/api/v1/admin/security').get_json()
+  checks = {check["id"]: check for check in review["checks"]}
+  assert review["summary"]["to_review"] > 0 and review["maintainers"]["email"]
+  visibility = checks["default_visibility"]
+  assert visibility["current"] == "public" and visibility["source"] == "default" and visibility["recommended"] == "private"
+  assert visibility["ok"] is False and visibility["can_apply"] is True
+  # the environment wins: it's changed there
+  sign_in = checks["require_sign_in"]
+  assert sign_in["source"] == "env" and sign_in["env"] == "QABOARD_LOGIN_REQUIRED" and sign_in["can_apply"] is False
+  assert Setting.query.count() == 0 and AuditEvent.query.filter(AuditEvent.action == 'setting.update').count() == 0
+  # "Apply" is the settings' endpoint, audited
+  assert admin.post('/api/v1/admin/settings', json={"projects.default_visibility": "private"}).status_code == 200
+  checks = {check["id"]: check for check in admin.get('/api/v1/admin/security').get_json()["checks"]}
+  assert checks["default_visibility"]["ok"] is True and checks["default_visibility"]["source"] == "database"
+  assert AuditEvent.query.filter(AuditEvent.action == 'setting.update').count() == 1
+  # the overview counts them, and links to the page
+  item = next(i for i in admin.get('/api/v1/admin/overview').get_json()["checklist"] if i["id"] == "security_review")
+  assert item["ok"] is False and item["severity"] == "info" and "Admin → Security" in item["detail"]
+
+
 def test_overview_checklist_says_what_to_do_next(admin, monkeypatch):
   monkeypatch.setenv('QABOARD_INGEST_AUTH', 'warn')
   checklist = {item["id"]: item for item in admin.get('/api/v1/admin/overview').get_json()["checklist"]}
@@ -874,3 +921,17 @@ def test_sandbox_html_is_on_until_admins_turn_it_off(make_client, monkeypatch):
   assert make_client().get('/api/v1/config').get_json()["sandbox_html"] is False
   monkeypatch.setenv('QABOARD_SANDBOX_HTML', 'false')
   assert make_client().get('/api/v1/config').get_json()["sandbox_html"] is False
+
+
+def test_featured_projects_only_those_people_can_read(admin, make_client):
+  """/api/v1/config is public: it doesn't tell visitors the ids of featured projects they can't read"""
+  response = admin.post('/api/v1/admin/settings', json={
+    "web.welcome_title": "QA-Board at Acme", "web.featured_projects": ["acme/examples"], "projects.default_visibility": "public"})
+  assert response.status_code == 200, response.get_json()
+  config = make_client().get('/api/v1/config').get_json()
+  assert config["welcome"] == {"title": "QA-Board at Acme", "text": None} and config["featured_projects"] == ["acme/examples"]
+  admin.post('/api/v1/admin/settings', json={"projects.default_visibility": "private"})
+  assert make_client().get('/api/v1/config').get_json()["featured_projects"] == []
+  assert admin.get('/api/v1/config').get_json()["featured_projects"] == ["acme/examples"]
+  # checked like every setting
+  assert admin.post('/api/v1/admin/settings', json={"web.featured_projects": ["/etc"]}).status_code == 400

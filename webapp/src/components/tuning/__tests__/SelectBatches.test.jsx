@@ -36,7 +36,7 @@ describe('SelectBatchesNav', () => {
     open();
     const items = within(listbox()).getAllByRole('option');
     expect(items).toHaveLength(31);
-    expect(items[0].textContent).toContain('CI');
+    expect(items[0].textContent).toContain('default');
   });
 
   it('keeps the scroll position when the parent re-renders', async () => {

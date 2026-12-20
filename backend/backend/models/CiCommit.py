@@ -23,7 +23,7 @@ from qaboard.api import dir_to_url
 
 from backend.models import Base, Batch, Output, batches_stats, no_stats, outputs_of_batches
 from ..git_hosts import committer_avatar_url, committers
-from ..fs_utils import rm_empty_parents, rmtree
+from ..fs_utils import rm_empty_parents, rmtree, freed_by_deleting
 from ..storage import check_storage_path, check_inside, UnsafePathError
 from ..git_utils import find_branch
 from ..reference_branch import reference_branch_of
@@ -101,6 +101,8 @@ class CiCommit(Base):
                          order_by=Batch.created_date,
                         )
 
+  # When runs were last sent (or batches started from the web app). None: it never got any, e.g. a commit only
+  # `qa save-artifacts` sent. The lists show commits that have batches or had runs (api.py commit_is_listed).
   latest_output_datetime = Column(DateTime(timezone=True))
   # Whether its artifacts were deleted (what `qa save-artifacts` saved), nothing about its runs: they have their own `deleted`
   artifacts_deleted = Column(Boolean(), default=False)
@@ -225,7 +227,7 @@ class CiCommit(Base):
     self.authored_datetime = authored_datetime
     self.committer_name = committer_name if committer_name else 'unknown'
     self.commit_type = commit_type
-    self.latest_output_datetime = authored_datetime
+    self.latest_output_datetime = None  # until it gets runs
     self.data = {}
 
 
@@ -379,9 +381,9 @@ class CiCommit(Base):
     Files that other (sub)projects of the same commit still use are kept (it needs `session` to find them).
     NOTE: We don't touch batches/outputs, you have to deal with them yourself.
           See hard_delete() in api/webhooks.py and clean.py
-    Returns {nb_deleted, errors, kept}
+    Returns {nb_deleted, errors, kept, bytes}: `bytes` freed in the server's storage (or that would be, with `dryrun`)
     """
-    summary = {"nb_deleted": 0, "errors": [], "kept": 0}
+    summary = {"nb_deleted": 0, "errors": [], "kept": 0, "bytes": 0}
     try:
       check_storage_path(self.repo_artifacts_dir)
       check_storage_path(self.artifacts_dir)
@@ -395,11 +397,13 @@ class CiCommit(Base):
       logger.info("Deleting the artifacts of %s: keeping the files used by %s", self, ', '.join(c.project_id for c in siblings))
 
     manifest_dir = self.artifacts_dir / 'manifests'
-    manifests = sorted(manifest_dir.iterdir()) if manifest_dir.is_dir() else []
+    # manifests/ can hold folders: groups named with a / (`__src/x` saves manifests/__src/x.json), or folders build
+    # pipelines left there. Only files are manifests; when there are none, we delete the whole folder below.
+    manifests = sorted(p for p in manifest_dir.rglob('*') if p.is_file()) if manifest_dir.is_dir() else []
     # the files the manifests list that we delete: in the project's bucket too, when the artifacts are there
     bucket_files = set()
     for manifest in manifests:
-      group = manifest.stem
+      group = manifest.relative_to(manifest_dir).with_suffix('').as_posix()
       if keep and group in keep:
         continue
       logger.debug("Deleting the artifacts of %s in %s", self, manifest.name)
@@ -425,6 +429,7 @@ class CiCommit(Base):
           check_inside(file_to_delete, self.repo_artifacts_dir)
           if os.path.lexists(file_to_delete):
             logger.debug("Deleting %s", file_to_delete)
+            summary["bytes"] += freed_by_deleting(file_to_delete)
             if not dryrun:
               rmtree(file_to_delete)
               rm_empty_parents(file_to_delete)
@@ -444,6 +449,7 @@ class CiCommit(Base):
         if is_protected:
           summary["nb_deleted"] += rmtree_except(self.artifacts_dir, self.repo_artifacts_dir, is_protected, rmtree, dryrun=dryrun)
         else:
+          summary["bytes"] += freed_by_deleting(self.artifacts_dir)
           summary["nb_deleted"] += 1 if dryrun else rmtree(self.artifacts_dir)
           if not dryrun:
             rm_empty_parents(self.artifacts_dir)
@@ -532,6 +538,10 @@ class CiCommit(Base):
           is_initialization = not project.data or 'qatools_config' not in project.data
           reference_branch = reference_branch_of(project.data, data["qaboard_config"])
           is_reference = data.get("commit_branch") == reference_branch
+          if is_reference and not is_initialization:
+            # the branch is what the sender says: only those who speak for the project change its configuration
+            from backend.sender_trust import speaks_for_branch
+            is_reference = speaks_for_branch(project_id, reference_branch)
           if is_initialization or is_reference:
             # FIXME: We put in Project.data.git the content of
             #       https://docs.gitlab.com/ee/user/project/integrations/webhooks.html#push-events

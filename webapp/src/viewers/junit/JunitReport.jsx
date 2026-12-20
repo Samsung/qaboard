@@ -1,6 +1,6 @@
-// A viewer for JUnit XML test reports: the run's tests compared with the reference's, as a tree with counts, filters
-// and a search, and the details of the selected test. It reads pytest, GoogleTest, CTest, Surefire... reports (see
-// parse.js), and stays fast with tens of thousands of tests: only the rows in view are rendered.
+// A viewer for test reports: the run's tests compared with the reference's, as a tree with counts, filters and a
+// search, and the details of the selected test. It reads JUnit XML (pytest, GoogleTest, CTest, Surefire...: parse.js),
+// go test -json, TRX, CTRF and TAP (formats.js), and stays fast with tens of thousands of tests: only the rows in view are rendered.
 // Standalone, like the benchmark viewer: it imports only third-party packages and its own files. JunitViewer.jsx is
 // its adapter in QA-Board (the runs' files, the page's labels); the app of `qa mcp` shows it too (src/mcp-app/).
 import { memo, useEffect, useMemo, useRef, useState, useDeferredValue } from "react";
@@ -10,7 +10,7 @@ import {
 } from "@blueprintjs/core";
 import copy from "copy-to-clipboard";
 
-import { parseJunit } from "./parse";
+import { parseTestReport } from "./formats";
 import {
   CHANGES, CHANGE_ORDER, SORT_OPTIONS, changeCount, allGroupKeys, ancestorKeys, buildTree, compareTests, countTests,
   defaultExpanded, flatten, formatTime, isFailing, parseSearch, testFilter, visibleCounts,
@@ -41,11 +41,11 @@ export const SHORTCUTS = [
   ['Home End', 'First / last row'],
 ];
 
-const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
 const delta = (n, ref) => {
   if (ref === undefined || ref === null || n === ref) return null;
   const d = n - ref;
-  return `${d > 0 ? '+' : '−'}${Math.abs(d).toLocaleString()}`;
+  return `${d > 0 ? '+' : '−'}${Math.abs(d).toLocaleString('en')}`;
 };
 
 const StatusIcon = ({ status, size = 14 }) => {
@@ -125,9 +125,9 @@ const Row = memo(function Row({ row, selected, words, has_reference, visible, on
         <MicroBar counts={node.counts}/>
         {visible
           ? <span className="qa-junit-num qa-junit-matches" title={`${visible.get(node.key)} of its ${node.counts.tests + node.counts.removed} tests match`}>
-              {visible.get(node.key).toLocaleString()}<span className="qa-junit-muted">/{(node.counts.tests + node.counts.removed).toLocaleString()}</span>
+              {visible.get(node.key).toLocaleString('en')}<span className="qa-junit-muted">/{(node.counts.tests + node.counts.removed).toLocaleString('en')}</span>
             </span>
-          : <span className="qa-junit-num">{node.counts.tests.toLocaleString()}</span>}
+          : <span className="qa-junit-num">{node.counts.tests.toLocaleString('en')}</span>}
         <span className="qa-junit-time">{formatTime(node.time)}</span>
       </span>
     </div>;
@@ -218,7 +218,7 @@ const Details = ({ row, labels, has_reference, onFilter, onExpandAll, onCopied }
       <div className="qa-junit-breadcrumb">{node.key.split('\u0000').join(' › ')}</div>
       <MicroBar counts={node.counts} width="100%"/>
       <table className="qa-junit-facts"><tbody>
-        {BAR.filter(s => node.counts[s]).map(s => <tr key={s}><td><StatusIcon status={s}/> {STATUS[s].label}</td><td>{node.counts[s].toLocaleString()}</td></tr>)}
+        {BAR.filter(s => node.counts[s]).map(s => <tr key={s}><td><StatusIcon status={s}/> {STATUS[s].label}</td><td>{node.counts[s].toLocaleString('en')}</td></tr>)}
         {node.counts.removed > 0 && <tr><td><StatusIcon status="removed"/> Removed</td><td>{node.counts.removed}</td></tr>}
         <tr><td>Time</td><td>{formatTime(node.time)}{has_reference && node.ref_time > 0 && <span className="qa-junit-muted"> vs {formatTime(node.ref_time)}</span>}</td></tr>
       </tbody></table>
@@ -281,7 +281,7 @@ const Summary = ({ counts, ref_counts, time, ref_time, statuses, onToggleStatus,
     <div className="qa-junit-tiles">
       <div className="qa-junit-tile qa-junit-tile-static">
         <div className="qa-junit-tile-label">Tests</div>
-        <div className="qa-junit-tile-value">{counts.tests.toLocaleString()}</div>
+        <div className="qa-junit-tile-value">{counts.tests.toLocaleString('en')}</div>
         {has_reference && <div className="qa-junit-tile-delta">{delta(counts.tests, ref_counts.tests) ?? 'same'}</div>}
       </div>
       {BAR.map(s => {
@@ -294,7 +294,7 @@ const Summary = ({ counts, ref_counts, time, ref_time, statuses, onToggleStatus,
           onClick={e => onToggleStatus(s, e.shiftKey || e.metaKey || e.ctrlKey)}
         >
           <div className="qa-junit-tile-label"><StatusIcon status={s} size={12}/> {STATUS[s].label}</div>
-          <div className="qa-junit-tile-value">{counts[s].toLocaleString()}</div>
+          <div className="qa-junit-tile-value">{counts[s].toLocaleString('en')}</div>
           {d && <div className="qa-junit-tile-delta">{d}</div>}
         </button>;
       })}
@@ -316,8 +316,8 @@ const Summary = ({ counts, ref_counts, time, ref_time, statuses, onToggleStatus,
 
 // labels: what the new and reference results are called, and their colors: { new, reference, colors: { new, reference } }
 export function JunitReport({ xml, ref_xml, labels, height = 440, path, onCopied }) {
-  const parsed = useMemo(() => parseJunit(xml), [xml]);
-  const parsed_ref = useMemo(() => ref_xml ? parseJunit(ref_xml) : null, [ref_xml]);
+  const parsed = useMemo(() => parseTestReport(xml), [xml]);
+  const parsed_ref = useMemo(() => ref_xml ? parseTestReport(ref_xml) : null, [ref_xml]);
   const has_reference = !!parsed_ref && !parsed_ref.error;
   const tests = useMemo(
     () => compareTests(parsed.tests, has_reference ? parsed_ref.tests : null),
@@ -505,7 +505,7 @@ export function JunitReport({ xml, ref_xml, labels, height = 440, path, onCopied
       </ButtonGroup>
       <span className="qa-junit-spacer"/>
       <span className="qa-junit-muted qa-junit-shown" aria-live="polite">
-        {filtered ? `${shown.toLocaleString()} of ${plural(totals.counts.tests + totals.counts.removed, 'test')}` : plural(totals.counts.tests, 'test')}
+        {filtered ? `${shown.toLocaleString('en')} of ${plural(totals.counts.tests + totals.counts.removed, 'test')}` : plural(totals.counts.tests, 'test')}
       </span>
       {filtered && <Button size="small" variant="minimal" icon="filter-remove" onClick={clearFilters}>Clear</Button>}
       <PopoverNext content={<table className="qa-junit-shortcuts"><tbody>

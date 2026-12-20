@@ -6,21 +6,22 @@ import { useInView } from "react-intersection-observer";
 import { useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
 import {
-  Button, Callout, Classes, HTMLSelect, Icon, Intent, SegmentedControl, Slider, Tag, Tooltip,
+  Button, Classes, HTMLSelect, Icon, Intent, SegmentedControl, Slider, Tag, Tooltip,
 } from "@blueprintjs/core";
 
 import { OutputCard } from "../../viewers/OutputCard";
 import { manifestQuery } from "../../api/queries";
-import { updateSelected, useSelected } from "../../hooks";
+import { updateSelected, useLabels, useSelected } from "../../hooks";
 import { format } from "../../utils";
 import { differences, initial_values, neighbours, profile, resolve, valid_values, with_value } from "./explore";
 import { short_value } from "./analysis";
-import { distinct_texts, plural, value_text } from "./report";
+import { distinct_label, distinct_labels, plural, value_text } from "./report";
+import { Callout } from "../headings";
 
 const choice_text = (value, parameter) => value === undefined ? 'default' : value_text(value, parameter);
 const values_text = (values, parameters) => parameters.map(p => `${p.name}: ${choice_text(values[p.name], p)}`).join(', ');
-// in a control, long values (a command line...) are cut in the middle: the full value is in its tooltip
-const choice_label = (value, parameter, max = 48) => short_value(choice_text(value, parameter), max);
+// in a control, long values (a command line...) by what tells them apart, as in Tuning analysis: the full value is in its tooltip
+const choice_label = (value, parameter) => value === undefined ? 'default' : distinct_label(value, parameter);
 // a segmented control is for a few short values: longer ones would push it out of its card
 const fits_segments = labels => labels.every(l => l.length <= 16) && labels.join('').length <= 48;
 
@@ -116,19 +117,21 @@ const ParameterControl = ({ parameter, value, shown, onChange, points, metric_la
       options={choices.map((c, i) => ({ value: String(i), label: choice_text(c, parameter) }))}
       aria-label={parameter.name}
     />;
-  else
+  else {
+    const labels = distinct_labels(parameter);
     control = <HTMLSelect
       fill
       value={String(index)}
       onChange={e => onChange(choices[Number(e.target.value)])}
-      options={distinct_texts(choices.map(c => choice_text(c, parameter))).map((label, i) => ({ value: String(i), label }))}
+      options={choices.map((c, i) => ({ value: String(i), label: c === undefined ? 'default' : labels.get(value_text(c, parameter)) }))}
       title={choice_text(value, parameter)}
       aria-label={parameter.name}
     />;
+  }
   return <div className="qa-param" data-testid={`parameter-${parameter.name}`}>
     <div className="qa-param-head">
       <code title={parameter.name}>{parameter.name}</code>
-      {mismatch && <Tooltip content={`No run of this test has these values: showing ${parameter.name} = ${choice_label(shown, parameter, 200)}, the closest`} targetProps={{ style: { minWidth: 0 } }}>
+      {mismatch && <Tooltip content={`No run of this test has these values: showing ${parameter.name} = ${short_value(choice_text(shown, parameter), 200)}, the closest`} targetProps={{ style: { minWidth: 0 } }}>
         <Tag minimal intent={Intent.WARNING} icon="warning-sign">{choice_label(shown, parameter)}</Tag>
       </Tooltip>}
     </div>
@@ -147,6 +150,14 @@ const ParameterCard = ({ test, parameters, total_sets, wanted, moved, onChange, 
   const run = found.run;
   const compared = pinned ? resolve(test, parameters, pinned) : null;
   const output_ref = compared ? compared.run.output : ref_batch?.outputs?.[run.output.reference_id];
+  // against pinned values, both images are runs of this batch: the viewers name them by their values, not by the
+  // page's new and reference
+  const page_labels = useLabels();
+  const labels = compared ? {
+    ...page_labels,
+    new: short_value(values_text(run.params, parameters), 60),
+    reference: `pinned: ${short_value(values_text(compared.run.params, parameters), 60)}`,
+  } : undefined;
 
   const change = (name, value) => {
     if (own) {
@@ -205,6 +216,7 @@ const ParameterCard = ({ test, parameters, total_sets, wanted, moved, onChange, 
       output_type={run.output.output_type}
       output_new={run.output}
       output_ref={output_ref}
+      labels={labels ?? card_props?.labels}
       keep_files
     />
   </div>;
@@ -226,7 +238,7 @@ export const ParameterCards = ({ explored, ref_batch, metrics, card_props }) => 
     return () => clearTimeout(timer);
   }, [wanted, moved]);
 
-  // opened on a test (Tuning Analysis' Test by test): its card, once
+  // opened on a test (Tuning analysis' Test by test): its card, once
   const focus = query.test;
   useEffect(() => {
     if (!focus) return;

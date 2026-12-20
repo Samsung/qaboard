@@ -101,3 +101,8 @@ export const distanceMatrix = (views, from = null) => views.map((a, i) => views.
 }));
 
 export const formatDistance = value => value === null || value === undefined ? '–' : value === 0 ? 'same' : value < 0.05 ? '<0.1' : value.toFixed(1);
+
+// Image sizes ({ width, height }, width 0 or missing until known). Labels show a size only when it differs from the
+// others': the same everywhere, it says nothing (their tooltips still do).
+export const formatSize = size => size?.width ? `${size.width}×${size.height}` : null;
+export const sizesDiffer = (a, b) => !!a?.width && !!b?.width && (a.width !== b.width || a.height !== b.height);

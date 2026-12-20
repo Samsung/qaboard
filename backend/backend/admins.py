@@ -13,7 +13,8 @@ def env_admins() -> set:
 def is_env_admin(user) -> bool:
   """
   User names must match exactly: local sign-up could create "ALICE" next to "alice" (and can't create listed names).
-  Emails only count when they're verified (directory accounts, OIDC's email_verified): local sign-up doesn't verify them.
+  Emails only count when they're verified (directory accounts, OIDC's email_verified, local accounts whose owner confirmed
+  their email: auth.signup_verify_email): local accounts don't verify them otherwise.
   Identities (<provider id>:<subject>) match what the IdP says is the user, whatever user name it lets them choose.
   OIDC can't create accounts with listed user names that way (sign_in/accounts.py, reserved_admin_name).
   """

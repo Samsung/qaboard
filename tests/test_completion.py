@@ -84,7 +84,7 @@ class TestCandidates(unittest.TestCase):
     self.assertIn('local', p.stdout.splitlines())
     self.assertEqual(complete('qa batch --runner l', shell='fish'), ['local', 'lsf'])
     self.assertEqual(complete('qa batch --runner l', shell='powershell'), ['local', 'lsf'])
-    self.assertEqual(complete('qa batch --runner ', shell='powershell'), ['local', 'lsf', 'celery', 'dask', 'windows', 'kubernetes'])
+    self.assertEqual(complete('qa batch --runner ', shell='powershell'), ['local', 'lsf', 'celery', 'dask', 'kubernetes'])
 
   def test_outside_a_project(self):
     with tempfile.TemporaryDirectory() as d:
@@ -93,8 +93,14 @@ class TestCandidates(unittest.TestCase):
 
   def test_runners(self):
     from qaboard.completion import RUNNERS
-    from qaboard.runners import runners
-    self.assertEqual(set(RUNNERS), set(runners))
+    from qaboard.runners import BUILTIN_RUNNERS
+    self.assertEqual(set(RUNNERS), set(BUILTIN_RUNNERS))
+    # and the site packages' runners, by name
+    from importlib.metadata import EntryPoint
+    from qaboard.completion import complete_runners
+    site = [EntryPoint(name='windows', value='qaboard_site_x:Runner', group='qaboard.runners')]
+    with mock.patch('qaboard.site_config.site_entry_points', return_value=site), mock.patch.dict(os.environ, {'QABOARD_IGNORE_SITE': ''}):
+      self.assertEqual([item.value for item in complete_runners(None, None, 'w')], ['windows'])
 
 
 class TestPowerShell(unittest.TestCase):

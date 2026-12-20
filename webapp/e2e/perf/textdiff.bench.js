@@ -48,9 +48,9 @@ const scenarios = {
     await page.getByText('Visualizations').first().click();
     await diff_shown(page);
   },
-  // Output Files: users click a file in the tree to see its diff
+  // Output files: users click a file in the tree to see its diff
   'output files': async page => {
-    await page.getByText('Output Files').first().click();
+    await page.getByText('Output files').first().click();
     await page.locator('.bp6-tree-node-label', { hasText: 'output.txt' }).first().click();
     await diff_shown(page);
   },
@@ -66,7 +66,7 @@ for (const [name, open] of Object.entries(scenarios))
       await setup(page);
       // the page opens on the Logs of a batch with failed runs, like this one's: start from the Summary
       await page.goto(`/${project}/commit/c0000?reference=c0001&selected_views=summary`);
-      await page.getByText(/^PSNR/).first().waitFor({ timeout: 60_000 });
+      await page.getByText(/^psnr/i).first().waitFor({ timeout: 60_000 });
       // the Summary's plots load Plotly: don't count it
       await page.waitForLoadState('networkidle');
       await page.waitForTimeout(1500);

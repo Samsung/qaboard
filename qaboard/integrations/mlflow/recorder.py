@@ -12,7 +12,11 @@ plain values, mapped to `qaboard.start_run()`. Nothing here imports MLflow.
   identify runs: patterns, `*` by default, `!pattern` leaves out, `none` for none.
 - Metrics are series: `log_metric(key, value, step)` is `run.log({key: value}, step=step)`, and each series' last
   value is a metric of the run, like MLflow's latest value. MLflow's step is 0 when code gives none: a metric logged
-  at step 0 again, without ever another step, gets the next steps (0, 1, 2...), so that it stays a curve.
+  at step 0 again, without ever another step, gets the next steps (0, 1, 2...), so that it stays a curve. The metrics
+  of a step in one batch (`log_metrics`) are one `run.log()`, so that an `epoch` logged with them is their epoch.
+- MLflow has steps only, no summaries or axes: `QABOARD_MLFLOW_SUMMARY` and `QABOARD_MLFLOW_X` give start_run()'s
+  `summary=` and `x=` (`val_loss=min,lr=none`, `epoch` or `val_*=epoch`), without changing the code.
+- Datasets (`log_input`) are parameters, `datasets/<context>/<name>`: their digest, which doesn't identify the run.
 - Tags are parameters, under `tags/` (`tags/team`), and MLflow's useful system tags under `mlflow/`.
 - With RANK (else LOCAL_RANK) set to another process than 0, there is no QA-Board run: rank 0 makes it.
 """
@@ -24,7 +28,7 @@ import threading
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from .._common import say
 from . import unsupported
@@ -44,6 +48,8 @@ QABOARD_FILES = re.compile(r'(run\.json|metrics\.json|metrics_definitions\.json|
 # What mlflow.log_image(image, key=..., step=...) names its files: "/" in the key are "~" ("#" and "%" before MLflow 3)
 STEPPED_IMAGE = re.compile(r'images/(?P<key>[^/]+?)[+%]step[+%](?P<step>\d+)[+%]timestamp[+%]\d+[+%][^/+%]+(?P<compressed>[+%]compressed)?\.(png|webp|jpe?g)')
 CONFIGS_VARIABLE = 'QABOARD_MLFLOW_CONFIGS'
+SUMMARY_VARIABLE = 'QABOARD_MLFLOW_SUMMARY'
+X_VARIABLE = 'QABOARD_MLFLOW_X'
 
 _INT = re.compile(r'[-+]?(0|[1-9][0-9]*)')
 _FLOAT = re.compile(r'[-+]?([0-9]+\.[0-9]*|\.[0-9]+|[0-9]+)([eE][-+]?[0-9]+)?')
@@ -71,6 +77,34 @@ def identity_patterns() -> tuple[list[str], list[str]]:
   patterns = [p.strip() for p in raw.split(',') if p.strip()]
   included = [p for p in patterns if not p.startswith('!')] or ['*']
   return included, [p[1:] for p in patterns if p.startswith('!')]
+
+
+def by_pattern(variable: str, valid: Callable[[str], bool], what: str) -> dict[str, str]:
+  """
+  QABOARD_MLFLOW_SUMMARY, QABOARD_MLFLOW_X: `value` for every series, or `pattern=value,...` ("val_*=epoch"), as
+  start_run()'s mapping. What's wrong is said once and left out: it never stops a training.
+  """
+  raw = os.environ.get(variable, '').strip()
+  mapping: dict[str, str] = {}
+  for part in [p.strip() for p in raw.split(',') if p.strip()]:
+    pattern, _, value = part.rpartition('=')
+    pattern, value = pattern.strip() or '*', value.strip()
+    if valid(value):
+      mapping[pattern] = value
+    else:
+      say_once(f"{variable}:{part}", f"WARNING: {variable}={raw!r}: {part!r} is left out: {what}")
+  return mapping
+
+
+def summaries() -> dict[str, str]:
+  from ...active_run import SUMMARIES
+  return by_pattern(SUMMARY_VARIABLE, lambda v: v in SUMMARIES, f"a summary is one of {', '.join(SUMMARIES)}")
+
+
+def axes() -> dict[str, str]:
+  from ...series import NOT_AXES
+  return by_pattern(X_VARIABLE, lambda v: bool(v) and not v.startswith('_') and v not in NOT_AXES,
+                    "the axis is a metric the run logs, like epoch: plots are by step by default")
 
 
 def identifies(key: str, patterns: tuple[list[str], list[str]]) -> bool:
@@ -117,6 +151,7 @@ class RecordedRun:
     self.mirror = mirror
     self.tags: dict[str, str] = {}
     self.params: dict[str, str] = {}
+    self.datasets: dict[str, dict[str, Any]] = {}
     self.qb: Any = None
     self.started = False
     self.ended = False
@@ -174,6 +209,14 @@ class RecordedRun:
                            "kept as a parameter, which doesn't identify the run: log parameters before metrics, so that they are its configurations")
         self._send_params({str(k): param_value(str(v)) for k, v in params.items()})
 
+  def log_datasets(self, datasets: Iterable[tuple[str, dict[str, Any]]]) -> None:
+    """mlflow.log_input(): ("<context>/<name>", {digest, source_type}), as parameters, which don't identify the run"""
+    with self.lock:
+      for name, info in datasets:
+        self.datasets[f"datasets/{name}"] = {k: v for k, v in info.items() if v}
+      if self.qb is not None:
+        self._send_params(dict(self.datasets))
+
   def log_metrics(self, metrics: Iterable[tuple[str, Any, int | None]]) -> None:
     """(key, value, step) of MLflow metrics"""
     with self.lock:
@@ -184,12 +227,30 @@ class RecordedRun:
       run = self._start()
       if run is None:
         return
+      # the metrics of a step, one after the other, in one run.log(): an axis logged with them (epoch) is theirs,
+      # whatever their order. The same metric again starts another row: MLflow keeps both values
+      row: dict[str, Any] = {}
+      row_step = 0
       for key, value, step in metrics:
         logged_step = self._step(key, step)
-        try:
-          run.log({key: value}, step=logged_step)
-        except (TypeError, ValueError) as e:
-          say_once(f"metric:{key}", f"WARNING: not logging the MLflow metric {key!r} to QA-Board: {e}")
+        if row and (logged_step != row_step or key in row):
+          self._log_row(run, row, row_step)
+          row = {}
+        row[key], row_step = value, logged_step
+      if row:
+        self._log_row(run, row, row_step)
+
+  def _log_row(self, run: Any, row: dict[str, Any], step: int) -> None:
+    try:
+      run.log(row, step=step)
+      return
+    except (TypeError, ValueError):
+      pass
+    for key, value in row.items():  # one name QA-Board can't take: the others are still logged
+      try:
+        run.log({key: value}, step=step)
+      except (TypeError, ValueError) as e:
+        say_once(f"metric:{key}", f"WARNING: not logging the MLflow metric {key!r} to QA-Board: {e}")
 
   def _step(self, key: str, step: int | None) -> int:
     count, explicit = self._steps.get(key, (0, False))
@@ -342,7 +403,8 @@ class RecordedRun:
       input = f"{input or self.recorder.default_input()}/{self.name}"
       identity = (self.experiment, input, identity[2])
     self.recorder.identities.add(identity)
-    options: dict[str, Any] = {'input': input, 'configs': [configs] if configs else None, 'batch': self.experiment, 'resume': self.resume}
+    options: dict[str, Any] = {'input': input, 'configs': [configs] if configs else None, 'batch': self.experiment, 'resume': self.resume,
+                               'summary': summaries() or 'last', 'x': axes() or None}
     commit = self.tags.get('mlflow.source.git.commit')
     if commit and commit != self.default_commit:
       options['commit'] = commit
@@ -354,7 +416,7 @@ class RecordedRun:
       say_once(f"commit:{commit}", f"WARNING: the run's mlflow.source.git.commit tag, {commit}, isn't a commit of this repository ({e}): the run is attached to the current commit")
       del options['commit']
       self.qb = start_run(**options)
-    self._send_params({**{k: v for k, v in params.items() if k not in configs}, **self._tag_params(self.tags),
+    self._send_params({**{k: v for k, v in params.items() if k not in configs}, **self._tag_params(self.tags), **self.datasets,
                        # the run id only where it names a run you can open: with an MLflow server. It differs in every
                        # run, and would show as a changed setting next to the reference
                        **({'mlflow/run_id': self.run_id, 'mlflow/url': self.mirror} if self.mirror else {})})

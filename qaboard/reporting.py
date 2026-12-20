@@ -26,6 +26,7 @@ from typing import Any
 from collections.abc import Callable, Sequence
 
 from . import heartbeat
+from .conventions import is_id
 from .results import ResultsError, _request
 from .upload import SYNC_INTERVAL, Uploader
 
@@ -56,7 +57,7 @@ class RunReporter:
     self.sync_interval = sync_interval
     self.beat_while_running = beat_while_running
     self.heartbeat_interval = heartbeat_interval
-    self.id: int | None = None
+    self.id: int | str | None = None
     self.uploader: Uploader | None = None
     # after finish(): whether the server has all the run's files (True when it doesn't take them: they aren't its)
     self.files_sent: bool | None = None
@@ -85,7 +86,7 @@ class RunReporter:
     return self._finishing
 
   # --- while the run goes on -----------------------------------------------------------------------------------------
-  def start(self, run_id: int) -> 'RunReporter':
+  def start(self, run_id: int | str) -> 'RunReporter':
     """The server knows the run: its files go as they change, and heartbeats start (see `beat_while_running`)"""
     with self._lock:
       if self._closed:
@@ -107,7 +108,7 @@ class RunReporter:
     one and sends it, in a thread: the run doesn't wait (qaboard/input_previews.py). `finish()` gives it a moment.
     """
     wanted = (answer or {}).get('input_preview')
-    if not isinstance(wanted, dict) or not isinstance(wanted.get('input_id'), int) or path is None or self._preview is not None:
+    if not isinstance(wanted, dict) or not is_id(wanted.get('input_id')) or path is None or self._preview is not None:
       return
     from . import input_previews
     self._preview = threading.Thread(target=input_previews.send, name='qaboard-input-preview', daemon=True,
@@ -147,7 +148,7 @@ class RunReporter:
     return True
 
   # --- when it ends --------------------------------------------------------------------------------------------------
-  def finish(self, create: Callable[[], int | None] | None = None) -> bool:
+  def finish(self, create: Callable[[], int | str | None] | None = None) -> bool:
     """
     The run's work is done: sends all its files, before the caller says how it ended (the files of finished runs
     don't change). `create()`: when the server never heard of the run, tells it that it runs, and returns its id or
@@ -168,7 +169,7 @@ class RunReporter:
         self._preview.join(PREVIEW_WAIT)
       self._finished.set()
 
-  def _finish(self, create: Callable[[], int | None] | None) -> bool:
+  def _finish(self, create: Callable[[], int | str | None] | None) -> bool:
     if not self.uploads:
       self.files_sent = True
       return True

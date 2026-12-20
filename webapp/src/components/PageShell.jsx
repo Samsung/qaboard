@@ -2,13 +2,12 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Alignment, Button, Callout, Classes, Icon, Intent, Navbar, NavbarDivider, NavbarGroup, NavbarHeading, NonIdealState,
-} from "@blueprintjs/core";
+  Alignment, Button, Classes, Icon, Intent, Navbar, NavbarDivider, NavbarGroup, NavbarHeading, } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { history, Link } from "../router";
 import { userQuery, logged_out_user } from "../api/queries";
-import { errorMessage } from "../api/http";
+import { ViewError, NonIdealState } from "./states";
 import AuthButton from "./authentication/Auth";
 import { AccountCallout } from "./authentication/PrivateContent";
 import { requestLogin } from "./authentication/login";
@@ -91,7 +90,8 @@ export const PageShell = ({ title, tab_title, description, wide = false, account
     </NavbarGroup>
   </WrappingNavbar>
   <Content $wide={wide}>
-    {title && <h2 className={`${Classes.HEADING} qa-page-title`}>{title}</h2>}
+    {/* the page's one h1 (components/headings.jsx), as big as an h2 */}
+    {title && <h1 className={`${Classes.HEADING} qa-h2 qa-page-title`}>{title}</h1>}
     {description && <p className={`${Classes.TEXT_MUTED} qa-page-description`}>{description}</p>}
     {children}
   </Content>
@@ -104,20 +104,21 @@ export const PageShell = ({ title, tab_title, description, wide = false, account
 const refetchOnMount = query => query.state.data?.is_logged ? true : 'always';
 
 // Pages about the user need one: else they go to /login, and come back to the page once signed in.
-// `children` is a function of the user.
-export const RequireLogin = ({ what = "see this page", children }) => {
+// `children` is a function of the user. `account_note`: shown under the account's state, to pending and disabled
+// users, e.g. what happens to what they came to do.
+export const RequireLogin = ({ what = "see this page", account_note = null, children }) => {
   const { data: user = logged_out_user, isPending, error, refetch } = useQuery({ ...userQuery, refetchOnMount });
   const to_login = !isPending && !error && !user.is_logged && !user.reason;
   useEffect(() => { if (to_login) history.replace(loginUrl()); }, [to_login]);
   if (isPending)
     return <EmptyLoading/>;
   if (error && !user.is_logged)
-    return <Callout intent={Intent.DANGER} title="Could not check who you are">
-      <p>{errorMessage(error)}</p>
-      <Button icon="refresh" text="Retry" onClick={() => refetch()}/>
-    </Callout>;
+    return <ViewError error={error} refetch={refetch} title="Could not check who you are"/>;
   if (user.reason)
-    return <AccountCallout user={user}/>;
+    return <>
+      <AccountCallout user={user}/>
+      {account_note}
+    </>;
   if (!user.is_logged)
     // while we go to the sign-in page
     return <NonIdealState

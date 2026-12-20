@@ -34,6 +34,14 @@ export const myQuotasQuery = project => queryOptions({
   staleTime: 30 * 1000,
 });
 
+// The limits on what the signed-in user does (backend/api/limits.py): {runs: {period: "2026-12", limit: number | null,
+// used, resets_at, exempt: "admin" | "service_account" | null, counted_for}, requests_per_minute: number | null}
+export const myLimitsQuery = queryOptions({
+  queryKey: ['limits', 'me'],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/limits/me', { signal })).data ?? {},
+  staleTime: 30 * 1000,
+});
+
 // {project, can_manage, is_admin, places, own_bucket, limits: {place: meter}, groups: [meter],
 //  member_default: {place: {limit, own} | null}, members: [{user_name, server: meter, bucket?}], sees_members,
 //  costs: {place: {price_per_tb_month, monthly}}, requests: [request with `now`: meter]}

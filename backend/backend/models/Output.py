@@ -25,6 +25,7 @@ from backend.fs_utils import rm_empty_parents, rmtree, mkdir_shared, chmod_share
 from backend.storage import check_storage_path, check_inside
 from backend.attempts import forget_attempts
 from backend.locations import local_path
+from backend.public_ids import new_public_id
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,7 @@ def run_output_folder(platform, configurations, extra_parameters, input_path):
 # What the API sends about runs, as is
 SERIALIZED_COLUMNS = (
   'id',
+  'public_id',
   'output_type',
   'platform',
   'configurations',
@@ -140,6 +142,9 @@ def outputs_of_batches(session, batches):
 class Output(Base):
   __tablename__ = 'outputs'
   id = Column(Integer, primary_key=True)
+  # What URLs and answers use instead of `id`, which tells how many runs the server has (backend/public_ids.py).
+  # Null for runs from before it, until the public_ids job gives them one. Unique index: migration a7c3e5f1b9d2.
+  public_id = Column(String(32), default=new_public_id, nullable=True)
 
   batch_id = Column(Integer(), ForeignKey('batches.id'), index=True)
   batch = relationship("Batch", back_populates="outputs",)
@@ -181,6 +186,8 @@ class Output(Base):
     # https://sqlalche.me/e/14/f405
     Index('idx_outputs_data_user', text("(data->>'user')")),#, postgresql_ops={'user': 'text_pattern_ops'}),
     Index('idx_outputs_filter', "batch_id", "test_input_id", "platform"),
+    # Runs found by their public id (backend/public_ids.py)
+    Index('ix_outputs_public_id', "public_id", unique=True),
     # The file browser finds the run a folder belongs to
     Index('idx_outputs_output_dir_override', "output_dir_override"),
     # When a run ends, we check if the `qa batch` command that started it has pending runs (backend/notifications/)
@@ -190,6 +197,12 @@ class Output(Base):
     # The batches with failed runs, for the home page (api/api.py get_batches ?status=failed): few runs fail.
     # Created by the migration a3c5e7f9b1d4.
     Index('ix_outputs_failed', 'batch_id', postgresql_where=text("is_failed AND deleted IS NOT TRUE")),
+    # The runs of a period per batch, for Admin > Usage (backend/usage.py runs_sql), from the indexes alone: all, those
+    # that say they come from people, those that don't say. Created by the migration a6010756bb8c.
+    Index('ix_outputs_created_date_batch', 'created_date', 'batch_id'),
+    Index('ix_outputs_created_date_batch_webapp', 'created_date', 'batch_id', postgresql_where=text("(data->>'origin') = 'webapp'")),
+    Index('ix_outputs_created_date_batch_local', 'created_date', 'batch_id', postgresql_where=text("(data->>'origin') = 'local'")),
+    Index('ix_outputs_created_date_batch_unsaid', 'created_date', 'batch_id', postgresql_where=text("(data->>'origin') IS NULL")),
     # The Inputs tab's "only inputs with runs" (input_catalog.LIVE): from a project's batches, whether one of their runs
     # that weren't deleted used an input. Created by the migration b8d0f2a4c6e1.
     Index('ix_outputs_live_test_input_id_batch_id', 'test_input_id', 'batch_id', postgresql_where=text("deleted IS NOT TRUE")),
@@ -380,6 +393,11 @@ class Output(Base):
       data['deleted_at'] = clock.utcnow().isoformat() + 'Z'
     self.data = data
     flag_modified(self, "data")
+    # what the run stores now, for its quotas: not what it was allowed to send before (backend/quotas.py)
+    from backend import quotas
+    from backend.database import db_session
+    in_bucket = data.get('storage_bucket') if self.storage_url else None
+    quotas.measured(db_session, self.id, left + (in_bucket if isinstance(in_bucket, int) and in_bucket > 0 else 0))
 
   def delete(self, soft=True, ignore=None, filter=None, dryrun=False):
     """

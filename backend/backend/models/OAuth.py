@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 class OAuthClient(Base):
@@ -39,6 +40,8 @@ class OAuthGrant(Base):
   __tablename__ = 'oauth_grants'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   oauth_client_id = Column(Integer, ForeignKey('oauth_clients.id', ondelete='CASCADE'), nullable=False, index=True)
   client = relationship("OAuthClient")
   user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)

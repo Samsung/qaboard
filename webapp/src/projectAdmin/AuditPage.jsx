@@ -1,6 +1,6 @@
 // /<project>/admin/audit, the project's audit log: who ran, deleted or changed what in the project and its subprojects.
 // For the project's developers and owners (and admins): the server answers 403 to the others.
-import { Classes, NonIdealState } from "@blueprintjs/core";
+import { Classes } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { Link } from "../router";
@@ -9,9 +9,10 @@ import { useSelected } from "../selection";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { AuditLog } from "../audit/AuditLog";
 import { useAuditRegistry } from "../settings/AuditEvents";
-import { QueryError } from "../components/states";
+import { QueryError, NonIdealState } from "../components/states";
 import { ProjectAdminTabs, project_admin_pages } from "./ProjectAdminTabs";
 import { projectAuditQuery, projectAuditExportUrl } from "./api";
+import { Heading } from "../components/headings";
 
 
 // Below the fixed navbar, like the other Admin pages
@@ -42,7 +43,7 @@ export const AuditPage = () => {
   const actions = Object.entries(registry.actions).filter(([, action]) => action.project).map(([name]) => name);
   return <Page>
     <ProjectAdminTabs project={project} current="audit"/>
-    <h2 className={Classes.HEADING} style={{ marginBottom: 4 }}>Audit log</h2>
+    <Heading look={2} level={1} style={{ marginBottom: 4 }}>Audit log</Heading>
     <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 20px', maxWidth: 720, overflowWrap: 'anywhere' }}>
       Who started, deleted or changed batches, runs, milestones and access in <strong>{project}</strong> and its subprojects.
     </p>

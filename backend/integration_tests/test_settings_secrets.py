@@ -262,20 +262,20 @@ def test_a_generated_key_never_encrypts_next_to_secrets_it_cant_read(admin, monk
 
 
 def test_plaintext_secrets_of_older_versions(admin):
-  """The access requests webhook was saved in plain text: it still works, and rotating encrypts it"""
+  """Secrets saved in plain text by older versions still work, and rotating encrypts them"""
   from backend.database import db_session
   from backend.models import Setting
   from backend import settings
-  db_session.add(Setting(key='auth.access_request_webhook', value={"value": "https://hooks.slack.com/services/T/B/XXXX"}))
+  db_session.add(Setting(key='jenkins.build_token', value={"value": "build-token-XXXX"}))
   db_session.commit()
   settings.invalidate_cache()
-  assert settings.setting('auth.access_request_webhook') == "https://hooks.slack.com/services/T/B/XXXX"
+  assert settings.setting('jenkins.build_token') == "build-token-XXXX"
   assert admin.get('/api/v1/admin/encryption').get_json()["secrets"]["plaintext"] == 1
   result = run('encryption', 'rotate')
   assert result.exit_code == 0, result.output
-  assert stored('auth.access_request_webhook')["$encrypted"].startswith("qb1:")
+  assert stored('jenkins.build_token')["$encrypted"].startswith("qb1:")
   settings.invalidate_cache()
-  assert settings.setting('auth.access_request_webhook') == "https://hooks.slack.com/services/T/B/XXXX"
+  assert settings.setting('jenkins.build_token') == "build-token-XXXX"
 
 
 def test_settings_export_and_import():

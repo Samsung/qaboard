@@ -1,10 +1,11 @@
 """
-The admin panel's API: users, tokens, the audit log, settings, a security checklist, and what to configure or look at
-to get more from QA-Board.
+The admin panel's API: users, tokens, the audit log, settings, a security checklist, the security review for exposed
+servers, and what to configure or look at to get more from QA-Board.
 Admins are users with `is_admin` and those in $QABOARD_ADMINS (see backend/admins.py).
 """
 import os
 import datetime
+import logging
 
 from flask import request, jsonify, g
 from sqlalchemy import or_
@@ -13,7 +14,7 @@ from sqlalchemy.orm import selectinload
 from backend import app, db_session
 from ..models import User, Token, AuditEvent
 from ..admins import is_admin, is_env_admin, env_admin_candidates
-from ..audit import audit, diff, serialize as serialize_event
+from ..audit import audit, diff, serialize as serialize_event, with_public_refs
 from .. import settings as settings_lib
 from .. import tokens as tokens_lib
 from .. import usage as usage_lib
@@ -22,9 +23,14 @@ from .auth import admin_required, is_login_restricted
 from . import audit_log
 from ..sign_in.profiles import avatar_url, public as public_profile
 from ..sign_in import identities
+from ..public_ids import resolves
 
+logger = logging.getLogger(__name__)
 
+# what admins set
 USER_STATUSES = ('active', 'pending', 'disabled')
+# and what they filter on: also local sign-ups that didn't confirm their email (sign_in/email_verification.py)
+LISTED_STATUSES = (*USER_STATUSES, 'unverified')
 
 
 def active_tokens_query():
@@ -36,7 +42,7 @@ def active_tokens_query():
 
 def serialize_user(user, active_tokens=None) -> dict:
   return {
-    "id": user.id,
+    "id": user.id, "public_id": user.public_id,
     "user_name": user.user_name,
     "full_name": user.full_name,
     "email": user.email,
@@ -94,6 +100,7 @@ def admin_overview():
     "admins": sum(1 for u in User.query.filter(User.status == 'active').all() if is_admin(u)),
     "pending": User.query.filter(User.status == 'pending').count(),
     "disabled": User.query.filter(User.status == 'disabled').count(),
+    "unverified": User.query.filter(User.status == 'unverified').count(),
     "active_tokens": sum(active_token_counts([u for (u,) in db_session.query(User.id).all()]).values()),
   }
   from ..maintainers import contact
@@ -167,6 +174,17 @@ def checklist() -> list:
        "With LDAP or SAML, local accounts could take the names of directory users who never signed in. Turn auth.local_signup off."
        if login_type != 'LOCAL' else "Sign-in is required, but anyone can create an account: turn auth.local_signup off, and create accounts in Admin → Users (New user), or with qaboard-admin create-admin --password.",
        "Turn auth.local_signup off if only admins should create accounts (Admin → Users → New user)." if local_signup else None)
+  if local_signup:
+    from ..sign_in import email_verification, captcha
+    verify_email, unavailable = email_verification.required(), email_verification.unavailable_reason()
+    item('signup_verify_email', verify_email and not unavailable, 'danger' if verify_email else 'warning',
+         ("Sign-ups are refused" if verify_email and unavailable else "Sign-ups confirm their email" if verify_email else "Sign-ups' emails aren't confirmed"),
+         f"Sign-ups must confirm their email, but {unavailable}." if verify_email
+         else "Anyone can sign up with any email, or none. Set an SMTP server (Email) and QABOARD_URL, then turn auth.signup_verify_email on: accounts sign in once they opened the link we email them.")
+    item('signup_captcha', captcha.provider() is not None, 'warning',
+         "Sign-up has a captcha" if captcha.provider() else ("The captcha has no keys" if captcha.misconfigured() else "Sign-up has no captcha"),
+         "auth.captcha is set, but its site key or secret key isn't: sign-ups aren't checked." if captcha.misconfigured()
+         else "Bots can create accounts. Set auth.captcha (Cloudflare Turnstile, hCaptcha or reCAPTCHA) and its keys.")
 
   from ..git_hosts import git_hosts
   webhooks_signed = git_hosts.has_webhook_secrets()
@@ -198,9 +216,24 @@ def checklist() -> list:
        f"projects.signed_in_role is developer, as before project roles. {owned} project owner grant{'s' if owned != 1 else ''} so far: once projects have owners, set it to viewer, and owners make their teams developers (Project → Access).",
        "Owners make their teams developers in Project → Access. Private projects only follow their members.")
 
+  from .. import integer_ids
+  if integer_ids.hidden() and (missing := integer_ids.rows_without_public_ids()):
+    item('integer_ids', False, 'warning', "Some rows still have no public id: answers send their integer id",
+         f"api.hide_integer_ids is on, but rows of {', '.join(sorted(missing))} have no public id (created before the migration, or by an older server during an upgrade). Start the public_ids job (Admin → Jobs, or `qaboard-admin jobs start public_ids`).")
+
   if is_login_restricted:
     item('restrictions_yaml', True, 'info', "Project restrictions also come from QABOARD_LOGIN_RESTRICTED_YAML",
          "Its projects are private, and the users its rules match are their developers. Owners can add members in Project → Access.")
+
+  # the defaults suit trusted teams: an info item, that points exposed servers to Admin → Security
+  from .. import security_review
+  reviewed = security_review.review()["summary"]
+  to_review = reviewed["to_review"]
+  item('security_review', to_review == 0, 'info',
+       "Settings follow the recommendations for exposed servers" if to_review == 0
+       else f"{to_review} setting{'s differ' if to_review > 1 else ' differs'} from the recommendations for exposed servers",
+       "QA-Board's defaults suit trusted teams. If this server is open to sign-up or on the internet, review them in Admin → Security.",
+       "Admin → Security shows them, with why each matters.")
   return items
 
 
@@ -276,10 +309,11 @@ def value_checklist() -> list:
        "Add your git hosts in Admin → Settings → Git hosts, and their webhooks: commits, branches and messages then show up as they're pushed, before runs arrive.")
 
   # servers many teams share: what each may do and store
-  capped = [key for key in ('limits.requests_per_minute', 'limits.runs_per_day', 'limits.projects_per_namespace') if settings_lib.setting(key)]
+  capped = [key for key in ('limits.requests_per_minute', 'limits.runs_per_day', 'limits.runs_per_person_month', 'limits.runs_per_day_total', 'limits.projects_per_namespace')
+            if settings_lib.setting(key)]
   item('limits', bool(capped),
        "Limits are set on what people and projects do" if capped else "Nothing limits requests, runs or projects",
-       "If teams that don't know each other share this server, set limits in Admin → Settings → Projects and access: requests per person and minute, new runs per project and day, projects per namespace.",
+       "If teams that don't know each other share this server, set limits in Admin → Settings → Projects and access: requests per person and minute, new runs per project and day, per person and month, projects per namespace.",
        f"Set: {', '.join(capped)}.")
   from .. import quotas as quotas_lib
   try:
@@ -357,6 +391,22 @@ def usage_checklist() -> list:
   return items
 
 
+@app.route('/api/v1/admin/security', methods=['GET'])
+@app.route('/api/v1/admin/security/', methods=['GET'])
+@admin_required
+def admin_security_review():
+  """Admin → Security: the security-relevant settings, what this server has and what is recommended for exposed servers (backend/security_review.py)"""
+  from .. import security_review
+  from ..maintainers import contact, MAINTAINERS_EMAIL
+  try:
+    # the page offers their help setting up, with the overview's message (backend/maintainers.py)
+    maintainers = contact(g.actor.user)
+  except Exception:
+    db_session.rollback()
+    maintainers = {"email": MAINTAINERS_EMAIL}
+  return jsonify({**security_review.review(), "maintainers": maintainers})
+
+
 @app.route('/api/v1/admin/overview/usage', methods=['GET'])
 @app.route('/api/v1/admin/overview/usage/', methods=['GET'])
 @admin_required
@@ -369,30 +419,130 @@ def admin_overview_usage():
 @app.route('/api/v1/admin/users/', methods=['GET'])
 @admin_required
 def admin_users():
+  """?search=&status=&admin=true, paged (?limit=&offset=), sorted by ?sort=<column> or -<column> (USER_SORTS)"""
   limit, offset = pagination()
   if limit is None:
     return jsonify({"error": "limit and offset must be numbers"}), 400
-  query = User.query
-  search = (request.args.get('search') or '').strip()
-  if search:
-    pattern = f"%{search}%"
-    query = query.filter(or_(User.user_name.ilike(pattern), User.full_name.ilike(pattern), User.email.ilike(pattern)))
+  order = users_order(request.args.get('sort'))
+  if order is None:
+    return jsonify({"error": f"sort must be one of {', '.join(USER_SORTS)}, maybe after a -"}), 400
+  query = searched_users(User.query, request.args.get('search'))
   status = request.args.get('status')
   if status:
-    if status not in USER_STATUSES:
-      return jsonify({"error": f"status must be one of {', '.join(USER_STATUSES)}"}), 400
+    if status not in LISTED_STATUSES:
+      return jsonify({"error": f"status must be one of {', '.join(LISTED_STATUSES)}"}), 400
     query = query.filter(User.status == status)
   if request.args.get('admin') in ('true', '1'):
     # few admins: we check $QABOARD_ADMINS's rules in Python
     query = query.filter(or_(User.is_admin.is_(True), env_admin_candidates()))
-    users = [u for u in query.order_by(User.last_login_at.desc().nullslast(), User.id.desc()).all() if is_admin(u) or u.is_admin]
+    users = [u for u in query.order_by(*order).all() if is_admin(u) or u.is_admin]
     total = len(users)
     users = users[offset:offset + limit]
   else:
     total = query.count()
-    users = query.order_by(User.last_login_at.desc().nullslast(), User.id.desc()).offset(offset).limit(limit).all()
+    users = query.order_by(*order).offset(offset).limit(limit).all()
   counts = active_token_counts([u.id for u in users])
-  return jsonify({"users": [serialize_user(u, counts.get(u.id, 0)) for u in users], "total": total})
+  seen = last_seen([u.id for u in users])
+  return jsonify({"users": [{**serialize_user(u, counts.get(u.id, 0)), "last_seen_at": tokens_lib.iso(seen.get(u.id))} for u in users], "total": total})
+
+
+def last_seen_column():
+  """
+  When people were last seen: their last request in the web app (sessions note it every few minutes), with a token
+  (the CLI, scripts), or their last sign-in, whichever is the latest
+  """
+  from sqlalchemy import func, select
+  from ..models import UserSession
+  session = select(func.max(UserSession.last_seen_at)).where(UserSession.user_id == User.id).correlate(User).scalar_subquery()
+  token = select(func.max(Token.last_used_at)).where(Token.user_id == User.id).correlate(User).scalar_subquery()
+  # greatest() skips NULLs
+  return func.greatest(session, token, User.last_login_at)
+
+
+def last_seen(user_ids) -> dict:
+  if not user_ids:
+    return {}
+  return dict(db_session.query(User.id, last_seen_column()).filter(User.id.in_(user_ids)).all())
+
+
+# What Admin → Users sorts by: ?sort=created_date, or ?sort=-created_date for the latest first
+def name_column():
+  from sqlalchemy import func
+  return func.lower(func.coalesce(func.nullif(User.full_name, ''), User.user_name))
+
+
+USER_SORTS = {
+  'name': name_column,
+  'email': lambda: User.email,
+  'login_type': lambda: User.login_type,
+  'status': lambda: User.status,
+  'last_seen_at': last_seen_column,
+  'last_login_at': lambda: User.last_login_at,
+  'created_date': lambda: User.created_date,
+}
+
+
+def users_order(sort):
+  """The ORDER BY of ?sort=, None if it isn't one of USER_SORTS. By default: the last signed in first"""
+  if not sort:
+    return [User.last_login_at.desc().nullslast(), User.id.desc()]
+  descending = sort.startswith('-')
+  column = USER_SORTS.get(sort.lstrip('-'))
+  if column is None:
+    return None
+  column = column()
+  # empty values last, either way; ties: the newest accounts first, the pages stay stable
+  return [(column.desc() if descending else column.asc()).nullslast(), User.id.desc()]
+
+
+def searched_users(query, search):
+  """Users whose name, user name or email has `search` (Admin → Users' search)"""
+  search = (search or '').strip() if isinstance(search, str) else ''
+  if not search:
+    return query
+  from ..search import escape_like
+  pattern = f"%{escape_like(search)}%"
+  return query.filter(or_(User.user_name.ilike(pattern, escape='\\'), User.full_name.ilike(pattern, escape='\\'), User.email.ilike(pattern, escape='\\')))
+
+
+# The statuses of accounts that never got in: sign-ups waiting for an admin, or to confirm their email
+DELETABLE_STATUSES = ('pending', 'unverified')
+# accounts deleted per request: the web app asks again for the rest
+DELETE_BATCH = 500
+
+
+@app.route('/api/v1/admin/users/delete-pending', methods=['POST'])
+@app.route('/api/v1/admin/users/delete-pending/', methods=['POST'])
+@admin_required
+def admin_delete_pending_users():
+  """
+  {status: pending | unverified, search?}: deletes the accounts with this status, among those Admin → Users lists with
+  this search, e.g. after a flood of sign-ups (backend/sign_in/signup_limits.py). Not admins, nor service accounts.
+  Up to DELETE_BATCH at once: answers {deleted, remaining}. Their sessions, identities and requests go with them.
+  """
+  body = request.get_json(silent=True) or {}
+  status = body.get('status')
+  if status not in DELETABLE_STATUSES:
+    return jsonify({"error": f"status must be one of {', '.join(DELETABLE_STATUSES)}: only accounts that never got in are deleted here."}), 400
+  query = searched_users(User.query.filter(User.status == status, User.kind == 'human'), body.get('search'))
+  candidates = [u for u in query.order_by(User.id).all() if not is_admin(u) and not u.is_admin]
+  deleted = []
+  for user in candidates[:DELETE_BATCH]:
+    try:
+      with db_session.begin_nested():
+        # tokens don't go with their user (no ON DELETE CASCADE): accounts that wait for an admin can't use them
+        Token.query.filter(Token.user_id == user.id).delete(synchronize_session=False)
+        db_session.delete(user)
+        db_session.flush()
+      deleted.append(user.user_name)
+    except Exception as e:
+      logger.warning("Could not delete the account %s: %s", user.user_name, type(e).__name__)
+  if deleted:
+    audit('user.delete_pending', 'user', None, f"{len(deleted)} accounts", meta={
+      "status": status, "search": body.get('search') or None, "count": len(deleted), "users": deleted[:100],
+    })
+  db_session.commit()
+  return jsonify({"deleted": len(deleted), "remaining": len(candidates) - len(deleted)})
 
 
 def get_user_or_404(user_id):
@@ -431,9 +581,10 @@ def admin_create_user():
   return jsonify({"user": serialize_user(user, 0), **({"password": password} if generated else {})}), 201
 
 
-@app.route('/api/v1/admin/users/<int:user_id>/password', methods=['POST'])
-@app.route('/api/v1/admin/users/<int:user_id>/password/', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/password', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/password/', methods=['POST'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_reset_password(user_id):
   """
   {password?}: a new password for a local account, generated without one (the answer has it, once).
@@ -461,9 +612,10 @@ def admin_reset_password(user_id):
   return jsonify({"signed_out": signed_out, **({"password": password} if generated else {})})
 
 
-@app.route('/api/v1/admin/users/<int:user_id>', methods=['GET'])
-@app.route('/api/v1/admin/users/<int:user_id>/', methods=['GET'])
+@app.route('/api/v1/admin/users/<ref:user_id>', methods=['GET'])
+@app.route('/api/v1/admin/users/<ref:user_id>/', methods=['GET'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_user(user_id):
   user, error = get_user_or_404(user_id)
   if error:
@@ -479,15 +631,16 @@ def admin_user(user_id):
   return jsonify({
     "user": {**serialize_user(user, counts.get(user.id, 0)), "profile": public_profile(user)},
     "tokens": [tokens_lib.serialize(t) for t in tokens],
-    "audit": [serialize_event(e) for e in events],
+    "audit": with_public_refs([serialize_event(e) for e in events]),
     # the latest, pending or decided
     "access_request": serialize_request(access_request) if access_request else None,
   })
 
 
-@app.route('/api/v1/admin/users/<int:user_id>', methods=['POST'])
-@app.route('/api/v1/admin/users/<int:user_id>/', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/', methods=['POST'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_update_user(user_id):
   user, error = get_user_or_404(user_id)
   if error:
@@ -532,9 +685,10 @@ def admin_update_user(user_id):
   return jsonify(serialize_user(user, counts.get(user.id, 0)))
 
 
-@app.route('/api/v1/admin/users/<int:user_id>/revoke-tokens', methods=['POST'])
-@app.route('/api/v1/admin/users/<int:user_id>/revoke-tokens/', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/revoke-tokens', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/revoke-tokens/', methods=['POST'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_revoke_user_tokens(user_id):
   user, error = get_user_or_404(user_id)
   if error:
@@ -573,9 +727,10 @@ def admin_tokens():
   return jsonify({"tokens": [tokens_lib.serialize(t, with_user=True) for t in page], "total": len(tokens)})
 
 
-@app.route('/api/v1/admin/tokens/<int:token_id>', methods=['DELETE'])
-@app.route('/api/v1/admin/tokens/<int:token_id>/', methods=['DELETE'])
+@app.route('/api/v1/admin/tokens/<ref:token_id>', methods=['DELETE'])
+@app.route('/api/v1/admin/tokens/<ref:token_id>/', methods=['DELETE'])
 @admin_required
+@resolves(Token, 'token_id')
 def admin_revoke_token(token_id):
   token = Token.query.filter(Token.id == token_id).one_or_none()
   if token is None:

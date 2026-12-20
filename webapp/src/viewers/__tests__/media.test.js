@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { boxInPixels, boxLabel, boxRegions, cleanFocus, evolution, filterBoxes, formatStep, groupKeys, itemAt, labelColor, matchItem, mediaStepFor, mediaSteps, nextStep, orderedItems, parseMedia, sampleKey, sampleKeys, snap, stepRange, summary, unionSteps } from '../media/media';
+import { boxInPixels, boxLabel, boxRegions, cleanFocus, evolution, filterBoxes, formatStep, groupKeys, itemAt, labelColor, matchItem, mediaStepFor, mediaSteps, nextStep, orderedItems, parseMedia, previewAt, sampleKey, sampleKeys, snap, stepRange, summary, unionSteps } from '../media/media';
 import { distribution, histogramRange, quantiles, resample } from '../media/histogram';
 import { BY_ROW, columnHistogram, diffTables, keyColumn, numericColumns, parseTable, tableRows } from '../media/table';
 import { columnsX } from '../media/HistogramView';
@@ -328,5 +328,29 @@ describe('the timeline rows', () => {
     expect(rows.map(r => [r.label, r.keys.length, r.kind])).toEqual([
       ['3 keys', 3, null], ['weights', 1, 'histogram'], ['old', 1, 'image'],
     ]);
+  });
+});
+
+describe("the timeline's preview", () => {
+  const line = (step, key, index, id, kind = 'image') => JSON.stringify({ _step: step, key, kind, index, id, path: `media/${key}/${step}_${index}.png` });
+  const model_new = parseMedia([line(0, 'a', 0, 'x'), line(0, 'a', 1, 'y'), line(10, 'a', 0, 'y'), line(10, 'a', 1, 'x'), line(5, 'b', 0, 'x'), line(5, 'answer', 0, null, 'text')].join('\n'));
+  const model_ref = parseMedia([line(0, 'a', 0, 'y'), line(0, 'a', 1, 'x'), line(7, 'old', 0, 'z')].join('\n'));
+  const paths = found => found && [found.key, found.new?.item.path ?? null, found.new?.step ?? null, found.reference?.item.path ?? null, found.reference?.step ?? null];
+
+  it("shows the same sample of each run, at each run's nearest earlier step", () => {
+    expect(paths(previewAt(model_new, model_ref, ['a', 'b', 'answer', 'old'], 10))).toEqual(['a', 'media/a/10_1.png', 10, 'media/a/0_1.png', 0]);
+    // the sample users are on
+    expect(paths(previewAt(model_new, model_ref, ['a', 'b'], 10, { key: 'a', sample: 'id:y' }))).toEqual(['a', 'media/a/10_0.png', 10, 'media/a/0_0.png', 0]);
+  });
+
+  it('shows the key users are on, else one that logged images at that step', () => {
+    // nothing of a at step 5: b logged there
+    expect(paths(previewAt(model_new, model_ref, ['a', 'b', 'answer'], 5))).toEqual(['b', 'media/b/5_0.png', 5, null, null]);
+    expect(paths(previewAt(model_new, model_ref, ['a', 'b'], 5, { key: 'a' }))).toEqual(['a', 'media/a/0_0.png', 0, 'media/a/0_1.png', 0]);
+    // a key only the reference logged
+    expect(paths(previewAt(model_new, model_ref, ['a', 'old'], 7))).toEqual(['old', null, null, 'media/old/7_0.png', 7]);
+    // only images: texts say their keys instead
+    expect(previewAt(model_new, null, ['answer'], 5)).toBe(null);
+    expect(previewAt(model_new, null, ['a'], 5)).toBe(null);
   });
 });

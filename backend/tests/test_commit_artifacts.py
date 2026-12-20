@@ -309,6 +309,25 @@ def test_deleting_the_commits_artifacts_deletes_what_was_sent(api, dummy_app, up
   assert commit.artifacts_status()["ok"]
 
 
+def test_deleting_artifacts_with_folders_in_their_manifests(api, dummy_app, upload_root, commit):
+  # a folder in manifests/ isn't a manifest: build pipelines leave some there ("Is a directory", nothing deleted)
+  commit.branch = "main"
+  send_artifacts(api, dummy_app, {"build/tool": b"a"})
+  manifests = commit.artifacts_dir / "manifests"
+  (manifests / "__qaboard.yaml.json").unlink()
+  (manifests / "__src").mkdir()
+  summary = commit.delete(by="test")
+  assert summary["errors"] == [] and not commit.artifacts_dir.exists()
+  # groups named with a / have their manifests in such folders
+  commit.artifacts_deleted = False
+  send_artifacts(api, dummy_app, {"build/tool": b"a", "build/kept": b"b"}, manifest="sub/manifests/__src/tools.json")
+  (manifests / "__src/tools.json").write_text(json.dumps({"build/tool": {}}))
+  summary = commit.delete(by="test")
+  assert summary["errors"] == [] and summary["nb_deleted"] == 1
+  assert not (commit.repo_artifacts_dir / "build/tool").exists() and (commit.repo_artifacts_dir / "build/kept").exists()
+  assert not (manifests / "__src/tools.json").exists()
+
+
 
 # --- the batches QA-Board starts from them --------------------------------------------------------------------------
 def test_runs_from_uploaded_artifacts_need_a_runner_that_fetches_them(monkeypatch):

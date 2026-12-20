@@ -1,9 +1,10 @@
 // Monaco is ~1MB gzipped: it is only downloaded when an editor is (about to be) rendered.
-import { Button, Callout, Classes, Intent, TextArea } from "@blueprintjs/core";
+import { Button, Classes, Intent, TextArea } from "@blueprintjs/core";
 
 import { ErrorBoundary } from "./ErrorBoundary";
 import { InlineErrorFallback } from "./ErrorFallback";
 import { loadable } from "../utils/loadable";
+import { Callout } from "./headings";
 
 // Viewers call it as soon as they show, so that Monaco loads while they fetch their files
 export const preloadMonaco = () => import("./MonacoEditorImpl");

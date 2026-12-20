@@ -1,4 +1,4 @@
-// Accessibility: axe on a few key pages, against a mocked API, light and dark. Checks only the rules fixed in
+// Accessibility: axe on a few key pages, against a mocked API, light and dark. Checks only the rules fixed since
 // November 2026 (webapp/TODO.md, "Accessibility"), so that they don't regress; the ones left open there aren't checked.
 // AXE_ALL=1 npm run e2e -- accessibility logs every rule's violations instead, to see what's left.
 import { test, expect } from '@playwright/test';
@@ -14,6 +14,8 @@ const RULES = [
   'label-content-name-mismatch',
   // structure, colors
   'list', 'listitem', 'link-in-text-block', 'color-contrast',
+  // headings: one h1 per page, levels without skips (components/headings.jsx)
+  'page-has-heading-one', 'heading-order', 'empty-heading',
   // roles: the sidebar's links, lists and disclosure buttons (they were menu items outside menus)
   'aria-required-parent', 'aria-allowed-role', 'presentation-role-conflict',
 ];
@@ -100,7 +102,7 @@ const pages = [
   { name: 'commit page', path: `/${project}/commit/new?reference=ref`, ready: page => page.getByText('Release 1.0').first() },
   // the runs' cards, with their metrics' tags
   { name: 'commit page, visualizations', path: `/${project}/commit/new?reference=ref&selected_views=output-list`, ready: page => page.getByText('images/A.png').first() },
-  { name: 'admin, storage', path: '/admin/storage', ready: page => page.getByRole('table', { name: 'Storage locations' }) },
+  { name: 'admin, storage', path: '/admin/storage/locations', ready: page => page.getByRole('table', { name: 'Storage locations' }) },
   // the header's pickers: a row's commit part opens its branch's commits, its person part recent batches
   { name: 'commit page, commit picker', path: `/${project}/commit/new?reference=ref`, open: page => page.locator('.qa-pick-commit').first().click(), ready: page => page.getByRole('option', { name: /Release 1.0/ }) },
   { name: 'commit page, batches picker', path: `/${project}/commit/new?reference=ref`, open: page => page.locator('.qa-pick-batches').first().click(), ready: page => page.getByRole('combobox', { name: 'Filter the batches' }) },

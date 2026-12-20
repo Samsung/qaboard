@@ -83,11 +83,12 @@ class TestCantaloupeConfig(unittest.TestCase):
     chart = ROOT / "charts" / "qaboard"
     self.assertIn("key: QABOARD_IMAGE_SERVER_SECRET, optional: true", (chart / "templates" / "cantaloupe.yaml").read_text())
     self.assertIn("QABOARD_IMAGE_SERVER_SECRET: {{ $imageServerSecret | quote }}", (chart / "templates" / "secret.yaml").read_text())
-    # every conf that serves the API: the default, the chart's, the sites'
-    confs = [conf for conf in [*(ROOT / "services" / "nginx" / "conf.d").glob("*.conf"), *ROOT.glob("deployments/*/nginx/*.conf"), chart / "files" / "qaboard.conf"]
+    # every conf that serves the API: the default and the chart's (the sites' confs moved to the site
+    # repositories, checked by their CI)
+    confs = [conf for conf in [*(ROOT / "services" / "nginx" / "conf.d").glob("*.conf"), chart / "files" / "qaboard.conf"]
              if re.search(r"location \^~ /api \{", conf.read_text())]
-    self.assertLessEqual({"qaboard.conf", "dsk.conf"}, {conf.name for conf in confs})
-    self.assertGreaterEqual(len(confs), 4)
+    self.assertLessEqual({"qaboard.conf"}, {conf.name for conf in confs})
+    self.assertGreaterEqual(len(confs), 2)
     for conf in confs:
       text = conf.read_text()
       self.assertRegex(text, r"location \^~ /api \{\s*(#[^\n]*\n\s*)*location = /api/v1/files/image-server \{\s*return 404;\s*\}", conf)

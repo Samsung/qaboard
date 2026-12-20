@@ -7,7 +7,6 @@ import {
   Intent,
   MenuItem,
   Button,
-  NonIdealState,
   Tooltip,
 } from "@blueprintjs/core";
 import {
@@ -16,6 +15,7 @@ import {
 
 
 import { local_batch_user, pretty_label } from '../../utils'
+import { NonIdealState } from "../states";
 
 
 const by_label = ([label1], [label2]) => {

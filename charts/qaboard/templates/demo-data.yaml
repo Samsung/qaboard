@@ -17,3 +17,33 @@ spec:
       storage: {{ .size }}
 {{- end }}
 {{- end }}
+{{- with .Values.demoData }}
+{{- if and .enabled .refresh.enabled .refresh.schedule }}
+---
+# Moves the demo projects' dates to the present every day, so that a long-running demo keeps recent commits (the
+# demo-data image's restore.sh, "Dates follow the time"). The backend's init container does it too, when it starts.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "qaboard.fullname" $ }}-demo-data
+  labels: {{- include "qaboard.labels" $ | nindent 4 }}
+spec:
+  schedule: {{ .refresh.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          {{- with $.Values.imagePullSecrets }}
+          imagePullSecrets: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          containers: {{- include "qaboard.demoDataRestore" (list $ "all") | nindent 12 }}
+          volumes:
+            - name: demo-data
+              persistentVolumeClaim: {claimName: {{ include "qaboard.fullname" $ }}-demo-data}
+{{- end }}
+{{- end }}

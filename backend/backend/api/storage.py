@@ -20,6 +20,8 @@ from ..access import can, visibility_rules, yaml_key, role_of
 from ..access.policy import allows
 from ..settings import setting
 from .. import accounts
+from ..public_ids import resolves, parse_ref, id_of
+from ..models import Export
 
 
 # What users start from Storage usage
@@ -100,18 +102,31 @@ def whose(source) -> dict:
   raise ParamsError("`scope` must be me, all or user")
 
 
+def projects_of(source) -> list:
+  """
+  `project` (a project, as in every endpoint: GETs check it can be read) and `projects` (several, or patterns like
+  "monorepo/*": storage_usage.is_pattern), each a list or comma-separated. Only the projects users may see are read.
+  """
+  projects = []
+  for key in ('project', 'projects'):
+    value = source.get(key)
+    if isinstance(value, str):
+      value = value.split(',')
+    if isinstance(value, list):
+      projects.extend(p.strip() for p in value if isinstance(p, str) and p.strip())
+  return projects
+
+
 def filters_from(source: dict, user, own_projects=False) -> usage.Filters:
   """
   Other people's runs (`user` isn't the user's): only in the projects where they may see them.
   `own_projects`: every project the user sees, e.g. to delete their own runs among everyone's.
   """
-  projects = source.get('project')
-  if isinstance(projects, str):
-    projects = [p.strip() for p in projects.split(',') if p.strip()]
+  projects = projects_of(source)
   try:
     return usage.Filters(
       user=user,
-      projects=projects or [],
+      projects=projects,
       allowed_projects=allowed_projects() if user == me() or own_projects else others_projects(),
       folder=source.get('folder') or None,
       branch=source.get('branch') or None,
@@ -196,7 +211,9 @@ def exports_query(user, projects=None):
   if user is not None:
     query = query.filter(or_(Export.created_by == user, Export.owner.in_(accounts.aliases(user))))
   if projects:
-    query = query.filter(Export.project_id.in_(projects))
+    # ids, or patterns (storage_usage.is_pattern)
+    exact = [p for p in projects if not usage.is_pattern(p)]
+    query = query.filter(or_(Export.project_id.in_(exact), *[Export.project_id.like(usage.glob_like(p), escape='\\') for p in projects if usage.is_pattern(p)]))
   if user == me():
     allowed = allowed_projects()
     if allowed is not None:
@@ -216,24 +233,50 @@ def export_totals(user, projects=None) -> dict:
   return {"count": row[0], "bytes": int(row[1]), "linked_bytes": int(row[2])}
 
 
+def linked_export(ref):
+  """
+  The export `?export=` names (a link from an email, or the export dialog), whatever the list's sort and filters: its
+  record, also if it was deleted (`deleted_at`), if it's theirs, else None
+  """
+  from ..models import Export
+  from ..exports import serialize
+  from .auth import hidden_refusal
+  export_id = id_of(Export, ref) if parse_ref(ref) is not None else None
+  export = db_session.get(Export, export_id) if export_id is not None else None
+  if export is None or not is_theirs(export) or (export.project_id and hidden_refusal(export.project_id, True)):
+    return None
+  return {**serialize(export), "can_delete": export.deleted_at is None and can_delete_export(export)}
+
+
 @app.route('/api/v1/storage/exports', methods=['GET'])
 @app.route('/api/v1/storage/exports/', methods=['GET'])
 @login_required
 def storage_exports():
+  """
+  The exports (500 at most), with their totals. Sorted by `sort`: oldest, newest, else the biggest, those still
+  being made first. `?export=<id>`: also `linked`, that export's record wherever it is in the list (None if it isn't theirs)
+  """
+  from sqlalchemy import case
   from ..models import Export
   from ..exports import serialize
+  from ..export_jobs import ACTIVE
   who = whose(request.args)
-  projects = [p for p in (request.args.get('project') or '').split(',') if p]
+  projects = projects_of(request.args)
   query = exports_query(who['user'], projects)
-  sort = {'oldest': Export.updated_at.asc(), 'newest': Export.updated_at.desc()}.get(request.args.get('sort'), Export.bytes.desc().nullslast())
-  return jsonify({
-    "exports": [{**serialize(e), "can_delete": can_delete_export(e)} for e in query.order_by(sort).limit(500)],
+  sort = {'oldest': [Export.updated_at.asc()], 'newest': [Export.updated_at.desc()]}.get(
+    request.args.get('sort'), [case((Export.state.in_(ACTIVE), 0), else_=1), Export.bytes.desc().nullslast(), Export.updated_at.desc()])
+  answer = {
+    "exports": [{**serialize(e), "can_delete": can_delete_export(e)} for e in query.order_by(*sort, Export.id.desc()).limit(500)],
     "totals": export_totals(who['user'], projects),
-  })
+  }
+  if request.args.get('export'):
+    answer["linked"] = linked_export(request.args['export'])
+  return jsonify(answer)
 
 
 def is_theirs(export) -> bool:
-  return is_admin() or me() in (export.created_by, accounts.resolve(export.owner))
+  from ..exports import is_theirs
+  return is_theirs(export, g.get('actor'))
 
 
 def can_delete_export(export) -> bool:
@@ -251,21 +294,24 @@ def can_delete_export(export) -> bool:
 def storage_delete_exports():
   from ..models import Export
   ids = (request.get_json(silent=True) or {}).get('ids')
-  if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
+  if not isinstance(ids, list) or not ids or not all(parse_ref(i) is not None for i in ids):
     raise ParamsError("Select the exports to delete: `ids`")
-  exports = Export.query.filter(Export.id.in_(ids), Export.deleted_at.is_(None)).all()
+  # public ids or integer ids
+  ids = [found for found in (id_of(Export, i) for i in ids) if found is not None]
+  # exports of others that the user may not delete are ignored like ids that do not exist: ids are sequential
+  exports = [e for e in Export.query.filter(Export.id.in_(ids), Export.deleted_at.is_(None)) if is_theirs(e) or can_delete_export(e)]
   refused = [e for e in exports if not can_delete_export(e)]
-  if refused and is_theirs(refused[0]):
-    return jsonify({"error": f"{refused[0].path} has other people's files, and deleting an export deletes its folder: ask them, or an admin."}), 403
   if refused:
-    return jsonify({"error": f"You can only delete your exports: {refused[0].path} isn't yours."}), 403
+    return jsonify({"error": f"{refused[0].path} has other people's files, and deleting an export deletes its folder: ask them, or an admin."}), 403
   if not exports:
-    return jsonify({"error": "These exports were already deleted."}), 400
+    return jsonify({"error": "These exports don't exist, or were already deleted."}), 400
+  from ..export_destinations import destination_class
   size = sum(e.bytes or 0 for e in exports)
   job = queue.create('delete_exports', {
     "export_ids": [e.id for e in exports], "requested_by": me(),
-    # the job deletes them as they are now: not if someone exported into them since
-    "updated_at": {str(e.id): e.updated_at.isoformat() for e in exports},
+    # the job deletes them as they are now: not if someone exported into them since (folders: several exports go there).
+    # Exports still being made are stopped
+    "updated_at": {str(e.id): e.updated_at.isoformat() for e in exports if destination_class(e.destination).reused},
     "description": f"{len(exports)} export{'s' if len(exports) > 1 else ''} ({human(size)})",
   }, user=g.actor.user)
   audit('storage.delete_exports', 'job', job.id, job.params['description'], meta={"paths": [e.path for e in exports][:50], "bytes": size})
@@ -273,9 +319,10 @@ def storage_delete_exports():
   return jsonify({"job": queue.serialize_job(job)}), 201
 
 
-@app.route('/api/v1/storage/exports/<int:export_id>/measure', methods=['POST'])
-@app.route('/api/v1/storage/exports/<int:export_id>/measure/', methods=['POST'])
+@app.route('/api/v1/storage/exports/<ref:export_id>/measure', methods=['POST'])
+@app.route('/api/v1/storage/exports/<ref:export_id>/measure/', methods=['POST'])
 @login_required
+@resolves(Export, 'export_id')
 def storage_measure_export(export_id):
   """Measures an export again, e.g. after deleting some of its files"""
   from ..models import Export
@@ -353,7 +400,11 @@ def storage_delete_untracked():
   paths = (request.get_json(silent=True) or {}).get('paths')
   if scan is None or not isinstance(paths, list) or not paths:
     raise ParamsError("Select what to delete: `paths`")
-  entries = StorageScanEntry.query.filter(StorageScanEntry.scan_id == scan.id, StorageScanEntry.path.in_(paths)).all()
+  query = StorageScanEntry.query.filter(StorageScanEntry.scan_id == scan.id, StorageScanEntry.path.in_(paths))
+  if not is_admin():
+    # only what storage_untracked lists to them: paths of others answer like paths the scan did not find
+    query = query.filter(StorageScanEntry.owner.in_(accounts.aliases(me())))
+  entries = query.all()
   if len(entries) != len(set(paths)):
     raise ParamsError("Some paths aren't in the latest scan")
   for entry in entries:
@@ -456,11 +507,14 @@ def preview(body: dict) -> dict:
   kept = {"milestones": {"runs": 0, "bytes": 0, "batches": set()}, "others": {"runs": 0, "bytes": 0, "batches": set(), "users": set()}}
   deleted = {"runs": 0, "bytes": 0, "batches": set(), "commits": set(), "projects": defaultdict(int)}
   partial = 0
+  # deleting runs needs what deleting a batch needs (runs.act): their name says whose runs are, but in a project where
+  # the user is only a viewer, a run that claims their name isn't theirs to delete (runs sent without a token)
+  may_delete = {project_id: is_admin() or can('runs.act', project_id) for project_id in by_project}
   for row in rows:
-    if owner is not None and row['user_name'] != owner:
+    if (owner is not None and row['user_name'] != owner) or not may_delete[row['project_id']]:
       k = kept['others']
       # their names, only where the user may see other people's runs
-      if others is None or row['project_id'] in others:
+      if row['user_name'] != owner and (others is None or row['project_id'] in others):
         k['users'].add(row['user_name'] or 'unknown')
     elif row['batch_id'] in milestones:
       k = kept['milestones']
@@ -545,9 +599,10 @@ def storage_jobs():
   return jsonify({"jobs": [queue.serialize_job(j) for j in jobs]})
 
 
-@app.route('/api/v1/storage/jobs/<int:job_id>', methods=['GET'])
-@app.route('/api/v1/storage/jobs/<int:job_id>/', methods=['GET'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>', methods=['GET'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>/', methods=['GET'])
 @login_required
+@resolves(Job, 'job_id')
 def storage_job(job_id):
   job, error = get_own_job(job_id)
   if error:
@@ -555,9 +610,10 @@ def storage_job(job_id):
   return jsonify(queue.serialize_job(job, with_log=True))
 
 
-@app.route('/api/v1/storage/jobs/<int:job_id>/cancel', methods=['POST'])
-@app.route('/api/v1/storage/jobs/<int:job_id>/cancel/', methods=['POST'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>/cancel', methods=['POST'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>/cancel/', methods=['POST'])
 @login_required
+@resolves(Job, 'job_id')
 def storage_cancel_job(job_id):
   job, error = get_own_job(job_id)
   if error:
@@ -570,9 +626,10 @@ def storage_cancel_job(job_id):
   return jsonify(queue.serialize_job(job, with_log=True))
 
 
-@app.route('/api/v1/storage/jobs/<int:job_id>/errors', methods=['GET'])
-@app.route('/api/v1/storage/jobs/<int:job_id>/errors/', methods=['GET'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>/errors', methods=['GET'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>/errors/', methods=['GET'])
 @login_required
+@resolves(Job, 'job_id')
 def storage_job_errors(job_id):
   job, error = get_own_job(job_id)
   if error:

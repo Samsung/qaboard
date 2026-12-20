@@ -6,7 +6,7 @@ description: Let everyone on your project run a commit's code on more tests, or 
 ---
 
 With a few settings, anyone on your project can run a commit's code on other tests, or with other parameters, from
-the commit page's **Run Tests / Tuning** form, without a terminal. This page is how a project enables it.
+the commit page's **Run tests / tuning** form, without a terminal. This page is how a project enables it.
 
 :::tip[Looking for how to start runs?]
 See [Running from the web app](/docs/user-guide/running-from-the-webapp#running-tests-and-tuning) in the user guide.
@@ -14,11 +14,11 @@ See [Running from the web app](/docs/user-guide/running-from-the-webapp#running-
 
 <Clip
   id="tuning/launch-to-analysis"
-  caption="A grid of 2 score thresholds by 2 NMS IoUs on 2 tests: Start 8 runs, then compare the runs in the Tuning Analysis."
+  caption="A grid of 2 score thresholds by 2 NMS IoUs on 2 tests: Start 8 runs, then compare the runs in the Tuning analysis."
 />
 
 On the inference gateway, a performance engineer swept the batching settings this way: 3 maximum batch sizes by 4
-maximum delays. The **Tuning Analysis** view plotted each configuration's CPU per request against its p99 latency,
+maximum delays. The **Tuning analysis** view plotted each configuration's CPU per request against its p99 latency,
 and the settings on that frontier became the new defaults.
 
 <Shot id="tuning/frontier" />
@@ -27,18 +27,21 @@ and the settings on that frontier became the new defaults.
 1. **Save the build in the CI.** Runs started from the web app use the commit's
    [artifacts](/docs/storage/artifacts): the files your code needs to run, like a build, saved by
    `qa save-artifacts` (see [CI integration](/docs/ci-integration#saving-artifacts)). *qaboard.yaml*, *qa/* and the
-   batches files are always saved.
-2. **Choose where the runs execute.** The runs go to your project's runner, `runners.default` in *qaboard.yaml*
-   (see [Choose where runs execute](/docs/runners)). The server starts the `qa batch` command where its admins chose:
-   in a Kubernetes pod, in an LSF job, or in the server's own container. Until they choose, it starts none (it may
-   still redo runs, on LSF). See
-   [Run batches from the web app](/docs/backend-admin/runners).
+   batches files are always saved. With an [agent](#agents), this step is optional: it checks out the commit, adds
+   the artifacts if there are any, and can build it.
+2. **Choose what starts the batches.** The runs go to your project's runner, `runners.default` in *qaboard.yaml*
+   (see [Choose where runs execute](/docs/runners)). Something must start `qa batch` with it:
+   - **The QA-Board server**, where its admins chose: in a Kubernetes pod, in an LSF job, or in the server's own
+     container. Until they choose, it starts none (it may still redo runs, on LSF). See
+     [Run batches from the web app](/docs/backend-admin/runners).
+   - **An agent** your team runs next to its scheduler, when the server can't reach it, like a QA-Board server in
+     the cloud and a cluster behind your firewall. See [When the server can't reach your compute](#agents).
 3. **Log in.** Starting runs needs a logged-in user, and runs are started as that user. See
    [user management](/docs/backend-admin/user-management).
 4. *(Optional)* **Emails.** If the server can send emails, people get one when the batches they start end: see
    [Emails](/docs/deploy#emails).
 
-To check: open a commit of your CI on its commit page, then **Run Tests / Tuning**. Choose your CI batch, add no
+To check: open a commit of your CI on its commit page, then **Run tests / tuning**. Choose your CI batch, add no
 parameter, and start. The batch's runs start, and the **Logs** view lists the batch under "Started from
 QA-Board", with the `qa batch` command QA-Board ran and its log.
 
@@ -47,8 +50,153 @@ QA-Board", with the `qa batch` command QA-Board ran and its log.
   caption="A sweep started from the web app: the Logs view shows the qa batch command QA-Board ran, its log, and its runs."
 />
 
+## When the server can't reach your compute {/* #agents */}
+A QA-Board server hosted in the cloud, or anywhere outside your network, can't submit jobs to your LSF or Slurm
+cluster, your Kubernetes cluster or your GPU machines. Run an **agent** next to them: `qa agent run`, on a machine
+that can submit to your scheduler. People start batches as usual, with **Run tests / tuning**, **Search
+automatically**, **Redo**, `qa batch --commit` or `qa optimize --commit`, and the agent runs them:
+
+1. Every few seconds, it asks QA-Board for the batches started in your projects, over outbound HTTPS. The server
+   never connects to it, and holds no credentials to your machines.
+2. It checks out the commit, in its own clone of your repository.
+3. It runs `qa batch` there (`qa optimize` for an automated tuning), which sends each run to your scheduler with the
+   runner of the commit's *qaboard.yaml*, as when you run it yourself.
+4. The runs send their results and files to QA-Board: they show on the commit's page as they go.
+
+### Where the agent runs {/* #agent-machine */}
+On a machine that can start your runner's jobs, with what your runs need (tools, licenses, the inputs):
+
+<Tabs groupId="runner" queryString>
+<TabItem value="local" label="Local" default>
+
+A GPU box or a lab machine: the agent runs on it, and so do the runs.
+
+```yaml title="qaboard.yaml"
+runners:
+  default: local
+  local:
+    concurrency: 2  # two runs at a time
+```
+
+</TabItem>
+<TabItem value="lsf" label="LSF">
+
+A host where `bsub` works, like your cluster's login node. The jobs run in the agent's copy of the commit: put its
+`--workdir` on a storage the cluster's nodes see. They are submitted as the agent's account, or as who started the
+batch with [`--run-as-command`](/docs/backend-admin/agents#run-as).
+
+```yaml title="qaboard.yaml"
+runners:
+  default: lsf
+  lsf:
+    queue: <your-queue>
+    concurrency: 20
+```
+
+See [Run batches on an LSF cluster](/docs/lsf-integration).
+
+</TabItem>
+<TabItem value="dask" label="Dask">
+
+A login node of your Slurm cluster (or PBS, SGE, HTCondor...), with `pip install "qaboard[dask]"`. The workers run in
+the agent's copy of the commit, with its Python environment: put both on a storage the cluster's nodes see.
+
+```yaml title="qaboard.yaml"
+runners:
+  default: dask
+  dask:
+    concurrency: 20
+    cluster:
+      type: slurm
+      queue: <your-queue>
+      cores: 4
+      memory: 16GB
+```
+
+See [Dask on HPC schedulers](/docs/dask-integration).
+
+</TabItem>
+<TabItem value="kubernetes" label="Kubernetes">
+
+A pod in your cluster, or any machine with a kubeconfig that can create Jobs in your namespace, with
+`pip install "qaboard[kubernetes]"`. The pods run in the agent's copy of the commit: put its `--workdir` on a
+volume they mount, at the same path. Or build [an image per commit](/docs/kubernetes-runner#image-per-commit).
+
+```yaml title="qaboard.yaml"
+runners:
+  default: kubernetes
+  kubernetes:
+    namespace: <your-namespace>
+    image: <your-image>
+    mounts:
+      - path: /mnt/qaboard   # the agent's --workdir is in it
+        pvc: <your-claim>
+```
+
+See [Run batches on Kubernetes](/docs/kubernetes-runner).
+
+</TabItem>
+</Tabs>
+
+One agent per site is usually enough: it only starts batches, and your scheduler runs them.
+
+### Set it up {/* #set-up-an-agent */}
+1. **Create the agent's token.** On the project's **Access** page, as one of its owners: under **Service accounts**,
+   create one with the *developer* role, then a token for it with **Agent** checked. Copy it: it's shown once. For
+   every project of a folder, see [the agent's token](/docs/backend-admin/agents#1-create-the-agents-token).
+2. **Prepare the machine.** Install `qa` (with your runner's extra, if it has one) and `git`. Batches run with this
+   `qa` and its Python environment: install your code's dependencies there. `git` must clone your repository without
+   a prompt, e.g. with a deploy key that only reads it. Use an account, or a container, made for the agent: it runs
+   your project's code with what the machine reaches.
+3. **Start it:**
+
+   ```bash
+   export QABOARD_URL=https://qaboard.example.com
+   qa agent run --repos 'github.com/acme/*' --token-file /etc/qaboard/agent-token --workdir /mnt/qaboard/agent
+   ```
+
+   `--repos` lists the repositories whose code it runs. By default it runs the commits of their default branch
+   only: to run other branches, add them with `--refs 'release/*'`. Keep it running as a service, e.g. with
+   [systemd](/docs/backend-admin/agents#4-keep-it-running).
+4. **Check it.** The project's **Access** page lists the agent under **Agents**. Start your CI batch on a commit of
+   the default branch, from **Run tests / tuning** or from a terminal:
+
+   ```bash
+   qa --label agent-check batch --commit main ci
+   ```
+
+   The agent prints the batch it takes, and the runs show on the commit's page.
+
+### What your project needs {/* #agent-project */}
+- **`project.url`** in *qaboard.yaml*: the agent clones the repository from there. Without it, start the agent
+  with `--clone-url 'git@github.com:{path}.git'`.
+- **What your runs need to run.** If your CI saves artifacts (`qa save-artifacts`), the agent adds them to its copy
+  of the commit. Or have the agent build the project, once per commit, before its first batch:
+
+  ```yaml title="qaboard.yaml"
+  agent:
+    setup: make -j8   # in the project's folder, in the agent's copy of the commit
+  ```
+- **Runs that send their files.** The agent's disk isn't the server's: its batches run with `storage: upload`. The
+  server must accept files ([without a shared storage](/docs/storage/uploads), experimental), or your project
+  connects [its bucket](/docs/storage/buckets).
+- **Inputs where the runs execute**: your scheduler's nodes read them (`inputs.database`), not the server.
+- **Batches**: those of the commit's `inputs.batches`, and those people keep in QA-Board's **Test lists** (not with
+  `--commit-batches-only`). The server doesn't have the commit's batch files: in the form, people type their names.
+- **No *.envrc***: batches get `CI=true`, `GIT_COMMIT`, `QA_USER` and `QABOARD_TUNING=true`, like those the server
+  starts, and of the agent's environment only `PATH`, `HOME`, the locale and the variables you list with
+  `--pass-env`. Start the agent in your runs' Python environment.
+
+**No machine to keep running?** Your CI can be the agent: when no agent is online, QA-Board starts a GitHub Actions
+workflow or a GitLab pipeline of your repository, whose job runs `qa agent run --once`, runs the batch and ends. See
+[Run batches in your CI](/docs/backend-admin/agents#ci).
+
+Tokens, branches, security, every option, and agents on servers that also start batches themselves (the form's
+**Run on** field): see [Run batches on your own machines with an agent](/docs/backend-admin/agents).
+
 ## How the batch starts {/* #how-the-batch-starts */}
-For each request, the server writes a script in the batch's directory and runs it with the chosen runner. The script:
+For each request, the server writes a script in the batch's directory and runs it with the chosen runner (an
+[agent](#agents) runs `qa batch` from its copy of the commit instead). The script:
 - goes to the commit's artifacts folder, and sources the *.envrc* files of that folder and of its parents: activate
   your environment there (a virtualenv, modules...), it's saved with the artifacts;
 - sets `CI=true`, `GIT_COMMIT` to the commit, `QA_USER` to the user who started it, and `QABOARD_TUNING=true`;
@@ -80,7 +228,7 @@ wait for the runs. Read the results later with [`qa runs`](/docs/apis#runs-in-sc
 `qa gate --label nms-sweep`. To only check the request, add `--dryrun`.
 
 **The batches are the commit's**, like in the web app: the files in its `inputs.batches`, then your shared and private
-batches from **Available Tests**. To try batches you didn't commit, send them with `--batches-file local.yaml`. Unlike
+batches from **Test lists**. To try batches you didn't commit, send them with `--batches-file local.yaml`. Unlike
 `qa batch --batches-file` without `--commit`, which replaces `inputs.batches`, the files you send are read after the
 commit's: they win over its batches with the same name. `qa` says where each batch is defined, and warns when a local
 file listed in `inputs.batches` differs from the commit's, since the commit's is used.
@@ -139,7 +287,7 @@ tuning:
     - '*/*{subproject.name}*'  # e.g. alice/denoise-v2 for the project in isp/denoise
 ```
 
-People choose the tests from the batches files of the commit, and can add their own in the **Available Tests** view
+People choose the tests from the batches files of the commit, and can add their own in the **Test lists** view
 (see the [user guide](/docs/user-guide/available-tests)). For the batches' syntax, see
 [Batches of inputs](/docs/batches-running-on-multiple-inputs).
 
@@ -151,14 +299,14 @@ People choose the tests from the batches files of the commit, and can add their 
 - Pasting lines of `key=value` in that editor converts them to the tuning format:
   `block.threshold=10` becomes `"block.threshold": [10]`, and space-separated matrices like `[1 2 3]` become JSON
   arrays.
-- In the **Available Tests** view, <kbd>Ctrl</kbd>+<kbd>S</kbd> (or <kbd>Cmd</kbd>+<kbd>S</kbd>) saves the batches
+- In the **Test lists** view, <kbd>Ctrl</kbd>+<kbd>S</kbd> (or <kbd>Cmd</kbd>+<kbd>S</kbd>) saves the batches
   file you are editing.
-- Once runs are done, the **Tuning Analysis** view says which parameter set is best, how much each parameter matters,
+- Once runs are done, the **Tuning analysis** view says which parameter set is best, how much each parameter matters,
   where the best set loses test by test, and the trade-off between two metrics, with every set in parallel
   coordinates. See the [user guide](/docs/user-guide/running-from-the-webapp#tuning-analysis). For an automated
   tuning, it reports what the search found and what to do next: see
   [Read the results](/docs/user-guide/automated-tuning#results).
-- Runs without metrics can be scored afterwards: Tuning Analysis gives people a script to start from, which adds a
+- Runs without metrics can be scored afterwards: Tuning analysis gives people a script to start from, which adds a
   metric to each run with `run.log_metrics()` ([Add metrics to runs](/docs/apis#log)).
 
 </details>

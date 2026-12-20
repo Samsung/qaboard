@@ -2,7 +2,8 @@
 What admins (and users, for what they own) do with what scans found, and with exports:
 - delete_paths: deletes folders or files a scan found, that QA-Board doesn't use (untracked runs and exports, what
   deleted runs and artifacts left, other folders without tracked runs inside).
-- delete_exports: deletes tracked exports.
+- delete_exports: deletes tracked exports, as their destination says (export_destinations): their folder or zip, or
+  their folder in a bucket; exports on a team's machine are only forgotten. Those still being made stop.
 - import_runs: adds to QA-Board the untracked runs a scan found in a batch's folder: from their run.json, manifest
   and metrics, like `qa` would have.
 They run in the worker's interactive lane: people wait for them.
@@ -130,17 +131,15 @@ class DeleteExports:
       export = db_session.get(Export, export_id)
       if export is None or export.deleted_at:
         continue
-      path = Path(export.path)
+      path = export.path
       asked = params['updated_at'].get(str(export_id))
       if asked and export.updated_at.isoformat() != asked:
         report.error('other', f"Someone exported into {path} since you asked to delete it: it's kept. Delete it again if you still want to.", path=path)
         report.add(exports_failed=1)
         continue
       try:
-        check_storage_path(path)
-        with quiet():
-          rmtree(path)
-          rm_empty_parents(path)
+        if left := delete_files(export):
+          report.error('other', left, path=export.path, project_id=export.project_id)
       except Exception as e:
         report.exception(e, path=path)
         report.add(exports_failed=1)
@@ -148,6 +147,16 @@ class DeleteExports:
       export.deleted_at, export.deleted_by = utcnow(), params.get('requested_by')
       db_session.commit()
       report.add(exports_deleted=1, bytes_deleted=export.bytes or 0, linked_bytes=export.linked_bytes or 0)
+
+
+def delete_files(export: Export):
+  """
+  Deletes an export's files as its destination says (export_destinations: its folder, its zip, its folder in a
+  bucket; nothing on a team's machine). Returns why files stay, if some do. An export still being made stops: its
+  job or its agent notices it was deleted, and removes what it wrote since
+  """
+  from ..export_destinations import destination_class
+  return destination_class(export.destination).delete(export)
 
 
 def read_json(path: Path):

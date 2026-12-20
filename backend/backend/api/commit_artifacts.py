@@ -34,7 +34,8 @@ from ..access import invalid_project
 from .auth import is_authorized_user, ingest_access, forbidden_project
 from ..actor import batch_token_refused
 from ..models import CiCommit
-from ..artifacts import CONFIG_NAMES, UPLOADED_ARTIFACTS, manifests, read_manifest
+from ..artifacts import CONFIG_NAMES, UPLOADED_ARTIFACTS, ARTIFACTS_SENT_BY, manifests, read_manifest
+from .. import sender_trust
 from .. import buckets, locations, quotas, uploads, tokens
 from ..uploads import FULL_COMMIT_ID
 from qaboard.api import dir_to_url
@@ -95,6 +96,16 @@ def uploaded_files(ci_commit, in_bucket: Optional[dict] = None) -> dict:
 
 # ==========================================
 # Artifacts in a bucket
+def shared_artifacts(ci_commit) -> bool:
+  """Whether the commit's artifacts are in a storage folder of ours, with manifests that list them"""
+  from ..storage import is_storage_path
+  try:
+    folder = ci_commit.artifacts_dir
+    return is_storage_path(folder) and bool(manifests(folder))
+  except Exception:
+    return False
+
+
 def artifacts_storage_url(bucket: buckets.Bucket, project_id: str, hexsha: str) -> str:
   """Where a commit's artifacts go in a bucket: the same path as their folder on the server (uploads.commit_artifacts_dir), from its root"""
   relative = PurePosixPath(project_id.strip('/'), uploads.RUNS_FOLDER, *uploads.commit_folder(hexsha).parts, uploads.ARTIFACTS_FOLDER)
@@ -237,7 +248,57 @@ def check_sender(commit_id: str, project_id: Optional[str]):
   ci_commit = find_commit(project_id, commit_id)
   if ci_commit is None:
     return None, None, (jsonify({"error": f"QA-Board doesn't know the commit {commit_id} of {project_id}: send it first (POST /api/v1/commit/), as `qa save-artifacts` does.", "reason": Reason.UNKNOWN_COMMIT}), 404)
+  if refused := claim_artifacts(ci_commit):
+    return None, None, refused
   return ci_commit, (submitted_by or {}).get('user_name'), None
+
+
+def claim_artifacts(ci_commit):
+  """
+  A commit's artifacts are what the batches started on it run, for everyone: once sent, they are their sender's.
+  - The project's owners and service accounts (its CI) always send them (backend/sender_trust.py), and what they
+    sent is only replaced by them.
+  - A developer sends them for a commit that has none, and sends again what they sent. When the CI then sends the
+    commit's, the developer's are removed: a new set.
+  Returns the response that refuses, or None after noting who sends (in the session: committed here).
+  """
+  import shutil
+  actor = g.get('actor')
+  if sender_trust.is_anonymous(actor):
+    # (check_sender always asks for a token: there is a sender. Without one there is nobody to tell apart)
+    return None
+  user = actor.user
+  trusted = sender_trust.is_trusted(ci_commit.project_id, actor)
+  sent_by = (ci_commit.data or {}).get(ARTIFACTS_SENT_BY)
+  sent_by = sent_by if isinstance(sent_by, dict) else None
+  has_artifacts = ci_commit.uploaded_artifacts_dir is not None or bool(ci_commit.storage_url)
+  mine = sent_by is not None and sent_by.get('user_id') == user.id
+  if not trusted:
+    if sent_by is None and has_artifacts:
+      who = "before QA-Board noted who sends them"
+    elif sent_by is not None and not mine:
+      who = f"by {sent_by.get('user_name')}"
+    else:
+      who = None
+    if who:
+      return jsonify({
+        "error": f"The artifacts of {ci_commit.hexsha[:8]} were sent {who}: batches started on this commit run them, so only who sent them, "
+                 f"the owners of {ci_commit.project_id} and its service accounts (its CI) replace them.",
+        "reason": Reason.ARTIFACTS_OWNED,
+      }), 403
+  elif sent_by is not None and not sent_by.get('trusted') and not mine:
+    # the project's own artifacts replace a developer's: none of theirs stay listed
+    directory = ci_commit.uploaded_artifacts_dir
+    if directory is not None:
+      logger.info("Removing the artifacts %s sent for %s %s: %s sends the project's", sent_by.get('user_name'), ci_commit.project_id, ci_commit.hexsha, user.user_name)
+      shutil.rmtree(directory, ignore_errors=True)
+  # noted once per sender (and when a sender became trusted: their set stays theirs if they later lose the role)
+  if not (mine and (sent_by.get('trusted') or not trusted)):
+    ci_commit.data = {**(ci_commit.data or {}), ARTIFACTS_SENT_BY: {"user_id": user.id, "user_name": user.user_name, "trusted": trusted}}
+    flag_modified(ci_commit, "data")
+    db_session.add(ci_commit)
+    db_session.commit()
+  return None
 
 
 @app.route("/api/v1/commit/<commit_id>/artifacts/upload-plan", methods=['POST'])
@@ -396,8 +457,14 @@ def get_commit_artifacts(commit_id):
   ci_commit = find_commit(project_id, commit_id)
   if ci_commit is None:
     return jsonify({"error": f"QA-Board doesn't know the commit {commit_id} of {project_id}.", "reason": Reason.UNKNOWN_COMMIT}), 404
+  shared = False
   if ci_commit.uploaded_artifacts_dir is None:
-    return jsonify({"error": f"The artifacts of {commit_id[:8]} weren't sent to QA-Board: they are in a storage it shares with its runs, or weren't saved (`qa save-artifacts`).", "reason": Reason.NOT_UPLOADED}), 404
+    # In a storage the server shares with whoever saved them: served too when asked (`?shared=1`: agents, which run
+    # elsewhere and don't see that storage), as their manifests list them. Not by default: `qa save-artifacts` asks
+    # what was *sent*.
+    shared = request.args.get('shared') in ('1', 'true') and shared_artifacts(ci_commit)
+    if not shared:
+      return jsonify({"error": f"The artifacts of {commit_id[:8]} weren't sent to QA-Board: they are in a storage it shares with its runs, or weren't saved (`qa save-artifacts`).", "reason": Reason.NOT_UPLOADED}), 404
   if ci_commit.artifacts_deleted:
     return jsonify({"error": f"The artifacts of {commit_id[:8]} were deleted. Run `qa save-artifacts` on this commit again.", "reason": Reason.DELETED}), 404
   in_bucket = None
@@ -421,4 +488,9 @@ def get_commit_artifacts(commit_id):
     "hash": bundle_hash(files),
     "url": dir_to_url(ci_commit.repo_artifacts_dir),
     "subproject": ci_commit.project.id_relative or "",
+    # who sent them (claim_artifacts), for clients that only take the project's own: its CI's or an owner's.
+    # In a shared storage, the filesystem says who could write them: we don't know
+    **({"shared_storage": True} if shared else {}),
+    **({"sent_by": {"user_name": sent_by.get('user_name'), "trusted": bool(sent_by.get('trusted'))}}
+       if isinstance(sent_by := (ci_commit.data or {}).get(ARTIFACTS_SENT_BY), dict) else {}),
   })

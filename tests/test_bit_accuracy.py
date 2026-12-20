@@ -279,5 +279,33 @@ class TestIgnore(unittest.TestCase):
     self.assertEqual(result['mismatch'], set())
 
 
+class TestInvalidImageMetadata(unittest.TestCase):
+  """A RAW whose .imgprops isn't valid JSON (a Windows path with a single backslash, as capture tools write)
+  still gets its manifest entry: reading the image metadata is best effort, it must not crash `qa run`."""
+
+  def test_raw_with_invalid_imgprops(self):
+    import sys
+    import types
+
+    def read_imgprops(path):  # what the site's cde.image.read does
+      with path.with_suffix('.imgprops').open() as f:
+        return json.load(f)
+    cde_image_read = types.ModuleType('cde.image.read')
+    cde_image_read.read_imgprops = read_imgprops  # type: ignore[attr-defined]
+    modules = {'cde': types.ModuleType('cde'), 'cde.image': types.ModuleType('cde.image'), 'cde.image.read': cde_image_read}
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules, modules), \
+         mock.patch('qaboard.ui.warning') as warning:
+      raw = Path(tmp) / 'image.raw'
+      raw.write_bytes(b'\x00\x01' * 8)
+      raw.with_suffix('.imgprops').write_text('{"width": 4, "last_setfile": "c:\\Projects\\set.tset"}')
+      info = file_info(raw)
+      self.assertEqual(info, {'st_size': 16, 'md5': hashlib.md5(b'\x00\x01' * 8).hexdigest()})
+      warning.assert_called_once()
+      self.assertIn('Invalid \\escape', warning.call_args[0][0])
+
+      raw.with_suffix('.imgprops').write_text('{"width": 4, "imageType": "BAYER10"}')
+      self.assertEqual(file_info(raw)['format'], 'BAYER10')
+
+
 if __name__ == '__main__':
   unittest.main()

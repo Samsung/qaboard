@@ -1,6 +1,6 @@
-// Run Tests / Tuning: which tests to run. One field holds the batches to run: typing finds them among those people
+// Run tests / tuning: which tests to run. One field holds the batches to run: typing finds them among those people
 // can run on the commit. What they hold (their tests, where they are defined) stays a line, opened on demand, and
-// QA-Board's batch files (Available Tests) are edited without leaving the form.
+// QA-Board's batch files (Test lists) are edited without leaving the form.
 import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
@@ -122,9 +122,10 @@ const Layout = styled.div`
 const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 
 // The batches people can run on the commit: {batches, files, warnings}
-export const useBatches = ({ project, commit_id, files, enabled }) => useQuery({
-  queryKey: ['tests-batches', project, commit_id ?? null, files],
-  queryFn: async ({ signal }) => (await http.post('/api/v1/tests/batches', { groups: files }, { params: { project, commit: commit_id }, signal, background: true })).data,
+// `run_on`: an agent runs it ('agent', 'agent:<name>'), where the server runs batches too: the batches are the commit's then
+export const useBatches = ({ project, commit_id, files, enabled, run_on }) => useQuery({
+  queryKey: ['tests-batches', project, commit_id ?? null, files, run_on ?? null],
+  queryFn: async ({ signal }) => (await http.post('/api/v1/tests/batches', { groups: files, ...(run_on ? { run_on } : {}) }, { params: { project, commit: commit_id }, signal, background: true })).data,
   enabled,
   placeholderData: keepPreviousData,
   staleTime: 60 * 1000,
@@ -206,7 +207,7 @@ const ChipDetails = ({ item, onEdit, onCopy, copying, onRemove, onChangeForThisR
  */
 // `changed`: the names of the batches changed for this run (sent with the request, see BatchesForThisRun.jsx), and
 // `onChangeForThisRun` opens their editor.
-export const BatchPicker = ({ project, commit, value, onChange, tests, available_tests_files, repo_file_url, is_logged, editor_props, missing = false, changed = [], onChangeForThisRun }) => {
+export const BatchPicker = ({ project, commit, value, onChange, tests, available_tests_files, repo_file_url, is_logged, editor_props, missing = false, changed = [], onChangeForThisRun, run_on }) => {
   const queryClient = useQueryClient();
   const id = useId();
   const input = useRef(null);
@@ -222,7 +223,7 @@ export const BatchPicker = ({ project, commit, value, onChange, tests, available
   const shared = available_tests_files?.gr;
   const user = available_tests_files?.usr;
   const files = useMemo(() => Object.values(available_tests_files ?? {}).filter(Boolean), [available_tests_files]);
-  const { data, isFetching, error: list_error } = useBatches({ project, commit_id: commit?.id, files, enabled: is_logged });
+  const { data, isFetching, error: list_error } = useBatches({ project, commit_id: commit?.id, files, enabled: is_logged, run_on });
   const batches = useMemo(() => Array.isArray(data?.batches) ? data.batches : [], [data]);
   const selected = useMemo(() => parse_selection(value), [value]);
   const { group_info, loading, error } = tests;
@@ -288,7 +289,9 @@ export const BatchPicker = ({ project, commit, value, onChange, tests, available
       return { name, state: 'pattern', changed: is_changed, names, meta: data ? plural(names.length, 'batch', 'batches') : 'pattern' };
     }
     // until the list is there, we don't say the chosen batch is unknown
-    return { name, changed: is_changed, state: is_changed ? 'changed' : data ? 'unknown' : 'known', meta: is_changed || !data ? '' : 'not in the batch files' };
+    // nor with agents (`data.agents`): they read the commit's batch files, which the server doesn't have
+    const listed = !!data && !data.agents;
+    return { name, changed: is_changed, state: is_changed ? 'changed' : listed ? 'unknown' : 'known', meta: is_changed || !listed ? '' : 'not in the batch files' };
   });
   // a typo: the name people likely meant
   const guesses = chips.filter(item => item.state === 'unknown')
@@ -521,17 +524,20 @@ export const BatchPicker = ({ project, commit, value, onChange, tests, available
             <span className={Classes.TEXT_MUTED}>Did you mean</span>{' '}
             <Button variant="minimal" size="small" intent={Intent.PRIMARY} onClick={() => onChange(format_selection(selected.map(n => n === name ? guess : n)))}><span className="qa-batches-name">{guess}</span>?</Button>
           </span>)}
-          <span className="qa-batches-summary-actions">
+          {/* with agents (`data.agents`), batches are the commit's own: nothing to edit or send from here */}
+          {!data?.agents && <span className="qa-batches-summary-actions">
             {onChangeForThisRun && selected.length > 0 && <Tooltip content="Change the inputs or configurations of the chosen batches for this run only: the batch files stay as they are" hoverOpenDelay={300}>
               <Button variant="minimal" size="small" icon="annotation" text="Change for this run" disabled={!is_logged} onClick={onChangeForThisRun} data-testid="batch-change-for-this-run" style={{ whiteSpace: "nowrap" }}/>
             </Tooltip>}
             <Button variant="minimal" size="small" icon="edit" text="Edit batch files" disabled={!is_logged} onClick={() => edit()} data-testid="batch-edit" style={{ whiteSpace: "nowrap" }}/>
-          </span>
+          </span>}
         </div>
 
         {selected.length > 0 && error && <Tag icon="warning-sign" intent={Intent.DANGER} multiline style={{ marginTop: 6 }}>{error}</Tag>}
         {selected.length > 0 && !error && listed.length === 0 && !loading && <div style={{ marginTop: 6 }}>
-          {group_info.unlisted && <p className={Classes.TEXT_MUTED} style={{ marginTop: 0 }}>QA-Board can't list these tests here: they are found by the project's code when the batch runs.</p>}
+          {group_info.unlisted && <p className={Classes.TEXT_MUTED} style={{ marginTop: 0 }}>{data?.agents
+            ? "An agent of the project runs the batch from its own copy of the repository: type the names of batches defined in the commit's batch files. The tests are found when it runs."
+            : "QA-Board can't list these tests here: they are found by the project's code when the batch runs."}</p>}
           {/* why, where people look for the tests */}
           <BatchWarnings warnings={group_info.warnings} title={group_info.unlisted ? 'Check the batch files' : 'Why the batch has no tests'}/>
           {!group_info.unlisted && <BatchDefinitions definitions={group_info.definitions} context={files_context} style={{ marginTop: 8 }}/>}

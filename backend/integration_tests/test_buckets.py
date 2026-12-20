@@ -366,6 +366,7 @@ def test_files_in_the_bucket_are_read_like_the_servers(team, s3, client):
   assert 'Cache-Control' not in response.headers and response.headers['Content-Type'] == 'application/octet-stream'
   # (signed for HEAD: a URL signed for GET would be refused)
   assert response.headers['X-QABoard-Object-URL'].startswith(f"https://{BUCKET}.s3.") and 'big.bin?' in response.headers['X-QABoard-Object-URL']
+  assert response.headers['X-QABoard-Object-Host'] == f"{BUCKET}.s3.{REGION}.amazonaws.com"
   # outside a run that uses a bucket: nothing to find
   assert team['carol'].get('/api/v1/files/object', query_string={"path": f"{folder.parent}/elsewhere.bin"}).status_code == 404
   assert team['carol'].get('/api/v1/files/object', query_string={"path": str(folder)}).status_code == 404
@@ -388,6 +389,117 @@ def test_files_in_the_bucket_are_read_like_the_servers(team, s3, client):
     with pytest.raises(buckets.BucketError) as error:
       bucket_files.local_copy(f"{folder}/missing.bin")
     assert error.value.status == 404
+
+
+def test_large_downloads_go_straight_from_the_bucket_when_its_owners_say_so(team, s3, monkeypatch):
+  from urllib.parse import parse_qs, urlsplit
+  from backend import bucket_files, buckets
+  files = (('plots/big.bin', BIG), ('clip.mp4', BIG), ('report.html', BIG), ('drawing.svg', BIG))
+  run_id, folder, prefix = uploaded_run(team, s3, files=files)
+  # files from 1 KiB, for the test (the setting is in MB)
+  setting = bucket_files.redirect_min_bytes
+  monkeypatch.setattr(bucket_files, 'redirect_min_bytes', lambda: 1024)
+  tab = {"HTTP_SEC_FETCH_MODE": "navigate", "HTTP_SEC_FETCH_DEST": "document"}
+
+  def read(name, query='', method='GET', **headers):
+    environ = {"QABOARD_ORIGINAL_URI": f"/s{folder}/{name}{query}", "QABOARD_ORIGINAL_METHOD": method, **headers}
+    return team['carol'].get('/api/v1/files/object', environ_overrides=environ)
+
+  def proxied(response):
+    return response.status_code == 200 and response.headers['X-Accel-Redirect'] == '/__qaboard/object' and 'Location' not in response.headers
+
+  # off by default: owners know whether their users' browsers reach the storage
+  assert storage(team['alice'])["buckets"][0]["redirect_downloads"] is False
+  assert proxied(read('plots/big.bin', '?download', **tab))
+  bucket = storage(team['alice'])["buckets"][0]
+  assert team['alice'].post('/api/v1/project/storage', json={"scope": PROJECT, "id": bucket["id"], "redirect_downloads": "yes"}).status_code == 400
+  assert team['alice'].post('/api/v1/project/storage', json={"scope": PROJECT, "id": bucket["id"], "redirect_downloads": True}).status_code == 200
+  buckets.invalidate()
+  assert storage(team['alice'])["buckets"][0]["redirect_downloads"] is True
+  assert storage(team['alice'])["server"]["redirect_min_bytes"] == 1024
+  # (other changes keep it)
+  assert team['alice'].post('/api/v1/project/storage', json={"scope": PROJECT, "id": bucket["id"], "max_file_size": 8192}).status_code == 200
+  buckets.invalidate()
+  assert storage(team['alice'])["buckets"][0]["redirect_downloads"] is True
+
+  # a link opened in a tab, or downloaded: the browser goes to the bucket, with a URL signed for that file
+  response = read('plots/big.bin', **tab)
+  assert response.status_code == 302 and 'X-Accel-Redirect' not in response.headers and 'X-QABoard-Redirect' not in response.headers
+  assert response.headers['Cache-Control'] == 'no-store' and response.headers['Referrer-Policy'] == 'no-referrer'
+  location = response.headers['Location']
+  assert location.startswith(f"https://{BUCKET}.s3.") and 'plots/big.bin?' in location
+  signed = parse_qs(urlsplit(location).query)
+  assert signed['response-content-disposition'] == ['attachment; filename="big.bin"; filename*=UTF-8\'\'big.bin']
+  assert signed['response-content-type'] == ['application/octet-stream'] and int(signed['X-Amz-Expires'][0]) <= 900
+  got = requests.get(location)
+  assert got.content == BIG and got.headers['Content-Disposition'].startswith('attachment;')
+  # some browsers' downloads say "empty"
+  assert read('plots/big.bin', HTTP_SEC_FETCH_MODE='navigate', HTTP_SEC_FETCH_DEST='empty').status_code == 302
+  # media opened in a tab are shown there; with ?download, saved
+  assert parse_qs(urlsplit(read('clip.mp4', **tab).headers['Location']).query)['response-content-disposition'][0].startswith('inline;')
+  assert parse_qs(urlsplit(read('clip.mp4', '?download', **tab).headers['Location']).query)['response-content-disposition'][0].startswith('attachment;')
+
+  # what pages fetch (the viewers: fetch(), canvases with crossOrigin) stays on our origin: the bucket has no CORS
+  assert proxied(read('plots/big.bin', HTTP_SEC_FETCH_MODE='cors', HTTP_SEC_FETCH_DEST='empty'))
+  assert proxied(read('plots/big.bin', '?download', HTTP_SEC_FETCH_MODE='no-cors', HTTP_SEC_FETCH_DEST='video'))
+  assert proxied(read('plots/big.bin', HTTP_SEC_FETCH_MODE='same-origin', HTTP_SEC_FETCH_DEST='empty'))
+  # frames: the HTML viewer's sandbox and our CSP are for them
+  assert proxied(read('plots/big.bin', HTTP_SEC_FETCH_MODE='navigate', HTTP_SEC_FETCH_DEST='iframe'))
+  # HEAD, and Range requests other than navigations, are proxied
+  assert proxied(read('plots/big.bin', method='HEAD', **tab))
+  # what can run scripts is never sent elsewhere, even as a download
+  assert proxied(read('report.html', '?download', **tab)) and proxied(read('drawing.svg', '?download'))
+  # smaller files: little to save (the bucket says the size)
+  monkeypatch.setattr(bucket_files, 'redirect_min_bytes', lambda: len(BIG) + 1)
+  assert proxied(read('plots/big.bin', '?download', **tab))
+  monkeypatch.setattr(bucket_files, 'redirect_min_bytes', lambda: 1024)
+  # clients that don't say what the request is for (curl, scripts, qa: its token is in a header a redirect keeps)
+  assert proxied(read('plots/big.bin'))
+  assert read('plots/big.bin', '?download').status_code == 302
+  # access is checked first, as always
+  assert team['dave'].get('/api/v1/files/object', environ_overrides={"QABOARD_ORIGINAL_URI": f"/s{folder}/plots/big.bin?download", **tab}).status_code == 403
+  # relays that ask with ?path= (the dev server's): told when to send the browser there
+  response = team['carol'].get('/api/v1/files/object', query_string={"path": f"{folder}/plots/big.bin", "download": ""})
+  assert response.status_code == 302 and response.headers['X-QABoard-Redirect'] == 'browser' and 'attachment' in parse_qs(urlsplit(response.headers['Location']).query)['response-content-disposition'][0]
+  response = team['carol'].get('/api/v1/files/object', query_string={"path": f"{folder}/plots/big.bin"}, headers={"Sec-Fetch-Mode": "cors"})
+  assert response.status_code == 302 and 'X-QABoard-Redirect' not in response.headers and 'response-content-disposition' not in response.headers['Location']
+
+  # admins turn it off for every bucket
+  monkeypatch.setattr(bucket_files, 'redirect_min_bytes', setting)
+  monkeypatch.setenv('QABOARD_BUCKET_REDIRECT_MIN_MB', '0')
+  assert bucket_files.redirect_min_bytes() == 0
+  assert proxied(read('plots/big.bin', '?download', **tab))
+  monkeypatch.setenv('QABOARD_BUCKET_REDIRECT_MIN_MB', '100')
+  assert bucket_files.redirect_min_bytes() == 100 * 1024 * 1024 and proxied(read('plots/big.bin', '?download', **tab))
+
+
+def test_users_html_opened_in_a_tab_gets_the_file_page(team, s3):
+  """QABOARD_FRAME_HTML (services/nginx/conf.d/qaboard-files.conf): nginx knows the extensions of its mime.types, we
+  decide for the active types only Python knows. Never for what pages fetch, frames, ?download, nor clients that don't
+  say what the request is for"""
+  run_id, folder, prefix = uploaded_run(team, s3, files=(('report.html', BIG), ('style.xsl', BIG), ('plots/big.bin', BIG)))
+  tab = {"HTTP_SEC_FETCH_MODE": "navigate", "HTTP_SEC_FETCH_DEST": "document"}
+
+  def read(name, query='', frame='on', **headers):
+    environ = {"QABOARD_ORIGINAL_URI": f"/s{folder}/{name}{query}", "QABOARD_ORIGINAL_METHOD": "GET", "QABOARD_FRAME_HTML": frame, **headers}
+    return team['carol'].get('/api/v1/files/object', environ_overrides=environ)
+
+  def target(response):
+    return response.status_code, response.headers.get('X-Accel-Redirect')
+
+  for name in ('report.html', 'style.xsl'):
+    response = read(name, **tab)
+    assert target(response) == (200, '/__qaboard/files.html'), name
+    assert response.headers['Content-Type'].startswith('text/html') and 'X-QABoard-Object-URL' not in response.headers
+  assert target(read('style.xsl', frame='off', **tab)) == (200, '/__qaboard/object')
+  assert target(read('style.xsl', '?download', **tab)) == (200, '/__qaboard/object')
+  assert target(read('style.xsl', HTTP_SEC_FETCH_MODE='navigate', HTTP_SEC_FETCH_DEST='iframe')) == (200, '/__qaboard/object')
+  assert target(read('style.xsl', HTTP_SEC_FETCH_MODE='cors', HTTP_SEC_FETCH_DEST='empty')) == (200, '/__qaboard/object')
+  assert target(read('style.xsl')) == (200, '/__qaboard/object')
+  # other files are files
+  assert target(read('plots/big.bin', **tab)) == (200, '/__qaboard/object')
+  # who can't read the file gets refused, not the page
+  assert team['dave'].get('/api/v1/files/object', environ_overrides={"QABOARD_ORIGINAL_URI": f"/s{folder}/style.xsl", "QABOARD_FRAME_HTML": "on", **tab}).status_code == 403
 
 
 def test_the_server_copies_files_of_buckets_up_to_a_size_once_at_a_time(team, s3, client, monkeypatch):
@@ -507,11 +619,46 @@ def test_the_image_server_reads_bucket_images_with_requests_it_signs(team, s3, c
   assert team['carol'].get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 204
 
 
+def test_buckets_of_endpoints_anyone_may_use_never_send_nginx_or_the_image_server_to_resolve_them(team, s3, client, monkeypatch):
+  """
+  Endpoints QABOARD_BUCKET_ENDPOINTS allows with `*` (buckets.address_checks; here moto's AWS, as if): nginx gets the
+  address we checked, the image server the file itself, read with our checked connections (tests/test_buckets.py)
+  """
+  from backend import buckets, image_server, outbound
+  run_id, folder, prefix = uploaded_run(team, s3)
+  path = f"{folder}/plots/big.bin"
+  monkeypatch.setattr(buckets, 'address_checks', lambda options: outbound.Policy(frozenset(), private_networks=False))
+  answers = {}
+  monkeypatch.setattr(outbound, 'resolve', lambda host, port=None: [(2, 1, 6, '', (a, port)) for a in answers[host]])
+  host = f"{BUCKET}.s3.{REGION}.amazonaws.com"
+  answers[host] = ['93.184.215.14']
+  nginx = {"QABOARD_ORIGINAL_URI": f"/s{path}", "QABOARD_ORIGINAL_METHOD": "GET"}
+  response = team['carol'].get('/api/v1/files/object', environ_overrides=nginx)
+  assert response.status_code == 200 and response.headers['X-QABoard-Object-URL'].startswith('https://93.184.215.14/')
+  assert response.headers['X-QABoard-Object-Host'] == host
+  answers[host] = ['169.254.169.254']
+  response = team['carol'].get('/api/v1/files/object', environ_overrides=nginx)
+  assert response.status_code == 502 and 'X-QABoard-Object-URL' not in response.headers and "isn't on the internet" in response.get_json()['error']
+
+  # the image server: HEAD, then ranged GETs, answered here like the bucket would
+  monkeypatch.setenv('QABOARD_IMAGE_SERVER_SECRET', 'image-server-secret-for-tests')
+  url = '/api/v1/files/image-server'
+  head = client.head(url, query_string=image_server.sign(path))
+  assert head.status_code == 200 and head.headers['Content-Length'] == str(len(BIG)) and head.headers['Accept-Ranges'] == 'bytes' and 'Location' not in head.headers
+  ranged = client.get(url, query_string=image_server.sign(path), headers={"Range": "bytes=10-19"})
+  assert ranged.status_code == 206 and ranged.data == BIG[10:20] and ranged.headers['Content-Range'] == f"bytes 10-19/{len(BIG)}"
+  whole = client.get(url, query_string=image_server.sign(path))
+  assert whole.status_code == 200 and whole.data == BIG
+  missing = client.get(url, query_string=image_server.sign(f"{folder}/missing.bin"))
+  assert missing.status_code in (403, 404) and 'Location' not in missing.headers
+  assert client.get(url, query_string=image_server.sign(path), headers={"Range": f"bytes={len(BIG) + 10}-"}).status_code == 416
+
+
 def test_servers_without_buckets_answer_missing_files_at_once(team, s3, monkeypatch):
   from backend.api import files
   checked = []
   asked = {"QABOARD_ORIGINAL_URI": f"/s/{PROJECT}/output/log.txt"}
-  monkeypatch.setattr(files, 'check_read_access', lambda path: checked.append(path))
+  monkeypatch.setattr(files, 'check_read_access', lambda path, missing=None: checked.append(path))
   response = team['dave'].get('/api/v1/files/object', environ_overrides=asked)
   assert response.status_code == 404 and response.get_json()["reason"] == 'not-found' and checked == []
   # with a bucket, who asks is checked first
@@ -812,3 +959,25 @@ def test_the_connection_test_says_what_parts_need(team, s3, monkeypatch):
   assert failed["hint"] == f"Allow s3:ListBucketMultipartUploads on arn:aws:s3:::{BUCKET} for these credentials: copy the policy below."
   # the upload the test started was dropped all the same
   assert unfinished(s3) == []
+
+
+def test_a_reader_that_finds_the_copy_once_locked_leaves_no_lock(team, s3, client, monkeypatch):
+  """A reader that looked for the copy just before another's download ended, then took the lock: it finds the copy,
+  and removes the lock file it opened again (it was left in the cache)"""
+  from backend import bucket_files
+  run_id, folder, prefix = uploaded_run(team, s3)
+  with client.application.test_request_context():
+    copy = bucket_files.local_copy(f"{folder}/plots/big.bin")
+  assert copy.is_file()
+  touch = bucket_files._touch
+  calls = []
+
+  def not_yet_then_there(target):
+    calls.append(target)
+    return len(calls) > 1 and touch(target)
+
+  monkeypatch.setattr(bucket_files, '_touch', not_yet_then_there)
+  with client.application.test_request_context():
+    assert bucket_files.local_copy(f"{folder}/plots/big.bin") == copy
+  assert len(calls) == 2
+  assert [p.name for p in copy.parent.iterdir()] == [copy.name]

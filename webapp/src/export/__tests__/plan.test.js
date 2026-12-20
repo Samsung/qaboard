@@ -247,7 +247,7 @@ describe('files in the project\'s bucket', () => {
       text: "3 files (1.5 GB) come from the project's bucket and will be downloaded: they will be copies, not links, and take space.", error: null });
     expect(bucket_downloads({ nb_downloads: 1, download_bytes: 2048 }, 'copy').text).toBe("1 file (2 KB) comes from the project's bucket and will be downloaded.");
     // over the server's limit: what it said
-    expect(bucket_downloads({ nb_downloads: 1, download_bytes: 10, download_error: 'too much' }, 'copy').error).toBe('too much');
+    expect(bucket_downloads({ nb_downloads: 1, download_bytes: 10, limit: { bytes: 10, max: 5, error: 'too much' } }, 'copy').error).toBe('too much');
   });
 
   it('sizes like the server', () => {

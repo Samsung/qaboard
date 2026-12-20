@@ -3,7 +3,7 @@
 Status: working plan, November 2026. Nothing here is on the public roadmap (`website/docs/roadmap.mdx`) yet: move
 items there when they're ready to be announced. Neighbors: `docs/quality-ledger-plan.md` (noise, the gate, the
 decision record), `docs/rfcs/python-sdk-runs.md` (runs from code, steps), `docs/design/logged-media.md`,
-`docs/dag-pipelines-proposal.md`.
+`docs/rfcs/dag-pipelines.md`.
 
 Two needs met in the same discussion, and they share most of their parts:
 
@@ -51,7 +51,7 @@ reviewers*. An LLM judge is one more reviewer. We build these once.
 - Declared per batch (`trials: 5` in a batch's definition, `qa batch --trials 5`), each run gets `trial: 0..n-1` in
   its identity next to input, configuration, parameters and platform. Runs that write several samples or epochs in
   one file (an Inspect log) keep them inside the file: the viewer picks.
-- The Summary and Metrics Diff pair runs by input and configuration, then reduce over trials: mean, and for 0/1
+- The Summary and Metrics diff pair runs by input and configuration, then reduce over trials: mean, and for 0/1
   metrics "any" (pass@k) and "all". Names follow Inspect's reducers (`mean`, `max`, `at_least_k`, `pass_at_k`).
 - Differences against the reference come with an interval: paired over inputs, clustered by input when there are
   trials. The gate's `max_regression` passes what's inside the interval and says so ("within noise", ledger step 3).
@@ -84,7 +84,7 @@ configurations), a protocol, and reviewers.
 
 ### Re-scoring
 A scoring step over outputs that exist: new metrics for a batch without running it again, with the scorer's version
-recorded. It is the first concrete use of `docs/dag-pipelines-proposal.md` (`needs:`). Until then, projects re-score
+recorded. It is the first concrete use of `docs/rfcs/dag-pipelines.md` (`needs:`). Until then, projects re-score
 in a second batch that reads the first one's outputs.
 
 ## Roadmap
@@ -108,7 +108,7 @@ Each step is useful without the next, and small steps are one pull request.
   on the timeline with the reward curve.
 
 ### 2. Trials
-In the order of "Trials" above: the identity and `--trials`; reducing in the Summary and Metrics Diff; intervals and
+In the order of "Trials" above: the identity and `--trials`; reducing in the Summary and Metrics diff; intervals and
 the gate; flaky inputs. Design the storage with what SDK runs carry at steps (`python-sdk-runs.md`).
 
 ### 3. Reviews

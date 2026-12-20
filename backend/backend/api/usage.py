@@ -2,7 +2,8 @@
 Usage analytics (backend/usage.py, docs/design/usage-analytics.md):
 - POST /api/v1/events: where the web app and the `qa` CLI send what people do. Answers 204 whether the events were
   stored or dropped (analytics.enabled off, unverified events when ingest.auth is "token"): a bad event is never an error.
-- GET /api/v1/admin/usage/*: the numbers of Admin > Usage, with ?format=csv on the tables.
+- GET /api/v1/admin/usage/*: the numbers of Admin > Usage, with ?format=csv on the tables; who did what
+  (/activities, /people?activity=).
 - GET /api/v1/user/usage: users' own numbers.
 """
 import io
@@ -19,6 +20,9 @@ from ..audit import client_ip
 from ..hybrid_cache import hybrid_cache
 from ..settings import setting
 from .auth import admin_required, login_required
+from ..public_ids import resolves
+from .. import integer_ids
+from ..models import User
 
 
 # Over this many events per minute, an actor is told to slow down (429): a loop in a client, not people
@@ -144,8 +148,18 @@ def csv_lines(rows, columns):
     yield out.getvalue()
 
 
+def without_integer_ids(rows, chunk=1000):
+  """api.hide_integer_ids: the rows with public ids instead of integer ids, a chunk at a time (backend/integer_ids.py)"""
+  from itertools import islice
+  rows = iter(rows)
+  while batch := [dict(row) for row in islice(rows, chunk)]:
+    yield from integer_ids.scrub(batch)
+
+
 def csv_response(rows, columns, filename: str):
   """A CSV to download, streamed from dicts"""
+  if integer_ids.hidden():
+    rows = without_integer_ids(rows)
   return Response(stream_with_context(csv_lines(rows, columns)), mimetype='text/csv',
                   headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
@@ -165,12 +179,22 @@ USAGE_CACHE_SECONDS = 300
 
 
 @hybrid_cache(ttl=USAGE_CACHE_SECONDS, maxsize=64)
-def cached_usage(name: str, since: str, until: str, project: str, bucket: str = None):
+def cached_usage(name: str, since: str, until: str, project: str, bucket: str = None, activity: str = None,
+                 part: str = None, previous: bool = False):
   """The JSON of an Admin > Usage table. The arguments are the query string's: they were checked by filters_from_args"""
   period = usage_lib.Period(usage_lib.parse_date(since), usage_lib.parse_date(until, end_of_day=True))
   filters = usage_lib.Filters(period, project)
+  started = time.monotonic()
+  try:
+    return computed_usage(name, filters, bucket, activity, part, previous)
+  finally:
+    usage_lib.log_slow(name, started, filters)
+
+
+def computed_usage(name: str, filters, bucket: str = None, activity: str = None, part: str = None, previous: bool = False):
+  period = filters.period
   if name == 'summary':
-    return usage_lib.summary(filters)
+    return usage_lib.summary(filters, part, previous)
   if name == 'timeseries':
     return {**period.describe(), "bucket": bucket, "buckets": usage_lib.timeseries(filters, bucket)}
   if name == 'users':
@@ -179,21 +203,33 @@ def cached_usage(name: str, since: str, until: str, project: str, bucket: str = 
     return {**period.describe(), "groups": usage_lib.groups(filters)}
   if name == 'projects':
     return {**period.describe(), "projects": usage_lib.projects(filters)}
+  if name == 'activities':
+    return {**period.describe(), "activities": usage_lib.activities(filters)}
+  if name == 'people':
+    return {**period.describe(), "people": usage_lib.activity_people(filters, usage_lib.activity_of(activity))}
   raise ValueError(name)
 
 
-def usage_of(name: str, bucket: str = None):
-  return cached_usage(name, request.args.get('since') or '', request.args.get('until') or '', request.args.get('project') or '', bucket)
+def usage_of(name: str, bucket: str = None, activity: str = None, part: str = None, previous: bool = False):
+  return cached_usage(name, request.args.get('since') or '', request.args.get('until') or '', request.args.get('project') or '', bucket, activity, part, previous)
 
 
 @app.route('/api/v1/admin/usage/summary', methods=['GET'])
 @app.route('/api/v1/admin/usage/summary/', methods=['GET'])
 @admin_required
 def admin_usage_summary():
+  """
+  The period's counts and the period before's. With ?part=events or ?part=runs, only those counts, of the period or,
+  with &previous=1, of the period before: the web app asks for the four at once and shows each when it comes.
+  """
   filters, error = filters_from_args()
   if error:
     return error
-  return jsonify(usage_of('summary'))
+  part = request.args.get('part') or None
+  if part is not None and part not in usage_lib.SUMMARY_PARTS:
+    return jsonify({"error": f"`part` must be one of {', '.join(usage_lib.SUMMARY_PARTS)}"}), 400
+  previous = request.args.get('previous') in ('1', 'true')
+  return jsonify(usage_of('summary', part=part, previous=previous))
 
 
 @app.route('/api/v1/admin/usage/timeseries', methods=['GET'])
@@ -209,7 +245,7 @@ def admin_usage_timeseries():
   return jsonify(usage_of('timeseries', bucket))
 
 
-USER_COLUMNS = ('user_id', 'user_name', 'full_name', 'verified', 'active_days', 'web_events', 'cli_commands', 'commits_viewed', 'batches_started', 'events', 'last_seen_at', 'projects')
+USER_COLUMNS = ('user_id', 'user_name', 'full_name', 'email', 'verified', 'active_days', 'web_events', 'cli_commands', 'commits_viewed', 'batches_started', 'events', 'last_seen_at', 'projects')
 
 
 @app.route('/api/v1/admin/usage/users', methods=['GET'])
@@ -241,7 +277,7 @@ def admin_usage_groups():
   return jsonify({**filters.period.describe(), "groups": groups})
 
 
-PROJECT_COLUMNS = ('project_id', 'product', 'status', 'people', 'commits_viewed', 'outputs_opened', 'batches_started', 'cli_commands', 'ci_runs', 'events')
+PROJECT_COLUMNS = ('project_id', 'product', 'status', 'people', 'commits_viewed', 'outputs_opened', 'batches_started', 'cli_commands', 'people_runs', 'ci_runs', 'events')
 
 
 @app.route('/api/v1/admin/usage/projects', methods=['GET'])
@@ -255,6 +291,38 @@ def admin_usage_projects():
   if wants_csv():
     return csv_response(projects, PROJECT_COLUMNS, f"qaboard-usage-projects-{period_label(filters)}.csv")
   return jsonify({**filters.period.describe(), "projects": projects})
+
+
+@app.route('/api/v1/admin/usage/activities', methods=['GET'])
+@app.route('/api/v1/admin/usage/activities/', methods=['GET'])
+@admin_required
+def admin_usage_activities():
+  """What people did in the period (tuning, comparisons, qa batch... and the other events), with how many did it"""
+  filters, error = filters_from_args()
+  if error:
+    return error
+  return jsonify(usage_of('activities'))
+
+
+PEOPLE_COLUMNS = ('user_id', 'user_name', 'full_name', 'email', 'verified', 'times', 'first_at', 'last_at', 'projects')
+
+
+@app.route('/api/v1/admin/usage/people', methods=['GET'])
+@app.route('/api/v1/admin/usage/people/', methods=['GET'])
+@admin_required
+def admin_usage_people():
+  """Who did an activity in the period (?activity=automated_tuning, or event:<name>), the latest first: to ask them about it"""
+  filters, error = filters_from_args()
+  if error:
+    return error
+  activity = usage_lib.activity_of(request.args.get('activity'))
+  if activity is None:
+    known = ', '.join(a.id for a in usage_lib.ACTIVITIES)
+    return jsonify({"error": f"`activity` must be one of {known}, or event:<name>"}), 400
+  if wants_csv():
+    return csv_response(usage_lib.activity_people(filters, activity, limit=None), PEOPLE_COLUMNS,
+                        f"qaboard-usage-{activity.id.replace(':', '-')}-{period_label(filters)}.csv")
+  return jsonify({**usage_of('people', activity=activity.id), "activity": activity.describe()})
 
 
 @app.route('/api/v1/admin/usage/events', methods=['GET'])
@@ -279,9 +347,10 @@ def admin_usage_events():
   return csv_response((usage_lib.event_as_text(row) for row in rows), usage_lib.EVENT_COLUMNS, f"qaboard-usage-events-{period_label(filters)}.csv")
 
 
-@app.route('/api/v1/admin/usage/users/<int:user_id>', methods=['GET'])
-@app.route('/api/v1/admin/usage/users/<int:user_id>/', methods=['GET'])
+@app.route('/api/v1/admin/usage/users/<ref:user_id>', methods=['GET'])
+@app.route('/api/v1/admin/usage/users/<ref:user_id>/', methods=['GET'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_usage_user(user_id):
   period, error = period_from_args()
   if error:

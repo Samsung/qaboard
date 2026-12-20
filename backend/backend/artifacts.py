@@ -20,6 +20,9 @@ from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 CONFIG_NAMES = ('qaboard.yaml', 'qatools.yaml')
 # In CiCommit.data: the location of the artifacts `qa save-artifacts` sent over HTTP (api/commit_artifacts.py)
 UPLOADED_ARTIFACTS = 'uploaded_artifacts'
+# In CiCommit.data: who sent the commit's artifacts over HTTP, {user_id, user_name, trusted} (api/commit_artifacts.py
+# claim_artifacts): what batches run on the commit isn't replaced by anyone who sends results
+ARTIFACTS_SENT_BY = 'artifacts_sent_by'
 
 # Checking that every file in the manifests exists is slow on network filesystems, we sample at most
 MAX_CHECKED_FILES = 500

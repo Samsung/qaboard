@@ -72,6 +72,9 @@ class Project(Base):
   # archived projects are hidden from lists and refuse new results, until owners unarchive them
   archived_at = Column(DateTime(), nullable=True)
   archived_by_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+  # the highest number its milestones got (backend/milestone_numbers.py): only grows, so that numbers are never given
+  # twice. Null until the project's first milestone, or for projects created by an older server.
+  last_milestone_number = Column(Integer, nullable=True)
 
   ci_commits = relationship("CiCommit", order_by=CiCommit.authored_datetime, back_populates="project")
 

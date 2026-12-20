@@ -1,6 +1,7 @@
 # Batches on the project's own machines: `qa agent`
 
-Status: accepted (2026-12), not built. A first draft was reviewed against the code and narrowed ("What the first
+Status: accepted (2026-12). Steps 1, Stop (of 2), `qa optimize` (of 3) and 4 on GitHub are built (`backend/backend/agents.py`, `qaboard/agent.py`; what it leaves out:
+`docs/warts.md`, Runners); the next steps are not. A first draft was reviewed against the code and narrowed ("What the first
 draft got wrong"); the review's decisions are in: agents serve a prefix of projects, protected branches by default.
 Related: `kubernetes-runner.md` (batches the server starts, its trust model), `ingest-upload-sdk.md` (runs that send
 their files), `bring-your-own-bucket.md`.
@@ -58,7 +59,9 @@ commit, in the agent's own clone:
   LSF options end up in a shell command (`runners/lsf.py`), so whoever writes a batch file runs commands on the
   agent. Later: accept them with the allowlist that redo already has (`redo.SAFE_JOB_OPTIONS`), without runner
   keys or absolute databases.
-- **No artifacts from the server, at first.** `qa save-artifacts` lets any token that sends results replace a
+- **Artifacts** (since: the agent adds the commit's saved artifacts to its checkout, around tracked files, now that
+  artifacts belong to their sender, `--artifacts trusted` for the project's own only). At first: no artifacts from
+  the server. `qa save-artifacts` lets any token that sends results replace a
   commit's files (`api/commit_artifacts.py`): they don't prove what the commit's code is. The agent builds from its
   checkout: `agent.setup` in qaboard.yaml (a command, e.g. `make`), from the commit like the rest.
 - **Which repositories**: the agent's own list, where it runs: `qa agent run --repos 'github.com/acme/*'`. A project
@@ -83,7 +86,8 @@ what batches need.
   Admin → Service accounts) with a token **restricted to the agent endpoints** (a new scope, `agent`, refused
   everywhere else like the tokens for images are in `actor.resolve_actor`) and to that prefix (tokens' project
   patterns: `tokens.matches_project`). Created by the prefix's owners (the owner role on the namespace or folder),
-  or admins. An organization of several namespaces, when QA-Board has them, is a longer list of prefixes.
+  or admins. Its account must be a developer where it runs batches (`agents.AGENT_PERMISSION`, `runs.ingest`): they
+  send results as the people who start them (migration 9d1e4c7a2b35 made the agents set up as viewers developers). An organization of several namespaces, when QA-Board has them, is a longer list of prefixes.
 - Anyone can create a project under a prefix they may write to: what protects the agent is its own lists of
   repositories and refs, not which projects exist.
 - `qa agent run`: asks `POST /api/v1/agents/requests` every few seconds (a short, indexed query: no long poll, the
@@ -92,8 +96,14 @@ what batches need.
   that only reaches what batches need. The project's code runs as the agent's account: it can read the agent's
   token. That token only serves requests of its projects, so what leaks is "run allowed commits there", which
   developers have anyway. The agent gives the driver an explicit environment (the batch's token, not its own).
-- Only on servers that start no batches themselves (`QABOARD_TUNING_RUNNER` unset), at first: one answer to "where
-  does this batch run", no per-project switch.
+- On servers that start no batches themselves (`QABOARD_TUNING_RUNNER` unset), a project's agents run all its
+  batches. On servers that do, agents run the batches that ask (`run_on: agent`, or `agent:<name>` for one agent:
+  another site's cluster), chosen per batch in the form and with `qa batch --commit --run-on`; the default stays
+  the server's runner (`agents.wanted`).
+- **Run as who started the batch** (`--run-as-command 'sudo -n -E -u {user}'`, `--run-as-users`): the agent's own
+  command and its own list of users; the name is the server's (validated as an account name, never root, one
+  argument). It moves the agent from "runs allowed commits as one account" to "runs them as any allowed user the
+  server names": said in the docs.
 
 ### A request's life
 The request is the batch's *submission*, as today (`record_submission` on `Batch.data`: status, logs, what the form
@@ -122,6 +132,14 @@ had), plus a small table to claim them (`command_id`, project, status, agent, le
 - The form offers the commit's batches. Batches saved in QA-Board are shown as not available with agents, and why.
 - Refusals by the agent are shown as they are: "this commit isn't on main or release/*: the agent only runs those".
 
+### Exports (December 2026)
+`qa agent run --export-to NAME=FOLDER` also writes exports into folders of its machine
+(`docs/no-shared-storage-audit.md` §3): its claims say `export_roots` (and `batches: false` without `--repos`); the
+same `/api/v1/agents/claim` answers either a batch or `{kind: "export", token, root, folder}`. Exports never go to
+agents that don't advertise the folder asked for (older agents never get them). The export's token is of who asked,
+confined to that export's endpoints; the agent reports with its own token, like for batches. The agent decides where:
+the folder is always a new one inside FOLDER, whatever names the server sends.
+
 ### Listing the tests before running (the tuning form)
 The form lists the inputs a batch would run on. Without the project's code and its inputs on the server, only
 collections resolve there. First: the form shows the batches' names and what their files say, and the inputs once
@@ -141,8 +159,9 @@ Checked against the code:
 - **The existing flow assumes the server's disk** (the batch's folder, the snapshot, `QA_OUTPUTS_COMMIT`, the
   optimizer's journal) and refuses requests without `QABOARD_TUNING_RUNNER`.
 
-Two of these are holes of today's flows too, listed in `docs/warts.md` (Security): replaceable artifacts, and the
-project's configuration replaced by any commit that claims the reference branch.
+Two of these were holes of the other flows too: replaceable artifacts, and the project's configuration replaced by
+any commit that claims the reference branch. Both are narrowed since (`backend/sender_trust.py`; what is left:
+`docs/warts.md`, Security).
 
 ## Alternatives considered
 - **The server starts a CI job** (`workflow_dispatch`, a GitLab pipeline with variables) that runs `qa batch`. No
@@ -157,12 +176,27 @@ project's configuration replaced by any commit that claims the reference branch.
    time, `qa batch` only, the commit's batches, the agent's repositories and refs, `agent.setup`, runs that send
    their files. The form's states. Off unless a prefix has an agent, and only without `QABOARD_TUNING_RUNNER`.
 2. Stop, the agents' page in a project's Admin, `qa doctor --agent`.
-3. `qa optimize` (a long driver, its journal on the agent), redo, several requests at a time (each as its own
-   account or container), labels.
+3. `qa optimize` (done: a long driver; the request carries the search's configuration as text, the agent writes it
+   and keeps the journal in `<workdir>/optimize/<project, commit, label, platform>/`; the batch's token also covers
+   the iterations' batches and ends with the driver; the journal is sent with reports and given to the next
+   request of the same tuning, on any agent), several requests at a time (done: `--jobs`, threads in one account;
+   each as its own account or container is not), redo (done: the runs as data, without their runner; the agent
+   checks their databases against the commit's `inputs.database`), labels. An agent gives back what isn't its to
+   run (`declined`): the request waits for the project's other agents.
 4. CI dispatch: the same requests served by a CI job the server starts (`workflow_dispatch`, a GitLab pipeline)
    that runs `qa agent run --once`: the CI's isolation and branch protections, and free minutes for public
    repositories. Sweeps from the web app on a project with nothing but its CI.
-5. Batches kept in QA-Board, with an allowlist of their keys. The `list` request.
+   Done for GitHub Actions and GitLab CI (a pipeline trigger token, one variable `QABOARD_AGENT=1`) (`backend/agent_dispatch.py`): the workflow is set on the server by the project's (or a
+   folder's) owners, not read from qaboard.yaml (the project's configuration follows whoever claims the reference
+   branch: `docs/warts.md`), with a token of theirs (encrypted) or the server's own (`actions.ci_jobs`). It is
+   started only when no agent is online, without inputs: the job claims like any agent, so the CI learns nothing
+   from us and the agent's rules (repositories, refs) still decide what runs. Requests only go to github.com or a
+   GitHub host the admins configured.
+5. Batches kept in QA-Board: done as an opt-in of the agent (`--server-batches`, the files come as data and are read
+   after the commit's own), without an allowlist of their keys: who runs the agent decides that the project's
+   developers are trusted with its machine. The `list` request: not done.
+6. One working copy per commit (`builds/<clone>-<commit>`), built once, shared by its batches, evicted least recently
+   used: a sweep builds once, and the paths runs record stay true while it is kept.
 
 ## Open questions
 - **Projects that need what CI builds** (binaries not built by `agent.setup`): artifacts would need to be trusted:

@@ -10,14 +10,14 @@ repeats. You say what to tune and what "better" means; QA-Board shows what it fo
 next.
 
 :::info[Before you start]
-- The project lets people start runs from the web app: the commit page's sidebar has **Run Tests / Tuning**, under
-  **Tuning**. If it doesn't, see [Let people tune from the web app](/docs/tuning-from-the-webapp).
+- The project lets people start runs from the web app: the commit page's sidebar has **Run tests / tuning**, under
+  **Run**. If it doesn't, see [Let people tune from the web app](/docs/tuning-from-the-webapp).
 - Your code reads tuning parameters, like for a grid search: see
   [how parameters reach your code](/docs/tuning-from-the-webapp#how-tuning-parameters-reach-your-code).
 - Your runs return the metrics to improve. There is nothing to declare first: the form lists the metrics of the
   commit's runs, and you say whether higher or lower is better. The search needs them from each run, so metrics
   [added later with a script](/docs/user-guide/running-from-the-webapp#score-runs) don't count here.
-- Already tried a grid? Its Tuning Analysis has **Search automatically…**: it fills this form with the parameters,
+- Already tried a grid? Its Tuning analysis has **Search automatically…**: it fills this form with the parameters,
   the ranges the grid tried and the metric you compared.
 :::
 
@@ -25,24 +25,28 @@ next.
 On the detector, the int8 model still lost AP on small objects against fp32 after a better calibration. To find
 which quantization and post-processing settings get it back, without a model that grows too much:
 
-1. On the commit page of the code to tune, select **Run Tests / Tuning** in the sidebar, under **Tuning**.
+1. On the commit page of the code to tune, select **Run tests / tuning** in the sidebar, under **Run**.
 2. Under **Tests**, choose the batch to run at each evaluation: `quant-search`, the slices where quantization hurts
    most. The form says how many tests it runs: click the count to list them. At the bottom of the form, give the experiment a **Batch label**, like
    `tune-int8`.
-3. Under **Parameters**, choose **Search automatically**. Under **1 Parameters to tune**, click **Add a parameter** for each value your
+3. Under **Set the parameters**, choose **Search automatically**. Under **a Parameters to tune**, click **Add a parameter** for each value your
    code reads: its name, its kind (**Number**, **Whole number** or **Choice**), and the range or the values to try.
-4. Under **2 What “better” means**, pick the metrics to improve, and for each whether **Higher is better** or **Lower is
+   When the commit's runs were already tuned, the form offers their parameters: a click adds one, with the range of
+   the values they tried.
+4. Under **b What “better” means**, pick the metrics to improve, and for each whether **Higher is better** or **Lower is
    better**. When your project's code declares it, the form fills it in.
-5. Under **3 Budget**, set the number of **Evaluations**: the form recommends one for your number of parameters.
-6. When the summary on the right says **Ready to start**, click **Start automated tuning**.
+5. Under **c Budget**, set the number of **Evaluations**: the form recommends one for your number of parameters, and
+   counts the runs.
+6. Each part's letter turns into a green tick once it has what it needs. When they all do, click **Start automated
+   tuning**: the bar at the bottom says what is still missing.
 
 <Shot
   id="tuning/auto-form"
-  caption="The tune-int8 experiment: four parameters to tune, AP on small objects and mAP to improve without a bigger model, and the summary ready to start."
+  caption="The tune-int8 experiment: four parameters to tune, AP on small objects and mAP to improve without a bigger model, every part ticked and ready to start."
 />
 
 Each evaluation runs the whole batch with new parameters, under the label `tune-int8|iterN`. The results show in
-**Tuning Analysis** as each evaluation ends: see [Read the results](#results).
+**Tuning analysis** as each evaluation ends: see [Read the results](#results).
 
 The form edits a YAML configuration: the **YAML** button shows it, and you can edit it there too. Your comments in it
 are kept. **Start from a previous tuning…** copies the settings of an automated tuning of the same commit.
@@ -75,8 +79,8 @@ With one metric, the search looks for its best value. With several, choose how t
 ### How many evaluations {/* #budget */}
 - **Evaluations**: about 10 per parameter, a few more for choices with many values, and at least 20: the form
   recommends a number. The first ones try random parameters, to explore (10 by default). After that, each evaluation uses what the previous ones learned.
-- Each evaluation runs the whole batch: 40 evaluations of a batch with 4 tests is up to 160 runs. The summary counts
-  them.
+- Each evaluation runs the whole batch: 40 evaluations of a batch with 4 tests is up to 160 runs. The form counts
+  them, under **Evaluations** and next to **Start**.
 - **At the same time**: several evaluations at once finish sooner, and the search learns a little less from each.
   2 to 4 suit a cluster.
 - **Stop early when it stops improving**: ends the search after that many evaluations in a row without a better
@@ -84,7 +88,7 @@ With one metric, the search looks for its best value. With several, choose how t
 
 ## Read the results {/* #results */}
 1. In the **new** row's batch selector, pick the experiment's batch, `tune-int8`.
-2. Click **See what it found** in the blue message above the results, or select **Tuning Analysis** in the sidebar,
+2. Click **See what it found** in the blue message above the results, or select **Tuning analysis** in the sidebar,
    highlighted when the batch has something to analyze.
 
 <Shot
@@ -126,7 +130,7 @@ metrics, and each trade-off with its parameters.
 | **N evaluations failed** | **Open the logs** to see why. The search went on without them. |
 
 To use the best parameters:
-- **Run the best parameters…** opens **Run Tests / Tuning** with them filled in: run them on more tests, like the CI's
+- **Run the best parameters…** opens **Run tests / tuning** with them filled in: run them on more tests, like the CI's
   batch, to check that they hold up.
 - **Copy** them as `preset_params`, to fix them in another tuning, or as JSON, for `qa --tuning`.
 - With the best trade-offs, each one has its own **Run…** button.

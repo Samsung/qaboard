@@ -39,6 +39,7 @@ features:
   video-differences: The server's comparison of decoded video frames, over the timeline and as regions
   video-properties: What's in two video files, side by side, with what differs highlighted
   pointcloud: Point clouds in 3D against the reference's and a ground truth
+  recording: Robotics recordings (MCAP, .rrd) in the Rerun viewer, the new run's next to the reference's at the same time
   trajectory-6dof: 6DoF trajectories against ground truth
   bit-accuracy-tree: Bit-accuracy tree of output files with in-place diff
   live-log-tail: Live log tail, error count, jump to next error
@@ -46,6 +47,7 @@ features:
   file-browser: Keyboard-driven file browser
   batch-editor: Monaco batch editor with problems and test listing
   tuning-analysis: Tuning analysis, efficient frontier, convergence
+  by-parameters: A tuning batch's runs with a slider per parameter, each card swapping its run in place at the same zoom
   milestones: Milestones, personal and shared, with groups, favorites and links
   blind-test: Blind tests, the images called A and B in a random order until revealed
   image-modes: Images compared side by side, with a wipe, one at a time in place (Single) or as their difference
@@ -56,6 +58,7 @@ features:
   image-fullscreen: The image viewer in full screen, with its tools and the analysis panel
   reference-tabs: Several references stacked as tabs, compared one at a time
   reference-rows: Several references, a row each in the commit page's header, saying why each is there
+  input-filters: Inputs filtered by their metadata, like a dataset browser, values to tick or leave out and histograms of numbers
   config-diff: Configurations shown as how they differ from the reference run's, the changes all runs share summed up once
   side-names: New and reference named by users (milestones by their name), each in its color, everywhere on the page
   command-palette: Ctrl+K search from any page, for projects, branches, commits, your batches, pages and actions
@@ -128,7 +131,7 @@ shots:
   - id: ci/pr-comment
     kind: still
     project: serving-latency
-    shows: 'The comment `qa gate --post-comment github` posts on the shared cache''s pull request (`qa --dryrun gate`, rendered with github-markdown-css in templates/pr-comment.html, a neutral frame with the pull request''s title and branches): "Quality gate: fail", the link to the Metrics Diff, p99 far over its 10% limit.'
+    shows: 'The comment `qa gate --post-comment github` posts on the shared cache''s pull request (`qa --dryrun gate`, rendered with github-markdown-css in templates/pr-comment.html, a neutral frame with the pull request''s title and branches): "Quality gate: fail", the link to the Metrics diff, p99 far over its 10% limit.'
     pages: [landing, use-cases/serving-latency, quality-gate-pull-requests]
     needs: cache-shared vs batch-overflow-fix
     phase: 3
@@ -141,7 +144,7 @@ shots:
       dark: standins/ci/pr-comment-dark.webp
       width: 880
       height: 470
-      alt: 'A pull request comment on the shared cache''s branch, "Quality gate: fail": the commit against main with a link to the Metrics Diff, and the table of checks: p99''s median 378.2 ms against 24.23 ms, 1461.0% worse for a 10% limit, FAIL; throughput 2.4% worse for 5%, pass; no failed runs, pass.'
+      alt: 'A pull request comment on the shared cache''s branch, "Quality gate: fail": the commit against main with a link to the Metrics diff, and the table of checks: p99''s median 378.2 ms against 24.23 ms, 1461.0% worse for a 10% limit, FAIL; throughput 2.4% worse for 5%, pass; no failed runs, pass.'
       caption: With --post-comment, qa gate posts its table on the pull request and updates it on each push.
 
   # Projects and commits
@@ -197,7 +200,7 @@ shots:
   - id: commits/branch-evolution
     kind: still
     project: serving-latency
-    shows: 'The Trends card above main''s commit list, opened (a preference set in the API''s answer only): the gateway''s metrics have no groups, so it shows the chart, the median p99 of each commit''s CI batch, and of the nightly batches, over six weeks; the int8 commit''s point hovered, with its commit (New) and the one before (Reference) below.'
+    shows: 'The Trends card above main''s commit list, opened (a preference set in the API''s answer only): the gateway''s metrics have no groups, so it shows the chart, the median p99 of each commit''s CI batch, and of the nightly batches, over six weeks; the int8 commit''s point hovered, with its commit and the one before ("compared with") below.'
     pages: [user-guide/finding-results, user-guide/trends]
     phase: 2
     status: captured
@@ -262,7 +265,7 @@ shots:
   - id: commit/summary
     kind: still
     project: detection-eval
-    shows: 'Summary of the first int8 model (int8 runs) against the fp32 release kd-1.2, with Model size added to the metrics: model size -72% in green; AP small -21% and recall of small objects -4% in red while the median mAP barely moves (-5%); pass-rate bars, box plots.'
+    shows: 'Summary of the first int8 model (int8 runs) against the fp32 release kd-1.2, with Model size added to the metrics: model size -72% in green; AP small -21% and recall of small objects -4% in red while the median mAP barely moves (-5%); a row per metric, how many runs miss its target, box plots.'
     pages: [computing-quantitative-metrics, user-guide/metrics]
     needs: int8-minmax vs kd-1-2
     phase: 2
@@ -277,7 +280,7 @@ shots:
   - id: commit/metrics-diff
     kind: still
     project: detection-eval
-    shows: 'The int8 runs against the fp32 release, per slice, with Model size added: model size -72% green everywhere, mAP -35% and AP small -34% orange on indoor, AP small -7% on small-objects and -15% outdoor; warehouse gets better.'
+    shows: 'The int8 runs against the fp32 release, per slice, with Model size added: model size -72% green everywhere, mAP -35% and AP small -34% red on indoor, AP small -5% on small-objects and -15% outdoor; warehouse gets better.'
     pages: [get-started/tutorial, user-guide/metrics, use-cases/detection-eval, use-cases/overview]
     needs: int8-minmax
     phase: 2
@@ -285,7 +288,7 @@ shots:
   - id: commit/compare-tour
     kind: clip
     project: detection-eval
-    shows: 'From the Summary (int8 runs against the fp32 release) to the Metrics Diff, with the Summary / Table / Diff switch next to the Metrics title, then sorting by mAP, ascending, in the View options brings the worst slice, indoor (-35%), to the top.'
+    shows: 'From the Summary (int8 runs against the fp32 release) to the Metrics diff, with the Summary / Table / Diff switch next to the Metrics title, then sorting by mAP, ascending, in the View options brings the worst slice, indoor (-35%), to the top.'
     pages: [user-guide/metrics, landing, use-cases/detection-eval]
     needs: int8-minmax
     phase: 2
@@ -325,7 +328,7 @@ shots:
   - id: commit/reference-rows
     kind: still
     project: image-quality
-    shows: 'The commit page''s header for merge-bilateral with two references (from the URL: reference and compare): a row for the new results, then the isp-4.1 milestone, compared with (radio button checked), with its star and notes, then main''s head at T0 (chroma-low-light), "Latest on main" with its message, author and runs; each row with its short commit id, batch and filter.'
+    shows: 'The commit page''s header for merge-bilateral with two references (from the URL: reference and compare): a row for the new results, then the isp-4.1 milestone, the anchor (highlighted, its ⚓ filled), with its star and notes, then main''s head at T0 (chroma-low-light), shown too (its box checked), "Latest on main" with its message, author and runs; each row with its short commit id, batch and filter.'
     pages: [user-guide/comparing-results]
     features: [reference-rows]
     needs: merge-bilateral vs isp-4-1 and chroma-low-light
@@ -360,7 +363,7 @@ shots:
   - id: commit/output-filter
     kind: still
     project: image-quality
-    shows: "The filter `low-light -gradient` keeps the low-light runs but the sky gradient's; the counter under the box and the Metrics Table count what's left."
+    shows: "The filter `low-light -gradient` keeps the low-light runs but the sky gradient's; the counter under the box and the Metrics table count what's left."
     pages: [user-guide/finding-results]
     needs: merge-bilateral
     phase: 2
@@ -375,7 +378,7 @@ shots:
   - id: commit/config-diff
     kind: still
     project: detection-eval
-    shows: 'kd-1.3''s release batch (every model at every size), filter "small-objects -512", against kd-1.2''s CI batch (fp32 at 320 px), in a 1180 px wide window: the "vs. reference" row (All 4 runs…: − fp32 in 2, + int8 in 2, size-320 → 416 in 2, a model change, 3 other changes), then the Metrics Table''s 4 runs, each with its own changes: fp32 size-320 (only the model changes), − fp32 + int8, size-[320 → 416] with only the number marked, and all of them; the model, a tuning parameter with a wrench, and the orange Config tag.'
+    shows: 'kd-1.3''s release batch (every model at every size), filter "small-objects -512", against kd-1.2''s CI batch (fp32 at 320 px), in a 1180 px wide window: the "vs. reference" row (All 4 runs…: − fp32 in 2, + int8 in 2, size-320 → 416 in 2, a model change, 3 other changes), then the Metrics table''s 4 runs, each with its own changes: fp32 size-320 (only the model changes), − fp32 + int8, size-[320 → 416] with only the number marked, and all of them; the model, a tuning parameter with a wrench, and the orange Config tag.'
     pages: [user-guide/comparing-results]
     features: [config-diff]
     needs: kd-1-3 (release batch) vs kd-1-2
@@ -384,7 +387,7 @@ shots:
   - id: commit/config-tag-diff
     kind: still
     project: detection-eval
-    shows: 'The same page, the Config tag of the int8 run at 416 px hovered: its popover alone, "Settings compared to the reference run: 2 changed, 1 added, 1 removed", the diff (− fp32 in red, + int8 in green, ~ size-320 → 416 and ~ model "kd-1.2-fp32-320" → "kd-1.3-int8-416" in orange), the legend, Copy the changes and Copy the reference''s qa options.'
+    shows: 'The same page, the Config tag of the int8 run at 416 px clicked: its popover alone, "Settings compared to the reference run: 2 changed, 1 added, 1 removed", the diff (− fp32 in red, + int8 in green, ~ size-320 → 416 and ~ model "kd-1.2-fp32-320" → "kd-1.3-int8-416" in orange), the legend, Copy the changes and Copy the reference''s qa options.'
     pages: [user-guide/comparing-results]
     features: [config-diff]
     needs: kd-1-3 (release batch) vs kd-1-2
@@ -405,7 +408,7 @@ shots:
     project: image-quality
     shows: The View options open, with the visualization switches (hidden ones included), how images are compared, and Sort runs.
     pages: [user-guide/commit-page, user-guide/overview, visualizations]
-    anchors: [visualizations, image-diff, sorting]
+    anchors: [visualizations, sorting]
     phase: 1
     status: published
   - id: commit/image-sbs
@@ -741,7 +744,7 @@ shots:
   - id: commit/output-files
     kind: still
     project: image-quality
-    shows: Output Files of a hw-model run, the tree with the changed stage files highlighted, the help for the icons.
+    shows: Output files of a hw-model run, the tree with the changed stage files highlighted, the help for the icons.
     pages: [bit-accuracy, user-guide/commit-page]
     features: [bit-accuracy-tree]
     needs: fxp-round-half-even vs its parent, hw-model platform
@@ -766,7 +769,7 @@ shots:
   - id: commit/run-menu
     kind: still
     project: serving-latency
-    shows: 'A finished run card''s menu with Redo, Delete and Delete Output Files (runs stuck pending or running get Mark as Failed instead of Redo).'
+    shows: 'A finished run card''s menu with Redo, Delete and Delete Output files (runs stuck pending or running get Mark as Failed instead of Redo).'
     pages: [user-guide/running-from-the-webapp]
     phase: 2
     status: captured
@@ -781,7 +784,7 @@ shots:
   - id: commit/artifacts-configs
     kind: still
     project: detection-eval
-    shows: 'Artifacts & Configs: the build/flags.json diff between two quantization commits (quant_per_channel false to true).'
+    shows: 'Artifacts & configs: the build/flags.json diff between two quantization commits (quant_per_channel false to true).'
     pages: [storage/artifacts, user-guide/commit-page]
     needs: int8-per-channel vs int8-minmax
     phase: 2
@@ -804,6 +807,26 @@ shots:
     needs: merge-loop-closure vs fw-26-08
     phase: 3
     status: published
+  - id: commit/recording
+    kind: still
+    project: robotics-3d
+    shows: The fast figure-8's recording.mcap in the recording viewer, merge-loop-closure next to the firmware before, at the end of the run, seen from above from the same place; false loop closures twist the new map and path away from the ground truth, the reference's match it.
+    pages: [use-cases/robotics-3d, user-guide/other-viewers, viewers]
+    features: [recording]
+    needs: merge-loop-closure vs fw-26-08, with recording.mcap in the runs (examples/robotics-3d/qa/recording.py)
+    phase: 3
+    status: planned
+    standin:
+      # `uv run docs-media/standins/make.py commit/recording`: the recording viewer's playground on the recording.mcap of
+      # `python qa/main.py figure8-fast` with the flags of both commits, not on the demo stack: the labels are the
+      # runs' branches (main), not the milestone's name. A capture needs a real device scale factor of 2 (a window, as
+      # make.py does): with Playwright's emulated one, the Rerun viewer draws its UI twice too big.
+      light: standins/commit/recording.webp
+      dark: standins/commit/recording-dark.webp
+      width: 1440
+      height: 662
+      alt: "The recording viewer on the fast figure-8's recording.mcap, merge-loop-closure on the left, main on the right, both paused at 39.9 s and seen from above. On the left, the map the robot built, in orange, is twisted away from the true walls and shelves, in green, and the estimated path, in orange, leaves the true figure-8, in green. On the right, the map and the path lie on the ground truth. Next to each 3D view, the depth camera's last image."
+      caption: "The robot's recording, new and reference at the same time, seen from the same place: false loop closures twist the new map away from the true walls."
   - id: commit/trajectory-6dof
     kind: still
     project: robotics-3d
@@ -863,7 +886,7 @@ shots:
   - id: commit/deleted-tests
     kind: still
     project: software-quality
-    shows: "The Metrics Diff of the coding agent's change against main: missions has 0 failed tests, but 12 tests instead of 24 and 2 skipped; the coverage doesn't move."
+    shows: "The Metrics diff of the coding agent's change against main: missions has 0 failed tests, but 12 tests instead of 24 and 2 skipped; the coverage doesn't move."
     pages: [use-cases/software-quality]
     needs: green-ci vs closest-robot
     phase: 3
@@ -1020,7 +1043,7 @@ shots:
   - id: tuning/which-tests-run
     kind: still
     project: detection-eval
-    shows: 'Available Tests'' "Which tests run?" on int8-percentile: the ci batch resolves to 8 tests, the 4 slices with the fp32 and the int8 model at size 320.'
+    shows: 'Test lists'' "Which tests run?" on int8-percentile: the ci batch resolves to 8 tests, the 4 slices with the fp32 and the int8 model at size 320.'
     pages: [batches-running-on-multiple-inputs, user-guide/available-tests]
     features: [batch-editor]
     needs: int8-percentile
@@ -1029,7 +1052,7 @@ shots:
   - id: tuning/manual-form
     kind: still
     project: detection-eval
-    shows: Run Tests / Tuning on int8-percentile, experiment int8-nms on quant-search (2 tests), Choose the values with a grid over score_threshold and nms_iou, 4 combinations, "8 runs" in the bar at the bottom, and the Start 8 runs button.
+    shows: Run tests / tuning on int8-percentile, experiment int8-nms on quant-search (2 tests), Choose the values with a grid over score_threshold and nms_iou, 4 combinations, "8 runs" in the bar at the bottom, and the Start 8 runs button.
     pages: [user-guide/running-from-the-webapp, user-guide/tuning, backend-admin/runners]
     needs: int8-percentile
     phase: 2
@@ -1037,7 +1060,7 @@ shots:
   - id: tuning/auto-form
     kind: still
     project: detection-eval
-    shows: 'Run Tests / Tuning with Search automatically chosen, its guided form filled from qa/tune-int8.yaml: four parameters with their ranges or values, AP small and mAP to improve and the model size to keep small, 20 evaluations, and the summary "Ready to start" with the runs it counts.'
+    shows: 'Run tests / tuning with Search automatically chosen, its guided form filled from qa/tune-int8.yaml: four parameters with their ranges or values, AP small and mAP to improve and the model size to keep small, 20 evaluations, each part ticked green, and the runs it starts counted next to Start.'
     pages: [auto-optimization, user-guide/automated-tuning, user-guide/running-from-the-webapp, tutorials/tuning]
     phase: 2
     status: captured
@@ -1045,7 +1068,7 @@ shots:
   - id: tuning/launch-to-analysis
     kind: clip
     project: detection-eval
-    shows: The manual-form grid (8 runs) is sent, its int8-nms batch picked in the batch selector once its runs are done, and its Tuning Analysis opened, with the best of its 4 parameter sets, then every set in parallel coordinates.
+    shows: The manual-form grid (8 runs) is sent, its int8-nms batch picked in the batch selector once its runs are done, and its Tuning analysis opened, with the best of its 4 parameter sets, then every set in parallel coordinates.
     pages: [tuning-from-the-webapp, user-guide/running-from-the-webapp, landing, tutorials/tuning]
     features: [tuning-analysis]
     needs: int8-percentile
@@ -1054,7 +1077,7 @@ shots:
   - id: tuning/analysis
     kind: still
     project: detection-eval
-    shows: 'The tune-int8 Tuning Analysis: done, 20 of 20 evaluations, the best objective and its metrics against the first evaluation, "What this tells you", the best parameters within the ranges searched with their impact, and the convergence of the objective.'
+    shows: 'The tune-int8 Tuning analysis: done, 20 of 20 evaluations, the best objective and its metrics against the first evaluation, "What this tells you", the best parameters within the ranges searched with their impact, and the convergence of the objective.'
     pages: [auto-optimization, use-cases/detection-eval, user-guide/automated-tuning, user-guide/running-from-the-webapp, tutorials/tuning, user-guide/tuning]
     features: [tuning-analysis]
     needs: int8-percentile (tune-int8)
@@ -1063,12 +1086,32 @@ shots:
   - id: tuning/frontier
     kind: still
     project: serving-latency
-    shows: 'Tuning Analysis''s trade-offs of the tune-batching sweep: CPU per request against p99, 12 configurations with the best trade-offs highlighted, the chosen one (16, 250 µs) hovered on it, next to (64, 250 µs): within the noise between identical configurations.'
+    shows: 'Tuning analysis''s trade-offs of the tune-batching sweep: CPU per request against p99, 12 configurations with the best trade-offs highlighted, the chosen one (16, 250 µs) hovered on it, next to (64, 250 µs): within the noise between identical configurations.'
     pages: [tuning-from-the-webapp, use-cases/serving-latency, user-guide/running-from-the-webapp, landing, tutorials/tuning, tutorials/perf-regression]
     features: [tuning-analysis]
     needs: cache-sharded (tune-batching)
     phase: 2
     status: captured
+  # Which knob makes the halos: bilateral-denoise raised the denoise strength and the detail boost at once; its
+  # tune-denoise grid sweeps both in low light (examples/image-quality/story.yaml)
+  - id: tuning/by-parameters
+    kind: clip
+    project: image-quality
+    shows: "The tune-denoise sweep By parameters: the facade's card zoomed on the window frame, as its difference with the pinned run of detail_boost 1.0. Sliding detail_boost from 1.25 to 1.5 lights up the frame's edges (the halos); then denoise_strength 2.0 speckles the whole image (the noise)."
+    pages: [user-guide/running-from-the-webapp, use-cases/image-quality]
+    features: [by-parameters, image-diff]
+    needs: bilateral-denoise (tune-denoise)
+    phase: 3
+    status: planned
+  - id: tuning/parallel-coordinates
+    kind: still
+    project: image-quality
+    shows: "Tuning analysis of tune-denoise compared by edge overshoot, its Every parameter set at a glance (about 16:10): 12 lines colored by overshoot across PSNR, MTF50, Overshoot (moved next to the parameters; SSIM and the runtimes hidden), denoise_strength and detail_boost. The most overshoot at denoise_strength 1.0 and detail_boost 1.5, the least (Best) at 2.0 and 1.0."
+    pages: [user-guide/running-from-the-webapp, use-cases/image-quality, landing]
+    features: [tuning-analysis]
+    needs: bilateral-denoise (tune-denoise)
+    phase: 3
+    status: planned
 
   # Files and global
   - id: files/browser
@@ -1131,7 +1174,7 @@ shots:
   - id: landing/hero
     kind: clip
     project: image-quality
-    shows: "A 16 s loop: the Metrics Diff (PSNR and edge overshoot up), then synced zoom on the facade, the difference between the images and its maximum, and back to the Metrics Diff."
+    shows: "A 16 s loop: the Metrics diff (PSNR and edge overshoot up), then synced zoom on the facade, the difference between the images and its maximum, and back to the Metrics diff."
     pages: [introduction, user-guide/first-review, user-guide/overview, landing, alternatives, use-cases/image-quality]
     features: [image-synced-zoom, image-diff]
     needs: merge-bilateral vs isp-4-1
@@ -1176,7 +1219,7 @@ shots:
   - id: landing/bit-accuracy
     kind: clip
     project: image-quality
-    shows: Output Files of the facade's hw-model run, the files that changed; regs.txt's diff, inline, at the rounding register (0 → 2); then the docs-only commit's run, Bit-accurate.
+    shows: Output files of the facade's hw-model run, the files that changed; regs.txt's diff, inline, at the rounding register (0 → 2); then the docs-only commit's run, Bit-accurate.
     pages: [landing]
     features: [bit-accuracy-tree]
     needs: fxp-round-half-even and docs-tuning-guide vs isp-4-1, hw-model platform
@@ -1310,11 +1353,96 @@ shots:
     phase: 3
     status: published
 
+  # The Runs page: the detector's trainings, logged with qaboard.start_run(). The snapshot has none:
+  # docs-media/demo/training_runs.py creates them before the shots, with simulated curves (see its docstring)
+  - id: runs/experiments
+    kind: still
+    project: detection-eval
+    shows: 'The detector''s Runs page at the level "detector", as Arjun: the experiments as a tree (detector unfolded: small-objects/mosaic, backbone, warmup, lr-sweep with one failed run; quant/qat-int8), the validation and training curves of its 16 runs one color per run, and the top of the table.'
+    pages: [user-guide/runs, use-cases/detection-eval, log-from-code]
+    needs: the trainings of docs-media/demo/training_runs.py
+    anchors: [tree, plots]
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/mean-and-range
+    kind: still
+    project: detection-eval
+    shows: 'detector/lr-sweep grouped by lr, as Mean and range: a line per learning rate with a band over its 3 seeds; 0.001 ends highest, 0.003 rises faster then lower, its loss spikes where one seed diverged. The table below in 3 groups, the diverged run failed.'
+    pages: [user-guide/runs, use-cases/detection-eval, deep-learning, landing]
+    needs: the trainings of docs-media/demo/training_runs.py
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/hover-curves
+    kind: still
+    project: detection-eval
+    shows: 'A 16:10 crop of detector/lr-sweep sorted by mAP: the val/mAP and val/mAP_small plots, the best run hovered in the table below, its curves bold and the others faded.'
+    pages: [user-guide/runs, landing]
+    needs: the trainings of docs-media/demo/training_runs.py
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/compare
+    kind: still
+    project: detection-eval
+    shows: 'The efficientnet-lite0 run of detector/backbone open in the panel, compared with the mobilenet-v3 run: its experiment, commit, who ran it, its checkpoints, its metrics with their change, and its curves with the other run''s dashed.'
+    pages: [user-guide/runs, use-cases/detection-eval]
+    needs: the trainings of docs-media/demo/training_runs.py
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/checkpoints
+    kind: still
+    project: detection-eval
+    shows: 'The Files tab of that run: checkpoints/best.pt and last.pt first, with their size, Download, and buttons that copy their path and the Python code that loads them; then the other files.'
+    pages: [user-guide/runs, log-from-code]
+    needs: the trainings of docs-media/demo/training_runs.py
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/logged-media
+    kind: still
+    project: detection-eval
+    shows: 'Logged media of the efficientnet-lite0 run of detector/backbone, compared with mobilenet-v3: the timeline of both runs'' validations over the loss, then val/samples at the last one, three photos with predictions and dashed labels, each above the other run''s.'
+    pages: [user-guide/other-viewers, log-from-code]
+    needs: the trainings of docs-media/demo/training_runs.py (their media)
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/media-evolution
+    kind: still
+    project: detection-eval
+    shows: 'The filmstrip of outdoor/14.jpg in that run: its predictions at each validation from the first, above mobilenet-v3''s; few and misplaced boxes early, then on the dashed labels.'
+    pages: [user-guide/other-viewers, user-guide/runs, use-cases/detection-eval]
+    needs: the trainings of docs-media/demo/training_runs.py (their media)
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/by-epoch
+    kind: still
+    project: detection-eval
+    shows: 'The efficientnet-lite0 run of detector/backbone open, compared with mobilenet-v3: its val/loss and val/mAP plotted By epoch, the axis its code chose with start_run(x={"val/*": "epoch"}), named under the plots; train/loss still by step.'
+    pages: [log-from-code, user-guide/other-viewers, deep-learning]
+    needs: 'the trainings of docs-media/demo/training_runs.py, logging the epoch with start_run(x=...) (they do not yet)'
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/python
+    kind: still
+    project: detection-eval
+    shows: 'The Python dialog of detector/lr-sweep: the code that reads the runs the page shows with qb.runs(...), ready to copy, and the same with qa runs.'
+    pages: [user-guide/runs, deep-learning]
+    needs: the trainings of docs-media/demo/training_runs.py
+    phase: 3
+    status: planned
+    experimental: true
+
   # A project's Admin pages (Access has its own area)
   - id: admin/oidc-provider
     kind: still
     project: null
-    shows: The Add an OIDC provider dialog filled in for the demo world's Keycloak (Kitefin SSO, https://sso.kitefin.example/realms/kitefin), not saved. The client secret stored encrypted (or read from an environment variable) and how existing accounts are matched.
+    shows: The Add a sign-in provider dialog, OpenID Connect chosen, filled in for the demo world's Keycloak (Kitefin SSO, https://sso.kitefin.example/realms/kitefin), not saved. The client secret stored encrypted (or read from an environment variable) and how existing accounts are matched.
     pages: [backend-admin/sign-in]
     phase: 3
     status: planned
@@ -1376,3 +1504,12 @@ shots:
       height: 1083
       alt: 'The Quality gate tab of kitefin/inference-gateway, as an owner: the rules of the reference''s qaboard.yaml (p99 and throughput may get 10% and 5% worse, no failed run), then the project rules no commit can change: p99 10% for every run, throughput 5% only for qa batch capacity, no failed run, waiting for the ci batch, and "Fail the gate" selected for commits that loosen their own rules.'
       caption: Owners add rules that every commit is held to, whatever its qaboard.yaml says, here one only for the capacity batch.
+  - id: inputs/metadata-filters
+    kind: still
+    project: image-quality
+    shows: 'The camera ISP''s Inputs page, the test charts left out with the scene key''s ⊘: the metadata sidebar (scene, location, light, lux as a log-scale histogram, from the photos'' and charts'' .metadata.yaml) and the 8 photos that match, from the night street to the backlit window.'
+    pages: [user-guide/inputs-and-collections, data-lifecycle, landing]
+    features: [input-filters]
+    needs: the photos' and charts' metadata (examples/image-quality/inputs/photos/*.metadata.yaml, qa/make_charts.py)
+    phase: 3
+    status: planned

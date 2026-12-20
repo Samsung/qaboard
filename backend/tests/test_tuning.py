@@ -89,6 +89,13 @@ def test_pending_note_reads_the_storage_only_for_recent_kubernetes_submissions(t
     assert pending_note({**submission, "created_at": "2026-11-11T09:00:00Z"}, now=now) is None
 
 
+def test_check_tuning_search_links_to_this_servers_docs(monkeypatch):
+    import backend.api.tuning as tuning
+    monkeypatch.setattr(tuning, "docs_link", lambda path: f"https://qaboard.example.com{path}")
+    errors = tuning.check_tuning_search({"search_type": "optimize", "parameter_search": "objective: {psnr: {}}\nevaluations: 10\nsearch_space: []\nsolver: {n_initial_points: 3}"})
+    assert any("See https://qaboard.example.com/docs/auto-optimization" in e for e in errors)
+
+
 def test_check_tuning_search():
     from backend.api.tuning import check_tuning_search
     assert check_tuning_search({"search_type": "grid", "parameter_search": [{"a": 1}, {"a": 2}]}) == []
@@ -296,6 +303,8 @@ def test_batch_script_runs_as_the_user(tmp_path):
     script = _generate_batch_script(commit, "arjun", tmp_path, "id", "qa batch ci", {})
     assert "export QA_USER=arjun;" in script
     assert script.index("export QA_USER") < script.index("qa batch ci")
+    # its runs go to the user's folder: its token keeps them there (tokens.output_dir_allowed)
+    assert "export QA_OUTPUTS_COMMIT=/mnt/qaboard/outputs/arjun/x;" in script
 
 
 # ==========================================
@@ -485,6 +494,29 @@ def test_patterns_and_the_commits_project_in_paths(dummy_app, batches_setup):
     assert data["tests"] == [{"input_path": "c", "configurations": []}]
     assert data["files"][0]["path"] == "qa/tests/tests.yaml"
     assert data["warnings"] == []
+
+
+def test_batches_files_stay_in_the_commits_artifacts(dummy_app, batches_setup, monkeypatch):
+    # qaboard.yaml is its senders': its paths don't make the server read its other files
+    other = batches_setup.tmp_path / "shared" / "other" / "project"
+    other.mkdir(parents=True)
+    (other / "default.yml").write_text("their-batch:\n  inputs: [secret]\n")
+    batches_setup.config["inputs"]["batches"] = [str(other / "default.yml"), "../../../../../shared/other/project/*.yml"]
+    import backend.storage
+    for shared in (False, True):
+        monkeypatch.setattr(backend.storage, "shared_folders", lambda: shared)
+        data = list_tests(dummy_app, "ci")
+        assert "their-batch" not in str(data)
+        assert [f["status"] for f in data["files"] if f["source"] == "commit"] == ["invalid", "invalid"]
+
+
+def test_paths_in_qaboard_yaml_dont_read_the_servers_environment(dummy_app, batches_setup, monkeypatch):
+    monkeypatch.setenv("QABOARD_TEST_SECRET", "s3cr3t")
+    batches_setup.config["inputs"]["batches"] = ["$QABOARD_TEST_SECRET/a.yaml", "{project.__class__.__init__.__globals__[os].environ[QABOARD_TEST_SECRET]}.yaml"]
+    data = list_tests(dummy_app, "ci")
+    assert "s3cr3t" not in str(data)
+    assert data["files"][0]["path"] == "$QABOARD_TEST_SECRET/a.yaml"
+    assert "private attributes" in data["files"][1]["error"]
 
 
 def test_missing_inputs_from_qa_batch_logs():
@@ -896,8 +928,11 @@ def test_batches_are_refused_when_the_server_starts_none(tmp_path, monkeypatch, 
         monkeypatch.setenv("QABOARD_TUNING_RUNNER", runner)
     commit = make_commit(tmp_path, {"project": {"name": "repo"}, "inputs": {"batches": "sub/batches.yaml"}}, batches={"night": {"inputs": ["a"]}})
     with dummy_app.test_request_context():
-        errors = tuning.check_tuning_request(commit, {"batch_label": "x", "selected_group": "night"})["errors"]
+        check = tuning.check_tuning_request(commit, {"batch_label": "x", "selected_group": "night"})
+    errors = check["errors"]
     assert len(errors) == 1 and message in errors[0]
+    # the web app says it in its own words, before people fill the form
+    assert check["runner_problems"] == errors
     assert "`qa batch`" in errors[0] and "it still works" in errors[0] and "/docs/backend-admin/runners" in errors[0]
     # starting it is refused before anything is restored or written
     import flask
@@ -918,7 +953,8 @@ def test_batches_start_with_a_server_runner(tmp_path, monkeypatch, runner):
     import backend.api.tuning as tuning
     monkeypatch.setenv("QABOARD_TUNING_RUNNER", runner)
     commit = make_commit(tmp_path, {"project": {"name": "repo"}, "inputs": {"batches": "sub/batches.yaml"}}, batches={"night": {"inputs": ["a"]}})
-    assert tuning.check_tuning_request(commit, {"batch_label": "x", "selected_group": "night"})["errors"] == []
+    check = tuning.check_tuning_request(commit, {"batch_label": "x", "selected_group": "night"})
+    assert check["errors"] == [] and check["runner_problems"] == []
 
 
 def test_unknown_or_ambiguous_commits(monkeypatch):

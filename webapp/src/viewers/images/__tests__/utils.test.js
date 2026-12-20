@@ -19,6 +19,13 @@ describe('run_image_urls', () => {
     expect(urls.url).toBe(`${run}/dir/a%20b.png`);
   });
 
+  it("says images a site's own image server renders don't get levels from their values", () => {
+    const servers = { default: '/iiif/2/', 'raw,hex': '/iiif/cde/' };
+    expect(run_image_urls(run, 'frame.raw', { 'frame.raw': {} }, servers).levelsFromValues).toBe(false);
+    expect(run_image_urls(run, 'out.png', { 'out.png': {}, 'out.tiff': {} }, servers).levelsFromValues).toBe(true);
+    expect(run_image_urls(run, 'frame.raw').levelsFromValues).toBe(true);
+  });
+
   it('has no fallback for what browsers can\'t decode', () => {
     expect(run_image_urls(run, 'frame.tiff', { 'frame.tiff': {} }).url).toBeUndefined();
     expect(run_image_urls(run, 'frame.raw').url).toBeUndefined();

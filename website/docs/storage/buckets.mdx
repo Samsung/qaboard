@@ -10,7 +10,9 @@ files straight to that bucket, and QA-Board shows them as before: same pages, sa
 
 Use it when your team should pay for and control its results' storage: its own cloud account, its own retention
 rules, its own region. A bucket can also take the project's [commits' artifacts](/docs/storage/artifacts), or a
-second bucket can, with rules of its own: artifacts usually need to stay longer than runs' files.
+second bucket can, with rules of its own: artifacts usually need to stay longer than runs' files. And it can take the
+[exports](/docs/user-guide/sharing#export-bucket) people make from the project's pages, once the server's
+administrators offer them.
 
 :::caution[Experimental]
 Buckets are new, and build on [runs that send their files over HTTP](/docs/storage/uploads). Tell us how it goes.
@@ -18,7 +20,8 @@ Buckets are new, and build on [runs that send their files over HTTP](/docs/stora
 
 ## Before you start {/* #before */}
 - **The project sends its files over HTTP**: no `storage` in *qaboard.yaml*, or `storage: upload`
-  ([how](/docs/storage/uploads)). Projects that save in a storage shared with the server don't use buckets.
+  ([how](/docs/storage/uploads)). Projects that save in a storage shared with the server don't use buckets, except
+  [for their inputs](/docs/inputs-in-buckets).
 - **You're an owner of the project** in QA-Board. On some servers only administrators connect buckets: the page
   says so.
 - **You have a bucket**, and can create credentials for it. It needs no public access, and no CORS settings.
@@ -26,8 +29,9 @@ Buckets are new, and build on [runs that send their files over HTTP](/docs/stora
 ## Connect a bucket {/* #connect */}
 Open the project, then **Admin → Storage → Connect a bucket**. The form guides you:
 
-1. **Choose what the bucket is for**: runs' files, commits' artifacts (`qa save-artifacts`), or both
-   ([what goes where](#what-goes-where)).
+1. **Choose what the bucket is for**: runs' files, commits' artifacts (`qa save-artifacts`), exports, or several
+   ([what goes where](#what-goes-where)). **Inputs** is apart: a bucket QA-Board only reads, where your datasets
+   are ([inputs in a bucket](/docs/inputs-in-buckets)); a project connects as many as it needs.
 2. **Choose where the bucket is**: Amazon S3, Cloudflare R2, or another storage that speaks S3's API (MinIO, Ceph,
    Garage, SeaweedFS...). For those, QA-Board only connects to the addresses its administrators
    [listed](/docs/backend-admin/uploads#buckets).
@@ -113,6 +117,7 @@ One rule: **your bucket has the run's files, QA-Board keeps what it needs to lis
 | Its metrics, parameters and manifest (the list of its files with their sizes and hashes: `metrics.json`, `run.json`, `manifest.outputs.json`) | The QA-Board server | The QA-Board server, a few KB per run |
 | A commit's artifacts: its build, code and data, with a bucket **for artifacts** | Your bucket, at `<folder>/<project>/-/<commit>/artifacts/...` | |
 | A commit's *qaboard.yaml* files, its batch files (`inputs.batches`), its entrypoint, and the artifacts' manifests | The QA-Board server, which reads them to list the tests and start tunings | |
+| Exports to the project's bucket, with a bucket **for exports** | Your bucket, at `<folder>/exports/<user>/<date>-<name>-<id>/` | |
 
 Files keep their address when they move: the web app follows a log while the run writes it, and shows the same
 log from the bucket once it ended. When the bucket doesn't answer, they wait on the server and move later. A run
@@ -121,10 +126,19 @@ that goes on later (`qa run --keep-previous`, `start_run(resume=True)`) sends it
 So the project's history, its comparisons, the quality gate and bit-accuracy checks work without the bucket, and
 still do after the bucket's own rules deleted old files.
 
-**Each bucket says what it is for**: runs' files, commits' artifacts, or both. A bucket for runs' files only never
-takes artifacts: they stay on the QA-Board server, as without a bucket. One bucket at a time receives the project's
-new runs, and one its new artifacts: the same, or two buckets with their own lifecycle rules, credentials and
-largest file. A commit's artifacts stay where they were first sent: connecting another bucket later moves nothing.
+**Each bucket says what it is for**: runs' files, commits' artifacts, exports, or several. A bucket for runs' files
+only never takes artifacts: they stay on the QA-Board server, as without a bucket. One bucket at a time receives the
+project's new runs, one its new artifacts and one its exports: the same, or buckets with their own lifecycle rules,
+credentials and largest file. A commit's artifacts stay where they were first sent: connecting another bucket later
+moves nothing.
+
+**Exports**: with a bucket for exports, the export dialog offers **The project's bucket**, when the server's
+administrators offer exports to buckets: `bucket` in `storage.export_destinations` (*Export destinations*, see [where
+people export](/docs/backend-admin/storage#export-destinations)). Until then, Admin → Storage says so. QA-Board writes the export
+(the same files, crops and `0.export.csv` as a folder or a zip) under `exports/` in the background, copying files
+inside the storage when the bucket's credentials can read the runs' files, else downloading and sending them; people
+get them with their tools, e.g. `aws s3 sync`. QA-Board doesn't expire them: they stay until people delete them in
+**Storage usage → Exports**, or until your lifecycle rules do (e.g. delete `exports/` after 30 days).
 
 ### The largest file {/* #largest-file */}
 Files over **5 GB** aren't kept: the run says which file, and that it wasn't stored. Most files that big are there by
@@ -168,7 +182,23 @@ with its exact size and SHA-256, for an hour. Big files get an address per part 
   without being listed. `qa` cancels them when it gives up, and QA-Board when the run starts again or is deleted. Add
   a lifecycle rule that deletes incomplete multipart uploads after a few days, for the ones nobody cancels.
 - **Reading files costs what your cloud charges** for requests and data going out: people look at files through
-  the QA-Board server, which reads them from the bucket.
+  the QA-Board server, which reads them from the bucket. [Large downloads](#large-downloads) can come straight from
+  the bucket instead.
+
+### Large downloads straight from the bucket {/* #large-downloads */}
+Turn on **Large downloads come straight from the bucket** under *Advanced*, and big files that people download or
+open in a browser tab go from the bucket to their computer, with a link to that file that works for 15 minutes,
+instead of through QA-Board: they don't load the QA-Board server, nor its network. It's off by default:
+- **Turn it on only if your users' computers reach the storage**, not only the QA-Board server: a storage on a
+  private network, or behind a firewall that only lets the server in, would fail their downloads.
+- **What changes for people**: the browser's address bar and history show the bucket's address and the link's
+  signature, while it works. Who may download is checked as always, before the link is made.
+- **What still goes through QA-Board**: files under the size your administrators chose (100 MB by default), what the
+  web app's viewers read (images, videos, logs, reports: they need the files on QA-Board's address), HTML, SVG and XML
+  files (shown sandboxed), and requests from `qa` and scripts. Scripts get the bucket's link if they add `?download`
+  to the file's address and follow redirects (`curl -L`).
+- The bucket needs no CORS settings for it. Files open in a tab are shown when browsers show them (images, videos,
+  audio), else downloaded.
 - **Archive classes** (Glacier, Deep Archive) make files unreadable until restored: QA-Board shows them as missing.
 
 ## Limit what the bucket takes {/* #quotas */}
@@ -197,7 +227,9 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
   in logs. To change it, enter a new one.
 - **People who run `qa` never get the key**, only addresses that each work for one file and expire.
 - **People read files through QA-Board**, with the project's [access rules](/docs/backend-admin/project-access): the
-  bucket stays private, and its address isn't shown to browsers.
+  bucket stays private, and its address isn't shown to browsers, unless you turn on
+  [large downloads straight from the bucket](#large-downloads): then a person who may download a big file gets a link
+  to that one file, valid 15 minutes.
 - **Another project can't use your bucket** by naming it: a bucket only serves the runs of the project (and
   sub-projects) it was connected to.
 - **Give QA-Board its own credentials, limited to its folder**, as the form's policy does. Don't reuse a key that
@@ -232,6 +264,9 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
   needs to reach the bucket's address, as `qa` does. Images your site sends to another image server (e.g. raw
   formats) are [not read from buckets yet](#limits).
 - ***... is 7.2 GB: the project's bucket takes files up to ...***: see [the largest file](#largest-file).
+- **A large download fails, or shows the storage's error** (with [large downloads straight from the
+  bucket](#large-downloads) on): the person's computer can't reach the storage, or the link expired (15 minutes)
+  before the download started. Open the file again from QA-Board, or turn the option off.
 
 **Exports**
 

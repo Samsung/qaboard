@@ -13,8 +13,8 @@ The `qa` CLI / SDK runs user code and sends results; the backend stores them in 
 | `backend/` | Flask API (uWSGI), PostgreSQL (SQLAlchemy, Alembic in `backend/backend/alembic/`), a jobs worker. Tests in `backend/tests/` | `backend/CLAUDE.md` |
 | `webapp/` | React SPA served by nginx, and the standalone viewers | `webapp/CLAUDE.md` |
 | `website/` | Docusaurus docs site and the release notes | `website/CLAUDE.md` |
-| `deployments/`, `charts/qaboard/` | Compose env files and `deploy.py`, site overlays (`sirc/`, `dsk/`), runbooks; the Helm chart | `deployments/CLAUDE.md` |
-| `services/` | Images and config of the infrastructure: nginx, db, cantaloupe (IIIF image server), vips, pgadmin, metabase, flower | |
+| `deployments/`, `charts/qaboard/` | Compose env files and `deploy.py` (the sites' overlays live in their site repositories, e.g. qaboard-site-sirc); the Helm chart | `deployments/CLAUDE.md` |
+| `services/` | Images and config of the infrastructure: nginx, db, cantaloupe (IIIF image server), vips, pgadmin, metabase, flower, embeddings (the model of smart search) | |
 | `tests/` | Python tests of `qaboard/`; `tests/fixtures/` are shared with the web app's tests | |
 | `skills/` | Skills for agents working in *users'* projects (`skills/README.md`) | |
 | `examples/`, `docs-media/` | Demo projects whose history feeds the demo server; the pipeline that captures the docs' screenshots | `README.md` in each |
@@ -82,14 +82,23 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
 - **File formats read in Python and in the web app**, tested on the same fixtures:
   `qaboard/benchmarks.py` / `webapp/src/viewers/benchmarks/parse.js` (`tests/fixtures/benchmarks/`),
   `qaboard/series.py` / `webapp/src/viewers/series/series.js` (`tests/fixtures/series/`),
-  `qaboard/media.py` / `webapp/src/viewers/media/media.js` (`tests/fixtures/media/`).
-- **File names the viewers recognize** (`webapp/src/viewers/fileTypes.js`) are the ones `qaboard/junit.py` and
-  `qaboard/benchmarks.py` read metrics from.
+  `qaboard/media.py` / `webapp/src/viewers/media/media.js` (`tests/fixtures/media/`),
+  test reports: `qaboard/junit.py` + `qaboard/test_reports.py` (go test -json, TRX, CTRF, TAP, Allure results) /
+  `webapp/src/viewers/junit/parse.js` + `formats.js` (`tests/fixtures/junit/`, `tests/fixtures/test-reports/`).
+- **Tiles from the images' values** (the image viewer's levels and difference): `backend/backend/api/value_tiles.py`
+  computes them, `webapp/src/image-viewer/serverTiles.js` reads them (tile size, the log codes of differences, their
+  aggregations `max` / `rms` / `mean`: `AGGREGATIONS` in `metrics.js`, sent by `viewers/images/QaboardImageViewer.jsx`) and
+  `adjustments.js` `toneOf` / `filterPrimitives` apply the same tone in the same order; the playground fakes them.
+- **File names the viewers recognize** (`webapp/src/viewers/fileTypes.js`) are the ones `qaboard/test_reports.py` and
+  `qaboard/benchmarks.py` read metrics from (`tests/fixtures/file-types.json`).
 - **The tests' fake server** (`tests/test_active_run.py`) answers like the real backend endpoints.
 - **`qa api`** (`qaboard/api_command.py`) lists and describes endpoints from the server's `backend/backend/openapi.yaml`:
   a new setting or admin endpoint is documented there (test: `backend/tests/test_openapi.py`), and when it changes
   how a server is set up, in `skills/qaboard-server-setup/`.
 - **Refusal codes**: `Reason` in `qaboard/conventions.py`, shared with the backend.
+- **Exports agents write** (`qa agent run --export-to`): `qaboard/export_agent.py` (the agent: claim, plan, files,
+  report) and `backend/backend/api/export_agents.py`, `backend/backend/export_agents.py` (the server). Their shared
+  names (root names, file failure codes) are in `qaboard/conventions.py` (`EXPORT_ROOT_NAME`, `ExportFailure`).
 - **Local changes** (`data.local_changes`): written by `qaboard/local_changes.py`, capped to known fields by
   `backend/backend/local_changes.py`, shown by `webapp/src/components/LocalChanges/`.
 - **What `qa` and the SDK send with results** is built in one place: `qaboard/payloads.py`.
@@ -99,15 +108,26 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
   different versions meet there, so the app shows answers it doesn't know as text. Its check in an MCP host
   (`tests/mcp_app/`, CI's `webapp` job) runs the tools on `tests/fake_qaboard.py`, which answers like the backend
   and the image server (tokens for images: `backend/backend/tokens.py`, `services/nginx/cors`).
-- **Links that open Run Tests / Tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
+- **Whether people and runs share the server's storage** (`/api/v1/config`'s `storage`): sent by `backend/backend/storage.py`,
+  read by the web app (`useSharedPaths` in `webapp/src/hooks.js`), `qaboard/doctor.py` and `tests/fake_qaboard.py`. With
+  it, **where people export** (`exports.destinations`: folders where shared, else zips, or `storage.export_destinations`):
+  `offered()` in `backend/backend/export_destinations/`, read by `useExportDestinations` (`webapp/src/hooks.js`,
+  `exportDestinations` in `utils/paths.js`, the default of servers that don't say) and `tests/fake_qaboard.py`.
+- **Inputs in buckets** (`database: s3://bucket/folder`, a bucket connected for `inputs`): the server names them by a
+  path nothing is at, `/qaboard-bucket-inputs/<bucket>/<key>` (`backend/backend/bucket_inputs.py`), which the web app
+  builds too (`input_file_path` in `webapp/src/utils/paths.js`) and the dev file server relays
+  (`docs-media/demo/local-stack/fileserver.py`); `qaboard/bucket_inputs.py` asks `backend/backend/api/input_buckets.py`
+  for listings and signed URLs. Design: `docs/design/bucket-inputs.md`.
+- **Links that open Run tests / tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
   `prepare_tuning` in `qaboard/evidence_work.py`, read by `webapp/src/components/tuning/prefill_link.js`.
 
 ## Design docs, known warts, TODO
-- Design: `docs/design/` (ingest/upload/SDK, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management...), `docs/rfcs/`
+- Design: `docs/design/` (ingest/upload/SDK, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files, smart search of inputs, inputs in buckets...), `docs/rfcs/`
   (SDK runs, local changes, ...). Read the relevant one before changing a subsystem.
 - Plans: `docs/quality-ledger-plan.md` (noise, the gate, the decision record), `docs/evals-and-reviews-plan.md`
   (LLM evals, trials, blind reviews by several people), `docs/data-plan.md` (inputs, collections, annotations,
   lineage: what belongs in QA-Board).
+  `docs/no-shared-storage-audit.md` (what still assumes a shared storage, for a cloud instance; exports without one).
 - **Known warts**: `docs/warts.md`, by area (Security, Backend, CLI, SDK runs, Local changes, Logged media, Uploads,
   Runners, Webapp, Deployments). Add what you find but don't fix there, under its area.
 - Site-specific leftovers: `docs/known-issues.md`. Docs to-dos: `docs/TODO.md`; web app follow-ups: `webapp/TODO.md`.

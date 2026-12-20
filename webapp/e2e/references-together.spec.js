@@ -269,7 +269,7 @@ test('with several references shown, run cards compare the results on one line, 
   await header(page).getByRole('checkbox', { name: 'Show alt' }).click();
   await expect(page.locator('.qa-run-comparison')).toHaveCount(0);
   await expect(cards.first().getByText('+4%')).toBeVisible();
-  // the Metrics Table has a column per result shown
+  // the Metrics table has a column per result shown
   await header(page).getByRole('checkbox', { name: 'Show alt' }).click();
   await page.goto(`${page.url().replace('selected_views=output-list', 'selected_views=table-kpi')}`);
   const table = page.locator('table');

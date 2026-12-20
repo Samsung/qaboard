@@ -17,6 +17,15 @@ logger = logging.getLogger(__name__)
 # Repository paths and URLs come from unauthenticated webhooks and API calls.
 # Paths must stay under the clone directory: no absolute paths, no "." or ".." segments
 safe_project_path = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*")
+class ClonesDisabled(ValueError):
+  """The admins turned off git.clones: the server reads no repository"""
+
+
+def clones_enabled() -> bool:
+  from .settings import setting
+  return bool(setting('git.clones'))
+
+
 def check_project_path(project_path):
   if not safe_project_path.fullmatch(str(project_path)):
     raise ValueError(f"Invalid repository path: {project_path!r}")
@@ -47,6 +56,9 @@ class Repos():
     - a broken clone (it has a .git, but git can't read it) is replaced by a new clone, and only then deleted.
     """
     check_project_path(project_path)
+    if not clones_enabled():
+      # not even the clones we already have: they would only get staler
+      raise ClonesDisabled(f"This server doesn't clone repositories (git.clones): it can't read {project_path}")
     clone_location = self.clone_directory / project_path
     self.check_not_in_a_clone(project_path)
     # Tokens are only sent to the host they belong to: we never clone from a URL we're given

@@ -6,7 +6,7 @@ import SlamOutputCard from "../SlamOutputCard";
 
 // Plotly doesn't run in jsdom: we only check what would be plotted
 vi.mock("../../../components/Plot", () => ({
-  default: ({ data, config }) => <div data-testid="plot" data-traces={data.map(t => t.name).join(",")} data-cloud={String(!!config.showSendToCloud)} />,
+  default: ({ data, config, layout }) => <div data-testid="plot" data-traces={data.map(t => t.name).join(",")} data-cloud={String(!!config.showSendToCloud)} data-width={layout.width} />,
 }));
 
 const poses = "t\tx\ty\tz\n0\t0\t0\t0\n1\t1\t1\t1\n2\t2\t2\t2\n";
@@ -27,6 +27,20 @@ describe("SlamOutputCard", () => {
     expect(plot_3d.dataset.traces).toBe("groundtruth,reference,new");
     expect(plot_6dof.dataset.cloud).toBe("false");
     expect(fetch.mock.calls.map(([url]) => url).sort()).toEqual(["/s/new/GT_final.txt", "/s/new/camera_poses_debug.csv", "/s/ref/camera_poses_debug.csv"]);
+  });
+
+  // phones: the card is narrower than its width setting
+  it("plots no wider than the room there is, the 3D view under the axes when they can't be side by side", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(poses, { status: 200 })));
+    let room = 358;
+    vi.stubGlobal("ResizeObserver", class { constructor(callback) { this.callback = callback; } observe() { this.callback([{ contentRect: { width: room } }]); } disconnect() {} });
+    const props = { output_new: { output_dir_url: "/s/new", test_input_path: "a", metrics: { translation_aape: null } }, style: { width: '840px' } };
+    const { unmount } = renderWithProviders(<SlamOutputCard {...props}/>);
+    await waitFor(() => expect(screen.getAllByTestId("plot").map(plot => plot.dataset.width)).toEqual(["358", "358"]));
+    unmount();
+    room = 830;
+    renderWithProviders(<SlamOutputCard {...props}/>);
+    await waitFor(() => expect(screen.getAllByTestId("plot").map(plot => plot.dataset.width)).toEqual(["407", "407"]));
   });
 
   it("names the traces after what the commit page compares", async () => {

@@ -55,8 +55,10 @@ Read **[Project integration](/docs/introduction)**.
   </Card>
 </Cards>
 
-Your code already logs with W&B or MLflow, or a tool already writes test reports or benchmark files? See
-[Log from your code](/docs/log-from-code) and [Upload results from any tool](/docs/upload-results).
+You train models? [Deep learning](/docs/deep-learning) goes from a training to a release: log the training from its
+loop with `qaboard.start_run()` (experimental), compare runs whatever their commit, then evaluate the model on your
+test set and gate it in CI. Your code already logs with W&B or MLflow, or a tool already writes test reports or
+benchmark files? See [Log from your code](/docs/log-from-code) and [Upload results from any tool](/docs/upload-results).
 
 ## I run the server for my team {/* #run-a-server */}
 Set up QA-Board on your machines with Docker Compose or Kubernetes, then add single sign-on, project roles, backups

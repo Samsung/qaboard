@@ -1,6 +1,6 @@
 // Turn API responses into what the app works with. Applied once, when the data is fetched:
 // components and hooks never modify server data afterwards.
-import { metrics_fill_defaults, merge_metrics_definitions } from "../utils";
+import { metrics_fill_defaults, merge_metrics_definitions, is_placeholder_commit, placeholder_title } from "../utils";
 import { default_project } from "../defaults";
 
 
@@ -76,6 +76,13 @@ const normalize_batch = (batch, definitions) => ({
 
 export const normalize_commit = commit => ({
   ...commit,
+  // The placeholder commit of runs outside git ("<local:alice>") has no message (the server stores "<NA>") and its
+  // branch is the placeholder too: we call it by whose runs it has, and it has no branch ('': code that interpolates
+  // qaboard.yaml's templates slugifies the commit's branch)
+  ...(is_placeholder_commit(commit.id) && {
+    message: placeholder_title(commit.id),
+    branch: is_placeholder_commit(commit.branch) ? '' : commit.branch,
+  }),
   data: normalize_data(commit.data),
   batches: Object.fromEntries(Object.entries(commit.batches ?? {}).map(([label, b]) => [label, normalize_batch(b, commit.data?.metrics_definitions)])),
 });

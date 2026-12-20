@@ -3,11 +3,9 @@ import styled from "styled-components";
 
 import {
   Classes,
-  NonIdealState,
   Tag,
   Button,
   Intent,
-  Callout,
   MenuItem,
   Colors,
   CompoundTag,
@@ -23,8 +21,10 @@ import { AddedMetricMark } from "./AddedMetricMark";
 import { format, plotly_palette, match_query, metric_info, with_undeclared_metrics } from "../utils";
 import { summary_outputs, metric_values, summary_stats, mixed_parameters, changed_metrics, is_number } from "../utils/compare";
 import { useLabels, useSiteConfig } from "../hooks";
-import { format_fixed } from "./metricsTable/stats";
+import { format_fixed, unshown_changes } from "./metricsTable/stats";
 import { delta_words } from "../comparison/sides";
+import { NonIdealState } from "./states";
+import { Callout } from "./headings";
 
 
 
@@ -183,6 +183,14 @@ const SummaryTable = styled.table`
   & td.target .other { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
   & td.target .${Classes.ICON} { margin-right: 4px; vertical-align: -1px; }
   & td.plots { width: 100%; padding-top: 2px; padding-bottom: 2px; }
+`;
+
+// Phones: the table scrolls sideways in its box, rather than widening the page
+const SummaryScroll = styled.div`
+  overflow-x: auto;
+  @media (max-width: 640px) {
+    contain: inline-size;
+  }
 `;
 
 // The box plots fill their column: its width, without letting the plots widen it
@@ -379,6 +387,17 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
   const selected_keys = user_selection?.default_signature === default_signature ? user_selection.keys : default_keys;
   const selected_metrics = selected_keys.map(k => metric_info(available_metrics, k));
   const setSelectedKeys = keys => setUserSelection({ default_signature, keys });
+  // Metrics not shown whose runs changed, as the Metrics Diff counts them: e.g. the runtime, worse in a few runs
+  const shown_signature = selected_keys.join('\n');
+  const hidden_changes = useMemo(() => {
+    if (breakdown_by_tag || !ref_batch?.outputs) return [];
+    const shown = new Set(shown_signature.split('\n'));
+    const hidden = Object.keys(available_metrics)
+      .filter(k => !shown.has(k) && used_metrics?.has(k) && new_batch?.metrics_with_refs?.has(k))
+      .map(k => metric_info(available_metrics, k));
+    if (hidden.length === 0) return [];
+    return unshown_changes(outputs_new, outputs_new.map(o => ref_batch.outputs[o.reference_id]), hidden);
+  }, [breakdown_by_tag, ref_batch, shown_signature, available_metrics, used_metrics, new_batch, outputs_new]);
   const { tags, outputs_by_tag } = useMemo(
     () => breakdown_by_tag ? tags_breakdown(outputs_new) : { tags: {}, outputs_by_tag: {} },
     [breakdown_by_tag, outputs_new],
@@ -421,7 +440,7 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
         count={default_keys.length}
         has_reference={outputs_ref.length > 0}
       />}
-      {!no_runs_state && selected_metrics.length > 0 && <SummaryTable aria-label="Summary of the metrics">
+      {!no_runs_state && selected_metrics.length > 0 && <SummaryScroll><SummaryTable aria-label="Summary of the metrics">
         <thead>
           <tr>
             <th scope="col">Metric</th>
@@ -451,7 +470,8 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
             />
           )}
         </tbody>
-      </SummaryTable>}
+      </SummaryTable></SummaryScroll>}
+      {!no_runs_state && <HiddenChanges changes={hidden_changes} onShow={keys => setSelectedKeys([...selected_keys, ...keys])}/>}
       {!no_runs_state && <UndeclaredMetricsNote metrics={selected_metrics}/>}
     </div>
   );
@@ -481,6 +501,47 @@ const AutomaticSummaryNote = ({ count, has_reference }) => {
     Pick others above, or choose those shown by default with <code>summary_metrics</code> in your metrics file.{" "}
     <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default`}>Learn more</a>
   </p>;
+};
+
+// e.g. "4 of 8 runs worse", in the Metrics Diff's words
+const change_words = c => {
+  const total = c.changed + c.unchanged;
+  const runs = count => count < total ? `${count} of ${total} runs` : count === 1 ? 'the run' : `all ${count} runs`;
+  if (c.worse > 0) return <span className="worse">{runs(c.worse)} worse</span>;
+  if (c.better > 0) return <span className="better">{runs(c.better)} better</span>;
+  return `${runs(c.changed)} changed`;
+};
+const max_hidden_named = 3;
+const HiddenChangesNote = styled.p`
+  margin: 12px 0 0;
+  .name { color: var(--qa-text); }
+  .worse { color: var(--qa-text-danger); }
+  .better { color: var(--qa-text-success); }
+  .bp6-button { vertical-align: baseline; }
+`;
+
+// Metrics the Summary doesn't show whose runs changed vs their reference run: worse, or more than 1% either way.
+// e.g. "Not shown, but changed: Runtime, 4 runs worse. Show". Nothing when nothing hidden changed.
+// changes: unshown_changes(), onShow(keys) adds them to the Summary
+const HiddenChanges = ({ changes, onShow }) => {
+  if (changes.length === 0) return null;
+  const named = changes.slice(0, max_hidden_named);
+  const more = changes.length - named.length;
+  return <HiddenChangesNote className={Classes.TEXT_MUTED} title="Counted like the Diff's columns: the runs whose value changed vs their reference run's">
+    Not shown, but changed:{' '}
+    {named.map((c, i) => <Fragment key={c.metric.key}>
+      {i > 0 && ' · '}
+      <span className="name">{c.metric.label}</span>, {change_words(c)}
+    </Fragment>)}
+    {more > 0 && ` · and ${more} more`}{' '}
+    <Button
+      size="small"
+      variant="minimal"
+      intent={Intent.PRIMARY}
+      text={changes.length === 1 ? "Show it" : "Show them"}
+      onClick={() => onShow(changes.map(c => c.metric.key))}
+    />
+  </HiddenChangesNote>;
 };
 
 // Helps declare metrics: the web app can't tell good from bad without knowing which way is better
@@ -545,11 +606,20 @@ const format_delta = delta_relative => {
 };
 
 // How a value changed vs the anchor's, where several results are compared (metric_cells in src/comparison/sides.js):
-// "+4%", colored when better or worse, and in words on hover: which way deltas read depends on the anchor
-const AnchorDelta = ({ cell, label, anchor_label, className = 'delta' }) => cell.delta_relative === undefined ? null
-  : <span className={`${className} ${cell.change}`} title={delta_words(label, cell.delta_relative, anchor_label)}>
+// "+4%", colored when better or worse, and in words on hover: which way deltas read depends on the anchor.
+// From an anchor's 0, the change itself: "+2"
+const AnchorDelta = ({ cell, metric, label, anchor_label, className = 'delta' }) => {
+  if (cell.delta_relative === undefined) return null;
+  if (cell.delta_relative === null) {
+    const words = `${label} is ${format_metric(Math.abs(cell.delta), metric)} ${cell.delta > 0 ? 'higher' : 'lower'} than ${anchor_label}, the anchor, which is 0`;
+    return <span className={`${className} ${cell.change}`} title={words}>
+      {cell.delta > 0 ? '+' : ''}{format_metric(cell.delta, metric, { unit: false })}
+    </span>;
+  }
+  return <span className={`${className} ${cell.change}`} title={delta_words(label, cell.delta_relative, anchor_label)}>
     {cell.delta_relative === 0 ? '=' : format_delta(cell.delta_relative)}
   </span>;
+};
 
 const delta_intent = (delta_relative, smaller_is_better) => {
   if (smaller_is_better === null) return Intent.DEFAULT;

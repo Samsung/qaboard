@@ -5,6 +5,7 @@ import { createContext } from "react";
 import { queryOptions } from "@tanstack/react-query";
 
 import { fileUrl } from "../../viewers/videos/utils";
+import { ref, is_ref } from "../../publicIds";
 
 // The state all the runs shown share (state_key), when they share one: the batch's callout says it once, and the runs'
 // tags don't repeat it. null elsewhere (e.g. Trends): each run shows its tag.
@@ -219,10 +220,10 @@ export const unpushed_log_of = changes => (Array.isArray(changes?.unpushed_log) 
   .slice(0, 50)
   .map(commit => ({ sha: commit.sha, subject: typeof commit.subject === 'string' ? commit.subject.slice(0, 200) : '' }));
 
-// How to get the run's code back. null when the run's id isn't a number
+// How to get the run's code back: `qa restore` takes integer and public ids. null when the run has neither
 const run_id = output => {
-  const id = output?.id;
-  return (Number.isInteger(id) && id >= 0) || (typeof id === 'string' && /^\d+$/.test(id)) ? String(id) : null;
+  const id = ref(output);
+  return is_ref(id) || (typeof id === 'string' && /^\d+$/.test(id)) ? String(id) : null;
 };
 export const restore_command = output => {
   const id = run_id(output);

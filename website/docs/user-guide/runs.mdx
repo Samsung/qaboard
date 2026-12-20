@@ -1,0 +1,193 @@
+---
+id: runs
+title: Runs across commits
+sidebar_label: Runs across commits
+description: Find your trainings and experiments whatever their commit, compare their curves on the same plots, pick the best, and open any run against any other.
+---
+The **Runs** page lists a project's runs whatever their commit, by experiment: where your trainings from this week
+are, which run of a sweep is the best and what it used, how today's run compares with Tuesday's. It's for projects
+whose code [creates runs](/docs/log-from-code) as it goes, like a training loop or a notebook: open **Runs** in the
+project's sidebar, under **Trends**.
+
+<details>
+<summary>No Runs in the sidebar?</summary>
+
+The sidebar shows **Runs** once a run started from code (`qaboard.start_run()`, also [`qa upload`](/docs/upload-results)
+and code [written for W&B](/docs/from-wandb) or [MLflow](/docs/from-mlflow)) has reached the project's server, or
+when the project [makes it its home](#home), then first. In projects whose runs all come from `qa run`, neither the
+sidebar nor the <kbd>Ctrl</kbd> <kbd>K</kbd> search offers it.
+
+The page is there for every project all the same: open `/<project>/runs` in the web app's address, or **All the runs
+of …, across commits** above a batch's [logged series](/docs/user-guide/other-viewers#compare-logged-series). It lists
+the runs people started themselves; the CI's are [hidden](#experiments) until you ask for them.
+
+</details>
+
+:::caution[Experimental]
+The Runs page is new, like `qaboard.start_run()`: its layout, its columns and the options in its address may change.
+:::
+
+<Shot
+  id="runs/experiments"
+  callouts={[
+    {anchor: 'tree', label: 'The experiments, folded by their slashes'},
+    {anchor: 'plots', label: 'What every run logged, on the same plots'},
+  ]}
+/>
+
+## Find your experiment {/* #experiments */}
+On the left, the project's **experiments** form a tree: the names your code gives them, folded by their slashes.
+`detector/lr-sweep` is under `detector`, `detector/lr-sweep/warmup` under `detector/lr-sweep`. Each level says how many
+runs it has, how many run now (blue) and failed (red). Click a level to see its runs **and those of every
+experiment under it**; **All runs** shows everything.
+
+- **Everyone's runs are one experiment.** Alice's and Bob's runs of `detector/lr-sweep` are in the same level, whoever
+  ran them: the **Who** column and the **Yours** / **Everyone** switch tell them apart.
+- **Every level has its address**: copy it from the level's **⋯** menu, or with the link button at the top right,
+  to share exactly what you see.
+- **The time window** (*Last 30 days* by default) keeps the page fast on big projects: pick a longer one to find
+  older experiments.
+- **The CI's runs are hidden**: experiments are what people run. Turn off **Hide the CI** to see them too, over at
+  most 90 days.
+
+Name experiments `<area>/<question>`, like `backbone/lr-sweep` or `quantization/int8-calibration`, with seeds and
+trials in the configurations, not in the name: see [name your experiments](/docs/log-from-code#experiments).
+
+## See how the trainings went {/* #plots */}
+Above the table, **Logged series** plots what each run logged as it ran (`run.log()`), one line per run in the color
+of its row, one plot per series: the validation metrics first, then the training ones, the system's last. As in a
+batch's Summary, smooth the curves, switch to a log scale, plot by step, by time or by a series like the epoch,
+and filter the series by name ([the options](/docs/user-guide/other-viewers#logged-series)).
+
+The table drives the plots:
+- **Hover a row** and its curves come forward in every plot, the others fade.
+- **The eye** hides a run from the plots, and grays out its row (<kbd>h</kbd> on the focused row). The eye in the
+  header shows or hides them all.
+- **Tick rows** to plot only them (<kbd>Space</kbd> on the focused row). Their best values are those in bold.
+  **Plot every run shown** brings back the others.
+
+<Shot id="runs/hover-curves" />
+
+**Group by** a parameter (e.g. `lr`) gives each of its values a color, and splits the table in groups. Pick
+**Mean and range** to draw each group as one line, the mean of its runs, with a band from the lowest to the highest:
+what a learning rate gives over several seeds, rather than what one seed gave.
+
+<Shot id="runs/mean-and-range" />
+
+<details>
+<summary>Which runs are plotted</summary>
+
+The runs started from code, since only they log series, and at most 40 at a time: the first ones of the table, or
+the ticked ones. Runs without a curve have a disabled eye. A run that diverged stops where its values became NaN.
+
+</details>
+
+## Pick the best run {/* #table */}
+One row per run, the running first, then the latest:
+
+| Column | What it shows |
+|---|---|
+| Run | What tells it apart from the others: its input when they differ, its configurations and the parameters that vary |
+| Experiment | Its experiment under the level you opened, when it's a deeper one |
+| Metrics | The project's main metrics, else the validation metrics first. **Metrics** at the top right picks them |
+| Parameters | One column per parameter whose value differs between the runs |
+| Who, Started, Duration | Who ran it (click the name to see only their runs), when, how long it ran or has been running (**live**) |
+| Commit | Its commit, a link to its page. `*` when the code had changes that were not committed |
+
+- **Runs have no random ids**: a run is named by what it ran, its experiment, input and configuration. The same
+  configuration on another commit is the same run, compared with it. Several runs of one configuration differ by a
+  seed in their configuration. To point someone to a run, open it and copy its link.
+- **Sort** by any column, e.g. a metric: the first click puts its best value first. Sorting orders the runs loaded.
+- **The best value** of each metric is in bold. QA-Board knows which way is better from the metric's definition,
+  else guesses it from its name (`loss`, `error`, `mAP`, `accuracy`...): hover the column's name to see which.
+  [Declare the metric](/docs/computing-quantitative-metrics) to be sure.
+- **Filter** with words that must all match the run's input, configurations, parameters, experiment, who ran it or
+  its commit: `lr=0.001`, `resnet -failed`, `id:1043`. **Only running**, **Only failed** and **Hide failed** are one
+  click away.
+
+## Open a run, compare two {/* #open-a-run */}
+**Click a row** to open the run on the right: its metrics, its curves, its visualizations and files with every
+viewer, as on its commit's page. <kbd>Esc</kbd> or the browser's Back closes it.
+
+- **Compare with…** picks another run of the table as the reference: its curves are dashed, its images next to the
+  run's, its metrics' changes in percent. Any two runs, whatever their commits and experiments.
+- **Tick two rows** and click **Compare the 2 selected** for the same: the second you ticked is the reference.
+- **Open on the commit page** goes to the run's commit, filtered to the run (and compared with the other run): its
+  logs, its attempts, the batch's other views.
+
+<Shot id="runs/compare" />
+
+Below its curves, the run's **Logged media**: what it logged at its steps, like predictions on validation images, next
+to the other run's at the same step. The filmstrip button follows one sample over the whole training
+([logged media](/docs/user-guide/other-viewers#logged-media)).
+
+<Shot id="runs/media-evolution" />
+
+### Get its checkpoints, its configuration and its links {/* #files */}
+The run's tabs have what you need to use it, past its curves:
+
+- **Files**: its checkpoints and models first (`.pt`, `.ckpt`, `.safetensors`, `.onnx`, `.h5`... and what is in a
+  *checkpoints/* folder), each with **Download**, its path on the shared storage, and the Python code that loads it.
+  Then its other files, and its folder. The summary above the tabs links its first checkpoints. On a server whose
+  storage you don't open from your computer, e.g. in the cloud, you copy the folder's link instead of paths.
+- **Configuration**: what it ran with, the configurations given to `start_run()` and the parameters it logged.
+  **Copy as JSON** to run it again with changes.
+- **Links**: the pages the run links to (its model card, its dataset, a dashboard), the links of the project's
+  **Integrations** menu filled for the run's commit, and the commit's artifacts.
+
+<Shot id="runs/checkpoints" />
+
+Training code that saves its checkpoints in the run's folder and logs its links gets all of this without setting
+anything up: see [files](/docs/log-from-code#artifacts) and [links](/docs/log-from-code#links).
+
+## Read the same runs from Python {/* #python */}
+**Python** at the top right gives the code that reads the runs you see, in a notebook or a script:
+
+```python
+import qaboard as qb
+
+runs = qb.runs(project="kitefin/detector", experiment="detector/lr-sweep", since=7)
+best = max(runs, key=lambda run: run.metrics.get("val/mAP", 0))
+print(best.params, best.output_dir, best.series("val/loss")[-1])
+```
+
+The page's address works too: `qb.runs("<the page's address>")` gives what it shows, down to the ticked rows, or
+the run open in it, and `qa runs "<address>" --json` from a shell. To load a checkpoint of the run you look at:
+
+```python
+run = qb.runs("<the page's address, with the run open>")[0]
+state = torch.load(run.local_path("checkpoints/best.pt"), map_location="cpu")
+```
+
+`run.local_path()` gives the file in the run's folder where the storage is mounted, and otherwise downloads it once.
+See [results in scripts](/docs/apis#runs-in-scripts).
+
+## Make it the project's home {/* #home */}
+For projects that train, open the project on its runs rather than its commits: in *qaboard.yaml*,
+
+```yaml title="qaboard.yaml"
+project:
+  home: runs
+```
+
+**Runs** then comes first in the sidebar, and the project's page opens on it. The commits list is still one click
+away, under it.
+
+## What it doesn't do yet {/* #limits */}
+- **Delete an experiment's files** from its level: delete batches from their commit's page, or with the
+  [storage rules](/docs/storage/deleting-old-data).
+- **Pin a set of runs as a milestone**, to make it a reference with a name and notes.
+- **Sort across every run**: sorting orders the runs loaded, the latest first. Open a level, or shorten the time
+  window, to sort the runs you care about.
+
+<Cards>
+  <Card title="Logged series and media" to="/docs/user-guide/other-viewers#logged-series" eyebrow="User guide">
+    The curves and the samples of one run on its card, next to its reference run's.
+  </Card>
+  <Card title="Log from your code" to="/docs/log-from-code" eyebrow="Project integration">
+    What your training code calls to get its runs here: experiments, series by epoch, media, checkpoints, links.
+  </Card>
+  <Card title="Deep learning" to="/docs/deep-learning" eyebrow="Project integration">
+    From a training to a release: evaluate the model on your test set, commit after commit, and gate it in CI.
+  </Card>
+</Cards>

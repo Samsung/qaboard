@@ -3,6 +3,7 @@ Access data related to Projects.
 """
 import os
 import re
+import logging
 import pytz
 import json
 import datetime
@@ -21,19 +22,22 @@ from qaboard.compat import mappings as _path_mappings
 from qaboard.sentry_utils import traces_sample_rate
 
 from backend import app, db_session
-from ..models import Project, CiCommit, Batch, Output, ProjectView, batches_stats, outputs_of_batches
+from ..models import Project, CiCommit, Batch, Output, ProjectView, DeletedBatch, batches_stats, outputs_of_batches
 from ..search import parse_query, commits_search_filter, escape_like
 from ..metrics_aggregation import parse_metrics_arg
 from .auth import is_authorized_user, get_current_user, forbidden_project
-from ..mine import identity_of, identity_named, commit_is_mine, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
+from ..mine import identity_of, identity_named, commit_is_mine, commit_has_origins, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
-from ..settings import app_name, setting, sandbox_html
-from .. import uploads, server_actions
+from ..settings import app_name, setting, sandbox_html, source as settings_source
+from .. import data_folders, uploads, server_actions, server_runner, maintenance, storage, export_destinations, embeddings
+from ..maintenance import UNAVAILABLE_RETRY_AFTER
 from ..config import upload_max_file_size
 from ..annotations import describe_sources
+from ..access import no_such_project
 
 to_datetime = lambda s: timezone.localize(datetime.datetime.strptime(s, '%Y-%m-%dT%H:%M:%S.%fZ'))
 timezone = pytz.timezone("utc")
+logger = logging.getLogger(__name__)
 
 
 def _parse_json_env(key, default):
@@ -43,7 +47,8 @@ def _parse_json_env(key, default):
     except (json.JSONDecodeError, ValueError):
         return json.loads(default)
 
-_image_servers = _parse_json_env('QABOARD_IMAGE_SERVERS', '{"default": "/iiif/2/"}')
+DEFAULT_IMAGE_SERVERS = '{"default": "/iiif/2/"}'
+_image_servers = _parse_json_env('QABOARD_IMAGE_SERVERS', DEFAULT_IMAGE_SERVERS)
 
 
 def cli_requirements() -> list:
@@ -66,14 +71,61 @@ def _setup_required() -> bool:
         return False
 
 
+# What callers who aren't signed in don't get: how the server's organization is set up (shares and paths, git hosts, a
+# company directory, package requirements...). The sign-in page doesn't need it, and on servers that require sign-in it
+# would be all that strangers learn. They get the values of a server without these settings. The web app fetches the
+# config again when people sign in or out (setUser in webapp/src/api/queries.js).
+SIGNED_IN_ONLY = {
+  "path_mappings": [],
+  "git_web_url": None,
+  "git_hosts": [],
+  "annotation_sources": [],
+  "cli_requirements": ['qaboard'],
+  "avatar_url_template": None,
+  "webcde_installer": None,
+  # what the server does for projects (server_actions.py): only signed-in users can ask for it. Unknown: the web app
+  # offers it, and the server refuses what's off
+  "server_actions": {},
+}
+
+# What they don't get either where sign-in is required: they read no project, hence no image
+SIGNED_IN_ONLY_WHEN_REQUIRED = {
+  "image_servers": json.loads(DEFAULT_IMAGE_SERVERS),
+}
+
+
+def _signed_in() -> bool:
+    actor = g.get('actor')
+    return actor is not None and actor.user is not None
+
+
 @app.route("/api/v1/config")
 def get_site_config():
-    """Return runtime site configuration for the frontend."""
+    """
+    Return runtime site configuration for the frontend, and `qa` (doctor, uploads). Open without sign-in (actor.py
+    PUBLIC_ENDPOINTS): callers who aren't signed in get it without SIGNED_IN_ONLY. It depends on who asks: not cached.
+    What they get is what the sign-in page, public projects and `qa doctor` without a token need (ingest_auth, uploads,
+    local_changes...). The Sentry DSN and PostHog's key are meant for browsers: the web app reports from the sign-in page.
+    """
+    config = _site_config()
+    if not _signed_in():
+        config.update(SIGNED_IN_ONLY)
+        if config['require_sign_in']:
+            config.update(SIGNED_IN_ONLY_WHEN_REQUIRED)
+    response = jsonify(config)
+    response.headers['Cache-Control'] = 'private, no-cache'
+    response.vary.update(('Cookie', 'Authorization'))
+    return response
+
+
+def _site_config() -> dict:
     from ..git_hosts import git_hosts
-    return jsonify({
+    return {
         "image_servers": _image_servers,
         # what the server does for projects, e.g. {"batches": false, "ci_jobs": true}: the admins' choices (server_actions.py)
         "server_actions": server_actions.summary(),
+        # why the server can't start batches or redo runs itself: {"start": null, "redo": "no_lsf_bridge"} (server_runner.py)
+        "batches": server_runner.summary(),
         "login_type": os.environ.get('QABOARD_LOGIN_TYPE', 'LOCAL'),
         # login_required: the name before settings were also stored in the database
         "login_required": setting('auth.require_sign_in'),
@@ -101,6 +153,18 @@ def get_site_config():
         "posthog_api_key": setting('analytics.posthog_api_key'),
         "posthog_host": setting('analytics.posthog_host'),
         "path_mappings": _path_mappings,
+        # what people and runs share with the server (backend/storage.py): `shared_folders`, runs may name folders of a
+        # storage the server reads (else they send their files); `shared_paths`, people open the server's folders from
+        # their machines (else the web app offers no paths to copy and no exports to a folder)
+        "storage": {"shared_folders": storage.shared_folders(), "shared_paths": storage.shared_paths(),
+                    # whether admins added folders of data the server reads (datasets): without them and without
+                    # shared paths, it reads no input but those in buckets (the web app says so)
+                    "data_folders": bool(data_folders.paths())},
+        # where people can export runs' files (backend/export_destinations): ["folder"] where they open the server's storage,
+        # else ["zip"], or what admins chose (storage.export_destinations) among folder, zip, bucket, agent
+        "exports": {"destinations": export_destinations.offered()},
+        # the Inputs page finds images by what they show: an embeddings service is set (backend/embeddings.py)
+        "smart_search": embeddings.enabled(),
         # The docs served by this server at /docs/ match its version. Can be e.g. https://samsung.github.io/qaboard/
         "docs_root": setting('web.docs_root') or '/',
         # What scripts install to use qa and the SDK here: pip requirements, e.g. a site package next to qaboard
@@ -119,6 +183,14 @@ def get_site_config():
         "footer": setting('web.footer'),
         # Where users report issues
         "support_url": setting('web.support_url'),
+        # Where people report a user's file that abuses the server (e.g. a fake sign-in page): the support link when
+        # admins set one, else null. The default one is QA-Board's issue tracker, not this server's admins
+        "report_url": setting('web.support_url') if settings_source('web.support_url') != 'default' else None,
+        # What signed-out visitors see first, above the projects, and the projects Explore shows first (who can read them)
+        "welcome": {"title": setting('web.welcome_title'), "text": setting('web.welcome_text')},
+        "featured_projects": featured_projects(),
+        # Views worth opening first (web.showcases): [{project, title, text, link}], of the projects this user can read
+        "showcases": showcases(),
         # Shown to users who can't log in, e.g. which credentials to use
         "login_hint": setting('auth.login_hint'),
         # Where users install WebCDE, which opens runs whose outputs have a cde.sh
@@ -131,7 +203,29 @@ def get_site_config():
         "annotation_sources": describe_sources(),
         # The web app sends usage events to /api/v1/events (backend/usage.py)
         "analytics_enabled": setting('analytics.enabled'),
-    })
+        # What admins announce on every page: {text, level, starts_at, ends_at}, or null (backend/maintenance.py)
+        "banner": maintenance.banner(),
+        # Read-only mode: {message}, or null. Changes are refused with 503 read_only
+        "read_only": maintenance.read_only_status(),
+    }
+
+
+def featured_projects() -> list:
+  """The featured projects (web.featured_projects) this user can read: the others' ids aren't told"""
+  from ..access import can
+  return [project_id for project_id in setting('web.featured_projects') or [] if can('project.read', project_id)]
+
+
+def showcases() -> list:
+  """The things to try (web.showcases) in the projects this user can read"""
+  from ..access import can
+  readable = {}
+  def can_read(project_id):
+    if project_id not in readable:
+      readable[project_id] = can('project.read', project_id)
+    return readable[project_id]
+  return [{name: record.get(name) for name in ('project', 'title', 'text', 'link')}
+          for record in setting('web.showcases') or [] if can_read(record.get('project'))]
 
 
 @app.route("/api/v1/health")
@@ -143,7 +237,14 @@ def health():
     try:
         db_session.execute(text("SELECT 1"))
     except Exception as e:
-        return jsonify({"status": "error", "database": str(e)}), 503
+        # anyone can call it: the error's text (the database's host, user...) goes to the logs only
+        logger.warning("Health check: the database doesn't answer: %s", e)
+        # the contract of maintenance answers (backend/maintenance.py): the web app polls it until it's back
+        response = jsonify({"status": "error", "database": "unavailable", "reason": "unavailable", "retry_after": UNAVAILABLE_RETRY_AFTER,
+                            "error": "QA-Board can't reach its database right now."})
+        response.status_code = 503
+        response.headers['Retry-After'] = str(UNAVAILABLE_RETRY_AFTER)
+        return response
     return jsonify({"status": "ok"})
 
 
@@ -162,12 +263,21 @@ def int_arg(name, default=None, min_value=0, max_value=None):
   return min(value, max_value) if max_value is not None else value
 
 
+def commit_is_listed():
+  """
+  The commits the lists show: those with batches, or that had runs, e.g. a commit whose batches people deleted to
+  run tests on it again. Not those that never had any: what older servers created for each push, or what only
+  `qa save-artifacts` sent (latest_output_datetime is set when runs are sent, and never cleared).
+  """
+  return or_(CiCommit.latest_output_datetime.isnot(None), CiCommit.batches.any())
+
+
 @app.route("/api/v1/commits")
 @app.route("/api/v1/commits/")
 @app.route("/api/v1/commits/<path:branch>")
 def get_commits(branch=None):
   """
-  The commits with results of a project, newest first, as a list.
+  The commits of a project that have or had results (commit_is_listed), newest first, as a list.
   - By default, those in the date range ?from=&to=, or the last days with commits.
   - Only a branch's: /api/v1/commits/<branch>, or a committer's: ?committer=
   - ?q=: search the whole history, see backend/search.py. The date range applies only if from/to are given.
@@ -213,7 +323,7 @@ def get_commits(branch=None):
     if identity:
       query = query.filter(commit_is_mine(identity))
     if origins:
-      query = query.filter(CiCommit.batches.any(batch_origin_in(origins)))
+      query = query.filter(commit_has_origins(origins))
     return query
 
   to_date_s = request.args.get('to', None)
@@ -259,8 +369,7 @@ def get_commits(branch=None):
   # outputs are serialized from rows, below
   ci_commits = ci_commits.options(selectinload(batches))
   ci_commits = (in_scope(ci_commits)
-    # only commits with results
-    .filter(CiCommit.batches.any())
+    .filter(commit_is_listed())
     # the id makes pages stable when commits have the same date
     .order_by(CiCommit.authored_datetime.desc(), CiCommit.id.desc())
   )
@@ -324,8 +433,8 @@ def scope_and_origins(scopes=SCOPES):
 @app.route("/api/v1/commit-counts/")
 def get_commits_counts():
   """
-  How many commits with results the lists would show, for each scope: {"all", "mine", "without_ci"}.
-  `mine` is null for anonymous users. Same parameters as /api/v1/commits: project, branch, committer, from, to
+  How many commits the lists would show, for each scope: {"all", "mine", "without_ci", "mine_without_ci"}.
+  `mine` and `mine_without_ci` are null for anonymous users. Same parameters as /api/v1/commits: project, branch, committer, from, to
   (by default the last 30 days: counts are never over the whole history).
   """
   project_id = request.args['project']
@@ -337,7 +446,7 @@ def get_commits_counts():
     from_date = (to_datetime(request.args['from']) if request.args.get('from') else now - datetime.timedelta(days=30)) - datetime.timedelta(hours=3)
   except ValueError as e:
     return jsonify({"error": f"Invalid dates: {e}"}), 400
-  query = db_session.query(CiCommit.id).filter(CiCommit.project_id == project_id, CiCommit.batches.any())
+  query = db_session.query(CiCommit.id).filter(CiCommit.project_id == project_id, commit_is_listed())
   branch = (request.args.get('branch') or '').replace('origin/', '')
   if branch:
     query = query.filter(CiCommit.branch.in_([branch, f'origin/{branch}']))
@@ -348,7 +457,8 @@ def get_commits_counts():
   return jsonify({
     "all": query.count(),
     "mine": query.filter(commit_is_mine(identity)).count() if identity else None,
-    "without_ci": query.filter(CiCommit.batches.any(batch_origin_in(['webapp', 'local']))).count(),
+    "without_ci": query.filter(commit_has_origins(['webapp', 'local'])).count(),
+    "mine_without_ci": query.filter(commit_is_mine(identity), commit_has_origins(['webapp', 'local'])).count() if identity else None,
   })
 
 
@@ -367,6 +477,8 @@ def get_batches():
     ?metrics=default: each project's default metric (qaboard.yaml), its name is the batch's `default_metric`,
     its definition `default_metric_info` (label, unit...): lists across projects don't fetch each project
   - Pages: ?limit= (default 50) &offset=. The X-Has-More header says if there are more.
+  - ?with_deleted=true, with ?project= and no ?status=: also the batches that had runs and were deleted
+    (models/DeletedBatch.py), where they were in the list, with `deleted: {at, by, runs}` and no runs
   """
   project_id = request.args.get('project')
   if project_id and not is_authorized_user(None, project_id):
@@ -429,7 +541,15 @@ def get_batches():
     query = query.filter(Batch.outputs.any(and_(Output.is_failed == True, Output.deleted.isnot(True))))  # noqa: E712
   query = query.order_by(Batch.latest_output_datetime.desc().nulls_last(), Batch.id.desc())
 
-  if project_id or project_ids:
+  with_deleted = request.args.get('with_deleted') == 'true' and bool(project_id) and not status
+  if with_deleted:
+    # the first pages of both lists, merged: the page is in them
+    deleted = deleted_batches_query(project_id, identity, origins, branch, since_days).limit(offset + limit + 1).all()
+    live = query.limit(offset + limit + 1).all()
+    by_date = lambda b: (b.latest_output_datetime or datetime.datetime.min, b.id)  # noqa: E731
+    batches = sorted([*live, *deleted], key=by_date, reverse=True)[offset:]
+    has_more = len(batches) > limit
+  elif project_id or project_ids:
     batches = query.offset(offset).limit(limit + 1).all()
     has_more = len(batches) > limit
   else:
@@ -451,9 +571,12 @@ def get_batches():
     # we may have stopped before the end
     has_more = len(batches) > limit or not exhausted
   batches = batches[:limit]
+  page_order = list(batches)
 
   from ..models.Batch import no_stats
   default_metric = {}
+  # deleted batches have no runs: no stats
+  batches = [b for b in batches if not isinstance(b, DeletedBatch)]
   if default_metrics:
     # one aggregation per default metric: projects often share theirs
     skipped = skip_metrics_aggregation()
@@ -476,22 +599,56 @@ def get_batches():
     stats = batches_stats(db_session, [b.id for b in batches], metrics_to_aggregate)
   def serialize(batch):
     commit = batch.ci_commit
+    if isinstance(batch, DeletedBatch):
+      return {
+        **batch.to_dict(),
+        # not a batch's id: nothing opens it
+        'id': f'deleted-{batch.id}',
+        'deleted': {'at': batch.to_dict()['deleted_at'], 'by': batch.deleted_by, 'runs': batch.runs},
+        **no_stats,
+        'project': commit.project_id,
+        'commit': serialize_commit(commit),
+      }
     return {
       **batch.to_dict(db_session, with_aggregation=metrics_to_aggregate, stats=stats.get(batch.id, no_stats)),
       'project': commit.project_id,
-      'commit': {
-        'id': commit.hexsha,
-        'branch': re.sub('^origin/', '', commit.branch) if commit.branch else '',
-        'message': commit.message,
-        'committer_name': commit.committer_name,
-        'authored_datetime': commit.authored_datetime.isoformat() if commit.authored_datetime else None,
-      },
+      'commit': serialize_commit(commit),
       **({
         'default_metric': default_metric.get(batch.id),
         'default_metric_info': definitions.get(commit.project_id) if batch.id in default_metric else None,
       } if default_metrics else {}),
     }
-  return batches_response([serialize(b) for b in batches], has_more)
+  # in the merged order
+  return batches_response([serialize(b) for b in page_order], has_more)
+
+
+def serialize_commit(commit):
+  """What lists of batches say of their commit"""
+  return {
+    'id': commit.hexsha,
+    'branch': re.sub('^origin/', '', commit.branch) if commit.branch else '',
+    'message': commit.message,
+    'committer_name': commit.committer_name,
+    'authored_datetime': commit.authored_datetime.isoformat() if commit.authored_datetime else None,
+  }
+
+
+def deleted_batches_query(project_id, identity, origins, branch, since_days):
+  """The batches of a project that had runs and were deleted, like the live ones get_batches lists"""
+  from ..deleted_batches import not_replaced
+  query = (db_session.query(DeletedBatch)
+           .join(CiCommit, DeletedBatch.ci_commit_id == CiCommit.id)
+           .options(selectinload(DeletedBatch.ci_commit))
+           .filter(CiCommit.project_id == project_id, not_replaced()))
+  if identity:
+    query = query.filter(batch_is_not_mine(identity, DeletedBatch) if request.args.get('scope') == 'others' else batch_is_mine(identity, DeletedBatch))
+  if origins:
+    query = query.filter(batch_origin_in(origins, DeletedBatch))
+  if branch:
+    query = query.filter(CiCommit.branch.in_([branch, f'origin/{branch}']))
+  if since_days:
+    query = query.filter(DeletedBatch.latest_output_datetime >= clock.utcnow() - datetime.timedelta(days=since_days))
+  return query.order_by(DeletedBatch.latest_output_datetime.desc().nulls_last(), DeletedBatch.id.desc())
 
 
 def batches_response(batches, has_more):
@@ -726,9 +883,10 @@ def get_project():
     return forbidden_project(project_id)
   project = Project.query.filter(Project.id == project_id).one_or_none()
   if project is None:
-    return jsonify({"error": f"There is no project {project_id}."}), 404
+    return no_such_project(project_id)
 
   # Milestones from older versions, kept for rollbacks: they are in their own table, see /api/v1/milestones
+  # (data.has_runs_from_code: the project's code creates runs, the sidebar shows the Runs page, see backend/runs_list.py)
   return jsonify({k: v for k, v in project.data.items() if k != 'milestones'})
 
 
@@ -748,7 +906,7 @@ def post_project_view():
   if not is_authorized_user(user_info, project_id):
     return forbidden_project(project_id)
   if db_session.get(Project, project_id) is None:
-    return jsonify({"error": f"There is no project {project_id}."}), 404
+    return no_such_project(project_id)
 
   from sqlalchemy.dialects.postgresql import insert
   now = clock.utcnow()

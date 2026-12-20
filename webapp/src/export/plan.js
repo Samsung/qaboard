@@ -491,10 +491,10 @@ export const preset_fit = (preset_settings, { new_batch, ref_batch, labels }) =>
 
 // Saved export settings (user preferences, synced to their account): the last export's, per project, and presets
 // users name, for all projects or one. What's saved: how files are named, the files, links or copies, and a folder
-// users chose (e.g. what their scripts read).
+// users chose (e.g. what their scripts read), or the agent's folder (`agent_target`: "<agent>/<folder name>").
 // Crops too: if users export them, the regions they're from, and whether whole files go with them.
 // `folders`: export the folders the pattern matches, with their files (the default).
-export const SAVED_KEYS = [...Object.keys(default_naming), 'files', 'type', 'folder_mode', 'folder_path', 'crops', 'crop_sources', 'crop_max', 'whole_files', 'folders'];
+export const SAVED_KEYS = [...Object.keys(default_naming), 'files', 'type', 'folder_mode', 'folder_path', 'agent_target', 'crops', 'crop_sources', 'crop_max', 'whole_files', 'folders'];
 export const saved_settings = settings => Object.fromEntries(SAVED_KEYS.filter(k => settings[k] !== undefined).map(k => [k, settings[k]]));
 // Sizes like the server says them (backend/buckets.py human_size): "1.5 GB"
 export const human_size = bytes => {
@@ -504,7 +504,7 @@ export const human_size = bytes => {
   return `${bytes} bytes`;
 };
 // What the preview says about the files runs keep in their project's bucket: they're downloaded, even for links.
-// `preview`: the server's preview (backend/api/export_files.py: nb_downloads, download_bytes, download_error)
+// `preview`: the server's preview (backend/api/export_files.py: nb_downloads, download_bytes, and limit.error)
 export const bucket_downloads = (preview, type) => {
   if (!preview?.nb_downloads) return null;
   const files = preview.nb_downloads === 1 ? '1 file' : `${preview.nb_downloads} files`;
@@ -512,7 +512,7 @@ export const bucket_downloads = (preview, type) => {
   const copies = type === 'link' ? ': they will be copies, not links, and take space' : '';
   return {
     text: `${files} (${human_size(preview.download_bytes ?? 0)}) ${verb} from the project's bucket and will be downloaded${copies}.`,
-    error: preview.download_error ?? null,
+    error: preview.limit?.error ?? null,
   };
 };
 // the presets that apply to a project, theirs first

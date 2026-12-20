@@ -36,7 +36,8 @@ would wait forever. Our branches' pull requests get CI from the push; their `pul
 From the repository's root. The end-to-end jobs need docker, and kind, kubectl and helm for Kubernetes.
 
 - **python**: `uv sync --extra dev`, then `green tests`, `uv run ruff check backend qaboard`, `uv run ty check` (both configured in `pyproject.toml`),
-  `uv run website/release-notes/release_notes.py check --strict`
+  `uv run website/release-notes/release_notes.py check --strict`. (The sites' packages and their tests live in the site
+  repositories, qaboard-site-sirc and qaboard-site-dsk: their CI checks them against the qaboard commit they deploy with.)
   To find tests that depend on each other or on time: `uv run python .github/scripts/shuffled_tests.py --repeat 3`
   (`--load 4` alongside busy processes; a failure prints the seed to run again with `--seed`)
 - **webapp**: `cd webapp && npm ci && npm run lint && npm run typecheck && npm test -- --run && npm run build && npm run e2e`
@@ -99,8 +100,10 @@ Edit `JOBS` in `.github/scripts/ci_changes.py`, and its cases in `tests/test_ci_
 job: a file the mapping doesn't know runs the Python tests. A new job in `ci.yaml` needs an output of `changes`,
 an `if:` on it, and a place in `ci-ok`'s `needs` (the test checks it).
 
-GitLab (`.gitlab-ci.yml`): merge requests skip `lint`, `type-check` and `webapp-tests` when they don't change their
-inputs; master, which deploys, runs everything. Its `unit-tests` asks this mapping (`ci_changes.py --check python`):
-off master, a change the Python tests don't read (the web app, the chart...) runs none. The tests that send real jobs
+The sites' pipelines (in their site repositories, e.g. SIRC's `sirc/qaboard.gitlab-ci.yml`, set as the mirror's
+`ci_config_path`): merge requests skip `lint`, `type-check` and `webapp-tests` when they don't change their
+inputs; their default branch, which deploys, runs everything. Its `unit-tests` check asks this mapping
+(`ci_changes.py --check python`): off the default branch, a change the Python tests don't read (the web app, the
+chart...) runs none. The tests that send real jobs
 to LSF (`QA_TESTS_LSF=1`, `tests/sample_project.py`) run on master, and elsewhere only for changes to what they
 protect (`SITE_CHECKS["lsf"]`, `--check lsf`); without them the sample projects' copies stay off the NFS checkout.

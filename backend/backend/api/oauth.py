@@ -17,6 +17,7 @@ from ..models import OAuthClient, OAuthGrant
 from .. import oauth
 from .auth import login_required, session_required, admin_required
 from .tokens import public_url
+from ..public_ids import resolves
 
 
 def no_store(response):
@@ -150,8 +151,9 @@ def list_my_apps():
   return jsonify({"apps": [oauth.serialize_grant(grant) for grant in oauth.active_grants(user_id=g.actor.user.id)]})
 
 
-@app.route('/api/v1/user/apps/<int:grant_id>', methods=['DELETE'])
+@app.route('/api/v1/user/apps/<ref:grant_id>', methods=['DELETE'])
 @login_required
+@resolves(OAuthGrant, 'grant_id')
 def revoke_my_app(grant_id):
   user = g.actor.user
   grant = OAuthGrant.query.filter(OAuthGrant.id == grant_id, OAuthGrant.user_id == user.id).one_or_none()

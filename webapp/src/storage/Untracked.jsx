@@ -3,15 +3,16 @@
 // Admins see everyone's, or someone's, like the runs.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Callout, Checkbox, Classes, HTMLTable, Icon, Intent, NonIdealState, Tooltip } from "@blueprintjs/core";
+import { Alert, Button, Checkbox, Classes, HTMLTable, Icon, Intent, Tooltip } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time } from "../settings/format";
-import { Loading, QueryError } from "../components/states";
+import { Loading, QueryError, NonIdealState } from "../components/states";
 import { KindTag, KindsBar, kindLabel } from "../admin/ScanExplorer";
 import { untrackedQuery, deleteUntracked } from "./api";
 import { formatBytes, plural, Path } from "./format";
+import { Callout } from "../components/headings";
 
 
 export const UntrackedView = ({ me, filters }) => {

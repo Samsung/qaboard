@@ -1,4 +1,4 @@
-// The parallel coordinates of Tuning Analysis: loads the standalone viewer (viewers/parallel/) when a report shows it.
+// The parallel coordinates of Tuning analysis: loads the standalone viewer (viewers/parallel/) when a report shows it.
 import { lazy, Suspense } from "react";
 import { Spinner } from "@blueprintjs/core";
 

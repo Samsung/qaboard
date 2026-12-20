@@ -14,10 +14,13 @@ import copy
 import datetime
 import logging
 import math
+import re
 from typing import Dict, Iterable, List, Optional, Sequence, Union
 
 from .hybrid_cache import hybrid_cache, redis_client, redis_available, redis_failed
+from .server_timing import timed, recorded
 from .input_collections import like_escape, MAX_RUNS
+from .public_ids import new_public_id
 # NUMERIC_TEXT: text the facets and the web app's ranges read as a number; METADATA_TYPES: input_metadata.type
 from .metadata_sync import NUMERIC_TEXT, METADATA_TYPES, MAX_VALUE_LENGTH
 
@@ -131,7 +134,7 @@ HIDDEN = "coalesce(hidden_runs = runs AND runs > 0, false)"
 # it into a join). Joined, PostgreSQL read every input of every project (test_inputs is global) and filtered them
 # before keeping the scope's: the cost grew with the whole server's inputs, not the project's (~100 ms for 220k).
 SCOPE_INPUTS = """s CROSS JOIN LATERAL (
-  SELECT t.id, t.database, t.path, t.data, t.meta, t.full_path, t.file_missing_since FROM test_inputs t WHERE t.id = s.test_input_id OFFSET 0
+  SELECT t.id, t.public_id, t.database, t.path, t.data, t.meta, t.full_path, t.file_missing_since FROM test_inputs t WHERE t.id = s.test_input_id OFFSET 0
 ) ti"""
 
 
@@ -207,20 +210,25 @@ def refresh_hidden(project_id: str, full: bool = True) -> int:
 # Refreshed when runs were deleted (live_generation's first part), and at least every LIVE_TTL seconds (runs deleted in
 # a process that doesn't reach Redis, or with SQL that bypasses the ORM); every row when runs were restored (its second
 # part), and at least every FULL_TTL. Per process: project => (generation, when, when in full).
+# Only when requests ask, and they never wait for it (ensure_hidden): the refresh read every input of the project and
+# their runs before the page's first query, in each process (seconds on a project with millions of runs).
 LIVE_TTL = 60
 FULL_TTL = 3600
 LIVE_GENERATION = "qaboard:inputs:live-generation"
 RESTORED_GENERATION = "qaboard:inputs:restored-generation"
+# what a process refreshed, for the others: {project} and "live" or "full" => the generation it was refreshed at
+HIDDEN_REFRESHED = "qaboard:inputs:hidden-refreshed:{}:{}"
 _refreshed: Dict[str, tuple] = {}
 
 
 def ensure_hidden(projects: Sequence[str]):
   """
-  input_projects.hidden_runs of the projects, up to date for the queries that follow: refreshed where it may not be,
-  then committed when the request has nothing else pending. Concurrent requests may refresh a project together: the
-  second writes nothing.
+  input_projects.hidden_runs of the projects is refreshed, where it may not be up to date, in the background: the
+  queries that follow read what the last refresh wrote, the next requests what this one writes. An input whose runs
+  were all deleted is hidden a request late; a new run shows its input at once (HIDDEN counts the runs).
   """
   import time
+  from . import background
   generation, now = live_generation(), time.monotonic()
   todo = {}
   for project_id in projects:
@@ -231,18 +239,66 @@ def ensure_hidden(projects: Sequence[str]):
       todo[project_id] = False
   if not todo:
     return
+  # marked first: the requests that come meanwhile don't ask again
+  before = {project_id: _refreshed.get(project_id) for project_id in todo}
   for project_id, full in todo.items():
-    refresh_hidden(project_id, full=full)
-  commit_refresh()
-  for project_id, full in todo.items():
-    _refreshed[project_id] = (generation, now, now if full else _refreshed[project_id][2])
+    _refreshed[project_id] = (generation, now, now if full or before[project_id] is None else before[project_id][2])
+  def refresh():
+    try:
+      refresh_hidden_of(todo, generation)
+    except Exception:
+      # asked again by the next request
+      for project_id in todo:
+        _refreshed.pop(project_id, None)
+      raise
+  background.submit(('inputs-hidden', tuple(sorted(todo.items()))), refresh)
 
 
-def commit_refresh():
-  """Commits the refresh, unless the session has changes of its own (then it's in the request's transaction)"""
+def refresh_hidden_of(todo: Dict[str, bool], generation: tuple):
+  """Refreshes the projects (project => in full), those no other process did for this generation, and commits"""
   from backend import db_session
-  if not (db_session.new or db_session.dirty or db_session.deleted):
+  claimed = []
+  try:
+    for project_id, full in todo.items():
+      if claim_refresh(project_id, full, generation):
+        claimed.append((project_id, full))
+        refresh_hidden(project_id, full=full)
     db_session.commit()
+  except Exception:
+    # not refreshed: the other processes don't wait LIVE_TTL (in full: FULL_TTL) for a refresh that didn't happen
+    db_session.rollback()
+    for project_id, full in claimed:
+      release_refresh(project_id, full)
+    raise
+
+
+def release_refresh(project_id: str, full: bool):
+  if not redis_available():
+    return
+  try:
+    redis_client.delete(*[HIDDEN_REFRESHED.format(project_id, kind) for kind in (('live', 'full') if full else ('live',))])
+  except Exception:
+    redis_failed()
+
+
+def claim_refresh(project_id: str, full: bool, generation: tuple) -> bool:
+  """
+  Whether this process refreshes the project: not when another did for this generation, less than LIVE_TTL ago
+  (in full: FULL_TTL). Each of the server's processes asks, when a request reaches it: one refreshes.
+  """
+  if not redis_available():
+    return True
+  try:
+    stamp = repr(generation).encode()
+    if redis_client.get(HIDDEN_REFRESHED.format(project_id, 'full' if full else 'live')) == stamp:
+      return False
+    # a full refresh is also a live one
+    redis_client.set(HIDDEN_REFRESHED.format(project_id, 'live'), stamp, ex=LIVE_TTL)
+    if full:
+      redis_client.set(HIDDEN_REFRESHED.format(project_id, 'full'), stamp, ex=FULL_TTL)
+  except Exception:
+    redis_failed()
+  return True
 
 
 def live_generation() -> tuple:
@@ -285,7 +341,7 @@ def live_changed(restored: bool = True):
 
 
 def query_params(projects: Sequence[str], filters: 'InputFilters') -> dict:
-  """The parameters of a query of the projects' inputs with the filters' clauses (the live filter refreshed first)"""
+  """The parameters of a query of the projects' inputs with the filters' clauses (the live filter's refresh is asked for)"""
   if filters.live:
     ensure_hidden(projects)
   return {**projects_params(projects), **filters.params()}
@@ -569,20 +625,26 @@ def common_folder(first: Optional[str], last: Optional[str]) -> str:
   if first is None or last is None:
     return ''
   if first == last:
-    return first.rpartition('/')[0]
-  n = 0
-  for a, b in zip(first, last):
-    if a != b:
-      break
-    n += 1
-  return first[:n].rpartition('/')[0]
+    folder = first.rpartition('/')[0]
+  else:
+    n = 0
+    for a, b in zip(first, last):
+      if a != b:
+        break
+      n += 1
+    folder = first[:n].rpartition('/')[0]
+  # never inside a URL's scheme: 's3://a/x.png', 's3://b/y.png' => ''
+  return '' if re.match(r'^[a-z][a-z0-9+.-]*:/*$', folder) else folder
 
 
-INPUT_COLUMNS = "ti.id, ti.database, ti.path, ti.data, ti.file_missing_since, s.first_run_at, s.last_run_at, s.runs"
+INPUT_COLUMNS = "ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, s.first_run_at, s.last_run_at, s.runs"
+# Ties are broken by s.test_input_id, the same as ti.id: by ti.id, the latest batch's inputs (who share their last run's
+# time) were all looked up in test_inputs and sorted before the page; by input_projects' own column, its index
+# (project_id, last_run_at DESC, test_input_id DESC) gives the page's order, and the query stops after the page.
 ORDERS = {
-  'last_run': "s.last_run_at DESC, ti.id DESC",
-  'first_run': "s.first_run_at DESC, ti.id DESC",
-  'runs': "s.runs DESC, s.last_run_at DESC, ti.id DESC",
+  'last_run': "s.last_run_at DESC, s.test_input_id DESC",
+  'first_run': "s.first_run_at DESC, s.test_input_id DESC",
+  'runs': "s.runs DESC, s.last_run_at DESC, s.test_input_id DESC",
   'path': f"{full_path_sql()}, ti.id",
   'path_desc': f"{full_path_sql()} DESC, ti.id DESC",
   # the file's name, whatever its folder
@@ -637,7 +699,7 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
   `metadata` are None: the folders only, for a tree of folders that asks for each folder it opens. Without
   `with_folders`, `folders` and `here` are None: the web app asks for the count and the folders (fast) apart from
   the metadata (slow). Without `with_page`, `inputs` is empty: the facets only (a page sorts every match: with
-  subprojects, as long as the facets). `cached`: the facets may come from cached_facets (the API's).
+  subprojects, as long as the facets). `cached`: the API's facets (served_facets), cached, with `stale`.
   """
   order, order_params = order_sql(sort)
   params = {**query_params(projects, filters), "limit": limit, "offset": offset}
@@ -647,65 +709,107 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
   else:
     # The live filter is a hashed lookup on the scope's rows (LIVE): filtered, then sorted. Until it was computed apart,
     # the page sorted every input first and checked it on the sorted ones until the page was full (a lookup in outputs each).
-    page = rows_of(f"""
-      WITH s AS ({scope})
-      SELECT {INPUT_COLUMNS}
-      FROM {SCOPE_INPUTS}
-      {where(filters.search() + filters.narrow())}
-      ORDER BY {order}
-      LIMIT :limit OFFSET :offset
-    """, {**params, **order_params})
+    with timed('page'):
+      page = rows_of(f"""
+        WITH s AS ({scope})
+        SELECT {INPUT_COLUMNS}
+        FROM {SCOPE_INPUTS}
+        {where(filters.search() + filters.narrow())}
+        ORDER BY {order}
+        LIMIT :limit OFFSET :offset
+      """, {**params, **order_params})
   if with_facets is None:
     with_facets = offset == 0
   if not with_facets:
     return {"inputs": page, "total": None, "databases": None, "folders": None, "root": None, "location": None,
             "here": None, "metadata": None}
   if cached:
-    facets = cached_facets(tuple(projects), filters.key(), with_metadata, with_folders, facets_version(projects))
+    facets = served_facets(projects, filters, with_metadata, with_folders)
   else:
     facets = facets_of(scope, params, filters, with_metadata, with_folders)
   return {"inputs": page, **facets}
 
 
-# Facets are cached a few minutes, for the same filters on the same inputs: users come back to the page, to filters
-# they had, and everyone starts from the same unfiltered page, whose metadata facets are the slowest to count (they
-# count every key and value of every input, ~0.7 s for 20k inputs with 15 keys). `facets_version` says when they
-# change: inputs added (counted by id, not by run: a project's CI runs every few minutes on the same inputs), and
-# metadata or missing files changed (metadata_changed, a counter per project in Redis, and in this process), runs deleted or
-# restored (live_generation). Not when a new run shows an input the live filter hid: its counts are up to FACETS_TTL late.
-FACETS_TTL = 300
-METADATA_GENERATION = "qaboard:inputs:metadata-generation:{}"
+def served_facets(projects: Sequence[str], filters: InputFilters, with_metadata: bool, with_folders: bool) -> dict:
+  """
+  The facets the API answers, without waiting for a metadata store to be built: cached (cached_facets), else counted
+  now. When the scope's inputs or metadata changed since its store was built (seconds for millions of rows), the
+  metadata is counted with that last store, the answer says `stale`, and the next store is built in the background:
+  the web app asks again until it isn't. The matches, the total and the folders are always the current ones.
+  The first time ever (no store to count with), the request builds it.
+  """
+  from . import background, metadata_store
+  with timed('version'):
+    version = facets_version(projects)
+  with timed('facets') as span:
+    uses_store = with_metadata and len(filters.meta_keys) <= MAX_STORE_FILTERS
+    if uses_store and not metadata_store.ready(projects, version[:4]):
+      found, store = metadata_store.last(projects)
+      # a scope too big for a store last time (None) is looked at again by the request, like the first time
+      if found and store is not None:
+        background.submit(('metadata-store', tuple(projects)), lambda: metadata_store.store_of(projects, version[:4]))
+        span['desc'] = 'stale: counted with the previous store'
+        facets = facets_of(scope_sql(projects), query_params(projects, filters), filters, with_metadata, with_folders, version, store=store)
+        return {**facets, "stale": True}
+    facets = cached_facets(tuple(projects), filters.key(), with_metadata, with_folders, version)
+    span['desc'] = 'computed' if recorded('matches') else 'cached'
+    return {**facets, "stale": False}
+
+
+# Facets are cached for the same filters on the same inputs, as long as what they count is the same: users come back to
+# the page, to filters they had, and everyone starts from the same unfiltered page, whose metadata facets are the
+# slowest to count (every key and value of every input). `facets_version` says when they change:
+# - inputs added to the scope (counted by id, not by run: a project's CI runs every few minutes on the same inputs);
+# - metadata or missing files changed (metadata_changed: one counter for the server, in Redis, and in this process),
+#   whichever project changed them: projects share inputs;
+# - which inputs the live filter hides (their count and ids, read after ensure_hidden): runs deleted or restored, and a
+#   new run that shows an input it hid.
+# FACETS_TTL bounds what the version can't see (SQL run by hand): with a 5-minute TTL, the first visit after 5 quiet
+# minutes rebuilt the metadata store (~2 s for 2M rows), then counted. Without Redis, other processes' metadata changes
+# aren't seen: the version then changes every FACETS_TTL_ALONE.
+FACETS_TTL = 24 * 3600
+FACETS_TTL_ALONE = 300
+METADATA_GENERATION = "qaboard:inputs:metadata-generation"
+
+FACETS_VERSION_SQL = f"""
+  SELECT count(*) AS n, max(test_input_id) AS last, count(*) FILTER (WHERE {HIDDEN}) AS hidden,
+         coalesce(sum(test_input_id) FILTER (WHERE {HIDDEN}), 0) AS hidden_ids
+  FROM input_projects WHERE project_id = ANY(:projects)
+"""
 
 
 def facets_version(projects: Sequence[str]) -> tuple:
-  """What the facets of the projects' inputs depend on, besides the filters: cheap (an index scan of input_projects)"""
-  row = one_of("SELECT count(*) AS n, max(test_input_id) AS last FROM input_projects WHERE project_id = ANY(:projects)",
-               {"projects": list(projects)}) or {}
-  generations: Optional[tuple] = None
-  # without Redis, only this thread caches: for FACETS_TTL, seeing only the changes this process made. Not asked again
-  # for a while after it failed: redis-py tries to connect for seconds, and every facets request asks
+  """
+  What the facets of the projects' inputs depend on, besides the filters: cheap (the scope's rows of input_projects).
+  Its first 4 items are what the metadata store depends on (metadata_store.store_of): not the live filter.
+  """
+  import time
+  row = one_of(FACETS_VERSION_SQL, {"projects": list(projects)}) or {}
+  generation: object = ('alone', int(time.time() // FACETS_TTL_ALONE))
+  # Not asked again for a while after it failed: redis-py tries to connect for seconds, and every facets request asks
   if redis_available():
     try:
-      generations = tuple(redis_client.mget([METADATA_GENERATION.format(p) for p in projects]))
+      generation = redis_client.get(METADATA_GENERATION)
     except Exception:
       redis_failed()
-  local = tuple(local_generations.get(p, 0) for p in projects)
-  return (int(row.get('n') or 0), row.get('last'), generations, local, live_generation())
+  return (int(row.get('n') or 0), row.get('last'), generation, local_generation[0],
+          (int(row.get('hidden') or 0), int(row.get('hidden_ids') or 0)))
 
 
 # metadata_changed in this process: without Redis, its own changes still reach its cached facets
-local_generations: Dict[str, int] = {}
+local_generation = [0]
 
 
 def metadata_changed(project_id: str):
   """
-  The metadata of inputs of the project changed: their cached facets are stale. After the change is committed, else
-  a request in between would cache what was there before. Best effort: without Redis, they're stale for FACETS_TTL.
+  The metadata of inputs of the project changed: cached facets are stale, those of every project (they share inputs).
+  After the change is committed, else a request in between would cache what was there before. Best effort: without
+  Redis, other processes see it within FACETS_TTL_ALONE.
   """
-  local_generations[project_id] = local_generations.get(project_id, 0) + 1
+  local_generation[0] += 1
   if redis_available():
     try:
-      redis_client.incr(METADATA_GENERATION.format(project_id))
+      redis_client.incr(METADATA_GENERATION)
     except Exception:
       redis_failed()
 
@@ -729,7 +833,7 @@ def matches_sql(scope: str, filters: InputFilters, with_meta: bool = True) -> st
   return f"""
     WITH s AS ({scope}),
     m AS MATERIALIZED (
-      SELECT ti.id, ti.database, ti.path, {full_path_sql()} AS full_path,
+      SELECT ti.id, ti.public_id, ti.database, ti.path, {full_path_sql()} AS full_path,
              {meta} AS meta, ti.file_missing_since{passes}
       FROM {SCOPE_INPUTS}
       {where(filters.search())}
@@ -747,7 +851,9 @@ LOCATION_CTES = """
       SELECT coalesce(max(n), 0) FROM generate_series(1, least(length(a), length(b))) n WHERE left(a, n) = left(b, n)
     )) END AS p FROM ends
   ),
-  common AS (SELECT CASE WHEN p IS NULL OR strpos(p, '/') = 0 THEN '' ELSE regexp_replace(p, '/[^/]*$', '') END AS location FROM prefix),
+  -- never inside a URL's scheme: the common folder of s3://a/x and s3://b/y is the root, not 's3:/'
+  common AS (SELECT CASE WHEN p IS NULL OR strpos(p, '/') = 0 OR regexp_replace(p, '/[^/]*$', '') ~ '^[a-z][a-z0-9+.-]*:/*$' THEN ''
+                         ELSE regexp_replace(p, '/[^/]*$', '') END AS location FROM prefix),
   loc AS (
     SELECT CASE WHEN length(location) < length(CAST(:facet_folder AS text)) THEN CAST(:facet_folder AS text) ELSE location END AS location
     FROM common
@@ -774,18 +880,23 @@ def no_jit():
   execute("SELECT set_config('jit', 'off', true)", {})
 
 
+# facets_of's `store`: the scope's store of `version` (metadata_store.store_of)
+CURRENT_STORE = object()
+
+
 def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bool = True, with_folders: bool = True,
-              version: Optional[tuple] = None, memory: bool = True) -> dict:
+              version: Optional[tuple] = None, memory: bool = True, store=CURRENT_STORE) -> dict:
   """
   The facets in one query: the matches of the search and live filters are read once (the live filter costs one lookup
   per input in scope), then counted for the total, the folders, the metadata and each filtered key. The metadata
   facets are counted in memory (backend/metadata_store.py) when the scope's store can be (`version`: facets_version,
   if known), else in SQL (metadata_values_sql).
   """
-  original_filters, store = filters, None
+  original_filters, given_store, store = filters, store, None
   if memory and with_metadata and len(filters.meta_keys) <= MAX_STORE_FILTERS:
     from . import metadata_store
-    store = metadata_store.store_of(params['projects'], (version or facets_version(params['projects']))[:4])
+    store = given_store if given_store is not CURRENT_STORE else \
+      metadata_store.store_of(params['projects'], (version or facets_version(params['projects']))[:4])
   if filters.meta_keys and len(filters.meta_keys) <= MAX_STORE_FILTERS and (store is not None or not with_metadata):
     # the metadata filters, evaluated once per input in `m` (the SQL facets' key facets need the metadata itself)
     filters = copy.copy(filters)
@@ -805,10 +916,12 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
     "(SELECT location FROM loc) AS location",
   ]
   if with_folders:
-    # at the root (''): '/data/a.png' is in '/data', a relative database's 'inputs/a.png' in 'inputs'
+    # at the root (''): '/data/a.png' is in '/data', a relative database's 'inputs/a.png' in 'inputs', an input in a
+    # bucket 's3://frames/night/1.png' in 's3://frames'
     columns += [
       f"""(SELECT coalesce(json_agg(f), '[]') FROM (
-            SELECT split_part(u.rest, '/', 1) AS name, bool_or(u.full_path LIKE '/%') AS absolute, count(*) AS count FROM under u
+            SELECT coalesce(substring(u.rest from '^[a-z][a-z0-9+.-]*://[^/]*'), split_part(u.rest, '/', 1)) AS name,
+                   bool_or(u.full_path LIKE '/%') AS absolute, count(*) AS count FROM under u
             WHERE strpos(u.rest, '/') > 0
             GROUP BY 1, u.full_path LIKE '/%' ORDER BY 1 LIMIT {MAX_FOLDERS}
           ) f) AS folders""",
@@ -834,8 +947,9 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
       columns.append(f"(SELECT coalesce(json_agg(r), '[]') FROM (WITH {sql}) r) AS key_facet_{i}")
       extra.update(key_params)
   no_jit()
-  facets = one_of(f"{matches_sql(scope, filters, with_meta=reads_meta)}, {location_ctes(narrow)} SELECT {', '.join(columns)}",
-                  {**params, **extra}) or {}
+  with timed('matches'):
+    facets = one_of(f"{matches_sql(scope, filters, with_meta=reads_meta)}, {location_ctes(narrow)} SELECT {', '.join(columns)}",
+                    {**params, **extra}) or {}
   root = common_folder(*(facets.get('root') or [None, None]))
   location = facets.get('location') or ''
   def folder_of(f):
@@ -843,7 +957,8 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
   if store is not None:
     from .metadata_store import counted
     try:
-      metadata_rows, key_facets = counted(store, facets.get('metadata_matches'), len(filters.meta_keys), filters.meta_keys)
+      with timed('count'):
+        metadata_rows, key_facets = counted(store, facets.get('metadata_matches'), len(filters.meta_keys), filters.meta_keys)
     except Exception:
       # a bug in memory: the SQL facets still answer (once more the matches, ~0.1-0.3 s)
       logger.exception("could not count the metadata facets in memory: counted in SQL")
@@ -1049,7 +1164,7 @@ def list_input_ids(projects: Sequence[str], filters: InputFilters, sort: str = '
   params = {**query_params(projects, filters), **order_params, "limit": cap + 1}
   rows = rows_of(f"""
     WITH s AS ({scope_sql(projects)})
-    SELECT ti.id
+    SELECT ti.id, ti.public_id
     FROM {SCOPE_INPUTS}
     {where(filters.search() + filters.narrow())}
     ORDER BY {order}
@@ -1057,7 +1172,36 @@ def list_input_ids(projects: Sequence[str], filters: InputFilters, sort: str = '
   """, params)
   if len(rows) > cap:
     return {"ids": [], "total": None, "too_many": True}
-  return {"ids": [int(row['id']) for row in rows], "total": len(rows), "too_many": False}
+  # named like the inputs of the list: by their public id with api.hide_integer_ids (backend/integer_ids.py)
+  from .integer_ids import hidden
+  public = hidden()
+  return {"ids": [row['public_id'] if public and row['public_id'] else int(row['id']) for row in rows], "total": len(rows), "too_many": False}
+
+
+def matching_input_ids(projects: Sequence[str], filters: InputFilters, cap: int) -> List[int]:
+  """The ids of the inputs that match the filters (at most `cap`, the latest run first): what smart search ranks"""
+  rows = execute(f"""
+    WITH s AS ({scope_sql(projects)})
+    SELECT ti.id
+    FROM {SCOPE_INPUTS}
+    {where(filters.search() + filters.narrow())}
+    ORDER BY {ORDERS['last_run']}
+    LIMIT :limit
+  """, {**query_params(projects, filters), "limit": cap})
+  return [int(row[0]) for row in rows]
+
+
+def inputs_by_ids(projects: Sequence[str], ids: Sequence[int]) -> List[dict]:
+  """The rows of these inputs of the projects, like list_inputs' page, in the order of `ids`"""
+  if not ids:
+    return []
+  rows = rows_of(f"""
+    WITH s AS (SELECT * FROM ({scope_sql(projects)}) scope WHERE test_input_id = ANY(:ids))
+    SELECT {INPUT_COLUMNS}
+    FROM {SCOPE_INPUTS}
+  """, {**projects_params(projects), "ids": [int(i) for i in ids]})
+  by_id = {int(row['id']): row for row in rows}
+  return [by_id[int(i)] for i in ids if int(i) in by_id]
 
 
 def input_refs_after(projects: Sequence[str], filters: InputFilters, after: int = 0, limit: int = 500) -> List[dict]:
@@ -1079,8 +1223,9 @@ def input_refs_after(projects: Sequence[str], filters: InputFilters, after: int 
 # Adding inputs before any run (api/inputs.py add_inputs): `qa inputs add`, qaboard.inputs.add()
 
 ADD_TEST_INPUTS = """
-  INSERT INTO test_inputs (scope, database, path, data)
-  SELECT t.scope, t.database, t.path, '{}' FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[])) AS t(scope, database, path)
+  INSERT INTO test_inputs (scope, database, path, data, public_id)
+  SELECT t.scope, t.database, t.path, '{}', t.public_id
+  FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[]), CAST(:public_ids AS text[])) AS t(scope, database, path, public_id)
   ON CONFLICT (scope, database, path) DO NOTHING
 """
 # metadata given when adding is merged into data.metadata, where runs write theirs (qaboard.yaml inputs.metadata; a
@@ -1130,19 +1275,20 @@ def add_inputs(project_id: str, inputs: Sequence[dict], now: Optional[datetime.d
   if any(params['scopes']):
     from .database import db_session
     input_scopes.ensure_scoped_uniqueness(db_session)
-  execute(ADD_TEST_INPUTS, params)
+  # raw SQL: the model's default doesn't give them their public id (backend/public_ids.py)
+  execute(ADD_TEST_INPUTS, {**params, "public_ids": [new_public_id() for _ in params['paths']]})
   if any(m is not None for m in params['metadatas']):
     execute(MERGE_METADATA, params)
   new = {row['test_input_id'] for row in rows_of(ADD_INPUT_PROJECTS, params)}
   rows = rows_of("""
-    SELECT ti.id, ti.database, ti.path FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[])) WITH ORDINALITY AS t(scope, database, path, position)
+    SELECT ti.id, ti.public_id, ti.database, ti.path FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[])) WITH ORDINALITY AS t(scope, database, path, position)
     JOIN test_inputs ti ON ti.scope = t.scope AND ti.database = t.database AND ti.path = t.path ORDER BY t.position
   """, params)
   return [{**row, "new": row['id'] in new} for row in rows]
 
 
 def input_by_id(input_id: int) -> Optional[dict]:
-  return one_of("SELECT id, database, path, data, file_missing_since FROM test_inputs WHERE id = :id", {"id": input_id})
+  return one_of("SELECT id, public_id, database, path, data, file_missing_since FROM test_inputs WHERE id = :id", {"id": input_id})
 
 
 def input_in_scope(input_id: int, projects: Sequence[str]) -> Optional[dict]:
@@ -1175,7 +1321,7 @@ def in_collections_of(input_id: int, collection_projects: Sequence[str], user_id
 def input_runs(input_id: int, projects: Sequence[str], limit: int = MAX_RUNS) -> List[dict]:
   """The latest runs of the projects on the input, deleted or not"""
   return rows_of("""
-    SELECT o.id, b.label AS batch, c.hexsha AS commit, c.branch, c.project_id AS project,
+    SELECT o.id, o.public_id, b.label AS batch, c.hexsha AS commit, c.branch, c.project_id AS project,
            o.data->>'user' AS "user", coalesce(o.data->>'origin', b.origin) AS origin, o.created_date,
            coalesce(o.deleted, false) AS deleted, coalesce(o.is_failed, false) AS is_failed,
            coalesce(o.is_pending, false) AS is_pending, coalesce(o.is_running, false) AS is_running,
@@ -1215,7 +1361,7 @@ def input_collections(input_id: int, collection_projects: Sequence[str], user_id
   versions: how many have it, in_latest}]: those whose latest version has it first. Not the archived ones.
   """
   return rows_of(f"""
-    SELECT c.id, c.name, c.project_id AS project, c.latest_version, count(*)::int AS versions,
+    SELECT c.id, c.public_id, c.name, c.project_id AS project, c.latest_version, count(*)::int AS versions,
            bool_or(v.version = c.latest_version) AS in_latest
     FROM collection_members m
     JOIN collection_versions v ON v.id = m.version_id JOIN collections c ON c.id = v.collection_id
@@ -1244,9 +1390,9 @@ def inputs_outside(input_ids: Sequence[int], projects: Sequence[str]) -> List[in
 VISIBLE = "(c.shared OR c.created_by = :user_id)"
 
 COLLECTION_COLUMNS = """
-  c.id, c.project_id, c.name, c.description, c.created_at, c.updated_at, c.archived_at, c.latest_version, c.shared,
-  v.size, u.id AS created_by_id, u.user_name AS created_by_user_name, u.full_name AS created_by_full_name,
-  uv.id AS updated_by_id, uv.user_name AS updated_by_user_name, uv.full_name AS updated_by_full_name
+  c.id, c.public_id, c.project_id, c.name, c.description, c.created_at, c.updated_at, c.archived_at, c.latest_version, c.shared,
+  v.size, u.id AS created_by_id, u.public_id AS created_by_public_id, u.user_name AS created_by_user_name, u.full_name AS created_by_full_name,
+  uv.id AS updated_by_id, uv.public_id AS updated_by_public_id, uv.user_name AS updated_by_user_name, uv.full_name AS updated_by_full_name
 """
 COLLECTION_FROM = """
   FROM collections c
@@ -1317,9 +1463,9 @@ def create_collection(project_id: str, name: str, description: str, input_ids: S
   """A new collection, with its version 1, shared with the project or personal (its creator's). Its id."""
   now = now or utcnow()
   row = one_of("""
-    INSERT INTO collections (project_id, name, description, created_by, created_at, updated_at, latest_version, shared)
-    VALUES (:project, :name, :description, :user_id, :now, :now, 1, :shared) RETURNING id
-  """, {"project": project_id, "name": name, "description": description, "user_id": user_id, "now": now, "shared": bool(shared)})
+    INSERT INTO collections (project_id, name, description, created_by, created_at, updated_at, latest_version, shared, public_id)
+    VALUES (:project, :name, :description, :user_id, :now, :now, 1, :shared, :public_id) RETURNING id
+  """, {"public_id": new_public_id(), "project": project_id, "name": name, "description": description, "user_id": user_id, "now": now, "shared": bool(shared)})
   insert_version(row['id'], 1, input_ids, notes, user_id, now)
   return row['id']
 
@@ -1362,7 +1508,7 @@ def update_collection(collection_id: int, fields: dict, now: Optional[datetime.d
 
 VERSION_COLUMNS = """
   v.id, v.version, v.created_at, v.notes, v.size,
-  u.id AS created_by_id, u.user_name AS created_by_user_name, u.full_name AS created_by_full_name
+  u.id AS created_by_id, u.public_id AS created_by_public_id, u.user_name AS created_by_user_name, u.full_name AS created_by_full_name
 """
 
 
@@ -1391,9 +1537,9 @@ def members(version_id: int, projects: Sequence[str], tokens: Iterable[str] = ()
   search = "".join(f" AND {full_path_sql()} ILIKE :token_{i} ESCAPE '\\'" for i in range(len(tokens)))
   # the page first, then its runs: the total counts members, not their runs (versions have up to MAX_MEMBERS)
   rows = rows_of(f"""
-    SELECT p.position, p.id, p.database, p.path, p.data, p.file_missing_since, s.first_run_at, s.last_run_at, coalesce(s.runs, 0) AS runs, p.total
+    SELECT p.position, p.id, p.public_id, p.database, p.path, p.data, p.file_missing_since, s.first_run_at, s.last_run_at, coalesce(s.runs, 0) AS runs, p.total
     FROM (
-      SELECT m.position, ti.id, ti.database, ti.path, ti.data, ti.file_missing_since, count(*) OVER () AS total
+      SELECT m.position, ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, count(*) OVER () AS total
       FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
       WHERE m.version_id = :version_id{search}
       ORDER BY m.position
@@ -1434,12 +1580,12 @@ def member_ids(version_id: int) -> set:
 def member_refs(version_id: int, with_metadata: bool = False) -> List[dict]:
   """[{id, database, path}] of a version, in their order: what the CLI runs. `with_metadata`: and their `metadata`"""
   rows = rows_of(f"""
-    SELECT ti.id, ti.database, ti.path{', ti.data' if with_metadata else ''} FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
+    SELECT ti.id, ti.public_id, ti.database, ti.path{', ti.data' if with_metadata else ''} FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
     WHERE m.version_id = :version_id ORDER BY m.position
   """, {"version_id": version_id})
   if not with_metadata:
     return rows
-  return [{"id": r['id'], "database": r['database'], "path": r['path'],
+  return [{"id": r['id'], "public_id": r['public_id'], "database": r['database'], "path": r['path'],
            "metadata": (r.get('data') or {}).get('metadata') or {} if isinstance(r.get('data'), dict) else {}} for r in rows]
 
 
@@ -1469,12 +1615,12 @@ def pins_of(collection_ids: Sequence[int]) -> Dict[int, List[dict]]:
   if not collection_ids:
     return {}
   rows = rows_of("""
-    SELECT p.collection_id, p.group_id, g.name FROM collection_pins p LEFT JOIN groups g ON g.id = p.group_id
+    SELECT p.collection_id, p.group_id, g.public_id, g.name FROM collection_pins p LEFT JOIN groups g ON g.id = p.group_id
     WHERE p.collection_id = ANY(:ids) ORDER BY p.collection_id, p.group_id NULLS FIRST
   """, {"ids": list(collection_ids)})
   pins: Dict[int, List[dict]] = {}
   for row in rows:
-    pins.setdefault(row['collection_id'], []).append({"id": row['group_id'], "name": row['name']})
+    pins.setdefault(row['collection_id'], []).append({"id": row['group_id'], "public_id": row['public_id'], "name": row['name']})
   return pins
 
 
@@ -1508,11 +1654,11 @@ def group_ids_of(user_id: Optional[int]) -> List[int]:
 
 
 def groups_of(user_id: Optional[int]) -> List[dict]:
-  """[{id, name}] of the user's groups, by name"""
+  """[{id, public_id, name}] of the user's groups, by name"""
   if not user_id:
     return []
   return rows_of("""
-    SELECT g.id, g.name FROM group_members m JOIN groups g ON g.id = m.group_id
+    SELECT g.id, g.public_id, g.name FROM group_members m JOIN groups g ON g.id = m.group_id
     WHERE m.user_id = :user_id ORDER BY g.name, g.id
   """, {"user_id": user_id})
 

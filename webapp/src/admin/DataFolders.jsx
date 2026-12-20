@@ -3,7 +3,7 @@
 // there; writes, deletes, cleanups and storage usage never consider them.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Callout, Classes, HTMLTable, InputGroup, Intent, Switch, Tag, Tooltip } from "@blueprintjs/core";
+import { Alert, Button, Classes, HTMLTable, InputGroup, Intent, Switch, Tag, Tooltip } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
@@ -12,6 +12,7 @@ import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { docsUrl } from "./settings/SettingRow";
 import { dataFoldersQuery, addDataFolder, removeDataFolder } from "./api";
+import { Callout, Heading } from "../components/headings";
 
 
 const DOCS = '/docs/backend-admin/storage#data-folders';
@@ -36,7 +37,7 @@ export const DataFolders = () => {
   const [removing, setRemoving] = useState(null);
   return <section aria-labelledby="data-folders-title" style={{ marginBottom: 28 }}>
     <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
-      <h4 id="data-folders-title" className={Classes.HEADING} style={{ margin: 0 }}>Data folders</h4>
+      <Heading look={4} id="data-folders-title" style={{ margin: 0 }}>Data folders</Heading>
       <a href={docsUrl(docs_root, DOCS)} target="_blank" rel="noopener noreferrer" style={{ marginLeft: 'auto', fontSize: 13 }}>Docs</a>
     </div>
     <p className={Classes.TEXT_MUTED} style={{ margin: '6px 0 12px', maxWidth: 760 }}>

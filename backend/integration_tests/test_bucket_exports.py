@@ -16,6 +16,12 @@ from .test_access import team, STORAGE, PROJECT, SHA  # noqa: F401 (fixtures)
 from .test_buckets import s3, uploaded_run, keys, BUCKET, BIG  # noqa: F401 (fixtures)
 
 
+@pytest.fixture(autouse=True)
+def every_destination(monkeypatch):
+  """These tests export everywhere: zips, buckets and team machines too, not only what the server offers by default (storage.export_destinations)"""
+  monkeypatch.setenv('QABOARD_EXPORT_DESTINATIONS', 'folder,zip,bucket,agent')
+
+
 def png(width=64, height=48):
   """A real PNG, big enough to go to the bucket: pixel (x, y) is (x, y, noise)"""
   from PIL import Image
@@ -162,10 +168,10 @@ def test_exports_download_at_most_what_admins_allow(team, run, folder, monkeypat
   run_id, _, _ = run
   monkeypatch.setenv('QABOARD_EXPORT_DOWNLOAD_MAX_MB', str(4 / 1024))
   preview = export(team['alice'], run_id, folder, preview=True).get_json()
-  assert preview["download_max"] == 4096 and preview["download_bytes"] > 4096
-  assert "QA-Board downloads at most 4 KB per export (QABOARD_EXPORT_DOWNLOAD_MAX_MB" in preview["download_error"]
+  assert preview["limit"]["max"] == 4096 and preview["download_bytes"] == preview["limit"]["bytes"] > 4096
+  assert "QA-Board downloads at most 4 KB per export" in preview["limit"]["error"]
   response = export(team['alice'], run_id, folder)
-  assert response.status_code == 413 and response.get_json()["error"] == preview["download_error"] and not folder.exists()
+  assert response.status_code == 413 and response.get_json()["error"] == preview["limit"]["error"] and not folder.exists()
   # fewer files: fine
   response = export(team['alice'], run_id, folder, files='plots/*')
   assert response.status_code == 200 and response.get_json()["nb_downloaded"] == 1
@@ -194,3 +200,184 @@ def test_copies_of_bucket_files_belong_to_the_user(team, run, folder, monkeypatc
   result = response.get_json()
   assert result["nb_files_exported"] == 1 and result["nb_downloaded"] == 1 and result["errors"] == [], result
   assert (folder / 'plots_big.bin').read_bytes() == BIG and (folder / 'plots_big.bin').stat().st_uid == uid
+
+
+@pytest.mark.parametrize('copies', [True, False], ids=['copied inside the storage', 'downloaded and sent'])
+def test_exports_to_the_projects_bucket(team, run, s3, monkeypatch, copies):
+  """The project's bucket for exports: the export job writes the same files, crops and report there, under a new folder"""
+  from PIL import Image
+  from backend.api import export_bucket
+  from backend.models import AuditEvent
+  from .test_buckets import connect
+  from .test_jobs import run_jobs
+  run_id, run_folder, prefix = run
+  bob = team['bob']
+  streamed = []
+  stream_remote = export_bucket.stream_remote
+  monkeypatch.setattr(export_bucket, 'stream_remote', lambda *args, **kwargs: streamed.append(args) or stream_remote(*args, **kwargs))
+  if not copies:
+    monkeypatch.setattr(export_bucket, 'same_storage', lambda a, b: False)
+  regions = [{"name": "roi", "x": 10, "y": 5, "w": 20, "h": 10}]
+  body = {"project": PROJECT, "runs": [{"id": run_id, "side": "new", "fields": {}, "regions": regions}], "files": "**/*", "template": "{file}",
+          "separator": "_", "folder": {"name": "night", "id": "0123abcd"}, "sides": {"new": {"project": PROJECT, "commit": SHA, "batch": "default"}}}
+  # without a bucket for exports, refused: the runs' bucket isn't one
+  refused = bob.post(f"/api/v1/exports/bucket?project={PROJECT}", json=body)
+  assert refused.status_code == 400 and refused.get_json()["reason"] == "no_exports_bucket"
+  assert bob.get('/api/v1/project/storage/destination', query_string={"project": PROJECT}).get_json()["exports"] is None
+  # its owners connect one, a folder of the same bucket: developers export there
+  response = connect(team['alice'], prefix='shared-exports', purposes=['exports'])
+  assert response.status_code == 200, response.get_json()
+  assert response.get_json()["effective_exports"]["url"] == f"s3://{BUCKET}/shared-exports/" and response.get_json()["effective"]["url"] == f"s3://{BUCKET}/qaboard/"
+  assert bob.get('/api/v1/project/storage/destination', query_string={"project": PROJECT}).get_json()["exports"] == {"url": f"s3://{BUCKET}/shared-exports/"}
+
+  preview = bob.post(f"/api/v1/exports/bucket/preview?project={PROJECT}", json=body).get_json()
+  # its folder: the user's, then the project's
+  assert preview["destination"] == "bucket" and preview["delivery"] == "bucket" and preview["where"] == f"s3://{BUCKET}/shared-exports/exports/bob/{PROJECT}/"
+  assert preview["refusal"] is None
+  assert preview["nb_files"] == 6 and preview["limit"]["error"] is None
+  response = bob.post(f"/api/v1/exports/bucket?project={PROJECT}", json=body)
+  assert response.status_code == 201, response.get_json()
+  export = response.get_json()
+  assert export["destination"] == "bucket" and export["state"] == "queued" and export["path"].startswith(preview["where"])
+  assert export["path"].endswith('/') and '-night-' in export["path"] and export["where"] == export["path"] and "sync_command" not in export
+  [event] = AuditEvent.query.filter(AuditEvent.action == 'storage.start_export').all()
+  assert event.actor_label == 'bob' and event.meta["destination"] == "bucket"
+
+  run_jobs()
+  done = bob.get(f"/api/v1/exports/{export['id']}").get_json()
+  assert done["state"] == "done" and done["message"] is None, done
+  url = done["bucket_url"]
+  assert url == export["path"] and done["expires_at"] is None and done["progress"]["files"] == 6
+  assert done["sync_command"] == f"aws s3 sync {url} {url.rstrip('/').rsplit('/', 1)[1]}"
+  assert done["console_url"].startswith(f"https://s3.console.aws.amazon.com/s3/buckets/{BUCKET}?region=")
+  folder = url[len(f"s3://{BUCKET}/"):]
+  objects = {key[len(folder):]: s3.get_object(Bucket=BUCKET, Key=key)['Body'].read() for key in keys(s3) if key.startswith(folder)}
+  assert sorted(objects) == ['0.export.csv', '0.export.json', '0.qa.html', '0.qa.url', 'image.png', 'image__roi.png', 'manifest.outputs.json', 'notes.txt',
+                             'other.bin', 'plots_big.bin']
+  # the server's copy first, the bucket's files copied inside the storage, else downloaded and sent again
+  assert objects['other.bin'] == b'server' and objects['notes.txt'] == b'notes' and objects['plots_big.bin'] == BIG and objects['image.png'] == IMAGE
+  assert len(streamed) == (0 if copies else 2)
+  with Image.open(io.BytesIO(objects['image__roi.png'])) as crop, Image.open(io.BytesIO(IMAGE)) as image:
+    assert crop.size == (20, 10) and crop.tobytes() == image.crop((10, 5, 30, 15)).tobytes()
+  rows = {r["name"]: r["storage"] for r in csv.DictReader(io.StringIO(objects['0.export.csv'].decode()))}
+  assert rows['plots_big.bin'] == 'bucket' and rows['notes.txt'] == 'server'
+  assert done["files"] == len(objects) and done["bytes"] == sum(len(data) for data in objects.values())
+  [listed] = [e for e in bob.get('/api/v1/storage/exports').get_json()["exports"] if e["id"] == export["id"]]
+  assert listed["destination"] == "bucket" and listed["bucket_url"] == url and listed["where"] == url and listed["bucket_deletes"] is True
+
+  # the bucket can't be removed without a word while exports are in it
+  from backend import buckets
+  from backend.models import Bucket
+  row = Bucket.query.filter(Bucket.url == f"s3://{BUCKET}/shared-exports/").one()
+  assert buckets.exports_in(row) == 1
+  with pytest.raises(buckets.BucketError, match="1 export is in"):
+    buckets.remove(row)
+
+  # deleting it deletes its folder in the bucket, not the runs' files
+  response = bob.post('/api/v1/storage/exports/delete', json={"ids": [export["id"]]})
+  assert response.status_code == 201, response.get_json()
+  run_jobs()
+  assert not [key for key in keys(s3) if key.startswith(folder)] and [key for key in keys(s3) if key.startswith(prefix)]
+  assert bob.get(f"/api/v1/exports/{export['id']}").status_code == 410
+
+
+def test_exports_to_a_bucket_that_fails(team, run, s3, monkeypatch):
+  """Files the bucket for exports refuses: the export fails, says why, and what it wrote is removed"""
+  from backend.api import export_bucket
+  from .test_buckets import connect
+  from .test_jobs import run_jobs
+  run_id, _, _ = run
+  assert connect(team['alice'], prefix='shared-exports', purposes=['exports']).status_code == 200
+  monkeypatch.setattr(export_bucket, 'same_storage', lambda a, b: False)
+
+  def refused(*args, **kwargs):
+    raise export_bucket.buckets.BucketError("AccessDenied: no", 'bucket_refused', 502)
+  monkeypatch.setattr(export_bucket.BucketWriter, '_put', lambda self, name, data: self._send(refused))
+  body = {"project": PROJECT, "runs": [{"id": run_id, "side": "new", "fields": {}, "regions": [{"name": "roi", "x": 0, "y": 0, "w": 4, "h": 4}]}],
+          "files": "*.png", "template": "{file}", "separator": "_", "whole_files": False, "folder": {"id": "0123abcd"}}
+  response = team['bob'].post(f"/api/v1/exports/bucket?project={PROJECT}", json=body)
+  assert response.status_code == 201, response.get_json()
+  run_jobs()
+  failed = team['bob'].get(f"/api/v1/exports/{response.get_json()['id']}").get_json()
+  assert failed["state"] == "failed" and "bucket for exports" in failed["message"], failed
+  assert not [key for key in keys(s3) if key.startswith('shared-exports/')]
+
+
+def test_deleting_exports_in_a_bucket_while_they_are_written_or_where_qa_board_doesnt_delete(team, run, s3, monkeypatch):
+  """Deleted while the job writes it: the job stops, and removes what it wrote. Owners who turned deletes off: said so"""
+  from backend import buckets, export_jobs
+  from backend.api import export_bucket
+  from backend.database import db_session
+  from backend.models import Bucket, Export
+  from .test_buckets import connect
+  from .test_jobs import run_jobs
+  run_id, _, _ = run
+  assert connect(team['alice'], prefix='shared-exports', purposes=['exports']).status_code == 200
+  monkeypatch.setattr(export_bucket, 'same_storage', lambda a, b: False)
+  body = {"project": PROJECT, "runs": [{"id": run_id, "side": "new", "fields": {}, "regions": []}], "files": "**/*", "template": "{file}",
+          "separator": "_", "folder": {"id": "0123abcd"}}
+  bob = team['bob']
+  export = bob.post(f"/api/v1/exports/bucket?project={PROJECT}", json=body).get_json()
+  # deleted by its owner after its second file was written
+  put = export_bucket.BucketWriter._put
+  written = []
+  def deleted_meanwhile(self, name, data):
+    answer = put(self, name, data)
+    written.append(name)
+    if len(written) == 2:
+      row = db_session.get(Export, export["id"])
+      row.deleted_at, row.deleted_by = export_jobs.utcnow(), 'bob'
+      db_session.commit()
+    return answer
+  monkeypatch.setattr(export_bucket.BucketWriter, '_put', deleted_meanwhile)
+  monkeypatch.setattr(export_jobs, 'TICK_EVERY', 0)
+  run_jobs()
+  assert len(written) >= 2 and not [key for key in keys(s3) if key.startswith('shared-exports/')]
+  db_session.expire_all()
+  assert db_session.get(Export, export["id"]).deleted_at is not None
+  monkeypatch.setattr(export_bucket.BucketWriter, '_put', put)
+
+  # its owners don't let QA-Board delete in the bucket: the record says so, and so does the deletion
+  row = Bucket.query.filter(Bucket.url == f"s3://{BUCKET}/shared-exports/").one()
+  row.options = {**row.options, "delete": False}
+  db_session.commit()
+  buckets.invalidate()
+  export = bob.post(f"/api/v1/exports/bucket?project={PROJECT}", json=body).get_json()
+  run_jobs()
+  done = bob.get(f"/api/v1/exports/{export['id']}").get_json()
+  assert done["state"] == "done" and done["bucket_deletes"] is False
+  response = bob.post('/api/v1/storage/exports/delete', json={"ids": [export["id"]]})
+  assert response.status_code == 201, response.get_json()
+  run_jobs()
+  assert [key for key in keys(s3) if key.startswith('shared-exports/')]
+  from backend.models import Job, JobError
+  job = Job.query.filter(Job.kind == 'delete_exports').order_by(Job.id.desc()).first()
+  [error] = JobError.query.filter(JobError.job_id == job.id).all()
+  assert "its owners' choice" in error.message and error.path == export["path"]
+
+
+def test_how_people_get_exports_from_the_projects_bucket(monkeypatch):
+  """Exports to the project's bucket (export_destinations/bucket.py): the s3:// folder, the AWS CLI command, Amazon S3's console"""
+  from backend.export_destinations import bucket as export_bucket
+  aws = {"provider": "aws", "bucket": "team-results", "prefix": "qaboard/", "region": "eu-west-1"}
+  url = 's3://team-results/qaboard/exports/alice/2027-04-01-night-0123abcd/'
+  assert export_bucket.sync_command(aws, url) == f"aws s3 sync {url} 2027-04-01-night-0123abcd"
+  assert export_bucket.console_url(aws, 'qaboard/exports/alice/2027-04-01-night-0123abcd/') == (
+    "https://s3.console.aws.amazon.com/s3/buckets/team-results?region=eu-west-1&prefix=qaboard/exports/alice/2027-04-01-night-0123abcd/&showversions=false")
+  # other storages: with their endpoint, and no console we know
+  minio = {"provider": "s3", "bucket": "team-results", "endpoint": "https://minio.example.com", "region": "us-east-1"}
+  assert export_bucket.sync_command(minio, url).endswith(" --endpoint-url https://minio.example.com")
+  assert export_bucket.console_url(minio, 'qaboard/') is None
+
+
+def test_copies_inside_one_storage_with_the_same_credentials():
+  from backend import buckets
+  from backend.api.export_bucket import same_storage
+  def bucket(id, **options):
+    return buckets.Bucket(id=id, scope='proj', url='s3://b/', options={"provider": "aws", "bucket": "b", "region": "eu-west-1", "credentials": "keys",
+                                                                        "access_key_id": "AKIA1", **options})
+  assert same_storage(bucket(1), bucket(1, access_key_id='AKIA2'))
+  assert same_storage(bucket(1, bucket='runs'), bucket(2, bucket='exports'))
+  assert not same_storage(bucket(1), bucket(2, access_key_id='AKIA2'))
+  assert not same_storage(bucket(1), bucket(2, region='us-east-1'))
+

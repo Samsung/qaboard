@@ -10,7 +10,8 @@ as you go. The run shows in the web app like the runs of `qa run`: compared with
 files, and the curves of what it logged at each step, while it runs.
 
 Your code already logs with W&B or MLflow? Keep it: see [log with your W&B code](/docs/from-wandb) and
-[log with your MLflow code](/docs/from-mlflow).
+[log with your MLflow code](/docs/from-mlflow). Training models? [Deep learning](/docs/deep-learning) goes from a
+training to a release, step by step, with the section of this page for each.
 
 Use `qa run` when QA-Board starts your code on each input of a batch ([Running your code](/docs/running-your-code)).
 Use `start_run()` when your code starts by itself and results appear while it runs. When the results are already
@@ -23,7 +24,7 @@ In a project (a folder with a *qaboard.yaml*, see [Start a project](/docs/projec
 ```python title="train.py"
 import qaboard as qb
 
-with qb.start_run(input="train/coco-mini", configs=["resnet50", {"lr": 1e-3}], batch="lr-sweep") as run:
+with qb.start_run(input="train/coco-mini", configs=["resnet50", {"lr": 1e-3}], experiment="detector/lr-sweep") as run:
     for step, batch in enumerate(loader):
         loss = train_step(batch)
         run.log({"train/loss": loss, "lr": scheduler.lr}, step=step)   # a point of each series
@@ -34,9 +35,12 @@ with qb.start_run(input="train/coco-mini", configs=["resnet50", {"lr": 1e-3}], b
 
 Run it with `python train.py`. It prints where the run's files are and its address in the web app. Open it: in the
 **Visualizations** view, the run's card plots `train/loss` and `lr` as they are logged, with the reference run's
-curves dashed on the same axes. The **Summary** view plots all the runs of the batch together, one color per run
-([Logged series](/docs/user-guide/other-viewers#logged-series) in the user guide).
+curves dashed on the same axes. The project's **Runs** page, in its sidebar once your first run reached the server,
+lists your experiments as a tree, and plots the runs of each together, whatever their commit
+([Runs across commits](/docs/user-guide/runs) in the user guide).
 Leaving the `with` block ends the run; an exception ends it as failed, with the error in its log.
+
+<Shot id="runs/experiments" caption="The Runs page of a project that trains: its experiments as a tree, the curves its runs logged, and the table that picks the best." />
 
 You need what `qa run` needs to share results: the `qaboard` package, a server (`QABOARD_URL`, or your site's package), and to be
 signed in when the server asks for it, and always when files are sent to the server (`qa auth login`, or
@@ -53,7 +57,7 @@ If you come from an experiment tracker:
 | You know | In QA-Board | With `start_run()` |
 |---|---|---|
 | Project | The project | The one of the *qaboard.yaml* above the current folder, or `project="group/repo"` without one |
-| Experiment, group | A batch | `batch="lr-sweep"`. Outside the CI, your runs go to your own batch, shown as yours, like with `qa run` |
+| Experiment, group | An experiment, a batch | `experiment="detector/lr-sweep"` (or `batch=`, its other name). Slashes make levels. Outside the CI, your runs go to your own batch, shown as yours, in the same experiment as everyone's |
 | Run name | The input and the configurations | `input="train/coco-mini"`: what the run works on, a dataset or any name. Default: the script's name |
 | Config, hyperparameters | Configurations | `configs=["resnet50", {"lr": 1e-3}]`: names and mappings, like `qa --config`. `run.params` merges the mappings |
 | Code version | The commit | The git `HEAD`, or the CI's commit. A run whose tracked files differ from the commit is recorded as such (`data.dirty`) |
@@ -62,6 +66,21 @@ If you come from an experiment tracker:
 
 Two runs with other configurations are two runs, shown side by side in the batch. Starting the same run again is a
 new attempt of it: see [run again, or resume](#attempts).
+
+**There are no run ids to generate or keep track of.** Trackers that name runs with a random id can't tell that
+Tuesday's run and today's are the same training on two commits: QA-Board can, because the configuration names the
+run. To start several runs of one configuration, a few seeds or a repeated trial, put what differs in the
+configuration: `configs=[{"lr": 1e-3, "seed": seed}]`. The web app then groups them by `seed`, or draws their mean
+and range. To point someone to a run, copy its link in the web app; in code, `run.id` is its number on the server.
+
+### Name your experiments {/* #experiments */}
+Name experiments like folders, `<area>/<question>`: `backbone/lr-sweep`, `backbone/resnet-vs-convnext`,
+`quantization/int8-calibration`. The [Runs page](/docs/user-guide/runs) shows them as a tree: open `backbone` to see
+the runs of everything under it, and every level has an address to share. Keep what varies between the runs of an
+experiment in `configs`, the seed or the trial included, not in its name: the runs of an experiment then compare,
+and the page colors and groups them by those parameters. Your runs and your teammates' of the same experiment are
+one level, whoever ran them. There are no groups or tags to create: a level is a group, and a new name a new one. Levels can't be named like the web app's pages: `commit`, `commits`, `committer`,
+`trends`, `history`, `dashboard`, `milestone` or `runs`, nor end with `access`, `inputs` or `collections`.
 
 ## Log values, metrics, parameters and files {/* #logging */}
 
@@ -79,13 +98,22 @@ run.log({"val": {"loss": 0.42, "top1": 0.71}}, step=120)   # nested mappings: va
   `max`, `mean`, or `none` to keep a series out of the metrics. Names can be patterns:
   `{"val/*": "min", "system/*": "none"}`, and `"*"` sets the default.
 - `NaN` and infinities are kept in the series, where they show as gaps, and never become the metric.
+- **Plot by epoch** (or by samples seen, or any series you log) with `start_run(x={"val/*": "epoch"})`, or
+  `x="epoch"` for every series. Log the epoch as a series, with the values or before them:
+  `run.log({"val/loss": loss, "epoch": epoch})`. Each point keeps the epoch logged with it, else the last one logged
+  before, so the plots stay exact on long runs. `run.set_axis("val/*", "epoch")` does the same once the run started.
+  In the web app, **By epoch** is then the default, and you can still plot by step, by time, or by any other series.
 - `run.log()` never waits for the server: it writes to memory, and a background thread writes the files every 2
   seconds.
+- What the run uses of its machine, memory, CPU and GPUs, is measured for you, and plotted on its card as
+  **System metrics** ([memory, CPU and GPUs](/docs/system-metrics)): don't log it yourself.
 
 ### Media: images, audio, tables... at each step {/* #media */}
 Log images, sounds, videos, tables, histograms and texts with `run.log()`, next to the numbers, or with a method per
 kind. The run's card shows them under **Logged media**, with a step slider, each next to the reference run's at the
 same step ([what you see](/docs/user-guide/other-viewers#logged-media)):
+
+<Shot id="runs/logged-media" caption="A detector's predictions on three validation photos, logged at each validation with their labels as ground truth, next to the other run's." />
 
 ```python
 import qaboard as qb
@@ -100,7 +128,9 @@ run.log_image("val/detections", image, boxes=[{"x": 12, "y": 40, "w": 64, "h": 4
 run.log_audio("tts/sample", waveform, sample_rate=22050)                    # an array, or a file's path
 run.log_video("rollout", "episode.mp4")
 run.log_table("predictions", rows, columns=["image", "label", "score"])    # cells can be qb.Image(...)
+run.log_histogram("weights/fc2", model.fc2.weight, bins=64)
 run.log_text("answers/prompt-3", model.generate(prompt))
+run.log_media("val/report", qb.Html(report_html))                         # any kind, or a list of them
 ```
 
 <details>
@@ -164,9 +194,42 @@ run.log_artifact("report.html", html.encode())                           # or wr
 run.log_artifact(confusion_matrix_path)                                  # a file alone keeps its name
 ```
 
-The web app lists them in **Output Files** and opens them with the viewer their name picks: images, plots, text...
-To show a file on the run's card, list it in [`outputs.visualizations`](/docs/visualizations). What the process
+The web app lists them in **Output files** and opens them with the viewer their name picks: images, plots, text...
+Without visualizations in a *qaboard.yaml*, the run's card shows its images, videos, plots and HTML pages, next to
+the reference's ([how they're grouped](/docs/upload-results#files)). To choose what the card shows, list files in
+[`outputs.visualizations`](/docs/visualizations). What the process
 prints is saved in the run's *log.txt*, shown in **Logs**.
+
+**Save checkpoints in the run's folder**, under *checkpoints/* or with a model's extension (`.pt`, `.ckpt`,
+`.safetensors`, `.onnx`, `.h5`...): the [Runs page](/docs/user-guide/runs#files) lists them first in the run's
+**Files**, with a download button and the code that loads them. From a notebook, a run's files are in its
+`output_dir`:
+
+```python
+run = qb.runs("<the Runs page's address, with the run open>")[0]
+model.load_state_dict(torch.load(run.local_path("checkpoints/best.pt"), map_location="cpu"))
+```
+
+`run.local_path()` gives the file in the run's folder where the storage is mounted, else downloads it once
+([read a run's files anywhere](/docs/apis#local-path)).
+
+<Shot id="runs/checkpoints" />
+
+**Log the whole configuration.** What defines the run goes in `configs`, your hyperparameters and the config file's
+name; the rest of what it ran with goes in `log_params()`: paths, the number of workers, resolved defaults
+(`run.log_params(vars(args))`). The run's **Configuration** tab shows both, and anyone can run it again with the same
+values. Only `configs` tells runs apart: a new number of workers is not a new run.
+
+### Links {/* #links */}
+```python
+run.log_link("Model card", f"https://models.example.com/detector/{run.id}")
+run.log_link("Dataset", "https://data.example.com/coco-mini", icon="database")
+```
+
+Links show in the run's **Links** tab on the Runs page, and as badges on its card. The same text again replaces the
+link. The run's commit adds its own: the links of the project's [Integrations menu](/docs/triggering-third-party-tools),
+filled for the run's commit (a template like `${commit.id}` works), and the commit's [artifacts](/docs/storage/artifacts).
+`qa run` projects give the same links as [`badges` in the run's parameters](/docs/computing-quantitative-metrics#metrics-shown-as-a-run-time-configuration).
 
 ## Where the files go, with and without a server {/* #files */}
 | | Files | Web app |
@@ -174,6 +237,7 @@ prints is saved in the run's *log.txt*, shown in **Logs**.
 | In the CI, or with a server, and a `storage` in *qaboard.yaml* | In the shared storage, where `qa run` would save them | The run shows when it starts |
 | In the CI, or with a server, without `storage` (or `storage: upload`) | In the project's *output/* folder, and [sent to the server](/docs/storage/uploads): the log and the series as the run goes, the rest when it ends | The run shows when it starts |
 | `share=False`, `QA_OFFLINE=1`, or no server | In the project's *output/* folder, like a local `qa run` | Not shown |
+| `share="later"` | In the shared storage if it's mounted here, else in the project's *output/* folder | When [`qa sync`](#send-later) sends it |
 | `output_dir="..."` | In your folder. The server must read it to show the files | As above |
 
 A run's folder has what `qa run` writes (*run.json*, *metrics.json*, *log.txt*, *manifest.outputs.json*), your
@@ -184,7 +248,34 @@ also from the runs of [`qaboard.runs(url)`](/docs/apis#runs-in-scripts).
 **When the server doesn't answer**, the run goes on: it warns once, keeps writing its files, and asks again later.
 The run tells the server what it looks like now, never a list of events: the first message that gets through is
 enough, and `finish()` sends everything once more. If the server refuses the run (no token, no role on the project),
-it says why when the run starts, before hours of training.
+it says why when the run starts, before hours of training. If it never answers, [send the run later](#send-later).
+
+## Send a run later {/* #send-later */}
+When the server is away for the whole run, or refuses it, the run still ends like any other, with every file in its
+folder. It also keeps there what it would have told the server, and says how to send it:
+
+```
+qaboard: WARNING: the server doesn't know how the run ended. Its files are in output/alice-lr-sweep/...
+qaboard:          To send it later: qa sync output/alice-lr-sweep/...
+qaboard:          It will be at https://qaboard.example.com/kitefin/detector/commit/...
+```
+
+Once the server answers, or once you have access to the project, send it from any machine that has the run's folder,
+signed in as yourself (`qa auth login`):
+
+```bash
+qa sync                    # the runs in the project's output/ folder that the server doesn't have
+qa sync /scratch/runs      # those under other folders, e.g. copied from a cluster without network
+qa --dryrun sync           # list them, with why they weren't sent
+```
+
+The run then shows as if the server had been there all along: its curves, metrics, files and logs, at the address
+it printed, since the run chose its id when it started. Runs without a shared storage send their files first.
+Sending a run again changes nothing. `--server` sends the runs to another server than the one they were meant for.
+
+**On a machine without network**, start runs with `start_run(share="later")`: they don't try the server at all,
+and are kept to send with `qa sync`. Code written for W&B does the same with `mode="offline"`
+([from W&B](/docs/from-wandb#identity)).
 
 ## Without a *qaboard.yaml* {/* #defaults */}
 `start_run()` works without a *qaboard.yaml*, in a notebook or a script of any repository. When the first run of the
@@ -192,14 +283,14 @@ process starts, it says what it chose for you, once (`QA_QUIET=1` hides it):
 
 ```
 qaboard: what QA-Board chose for you (said once; QA_QUIET=1 hides it, ...):
-  - not in a git repository: the run is attached to '<local:alice>', a placeholder commit of your own, ...
+  - not in a git repository: the run has no commit. It joins your other runs from this machine (<local:alice>), ...
   - outside the CI, your runs go to your own batch, '@alice| lr-sweep', so that they don't mix with the CI's
 ```
 
 | | Without a *qaboard.yaml* | To choose |
 |---|---|---|
 | Project | `project=`, else `QA_PROJECT`, else the CI's repository | `project="group/repo"` |
-| Commit | The git `HEAD`. Outside a git repository, a placeholder commit of your own, `<local:you>`: its runs compare with no other commit | `commit=` |
+| Commit | The git `HEAD`. Outside a git repository, none: your runs from this machine are together, shown as **Runs from alice's machine** for alice (`<local:alice>` in links), with no other commit to compare with | `commit=` |
 | Batch | `default`. Outside the CI, your own: `@you\| default` | `batch=` |
 | Server | `QABOARD_URL`, else the server you signed in to with `qa auth login --server <url>`, if it's the only one. Without a server, the run stays in *output/* and isn't in the web app: it says so | `QABOARD_URL`, `share=` |
 | Files | [Sent to the server](/docs/storage/uploads), unless `QA_STORAGE` or your site package names a shared storage | `QA_STORAGE` |
@@ -208,13 +299,13 @@ qaboard: what QA-Board chose for you (said once; QA_QUIET=1 hides it, ...):
 | Metrics | Each series' last value, and what `log_metrics()` gives, shown with their names: no unit, neither direction better | `Metric(...)`, `define_metric()` ([metrics](#metrics)) |
 
 **In the web app**, a run's card plots the series it logged, with the reference's, and what it uses of its machine.
-Test reports, benchmark files and profiles it saves show by their names
-([what is recognized](/docs/upload-results#files)). Its metrics are in the tables, the **Summary** and **Trends**,
-its files in **Output Files**, what it printed in **Logs**. What you miss without a *qaboard.yaml*:
+Test reports, benchmark files and profiles it saves show by their names, and its images, videos, plots and HTML
+pages, compared with the reference's ([what is recognized](/docs/upload-results#files)). Its metrics are in the tables, the **Summary** and **Trends**,
+its files in **Output files**, what it printed in **Logs**. What you miss without a *qaboard.yaml*:
 
-- **Visualizations of your files**: images and videos compared with the reference's, plots, 3D... A card shows the
-  files `outputs.visualizations` lists ([visualizations](/docs/visualizations)). Until then, open them from
-  **Output Files**: each opens in the viewer its name picks.
+- **Visualizations you choose**: which files, in which order, named how, hidden by default, with a slider per
+  frame... ([visualizations](/docs/visualizations)). Until then, a card shows at most 4 groups of images, videos,
+  plots and HTML pages; the others open from **Output files**, each in the viewer its name picks.
 - **Runs from the web app**: running a batch again, or tuning, needs `qa run`, a *qaboard.yaml* and your build's
   artifacts ([tuning from the web app](/docs/tuning-from-the-webapp)).
 - **Project settings**: milestones, the quality gate's rules, integrations, which metrics to show first.
@@ -227,7 +318,8 @@ that sends it gives the project its settings; after that, runs on the reference 
 Starting a run with the same input and configurations, on the same commit and batch, is a new **attempt** of that
 run: it gets its own folder, the web app shows the latest attempt with an **attempt N** tag, and keeps the earlier
 attempts' logs and metrics ([When a run is done again](/docs/storage/where-is-the-data#reruns)). The earlier
-attempt's other files are removed.
+attempt's other files are removed. The run keeps its link: `run.public_id` (what `run.url` uses) is the one the run
+got first. `start_run()` chooses it for a new run, and takes the server's once it answers.
 
 To continue a run instead, after a preemption or to train longer, pass `resume=True`: the run keeps its folder,
 its files, the metrics and parameters it logged, and its steps go on from the last one logged. Without a previous
@@ -248,7 +340,9 @@ run.finish()          # or run.fail("the loss diverged")
 ```
 
 - **Runs nobody finished end with the process**: as failed when it dies from an exception, or when the job is
-  killed with SIGTERM, as schedulers do at a time limit.
+  killed with SIGTERM, as schedulers do at a time limit. A run tells the server every two minutes that it goes on: when
+  its machine dies without a word, the server fails it after 15 minutes by default
+  ([runs that stop reporting](/docs/backend-admin/storage#silent-runs)).
 - **Starting the same run again while it goes on**, like a notebook's cell run twice, finishes the first one.
 - **Logging to a finished run** is skipped, with a warning the first time.
 - **`qb.current_run()`** gives the run started last, for code deep inside a library: `if run := qb.current_run(): run.log(...)`.
@@ -270,11 +364,11 @@ run.finish()          # or run.fail("the loss diverged")
 |---|---|---|
 | `input` | The script's name | What the run works on: a path relative to the inputs' database, or any name. |
 | `configs` | `[]` | The configurations: names and mappings. |
-| `batch` | `"default"` | The batch. Outside the CI, runs go to your own batch of that name. |
-| `label` | | The batch too, under the name `qa --label` gives it: give either. With both, `label` is the batch in the web app, and `batch` names the group of tests on the run's card, like `qa --label nightly batch unit-tests`. |
+| `experiment` | `"default"` | What the run belongs to, e.g. `"backbone/lr-sweep"`: slashes make levels of the [Runs page](/docs/user-guide/runs). Outside the CI, runs go to your own batch of that name. `batch=` is the same argument. |
+| `batch`, `label` | | The same as `experiment`, by the names `qa batch` and `qa --label` give it: give one. With `batch` and `label` (or `experiment`), `batch` names the group of tests on the run's card, like `qa --label nightly batch unit-tests`. |
 | `project` | The *qaboard.yaml*'s | Required without a *qaboard.yaml*, except in a CI job: its repository. |
 | `commit` | The git `HEAD`, or the CI's | A full commit id, or a branch, tag or short id of the folder's repository. |
-| `share` | In the CI, or with a server | `False` keeps the run local. `QA_OFFLINE=1` does it for a whole process. |
+| `share` | In the CI, or with a server | `False` keeps the run local. `QA_OFFLINE=1` does it for a whole process. `"later"`: the server isn't told now, [`qa sync` sends the run](#send-later). |
 | `output_dir` | From QA-Board's conventions | Your own folder for the run's files. Only a previous run's series are removed from it. |
 | `resume` | `False` | Continue the previous run of the same identity. |
 | `summary` | `"last"` | Which value of each series is the run's metric: `last`, `min`, `max`, `mean`, `none`, or a mapping by series. |
@@ -286,16 +380,27 @@ run.finish()          # or run.fail("the loss diverged")
 </details>
 
 ## What it doesn't do yet {/* #limits */}
-- **Compare runs across batches or commits on one plot.** The **Summary** view plots the runs of one batch
-  together, up to 40, and each with its reference run.
+- **More than 40 runs on one plot.** The [Runs page](/docs/user-guide/runs) plots the first 40 runs of an
+  experiment, or those you tick, whatever their commit; group them by a parameter to see the mean and range of each
+  value.
 - **Alerts, a model registry, segmentation masks.** Link to your registry with
-  [badges](/docs/deep-learning#workflows); save masks as images of their own. What runs use of their machine is measured for you
+  [`run.log_link()`](#links); save masks as images of their own. What runs use of their machine is measured for you
   ([memory, CPU and GPUs](/docs/system-metrics)).
 - **Sweeps.** Loop over configurations in your script, or use [automated tuning](/docs/auto-optimization) with
   `qa run`.
-- **Sending a run later** when the server was away for the whole run: its files are complete, but only a run that
-  reaches the server once shows in the web app.
 - **A server from before this feature** shows the run and its files, and its metrics when it ends. The curves
   and the metrics of running runs need a server of November 2026 or later.
 
 More on the [roadmap](/docs/roadmap#log-from-your-code).
+
+<Cards>
+  <Card title="The Runs page" to="/docs/user-guide/runs" eyebrow="User guide">
+    Your experiments as a tree, their runs' curves together whatever the commit, the best run, any run against another.
+  </Card>
+  <Card title="Logged series and media" to="/docs/user-guide/other-viewers#logged-series" eyebrow="User guide">
+    What one run's card shows of what it logged: smoothing, plots by epoch, samples next to the reference's.
+  </Card>
+  <Card title="Deep learning" to="/docs/deep-learning" eyebrow="Project integration">
+    From a training to a release: evaluate the model on your test set, compare it with the release, gate it in CI.
+  </Card>
+</Cards>

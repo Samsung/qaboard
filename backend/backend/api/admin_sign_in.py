@@ -12,6 +12,8 @@ from ..sign_in.access import serialize as serialize_request
 from .auth import admin_required
 from .sign_in import callback_url
 from .tokens import public_url
+from ..public_ids import resolves
+from ..models import User
 
 
 MATCH_USERS = ('none', 'username', 'email')
@@ -240,9 +242,10 @@ def admin_access_requests():
   return jsonify({"requests": [serialize_request(r) for r in rows]})
 
 
-@app.route('/api/v1/admin/users/<int:user_id>/revoke-sessions', methods=['POST'])
-@app.route('/api/v1/admin/users/<int:user_id>/revoke-sessions/', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/revoke-sessions', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/revoke-sessions/', methods=['POST'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_revoke_user_sessions(user_id):
   from ..models import User
   user = User.query.filter(User.id == user_id).one_or_none()

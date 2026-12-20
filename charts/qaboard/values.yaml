@@ -31,6 +31,16 @@ config:
   # QABOARD_DATA_ROOTS: /mnt/nas
   # The runs' HTML and SVG files can't act as whoever opens them (website/docs/viewers.mdx). The proxy reads it too
   # QABOARD_SANDBOX_HTML: "true"
+  # Opened in a tab, they show in QA-Board's file page, in a frame that says who uploaded them (proxy only)
+  # QABOARD_FRAME_HTML: "true"
+  # Behind the ingress: the proxy and the backend see users' addresses, for the audit log and the limits per client
+  # QABOARD_TRUSTED_PROXY_HOPS: "1"
+  # Limits per client on runs' files and images, off unless set (website/docs/backend-admin/deployment.mdx#limits-per-client).
+  # For servers open to people outside a trusted team, e.g.:
+  # QABOARD_FILES_REQUESTS_PER_SECOND: "20"  # with bursts of QABOARD_FILES_REQUESTS_BURST (default: 10 s worth)
+  # QABOARD_FILES_CONNECTIONS: "8"           # downloads at once
+  # QABOARD_FILES_BYTES_PER_SECOND: 2m       # per download...
+  # QABOARD_FILES_THROTTLE_AFTER: 20m        # ...after its first bytes
   # Emails when the batches users start end (website/docs/start-server.mdx#emails). A QABOARD_SMTP_PASSWORD goes in the secret
   # QABOARD_SMTP_HOST: smtp.example.com
   # QABOARD_EMAIL_FROM: QA-Board <qaboard-noreply@example.com>
@@ -84,6 +94,11 @@ results:
 #   the proxy and cantaloupe; results.mountPath must be another folder. If you set config.QABOARD_STORAGE_ROOTS,
 #   add /mnt/qaboard to it.
 # - their database, unless it already has QA-Board's tables: existing data is never touched.
+# Their files are where `qa` writes in a shared storage: servers without one (QABOARD_STORAGE_SHARED_FOLDERS=false, or
+# set up for several organizations) refuse them until you add /mnt/qaboard/kitefin as a data folder:
+# config.QABOARD_DATA_ROOTS=/mnt/qaboard/kitefin, then `qaboard-admin data-folders add /mnt/qaboard/kitefin` in the
+# backend. Anyone who can open QA-Board then reads them, whatever the projects' visibility
+# (website/docs/backend-admin/uploads.mdx, "Servers without a shared storage").
 demoData:
   enabled: false
   # Default: <image.repository>:demo-data-<version> ("latest": <image.repository>:demo-data), see image above.
@@ -94,12 +109,20 @@ demoData:
   storageClass: ""
   # ReadWriteMany: pods can run on several nodes
   accessMode: ReadWriteMany
+  # The demo's dates follow the time: when the backend starts, and on this schedule (a CronJob; "" for none), they
+  # move to the present if they're more than an hour behind: only the demo projects' commits, batches and runs, never
+  # other projects'. What people did in them since the last move moves the next time, never past now.
+  # false: the dates stay those of the restore.
+  refresh:
+    enabled: true
+    schedule: "17 3 * * *"
 
 # Secret backend settings: SECRET_KEY (signs sessions, must be the same for all replicas),
 # QABOARD_DB_PASSWORD (unless database.cnpg.enabled), GITLAB_ACCESS_TOKEN, GITHUB_ACCESS_TOKEN, QABOARD_LDAP_PASSWORD,
 # QABOARD_OIDC_CLIENT_SECRET, QABOARD_ENCRYPTION_KEY (encrypts the secrets saved in Admin → Settings and Sign-in),
 # QABOARD_ADMIN_PASSWORD (the local admin "admin", created when the server starts without admins; else the web app
-# asks for the setup token the backend logs)...
+# asks for the setup token the backend logs)... Who uses a new server (QABOARD_SETUP_PROFILE: one-organization or
+# several-organizations, not a secret) goes in backend.env.
 secret:
   # Recommended: create the secret yourself (e.g. with sealed-secrets/external-secrets) and reference it
   existingSecret: ""
@@ -220,6 +243,16 @@ proxy:
   podDisruptionBudget:
     minAvailable: 1
 
+# The maintenance page: nginx answers every request with it (503, JSON with reason "maintenance" for programs), e.g.
+# while you work on the database. A change applies within a minute or two, without restarting the proxy (its ConfigMap
+# is a mounted folder). While the database is down, skip the migrations Job, which needs it:
+#   helm upgrade <release> <chart> --reuse-values --no-hooks --set maintenance.enabled=true
+# See website/docs/backend-admin/deployment.mdx#maintenance-page
+maintenance:
+  enabled: false
+  # Shown on the page, and sent as "message" to programs, e.g. "Back at 14:00 UTC"
+  message: ""
+
 ingress:
   enabled: true
   className: ""
@@ -233,6 +266,14 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
   # - secretName: qaboard-tls
   tls: []
+  # Users' files on hosts of their own, one per project, under a domain other than host's, e.g. files.example.net: each
+  # project's files are at <label>.files.example.net, served by the same proxy (config.QABOARD_FILES_URL defaults to
+  # https://files.example.net). Needs a wildcard DNS record and a wildcard certificate for *.files.example.net (e.g.
+  # Let's Encrypt with a DNS-01 challenge). An apex domain of its own works too (qaboard-files.example: with Cloudflare,
+  # its free certificate covers the projects' hosts). See https://samsung.github.io/qaboard/docs/backend-admin/deployment#files-host
+  filesHost: ""
+  # - secretName: qaboard-files-tls  # for *.<filesHost>
+  filesTls: []
 
 # Cache only, no persistence needed
 redis:
@@ -260,6 +301,46 @@ mcp:
   publicUrl: ""
   resources:
     requests: {cpu: 100m, memory: 256Mi}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Smart search of inputs: free text ("a pedestrian at night") and "Find similar" in the Inputs tab, with a CLIP-like
+# model in a service of its own (services/embeddings). The backend's jobs worker sends it the inputs' thumbnails at a
+# steady rate (the `index_inputs` job), and the chart sets the backend's QABOARD_EMBEDDINGS_URL (`config` wins: set it
+# to use a service of your own). See website/docs/backend-admin/smart-search.mdx
+embeddings:
+  enabled: false
+  # Default: <image.repository>:embeddings-<version>, CPU-only PyTorch. For GPUs, an image built with
+  # --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu124, and resources.limits."nvidia.com/gpu": 1
+  image: ""
+  # `<architecture>/<pretrained>` of open_clip, or `hf-hub:<repo>` (e.g. hf-hub:timm/ViT-B-16-SigLIP), downloaded from
+  # Hugging Face on first start. `toy/colors`: no weights, colors only, for tests. A new model is a new index: the job
+  # embeds every input again
+  model: ViT-B-32/laion2b_s34b_b79k
+  # cpu, cuda... Default: cuda when there is one
+  device: ""
+  # e.g. HF_ENDPOINT (a Hugging Face mirror), HTTPS_PROXY, HF_HUB_OFFLINE: "1" (models already in the volume).
+  # Behind a proxy that re-signs TLS: SSL_CERT_FILE and REQUESTS_CA_BUNDLE to a bundle with its CA (extraVolumes), and
+  # HF_HUB_DISABLE_XET: "1" (Hugging Face's Xet downloads may not use them)
+  env: {}
+  # e.g. a ConfigMap with a CA bundle
+  extraVolumes: []
+  extraVolumeMounts: []
+  replicas: 1
+  # How long the first start may take, downloading the model
+  startupMinutes: 20
+  models:
+    # Keep the downloaded models across restarts. Else an emptyDir: downloaded again when the pod moves
+    persistence:
+      enabled: true
+      existingClaim: ""
+      storageClass: ""
+      size: 5Gi
+  # ViT-B-32 on CPU: ~1.5 GB of memory, ~10 images/s per core
+  resources:
+    requests: {cpu: 500m, memory: 2Gi}
+    limits: {memory: 4Gi}
   nodeSelector: {}
   tolerations: []
   affinity: {}

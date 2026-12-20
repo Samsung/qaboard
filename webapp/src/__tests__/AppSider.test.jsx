@@ -11,6 +11,7 @@ import { history, matchRoutes, RouteMatch } from '../router';
 import { routes } from '../routes';
 import { renderWithProviders } from '../test-utils';
 import { usePrefsStore } from '../stores/prefs';
+import { narrow_window_placeholder, narrow_window_query, phone_window_placeholder, phone_window_query, with_narrow_window_query } from '../narrowWindow';
 
 const Page = () => {
   const { match } = matchRoutes(routes, useLocation().pathname);
@@ -81,21 +82,34 @@ test("on a commit, the results views are links: a click switches view in the app
   expect(window.location.search).toBe('?batch=nightly&selected_views=logs');
   await vi.waitFor(() => expect(screen.getByRole('link', { name: /Logs/ })).toHaveClass('bp6-active'));
   // the default view drops from the URL: without visualizations nor metrics, the runs' files
-  expect(screen.getByRole('link', { name: /Output Files/ })).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly');
+  expect(screen.getByRole('link', { name: /Output files/ })).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly');
+});
+
+test("on a commit, the way back to its branch's commits comes first, and the Run section has the views to run tests", async () => {
+  renderSider('/kitefin/camera-isp/commit/0123456789abcdef');
+  // the commit has no branch here: the project's reference branch
+  const back = await screen.findByRole('link', { name: 'Commits on main' });
+  expect(back).toHaveAttribute('href', '/kitefin/camera-isp/commits/main');
+  expect(screen.getByText('Run')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Test lists' })).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?selected_views=test-lists');
+  expect(screen.getByRole('link', { name: 'Run tests / tuning' })).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?selected_views=tuning');
+  expect(fireEvent.click(back)).toBe(false);
+  expect(window.location.pathname).toBe('/kitefin/camera-isp/commits/main');
 });
 
 test("the metrics views are one entry: it opens the last one used, and its caret lists them all", async () => {
+  // saved before views were renamed: read as metrics-diff
   act(() => usePrefsStore.setState({ metricsView: 'table-compare' }));
   renderSider('/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly');
   const link = await screen.findByRole('link', { name: /^Metrics/ });
-  expect(link).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly&selected_views=table-compare');
-  expect(screen.queryByRole('link', { name: 'Metrics Table' })).toBeNull();
-  const submenu = await openPanel(screen.getByRole('button', { name: 'Metrics views' }), 'Metrics Table');
-  const table = submenu.getByRole('link', { name: 'Metrics Table' });
+  expect(link).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly&selected_views=metrics-diff');
+  expect(screen.queryByRole('link', { name: 'Metrics table' })).toBeNull();
+  const submenu = await openPanel(screen.getByRole('button', { name: 'Metrics views' }), 'Metrics table');
+  const table = submenu.getByRole('link', { name: 'Metrics table' });
   expect(submenu.getByRole('link', { name: 'Summary' })).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly&selected_views=summary');
   expect(fireEvent.click(table)).toBe(false);
-  expect(window.location.search).toBe('?batch=nightly&selected_views=table-kpi');
-  expect(usePrefsStore.getState().metricsView).toBe('table-kpi');
+  expect(window.location.search).toBe('?batch=nightly&selected_views=metrics-table');
+  expect(usePrefsStore.getState().metricsView).toBe('metrics-table');
   act(() => usePrefsStore.setState({ metricsView: 'summary' }));
 });
 
@@ -270,22 +284,141 @@ describe('collapsing', () => {
     expect(document.documentElement.style.getPropertyValue('--qa-sider-width')).toBe('200px');
   });
 
-  test('starts collapsed on phones, and expanding it there leaves the preference alone', async () => {
-    const matchMedia = window.matchMedia;
-    window.matchMedia = query => ({ matches: query === '(max-width: 640px)', media: query, addEventListener: () => {}, removeEventListener: () => {} });
-    try {
-      renderSider('/kitefin/camera-isp/commits');
+  describe('narrow windows', () => {
+    // a window whose width we change: matchMedia answers our query, and tells its listeners when it changes
+    let narrow, listeners, matchMedia;
+    const resize = to_narrow => act(() => {
+      narrow = to_narrow;
+      for (const listener of listeners) listener({ matches: narrow, media: narrow_window_query });
+    });
+    beforeEach(() => {
+      narrow = true;
+      listeners = new Set();
+      matchMedia = window.matchMedia;
+      window.matchMedia = query => ({
+        get matches() { return query === narrow_window_query && narrow; },
+        media: query,
+        addEventListener: (_, listener) => listeners.add(listener),
+        removeEventListener: (_, listener) => listeners.delete(listener),
+      });
+    });
+    afterEach(() => { window.matchMedia = matchMedia; });
+
+    const expand = async () => {
       const nav = await screen.findByRole('navigation');
       expect(nav).toHaveClass('collapsed');
       fireEvent.click(screen.getByRole('button', { name: 'Expand the sidebar' }));
       expect(nav).not.toHaveClass('collapsed');
+      return nav;
+    };
+
+    test('it starts collapsed, expanded it covers the page, and what people chose for wide windows stays', async () => {
+      renderSider('/kitefin/camera-isp/commits');
+      const nav = await expand();
+      expect(nav).toHaveClass('overlay');
+      // the page keeps the room of the icons
+      expect(document.documentElement.style.getPropertyValue('--qa-sider-width')).toBe('48px');
       expect(usePrefsStore.getState().siderCollapsed).toBe(false);
       fireEvent.click(screen.getByRole('button', { name: 'Collapse the sidebar' }));
       expect(nav).toHaveClass('collapsed');
+      expect(nav).not.toHaveClass('overlay');
       expect(usePrefsStore.getState().siderCollapsed).toBe(false);
-    } finally {
-      window.matchMedia = matchMedia;
-    }
+    });
+
+    test('a click outside it, a link in it, or Esc collapses it; a click on a button in it does not', async () => {
+      renderSider('/kitefin/camera-isp/commits');
+      const outside = document.createElement('div');
+      document.body.appendChild(outside);
+      try {
+        let nav = await expand();
+        fireEvent.pointerDown(within(nav).getByRole('button', { name: 'Collapse the sidebar' }).closest('li'));
+        expect(nav).not.toHaveClass('collapsed');
+        fireEvent.pointerDown(outside);
+        expect(nav).toHaveClass('collapsed');
+
+        nav = await expand();
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(nav).toHaveClass('collapsed');
+
+        nav = await expand();
+        fireEvent.click(await within(nav).findByRole('link', { name: /^Trends/ }));
+        expect(nav).toHaveClass('collapsed');
+      } finally {
+        outside.remove();
+      }
+    });
+
+    test('crossing the width collapses it, and wide windows get back what people chose', async () => {
+      usePrefsStore.setState({ siderCollapsed: false });
+      renderSider('/kitefin/camera-isp/commits');
+      const nav = await expand();
+      resize(false);
+      expect(nav).not.toHaveClass('collapsed');
+      expect(nav).not.toHaveClass('overlay');
+      expect(document.documentElement.style.getPropertyValue('--qa-sider-width')).toBe('200px');
+      // collapsed on the wide window: kept
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse the sidebar' }));
+      expect(usePrefsStore.getState().siderCollapsed).toBe(true);
+      resize(true);
+      expect(nav).toHaveClass('collapsed');
+      fireEvent.click(screen.getByRole('button', { name: 'Expand the sidebar' }));
+      // the window gets wider while it's expanded over the page: what people chose comes back
+      resize(false);
+      expect(nav).toHaveClass('collapsed');
+      expect(nav).not.toHaveClass('overlay');
+      // ...and narrow again, it starts collapsed
+      usePrefsStore.setState({ siderCollapsed: false });
+      resize(true);
+      expect(nav).toHaveClass('collapsed');
+      expect(usePrefsStore.getState().siderCollapsed).toBe(false);
+    });
+  });
+
+  describe('phones', () => {
+    // a phone's window: narrow, and narrower still
+    let matchMedia;
+    beforeEach(() => {
+      matchMedia = window.matchMedia;
+      window.matchMedia = query => ({
+        matches: query === narrow_window_query || query === phone_window_query,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      });
+    });
+    afterEach(() => { window.matchMedia = matchMedia; });
+
+    test('it takes no room: a menu button opens it over the page, a link in it closes it', async () => {
+      renderSider('/kitefin/camera-isp/commits');
+      const menu = await screen.findByRole('button', { name: 'Navigation' });
+      const nav = document.getElementById('qa-sider');
+      expect(nav).toHaveClass('phone-closed');
+      expect(document.documentElement.style.getPropertyValue('--qa-sider-width')).toBe('0px');
+      expect(menu).toHaveAttribute('aria-controls', 'qa-sider');
+      fireEvent.click(menu);
+      expect(nav).not.toHaveClass('phone-closed');
+      expect(nav).toHaveClass('overlay');
+      // keyboards continue in it
+      expect(nav).toHaveFocus();
+      expect(screen.queryByRole('button', { name: 'Navigation' })).not.toBeInTheDocument();
+      fireEvent.click(await within(nav).findByRole('link', { name: /^Trends/ }));
+      expect(nav).toHaveClass('phone-closed');
+      expect(screen.getByRole('button', { name: 'Navigation' })).toBeInTheDocument();
+    });
+  });
+
+  test("index.html collapses it on narrow windows before the first paint, with the app's query", async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const html = readFileSync(join(import.meta.dirname, '../../index.html'), 'utf8');
+    expect(html).toContain(`window.matchMedia('${narrow_window_placeholder}')`);
+    const built = with_narrow_window_query(html);
+    expect(built).toContain(`window.matchMedia('${narrow_window_query}')`);
+    expect(built).not.toContain(narrow_window_placeholder);
+    // none on phones
+    expect(html).toContain(`window.matchMedia('${phone_window_placeholder}')`);
+    expect(built).toContain(`window.matchMedia('${phone_window_query}')`);
+    expect(built).not.toContain(phone_window_placeholder);
   });
 
   test('Ctrl+\\ toggles it, but not while typing', async () => {

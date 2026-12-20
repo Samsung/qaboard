@@ -7,7 +7,9 @@ It is an OAuth protected resource (RFC 9728) and QA-Board is its authorization s
 /.well-known/oauth-protected-resource, get a token from it for the person using them, and send it with each request.
 Tokens are ordinary QA-Board API tokens: QA-Board says whether one is good (GET /api/v1/user/me/), and every request a
 tool call makes to QA-Board carries the caller's token, never the credentials of the machine this runs on (`qa auth
-login`, QABOARD_TOKEN). QA-Board checks each of them: what a caller sees is what their token can read.
+login`, QABOARD_TOKEN). QA-Board checks each of them: what a caller sees is what their token can read. The tokens
+QA-Board gives apps for this server only call what it calls (backend/backend/actor.py MCP_TOKEN_ENDPOINTS: a new call
+of the tools must be added there).
 
 Needs the `mcp` extra: pip install "qaboard[mcp]".
 """
@@ -175,7 +177,8 @@ def create_app(server: str, public_url: Optional[str] = None) -> Starlette:
   # with the authorization server's metadata as a string (RFC 8414)
   auth = AuthSettings.model_validate({
     'issuer_url': public_url, 'resource_server_url': resource, 'required_scopes': [SCOPE],
-    # QA-Board's tokens aren't bound to an audience: the whole API accepts them, and QA-Board checks them on each request
+    # QA-Board checks the tokens' audience itself, on each request: the apps' tokens for this server only call what it
+    # calls (backend/backend/oauth.py audience_of). People's own tokens have none: they work here too
     'validate_token_resource': False,
   })
   # the app comes from the web app next to us: asked when a host reads it, the proxy may start after us

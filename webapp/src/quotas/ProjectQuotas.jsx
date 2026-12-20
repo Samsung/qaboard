@@ -3,7 +3,7 @@
 // storage gives the project is the administrators' (owners ask them for more).
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Callout, Card, Classes, HTMLTable, InputGroup, Intent, SegmentedControl, Tag } from "@blueprintjs/core";
+import { Button, Card, Classes, HTMLTable, InputGroup, Intent, SegmentedControl, Tag } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { useSiteConfig } from "../hooks";
@@ -14,6 +14,7 @@ import { projectQuotasQuery } from "./api";
 import { AskDialog, LimitDialog } from "./dialogs";
 import { QuotaMeter, formatCost, limitText, place_names } from "./Meter";
 import { QuotaRequests } from "./Requests";
+import { Callout, Heading } from "../components/headings";
 
 
 const DOCS = '/docs/user-guide/storage-quotas';
@@ -30,8 +31,8 @@ export const ProjectQuotas = ({ project }) => {
   const [editing, setEditing] = useState(null);
   const [asking, setAsking] = useState(null);
   const [name, setName] = useState('');
-  if (isPending) return <section aria-label="Quotas"><h4 className={Classes.HEADING}>Quotas</h4><Loading label="Loading the project's quotas"/></section>;
-  if (!data) return <section aria-label="Quotas"><h4 className={Classes.HEADING}>Quotas</h4><QueryError error={error} refetch={refetch} what="the project's quotas"/></section>;
+  if (isPending) return <section aria-label="Quotas"><Heading look={4}>Quotas</Heading><Loading label="Loading the project's quotas"/></section>;
+  if (!data) return <section aria-label="Quotas"><Heading look={4}>Quotas</Heading><QueryError error={error} refetch={refetch} what="the project's quotas"/></section>;
   const shown = data.places.includes(place) ? place : 'server';
   const fallback = data.member_default[shown];
   const fallback_text = fallback ? formatBytes(fallback.limit) : 'no limit';
@@ -44,7 +45,7 @@ export const ProjectQuotas = ({ project }) => {
   });
   const someone = name.trim();
   return <section aria-label="Quotas">
-    <h4 className={Classes.HEADING}>Quotas</h4>
+    <Heading look={4}>Quotas</Heading>
     <p style={{ margin: '0 0 12px', maxWidth: 760 }}>
       How much the project and each of its people can store.{data.mode === 'enforce' && ' When a limit is full, QA-Board refuses the files of new runs until there is room.'} <a href={docsUrl(docs_root, DOCS)} target="_blank" rel="noopener noreferrer">Storage quotas docs</a>
     </p>
@@ -89,7 +90,7 @@ export const ProjectQuotas = ({ project }) => {
     {data.can_manage && <QuotaRequests requests={data.requests.filter(r => r.subject === 'member')} title="Your people ask for more"/>}
 
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, margin: '16px 0 8px' }}>
-      <h5 className={Classes.HEADING} style={{ margin: 0 }}>What each person can store</h5>
+      <Heading look={5} level={3} style={{ margin: 0 }}>What each person can store</Heading>
       {data.places.length > 1 && <SegmentedControl size="small" aria-label="Where" value={shown} onValueChange={setPlace}
         options={data.places.map(p => ({ value: p, label: place_names[p] }))}/>}
     </div>

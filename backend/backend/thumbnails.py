@@ -13,7 +13,7 @@ Decoders are tried in order, the first that returns an image wins:
 
    e.g. for raw formats only the site knows how to read. qaboard.thumbnails.from_pixels() turns a reader's values
    (raw sensor data included, by its CFA) into the image to return: SIRC's decoder reads .raw and .hex with cde
-   (deployments/sirc/cli/qaboard_site_sirc/thumbnails.py). Runs use the same decoders for the previews they send
+   (qaboard_site_sirc.thumbnails, in the qaboard-site-sirc repository). Runs use the same decoders for the previews they send
    (qaboard/input_previews.py);
 2. Pillow, for the image formats it opens;
 3. the first frame of videos, with PyAV.
@@ -48,14 +48,13 @@ from typing import Callable, List, Optional, Tuple
 from qaboard.site_config import site_entry_points
 
 from .hybrid_cache import hybrid_cache
+from .images import allow_big_images
 
 logger = logging.getLogger(__name__)
 
 JPEG_QUALITY = 85
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm', '.m4v', '.mpg', '.mpeg', '.wmv', '.flv', '.ts', '.mts', '.m2ts', '.3gp', '.ogv'}
 
-# Pillow refuses images above twice Image.MAX_IMAGE_PIXELS (decompression bombs): we allow our users' big images
-MAX_PIXELS = 400_000_000
 
 
 # Decoding big images takes memory and CPU (a 100 MP raw: ~1 GB, seconds): at most that many decodes at a time per
@@ -110,7 +109,7 @@ def with_pillow(path: str, size: int):
   if extension(path) in VIDEO_EXTENSIONS:
     return None
   from PIL import Image
-  Image.MAX_IMAGE_PIXELS = max(Image.MAX_IMAGE_PIXELS or 0, MAX_PIXELS // 2)
+  allow_big_images()
   image = Image.open(path)
   # JPEGs decode at 1/2, 1/4 or 1/8 of their size, much faster
   image.draft('RGB', (size, size))
@@ -394,6 +393,33 @@ def _warm_one(path: str, size: int):
   finally:
     with _warming_lock:
       _warming["queued"] -= 1
+
+
+def thumbnail_of_copy(name: str, version: int, size: int, copy) -> Optional[bytes]:
+  """
+  `thumbnail_of` for a file the server reads from a copy (an input in a bucket): kept on disk under its `name` and
+  `version` (e.g. from the object's ETag), so that `copy()` (a download, returning a path or None) runs on misses only.
+  """
+  cache = disk_cache()
+  if cache is None:
+    local = copy()
+    return thumbnail_of(str(local), version, size) if local is not None else None
+  file = cache.key(name, version, size)
+  hit, data = cache.get(file)
+  if hit:
+    if isinstance(data, DecodeFailed):
+      raise data
+    return data
+  local = copy()
+  if local is None:
+    return None
+  try:
+    data = make_thumbnail(str(local), size)
+  except DecodeFailed as e:
+    cache.put(file, e)
+    raise
+  cache.put(file, data)
+  return data
 
 
 def thumbnail_of(path: str, mtime_ns: int, size: int) -> Optional[bytes]:

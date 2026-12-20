@@ -86,7 +86,7 @@ def email_content(meter: dict, level: str) -> dict:
   elif meter['subject'] == 'user':
     link = page
   else:
-    link = f"{quotas.public_url()}/admin/storage"
+    link = f"{quotas.public_url()}/admin/storage/quotas"
   if level == FULL:
     subject = f"[QA-Board] Storage full: {meter['id']} uses {used} of {limit}"
     first = f"{who} uses {used}, the whole storage quota of {limit}."

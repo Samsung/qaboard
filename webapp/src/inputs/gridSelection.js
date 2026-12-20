@@ -1,7 +1,9 @@
-// Selecting inputs in a grid, like in file managers:
-// - a click selects one input (and only it)
+// Selecting inputs in a grid, like in file managers, until something is selected, then like photo apps:
+// - a click selects one input (and only it); once inputs are selected, it adds or removes one, as people who
+//   checked a tile expect (they clear the selection with "Clear")
 // - ctrl/cmd+click adds or removes one
-// - shift+click selects the range from the last input clicked, ctrl/cmd+shift+click adds the range
+// - shift+click selects the range from the last input clicked, ctrl/cmd+shift+click adds the range (so does
+//   shift+click once inputs are selected)
 // The selection is {selected: Map(id => input), anchor: index of the last input clicked, or null, matching?}.
 // `item_at(index)`: the input at an index of the grid, undefined while its page isn't loaded (ranges skip them).
 // After "Select all N matching", `selected` also has the ids of inputs that aren't loaded (Map(id => null)), and
@@ -17,6 +19,7 @@ const range = (from, to) => {
 export const click_selection = (state, index, item_at, { shift = false, toggle = false } = {}) => {
   const item = item_at(index);
   if (!item) return state;
+  toggle = toggle || state.selected.size > 0;
   if (shift && state.anchor !== null) {
     const selected = toggle ? new Map(state.selected) : new Map();
     for (const i of range(state.anchor, index)) {

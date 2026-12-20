@@ -2,13 +2,14 @@
 // (QA-Board's OAuth authorization server, backend/oauth.py). They ask on the consent page (oauth/ConsentPage.jsx).
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Classes, HTMLTable, Intent, NonIdealState } from "@blueprintjs/core";
+import { Alert, Button, Classes, HTMLTable, Intent } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { QueryError, Loading } from "../components/states";
+import { QueryError, Loading, NonIdealState } from "../components/states";
 import { Time } from "./format";
 import { myAppsQuery, revokeApp } from "./api";
+import { ref } from '../publicIds';
 
 
 export const AppsTable = ({ apps, onRevoke }) => {
@@ -83,7 +84,7 @@ export const AppsTab = () => {
     {error && <QueryError error={error} refetch={refetch} what="your apps"/>}
     {!isPending && !error && (apps.length === 0
       ? <NonIdealState icon="applications" title="No connected apps" description="Apps you allow to use QA-Board as you show up here."/>
-      : <AppsTable apps={apps} onRevoke={app => revokeApp(queryClient, app.id)}/>)}
+      : <AppsTable apps={apps} onRevoke={app => revokeApp(queryClient, ref(app))}/>)}
   </section>;
 };
 

@@ -55,7 +55,7 @@ const bucket = props => ({
   status: test_ok, created_by: 'alice', created_at: '2026-11-01T10:00:00Z', updated_at: '2026-11-01T10:00:00Z', runs: 12, policy,
   ...props,
 });
-const server = props => ({ policy: 'owners', endpoints: [], identity: null, inline_max: 1048576, max_object_size: 5 * 1024 ** 4, default_max_file_size: 5 * 1024 ** 3, index_files: ['log.txt'], ...props });
+const server = props => ({ policy: 'owners', endpoints: [], identity: null, inline_max: 1048576, max_object_size: 5 * 1024 ** 4, default_max_file_size: 5 * 1024 ** 3, index_files: ['log.txt'], redirect_min_bytes: 100 * 1024 ** 2, ...props });
 const storage = props => ({ scope: project, can_manage: true, buckets: [], effective: null, uploads: { enabled: true, off_reason: null }, server: server(), ...props });
 const connected = props => storage({ buckets: [bucket()], effective: { url: 's3://team-results/qaboard/', scope: project, inherited: false, inline_max: 1048576 }, ...props });
 
@@ -233,7 +233,7 @@ describe('connecting a bucket', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(body(calls(fetch, 'POST', api)[1])).toEqual({
       scope: project, provider: 'aws', bucket: 'team-results', prefix: 'qaboard', region: 'eu-west-1', endpoint: '', addressing: '',
-      credentials: 'keys', access_key_id: 'AKIAEXAMPLEKEY', secret_access_key: secret, checksums: true, delete: true, purposes: ['runs'],
+      credentials: 'keys', access_key_id: 'AKIAEXAMPLEKEY', secret_access_key: secret, checksums: true, delete: true, redirect_downloads: false, purposes: ['runs'],
     });
     expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Connected s3://team-results/qaboard/: new runs go there' }));
     // the page shows it without asking again, and never the secret
@@ -359,6 +359,11 @@ describe('connecting a bucket', () => {
     fireEvent.click(form.getByRole('button', { name: 'Advanced' }));
     fireEvent.click(form.getByLabelText('Check uploads with SHA-256'));
     fireEvent.click(form.getByLabelText('QA-Board deletes the files of deleted runs'));
+    // off unless owners know their users reach the storage
+    const redirects = form.getByLabelText('Large downloads come straight from the bucket');
+    expect(redirects).not.toBeChecked();
+    expect(form.getByText(/Files from 100 MiB that people download/)).toBeInTheDocument();
+    fireEvent.click(redirects);
     // most files over the limit are there by mistake: 5 GiB unless owners choose more (files are sent in parts)
     const largest = form.getByLabelText('Largest file a run can keep');
     expect(within(largest).getAllByRole('option').map(option => option.textContent)).toEqual(['100 MiB', '500 MiB', '1 GiB', '2 GiB', '5 GiB (default)', '20 GiB', '50 GiB', '100 GiB', '500 GiB', '1 TiB']);
@@ -367,7 +372,7 @@ describe('connecting a bucket', () => {
     fireEvent.change(form.getByLabelText('Addressing style'), { target: { value: 'path' } });
     fireEvent.click(form.getByRole('button', { name: 'Test connection' }));
     await form.findByRole('status', { name: 'Connection test' });
-    expect(body(calls(fetch, 'POST', api)[0])).toMatchObject({ checksums: false, delete: false, max_file_size: 1024 ** 3, addressing: 'path' });
+    expect(body(calls(fetch, 'POST', api)[0])).toMatchObject({ checksums: false, delete: false, redirect_downloads: true, max_file_size: 1024 ** 3, addressing: 'path' });
     // the policy follows: no DeleteObject to ask for
     await waitFor(() => expect(body(calls(fetch, 'POST', `${api}/preview`).at(-1))).toMatchObject({ delete: false }));
   });
@@ -474,9 +479,12 @@ describe('what a bucket is for', () => {
   it("is runs' files by default: connecting one never moves the artifacts", async () => {
     const { fetch } = renderPage({ [`GET ${api}`]: storage(), [`POST ${api}/preview`]: { url: 's3://team-results/qaboard/', policy }, [`POST ${api}`]: { saved: false, test: test_ok } });
     const form = await openForm();
-    const choice = form.getByRole('radiogroup', { name: 'What this bucket is for' });
-    expect(within(choice).getAllByRole('radio').map(radio => radio.closest('label').textContent)).toEqual(["Runs' files", "Commits' artifacts", 'Both']);
+    const choice = form.getByRole('group', { name: 'What this bucket is for' });
+    expect(within(choice).getAllByRole('checkbox').map(box => box.closest('label').textContent)).toEqual(["Runs' files", "Commits' artifacts", 'Exports', 'Inputs']);
     expect(within(choice).getByLabelText("Runs' files")).toBeChecked();
+    // at least one
+    expect(within(choice).getByLabelText("Runs' files")).toBeDisabled();
+    expect(within(choice).getByLabelText("Commits' artifacts")).not.toBeChecked();
     expect(form.getByText(/Commits' artifacts stay where they are/)).toBeInTheDocument();
     fill(form);
     fireEvent.click(form.getByRole('button', { name: 'Test connection' }));
@@ -484,11 +492,30 @@ describe('what a bucket is for', () => {
     expect(body(calls(fetch, 'POST', api)[0])).toMatchObject({ purposes: ['runs'] });
   });
 
-  it("connects a bucket for commits' artifacts, or both", async () => {
+  it('connects a bucket of inputs apart: only read, never also where runs go', async () => {
+    const { fetch } = renderPage({ [`GET ${api}`]: storage(), [`POST ${api}/preview`]: { url: 's3://team-results/qaboard/', policy }, [`POST ${api}`]: { saved: false, test: test_ok } });
+    const form = await openForm();
+    fill(form);
+    fireEvent.click(form.getByLabelText('Inputs'));
+    // the box that was ticked doesn't stay: a dataset's bucket doesn't take the project's runs
+    expect(form.getByLabelText("Runs' files")).not.toBeChecked();
+    expect(form.getByLabelText('Inputs')).toBeChecked();
+    expect(form.queryByLabelText('Largest file a run can keep')).not.toBeInTheDocument();
+    fireEvent.click(form.getByRole('button', { name: 'Test connection' }));
+    await form.findByRole('status', { name: 'Connection test' });
+    expect(body(calls(fetch, 'POST', api)[0])).toMatchObject({ purposes: ['inputs'] });
+    // and back
+    fireEvent.click(form.getByLabelText("Commits' artifacts"));
+    expect(form.getByLabelText('Inputs')).not.toBeChecked();
+    expect(form.getByLabelText("Commits' artifacts")).toBeChecked();
+  });
+
+  it("connects a bucket for commits' artifacts, exports, or several", async () => {
     const { fetch } = renderPage({ [`GET ${api}`]: storage(), [`POST ${api}/preview`]: { url: 's3://team-results/qaboard/', policy }, [`POST ${api}`]: { saved: false, test: test_ok } });
     const form = await openForm();
     fill(form);
     fireEvent.click(form.getByLabelText("Commits' artifacts"));
+    fireEvent.click(form.getByLabelText("Runs' files"));
     expect(form.getByText(/sends: the code and binaries batches started from QA-Board run/)).toBeInTheDocument();
     expect(form.getByText(/The manifests, qaboard.yaml and the batch files stay on the server/)).toBeInTheDocument();
     fireEvent.click(form.getByRole('button', { name: 'Advanced' }));
@@ -496,10 +523,17 @@ describe('what a bucket is for', () => {
     fireEvent.click(form.getByRole('button', { name: 'Test connection' }));
     await form.findByRole('status', { name: 'Connection test' });
     expect(body(calls(fetch, 'POST', api)[0])).toMatchObject({ purposes: ['artifacts'] });
-    fireEvent.click(form.getByLabelText('Both'));
+    fireEvent.click(form.getByLabelText('Exports'));
+    fireEvent.click(form.getByLabelText("Runs' files"));
+    expect(form.getByText(/QA-Board writes in/)).toHaveTextContent('give them read access to exports/');
+    // the export dialog offers it once the server's admins offer buckets (storage.export_destinations)
+    expect(form.getByText(/This server doesn't offer exports to buckets/)).toHaveTextContent("the export dialog shows this bucket once its administrators add bucket to Export destinations (Admin → Settings → Storage).");
+    // artifacts only, or with exports: nothing to say of runs
+    expect(form.queryByText(/Commits' artifacts stay where they are/)).not.toBeInTheDocument();
+    expect(form.getByLabelText('QA-Board deletes the files of deleted runs, artifacts and exports')).toBeInTheDocument();
     fireEvent.click(form.getByRole('button', { name: 'Test connection' }));
     await waitFor(() => expect(calls(fetch, 'POST', api)).toHaveLength(2));
-    expect(body(calls(fetch, 'POST', api)[1])).toMatchObject({ purposes: ['runs', 'artifacts'] });
+    expect(body(calls(fetch, 'POST', api)[1])).toMatchObject({ purposes: ['runs', 'artifacts', 'exports'] });
   });
 
   it('is on the cards, and the page says where new artifacts go', async () => {
@@ -522,8 +556,33 @@ describe('what a bucket is for', () => {
     expect(within(old).getByRole('button', { name: 'Send new artifacts here' })).toBeInTheDocument();
   });
 
+  it('says where people can export, with a bucket for exports', async () => {
+    const answers = { [`GET ${api}`]: connected({
+      buckets: [bucket({ purposes: ['runs', 'exports'] })],
+      effective_exports: { url: 's3://team-results/qaboard/', scope: project, inherited: false },
+    }) };
+    // the server's admins offer buckets (storage.export_destinations)
+    renderPage(answers, { user: alice, siteConfig: { exports: { destinations: ['folder', 'bucket'] } } });
+    const where = await screen.findByRole('region', { name: 'Where new files go' });
+    expect(where).toHaveTextContent('Exports: people can choose s3://team-results/qaboard/.');
+    const card = within(screen.getByRole('list', { name: 'Buckets' })).getAllByRole('listitem').find(item => item.getAttribute('aria-label'));
+    expect(card).toHaveTextContent("For: runs' files and exports");
+    expect(card).toHaveTextContent('Receives new runs and exports');
+  });
+
+  it("says a bucket for exports waits for the server's admins to offer buckets", async () => {
+    renderPage({ [`GET ${api}`]: connected({
+      buckets: [bucket({ purposes: ['runs', 'exports'] })],
+      effective_exports: { url: 's3://team-results/qaboard/', scope: project, inherited: false },
+    }) });
+    const where = await screen.findByRole('region', { name: 'Where new files go' });
+    expect(where).toHaveTextContent("Exports: s3://team-results/qaboard/ is for exports, but this server doesn't offer exports to buckets: its administrators turn them on in Admin → Settings → Storage (Export destinations). People export to folders.");
+  });
+
   it('says artifacts stay on the server without a bucket for them', async () => {
     renderPage({ [`GET ${api}`]: connected() });
     expect(await screen.findByRole('region', { name: 'Where new files go' })).toHaveTextContent("Commits' artifacts (qa save-artifacts): The QA-Board server's storage: no bucket receives new artifacts.");
+    // what servers offer by default where people open their folders
+    expect(screen.getByRole('region', { name: 'Where new files go' })).toHaveTextContent('Exports: no bucket for exports. People export to folders.');
   });
 });

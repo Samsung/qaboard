@@ -45,7 +45,8 @@ class FakeGitHub:
       return (200, {}, json.dumps({"error": "bad_verification_code", "error_description": "The code passed is incorrect or expired."}))
     return (200, {}, json.dumps({"access_token": "gho_token", "token_type": "bearer", "scope": "read:user,user:email"}))
 
-  def sign_in(self, client, provider_id='github', **extra):
+  def sign_in(self, client, provider_id='github', choose=True, **extra):
+    """`choose`: a first sign-in takes the user name the choose-name page suggests (choose_name)"""
     response = client.get(f'/api/v1/auth/oidc/{provider_id}/start')
     assert response.status_code == 302, response.get_data(as_text=True)
     location = urlparse(response.headers['Location'])
@@ -53,7 +54,23 @@ class FakeGitHub:
     params = {k: v[0] for k, v in parse_qs(location.query).items()}
     self.last_start = params
     query = {"code": "the-code", "state": params['state'], **extra}
-    return client.get(f'{urlparse(params["redirect_uri"]).path}?{urlencode(query)}')
+    response = client.get(f'{urlparse(params["redirect_uri"]).path}?{urlencode(query)}')
+    return choose_name(client, response) if choose else response
+
+
+def choose_name(client, response, user_name=None):
+  """
+  On the choose-name page a first sign-in with a public provider goes to, takes `user_name`, else the suggestion.
+  => like the callback's answer: a redirect to the next page, or the sign-in page and the reason.
+  """
+  from flask import Response
+  if response.status_code != 302 or response.headers['Location'] != '/signup/choose-name':
+    return response
+  info = client.get('/api/v1/auth/oidc/signup').get_json()
+  answer = client.post('/api/v1/auth/oidc/signup', json={"user_name": user_name or info["suggestion"]})
+  if answer.status_code != 200:
+    return Response(status=302, headers={"Location": f"/login?{urlencode({'error': answer.get_json()['reason']})}"})
+  return Response(status=302, headers={"Location": answer.get_json()["next"]})
 
 
 @pytest.fixture
@@ -131,10 +148,12 @@ def test_emails_nobody_verified_dont_take_accounts(github, make_user, make_clien
 
 
 def test_github_never_matches_by_user_name(github, make_user, make_client, monkeypatch):
-  """Anyone can register a GitHub login: it says nothing of who they are"""
+  """Anyone can register a GitHub login: it says nothing of who they are. They choose another name."""
   monkeypatch.setenv('QABOARD_GITHUB_MATCH_USERS', 'username')
   make_user('octocat')
-  assert error_of(github.sign_in(make_client())) == 'account_exists'
+  client = make_client()
+  assert github.sign_in(client).status_code == 302
+  assert client.get('/api/v1/user/me/').get_json()["user_name"] == "octocat-2"
 
 
 def test_github_organizations(github, make_client, monkeypatch):
@@ -168,12 +187,14 @@ def test_environment_presets(monkeypatch):
   monkeypatch.setenv('QABOARD_GOOGLE_HOSTED_DOMAIN', 'example.com')
   from backend.sign_in import providers, presets
   google, microsoft, gitlab = providers.get('google'), providers.get('microsoft'), providers.get('gitlab')
-  assert google.config["issuer"] == 'https://accounts.google.com' and google.claim('username') == 'email' and google.config["hosted_domain"] == "example.com"
+  assert google.config["issuer"] == 'https://accounts.google.com' and google.claim('username') == 'preferred_username' and google.config["hosted_domain"] == "example.com"
   assert microsoft.config["issuer"] == 'https://login.microsoftonline.com/contoso.onmicrosoft.com/v2.0'
   assert gitlab.config["issuer"] == 'https://gitlab.example.com' and gitlab.claim('groups') == 'groups_direct'
   assert presets.public_service(google.config) and not presets.public_service(microsoft.config) and not presets.public_service(gitlab.config)
   assert presets.public_service({"preset": "microsoft"}) and presets.public_service({"preset": "github"})
   assert google.client_secret() is None and google.config["client_secret_env"] == 'QABOARD_GOOGLE_CLIENT_SECRET'
+  # GitHub, Google...: a verified email signs in to the account that has it; others don't match unless told to
+  assert google.config["match_users"] == 'email' and microsoft.config["match_users"] == 'none' and gitlab.config["match_users"] == 'none'
 
 
 # Google and Microsoft are OIDC: their checks are those of test_oidc.py, with the fake IdP as the issuer
@@ -201,10 +222,10 @@ def test_google_hosted_domain(make_client, monkeypatch):
     idp.claims = {"email": "alice@example.com", "email_verified": True, "hd": "example.com"}
     client = make_client()
     params = idp.start(client, '/api/v1/auth/oidc/google/start')
-    response = client.get(f'/api/v1/auth/oidc/google/callback?code=the-code&state={params["state"]}')
+    response = choose_name(client, client.get(f'/api/v1/auth/oidc/google/callback?code=the-code&state={params["state"]}'))
     assert response.status_code == 302 and response.headers['Location'] == '/'
-    # the whole email: local parts collide across domains
-    assert client.get('/api/v1/user/me/').get_json()["user_name"] == "alice@example.com"
+    # never the email: they choose, the local part is suggested
+    assert client.get('/api/v1/user/me/').get_json()["user_name"] == "alice"
   oidc.clear_cache()
 
 
@@ -223,7 +244,8 @@ def test_microsoft_multi_tenant_issuer(idp, make_client):
   # the token's issuer is its tenant's
   idp.claims = {"iss": templated.replace('{tenantid}', 'tenant-1'), "tid": "tenant-1"}
   client = make_client()
-  assert idp.sign_in(client).status_code == 302
+  # anyone gets an account there: they choose their name
+  assert choose_name(client, idp.sign_in(client)).status_code == 302
   assert client.get('/api/v1/user/me/').get_json()["user_name"] == "alice"
   # another tenant's issuer than its tid
   idp.claims = {"iss": templated.replace('{tenantid}', 'tenant-2'), "tid": "tenant-1", "sub": "other"}
@@ -290,9 +312,32 @@ def test_directory_names_cant_be_taken(github, make_client, monkeypatch):
   from backend.api import auth
   monkeypatch.setattr('backend.settings.login_type', lambda: 'LDAP')
   monkeypatch.setattr(auth, 'ldap_lookup', lambda name: {"user_name": name} if name == 'octocat' else None)
-  assert error_of(github.sign_in(make_client())) == 'account_exists'
-  github.user = {**github.user, "login": "mona-gh"}
+  client = make_client()
+  response = github.sign_in(client, choose=False)
+  assert client.get('/api/v1/auth/oidc/signup/check?user_name=octocat').get_json()["reason"] == "user_name_taken"
+  assert choose_name(client, response).status_code == 302
+  assert client.get('/api/v1/user/me/').get_json()["user_name"] == "octocat-2"
+
+
+def test_reserved_and_look_alike_names(github, make_user, make_client, monkeypatch):
+  """Public providers let people choose their name: not `admin`, nor one an admin reserved, nor `ALICE` next to `alice`"""
+  from backend import settings
+  from backend.models import User
+  make_user('alice')
+  monkeypatch.setenv('QABOARD_RESERVED_NAMES', 'acme')
+  settings.invalidate_cache()
+  for n, (login, reason) in enumerate((('Admin', 'user_name_reserved'), ('ACME', 'user_name_reserved'), ('ALICE', 'user_name_taken'))):
+    github.user = {**github.user, "id": 100 + n, "login": login}
+    client = make_client()
+    response = github.sign_in(client, choose=False)
+    answer = client.post('/api/v1/auth/oidc/signup', json={"user_name": login})
+    assert answer.status_code == 409 and answer.get_json()["reason"] == reason and answer.get_json()["field"] == "user_name", login
+    # suggested: another
+    assert client.get('/api/v1/auth/oidc/signup').get_json()["suggestion"] == f"{login.lower()}-2"
+  assert User.query.count() == 1
+  github.user = {**github.user, "login": "acme-fan"}
   assert github.sign_in(make_client()).status_code == 302
+  settings.invalidate_cache()
 
 
 def test_tenants_and_hosts_arent_case_sensitive():

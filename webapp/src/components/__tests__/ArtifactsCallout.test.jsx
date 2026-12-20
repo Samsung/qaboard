@@ -22,6 +22,11 @@ describe('ArtifactsCallout', () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it("renders nothing when an agent of the project runs its batches: they don't need the artifacts", () => {
+    const { container } = render(<ArtifactsCallout deleted={false} artifacts={{ok: false, exists: true, problems: ['build/bin/tool is missing'], not_needed: true}} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
   it('only warns when some files are missing', () => {
     render(<ArtifactsCallout deleted={false} artifacts={{ok: true, exists: true, problems: [], warnings: ['1 artifacts listed in the manifests are missing, like build/bin/tool']}} />)
     expect(screen.getByText("Some of this commit's artifacts are missing")).toBeInTheDocument()

@@ -16,16 +16,21 @@ Admins see **Admin** in the user menu, at `/admin`:
   [Usage analytics](/docs/backend-admin/usage-analytics)).
 - **Users**: search them, see when they last signed in and their tokens, disable accounts, make admins, approve
   the users who [wait for an admin](/docs/backend-admin/sign-in#decide-who-gets-an-account).
-  A disabled user's sessions and tokens stop working at their next request.
+  A disabled user's sessions and tokens stop working at their next request. Filtered on **Pending** or **Email not
+  confirmed**, **Delete these** deletes the accounts listed (with the search), e.g. after a
+  [flood of sign-ups](/docs/backend-admin/sign-in#limit-sign-ups): accounts that never got in, never admins.
 - **Groups**: groups of users, filled by hand or from your directory, and their roles on projects (see
   [Project access and roles](/docs/backend-admin/project-access#groups)).
 - **Access requests**: users who asked for access to a project.
 - **Sign-in**: the sign-in providers, add OpenID Connect providers, and test them.
 - **Tokens**: every API token, with when and from where it was last used. Revoke any of them.
 - **Service accounts**: bots for CI and scripts, with their own tokens (see [below](#service-accounts)).
-- **Storage**: the jobs that clean the storage, and their schedules (see [Cleaning the storage](/docs/backend-admin/storage)).
+- **Storage**: the jobs that clean the storage, quotas, and where files go (see [Cleaning the storage](/docs/backend-admin/storage)).
+- **Jobs**: every background job the server runs, their schedules and the workers that run them (see [Follow jobs](/docs/backend-admin/storage#follow-jobs-and-fix-their-errors)).
 - **Audit**: who ran, deleted or changed what, and when: batches started from the web app, deleted and edited runs,
   sign-ins, tokens, admin and setting changes, with who did it and from which IP (see [the audit log](/docs/backend-admin/audit-log)).
+- **Security**: the security-relevant settings that differ from what we recommend for servers open to sign-up or on
+  the internet, with why (see [Security review](/docs/backend-admin/security)).
 - **Settings**: change the settings below without restarting the server.
 
 <Shot id="admin/overview" />
@@ -47,8 +52,10 @@ Until the setup is done, nobody can sign up for a local account: the first accou
 the admin adds people in **Admin → Users** (see [Local accounts](#local-accounts)), connects
 [single sign-on or LDAP](/docs/backend-admin/sign-in), and the **Overview** says what to look at next. The setup page
 closes as soon as the server has an account: from then on, admins come from the ways below. Creating the first admin
-also saves [safer settings for new servers](/docs/backend-admin/settings#new-servers): the image proxy checks
-certificates, and data folders need `QABOARD_DATA_ROOTS`.
+also saves [safer settings for new servers](/docs/backend-admin/settings#new-servers): among them, people who can't
+see a project don't learn whether it exists, and the member pickers don't list everyone. The page asks who uses the
+server: answer **several organizations, or anyone on the internet** and projects are private, each namespace's inputs
+its own, and runs send their files ([what each answer saves](/docs/backend-admin/settings#new-servers)).
 
 <details>
 <summary>Automated installs: create the first admin from the environment</summary>
@@ -59,6 +66,7 @@ certificates, and data folders need `QABOARD_DATA_ROOTS`.
 | `QABOARD_ADMIN_PASSWORD_FILE` | The same, read from a file, e.g. a Docker or Kubernetes secret. |
 | `QABOARD_ADMIN_USER` | The admin's user name, by default `admin`. If a user with this name exists and isn't an admin, nothing happens: it never takes over an account. |
 | `QABOARD_SETUP_TOKEN` | Your own setup token. By default, it's derived from `SECRET_KEY`: all the replicas agree on it. |
+| `QABOARD_SETUP_PROFILE` | Who uses the server: `one-organization` (default) or `several-organizations` ([what each saves](/docs/backend-admin/settings#new-servers)). The setup page's answer by default, and `QABOARD_ADMIN_PASSWORD`'s. Any other value: `QABOARD_ADMIN_PASSWORD` creates no admin and says why in the logs. |
 | `QABOARD_SETUP` | `off` turns the setup page off: admins then come from `QABOARD_ADMINS` or `qaboard-admin create-admin`. |
 
 </details>
@@ -66,7 +74,7 @@ certificates, and data folders need `QABOARD_DATA_ROOTS`.
 **Admins from the environment**: `QABOARD_ADMINS` lists user names (exactly, case included), or
 verified emails: those of LDAP/SAML accounts, or of single sign-on accounts whose identity provider says the email is
 verified (`email_verified`), or single sign-on identities as `<provider id>:<subject>` (e.g. `sso:0b6f…`),
-comma-separated. Local accounts' emails aren't verified, and local sign-up refuses the user names listed. So does
+comma-separated. Local accounts' emails count only once their owner [confirmed them](/docs/backend-admin/sign-in#local-sign-up), and local sign-up refuses the user names listed. So does
 single sign-on, unless its provider shares the directory's user names (`match_users: username`, see
 [sign-in](/docs/backend-admin/sign-in)): identity providers often let users choose their user name. With docker compose, set it in your site overlay, not in `.env` (see [where each setting goes](/docs/deploy#4-write-the-env-file-and-the-secrets)). They're admins whatever the
 database says, and can't be disabled from the web app, so you can't lock yourself out. Admins then make other admins from the panel. From
@@ -108,7 +116,8 @@ user name and password form for `LOCAL` and `LDAP`.
 - by admins, in **Admin → Users → New user**: a user name, an optional name and email, and whether they're an admin.
   QA-Board generates the password (you copy it once, and give it to them), or you choose one. They change it in
   **Settings → Sign-in methods**. To create accounts only this way, turn `auth.local_signup` off.
-- by users, with **Create one** on the sign-in page, when `auth.local_signup` is on (the default with `LOCAL`),
+- by users, with **Create one** on the sign-in page, when `auth.local_signup` is on (the default with `LOCAL`). They
+  can be asked to confirm their email and answer a captcha (see [local sign-up](/docs/backend-admin/sign-in#local-sign-up)),
 - from the server, with `qaboard-admin create-admin <user_name> --password` in the backend's container (it also makes them
   admins),
 - by scripts, with the sign-up endpoint, when `auth.local_signup` is on:
@@ -117,7 +126,9 @@ user name and password form for `LOCAL` and `LDAP`.
   curl -d "user_name=<user_name>&password=<password>&email=<user_email>&full_name=<user_full_name>" -X POST '<qaboard_url>/api/v1/user/signup/'
   ```
 
-**Forgotten passwords**: open the user in **Admin → Users** and **Reset password**. QA-Board generates a new one for
+**Forgotten passwords**: when QA-Board sends emails, people reset their own with **Forgot your password?** on the
+sign-in page (see [forgotten passwords](/docs/backend-admin/sign-in#forgotten-passwords)). Otherwise, or for accounts
+without an email, open the user in **Admin → Users** and **Reset password**. QA-Board generates a new one for
 you to give them, and signs them out of every browser; their tokens keep working (revoke them apart if the account
 leaked). Accounts from LDAP, SAML or single sign-on have no password in QA-Board: they change it where your company
 manages it.
@@ -141,7 +152,7 @@ The sign-in policy is set via environment variables such as `QABOARD_LOGIN_*`, `
 | `QABOARD_LOGIN_REQUIRED`   | _empty_  | `true` blocks anonymous users, `false` allows them. Empty: as set in the admin panel (`auth.require_sign_in`) |
 | `QABOARD_DISABLE_SIGNUP`   | _empty_  | `true` disables the signup of `LOCAL` users, `false` enables it. Empty: as set in the admin panel (`auth.local_signup`) |
 | `QABOARD_COOKIE_SECURE`   | _empty_  | `true` sends session cookies only over HTTPS. It's automatic when `QABOARD_URL` starts with `https://` |
-| `QABOARD_TRUSTED_PROXY_HOPS`   | _0_  | How many proxies in front of QA-Board's nginx add the client to `X-Forwarded-For`, e.g. `1` behind a Kubernetes ingress or a load balancer. The audit log uses it to find users' IPs: with `0`, it's the address nginx sees. |
+| `QABOARD_TRUSTED_PROXY_HOPS`   | _0_  | How many proxies in front of QA-Board's nginx add the client to `X-Forwarded-For`, e.g. `1` behind a Kubernetes ingress or a load balancer. The audit log uses it to find users' IPs: with `0`, it's the address nginx sees. Set it for the proxy too: its [limits per client](/docs/backend-admin/deployment#limits-per-client) count the same addresses. |
 | `QABOARD_LOGIN_RESTRICTED`   | _empty_  | `true` uses a configuration file to allow only specific users (empty, `false` or `0` turn it off) |
 | `QABOARD_LOGIN_RESTRICTED_YAML`   | _none_  | The path to the users configuration file                     |
 | `QABOARD_LDAP_HOST`   | _none_  | Server hostname (including port), or a URL: `ldaps://ldap.example.com:636` for LDAP over TLS |
@@ -232,6 +243,21 @@ The API: `GET/POST /api/v1/service-accounts` (`?project=group/repo` for a projec
 (`{provider: github|gitlab|other, issuer?, repository, ref?, environment?, conditions?}`), `DELETE
 /api/v1/service-accounts/<id>/ci-trust/<policy id>`.
 
+## Limits per person {/* #limits-per-person */}
+The server's [limits](/docs/backend-admin/project-access#limits) on new runs per person and month and on requests
+per person and minute apply to everyone. For one person, open **Admin → Users → the user → Limits** and choose, for
+each, the server's setting, **No limit**, or **Another number**: e.g. more runs for a team's heavy user, or a
+limit for one person while the server has none. The page shows their new runs this month against their limit.
+
+- A project's service account counts for the person who created it; set it a limit of its own here and it counts
+  apart. The instance's service accounts aren't limited unless you set them one.
+- Admins aren't limited, whatever is set.
+- Changes apply at once and are audited (*Changed a person's limits*, `user.limits`).
+
+The API: `GET` and `PUT /api/v1/admin/users/<id>/limits` with
+`{"limits": {"runs_per_person_month": 5000, "requests_per_minute": null}}` (`null`: no limit; a limit left out: the
+server's). People read theirs with `GET /api/v1/limits/me`.
+
 ## Results sent by qa
 `ingest.auth` (or `QABOARD_INGEST_AUTH`) decides who can send results:
 - `token` (the default): results must be sent with a token with the `ingest` scope, for the project: people run
@@ -253,7 +279,7 @@ environment, so QA-Board refuses to start them. Start those batches from CI or a
 
 ## Jenkins jobs started without a token
 The server starts Jenkins builds with its own Jenkins credentials (`JENKINS_AUTH`). Callers without a token, like
-`qa`'s Windows runner or scripts that call `/api/v1/jenkins/build/trigger`, can only start the jobs listed in a
+the `windows` runner of a site package or scripts that call `/api/v1/jenkins/build/trigger`, can only start the jobs listed in a
 project's *qaboard.yaml* (`runners.jenkins.build_url`, or a Jenkins integration). Other jobs need a token with the
 `act` scope (or `ingest`, with the project), see [Starting other runs](/docs/http-api#act).
 
@@ -406,7 +432,7 @@ nginx serves the output and artifacts files under `/s/`, and by default anyone w
 
 In both cases, nginx must ask the backend before sending files. The default configuration does (and the helm chart, `proxy.restrictFiles: true`); in your own, add `include snippets/qaboard-files-auth.conf;` to **all** the `/s/` locations, `include snippets/qaboard-iiif-auth.conf;` to the image server's (`/iiif/`), and `include snippets/qaboard-files-server.conf;` to its `server` block. Without the latter, nginx refuses to serve those files rather than serve them unchecked. Files can be reached from several locations through symlinks: the backend checks where links lead, but only for the locations that ask it.
 
-In the [file browser](../user-guide/files.mdx), users who are not signed in see **Sign in to see these files**, others **You don't have access**. Scripts can authenticate with an API token: `curl -H "Authorization: Bearer <token>" https://qaboard/s/...`
+In the [file browser](../user-guide/files.mdx), users who are not signed in see **Sign in to see these files**, others **You don't have access**. With `projects.hide_from_outsiders`, the files of projects they can't see answer like files that don't exist ([servers shared by several organizations](/docs/backend-admin/project-access#servers-shared-by-several-organizations)). Scripts can authenticate with an API token: `curl -H "Authorization: Bearer <token>" https://qaboard/s/...`
 
 ### Restricted projects
 The `projects` restricted in `users_restrict.yml` also restrict their files: the outputs and artifacts folders from the projects' `storage` in *qaboard.yaml*. If needed, you can also restrict other folders under `paths`, with the same rules as projects:

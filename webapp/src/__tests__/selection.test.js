@@ -5,7 +5,7 @@ import {
   show_reference, add_reference, remove_reference, swap_with_top, move_reference, duplicate_reference, rename_reference,
   toggle_together, set_together_mode, set_base, update_reference,
   reference_names, reference_colors, side_colors, switch_new_and_reference,
-  project_url, parse_local_date,
+  project_url, parse_local_date, format_local_date,
 } from '../selection';
 import { vi } from 'vitest';
 import { matchRoutes } from '../router';
@@ -70,8 +70,16 @@ describe('reading the selection from the URL', () => {
     expect(select('/group/repo').branch).toBe(null);
   });
 
-  test('views are normalized', () => {
-    expect(select('/p/commit/a?selected_views=output_list').selected_views).toEqual(['output-list']);
+  test('views are normalized: older ids and underscores read as the views\' ids', () => {
+    expect(select('/p/commit/a?selected_views=output_list').selected_views).toEqual(['visualizations']);
+    expect(select('/p/commit/a?selected_views=bit_accuracy').selected_views).toEqual(['output-files']);
+    expect(select('/p/commit/a?selected_views=table-kpi&selected_views=table-compare').selected_views).toEqual(['metrics-table', 'metrics-diff']);
+    expect(select('/p/commit/a?selected_views=groups').selected_views).toEqual(['test-lists']);
+    expect(select('/p/commit/a?selected_views=optimization').selected_views).toEqual(['tuning-analysis']);
+    expect(select('/p/commit/a?selected_views=parameters').selected_views).toEqual(['artifacts']);
+    expect(select('/p/commit/a?selected_views=local_changes').selected_views).toEqual(['local-changes']);
+    expect(select('/p/commit/a?selected_views=tuning').selected_views).toEqual(['tuning']);
+    expect(select('/p/commit/a').selected_views).toBeUndefined();
   });
 
   test('routes', () => {
@@ -672,6 +680,21 @@ describe('dates typed in the date pickers', () => {
     // the US order, the day before the month elsewhere
     expect(day(parse_local_date('06/09/2026', 'en-US'))).toEqual([2026, 6, 9, 0]);
     expect(day(parse_local_date('06/09/2026', 'en-GB'))).toEqual([2026, 9, 6, 0]);
+  });
+
+  it('writes them with the month\'s name, in the locale, and reads them back', () => {
+    const date = new Date(2026, 11, 5);
+    expect(format_local_date(date, 'en-US')).toBe('Dec 5, 2026');
+    expect(format_local_date(null)).toBe('');
+    for (const locale of ['en-US', 'en-GB', 'de-DE', 'fr-FR', 'ja-JP', 'he-IL', 'es-ES', 'ru-RU']) {
+      for (const month of [0, 5, 6, 8, 11]) {
+        const date = new Date(2026, month, 5);
+        expect(day(parse_local_date(format_local_date(date, locale), locale))).toEqual([2026, month + 1, 5, 0]);
+      }
+    }
+    // the long name too
+    expect(day(parse_local_date('September 17, 2026', 'en-US'))).toEqual([2026, 9, 17, 0]);
+    expect(parse_local_date('Blursday 17, 2026', 'en-US')).toBeNull();
   });
 
   it('reads YYYY-MM-DD as local midnight, and nothing else', () => {

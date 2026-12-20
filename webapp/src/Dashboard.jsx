@@ -7,7 +7,6 @@ import {
   Classes,
   Card,
   Spinner,
-  NonIdealState,
   Tabs,
   TabsExpander,
   Tab,
@@ -25,8 +24,8 @@ import { TableCompare, TableKpi } from "./components/tables";
 import { useCommitsList, useComparison, updateSelected, used_metrics_signature, with_used_metrics } from "./hooks";
 import { order_labels, run_sort_keys } from "./selectors/sorting";
 import { metric_info, with_undeclared_metrics } from "./utils";
-import { usePageTitle, history_title } from "./pageTitle";
-import { ViewError, ViewLoading } from "./components/states";
+import { usePageTitle, history_title, history_heading } from "./pageTitle";
+import { ViewError, ViewLoading, NonIdealState } from "./components/states";
 
 
 // Like the views of the commit pages: the title on a row above the card
@@ -57,6 +56,20 @@ const ViewHeader = styled.div`
   }
 `;
 
+const PageHeader = styled.div`
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 20px;
+  h1 {
+    margin: 0;
+  }
+  p {
+    margin: 0;
+  }
+`;
+
 // The metrics of the runs of these commits, declared ones first, then the others, and the run time last: it's rarely
 // the most interesting
 const history_metrics = (commits, batch_label, available_metrics) => {
@@ -74,6 +87,15 @@ const Dashboard = () => {
   const { commits, error, refetch, isPending, isFetching, date_range, qatools_metrics } = useCommitsList();
 
   usePageTitle(history_title({ project, branch: selected.branch }));
+  // the page's h1, as the sidebar names it: screen readers hear the branch and project too, the bar above shows them
+  const title = <PageHeader>
+    <h1 className={`${Classes.HEADING} qa-h2`}>
+      Trends{' '}<span className="qa-sr-only">{history_heading({ project, branch: selected.branch }).replace(/^Trends /, '')}</span>
+    </h1>
+    <p className={Classes.TEXT_MUTED}>
+      {selected.branch ? <>The commits of <code>{selected.branch}</code></> : 'The commits'} in these dates, oldest on the left.
+    </p>
+  </PageHeader>;
 
   // On branches, the metrics configuration comes from the latest commit. All the metrics of the runs are shown, declared or not.
   const used_metrics = new_batch.used_metrics;
@@ -98,23 +120,24 @@ const Dashboard = () => {
   // lists, see normalize_metrics: but the cache may have metrics files from before it
   const chosen_metrics = [dashboard_metrics, main_metrics].find(list => Array.isArray(list) && list.length > 0);
   const configured_metrics = chosen_metrics ?? (has_trends ? listMetricKeys(available_metrics) : [dashboard_metrics, main_metrics].find(Array.isArray) ?? []);
-  // only the trends' metrics, and nothing chosen: the distributions would repeat the trends with less sense (medians of counts)
-  const only_trends = has_trends && !chosen_metrics && [...(used_metrics ?? [])].filter(key => key !== 'compute_time').every(key => isGrouped(available_metrics, key));
   const selected_metrics_keys = user_selected_metrics ?? configured_metrics;
   const selected_metrics = (user_selected_metrics || configured_metrics.length > 0) ? selected_metrics_keys.map(k => metric_info(available_metrics, k)) : undefined;
   const [selected_tab, setSelectedTab] = useState(undefined);
 
   if (!!error && commits.length === 0) return <Container style={{paddingTop: '50px'}}>
+    {title}
     <ViewError error={error} refetch={refetch} what="the trends"/>
   </Container>
   if (isPending || (isFetching && commits.length === 0))
     return (
       <Container style={{paddingTop: '50px'}}>
+        {title}
         <ViewLoading label={`Loading the trends${selected.branch ? ` of ${selected.branch}` : ''}`}/>
       </Container>
     );
   const show_older = () => updateSelected({ from: DateTime.fromJSDate(date_range[0]).minus({ days: 30 }).toJSDate() }, { replace: true });
   if (commits.length === 0) return <Container style={{paddingTop: '50px'}}>
+    {title}
     <NonIdealState
       title="No commits found"
       description="There are no commits with results in this date range."
@@ -136,12 +159,12 @@ const Dashboard = () => {
   const count = outputs_nb > 0 && <p className={Classes.TEXT_MUTED}>{outputs_nb} run{outputs_nb > 1 ? 's' : ''}</p>
   return (
     <Container style={{ marginTop: 0, paddingTop: 50 + 16 }}>
+      {title}
       {/* tests, benchmarks: what the metrics' definitions group (src/trends/), without configuration */}
       <HistoryTrends project={project} commits={commits} batch_label={selected_batch_new} available_metrics={available_metrics} filter={selected.filter_batch_new}>
         {sections => <ViewSection>
           <ViewHeader>
             <h2 className={Classes.HEADING}>Tests and benchmarks over time</h2>
-            <p className={Classes.TEXT_MUTED}>Commit after commit, oldest on the left</p>
           </ViewHeader>
           <Card>{sections}</Card>
         </ViewSection>}
@@ -172,26 +195,6 @@ const Dashboard = () => {
         </Card>
       </ViewSection>}
 
-      {has_reference && !only_trends && (
-        <ViewSection style={{ breakAfter: "always", breakInside: "avoid" }}>
-          <ViewHeader>
-            <h2 className={Classes.HEADING}>Metrics distribution</h2>
-            {count}
-          </ViewHeader>
-          <Card>
-            <MetricsSummary
-              selected_metrics={selected_metrics}
-              project={project}
-              project_data={project_data}
-              metrics={metrics}
-              new_batch={new_batch}
-              ref_batch={ref_batch}
-              labels={labels}
-            />
-          </Card>
-        </ViewSection>
-      )}
-
       {/* the metrics file's dashboard_breakdown_by_tag: the summary per tag of the inputs' metadata */}
       {dashboard_breakdown_by_tag && <ViewSection>
         <ViewHeader>
@@ -215,6 +218,10 @@ const Dashboard = () => {
       <ViewSection>
         <ViewHeader>
           <h2 className={Classes.HEADING}>Metrics per test</h2>
+          {/* the commit the chart's point hovered or clicked last, else the latest */}
+          {!!new_commit && <p className={Classes.TEXT_MUTED}>
+            At <code>{new_commit.id.slice(0, 7)}</code>{has_reference && !!ref_commit && ref_commit.id !== new_commit.id && <>, compared with <code>{ref_commit.id.slice(0, 7)}</code></>}
+          </p>}
         </ViewHeader>
         <Card>
           {/* Named like the views of the commit pages */}
@@ -226,7 +233,7 @@ const Dashboard = () => {
           >
             <Tab
               id="table-kpi"
-              title="Metrics Table"
+              title="Metrics table"
               panel={
                 <TableKpi
                   new_batch={new_batch}
@@ -241,7 +248,7 @@ const Dashboard = () => {
             {has_reference && (
               <Tab
                 id="table-compare"
-                title="Metrics Diff"
+                title="Metrics diff"
                 panel={
                   <TableCompare
                     new_batch={new_batch}

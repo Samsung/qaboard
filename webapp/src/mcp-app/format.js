@@ -18,6 +18,10 @@ export function change(relative) {
 export const quoted = text => `"${String(text ?? "").replace(/["`\s]+/g, " ").trim().slice(0, 120)}"`;
 
 // Anything from results, where text is expected: results are data of any shape
+// A run's id in messages to the model: its public id (letters and digits) or, for older runs and servers, its
+// integer id. Nothing else gets through, whatever an answer holds.
+export const runId = value => String(value ?? "").replace(/[^0-9a-z]/gi, "").slice(0, 32);
+export const isRunId = value => runId(value) !== "" && runId(value) === String(value);
 export const text = value => value === null || value === undefined ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
 
 export const verdictClass = verdict => verdict === "better" ? "qa-better" : verdict === "worse" ? "qa-worse" : "qa-muted";

@@ -57,7 +57,7 @@ To only bring in what a job already produced, like its test report, you don't ne
   caption="Each commit shows how its CI batch went: the main metrics' medians, and the runs that crashed, in red."
 />
 
-On the commit page, the CI batch is shown as **CI**: it's the batch with the label `default`. Other batches the CI
+On the commit page, the CI batch is shown as **default**, its label, with a small **CI** tag in the batch selector. Other batches the CI
 runs with `qa --label nightly batch ...` are listed next to it, like the runs people share from their computer.
 
 <Shot
@@ -201,7 +201,7 @@ host are assumed to be on `GITLAB_HOST` (if the hostname contains "github", `qa`
 
 <Shot
   id="ci/step-summary"
-  caption="In GitHub Actions, qa gate writes its table to the job summary: which rule failed, with a link to the Metrics Diff."
+  caption="In GitHub Actions, qa gate writes its table to the job summary: which rule failed, with a link to the Metrics diff."
 />
 
 ## Save the build for runs started from the web app {/* #saving-artifacts */}

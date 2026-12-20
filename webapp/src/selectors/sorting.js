@@ -22,7 +22,8 @@ export const run_sort_keys = {
   test_input_database: { label: 'Database', value: output => output.test_input_database, text: true },
   status: { label: 'Status', value: status_rank },
   configuration: { label: 'Configuration', value: output => configurationSummary(output) || undefined, text: true },
-  id: { label: 'Run id', value: (output, id) => Number(output.id ?? id) },
+  // integer ids are in creation order; public ids aren't (servers that hide integer ids send only them): their date is
+  id: { label: 'Run id', value: (output, id) => { const n = Number(output.id ?? id); return Number.isFinite(n) ? n : Date.parse(output.created_date) || undefined; } },
   'data.storage': { label: 'Storage', value: output => output.data?.storage },
 };
 
@@ -31,11 +32,12 @@ const change_prefix = 'change:';
 export const change_key = metric => `${change_prefix}${metric}`;
 // the metric of a change key, else null
 export const changed_metric = sort_by => typeof sort_by === 'string' && sort_by.startsWith(change_prefix) ? sort_by.slice(change_prefix.length) : null;
-// How much a run's metric changed vs its reference run's: the size of the relative change the Metrics Diff shows,
-// whichever way. Nothing without both values.
+// How much a run's metric changed vs its reference run's: the size of the relative change the Metrics diff shows,
+// whichever way; from 0, any change is larger than all others (Infinity). Nothing without both values.
 export const change_size = (value, ref_value) => {
   if (typeof value !== 'number' || typeof ref_value !== 'number' || !Number.isFinite(value) || !Number.isFinite(ref_value)) return undefined;
-  return Math.abs(diff_cell(value, ref_value).delta_relative);
+  const { delta_relative } = diff_cell(value, ref_value);
+  return delta_relative === null ? Infinity : Math.abs(delta_relative);
 };
 
 // e.g. "Name", "PSNR", "Change of PSNR"
@@ -91,7 +93,7 @@ export const sort_value = (output, id, sort_by, ref_outputs, spread) => {
 
 const missing = value => value === undefined || value === null || value === '' || (typeof value === 'number' && Number.isNaN(value));
 export const compare_values = (a, b) => typeof a === 'number' && typeof b === 'number'
-  ? a - b
+  ? (a === b ? 0 : a - b)  // Infinity - Infinity is NaN
   : collator.compare(typeof a === 'object' ? JSON.stringify(a) : String(a), typeof b === 'object' ? JSON.stringify(b) : String(b));
 
 // The ids, sorted. Runs without a value come last, whatever the order, e.g. runs without a reference run when sorting

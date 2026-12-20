@@ -91,6 +91,29 @@ test('milestones, and commits from the same branch', async () => {
   expect(header().getByRole('button', { name: 'Copy the commit id aaaaaaa' })).toBeInTheDocument();
 });
 
+test('one link and one refresh for the page: it reloads all the results compared', async () => {
+  show(`/p/commit/${d}?reference=${c}&compare=${a}`);
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, aaaaaaa'));
+  expect(header().getAllByRole('button', { name: 'Copy a link to this page' })).toHaveLength(1);
+  const reload = header().getByRole('button', { name: 'Reload the results compared' });
+  expect(header().getAllByRole('button', { name: 'Reload the results compared' })).toHaveLength(1);
+  // on the first row
+  expect(reload.closest('.qa-row')).toHaveTextContent('new');
+  await waitFor(() => expect(reload).toBeEnabled());
+  fetch.mockClear();
+  fireEvent.click(reload);
+  await waitFor(() => {
+    const asked = fetch.mock.calls.map(([url]) => new URL(url, 'http://localhost').pathname);
+    for (const id of [d, c, a]) expect(asked).toContain(`/api/v1/commit/${id}`);
+  });
+});
+
+test('another project: its name shows in full in a tooltip', async () => {
+  show(`/p/commit/${a}?reference=${b}&ref_project=team/research/image-pipeline-v2`);
+  const tag = await header().findByTitle('Results from the project team/research/image-pipeline-v2');
+  expect(tag).toHaveTextContent('team/research/image-pipeline-v2');
+});
+
 test('a newer commit of the same branch is later, not earlier', async () => {
   show(`/p/commit/${a}?reference=${d}`);
   await waitFor(() => expect(header().getByText('Later on this branch')).toBeInTheDocument());
@@ -228,4 +251,24 @@ test('on a row, Delete removes the reference, Alt+arrows move it', async () => {
 test('with a filter, the row says how many runs match', async () => {
   show(`/p/commit/${a}?reference=${b}&filter=nothing-matches`);
   await waitFor(() => expect(header().getByTitle('0 of the 0 runs match the filter')).toBeInTheDocument());
+});
+
+test('runs outside git: whose runs they are, without placeholders for their commit, and nothing to compare yet', async () => {
+  const local = '<local:alice>';
+  // the server's placeholder commit: no message, the placeholder as its branch. It is the default reference of a
+  // project with no other commit
+  const placeholder = { ...commit(a), id: local, message: '<NA>', branch: local, committer_name: 'alice',
+    batches: { '@alice| default': { id: 3, label: '@alice| default', valid_outputs: 1, failed_outputs: 0, outputs: {} } } };
+  fetch.mockImplementation(async url => {
+    const { pathname } = new URL(url, 'http://localhost');
+    if (pathname.startsWith('/api/v1/project')) return new Response(JSON.stringify({ git: {}, qatools_config: {} }));
+    if (decodeURIComponent(pathname).startsWith('/api/v1/commit/')) return new Response(JSON.stringify(placeholder));
+    return new Response('{}');
+  });
+  show(`/p/commit/${encodeURIComponent(local)}?batch=${encodeURIComponent('@alice| default')}`);
+  expect(await header().findByText("Runs from alice's machine")).toBeInTheDocument();
+  expect(await header().findByText(/The same runs as/)).toBeInTheDocument();
+  expect(header().queryByText(/<local/)).toBeNull();
+  expect(header().queryByText('<NA>')).toBeNull();
+  expect(header().queryByText('Same runs')).toBeNull();
 });

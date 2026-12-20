@@ -145,7 +145,8 @@ Project ids contain slashes, so they're passed as `?project=`.
 | GET | `/collections/resolve?project=&ref=night/hard@2&metadata=` | for the CLI: `{collection, version, project, inputs: [{id, database, path}]}`; `metadata=1` (scripts, not `qa batch`): each input with its `metadata` |
 | GET | `/collections/<id>/export.yaml?version=` | the YAML shown in the web app |
 
-`Input`: `{id, database, path, name, folder, full_path, data, runs, first_run_at, last_run_at, thumbnail_url}`
+`Input`: `{id, database, path, name, folder, full_path, data, runs, first_run_at, last_run_at, thumbnail_url}`; GET
+/inputs/<id> adds where the viewers read it when the server does (`file_url`, `size`; a folder's `is_folder`, `files`)
 (`thumbnail_url`: `/inputs/<id>/thumbnail?project=`, the project the request was about).
 `GET /collections` also answers `archived_count`: the web app offers to show archived collections only when there are some.
 
@@ -190,10 +191,26 @@ without their database.
     `facets=folders|metadata` answer no page.
   - Then: a page 0.06-0.15 s, the count and folders 0.12-0.3 s, the metadata 0.2-0.6 s (1.2 s unfiltered with a
     subproject: expanding and grouping 300k keys and values is ~0.5 s of it). Before: 1-1.6 s each.
-  - The facets are cached for 5 minutes (`cached_facets`), keyed by the filters and `facets_version`: how many
-    inputs the scope has, its latest input id, a counter per project bumped when metadata changes (`POST
-    /inputs`, runs that send other metadata; other projects with the input see it within the TTL), and the live
-    filter's counter (runs deleted). Cached: ~20 ms. A new filter is always a miss: the cache helps going back.
+  - The facets are cached (`cached_facets`) while `facets_version` is the same, a day at most: how many inputs the
+    scope has, its latest input id, one counter for the server bumped when metadata changes (`POST /inputs`, runs
+    that send other metadata, files found missing: projects share inputs), and the count and ids of the inputs the
+    live filter hides (read after it's refreshed: runs deleted or restored, a new run that shows an input). Cached:
+    ~20 ms. A new filter is always a miss: the cache helps going back. Until December 2026 they expired after 5
+    minutes, and the version had a counter of the server's run deletions instead of the hidden inputs: the first
+    visit after 5 quiet minutes, or after any deletion anywhere, counted again (a store rebuilt: ~2 s for 2M rows).
+  - Requests never wait for what can be ready for the next one (`backend/background.py`: one thread per process,
+    only when a request asks; December 2026). A page people open once a day always found its inputs changed, and its
+    first visitor waited for both:
+    - The metadata store: when the scope's version changed, `served_facets` counts with the scope's last store (kept
+      a week in Redis), answers `stale: true`, and the next store is built in the background. The web app asks again
+      every 2 s until the answer isn't stale. The matches, the total and the folders are always current. 2M rows,
+      after a new input: 0.3 s instead of 2.6 s, exact ~6 s later. The first time ever, the request builds it.
+    - The live filter: `ensure_hidden` asks for the refresh and the queries read what the last one wrote, so an
+      input whose runs were all deleted is hidden a request late (a new run still shows its input at once). One
+      process refreshes per generation (`claim_refresh`, in Redis), not each of them.
+    Each `/api/v1/inputs` answer says where its time went in `Server-Timing` (`backend/server_timing.py`: `version`,
+    `page`, `matches`, `store`, `count`, and `facets` with cached, computed or stale), like every answer its `total`.
+    What's left for an unfiltered first load after a change is `matches` (~0.25 s for 67k inputs): reading the scope.
   - The live filter, measured again with a year of CI: 20k inputs, 6,000 batches and 2.6M runs in the project (70%
     deleted), 4.8M runs in all, on PostgreSQL 12 and 16 (the alpine images, `services/db/qaboard.conf`'s settings).
     It was an `EXISTS` in every query, so in each of the 3-4 requests a filter change sends (a page, the count and
@@ -225,11 +242,14 @@ without their database.
     2. Counted in memory (`backend/metadata_store.py`): per scope, `input_metadata`'s rows as numpy arrays and what
        the facets need of each value (its key, text, number as a float and exactly, its rank in the database's
        collation for ties), built from SQL on a miss, kept while `facets_version` (without the live filter) is the same,
-       at most `FACETS_TTL`, shared by processes through Redis. SQL still says which inputs match, and which metadata
+       at most `FACETS_TTL`, shared by processes through Redis (the latest per scope; one process builds it, a lock in
+       Redis, the others wait for its copy). SQL still says which inputs match, and which metadata
        filters each passes, in the query that counts the folders; the metadata filters are evaluated once per input in
        `m` (`m.passes`) instead of in every count. Counting: 8-20 ms. A store: ~6 MB for 20k inputs with 15 keys (~40k
-       distinct values), built in ~0.45 s (12) on a miss; scopes above `MAX_ROWS` (1M rows) are counted in SQL (1.), and so is everything when building or counting fails
-       (in a savepoint), or with `QABOARD_METADATA_STORE=0`. A process keeps 2M rows at most (~40 MB), the oldest go first.
+       distinct values), built in ~0.45 s (12) on a miss; scopes above `MAX_ROWS` (`QABOARD_METADATA_STORE_MAX_ROWS`, 5M rows; 1M until December 2026) are counted in SQL
+       (1.), and so is everything when building or counting fails (in a savepoint), or with `QABOARD_METADATA_STORE=0`.
+       A process keeps 2 × `MAX_ROWS` at most, the oldest go first. 2M rows (67k inputs with 30 keys, 214k distinct
+       values): built in 1.8-4 s (~350 MB at its peak), 36 MB kept, 26 MB in Redis; counting 0.2 s, against 1.35 s in SQL.
     3. (precomputed unfiltered counts) not needed.
 
     | metadata, median ms (PG 12 / 16) | before | after (1. + 2.) | its count+folders, after |

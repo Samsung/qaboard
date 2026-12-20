@@ -3,17 +3,12 @@
 Open-source, SIRC and DSK now share `master`. This lists what is still site-specific or rough,
 roughly by priority. None of it breaks the open-source version.
 
-## Deployment configs live in this repository
-`deployments/sirc` and `deployments/dsk` (compose overlays, nginx, CLI site packages, certificates, `.envrc`)
-are not sensitive, but they are internal. When it's worth it, move each to its own small private repo:
-- Keep `deployments/example.yml` here as the template.
-- Clone the site repo next to this one and point compose at it, e.g. `-f ../qaboard-deployments/sirc/sirc.yml`.
-  Relative paths in overlays are resolved from the first compose file's directory (this repo),
-  so `./deployments/sirc/...` paths become `../qaboard-deployments/sirc/...`.
-- The backend image only needs the site's CLI package at build time. The Dockerfile bind-mounts `deployments/`
-  during the build; with a separate repo, use a compose `additional_contexts: {deployments: ../qaboard-deployments}`
-  and `--mount=type=bind,from=deployments,...` in the Dockerfile.
-- `.gitlab-ci.yml` would clone the site repo before deploying.
+## The sites' deployment configs live in their site repositories
+SIRC's and DSK's overlays, runbooks and site packages (`qaboard-site-sirc`, `qaboard-site-dsk`) are private
+repositories, cloned next to this one and mounted by compose with `QABOARD_SITE_DIR` and a `site-config`
+`additional_contexts`. Their pipelines (SIRC's: `sirc/qaboard.gitlab-ci.yml`, `ci_config_path` on the mirror's
+project) deploy from the qaboard commit they pin, and run the site package's tests against it. What's still
+site-specific in the shared code is tracked below.
 
 ## cde-python (was a git submodule)
 `third_party/cde-python` was unused: images and the SIRC site package install `cde` with pip
@@ -31,7 +26,6 @@ Harmless for other sites (it only triggers on SIRC project names, paths or files
 - webapp: the WebCDE button when outputs contain a `cde.sh` (`components/tags.jsx`), with `QABOARD_WEBCDE_INSTALLER`.
 - webapp: projects with `legacy` (`migrate_legacy_commits.py`) are hidden from the projects lists (`is_listed` in
   `explore/tree.js`).
-- webapp: a few docs links bypass `docs_root` (`tuning/optimize_config.js`, `login/SetupPage.jsx`).
 - CLI: `\\netapp\vol23_algo` → `vol24_algo` rewrite (`compat.py`), `CDE-Users/HW_ALG` manifest rules (`utils.py`),
   `WEBCDE_CONNECTION_ID` in the celery runner, `idb.py`.
 - backend: DSK's SAML settings are in `backend/backend/api/saml/settings.json` (DSK must set `QABOARD_SAML_DIR`),
@@ -51,7 +45,8 @@ Harmless for other sites (it only triggers on SIRC project names, paths or files
 - The baseline migration is empty: a new database can't be built by `alembic upgrade head`. The app creates the
   tables when it's imported (`Base.metadata.create_all`), and `migrate.sh` stamps a new database (no data, no version)
   at the head. A database with data but no version makes `migrate.sh` fail: stamp it by hand at the migration it has.
-- PostgreSQL 12 is EOL (Nov 2024). Upgrade with dump/restore, e.g. when moving to kubernetes (CloudNativePG uses 16).
+- PostgreSQL 12 is EOL (Nov 2024). docker-compose.yml defaults to 19 since December 2026; SIRC's production and staging,
+  and DSK, pin 12 (`QABOARD_POSTGRES_VERSION`) until their dump/restore upgrade (a site's runbooks: SIRC's `sirc/runbooks/database.md`).
 - Deploys need docker compose ≥ 2.24 on the hosts and on the GitLab runner (`${VAR:+...}` interpolation,
   `pull --policy`). SIRC's hosts run Docker Engine 24 (API 1.43): fine, but not healthcheck `start_interval`.
 - With docker compose, nginx is restarted (~1s of refused connections) when the *proxy image* changes.
@@ -59,7 +54,7 @@ Harmless for other sites (it only triggers on SIRC project names, paths or files
 - SIRC staging uses the shared storage, the LSF bridge and `/home/ispq/qaboard/shared` like production.
 - The SIRC GitLab pipeline was written without access to SIRC's GitLab/runners: check on the first run that
   the registry is enabled (else `QABOARD_BUILD_ON_HOST=1`), and the one-time host setup in
-  `deployments/sirc/runbooks/deployment.md`.
+  a site's runbooks (SIRC: `sirc/runbooks/deployment.md` in its site repository).
 - Publishing:
   - PyPI: create a GitHub release with a tag matching the version (`pypy.yml`). Needs trusted publishing
     configured on PyPI, or a `PYPI_API_TOKEN` secret.
@@ -69,4 +64,4 @@ Harmless for other sites (it only triggers on SIRC project names, paths or files
 - The website deploy workflow only runs on master pushes that touch what the site builds from (`paths:` in
   `website.yml`: `website/`, the chart, examples, the shots...).
 - The helm chart (`charts/qaboard`) runs on kind in CI (`helm-e2e`), not yet on a real cluster.
-  `deployments/sirc/values.yaml` has `TODO(sirc)`s, see `website/docs/backend-admin/kubernetes.mdx`.
+  SIRC's Helm values (its site repository, `sirc/values.yaml`) have `TODO(sirc)`s, see `website/docs/backend-admin/kubernetes.mdx`.

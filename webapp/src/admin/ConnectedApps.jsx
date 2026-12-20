@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLTable, InputGroup, Intent, Switch, Tag, TextArea,
+  Alert, Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLTable, InputGroup, Intent, Switch, Tag, TextArea,
 } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
@@ -16,6 +16,7 @@ import { Time } from "../settings/format";
 import { AdminError } from "./states";
 import { docsUrl } from "./settings/SettingRow";
 import { oauthClientsQuery, registerOAuthClient, updateOAuthClient, revokeOAuthClient } from "./api";
+import { Callout, Heading } from "../components/headings";
 
 
 const DOCS = '/docs/backend-admin/mcp-clients';
@@ -170,7 +171,7 @@ export const ConnectedApps = () => {
 
   return <section aria-labelledby="connected-apps-title">
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
-      <h4 id="connected-apps-title" className={Classes.HEADING} style={{ margin: 0 }}>Connected apps</h4>
+      <Heading look={4} id="connected-apps-title" style={{ margin: 0 }}>Connected apps</Heading>
       <a href={docsUrl(docs_root, DOCS)} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13 }}>Docs</a>
       <Button style={{ marginLeft: 'auto' }} intent={Intent.PRIMARY} icon="plus" text="Register an app" onClick={() => setEditing(null)}/>
     </div>

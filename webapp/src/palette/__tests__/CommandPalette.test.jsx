@@ -29,6 +29,11 @@ const fetchMock = vi.fn(async url => {
   if (pathname === '/api/v1/projects') return json(projects);
   if (pathname === '/api/v1/batches') return json(my_batches);
   if (pathname === '/api/v1/project/branches') return json(['master', 'feature/denoise', 'denoise-v2'].filter(b => b.includes(searchParams.get('q'))));
+  if (pathname === '/api/v1/collections') return json({ collections: [
+    { id: 3, public_id: 'aaaaaaaaaaaaaaaa', name: 'night/hard-cases', project: 'group/repo', size: 12, pinned: true, description: 'iso >= 800' },
+    { id: 4, name: 'day', project: 'group/repo', size: 1 },
+  ] });
+  if (pathname === '/api/v1/inputs') return json({ inputs: searchParams.get('q') === 'night' ? [{ id: 9, path: '/data/night/street-0042.raw', database: '/data' }] : [] });
   if (pathname === '/api/v1/commits') return json(searchParams.get('q') === 'id:abc1' ? [{ id: sha, message: 'Faster denoising\n\nDetails', branch: 'feature' }] : []);
   return json({});
 });
@@ -198,6 +203,37 @@ describe('the command palette', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("finds the project's collections and inputs", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderApp('/group/repo/commits');
+      press('/');
+      const input = await screen.findByRole('combobox');
+      fireEvent.change(input, { target: { value: 'night' } });
+      await act(() => vi.advanceTimersByTimeAsync(250));
+      const collections = await screen.findByRole('group', { name: 'Collections' });
+      expect(within(collections).getByRole('option')).toHaveTextContent('night / hard-cases');
+      expect(within(collections).getByRole('option')).toHaveTextContent('12 inputs');
+      const inputs = await screen.findByRole('group', { name: 'Inputs' });
+      expect(within(inputs).getByRole('option')).toHaveTextContent('street-0042.raw');
+      expect(requests('/api/v1/inputs').at(-1).searchParams.get('q')).toBe('night');
+      expect(requests('/api/v1/inputs').at(-1).searchParams.get('limit')).toBe('5');
+      fireEvent.click(within(inputs).getByRole('option'));
+      expect(location()).toBe('/group/repo/inputs?input=9');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("has the project's Data pages", async () => {
+    renderApp('/group/repo/commits');
+    press('k', { ctrlKey: true });
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'collections' } });
+    await waitFor(() => expect(screen.getAllByRole('option')[0]).toHaveTextContent('Collections'));
+    enter(screen.getByRole('combobox'));
+    expect(location()).toBe('/group/repo/collections');
   });
 
   it("doesn't look for branches outside of projects, nor batches for signed-out visitors", async () => {

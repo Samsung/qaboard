@@ -2,6 +2,8 @@
 Admin → Settings: every setting with where its value comes from (backend/settings.py), the variables that only come
 from the environment, and the state of the encryption key of the secrets (backend/encryption.py).
 """
+import logging
+
 from flask import request, jsonify, g
 
 from backend import app, db_session
@@ -9,6 +11,8 @@ from .. import settings as settings_lib
 from .. import encryption, input_scopes
 from ..audit import audit
 from .auth import admin_required
+
+logger = logging.getLogger(__name__)
 
 
 def settings_response():
@@ -31,7 +35,7 @@ def encryption_status():
 
 def audited_change(key, before, after):
   definition = settings_lib.DEFINITIONS[key]
-  if definition.secret and definition.mask != 'url':
+  if definition.secret:
     # never the secret, not even masked: whether it's set
     return {"value": {"from": "set" if before else "not set", "to": ("changed" if before else "set") if after else "not set"}}
   return {"value": {"from": settings_lib.masked(key, before), "to": settings_lib.masked(key, after)}}
@@ -136,6 +140,40 @@ def admin_test_email():
   audit('setting.test_email', 'setting', 'email', 'email', meta={"to": to})
   db_session.commit()
   return jsonify({"sent": True, "to": to, "server": f"{settings.host}:{settings.port} ({settings.security})", "sender": settings.sender})
+
+
+@app.route('/api/v1/admin/notifications/test', methods=['POST'])
+@admin_required
+def admin_test_notification():
+  """
+  {rule} => sends a notification rule now, saved or being edited, with the latest event it matches, and says what
+  went wrong. Its secrets that are `true` are those saved (the rule with the same id, else name).
+  """
+  from ..notifications.events import send_test
+  rule = (request.get_json(silent=True) or {}).get('rule')
+  if not isinstance(rule, dict):
+    return jsonify({"error": "Send {\"rule\": {...}}."}), 400
+  definition = settings_lib.DEFINITIONS['notifications.rules']
+  saved = settings_lib.setting('notifications.rules') or []
+  same = next((r for r in saved if rule.get('id') and r.get('id') == rule.get('id')), None) or next((r for r in saved if r.get('name') == rule.get('name')), None)
+  rule = {k: v for k, v in rule.items() if k != 'id'}
+  for field in definition.fields:
+    if field.secret and rule.get(field.name) is True:
+      if not (same or {}).get(field.name):
+        return jsonify({"error": f"Type the {field.label.lower()} again."}), 400
+      rule[field.name] = same[field.name]
+  try:
+    [rule] = settings_lib.validate('notifications.rules', [rule])
+  except ValueError as e:
+    return jsonify({"error": str(e)}), 400
+  try:
+    sent = send_test(rule, g.actor.user.user_name)
+  except Exception as e:
+    logger.warning("The test of the notification %r (%s) failed: %s", rule.get('name'), rule.get('channel'), type(e).__name__)
+    return jsonify({"error": f"{type(e).__name__}: {str(e) or 'failed'}"}), 502
+  audit('setting.test_notification', 'setting', 'notifications.rules', rule.get('name'), meta={"channel": rule.get('channel'), "event": sent["event"]})
+  db_session.commit()
+  return jsonify({"sent": True, **sent})
 
 
 @app.route('/api/v1/admin/encryption', methods=['GET'])

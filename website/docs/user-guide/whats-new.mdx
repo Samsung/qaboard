@@ -11,9 +11,14 @@ dig into commits.
 ## The "What's new" dialog {/* #the-whats-new-dialog */}
 Once a month (or a quarter) is over, the web app shows a **What's new in QA-Board** dialog **once**, on whichever page you open next. It shows the highlights of the periods that ended since your last visit.
 
+It stays out of the way when you're not here for it:
+- only when you're signed in;
+- not on your first visit: what was published before you came counts as read, so you'll get the next month's;
+- not on the sign-in pages, nor on the pages where you approve `qa auth login` or an app (MCP client) that asks to use QA-Board: it waits for the next page you open.
+
 - Close it with **Got it** (or <kbd>Esc</kbd>): it won't show again for those notes.
 - **See all changes** opens the full release notes.
-- Only notes from the last ~60 days pop up: if you're new, or back from a long vacation, you won't get a pile of old news.
+- Only notes from the last ~60 days pop up: back from a long vacation, you won't get a pile of old news.
 
 <Shot
   id="whats-new/dialog"
@@ -21,7 +26,7 @@ Once a month (or a quarter) is over, the web app shows a **What's new in QA-Boar
 />
 
 :::note
-What you've seen is remembered **by your browser**. In another browser, on another computer or in a private window, the dialog shows up again.
+What you've seen is remembered **by your browser**. A new browser, another computer or a private window counts as a first visit: the dialog waits for the next month's notes there.
 :::
 
 ## Read the release notes anytime {/* #reading-the-release-notes-anytime */}

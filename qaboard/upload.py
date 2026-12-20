@@ -44,6 +44,7 @@ from urllib.parse import quote
 
 from .conventions import Reason, RUN_FILES_REFUSALS
 from .http_client import ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, put_to_storage, request, request_json
+from .unsent import FILE as UNSENT_FILE
 
 # Files runs add to, at the root of their folder: we send what was added
 APPENDED_FILES = ('log.txt', 'series.jsonl', 'media.jsonl')
@@ -177,7 +178,7 @@ class Uploader:
   - after `sync()`: `refused` says why the server takes no file of this run, `failed` which files it doesn't have
     and why (`problems()` says both in a few lines), `sent_files` and `sent_bytes` what was sent.
   """
-  def __init__(self, server: str, run_id: int, directory: Path, token: str | None = None, live: str | Sequence[str] | None = None):
+  def __init__(self, server: str, run_id: int | str, directory: Path, token: str | None = None, live: str | Sequence[str] | None = None):
     self.server = server
     self.run_id = run_id
     self.directory = Path(directory)
@@ -323,7 +324,8 @@ class Uploader:
       for name in names:
         file = Path(root) / name
         path = file.relative_to(self.directory).as_posix()
-        if path in APPENDED_FILES or is_temporary(name):
+        # what `qa sync` sends later (qaboard/unsent.py): not one of the run's files
+        if path in APPENDED_FILES or path == UNSENT_FILE or is_temporary(name):
           continue
         if not final and path not in LIVE_FILES and not (path.startswith(f"{MEDIA_FOLDER}/") and media) and not any(fnmatchcase(path, pattern) for pattern in self.live):
           continue
@@ -430,7 +432,8 @@ class Uploader:
     final = self._final
     # "parts": we send big files in parts (_put_parts)
     return request_json(self.server, f"output/{self.run_id}/upload-plan", method='POST', json={"files": files, "parts": True}, token=self._token,
-                        retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS, give_up=lambda: bool(self.refused) or (final and self._unreachable))
+                        retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS, give_up=lambda: bool(self.refused) or (final and self._unreachable),
+                        outlast_maintenance=final)
 
   def _learn(self, answer: dict) -> None:
     self._direct = bool(answer.get('direct'))
@@ -526,7 +529,7 @@ class Uploader:
 
     try:
       if all(_in_parallel(send, range(1, upload.count + 1))):
-        request_json(self.server, f"output/{self.run_id}/upload-plan/complete", method='POST', token=self._token, retries=retries,
+        request_json(self.server, f"output/{self.run_id}/upload-plan/complete", method='POST', token=self._token, retries=retries, outlast_maintenance=final,
                      json={**upload.ids, "parts": [{"number": number, "etag": upload.etags[number]} for number in range(1, upload.count + 1)]},
                      give_up=lambda: bool(self.refused) or (final and self._unreachable))
       elif upload.error is None:
@@ -556,7 +559,7 @@ class Uploader:
       signed = None if refresh else upload.url(number)
       if signed is None:
         answer = request_json(self.server, f"output/{self.run_id}/upload-plan/parts", method='POST', json={**upload.ids, "first": number},
-                              token=self._token, retries=retries, give_up=lambda: upload.error is not None or bool(self.refused))
+                              token=self._token, retries=retries, give_up=lambda: upload.error is not None or bool(self.refused), outlast_maintenance=self._final)
         upload.learn(answer.get('parts') or [], float(answer.get('expires_in') or 3600))
         # just signed: good to use, whatever the margin
         signed = upload.urls[number][0] if number in upload.urls else None
@@ -645,7 +648,7 @@ class Uploader:
     try:
       request(self.server, f"output/{self.run_id}/files/{quote(path)}", params=params, token=self._token, method='PUT', data=body,
               headers={'Content-Type': 'application/octet-stream', **(headers or {})}, timeout=TIMEOUT, retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS,
-              give_up=lambda: bool(self.refused) or (final and self._unreachable)).close()
+              give_up=lambda: bool(self.refused) or (final and self._unreachable), outlast_maintenance=final).close()
     except ResultsError as e:
       if final and e.is_transient:
         self._unreachable = True

@@ -19,7 +19,7 @@ import sys
 import logging
 import base64
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, List, Literal, Optional
+from typing import TYPE_CHECKING, Any, Callable, List, Literal, Optional, Union
 
 import click
 
@@ -39,7 +39,7 @@ QA-Board tracks the outputs and metrics of each commit's runs (one input, some c
   Else `find_results` lists projects and commits.
 - Before saying a change is better: `compare` it with the reference, read the per-test counts and new failures, look
   at the outputs of the worst regressions (`look_at_output` with the run ids it gives), and give the person the
-  Metrics Diff link. A status other than `complete` means partial results: wait, or say so.
+  Metrics diff link. A status other than `complete` means partial results: wait, or say so.
 - Your own experiments: run them with `qa --label <name>`; `compare` them with the reference's CI runs, or with each
   other (`reference`: the other commit, `reference_label`: its label). `metric_history` follows a label over commits.
 - `compare` is evidence; when the project has a quality gate, its verdict (CI's `qa gate`, or `check_gate` when
@@ -87,6 +87,8 @@ def fetch_app(server: str) -> str:
   from .site_config import site_config, as_requests_verify
   url = f"{server.rstrip('/')}{APP_PATH}"
   try:
+    from .credentials import check_destination
+    check_destination(url)
     with requests.get(url, timeout=REQUEST_TIMEOUT, verify=as_requests_verify(site_config('QABOARD_API_VERIFY')), stream=True) as r:
       if r.status_code >= 400:
         raise EvidenceError(f"{url} answered {r.status_code}")
@@ -180,8 +182,8 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
   @app_tool(name='compare', title='Compare with the reference', annotations=read_only, description=(
     "Is this commit better than its reference? Per metric: medians, the median change per test, how many tests got "
     "better or worse and whether that's consistent (a sign test), the tests that moved most (with run ids for "
-    "look_at_output), failed runs (new or not), reruns, and the Metrics Diff link for people. The same numbers as the "
-    "web app's Summary and Metrics Diff."))
+    "look_at_output), failed runs (new or not), reruns, and the Metrics diff link for people. The same numbers as the "
+    "web app's Summary and Metrics diff."))
   @guarded
   def compare(url: Url = None, project: Project = None, commit: Commit = None, label: Label = None, reference: Reference = None,
               reference_label: ReferenceLabel = None,
@@ -195,15 +197,15 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
     "Shows a run's output next to the reference run's, by its type, like the web app's viewers: images (any format the "
     "web app shows, e.g. 16-bit TIFF, RAW) as PNG with crops of where they differ most; benchmarks (each benchmark's "
     "change, with the harness's spread), flame graphs (functions whose share of time changed most), series such as "
-    "training curves (last/min/max), JUnit test reports (broken, fixed, still failing, new, removed), Plotly figures and "
+    "training curves (last/min/max), test reports (JUnit XML, go test -json, TRX, CTRF, TAP: broken, fixed, still failing, new, removed), Plotly figures and "
     "logged media; text files (log.txt too) as a diff. Without `path`, lists the run's files and their types, the "
     "changed ones first. Run ids come from compare and failures: pass the `reference_run_id` they give, so that the "
     "reference is the one compared."))
   @guarded
   def look_at_output(
-      run_id: Annotated[int, Field(description="The run's id.")],
+      run_id: Annotated[Union[int, str], Field(description="The run's id, as compare and failures give it.")],
       path: Annotated[Optional[str], Field(description="The file, relative to the run's folder, e.g. output.png. Omit to list the files.")] = None,
-      reference_run_id: Annotated[Optional[int], Field(description="The run to compare with, as compare gives it. Default: the run of the same test in the project's default reference.")] = None,
+      reference_run_id: Annotated[Optional[Union[int, str]], Field(description="The run to compare with, as compare gives it. Default: the run of the same test in the project's default reference.")] = None,
       reference: Annotated[Optional[str], Field(description="Without reference_run_id: find the run of the same test in this branch, milestone or commit.")] = None,
       compare_with_reference: Annotated[bool, Field(description="Show the reference's output too.")] = True,
       where: Annotated[Literal['differences', 'whole'], Field(description="For images: `differences` (the whole image, then crops of where they differ most) or `whole`.")] = 'differences',
@@ -219,9 +221,9 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
     "at an output, call look_at_output."))
   @guarded
   def read_output(
-      run_id: Annotated[int, Field(description="The run's id.")],
+      run_id: Annotated[Union[int, str], Field(description="The run's id, as compare and failures give it.")],
       path: Annotated[str, Field(description="The file, relative to the run's folder.")],
-      reference_run_id: Annotated[Optional[int], Field(description="The run to compare with. Default: none.")] = None):
+      reference_run_id: Annotated[Optional[Union[int, str]], Field(description="The run to compare with. Default: none.")] = None):
     return answer_result(evidence.output_content(apis(), run_id, path, reference_run_id))
 
   @app_tool(name='image_access', title='Stream an image (for the app)', annotations=read_only, visibility=['app'], description=(
@@ -229,9 +231,9 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
     "QA-Board, for an hour. To look at an image, call look_at_output."))
   @guarded
   def image_access(
-      run_id: Annotated[int, Field(description="The run's id.")],
+      run_id: Annotated[Union[int, str], Field(description="The run's id, as compare and failures give it.")],
       path: Annotated[str, Field(description="The image, relative to the run's folder.")],
-      reference_run_id: Annotated[Optional[int], Field(description="The run to compare with. Default: none.")] = None):
+      reference_run_id: Annotated[Optional[Union[int, str]], Field(description="The run to compare with. Default: none.")] = None):
     return answer_result(evidence.image_access(apis(), run_id, path, reference_run_id))
 
   @app_tool(name='metric_history', title='Metrics over commits', annotations=read_only, description=(
@@ -386,7 +388,7 @@ def prompts(mcp):
    metric an improvement.
 3. If runs failed, `failures`: say which failures are new compared with the reference.
 4. `look_at_output` on the two worst regressions (and the best improvement) to see what changed, and describe it.
-5. Report: a verdict in one sentence, a short table, what you looked at, what's uncertain, and the Metrics Diff link.
+5. Report: a verdict in one sentence, a short table, what you looked at, what's uncertain, and the Metrics diff link.
    Say when runs passed only after reruns, and when tests have no reference run."""
 
   @mcp.prompt(name='review_results', title='Review results', description='Review the results a QA-Board page shows, for a person.')

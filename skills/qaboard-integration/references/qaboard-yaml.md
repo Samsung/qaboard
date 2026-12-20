@@ -14,10 +14,18 @@ the site provides.
 | `reference_branch` | New commits are compared with this branch's latest results. Usually `main`/`master`/`develop`. |
 | `description`, `avatar_url` | Shown in the web app's project list. |
 
+## agent
+| Key | Meaning |
+|---|---|
+| `setup` | A command an agent (`qa agent run`, on the team's machine) runs in the project's folder before a commit's batches, e.g. `make`. Docs: https://samsung.github.io/qaboard/docs/backend-admin/agents |
+
 ## inputs
 | Key | Meaning |
 |---|---|
 | `database` | Where inputs are: `{linux: ..., windows: ...}` or one path. Relative to the project's root, or absolute. `{project}`, `{subproject}`, `$VARS` expand. Default `/`. |
+| `database: s3://bucket/folder` | Inputs in a bucket the project's owners connected to QA-Board for "Inputs" (Admin → Storage): `qa batch` lists them through the server, `qa run` downloads its input, the server reads them for thumbnails and the viewers. The choice when the server doesn't see the machines' disks. https://samsung.github.io/qaboard/docs/inputs-in-buckets |
+| `cache` | Where `qa run` downloads inputs from buckets (default `~/.cache/qaboard/inputs`; `$QABOARD_INPUTS_CACHE` wins). On a cluster: a disk the machines share. |
+| `mounts` | `{s3://bucket/folder: /mnt/folder}`: where machines already have a bucket's files, read there instead of downloaded (`$QABOARD_INPUTS_MOUNTS="s3://bucket/folder=/mnt/folder,..."` wins). |
 | `previews` | `false`: runs don't send a small preview of their input to servers that don't read its file (default `true`; image files, and the formats the site's thumbnail decoders read). |
 | `globs` | How to find inputs under a folder a batch lists: `'*.jpg'`, `labels.json`. A list is fine. |
 | `use_parent_folder` | `true`: the input is the folder that contains the matched file (a dataset slice, a recording). |
@@ -51,6 +59,14 @@ aliases:
 ```
 Reuse with YAML anchors; select inputs by metadata; several files: https://samsung.github.io/qaboard/docs/batches-advanced
 
+A `view` mapping in `configs` (or in an input's metadata) says what the run's card opens on:
+`{view: {show: [Histogram], images: {mode: difference, target: input, diff: {method: deltaE, max: 3, scale: log}}}}`.
+`show`: visualization names; `images.mode` (`side-by-side`, `wipe`, `single`, `difference`), `images.analysis`
+(`histogram`, `profiles`, `stats`), `images.roi`; `images.compare` / `images.target`: what images are compared with
+instead of the reference, or as the target both are compared with (`input`, or a run file like `gt/{name}`; no need to
+save difference images); `images.diff`: `{method, max | gain, scale: linear | log, aggregation: max | rms | mean}`.
+Docs: https://samsung.github.io/qaboard/docs/visualizations#per-test-views
+
 ## artifacts
 What `qa save-artifacts` stores per commit so that runs can be started from the web app later (builds, configuration
 files): `{build: {glob: 'build/*.so'}}`. https://samsung.github.io/qaboard/docs/storage/artifacts
@@ -73,9 +89,12 @@ Where `qa batch` runs: `local: {concurrency: -1}` (all cores; use `1` when measu
 ## storage
 `{linux: /mnt/qaboard, windows: '//server/share/qaboard'}`: the shared folder where runs write, which the server reads
 at the same path. Templates like `{project}`, `{user}` are allowed. Without `storage` (or with `storage: upload`, or
-`QA_STORAGE=upload`), runs write to `output/` in the project and send their files to the server. Local-only runs
+`QA_STORAGE=upload`), runs write to `output/` in the project and send their files to the server; servers without a
+shared storage refuse runs saved in a folder (`no_shared_storage`), so use `storage: upload` there. Local-only runs
 (`qa --offline`, no server, or a shared storage not mounted here) stay in `output/`. https://samsung.github.io/qaboard/docs/storage/where-is-the-data
 
 ## integrations
 Buttons in the web app that link somewhere or trigger a CI job: `[{text: Model registry, icon: cube, href: https://...}]`.
+Never write credentials here: webhooks and Jenkins `token` name the project's secrets, `${secrets.NAME}`, that its owners
+add in the web app (Admin → Secrets). https://samsung.github.io/qaboard/docs/triggering-third-party-tools#secrets
 https://samsung.github.io/qaboard/docs/triggering-third-party-tools

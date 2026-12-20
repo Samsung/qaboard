@@ -33,6 +33,8 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union, 
 
 import click
 
+from .conventions import is_id
+
 
 class CollectionError(click.ClickException, ValueError):
   """We could not get a collection: the message says why, and what to do. `qa` prints "Error: <message>"."""
@@ -60,7 +62,7 @@ class CollectionInput:
   `database` and `path` are the input's identity, as QA-Board stores them; `absolute_path` is where this machine
   finds the file.
   """
-  id: Optional[int]
+  id: Optional[Union[int, str]]
   database: str
   path: str
   data: Dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
@@ -168,7 +170,9 @@ class Collection:
   name: str
   version: int
   inputs: List[CollectionInput] = field(default_factory=list)
-  id: Optional[int] = None
+  id: Optional[Union[int, str]] = None
+  # what URLs name it by (servers before public ids, and collections from before them, have none): docs/design/public-ids.md
+  public_id: Optional[str] = None
 
   @property
   def pinned_ref(self) -> str:
@@ -183,7 +187,7 @@ class Collection:
 
   def to_dict(self) -> Dict[str, Any]:
     return {
-      "id": self.id, "ref": self.ref, "project": self.project, "name": self.name, "version": self.version,
+      "id": self.id, **({"public_id": self.public_id} if self.public_id else {}), "ref": self.ref, "project": self.project, "name": self.name, "version": self.version,
       "inputs": [_input_dict(i) for i in self.inputs],
     }
 
@@ -238,6 +242,7 @@ def resolver_from_file(path: str):
       raise (CollectionNotFound if status == 404 else CollectionError)(str(found['error']), ref=ref, project=project, status=status)
     return Collection(
       ref=ref, project=found.get('project'), name=str(found.get('name') or ''), version=int(found['version']), id=found.get('id'),
+      public_id=_str_or_none(found.get('public_id')),
       inputs=[_input_from(i) for i in found.get('inputs') or [] if isinstance(i, dict) and 'path' in i],
     )
   return resolve
@@ -316,6 +321,10 @@ def get(ref: str, project: Optional[str] = None, *, metadata: bool = True, serve
   return collection
 
 
+def _str_or_none(value: Any) -> Optional[str]:
+  return value if isinstance(value, str) and value else None
+
+
 def _int_or_none(value: Any) -> Optional[int]:
   try:
     return int(value)
@@ -351,22 +360,24 @@ def from_api(data: Dict[str, Any], ref: str, project: Optional[str] = None) -> C
     version=version_number,
     inputs=inputs,
     id=_int_or_none(collection.get('id')),
+    public_id=_str_or_none(collection.get('public_id')),
   )
 
 
-def input_ids(inputs: Iterable[Any]) -> List[int]:
+def input_ids(inputs: Iterable[Any]) -> List[Union[int, str]]:
   """
   The ids of inputs given as objects with an `id` (items of a collection, of qaboard.inputs.find() or .add()),
   {"id": ...} mappings, or ids. Collections list inputs QA-Board knows: paths are added first.
   """
-  ids: List[int] = []
+  ids: List[Union[int, str]] = []
   for item in inputs:
-    value = item.get('id') if isinstance(item, dict) else item if isinstance(item, int) and not isinstance(item, bool) else getattr(item, 'id', None)
-    if not isinstance(value, int) or isinstance(value, bool):
+    # integer ids, or public ids from servers that hide integer ids
+    value = item.get('id') if isinstance(item, dict) else item if is_id(item) else getattr(item, 'id', None)
+    if not is_id(value):
       raise CollectionError(
         f"Collections list inputs QA-Board knows, by id: {item!r} has none. Give items of a collection, of "
         "qaboard.inputs.find(), or of qaboard.inputs.add(paths, database=...), which adds paths and returns their inputs.")
-    ids.append(value)
+    ids.append(cast(Union[int, str], value))
   return ids
 
 
@@ -422,7 +433,7 @@ def save(collection: Union[Collection, str], inputs: Iterable[Any], *, notes: Op
     raise CollectionError(f"Can't save a version of {collection.ref!r}: the server didn't say which collection it is.", ref=collection.ref)
   body = {"inputs": input_ids(inputs), "base_version": collection.version, **({"notes": notes} if notes else {})}
   try:
-    saved, server = _call(f"save a version of {collection.name!r}", f"collections/{collection.id}/versions", method='POST', json=body,
+    saved, server = _call(f"save a version of {collection.name!r}", f"collections/{collection.public_id or collection.id}/versions", method='POST', json=body,
                           project=collection.project, server=server, token=token)
   except CollectionError as e:
     if e.status == 409:
@@ -440,7 +451,7 @@ def save(collection: Union[Collection, str], inputs: Iterable[Any], *, notes: Op
 @dataclass(frozen=True)
 class CollectionInfo:
   """A collection in a list: what it is, not its inputs (`qaboard.collections.get(info.ref)` gives them)"""
-  id: int
+  id: Union[int, str]
   project: str
   name: str
   ref: str
@@ -449,6 +460,7 @@ class CollectionInfo:
   description: Optional[str] = None
   shared: bool = True
   archived: bool = False
+  public_id: Optional[str] = None
 
 
 def list_collections(project: Optional[str] = None, *, archived: bool = False, server: Optional[str] = None, token: Optional[str] = None) -> List[CollectionInfo]:
@@ -462,9 +474,10 @@ def list_collections(project: Optional[str] = None, *, archived: bool = False, s
   answer, _ = _call(f"list the collections of {project}", 'collections', params={"project": project, **({"archived": "1"} if archived else {})},
                     project=project, server=server, token=token)
   return [
-    CollectionInfo(id=int(c['id']), project=str(c.get('project') or project), name=str(c['name']), ref=str(c.get('ref') or c['name']),
+    CollectionInfo(id=c['id'] if is_id(c['id']) else int(c['id']), project=str(c.get('project') or project), name=str(c['name']), ref=str(c.get('ref') or c['name']),
                    latest_version=int(c.get('latest_version') or 1), size=_int_or_none(c.get('size')), description=c.get('description') or None,
-                   shared=c.get('shared') is not False, archived=bool(c.get('archived')))
+                   shared=c.get('shared') is not False, archived=bool(c.get('archived')),
+                   public_id=_str_or_none(c.get('public_id')))
     for c in answer.get('collections') or [] if isinstance(c, dict) and 'id' in c and 'name' in c
   ]
 

@@ -12,6 +12,8 @@ const CiCommitList = page(() => import("./CiCommitList"));
 const CiCommitResults = page(() => import("./CiCommitResults"));
 const Dashboard = page(() => import("./Dashboard"));
 const MilestonePage = page(() => import("./milestones/MilestonePage"));
+const RunsPage = page(() => import("./runs/RunsPage"));
+const ProjectHome = page(() => import("./runs/ProjectHome"));
 const InputsPage = page(() => import("./inputs/InputsPage"));
 const CollectionPage = page(() => import("./inputs/CollectionPage"));
 const CollectionsPage = page(() => import("./inputs/CollectionsPage"));
@@ -25,6 +27,9 @@ const DevicePage = page(() => import("./device/DevicePage"));
 const ConsentPage = page(() => import("./oauth/ConsentPage"));
 const LoginPage = page(() => import("./login/LoginPage"));
 const SetupPage = page(() => import("./login/SetupPage"));
+const VerifyEmailPage = page(() => import("./login/VerifyEmailPage"));
+const ResetPasswordPage = page(() => import("./login/ResetPasswordPage"));
+const ChooseNamePage = page(() => import("./login/ChooseNamePage"));
 
 // The pages most clicks lead to are fetched ahead of time (App.jsx): the first click shows them at once
 export const preloadMainPages = () => Promise.all([CiCommitList.preload(), CiCommitResults.preload()]);
@@ -41,13 +46,15 @@ const pages = {
   trends: Dashboard,
   history_branch: Dashboard,
   history: Dashboard,
+  runs: RunsPage,
   milestone: MilestonePage,
   project_admin: ProjectAdminPage,
   access: AccessPage,
   inputs: InputsPage,
   collection: CollectionPage,
   collections: CollectionsPage,
-  project: CiCommitList,
+  // the commits, or the runs for projects that train (qaboard.yaml's project.home)
+  project: ProjectHome,
 };
 
 // Project pages, in matching order: the first match wins
@@ -58,14 +65,19 @@ const app_pages = {
   admin_user: AdminPage,
   admin_group: AdminPage,
   admin_job: AdminPage,
+  admin_storage_job: AdminPage,
   admin_scan: AdminPage,
   admin: AdminPage,
+  admin_tab: AdminPage,
   storage: StoragePage,
   activity: ActivityPage,
   device: DevicePage,
   oauth_consent: ConsentPage,
   login: LoginPage,
   setup: SetupPage,
+  verify_email: VerifyEmailPage,
+  reset_password: ResetPasswordPage,
+  choose_name: ChooseNamePage,
   explore: ExplorePage,
 };
 export const app_routes = Object.entries(app_paths).map(([name, path]) => ({ name, path, exact: true, main: app_pages[name] }));

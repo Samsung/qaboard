@@ -5,12 +5,14 @@ sidebar_label: Batches from the web app
 description: Let users start, redo and stop batches from the web app, on the server, LSF, Kubernetes or Celery workers, as themselves.
 ---
 
-When users click **Start** in **Run Tests / Tuning**, **Redo** on a run, or **Stop runs**, the QA-Board server runs
+When users click **Start** in **Run tests / tuning**, **Redo** on a run, or **Stop runs**, the QA-Board server runs
 `qa` for them. This page sets up where it does, so your users can run batches without a terminal, on your cluster,
 as themselves.
 
-**By default, the server starts no batches**: `QABOARD_TUNING_RUNNER` isn't set, so the web app and
-`qa batch --commit` tell users to ask you, and that `qa batch` from CI or a terminal still works. Redo still goes
+**By default, the server starts no batches**: `QABOARD_TUNING_RUNNER` isn't set. Unless a project has
+[agents](/docs/backend-admin/agents), the web app grays out **Start** and **Redo** before users click, and says why,
+what they can do (start an agent, run `qa batch` from CI or a terminal, ask you) and how a server runs batches, with
+links to these pages; admins also get a link to the setting. `qa batch --commit` says the same. Redo still goes
 through the [LSF bridge](#lsf) if you set one. Setting `QABOARD_TUNING_RUNNER` is the opt-in.
 
 <Shot id="tuning/manual-form" caption="What users see: they choose tests and parameters, and Start sends the batch to the runner this page sets up." />
@@ -96,9 +98,9 @@ What the server does with the bridge:
 - **Stop**: `bkill` on the batch's jobs, including the workers of Dask batches.
 
 :::caution[Test the template by hand]
-The commands QA-Board puts in `{bsub_command}` have quotes and here-documents: check that they reach the bridge
-host unchanged, e.g. by running the template with `bjobs -w` in place of `{bsub_command}` from the backend's
-container.
+The commands QA-Board puts in `{bsub_command}` have quotes and here-documents: keep `{bsub_command}` in quotes in the
+template, as above, so that they reach the bridge host unchanged (`qa` escapes them for those quotes), and check it by
+running the template with `bjobs -w` in place of `{bsub_command}` from the backend's container.
 :::
 
 ## On Kubernetes {/* #kubernetes */}
@@ -276,7 +278,7 @@ pending runs as failed:
 | `celery` | Revokes the batch's tasks: workers drop those that wait, and stop those that run with what they started | The broker in `CELERY_BROKER_URL`, and workers with Celery 5.3 or later. Batches sent to another broker, e.g. a team's virtual host, go on |
 | `local`, `qa batch` started by the server | Stops `qa batch` and the runs it started on the server | Several replicas of the backend: the replica that started it. The others say where it runs |
 | `local`, from a terminal or the CI | Nothing: the runs go on where they run | |
-| `windows` | Nothing | |
+| A site package's runner, e.g. `windows` | Nothing: the server only stops the runs of QA-Board's runners | |
 
 With `QABOARD_TUNING_RUNNER=celery`, the server stops both: its `qa batch`, and the tasks it sent.
 

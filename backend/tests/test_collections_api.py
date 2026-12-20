@@ -59,6 +59,8 @@ def apis(monkeypatch):
     monkeypatch.setattr(module, 'require_project_access', permissions.require)
     monkeypatch.setattr(module, 'can', permissions.can)
     monkeypatch.setattr(module, 'get_current_user', lambda to_jsonify=True: user, raising=False)
+  # like the real one: what the caller can't see answers like what doesn't exist
+  monkeypatch.setattr(collections, 'hidden_refusal', lambda project_id, not_found: None if permissions.can('project.read', project_id) else not_found)
   db_session = MagicMock()
   monkeypatch.setattr(collections, 'db_session', db_session)
   monkeypatch.setattr(inputs, 'db_session', db_session)
@@ -192,7 +194,7 @@ def test_add_inputs_before_any_run(apis, dummy_app):
   ]}
   response = add(dummy_app, apis, body)
   assert response.status_code == 200, response.get_json()
-  assert response.get_json() == {'inputs': [{'id': 7, 'database': '/d', 'path': 'n/a.raw', 'new': True}, {'id': 8, 'database': '/d', 'path': 'n/b.raw', 'new': False}], 'added': 1, 'known': 1}
+  assert response.get_json() == {'inputs': [{'id': 7, 'public_id': None, 'database': '/d', 'path': 'n/a.raw', 'new': True}, {'id': 8, 'public_id': None, 'database': '/d', 'path': 'n/b.raw', 'new': False}], 'added': 1, 'known': 1}
   # databases like runs send them: /d/ and /d are one
   body = {'project': 'a', 'inputs': [{'database': d, 'path': 'x'} for d in ('/d/', '/d', '//d', '//srv/share/', 'C:\\data\\')]}
   add(dummy_app, apis, body)
@@ -233,13 +235,13 @@ def test_an_input_with_its_runs(apis, dummy_app):
   data = call(dummy_app, apis.inputs.get_input, 1, url='/api/v1/inputs/1?project=a').get_json()
   # what uses it: the batches of the projects the user reads, the collections the project sees (the user's too)
   assert data['batches'] == [{'batch': 'default', 'project': 'a/b', 'runs': 3, 'last_run_at': "2026-11-20T10:30:00Z", 'commit': 'abc', 'branch': 'main'}]
-  assert data['collections'] == [{'id': 4, 'name': 'night', 'project': 'a', 'latest_version': 2, 'versions': 1, 'in_latest': False}]
+  assert data['collections'] == [{'id': 4, 'public_id': None, 'name': 'night', 'project': 'a', 'latest_version': 2, 'versions': 1, 'in_latest': False}]
   assert apis.sql.input_batches.call_args[0] == (1, ['a', 'a/b'])
   assert apis.sql.input_collections.call_args[0] == (1, ['a'], 2)
   # `runs` is the list of the latest: how many in all, and how many are listed at most
   assert (data['runs_count'], data['runs_limit']) == (1, 50)
   assert data['id'] == 1 and data['runs'] == [{
-    'id': 9, 'project': 'a/b', 'batch': 'default', 'commit': 'abc', 'branch': 'main', 'user': 'bob', 'origin': 'ci', 'platform': 'linux',
+    'id': 9, 'public_id': None, 'project': 'a/b', 'batch': 'default', 'commit': 'abc', 'branch': 'main', 'user': 'bob', 'origin': 'ci', 'platform': 'linux',
     'configurations': ['base'], 'created_date': "2026-11-20T10:30:00Z", 'deleted': False, 'is_failed': True, 'is_pending': False,
     'is_running': False, 'output_dir_url': '/s/storage/run',
     # its input is in the repository, and its commit doesn't have it: it can't be reproduced from it
@@ -309,6 +311,41 @@ def test_an_input_lists_its_sidecars(apis, image, dummy_app, monkeypatch):
   assert call(dummy_app, apis.inputs.get_input, 5, url='/api/v1/inputs/5?project=a').get_json()['sidecars'] is None
 
 
+def test_where_viewers_read_inputs_that_arent_images(apis, image, dummy_app):
+  """Audio, text, folders...: the web app opens them with its viewers, from the file browser's URL"""
+  from PIL import Image
+  (image / 'clip.wav').write_bytes(b'RIFF')
+  (image / 'slice' / 'images').mkdir(parents=True)
+  (image / 'slice' / 'labels.json').write_text('{}')
+  Image.new('RGB', (40, 20), (20, 200, 20)).save(image / 'slice' / 'images' / 'b.png')
+  Image.new('RGB', (40, 20), (20, 20, 200)).save(image / 'slice' / 'images' / 'a.png')
+  rows = {6: {'id': 6, 'database': str(image), 'path': 'clip.wav', 'data': {}, 'runs': 1, 'first_run_at': DATE, 'last_run_at': DATE},
+          7: {'id': 7, 'database': str(image), 'path': 'slice', 'data': {}, 'runs': 1, 'first_run_at': DATE, 'last_run_at': DATE},
+          5: {'id': 5, 'database': '/etc', 'path': 'passwd', 'data': {}, 'runs': 1, 'first_run_at': DATE, 'last_run_at': DATE}}
+  apis.sql.input_in_scope.side_effect = lambda input_id, scope: rows.get(input_id)
+  apis.sql.input_runs.return_value = []
+  data = call(dummy_app, apis.inputs.get_input, 6, url='/api/v1/inputs/6?project=a').get_json()
+  assert (data['file_url'], data['size']) == (f"/s{image}/clip.wav", 4) and 'files' not in data
+  data = call(dummy_app, apis.inputs.get_input, 7, url='/api/v1/inputs/7?project=a').get_json()
+  assert data['is_folder'] and not data['files_truncated']
+  assert [(f['name'], f['url']) for f in data['files']] == [
+    ('labels.json', f"/s{image}/slice/labels.json"), ('images/a.png', f"/s{image}/slice/images/a.png"), ('images/b.png', f"/s{image}/slice/images/b.png")]
+  # a folder's thumbnail is its first image
+  from PIL import Image as PILImage
+  import io
+  response = call(dummy_app, apis.inputs.input_thumbnail, 7, url='/api/v1/inputs/7/thumbnail?project=a')
+  assert response.status_code == 200
+  assert PILImage.open(io.BytesIO(response.get_data())).convert('RGB').getpixel((10, 5))[2] > 150
+  # without one, it says so
+  (image / 'empty').mkdir()
+  rows[8] = {**rows[7], 'id': 8, 'path': 'empty'}
+  response = call(dummy_app, apis.inputs.input_thumbnail, 8, url='/api/v1/inputs/8/thumbnail?project=a')
+  assert (response.status_code, response.get_json()['reason'], response.get_json()['is_folder']) == (404, 'no_thumbnail', True)
+  # outside the storage, or in the repository: nothing to read
+  data = call(dummy_app, apis.inputs.get_input, 5, url='/api/v1/inputs/5?project=a').get_json()
+  assert data['id'] and 'file_url' not in data
+
+
 def test_thumbnails(apis, image, dummy_app):
   from PIL import Image
   import io
@@ -348,6 +385,18 @@ def test_no_thumbnails(apis, image, dummy_app):
   assert (response.status_code, response.get_json()['reason']) == (404, 'not_a_file')
   response = call(dummy_app, apis.inputs.input_thumbnail, 99, url='/api/v1/inputs/99/thumbnail?project=a')
   assert response.status_code == 404
+
+
+def test_folders_the_server_doesnt_see_said_as_they_are(apis, monkeypatch):
+  """Where people don't open the server's folders (storage.shared_paths), the list hides none of their inputs"""
+  inputs = apis.inputs
+  monkeypatch.setattr(inputs.storage, 'shared_paths', lambda: True)
+  assert inputs.unreachable_inputs() == "Its inputs are hidden from the list by default."
+  monkeypatch.setattr(inputs.storage, 'shared_paths', lambda: False)
+  monkeypatch.setattr(inputs.input_previews, 'enabled', lambda: True)
+  assert inputs.unreachable_inputs() == "Runs send a preview when they use this input."
+  monkeypatch.setattr(inputs.input_previews, 'enabled', lambda: False)
+  assert "hidden" not in inputs.unreachable_inputs()
 
 
 def test_thumbnails_only_of_files_in_the_storage(apis, image, dummy_app):
@@ -397,12 +446,14 @@ def test_thumbnails_and_files_need_the_project(apis, image, dummy_app, endpoint)
   response.close()
 
 
-def test_files(apis, image, dummy_app):
+def test_files(apis, image, dummy_app, monkeypatch):
   response = call(dummy_app, apis.inputs.input_file_content, 1, url='/api/v1/inputs/1/file?project=a')
   response.direct_passthrough = False
   assert response.status_code == 200 and response.mimetype == 'image/png'
   assert response.get_data() == (image / 'red.png').read_bytes()
   response.close()
+  # the thumbnail's link names the input like links do: its public id, else its integer id (backend/public_ids.py ref_of)
+  monkeypatch.setattr(apis.inputs.db_session, 'get', lambda model, id: SimpleNamespace(id=id, public_id=None))
   response = call(dummy_app, apis.inputs.input_file_content, 2, url='/api/v1/inputs/2/file?project=a')
   assert (response.status_code, response.get_json()['reason']) == (415, 'unsupported_format')
   assert response.get_json()['thumbnail_url'] == '/api/v1/inputs/2/thumbnail?project=a&size=1024'
@@ -427,7 +478,7 @@ def test_list_the_projects_and_its_ancestors_collections(apis, dummy_app):
   apis.sql.groups_of.return_value = [{'id': 5, 'name': 'night-team'}]
   apis.permissions.grant('a', 'project.access')
   data = call(dummy_app, apis.collections.list_collections, url='/api/v1/collections?project=a').get_json()
-  assert (data['my_groups'], data['can_pin_everyone'], data['can_create'], data['can_share']) == ([{'id': 5, 'name': 'night-team'}], True, True, True)
+  assert (data['my_groups'], data['can_pin_everyone'], data['can_create'], data['can_share']) == ([{'id': 5, 'public_id': None, 'name': 'night-team'}], True, True, True)
   assert data['collections'][0]['can_pin_everyone'] is True
   apis.sql.pins_of.return_value = {3: [{'id': 5, 'name': 'night-team'}]}
   assert call(dummy_app, apis.collections.list_collections, url='/api/v1/collections?project=a').get_json()['collections'][0]['pinned'] is True
@@ -529,7 +580,7 @@ def test_read_with_a_version(apis, dummy_app):
   apis.sql.versions_of.return_value = [version_row(2), version_row(1)]
   data = call(dummy_app, apis.collections.read_collection, 3, url='/api/v1/collections/3?version=1').get_json()
   assert data['version']['version'] == 1 and [v['version'] for v in data['versions']] == [2, 1]
-  assert data['version']['created_by'] == {'id': 2, 'user_name': 'bob', 'full_name': 'Bob B'}
+  assert data['version']['created_by'] == {'id': 2, 'public_id': None, 'user_name': 'bob', 'full_name': 'Bob B'}
   response = call(dummy_app, apis.collections.read_collection, 3, url='/api/v1/collections/3?version=9')
   assert (response.status_code, response.get_json()['reason']) == (404, 'version_not_found')
   assert call(dummy_app, apis.collections.read_collection, 3, url='/api/v1/collections/3?version=x').status_code == 400
@@ -544,9 +595,9 @@ def test_collections_are_seen_from_their_project_and_subprojects(apis, dummy_app
   # a subproject bob can't read, an ancestor's collection: 403 before anything
   apis.sql.collection_by_id.return_value = collection_row()
   assert call(dummy_app, apis.collections.read_collection, 3, url='/api/v1/collections/3?project=a/secret').status_code == 403
-  # without ?project=, the collection's project
+  # without ?project=, the collection's project: who can't see it gets what collections that don't exist get
   apis.sql.collection_by_id.return_value = collection_row(project_id='other')
-  assert call(dummy_app, apis.collections.read_collection, 3, url='/api/v1/collections/3').status_code == 403
+  assert call(dummy_app, apis.collections.read_collection, 3, url='/api/v1/collections/3').status_code == 404
   apis.sql.collection_by_id.return_value = None
   assert call(dummy_app, apis.collections.read_collection, 3, url='/api/v1/collections/3').status_code == 404
 
@@ -655,7 +706,7 @@ def test_resolve(apis, dummy_app):
   data = call(dummy_app, apis.collections.resolve_collection, url='/api/v1/collections/resolve?project=a/b&ref=night/hard@1').get_json()
   assert apis.sql.find_collection.call_args[0] == (['a/b', 'a'], 'night/hard')
   assert (data['version'], data['project'], data['ref'], data['name']) == (1, 'a', 'a:night/hard@1', 'night/hard')
-  assert data['inputs'] == [{'id': 5, 'database': '/d', 'path': 'x.png'}]
+  assert data['inputs'] == [{'id': 5, 'public_id': None, 'database': '/d', 'path': 'x.png'}]
   assert data['collection']['id'] == 3
   assert apis.sql.member_refs.call_args[0] == (11,)
   assert 'metadata' not in data['inputs'][0]

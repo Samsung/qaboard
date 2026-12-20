@@ -72,6 +72,24 @@ Environment variables always win over the site package's defaults: set `QABOARD_
 uninstalling anything. Set `QABOARD_IGNORE_SITE=1` to ignore the site package altogether.
 :::
 
+### Runners from your site package {/* #site-runners */}
+When `qa batch` must send runs to a system only your organization has, your site package can add a runner, named as
+`qa batch --runner <name>` uses it. Declare its class in the `qaboard.runners` entry points of the package's
+*pyproject.toml*:
+
+```toml title="pyproject.toml"
+[project.entry-points."qaboard.runners"]
+windows = "qaboard_site_mysite.windows:WindowsRunner"
+```
+
+The class extends `qaboard.runners.base.BaseRunner`, like QA-Board's runners in
+[qaboard/runners/](https://github.com/Samsung/qaboard/tree/master/qaboard/runners): `start_jobs`, `stop_jobs` and
+`doctor` for [qa doctor](/docs/doctor), and `settings_key` when its settings under `runners:` in *qaboard.yaml* have
+another name. A site's runner can't replace QA-Board's, and `QABOARD_IGNORE_SITE=1` ignores it. Each run's command is a
+POSIX command line whose values are quoted for a POSIX shell: a runner that gives it to another shell, like PowerShell,
+quotes each word again for that shell. The web app can't stop or start runs of site runners: their batches are started
+from a terminal or the CI.
+
 ## Connect to your server {/* #connecting-to-a-custom-qa-board-server */}
 `qa` finds your server's address in these environment variables:
 
@@ -103,10 +121,12 @@ Sign in once per server, so that the results you send are signed with your name,
 a signed-in user (e.g. start tuning or redo runs from scripts):
 
 ```bash
-qa auth login
+qa auth login https://<your-qaboard>
 # Your one-time code: WDJB-MJHT
 # To sign in, open https://<your-qaboard>/device and enter the code
 ```
+Without the server's URL, `qa auth login` signs in to the server `qa` sends results to (`QABOARD_URL`). Once signed
+in to a single server, `qa` sends results there.
 
 Open the link in any browser, even on another computer: it works when `qa` runs over SSH. Sign in to QA-Board as
 usual, check the code and approve. `qa` saves a token for this server in *~/.config/qaboard/hosts.yaml*, readable

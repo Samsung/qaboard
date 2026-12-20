@@ -20,6 +20,15 @@ def user_batch_dir(batch_dir, user) -> Path:
   return Path(str(batch_dir).replace(f'/outputs/{default_user}/', f'/outputs/{user}/'))
 
 
+def batch_outputs_dir(ci_commit, user) -> Optional[Path]:
+  """
+  Where a batch QA-Board starts for `user` saves its runs on a storage shared with the server (QA_OUTPUTS_COMMIT),
+  None without one: its runs save their files in their copy of the artifacts, then send them (artifacts.cd_lines).
+  Its token keeps them there (tokens.output_dir_allowed).
+  """
+  return user_batch_dir(ci_commit.outputs_dir, user) if ci_commit.uploaded_artifacts_dir is None else None
+
+
 def submission_dir(batch_dir, created_at, command_id) -> Path:
   """Where we save the scripts and logs of a `qa batch` started from QA-Board"""
   return Path(batch_dir) / 'qaboard-batches' / f"{created_at.strftime('%Y%m%d-%H%M%S')}-{command_id[:8]}"

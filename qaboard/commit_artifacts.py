@@ -128,13 +128,14 @@ def explain(error: ResultsError, server: str, what: str = '', size: int | None =
   return str(error)
 
 
-def listing(server: str, project: str, commit: str, token: str | None = None) -> dict[str, Any] | None:
+def listing(server: str, project: str, commit: str, token: str | None = None, shared: bool = False) -> dict[str, Any] | None:
   """
   What the server has of the commit's artifacts ({"files", "hash", "url", "subproject"}), None if it has none.
+  `shared`: also those in a storage the server shares with whoever saved them (for machines that don't see it).
   Raises ServerTooOld, or ArtifactsError when the server can't be asked.
   """
   try:
-    answer = request_json(server, _commit_path(commit), params={'project': project}, token=token, timeout=TIMEOUT, retries=RETRY_DELAYS)
+    answer = request_json(server, _commit_path(commit), params={'project': project, **({'shared': '1'} if shared else {})}, token=token, timeout=TIMEOUT, retries=RETRY_DELAYS)
   except ResultsError as e:
     if e.status == 404 and e.reason in NO_ARTIFACTS:
       return None
@@ -165,7 +166,7 @@ def send(server: str, project: str, commit: str, groups: dict[str, tuple[Path, l
       request(server, _commit_path(commit, 'files', quote(path)), params={'project': project}, token=token, method='PUT', data=content,
               headers={'Content-Type': 'application/octet-stream', 'X-Content-SHA256': sha256}, timeout=TIMEOUT,
               # idempotent, and a CI job that fails here has nothing to run its batches on
-              retries=FINAL_RETRY_DELAYS).close()
+              retries=FINAL_RETRY_DELAYS, outlast_maintenance=True).close()
     except ResultsError as e:
       raise ArtifactsError(f"QA-Board refused {path}: {explain(e, server, path, size)}") from e
 
@@ -257,12 +258,12 @@ def _previous_manifest(server: str, known: dict[str, Any] | None, manifest_path:
 
 # --- fetching ----------------------------------------------------------------------------------------------------
 def fetch(server: str, project: str, commit: str, token: str | None = None, cache: Path | None = None,
-          echo: Callable[[str], None] = lambda message: None) -> Path:
+          echo: Callable[[str], None] = lambda message: None, known: dict[str, Any] | None = None) -> Path:
   """
   The folder of a commit's artifacts, fetched into the cache if they aren't there yet: the repository's root.
   The project's folder is under it, at the `subproject` in its marker. Raises ArtifactsError.
   """
-  known = listing(server, project, commit, token=token)
+  known = known or listing(server, project, commit, token=token)
   if not known:
     raise ArtifactsError(f"QA-Board has no artifacts for the commit {commit[:8]} of {project}: run `qa save-artifacts` on it (the CI usually does).")
   files: dict[str, dict[str, Any]] = known['files']

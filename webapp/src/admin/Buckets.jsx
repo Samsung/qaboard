@@ -13,6 +13,7 @@ import { AdminError } from "./states";
 import { docsUrl } from "./settings/SettingRow";
 import { adminBucketsQuery, is_project_scope, scope_text } from "../projectAdmin/storage/api";
 import { BucketDialog, BucketStatus, BucketUse, ScopeBuckets } from "../projectAdmin/storage/Buckets";
+import { Heading } from "../components/headings";
 
 
 const DOCS = '/docs/storage/buckets';
@@ -31,7 +32,7 @@ export const Buckets = () => {
   const [managing, setManaging] = useState(null);  // a group's scope or "*"
   return <section aria-labelledby="buckets-title" style={{ marginBottom: 28 }}>
     <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
-      <h4 id="buckets-title" className={Classes.HEADING} style={{ margin: 0 }}>Buckets</h4>
+      <Heading look={4} id="buckets-title" style={{ margin: 0 }}>Buckets</Heading>
       <a href={docsUrl(docs_root, DOCS)} target="_blank" rel="noopener noreferrer" style={{ marginLeft: 'auto', fontSize: 13 }}>Docs</a>
     </div>
     <p className={Classes.TEXT_MUTED} style={{ margin: '6px 0 12px', maxWidth: 760 }}>

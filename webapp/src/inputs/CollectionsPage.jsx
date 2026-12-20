@@ -5,7 +5,7 @@
 import { useState } from "react";
 import styled from "styled-components";
 import { DateTime } from "luxon";
-import { Button, Callout, Card, Classes, Colors, Icon, InputGroup, Intent, NonIdealState, Switch, Tag } from "@blueprintjs/core";
+import { Button, Card, Classes, Colors, Icon, InputGroup, Intent, Switch, Tag } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { CodeBlock } from "../components/CodeBlock";
@@ -22,7 +22,9 @@ import { useCollections, useCollectionActions } from "./hooks";
 import { collection_icon } from "./CollectionsPanel";
 import { collections_icon } from "./icons";
 import { Page, who_can_create } from "./InputsPage";
-import { ViewError } from "../components/states";
+import { ViewError, NonIdealState } from "../components/states";
+import { Callout } from "../components/headings";
+import { toRelative } from '../utils/dates';
 
 
 const Ways = styled.div`
@@ -90,7 +92,7 @@ export const EmptyCollections = ({ project, inherited = [] }) => <div style={{ m
   </Callout>}
 </div>;
 
-const relative = date => date ? DateTime.fromISO(date).toRelative() : '';
+const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
 // who saved the latest version, else who created it
 const updater_name = c => c?.updated_by?.full_name || c?.updated_by?.user_name || creator_name(c);
 const is_inherited = (c, project) => c.inherited ?? (!!c.project && c.project !== project);
@@ -110,7 +112,7 @@ const Row = ({ project, collection: c, full_name, depth = 0, is_logged, toggleFa
       {!!c.description && <span className={`qa-description ${Classes.TEXT_MUTED}`}>{c.description}</span>}
     </span>
     <span className={`qa-meta ${Classes.TEXT_MUTED}`}>
-      <span><span title="The latest version">@{c.latest_version}</span> · {(c.size ?? 0).toLocaleString()} input{c.size === 1 ? '' : 's'}</span>
+      <span><span title="The latest version">@{c.latest_version}</span> · {(c.size ?? 0).toLocaleString('en')} input{c.size === 1 ? '' : 's'}</span>
       <span style={{ display: 'block' }}>{[is_pinned(c) && `pinned for ${(c.pinned_for ?? []).map(pin_label).join(', ') || 'your team'}`, updated && `updated ${updated}`].filter(Boolean).join(' · ')}</span>
     </span>
     {is_logged && <Button
@@ -233,7 +235,7 @@ const CollectionsPage = () => {
   const [explain_new, setExplainNew] = useState(false);
   const { list, isPending, error, refetch, can_create, archived_count } = useCollections(project, { archived });
   const { toggleFavorite } = useCollectionActions(project);
-  if (error) return <Page><ViewError error={error} refetch={refetch} what="the collections"/></Page>;
+  if (error) return <Page><ViewError level={1} error={error} refetch={refetch} what="the collections"/></Page>;
   if (isPending) return <Page aria-busy="true"><h1 className={`${Classes.HEADING} ${Classes.SKELETON}`}>Collections</h1><p className={Classes.SKELETON}>Loading the collections</p></Page>;
   const own = list.filter(c => !is_inherited(c, project));
   if (own.length === 0 && !archived) return <Page><EmptyCollections project={project} inherited={list.filter(c => is_inherited(c, project))}/></Page>;

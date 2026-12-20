@@ -25,4 +25,10 @@ from .Collection import *
 from .OAuth import *
 from .Bucket import *
 from .Quota import *
+from .BatchRequest import *
+from .AgentDispatch import *
+from .ProjectSecret import *
 from .InputMetadata import *
+from .RunCounter import *
+from .InputEmbedding import *
+from .DeletedBatch import DeletedBatch

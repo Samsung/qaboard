@@ -23,6 +23,11 @@ export interface ImageDescriptor {
   href?: string;
   /** With more than two images: false when users can't make it the anchor by clicking its name */
   canAnchor?: boolean;
+  /**
+   * false when what the viewer shows isn't the image's values (e.g. a raw image an image server renders into RGB):
+   * the app's `getLevelsTile` isn't asked for it, the adjustments apply to what shows
+   */
+  levelsFromValues?: boolean;
   [key: string]: unknown;
 }
 
@@ -55,17 +60,38 @@ export type Mode = 'side-by-side' | 'wipe' | 'single' | 'difference';
 
 export type DiffMethod = 'absolute' | 'signed' | 'perceptual' | 'deltaE' | 'exact';
 
+/** What a cell of getDiffTile keeps of its pixels' differences: the largest, their root mean square, or their mean */
+export type DiffAggregation = 'max' | 'rms' | 'mean';
+
+/** With a reference, what the image picked in compareWith is: in its place, or what both are compared with */
+export type ComparedAs = 'image' | 'target';
+
 export interface DiffSettings {
   method: DiffMethod;
   /** "absolute" and "signed": how much the difference is amplified */
   gain?: number;
   /** "perceptual" (a fraction, e.g. 0.05) and "deltaE" (e.g. 5): the difference shown with the colormap's last color */
   max?: number;
+  /** "log": small differences get more of the colors (1% of the setting shows like 15% on the linear scale). Linear without it. For the methods with a setting */
+  scale?: 'log';
+  /** With getDiffTile, in "absolute": what a point shows zoomed out of the differences of the pixels under it. "max" by default */
+  aggregation?: DiffAggregation;
   /** "between": the images on each side of the difference (the default), or "alone" */
   layout?: 'between' | 'alone';
 }
 
+/** The adjustments the app applies to the images' own values (getLevelsTile), in this order */
+export interface Tone {
+  channel: 'rgb' | 'r' | 'g' | 'b' | 'luma';
+  exposure: number;
+  gamma: number;
+  brightness: number;
+  contrast: number;
+}
+
 export interface Adjustments {
+  /** A gain of 2^exposure (stops, EV), applied first */
+  exposure?: number;
   /** Added to each channel, from -255 to 255 */
   brightness?: number;
   /** Around mid-gray */
@@ -162,6 +188,83 @@ export interface PixelData {
   sensor?: SensorInfo;
 }
 
+/**
+ * Which channel each value is in: the pixels' own channels (the first `count`), or, in a single plane (an image with
+ * channels: the first, or the largest of the first 3), pixel (x, y) in channel cells[(y % period) * period + x % period]
+ * (-1: none)
+ */
+export type ImageAnalysisLayout =
+  | { kind: 'channels'; count: number }
+  | { kind: 'cfa'; period: number; cells: number[]; plane: 'first' | 'max' };
+
+export interface ImageAnalysisRequest {
+  region: PixelRegion;
+  layout: ImageAnalysisLayout;
+  /** The levels known, for the shares of values at or below black (low) and at or above white (high) */
+  black: number | null;
+  white: number | null;
+}
+
+/** A histogram's bins: from edges[k] (included) to edges[k + 1], counts per channel. c: the log scale's constant, log10(1 + v / c) */
+export interface HistogramBins {
+  edges: number[];
+  counts: number[][];
+  c?: number;
+}
+
+/** A profile along x or y: its positions, and per position, channel by channel (stride channels), the values' mean, std, min and max */
+export interface ValuesProfile {
+  length: number;
+  stride: number;
+  x: number[];
+  mean: number[];
+  std: number[];
+  min: number[];
+  max: number[];
+}
+
+/** What QA-Board's server answers (backend/backend/image_analysis.py) */
+export interface ImageAnalysis {
+  /** The region, cut at the image's edges */
+  region?: PixelRegion;
+  /** Whether the values are integers counted exactly (one bin per value when there are few) */
+  integers: boolean;
+  /** The lowest and highest values */
+  range: [number, number];
+  /** Per channel, or null without values */
+  stats: ({ count: number; mean: number; std: number; min: number; p1: number; median: number; p99: number; max: number; low: number | null; high: number | null } | null)[];
+  /** From min(0, the lowest value) to the highest value or white, whichever is higher. log: evenly spaced in log10(1 + v / c), null with negative values */
+  histograms: { linear: HistogramBins; log: HistogramBins | null };
+  /** Positions every `period` pixels for a CFA (every channel has values in each), merged to at most about 1000 */
+  columns: ValuesProfile;
+  rows: ValuesProfile;
+}
+
+export interface ImageHighlightRequest {
+  region: PixelRegion;
+  layout: ImageAnalysisLayout;
+  lo: number;
+  hi: number;
+  /** Per channel: whether its values are compared. A pixel is in the range when its channel is shown and its value in it (the pixels' own channels: all those shown are) */
+  shown: boolean[];
+  /** About how many cells the mask may have */
+  maxPixels: number;
+}
+
+/** A mask of the region at (x, y), w x h cells of scale x scale pixels: each cell's share of pixels in the range and out of it, 0 to 255 */
+export interface ImageHighlight {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  scale: number;
+  inside: Uint8Array;
+  outside: Uint8Array;
+  /** The pixels in the range, and those with a value */
+  selected: number;
+  total: number;
+}
+
 /** A color filter array: the colors of its 2x2 cells row by row, the size of a cell in pixels, where the cells start */
 export interface Cfa {
   pattern: 'RGGB' | 'GRBG' | 'GBRG' | 'BGGR';
@@ -250,6 +353,14 @@ export interface ImageViewerProps {
   compared?: string | null;
   defaultCompared?: string | null;
   onComparedChange?: (id: string | null) => void;
+  /**
+   * With a reference, what the image picked is: 'image' (the default) shows it instead of the reference, 'target'
+   * compares both images with it, e.g. their input or a ground truth: in "difference", each shows as its difference
+   * with it, and the middle shows which is further. Controlled with onComparedAsChange, or not
+   */
+  comparedAs?: ComparedAs;
+  defaultComparedAs?: ComparedAs;
+  onComparedAsChange?: (as: ComparedAs) => void;
   /** Where a pick applies, e.g. every run of a page or one: shown under "Apply to" in the menu when there are several */
   compareScopes?: { value: string; label: string; title?: string; phrase?: string }[];
   /** Controlled with onCompareScopeChange, or not: the first scope by default */
@@ -330,6 +441,28 @@ export interface ImageViewerProps {
    * Without it, the viewer shows the displayed 8-bit RGB values.
    */
   getPixels?: (image: ImageDescriptor, region: PixelRegion, options: { signal: AbortSignal }) => Promise<Pixels>;
+  /**
+   * The analysis of the images' own values over a region (the analysis panel's "Image values"), computed by the app, e.g.
+   * on its server over all the pixels. Without it, the viewer reads the region with getPixels: large views in strips.
+   * getPixels is still needed: the viewer reads a patch of 256x256 with it to guess the sensor.
+   */
+  getImageAnalysis?: (image: ImageDescriptor, request: ImageAnalysisRequest, options: { signal: AbortSignal }) => Promise<ImageAnalysis | null>;
+  /** With getImageAnalysis: the pixels of the region in a range of values, to highlight them */
+  getImageHighlight?: (image: ImageDescriptor, request: ImageHighlightRequest, options: { signal: AbortSignal }) => Promise<ImageHighlight>;
+  /**
+   * The display adjustments' tone (channel, exposure, gamma, brightness, contrast) applied by the app to the images' own
+   * values, for images with more than 8 bits: a tile of 256x256 cells, each scale x scale pixels of the image (scale: a
+   * power of 2), at tile (x, y). Resolves to what to draw, e.g. an ImageBitmap. The viewer shows its 8-bit rendering
+   * meanwhile, and the tiles once every tile in view arrived. Needs getPixels (to know which images have more than 8 bits).
+   */
+  getLevelsTile?: (image: ImageDescriptor, tile: { scale: number; x: number; y: number; tone: Tone }, options: { signal: AbortSignal }) => Promise<CanvasImageSource>;
+  /**
+   * The difference of two images' own values in each cell of a tile (as getLevelsTile's), per RGB channel (gray
+   * repeated), coded in 8 bits on a log scale (serverTiles.js DIFFERENCES). For images of the same size. aggregation:
+   * what a cell keeps of its pixels' differences, the largest ('max', asked unless users pick another in "absolute"),
+   * their root mean square, or their mean.
+   */
+  getDiffTile?: (image: ImageDescriptor, other: ImageDescriptor, tile: { scale: number; x: number; y: number; aggregation: DiffAggregation }, options: { signal: AbortSignal }) => Promise<{ width: number; height: number; codes: Uint8Array }>;
   /** Without getPixels: why the images' own values aren't available, e.g. "Sign in to read the images' own values" */
   imageValuesUnavailable?: string;
   /** Told when users use a feature: 'pixel_pin', 'flip' (through more than two images), 'histogram' or 'analysis' (the panel opens). Apps count usage with it */
@@ -368,6 +501,8 @@ export declare const DIFF_METHODS: Record<DiffMethod, {
   format: (value: number) => string;
 }>;
 export declare const DEFAULT_DIFF: DiffSettings;
+/** The aggregations of getDiffTile users pick from, in "absolute" */
+export declare const AGGREGATIONS: Record<DiffAggregation, { label: string; title: string; description: string }>;
 export declare function normalizeDiff(diff?: Partial<DiffSettings>): DiffSettings;
 /** The difference of two displayed pixels ([r, g, b, a?], 0-255) */
 export declare function diffAt(diff: Partial<DiffSettings> | undefined, a: number[], b: number[]): {

@@ -45,7 +45,8 @@ DEMO_DATA = [
 
 JOBS: Dict[str, List[str]] = {
   # The tests read the whole repository (the docs pages qa links to, the nginx config, the chart's values, the
-  # examples' qaboard.yaml...): anything but what other jobs or workflows own
+  # examples' qaboard.yaml...): anything but what other jobs or workflows own. (The sites' packages and their
+  # tests live in the site repositories, qaboard-site-sirc and qaboard-site-dsk, and run in their CI.)
   "python": [
     "**",
     "!webapp/**",
@@ -77,9 +78,10 @@ JOBS: Dict[str, List[str]] = {
   "helm": ["charts/**", "deployments/example/values.yaml"],
   # E2E: the Docker Compose quickstart, with its demo data
   "quickstart": ["deployments/quickstart/**", *DEMO_DATA, *DOCKERFILES],
-  # E2E: the chart on kind, demo data, `qa batch` in the cluster, batches the server starts on Kubernetes
+  # E2E: the chart on kind, demo data, `qa batch` in the cluster, batches the server starts on Kubernetes, smart search
   "helm-e2e": [
     "charts/**", ".github/scripts/helm_e2e.py", *DEMO_DATA, *DOCKERFILES,
+    "services/embeddings/**", "backend/backend/embeddings.py", "backend/backend/jobs/index_inputs.py",
     "qaboard/runners/kubernetes.py", "qaboard/runners/registry.py", "qaboard/on_server.py", "qaboard/commit_artifacts.py",
     "backend/backend/server_runner.py", "backend/backend/runner_jobs.py", "backend/backend/local_jobs.py",
     "backend/backend/tokens.py", "backend/backend/api/tuning.py", "backend/backend/api/commit_artifacts.py",
@@ -95,14 +97,14 @@ JOBS: Dict[str, List[str]] = {
 }
 E2E = {"quickstart", "helm-e2e", "kubernetes-runner-e2e"}
 
-# Not jobs of ci.yaml: what .gitlab-ci.yml (SIRC) asks with --check. Its default branch runs them all.
+# Not jobs of ci.yaml: what the sites' pipelines (qaboard-site-sirc, qaboard-site-dsk) ask with --check. Their
+# default branches run them all.
 SITE_CHECKS: Dict[str, List[str]] = {
   # The tests that send real jobs to LSF (QA_TESTS_LSF=1, see tests/sample_project.py); tests/test_runners.py checks
   # the bsub commands without LSF, everywhere
   "lsf": [
     "qaboard/runners/lsf.py", "qaboard/runners/env.py", "qaboard/runners/base.py", "qaboard/runners/job.py",
     "qaboard/sample_project/**", "tests/sample_project.py", "tests/test_cli.py", "tests/test_cli_subproject.py",
-    "deployments/sirc/.envrc", ".gitlab-ci.yml",
   ],
 }
 
@@ -266,3 +268,4 @@ def main() -> int:
 
 if __name__ == "__main__":
   sys.exit(main())
+

@@ -1,4 +1,4 @@
-// The "Available Tests" view, that edits the files defining batches, against a mocked API.
+// The "Test lists" view, that edits the files defining batches, against a mocked API.
 import { test, expect } from '@playwright/test';
 
 const project = 'group/repo';

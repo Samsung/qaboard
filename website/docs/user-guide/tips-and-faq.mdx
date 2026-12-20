@@ -23,7 +23,7 @@ commit list to the pixel that changed. The [overview](/docs/user-guide/overview)
 
 ### Was my commit better or worse?
 Open the commit page: the **Summary** compares the median of each metric with the reference's, in green when it got
-better and in red when it got worse. Then the **Metrics Diff** shows each test's change. See
+better and in red when it got worse. Then the **Metrics diff** shows each test's change. See
 [Reading metrics](/docs/user-guide/metrics).
 
 ### What is my commit compared with?
@@ -54,7 +54,7 @@ view. A run that only passed on a later attempt may be flaky. See [run cards](/d
 
 ### What does the quality gate's comment on my pull request say? {/* #gate-comment */}
 Your project's CI checks each commit's metrics against the reference with `qa gate`, and posts the result on the
-pull request: which rules pass or fail, with a link to the **Metrics Diff**. *Undecidable* means the results to
+pull request: which rules pass or fail, with a link to the **Metrics diff**. *Undecidable* means the results to
 compare aren't all there yet. See [The gate on pull requests](/docs/quality-gate-pull-requests#what-the-comment-says),
 and the [rules your project's owners set](/docs/user-guide/project-gate).
 
@@ -78,8 +78,9 @@ and how to delete their files. See [Storage usage](/docs/user-guide/storage-usag
 
 ### I can't see a project, or the buttons are grayed out
 Sign in first: redoing runs, tuning and saving milestones need it. If you're signed in, you may need another role on
-the project: its **Access** tab says yours, and **Request access** asks its owners. See
-[Project access](/docs/user-guide/project-access).
+the project: its **Access** tab says yours, and **Request access** asks its owners. Some servers don't say whether
+projects you can't see exist, nor who owns them: check the project's name, then request access, which reaches its
+owners if it exists. See [Project access](/docs/user-guide/project-access).
 
 ### How do I switch to the dark theme?
 Click the theme button next to **What's new**, at the top of the sidebar: it goes from your system's theme to light,
@@ -91,7 +92,7 @@ Runs started from your workspace appear in QA-Board, unless started with `--offl
 they may not match the committed code.
 
 ### How do I compare with the last release?
-On the commit page, open the **Change** menu (**✎**) of the reference's row and pick the release's milestone. See
+On the commit page, open the **Change ▾** menu of the reference's row and pick the release's milestone. See
 [Milestones](/docs/user-guide/milestones).
 
 ### How do I show a colleague what I see?
@@ -100,7 +101,9 @@ commit and the runs' status. It holds the commits, batches, filters, the view an
 zoom. See [Sharing](/docs/user-guide/sharing).
 
 ### Where are the files?
-On a shared storage. Open a run's folder with the folder icon of its card, copy paths from the ☰ menus, or see
+On a shared storage. Open a run's folder with the folder icon of its card, copy paths from the ☰ menus (links, on a
+server whose storage you don't open from your computer, e.g. in the cloud: you can tell one by its run cards, which show
+a link icon instead of a copy icon), or see
 [Where is the data saved?](/docs/storage/where-is-the-data). Runs that were [sent to the server](/docs/storage/uploads)
 are in a folder of the server's: browse and download their files from the web app.
 
@@ -109,7 +112,8 @@ are in a folder of the server's: browse and download their files from the web ap
 know you've seen them. See [What's new](/docs/user-guide/whats-new).
 
 ### I'd like a new feature, or I found a bug
-Tell your QA-Board admins, with the page's link. See
+Click **Feedback** at the bottom right of the page: your message goes to your QA-Board admins, with the page's link.
+See
 [Report a bug or ask for help](/docs/user-guide/sharing#bug-reports-and-support).
 
 ## Keyboard shortcuts
@@ -148,9 +152,9 @@ Every viewer and tool has more:
 
 | Key | Where | What it does |
 |---|---|---|
-| <kbd>Ctrl</kbd> / <kbd>Shift</kbd> + click | Output Files, Artifacts & Configs | Select several files to diff. |
+| <kbd>Ctrl</kbd> / <kbd>Shift</kbd> + click | Output files, Artifacts & configs | Select several files to diff. |
 | <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>F</kbd> | Logs | Search the log. <kbd>Enter</kbd> and <kbd>Shift</kbd> + <kbd>Enter</kbd> go to the next or previous match, <kbd>Esc</kbd> clears the search. |
-| <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>S</kbd> | Available Tests | Save the batches file. |
+| <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>S</kbd> | Test lists | Save the batches file. |
 | ↑ ↓ <kbd>Enter</kbd> | Batch selector, search suggestions | Pick an item without the mouse. |
 | <kbd>F2</kbd>, <kbd>Delete</kbd>, <kbd>Alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd> | A reference's row, when something in it has the focus | Rename it, remove it (with an undo), move it up or down. |
 

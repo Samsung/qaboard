@@ -139,6 +139,7 @@ def test_ci_events(bob, monkeypatch):
   host = FakeHost()
   monkeypatch.setattr(integrations, 'gitlab_project', lambda data, permission: (host, 'group%2Frepo'))
   monkeypatch.setattr(integrations, 'gitlab_job_named', lambda host, project_id, commit_id, job_name: {"id": 42, "name": job_name})
+  monkeypatch.setattr(integrations, 'gitlab_job_declared', lambda project_id, commit_id, job_name: True)
   play = {"project": PROJECT, "project_id": "group/repo", "commit_id": SHA, "job_name": "benchmark"}
   assert bob.post('/api/v1/gitlab/job/play', json=play).status_code == 200
   host.status_code = 403

@@ -11,7 +11,7 @@ import { TranscriptReport } from "../viewers/transcript/TranscriptReport";
 import { is_transcript } from "../viewers/fileTypes";
 
 import { callTool, openLink, useHost, useLooking } from "./host";
-import { images, quoted, text, texts } from "./format";
+import { images, quoted, runId, text, texts } from "./format";
 import { Curves } from "./charts";
 import { Images } from "./images";
 import { TextDiff } from "./TextDiff";
@@ -130,7 +130,7 @@ export function OutputResult({ result, nested = false, plain = false }) {
   const data = result.structuredContent || {};
   const said = texts(result);
   // nested: the view above said it
-  useLooking(2, data.path && !nested ? `the file ${quoted(data.path)} of run ${Number(data.run_id)}${data.reference_run_id ? `, next to reference run ${Number(data.reference_run_id)}'s` : ""}` : "");
+  useLooking(2, data.path && !nested ? `the file ${quoted(data.path)} of run ${runId(data.run_id)}${data.reference_run_id ? `, next to reference run ${runId(data.reference_run_id)}'s` : ""}` : "");
   if (result.isError) return <pre>{said.join("\n")}</pre>;
   if (data.view === "files") return <Files data={data} nested={nested}/>;
   const file = { run_id: data.run_id, reference_run_id: data.reference_run_id, path: data.path };
@@ -156,7 +156,7 @@ export function OutputResult({ result, nested = false, plain = false }) {
 export function Output({ run_id, reference_run_id, file, plain = false }) {
   const direct = VIEWERS.includes(file.type) && !plain;
   const { result, error } = useTool("look_at_output", direct ? null : { run_id, path: file.path, ...(reference_run_id ? { reference_run_id } : {}) });
-  useLooking(2, `the file ${quoted(file.path)} of run ${Number(run_id)}${reference_run_id ? `, next to reference run ${Number(reference_run_id)}'s` : ""}`);
+  useLooking(2, `the file ${quoted(file.path)} of run ${runId(run_id)}${reference_run_id ? `, next to reference run ${runId(reference_run_id)}'s` : ""}`);
   if (direct) return <Viewer run_id={run_id} reference_run_id={reference_run_id} path={file.path} title={false}
     fallback={<Output run_id={run_id} reference_run_id={reference_run_id} file={file} plain/>}/>;
   if (error) return <pre>{error.message}</pre>;
@@ -183,7 +183,7 @@ export function Files({ data, nested = false, only_compared = false }) {
 // The outputs of a test picked in a comparison
 export function TestOutputs({ entry }) {
   const { result, error } = useTool("look_at_output", { run_id: entry.run_id, ...(entry.reference_run_id ? { reference_run_id: entry.reference_run_id } : {}) });
-  useLooking(1, `the outputs of the test ${quoted(entry.test)} (run ${Number(entry.run_id)}${entry.reference_run_id ? `, reference run ${Number(entry.reference_run_id)}` : ""})`);
+  useLooking(1, `the outputs of the test ${quoted(entry.test)} (run ${runId(entry.run_id)}${entry.reference_run_id ? `, reference run ${runId(entry.reference_run_id)}` : ""})`);
   if (error) return <pre>{error.message}</pre>;
   if (!result) return <div className="qa-empty">Looking at run {text(entry.run_id)}…</div>;
   const data = result.structuredContent || {};

@@ -17,12 +17,21 @@ export const overviewUsageQuery = queryOptions({
   staleTime: 5 * 60 * 1000,
 });
 
+// Admin → Security: {checks, summary, maintainers}, the security-relevant settings and what is recommended for servers
+// open to sign-up or on the internet (backend/security_review.py)
+export const securityReviewQuery = queryOptions({
+  queryKey: ['admin', 'security'],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/admin/security', { signal })).data,
+  staleTime: 30 * 1000,
+});
+
 export const users_page_size = 50;
 // {search, status, admin, offset} => {users, total}
-export const usersQuery = ({ search = '', status = '', admin = false, offset = 0 }) => queryOptions({
-  queryKey: ['admin', 'users', { search, status, admin, offset }],
+// `sort`: one of the server's (backend/api/admin.py USER_SORTS), "-" first for descending; the default: last sign-in
+export const usersQuery = ({ search = '', status = '', admin = false, offset = 0, sort = '' }) => queryOptions({
+  queryKey: ['admin', 'users', { search, status, admin, offset, sort }],
   queryFn: async ({ signal }) => {
-    const params = { search: search || undefined, status: status || undefined, admin: admin ? true : undefined, limit: users_page_size, offset };
+    const params = { search: search || undefined, status: status || undefined, admin: admin ? true : undefined, sort: sort || undefined, limit: users_page_size, offset };
     const { data } = await http.get('/api/v1/admin/users', { params, signal });
     return { users: data?.users ?? [], total: data?.total ?? 0 };
   },
@@ -50,6 +59,30 @@ const invalidateUsers = queryClient => Promise.all([
 // {status?: "active"|"disabled", is_admin?: bool} => the user
 export const updateUser = async (queryClient, id, changes) => {
   const { data } = await http.post(`/api/v1/admin/users/${id}`, changes);
+  invalidateUsers(queryClient);
+  return data;
+};
+
+// Deletes the accounts with this status (pending, unverified) that match the search, e.g. after a flood of sign-ups.
+// The server deletes a few hundred per request: {deleted, remaining}
+export const deletePendingUsers = async (queryClient, { status, search }) => {
+  const { data } = await http.post('/api/v1/admin/users/delete-pending', { status, search: search || undefined });
+  invalidateUsers(queryClient);
+  return data;
+};
+
+// What admins set for one person instead of the server's limits (backend/api/limits.py):
+// {limits: {runs_per_person_month: {override, value, default, limit}, requests_per_minute: {...}}, runs: {period, limit, used, resets_at, exempt, counted_for}}
+export const userLimitsQuery = id => queryOptions({
+  queryKey: ['admin', 'user', String(id), 'limits'],
+  queryFn: async ({ signal }) => (await http.get(`/api/v1/admin/users/${id}/limits`, { signal })).data ?? {},
+  enabled: !!id,
+  staleTime: 30 * 1000,
+});
+
+// `limits`: {name: a number, or null for no limit}; a name left out takes the server's setting
+export const setUserLimits = async (queryClient, id, limits) => {
+  const { data } = await http.put(`/api/v1/admin/users/${id}/limits`, { limits });
   invalidateUsers(queryClient);
   return data;
 };
@@ -190,6 +223,8 @@ export const importSettingFromEnv = async (queryClient, key) => {
 };
 
 // => {sent, to, server, sender}, or throws with what the SMTP server answered
+// a rule as the settings send it: secrets `true` are the saved ones
+export const sendTestNotification = async rule => (await http.post('/api/v1/admin/notifications/test', { rule })).data;
 export const sendTestEmail = async to => (await http.post('/api/v1/admin/settings/test-email', { to: to || undefined })).data;
 
 // => {key_id, rotated: [labels], unreadable: [labels], status}
@@ -197,6 +232,23 @@ export const rotateEncryptionKey = async queryClient => {
   const { data } = await http.post('/api/v1/admin/encryption/rotate');
   queryClient.invalidateQueries({ queryKey: ['admin', 'settings'] });
   queryClient.invalidateQueries({ queryKey: ['admin', 'overview'] });
+  return data;
+};
+
+
+// Admin → Settings → Smart search: {service, enabled, reasons, stats, jobs, schedule} (api/admin_smart_search.py).
+// Refreshed while the job runs.
+export const smartSearchQuery = queryOptions({
+  queryKey: ['admin', 'smart-search'],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/admin/smart-search', { signal })).data,
+  staleTime: 10 * 1000,
+  refetchInterval: query => (query.state.data?.jobs ?? []).some(isActiveJob) ? 5000 : 60000,
+});
+
+// The next runs of index_inputs try again the inputs it skipped for these reasons (all: none given). => {inputs, model}
+export const retrySmartSearch = async (queryClient, reasons) => {
+  const { data } = await http.post('/api/v1/admin/smart-search/retry', { reasons });
+  queryClient.invalidateQueries({ queryKey: ['admin', 'smart-search'] });
   return data;
 };
 
@@ -363,16 +415,18 @@ export const deleteInstanceGrant = async (queryClient, id) => {
   return data;
 };
 
-// Admin → Storage: server jobs (hard deletes, old results), their errors and schedules (api/admin_jobs.py).
+// Admin → Jobs (and Storage's): server jobs (hard deletes, old results...), their errors and schedules (api/admin_jobs.py).
 const active_statuses = ['queued', 'running'];
 export const isActiveJob = job => active_statuses.includes(job?.status);
 
-// {jobs, next_before_id, workers: {online, last_seen_at}, kinds}. Refreshed while jobs run.
-export const jobsQuery = ({ status = '', kind = '' } = {}) => infiniteQueryOptions({
-  queryKey: ['admin', 'jobs', { status, kind }],
+// {jobs, next_before_id, workers: {online, last_seen_at}, kinds: {kind: label}}. `kind`: kinds separated by commas.
+// Refreshed while jobs run.
+// `q`: words each job has somewhere (its id, kind, status, parameters, who started it, its error...)
+export const jobsQuery = ({ status = '', kind = '', q = '' } = {}) => infiniteQueryOptions({
+  queryKey: ['admin', 'jobs', { status, kind, q }],
   queryFn: async ({ signal, pageParam }) => {
-    const { data } = await http.get('/api/v1/admin/jobs', { params: { status: status || undefined, kind: kind || undefined, before_id: pageParam, limit: 30 }, signal });
-    return { jobs: data?.jobs ?? [], next_before_id: data?.next_before_id ?? null, workers: data?.workers ?? { online: [], last_seen_at: null } };
+    const { data } = await http.get('/api/v1/admin/jobs', { params: { status: status || undefined, kind: kind || undefined, q: q || undefined, before_id: pageParam, limit: 30 }, signal });
+    return { jobs: data?.jobs ?? [], next_before_id: data?.next_before_id ?? null, workers: data?.workers ?? { online: [], last_seen_at: null }, kinds: data?.kinds ?? {} };
   },
   initialPageParam: undefined,
   getNextPageParam: last_page => last_page.next_before_id ?? undefined,
@@ -526,14 +580,21 @@ const usageQuery = (name, params, extra = {}) => queryOptions({
   placeholderData: keepPreviousData,
   staleTime: 60 * 1000,
 });
-// {since, until, counts, previous_counts}
-export const usageSummaryQuery = params => usageQuery('summary', params);
+// {since, until, counts, previous_counts}. With `part` ('events': what people did, 'runs': the runs and batches), only
+// those counts, of the period or of the one before (`previous`): {since, until, part, previous, counts}
+export const usageSummaryQuery = (params, part, previous = false) => usageQuery('summary', params, part ? { part, previous: previous ? 1 : undefined } : {});
 // {buckets: [{start, web_users, cli_users, commits_viewed, outputs_opened, batches_started, cli_commands}]}
 export const usageTimeseriesQuery = (params, bucket = 'day') => usageQuery('timeseries', params, { bucket });
 // {users: [...]}, {groups: [...]}, {projects: [...]}: the leaderboards, most active first
 export const usageUsersQuery = params => usageQuery('users', params);
 export const usageGroupsQuery = params => usageQuery('groups', params);
 export const usageProjectsQuery = params => usageQuery('projects', params);
+// Who did what (backend/usage.py ACTIVITIES): {activities: [{id, label, description, group, events, people}]}, the
+// known ones first, then the other events (`event:<name>`)
+export const usageActivitiesQuery = params => usageQuery('activities', params);
+// The people of one activity, the latest first: {activity, people: [{user_id, user_name, full_name, email, verified,
+// times, first_at, last_at, projects}]}
+export const usagePeopleQuery = (params, activity) => ({ ...usageQuery('people', params, { activity }), enabled: !!activity });
 // A user's last 30 days: {total, active_days, first_seen_at, last_seen_at, by_event, by_project}
 export const usageUserQuery = id => queryOptions({
   queryKey: ['admin', 'usage', 'user', String(id)],
@@ -542,7 +603,7 @@ export const usageUserQuery = id => queryOptions({
   staleTime: 60 * 1000,
 });
 // The same tables as CSV, for spreadsheets: users, groups, projects, or the raw events
-export const usageCsvUrl = (table, params) => buildUrl(`/api/v1/admin/usage/${table}`, { ...usageParams(params), format: 'csv' });
+export const usageCsvUrl = (table, params, extra = {}) => buildUrl(`/api/v1/admin/usage/${table}`, { ...usageParams(params), ...extra, format: 'csv' });
 
 
 // Admin → Storage → Storage locations (backend/locations.py): {locations: [{id, url, path, projects, runs,

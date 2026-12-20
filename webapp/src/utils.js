@@ -3,6 +3,8 @@ import md5 from "js-md5";
 
 import { setPathMappings, linux_to_windows } from "./utils/paths";
 import { repo_url } from "./git";
+import { ref } from './publicIds';
+import { fill_template } from './templates';
 
 
 const calendarStrings = {
@@ -77,24 +79,51 @@ const groupByObject = (array, prop) => {
 
 // Runs outside a git repository are attached to a commit of their own, "<local:user>" (qaboard/config.py)
 export const is_placeholder_commit = id => typeof id === 'string' && id.startsWith('<');
+// Whose runs they are: "alice" for "<local:alice>", null for git commits
+export const placeholder_user = id => is_placeholder_commit(id) ? (id.match(/^<local:(.+)>$/)?.[1] ?? null) : null;
+// What the web app calls them, instead of a commit's message: it has no message, author or branch of its own
+export const placeholder_title = id => {
+  const user = placeholder_user(id);
+  return user ? `Runs from ${user}'s machine` : 'Runs outside git';
+};
+// The tooltip that says what they are
+export const placeholder_hint = "Runs sent with qaboard.start_run() or qa upload from outside a git repository. They are grouped by who sent them, with no commit to compare with: pass commit= (qa upload --commit) to attach runs to one."
 
+// A commit's message as shown: whose runs for the placeholder commit, nothing for the "<NA>" the server stores when it
+// doesn't know it. For commits from any endpoint (normalize_commit does it for the commits' endpoints)
+export const commit_message = commit => is_placeholder_commit(commit?.id) ? placeholder_title(commit.id)
+  : commit?.message === '<NA>' ? '' : (commit?.message ?? '');
+// Its branch as shown: none for runs outside git, whose "branch" is the placeholder too
+export const commit_branch = commit => is_placeholder_commit(commit?.branch) ? null : (commit?.branch ?? null);
+
+// A commit's short id, or what we call the placeholder commit of runs outside git
 const shortId = (project, id) => {
-  return is_placeholder_commit(id) ? id : id.substring(0, 8);
+  return is_placeholder_commit(id) ? placeholder_title(id) : id.substring(0, 8);
 };
 
 // A user's local batches are "@user| label": "user 🏠 label", or "user 🏠" for their default one
 export const local_batch_user = batch => (batch.data || {}).type === 'local' || !!batch.label.match(/^@.+\| .+/)
   ? batch.label.replace('@', '').split('| ')[0]
   : null;
-const pretty_label = batch => {
-  const user = local_batch_user(batch);
-  if (user !== null) {
-    const label = batch.label.replace('@', '').split('| ')[1];
-    return label && label !== 'default' ? `${user} 🏠 ${label}` : `${user} 🏠`;
-  } else {
-    return batch.label === "default" ? "CI" : batch.label;
+// What a batch is called wherever the UI shows it. The CI's batch is labeled "default": the UI calls it "default" too,
+// never "CI batch" (a small CI tag next to it can say that the CI ran it). Local batches are "@alice| name": "name",
+// "local run" for their default one, or with `with_user`, "alice 🏠 name" ("alice 🏠" for their default one).
+export const batch_name = (batch, { with_user = false } = {}) => {
+  const label = batch?.label ?? 'default';
+  if (with_user) {
+    const user = local_batch_user({ ...batch, label });
+    if (user !== null) {
+      const own = label.replace('@', '').split('| ')[1];
+      return own && own !== 'default' ? `${user} 🏠 ${own}` : `${user} 🏠`;
+    }
+    return label;
   }
-}
+  const local = label.match(/^@[^|]+\| (.*)$/);
+  if (local) return local[1] === 'default' ? 'local run' : local[1];
+  return label;
+};
+// with the user of local batches
+const pretty_label = batch => batch_name(batch, { with_user: true })
 
 const safe_regex = s => {
   // creating regexes with user input can lead to invalid regexes...
@@ -164,6 +193,12 @@ const make_output_filter = output_filter => {
   };
 };
 
+// A run's ids in the text filters search, like searched_text in qaboard/filters.py: the public id (backend/public_ids.py)
+// before the integer id, so that links with id:<id>$ keep matching
+const run_ids_text = (output, id) => output.public_id ? `id:${output.public_id} id:${id}` : `id:${id}`
+// How links and API calls name a run: its public id, else (older runs and servers) its integer id. The server takes both.
+const run_ref = ref
+
 const filter_batch = (batch, filter_values) => {
   if (filter_values === undefined || filter_values === null || filter_values.length === 0)
     return {
@@ -191,7 +226,7 @@ const filter_batch = (batch, filter_values) => {
     let failed = output.is_failed ? 'fail crash status:failed' : '';
     let pending = output.is_pending ? 'pending running' : ''
     let status = !output.is_failed && !output.is_pending && !output.is_running ? 'status:success' : '';
-    let searched = `${output.test_input_path} ${output.configurations_str} ${metadata} ${JSON.stringify(output.params)} ${output.data?.batch} ${failed} ${pending} ${status} ${output.platform} id:${id}${changes_keyword(output)}`;
+    let searched = `${output.test_input_path} ${output.configurations_str} ${metadata} ${JSON.stringify(output.params)} ${output.data?.batch} ${failed} ${pending} ${status} ${output.platform} ${run_ids_text(output, id)}${changes_keyword(output)}`;
     // console.log(searched)
     if (matcher(searched)) {
       filtered.outputs.push(id);
@@ -218,7 +253,8 @@ const shows_only_failed = filter => filter_tokens(filter).some(t => t.toLowerCas
 const only_failed_filter = filter => shows_only_failed(filter) ? (filter ?? '') : [...filter_tokens(filter), failed_token].join(' ')
 const without_failed_filter = filter => filter_tokens(filter).filter(t => t.toLowerCase() !== failed_token).join(' ')
 // ...that keeps only one of them
-const only_run_filter = (filter, id) => [...filter_tokens(filter).filter(t => !/^id:\d+$/i.test(t)), `id:${id}`].join(' ')
+const run_id_token = /^id:(\d+\$?|[a-z2-7]{16})$/i
+const only_run_filter = (filter, ref) => [...filter_tokens(filter).filter(t => !run_id_token.test(t)), `id:${ref}`].join(' ')
 
 const plotly_palette_colors = [
   '#1f77b4',  // muted blue
@@ -279,6 +315,7 @@ const extract_drive_and_folder = path => {
 }
 
 const are_on_same_filesystem = (path1, path2) => {
+  if (!path1 || !path2) return false;
   // path2 = path2.replace(/\//g, '\\');
   const drive_folder_1 = extract_drive_and_folder(path1);
   const drive_folder_2 = extract_drive_and_folder(path2);
@@ -305,25 +342,7 @@ const recursively_apply = function(object, func) {
   return result
 }
 
-// Evaluated JS-style templated strings using a dict of variables (like backticks).
-// ```
-// ( "${key}", {key: "value"} ) => "value"
-// ```
-const fill_template = (template_string, parameters) => {
-  if (typeof template_string !== 'string') return template_string;
-   // eslint-disable-next-line
-  var func = new Function(...Object.keys(parameters),  "return `" + template_string + "`;")
-  const filled_templated = func(...Object.values(parameters));
-  // Many errors are git.web_url not being loaded/defined already,
-  // then it leads to 500 errors dow 
-  // We could be less aggressive and raise exception on .startsWith()...
-  if (filled_templated.includes('undefined')) {
-    const error = `[fill_template] A template parameter was not not found: ${filled_templated}`;
-    // console.log(error)
-    throw error; 
-  }
-  return filled_templated
-}
+// `${...}` templates are filled by templates.js: expressions over the page's values, never code
 
 
 const make_eval_templates_recursively = ({project, project_data, branch, commit, batch, ...rest }) => {
@@ -503,6 +522,7 @@ export {
   only_failed_filter,
   without_failed_filter,
   only_run_filter,
+  run_ref,
   hash_numeric,
   project_avatar_style,
   hash_color,

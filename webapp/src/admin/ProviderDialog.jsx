@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  Button, Callout, Classes, Collapse, Dialog, DialogBody, DialogFooter, FormGroup, InputGroup, Intent, Radio,
+  Button, Classes, Collapse, Dialog, DialogBody, DialogFooter, FormGroup, InputGroup, Intent, Radio,
   RadioGroup, SegmentedControl, Switch,
 } from "@blueprintjs/core";
 
@@ -11,6 +11,7 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { saveProvider } from "./api";
 import { ProviderLogo } from "../login/ProviderLogo";
+import { Callout } from "../components/headings";
 
 
 // providers.py valid_id(): the environment's providers and the callback route take these

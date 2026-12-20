@@ -206,6 +206,19 @@ class TestCommitLookup:
         assert status == 404
         api.Project.query.filter.assert_not_called()
 
+    def test_unknown_short_commits_fail_fast(self, dummy_app, api):
+        # git would only find a commit whose id starts like this: we just looked for it, no need to clone
+        self.results(api, None, None)
+        response, status = self.get(dummy_app, api, 'a155692ff9dd5c7e')
+        assert status == 404
+        api.Project.query.filter.assert_not_called()
+        # only digits may be a tag
+        self.results(api, None, None)
+        api.Project.query.filter.return_value.one_or_none.return_value = None
+        response, status = self.get(dummy_app, api, '20261201')
+        assert status == 404
+        api.Project.query.filter.assert_called()
+
     def test_invalid_metrics(self, dummy_app, api):
         self.results(api, MagicMock())
         response, status = self.get(dummy_app, api, HEXSHA, '&metrics={psnr')

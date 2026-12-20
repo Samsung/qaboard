@@ -1,5 +1,4 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { create } from "zustand";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { reference_branch_of } from './defaults';
 import { Link, useLinkClickHandler, useRouter } from "./router";
 import { path_segment, project_url, url_for_selection } from "./selection";
@@ -34,50 +33,61 @@ import { useHelpSheet, is_typing } from "./components/HelpSheet"
 import { PaletteButton } from "./palette/CommandPalette"
 import { LogsMenuItem, logs_hint_class } from "./AppSiderLogsItem"
 import { project_admin_pages } from "./projectAdmin/ProjectAdminTabs"
+import { has_runs_page, project_home, runs_path } from "./runs/state"
 
 import { useCommitsList, useComparison, useProjects, useSiteConfig, useUser } from "./hooks"
 import { path_segments } from "./explore/tree"
 import { usePrefsStore } from "./stores/prefs"
+import { closeNarrowSider, expanded_width, subscribeNarrow, subscribePhone, toggleSider, useIsPhone, useSiderCollapsed, useSiderOverlay, useSiderSpace } from "./siderState"
 import { tuning_kind } from "./components/tuning/analysis"
 import { has_result_metrics } from "./defaultViews"
+import { VIEWS, is_metrics_view, metrics_views, normalize_view } from "./views"
 import { has_local_changes_data, local_changes_view, unpushed_commit } from "./components/LocalChanges/localChanges"
 import { useIntegrationStatuses } from "./useIntegrationStatuses"
-import { repo_url, tree_url, commit_url, commits_url as git_commits_url, default_integrations } from "./git"
+import { parse_ref, is_named } from "./publicIds"
+import { repo_url, has_web_page, tree_url, commit_url, commits_url as git_commits_url, default_integrations } from "./git"
 
 // The sidebar's width, also what the page leaves free for it: a CSS variable (App.css), smaller when collapsed.
-// index.html sets it before the first paint, SiderWidthSync after.
+// index.html sets it before the first paint, SiderWidthSync after. Whether it's collapsed, on narrow windows too:
+// siderState.js
 export const sider_width = 'var(--qa-sider-width)';
-const expanded_width = sidebar.width.default;
-const collapsed_width = '48px';
-// On phones (index.html reads the same width) the sidebar starts collapsed: expanded, it took half the screen.
-// Expanding it there lasts until the page reloads, and doesn't change the preference computers use.
-export const narrow_screen_query = '(max-width: 640px)';
-const narrowQuery = () => typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(narrow_screen_query) : null;
-const subscribeNarrow = callback => {
-  const query = narrowQuery();
-  query?.addEventListener?.('change', callback);
-  return () => query?.removeEventListener?.('change', callback);
-};
-const isNarrow = () => !!narrowQuery()?.matches;
-const useNarrowSider = create(() => ({ expanded: false }));
-const useIsNarrow = () => useSyncExternalStore(subscribeNarrow, isNarrow, () => false);
-export const useSiderCollapsed = () => {
-  const collapsed = usePrefsStore(state => !!state.siderCollapsed);
-  const narrow = useIsNarrow();
-  const expanded_on_narrow = useNarrowSider(state => state.expanded);
-  return narrow ? !expanded_on_narrow : collapsed;
-};
-const toggleSider = () => {
-  if (isNarrow()) useNarrowSider.setState(state => ({ expanded: !state.expanded }));
-  else usePrefsStore.getState().setSiderCollapsed(!usePrefsStore.getState().siderCollapsed);
-};
 const SiderCollapsedContext = createContext(false);
 
-const SiderWidthSync = ({ collapsed }) => {
+const SiderWidthSync = () => {
+  const space = useSiderSpace();
   useEffect(() => {
-    document.documentElement.style.setProperty('--qa-sider-width', collapsed ? collapsed_width : expanded_width);
-  }, [collapsed]);
+    document.documentElement.style.setProperty('--qa-sider-width', `${space}px`);
+  }, [space]);
   return null;
+};
+
+// On narrow windows the sidebar expanded covers the page: a click outside it, a link in it or Esc collapses it again.
+// So does the window crossing the width, either way.
+const useNarrowSiderClosing = (overlay, nav) => {
+  useEffect(() => subscribeNarrow(closeNarrowSider), []);
+  useEffect(() => subscribePhone(closeNarrowSider), []);
+  useEffect(() => {
+    if (!overlay) return;
+    // portals were opened from the sidebar, e.g. the account menu or the command palette
+    const in_portal = target => !!target?.closest?.(`.${Classes.PORTAL}`);
+    const onPointerDown = event => {
+      if (!nav.current?.contains(event.target) && !in_portal(event.target)) closeNarrowSider();
+    };
+    const onClick = event => {
+      if (nav.current?.contains(event.target) && event.target.closest?.('a[href]')) closeNarrowSider();
+    };
+    const onKeyDown = event => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !in_portal(event.target)) closeNarrowSider();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('click', onClick);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('click', onClick);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [overlay, nav]);
 };
 
 // Ctrl+\ (⌘\ on macOS) collapses or expands the sidebar, like in many apps
@@ -329,6 +339,18 @@ const Sider = styled.div`
     scrollbar-width: thin;
     scrollbar-color: ${colors.border} transparent;
 
+    /* phones: hidden until the menu button opens it */
+    &&.phone-closed {
+        display: none;
+    }
+
+    /* expanded on a narrow window: over the page, which keeps the room of the icons */
+    &&.overlay {
+        width: ${expanded_width};
+        z-index: ${sidebar.overlayZIndex};
+        box-shadow: 4px 0 16px rgba(17, 20, 24, 0.3);
+    }
+
     /* Collapsed: a rail of icons. Names show on hover (SiderHint), a click on an entry with pages shows them */
     &&.collapsed {
         ${SiderHeader} {
@@ -506,6 +528,8 @@ const short_sha = sha => sha?.slice(0, 8);
 // unpushed: { sha, base } when runs say their commit isn't pushed: the git host doesn't have it, links to it would 404.
 // base: the last pushed commit they started from, when known
 export const CodeMenu = ({ project, project_data, commit, branch, unpushed }) => {
+  if (!has_web_page(project_data))
+    return null;
   const project_repo = project_data.data?.git?.path_with_namespace || '';
   // monorepos: projects can be a folder of their repository
   const subproject = project_repo && project.startsWith(`${project_repo}/`) ? project.slice(project_repo.length + 1) : '';
@@ -702,7 +726,7 @@ const SiderData = ({ project }) => {
   const { list } = useCollections(project);
   const { pinned, favorites } = organize_collections(list, project);
   const shown = [...pinned, ...favorites];
-  const current = selected.route.is_collection && match.params.collection_id ? Number(match.params.collection_id) : null;
+  const current = selected.route.is_collection && match.params.collection_id ? parse_ref(match.params.collection_id) : null;
   const page = { paddingLeft: 24, minHeight: 26, fontSize: 13 };
   const extra = { ...page, paddingLeft: 40 };
   const hidden = shown.length - max_sider_collections;
@@ -747,7 +771,7 @@ const SiderData = ({ project }) => {
       icon={<Icon icon={is_pinned(c) ? 'pin' : 'heart'} size={12} color={is_pinned(c) ? Colors.BLUE5 : Colors.RED5}/>}
       text={pretty_name(c.name)}
       title={`${pretty_name(c.ref ?? c.name)}@${c.latest_version}: ${is_pinned(c) ? 'pinned' : 'your favorite'}. ${c.description ?? ''}`}
-      active={current === c.id}
+      active={is_named(c, current)}
       style={extra}
     />)}
     {hidden > 0 && <NavRouterItem
@@ -763,6 +787,11 @@ const SiderItem = ({ name, hint, children }) => <li>
   <SiderHint name={name} content={hint}>{children}</SiderHint>
 </li>;
 
+// A view of the commit page (views.js): its name, icon and hint
+const ViewItem = ({ view, default_views, active, hint, ...props }) => <SiderItem name={VIEWS[view].label} hint={hint ?? VIEWS[view].hint}>
+  <ViewLink view={view} default_views={default_views} icon={VIEWS[view].icon} text={VIEWS[view].label} active={active(view)} {...props}/>
+</SiderItem>;
+
 const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_commit = {}, user, docs_root, ...integrationProps }) => {
   const { selected } = useComparison();
   let integrations = branch_integrations({ project_data, commit });
@@ -777,11 +806,18 @@ const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_co
   const branch = selected.branch ?? reference_branch;
   const commits_url = branch ? `/${path_segment(project)}/commits/${path_segment(branch)}` : `/${path_segment(project)}/commits`;
   const history_url = branch ? `/${path_segment(project)}/trends/${path_segment(branch)}` : `/${path_segment(project)}/trends`;
+  // Runs across commits: for projects with runs started from code, first for those that train (project.home: runs)
+  const is_runs = selected.route.is_runs;
+  const runs_first = project_home(project_data) === 'runs';
+  const runs_item = (is_runs || has_runs_page(project_data)) && <SiderItem name="Runs" hint="Your experiments: every run of the project whatever its commit, their curves on the same plots, the best, each run opened in place. (Runs across commits)">
+    <NavRouterLink to={runs_path(project)} active={is_runs} icon="lab-test" text="Runs"/>
+  </SiderItem>;
   return <>
     <NavList>
+      {runs_first && runs_item}
       {/* The branch's commits: highlighted on their page, a link elsewhere */}
       <SiderItem name={branch ? `Commits on ${branch}` : tag && !is_branch && !(is_project_home || is_history) ? `Commits by ${tag}` : 'All commits'}>
-        {(is_project_home || is_history || is_admin)
+        {(is_project_home || is_history || is_admin || is_runs)
           ? <NavRouterLink to={commits_url} text={(is_branch || project_data.is_loaded) ? branch ?? 'All commits' : <span className={Classes.SKELETON}>branch</span>} title={branch ? `Commits on ${branch}` : 'Commits on all branches'} icon='git-branch'/>
           : <NavLink icon={is_branch ? "git-branch" : 'user'} active text={tag ?? 'All commits'} title={is_branch ? `Commits on ${tag}` : tag && `Commits by ${tag}`}/>
         }
@@ -790,6 +826,7 @@ const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_co
       <SiderItem name="Trends" hint="Tests, benchmarks and metrics of the branch, commit after commit.">
         <NavRouterLink to={history_url} active={is_history} icon="timeline-line-chart" text="Trends"/>
       </SiderItem>
+      {!runs_first && runs_item}
       <SiderData project={project}/>
     </NavList>
     <SectionDivider />
@@ -821,16 +858,12 @@ const results_integrations = ({ new_batch, commit, project_data }) =>
 
 // Summary, the values of each run, and their changes vs the reference: one entry that opens the last one used.
 // Its caret lists them, and the page switches between them.
-const metrics_menu = [
-  { view: 'summary', icon: 'dashboard', text: 'Summary', hint: "The batch's metrics, aggregated over all its runs, compared with the reference." },
-  { view: 'table-kpi', icon: 'locate', text: 'Metrics Table', hint: "Each run's metrics, colored by how they compare to their targets." },
-  { view: 'table-compare', icon: 'heat-grid', text: 'Metrics Diff', hint: 'For each run, how its metrics changed versus its reference run: find regressions.' },
-];
 const MetricsMenuItem = ({ batch, default_views, active }) => {
-  const last_view = usePrefsStore(state => state.metricsView);
+  // saved before views were renamed, it can be an older id
+  const last_view = normalize_view(usePrefsStore(state => state.metricsView));
   const setMetricsView = usePrefsStore(state => state.setMetricsView);
-  const shown = metrics_menu.find(item => active(item.view));
-  const opens = shown?.view ?? last_view ?? 'summary';
+  const shown = metrics_views.find(view => active(view));
+  const opens = shown ?? (is_metrics_view(last_view) ? last_view : 'summary');
   // runs that finished without metrics about their results: the view says how to add some
   const knows_runs = Object.keys(batch?.outputs ?? {}).length > 0;
   const no_metrics = knows_runs && !has_result_metrics(batch?.used_metrics);
@@ -851,15 +884,15 @@ const MetricsMenuItem = ({ batch, default_views, active }) => {
       labelElement={no_metrics ? <span className={Classes.TEXT_MUTED} title="The runs have no metrics yet, besides how long they took: the view says how to add some">none</span> : undefined}
     />}
   >
-    {metrics_menu.map(item => <li key={item.view}>
+    {metrics_views.map(view => <li key={view}>
       <ViewLink
-        view={item.view}
+        view={view}
         default_views={default_views}
-        icon={item.icon}
-        text={item.text}
-        title={item.hint}
-        active={active(item.view)}
-        onClickCapture={() => setMetricsView(item.view)}
+        icon={VIEWS[view].icon}
+        text={VIEWS[view].label}
+        title={VIEWS[view].hint}
+        active={active(view)}
+        onClickCapture={() => setMetricsView(view)}
       />
     </li>)}
   </SiderPages>;
@@ -875,18 +908,29 @@ const ProjectSideResults = ({ project, project_data = {}, commit, ref_commit, ne
   const batch_outputs = (new_batch?.filtered?.outputs ?? Object.keys(new_batch?.outputs ?? {})).map(id => new_batch.outputs[id]);
   const has_local_changes = has_local_changes_data(batch_outputs);
   const unpushed = has_local_changes ? unpushed_commit(batch_outputs) : null;
+  // Back to the list of commits the commit page was opened from: its branch's, else the project's
+  const branch = commit?.branch ?? reference_branch_of(project_data, null) ?? null;
+  const back_text = branch ? `Commits on ${branch}` : 'All commits';
   return <>
+    {/* On a commit, the project's pages (Trends, Data, Runs activity...) give way to the views of its results:
+        the way back to its branch's commits comes first */}
+    <NavList aria-label="Back to the commits">
+      <SiderItem name={back_text} hint={branch ? `Back to the commits on ${branch}, and the project's pages (Trends, Data, Runs activity...)` : "Back to the project's commits, and its pages (Trends, Data, Runs activity...)"}>
+        <NavRouterLink
+          to={branch ? `/${path_segment(project)}/commits/${path_segment(branch)}` : `/${path_segment(project)}/commits`}
+          icon="arrow-left"
+          text={back_text}
+        />
+      </SiderItem>
+    </NavList>
+
     {/* What the runs gave */}
     <SectionHeader id="qa-sider-results">Results</SectionHeader>
     <NavList aria-labelledby="qa-sider-results">
       <MetricsMenuItem batch={new_batch} default_views={default_views} active={active}/>
-      <SiderItem name="Visualizations" hint="Images, videos, plots, point clouds... of each run, side by side with the reference, as configured in qaboard.yaml.">
-        <ViewLink view='output-list' default_views={default_views} icon="media" text="Visualizations" active={active('output-list')}/>
-      </SiderItem>
-      <SiderItem name="Output Files" hint="All the files each run created, and which differ from the reference (bit-accuracy).">
-        <ViewLink view='bit-accuracy' default_views={default_views} icon="folder-open" text="Output Files" active={active('bit-accuracy')}/>
-      </SiderItem>
-      <SiderItem name="Logs" hint="The logs of each run, and of the batch's submission: why runs failed.">
+      <ViewItem view="visualizations" default_views={default_views} active={active}/>
+      <ViewItem view="output-files" default_views={default_views} active={active}/>
+      <SiderItem name={VIEWS.logs.label} hint={VIEWS.logs.hint}>
         <ViewLink as={LogsMenuItem} view='logs' default_views={default_views} batch={new_batch} active={active('logs')}/>
       </SiderItem>
     </NavList>
@@ -894,12 +938,8 @@ const ProjectSideResults = ({ project, project_data = {}, commit, ref_commit, ne
     {/* Source Section */}
     <SectionHeader id="qa-sider-source">Source</SectionHeader>
     <NavList aria-labelledby="qa-sider-source">
-      <SiderItem name="Artifacts & Configs" hint="The commit's build artifacts and qaboard.yaml configuration, diffed with the reference.">
-        <ViewLink view='parameters' default_views={default_views} icon="settings" text="Artifacts & Configs" active={active('parameters')}/>
-      </SiderItem>
-      {has_local_changes && <SiderItem name="Local changes" hint="The code changes the local runs had, which weren't committed or pushed: see them, and how to get that code back.">
-        <ViewLink view={local_changes_view} default_views={default_views} icon="git-new-branch" text="Local changes" active={active(local_changes_view)}/>
-      </SiderItem>}
+      <ViewItem view="artifacts" default_views={default_views} active={active}/>
+      {has_local_changes && <ViewItem view={local_changes_view} default_views={default_views} active={active}/>}
       <CodeMenu project={project} project_data={project_data} commit={commit?.id ? commit : undefined} branch={commit?.branch} unpushed={unpushed}/>
       <IntegrationsMenus
         integrations={results_integrations({ new_batch, commit, project_data })}
@@ -919,18 +959,19 @@ const ProjectSideResults = ({ project, project_data = {}, commit, ref_commit, ne
       />
     </NavList>
 
-    {/* Tuning Section */}
-    <SectionHeader id="qa-sider-tuning">Tuning</SectionHeader>
-    <NavList aria-labelledby="qa-sider-tuning">
-      <SiderItem name="Available Tests" hint="The batches of tests you can run: see and edit their definitions.">
-        <ViewLink view='groups' default_views={default_views} icon="layout-group-by" active={active('groups')} text="Available Tests"/>
-      </SiderItem>
-      <SiderItem name="Run Tests / Tuning" hint="Run this commit on more tests, or with other parameters, from the web app.">
-        <ViewLink view='tuning' default_views={default_views} icon="play" text="Run Tests / Tuning" active={active('tuning')}/>
-      </SiderItem>
-      <SiderItem name="Tuning Analysis" hint={has_optim ? "This batch is an automated tuning: see what it found, and what to do next." : has_tuning ? "This batch tried several parameters: see which are best, which matter, and what to try next." : "Compares runs that tried different parameters: the best values, the parameters that matter. Says how to start when there are none."}>
-        <ViewLink view='optimization' default_views={default_views} icon="predictive-analysis" intent={has_tuning ? "primary" : undefined} active={active('optimization')} text="Tuning Analysis" labelElement={has_tuning && !active('optimization') ? <Icon icon="dot" intent="primary" title="This batch has results to analyze"/> : undefined}/>
-      </SiderItem>
+    {/* Run Section: what to run, running it, and analyzing tunings */}
+    <SectionHeader id="qa-sider-run">Run</SectionHeader>
+    <NavList aria-labelledby="qa-sider-run">
+      <ViewItem view="test-lists" default_views={default_views} active={active}/>
+      <ViewItem view="tuning" default_views={default_views} active={active}/>
+      <ViewItem
+        view="tuning-analysis"
+        default_views={default_views}
+        active={active}
+        hint={has_optim ? "This batch is an automated tuning: see what it found, and what to do next." : has_tuning ? "This batch tried several parameters: see which are best, which matter, and what to try next." : undefined}
+        intent={has_tuning ? "primary" : undefined}
+        labelElement={has_tuning && !active('tuning-analysis') ? <Icon icon="dot" intent="primary" title="This batch has results to analyze"/> : undefined}
+      />
     </NavList>
 
     <SectionHeader id="qa-sider-milestones">Milestones</SectionHeader>
@@ -960,6 +1001,19 @@ const CollapseItem = ({ collapsed, onClick }) => <li>
   />
 </li>;
 
+// Phones: the sidebar takes no room, this button at the top left of the page's bar opens it (App.css: --qa-menu-room)
+const MenuButton = styled(Button)`
+  && {
+    position: fixed;
+    top: 5px;
+    left: 4px;
+    width: 40px;
+    height: 40px;
+    /* above the pages' fixed bars, under the sidebar opened over the page */
+    z-index: ${sidebar.zIndex + 1};
+  }
+`;
+
 const AppSider = () => {
   const { docs_root } = useSiteConfig();
   const { open: openHelp } = useHelpSheet();
@@ -983,13 +1037,20 @@ const AppSider = () => {
   };
   const integrationProps = useIntegrationStatuses(template_context);
   const collapsed = useSiderCollapsed();
+  const overlay = useSiderOverlay();
   const toggle = toggleSider;
   useToggleShortcut(toggle);
+  const nav = useRef(null);
+  useNarrowSiderClosing(overlay, nav);
+  const phone = useIsPhone();
+  // opened from the menu button: keyboard users continue in it
+  useEffect(() => { if (phone && overlay) nav.current?.focus(); }, [phone, overlay]);
 
   return (
     <SiderCollapsedContext.Provider value={collapsed}>
-    <SiderWidthSync collapsed={collapsed}/>
-    <Sider className={`${Classes.DARK}${collapsed ? ' collapsed' : ''}`} aria-label="Navigation" as="nav">
+    <SiderWidthSync/>
+    {phone && !overlay && <MenuButton variant="minimal" icon="menu" aria-label="Navigation" title="The project's pages" aria-expanded={false} aria-controls="qa-sider" onClick={toggle}/>}
+    <Sider ref={nav} id="qa-sider" tabIndex={-1} className={classNames(Classes.DARK, { collapsed, overlay, 'phone-closed': phone && !overlay })} aria-label="Navigation" as="nav">
       {/* Header Section */}
       <SiderHeader>
         <Link to="/" className="qa-brand" title="All the projects"><Brand/></Link>
@@ -1021,7 +1082,7 @@ const AppSider = () => {
 
       {/* Navigation Section: views of the results on commit pages, else (commit lists, history, admin) the project's pages */}
       <SiderSection>
-        {(route.is_list || route.is_history || route.is_access || route.is_project_admin || route.is_inputs) && (
+        {(route.is_list || route.is_history || route.is_access || route.is_project_admin || route.is_inputs || route.is_runs) && (
           <SiderMenu>
             <ProjectSideCommitList
               commit={latest_commit}

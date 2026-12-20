@@ -1,7 +1,8 @@
-// Admin → Storage: how we show server jobs (api/admin_jobs.py): their status, what they did, their errors.
+// Admin → Jobs: how we show server jobs (api/admin_jobs.py): their status, what they did, their errors.
 import { Intent, Spinner, Tag, Tooltip } from "@blueprintjs/core";
 
 import { parseDate } from "../settings/format";
+import { ref } from "../publicIds";
 
 
 // Decimal units, like IT's quotas
@@ -24,7 +25,22 @@ export const kind_labels = {
   scan_storage: 'Scan the storage',
   measure_deleted: 'Measure what deleted runs left',
   fail_stuck_runs: 'Fail stuck runs',
+  index_inputs: 'Index inputs for smart search',
 };
+
+// A job's page. Older links, /admin/storage/jobs/<id> (in emails...), open it too
+export const jobUrl = job => `/admin/jobs/${typeof job === 'object' ? ref(job) : job}`;
+
+// Admin → Jobs' filter (?kind=): a kind, or a group of kinds. "storage": those the Storage section starts or that clean
+// the storage (backend/jobs/kinds.py)
+export const job_groups = {
+  storage: {
+    label: 'Storage',
+    kinds: ['hard_delete', 'garbage_collect', 'delete_artifacts', 'storage_usage', 'delete_runs', 'measure_deleted', 'scan_storage', 'delete_paths', 'delete_exports', 'import_runs'],
+  },
+};
+// what /api/v1/admin/jobs's `kind` reads: kinds separated by commas
+export const kindsOf = filter => job_groups[filter]?.kinds.join(',') ?? filter ?? '';
 
 const statuses = {
   queued: { label: 'Queued', icon: 'time' },
@@ -53,6 +69,8 @@ const plural = (count, word) => `${number(count)} ${word}${count === 1 ? '' : 's
 export const progressSummary = job => {
   const progress = job.progress ?? {};
   const parts = [];
+  if (progress.bytes_deleted && ['hard_delete', 'delete_artifacts', 'garbage_collect'].includes(job.kind))
+    parts.push(`${formatBytes(progress.bytes_deleted)} ${job.dry_run ? 'to free' : 'freed'}`);
   if (job.kind === 'hard_delete') {
     parts.push(`${plural(progress.runs_deleted ?? 0, 'run')} ${job.dry_run ? 'to delete' : 'deleted'}`);
     if (progress.runs_protected) parts.push(`${number(progress.runs_protected)} kept in milestones`);
@@ -72,8 +90,14 @@ export const progressSummary = job => {
     parts.push(`${plural(progress.runs_failed ?? 0, 'run')} ${job.dry_run ? 'to mark as failed' : 'marked as failed'}`);
   } else if (['delete_runs', 'delete_exports', 'delete_paths'].includes(job.kind)) {
     parts.push(`${formatBytes(progress.bytes_deleted ?? 0)} freed`);
+  } else if (job.kind === 'export') {
+    parts.push(progress.files !== undefined ? `${plural(progress.files, 'file')}, ${formatBytes(progress.bytes ?? 0)}` : `${plural(progress.files_planned ?? 0, 'file')} to export`);
   } else if (job.kind === 'import_runs') {
     parts.push(`${plural(progress.runs_imported ?? 0, 'run')} added`);
+  } else if (job.kind === 'index_inputs') {
+    parts.push(`${plural(progress.inputs_indexed ?? 0, 'input')} indexed`);
+    if (progress.inputs_without_image) parts.push(`${number(progress.inputs_without_image)} without an image`);
+    if (progress.inputs_left !== undefined) parts.push(progress.inputs_left ? `${number(progress.inputs_left)} left` : 'none left');
   } else if (job.kind === 'sync_groups' && progress.users !== undefined) {
     parts.push(`${plural(progress.users_changed ?? 0, 'user')} changed groups`);
   }
@@ -81,9 +105,11 @@ export const progressSummary = job => {
   return parts.join(', ');
 };
 
-// The counters of the job page, in order. `dry`: the label of dry runs.
+// The counters of the job page, in order. `dry`: the label of dry runs. `measured`: shown only when the job counted it
+// (jobs from before it was counted don't have it)
 export const counters = {
   hard_delete: [
+    { key: 'bytes_deleted', measured: true, label: 'Freed', dry: 'To free', main: true, format: 'bytes', hint: "What soft deletes had left of the runs (manifests, logs...), as measured then. The runs' outputs were freed when they were deleted, e.g. by \"Delete old results\"." },
     { key: 'runs_deleted', label: 'Runs deleted', dry: 'Runs to delete', main: true },
     { key: 'runs_without_files', label: 'had no files left', hint: "Their folders were already gone: only their metadata was deleted (the fast path)." },
     { key: 'runs_with_files', label: 'had files', hint: "What soft deletes left, e.g. their manifest." },
@@ -94,6 +120,7 @@ export const counters = {
     { key: 'batches_checked', label: 'Batches checked' },
   ],
   delete_artifacts: [
+    { key: 'bytes_deleted', measured: true, label: 'Freed', dry: 'To free', main: true, format: 'bytes', hint: "In the server's storage, measured before deleting. Files with other hard links don't count. Buckets' files aren't measured." },
     { key: 'commits_deleted', label: 'Commits without artifacts', dry: 'Commits whose artifacts would be deleted', main: true },
     { key: 'commits_without_files', label: 'were already gone', hint: "Their artifacts folder was already deleted: they're only marked as such (the fast path)." },
     { key: 'artifacts_files', label: 'Files deleted', dry: 'Files to delete' },
@@ -131,6 +158,11 @@ export const counters = {
     { key: 'exports_deleted', label: 'Exports deleted' },
     { key: 'exports_failed', label: 'Not deleted, because of errors', intent: Intent.DANGER },
   ],
+  export: [
+    { key: 'files', label: 'Files exported', main: true },
+    { key: 'bytes', label: 'Size', format: 'bytes' },
+    { key: 'files_planned', label: 'Files to export' },
+  ],
   import_runs: [
     { key: 'runs_imported', label: 'Runs added to QA-Board', main: true },
     { key: 'bytes', label: 'Their size', format: 'bytes' },
@@ -143,11 +175,27 @@ export const counters = {
     { key: 'sso_refreshed', label: 'Single sign-on accounts refreshed' },
     { key: 'sso_refused', label: 'Refresh tokens refused', hint: "Their groups from that provider ended, and their sessions from it: signing in again gives them back." },
   ],
+  index_inputs: [
+    { key: 'inputs_indexed', label: 'Inputs indexed', main: true, hint: "Their thumbnails went through the model: smart search finds them." },
+    { key: 'indexed_from_files', label: 'from their files' },
+    { key: 'indexed_from_previews', label: 'from previews runs sent', hint: "Inputs the server doesn't read: their runs sent a preview." },
+    { key: 'inputs_without_image', label: 'Without an image', hint: "Not sent to the model. Files that aren't images aren't tried again: Admin → Settings → Smart search." },
+    { key: 'skipped_no_thumbnail', label: 'not images', hint: "No decoder reads their format (tables, text, archives...)." },
+    { key: 'skipped_folder', label: 'folders without images', hint: "Folder inputs are indexed by their first image, like the Inputs page shows them: these have none." },
+    { key: 'skipped_thumbnail_failed', label: 'unreadable', hint: "A decoder reads their format, but failed on the file." },
+    { key: 'skipped_not_on_server', label: 'not on the server', hint: "The server can't read their file, and no run sent a preview: tried again later." },
+    { key: 'skipped_missing_file', label: 'missing files' },
+    { key: 'inputs_left', label: 'Left to index', main: true, hint: "When the run ended: the next runs go on." },
+    { key: 'inputs_indexed_total', label: 'Indexed in all', main: true },
+  ],
   garbage_collect: [
+    { key: 'bytes_deleted', measured: true, label: 'Freed', dry: 'To free, at most', main: true, format: 'bytes', hint: "The runs' sizes, as recorded when they ended, less what soft deletes keep (manifests...), and the artifacts' files measured before deleting them." },
+    { key: 'outputs_unmeasured', label: 'Runs of unknown size', hint: "Their size was never recorded: what deleting them freed isn't counted above." },
     { key: 'outputs', label: 'Runs cleaned', dry: 'Runs to clean', main: true, hint: "Their files are deleted, their metadata stays: a hard delete removes it later." },
     { key: 'commits', label: 'Commits' },
     { key: 'artifacts', label: 'Commits without artifacts', dry: 'Commits whose artifacts would be deleted' },
     { key: 'artifacts_files', label: 'Artifact files deleted', dry: 'Artifact files to delete' },
+    { key: 'commits_deleted', label: 'Commits deleted', hint: "Nothing was left of them: no batches, no artifacts." },
   ],
 };
 

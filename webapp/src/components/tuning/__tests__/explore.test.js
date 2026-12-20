@@ -2,7 +2,6 @@
  * "By parameters": choosing a test's run by its parameters' values.
  * Run with: cd webapp && npm test -- explore
  */
-import { distinct_texts } from "../report";
 import { differences, explorable, explore, initial_values, neighbours, profile, resolve, valid_values, with_value } from '../explore';
 
 let next_id = 1;
@@ -112,15 +111,5 @@ describe('around the values chosen', () => {
       { value: 2, metric: 0, current: false },
       { value: 3, metric: undefined, current: false },
     ]);
-  });
-});
-
-describe('distinct_texts', () => {
-  it('shows what tells long values apart, at word boundaries, and leaves short ones alone', () => {
-    const cmd = crop => `--input /data/scenes/street.png --crop ${crop} --pipeline full --denoise nlm --sharpen unsharp`;
-    expect(distinct_texts([cmd('0,0,640,480'), cmd('640,0,640,480')])).toEqual(['…--crop 0,0,640,480 …', '…--crop 640,0,640,480 …']);
-    expect(distinct_texts(['fast', 'slow'])).toEqual(['fast', 'slow']);
-    const [only] = distinct_texts(['x'.repeat(100)], 20);
-    expect(only).toHaveLength(20);
   });
 });

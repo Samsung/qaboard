@@ -1,8 +1,16 @@
 // Runs the code of the values to try (code.js) in a worker, so that code that never ends doesn't freeze the page:
-// after TIMEOUT_MS the worker is stopped, and the form says why. Without workers (tests), it runs here.
+// after TIMEOUT_MS the worker is stopped, and the form says why. Without workers (jsdom, in tests), it runs here.
+//
+// The code may not be the person's own: "Start from a previous batch" fills the form with what others wrote, and it
+// runs as soon as it is in the form. So the worker starts from a data: URL, in an origin of its own (opaque): its
+// requests to QA-Board are another website's, without the person's session (no cookies; writes refused as
+// cross-site, backend/actor.py). A worker loaded from our own URL could use the API as them.
 import { useEffect, useState } from 'react';
 
-import { evaluate_code } from './code';
+import { run_code } from './code';
+// the worker runs code.js alone: it imports nothing
+// oxlint-disable-next-line import/default -- Vite gives the file's text
+import code_source from './code.js?raw';
 
 export const TIMEOUT_MS = 2000;
 export const timeout_error = `The code ran for more than ${TIMEOUT_MS / 1000} s and was stopped: does a loop never end?`;
@@ -15,6 +23,14 @@ const remember = (text, result) => {
   results.set(text, result);
   if (results.size > MAX_RESULTS) results.delete(results.keys().next().value);
 };
+
+const worker_source = `${code_source.replace(/^export /gm, '')}
+self.addEventListener('message', ({ data: { id, text } }) => {
+  self.postMessage({ id, result: run_code_as_data(text) });
+});
+`;
+export const worker_url = `data:text/javascript;charset=utf-8,${encodeURIComponent(worker_source)}`;
+export const no_worker_error = "This browser could not start a worker to run the code apart from the page: write the values as JSON, or use the table";
 
 let worker = null;
 let running = null; // {id, timer, resolve}
@@ -35,7 +51,7 @@ const finish = (id, result) => {
 
 // The worker is reused from run to run: it answers the run that is `running`
 const start_worker = () => {
-  const started = new Worker(new URL('./code.worker.js', import.meta.url), { type: 'module' });
+  const started = new Worker(worker_url);
   started.addEventListener('message', ({ data }) => finish(data?.id, data?.result));
   started.addEventListener('error', event => {
     event.preventDefault?.();
@@ -58,8 +74,8 @@ const run_in_worker = text => new Promise(resolve => {
   try {
     worker ??= start_worker();
   } catch {
-    // no workers here: run it in the page
-    resolve(evaluate_code(text));
+    // never in the page instead: it would run with the person's session
+    resolve({ error: no_worker_error, line: null });
     return;
   }
   const id = ++last_id;
@@ -93,8 +109,13 @@ export const useCodeResult = text => {
     return () => { current = false; };
   }, [text, workers]);
   if (text === null || text === undefined) return null;
-  if (!workers) return evaluate_code(text);
   if (results.has(text)) return results.get(text);
+  if (!workers) {
+    // jsdom
+    const result = run_code(text);
+    remember(text, result);
+    return result;
+  }
   return state.text === text ? state.result : { pending: true };
 };
 

@@ -1,5 +1,5 @@
 /**
- * The benchmark, flame graph, parallel coordinates, audio and transcript viewers are standalone components, like the image viewer
+ * The benchmark, flame graph, parallel coordinates, audio, transcript and recording viewers are standalone components, like the image viewer
  * (src/image-viewer/): they import only third-party packages and their own files, the app reaches them only through
  * their adapter, they are loaded lazily, and their styles don't leak to the rest of the page.
  * Run with: cd webapp && npm test -- isolation
@@ -64,19 +64,28 @@ const viewers = {
     adapter: '../transcript-viewer.jsx',
     lazy: { file: '../OutputViewer.jsx', specifier: './transcript-viewer' },
   },
+  rerun: {
+    sources: import.meta.glob(['../rerun/*.{js,jsx}', '!../rerun/playground.jsx'], { query: '?raw', import: 'default', eager: true }),
+    css: stylesheets('rerun'),
+    // the Rerun viewer itself is loaded with import() when the viewer is first on screen
+    packages: ['react', '@blueprintjs/core', '@rerun-io/web-viewer'],
+    prefixes: ['qa-recording'],
+    adapter: '../recording-viewer.jsx',
+    lazy: { file: '../OutputViewer.jsx', specifier: './recording-viewer' },
+  },
   parallel: {
     sources: import.meta.glob(['../parallel/*.{js,jsx}', '!../parallel/playground.jsx'], { query: '?raw', import: 'default', eager: true }),
     css: stylesheets('parallel'),
     packages: ['react', '@blueprintjs/core'],
     prefixes: ['qa-parallel'],
-    // the plot of Tuning Analysis: its adapter loads it when a report shows it
+    // the plot of Tuning analysis: its adapter loads it when a report shows it
     adapter: '../../components/tuning/ParallelCoordinatesPlot.jsx',
     lazy: { file: '../../components/tuning/ParallelCoordinatesPlot.jsx', specifier: '../../viewers/parallel/ParallelCoordinates' },
   },
 };
 
 // Everything else in the app, but the viewers' own folders and the tests
-const app = import.meta.glob(['../../**/*.{js,jsx}', '!../../**/__tests__/**', '!../../**/*.test.{js,jsx}', '!../benchmarks/**', '!../flamegraph/**', '!../parallel/**', '!../audio/**', '!../transcript/**'], { query: '?raw', import: 'default', eager: true });
+const app = import.meta.glob(['../../**/*.{js,jsx}', '!../../**/__tests__/**', '!../../**/*.test.{js,jsx}', '!../benchmarks/**', '!../flamegraph/**', '!../parallel/**', '!../audio/**', '!../transcript/**', '!../rerun/**'], { query: '?raw', import: 'default', eager: true });
 
 describe.each(Object.entries(viewers))('the %s viewer', (folder, { sources, css, packages, prefixes, adapter, lazy, shared = [] }) => {
   it("imports nothing from the app", () => {

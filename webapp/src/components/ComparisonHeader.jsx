@@ -1,10 +1,12 @@
 // The commit page's header: what we compare, one row per side, like a chart's legend.
 //
-//   ⇅  ● new      7e3b91c  Denoise: lower the threshold in dark areas · Dana, 2 hours ago    CI 47 · 1 failed   ⌕ Filter   …
-//   vs ● develop  a3f9c21  Latest on develop · Merge "AWB: faster" · Noa, 5 hours ago        CI 48               ⌕ Filter   …  +
+//   ⇅  ● new      7e3b91c  [Denoise: lower the threshold ▾] · [Dana, 2 hours ago ▾]    CI 47 · 1 failed  ⌕ Filter  ☆ Change ▾ …  | 🔗 ⟳
+//   vs ● develop  a3f9c21  [Latest on develop · Merge "AWB: faster" ▾] · [Noa, 5 hours ago ▾]  CI 48       ⌕ Filter  ☆ Change ▾ …       +
 //
 // - Every row has the same columns: the side's name, its commit, why it's there (src/comparison/provenance.js), its
 //   batch, its filter, its actions. References are called by why they're there ("develop", "v2.3 release", "a3f9c21").
+// - The page's link and refresh (all the results compared) are once, at the end of the first row.
+// - In narrow headers the filter gives its room to the messages first: narrower, then an icon that opens on focus.
 // - With several references, each row's checkbox says if it's shown: in the image viewers, the metrics and the
 //   settings alike. One row is the anchor ⚓, highlighted: what the other results are compared to, images and
 //   metrics. By default the reference compared (r / shift r: the next / previous), or the new results (each row's
@@ -30,6 +32,7 @@ import { CommitNavbar } from "./CommitNavbar";
 import { CommitId } from "./CommitId";
 import { SideLabel } from "./SideLabel";
 import { CommitAvatar } from "./avatars";
+import { CopyLinkButton } from "./CopyLinkButton";
 import { AddReferencePanel, removeReference, useAddMenu, usePrefetchNeighbors } from "./AddReference";
 import { BatchesPick, CommitPick, PickerRow, usePickerFromMenu } from "./HeaderPickers";
 import { is_typing } from "./HelpSheet";
@@ -39,7 +42,7 @@ import {
   shows_reference_bar, useLedgerStore,
 } from "./layout";
 import { sider_width } from "../AppSider";
-import { useComparison, updateSelected, useUrlText } from "../hooks";
+import { useComparison, updateSelected, useRefreshCommit, useUrlText } from "../hooks";
 import { usePrefsStore } from "../stores/prefs";
 import {
   add_reference, duplicate_reference, is_default_name, move_reference, rename_reference, resolved_selection, set_base, set_together_mode,
@@ -53,6 +56,8 @@ import { anchor_of, match_counts, match_summary } from "../comparison/sides";
 import { reference_branch_of } from "../defaults";
 import { toaster } from "../toaster";
 import { useCommitTitleParts, commit_title, runs_status, runs_summary } from "../pageTitle";
+import { toRelative } from '../utils/dates';
+import { is_placeholder_commit, placeholder_hint } from "../utils";
 
 
 const Ledger = styled(Navbar)`
@@ -63,10 +68,10 @@ const Ledger = styled(Navbar)`
   position: fixed !important;
   top: 0 !important;
   height: auto !important;
-  padding: ${ledger_padding}px 12px ${ledger_padding}px calc(${sider_width} + 8px) !important;
+  padding: ${ledger_padding}px 12px ${ledger_padding}px calc(${sider_width} + var(--qa-menu-room) + 8px) !important;
   display: grid;
   /* slot, name, commit, context, batch, filter, actions */
-  grid-template-columns: minmax(30px, max-content) minmax(60px, max-content) max-content minmax(0, 1fr) minmax(110px, max-content) minmax(140px, 220px) max-content;
+  grid-template-columns: minmax(30px, max-content) minmax(60px, max-content) max-content minmax(0, 1fr) minmax(110px, max-content) max-content max-content;
   column-gap: 10px;
   align-items: center;
   container: commit-header / inline-size;
@@ -204,7 +209,7 @@ const Ledger = styled(Navbar)`
   .qa-row-context .qa-optional {
     flex: none;
   }
-  /* the parts of a row that open a picker (HeaderPickers.jsx): text until hovered, like the commit's id */
+  /* the parts of a row that open a picker (HeaderPickers.jsx): a faint outline and a caret say they're buttons */
   .qa-pick {
     all: unset;
     box-sizing: border-box;
@@ -213,11 +218,12 @@ const Ledger = styled(Navbar)`
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
-    padding: 2px 4px;
-    margin: 0 -4px;
-    border-radius: 3px;
+    padding: 1px 4px 1px 6px;
+    border-radius: 4px;
     cursor: pointer;
     color: inherit;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--qa-text) 13%, transparent);
+    transition: background .1s, box-shadow .1s;
   }
   .qa-pick-commit {
     flex: 0 1 auto;
@@ -226,18 +232,16 @@ const Ledger = styled(Navbar)`
     flex: none;
   }
   .qa-pick:hover, .qa-pick.is-open {
-    background: color-mix(in srgb, var(--qa-text) 8%, transparent);
+    background: color-mix(in srgb, var(--qa-text) 7%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--qa-text) 30%, transparent);
   }
-  /* says the part opens a list: faint, clearer on the row hovered, and on the part */
+  /* says the part opens a list, clearer on the part hovered */
   .qa-pick-caret {
     flex: none;
     margin-left: 2px;
     color: var(--qa-text-muted);
-    opacity: .45;
-    transition: opacity .1s;
-  }
-  .qa-row:hover .qa-pick-caret {
     opacity: .75;
+    transition: opacity .1s;
   }
   .qa-pick:hover .qa-pick-caret, .qa-pick.is-open .qa-pick-caret, .qa-pick:focus-visible .qa-pick-caret {
     opacity: 1;
@@ -264,8 +268,17 @@ const Ledger = styled(Navbar)`
   .qa-row-batch .bp6-button {
     margin-left: -8px;
   }
+  /* the filter gives its room to the commits' messages first: narrower, then an icon that opens when focused */
   .qa-row-filter {
     min-width: 0;
+  }
+  .qa-row-filter .bp6-input-group {
+    width: 220px;
+    transition: width .15s;
+  }
+  /* a click on the icon focuses the field: narrow, the icon is all there is */
+  .qa-row-filter .bp6-input-group > .bp6-icon {
+    pointer-events: none;
   }
   .qa-filter-count {
     display: inline-block;
@@ -284,6 +297,34 @@ const Ledger = styled(Navbar)`
     align-items: center;
     justify-content: flex-end;
   }
+  /* the page's link and refresh, at the end of the first row; the other rows keep their place */
+  .qa-page-actions, .qa-page-slot {
+    display: inline-flex;
+    justify-content: flex-end;
+    flex: none;
+    box-sizing: border-box;
+    width: 53px;
+    margin-left: 4px;
+  }
+  .qa-page-actions {
+    padding-left: 4px;
+    border-left: 1px solid var(--qa-border);
+  }
+  /* results from another project: its name is cut from the left, its end is what usually differs */
+  .qa-project {
+    flex: 0 1 auto;
+    min-width: 72px;
+    max-width: 240px;
+    margin-right: 6px;
+  }
+  .qa-project-name {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    direction: rtl;
+    text-align: left;
+  }
   /* the actions are in the same places on every row: those a row doesn't have leave their place */
   .qa-action-slot {
     display: inline-block;
@@ -295,6 +336,10 @@ const Ledger = styled(Navbar)`
     justify-content: flex-end;
     width: 32px;
     flex: none;
+  }
+  /* a row's Change menu: its caret like the pickers' (.qa-pick-caret) */
+  .qa-change .bp6-icon {
+    color: var(--qa-text-muted);
   }
   .qa-row-hover {
     opacity: 0;
@@ -413,12 +458,51 @@ const Ledger = styled(Navbar)`
   .qa-footer b {
     color: var(--qa-text);
   }
-  @container commit-header (max-width: 1000px) {
+  @container commit-header (max-width: 1400px) {
     .qa-row-filter .bp6-input-group {
-      max-width: 160px;
+      width: 160px;
     }
-    .qa-hide-narrow, .qa-row-sha {
+  }
+  @container commit-header (max-width: 1150px) {
+    .qa-row-filter .bp6-input-group {
+      width: 30px;
+    }
+    .qa-row-filter.is-filtering .bp6-input-group {
+      width: 150px;
+    }
+    .qa-row-filter .bp6-input-group:not(:focus-within) .qa-filter-help {
       display: none;
+    }
+    .qa-row-filter .bp6-input-group:focus-within {
+      width: 200px;
+    }
+    .qa-row-filter:not(.is-filtering) .bp6-input-group:not(:focus-within) {
+      input {
+        cursor: pointer;
+        padding-right: 0 !important;
+      }
+      input::placeholder {
+        color: transparent;
+      }
+      .bp6-input-action {
+        display: none;
+      }
+    }
+  }
+  @container commit-header (max-width: 1000px) {
+    /* the id's cell stays, empty: the next cells keep their columns */
+    .qa-hide-narrow, .qa-row-sha > * {
+      display: none;
+    }
+  }
+  /* the Change menu: only its caret, as narrow as the icons next to it, before the commits' messages get too short */
+  @container commit-header (max-width: 1150px) {
+    .qa-change .bp6-button-text {
+      display: none;
+    }
+    .qa-change {
+      padding: 0;
+      min-width: 24px;
     }
   }
   @container commit-header (max-width: 1250px) {
@@ -426,9 +510,61 @@ const Ledger = styled(Navbar)`
       display: none;
     }
   }
+  /* phones: the rows keep their name, batch, filter and menus. The commit's message and the milestone, link,
+     reload and "+" buttons go away (the menus have the rest), names are cut, and the batch fades out at its end
+     rather than going under the buttons. The columns' cells stay, empty: the next cells keep their columns */
+  @media (max-width: 640px) {
+    && {
+      grid-template-columns: minmax(24px, max-content) minmax(0, 84px) 0 0 minmax(0, 1fr) max-content max-content;
+      column-gap: 4px;
+    }
+    .qa-row-context {
+      overflow: hidden;
+      visibility: hidden;
+    }
+    .qa-row-label {
+      overflow: hidden;
+    }
+    .qa-row-label > *, .qa-row-label .commit-header-side {
+      min-width: 0;
+      max-width: 100%;
+    }
+    .qa-row-label .qa-side-edit {
+      display: none;
+    }
+    .qa-row-batch {
+      overflow: hidden;
+      mask-image: linear-gradient(to left, transparent, #000 12px);
+    }
+    .qa-row-batch .bp6-button {
+      margin-left: 0;
+    }
+    .qa-row-milestone, .qa-page-actions, .qa-page-slot, .qa-add-slot {
+      display: none;
+    }
+    /* the filter: an icon, or its text when there is one. Focused, it takes the whole row (the row's name, batch and
+       menus are behind it, the next cells keep their columns), and the help, a tooltip taller than the screen, goes:
+       its text is in the filter's title */
+    .qa-row-filter {
+      min-width: 30px;
+    }
+    .qa-row-filter .bp6-input-group:focus-within {
+      position: absolute;
+      z-index: 2;
+      top: 50%;
+      left: 6px;
+      right: 6px;
+      width: auto;
+      transform: translateY(-50%);
+      transition: none;
+    }
+    .qa-row-filter .qa-filter-help {
+      display: none;
+    }
+  }
 `;
 
-const ago = date => date ? DateTime.fromISO(date, { zone: 'utc' }).toRelative() : null;
+const ago = date => date ? toRelative(DateTime.fromISO(date, { zone: 'utc' })) : null;
 const Sep = () => <span className="qa-sep">·</span>;
 const BranchName = ({ branch }) => <><Icon icon="git-branch" size={12} style={{ verticalAlign: '-1px', marginRight: 3 }}/>{branch}</>;
 // "Noa, 5 hours ago"
@@ -442,9 +578,13 @@ const Message = ({ commit }) => commit?.message
   ? <span className="qa-text qa-main" title={commit.message}>{commit.message.split('\n')[0]}</span>
   : null;
 
-// What we say about the new commit: its message, its branch unless it's the reference branch, who and when
+// What we say about the new commit: its message, its branch unless it's the reference branch, who and when.
+// The placeholder commit of runs outside git has none of those: whose runs they are (normalize_commit)
 const NewContext = ({ commit, project, reference_branch }) => {
   if (!commit?.message) return null;
+  if (is_placeholder_commit(commit.id)) return <CommitPick>
+    <span className="qa-text qa-main" title={placeholder_hint}>{commit.message}</span>
+  </CommitPick>;
   return <>
     <CommitAvatar size='18px' commit={commit} project={project} style={{ marginRight: '6px', flex: 'none' }} />
     <CommitPick>
@@ -615,11 +755,10 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
       <SelectBatchesNav commit={reference.commit} batch={{ label: batch_label || 'default' }} onChange={actions.setBatch} compact/>
       {match}
     </span>
-    <span className="qa-row-filter">
+    <span className={`qa-row-filter ${reference.filter ? 'is-filtering' : ''}`}>
       <ReferenceFilter reference={reference} onChange={actions.setFilter}/>
     </span>
     <span className="qa-row-actions">
-      <span className="qa-action-slot"/>
       <PopoverNext placement="bottom-end" isOpen={menu_open} onInteraction={open => {
         if (open) setRenameAfterClose(false);
         setMenuOpen(open);
@@ -635,8 +774,8 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
         const focused = document.activeElement;
         if (!focused || focused === document.body || node?.contains(focused)) menu_button.current?.focus();
       }} content={<Menu>
-        <MenuItem icon="git-commit" text={reference.commit?.branch ? `Other commits on ${reference.commit.branch.replace(/^origin\//, '')}…` : 'Other commits…'} label="or click its message" onClick={() => menu_picker.open('commits')}/>
-        <MenuItem icon="history" text="Recent batches…" label="or click its author" onClick={() => menu_picker.open('batches')}/>
+        <MenuItem icon="git-commit" text={reference.commit?.branch ? `Other commits on ${reference.commit.branch.replace(/^origin\//, '')}…` : 'Other commits…'} onClick={() => menu_picker.open('commits')}/>
+        <MenuItem icon="history" text="Recent batches…" onClick={() => menu_picker.open('batches')}/>
         <MenuDivider/>
         <MenuItem icon="anchor" text="Make it the anchor" onClick={actions.setBase}/>
         <MenuItem icon="comparison" text={`Compare ${new_label} with it`} label="r" onClick={actions.select}/>
@@ -654,6 +793,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
       </Menu>}>
         <Button ref={menu_button} size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} aria-label={`Actions on ${reference.display_label}`}/>
       </PopoverNext>
+      <span className="qa-page-slot"/>
       <span className="qa-add-slot">{add_button}</span>
     </span>
   </div>;
@@ -720,6 +860,16 @@ export const ComparisonHeader = () => {
   // the link to the page, as it pastes in chats: its name, the commit, the runs
   const title_parts = useCommitTitleParts();
   const link = { text: commit_title(title_parts), details: [title_parts.message, runs_summary(runs_status(title_parts.batch))].filter(Boolean).join(' · ') };
+  // One refresh for the page: the commits of all the results compared
+  const refreshCommit = useRefreshCommit();
+  const refreshAll = () => {
+    const commits = [
+      [selected.new_project ?? project, new_commit?.id],
+      ...references.map(reference => [reference.project ?? project, (reference.is_shown ? ref_commit : reference.commit)?.id ?? reference.commit_id]),
+    ].filter(([, id]) => !!id);
+    for (const key of new Set(commits.map(commit => JSON.stringify(commit))))
+      refreshCommit(...JSON.parse(key));
+  };
   // e.g. the latest commit of the reference branch, compared to itself
   const same_as_new = !!new_commit?.id && new_commit.id === ref_commit?.id
     && (selected.new_project ?? project) === (selected.ref_project ?? project)
@@ -903,6 +1053,13 @@ export const ComparisonHeader = () => {
   const swap_button = <Tooltip content={`Swap ${compared[0].label} and ${compared[1].label}`} hoverOpenDelay={300}>
     <Button className="qa-swap" size="small" variant="outlined" icon="swap-vertical" aria-label={`Swap ${compared[0].label} and ${compared[1].label}`} onClick={() => updateSelected(switch_new_and_reference(selected))}/>
   </Tooltip>;
+  // the page's link and refresh: once, at the end of the new results' row. The other rows keep their place.
+  const page_actions = <span className="qa-page-actions">
+    <CopyLinkButton size="small" {...link}/>
+    <Tooltip content={several ? 'Reload the results compared: new and the references' : 'Reload the results compared: new and the reference'} hoverOpenDelay={300}>
+      <Button size="small" variant="minimal" icon="refresh" className={Classes.TEXT_MUTED} aria-label="Reload the results compared" disabled={!new_commit?.is_loaded} onClick={refreshAll}/>
+    </Tooltip>
+  </span>;
   const scrolling = scrolls(references);
   const new_label = new_side.label;
   const reference_rows = references.map((reference, index) => {
@@ -943,7 +1100,6 @@ export const ComparisonHeader = () => {
     return <div key={index} className={`qa-row is-compared ${row_kind} ${className}`} style={{ '--side-color': ref_side.color.css }} data-index={index} tabIndex={-1} {...props}>
       <PickerRow value={picker_row(index)}><CommitNavbar
         update={update}
-        loading={!ref_commit?.is_loaded}
         commit={ref_commit}
         batch={ref_batch}
         filter={selected.filter_batch_ref}
@@ -962,7 +1118,7 @@ export const ComparisonHeader = () => {
         badge={anchor === index && <AnchorBadge/>}
         match={<MatchTag counts={counts.get(index)} name={ref_side.label} new_label={new_label}/>}
         context={reference.origin?.kind === 'error' ? undefined : why_text(reference, ref_commit, new_label, fields)}
-        extra={<span className="qa-add-slot">{add_here}</span>}
+        extra={<><span className="qa-page-slot"/><span className="qa-add-slot">{add_here}</span></>}
       /></PickerRow>
     </div>;
   });
@@ -971,7 +1127,6 @@ export const ComparisonHeader = () => {
     <div className={`qa-row ${anchor === 'new' ? 'is-base' : ''} ${row_class('new')}`} style={{ '--side-color': new_side.color.css }} {...row_props('new')}>
       <PickerRow value={picker_row('new')}><CommitNavbar
         update={update}
-        loading={!new_commit?.is_loaded}
         commit={new_commit}
         batch={new_batch}
         filter={selected.filter_batch_new}
@@ -980,13 +1135,12 @@ export const ComparisonHeader = () => {
         selected={selected}
         type="new"
         side={new_side}
-        link={link}
         handle={handle('new')}
         // the new results are always shown: no checkbox, the slot keeps the rows aligned
         slot={show_refs && (several ? anchor !== null && <><span className="qa-shown-spacer"/>{anchor_button('new', new_label)}</> : swap_button)}
         badge={anchor === 'new' && <AnchorBadge/>}
         context={<NewContext commit={new_commit} project={selected.new_project ?? project} reference_branch={reference_branch}/>}
-        extra={show_refs ? <span className="qa-add-slot">{several ? swap_button : null}</span> : null}
+        extra={<>{page_actions}{show_refs && <span className="qa-add-slot">{several ? swap_button : null}</span>}</>}
       /></PickerRow>
     </div>
     {show_refs && (scrolling

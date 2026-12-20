@@ -421,7 +421,7 @@ def outputs_api(monkeypatch, upload_root):
     module.required_tokens.append(require_token)
     return ({"user_id": 1, "user_name": "ci"} if require_token else module.token_user), None
   monkeypatch.setattr(module, "ingest_access", ingest_access)
-  monkeypatch.setattr(module, "is_authorized_user", lambda user, project_id: True)
+  monkeypatch.setattr(module, "hidden_refusal", lambda project_id, not_found: None)
   monkeypatch.setattr(module, "invalid_project", lambda project_id: None)
   ci_commit = module.CiCommit.get_or_create.return_value
   ci_commit.project.latest_output_datetime = None
@@ -570,6 +570,9 @@ def test_authorize_upload_with_a_batch_token(outputs_api, dummy_app):
   own, other = a_batch_token(), a_batch_token("nightly")
   assert ask(own, "/api/v1/output/7/files/log.txt?offset=4") == 204
   assert ask(other, "/api/v1/output/7/files/log.txt") == 403
+  # runs named by their public id (with api.hide_integer_ids, `qa` knows no other)
+  assert ask(own, "/api/v1/output/flvzxwr6rjpi3hw4/files/log.txt") == 204
+  assert ask(other, "/api/v1/output/flvzxwr6rjpi3hw4/files/log.txt") == 403
   # artifacts: only `qa save-artifacts` sends them
   assert ask(own, f"/api/v1/commit/{COMMIT}/artifacts/files/qaboard.yaml?project=group/repo") == 403
   # its own log only (tokens.batch_token_for)
@@ -669,10 +672,11 @@ def test_put_needs_access_to_the_project(outputs_api, dummy_app, monkeypatch):
   monkeypatch.setattr(outputs_api, "ingest_access", lambda project_id, require_token=False: (None, ("refused", 403)))
   with dummy_app.test_request_context("/api/v1/output/7/files/a.txt", method="PUT", data=b"x"):
     assert outputs_api.upload_output_file(7, "a.txt") == ("refused", 403)
-  monkeypatch.setattr(outputs_api, "is_authorized_user", lambda user, project_id: False)
-  monkeypatch.setattr(outputs_api, "forbidden_project", lambda project_id: ("hidden", 403))
+  # who can't see the project gets what runs that don't exist get
+  monkeypatch.setattr(outputs_api, "hidden_refusal", lambda project_id, not_found: not_found)
   with dummy_app.test_request_context("/api/v1/output/7/files/a.txt", method="PUT", data=b"x"):
-    assert outputs_api.upload_output_file(7, "a.txt") == ("hidden", 403)
+    response, status = outputs_api.upload_output_file(7, "a.txt")
+    assert status == 404 and response.get_json()["reason"] == "not_found"
   assert not (directory / "a.txt").exists()
 
 
@@ -877,6 +881,20 @@ def test_only_signed_in_users_refresh_manifests(manifest_api, dummy_app):
   manifest_api.test_output.update_manifest.assert_not_called()
   assert get_manifest(manifest_api, dummy_app, actor=user, method="POST") == ({"rewritten": {}}, 200)
   manifest_api.test_output.update_manifest.assert_called_once_with(compute_hashes=False)
+
+
+def test_viewers_and_read_only_tokens_dont_rewrite_manifests(manifest_api, dummy_app, monkeypatch):
+  """A manifest saved by its run (with hashes) stays: only who sends results to the project lists the files again"""
+  from flask import jsonify
+  asked = []
+  def require_project_access(user_info, project_id, permission='runs.act'):
+    asked.append((project_id, permission))
+    return jsonify({"error": "Forbidden", "reason": "forbidden_project"}), 403
+  monkeypatch.setattr(manifest_api, "require_project_access", require_project_access)
+  viewer = SimpleNamespace(user="carol", token=None)
+  assert get_manifest(manifest_api, dummy_app, actor=viewer, method="POST")[1] == 403
+  assert asked == [("group/repo", "runs.ingest")]
+  manifest_api.test_output.update_manifest.assert_not_called()
 
 
 def test_batch_tokens_refresh_their_batchs_manifests_only(manifest_api, dummy_app):

@@ -12,6 +12,7 @@ from sqlalchemy import Boolean, Column, Integer, String, DateTime, UniqueConstra
 from sqlalchemy.dialects.postgresql import JSONB
 
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 class Bucket(Base):
@@ -19,6 +20,8 @@ class Bucket(Base):
   __table_args__ = (UniqueConstraint('scope', 'url', name='uq_buckets_scope_url'),)
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   # whose runs it is for: a project's id (its sub-projects too), a group's ("team-a/"), or "*". Owners manage their
   # project's, admins the others
   scope = Column(String(), nullable=False, index=True)
@@ -29,8 +32,9 @@ class Bucket(Base):
   options = Column(JSONB(), nullable=False, default=dict, server_default='{}')
   # the secret access key, encrypted (backend/encryption.py). Never sent back by the API
   secret_encrypted = Column(String(), nullable=True)
-  # what it takes: ["runs"] (runs' files), ["artifacts"] (commits' artifacts, `qa save-artifacts`) or both. Rows
-  # from before purposes are for runs: connecting a bucket for runs never moves a project's artifacts
+  # what it takes: "runs" (runs' files), "artifacts" (commits' artifacts, `qa save-artifacts`), "exports" (exports
+  # people ask for, export_destinations/bucket.py), one or several. Rows from before purposes are for runs: connecting a bucket
+  # for runs never moves a project's artifacts
   purposes = Column(JSONB(), nullable=False, default=lambda: ['runs'], server_default=text("'[\"runs\"]'::jsonb"))
   # whether the scope's new files of its purposes go there: one per scope and purpose. The others stay, to read the
   # runs and artifacts already there

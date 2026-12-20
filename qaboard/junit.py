@@ -12,6 +12,7 @@ JUnit XML test reports as QA-Board metrics: the format most test runners write.
       return junit_metrics(context.output_dir / "junit.xml")
 
 `qa upload junit.xml` does the same without a run(): it saves the report as a run and reads its metrics.
+Other formats (go test -json, TRX, CTRF, TAP) are read into the same tests by qaboard/test_reports.py.
 The web app shows the same file against the reference run's (the test viewer, webapp/src/viewers/junit/), and reads
 statuses the same way (parse.js): failed and error, skipped (also GoogleTest's disabled tests), and flaky for tests
 that failed then passed when run again (<flakyFailure>, as Maven Surefire and Gradle write them).
@@ -146,8 +147,9 @@ def _cases(element: ET.Element, suite: str) -> Iterable:
 
 def junit_metrics(path_or_cases: str | Path | Iterable[str | Path | dict[str, Any]], prefix: str = '', group: str | None = None) -> dict[str, Metric]:
   """
-  Metrics to return from run(), from a JUnit XML report, several reports of the run (a list of paths, merged by
-  `merge_reports`: junit_metrics([out / "junit.xml", out / "rerun.junit.xml"])), or the cases of `read_junit`: how many tests it has
+  Metrics to return from run(), from a test report (JUnit XML, or another format of qaboard/test_reports.py: go test
+  -json, TRX, CTRF, TAP, an Allure results folder), several reports of the run (a list of paths, merged by `merge_reports`:
+  junit_metrics([out / "junit.xml", out / "rerun.junit.xml"])), or the cases of `read_junit`: how many tests it has
   (`tests`), how many `passed`, `failed`, had `errors`, were `skipped` or `flaky`, and their total time (`test_time`).
   - prefix: for the keys, e.g. "unit_" when a run returns several reports.
   - group: where the web app shows them. By default "Tests", or "Tests/unit" with the prefix "unit_": each report
@@ -156,12 +158,13 @@ def junit_metrics(path_or_cases: str | Path | Iterable[str | Path | dict[str, An
   the web app charts them over commits without configuration.
   A failing test doesn't fail the run: the run measured it. Fewer `tests` than the reference says tests were removed.
   """
+  from .test_reports import read_test_report  # it imports this module
   if isinstance(path_or_cases, (str, Path)):
-    cases = read_junit(path_or_cases)
+    cases = read_test_report(path_or_cases)
   else:
     items = list(path_or_cases)
     paths = [item for item in items if isinstance(item, (str, Path))]
-    cases = merge_reports(read_junit(path) for path in paths) if paths else [item for item in items if isinstance(item, dict)]
+    cases = merge_reports(read_test_report(path) for path in paths) if paths else [item for item in items if isinstance(item, dict)]
   counts = Counter(case['status'] for case in cases)
   if not group:
     name = prefix.strip('_ /')

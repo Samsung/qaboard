@@ -26,13 +26,12 @@ import { PageErrorFallback, error_tab_title } from "./components/ErrorFallback";
 import { PageShell } from "./components/PageShell";
 import EmptyLoading from "./components/EmptyLoading";
 import Footer from "./components/Footer";
+import ServerStatusBanner from "./components/ServerStatusBanner";
 import { ThemeSync } from "./theme";
 import { PrefsSync } from "./stores/prefsSync";
 
 import "normalize.css";
 import "@blueprintjs/core/lib/css/blueprint.css";
-// include blueprint-icons.css for icon font support
-import "@blueprintjs/icons/lib/css/blueprint-icons.css";
 import "@blueprintjs/select/lib/css/blueprint-select.css";
 
 import "./App.css";
@@ -40,6 +39,7 @@ import "./App.css";
 import { routes, matchAppRoute, preloadMainPages } from './routes'
 import { ReleaseNotesProvider } from "./releaseNotes/ReleaseNotes"
 import { HelpSheetProvider } from "./components/HelpSheet"
+import { FeedbackProvider } from "./feedback/Feedback"
 import { CommandPaletteProvider } from "./palette/CommandPalette"
 import PrivateContent from "./components/authentication/PrivateContent"
 import AppSider, { sider_width } from './AppSider'
@@ -49,6 +49,7 @@ import { ManageMilestonesHost } from "./milestones/ManageMilestones"
 import { useImportLegacyMilestones } from "./milestones/hooks"
 import { ProjectAccessGate } from "./access/NoProjectAccess"
 import { ProjectNotFoundGate } from "./notFound/ProjectNotFoundGate"
+import { ExportWatcher } from "./export/watched"
 
 // In development, inspect queries and their cache: https://tanstack.com/query/latest/docs/framework/react/devtools
 // Its button sits bottom-right: bottom-left, it covered the sidebar's Collapse and user menu
@@ -118,20 +119,29 @@ const App = ({ persist = true }) => {
     <PageErrorBoundary name="app" fallback={appFallback}>
       <StyleSheetManager shouldForwardProp={shouldForwardProp}>
         <ReleaseNotesProvider>
+          {/* the Feedback button, on every page; the cheat sheet and the command palette open it too */}
+          <FeedbackProvider>
           <HelpSheetProvider>
             <HistoryRouter history={history}>
               {/* Ctrl+K on every page: projects, app pages, Home and Explore */}
               <CommandPaletteProvider>
                 {/* usage analytics: which pages people look at */}
                 <PageViews/>
+                {/* the exports people asked for in this tab: a toast when each one ends */}
+                <ExportWatcher/>
                 <PageErrorBoundary name="routes" fallback={pageFallback}>
                   <Routes/>
                 </PageErrorBoundary>
               </CommandPaletteProvider>
             </HistoryRouter>
           </HelpSheetProvider>
+          </FeedbackProvider>
         </ReleaseNotesProvider>
       </StyleSheetManager>
+    </PageErrorBoundary>
+    {/* QA-Board down, in maintenance or read-only, and what admins announce: on every page, whatever happens in it */}
+    <PageErrorBoundary name="server-status" fallback={() => null}>
+      <ServerStatusBanner/>
     </PageErrorBoundary>
     <Suspense><ReactQueryDevtools buttonPosition="bottom-right"/></Suspense>
   </Provider>
@@ -140,7 +150,7 @@ const App = ({ persist = true }) => {
 
 // A new server, without accounts: its first admin comes first (login/SetupPage.jsx). Not from the sign-in page, that
 // says so itself, nor from `qa auth login`'s page.
-const setup_exempt = ['/setup', '/login', '/device'];
+const setup_exempt = ['/setup', '/login', '/device', '/verify-email', '/signup/choose-name'];
 
 const SetupRedirect = () => {
   useEffect(() => { history.replace('/setup'); }, []);

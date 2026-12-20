@@ -1,13 +1,14 @@
 // Setting a limit, and asking for more
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, InputGroup, Intent, Radio, RadioGroup, TextArea } from "@blueprintjs/core";
+import { Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, InputGroup, Intent, Radio, RadioGroup, TextArea } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { formatBytes } from "../storage/format";
 import { askForMore, setQuota } from "./api";
 import { SizeInput, toBytes, toSize, units } from "./Meter";
+import { Callout } from "../components/headings";
 
 
 export const showSuccess = message => toaster.show({ message, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });

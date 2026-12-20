@@ -11,6 +11,10 @@ import styled from "styled-components";
 
 const Frame = styled.div`
   position: relative;
+  /* phones: as wide as where it is, whatever the table's width, which scrolls here instead of widening the page */
+  @media (max-width: 640px) {
+    contain: inline-size;
+  }
   /* "there are more columns": a fade on the right edge */
   &::after {
     content: "";

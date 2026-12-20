@@ -14,6 +14,20 @@ in *qaboard.yaml*.
   caption="The Integrations menu with links and a webhook: after a click, the webhook's tag shows its job's status."
 />
 
+## What the menu can do {/* #kinds */}
+
+| Item | Does | Who can click | Credentials |
+|---|---|---|---|
+| [Link](#adding-badges-and-external-links) or [badge](#badges) | Opens a page, shows an image | Whoever sees the project | None |
+| [GitHub Actions workflow](#start-github-actions-workflows) | Starts a `workflow_dispatch` workflow, shows its latest run | Signed-in people who see the project | The server's token for the git host (admins) |
+| [GitLab CI manual job](#play-gitlabci-manual-jobs) | Plays a manual job of the commit's pipeline | Developers of the project | The server's token for the git host (admins) |
+| [Jenkins build](#trigger-jenkins-builds) | Starts a build, shows its status | Developers of the project | A Jenkins user and API token (admins); the job's trigger token, as a [secret](#secrets) |
+| [Webhook](#using-webhooks) | Sends a request from QA-Board's server | Developers of the project (anyone for a `GET`) | The project's [secrets](#secrets) |
+
+Credentials never go in *qaboard.yaml*: whoever reads your repository reads them. The project's owners add theirs in
+**Admin → Secrets**, and *qaboard.yaml* names them: `${secrets.BENCH_TOKEN}`. The server's admins add the server's in
+**Admin → Settings** (*Git hosts*, *Jenkins*). Both are encrypted.
+
 ## Add links {/* #adding-badges-and-external-links */}
 The camera ISP's menu has two links to its team's docs, a divider, and a webhook:
 
@@ -31,7 +45,7 @@ with a `method` if needed.
 <summary>Which hosts the server calls</summary>
 
 The server only checks links, and sends [webhooks](#using-webhooks), to the hosts of the integrations of the project's,
-the commit's or the batch's *qaboard.yaml*, the git hosts, the Jenkins hosts of `JENKINS_AUTH`, and
+the commit's or the batch's *qaboard.yaml*, the git hosts, the Jenkins servers admins added, and
 [`QABOARD_PROXY_HOSTS`](/docs/deploy#optional-environment-variables), also when they redirect. A template in a host,
 like `https://ci-${project_name}.example.com`, allows the hosts that end with its last part (`.example.com`). A host
 that is only a template, like `${server}/x`, isn't known: put such hosts in `QABOARD_PROXY_HOSTS`. When a link
@@ -73,9 +87,13 @@ The commit list and Trends pages show those of the reference branch's latest *qa
 | `filter`, `ref_filter`, `ref_project` | On commit pages, the filters of the new and reference runs, and the reference's project. |
 | `user` | The logged-in user: `user.user_name`, `user.full_name`, `user.email`, `user.is_logged`. Without a login, `user.user_name` is `null`. |
 
-Templates are JavaScript template literals: `${encodeURIComponent(branch)}` or `${commit.id.slice(0, 8)}` work too.
-The code is `make_eval_templates_recursively` in
-[`webapp/src/utils.js`](https://github.com/Samsung/qaboard/blob/master/webapp/src/utils.js).
+Templates read these values, and only them: `${encodeURIComponent(branch)}`, `${commit.id.slice(0, 8)}`,
+`${branch.toLowerCase()}`, `${user.user_name || 'anonymous'}` or `${batch === 'default' ? 'ci' : batch}` work too.
+They can use `encodeURIComponent()` and its siblings, `String()`, `Number()`, and the methods of text and lists that
+don't change them (`slice`, `split`, `join`, `replace`, `padStart`...). Anything else, like the browser's globals or
+your own functions, hides the item, like a missing value: a *qaboard.yaml* can't run code in the browsers of people
+who open your commits. The code is
+[`webapp/src/templates.js`](https://github.com/Samsung/qaboard/blob/master/webapp/src/templates.js).
 
 </details>
 
@@ -151,7 +169,9 @@ integrations:
 
 Clicking plays the job of that name in the commit's latest pipeline (users need to be logged in, and to be
 developers of the project). The server uses its own token, so it only shows and plays the jobs of the project's
-repository, for users who can access the project. The QA-Board server needs a GitLab token with the `api` scope to
+repository, for users who can access the project, and only plays the jobs a *qaboard.yaml* lists: the project's (from
+its reference branch), or the one of the commit the job is played for, so an integration added on a branch works on
+its commits. The QA-Board server needs a GitLab token with the `api` scope to
 play jobs (`read_api` is enough to show their status). See [Git hosts](/docs/backend-admin/git-hosts#tokens).
 
 ### Jenkins builds {/* #trigger-jenkins-builds */}
@@ -163,8 +183,8 @@ integrations:
       # optional: the job's parameters (`parameters` works too)
       params:
         commit: "${commit.id}"
-      # optional: the token of "Trigger builds remotely" in the job's configuration
-      # token: ...
+      # optional: the token of "Trigger builds remotely", a secret of the project
+      token: ${secrets.JENKINS_JOB_TOKEN}
 ```
 
 Clicking starts the build: users need to be developers of the project. In the job's configuration, enable
@@ -193,11 +213,16 @@ ports of http and https, or with the scheme and port of a Jenkins job of the pro
 `http://jenkins:8080/job/x`).
 
 `token` is the **Authentication Token** of the job's **Trigger builds remotely**. Without `token`, the server sends
-the token in its `JENKINS_BUILD_TOKEN` environment variable, if it's set, and none otherwise; `token: ""` never sends
-one. *qaboard.yaml* is in your repository: when the token is a secret, keep it in `JENKINS_BUILD_TOKEN`.
+the server's build token, if admins set one (**Admin → Settings → Jenkins**, or `JENKINS_BUILD_TOKEN`), and none
+otherwise; `token: ""` never sends one. *qaboard.yaml* is in your repository: write the token as a
+[secret of the project](#secrets), `${secrets.NAME}`, whose hosts include the Jenkins host.
+
+While Jenkins keeps the build in its queue, the tag says why (for instance, waiting for an executor), then follows the
+build once it starts.
 
 ## Call a webhook {/* #using-webhooks */}
-A `webhook` sends a request when people click, from QA-Board's server (users need to be logged in). Its options are
+A `webhook` sends a request when people click, from QA-Board's server: users need to be developers of the project,
+unless it is a `GET` without a body, like following a link. Each person sends at most 30 a minute. Its options are
 those of Python's [`requests`](https://requests.readthedocs.io/en/latest/api/#requests.request): `url`, `method`,
 `json` (or `data` for a form), `params`, `headers`, and `auth` with a `username` and a `password`. The server only
 calls [the hosts of the integrations](#adding-badges-and-external-links), and doesn't send users' cookies or pass
@@ -222,9 +247,42 @@ After a click, a tag next to the item shows the answer's status. If the answer i
 - with `open: true` too, the link opens right away.
 
 :::caution
-*qaboard.yaml* is in your repository: don't put credentials in webhooks. To start Jenkins builds, use the
-[Jenkins integration](#trigger-jenkins-builds), whose credentials stay on the server.
+*qaboard.yaml* is in your repository: don't write credentials in webhooks, name the project's
+[secrets](#secrets): `Authorization: Bearer ${secrets.BENCH_TOKEN}`.
 :::
+
+## Secrets {/* #secrets */}
+A project's owners add the tokens its webhooks and Jenkins builds send in **Admin → Secrets**: a name
+(`BENCH_TOKEN`), the value, and the hosts it may be sent to. Integrations name them, anywhere in a webhook's
+`url`, `params`, `headers`, `json`, `data` or `auth`, and in a Jenkins `token`:
+
+```yaml title="qaboard.yaml"
+integrations:
+  - text: Send to the tuning bench
+    webhook:
+      url: https://tuning-bench.kitefin.example/api/jobs
+      method: POST
+      headers:
+        Authorization: Bearer ${secrets.BENCH_TOKEN}
+      json:
+        commit: ${commit.id}
+```
+
+Developers see the secrets' names and hosts, never their values: once saved, a value is only replaced. A folder's
+owners add secrets for all its projects (*Set for* `group`): a project's own secret of the same name wins.
+
+<details>
+<summary>How secrets are sent</summary>
+
+- The browser never sees the values: the server puts them in the request when it sends it.
+- Only the integrations of the project's configuration, the one of its reference branch, use secrets: an
+  integration added on a branch can't send them anywhere, until it's merged.
+- The values go only to the secret's hosts, and requests that send them don't follow redirects.
+- Whatever the answer repeats of a value is replaced by `[secret]`.
+- Developers of the project send them, with the web app or a token that can act; each use is in the project's
+  [audit log](/docs/backend-admin/audit-log), with who changed the secrets.
+
+</details>
 
 ## Default integrations {/* #default-integrations */}
 If your *qaboard.yaml* has no `integrations`, branch pages show defaults for your git host, when QA-Board knows which

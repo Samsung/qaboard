@@ -124,8 +124,14 @@ Without `QABOARD_WEBHOOK_SECRET`, anyone who can reach the server can send fake 
   who can save a run can write one. *Mitigation*: `QABOARD_SANDBOX_HTML`, on by default since November 2026 (don't
   set it to `false`). In the web app's viewers their scripts run sandboxed, in an origin of their own; opened on their own, they show without
   scripts (`Content-Security-Policy: sandbox`, `services/nginx/conf.d/qaboard-files.conf`). See
-  [HTML reports](https://samsung.github.io/qaboard/docs/viewers#html-reports). Serving the storage from a host name
-  of its own would let them run their scripts in a tab too.
+  [HTML reports](https://samsung.github.io/qaboard/docs/viewers#html-reports).
+- **Users' files are served from QA-Board's own host name**: anyone who can send results can upload a page, e.g. a
+  fake sign-in form, at an address on your domain, which people may trust and phishing lists may flag.
+  *Mitigations*: `QABOARD_FRAME_HTML` (on by default with `QABOARD_SANDBOX_HTML`): browsers that open users' HTML,
+  SVG and XML in a tab get QA-Board's file page, which frames the file under a header saying who uploaded it, with a
+  link to report it (`web.support_url`); older browsers that don't send `Sec-Fetch-Dest` still show the file on its own,
+  without scripts. Other files (PDFs, images) still show on their own. Serving the storage from a host of its own is
+  planned ([users' files](https://samsung.github.io/qaboard/docs/backend-admin/security#users-files)).
 - `POST /api/v1/webhook/proxy` calls the hosts listed in the integrations of the projects' `qaboard.yaml`: while anyone can send results (`ingest.auth` is `off`), anyone can add hosts there. Likewise, without a user, `POST /api/v1/jenkins/build/trigger` starts the Jenkins jobs those files list.
 - Files under `/s/` and images under `/iiif/` follow projects' visibility and the rules of `QABOARD_LOGIN_RESTRICTED_YAML` in the default nginx configuration and the Helm chart (see [user management](https://samsung.github.io/qaboard/docs/backend-admin/user-management#restricting-who-can-read-files)). Sites with their own nginx configuration must include `snippets/qaboard-files-auth.conf` and `snippets/qaboard-iiif-auth.conf`; image servers hosted elsewhere (`QABOARD_IMAGE_SERVERS`) aren't checked. Files outside every project's folders are public to whoever reaches the server, and the image server reads the images it can decode in the folders mounted in it.
   *Mitigations*: mount only the storage folders in the image server's container, and don't expose other image servers to untrusted networks.

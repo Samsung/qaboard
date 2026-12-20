@@ -6,6 +6,7 @@ import styled from "styled-components";
 
 import { useSiteConfig } from "../hooks";
 import { useReleaseNotes } from "../releaseNotes/ReleaseNotes";
+import { useFeedback } from "../feedback/Feedback";
 
 const HelpSheetContext = createContext({ open: () => {}, isOpen: false });
 export const useHelpSheet = () => useContext(HelpSheetContext);
@@ -40,7 +41,7 @@ const Columns = styled.div`
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
   gap: 8px 32px;
-  h4 {
+  h3 {
     margin: 14px 0 6px;
     font-size: 11px;
     font-weight: 600;
@@ -48,7 +49,7 @@ const Columns = styled.div`
     text-transform: uppercase;
     color: var(--qa-text-muted);
   }
-  h4:first-child {
+  h3:first-child {
     margin-top: 0;
   }
   table {
@@ -116,11 +117,11 @@ const shortcuts = [
   { title: "Logged media (click in the section first)", keys: [
     [<><Kbd>←</Kbd> <Kbd>→</Kbd></>, "Previous or next logged step, for all the runs of the page"],
     [<><Kbd>↑</Kbd> <Kbd>↓</Kbd></>, "Previous or next sample of the key"],
-    [<Kbd key="space">Space</Kbd>, "The reference on top, or the new run"],
-    [<><Kbd>e</Kbd> <Kbd>f</Kbd></>, "The sample across the steps, in the image viewer"],
+    [<Kbd key="space">Space</Kbd>, "Flip new and reference in place, one image per sample (Esc: both again)"],
+    [<><Kbd>e</Kbd> <Kbd>f</Kbd></>, "The sample across the steps, in the image viewer full screen"],
     [<Kbd key="?">?</Kbd>, "The section's shortcuts"],
   ]},
-  { title: "Available Tests", keys: [
+  { title: "Test lists", keys: [
     [<><Kbd>Ctrl</Kbd> <Kbd>S</Kbd></>, "Save the batches file (⌘ S on macOS)"],
   ]},
 ];
@@ -128,6 +129,7 @@ const shortcuts = [
 const HelpSheet = ({ isOpen, onClose }) => {
   const { docs_root, support_url } = useSiteConfig();
   const { open: openReleaseNotes } = useReleaseNotes();
+  const { open: openFeedback } = useFeedback();
   return <Dialog
     isOpen={isOpen}
     onClose={onClose}
@@ -139,7 +141,7 @@ const HelpSheet = ({ isOpen, onClose }) => {
       <Columns>
         <div>
           {shortcuts.map(({ title, keys }) => <div key={title}>
-            <h4>{title}</h4>
+            <h3>{title}</h3>
             <HTMLTable compact>
               <tbody>
                 {keys.map(([key, what], idx) => <tr key={idx}><td>{key}</td><td>{what}</td></tr>)}
@@ -149,22 +151,25 @@ const HelpSheet = ({ isOpen, onClose }) => {
           <p className={Classes.TEXT_MUTED} style={{ marginTop: 10 }}>Shortcuts are ignored while you type in a text box.</p>
         </div>
         <div>
-          <h4>Words</h4>
+          <h3>Words</h3>
           <dl>
-            <dt>Run</dt><dd>Your code from one commit, on one input, with one configuration and platform. It has output files, metrics and a log.</dd>
-            <dt>Batch</dt><dd>Runs of the same commit, with a label. <strong>CI</strong> is the batch your CI runs; tuning experiments get their own. <Doc page="batches-running-on-multiple-inputs">Batches</Doc></dd>
-            <dt>New, reference</dt><dd>Results are always compared: each run with the reference's run of the same input. <Doc page="references-and-milestones">References</Doc></dd>
-            <dt>Milestone</dt><dd>A commit and batch you keep as a reference: a release, a benchmark.</dd>
+            <dt>Test</dt><dd>An input with a configuration, like <code>facade.png</code> at <code>low-light</code>.</dd>
+            <dt>Run</dt><dd>One test, run on one commit and platform. It has output files, metrics and a log.</dd>
+            <dt>Batch</dt><dd>A commit's runs with the same label. <strong>default</strong> is the one your CI runs; tuning experiments and your own runs get their own.</dd>
+            <dt>Test list</dt><dd>Tests listed under a name, like <code>ci</code>: what a batch runs. <Doc page="batches-running-on-multiple-inputs">Test lists</Doc></dd>
+            <dt>New, reference</dt><dd>Each run is compared with the reference's run of the same test. <Doc page="user-guide/comparing-results">References</Doc></dd>
+            <dt>Milestone</dt><dd>A commit's batch kept as a reference: a release, a benchmark.</dd>
             <dt>Target</dt><dd>A metric's goal, declared by your code or metrics file: tables and the Summary color runs that meet it. <Doc page="computing-quantitative-metrics">Metrics</Doc></dd>
             <dt>Artifacts</dt><dd>The build your CI saved for a commit, so you can run it again from the web app. <Doc page="storage/artifacts">Artifacts</Doc></dd>
           </dl>
-          <h4>Filtering runs</h4>
+          <p style={{ marginTop: 8 }}><Doc page="get-started/concepts">How they fit together, in one picture</Doc></p>
+          <h3>Filtering runs</h3>
           <p>
             <code>night indoor</code> both words, <code>-night</code> excludes, <code>2X5|GW1</code> regular expression,{" "}
             <code>threshold:0.5</code> tuning parameter, <code>fail</code>, <code>running</code>, <code>id:1234</code>.{" "}
             <Doc page="user-guide/finding-results#filter-syntax">Filter syntax</Doc>
           </p>
-          <h4>Searching commits</h4>
+          <h3>Searching commits</h3>
           <p>
             Words match the hash, message, committer, branch or batches. <code>branch:</code>, <code>committer:</code>,{" "}
             <code>batch:</code>, <code>message:</code> and <code>id:</code> look at one field. <Doc page="user-guide/finding-results#searching-commits">Searching commits</Doc>
@@ -173,7 +178,8 @@ const HelpSheet = ({ isOpen, onClose }) => {
       </Columns>
     </DialogBody>
     <DialogFooter actions={<>
-      {support_url && <AnchorButton variant="minimal" icon="chat" text="Ask for help" href={support_url} target="_blank" rel="noopener noreferrer"/>}
+      <Button variant="minimal" icon="chat" text="Send feedback" onClick={() => { onClose(); openFeedback('cheat-sheet'); }}/>
+      {support_url && <AnchorButton variant="minimal" icon="help" text="Ask for help" href={support_url} target="_blank" rel="noopener noreferrer"/>}
       <Button variant="minimal" icon="clean" text="What's new" onClick={() => { onClose(); openReleaseNotes('cheat-sheet'); }}/>
       <AnchorButton intent="primary" icon="manual" text="User guide" href={`${docs_root}docs/user-guide/overview`} target="_blank" rel="noopener noreferrer"/>
     </>}>
