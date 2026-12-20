@@ -27,7 +27,7 @@ import { OutputActions, OutputTags, StatusTag, RunBadges, style_skeleton } from 
 import { runTime } from '../components/RunInfoMenu'
 import { RunName } from '../components/runNames'
 import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
-import { usePrefsStore } from '../stores/prefs'
+import { usePrefsStore, useCardsFullWidth } from '../stores/prefs'
 import { humanFileSize } from "./bit_accuracy/utils";
 
 import { updateSelected, useReferencesTogether, useSides } from "../hooks";
@@ -298,6 +298,8 @@ const OutputCard = memo(function OutputCard(props) {
   } = props;
   const controls = props.controls ?? {};
   const contact_sheet = usePrefsStore(state => state.imageContactSheet);
+  // users can see the cards as wide as the page, whatever width qaboard.yaml gives them (the button above the cards)
+  const full_width = useCardsFullWidth(project);
   const sync_prefs = controls.dynamic_options_sync ?? no_options;
   const synced_values = controls.dynamic_options ?? no_options;
 
@@ -448,10 +450,13 @@ const OutputCard = memo(function OutputCard(props) {
   if (!output_new || (output_new.is_pending && !is_running(output_new)))
     return <span key="loading" />
 
+  const { width: configured_width, ...config_style } = config?.outputs?.style ?? {};
   const style = {
-    ...config?.outputs?.style,
+    ...config_style,
+    ...(full_width ? {} : { width: configured_width }),
     ...props.style,
   }
+  if (style.width === undefined) delete style.width;
   const error = { new: query_new.error, reference: query_ref.error, parse: parse_errors.length > 0 ? parse_errors : undefined, registration: registration_error };
 
   // what users chose in the view options, else what the run asks to show (its `view`), else the project's defaults

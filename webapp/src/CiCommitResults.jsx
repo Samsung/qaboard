@@ -46,6 +46,7 @@ import { SHARED_BATCHES_FILE } from "./components/tuning/availableTests";
 
 import PrivateContent from "./components/authentication/PrivateContent"
 import ViewOptionsPanel from "./components/ViewOptionsPanel";
+import { CardWidthButton } from "./components/CardWidthButton";
 import { useSidePanelExpanded } from "./components/SidePanel";
 import { SharedConfigurationContext } from "./configurations/ConfigurationsTags";
 import { ConfigurationOverview } from "./configurations/ConfigurationOverview";
@@ -388,6 +389,8 @@ const CiCommitResults = () => {
     filter_ref={filter_batch_ref}
   />;
   const runs_actions = <>{export_plugin}{legacy_export_plugin}{script_plugin}</>;
+  // with a width in qaboard.yaml, cards are side by side: users can see them as wide as the page
+  const configured_width = views_config.outputs?.style?.width;
   // The metrics view shown, if any: Summary, each run's values or their changes (one entry of the sidebar)
   const metrics_view = views.find(is_metrics_view);
   const showMetricsView = view => {
@@ -598,7 +601,7 @@ const CiCommitResults = () => {
              </ViewSection>}
 
             {views.includes('visualizations') && <ViewSection>
-              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}{runs_actions}</> : script_plugin}/>
+              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}{runs_actions}{configured_width && <CardWidthButton project={new_project} width={configured_width} top={header_height}/>}</> : script_plugin}/>
               {!has_cards
                 ? <NonIdealState
                     icon="heatmap"

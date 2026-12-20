@@ -11,6 +11,8 @@ import { ComparisonContext, TogetherContext } from '../../hooks';
 import { side_color } from '../../sideColors';
 
 import { OutputCardsList } from '../OutputCardsList';
+import { CardWidthButton } from '../../components/CardWidthButton';
+import { usePrefsStore } from '../../stores/prefs';
 
 
 const make_output = (id, extra) => ({
@@ -85,6 +87,22 @@ describe('OutputCardsList', () => {
     const narrow = render_list({ ...props, ...batches(2), config: { outputs: { visualizations: [], style: { width: '840px' } } } });
     // min(840px, 100%): jsdom doesn't parse min(), we only check it isn't the whole row
     cards(narrow.container).forEach(card => expect(card.style.width).not.toBe('100%'));
+  });
+
+  it('makes all the cards as wide as the page with the button above them, whatever width qaboard.yaml sets', () => {
+    const config = { outputs: { visualizations: [], style: { width: '840px' } } };
+    const { container } = renderWithProviders(<MemoryRouter>
+      <CardWidthButton project="proj" width="840px"/>
+      <OutputCardsList {...props} {...batches(2)} config={config}/>
+    </MemoryRouter>);
+    cards(container).forEach(card => expect(card.style.width).not.toBe('100%'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cards as wide as the page' }));
+    cards(container).forEach(card => expect(card.style.width).toBe('100%'));
+    // remembered for this project only
+    expect(usePrefsStore.getState().cardsFullWidth).toEqual({ proj: true });
+    // back: jsdom ignores min(840px, 100%) and keeps the previous width, so we check the preference
+    fireEvent.click(screen.getByRole('button', { name: 'Cards at most 840px wide' }));
+    expect(usePrefsStore.getState().cardsFullWidth).toEqual({});
   });
 
   it('keeps cards light until they come into view', () => {

@@ -238,6 +238,11 @@ The **Visualizations** view has one card per run. A card starts with:
 Then come the visualizations the project configured, new next to reference. A file identical to the reference's is
 tagged **Identical to the reference**. Cards load their files as you scroll to them.
 
+Cards take the page's whole width, unless the project sets theirs in qaboard.yaml (`outputs.style.width`, to see
+cards side by side). Then the button at the right of the view's title, *Cards as wide as the page*, shows them all as
+wide as the page, with their images and plots; click it again to go back. Your choice is remembered for the project,
+in this browser.
+
 <Shot
   id="commit/visualizations"
   caption="The facade's card: its PSNR, in red, still misses its 30 dB target, but its change, +5%, is green: better than the release. Then the regions saved for this photo, and both images, zoomed in together."
