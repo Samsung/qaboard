@@ -21,7 +21,7 @@ from .config import is_ci, is_doctor_command, is_command_without_project
 from .run import RunContext
 
 from .site_config import site_config, as_requests_verify
-from .credentials import resolve_token, default_server, refusal, fix_for
+from .credentials import resolve_token, default_server, refusal, fix_for, check_destination
 from .auth import print_server_warning, first_time
 from .http_client import LOG_HOOKS
 from .compat import url_to_dir # noqa: F401 (qaboard.api.url_to_dir is used across qa)
@@ -44,9 +44,14 @@ qaboard_url, qaboard_url_source = default_server()
 # Outside a CI, results then stay local, and `qa` says it in one line (qa.py, config.default_share)
 if not qaboard_url_source and is_ci and sys.argv[1:2] not in (['auth'], ['runs']) and not is_doctor_command and not is_command_without_project:
   from .ui import warning
-  warning(f"No QA-Board server is set: qa uses {qaboard_url}.",
-          hint=["Set QABOARD_URL (e.g. https://qaboard.example.com), or QABOARD_HOST (e.g. qaboard-srv:443) with QABOARD_PROTOCOL.",
-                "If your organization has a site package (qaboard-site-...), install it: it says where the server is."])
+  from .credentials import may_send_to, say_not_configured
+  if not may_send_to(qaboard_url):
+    # a built-in default that isn't on this machine: qa sends it nothing (credentials.check_destination)
+    say_not_configured()
+  else:
+    warning(f"No QA-Board server is set: qa uses {qaboard_url}.",
+            hint=["Set QABOARD_URL (e.g. https://qaboard.example.com), or QABOARD_HOST (e.g. qaboard-srv:443) with QABOARD_PROTOCOL.",
+                  "If your organization has a site package (qaboard-site-...), install it: it says where the server is."])
 
 api_prefix = site_config('QABOARD_API_PREFIX', f"{qaboard_url}/api/v1")
 # Whether requests to the API check TLS certificates: true (default), false, or the path to a CA bundle.
@@ -103,15 +108,27 @@ def print_auth_error(r, message="Failed to update QA-Board", ingest=False):
   return True
 
 
-# Why a server doesn't take the results of runs that would send it their files (backend/api/outputs.py)
+# Why a server doesn't take the results of runs, for where they save their files (backend/api/outputs.py)
 
-from .conventions import UPLOAD_FIX, UPLOAD_REFUSALS, SERVER_HINTED_REFUSALS  # noqa: E402 (shared with qaboard/active_run.py)
+from .conventions import STORAGE_REFUSALS, storage_fix, storage_refusal, SERVER_HINTED_REFUSALS, SERVER_LIMITS, Reason  # noqa: E402 (shared with qaboard/active_run.py)
 
 
-def print_upload_refusal(r) -> bool:
+def refuses_public_id(r) -> bool:
+  """Whether QA-Board refused the public id we chose for a run (qaboard/public_ids.py): it then chooses one"""
+  if r.status_code != 400:
+    return False
+  try:
+    body = r.json()
+  except ValueError:
+    return False
+  return isinstance(body, dict) and body.get('reason') == Reason.INVALID_PUBLIC_ID
+
+
+def print_storage_refusal(r) -> bool:
   """
   Without a storage shared with the server, runs send it their files (qaboard/upload.py): when it says that it
-  doesn't take them, prints it with what to do, once. Returns whether it did. In CI, `exit_if_results_refused` fails.
+  doesn't take them, or that it reads no folder runs name (`storage` in qaboard.yaml, QA_STORAGE), prints it with
+  what to do, once. Returns whether it did. In CI, `exit_if_results_refused` fails.
   """
   global results_refused
   if r.status_code != 400:
@@ -120,7 +137,7 @@ def print_upload_refusal(r) -> bool:
     body = r.json()
   except ValueError:
     return False
-  if not isinstance(body, dict) or body.get('reason') not in UPLOAD_REFUSALS:
+  if not isinstance(body, dict) or body.get('reason') not in STORAGE_REFUSALS:
     return False
   if results_refused is None:
     results_refused = {'reason': body['reason'], 'error': str(body.get('error') or '')}
@@ -128,7 +145,27 @@ def print_upload_refusal(r) -> bool:
     from .ui import warning
     from .config import is_ci
     # in CI, exit_if_results_refused says what to do, at the end
-    warning(f"QA-Board refused the results: {body.get('error')}", hint=None if is_ci else UPLOAD_FIX)
+    warning(f"QA-Board refused the results: {storage_refusal(body['reason'], body.get('error'))}", hint=None if is_ci else storage_fix(body['reason']))
+  return True
+
+
+def print_limit_refusal(r) -> bool:
+  """
+  The server takes no more new runs (its administrators' limits, backend/limits.py: of the project today, of the
+  person this month, of the server today): says it once, with whom to ask, a batch would say it for each run.
+  Returns whether it did. Nothing to fix here: not a failure of the CI.
+  """
+  if r.status_code != 429:
+    return False
+  try:
+    body = r.json()
+  except ValueError:
+    return False
+  if not isinstance(body, dict) or body.get('reason') not in SERVER_LIMITS:
+    return False
+  if first_time(f"{body['reason']}: {body.get('error')}"):
+    from .ui import warning
+    warning(f"QA-Board refused the results: {body.get('error')}")
   return True
 
 
@@ -139,8 +176,8 @@ def exit_if_results_refused():
     return
   env_name = qa_token_source if qa_token_source in ('QABOARD_TOKEN', 'QA_TOKEN') else 'QABOARD_TOKEN'
   project = project_name()
-  if results_refused['reason'] in UPLOAD_REFUSALS:
-    fix = UPLOAD_FIX
+  if results_refused['reason'] in STORAGE_REFUSALS:
+    fix = storage_fix(results_refused['reason'])
   elif results_refused['reason'] in SERVER_HINTED_REFUSALS and results_refused.get('hint'):
     fix = results_refused['hint']
   elif results_refused['reason'] == 'missing_role':
@@ -161,6 +198,16 @@ def results_url(qa_context):
   from .config import project, commit_id
   batch_label = qa_context["batch_label"]
   return f"{qaboard_url}/{project.as_posix()}/commit/{commit_id[:10] if commit_id else ''}{f'?batch={quote(batch_label)}' if batch_label != 'default' else ''}"
+
+
+def run_url(qa_context, id, public_id=None) -> str | None:
+  """The web app's page with only this run: by its public id, else its integer id (qaboard/results.py run_filter)"""
+  from .results import run_filter
+  run = run_filter(id, public_id)
+  if run is None:
+    return None
+  page = results_url(qa_context)
+  return f"{page}{'&' if '?' in page else '?'}filter={quote(run)}"
 
 
 def print_url(ctx, status="starting"):
@@ -200,10 +247,10 @@ def makeNumpyEncoder():
   import json
   class NumpyEncoder(json.JSONEncoder):
       """JSON encoder for numpy types"""
-      def default(self, obj):
-          if _is_numpy(obj):
-            return obj.tolist()
-          return super().default(obj)
+      def default(self, o):
+          if _is_numpy(o):
+            return o.tolist()
+          return super().default(o)
   return NumpyEncoder
 
 
@@ -234,17 +281,23 @@ def _post_results(url: str, payload: str, ends: bool):
   """
   POSTs results. What ends a run, a batch or a commit is tried again when the server or the network may be back
   later: it's idempotent (the server only empties a run's folder when it starts), and when lost, so are the results.
+  While the server is in maintenance, it keeps trying for longer (http_client.maintenance_wait).
   """
   import time
   import requests
-  from .http_client import FINAL_RETRY_DELAYS, RETRY_DELAYS, TRANSIENT_STATUSES
-  delays = list(FINAL_RETRY_DELAYS if ends else ())
-  for tried, delay in enumerate((*delays, None)):
+  from .http_client import FINAL_RETRY_DELAYS, RETRY_DELAYS, TRANSIENT_STATUSES, MAX_RETRY_AFTER, _retry_after, error_for, is_maintenance, \
+    _wait_for_maintenance, _maintenance_over
+  delays = [*(FINAL_RETRY_DELAYS if ends else ()), None]
+  tried = 0
+  while True:
+    delay = delays[min(tried, len(delays) - 1)]
+    tried += 1
     try:
+      check_destination(url)
       r = requests.post(url, data=payload, headers=headers, verify=api_verify, timeout=api_timeout, hooks=LOG_HOOKS)
     except (requests.ConnectionError, requests.Timeout) as e:
       # nothing that answers there, e.g. no server: we don't wait long
-      unreachable = isinstance(e, requests.ConnectionError) and not isinstance(e, requests.Timeout) and tried >= len(RETRY_DELAYS)
+      unreachable = isinstance(e, requests.ConnectionError) and not isinstance(e, requests.Timeout) and tried > len(RETRY_DELAYS)
       if delay is None or unreachable or isinstance(e, requests.exceptions.SSLError):
         raise
       if not isinstance(e, requests.Timeout):
@@ -254,8 +307,24 @@ def _post_results(url: str, payload: str, ends: bool):
         continue
       problem = "QA-Board didn't answer in time"
     else:
+      if r.status_code < 400:
+        _maintenance_over()
+      if ends and r.status_code >= 500:
+        # in maintenance, read-only, or its database is down: we wait longer, said once
+        error = error_for(r, qaboard_url, url, 'POST')
+        if is_maintenance(error):
+          if not _wait_for_maintenance(error):
+            return r
+          r.close()
+          tried -= 1
+          continue
       if delay is None or r.status_code not in TRANSIENT_STATUSES:
         return r
+      # the server's limits (Reason.RATE_LIMITED): we wait for a minute's, the day's or the month's are said now
+      retry_after = _retry_after(r) if r.status_code == 429 else None
+      if retry_after is not None and retry_after > MAX_RETRY_AFTER:
+        return r
+      delay = max(delay, retry_after or 0.0)
       r.close()
       problem = f"QA-Board didn't take the results ({r.status_code})"
     if qaboard_url in _said_unreachable:
@@ -281,6 +350,9 @@ def notify_qa_database(object_type='output', **kwargs):
     return
 
   url = f"{api_prefix}/{object_type}/"
+  # inputs in a bucket: QA-Board knows their database by its URL, not by where this machine keeps its files
+  from .bucket_inputs import named
+  kwargs = named(kwargs)
   # send all the data, with where it comes from and what describes its commit and project (qaboard/payloads.py)
   data = results_payload(kwargs, is_ci=is_ci, run_context=run_context(), commit_id=commit_id, commit=commit_data(), config=config, metrics_file=_metrics,
                          uploads_files=uploads_files, default_branch=repo_default_branch())
@@ -289,12 +361,19 @@ def notify_qa_database(object_type='output', **kwargs):
 
   try:
     payload = json.dumps(json_ready(data), cls=makeNumpyEncoder())
-    r = _post_results(url, payload, ends=object_type == 'output' and not data.get('is_running') and not data.get('is_pending'))
+    ends = object_type == 'output' and not data.get('is_running') and not data.get('is_pending')
+    r = _post_results(url, payload, ends=ends)
     logger.info("QA-Board answered %s: %s", r.status_code, r.text)
+    if 'public_id' in data and refuses_public_id(r):
+      # the public id we chose for the run (qaboard/public_ids.py): the server chooses one
+      logger.info("QA-Board doesn't take the run's public id %s: sent again without it", data['public_id'])
+      data.pop('public_id')
+      r = _post_results(url, json.dumps(json_ready(data), cls=makeNumpyEncoder()), ends=ends)
+      logger.info("QA-Board answered %s: %s", r.status_code, r.text)
     print_server_warning(r)
     if print_auth_error(r, "QA-Board refused the results", ingest=True):
       return None
-    if print_upload_refusal(r):
+    if print_storage_refusal(r) or print_limit_refusal(r):
       return None
     r.raise_for_status()
     try:
@@ -332,17 +411,18 @@ def get_output(output_id):
   import requests
   url = f"{api_prefix}/output/{output_id}/"
   try:
+    check_destination(url)
     r = requests.get(url, headers=headers, verify=api_verify, timeout=api_timeout, hooks=LOG_HOOKS)
     if print_auth_error(r, f"Failed to get output {output_id} from QA-Board"):
       return None
     r.raise_for_status()
     return r.json()
-  except Exception:
-    from .ui import warning
+  except Exception as e:
+    from .ui import warning, request_problem, is_connection_error
     try:
       answer = f'{r.status_code}: {r.text[:300]}'
     except Exception:
-      answer = None
+      answer = request_problem(e) if is_connection_error(e) else str(e)
     warning(f"Could not get the run {output_id} from QA-Board ({url}){f': {answer}' if answer else ''}")
 
 
@@ -371,6 +451,7 @@ def batch_info(reference, batch, is_branch=False, project=None, metrics: list[st
     params["branch"] = reference
   commit_id = reference if not is_branch else ''
   url = f'{api_prefix}/commit/{commit_id}'
+  check_destination(url)
   r = requests.get(url, params=params, headers=headers, verify=api_verify, timeout=api_timeout, hooks=LOG_HOOKS)
   try:
     r.raise_for_status()
@@ -433,7 +514,10 @@ def matching_output(output_reference: RunContext, outputs: list[dict]):
   Return the output from a given batch that is like a given output.
   This helps us compare an output to historical results.
   """
-  matching_outputs = [o for o in outputs if f'{o["test_input_database"]}/{o["test_input_path"]}' == output_reference.input_path.as_posix()]
+  # inputs in a bucket: the server knows their database by its URL, this machine by a folder (bucket_inputs.py)
+  from .bucket_inputs import url_of
+  input_names = {output_reference.input_path.as_posix(), url_of(output_reference.input_path)}
+  matching_outputs = [o for o in outputs if f'{o["test_input_database"]}/{o["test_input_path"]}' in input_names]
   valid_outputs = [o for o in matching_outputs if not o["is_pending"]]
   def match_ref(output):
     output_ctx = RunContext.from_api_output(output)

@@ -29,6 +29,8 @@ types {
     application/font-woff                 woff;
     application/java-archive              jar war ear;
     application/json                      json;
+    # WebAssembly (the web app's Rerun viewer): browsers compile it while it downloads only with this type
+    application/wasm                      wasm;
     application/mac-binhex40              hqx;
     application/msword                    doc;
     application/pdf                       pdf;

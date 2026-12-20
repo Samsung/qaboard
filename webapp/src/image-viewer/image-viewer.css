@@ -369,7 +369,10 @@
   font-size: 12px;
 }
 .qiv-slider-value {
-  min-width: 44px;
+  /* a fixed width, as wide as the longest value (-3.75 EV): a value that widens its column would shrink the slider
+     under the cursor while dragging, and move the value back */
+  width: 8ch;
+  white-space: nowrap;
   font-family: var(--qiv-mono);
   font-size: 12px;
   text-align: right;
@@ -404,6 +407,8 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: default;
+  /* as wide as the viewer, whatever it says: its text doesn't widen the cards it's in (phones) */
+  contain: inline-size;
 }
 .qiv-readout.qiv-stale {
   opacity: 0.6;
@@ -454,6 +459,10 @@
   background: var(--qiv-stage);
   touch-action: none;
 }
+/* on touch screens, one finger scrolls the page: the viewers handle two (OpenSeadragon's cooperative gestures) */
+.qiv-stage.qiv-cooperative {
+  touch-action: pan-x pan-y;
+}
 .qiv-pane {
   position: absolute;
   top: 0;
@@ -466,6 +475,7 @@
 }
 .qiv-pixel-values,
 .qiv-highlight,
+.qiv-server-tiles,
 .qiv-diff {
   position: absolute;
   inset: 0;
@@ -574,6 +584,8 @@
   position: absolute;
   right: 8px;
   bottom: 8px;
+  /* at most a quarter of the stage's width, for small stages; hidden on phones, below */
+  max-width: 25%;
   z-index: 6;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.7);
@@ -586,6 +598,15 @@
 }
 .qiv-minimap:hover {
   opacity: 1;
+}
+/* phones (a touch screen, small in one direction): even a quarter of the stage hides too much of the images, and two
+   fingers move them anyway; the keyboard shortcuts are no use without a keyboard (the hint under the toolbar says the
+   gestures) */
+@media (pointer: coarse) and (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  .qiv-minimap,
+  .qiv-shortcuts-button {
+    display: none;
+  }
 }
 .qiv-minimap img {
   display: block;
@@ -627,17 +648,36 @@
   font-size: 11px;
   white-space: nowrap;
 }
-.qiv-values-badge {
-  gap: 6px;
+/* the image's own values: only their format, quietly */
+.qiv-values-badge-quiet {
+  padding: 2px 5px;
+  background: rgba(17, 20, 24, 0.45);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 10px;
 }
 .qiv-legend .qiv-muted {
   color: #c5cbd3;
 }
+/* on the legend's dark background, whatever the theme */
+.qiv-legend .qiv-legend-warning {
+  gap: 3px;
+  max-width: none;
+  color: #ffb45e;
+  font-size: inherit;
+  cursor: help;
+}
 .qiv-legend-bar {
   display: inline-block;
-  width: 90px;
+  flex: 0 1 90px;
+  min-width: 48px;
   height: 8px;
   border-radius: 2px;
+}
+/* in a narrow pane, the colors' explanation gives way first: the tooltip has it */
+.qiv-legend > .qiv-muted:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .qiv-message {
   padding: 8px 12px;
@@ -1599,6 +1639,17 @@
 .qiv-image-histogram-plot {
   height: 170px;
 }
+/* taller, asked for in its corner */
+.qiv-histogram-plot.qiv-expanded,
+.qiv-image-histogram-plot.qiv-expanded {
+  height: max(320px, 50vh);
+}
+/* the range dims the rest of the plot, not of the panel */
+.qiv-image-histogram-area {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
 
 .qiv-spinner {
   display: inline-block;
@@ -1776,6 +1827,10 @@
   text-align: left;
   cursor: pointer;
 }
+.qiv-compare-item.qiv-compare-unavailable {
+  cursor: help;
+  opacity: 0.7;
+}
 .qiv-compare-item[data-active="true"] {
   background: var(--qiv-hover);
 }
@@ -1860,11 +1915,6 @@
 .qiv-compare-scope + .qiv-compare-footer {
   margin-top: 0;
   border-top: none;
-}
-.qiv-image-histogram-area {
-  position: absolute;
-  overflow: hidden;
-  pointer-events: none;
 }
 
 /* The values under the pointer, or of the pixel pinned: users select them to copy them */
@@ -2140,11 +2190,6 @@
 .qiv-distance-self {
   background: transparent;
 }
-.qiv-compare-hint {
-  display: block;
-  margin-top: 2px;
-  font-size: 11px;
-}
 
 /* Compact, e.g. the rows of a contact sheet: the images, and the toolbar when users ask for it */
 .qiv-compact:not(.qiv-chrome-open) .qiv-header > :not(.qiv-toolbar),
@@ -2212,4 +2257,88 @@
   .qiv-quiet .qiv-readout-hint {
     transition: none;
   }
+}
+
+/* The scales of a histogram's axes, in the plot's top right corner */
+.qiv-scale-toggles {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+  display: inline-flex;
+  gap: 2px;
+  cursor: default;
+}
+.qiv-image-histogram-plot .qiv-scale-toggles {
+  right: 14px;
+}
+.qiv-scale-toggle {
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--qiv-border);
+  border-radius: 9px;
+  background: var(--qiv-surface, transparent);
+  color: inherit;
+  font: inherit;
+  font-family: var(--qiv-mono);
+  font-size: 11px;
+  line-height: 16px;
+  opacity: 0.75;
+  cursor: pointer;
+}
+.qiv-scale-toggle:hover:not(:disabled) {
+  background: var(--qiv-hover);
+  opacity: 1;
+}
+.qiv-scale-toggle.qiv-active {
+  border-color: var(--qiv-accent);
+  color: var(--qiv-accent);
+  opacity: 1;
+}
+.qiv-scale-toggle .qiv-icon {
+  vertical-align: -1px;
+  fill: currentColor;
+}
+.qiv-scale-toggle:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* The analysis panel is open but out of view: a cue at the bottom of the images, or of the window when they go past it */
+.qiv-analysis-cue-wrap {
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  height: 0;
+}
+.qiv-analysis-cue {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 12px 0 8px;
+  border: 1px solid var(--qiv-accent);
+  border-radius: 13px;
+  background: var(--qiv-surface);
+  color: var(--qiv-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  animation: qiv-cue-in 0.25s ease-out;
+}
+.qiv-analysis-cue:hover {
+  background: var(--qiv-hover);
+}
+@keyframes qiv-cue-in {
+  from { opacity: 0; transform: translate(-50%, 6px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qiv-analysis-cue { animation: none; }
 }

@@ -7,6 +7,9 @@
 // - non-2xx responses throw an HttpError, with error.response = { status, statusText, data, headers }
 // - cancel with an AbortController's signal, then check isAbort(error)
 
+import { rememberError } from "../feedback/recentErrors";
+import { noteAnswer, noteNetworkError, isOutageMessage } from "../serverStatus";
+
 export class HttpError extends Error {
   constructor(response) {
     super(`Request failed with status code ${response.status}`);
@@ -68,7 +71,8 @@ export const onUnauthorized = handler => { unauthorized_handler = handler; };
 // When the handler said what 401 answers mean, the toasts of each action don't repeat the server's sentence
 // (see toaster.js). We remember the last few.
 const handled_messages = new Set();
-export const isHandledMessage = message => typeof message === 'string' && [...handled_messages].some(handled => message.includes(handled));
+// So do the requests that failed while QA-Board is down: one banner says it (serverStatus.js)
+export const isHandledMessage = message => typeof message === 'string' && ([...handled_messages].some(handled => message.includes(handled)) || isOutageMessage(message));
 const rememberHandled = data => {
   // what errorMessage() will say
   const message = typeof data?.error === 'string' && data.error ? data.error : reason_messages[data?.reason];
@@ -90,7 +94,16 @@ export async function request(method, url, { params, data, signal, headers, resp
       init.headers['Content-Type'] ??= 'application/json';
     }
   }
-  const response = await fetch(buildUrl(url, params), init);
+  let response;
+  try {
+    response = await fetch(buildUrl(url, params), init);
+  } catch (error) {
+    // the feedback people send says what failed (feedback/recentErrors.js)
+    if (!isAbort(error) && !background) rememberError(`${method} ${url} failed: ${error?.message ?? error}`);
+    // the server, a proxy or the network is down: one banner says it, and retries (serverStatus.js)
+    if (!isAbort(error)) noteNetworkError(error);
+    throw error;
+  }
   const result = {
     data: await parseBody(response, responseType).catch(error => {
       if (isAbort(error)) throw error;
@@ -101,10 +114,14 @@ export async function request(method, url, { params, data, signal, headers, resp
     headers: response.headers,
   };
   if (!response.ok) {
+    if (response.status >= 500) rememberError(`${method} ${url}: ${response.status} ${response.statusText}`.trim());
     // the handler answers whether it told users about it
     if (response.status === 401 && unauthorized_handler?.({ url, background, data: result.data }))
       rememberHandled(result.data);
-    throw new HttpError(result);
+    const error = new HttpError(result);
+    // QA-Board is down, in maintenance or read-only: one banner says it (serverStatus.js)
+    noteAnswer(response.status, result.data, [errorMessage(error)]);
+    throw error;
   }
   return result;
 }
@@ -136,6 +153,10 @@ export const reason_messages = {
   session_required: "Do this from the web app, signed in: access tokens can't.",
   not_admin: "Only admins can do this.",
   cross_site_write: "QA-Board refused a request sent from another site. Reload the page and try again.",
+  // backend/backend/maintenance.py, and nginx in front of it
+  read_only: "QA-Board is read-only for maintenance: changes aren't saved. Try again later.",
+  unavailable: "Can't reach QA-Board right now: try again in a few moments.",
+  maintenance: "QA-Board is in maintenance: try again later.",
   ingest_token_required: "This server only saves runs sent with an access token: run qa auth login.",
 };
 export const errorReason = error => error?.response?.data?.reason ?? null;
@@ -149,8 +170,9 @@ const is_html = text => /<\/?[a-z][^>]*>/i.test(text);
 const max_length = 300;
 const shorten = text => text.length > max_length ? `${text.slice(0, max_length)}…` : text;
 
-// 403 {reason: "missing_role", required: "developer", project}: which role, where, and what to do
-const missingRoleMessage = data => data?.reason === 'missing_role' && typeof data.required === 'string' && typeof data.project === 'string'
+// 403 {reason: "missing_role", required: "developer", project}: which role, where, and what to do. With
+// `may_not_exist` (projects.hide_from_outsiders), the server's own sentence: the project may not exist
+const missingRoleMessage = data => data?.reason === 'missing_role' && !data.may_not_exist && typeof data.required === 'string' && typeof data.project === 'string'
   ? `You need the ${data.required} role on ${data.project}. Ask an owner, or request access.`
   : null;
 

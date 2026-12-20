@@ -136,17 +136,17 @@ qa batch --help
 
 ```text
 [...]
-  --lsf-max-threads INTEGER    restrict number of lsf threads to use. 0=no
-                               restriction
-  --lsf-max-memory INTEGER     restrict memory (MB) to use. 0=no restriction
-  --lsf-queue TEXT             LSF queue (-q)
-  --lsf-resources TEXT         LSF resources restrictions (-R)
-  --lsf-priority INTEGER       LSF priority (-sp)
-  --lsf-options TEXT           Other LSF options (as 1 string, like '-W
-                               24:00') that bsub can understand. Will be added
-                               after all other CLI flags.
-  --lsf-concurrency INTEGER    Max number of LSF jobs from this batch running
-                               at the same time. 0=unlimited
+LSF runner (--runner lsf):
+  --lsf-queue TEXT           LSF queue (-q)
+  --lsf-resources TEXT       LSF resource requirements (-R)
+  --lsf-max-threads INTEGER  How many threads each job may use. 0=no limit
+  --lsf-max-memory INTEGER   How much memory (MB) each job may use. 0=no limit
+  --lsf-priority INTEGER     LSF priority (-sp)
+  --lsf-concurrency INTEGER  How many LSF jobs of this batch run at the same
+                             time. 0=no limit
+  --lsf-options TEXT         Other bsub options, as one string, e.g. '-W
+                             24:00'. Added after the others.
+  Defaults: runners.lsf in qaboard.yaml.
 ```
 
 :::note
@@ -159,7 +159,7 @@ runs in a container, to start [tuning from the web app](/docs/tuning-from-the-we
 command that runs `{bsub_command}` there, in an environment variable:
 
 ```bash
-export QA_RUNNERS_LSF_BRIDGE='ssh <lsf-host> {bsub_command}'
+export QA_RUNNERS_LSF_BRIDGE="ssh <lsf-host> '{bsub_command}'"
 ```
 
 `qa` replaces `{bsub_command}` with the whole LSF command line (`bsub`, `bwait` or `bkill`, with its options, and
@@ -183,9 +183,9 @@ exec sudo -n -u "$user" -- /bin/bash -lc 'exec env "$@"' bash "$@"
 ```
 
 Adapt it to your site: some sites provide their own wrapper for this. Check the template by hand from where `qa`
-runs, with `bjobs -w` in place of `{bsub_command}`, then run `qa doctor --runner lsf --test-job`. With a template that
-puts `{bsub_command}` in single quotes, like the one above, commands that contain a single quote break on the bridge
-host.
+runs, with `bjobs -w` in place of `{bsub_command}`, then run `qa doctor --runner lsf --test-job`. Put `{bsub_command}`
+and `{user}` in quotes, like above: `qa` escapes them for those quotes, so the command reaches the bridge host as it
+is. Unquoted after `ssh`, the command is read twice, here and on the bridge host, and a path with a space breaks.
 
 `<lsf-host>` is a host that can send LSF jobs. The jobs run in the folder where you started `qa batch`: `qa` gives it
 to LSF, so the bridge doesn't need to `cd` there.

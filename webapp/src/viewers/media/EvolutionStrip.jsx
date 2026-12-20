@@ -1,5 +1,6 @@
 // One sample across every step it was logged at, as a filmstrip: the new run's above, the reference's below (its own
-// nearest earlier step, labeled when it isn't the same). Clicking a frame selects its step.
+// nearest earlier step, labeled when it isn't the same). The header names the two rows once. Clicking a frame selects
+// its step.
 import { useEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Button, Classes } from "@blueprintjs/core";
@@ -39,6 +40,9 @@ const EvolutionStrip = ({ name, sample, model_new, model_ref, output_new, output
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginBottom: 4 }}>
       <strong>{label}</strong>
       <span className={Classes.TEXT_MUTED}>across {frames.length} steps</span>
+      {model_ref && <span className={Classes.TEXT_MUTED} data-testid="evolution-rows">
+        · <strong>{names.new}</strong> above, <span aria-hidden style={{ display: 'inline-block', width: 9, height: 9, border: `2px solid ${colors.reference}`, verticalAlign: 'middle', marginRight: 3 }}/><strong>{names.reference}</strong> below
+      </span>}
       <span style={{ flex: 1 }}/>
       <Button size="small" variant="minimal" icon="cross" aria-label="Close the evolution strip" onClick={onClose}/>
     </div>
@@ -57,7 +61,8 @@ const EvolutionStrip = ({ name, sample, model_new, model_ref, output_new, output
               {model_ref && (ref
                 ? <>
                   <Thumbnail src={fileUrl(output_ref, ref.path)} item={ref} size={SIZE} color={colors.reference} filters={filters} onClick={() => onStep(frame_step)} title={`${names.reference}, step ${at_ref.step}`}/>
-                  <span className={Classes.TEXT_MUTED} style={{ fontSize: 10, height: 16 }}>{at_ref.step !== frame_step ? `${names.reference} @ ${formatStep(at_ref.step)}` : names.reference}</span>
+                  {/* the reference's row is named in the header: here only its step, when it isn't this one */}
+                  <span className={Classes.TEXT_MUTED} style={{ fontSize: 10, height: 16 }} title={at_ref.step !== frame_step ? `${names.reference}'s last before ${formatStep(frame_step)}` : undefined}>{at_ref.step !== frame_step ? `@ ${formatStep(at_ref.step)}` : ''}</span>
                 </>
                 : <div className={Classes.TEXT_MUTED} style={{ height: slot.height + 18, fontSize: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px dashed rgba(128,128,128,0.35)' }}>—</div>)}
             </div>;

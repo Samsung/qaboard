@@ -124,20 +124,22 @@ profiles barely moved. To find the commit that did it:
 2. Pick the metric at the top left of the chart, e.g. **Latency p99**.
 3. Type the test's name in the filter box at the top right, e.g. `heavy-tail-high`. Only its line is left.
 4. If the regression may be older than 3 days, pick earlier dates at the top left, e.g. the last two weeks.
-5. Hover along the line. Below the chart, the hovered commit shows as **New** and the commit before it as
-   **Reference**, with the run's outputs compared. Where the line jumps, you found the commit: here
-   "batcher: copy payloads into fixed slots", where p99 more than triples.
-6. Click that point to keep it as the reference, then hover the later commits to compare them with it: the commit that
-   borrows payloads again brings p99 back near 3 ms. Double-click the chart to let go of the reference.
+5. Hover along the line. Below the chart, the hovered commit (its dashed line on the chart is orange) shows
+   *compared with* the commit before it (blue), with the test's outputs side by side. Where the line jumps, you found
+   the commit: here "batcher: copy payloads into fixed slots", where p99 more than triples.
+6. Click that point to compare the other commits with it, then hover the later commits: the commit that borrows
+   payloads again brings p99 back near 3 ms. **Stop comparing with …**, or a double-click on the chart, compares each
+   commit with the one before again.
+7. Click **Open this commit (compared with …)** to open the commit page, compared with the same commit.
 
 <Clip
   id="history/find-regression"
   caption="Filtered on one test, hovering along its p99 line until the commits below change at the one that copies payloads; a click keeps it as the reference for the later commits."
 />
 
-Below the chart, **Metrics distribution** and **Metrics per test** compare all the metrics of the two commits (see
-[below](#metrics-distribution-and-per-test-tables)). To look at everything the commit changed, open its page with the
-**N runs** button of its row.
+Below, **Metrics per test** has all the metrics of the two commits' runs (see
+[below](#metrics-distribution-and-per-test-tables)). To look at everything the commit changed, open its page with
+**Open this commit**.
 
 :::tip
 Keep **Breakdown per test** on: a regression on one test can hide in the median over all tests.
@@ -168,7 +170,12 @@ them to **Tests and benchmarks over time**.
   caption="p99 per test over the last two weeks of main, with its 12 ms target dashed: hover the jump to see which test it is, and the commit below."
 />
 
-- **Breakdown per test**: one line per test (input and configuration). Turn it off for a single line, the **median**,
+The commits are evenly spaced, oldest on the left, whatever time passed between them. Under the chart, a commit is
+labeled with its day, or with its short hash after another commit of the same day; hover a point for its hash, date
+and message.
+
+- **Breakdown per test**: one line per test (input and configuration), named below the chart, the highest first
+  (**N more** lists the others). Hover a name to bring its line forward. Turn it off for a single line, the **median**,
   **average** or **sum** over all runs, but beware: commits may not have been evaluated on the same tests. Use the
   **sum** for counts that add up, like the tests of each test suite: filter on one configuration first, else a test
   run in two configurations counts twice. See [tracking tests](/docs/use-cases/software-quality).
@@ -193,16 +200,16 @@ The [Trends card](#trends-card) of a branch's commit list shows the same chart, 
 runs have no tests or benchmarks (see [Follow a branch](/docs/user-guide/finding-results#branches-and-committers)).
 
 ## Compare all the metrics of two commits {/* #metrics-distribution-and-per-test-tables */}
-Below the chart, for the hovered (or clicked) commit compared with its reference:
-- **Metrics distribution**: the same summary as the commit page's [Summary](/docs/user-guide/metrics#summary), with
-  medians, changes and box plots.
+Below the chart, for the commit hovered (or clicked) last compared with the one before it, else the latest commit (the
+title says which):
 - **Metrics per input tag**, if the project
   [turns it on](/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default): the summary for each tag
   of the inputs, to see which kinds of inputs drive a metric.
-- **Metrics per test**: the [Metrics Table](/docs/user-guide/metrics#metrics-table) and
-  [Metrics Diff](/docs/user-guide/metrics#metrics-diff) tabs, with options to sort runs by name, batch, status, configuration, id or metric.
+- **Metrics per test**: the [Metrics table](/docs/user-guide/metrics#metrics-table) and
+  [Metrics diff](/docs/user-guide/metrics#metrics-diff) tabs, with options to sort runs by name, batch, status, configuration, id or metric.
 
-Pick which metrics to show with the metrics selector in the tables.
+Pick which metrics to show with the metrics selector in the tables. For the distribution of each metric, with box
+plots, open the commit: its [Summary](/docs/user-guide/metrics#summary) has it.
 
 ## Share a view of Trends {/* #sharing-a-history */}
 The dates, the batch, the chart options (metric, aggregation, breakdown, relative scale, output files) and the filter
@@ -212,7 +219,7 @@ are saved in the page's link: copy it to share the same view.
 
 <Cards>
   <Card title="Track tests and benchmarks" to="/docs/tests-and-benchmarks-over-time" eyebrow="Project integration">Bring your CI's test reports and benchmark files in, for these charts.</Card>
-  <Card title="Reading metrics" to="/docs/user-guide/metrics">The commit's Summary, Metrics Diff and Metrics Table, against its reference.</Card>
+  <Card title="Reading metrics" to="/docs/user-guide/metrics">The commit's Summary, Metrics diff and Metrics table, against its reference.</Card>
   <Card title="The image viewer" to="/docs/user-guide/image-viewer">Find where the images of two commits differ, down to the pixel.</Card>
   <Card title="What's in a link" to="/docs/user-guide/sharing#whats-in-the-url">What the link you share keeps, and what stays in your browser.</Card>
 </Cards>

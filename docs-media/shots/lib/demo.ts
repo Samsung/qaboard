@@ -9,7 +9,7 @@ import { REPO_ROOT } from './ids';
 
 export type ProjectKey = 'image-quality' | 'serving-latency' | 'detection-eval' | 'robotics-3d' | 'agent-evals'
   | 'software-quality';
-// The app's `selected_views` values (webapp/src/AppSider.jsx)
+// The app's `selected_views` values: their older ids, which webapp/src/views.js still reads (normalize_view)
 export type View = 'summary' | 'table-kpi' | 'table-compare' | 'output-list' | 'bit_accuracy' | 'logs'
   | 'parameters' | 'groups' | 'tuning' | 'optimization';
 

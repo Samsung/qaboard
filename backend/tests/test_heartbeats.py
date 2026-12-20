@@ -16,7 +16,8 @@ NOW = datetime.datetime(2026, 11, 18, 12, 0)
 
 
 def running_run(**data):
-  run = SimpleNamespace(id=1, data=data, is_pending=True, is_running=True, is_failed=False, reported_at=NOW - datetime.timedelta(minutes=30))
+  run = SimpleNamespace(id=1, data=data, is_pending=True, is_running=True, is_failed=False, reported_at=NOW - datetime.timedelta(minutes=30),
+                        queued_at=None, started_at=None)
   run.set_status = lambda is_pending, is_running, now=None: run.__dict__.update(is_pending=bool(is_pending or is_running), is_running=bool(is_running))
   return run
 

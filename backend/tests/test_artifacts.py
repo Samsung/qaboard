@@ -184,6 +184,19 @@ def test_validate_ok(tmp_path):
   assert recreate_artifacts.validate(settings, recreate_artifacts.template_variables(commit(tmp_path))) == []
 
 
+def send_webhooks_with(monkeypatch, request):
+  """recreate_artifacts' webhooks call `request`, from hosts on the internet (backend/outbound.py)"""
+  import socket
+  from backend import outbound
+  class Session:
+    def __enter__(self): return self
+    def __exit__(self, *args): return False
+    def request(self, *args, **kwargs): return request(*args, **kwargs)
+  monkeypatch.setattr(outbound, "session", lambda checks: Session())
+  monkeypatch.setattr(outbound, "resolve", lambda host, port=None: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", port or 0))])
+  monkeypatch.setattr(outbound, "policy", lambda trusted=(): outbound.Policy(frozenset(), True))
+
+
 def test_trigger_webhook(tmp_path, monkeypatch):
   calls = []
   class Response:
@@ -192,7 +205,7 @@ def test_trigger_webhook(tmp_path, monkeypatch):
   def request(method, url, **kwargs):
     calls.append((method, url, kwargs))
     return Response()
-  monkeypatch.setattr(recreate_artifacts.requests, "request", request)
+  send_webhooks_with(monkeypatch, request)
   settings = {"webhook": {"url": "https://ci/hooks/build", "json": {"commit": "${commit.id}"}}}
   recreation = recreate_artifacts.trigger(settings, commit(tmp_path), user={"user_name": "arthur"})
   assert recreation["status"] == "triggered"
@@ -204,10 +217,21 @@ def test_trigger_webhook(tmp_path, monkeypatch):
   assert kwargs["timeout"]
 
 
+def test_trigger_webhook_refuses_metadata_services(tmp_path, monkeypatch):
+  import socket
+  from backend import outbound
+  calls = []
+  send_webhooks_with(monkeypatch, lambda *args, **kwargs: calls.append(args))
+  monkeypatch.setattr(outbound, "resolve", lambda host, port=None: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", 80))])
+  recreation = recreate_artifacts.trigger({"webhook": {"url": "http://metadata.example.com/latest/meta-data/"}}, commit(tmp_path))
+  assert recreation["status"] == "failed" and "metadata" in recreation["error"]
+  assert not calls
+
+
 def test_trigger_reports_errors(tmp_path, monkeypatch):
   def request(*args, **kwargs):
     raise ConnectionError("connection refused")
-  monkeypatch.setattr(recreate_artifacts.requests, "request", request)
+  send_webhooks_with(monkeypatch, request)
   recreation = recreate_artifacts.trigger({"webhook": {"url": "https://ci"}}, commit(tmp_path))
   assert recreation["status"] == "failed"
   assert "connection refused" in recreation["error"]
@@ -256,7 +280,7 @@ def test_webhook_does_not_follow_redirects_nor_echo_other_hosts(tmp_path, monkey
   def request(method, url, **kwargs):
     seen.update(kwargs)
     return Response()
-  monkeypatch.setattr(recreate_artifacts.requests, "request", request)
+  send_webhooks_with(monkeypatch, request)
   recreation = recreate_artifacts.trigger({"webhook": {"url": "https://ci/hook", "verify": False}}, commit(tmp_path))
   assert recreation["status"] == "triggered" and recreation["web_url"] is None
   assert seen["allow_redirects"] is False and "verify" not in seen

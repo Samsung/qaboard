@@ -32,7 +32,10 @@ def reported(output, now: Optional[datetime.datetime] = None) -> None:
     output.data = {k: v for k, v in data.items() if k not in ('silent_since', 'failed_reason')}
     flag_modified(output, 'data')
     output.is_failed = False
+    # the same attempt goes on: it keeps when it was queued and started (Activity's durations)
+    queued_at, started_at = output.queued_at, output.started_at
     output.set_status(True, True, now=now)
+    output.queued_at, output.started_at = queued_at or output.queued_at, started_at or output.started_at
   output.reported_at = now
 
 
@@ -48,8 +51,8 @@ def started(output, data: dict, now: Optional[datetime.datetime] = None) -> None
       output.data.pop("heartbeat", None)
   if output.is_running:
     reported(output, now)
-  elif output.data.pop("silent_since", None):
-    output.data.pop("failed_reason", None)
+  else:
+    output.data.pop("silent_since", None)
 
 
 def fail_silent_runs(now: Optional[datetime.datetime] = None) -> int:
@@ -60,9 +63,10 @@ def fail_silent_runs(now: Optional[datetime.datetime] = None) -> int:
     return 0
   now = now or clock.utcnow()
   limit = now - datetime.timedelta(minutes=config.silent_run_timeout_minutes)
-  # only runs that said they send heartbeats: those of older clients are never locked or loaded here
+  # only runs that said they send heartbeats: those of older clients are never locked or loaded here.
+  # `is_pending`, not `is_pending IS TRUE`: PostgreSQL matches it with the partial indexes `WHERE is_pending`
   silent = (Output.query
-    .filter(Output.is_pending.is_(True), Output.is_running.is_(True), Output.reported_at < limit,
+    .filter(Output.is_pending, Output.is_running.is_(True), Output.reported_at < limit,
             text("(outputs.data->>'heartbeat') = 'true'"))
     # only the runs' rows: Output.test_input is loaded with an outer join, which PostgreSQL can't lock
     .with_for_update(skip_locked=True, of=Output).all())

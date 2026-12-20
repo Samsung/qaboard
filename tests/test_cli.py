@@ -1,6 +1,7 @@
 import os
 import shutil
 import json
+import re
 from importlib import import_module, reload
 from pathlib import Path
 
@@ -90,6 +91,21 @@ class TestQaCli(unittest.TestCase):
     assert result.exit_code == 0
     # joblib's n_jobs=-1 uses all CPUs
     assert '-1=one per CPU' in ' '.join(result.output.split())
+    # options by section, each runner's apart, each option once
+    qa_module = import_module('qaboard.qa')
+    titles = [title for title, *_ in qa_module.BATCH_HELP_SECTIONS]
+    lines = result.output.splitlines()
+    self.assertEqual([line[:-1] for line in lines if line[:-1] in titles], titles)
+    self.assertIn('Options:', lines)
+    self.assertLess(lines.index('LSF runner (--runner lsf):'), next(i for i, line in enumerate(lines) if line.strip().startswith('--lsf-queue')))
+    command = qa_module.qa.commands['batch']
+    in_sections = [name for _, names, *_ in qa_module.BATCH_HELP_SECTIONS for name in names]
+    self.assertEqual(len(in_sections), len(set(in_sections)))
+    self.assertLessEqual(set(in_sections), {p.name for p in command.params})
+    for param in command.params:
+      if isinstance(param, click.Option) and not param.hidden:
+        row = re.compile(rf'^  (-[\w-]+, )*{re.escape(max(param.opts, key=len))}( |$)')
+        self.assertEqual(sum(bool(row.match(line)) for line in lines), 1, param.opts)
 
   def test_run(self):
     result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"')
@@ -547,7 +563,7 @@ class TestQaCli(unittest.TestCase):
     assert result.exit_code == 0, result.output
     run, = json.loads(result.stdout)
     assert (run['collection'], run['collection_version'], run['collection_id']) == ('night/hard', 4, 7)
-    assert '--collection' not in run['command'] and ' run --input "cli_tests/a.jpg"' in run['command'], run['command']
+    assert '--collection' not in run['command'] and ' run --input cli_tests/a.jpg' in run['command'], run['command']
     # what the batch sends when it creates the run (notify_qa_database(**run_context.obj)): the server saves it in its data
     from qaboard.run import RunContext
     context = RunContext(input_path=database / 'cli_tests/a.jpg', database=database, type='default', platform='linux', configurations=[], collection='night/hard', collection_version=4, collection_id=7)
@@ -569,6 +585,78 @@ class TestQaCli(unittest.TestCase):
         result = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo hi', reload_modules=False)
     assert result.exit_code == 0, result.output
     assert sent and all(s == {} for s in sent), sent
+
+  def test_runs_choose_their_public_id(self):
+    """`qa run` chooses the run's public id before the server knows the run, then uses the one the server answered"""
+    import re
+    import sys
+    import tempfile
+    from unittest import mock
+    from qaboard.public_ids import is_public_id
+    for answered in ['answeredpublicid', 'chosen', None]:
+      with self.subTest(answered=answered):
+        sent = []
+        def notify(**kwargs):
+          sent.append(kwargs.get('public_id'))
+          # a new run takes ours; a run the server knew keeps its own; servers older than public ids answer none
+          public_id = sent[0] if answered == 'chosen' else answered
+          return {'id': 7, **({'public_id': public_id} if public_id else {})} if kwargs.get('is_running') else None
+        with tempfile.TemporaryDirectory() as storage, self.bit_accuracy_env(storage, QA_OFFLINE='false', QABOARD_URL='http://127.0.0.1:9'):
+          self.qa('get', 'project') # loads the modules we patch
+          with mock.patch.object(sys.modules['qaboard.qa'], 'notify_qa_database', side_effect=notify):
+            result = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo hi', reload_modules=False)
+        assert result.exit_code == 0, result.output
+        assert len(sent) >= 2 and is_public_id(sent[0]), sent
+        expected = sent[0] if answered == 'chosen' else answered
+        # what follows the start sends the server's, or none
+        assert all(public_id == expected for public_id in sent[1:]), sent
+        # the run's own page, by the id the server knows: never one it doesn't
+        url = re.search(r'Run: (\S+)', click.unstyle(result.output))
+        assert url, result.output
+        assert url.group(1).endswith(f"filter=id%3A{expected}" if expected else "filter=id%3A7%24"), url.group(1)
+
+  def test_runs_say_when_their_commit_lacks_their_input(self):
+    """Inputs in the repository (a relative database) that aren't committed: qa warns, and tells the server"""
+    import sys
+    import tempfile
+    from unittest import mock
+    sent = []
+    def notify(**kwargs):
+      if 'input_git' in (kwargs.get('data') or {}):
+        sent.append(kwargs['data']['input_git'])
+      return None
+    untracked = Path('cli_tests/untracked.jpg')
+    shutil.copy('cli_tests/a.jpg', untracked)
+    self.addCleanup(untracked.unlink)
+    with tempfile.TemporaryDirectory() as storage, self.bit_accuracy_env(storage, QA_OFFLINE='false', QABOARD_URL='http://127.0.0.1:9'):
+      self.qa('get', 'project') # loads the modules we patch
+      with mock.patch.object(sys.modules['qaboard.qa'], 'notify_qa_database', side_effect=notify):
+        committed = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo hi', reload_modules=False)
+        new = self.qa('--share', 'run', '-i', str(untracked), 'echo hi', reload_modules=False)
+    assert committed.exit_code == 0 and new.exit_code == 0, (committed.output, new.output)
+    assert "can't be reproduced" not in committed.output
+    assert "untracked.jpg isn't committed" in new.output and "can't be reproduced from its commit" in new.output
+    # null: the server forgets what an earlier run of the input said
+    self.assertEqual(sent, [None, 'untracked'])
+
+  def test_batch_commands_keep_values_as_values(self):
+    """Labels, inputs and parameters come from batch files, the web app, or the server through agents: no shell code"""
+    import shlex
+    import tempfile
+    database = str(Path().resolve())
+    awkward = "x $(touch pwned) `id` \"q\" 'r'; echo"
+    runs = {"runs": [{"input_path": f"cli_tests/{awkward}.jpg", "database": database, "extra_parameters": {"p": awkward}}]}
+    # qa sets QA_LABEL, which the next tests' --label would read
+    with tempfile.TemporaryDirectory() as tmp, mock_environ():
+      runs_file = Path(tmp) / 'runs.json'
+      runs_file.write_text(json.dumps(runs))
+      result = self.qa('--dryrun', '--label', awkward, 'batch', '--runs-file', str(runs_file), '--list')
+    assert result.exit_code == 0, result.output
+    run, = json.loads(result.stdout)
+    args = shlex.split(run['command'])
+    assert args[args.index('--label') + 1] == awkward, run['command']
+    assert args[args.index('--input') + 1] == f"cli_tests/{awkward}.jpg", run['command']
+    assert json.loads(args[args.index('--tuning') + 1]) == {"p": awkward}, run['command']
 
   def test_batch_runs_file(self):
     import tempfile
@@ -640,6 +728,39 @@ class TestQaCli(unittest.TestCase):
     assert [job['output_dir'] for job in jobs] == [run['output_dir'] for run in runs]
     assert [job['skipped'] for job in jobs] == [True, False, True]
     assert ' run --input ' in jobs[1]['command']
+
+  def test_batch_chooses_the_public_ids_of_new_runs(self):
+    """`qa batch` creates its runs with public ids it chose, and the ids of those QA-Board knows; it uses what it answers"""
+    import sys
+    import tempfile
+    from unittest import mock
+    from qaboard.api import dir_to_url
+    from qaboard.public_ids import is_public_id
+    with tempfile.TemporaryDirectory() as storage, self.bit_accuracy_env(storage, QA_OFFLINE='false', QABOARD_URL='http://127.0.0.1:9'):
+      result = self.qa('--share', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--list')
+      runs = json.loads(result.stdout)
+      assert len(runs) == 3, result.output
+      known = {"id": 1, "public_id": 'knownpublicidqqq', "output_dir_url": dir_to_url(Path(runs[0]['output_dir'])), "is_pending": False, "is_failed": True,
+               "test_input_path": runs[0]['rel_input_path'], "test_input_database": runs[0]['database'], "configurations": runs[0]['configurations'],
+               "extra_parameters": runs[0]['extra_parameters'], "platform": runs[0]['platform'], "output_type": runs[0]['type']}
+      sent = []
+      def notify(**kwargs):
+        if kwargs.get('object_type', 'output') == 'output' and kwargs.get('is_pending'):
+          sent.append(kwargs.get('public_id'))
+          # an older server: no public id
+          return {'id': 10 + len(sent), **({'public_id': kwargs['public_id']} if len(sent) < 3 else {})}
+        return None
+      started = []
+      def start(group, blocking=True, qa_context=None):
+        started.extend(job.run_context.public_id for job in group)
+        return False
+      with mock.patch.object(sys.modules['qaboard.qa'], 'notify_qa_database', side_effect=notify), \
+           mock.patch.object(sys.modules['qaboard.qa'], 'get_outputs', return_value={1: known}), \
+           mock.patch('qaboard.runners.job.JobGroup.start', autospec=True, side_effect=start):
+        result = self.qa('--share', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--no-wait', reload_modules=False)
+    assert result.exit_code == 0, result.output
+    assert sent[0] == 'knownpublicidqqq' and all(is_public_id(p) for p in sent[1:]) and len(set(sent)) == 3, sent
+    assert started == [*sent[:2], None], started
 
   def test_batch_when_the_server_wont_read_runs(self):
     """When signing in is required: qa batch says so, and doesn't redo every run when asked to skip the existing ones"""
@@ -983,12 +1104,37 @@ class TestQaCli(unittest.TestCase):
       assert objective.call_count == 2
       assert [n['data']['iteration'] for n in notified if n.get('object_type') == 'batch'][1:-1] == [4, 5]
 
+      # an error fails the search, Ctrl-C interrupts it
+      for raised, status in ((RuntimeError('boom'), 'failed'), (KeyboardInterrupt(), 'interrupted')):
+        with mock.patch('qaboard.optimization.run_optimization', side_effect=raised):
+          result, _, notified = optimize('--checkpoint', str(checkpoint))
+        assert result.exit_code != 0
+        end = [n['data'] for n in notified if n.get('object_type') == 'batch'][-1]
+        assert end['optimization_status'] == status, end
+        assert ('boom' in end.get('optimization_error', '')) == (status == 'failed')
+
       # a pickle from scikit-optimize where the search is saved: we say what to do
       old = Path(tmp) / 'old.log'
       old.write_bytes(b'\x80\x04pickle')
       result, _, _ = optimize('--checkpoint', str(old))
       assert result.exit_code != 0
       assert 'older qa optimize' in result.output
+
+  def test_optimize_iterations_are_arguments_not_shell(self):
+    """Labels and batches come from requests when an agent runs `qa optimize`, forwarded arguments from people"""
+    from types import SimpleNamespace
+    from qaboard.optimize import iteration_args
+    from qaboard.config import default_platform
+    ctx = SimpleNamespace(params={}, obj={
+      'offline': False, 'share': True, 'platform': default_platform, 'configuration': None,
+      'batches_files': ['my batches.yaml'], 'batches': ["x'; touch pwned #"],
+      'forwarded_args': ('--threshold', '0.5; touch pwned', '$(id)'),
+    })
+    args = iteration_args(ctx, 'label|iter1 $(id)', {"gain": "`id`"})
+    assert args == [
+      '--label', 'label|iter1 $(id)', '--tuning', '{"gain": "`id`"}', 'batch',
+      '--batches-file', 'my batches.yaml', '--batch', "x'; touch pwned #", '--threshold', '0.5; touch pwned', '$(id)',
+    ]
 
   def test_optimize_checks_the_config_first(self):
     import tempfile
@@ -1080,7 +1226,7 @@ class TestQaCli(unittest.TestCase):
     result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=nope')
     assert result.exit_code == 2
     assert not isinstance(result.exception, KeyError)
-    assert "error: Unknown runner: nope. The runners are `celery`, `dask`, `kubernetes`, `local`, `lsf`, `windows`." in result.output
+    assert "error: Unknown runner: nope. The runners are `celery`, `dask`, `kubernetes`, `local`, `lsf`. Site packages can add runners." in result.output
     assert "hint: Try `qa batch --help`" in result.output
     # the runner of runs done again
     import tempfile

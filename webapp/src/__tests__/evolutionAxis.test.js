@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { yAxisSuffix, hasAllMetrics, queryFlag, sum } from "../evolutionAxis";
+import { yAxisSuffix, hasAllMetrics, queryFlag, sum, commitsInOrder, commitTicks, commitHoverText, testName } from "../evolutionAxis";
 
 describe("the y axis of a metric over commits", () => {
   it("shows the metric's unit", () => {
@@ -53,5 +53,43 @@ describe("the sum of a metric over a batch's runs", () => {
     expect(sum([3, undefined, null, NaN, "4"])).toBe(3);
     expect(sum([])).toBe(null);
     expect(sum([undefined])).toBe(null);
+  });
+});
+
+describe("the x axis of a metric over commits", () => {
+  const commit = (id, date) => ({ id, authored_datetime: date });
+  const commits = [
+    commit("ddddddd4", "2026-12-08T11:00:00"),
+    commit("aaaaaaa1", "2026-12-07T12:00:00"),
+    commit("ccccccc3", "2026-12-08T10:00:00"),
+    commit("bbbbbbb2", "2026-12-08T09:00:00"),
+  ];
+
+  it("puts the commits one after the other, oldest first", () => {
+    const { sorted, position } = commitsInOrder(commits);
+    expect(sorted.map(c => c.id)).toEqual(["aaaaaaa1", "bbbbbbb2", "ccccccc3", "ddddddd4"]);
+    expect(position.get("ddddddd4")).toBe(3);
+  });
+
+  it("labels a commit by its day, or its hash when the tick before is on the same day", () => {
+    const { sorted } = commitsInOrder(commits);
+    expect(commitTicks(sorted)).toEqual({ tickvals: [0, 1, 2, 3], ticktext: ["Dec 7", "Dec 8", "ccccccc", "ddddddd"] });
+  });
+
+  it("has few ticks for many commits, the latest always", () => {
+    const many = Array.from({ length: 95 }, (_, i) => commit(`c${String(i).padStart(7, "0")}`, new Date(2026, 0, 1 + i).toISOString()));
+    const { tickvals } = commitTicks(many, 10);
+    expect(tickvals.length).toBeLessThanOrEqual(10);
+    expect(tickvals[tickvals.length - 1]).toBe(94);
+  });
+
+  it("says which commit a point is, as text", () => {
+    expect(commitHoverText({ id: "abcdef123", authored_datetime: "2026-12-08T10:00:00", message: "fix <b>\nmore" })).toBe("abcdef1 · Dec 8 · fix &lt;b&gt;");
+  });
+
+  it("names tests by their input and configuration", () => {
+    expect(testName("chart.txt", ["base"])).toBe("chart.txt (base)");
+    expect(testName("a.jpg", ["base", { strength: 2 }])).toBe('a.jpg (base {"strength":2})');
+    expect(testName("a.jpg", [])).toBe("a.jpg");
   });
 });

@@ -139,6 +139,8 @@ class DatabaseReporter(Reporter):
     self.errors = []
     self.saved_errors = 0
     self.cancelled = False
+    # the job gave up because the worker is stopping: it is queued again to resume (queue.run)
+    self.interrupted = False
     # another worker has the job now, or an admin cancelled it without waiting: what we report is dropped
     self.taken_over = False
     self.flushed_at = None
@@ -180,7 +182,9 @@ class DatabaseReporter(Reporter):
 
   def should_stop(self) -> bool:
     self.flush()
-    return self.cancelled or self.stopping()
+    if self.stopping():
+      self.interrupted = True
+    return self.cancelled or self.interrupted
 
   def flush(self, force=False):
     now = utcnow()

@@ -35,7 +35,7 @@ cases that look alike:
   parameters: the pipeline makes and caches it, then registers it. QA-Board records the edge and nothing more.
   Caching here would mean rebuilding DVC or Pachyderm, for preprocessing that differs in every project.
 
-`docs/dag-pipelines-proposal.md` (batches that depend on batches) is the same question for *outputs*; an output
+`docs/rfcs/dag-pipelines.md` (batches that depend on batches) is the same question for *outputs*; an output
 registered as an input is where the two meet.
 
 ### What earlier attempts taught
@@ -210,7 +210,7 @@ visible there without asking, and a `/qaboard/query/...` path that lists what a 
 One table when the first user needs it: `input_edges(child_input_id, parent_input_id, producer jsonb)`, `producer`
 being a run's id or `{tool, version, params}`, written by `qaboard.inputs.add(..., derived_from=)`. The input's
 page lists "made from" and "used to make". No graph view, no invalidation, no recomputation: the pipeline's job.
-Design it with tuning sessions' lineage (`docs/enterprise-roadmap-proposal.md`, "Data management").
+Design it with tuning sessions' lineage (`docs/rfcs/enterprise-roadmap.md`, "Data management").
 
 ## Next
 1. **RFC: sets and views** (the section above made precise: schema, how runs' metadata moves, the filter SQL,

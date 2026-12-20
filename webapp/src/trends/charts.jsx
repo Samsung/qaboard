@@ -34,6 +34,18 @@ const short_date = date => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
 };
 
+// The labels under x: a commit's day, or its short hash when the label before it says the same day (commits on the
+// same day would read "Dec 8, Dec 8, Dec 8"). `indices`: the commits labeled, oldest first.
+export function xLabels(points, indices) {
+  let previous_day = null;
+  return indices.map(i => {
+    const day = short_date(points[i].date);
+    const text = day && day !== previous_day ? day : (points[i].id ?? points[i].label ?? '').slice(0, 7);
+    previous_day = day;
+    return text;
+  });
+}
+
 export const PointTitle = ({ point }) => <div className="qa-trends-tip-title">
   <code>{point.label}</code>
   {point.date && <span className="qa-trends-muted">{short_date(point.date)}</span>}
@@ -68,7 +80,8 @@ export function Frame({ points, height = 140, domain, formatTick = String, hover
   // about one date every 90px, always the last
   const every = Math.max(1, Math.ceil(90 / Math.max(band, 1)));
   const dated = [];
-  for (let i = count - 1; i >= 0; i -= every) dated.push(i);
+  for (let i = count - 1; i >= 0; i -= every) dated.unshift(i);
+  const x_texts = xLabels(points, dated);
   const hovered = hover !== null && hover !== undefined && hover < count ? hover : null;
   const tip_left = hovered === null ? 0 : x(hovered);
   const flip = tip_left > width * 0.6;
@@ -90,8 +103,8 @@ export function Frame({ points, height = 140, domain, formatTick = String, hover
       </g>)}
       {hovered !== null && <rect className="qa-trends-hover-band" x={x(hovered) - band / 2} y={margin.top} width={band} height={inner_height}/>}
       {children({ x, y, band, inner_height, margin, width })}
-      {x_labels && dated.map(i => <text key={i} className="qa-trends-tick" x={x(i)} y={height - 5} textAnchor={i === count - 1 && band < 60 ? 'end' : 'middle'} dx={i === count - 1 && band < 60 ? band / 2 : 0}>
-        {short_date(points[i].date) || points[i].label}
+      {x_labels && dated.map((i, n) => <text key={i} className="qa-trends-tick" x={x(i)} y={height - 5} textAnchor={i === count - 1 && band < 60 ? 'end' : 'middle'} dx={i === count - 1 && band < 60 ? band / 2 : 0}>
+        {x_texts[n]}
       </text>)}
     </svg>}
     {hovered !== null && inside && tooltip && <div className="qa-trends-tip" style={flip ? { right: width - tip_left + 12 } : { left: tip_left + 12 }}>

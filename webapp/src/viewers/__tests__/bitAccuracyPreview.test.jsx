@@ -1,5 +1,5 @@
 /**
- * Tests for how many files each run lists in the Output Files view.
+ * Tests for how many files each run lists in the Output files view.
  * Run with: cd webapp && npm test -- bitAccuracyPreview
  */
 import { screen, fireEvent } from '@testing-library/react';

@@ -1,5 +1,6 @@
 """
-Exports ("Export to a shared folder"): folders of links or copies of runs' files, that users share. QA-Board's runs
+Exports ("Export to a shared folder"): folders of links or copies of runs' files, that users share. Also, in the same
+table and list, the exports people get later, e.g. zips to download from a link: backend/export_jobs.py. QA-Board's runs
 don't account for them, and they can be big, so we track them (models/Export.py): users see and delete theirs in
 "Storage usage", and storage scans find the ones we didn't track.
 
@@ -11,6 +12,7 @@ don't account for them, and they can be big, so we track them (models/Export.py)
 - Scans track the exports they find, e.g. made before QA-Board tracked them (`found`). Deleting an export deletes its
   folder: when a scan found it in a folder QA-Board didn't make, users may have other files there, so only admins and
   whoever owns all its files delete it (`in_chosen_folder`). QA-Board itself only records exports into folders it made.
+  Others may export into an export's folder too: deleting it deletes theirs, so the web app names them (`exporters`).
 """
 import logging
 import re
@@ -23,7 +25,8 @@ from .database import db_session
 from .models import Export
 from .fs_utils import measure
 from .settings import setting
-from . import accounts
+from . import accounts, export_jobs
+from .export_destinations import destination_class
 
 logger = logging.getLogger(__name__)
 
@@ -51,13 +54,28 @@ def folder_name(name: str, key: str) -> str:
   return f"{utcnow():%Y-%m-%d}-{name + '-' if name else ''}{key[:8]}"
 
 
+def relative_folder(user_name: str, project_id: str, name: Optional[str] = None, key: Optional[str] = None) -> str:
+  """
+  Where a user's exports of a project go, in the place exports go (storage.exports_root, the project's bucket, an
+  agent's folder): <user>/<project>, and with `key`, the export's own folder in it, <user>/<project>/<date>-<name>-<id>
+  """
+  parts = [safe(user_name), *(safe(part) for part in project_id.split('/'))]
+  return '/'.join([*parts, folder_name(name or '', key)] if key is not None else parts)
+
+
 def default_dir(user_name: str, project_id: str, key: str, name: str = '') -> Optional[Path]:
   """Where an export goes, with `storage.exports_root`, <date>-<name>-<id>. None: as before, next to the runs"""
   root = setting('storage.exports_root')
   if not root:
     return None
-  project = '/'.join(safe(part) for part in project_id.split('/'))
-  return Path(root) / safe(user_name) / project / folder_name(name, key)
+  return Path(root) / relative_folder(user_name, project_id, name, key)
+
+
+def is_theirs(export: Export, actor) -> bool:
+  """Who sees, downloads, deletes an export: admins, who made it, and who owns its files"""
+  if actor is None or actor.user is None:
+    return False
+  return bool(actor.is_admin) or actor.user.user_name in (export.created_by, accounts.resolve(export.owner))
 
 
 def owner_name(uid: int) -> str:
@@ -66,6 +84,12 @@ def owner_name(uid: int) -> str:
 
 
 def measure_export(export: Export) -> Export:
+  """What it weighs, measured again, as its destination says (folders: measure_folder; exports made later were measured when made)"""
+  destination_class(export.destination).measure(export)
+  return export
+
+
+def measure_folder(export: Export) -> Export:
   totals = measure(Path(export.path))
   export.bytes = totals['bytes']
   export.linked_bytes = totals['linked_bytes']
@@ -90,12 +114,16 @@ def record(path, project_id=None, hexsha=None, batch_label=None, user_name=None,
   if export is None:
     export = Export(path=path, project_id=project_id, hexsha=hexsha, batch_label=batch_label, created_by=user_name, source='web', created_at=now, data={})
     db_session.add(export)
+  if export.deleted_at:  # a new export in the folder of one that was deleted
+    export.created_by, export.created_at = user_name, now
   export.updated_at = now
+  # everyone who exported there, unlike the history that keeps the latest: deleting the folder deletes their exports
+  exported_by = sorted(({user_name} if user_name else set()) | (set() if export.deleted_at else exporters(export)))
   export.deleted_at, export.deleted_by = None, None
   history = list((export.data or {}).get('exports') or [])
   history.append({"at": now.isoformat() + 'Z', "by": user_name, "project": project_id, "commit": hexsha, "batch": batch_label,
                   "type": export_type, "filter": filter, "files": nb_files, **(details or {})})
-  export.data = {**(export.data or {}), "exports": history[-EXPORTS_KEPT:]}
+  export.data = {**(export.data or {}), "exports": history[-EXPORTS_KEPT:], "exported_by": exported_by}
   if name:
     export.data = {**export.data, "name": name}
   try:
@@ -104,6 +132,14 @@ def record(path, project_id=None, hexsha=None, batch_label=None, user_name=None,
     logger.warning("Could not measure the export %s: %s", path, e)
   db_session.flush()
   return export
+
+
+def exporters(export: Export) -> set:
+  """Who exported into the folder. Exports recorded before `exported_by`: their creator and the latest exports'"""
+  data = export.data or {}
+  if 'exported_by' in data:
+    return set(data['exported_by'])
+  return {e.get('by') for e in data.get('exports') or [] if e.get('by')} | ({export.created_by} if export.created_by else set())
 
 
 def made_by_qaboard(path: str, exports_root: Optional[str]) -> bool:
@@ -165,7 +201,7 @@ def iso(date):
 
 def serialize(export: Export) -> dict:
   return {
-    "id": export.id,
+    "id": export.id, "public_id": export.public_id,
     "path": export.path,
     "name": (export.data or {}).get('name'),
     "project_id": export.project_id,
@@ -182,5 +218,8 @@ def serialize(export: Export) -> dict:
     "measured_at": iso(export.measured_at),
     "deleted_at": iso(export.deleted_at),
     "exports": len((export.data or {}).get('exports') or []),
+    "exported_by": sorted(exporters(export)),
     "in_chosen_folder": in_chosen_folder(export),
+    # its destination, state, progress, where it is, links (export_jobs.serialize)
+    **export_jobs.serialize(export),
   }

@@ -34,7 +34,8 @@ const renderRow = (props = {}) => renderWithProviders(
 describe('CommitRow', () => {
   it('links to the commit, its branch and its committer', () => {
     renderRow();
-    expect(screen.getByText('Faster denoising')).toBeInTheDocument();
+    // the message opens the commit's page, on the batch shown
+    expect(screen.getByRole('link', { name: 'Faster denoising' })).toHaveAttribute('href', '/group/proj/commit/abcdef1234567890?batch=nightly&batch_ref=nightly');
     expect(screen.getByText('feature/denoise').closest('a')).toHaveAttribute('href', '/group/proj/commits/feature/denoise');
     expect(screen.getByText('by alice').closest('a')).toHaveAttribute('href', '/group/proj/committer/alice');
     // we compare with the same batch in the reference
@@ -56,6 +57,29 @@ describe('CommitRow', () => {
   it('says how many runs failed', () => {
     renderRow({ commit: { ...commit, batches: { default: { ...commit.batches.nightly, label: 'default', failed_outputs: 2 } } } });
     expect(screen.getByText('2 failed').closest('a')).toHaveAttribute('href', '/group/proj/commit/abcdef1234567890');
+  });
+
+  it("offers to run tests on commits whose batches were deleted", () => {
+    renderRow({ commit: { ...commit, batches: {}, latest_output_datetime: '2026-10-02T10:00:00Z' } });
+    expect(screen.getByText('Batches deleted: run tests').closest('a')).toHaveAttribute('href', '/group/proj/commit/abcdef1234567890?selected_views=tuning');
+    expect(screen.queryByText('No results')).not.toBeInTheDocument();
+  });
+
+  it('shows runs outside git by whose they are, without a commit id, branch or link to a git server', async () => {
+    const local = { ...commit, id: '<local:alice>', message: "Runs from alice's machine", branch: '', batches: { '@alice| default': { ...commit.batches.nightly, label: '@alice| default' } } };
+    for (const density of ['comfortable', 'compact']) {
+      const { unmount } = renderRow({ commit: local, density, default_batch: '@alice| default' });
+      expect(screen.getByRole('link', { name: "Runs from alice's machine" })).toBeInTheDocument();
+      expect(screen.queryByText(/<local/)).toBeNull();
+      expect(screen.queryByText('<NA>')).toBeNull();
+      expect(document.querySelector('a[href*="gitlab"]')).toBeNull();
+      expect(screen.queryByLabelText(/copy/i)).toBeNull();
+      unmount();
+    }
+    renderRow({ commit: local });
+    fireEvent.click(screen.getByLabelText('Commit actions'));
+    fireEvent.click(await screen.findByText('Delete all runs…'));
+    expect(within(await screen.findByRole('alertdialog')).getByText("Delete all the runs from alice's machine?")).toBeInTheDocument();
   });
 
   it('asks before deleting all the runs', async () => {
@@ -86,6 +110,7 @@ describe('CommitRow, compact', () => {
     const row = within(screen.getByRole('listitem'));
     // the whole message on hover
     expect(row.getByText('Faster denoising')).toHaveAttribute('title', 'Faster denoising\n\nThe LUT was indexed twice.');
+    expect(row.getByRole('link', { name: 'Faster denoising' })).toHaveAttribute('href', '/group/proj/commit/abcdef1234567890?batch=nightly&batch_ref=nightly');
     expect(row.queryByText('The LUT was indexed twice.')).not.toBeInTheDocument();
     expect(row.getByText('abcdef12')).toHaveAttribute('href', 'https://gitlab.com/group/proj/-/commit/abcdef1234567890');
     expect(row.getByText('feature/denoise').closest('a')).toHaveAttribute('href', '/group/proj/commits/feature/denoise');
@@ -93,6 +118,16 @@ describe('CommitRow, compact', () => {
     expect(row.getByText('3 runs').closest('a')).toHaveAttribute('href', '/group/proj/commit/abcdef1234567890?batch=nightly&batch_ref=nightly');
     expect(row.getByLabelText('Copy the commit hash')).toBeInTheDocument();
     expect(row.getByTitle('3 runs finished')).toBeInTheDocument();
+  });
+
+  // phones lay the row out on two lines by these cells (grid areas): one cell per column, whatever it shows
+  it('has one cell per column, on phones too', () => {
+    for (const shown of [commit, { ...commit, id: '<local:alice>', branch: null }, { id: 'abcdef1234567890', batches: {} }]) {
+      const { unmount } = renderCompact({ commit: shown });
+      const cells = [...screen.getByRole('listitem').children].map(cell => cell.className.match(/compact-\w+/)?.[0]);
+      expect(cells).toEqual(['compact-status', 'compact-hash', 'compact-message', 'compact-branch', 'compact-committer', 'compact-date', 'compact-results', 'compact-actions']);
+      unmount();
+    }
   });
 
   it('says how many runs failed', () => {
@@ -118,6 +153,12 @@ describe('CommitRow, compact', () => {
     expect(screen.getAllByText('Waiting for results').length).toBeGreaterThan(0);
   });
 
+  it("offers to run tests on commits whose batches were deleted", () => {
+    renderCompact({ commit: { ...commit, batches: {}, latest_output_datetime: '2026-10-02T10:00:00Z' } });
+    expect(screen.getByText('Batches deleted: run tests').closest('a')).toHaveAttribute('href', '/group/proj/commit/abcdef1234567890?selected_views=tuning');
+    expect(screen.getByTitle('Its batches were deleted')).toBeInTheDocument();
+  });
+
   it('shows placeholders while the commit loads', () => {
     renderCompact({ commit: { id: 'abcdef1234567890', batches: {} } });
     expect(document.querySelectorAll('li .bp6-skeleton').length).toBeGreaterThan(2);
@@ -127,11 +168,12 @@ describe('CommitRow, compact', () => {
 
 describe('commit_status', () => {
   const batch = counts => ({ batches: { default: { valid_outputs: 0, pending_outputs: 0, running_outputs: 0, failed_outputs: 0, ...counts } } });
-  it('says how the CI batch went', () => {
+  it("says how the commit's batch went", () => {
     expect(commit_status(batch({ valid_outputs: 1 })).label).toBe('1 run finished');
     expect(commit_status(batch({ valid_outputs: 2, failed_outputs: 1 })).icon).toBe('error');
     expect(commit_status(batch({ valid_outputs: 2, pending_outputs: 3, running_outputs: 1 })).label).toBe('1 running, 2 waiting for a runner, 2 finished');
     expect(commit_status({ batches: {}, is_recent: true }).label).toBe('Waiting for results');
     expect(commit_status({ batches: {} }).label).toBe('No results');
+    expect(commit_status({ batches: {}, latest_output_datetime: '2026-10-02T10:00:00Z' }).label).toBe('Its batches were deleted');
   });
 });

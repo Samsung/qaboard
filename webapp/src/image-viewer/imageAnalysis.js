@@ -1,12 +1,17 @@
 // The analysis of the image's own values over the view (the "Image values" of the analysis panel): what the sensor
 // is (CFA, bit depth, black level), and the statistics, profiles and histograms of each of its channels.
 //
+// Apps that can aggregate the values where they are give getImageAnalysis (QA-Board's server does, for all the pixels of
+// the view): then only a patch is read here, for the sensor. Otherwise the view is read with getPixels (regionValues.js)
+// and aggregated here: large views in strips across them.
+//
 // What we know about the sensor comes, in this order, from:
 // 1. users: the `sensor` prop, e.g. saved for the project,
 // 2. the image's metadata: what getPixels returns as `sensor`, e.g. from the image's reader on the server,
 // 3. the pixels: the CFA guessed from a patch of the view (cfa.js), the bit depth from the largest value.
 // Each value says where it comes from, for the panel to tell.
-import { bitDepthOf, cfaChannels, ChannelValues, guessCfaChecked, histogramOfSorted, normalizeCfa, planeOf, subPixelLevels } from './cfa';
+import { bitDepthOf, cfaChannels, ChannelValues, guessCfaChecked, normalizeCfa, planeOf, subPixelLevels } from './cfa';
+import { binOf, countSorted, histogramEdges } from './histogramScale';
 import { readAll, readPlan, readRegion } from './regionValues';
 import { imageKey } from './sources';
 
@@ -28,9 +33,14 @@ export const normalizeSensorSetting = setting => ({
 
 // The guesses of the CFA, by image: they don't change as users pan, until they guess again
 const guesses = new Map();
+// The largest value seen in the analyses of an image, by image: the bit depth guessed from the values grows with it
+const seen_max = new Map();
 // each guess has an id: the panel tells when a new one arrives
 let guess_count = 0;
-export const forgetGuess = image => guesses.delete(imageKey(image));
+export const forgetGuess = image => {
+  guesses.delete(imageKey(image));
+  seen_max.delete(imageKey(image));
+};
 
 const guessRegion = (region, size) => {
   const cx = region.x + region.w / 2;
@@ -51,14 +61,18 @@ const sensorOf = async (getPixels, image, region, size, setting, signal) => {
       const { kind, plane, colors } = planeOf(patch);
       const guess = kind === 'rgb' ? null : guessCfaChecked(plane, patch.w, patch.h, patch.x, patch.y, colors);
       let max = -Infinity;
-      if (plane) for (let i = 0; i < plane.length; i++) if (plane[i] > max) max = plane[i];
+      // color values too: their bit depth (RGB;16)
+      const values = plane ?? patch.data;
+      for (let i = 0; i < values.length; i++) if (values[i] > max) max = values[i];
       return { patch: { ...patch_region, w: patch.w, h: patch.h }, kind, plane, guess: guess && { ...guess, id: ++guess_count }, meta: patch.sensor, mode: patch.mode, max };
     }).catch(error => {
       guesses.delete(key);
       throw error;
     }));
   }
-  const { patch, kind: values_kind, plane, guess, meta, mode, max } = await guesses.get(key);
+  const { patch, kind: values_kind, plane, guess, meta, mode, max: patch_max } = await guesses.get(key);
+  // the patch is a part of the view: a dark one would make a 16-bit image look 8-bit
+  const max = Math.max(patch_max, seen_max.get(key) ?? -Infinity);
   const sources = {};
   // users asked for the pixels' guess: it wins over the metadata, when the pixels show a mosaic
   const from_pixels = setting.cfaFrom === 'pixels' && !!guess?.mosaic;
@@ -142,7 +156,7 @@ const sensorOf = async (getPixels, image, region, size, setting, signal) => {
   // asked to guess, but the pixels show no mosaic: what's used instead
   const guess_failed = setting.cfaFrom === 'pixels' && !from_pixels;
   const levels = kind === 'mosaic' && cfa.block > 1 && plane ? subPixelLevels(plane, patch.w, patch.h, cfa, patch.x, patch.y, black ?? 0) : null;
-  return { kind, cfa, bits, white, black, sources, guess, meta, mode, patch, check, levels, max, guessFailed: guess_failed };
+  return { kind, cfa, bits, white, black, sources, guess, meta, mode, patch, check, levels, max, guessFailed: guess_failed, valuesKind: values_kind };
 };
 
 // The channels of the analysis, and the channel of a pixel
@@ -157,11 +171,85 @@ const channelsOf = (sensor, grouping) => {
   return { channels: [{ key: 'V', name: 'Values', color: null }], period: 1, channelAt: () => 0 };
 };
 
-// The statistics, profiles and histograms of an image's values over a region
-export const analyzeImage = async (getPixels, image, region, size, setting, { signal, onProgress } = {}) => {
+// Which channel each value is in, for getImageAnalysis: the pixels' own channels, or the channel of each pixel of a
+// period of the CFA from the image's first pixel, in a single plane (an image with channels: the first one, or the
+// largest of the first 3 for "colored" raws)
+const layoutOf = (sensor, channels, period, channelAt, perChannel) => {
+  if (perChannel) return { kind: 'channels', count: channels.length };
+  const cells = [];
+  for (let y = 0; y < period; y++) for (let x = 0; x < period; x++) cells.push(channelAt(x, y));
+  return { kind: 'cfa', period, cells, plane: sensor.valuesKind === 'onehot' ? 'max' : 'first' };
+};
+
+// The statistics with the signal (the mean without the black level) and the SNR
+const withSignal = (stats, black) => stats && (() => {
+  const signal = stats.mean - (black ?? 0);
+  return { ...stats, signal, snr: stats.std > 0 && signal > 0 ? 20 * Math.log10(signal / stats.std) : signal > 0 ? Infinity : null };
+})();
+
+// The axis of the histograms: from 0 (or the min) to the white level (or the max). Values above the white level, e.g.
+// when it is guessed from a dark part of the image, are not cut.
+const axisRange = (values, white) => {
+  const lo = Math.min(0, values[0]);
+  let hi = Math.max(values[1], white ?? -Infinity);
+  if (!(hi > lo)) hi = lo + 1;
+  return [lo, hi];
+};
+
+const fromServer = (result, sensor, region) => {
+  const histogram = h => h && { edges: Float64Array.from(h.edges), c: h.c ?? null, counts: h.counts.map(c => Float64Array.from(c)) };
+  const linear = histogram(result.histograms.linear);
+  const top = linear.edges[linear.edges.length - 1];
+  return {
+    stats: result.stats.map(stats => withSignal(stats, sensor.black)),
+    columns: result.columns,
+    rows: result.rows,
+    histograms: { linear, log: histogram(result.histograms.log) },
+    values: result.range,
+    range: [linear.edges[0], result.integers ? top - 1 : top],
+    integers: result.integers,
+    plan: { region: result.region ?? region, requests: [], sampled: false, rows: result.region?.h ?? region.h, columns: result.region?.w ?? region.w, server: true },
+  };
+};
+
+// The statistics, profiles and histograms of an image's values over a region. With getImageAnalysis, computed by the
+// app (e.g. its server) over all the pixels of the region.
+export const analyzeImage = async (getPixels, image, region, size, setting, { signal, onProgress, getImageAnalysis = null, retried = false } = {}) => {
   const sensor = await sensorOf(getPixels, image, region, size, setting, signal);
   const grouping = sensor.kind === 'mosaic' ? setting.grouping : null;
   const { channels, period, channelAt, perChannel } = channelsOf(sensor, grouping);
+  let analysis = null;
+  if (getImageAnalysis) {
+    const plan = roundedRegion(region);
+    onProgress?.(0, 1);
+    const layout = layoutOf(sensor, channels, period, channelAt, perChannel);
+    const result = await getImageAnalysis(image, { region: plan, layout, black: sensor.black, white: sensor.white }, { signal });
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    // null: the app can't for this image (e.g. a server without it), the values are read here
+    if (result) {
+      onProgress?.(1, 1);
+      // nothing read here: the app highlights a range of values too (highlightFromApp)
+      analysis = { ...fromServer(result, sensor, plan), chunks: null, layout };
+    }
+  }
+  analysis ??= await analyzeHere(getPixels, image, region, sensor, channels, period, channelAt, perChannel, { signal, onProgress });
+  // values above the white level guessed from the values: the bit depth is more, e.g. a dark patch of a 12-bit image
+  if (!retried && sensor.sources.bits === 'pixels' && sensor.white !== null && analysis.values[1] > sensor.white) {
+    const key = imageKey(image);
+    seen_max.set(key, Math.max(seen_max.get(key) ?? -Infinity, analysis.values[1]));
+    return analyzeImage(getPixels, image, region, size, setting, { signal, onProgress, getImageAnalysis, retried: true });
+  }
+  return { sensor, grouping, channels, ...analysis, channelAt: perChannel ? null : channelAt };
+};
+
+const roundedRegion = region => {
+  const x = Math.max(0, Math.floor(region.x));
+  const y = Math.max(0, Math.floor(region.y));
+  return { x, y, w: Math.max(1, Math.ceil(region.x + region.w) - x), h: Math.max(1, Math.ceil(region.y + region.h) - y) };
+};
+
+// The analysis from the values read with getPixels
+const analyzeHere = async (getPixels, image, region, sensor, channels, period, channelAt, perChannel, { signal, onProgress }) => {
   const plan = readPlan(region);
   const chunks = await readAll(getPixels, image, plan.requests, { signal, onProgress });
   const values = new ChannelValues(channels.length, plan.region, period);
@@ -183,49 +271,51 @@ export const analyzeImage = async (getPixels, image, region, size, setting, { si
     read.push({ x: chunk.x, y: chunk.y, w: chunk.w, h: chunk.h, data: plane ?? chunk.data, channels: 1, use: chunk.use });
   }
   const result = values.finish({ black: sensor.black, white: sensor.white });
-  // histograms over the values' range
-  let lo = 0;
-  let hi = sensor.white ?? -Infinity;
+  let lo = Infinity;
+  let hi = -Infinity;
   for (const sorted of result.sorted)
     if (sorted.length) {
       lo = Math.min(lo, sorted[0]);
-      if (sensor.white === null) hi = Math.max(hi, sorted[sorted.length - 1]);
+      hi = Math.max(hi, sorted[sorted.length - 1]);
     }
-  if (!(hi > lo)) hi = lo + 1;
+  const data_range = lo <= hi ? [lo, hi] : [0, 0];
   const integers = result.sorted.every(sorted => sorted.length === 0 || (Number.isInteger(sorted[0]) && Number.isInteger(sorted[sorted.length - 1])));
-  const bins = integers && hi - lo + 1 <= 512 ? Math.max(1, Math.ceil(hi - lo + 1)) : 256;
-  const top = integers && bins === hi - lo + 1 ? hi + 1 : hi;
-  const histograms = result.sorted.map(sorted => histogramOfSorted(sorted, lo, top, bins));
+  const range = axisRange(data_range, sensor.white);
+  const histogram = log => {
+    const scale = histogramEdges(range[0], range[1], integers, log);
+    return scale && { ...scale, counts: result.sorted.map(sorted => countSorted(sorted, scale.edges)) };
+  };
   return {
-    sensor, grouping, channels, plan, stats: result.stats, columns: result.columns, rows: result.rows, histograms, range: [lo, hi], integers,
-    // the histograms' bins: from edges[0] to edges[1], evenly
-    edges: [lo, top],
+    plan, stats: result.stats, columns: result.columns, rows: result.rows, integers,
+    histograms: { linear: histogram(false), log: histogram(true) },
+    values: data_range,
+    range,
     chunks: read,
-    channelAt: perChannel ? null : channelAt,
   };
 };
 
 
 // --- Highlighting a range of values on the image ---
 
-// The range of values of the histogram's bins k0 to k1: { lo, hi }, both included. Integers: the integers in the bins.
-export const binsToRange = (analysis, k0, k1) => {
-  const [lo, top] = analysis.edges;
-  const bins = analysis.histograms[0]?.length ?? 1;
-  const edge = k => lo + k * (top - lo) / bins;
-  if (analysis.integers) return { lo: Math.ceil(edge(k0)), hi: Math.max(Math.ceil(edge(k0)), Math.ceil(edge(k1 + 1)) - 1) };
-  return { lo: edge(k0), hi: edge(k1 + 1) };
+// The range of values of the histogram's bins k0 to k1 (of its linear or log bins): { lo, hi }, both included.
+// Integers: the integers in the bins.
+export const binsToRange = (analysis, k0, k1, scale = 'linear') => {
+  const { edges } = analysis.histograms[scale] ?? analysis.histograms.linear;
+  const from = edges[k0];
+  const to = edges[k1 + 1];
+  if (analysis.integers) return { lo: Math.ceil(from), hi: Math.max(Math.ceil(from), Math.ceil(to) - 1) };
+  return { lo: from, hi: to };
 };
 
 // Where a range is on the histogram: its first and last bins, clamped to it
-export const rangeToBins = (analysis, range) => {
-  const [lo, top] = analysis.edges;
-  const bins = analysis.histograms[0]?.length ?? 1;
-  const width = (top - lo) / bins || 1;
-  const bin = v => Math.min(bins - 1, Math.max(0, Math.floor((v - lo) / width + 1e-9)));
-  // the last bin with values in the range
-  const last = analysis.integers ? bin(range.hi) : Math.min(bins - 1, Math.max(0, Math.ceil((range.hi - lo) / width - 1e-9) - 1));
-  return [bin(range.lo), Math.max(bin(range.lo), last)];
+export const rangeToBins = (analysis, range, scale = 'linear') => {
+  const { edges } = analysis.histograms[scale] ?? analysis.histograms.linear;
+  const bins = edges.length - 1;
+  const first = binOf(edges, range.lo);
+  // the last bin with values in the range: for floats, the one that ends at range.hi isn't
+  let last = binOf(edges, range.hi);
+  if (!analysis.integers && last > first && range.hi <= edges[last] + 1e-9 * Math.abs(edges[last] || 1)) last--;
+  return [Math.min(bins - 1, first), Math.min(bins - 1, Math.max(first, last))];
 };
 
 export const MASK = { none: 0, out: 1, in: 2 };
@@ -271,4 +361,14 @@ export const highlightMask = (analysis, range, shown) => {
     return { x, y, w, h, states };
   });
   return { chunks: masks, selected, total, sampled: !!analysis.plan?.sampled };
+};
+
+// The pixels in a range, from the app (getImageHighlight), for an analysis it computed: one chunk over the region,
+// downsampled by `scale`, with the share of each cell's pixels in the range and out of it (0 to 255)
+export const highlightFromApp = async (getImageHighlight, image, analysis, range, shown, { signal, maxPixels } = {}) => {
+  const result = await getImageHighlight(image, {
+    region: analysis.plan.region, layout: analysis.layout, lo: range.lo, hi: range.hi, shown: analysis.channels.map(shown), maxPixels,
+  }, { signal });
+  const { x, y, w, h, scale, inside, outside, selected, total } = result;
+  return { chunks: [{ x, y, w, h, scale, inside, outside }], selected, total, sampled: false };
 };

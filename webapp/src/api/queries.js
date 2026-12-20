@@ -4,10 +4,12 @@
 // Query keys start with the resource, then the project, so that we can invalidate e.g. all the
 // commit lists of a project with queryClient.invalidateQueries({ queryKey: ['commits', project] })
 import { queryOptions, infiniteQueryOptions, replaceEqualDeep } from "@tanstack/react-query";
+import { is_running } from "../runStatus";
 
-import { http, errorMessage, errorReason } from "./http";
+import { http, errorMessage, errorReason, errorStatus } from "./http";
 import { normalize_projects, normalize_project, normalize_commit } from "./normalize";
-import { setPathMappings, setDefaultGitHostname } from "../utils";
+import { setPathMappings, setDefaultGitHostname, run_ref } from "../utils";
+import { isStarting } from "../components/logs/submissions";
 
 
 export const default_site_config = {
@@ -19,6 +21,14 @@ export const default_site_config = {
   posthog_api_key: null,
   posthog_host: null,
   path_mappings: [],
+  // what people and runs share with the server (backend/storage.py). Servers from before it answer nothing: shared.
+  // shared_folders: runs may name folders of a storage the server reads; shared_paths: people open the server's folders
+  // from their machines. Without it the web app offers no paths to copy and no exports to a folder (useSharedPaths)
+  storage: { shared_folders: true, shared_paths: true },
+  // where people can export runs' files (backend/export_destinations, storage.export_destinations): null until the server
+  // says, then e.g. { destinations: ["folder"] }. Without it, what servers offer by default: folders where people open
+  // the server's folders, else zips (exportDestinations in utils/paths.js)
+  exports: null,
   // where the image viewer finds annotations (backend/backend/annotations.py)
   annotation_sources: [],
   docs_root: '/',
@@ -31,6 +41,19 @@ export const default_site_config = {
   git_web_url: 'https://gitlab.com',
   git_hosts: [],
   support_url: 'https://github.com/Samsung/qaboard/issues',
+  // what users see this server called (web.app_name), e.g. a managed service's: the docs still say QA-Board
+  app_name: 'QA-Board',
+  // the line at the bottom of the pages, with [label](url) links (web.footer). null: none. Until the server answers:
+  // none, so that servers with another name never show the open-source project's credits
+  footer: null,
+  // what signed-out visitors see first, above the projects (web.welcome_title, web.welcome_text)
+  welcome: { title: null, text: null },
+  // the projects Explore shows first (web.featured_projects): visitors see those they can read
+  featured_projects: [],
+  // views worth opening first, per project (web.showcases): [{project, title, text, link}], of the projects users can read
+  showcases: [],
+  // a square image shown before the name, and as the tabs' icon (web.logo_url)
+  logo_url: null,
   login_hint: null,
   webcde_installer: null,
   // whether users can ask for an email when the batches they start end
@@ -39,6 +62,10 @@ export const default_site_config = {
   ingest_auth: 'off',
   // the lifetime of the tokens users create (null: no maximum, tokens without an expiry date are allowed)
   tokens: { default_lifetime_days: 90, max_lifetime_days: null },
+  // what admins announce on every page: {text, level: info | warning | danger, starts_at, ends_at}, or null (banner.*)
+  banner: null,
+  // read-only mode: {message}, or null (maintenance.read_only)
+  read_only: null,
 };
 
 // Some helpers read the site's configuration outside of React
@@ -114,6 +141,21 @@ export const projectQuery = project => queryOptions({
   queryFn: async ({ signal }) => normalize_project({ id: project, data: (await http.get('/api/v1/project', { params: { project }, signal })).data }),
   enabled: !!project,
   staleTime: 60 * 1000,
+});
+
+// The buckets a project's inputs are in, that QA-Board reads (Admin → Storage, for "Inputs"): their URLs. Older servers: none
+export const inputBucketsQuery = project => queryOptions({
+  queryKey: ['input-buckets', project],
+  queryFn: async ({ signal }) => {
+    try {
+      return ((await http.get('/api/v1/input-buckets', { params: { project }, signal })).data?.buckets ?? []).map(bucket => bucket.url);
+    } catch (error) {
+      if (error?.response?.status === 404) return [];
+      throw error;
+    }
+  },
+  enabled: !!project,
+  staleTime: 5 * 60 * 1000,
 });
 
 // The most recently active branches whose name contains `search`
@@ -207,23 +249,28 @@ const pendingRefetchInterval = (query, interval = 15 * 1000) => {
   return Math.min(Math.max(interval, unchanged_for), 5 * 60 * 1000);
 };
 
+// Runs wait or run, or `qa batch` started from QA-Board will start some
+const is_pending = batch => batch.pending_outputs > 0 || isStarting(batch);
+
 // Batches, the latest first, with their commit: what users ran. Without `project`, the user's in every project (scope "mine").
 // Pages are {batches, has_more}. Refreshed while some of their runs wait or run.
 export const batches_page_size = 50;
-export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, viewer, page_size = batches_page_size }) => infiniteQueryOptions({
-  queryKey: ['batches', project ?? null, { branch, scope, origin, metrics, viewer, page_size }],
+// `with_deleted`: also the batches that had runs and were deleted, with `deleted: {at, by, runs}` (one project only)
+export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, viewer, page_size = batches_page_size, with_deleted }) => infiniteQueryOptions({
+  queryKey: ['batches', project ?? null, { branch, scope, origin, metrics, viewer, page_size, with_deleted }],
   queryFn: async ({ signal, pageParam }) => {
     const { data, headers } = await http.get('/api/v1/batches', {
-      params: { project, branch, scope, origin, metrics: metrics ? JSON.stringify(metrics) : undefined, limit: page_size, offset: pageParam },
+      params: { project, branch, scope, origin, metrics: metrics ? JSON.stringify(metrics) : undefined, limit: page_size, offset: pageParam, with_deleted: with_deleted ? 'true' : undefined },
       signal,
     });
-    return { batches: data, has_more: headers?.get('X-Has-More') === 'true' };
+    // servers that don't know this endpoint answer with something else: no batches
+    return { batches: Array.isArray(data) ? data : [], has_more: Array.isArray(data) && headers?.get('X-Has-More') === 'true' };
   },
   initialPageParam: 0,
   getNextPageParam: (last_page, pages, last_offset) => last_page.has_more ? last_offset + last_page.batches.length : undefined,
   placeholderData: (previous, previous_query) => previous_query?.queryKey[1] === (project ?? null) ? previous : undefined,
   staleTime: 15 * 1000,
-  refetchInterval: query => (query.state.data?.pages?.length ?? 0) === 1 && query.state.data.pages[0].batches.some(b => b.pending_outputs > 0) ? pendingRefetchInterval(query) : false,
+  refetchInterval: query => (query.state.data?.pages?.length ?? 0) === 1 && query.state.data.pages[0].batches.some(is_pending) ? pendingRefetchInterval(query) : false,
 });
 
 // Lists of commits, whether they are paginated or not. Other queries share their key, like the counts: no commits.
@@ -269,8 +316,7 @@ export const commitQuery = ({ project, id, branch, batch }) => queryOptions({
   // keep up to date while outputs are running. Refreshes that bring something new download all the outputs: 15s per thousand of them at least
   refetchInterval: query => {
     const commit = query.state.data;
-    const is_pending = Object.values(commit?.batches ?? {}).some(b => b.pending_outputs > 0);
-    return is_pending ? pendingRefetchInterval(query, Math.max(15 * 1000, 15 * nb_outputs(commit))) : false;
+    return Object.values(commit?.batches ?? {}).some(is_pending) ? pendingRefetchInterval(query, Math.max(15 * 1000, 15 * nb_outputs(commit))) : false;
   },
 });
 
@@ -311,10 +357,11 @@ export const findCachedCommit = (queryClient, project, id) => {
   return undefined;
 };
 
-// Who users are changes what they can see: we refetch everything
+// Who users are changes what they can see: we refetch everything, the site's configuration too (signed out, the
+// server leaves out how it's set up: path mappings, git hosts... and the featured projects depend on who asks)
 export const setUser = (queryClient, user) => {
   queryClient.setQueryData(userQuery.queryKey, user);
-  return queryClient.invalidateQueries({ predicate: query => !['config', 'me'].includes(query.queryKey[0]) });
+  return queryClient.invalidateQueries({ predicate: query => query.queryKey[0] !== 'me' });
 };
 
 // Files of finished outputs rarely change: only when runs are redone
@@ -329,8 +376,8 @@ export const fileQuery = (url, { is_running = false, responseType } = {}) => que
   staleTime: is_running ? 0 : output_files_stale_time,
 });
 
-export const manifest_url = (output, { refresh = false } = {}) => (output?.is_running || refresh)
-  ? `/api/v1/output/${output?.id}/manifest/${refresh ? '?refresh=true' : ''}`
+export const manifest_url = output => is_running(output)
+  ? `/api/v1/output/${run_ref(output)}/manifest/`
   : `${output?.output_dir_url}/manifest.outputs.json`;
 
 // The manifest lists all the files created by a run, with their size and hash.
@@ -340,18 +387,25 @@ export const manifestQuery = output => {
   return queryOptions({
     queryKey: ['manifest', url],
     queryFn: async ({ signal }) => {
-      const { data } = await http.get(url, { signal });
-      if (typeof data !== 'string') return data;
-      // The manifest is sometimes corrupt, e.g. when a running output updates it while it ends.
-      // We ask the server to regenerate it.
-      const { data: refreshed } = await http.get(manifest_url(output, { refresh: true }), { signal });
-      if (typeof refreshed === 'string') throw new Error('Corrupt output manifest.');
-      return refreshed;
+      const saved = await http.get(url, { signal }).then(r => r.data, error => {
+        if (errorStatus(error) !== 404) throw error;
+      });
+      if (saved !== undefined && typeof saved !== 'string') return saved;
+      // Missing (runs that crashed before saving it) or corrupt (e.g. a running output updated it while it ended):
+      // the server lists the run's files again and saves them, for who sends results to the project. For the others
+      // (viewers, people not signed in), it lists them only.
+      const api_url = `/api/v1/output/${run_ref(output)}/manifest/`;
+      const { data } = await http.post(api_url, undefined, { signal, background: true }).catch(error => {
+        if (![401, 403].includes(errorStatus(error))) throw error;
+        return http.get(api_url, { signal });
+      });
+      if (typeof data === 'string') throw new Error('Corrupt output manifest.');
+      return data;
     },
     enabled: !!output?.output_dir_url,
     // the files of finished outputs don't change
-    staleTime: output?.is_running ? 0 : output_files_stale_time,
-    refetchInterval: output?.is_running ? 30 * 1000 : false,
+    staleTime: is_running(output) ? 0 : output_files_stale_time,
+    refetchInterval: is_running(output) ? 30 * 1000 : false,
   });
 };
 

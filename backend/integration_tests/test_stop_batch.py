@@ -82,6 +82,25 @@ def test_stop_a_kubernetes_batch(logged_in, world, runners):
   assert runners.stopped == []
 
 
+def test_stopped_runs_say_why_and_end_their_batch(logged_in, world, runners):
+  """Its runs failed: they say why, and the email users asked for when the batch ends is cancelled, not waiting forever"""
+  from backend.database import db_session
+  from backend.models import Batch, BatchNotification, Output
+  alice = logged_in('alice')
+  batch_id = make_batch(world, {"commands": {LSF_ID: {"runner": "lsf", "user": "alice"}}})
+  run = world.db.query(Output).filter(Output.batch_id == batch_id).one()
+  run.data = {**run.data, "root_command_id": LSF_ID}
+  batch = world.db.get(Batch, batch_id)
+  world.db.add(BatchNotification(command_id=LSF_ID, ci_commit_id=batch.ci_commit_id, batch_id=batch_id, user_name='alice', status='waiting'))
+  world.db.commit()
+  assert alice.post("/api/v1/batch/stop/", json={"id": batch_id}).status_code == 200
+  db_session.expire_all()
+  run = db_session.query(Output).filter(Output.batch_id == batch_id).one()
+  assert run.is_failed and run.data["failed_reason"] == "Its batch was stopped."
+  # no "batch ended" email when users stop their batch (user guide)
+  assert db_session.query(BatchNotification).filter_by(command_id=LSF_ID).one().status == 'cancelled'
+
+
 def test_injected_kubernetes_commands_dont_block_stopping(logged_in, world, runners):
   """Commands are written by unauthenticated calls: one we may not stop is a warning, the LSF jobs are stopped as before"""
   from backend.database import db_session

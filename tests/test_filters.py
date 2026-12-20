@@ -31,6 +31,13 @@ class TestLikeTheWebApp(unittest.TestCase):
     text = searched_text(id=3, test_input_path='a.jpg', platform='linux', configurations=['base'], extra_parameters={}, is_pending=True, is_running=True)
     self.assertEqual(text, 'a.jpg ["base"]  {} undefined  pending running  linux id:3')
 
+  def test_public_id_before_the_integer_id(self):
+    # new links filter on id:<public id>, old ones on id:<id>$: both match
+    text = searched_text(id=3, public_id='abcdefghijklmnop', test_input_path='a.jpg', platform='linux', configurations=['base'], extra_parameters={})
+    self.assertTrue(text.endswith(' linux id:abcdefghijklmnop id:3'), text)
+    self.assertTrue(match_query('id:abcdefghijklmnop')(text))
+    self.assertTrue(match_query('id:3$')(text))
+
 
 class TestMatchQuery(unittest.TestCase):
   def test_regular_expressions_and_literal_fallback(self):

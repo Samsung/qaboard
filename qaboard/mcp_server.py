@@ -9,15 +9,17 @@ with the person's credentials (`qa auth login`, QABOARD_TOKEN): a token with the
 The tools are read-only and answer tasks (qaboard/evidence.py): compare a commit with its reference, explain
 failures, look at outputs next to the reference's, follow metrics over commits; find the person's own work, and give
 them a link to start a tuning, filled in (qaboard/evidence_work.py). Hosts that render MCP Apps show
-`compare`, `metric_history` and `look_at_output` in an interactive view (qaboard/mcp_app.html); the others get the
-same answer as text, with links to the web app.
+`compare`, `metric_history` and `look_at_output` in an interactive view, the app: part of the web app's build
+(webapp/src/mcp-app/), that this server gets from the QA-Board server (`fetch_app`). The others get the same answer as
+text, with links to the web app.
 
 Needs the `mcp` extra: pip install "qaboard[mcp]".
 """
 import sys
+import logging
 import base64
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, List, Literal, Optional
+from typing import TYPE_CHECKING, Any, Callable, List, Literal, Optional, Union
 
 import click
 
@@ -37,7 +39,7 @@ QA-Board tracks the outputs and metrics of each commit's runs (one input, some c
   Else `find_results` lists projects and commits.
 - Before saying a change is better: `compare` it with the reference, read the per-test counts and new failures, look
   at the outputs of the worst regressions (`look_at_output` with the run ids it gives), and give the person the
-  Metrics Diff link. A status other than `complete` means partial results: wait, or say so.
+  Metrics diff link. A status other than `complete` means partial results: wait, or say so.
 - Your own experiments: run them with `qa --label <name>`; `compare` them with the reference's CI runs, or with each
   other (`reference`: the other commit, `reference_label`: its label). `metric_history` follows a label over commits.
 - `compare` is evidence; when the project has a quality gate, its verdict (CI's `qa gate`, or `check_gate` when
@@ -65,37 +67,96 @@ def error_result(message: str):
   return CallToolResult(content=[TextContent(type='text', text=message)], is_error=True)
 
 
-def app_html() -> str:
-  return (Path(__file__).parent / 'mcp_app.html').read_text(encoding='utf-8')
+# The app, where QA-Board's web app serves it (its build writes it: webapp/vite.mcp-app.config.js)
+APP_PATH = '/mcp-app.html'
+# What the page has. The web app answers its own page for paths it doesn't know: not an app
+APP_MARKER = '<meta name="qaboard-mcp-app"'
+APP_BYTES = 8_000_000
+APP_CACHE_SECONDS = 600
+
+
+def fetch_app(server: str) -> str:
+  """
+  The app's page, from the QA-Board server: the web app's viewers, of the version that is deployed. Not in this
+  package: it would need the web app's build. Without a token: it's a static file of the web app.
+  Raises EvidenceError when the server has none (older than the app, or a web app built without it).
+  """
+  import requests
+  from .evidence_base import EvidenceError, first_bytes
+  from .http_client import REQUEST_TIMEOUT
+  from .site_config import site_config, as_requests_verify
+  url = f"{server.rstrip('/')}{APP_PATH}"
+  try:
+    from .credentials import check_destination
+    check_destination(url)
+    with requests.get(url, timeout=REQUEST_TIMEOUT, verify=as_requests_verify(site_config('QABOARD_API_VERIFY')), stream=True) as r:
+      if r.status_code >= 400:
+        raise EvidenceError(f"{url} answered {r.status_code}")
+      content = first_bytes(r, APP_BYTES)
+  except requests.RequestException as e:
+    raise EvidenceError(f"Could not reach {url}: {e}") from e
+  html = content.decode('utf-8', errors='replace')
+  if len(content) > APP_BYTES or APP_MARKER not in html:
+    raise EvidenceError(f"{url} isn't QA-Board's app for MCP clients: the server is older than it, or its web app was built without it")
+  return html
+
+
+def origin_of(url: str) -> Optional[str]:
+  """https://host[:port] of a URL, for Content-Security-Policy sources"""
+  from urllib.parse import urlsplit
+  parts = urlsplit(url)
+  return f"{parts.scheme}://{parts.netloc}" if parts.scheme in ('http', 'https') and parts.netloc else None
+
+
+def cached_app(server: str) -> Callable[[], str]:
+  """The app, asked when a host reads it and kept for a while: the server may start after us, and be upgraded"""
+  import time
+  kept: List[Any] = []
+  def app() -> str:
+    if not kept or time.monotonic() - kept[0] > APP_CACHE_SECONDS:
+      kept[:] = [time.monotonic(), fetch_app(server)]
+    return kept[1]
+  return app
 
 
 def create_server(server_url: Optional[str] = None, token: Optional[str] = None):
   """The MCP server over stdio. `server_url`: the QA-Board server, by default the one qa uses, with qa's credentials."""
   from . import evidence
   api = evidence.Api(server_url, token)
-  return build_server(lambda: api, gate=True)
+  # asked now: without the app, the tools are offered without it (hosts would show an empty frame)
+  try:
+    html = fetch_app(api.server)
+  except evidence.EvidenceError as e:
+    logging.getLogger(__name__).info("No interactive view in MCP clients, answers are text: %s", e)
+    return build_server(lambda: api, local=True)
+  return build_server(lambda: api, local=True, app=lambda: html, origin=origin_of(api.public_url))
 
 
-def build_server(apis: Callable[[], 'Api'], *, gate: bool, **options: Any):
+def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callable[[], str]] = None, origin: Optional[str] = None, **options: Any):
   """
   The tools, prompts and app, for both transports. `apis()`: the evidence.Api a tool call uses: over stdio always the
-  same one, over HTTP one with the caller's token. `gate`: offer check_gate, which runs `qa gate` in the checkout where
-  the server runs. `options`: MCPServer's, e.g. `auth` and `token_verifier`.
+  same one, over HTTP one with the caller's token. `local`: the server runs where the person works (over stdio): offer
+  check_gate, which runs `qa gate` in its checkout, and say that a commit defaults to the one checked out there.
+  `app()`: the app's page, read when a host asks for it (raises EvidenceError when it can't be had); without it the
+  tools are offered without an app. `origin`: QA-Board as the person's browser reaches it (https://host), that the
+  app may load images from. `options`: MCPServer's, e.g. `auth` and `token_verifier`.
   """
   from typing import Annotated
   from pydantic import Field
   from mcp.server import MCPServer
-  from mcp.server.apps import Apps
+  from mcp.server.apps import APP_MIME_TYPE, Apps
+  from mcp.server.mcpserver.resources import FunctionResource
   from mcp_types import ToolAnnotations
   from . import evidence
   from .results import ResultsError
 
-  apps = Apps()
-  apps.add_html_resource(
-    APP_URI, app_html(), name='QA-Board results', title='QA-Board results',
-    description='Metrics compared with a reference, metrics over commits, and outputs next to the reference\'s.',
-    prefers_border=True,
-  )
+  # The tools the app shows, registered once the server is made: with the app, or as plain tools
+  shown_by_app: List[Any] = []
+  def app_tool(**kwargs: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
+      shown_by_app.append((kwargs, fn))
+      return fn
+    return decorator
   # open world: the answers carry text from runs (logs, names) that others wrote
   read_only = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
 
@@ -112,16 +173,17 @@ def build_server(apis: Callable[[], 'Api'], *, gate: bool, **options: Any):
 
   Url = Annotated[Optional[str], Field(description="A QA-Board web app URL, e.g. a commit's page: it gives the project, commit, label and reference. Other arguments override it.")]
   Project = Annotated[Optional[str], Field(description="The project, e.g. group/repo.")]
-  Commit = Annotated[Optional[str], Field(description="A commit sha, or a branch (its latest commit with results). Default: the URL's, else the commit checked out where `qa mcp` runs if it has results, else the project's latest commit with results (the answer says which).")]
+  checked_out = "the commit checked out where `qa mcp` runs if it has results, else " if local else ""
+  Commit = Annotated[Optional[str], Field(description=f"A commit sha, or a branch (its latest commit with results). Default: the URL's, else {checked_out}the project's latest commit with results (the answer says which).")]
   Label = Annotated[Optional[str], Field(description="The batch's label (`qa --label`). `default` is the CI's. Default: the URL's, else default.")]
   Reference = Annotated[Optional[str], Field(description="Compare with this branch, milestone or commit. Default: the URL's, else the project's (gate.reference, else project.reference_branch).")]
   ReferenceLabel = Annotated[Optional[str], Field(description="The reference's label. Default: the same label, else the reference's CI runs (`default`) when it has none with that label.")]
 
-  @apps.tool(resource_uri=APP_URI, name='compare', title='Compare with the reference', annotations=read_only, description=(
+  @app_tool(name='compare', title='Compare with the reference', annotations=read_only, description=(
     "Is this commit better than its reference? Per metric: medians, the median change per test, how many tests got "
     "better or worse and whether that's consistent (a sign test), the tests that moved most (with run ids for "
-    "look_at_output), failed runs (new or not), reruns, and the Metrics Diff link for people. The same numbers as the "
-    "web app's Summary and Metrics Diff."))
+    "look_at_output), failed runs (new or not), reruns, and the Metrics diff link for people. The same numbers as the "
+    "web app's Summary and Metrics diff."))
   @guarded
   def compare(url: Url = None, project: Project = None, commit: Commit = None, label: Label = None, reference: Reference = None,
               reference_label: ReferenceLabel = None,
@@ -131,19 +193,19 @@ def build_server(apis: Callable[[], 'Api'], *, gate: bool, **options: Any):
     selection = evidence.select(a, url, project, commit, label, reference, reference_label)
     return answer_result(evidence.compare(a, selection, metrics, top))
 
-  @apps.tool(resource_uri=APP_URI, name='look_at_output', title='Look at an output', annotations=read_only, description=(
+  @app_tool(name='look_at_output', title='Look at an output', annotations=read_only, description=(
     "Shows a run's output next to the reference run's, by its type, like the web app's viewers: images (any format the "
     "web app shows, e.g. 16-bit TIFF, RAW) as PNG with crops of where they differ most; benchmarks (each benchmark's "
     "change, with the harness's spread), flame graphs (functions whose share of time changed most), series such as "
-    "training curves (last/min/max), JUnit test reports (broken, fixed, still failing, new, removed), Plotly figures and "
+    "training curves (last/min/max), test reports (JUnit XML, go test -json, TRX, CTRF, TAP: broken, fixed, still failing, new, removed), Plotly figures and "
     "logged media; text files (log.txt too) as a diff. Without `path`, lists the run's files and their types, the "
     "changed ones first. Run ids come from compare and failures: pass the `reference_run_id` they give, so that the "
     "reference is the one compared."))
   @guarded
   def look_at_output(
-      run_id: Annotated[int, Field(description="The run's id.")],
+      run_id: Annotated[Union[int, str], Field(description="The run's id, as compare and failures give it.")],
       path: Annotated[Optional[str], Field(description="The file, relative to the run's folder, e.g. output.png. Omit to list the files.")] = None,
-      reference_run_id: Annotated[Optional[int], Field(description="The run to compare with, as compare gives it. Default: the run of the same test in the project's default reference.")] = None,
+      reference_run_id: Annotated[Optional[Union[int, str]], Field(description="The run to compare with, as compare gives it. Default: the run of the same test in the project's default reference.")] = None,
       reference: Annotated[Optional[str], Field(description="Without reference_run_id: find the run of the same test in this branch, milestone or commit.")] = None,
       compare_with_reference: Annotated[bool, Field(description="Show the reference's output too.")] = True,
       where: Annotated[Literal['differences', 'whole'], Field(description="For images: `differences` (the whole image, then crops of where they differ most) or `whole`.")] = 'differences',
@@ -152,7 +214,29 @@ def build_server(apis: Callable[[], 'Api'], *, gate: bool, **options: Any):
       top: Annotated[int, Field(description="How many rows of a compared output to show (benchmarks, functions, tests...), the biggest changes first.", ge=1, le=50)] = 10):
     return answer_result(evidence.look_at_output(apis(), run_id, path, reference_run_id, compare_with_reference, reference, where, region, max_size, top))
 
-  @apps.tool(resource_uri=APP_URI, name='metric_history', title='Metrics over commits', annotations=read_only, description=(
+  # For the app's viewers, which read whole files like the web app's. Hosts don't offer it to models (visibility);
+  # in clients without MCP Apps a model can call it: the files are in the data, the text says to use look_at_output.
+  @app_tool(name='read_output', title='Read an output (for the app)', annotations=read_only, visibility=['app'], description=(
+    "For QA-Board's app, not for models: a run's file and the reference run's, whole, for the app's viewers. To look "
+    "at an output, call look_at_output."))
+  @guarded
+  def read_output(
+      run_id: Annotated[Union[int, str], Field(description="The run's id, as compare and failures give it.")],
+      path: Annotated[str, Field(description="The file, relative to the run's folder.")],
+      reference_run_id: Annotated[Optional[Union[int, str]], Field(description="The run to compare with. Default: none.")] = None):
+    return answer_result(evidence.output_content(apis(), run_id, path, reference_run_id))
+
+  @app_tool(name='image_access', title='Stream an image (for the app)', annotations=read_only, visibility=['app'], description=(
+    "For QA-Board's app, not for models: lets the app's image viewer stream a run's image and the reference run's from "
+    "QA-Board, for an hour. To look at an image, call look_at_output."))
+  @guarded
+  def image_access(
+      run_id: Annotated[Union[int, str], Field(description="The run's id, as compare and failures give it.")],
+      path: Annotated[str, Field(description="The image, relative to the run's folder.")],
+      reference_run_id: Annotated[Optional[Union[int, str]], Field(description="The run to compare with. Default: none.")] = None):
+    return answer_result(evidence.image_access(apis(), run_id, path, reference_run_id))
+
+  @app_tool(name='metric_history', title='Metrics over commits', annotations=read_only, description=(
     "How did metrics evolve over the commits of a branch (e.g. the nightly, or your own experiments with a label)? "
     "Medians per commit, like the History page, the biggest steps the wrong way and the commits that made them."))
   @guarded
@@ -165,9 +249,29 @@ def build_server(apis: Callable[[], 'Api'], *, gate: bool, **options: Any):
       days: Annotated[int, Field(description="How far back to look, in days.", ge=1, le=3650)] = 90):
     return answer_result(evidence.metric_history(apis(), project, metrics, branch, label, limit, days))
 
-  # The extension's tools are read when the server is created: after the @apps.tool ones
+  apps = Apps()
+  if app:
+    apps.add_resource(FunctionResource(
+      uri=APP_URI, name='QA-Board results', title='QA-Board results', mime_type=APP_MIME_TYPE, fn=app,
+      # hosts give the app no network but what it declares: QA-Board, for its image viewer's tiles (image_access)
+      meta={'ui': {'prefersBorder': True, **({'csp': {'connectDomains': [origin], 'resourceDomains': [origin]}} if origin else {})}},
+      description='Metrics compared with a reference, metrics over commits, and outputs next to the reference\'s.'))
+    for kwargs, fn in shown_by_app:
+      apps.tool(resource_uri=APP_URI, **kwargs)(fn)
+
+  # The extension's tools are read when the server is created. MCPServer configures the
+  # root logger (logging.basicConfig, with no option to skip it): undone, only `qa`'s entry point configures logging
+  root = logging.getLogger()
+  handlers, level = list(root.handlers), root.level
   mcp = MCPServer('qaboard', title='QA-Board', instructions=INSTRUCTIONS, website_url='https://samsung.github.io/qaboard/docs/mcp',
-                  extensions=[apps], **options)
+                  extensions=[apps] if app else [], **options)
+  root.handlers[:] = handlers
+  root.setLevel(level)
+  if not app:
+    for kwargs, fn in shown_by_app:
+      # the tools for the app only have nothing to say without it
+      if kwargs.get('visibility') != ['app']:
+        mcp.tool(**kwargs)(fn)
 
   @mcp.tool(name='failures', title='Why runs failed', annotations=read_only, description=(
     "Why did runs fail? The failed runs of a commit's batch, grouped by the error at the end of their logs, with a log "
@@ -190,20 +294,22 @@ def build_server(apis: Callable[[], 'Api'], *, gate: bool, **options: Any):
       limit: Annotated[int, Field(description="How many commits.", ge=1, le=100)] = 10):
     return answer_result(evidence.find_results(apis(), project, branch, search, limit))
 
-  @mcp.tool(name='my_work', title='My recent work', annotations=read_only, description=(
-    "What the signed-in person ran lately: their batches and tunings started from the web app or a terminal, across "
-    "projects, by project and branch, with run counts, failures, unfinished runs, the default metric and links; and "
-    "the milestones they saved. The CI's runs are left out: in a monorepo most have nothing to do with their work "
+  @mcp.tool(name='my_work', title='Recent work, mine or a colleague\'s', annotations=read_only, description=(
+    "What the signed-in person ran lately, or with `person` a colleague: their batches and tunings started from the web "
+    "app or a terminal, across projects, by project and branch, with run counts, failures, unfinished runs, the default "
+    "metric and links; and the milestones they saved (a colleague's: those they shared). Only in the projects the "
+    "signed-in person can read. The CI's runs are left out: in a monorepo most have nothing to do with their work "
     "(`include_ci` with a `project` adds the CI's results on their own commits). Start here for \"my tuning\", "
-    "\"what I ran\"..."))
+    "\"what I ran\", \"check Alice's work\"..."))
   @guarded
   def my_work(
       project: Annotated[Optional[str], Field(description="Only this project's. Default: every project.")] = None,
       days: Annotated[int, Field(description="How far back, in days.", ge=1, le=365)] = 14,
       include_ci: Annotated[bool, Field(description="Also the CI's results on the person's commits. Needs `project`.")] = False,
-      limit: Annotated[int, Field(description="How many batches, the latest.", ge=1, le=200)] = 30):
+      limit: Annotated[int, Field(description="How many batches, the latest.", ge=1, le=200)] = 30,
+      person: Annotated[Optional[str], Field(description="Someone else's work: their QA-Board user name or email. Default: the signed-in person's.")] = None):
     from . import evidence_work
-    return answer_result(evidence_work.my_work(apis(), project, days, include_ci, limit))
+    return answer_result(evidence_work.my_work(apis(), project, days, include_ci, limit, person))
 
   @mcp.tool(name='prepare_tuning', title='Prepare a tuning for the person to start', annotations=read_only, description=(
     "A link that opens a commit's Run Tests / Tuning form filled in: the batches to run, the values to try, the label. "
@@ -232,7 +338,7 @@ def build_server(apis: Callable[[], 'Api'], *, gate: bool, **options: Any):
     selection = evidence.select(a, url, project, commit, label)
     return answer_result(evidence.runs_table(a, selection, metrics, max_rows))
 
-  if gate:
+  if local:
     @mcp.tool(name='check_gate', title='Quality gate verdict', annotations=read_only, description=(
       "The project's quality gate on a commit (`qa gate --json`): pass, fail or undecidable, rule by rule; the verdict "
       "CI trusts. Local only: needs `qa mcp` to run in the project's checkout (where qaboard.yaml is)."))
@@ -282,7 +388,7 @@ def prompts(mcp):
    metric an improvement.
 3. If runs failed, `failures`: say which failures are new compared with the reference.
 4. `look_at_output` on the two worst regressions (and the best improvement) to see what changed, and describe it.
-5. Report: a verdict in one sentence, a short table, what you looked at, what's uncertain, and the Metrics Diff link.
+5. Report: a verdict in one sentence, a short table, what you looked at, what's uncertain, and the Metrics diff link.
    Say when runs passed only after reruns, and when tests have no reference run."""
 
   @mcp.prompt(name='review_results', title='Review results', description='Review the results a QA-Board page shows, for a person.')
@@ -311,7 +417,7 @@ which tests moved, and `failures` if runs failed. End with the History link, and
                                    "and the OAuth metadata name it, and clients reach this server at <public URL>/mcp. Default: --server.")
 def mcp_command(server, http, host, port, public_url):
   """
-  Serves QA-Board to coding agents and chat clients, over MCP (stdio). Experimental, read-only.
+  Serve QA-Board to coding agents and chat clients, over MCP (stdio). Experimental, read-only.
 
   \b
       claude mcp add qaboard -- qa mcp

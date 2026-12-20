@@ -59,7 +59,7 @@ export const RunOriginsContext = createContext(null);
 export const useRunOriginsValue = outputs => {
   const origins = runOrigins(outputs);
   const key = JSON.stringify(origins);
-  // oxlint-disable-next-line react-hooks/exhaustive-deps
+  // oxlint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies -- by their value
   return useMemo(() => ({ ...origins, database_labels: databaseLabels(origins.databases) }), [key]);
 };
 

@@ -119,7 +119,9 @@ missing is the model around them:
   `identities.claims`, not top-level `users.data`). It's a password provider, like `local`.
 - **Local passwords**: kept for small installs and break-glass admins. Self-signup is **off by default as soon as
   another provider is enabled** (fixes squatting). Hashes move to scrypt (werkzeug's default) and are upgraded on login.
-  Email verification, password reset and MFA (TOTP, passkeys) are for the cloud milestone (M6): they need outbound email.
+  Email verification (`auth.signup_verify_email`) and password reset by email (`auth.password_reset`,
+  `backend/sign_in/password_reset.py`: signed links that work once, for an hour, no table) are done; MFA (TOTP,
+  passkeys) is for M6.
 
 ### 4.2 Identities and account linking
 - `user_identities(user_id, provider_id, subject, …)`, unique on (provider_id, subject). For OIDC the subject is
@@ -224,6 +226,9 @@ The permissions live in code, in one table, so a reviewer reads them in one plac
   - LDAP can also re-sync on a schedule, to remove people who left. A failed lookup never removes anything.
   - IdP group claims are recorded in the sign-in audit event, so admins see what they could map.
 - **Groups make revocation lag**: until the next sign-in or sync, a user keeps the memberships of their last sign-in.
+  Grants lag the other way too: a user just added to a directory group is refused until then. So a refused user's
+  groups are read again first (theirs only, at most every 5 minutes, `backend/access/refresh.py`), and users can ask
+  from their profile. Removals still wait for the daily sync: we only read again on refusals.
   So SSO sessions are re-validated after `auth.reauthenticate_after` (default 7 days, sliding), and disabling a user
   is immediate.
 
@@ -701,6 +706,8 @@ created_date, last_login_at, active_tokens}`.
 - `POST /api/v1/admin/users/<id>` `{status?: active|disabled, is_admin?: bool}` → `User`. You can't disable yourself
   or remove your own admin role, and admins from `QABOARD_ADMINS` can't be demoted (400 with a sentence).
 - `POST /api/v1/admin/users/<id>/revoke-tokens` → `{revoked: n}`.
+- `POST /api/v1/admin/users/delete-pending` `{status: pending|unverified, search?}` → `{deleted, remaining}`: deletes
+  accounts that never got in (not admins, nor service accounts), 500 per request, audited `user.delete_pending`.
 - `GET /api/v1/admin/tokens?user=<id>&status=active&limit=&offset=` → `{tokens: [Token + user: {id, user_name}], total}`.
 - `DELETE /api/v1/admin/tokens/<id>` → `Token`.
 - `GET /api/v1/admin/audit?action=&actor=<user_name>&target_type=&target_id=&before_id=&limit=100` →
@@ -811,8 +818,9 @@ the sign-in audit event, never used for access (M3 decides with group rules).
 - **`access_requests(id, user_id, kind, message, status, decided_by, decided_at, created_at)`**, kind `instance` in M2.
   Approving or denying a user, from the panel or the API, decides their request. The requester gets an email, if
   email is set up.
-- **Notifications**: admins get an email (`notifications/mail.py`, when SMTP is configured), and a POST to
-  `auth.access_request_webhook` (Slack/Teams/Mattermost incoming webhooks: `{"text": ...}`). The admin panel shows a
+- **Notifications**: through the notification rules (`notifications/events.py`, `notifications.rules`): the event
+  `access_request.to_admins`, emailed to the admins by the default rule (`auth.access_request_webhook` became a
+  webhook rule). The admin panel shows a
   badge with the pending count.
 
 ### C.5 Sign-in page and errors
@@ -869,7 +877,7 @@ the sign-in audit event, never used for access (M3 decides with group rules).
   `QABOARD_TRUSTED_PROXY_HOPS` defaults to 0 (the address nginx sees). Set 1 behind an ingress.
 - **TLS to the IdP**: the backend image sets `REQUESTS_CA_BUNDLE` to the system bundle, which has the CA of
   `CA_CERT_URL`: certifi's doesn't.
-- **Docs**: [Sign-in and single sign-on](/docs/backend-admin/sign-in) on the website, `deployments/sirc/runbooks/sso.md`
+- **Docs**: [Sign-in and single sign-on](/docs/backend-admin/sign-in) on the website, SIRC's `sirc/runbooks/sso.md` (its site repository)
   for SIRC's Keycloak.
 
 ## Appendix D: M3, authorization (plan and API)
@@ -1065,7 +1073,10 @@ the server lets; archived by their owners. A subset of §6, nothing to throw awa
 - `projects.create`: `anywhere` (default) | `namespace-members` (§6's `own-namespaces`, renamed: it's also about orgs) |
   `admins`. `namespaces.create`: `anyone` (default) | `admins`. Admins create anything.
 - Your personal namespace is your user name (people only, not service accounts). A first segment that is a legacy
-  org named like a user stays the org's (§6's collision rule): the admin decides.
+  org named like a user stays the org's (§6's collision rule): the admin decides. Names that only admins claim
+  (`projects.unclaimable`, added 2027-03 for servers open to public sign-in): reserved ones (`RESERVED_NAMES`: admin,
+  support...; the setting `namespaces.reserved`: organizations') and those that differ only in case from an
+  existing namespace. Reserved names are also refused as user names at local sign-up and from public providers.
 - Under `namespace-members`, membership is the grant-based role only (`member_role`): `projects.signed_in_role:
   developer` would otherwise make everyone a member of every public namespace. A grant on a deeper prefix (`ns/repo`)
   lets its developers create sub-projects there. One-segment ids (`isp`) are refused there, with `alice/isp` offered.

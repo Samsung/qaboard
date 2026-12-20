@@ -9,6 +9,7 @@ import { is_same_data } from "../utils"
 import { ViewerError } from "./ViewerStates";
 import { useLabels } from "../hooks";
 import { is_patch } from "./fileTypes";
+import { Heading } from "../components/headings";
 
 const ansi_pattern = [
   '[\\u001B\\u009B][[\\]()#;?]*(?:(?:(?:[a-zA-Z\\d]*(?:;[a-zA-Z\\d]*)*)?\\u0007)',
@@ -79,10 +80,13 @@ const fit_height = (estimate, content_height, max_lines) => content_height === n
 
 
 // - hide_filename: e.g. when the file's key already titles it (logged media); word_wrap: long lines wrap
+// - alone: a file that isn't a run's (an input): no toolbar of new and reference
 // - filename_ref: the compared file's path, when it isn't `filename` (e.g. logged media at another step)
 // - has_same_data: whether the files are the same, when the caller knows (else: from the manifests, or the texts)
 // - compared_to: what the file is compared with, e.g. "step 10" (by default "the reference")
-function GenericTextViewer({ text_url_new, text_url_ref, filename, filename_ref, has_same_data: has_same_data_prop, compared_to = 'the reference', hide_filename = false, word_wrap = false, renderSideBySide: side_by_side_default, always_show_diff, only_diff, manifests, width, max_lines = 40, language: language_prop, is_running, labels: labels_ }) {
+const text_header_style = { fontSize: 14, lineHeight: '24px', fontWeight: 600, margin: '8px 0 6px' };
+
+function GenericTextViewer({ text_url_new, text_url_ref, filename, filename_ref, has_same_data: has_same_data_prop, compared_to = 'the reference', hide_filename = false, word_wrap = false, renderSideBySide: side_by_side_default, always_show_diff, only_diff, manifests, width, max_lines = 40, language: language_prop, is_running, labels: labels_, alone = false }) {
   const labels = useLabels(labels_);
   const query_new = useQuery(textFileQuery(text_url_new, { is_running }));
   // we don't really care about errors for reference files
@@ -167,7 +171,8 @@ function GenericTextViewer({ text_url_new, text_url_ref, filename, filename_ref,
   // what the commit page calls the files' runs, in their colors
   const side = key => <><span aria-hidden style={{ color: labels.colors[key].css }}>●</span> {labels[key]}</>;
   return <>
-    <h3 className={Classes.HEADING}>
+    {/* a toolbar row, like the image viewer's: smaller than the card's run name and the view's title */}
+    {!alone && <Heading look={3} style={text_header_style}>
       {!hide_filename && <span style={{marginRight: "5px"}}>{filename}</span>}
       {show_diff
         ? <Tooltip content={`Press T to swap ${labels.new} and ${labels.reference}`}>
@@ -186,7 +191,7 @@ function GenericTextViewer({ text_url_new, text_url_ref, filename, filename_ref,
       {!no_reference && has_same_data && <Tooltip content={`Same contents as ${compared_to}`}>
         <Tag style={{marginLeft: "5px", verticalAlign: "bottom"}} icon="duplicate" minimal>Identical to {compared_to}</Tag>
       </Tooltip>}
-    </h3>
+    </Heading>}
     {editor_element}
   </>
 }

@@ -1,6 +1,7 @@
 // A table logged at a step (its .table.json): sortable columns, a filter, rows drawn as they scroll into view, image
 // cells as thumbnails. The reference's table at the same step is a click away.
 import { useDeferredValue, useRef, useState } from "react";
+import { is_running } from "../../runStatus";
 import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Button, ButtonGroup, Classes, Dialog, DialogBody, HTMLSelect, Icon, InputGroup } from "@blueprintjs/core";
@@ -162,8 +163,8 @@ const TableView = ({ item_new, item_ref, output_new, output_ref, names, identity
   const [sort, setSort] = useState(null);
   const [key_column, setKeyColumn] = useState(null);
   const shown_side = item_ref ? side : 'new';
-  const query_new = useTable(fileUrl(output_new, item_new.path), output_new?.is_running);
-  const query_ref = useTable(item_ref ? fileUrl(output_ref, item_ref.path) : undefined, output_ref?.is_running);
+  const query_new = useTable(fileUrl(output_new, item_new.path), is_running(output_new));
+  const query_ref = useTable(item_ref ? fileUrl(output_ref, item_ref.path) : undefined, is_running(output_ref));
   const both = !!query_new.table && !!query_ref.table;
   let table = null, diff = null, error, pending, path;
   if (shown_side === 'diff' && both) {

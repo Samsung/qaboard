@@ -1,6 +1,7 @@
 // Linux <=> Windows paths, with the path mappings from /api/v1/config (via setPathMappings).
 // Each entry is [windows_prefix, linux_prefix], e.g. ["\\\\netapp\\algo", "/algo"]
 // Kept apart from utils.js so that small pages (e.g. the file browser) can use it without utils.js's dependencies.
+
 let _path_mappings = [];
 
 const setPathMappings = (mappings) => {
@@ -9,8 +10,24 @@ const setPathMappings = (mappings) => {
 
 const hasPathMappings = () => _path_mappings.length > 0
 
+// Whether people open the server's folders from their machines (/api/v1/config's storage.shared_paths). Without it, a
+// server's path means nothing to them: offer links, never paths to copy or folders to export to. Components read it
+// with useSharedPaths() (hooks.js); pages that keep the config in their state (the file browser) pass it here.
+const sharesPaths = config => config?.storage?.shared_paths !== false
+
+// Whether the server reads folders that runs read: the storage it shares with them, or folders of data its admins
+// added (/api/v1/config's storage.data_folders). Without either it reads no input but those in buckets
+const readsFolders = config => sharesPaths(config) || config?.storage?.data_folders === true
+
+// Where people can export runs' files (/api/v1/config's exports.destinations: backend/backend/export_destinations):
+// "folder", "zip", "bucket", "agent". Servers from before it answer nothing: what servers offer by default, folders
+// where people open the server's folders, else zips. Components read it with useExportDestinations() (hooks.js)
+const exportDestinations = config => config?.exports?.destinations ?? (sharesPaths(config) ? ['folder'] : ['zip'])
+
 // "/algo/a b" => "\\netapp\algo\a b"
 const path_to_windows = path => {
+  // names of files in buckets (s3://bucket/key) are the same everywhere
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(path)) return path
   for (const [windows_prefix, linux_prefix] of _path_mappings) {
     if (path.startsWith(linux_prefix)) {
       // Convert backslashes in windows_prefix to forward slashes for matching,
@@ -36,13 +53,56 @@ const windows_to_linux = path => {
     const win = windows_prefix.replace(/\\/g, '/').replace(/\/+$/, '')
     const rest = normalized.slice(win.length)
     if (normalized.toLowerCase().startsWith(win.toLowerCase()) && (rest === '' || rest.startsWith('/')))
-      return linux_prefix.replace(/\/+$/, '') + rest
+      return (linux_prefix.replace(/\/+$/, '') + rest) || '/'
   }
   return null
 }
+
+// A path as people paste it: without the spaces and quotes around it (Explorer's "Copy as path" adds quotes).
+// Like qaboard/compat.py pasted_path, that the server applies too
+const pasted_path = text => {
+  let path = (text ?? '').trim()
+  while (path.length >= 2 && path[0] === path.at(-1) && `"'`.includes(path[0]))
+    path = path.slice(1, -1).trim()
+  return path
+}
+
+// A drive letter, a share (\\server\share or //server/share), or backslashes. Like qaboard/compat.py is_windows_path
+const is_windows_path = path => /^(?:[A-Za-z]:(?:[\\/]|$)|\\\\|\/\/(?!\/))/.test(path) || path.includes('\\')
+
+// The shares and drives of the path mappings, as Windows users write them: what Windows paths must start with
+const windows_roots = () => [...new Set(_path_mappings.map(([windows_prefix]) => windows_prefix.replace(/\//g, '\\').replace(/\\+$/, '')))]
+
+// Whether the person is likely on Windows: show them the Windows path first
+const likely_windows = () => /^win/i.test(globalThis.navigator?.userAgentData?.platform ?? globalThis.navigator?.platform ?? '')
 
 // Links to folders under /s/ end with "/": they open the file browser even when the folder doesn't exist (yet),
 // e.g. for runs that failed or didn't start, instead of nginx's 404 page. And nginx doesn't need to redirect.
 const folder_url = url => !url || url.endsWith('/') ? url : `${url}/`
 
-export { setPathMappings, hasPathMappings, path_to_windows, linux_to_windows, windows_to_linux, folder_url }
+// "/s/algo/a%20b/" => "https://qaboard.example.com/s/algo/a%20b/": what people share instead of a path, where they don't
+// open the server's folders. folder_link: a folder's, ending with "/" (folder_url)
+const absolute_link = url => new URL(url, window.location.origin).href
+const folder_link = url => absolute_link(folder_url(url))
+
+// Inputs in a bucket the project connected for them (database "s3://bucket/folder"): the server names them by a path
+// under this root, where no file is, and serves them under /s/ like the others. Like the backend's
+// bucket_inputs.virtual_path (backend/backend/bucket_inputs.py): change them together.
+const BUCKET_INPUTS_ROOT = '/qaboard-bucket-inputs'
+const is_bucket_url = database => typeof database === 'string' && database.startsWith('s3://')
+const join_input = (database, path) => `${String(database).replace(/\/+$/, '')}/${String(path).replace(/^\/+/, '')}`
+// Whether one of the project's buckets of inputs (their URLs, /api/v1/input-buckets) reaches an input
+const in_input_buckets = (database, path, buckets) => is_bucket_url(database)
+  && (buckets ?? []).some(url => `${join_input(database, path)}/`.startsWith(url.endsWith('/') ? url : `${url}/`))
+// The path of an input's file on the server, as /s/ serves it: null when the server doesn't read it (in the project's
+// repository, or in a bucket that isn't connected for inputs). `buckets`: the project's buckets of inputs
+const input_file_path = (database, path, buckets) => {
+  database = String(database ?? ''); path = String(path ?? '')
+  if (!path) return null
+  if (database.startsWith('/')) return join_input(database, path)
+  if (in_input_buckets(database, path, buckets)) return `${BUCKET_INPUTS_ROOT}/${join_input(database, path).slice('s3://'.length)}`
+  return null
+}
+
+export { is_bucket_url, in_input_buckets, input_file_path, readsFolders }
+export { setPathMappings, hasPathMappings, sharesPaths, exportDestinations, pasted_path, is_windows_path, windows_roots, likely_windows, path_to_windows, linux_to_windows, windows_to_linux, folder_url, absolute_link, folder_link }

@@ -2,7 +2,7 @@
  * Tests for the runs in the logs view.
  * Run with: cd webapp && npm test -- RunLogs
  */
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { renderWithProviders } from '../../../test-utils';
 import { setupIntersectionMocking, resetIntersectionMocking } from 'react-intersection-observer/test-utils';
 
@@ -10,6 +10,7 @@ import { toaster } from '../../../toaster';
 import { RunLogs, configurationSummary } from '../RunLogs';
 import { runName } from '../../tags';
 import { RunOriginsContext } from '../../runNames';
+import { shared_configuration } from '../../../configurations/tokens';
 
 
 const output = {
@@ -71,7 +72,7 @@ describe('RunLogs', () => {
   it('shows the run and its configuration as text, without waiting to be on screen', () => {
     renderRun()
     expect(screen.getByText('scenes/indoor/sequence_7.mp4')).toBeInTheDocument()
-    expect(screen.getByText('lr=0.1 · base · isp: {"denoise":0.8}')).toBeInTheDocument()
+    expect(screen.getByText('lr=0.1 · base · isp.denoise: 0.8')).toBeInTheDocument()
     // the configuration tags are only rendered for expanded runs
     expect(screen.queryByText('Configuration')).toBeNull()
     expect(screen.getByLabelText('Open the output directory')).toHaveAttribute('href', '/s/out/7/') // the file browser, even if the folder is missing
@@ -110,25 +111,57 @@ describe('RunLogs', () => {
     expect(screen.getByText('Delete…')).toBeInTheDocument()
   })
 
+  it('only shows how its configuration differs from the other runs listed', () => {
+    const other = { ...output, extra_parameters: { lr: 0.2 } }
+    renderRun({ shared: shared_configuration([output, other]) })
+    expect(screen.getByText('lr=0.1')).toBeInTheDocument()
+    expect(screen.queryByText(/denoise/)).toBeNull()
+  })
+
   it('says how long the run took, and has what we know about it in its menu, with its Trends', async () => {
-    renderRun({ output: { ...output, metrics: { compute_time: 125 }, created_date: '2026-09-01T10:00:00Z' }, commit: { id: 'abc', branch: 'main' } })
+    renderRun({ expanded: true, output: { ...output, metrics: { compute_time: 125 }, created_date: '2026-09-01T10:00:00Z' }, commit: { id: 'abc', branch: 'main' } })
     expect(screen.getByTitle('Compute time')).toHaveTextContent('2min5s')
     fireEvent.click(screen.getByLabelText('Run actions'))
     const history = (await screen.findByTitle("See this input's results over time")).closest('a')
     expect(new URL(history.href, 'http://localhost').pathname).toBe('/p/trends/main')
     expect(screen.getByText('compute time')).toBeInTheDocument()
-    expect(screen.getByText('Run Info')).toBeInTheDocument()
+    expect(screen.getByText('Run info')).toBeInTheDocument()
     expect(screen.getByText('Redo')).toBeInTheDocument()
   })
 
   it('shows the full configuration with the logs', async () => {
     renderRun({ expanded: true })
-    expect(screen.getByText('Configuration')).toBeInTheDocument()
+    // on demand: the row says it already
+    expect(screen.queryByText('base', { selector: '.bp6-tag *' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Configuration' }))
     expect(screen.getByText('base', { selector: '.bp6-tag *' })).toBeInTheDocument()
     expect(screen.getByLabelText('Download')).toHaveAttribute('href', '/s/out/7/log.txt')
     await waitFor(() => expect(fetch).toHaveBeenCalledWith('/s/out/7/log.dask.txt', expect.anything()))
     await screen.findByText('No log.txt')
     expect(screen.getByText('The run may have failed before it started, or its files were deleted.')).toBeInTheDocument()
+  })
+
+  it('looks again for log.lsf.txt while the run is pending: LSF jobs create it when they start', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      let started = false
+      vi.stubGlobal('fetch', vi.fn(async url => url === '/s/out/7/log.lsf.txt' && started
+        ? new Response('', { status: 200 }) : new Response('Not Found', { status: 404 })))
+      const lsf_looks = () => fetch.mock.calls.filter(([url]) => url === '/s/out/7/log.lsf.txt').length
+      renderRun({ expanded: true, output: { ...output, is_pending: true } })
+      await waitFor(() => expect(lsf_looks()).toBe(1))
+      await act(() => vi.advanceTimersByTimeAsync(10000))
+      await waitFor(() => expect(lsf_looks()).toBe(2))
+      started = true
+      await act(() => vi.advanceTimersByTimeAsync(10000))
+      expect(await screen.findByText('log.lsf.txt')).toBeInTheDocument()
+      // found: no more looks
+      const looks = lsf_looks()
+      await act(() => vi.advanceTimersByTimeAsync(30000))
+      expect(lsf_looks()).toBe(looks)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('shows the logs of the kubernetes runner when there are', async () => {

@@ -60,7 +60,8 @@ services:
   # To trigger a backup manually call: docker compose -f docker-compose.yml -f production.yml up -d cron-backup-db
   # docker compose run cron-backup-db /etc/periodic/daily/backup
   cron-backup-db:
-    image: postgres:12-alpine
+    # The database's version (docker-compose.yml): pg_dump can't dump newer servers, older pg_restore can't read its dumps
+    image: postgres:${QABOARD_POSTGRES_VERSION:-19}-alpine
     restart: always
     depends_on:
       - db

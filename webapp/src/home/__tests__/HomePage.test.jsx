@@ -37,6 +37,8 @@ const note = {
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', 'X-Has-More': 'false' } });
 let mine = true;
 let fail_recent = false;
+let check;
+let projects_answer;
 const fetchMock = vi.fn(async url => {
   const { pathname, searchParams } = new URL(url, 'http://localhost');
   if (pathname === '/api/v1/batches') {
@@ -47,21 +49,26 @@ const fetchMock = vi.fn(async url => {
     if (fail_recent) return json({ error: 'The database is down' }, 500);
     return json([running, failed, recent]);
   }
-  if (pathname === '/api/v1/projects') return json(projects);
+  if (pathname === '/api/v1/projects') return json(projects_answer);
+  if (pathname === '/api/v1/projects/check') return json(check);
   if (pathname === '/api/v1/storage/overview') return json({ totals: { bytes: 1.5e12, runs: 1200, batches: 30, projects: 2 }, projects: [{ project_id: 'kitefin/k3', bytes: 1e12 }] });
   return json({});
 });
+// the commands' code blocks (highlighted: their text is in several elements)
+const codes = region => [...region.querySelectorAll('pre')].map(pre => pre.textContent);
 const requests = path => fetchMock.mock.calls.map(([url]) => new URL(url, 'http://localhost')).filter(url => url.pathname === path);
 
-const renderHome = () => renderWithProviders(
+const renderHome = (siteConfig = {}) => renderWithProviders(
   <MemoryRouter><ReleaseNotesProvider load={() => Promise.resolve([note])} popupDelay={0}><HomePage/></ReleaseNotesProvider></MemoryRouter>,
-  { siteConfig: { docs_root: '/qa/' }, user: alice },
+  { siteConfig: { docs_root: '/qa/', ...siteConfig }, user: alice },
 );
 
 describe('the home page', () => {
   beforeEach(() => {
     mine = true;
     fail_recent = false;
+    check = { project: 'alice/my-project', allowed: true, exists: false, namespace: 'alice', namespace_kind: 'user', personal_namespace: 'alice' };
+    projects_answer = projects;
     fetchMock.mockClear();
     vi.stubGlobal('fetch', fetchMock);
     localStorage.setItem(LAST_SEEN_KEY, '2099-12');
@@ -85,6 +92,10 @@ describe('the home page', () => {
     const recent_list = screen.getByRole('list', { name: 'Your recent batches' });
     expect(within(recent_list).queryByText('sweep')).not.toBeInTheDocument();
     expect(within(recent_list).getByText('denoise-1')).toBeInTheDocument();
+    // the commit's message leads the row and opens the batch, its name next to it
+    expect(within(recent_list).getAllByRole('link', { name: 'Faster denoising' }).map(link => link.getAttribute('href')))
+      .toContain(`/kitefin/k3/commit/${'b'.repeat(40)}?batch=denoise-1&batch_ref=denoise-1`);
+    expect(within(recent_list).getAllByRole('link', { name: 'kitefin/k3' })[0]).toHaveAttribute('href', '/kitefin/k3');
     // formatted like the project's pages
     expect(within(recent_list).getByText(/31\.3/)).toHaveTextContent('31.3dB');
     // without fetching each project
@@ -127,13 +138,38 @@ describe('the home page', () => {
     expect(within(learn).getByRole('link', { name: /Follow your runs/ })).toHaveAttribute('href', '/qa/docs/user-guide/runs-activity');
   });
 
-  it('teaches new users how to get started', async () => {
+  it('teaches new users how to get started, with the commands for this server and their namespace', async () => {
     mine = false;
-    renderHome();
-    expect(await screen.findByText(/Sign your runs/)).toBeInTheDocument();
-    expect(screen.getByText('qa auth login')).toBeInTheDocument();
+    renderHome({ cli_requirements: ['qaboard', 'qaboard-site-acme'], featured_projects: ['old/one'] });
+    const get_started = await screen.findByRole('region', { name: 'Get started' });
+    expect(codes(get_started)).toContain('pip install --upgrade qaboard qaboard-site-acme');
+    expect(codes(get_started)).toContain(`qa auth login --server ${window.location.origin}`);
+    // the server says alice may create alice/my-project
+    expect(await within(get_started).findByText('alice/my-project')).toBeInTheDocument();
+    expect(codes(get_started).at(-1)).toMatch(/\nqa upload --project alice\/my-project junit.xml$/);
+    expect(requests('/api/v1/projects/check')[0].searchParams.get('project')).toBe('alice/my-project');
+    expect(within(get_started).getByRole('link', { name: 'access token' })).toHaveAttribute('href', '/settings/tokens');
+    expect(within(get_started).getByRole('link', { name: 'old/one' })).toHaveAttribute('href', '/old/one');
     expect(screen.queryByRole('region', { name: 'Recent' })).not.toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Learn' })).getByRole('link', { name: /Review your first results/ })).toBeInTheDocument();
+  });
+
+  it("says why new users can't create projects, and doesn't name one", async () => {
+    mine = false;
+    check = { project: 'alice/my-project', allowed: false, exists: false, error: 'Only QA-Board admins create projects on this server.', hint: 'Ask an admin (root) to create it.' };
+    renderHome();
+    const get_started = await screen.findByRole('region', { name: 'Get started' });
+    expect(await within(get_started).findByText(/Only QA-Board admins create projects on this server. Ask an admin \(root\)/)).toBeInTheDocument();
+    expect(codes(get_started).at(-1)).toMatch(/\nqa upload junit.xml$/);
+  });
+
+  it('tells new users without projects how to get one', async () => {
+    mine = false;
+    projects_answer = {};
+    renderHome();
+    const your_projects = await screen.findByRole('region', { name: 'Your projects' });
+    expect(await within(your_projects).findByText(/No projects yet/)).toBeInTheDocument();
+    expect(within(your_projects).getByRole('button', { name: 'New project' })).toBeInTheDocument();
   });
 
   it('says when something could not load, and retries', async () => {

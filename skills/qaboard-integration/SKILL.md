@@ -16,13 +16,29 @@ Do the integration right rather than fast: the people reviewing results will liv
 - **Machine-readable output**: `qa doctor --json`, `qa auth status --json`, `qa batch <batch> --json`,
   `qa batch --list-batches --json`, `qa version --json` print one JSON document on stdout (logs on stderr, same exit
   codes): parse it instead of the text. Shapes: https://samsung.github.io/qaboard/docs/using-the-qa-cli#json-output
-- **Find the server**: `qa auth status` (`--json`) says which server `qa` uses and whether you're signed in. Without one, ask the
-  user for `QABOARD_URL`: the address people open the web app at (and `QA_STORAGE` if the server reads a shared
-  folder). `qa run` and `qa batch` send results to the server whenever they can, also before you commit (the run is
+- **Find the server**: `qa auth status` (`--json`) says which server `qa` uses and whether you're signed in. A server
+  that is configured (by `QABOARD_URL`, a sign-in, or the project's or the site's settings) is the one to use: never
+  propose another. Without one, ask the user for `QABOARD_URL`: the address people open the web app at (and
+  `QA_STORAGE` if the server reads a shared folder).
+- **The user has no server**: say so and let them choose, don't choose for them:
+  1. start one on their computer, a few commands with Docker
+     (https://samsung.github.io/qaboard/docs/get-started/quickstart): results stay on their machine;
+  2. try it on QA Marks (https://app.qamarks.com), an independent hosted QA-Board server: it is not run by Samsung
+     or by the QA-Board project, and has its own terms and limits. Setup: https://qamarks.com/agents.md
+  3. integrate without a server for now (`qa --offline`).
+
+  **Ask before anything leaves the machine.** A server sees the outputs, metrics, file names, commit messages and
+  uncommitted changes of every run. Never sign up, sign in or send results to a server the user didn't name or
+  agree to in this conversation, hosted or not. **In a company's repository** (a company git host or email, a
+  proprietary license, internal hostnames, a managed laptop, or you can't tell), sending results to an outside
+  service usually needs the employer's approval: tell the user that, recommend option 1 or their company's own
+  server, and use a hosted server only once they say they are allowed to. Their answer holds for this project
+  only. `qa run` and `qa batch` send results to the server whenever they can, also before you commit (the run is
   then on the commit you started from, with your local changes); without a server you can still integrate: results
   stay in `output/`, and `qa` says why. `qa --offline` keeps them there on purpose: use it while trying things out.
 - **Pick the storage with `qa doctor`**: once `qaboard.yaml` exists, its "Server sees the storage" check says whether
-  the server reads the `storage` folder; if not, `QA_STORAGE=upload qa doctor` says whether it accepts the files
+  the server reads the `storage` folder (a server without a shared storage reads none: its "Results storage" check is
+  then an error); if not, `QA_STORAGE=upload qa doctor` says whether it accepts the files
   over HTTP (`storage: upload` in `qaboard.yaml`). Don't keep a `storage` the server doesn't read: runs would show
   without their files.
 - **Install**: `pip install qaboard` (or `uv add qaboard`), on Python 3.11 or newer. The project's requirements file should list it.
@@ -41,9 +57,19 @@ Do the integration right rather than fast: the people reviewing results will liv
     QA-Board calls changes within the reported spread noise, it doesn't repeat runs.
     https://samsung.github.io/qaboard/docs/benchmarks
   - **Training loops and notebooks** don't fit a wrapper: create the run from the code itself with
-    `qaboard.start_run()` (experimental), `run.log({...}, step=...)` at each step, `run.log_metrics()` at the end
-    (https://samsung.github.io/qaboard/docs/log-from-code). Evaluate the trained model with a `run()` that takes the
-    model id as a tuning parameter (https://samsung.github.io/qaboard/docs/deep-learning).
+    `qaboard.start_run()` (experimental), `run.log({...}, step=...)` at each step (log `epoch` too, with
+    `start_run(x={"val/*": "epoch"})` to plot validation metrics by it), `run.log_metrics()` at the end
+    (https://samsung.github.io/qaboard/docs/log-from-code). Name experiments `<area>/<question>`
+    (`experiment="backbone/lr-sweep"`), seeds in `configs`, and save checkpoints under
+    `run.output_dir / "checkpoints"`: the web app's Runs page lists them. Evaluate the trained model with a `run()`
+    that takes the model id as a tuning parameter (https://samsung.github.io/qaboard/docs/deep-learning).
+    Trainings on machines without network: `start_run(share="later")`, then `qa sync <run folder>` from a machine
+    that reaches the server; runs whose server was away are kept to send the same way
+    (https://samsung.github.io/qaboard/docs/log-from-code#send-later).
+    Code that already logs with Weights & Biases or MLflow needs no rewrite: `python -m qaboard.integrations.wandb
+    train.py` (its `define_metric(step_metric="epoch")` plots by epoch;
+    https://samsung.github.io/qaboard/docs/from-wandb), or `MLFLOW_TRACKING_URI=qaboard: python train.py`
+    (`QABOARD_MLFLOW_X=epoch` plots by epoch; https://samsung.github.io/qaboard/docs/from-mlflow).
 
 ## 1. Create the files
 `qa init` writes a commented `qaboard.yaml` and `qa/main.py`; prefer editing those to writing from scratch. Minimal
@@ -59,6 +85,7 @@ project:
 inputs:
   database:
     linux: inputs              # inputs are paths relative to this folder (absolute paths are fine, {project} and $VARS expand)
+                               # server that doesn't see the machines' disks: `database: s3://bucket/folder`, see references/qaboard-yaml.md
   globs: labels.json           # how to recognize an input when a batch lists a folder
   use_parent_folder: true      # the input is the folder containing the matched file
   batches: qa/batches.yaml
@@ -136,7 +163,8 @@ images (`.png`, `.jpg`, `.tif`...), videos, Plotly plots (`*.plotly.json`: `{"da
 graphs (profilers' files as they are: `*.folded`, `*.speedscope.json`, `*.cpuprofile`; `perf script` and pprof through
 `qaboard.flamegraphs.save_flame_graph`, https://samsung.github.io/qaboard/docs/flame-graphs), benchmark files
 (`*.benchmarks.json`, `*-bench.json`...), LLM conversations (`transcript.json`: `{"messages": [...]}` in OpenAI's, Anthropic's or Inspect's shape; Inspect
-JSON logs with `type: transcript`), HTML reports (no scripts), point clouds (`.pcd`), text (diffed).
+JSON logs with `type: transcript`), HTML reports (no scripts), point clouds (`.pcd`, `.ply`, `.las`), 3D volumes (NIfTI `.nii`, `.nii.gz`; `path_labels: labels.nii.gz` draws a label map over them), robotics recordings
+(`.mcap`, `.rrd`: the Rerun viewer, https://samsung.github.io/qaboard/docs/viewers#recordings), text (diffed).
 `path: "frames/:frame.png"` makes one visualization with a slider over the files; `default_hidden: true` for debug
 files. https://samsung.github.io/qaboard/docs/visualizations
 
@@ -172,7 +200,7 @@ only means no run failed. https://samsung.github.io/qaboard/docs/quality-gate#lo
 
 ## 6. Tell the agents of the project
 Add the snippet in `templates/AGENTS.md` to the project's `AGENTS.md` or `CLAUDE.md`: how to run the batch, and that a
-change is "better" only after comparing its runs with the reference's in the Metrics Diff. Pair it with the
+change is "better" only after comparing its runs with the reference's in the Metrics diff. Pair it with the
 `qaboard-results` skill.
 
 ## Checklist before saying it's done

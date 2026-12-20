@@ -489,6 +489,15 @@ def uploaded(size: int) -> None:
   UPLOAD_BYTES.inc(max(0, size or 0))
 
 
+def runs_failed(by_project: Dict[str, int]) -> None:
+  """Runs the server failed in one UPDATE, without Output.set_status (run_activity.fail_runs): counted like its ends"""
+  try:
+    for project_id, count in by_project.items():
+      RUNS_FINISHED.labels(project_label(project_id), 'failed').inc(count)
+  except Exception as e:
+    _warn_once('runs_failed', "metrics: could not count failed runs: %s", e)
+
+
 def job_finished(kind: str, status: str, seconds: Optional[float] = None) -> None:
   """A job ended on this worker. `queued`: its worker is stopping, another one resumes it"""
   try:

@@ -5,6 +5,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 
 import { isWebUrl, useIntegrationStatuses } from '../useIntegrationStatuses';
+import { queryClient } from '../api/queryClient';
 
 
 const json = data => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } });
@@ -70,6 +71,37 @@ describe('Webhooks, links and GitLab CI jobs', () => {
     expect(sent.body).toEqual(webhook.webhook);
     expect(checked.url).toBe('/api/v1/webhook/proxy/?project=org%2Frepo%2Fsub&commit=abc123');
     expect(checked.body).toEqual({ method: 'HEAD', url: 'https://docs.example.com/camera' });
+  });
+
+  test('a link the server is too busy to check keeps its status', async () => {
+    const link = { text: 'Docs', href: 'https://docs.example.com/camera' };
+    const limited = () => new Response(JSON.stringify({ error: 'Too many requests', reason: 'rate_limited', retry_after: 30 }), { status: 429, statusText: 'TOO MANY REQUESTS', headers: { 'Content-Type': 'application/json' } });
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ ok: true })).mockImplementation(async () => limited());
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderHook(() => useIntegrationStatuses({ ...context, integrations: [link] }));
+    act(() => result.current.startUpdateIntegrationStatuses());
+    await waitFor(() => expect(result.current.integrationStatuses.Docs?.is_loaded).toBe(true));
+    act(() => result.current.startUpdateIntegrationStatuses());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.integrationStatuses.Docs?.loading).toBe(false));
+    result.current.stopUpdateIntegrationStatuses();
+    expect(result.current.integrationStatuses.Docs).toMatchObject({ error: null, data: { ok: true } });
+  });
+
+  test("links aren't checked through the server when its admins turned webhooks off", async () => {
+    const link = { text: 'Docs', href: 'https://docs.example.com/camera' };
+    const fetchMock = vi.fn().mockImplementation(async () => json({}));
+    vi.stubGlobal('fetch', fetchMock);
+    queryClient.setQueryData(['config'], { server_actions: { webhooks: false } });
+    try {
+      const { result } = renderHook(() => useIntegrationStatuses({ ...context, integrations: [link] }));
+      act(() => result.current.startUpdateIntegrationStatuses());
+      result.current.stopUpdateIntegrationStatuses();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(result.current.integrationStatuses.Docs?.loading).toBeFalsy();
+    } finally {
+      queryClient.removeQueries({ queryKey: ['config'] });
+    }
   });
 
   test('links to our own pages are checked directly', async () => {

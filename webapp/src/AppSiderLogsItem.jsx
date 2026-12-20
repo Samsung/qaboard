@@ -1,6 +1,7 @@
-import { Intent, MenuItem, Tag } from "@blueprintjs/core";
+import { Intent, Tag } from "@blueprintjs/core";
+import { NavLink } from "./components/SiderNav";
 
-import { batchSubmissions } from "./components/logs/submissions";
+import { batchSubmissions, isStarting } from "./components/logs/submissions";
 
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
@@ -32,7 +33,7 @@ export function logsHint(batch) {
     }
   }
 
-  if (running > 0 || pending > 0 || submission?.status === 'submitting') {
+  if (running > 0 || pending > 0 || isStarting(batch)) {
     const states = [
       running > 0 && `${running} running`,
       pending > 0 && `${pending} pending`,
@@ -53,7 +54,7 @@ export const logs_hint_class = 'qa-logs-hint'
 export function LogsMenuItem({ batch, ...props }) {
   const hint = logsHint(batch)
   const is_danger = hint?.intent === Intent.DANGER
-  return <MenuItem
+  return <NavLink
     icon="console"
     text="Logs"
     intent={is_danger ? Intent.DANGER : undefined}

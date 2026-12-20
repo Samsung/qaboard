@@ -75,7 +75,7 @@ def project():
 @click.option('--json', 'as_json', is_flag=True, help="Print the created project as JSON.")
 def create(project_id, display_name, visibility, repository, server, as_json):
   """
-  Creates PROJECT (default: the project of the current qaboard.yaml), with you as its owner.
+  Create PROJECT (default: the project of the current qaboard.yaml), with you as its owner.
 
   \b
   Examples:
@@ -119,7 +119,7 @@ def create(project_id, display_name, visibility, repository, server, as_json):
 @click.argument('project_id', required=False, metavar='[PROJECT]')
 @click.option('--server', default=None, help="The QA-Board server. Default: the one qa sends results to.")
 def check_command(project_id, server):
-  """Says whether PROJECT exists, else whether you can create it, and whom to ask if you can't."""
+  """Say whether PROJECT exists, else whether you can create it, and whom to ask if you can't."""
   from .http_client import ResultsError
   from .ui import fail
   project_id = project_id or current_project()
@@ -157,7 +157,7 @@ def set_archived(project_id, server, archived: bool):
 @click.argument('project_id', required=False, metavar='[PROJECT]')
 @click.option('--server', default=None, help="The QA-Board server. Default: the one qa sends results to.")
 def archive(project_id, server):
-  """Hides PROJECT from lists, and refuses its new results (owners). `qa project unarchive` undoes it."""
+  """Hide PROJECT from lists, and refuse its new results (owners). `qa project unarchive` undoes it."""
   set_archived(project_id, server, True)
 
 
@@ -165,7 +165,7 @@ def archive(project_id, server):
 @click.argument('project_id', required=False, metavar='[PROJECT]')
 @click.option('--server', default=None, help="The QA-Board server. Default: the one qa sends results to.")
 def unarchive(project_id, server):
-  """Shows PROJECT again, and takes its results (owners)."""
+  """Show PROJECT again, and take its results (owners)."""
   set_archived(project_id, server, False)
 
 

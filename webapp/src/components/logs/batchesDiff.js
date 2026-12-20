@@ -4,6 +4,7 @@ import { DateTime } from "luxon";
 
 import { batchEntries } from "./BatchCommands";
 import { runSpec } from "./reproduce";
+import { toRelative } from '../../utils/dates';
 
 
 // The snapshot without its first comments (the command, when it started...): they always differ
@@ -77,7 +78,7 @@ export function snapshotOptions(batch, side) {
       const where = entry.kind === 'submission' ? 'from QA-Board' : entry.command.job_url ? 'CI' : 'terminal'
       return {
         key: `${batch.id}:${entry.id}`,
-        label: `${side}: ${batch.label} · ${where}${user ? ` by ${user}` : ''}${date.isValid ? ` · ${date.toRelative()}` : ''}`,
+        label: `${side}: ${batch.label} · ${where}${user ? ` by ${user}` : ''}${date.isValid ? ` · ${toRelative(date)}` : ''}`,
         snapshot,
       }
     })

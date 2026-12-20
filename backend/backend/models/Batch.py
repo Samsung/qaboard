@@ -6,7 +6,7 @@ import logging
 from backend import clock
 from pathlib import Path
 
-from sqlalchemy import ForeignKey, Integer, String, DateTime, Float, Numeric, Text, text, literal_column
+from sqlalchemy import ForeignKey, Integer, String, DateTime, Float, Numeric, text, literal_column
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import UniqueConstraint, Column, Index
 from sqlalchemy.orm import relationship
@@ -20,6 +20,7 @@ from backend.models import Base, Output
 from backend.models.Output import outputs_of_batches
 from backend.metrics_aggregation import metric_names
 from backend.storage import UnsafePathError
+from backend.public_ids import public_id_column
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,14 @@ def with_log_dir_url(submission, batch_id=None):
   note = pending_note(submission)
   if note:
     submission = {**submission, 'pending_note': note}
+  if isinstance(submission, dict) and submission.get('runner') == 'agent':
+    # an agent of the project runs it (backend/agents.py): no folder of ours, the end of its output is with its request
+    if submission.get('agent_status') == 'waiting':
+      note = "Waiting for an agent of the project to take it (qa agent run, on its team's machine)."
+      if submission.get('dispatched'):
+        note = f"Waiting for the CI job that runs it to start ({submission['dispatched']})."
+      submission = {**submission, 'pending_note': note}
+    return {**submission, 'log_dir_url': f"/api/v1/agents/requests/{submission.get('id')}"}
   try:
     return {**submission, 'log_dir_url': dir_to_url(Path(submission['log_dir']))}
   except Exception:
@@ -49,6 +58,8 @@ def with_log_dir_url(submission, batch_id=None):
 class Batch(Base):
   __tablename__ = 'batches'
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   created_date = Column(DateTime, default=clock.utcnow, nullable=False)
   data = Column(
     JSONB(),
@@ -123,6 +134,8 @@ class Batch(Base):
       data = {**data, 'submissions': {id: with_log_dir_url(s, self.id) for id, s in data['submissions'].items()}}
     return {
         'id': self.id,
+        # what links and clients use (backend/public_ids.py): null for batches from before public ids
+        'public_id': self.public_id,
         'commit_id': self.ci_commit.hexsha,
         'label': self.label,
         'created_date': self.created_date.isoformat(),
@@ -156,6 +169,10 @@ class Batch(Base):
     from backend.local_jobs import stop_local_submissions
     # first the `qa batch` that run on the server, so that they don't start more runs. Those on another replica of
     # the server are errors, not warnings: their runs go on, and stopping again may reach that replica.
+    # the batches an agent of the project runs: their requests end, the agent stops what it runs (backend/agents.py)
+    from backend import agents
+    if agents.stop_batch(self.id):
+      session.commit()
     local = stop_local_submissions(self.data)
     if local["stopped"]:
       self.data = mark_drivers_stopped(self.data, local["stopped"])
@@ -176,12 +193,20 @@ class Batch(Base):
     if errors:
       return {"error": errors}
     else:
+      from backend.run_activity import cancel_notifications
+      stopped_commands = set()
       for o in self.outputs:
         if o.is_pending:
           o.is_failed = True
           o.set_status(False, False)
+          # also says the server ended it: if it still runs, it ends when it says so (api/outputs.py)
+          o.data = {**(o.data or {}), 'failed_reason': "Its batch was stopped."}
           session.add(o)
+          if o.data.get('root_command_id'):
+            stopped_commands.add(o.data['root_command_id'])
       session.commit()
+      # users who stop their batch get no "batch ended" email (user guide), but it doesn't wait forever
+      cancel_notifications(sorted(stopped_commands), "Its batch was stopped.")
       self.revoke_tokens()
       return {"warnings": stopped["warnings"]} if stopped["warnings"] else {}
 
@@ -267,11 +292,14 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
     .subquery()
   ) if metrics else rows
   # We only aggregate numbers (not strings, booleans...), from valid outputs (not failed, pending or deleted),
-  # that fit in floats. Aggregates ignore NULLs. Like backend/metrics_aggregation.py, in the same query as the counts.
+  # well within floats: one value whose sum overflows would fail the query, and every batch would lose its metrics.
+  # Below 1e300, sums overflow only past 1e8 values, and medians stay finite. jsonb can't hold Infinity or NaN.
+  # Aggregates ignore NULLs. Like backend/metrics_aggregation.py, in the same query as the counts.
   def as_float(value):
-    number = cast(cast(value, Text), Numeric)
+    # jsonb numbers cast to numeric directly: through text, it costs a third of the query's time
+    number = cast(value, Numeric)
     # nested CASEs: postgres evaluates them in order, but not the terms of AND
-    return case((func.jsonb_typeof(value) == 'number', case((func.abs(number) < literal_column('1e308::numeric'), cast(number, Float)))))
+    return case((func.jsonb_typeof(value) == 'number', case((func.abs(number) < literal_column('1e300::numeric'), cast(number, Float)))))
   values = (session
     .query(
       outputs,
@@ -291,12 +319,14 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
   for index in range(len(metrics)):
     value = values.c[f'value_{index}']
     columns.append(func.percentile_cont(0.5).within_group(value))
-    columns.append(func.avg(value))
+    # not avg(): over floats it also sums the squares, which overflow from 1e154. Over the same rows, sum()
+    # adds them in the same order as avg(): the same float.
+    columns.append(func.sum(value) / cast(func.count(value), Float))
     columns.append(func.sum(value))
   query = session.query(*columns).group_by(values.c.batch_id)
   if metrics:
     try:
-      # e.g. numbers too big for floats: we'd rather show batches without metrics than an error
+      # if anything still fails: we'd rather show batches without metrics than an error
       with session.begin_nested():
         rows = query.all()
     except DataError as e:

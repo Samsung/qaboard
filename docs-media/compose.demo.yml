@@ -19,7 +19,10 @@ name: qaboard-demo
 
 services:
   db:
-    # pg_dump/psql run in this container (docker compose exec db ...)
+    # pg_dump/psql run in this container (docker compose exec db ...). The oldest PostgreSQL the demo data is restored
+    # into, the Helm chart's (16): a newer pg_dump writes settings older servers refuse (17's transaction_timeout).
+    # Not $QABOARD_POSTGRES_VERSION: the snapshot's version must not depend on who takes it.
+    image: postgres:16-alpine
     logging: {driver: none}
 
   backend:

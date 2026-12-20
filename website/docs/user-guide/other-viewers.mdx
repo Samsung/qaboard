@@ -2,7 +2,7 @@
 id: other-viewers
 title: Plots, flame graphs, 3D and more
 sidebar_label: Plots, 3D and more
-description: "Compare plots, training curves, flame graphs, test reports, benchmarks, LLM transcripts, text, HTML reports, point clouds and trajectories with the reference's in the web app."
+description: "Compare plots, training curves, flame graphs, test reports, benchmarks, LLM transcripts, text, HTML reports, point clouds, trajectories, 3D volumes and robotics recordings with the reference's in the web app."
 ---
 Runs show more than images and videos: plots, CPU profiles, conversations with LLMs, the reports your code writes, 3D maps and
 trajectories. Each viewer puts the reference's result next to the new one, or over it, so you see what the change did.
@@ -13,13 +13,15 @@ trajectories. Each viewer puts the reference's result next to the new one, or ov
 | Values logged while a run goes on: a training's loss and learning rate at each step | [Logged series](#logged-series): one plot per series, the reference's dashed on the same axes, live |
 | Images, sounds, tables, histograms and texts a training logged at its steps | [Logged media](#logged-media): one timeline for all of them, each next to the reference run's at the same step |
 | CPU profiles of a server or a pipeline | [Flame graphs](#flame-graphs), colored by what got slower or faster |
-| Unit and integration test reports (JUnit XML) | [Test reports](#test-reports): each test against the reference, with what started failing, what got fixed and what disappeared |
+| Unit and integration test reports (JUnit XML, `go test -json`, TRX, CTRF, TAP, Allure results) | [Test reports](#test-reports): each test against the reference, with what started failing, what got fixed and what disappeared |
 | Benchmark results: pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH | [Benchmarks](#benchmarks): each one against the reference, what got slower or faster beyond noise |
 | Conversations with LLMs: an agent's messages and tool calls, an eval's samples | [Transcripts](#transcripts): the conversation aligned with the reference's, with the first difference and the scores |
 | Text: logs, tables, configuration files | [Text diffs](#text), line by line |
 | Sounds: a TTS model's samples, a denoiser's outputs | [Audio](#audio): the waveform or spectrogram above the reference's; switch between them while it plays |
 | Reports your code writes as web pages | [HTML reports](#html-reports), the new one above the reference's |
 | A robot's maps and 6DoF trajectories | [Point clouds and trajectories](#point-clouds-and-trajectories), in 3D, with the ground truth |
+| 3D volumes: CT, MRI and ultrasound scans, microscopy stacks, with their segmentations | [Volumes](#volumes): the slices through a point, next to the reference's at the same point |
+| Robotics recordings: MCAP files with ROS 2 or Foxglove messages, Rerun's *.rrd* | [Recordings](#recordings), replayed in the Rerun viewer next to the reference's, at the same time |
 | Many files per run: an ISP's stages, the frames of a sequence, the images of a test set | [A slider](#pipeline-stages-and-frames) that picks the file every card shows |
 | Images and videos | The [image viewer](/docs/user-guide/image-viewer) and the [video viewer](/docs/user-guide/video-viewer) |
 
@@ -54,14 +56,19 @@ gateway is a hundred times the reference's or more:
 - **Hover** a curve for its values. **Drag** to zoom on a region, **double-click** to zoom back out. **Click a legend
   entry** to hide or show its curve, double-click it to show only that one. The toolbar that shows at the top right
   when you hover the plot saves it as a PNG.
+- **The same plot in the other cards zooms and pans with it**, e.g. a batch's latency curve for each of its tests,
+  on the axes they share. To zoom a plot on its own, click the link button of its toolbar: it's for all the plots,
+  until you click it again. The zoom stays while the plot is drawn again, as a running run's results come in or when
+  you switch the theme.
 
 <Shot
   id="commit/plotly-overlay"
   caption="One curve per class, the reference's dashed in the same color: quantized to int8, the detector's person curve on the indoor slice falls from an AP50 of 0.19 to 0.06."
 />
 
-Side by side, the new run's plot comes first, then the reference's. Nothing on them says which is which, and each
-zooms on its own. Projects use it for plots that would hide each other, like heatmaps:
+Side by side, the new run's plot comes first, then the reference's. Nothing on them says which is which. They zoom
+and pan together, and a double-click on either zooms both back out. Projects use it for plots that would hide each
+other, like heatmaps:
 
 <Shot
   id="commit/core-heatmap"
@@ -90,8 +97,10 @@ epoch. Their card plots each of these series, at the top, without the project ha
 2. **Smooth noisy curves** with the **Smoothing** slider: the curve becomes a moving average, and the values as
    they are stay behind, faded.
 3. **Switch to a logarithmic scale** with **Log scale**, e.g. for a loss that drops by orders of magnitude.
-4. **Compare by step or by time**: **By step** lines runs up on their steps, **By time** on the seconds since each
-   started, to see which one got there faster.
+4. **Compare by step, by time, or by another series**: **By step** lines runs up on their steps, **By time** on the
+   seconds since each started, to see which one got there faster. Pick any series the run logged, like **By epoch**
+   or **By samples**, to plot the others against it. Series the code plots by epoch (`start_run(x=...)`, W&B's
+   `step_metric`) are plotted by it by default, with its title under the plot.
 
 Your choices apply to every card, and stay in the page's address when you share it.
 
@@ -102,6 +111,9 @@ Your choices apply to every card, and stay in the page's address when you share 
   the range of their values, so a spike isn't lost.
 - **With many series**, the first 12 show; filter them by name, or show the others with the button under the plots.
 - **A gap in a curve** is a value that wasn't a number: a loss that became NaN.
+- **Hide the plots** with **Logged series**' switch in the [View options](/docs/user-guide/commit-page#view-options),
+  under **Visualizations**, like your project's visualizations: hidden, the cards don't fetch the runs' series, which
+  helps with large batches. **Logged media** and **System metrics** have a switch too.
 
 ### Compare all the runs on the same plots {/* #compare-logged-series */}
 The **Summary** view has a **Logged series** card when runs of the batch logged series: one plot per series, one
@@ -117,11 +129,16 @@ seeds.
 4. **Add the reference**: **With the reference's runs, dashed** draws each run's reference run in the same color,
    dashed.
 
-- Smoothing, the logarithmic scale and **By step** / **By time** are the same as on the cards, and shared with them.
+- Smoothing, the logarithmic scale and the horizontal axis (**By step**, **By time**, **By epoch**...) are the same as
+  on the cards, and shared with them.
+- The runs you hide or show alone, the color, and the reference's runs stay in the page's address: a reload or a link
+  you send shows the same plots. Runs that join the batch after you clicked **only** stay hidden.
 - The plots follow the page's filter: filter the runs at the top of the page to compare some of them. Past 40 runs,
   the first 40 show.
 - A plot's title says when only some of the runs logged its series.
 - Past 12 runs, colors repeat with dotted lines.
+- **All the runs of …, across commits**, in the card's title, opens the batch's experiment on the
+  [Runs page](/docs/user-guide/runs): the same plots for runs of every commit, with a table to pick the best.
 
 Integrators: see [Log from your code](/docs/log-from-code) to log series from Python, and
 [the file format](/docs/viewers#series) for other languages.
@@ -131,17 +148,24 @@ Runs started from code can log images, sounds, videos, tables, histograms and te
 predictions on a few validation images every 1000 steps, a TTS sample, the distribution of a layer's weights. Their
 card shows them under **Logged media**, with nothing to set up, each next to the reference run's at the same step.
 
+<Shot id="runs/logged-media" />
+
 1. **Pick a moment of the run on the timeline**: it shows where each key logged something, with the loss (or a series
-   you pick) drawn behind it, so you see where the interesting steps are. Hover a step to preview its images; click,
-   or use <kbd>←</kbd> <kbd>→</kbd>. **Latest** follows a run that is still running. Clicking a point of a
+   you pick) drawn behind it, so you see where the interesting steps are. Hover a step to preview the image of the
+   sample you're on there, the new run's next to the reference's; click, or use <kbd>←</kbd> <kbd>→</kbd>. **Latest** follows a run that is still running. Clicking a point of a
    [logged series](#logged-series) plot moves the media to that step, and once you picked a step the plots show it as a cursor.
 2. **Compare with the reference run**: each sample sits next to the reference's same sample, matched by the name
    your code gave it, so samples that come in another order still match. When a run didn't log at the step you picked,
    you see its last item before it, with a chip that says from which step.
 3. **Open an image** to compare it in the [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, the
-   difference. **Follow one sample over training** with the filmstrip button (<kbd>e</kbd>): every step it was logged
+   difference; <kbd>f</kbd> opens it full screen (<kbd>Esc</kbd> leaves, the viewer stays open under its row).
+   **Flip new and reference in place** with <kbd>space</kbd> (or the key's flip button): each sample shows one image,
+   the reference's, then the new run's, in the same spot, to see what changed; <kbd>Esc</kbd> shows both again.
+   **Follow one sample over training** with the filmstrip button (<kbd>e</kbd>): every step it was logged
    at, new above reference.
 4. **Read boxes**: show or hide predictions and ground truth, hide boxes under a score, and see one color per label.
+
+<Shot id="runs/media-evolution" />
 
 Each kind has its view:
 - **Tables**: sort, filter, and **Diff** against the reference's table, rows joined by a key column you can change:
@@ -162,7 +186,8 @@ and videos come first, texts last.
 
 The step you picked is in the page's address, shared by every card, and so is the sample you opened: copy the address
 to send someone *this sample at this step*. <kbd>?</kbd> lists the shortcuts: <kbd>←</kbd> <kbd>→</kbd> between
-logged steps, <kbd>e</kbd> the filmstrip, <kbd>space</kbd> swaps new and reference.
+logged steps, <kbd>↑</kbd> <kbd>↓</kbd> between samples, <kbd>space</kbd> flips new and reference in place,
+<kbd>e</kbd> the filmstrip, <kbd>f</kbd> the image viewer full screen.
 
 </details>
 
@@ -289,7 +314,9 @@ struck through: the reference ran it, this run didn't, which a green CI doesn't 
 - **Search** tests by name, group or failure message: every word must match, and `-word` leaves out the tests that
   have it, e.g. `codec -fuzz`. <kbd>/</kbd> goes to the search, <kbd>Esc</kbd> clears it and the filters.
 - **Sort** by failures first (the default), by name (tests stay in the order they ran), or slowest first.
-- Groups are the packages, modules, classes or suites of the report. Each shows how many of its tests failed or are
+- The report can be JUnit XML, `go test -json`, .NET's TRX, CTRF, TAP or Allure results ([formats](/docs/viewers#test-reports)):
+  they all look the same here. Allure's tests are grouped by their suites, as in Allure's own report.
+- Groups are the packages, modules, classes or suites of the report (Go's subtests are under their test). Each shows how many of its tests failed or are
   flaky, its most important change, a bar of its tests' statuses, how many tests it has and their time.
 - **Much slower** tests took twice as long as in the reference and at least 100 ms more.
 
@@ -433,7 +460,7 @@ configuration files. Conversations with LLMs saved as messages have [their own v
 - Files that no other viewer reads show as text.
 - The color codes that terminals use are removed from logs. YAML, JSON, Python and JavaScript files are highlighted.
 - Without a reference file, the new file shows alone.
-- To diff any file a run wrote, not only those your project shows, use [Output Files](/docs/user-guide/commit-page#output-files).
+- To diff any file a run wrote, not only those your project shows, use [Output files](/docs/user-guide/commit-page#output-files).
 
 </details>
 
@@ -475,12 +502,27 @@ truth in green. The checkboxes above the view name each cloud like the commit pa
   caption="The reference hidden, the new map against where the points really are: false loop closures put shelves meters away."
 />
 
-- **Drag** to orbit, **right-drag** to pan, **scroll** to zoom. **Reset view** goes back to the start.
+- **Drag** to orbit, **right-drag** to pan, **scroll** to zoom. **Reset view** goes back to the start. **Top**,
+  **Front** and **Side** look down z, along y and along x, without perspective: there, distances on screen are to
+  scale.
 - The checkboxes show or hide each cloud, with its number of points. Hide the reference to compare the new map with
   the ground truth alone.
-- Where two clouds should overlap and don't, one of the maps is wrong.
+- Where two clouds should overlap and don't, one of the maps is wrong. To see how far, choose **Color: Distance to the
+  ground truth**: each point of the new and reference maps gets its distance to the nearest point of the ground truth,
+  and the legend gives each map's median, 95th percentile, RMSE and largest distance. **Distance to** the reference
+  colors the new map by its distance to the reference's, with or without a ground truth.
+- **Color** the points by height, or by what the files have: intensity, their colors (**RGB**), labels (a color per
+  label, with a legend) or normals. Clouds without it keep their color.
+- The colorbar under the view gives the range of the colors, Viridis or Turbo: values beyond it take the end colors.
+  Type other bounds, for instance to see the points more than 5 cm off, and **Auto** goes back.
+- **Side by side** shows the new cloud on the left and the reference's on the right, each with the ground truth, seen
+  by one camera: move one, both move.
+- **Point size** makes sparse clouds easier to see. The grid lies under the lowest points; the legend gives its cells'
+  size and the clouds' size, in the files' units (often meters). The axes, x red, y green, z blue, are at the origin,
+  or at a corner of the grid when the origin is far from the points.
 - Point clouds are large: projects may hide them by default. Switch them on in the **View options**, under
-  **Visualizations**.
+  **Visualizations**. Clouds of more than 5 million points show every Nth point, and say so next to their number of
+  points.
 
 **Trajectories** (6DoF: the position and orientation over time) show each value of the pose over time, on the left,
 and the path in 3D, on the right, with x and y at the same scale.
@@ -506,9 +548,87 @@ and the path in 3D, on the right, with x and y at the same scale.
 <details>
 <summary>More about point clouds and trajectories</summary>
 
-- The project sets the size of the points, the ground truth's file, and whether trajectories have a 3D view: see
+- Point clouds are PCD, PLY or LAS files. The project sets the size of the points, how they are colored at first, the
+  ground truth's file, and whether trajectories have a 3D view: see
   [Point clouds and trajectories](/docs/viewers#point-clouds-and-trajectories).
 - An older viewer shows a time-of-flight camera's runs frame by frame: depth maps and point clouds.
+
+</details>
+
+## Volumes {/* #volumes */}
+3D scans and stacks, like a CT or ultrasound volume, show as the three slices through one point: **XY**, **XZ** and
+**YZ**, with a crosshair where they meet. The new run's slices are above the reference's, at the same point, with the
+same zoom and the same window: what differs between the two is what the change did.
+
+- **Click** or **drag** in a slice to move the point: the two other slices follow, on both runs. **Scroll** over a
+  slice to go through the slices, or use the slider under it; with the keyboard, the arrows move the point and
+  <kbd>Page Up</kbd> / <kbd>Page Down</kbd> change the slice.
+- <kbd>Ctrl</kbd> + **scroll** zooms where the pointer is, and <kbd>Shift</kbd> + **drag** moves the zoomed slices.
+  **Fit**, or a double-click, shows them whole again.
+- **All** shows the three slices of each run. **XY**, **XZ** or **YZ** shows one, larger, with the new run on the left
+  and the reference on the right.
+- The **Window** is the range of values drawn from black to white: by default, from the 1st to the 99th percentile of
+  the new volume. Type other bounds, for instance to look at soft tissue in a CT scan; **Auto** goes back. Other
+  colormaps than gray help with fields that aren't images.
+- The line under the slices gives the voxel under the pointer, or at the crosshair: its position in voxels and in
+  mm, and its value in each run.
+
+When the project saves **segmentations** (label maps), they are drawn over the slices, a color per label:
+
+- Each run's labels are filled and outlined on its own slices. **Fill** sets how opaque they are: all the way left,
+  only the outlines stay.
+- The reference's outlines are also drawn on the new run's slices, dashed, in the reference's color: you see at a
+  glance where the new segmentation shrank, grew or lost an object. The switch named after the reference hides them.
+- The **ground truth**, when the project has one, is outlined in green on both.
+- Under the slices, each label has its volume in the new run, the reference and the ground truth, e.g. *new 27.5 mm³
+  · reference 50.4 mm³ · ground truth 52.7 mm³*, or *not in new* when a run missed it. Click a label to go to its
+  middle.
+
+<details>
+<summary>More about volumes</summary>
+
+- Volumes are NIfTI files (*.nii*, *.nii.gz*), up to 512 × 512 × 512 voxels. The project sets the label maps, the
+  window and the colormap at first, and which slices show: see [Volumes](/docs/viewers#volumes).
+- Voxels keep their shape: slices of scans with thick slices aren't squashed.
+- Slices are drawn along the file's axes, without the orientation scanners save: left and right may be flipped
+  compared with a medical viewer.
+- Values are the file's, with its scaling: Hounsfield units for CT scans.
+
+</details>
+
+## Robotics recordings {/* #recordings */}
+When a run saves what the robot saw and did, as an MCAP or a Rerun *.rrd* file, its card replays it in the
+[Rerun](https://rerun.io) viewer, next to the reference run's: the 3D view, the cameras, the transforms and the plots
+on one timeline, at the same time in both.
+
+<Shot
+  id="commit/recording"
+  caption="New and reference at the end of the run, seen from the same place: false loop closures twist the new map and path away from the ground truth, in green."
+/>
+
+- **Time is synced.** Play, pause or drag the time in either viewer: the other follows. By default both show the same
+  time since the start of their recording; **Same timestamps** follows the clock instead, for two replays of the same
+  log. **Time synced** turns it off, to look around one recording alone.
+- **The camera is synced.** Orbit, pan or zoom either 3D view: the other's follows, so you see both maps from the same
+  place. **Camera synced** turns it off.
+- **From above** puts both 3D views above all the points, at the same place: the maps line up where they agree.
+- **A/B** shows one recording at a time, in the same place: <kbd>A</kbd> and <kbd>B</kbd> switch, to see what moves.
+- In the 3D view, **drag** to orbit, **right-drag** to pan, **scroll** to zoom, **double-click** to go back. Hover
+  points for their values.
+- **Show panels** shows Rerun's own panels: the timeline with every stream, the list of what's in the recording (hide or
+  show each one), and the selection's details. **Full screen** gives the viewers the whole screen.
+- The toolbar says which coordinate frame the 3D views show, like **frame: map**.
+- The download button next to the file's name saves the recording, to open it in Rerun or Foxglove.
+
+<details>
+<summary>More about recordings</summary>
+
+- The viewer downloads once, the first time a recording shows on screen (19 MB), then loads from your browser's cache.
+- It needs WebGL 2 or WebGPU. Without them, the card says so and offers to download the file.
+- Recordings are large: projects may hide them by default. Switch them on in the **View options**, under
+  **Visualizations**.
+- The project chooses the views' layout, where they start and the coordinate frame: see
+  [Robotics recordings](/docs/viewers#recordings).
 
 </details>
 

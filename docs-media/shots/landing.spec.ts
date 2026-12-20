@@ -8,7 +8,7 @@ import { diffMax, imagePoint, newImage, preset, stableBox } from './imageViewer'
 const IQ = 'image-quality';
 
 // The sidebar's views
-const sidebar = (page: Page, view: string) => page.getByRole('menuitem', { name: view, exact: true }).first();
+const sidebar = (page: Page, view: string) => page.getByRole('navigation', { name: 'Navigation' }).getByRole('link', { name: view, exact: true }).first();
 const cards = (page: Page) => page.locator('.output-card.bp6-card');
 const viewer = (scope: Page | Locator, index = 0) => scope.locator(`[id="${index}-0"]`).first();
 // The View options, docked on the right of the commit page (the user's choice is remembered: controls-panel-expanded)
@@ -21,9 +21,9 @@ clip('landing/hero', {
   url: d => d.commitUrl(IQ, 'merge-bilateral', {
     reference: 'isp-4-1', view: 'table-compare', filter: 'facade.png|slanted base linux', query: { sort_by: 'test_input_path', sort_order: '-1' },
   }),
-  alt: 'The Metrics Diff of a new denoiser: PSNR up, edge overshoot up 163%. In the facade\'s images, zooming into one '
+  alt: 'The Metrics diff of a new denoiser: PSNR up, edge overshoot up 163%. In the facade\'s images, zooming into one '
     + 'zooms the other, their difference shows between them, and a higher maximum leaves only the halos; then back to '
-    + 'the Metrics Diff.',
+    + 'the Metrics diff.',
   caption: 'Metrics and images side by side: the new denoiser wins PSNR, and the images show the halos it adds.',
   loop: true,
   poster: 8000,
@@ -62,16 +62,16 @@ clip('landing/hero', {
     await ui.hold(2200);
 
     await ui.caption('PSNR is up, and so is the edge overshoot');
-    // the sidebar's Metrics entry lists Summary, Metrics Table and Metrics Diff when hovered
-    await ui.hover(ui.page.getByRole('menuitem', { name: /^Metrics( Open sub menu)?$/ }).first());
-    await ui.click(sidebar(ui.page, 'Metrics Diff'));
+    // the caret next to the sidebar's Metrics entry lists Summary, Metrics table and Metrics diff
+    await ui.click(ui.page.getByRole('button', { name: 'Metrics views' }).first());
+    await ui.click(sidebar(ui.page, 'Metrics diff'));
     await ui.settle();
     // as it started: no cursor, the mouse on nothing, no focus ring on the sidebar
     await ui.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await ui.page.mouse.move(1300, 860);
     await ui.cursor.hide();
-    // the Metrics submenu closed
-    await sidebar(ui.page, 'Metrics Diff').waitFor({ state: 'hidden' });
+    // the Metrics panel closed, once a view was picked
+    await sidebar(ui.page, 'Metrics diff').waitFor({ state: 'hidden' });
     await ui.settle();
     await ui.hold(1400);
   },
@@ -181,7 +181,7 @@ clip('landing/every-stage', {
   },
 });
 
-// Output Files on the fixed-point model: the rounding change (fxp-round-half-even), then a docs-only commit
+// Output files on the fixed-point model: the rounding change (fxp-round-half-even), then a docs-only commit
 const treeFile = (scope: Locator, label: string) => scope.locator('.bp6-tree-node-content').getByText(label, { exact: true }).first();
 const bitAccuracy = (d: Demo, commit: string) => compare(d, commit, 'isp-4-1', 'photos/facade hw-model', { view: 'bit_accuracy' });
 

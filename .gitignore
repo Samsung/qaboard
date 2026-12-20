@@ -543,3 +543,6 @@ users_restrict.yml
 
 # scripts/dev.py: the local development server (database, results, logs)
 /.dev/
+
+# Redis snapshots written by a local redis-server
+dump.rdb

@@ -13,8 +13,8 @@ The `qa` CLI / SDK runs user code and sends results; the backend stores them in 
 | `backend/` | Flask API (uWSGI), PostgreSQL (SQLAlchemy, Alembic in `backend/backend/alembic/`), a jobs worker. Tests in `backend/tests/` | `backend/CLAUDE.md` |
 | `webapp/` | React SPA served by nginx, and the standalone viewers | `webapp/CLAUDE.md` |
 | `website/` | Docusaurus docs site and the release notes | `website/CLAUDE.md` |
-| `deployments/`, `charts/qaboard/` | Compose env files and `deploy.py`, site overlays (`sirc/`, `dsk/`), runbooks; the Helm chart | `deployments/CLAUDE.md` |
-| `services/` | Images and config of the infrastructure: nginx, db, cantaloupe (IIIF image server), vips, pgadmin, metabase, flower | |
+| `deployments/`, `charts/qaboard/` | Compose env files and `deploy.py` (the sites' overlays live in their site repositories, e.g. qaboard-site-sirc); the Helm chart | `deployments/CLAUDE.md` |
+| `services/` | Images and config of the infrastructure: nginx, db, cantaloupe (IIIF image server), vips, pgadmin, metabase, flower, embeddings (the model of smart search) | |
 | `tests/` | Python tests of `qaboard/`; `tests/fixtures/` are shared with the web app's tests | |
 | `skills/` | Skills for agents working in *users'* projects (`skills/README.md`) | |
 | `examples/`, `docs-media/` | Demo projects whose history feeds the demo server; the pipeline that captures the docs' screenshots | `README.md` in each |
@@ -44,8 +44,8 @@ output of `changes`, an `if:` on it, and a place in `ci-ok`'s `needs`.
 ```bash
 uv run green tests                                      # qaboard tests (unittest, green runner)
 uv run python .github/scripts/shuffled_tests.py --repeat 3   # in random order, in 4 processes (--jobs 1: one; --load N: under load), and checks they leave nothing in the checkout
-uv run flake8 backend qaboard                           # lint (config: .flake8)
-uv run mypy -p qaboard --ignore-missing-imports         # types
+uv run ruff check backend qaboard                       # lint (config: [tool.ruff] in pyproject.toml)
+uv run ty check                                         # types of qaboard/ (config: [tool.ty])
 cd backend && uv run python -m pytest -q -p no:cacheprovider tests   # needs C headers, see backend/tests/TESTING.md
 cd webapp && npm run lint && npm run typecheck && npm test -- --run  # oxlint, tsc, vitest
 cd webapp && npm run build && npm run e2e               # Playwright smoke tests on the production build
@@ -56,17 +56,19 @@ Iterate on the tests your change touches, then run the suites once before you pu
 `npx vitest run --changed origin/master`), `pytest tests/test_<area>.py` in `backend/`. More: `docs/ci.md`.
 CI also checks that merged Alembic migrations are never changed (`.github/scripts/check_migrations.py`) and that
 `backend/uv.lock` is up to date (`uv lock --check --directory backend`).
+From change to pull request (CI checks, `gh api`, reading `ci-ok`, merge conflicts): skill `ship-pr`. A hook
+(`.claude/settings.json`) lints each file you edit with oxlint or ruff.
 
 ## Rules that apply everywhere
 - **Release notes in the same PR as any user-visible change** (web app, `qa` CLI, qaboard.yaml, server/admin): update
   the current month's `website/release-notes/YYYY-MM.md` (create it with
   `website/release-notes/release_notes.py draft YYYY-MM --write`), edit the feature's bullet rather than append, then
   run `release_notes.py check` and fix its warnings. Skip refactors, CI-only and typo changes. How to write them:
-  `website/CLAUDE.md`.
+  `website/CLAUDE.md`, skill `release-notes`.
 - **Docs in the same PR**: a change to how people use the web app updates its `website/docs/user-guide/` page; a change
   to qaboard.yaml keys, `qa` options or the `Run` object also updates `skills/` (CI checks their docs links).
 - **Audit log**: an endpoint or job that runs code, deletes or changes something records an `audit(...)` event,
-  registered in `backend/backend/audit_actions.py` (or listed in `NOT_AUDITED` with why). Details: `backend/CLAUDE.md`.
+  registered in `backend/backend/audit_actions.py` (or listed in `NOT_AUDITED` with why). Details: `backend/CLAUDE.md`, skill `new-endpoint`.
 - **The repo and website are public**: no internal hostnames, paths, emails, people, commit shas or ticket ids in
   `website/` or release notes. Site-specific pages: `website/site-docs/<site>/`; runbooks: `deployments/<site>/runbooks/`.
 - **Attribution**: end commits and PR descriptions with the attribution lines your session gives. Never put a model
@@ -80,23 +82,49 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
 - **File formats read in Python and in the web app**, tested on the same fixtures:
   `qaboard/benchmarks.py` / `webapp/src/viewers/benchmarks/parse.js` (`tests/fixtures/benchmarks/`),
   `qaboard/series.py` / `webapp/src/viewers/series/series.js` (`tests/fixtures/series/`),
-  `qaboard/media.py` / `webapp/src/viewers/media/media.js` (`tests/fixtures/media/`).
-- **File names the viewers recognize** (`webapp/src/viewers/fileTypes.js`) are the ones `qaboard/junit.py` and
-  `qaboard/benchmarks.py` read metrics from.
+  `qaboard/media.py` / `webapp/src/viewers/media/media.js` (`tests/fixtures/media/`),
+  test reports: `qaboard/junit.py` + `qaboard/test_reports.py` (go test -json, TRX, CTRF, TAP, Allure results) /
+  `webapp/src/viewers/junit/parse.js` + `formats.js` (`tests/fixtures/junit/`, `tests/fixtures/test-reports/`).
+- **Tiles from the images' values** (the image viewer's levels and difference): `backend/backend/api/value_tiles.py`
+  computes them, `webapp/src/image-viewer/serverTiles.js` reads them (tile size, the log codes of differences, their
+  aggregations `max` / `rms` / `mean`: `AGGREGATIONS` in `metrics.js`, sent by `viewers/images/QaboardImageViewer.jsx`) and
+  `adjustments.js` `toneOf` / `filterPrimitives` apply the same tone in the same order; the playground fakes them.
+- **File names the viewers recognize** (`webapp/src/viewers/fileTypes.js`) are the ones `qaboard/test_reports.py` and
+  `qaboard/benchmarks.py` read metrics from (`tests/fixtures/file-types.json`).
 - **The tests' fake server** (`tests/test_active_run.py`) answers like the real backend endpoints.
 - **Refusal codes**: `Reason` in `qaboard/conventions.py`, shared with the backend.
+- **Exports agents write** (`qa agent run --export-to`): `qaboard/export_agent.py` (the agent: claim, plan, files,
+  report) and `backend/backend/api/export_agents.py`, `backend/backend/export_agents.py` (the server). Their shared
+  names (root names, file failure codes) are in `qaboard/conventions.py` (`EXPORT_ROOT_NAME`, `ExportFailure`).
 - **Local changes** (`data.local_changes`): written by `qaboard/local_changes.py`, capped to known fields by
   `backend/backend/local_changes.py`, shown by `webapp/src/components/LocalChanges/`.
 - **What `qa` and the SDK send with results** is built in one place: `qaboard/payloads.py`.
-- **Links that open Run Tests / Tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
+- **The app of `qa mcp`**: `webapp/src/mcp-app/` shows what `qaboard/evidence.py` answers (`data.view`, `read_output`'s
+  content). The web app's build writes it (`build/mcp-app.html`), `qa mcp` gets it from the server (`fetch_app` in
+  `qaboard/mcp_server.py`, which knows the page by its `<meta name="qaboard-mcp-app">`): a `qa` and a server of
+  different versions meet there, so the app shows answers it doesn't know as text. Its check in an MCP host
+  (`tests/mcp_app/`, CI's `webapp` job) runs the tools on `tests/fake_qaboard.py`, which answers like the backend
+  and the image server (tokens for images: `backend/backend/tokens.py`, `services/nginx/cors`).
+- **Whether people and runs share the server's storage** (`/api/v1/config`'s `storage`): sent by `backend/backend/storage.py`,
+  read by the web app (`useSharedPaths` in `webapp/src/hooks.js`), `qaboard/doctor.py` and `tests/fake_qaboard.py`. With
+  it, **where people export** (`exports.destinations`: folders where shared, else zips, or `storage.export_destinations`):
+  `offered()` in `backend/backend/export_destinations/`, read by `useExportDestinations` (`webapp/src/hooks.js`,
+  `exportDestinations` in `utils/paths.js`, the default of servers that don't say) and `tests/fake_qaboard.py`.
+- **Inputs in buckets** (`database: s3://bucket/folder`, a bucket connected for `inputs`): the server names them by a
+  path nothing is at, `/qaboard-bucket-inputs/<bucket>/<key>` (`backend/backend/bucket_inputs.py`), which the web app
+  builds too (`input_file_path` in `webapp/src/utils/paths.js`) and the dev file server relays
+  (`docs-media/demo/local-stack/fileserver.py`); `qaboard/bucket_inputs.py` asks `backend/backend/api/input_buckets.py`
+  for listings and signed URLs. Design: `docs/design/bucket-inputs.md`.
+- **Links that open Run tests / tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
   `prepare_tuning` in `qaboard/evidence_work.py`, read by `webapp/src/components/tuning/prefill_link.js`.
 
 ## Design docs, known warts, TODO
-- Design: `docs/design/` (ingest/upload/SDK, Kubernetes runner, logged media, user management...), `docs/rfcs/`
+- Design: `docs/design/` (ingest/upload/SDK, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files, smart search of inputs, inputs in buckets...), `docs/rfcs/`
   (SDK runs, local changes, ...). Read the relevant one before changing a subsystem.
 - Plans: `docs/quality-ledger-plan.md` (noise, the gate, the decision record), `docs/evals-and-reviews-plan.md`
   (LLM evals, trials, blind reviews by several people), `docs/data-plan.md` (inputs, collections, annotations,
   lineage: what belongs in QA-Board).
+  `docs/no-shared-storage-audit.md` (what still assumes a shared storage, for a cloud instance; exports without one).
 - **Known warts**: `docs/warts.md`, by area (Security, Backend, CLI, SDK runs, Local changes, Logged media, Uploads,
   Runners, Webapp, Deployments). Add what you find but don't fix there, under its area.
 - Site-specific leftovers: `docs/known-issues.md`. Docs to-dos: `docs/TODO.md`; web app follow-ups: `webapp/TODO.md`.

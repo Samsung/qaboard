@@ -16,6 +16,21 @@ const DENSITY = 44;
 const REF_ROW = 7;
 const AXIS = 16;
 const LABELS = 132;
+// the hover's preview: each run's image at most that wide
+const PREVIEW_WIDTH = 220;
+const PREVIEW_GAP = 6;
+
+// One run's image in the hover's preview, with its name (none when it's alone), and its step when it's an earlier one
+const PreviewSide = ({ side, step, width, height }) => {
+  const earlier = !side.missing && side.step !== null && side.step !== undefined && side.step !== step;
+  const chip = [side.name, earlier ? `step ${formatStep(side.step)}` : null].filter(Boolean).join(' · ');
+  return <div style={{ position: 'relative', width, height, flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(128,128,128,0.12)', borderRadius: 2, border: side.missing ? '1px dashed rgba(128,128,128,0.4)' : undefined }}>
+    {side.missing
+      ? <span className={Classes.TEXT_MUTED} style={{ padding: 4, textAlign: 'center' }}>{side.missing}</span>
+      : <img src={side.src} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain', imageRendering: side.width && side.width < width / 2 ? 'pixelated' : undefined }}/>}
+    {chip && <span style={{ position: 'absolute', left: 3, bottom: 3, maxWidth: 'calc(100% - 6px)', padding: '0 4px', borderRadius: 2, lineHeight: '14px', fontSize: 10, background: side.name ? side.color : 'rgba(0,0,0,0.6)', color: 'white', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{chip}</span>}
+  </div>;
+};
 
 const nearest = (steps, step) => {
   const before = snap(steps, step);
@@ -44,7 +59,8 @@ export const mergeRows = rows => {
 
 // rows: [{ key, kind, steps, only_ref }] (only_ref: a key only the reference logged, its steps are the reference's);
 // steps: the run's, ref_steps: the reference's; choices: the steps users can pick, either run's (media.js mediaSteps);
-// series: { step, value } or null; preview(step): { src, label } of what to show on hover, or null
+// series: { step, value } or null; preview(step): what to show on hover, or null: { label, sides: [{ name, color, src,
+// step, width, height } or { name, color, missing: text }] }, the new run's image and the reference's
 // header: what goes on the row above it, left of the series' picker (the step and its buttons)
 const Timeline = ({ rows: logged_rows, steps, ref_steps, choices = steps, header, step, onStep, series, series_names = [], series_name, onSeriesChange, preview, names, colors }) => {
   const [container, width] = useWidth(800);
@@ -94,7 +110,13 @@ const Timeline = ({ rows: logged_rows, steps, ref_steps, choices = steps, header
     onStep(target);
   };
   const shown = hover && preview ? preview(hover.step) : null;
-  const tip_left = hover ? Math.min(Math.max(0, labels + x(hover.step) - 60), width - 128) : 0;
+  const sides = shown?.sides ?? [];
+  // the images big enough to tell new and reference apart: side by side, at most the card's width
+  const image_width = sides.length ? Math.max(60, Math.min(PREVIEW_WIDTH, Math.floor((Math.min(width, 2 * PREVIEW_WIDTH + 20) - 10 - (sides.length - 1) * PREVIEW_GAP) / sides.length))) : 0;
+  const aspects = sides.map(side => side.width > 0 && side.height > 0 ? side.height / side.width : 0.75);
+  const image_height = Math.round(image_width * Math.min(1.5, Math.max(0.4, ...aspects)));
+  const tip_width = sides.length ? sides.length * image_width + (sides.length - 1) * PREVIEW_GAP + 10 : 160;
+  const tip_left = hover ? Math.min(Math.max(0, labels + x(hover.step) - tip_width / 2), Math.max(0, width - tip_width)) : 0;
 
   return <div data-testid="media-timeline">
    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0 8px', minHeight: 26, marginBottom: 2 }}>
@@ -145,10 +167,10 @@ const Timeline = ({ rows: logged_rows, steps, ref_steps, choices = steps, header
         <path d={`M${selected - 5} -7h10l-5 6z`} fill={STEP_CURSOR_COLOR}/>
       </svg>
     </div>
-    {hover && <div role="tooltip" className={Classes.ELEVATION_2} style={{ position: 'absolute', left: tip_left, top: height + 4, width: 128, padding: 4, borderRadius: 3, background: 'var(--qa-surface, white)', zIndex: 20, pointerEvents: 'none', fontSize: 11 }}>
+    {hover && <div role="tooltip" data-testid="media-timeline-preview" className={Classes.ELEVATION_2} style={{ position: 'absolute', left: tip_left, top: height + 4, width: tip_width, padding: 5, borderRadius: 3, background: 'var(--qa-surface, white)', zIndex: 20, pointerEvents: 'none', fontSize: 11 }}>
       <div style={{ fontWeight: 600 }}>step {formatStep(hover.step)}</div>
-      {shown?.src && <div style={{ width: 120, height: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(128,128,128,0.12)', margin: '3px 0' }}>
-        <img src={shown.src} alt="" style={{ maxWidth: 120, maxHeight: 80, imageRendering: 'pixelated' }}/>
+      {sides.length > 0 && <div style={{ display: 'flex', gap: PREVIEW_GAP, margin: '3px 0' }}>
+        {sides.map((side, i) => <PreviewSide key={i} side={side} step={hover.step} width={image_width} height={image_height}/>)}
       </div>}
       {shown?.label && <div className={Classes.TEXT_MUTED} style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{shown.label}</div>}
     </div>}

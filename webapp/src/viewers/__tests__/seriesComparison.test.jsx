@@ -5,7 +5,8 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 
 import SeriesComparison from '../SeriesComparison';
-import { RUN_COLORS, comparison_traces, highlight_update, run_labels, run_params, run_style, run_styles, series_counts, varying_params } from '../series/comparison';
+import { RUN_COLORS, clean_comparison_choice, comparison_traces, hidden_runs, highlight_update, run_labels, run_params, run_style, run_styles, series_counts, toggle_run, varying_params } from '../series/comparison';
+import { controls_changes, controls_defaults } from '../controls';
 import { renderWithProviders } from '../../test-utils';
 
 // Plotly doesn't run in jsdom: we only check what would be plotted
@@ -97,6 +98,39 @@ describe('comparison_traces', () => {
   });
 });
 
+describe("the comparison's choices, in the address", () => {
+  it('keeps what it knows of what the address says', () => {
+    expect(clean_comparison_choice({ hidden: [1, '2', null], color_by: 'lr', with_reference: true, other: 1 })).toEqual({ hidden: [1, '2'], color_by: 'lr', with_reference: true });
+    expect(clean_comparison_choice({ only: [], hidden: [3], color_by: '', with_reference: 'yes' })).toEqual({ only: [] });
+    expect(clean_comparison_choice({ hidden: [] })).toEqual({});
+    expect(clean_comparison_choice('lr')).toEqual({});
+    expect(clean_comparison_choice(null)).toEqual({});
+  });
+
+  it('hides the runs hidden, or all but those shown: runs that show up later stay hidden', () => {
+    expect([...hidden_runs({ hidden: [2] }, [1, 2, 3])]).toEqual([2]);
+    expect([...hidden_runs({ only: [2] }, [1, 2, 3, 4])]).toEqual([1, 3, 4]);
+    // ids from the address can be strings
+    expect([...hidden_runs({ hidden: ['2'] }, [1, 2])]).toEqual([2]);
+    expect([...hidden_runs({}, [1, 2])]).toEqual([]);
+  });
+
+  it('toggles a run the way people chose so far', () => {
+    expect(toggle_run({ color_by: 'lr' }, 1)).toEqual({ color_by: 'lr', hidden: [1] });
+    expect(toggle_run({ hidden: [1] }, 1)).toEqual({});
+    expect(toggle_run({ only: [2] }, 1)).toEqual({ only: [2, 1] });
+    expect(toggle_run({ only: [2] }, 2)).toEqual({ only: [] });
+  });
+
+  it('goes through the address and back', () => {
+    const series_comparison = { only: [12, 13], color_by: 'lr', with_reference: true };
+    const changes = controls_changes({ ...controls_defaults(null, ''), series_comparison }, controls_defaults(null, ''));
+    expect(changes).toEqual({ series_comparison });
+    const search = `?controls=${encodeURIComponent(JSON.stringify(changes))}`;
+    expect(clean_comparison_choice(controls_defaults(null, search).series_comparison)).toEqual(series_comparison);
+  });
+});
+
 describe('SeriesComparison', () => {
   const files = {
     '/s/run-1/series.json': summary({ 'train/loss': curve(3, 2, 1), lr: curve(0.1) }),
@@ -183,6 +217,30 @@ describe('SeriesComparison', () => {
     await plot('train/loss');
     fireEvent.click(screen.getByLabelText('Log scale'));
     expect(onControlsChange).toHaveBeenLastCalledWith({ series: { x: 'time', log: true } });
+  });
+
+  it('keeps the runs hidden, the color and the reference in the address: a reload shows the same', async () => {
+    const onControlsChange = vi.fn();
+    const { rerender } = render({ controls: {}, onControlsChange });
+    await plot('train/loss');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide lr=0.1' }));
+    expect(onControlsChange).toHaveBeenLastCalledWith({ series_comparison: { hidden: [1] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show only lr=0.1' }));
+    expect(onControlsChange).toHaveBeenLastCalledWith({ series_comparison: { only: [1] } });
+    fireEvent.change(screen.getByLabelText('Color the runs by'), { target: { value: 'lr' } });
+    expect(onControlsChange).toHaveBeenLastCalledWith({ series_comparison: { color_by: 'lr' } });
+    fireEvent.click(screen.getByLabelText("With release 1.4's runs, dashed"));
+    expect(onControlsChange).toHaveBeenLastCalledWith({ series_comparison: { with_reference: true } });
+    // what the address says
+    const controls = { series_comparison: { only: [2], color_by: 'lr', with_reference: true } };
+    rerender(<SeriesComparison new_batch={new_batch} ref_batch={ref_batch} labels={{ reference: 'release 1.4' }} controls={controls} onControlsChange={onControlsChange}/>);
+    expect(names(await plot('train/loss'))).toEqual(['lr=0.01']);
+    expect(screen.getByLabelText('Color the runs by')).toHaveValue('lr');
+    expect(screen.getByLabelText("With release 1.4's runs, dashed")).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Show lr=0.1' }));
+    expect(onControlsChange).toHaveBeenLastCalledWith({ series_comparison: { only: [2, 1], color_by: 'lr', with_reference: true } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(onControlsChange).toHaveBeenLastCalledWith({ series_comparison: { color_by: 'lr', with_reference: true } });
   });
 
   it('shows nothing for batches without runs that logged series', async () => {

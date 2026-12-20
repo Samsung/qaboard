@@ -5,13 +5,13 @@ import styled from "styled-components";
 
 import { Link } from "../router";
 import { path_segment } from "../selection";
-import { useProjects } from "../hooks";
+import { usePrefetchProject, useProjects } from "../hooks";
 import { usePrefsStore } from "../stores/prefs";
 import { ProjectAvatar } from "../components/avatars";
 import { LastActivity } from "../explore/ExplorePage";
 import { Sparkline } from "../explore/Sparkline";
 import { my_projects, my_projects_days } from "./logic";
-import { Empty, LoadError, Section } from "./parts";
+import { Empty, LoadError, MoreLink, Section } from "./parts";
 import { NewProjectButton } from "../projects/NewProjectDialog";
 
 
@@ -33,7 +33,8 @@ const ProjectItem = ({ project }) => {
   const href = `/${path_segment(id)}`;
   // subprojects: their name, under their parent's path
   const slash = id.lastIndexOf('/');
-  return <Item>
+  const prefetch = usePrefetchProject(id);
+  return <Item {...prefetch}>
     {/* one link per project: the name */}
     <ProjectAvatar project={id} data={details.data} size="28px"/>
     <div style={{ minWidth: 0 }}>
@@ -80,9 +81,14 @@ export const YourProjects = ({ query, projects }) => {
   >
     {query.isPending && <SkeletonItems/>}
     {failed && <LoadError what="the projects" error={query.error} onRetry={() => query.refetch()}/>}
-    {query.data && projects.length === 0 && <Empty>
-      The projects where you ran batches, committed or looked in the last {my_projects_days} days show here, with those you pin in Explore.
-    </Empty>}
+    {query.data && projects.length === 0 && <>
+      <Empty>
+        No projects yet. Create one with <strong>New project</strong>, or send results: the first ones create their project.
+      </Empty>
+      <Empty>
+        The projects where you run batches, commit or look show here for {my_projects_days} days, with those you pin in Explore.
+      </Empty>
+    </>}
     {shown.length > 0 && <ul style={{ listStyle: 'none', margin: 0, padding: 0 }} aria-label="Your projects">
       {shown.map(project => <ProjectItem key={project.id} project={project}/>)}
     </ul>}
@@ -95,8 +101,8 @@ export const YourProjects = ({ query, projects }) => {
       onClick={() => setShowAll(s => !s)}
       style={{ marginTop: 4 }}
     />}
-    <p style={{ margin: '10px 0 2px' }}>
+    <MoreLink>
       <Link to="/projects">Explore all projects <Icon icon="arrow-right" size={12}/></Link>
-    </p>
+    </MoreLink>
   </Section>;
 };

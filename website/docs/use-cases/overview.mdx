@@ -28,7 +28,7 @@ pixel, a 113 MP test wall, every stage of the pipeline, bit-exact checks before 
 
 ### [Smaller model, people missing](/docs/use-cases/detection-eval)
 **Computer vision, ML.** An int8 detector is 72% smaller and loses 35% of its mAP indoors. Metrics per slice and
-class, PR curves over the release model's, detections on the images, tuning to win it back.
+class, PR curves over the release model's, detections on the images, tuning to win it back, the trainings' curves.
 
 <Shot id="commit/metrics-diff" caption="" />
 
@@ -84,7 +84,7 @@ The same review loop, whatever you measure:
 - **A quality gate in CI**, `qa gate`: it fails the job, comments on the pull request, and checks rules a project's
   owners set in the web app. Experimental, it may change.
 - **A record of every attempt**: a run done again keeps how its earlier attempts ended, their metrics and their logs.
-- **People and coding agents on the same results**: agents run the same tests and read the same Metrics Diff; a
+- **People and coding agents on the same results**: agents run the same tests and read the same Metrics diff; a
   person decides what ships. See [coding agents](/docs/agents).
 - **Your compute, your storage, your network**: `qa` runs where your code already runs (a laptop, CI, LSF, Celery,
   Dask, Jenkins), outputs stay on your storage, and the server is self-hosted, open source (Apache 2.0).

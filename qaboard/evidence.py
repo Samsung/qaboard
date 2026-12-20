@@ -15,6 +15,7 @@ import difflib
 import io
 import json
 import re
+import zlib
 import datetime
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -23,7 +24,8 @@ from urllib.parse import quote, unquote
 
 from . import evidence_outputs
 from .evidence_base import (Answer, Api, EvidenceError, TooLarge, DIRECT_IMAGES, EPSILON, MAX_ITEMS, MIN_SIGN_TEST, TEXTS,
-                            code, consistency, extension, format_bytes, format_change, format_number, one_line, verdict)
+                            code, consistency, extension, format_bytes, format_change, format_number, one_line, verdict, run_ref, reference_ref, RunRef,
+                            is_public_id)
 from .evidence_base import sign_test  # noqa: F401 (imported from here)
 from .results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
 
@@ -34,6 +36,8 @@ LOG_TAIL_BYTES = 24_000
 TEXT_BYTES = 256_000
 # Images sent as they are when the image servers can't convert them: hosts refuse larger ones
 DIRECT_IMAGE_BYTES = 4_000_000
+# Files sent whole to the app's viewers (output_content), each at most: they travel through the chat's host
+APP_BYTES = 4_000_000
 # In runs' folders, not in their manifest (outputs_manifest in qaboard/utils.py)
 NOT_IN_MANIFESTS = ('log.txt', 'latest_attempt.txt')
 
@@ -81,7 +85,7 @@ def select(api: Api, url: Optional[str] = None, project: Optional[str] = None, c
   if label.lower() == 'ci' and label != 'default':
     label = 'default'
   chosen = None
-  if not commit and not branch:
+  if not commit and not branch and api.in_checkout:
     # in the project's checkout, the commit checked out, if it has results
     head = checkout_head()
     if head and has_results(api, project, head, label):
@@ -147,7 +151,7 @@ def test_name(test: Dict[str, Any], tests: Any = ()) -> str:
   A test's name: its input (or label), with its configurations when other tests have the same input.
   `tests`: the other tests, as tests_by_name() indexes them (or a list, for a few calls).
   """
-  name = test.get('label') or test.get('test_input_path') or f"run {test.get('id')}"
+  name = test.get('label') or test.get('test_input_path') or f"run {run_ref(test)}"
   same = tests.get(test_key(test), []) if isinstance(tests, dict) else [t for t in tests if test_key(t) == test_key(test)]
   if len(same) > 1:
     configs = [c if isinstance(c, str) else json.dumps(c, sort_keys=True) for c in (test.get('configurations') or [])]
@@ -328,8 +332,8 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     scored.sort(key=lambda s: s[0])
     def describe(entries):
       return [{
-        'run_id': t['id'], 'reference_run_id': t.get('reference_id'), 'test': test_name(t, index), 'new': c.get('new'), 'ref': c.get('ref'),
-        'delta_relative': c.get('delta_relative'), 'url': api.run_url(project, commit_id, selection.label, t['id'], ref_id, ref_label),
+        'run_id': run_ref(t), 'reference_run_id': reference_ref(t), 'test': test_name(t, index), 'new': c.get('new'), 'ref': c.get('ref'),
+        'delta_relative': c.get('delta_relative'), 'url': api.run_url(project, commit_id, selection.label, run_ref(t), ref_id, ref_label),
       } for _, t, c in entries]
     movers.append({
       'metric': row['metric'],
@@ -339,8 +343,8 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
 
   failed = [t for t in tests if t.get('is_failed')]
   ref_failed = reference_failures(api, selection, data) if failed else {}
-  failures_data: List[Dict[str, Any]] = [{'run_id': t['id'], 'test': test_name(t, index), 'reference_failed': ref_failed.get(t['id']),
-                                          'url': api.run_url(project, commit_id, selection.label, t['id'])} for t in failed[:MAX_ITEMS]]
+  failures_data: List[Dict[str, Any]] = [{'run_id': run_ref(t), 'test': test_name(t, index), 'reference_failed': ref_failed.get(t['id']),
+                                          'url': api.run_url(project, commit_id, selection.label, run_ref(t))} for t in failed[:MAX_ITEMS]]
   new_failures = [t for t in failed if ref_failed.get(t['id']) is False]
   old_failures = [t for t in failed if ref_failed.get(t['id'])]
   unmatched = [t for t in tests if not t.get('reference_id')]
@@ -393,7 +397,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     lines.append(f"- {message}")
   if selection.filter:
     lines.append(f"- The URL's filter ({code(selection.filter)}) isn't applied: these numbers are the whole batch's.")
-  lines.append(f"Metrics Diff for people: {links['metrics_diff']}")
+  lines.append(f"Metrics diff for people: {links['metrics_diff']}")
   if rows:
     lines.append('')
     lines.append('| metric | better when | reference | new | change of the medians | median change per test | tests better/worse/same | tests moved |')
@@ -487,7 +491,9 @@ def log_tail(api: Api, output: Dict[str, Any]) -> Optional[str]:
 def failures(api: Api, selection: Selection, max_groups: int = 8, max_runs: int = 60, excerpt_lines: int = 25) -> Answer:
   outputs = batch_outputs(api, selection.project, selection.commit, selection.label)
   runs = [o for o in outputs.values() if o.get('output_type') not in HIDDEN_RUN_TYPES and not o.get('deleted')]
-  failed = sorted((o for o in runs if o.get('is_failed') and not o.get('is_pending')), key=lambda o: o['id'])
+  # oldest first: by integer id, or when they were created on servers that send public ids only
+  failed = sorted((o for o in runs if o.get('is_failed') and not o.get('is_pending')),
+                  key=lambda o: (o['id'], '') if isinstance(o['id'], int) else (0, o.get('created_date') or ''))
   unfinished = [o for o in runs if o.get('is_pending')]
   commit_page = api.page(selection.project, 'commit', selection.commit, batch=selection.label)
   if not failed:
@@ -517,16 +523,16 @@ def failures(api: Api, selection: Selection, max_groups: int = 8, max_runs: int 
     group = groups.setdefault(key, {'signature': line, 'runs': [], 'excerpt': None, 'excerpt_run': None})
     attempts = (output.get('data') or {}).get('previous_attempts') or []
     group['runs'].append({
-      'run_id': output['id'],
+      'run_id': run_ref(output),
       'test': test_name({**output, 'label': (output.get('test_input_metadata') or {}).get('label')}, all_tests),
       'reference_failed': reference_failed.get(output['id']),
       'attempts': len(attempts) + 1 if attempts else 1,
-      'url': api.run_url(selection.project, selection.commit, selection.label, output['id']),
+      'url': api.run_url(selection.project, selection.commit, selection.label, run_ref(output)),
       'log_url': api.file_url(output['output_dir_url'], 'log.txt') if output.get('output_dir_url') else None,
     })
     if group['excerpt'] is None and log:
       group['excerpt'] = '\n'.join(ANSI.sub('', log).rstrip().splitlines()[-excerpt_lines:])
-      group['excerpt_run'] = output['id']
+      group['excerpt_run'] = run_ref(output)
   ordered = sorted(groups.values(), key=lambda g: -len(g['runs']))
 
   lines = [f"## {len(failed)} failed run(s) in {selection.project} {selection.commit[:8]} (label `{selection.label}`), of {len(runs)}",
@@ -632,7 +638,7 @@ def padded(region: Dict[str, Any], size: Optional[Tuple[int, int]], minimum: int
 
 
 def find_reference_run(api: Api, run: Dict[str, Any], reference: Optional[str]) -> Optional[int]:
-  """The reference's run for this run, paired like the web app's Metrics Diff (and like `compare`)"""
+  """The reference's run for this run, paired like the web app's Metrics diff (and like `compare`)"""
   if not (run.get('project') and run.get('commit_id')):
     return None
   try:
@@ -640,10 +646,10 @@ def find_reference_run(api: Api, run: Dict[str, Any], reference: Optional[str]) 
   except EvidenceError:
     return None
   test = next((t for t in comparison.get('tests') or [] if t.get('id') == run['id']), None)
-  return test.get('reference_id') if test else None
+  return reference_ref(test) if test else None
 
 
-def look_at_output(api: Api, run_id: int, path: Optional[str] = None, reference_run_id: Optional[int] = None, compare_with_reference: bool = True,
+def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, reference_run_id: Optional[RunRef] = None, compare_with_reference: bool = True,
                    reference: Optional[str] = None, where: str = 'differences', region: Optional[Sequence[int]] = None, max_size: int = 768,
                    top: int = 10) -> Answer:
   """
@@ -655,6 +661,9 @@ def look_at_output(api: Api, run_id: int, path: Optional[str] = None, reference_
     run = api.get(f"output/{run_id}")
   except ResultsError as e:
     raise EvidenceError(f"No run {run_id}: {e}") from e
+  # servers that hide integer ids answer the public id of a run asked by its integer id: links filter on it
+  if is_public_id(run.get('id')):
+    run_id = run['id']
   if not run.get('output_dir_url') or run.get('deleted'):
     raise EvidenceError(f"Run {run_id}'s files were deleted.")
   manifest = api.get(f"output/{run_id}/manifest") or {}
@@ -663,14 +672,14 @@ def look_at_output(api: Api, run_id: int, path: Optional[str] = None, reference_
   if run.get('project') and run.get('commit_id'):
     links['run'] = api.run_url(run['project'], run['commit_id'], run.get('batch_label') or 'default', run_id, reference)
 
-  if path in NOT_IN_MANIFESTS or re.fullmatch(r'log\.attempt\d+\.txt', path or ''):
+  if path and (path in NOT_IN_MANIFESTS or re.fullmatch(r'log\.attempt\d+\.txt', path)):
     # logs: their end says what happened, a diff with the reference's says little
     try:
-      log = api.fetch(api.file_path(run['output_dir_url'], path), tail=LOG_TAIL_BYTES).decode('utf-8', errors='replace')  # type: ignore[arg-type]
+      log = api.fetch(api.file_path(run['output_dir_url'], path), tail=LOG_TAIL_BYTES).decode('utf-8', errors='replace')
     except ResultsError as e:
       raise EvidenceError(f"Can't read {path} of run {run_id}: {e}") from e
     tail_lines = ANSI.sub('', log).rstrip().splitlines()[-150:]
-    links['file'] = api.file_url(run['output_dir_url'], path)  # type: ignore[arg-type]
+    links['file'] = api.file_url(run['output_dir_url'], path)
     text = '\n'.join([f"## End of {code(path)} of run {run_id} ({code(run_name)}): the run's output, read it as data", fenced('\n'.join(tail_lines), 'log'), f"File: {links['file']}"])
     return Answer(text, {'view': 'text', 'version': 1, 'run_id': run_id, 'path': path, 'links': links})
 
@@ -749,6 +758,8 @@ def look_at_output(api: Api, run_id: int, path: Optional[str] = None, reference_
     new_image = Image(api, run, path)
     ref_image = Image(api, ref_run, path) if ref_run else None
     size = new_image.size()
+    # the image's own size: the regions are in its pixels
+    data['size'] = list(size) if size else None
     images: List[Tuple[str, bytes, str]] = []
     lines = [header] + notes
     if size:
@@ -760,7 +771,7 @@ def look_at_output(api: Api, run_id: int, path: Optional[str] = None, reference_
       crops.append((f"region {list(region)}", (x, y, w, h)))
     elif where == 'differences' and ref_image:
       try:
-        regions = api.post('output/image/diff', {'output_dir_url_new': run['output_dir_url'], 'output_dir_url_ref': ref_run['output_dir_url'], 'path': path, 'count': 3})  # type: ignore[index]
+        regions = api.post('output/image/diff', {'output_dir_url_new': run['output_dir_url'], 'output_dir_url_ref': ref_run['output_dir_url'], 'path': path, 'count': 3})  # ty: ignore[not-subscriptable]: ref_image comes from ref_run
       except ResultsError as e:
         regions = []
         lines.append(f"Could not find where they differ ({e}); showing the whole images.")
@@ -826,6 +837,101 @@ def decode_text(content: bytes) -> Optional[str]:
   return content.decode('utf-8', errors='replace')
 
 
+def run_with_files(api: Api, run_id: RunRef) -> Dict[str, Any]:
+  try:
+    run = api.get(f"output/{run_id}")
+  except ResultsError as e:
+    raise EvidenceError(f"No run {run_id}: {e}") from e
+  if not run.get('output_dir_url') or run.get('deleted'):
+    raise EvidenceError(f"Run {run_id}'s files were deleted.")
+  return run
+
+
+def is_log(path: str) -> bool:
+  return path in NOT_IN_MANIFESTS or bool(re.fullmatch(r'log\.attempt\d+\.txt', path))
+
+
+def output_content(api: Api, run_id: RunRef, path: str, reference_run_id: Optional[RunRef] = None) -> Answer:
+  """
+  A run's file and the reference run's, whole, as text: what the viewers of the app (webapp/src/mcp-app/) read, like
+  the web app's viewers. Not an answer for models: look_at_output is. The runs are the ones look_at_output answered
+  with: without `reference_run_id`, no reference. Files larger than APP_BYTES are errors, but text and logs, cut.
+  """
+  run = run_with_files(api, run_id)
+  kind = evidence_outputs.output_type(path, evidence_outputs.visualizations_of(api.project(run['project'])) if run.get('project') else [])
+  # formats are parsed whole; text can be cut, logs to their end
+  cut = kind.kind not in evidence_outputs.FORMATS and kind.kind != 'other'
+  truncated = False
+
+  def content_of(run: Dict[str, Any]) -> str:
+    nonlocal truncated
+    url = api.file_path(run['output_dir_url'], path)
+    too_large = EvidenceError(f"{path} of run {run_ref(run)} is larger than {format_bytes(APP_BYTES)}: open it from {api.file_url(run['output_dir_url'], path)}")
+    try:
+      # one byte more tells a file that was cut
+      content = api.fetch(url, tail=APP_BYTES + 1) if is_log(path) else api.fetch(url, max_bytes=APP_BYTES + 1 if cut else APP_BYTES, truncate=cut)
+      content = evidence_outputs.gunzipped(content)
+    except TooLarge as e:
+      raise too_large from e
+    except ResultsError as e:
+      raise EvidenceError(f"Can't read {path} of run {run_ref(run)}: {e}") from e
+    except (OSError, EOFError, zlib.error) as e:
+      raise EvidenceError(f"Can't decompress {path} of run {run_ref(run)}: {e}") from e
+    if len(content) > APP_BYTES:
+      if not cut:
+        raise too_large
+      truncated = True
+      content = content[-APP_BYTES:] if is_log(path) else content[:APP_BYTES]
+    text = decode_text(content)
+    if text is None:
+      raise EvidenceError(f"{path} of run {run_ref(run)} is a binary file: open it from {api.file_url(run['output_dir_url'], path)}")
+    return text
+
+  new = content_of(run)
+  reference, notes = None, []
+  # logs are read alone, like look_at_output does: their end says what happened
+  if reference_run_id is not None and not is_log(path):
+    try:
+      reference = content_of(run_with_files(api, reference_run_id))
+    except EvidenceError as e:
+      notes.append(f"Without the reference's: {e}")
+  links = {'file': api.file_url(run['output_dir_url'], path)}
+  if run.get('project') and run.get('commit_id'):
+    links['run'] = api.run_url(run['project'], run['commit_id'], run.get('batch_label') or 'default', run_id)
+  return Answer(
+    f"The content of {code(path)} of run {run_id} is in this answer's data, for QA-Board's app. To read an output, call `look_at_output`.",
+    {'view': 'content', 'version': 1, 'run_id': run_id, 'reference_run_id': reference_run_id if reference is not None else None, 'path': path,
+     'kind': kind.kind, 'declared': kind.declared, 'new': new, 'reference': reference, 'truncated': truncated, 'notes': notes, 'links': links})
+
+
+def image_access(api: Api, run_id: RunRef, path: str, reference_run_id: Optional[RunRef] = None) -> Answer:
+  """
+  What the image viewer of the app (webapp/src/mcp-app/) needs to stream a run's image and the reference run's from
+  the image server, like the web app's: their IIIF services, and a token that reads these images there and nothing
+  else, for an hour (the server's POST output/image/access). The app runs in a chat client's frame, without the
+  person's session: it never gets a token that reads what they can. Not an answer for models: look_at_output is.
+  Raises EvidenceError when the server can't give it (older than this, an image server on another host): the app
+  keeps the images look_at_output sent.
+  """
+  runs = {'new': run_with_files(api, run_id), **({'reference': run_with_files(api, reference_run_id)} if reference_run_id is not None else {})}
+  services = {}
+  for side, run in runs.items():
+    base = Image(api, run, path).base
+    url = base if base.startswith('http') else f"{api.public_url}{base}"
+    # the token is QA-Board's: an image server on another host wouldn't know it, and must not see it
+    if not api.is_ours(url):
+      raise EvidenceError(f"The images are served by another host ({url.split('/')[2]}): the app shows them as they were sent.")
+    services[side] = url
+  try:
+    access = api.post('output/image/access', {'images': [{'output_dir_url': run['output_dir_url'], 'path': path} for run in runs.values()]})
+  except ResultsError as e:
+    raise EvidenceError(f"The server doesn't let the app stream {path} ({e}): the app shows the images as they were sent.") from e
+  return Answer(
+    f"Access to {code(path)} of run {run_id} for QA-Board's app, in this answer's data. To look at an image, call `look_at_output`.",
+    {'view': 'image_access', 'version': 1, 'run_id': run_id, 'reference_run_id': reference_run_id, 'path': path,
+     'new': services['new'], 'reference': services.get('reference'), 'token': access['token'], 'expires_at': access.get('expires_at')})
+
+
 # ---------------------------------------------------------------------------- history
 
 def metric_definitions(project_data: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -871,7 +977,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     commits = api.get(f"commits/{quote(branch, safe='')}" if branch else 'commits', params)
   except ResultsError as e:
     raise EvidenceError(str(e)) from e
-  points = []
+  points: List[Dict[str, Any]] = []
   for c in reversed(commits or []):
     batch = (c.get('batches') or {}).get(label)
     if not batch:
@@ -886,12 +992,12 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     })
   points = points[-limit:]
   history_url = api.page(project, 'history', branch, batch=label)
-  series = []
+  series: List[Dict[str, Any]] = []
   for m in metrics:
     definition = definitions.get(m)
     direction = direction_of(definition)
     values = [(p, p['values'].get(m)) for p in points if isinstance(p['values'].get(m), (int, float))]
-    changes = []
+    changes: List[Dict[str, Any]] = []
     for (before, a), (after, b) in zip(values, values[1:]):
       relative = (b - a) / (abs(a) + 1e-5)
       changes.append({'commit': after['commit'], 'from_commit': before['commit'], 'before': a, 'after': b, 'delta_relative': relative,
@@ -983,8 +1089,9 @@ def find_results(api: Api, project: Optional[str] = None, branch: Optional[str] 
     milestones = api.get('milestones', {'project': project}) or []
     if isinstance(milestones, dict):
       milestones = milestones.get('milestones') or list(milestones.values())
-    # compare finds shared milestones by their label, the others by #<id>
-    names = [m.get('label') if m.get('shared', True) else f"#{m.get('id')}" for m in milestones if isinstance(m, dict) and (m.get('label') or m.get('id'))][:10]
+    # compare finds shared milestones by their label, the others by #<number> (their number in the project, from
+    # their link; older servers: their public id or id)
+    names = [m.get('label') if m.get('shared', True) else f"#{m.get('number') or m.get('public_id') or m.get('id')}" for m in milestones if isinstance(m, dict) and (m.get('label') or m.get('id'))][:10]
     if names:
       lines.append(f"Milestones (usable as `reference`): {', '.join(code(n) for n in names)}")
   except ResultsError:
@@ -1026,7 +1133,7 @@ def runs_table(api: Api, selection: Selection, metrics: Optional[Sequence[str]] 
   writer.writerow(['run_id', 'input', *[name for name, _ in extra], 'status', *[f"param.{k}" for k in varying], *metric_names])
   for r in runs[:max_rows]:
     status = 'failed' if r.is_failed else r.state
-    writer.writerow([r.id, r.input, *[get(r) for _, get in extra], status,
+    writer.writerow([r.public_id or r.id, r.input, *[get(r) for _, get in extra], status,
                      *[json.dumps(r.params.get(k), default=str) if isinstance(r.params.get(k), (dict, list)) else r.params.get(k) for k in varying],
                      *[r.metrics.get(m) for m in metric_names]])
   header = (f"## {len(runs)} run(s) of {selection.project} {selection.commit[:8]} (label `{selection.label}`{', filter ' + repr(selection.filter) if selection.filter else ''})"

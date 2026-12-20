@@ -187,6 +187,8 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" "$QABOARD_URL/api/v1/output/18446
 }
 ```
 
+After adding files to a run's folder yourself, list them again with `POST` on the same URL (signed-in users only).
+
 ### 3. Download a file {/* #download */}
 The `*_url` fields are paths on your server. Add your server's address before them, and the file's path after:
 
@@ -195,11 +197,14 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" -O \
   "$QABOARD_URL/s/mnt/qaboard/kitefin/detector/outputs/7622c337/default/slices-indoor/detections.json"
 ```
 
+On servers that serve users' files from hosts of their own (`QABOARD_FILES_URL`), these URLs and requests with a
+token stay on your server's address: nothing changes for scripts ([details](/docs/backend-admin/security#files-host-api)).
+
 On the machines that mount the storage, the same file is at the path after `/s`:
 `/mnt/qaboard/kitefin/detector/...`. Read it there instead of downloading large files.
 
 ### 4. Compare with the reference {/* #compare */}
-The numbers of the **Summary** and **Metrics Diff** views: each metric's median against the reference's, and each run
+The numbers of the **Summary** and **Metrics diff** views: each metric's median against the reference's, and each run
 against the reference run of the same test. [`qa gate`](/docs/quality-gate) decides from them.
 
 ```bash
@@ -253,7 +258,7 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
 |---|---|---|
 | `project` | required | The project's name, as in *qaboard.yaml*. |
 | `batch` | `default` | The label of the runs to compare, as `qa --label` sets it: `default` for the CI's. |
-| `reference` | the commit's `gate.reference`, else `project.reference_branch` | A shared milestone's name (or `#<id>`), a commit or a branch. |
+| `reference` | the commit's `gate.reference`, else `project.reference_branch` | A shared milestone's name (or `#<number>`, its number in the project, from its link), a commit or a branch. |
 | `reference_batch` | `batch` | The reference's label, to compare runs with two different labels. |
 | `metrics` | all | Metrics to compare, separated by commas. |
 | `bit_accuracy` | `false` | `true` compares the runs' output files. |
@@ -383,6 +388,10 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
   *qaboard.yaml* and metrics definitions.
 - `GET /batches?project=<project>`: the latest batches, each with its commit; `scope=mine` for yours in every
   project.
+- `GET /runs?project=<project>&experiment=<experiment>`: the runs of an experiment and of those under it, whatever
+  their commit, the running first, each with its batch and commit; `since_days=`, `scope=mine`, `status=running,failed`,
+  `origin=webapp,local` and `q=` (the web app's filter) narrow them. `GET /experiments?project=<project>`: the
+  experiments, with their counts of runs: what the [Runs page](/docs/user-guide/runs) shows.
 
 ```bash
 curl -i "$QABOARD_URL/api/v1/commits?project=kitefin/detector&q=committer:arjun&limit=50&offset=50"
@@ -458,7 +467,7 @@ curl -X PUT -H "Authorization: Bearer $QABOARD_TOKEN" --data-binary @build/my-to
 ```
 
 ### Start a batch on a commit {/* #start-a-batch */}
-`POST /commit/<sha>/batch?project=<project>` starts a batch on a commit as the web app's **Run Tests / Tuning** does:
+`POST /commit/<sha>/batch?project=<project>` starts a batch on a commit as the web app's **Run tests / tuning** does:
 QA-Board runs `qa batch` from the commit's artifacts, with the project's runner, and the runs show on the commit's
 page under `batch_label`. `POST /commit/<sha>/batch/check` takes the same request and only says what's wrong. Both
 need a token with the `act` scope, of an account with the developer role:

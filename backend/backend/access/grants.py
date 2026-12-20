@@ -24,18 +24,18 @@ def clean_path(value) -> str:
 
 
 def subject_exists(subject: dict):
-  """(type, id) of a {type: user|group, id} the client sent"""
+  """(type, integer id) of a {type: user|group, id} the client sent: `id` is their integer or public id (backend/public_ids.py)"""
   from ..models import User, Group
+  from ..public_ids import find, parse_ref
   if not isinstance(subject, dict) or subject.get('type') not in ('user', 'group'):
     raise AccessError("Who? Send `subject`: {type: user or group, id}.")
-  try:
-    subject_id = int(subject.get('id'))
-  except (TypeError, ValueError):
+  ref = subject.get('id')
+  if parse_ref(ref) is None:
     raise AccessError("Who? Send `subject`: {type: user or group, id}.")
-  model = User if subject['type'] == 'user' else Group
-  if model.query.filter(model.id == subject_id).one_or_none() is None:
+  row = find(User if subject['type'] == 'user' else Group, ref)
+  if row is None:
     raise AccessError(f"This {subject['type']} doesn't exist.", 404)
-  return subject['type'], subject_id
+  return subject['type'], row.id
 
 
 def parse_expiry(value) -> Optional[datetime.datetime]:
@@ -53,8 +53,13 @@ def parse_expiry(value) -> Optional[datetime.datetime]:
 
 
 def owner_grants(resource_id: str) -> list:
+  """The project's owner grants that haven't expired"""
   from ..models import RoleGrant
-  return RoleGrant.query.filter(RoleGrant.resource_type == 'project', RoleGrant.resource_id == resource_id, RoleGrant.role == 'owner').all()
+  from sqlalchemy import or_
+  return (RoleGrant.query
+          .filter(RoleGrant.resource_type == 'project', RoleGrant.resource_id == resource_id, RoleGrant.role == 'owner')
+          .filter(or_(RoleGrant.expires_at.is_(None), RoleGrant.expires_at > clock.utcnow()))
+          .all())
 
 
 def check_keeps_an_owner(grant, actor, new_role: Optional[str] = None):
@@ -104,7 +109,7 @@ def serialize(grant, project_id: Optional[str] = None) -> dict:
   from ..tokens import iso
   granted_by = subject_of('user', grant.granted_by_id) if grant.granted_by_id else None
   return {
-    "id": grant.id,
+    "id": grant.id, "public_id": grant.public_id,
     "subject": subject_of(grant.subject_type, grant.subject_id),
     "role": grant.role,
     "resource_type": grant.resource_type,

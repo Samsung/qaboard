@@ -1,4 +1,4 @@
-// "Available Tests": edit the shared and private files that define batches of tests
+// "Test lists": edit the shared and private files that define batches of tests
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import { useQueryClient } from "@tanstack/react-query";
@@ -7,7 +7,6 @@ import {
   Alert,
   Button,
   ButtonGroup,
-  Callout,
   Classes,
   Dialog,
   DialogBody,
@@ -16,7 +15,6 @@ import {
   Icon,
   InputGroup,
   Intent,
-  NonIdealState,
   Section,
   SectionCard,
   Spinner,
@@ -30,6 +28,7 @@ import MonacoEditor, { MonacoDiffEditor } from "../MonacoEditor";
 import { toaster } from "../../toaster";
 import { copyWithToast } from "../../utils/clipboard";
 import { http } from "../../api/http";
+import { ViewError, NonIdealState } from "../states";
 import { updateSelected } from "../../selection";
 import { usePrefsStore } from "../../stores/prefs";
 import { blob_url } from "../../git";
@@ -39,6 +38,8 @@ import { ErrorBoundary } from "../ErrorBoundary";
 import { InlineErrorFallback } from "../ErrorFallback";
 import { BatchDefinitions, BatchFiles, BatchWarnings } from "./BatchReport";
 import { clearAvailableTestsRequest, openInAvailableTests, useAvailableTestsRequest } from "./availableTests";
+import { Callout, SectionTitle } from "../headings";
+import { toRelative } from '../../utils/dates';
 
 
 
@@ -100,7 +101,7 @@ const errorMessage = error => {
 
 const relative = date => Date.now() - date.getTime() < 10 * 1000
   ? "just now"
-  : DateTime.fromJSDate(date).toRelative({ style: "short" }) ?? "just now";
+  : toRelative(DateTime.fromJSDate(date), { style: "short" }) ?? "just now";
 
 
 // The editor and its side panel, stacked when the content area is narrow
@@ -460,7 +461,8 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
           serverChanged: restored && stored.base !== content,
         });
       })
-      .catch(error => updateDoc(name, { status: "error", loadError: errorMessage(error) }));
+      // the server's text answers, read: what the error states show
+      .catch(error => updateDoc(name, { status: "error", loadError: { response: { ...error?.response, data: { error: errorMessage(error) } } } }));
   }, [project, updateDoc]);
 
   useEffect(() => {
@@ -736,12 +738,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
           <pre style={{ whiteSpace: "pre-wrap", margin: 0 }}>{doc.saveError}</pre>
         </Callout>}
         {doc?.status === "error"
-          ? <NonIdealState
-              icon="error"
-              title={`Could not load ${file.name}.yml`}
-              description={doc.loadError}
-              action={<Button icon="refresh" text="Retry" onClick={() => load(file.name)} />}
-            />
+          ? <ViewError error={doc.loadError} refetch={() => load(file.name)} what={`${file.name}.yml`}/>
           : <EditorFrame>
               {/* Each file has its own model (path): switching tabs keeps the undo history and the cursor */}
               <div style={{ display: reviewing ? "none" : undefined }}>
@@ -783,6 +780,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
           compact
           icon="properties"
           title="Batches"
+          titleRenderer={SectionTitle}
           subtitle={ready ? `${nb_batches} in ${file.name}.yml` : undefined}
           rightElement={<Tooltip content="Add a batch from an example" placement="top">
             <Button size="small" variant="minimal" icon="add" text="New" aria-label="New batch" disabled={!ready} onClick={addBatch} />
@@ -828,7 +826,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
           </SectionCard>
         </Section>
 
-        <Section compact icon="layers" title="Where batches come from" collapsible collapseProps={{ defaultIsOpen: true }}>
+        <Section compact icon="layers" title="Where batches come from" titleRenderer={SectionTitle} collapsible collapseProps={{ defaultIsOpen: true }}>
           <SectionCard>
             <ol className={Classes.LIST} style={{ marginTop: 0, paddingLeft: 20 }}>
               {files.map(f => <li key={f.id}>

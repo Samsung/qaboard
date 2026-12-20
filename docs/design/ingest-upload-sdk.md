@@ -16,11 +16,11 @@ Known limits: `docs/warts.md` ("Results sent over HTTP"). User docs: `website/do
 | What runs send: one payload definition | `payloads.py` (`"storage": "upload"`) |
 | Whether results go over HTTP: no `storage`, `storage: upload` or `QA_STORAGE=upload` | `conventions.py` (`storage_setting`, `sends_files`), used by `config.py` (`uploads_files`, in a project) and `active_run.py` (outside one) |
 | **Requests to the server** (all the new code's; `api.notify_qa_database`, `get_output(s)`, `on_server.py`, `optimize.py`, `doctor.py` and the Jenkins runner still use `requests` directly, the first with its own retries of a run's end): base URL and `/api/v1/` paths, the token, TLS (`QABOARD_API_VERIFY`), one `requests.Session` per thread with `User-Agent: qaboard/<version>`, retries (opt-in per call, `RETRY_DELAYS` ~5 s or `FINAL_RETRY_DELAYS` ~2 min for what loses results: 408, 429 with `Retry-After` up to 60 s, 500/502/503/504, 520-524, network errors, cut short when nothing answers; not bad URLs or untrusted certificates), bodies given again per try (callables), `give_up()`, downloads checked by SHA-256 when the caller knows it (artifacts; manifests have no SHA-256). Errors are `ResultsError` (`status`, `reason`, `is_transient`, `is_refusal`) | `http_client.py`; `results._request` is a thin wrapper |
-| **Refusal reasons**, shared with the server (`from qaboard.conventions import Reason`), and the groups clients act on (`UPLOAD_REFUSALS`, `RUN_FILES_REFUSALS`, `NO_ARTIFACTS`) | `conventions.py` `Reason` |
+| **Refusal reasons**, shared with the server (`from qaboard.conventions import Reason`), and the groups clients act on (`UPLOAD_REFUSALS` and `STORAGE_REFUSALS`, `RUN_FILES_REFUSALS`, `NO_ARTIFACTS`) | `conventions.py` `Reason` |
 | **What a run tells the server besides its results**: the uploader, heartbeats, the run the server never heard of (`finish(create=)`), the end of the log after a refused end (`ended(known=False)`). Idempotent steps under a lock, a context manager; used by `qa run` (`qa.py` `run_reporter()`) and `start_run()` | `reporting.py` `RunReporter` |
 | The uploader: live files while the run goes on (`log.txt`, `series.jsonl` by `?offset=`, `series.json`, `run.json`, `outputs.live`), then everything with its SHA-256, 4 at a time, then the final `POST /output/` | `upload.py` `Uploader` |
 | Heartbeats (at least every 2 minutes, `PATCH .../progress`) | `heartbeat.py`, driven by `RunReporter` |
-| A run's files fetched from the server, with their cache (`cache_root`, `attempt_key`, `fetch_file`: whole or nothing). Today the reference's manifests for `qa check-bit-accuracy`, once per finished run. **`local_path()` goes here** | `run_files.py` (`fetched_manifests`), `bit_accuracy.py` calls it |
+| A run's files fetched from the server, with their cache (`cache_root`, `attempt_key`, `fetch_file`: whole or nothing). Today the reference's manifests for `qa check-bit-accuracy`, once per finished run, and `local_path()`: files scripts ask for, in a bounded cache | `run_files.py` (`fetched_manifests`), `bit_accuracy.py` calls it |
 | Metrics of uploaded files, by the file names the web app's viewers recognize | `junit.py`, `benchmarks.py`, `webapp/src/viewers/fileTypes.js` |
 | A commit's artifacts: `qa save-artifacts` sends them file by file, `qa fetch-artifacts` downloads them into `<cache>/<hash>/` | `commit_artifacts.py` |
 | The Kubernetes driver's log to the server: read and echoed without waiting for the network, sent every 3 s by a thread (4 MiB buffer, oldest dropped with a note, 60 s at the end), offsets and the 409 resync, no retries inside the request (a lost answer would write twice) | `batch_log.py` (`LogSender`) |
@@ -37,7 +37,7 @@ Known limits: `docs/warts.md` ("Results sent over HTTP"). User docs: `website/do
 | Heartbeats: running runs silent for `QABOARD_SILENT_RUN_TIMEOUT_MINUTES` are failed by the jobs worker | `heartbeats.py` |
 | A commit's artifacts through the server: `PUT /api/v1/commit/<commit>/artifacts/files/<path>`, `GET .../artifacts` (files, SHA-256, mode, a hash of the whole), files served by nginx under `/s/` | `api/commit_artifacts.py`, `CiCommit.uploaded_artifacts_dir`, `artifacts.py` (`cd_lines`, `runner_unsupported`) |
 | **Where the server starts batches** (tuning, `qa optimize`, redo, `qa batch --commit`): `QABOARD_TUNING_RUNNER` unset means nowhere, refused up front with `no_server_runner`; `local`/`celery` (in the backend's container, warned about in Admin → Settings and the security checklist), `kubernetes` (a driver pod), `lsf` / the LSF bridge for redo | `server_runner.py` (`server_runner`, `redo_runner`, `refusal`), `local_jobs.py`, `runner_jobs.py` (`submit_driver`, `driver_files`) |
-| **Batch tokens** (`qab_bat_`, `read` + `ingest`): minted per batch the server starts, for the user who started it (`tokens.mint_for_batch`), with the batch in `Token.data` (project, commit, label, `optimize`). Writes: deny-by-default outside `actor.BATCH_TOKEN_ENDPOINTS`, and those only for its commit (the exact full id) and label (`label|iterN` for `qa optimize`, sub-projects included: `tokens.batch_allows`); never commit artifacts, never commit- or project-wide data (`actor.is_batch_request`: no new commits or projects, `CiCommit.get_or_create(existing_only)`; no commit data, `commit_dir_override`, project config or metrics; Jenkins only the jobs the commit's or project's qaboard.yaml lists). Reads stay project-wide. Revoked when the batch stops, expire 10 minutes after its last run (`end_batch_token`), or after a day idle for optimize and redo (`until_stopped`) | `tokens.py`, `actor.py`, refusals `batch_token_limited` |
+| **Batch tokens** (`qab_bat_`, `read` + `ingest`): minted per batch the server starts, for the user who started it (`tokens.mint_for_batch`), with the batch in `Token.data` (project, commit, label, `optimize`). Writes: deny-by-default outside `actor.BATCH_TOKEN_ENDPOINTS`, and those only for its commit (the exact full id) and label (`label|iterN` for `qa optimize`, sub-projects included: `tokens.batch_allows`); never commit artifacts, never commit- or project-wide data (`actor.is_batch_request`: no new commits or projects, `CiCommit.get_or_create(existing_only)`; no commit data, `commit_dir_override`, project config or metrics; Jenkins only the jobs the commit's or project's qaboard.yaml lists, and their builds' status). A redo's token changes only the runs it does again (`runs`, `tokens.run_allowed`); on a shared storage, runs stay in the folder the server gave the batch (`outputs_dir`, `tokens.output_dir_allowed`). Reads: deny-by-default outside `actor.BATCH_TOKEN_READS` (commits, runs, files, inputs, collections of its project and sub-projects: other commits too, `qa check-bit-accuracy` compares with the reference; not its user's tokens, sessions... nor the project's settings or members). Revoked when the batch stops, expire 10 minutes after its last run (`end_batch_token`), or after a day idle for optimize and redo (`until_stopped`) | `tokens.py`, `actor.py`, refusals `batch_token_limited` |
 | End-to-end: `qa upload`, `start_run()`, `qa run` with uploads, bit accuracy against an uploaded reference, a killed run failed by heartbeats, batches started from the web app (`QABOARD_TUNING_RUNNER=local` in CI's `.env`); on Kubernetes with the Helm chart | `.github/scripts/uploads_e2e.py` (CI `docker`), `.github/scripts/helm_e2e.py --kubernetes` (CI `helm-e2e`) |
 
 ### How a run without a shared storage goes
@@ -93,7 +93,7 @@ sends what differs. A failed request needs no replay.
 | Does a new server take files? | Yes with the default storage (`QABOARD_UPLOAD_ROOT` and `QABOARD_STORAGE_ROOTS` unset, `/mnt/qaboard` writable); `off` turns it off | A new project and a new server must work together |
 | Where storage settings live | The boundary (storage roots, the upload root) in environment variables; the routing (locations) in the database, inside the roots (`locations.check_path`) | Someone who takes over an admin's session must not move where the server writes |
 | Does the server run project code? | **Not by default** (`QABOARD_TUNING_RUNNER` unset): no batches, and the form's test listing doesn't run a project's `iter_inputs` (`unlisted`). `local`/`celery` are an explicit opt-in, warned about, in a scrubbed environment (`local_jobs.qa_environment`); unknown values are refused rather than falling back | Anyone who can send a project's artifacts or start its batches would run code as the backend |
-| What a batch token reaches | Its batch: commit + label (+ optimize iterations), writes deny-by-default, nothing commit- or project-wide. Not the command id: redo runs pending runs under their first command id, and optimize evaluations are batches of their own | The token sits in a namespace's ConfigMaps |
+| What a batch token reaches | Its batch: commit + label (+ optimize iterations; a redo's runs only), writes deny-by-default, nothing commit- or project-wide; reads what runs read in the project. Not the command id: redo runs pending runs under their first command id, and optimize evaluations are batches of their own | The token sits in a namespace's ConfigMaps |
 | How artifacts reach the server | Files, not a bundle: one `PUT` per file (SHA-256 required), then the manifests, one copy per (sub)project | The server reads, checks and deletes them with the shared-storage code (`artifacts.py`); CI sends only what changed |
 | How batches get them | Every batch fetches its own copy into a temporary cache, wherever `qa batch` runs; no server-side tar | One path everywhere; nothing left on disk |
 
@@ -128,12 +128,12 @@ what became of each part). In order, for a cloud-hosted server that takes upload
    (a bounded decoder on the server) and one read per file for md5 and SHA-256 [S] go with it.
 9. **A version handshake** [S]: `GET /config` could say the oldest `qa` it takes (`http-upload.md` §3.4); old servers
    answer every file with 404 today, which `qa` reports as missing files.
-10. **`qaboard.local_path("qaboard://<run>/checkpoints/last.pt")`** [M], waiting for a user: a run's file as a local
-   path, from the folder when its location is mounted here, else downloaded once into the cache. Open questions: the
-   URL's convention (run id, or project/commit/batch/input like `qaboard.runs()`, and artifacts), one cache per
-   machine shared by users and processes (locks), and an eviction policy. Build it in `run_files.py` on `fetch_file`
-   and `http_client.download(sha256=)`; it shares the cache with `fetched_manifests` and `qa fetch-artifacts`.
-11. **Limits** [M], deferred: quotas per project, a limit on files per run (inodes), a free-space check atomic with
+10. **`run.local_path("checkpoints/last.pt")`**, done for runs (`run_files.local_path`, `Run.local_path`): the file in
+   the run's folder when it is mounted here, else downloaded once into `<cache>/files/<attempt>/`, kept under
+   `$QABOARD_CACHE_MAX_GB` (least recently used first). Decided: a method of the `Run` objects of `qaboard.runs()`
+   rather than a `qaboard://` URL (one way to name runs). Processes that ask for the same file at once fetch it once (a lock file).
+   Left [S each]: commits' artifacts, resuming a cut download (Range).
+11. **Limits** [M], deferred (the plan and the admission hook: `bring-your-own-bucket.md` §6): quotas per project, a limit on files per run (inodes), a free-space check atomic with
    concurrent uploads.
 12. **Storage locations** [M each]: credentials (encrypted, `backend/encryption.py`); the scans, storage usage
    (`storage_usage.py`, the Storage page) and the file browser on locations and on runs stored as URLs; clients that
@@ -147,12 +147,13 @@ what became of each part). In order, for a cloud-hosted server that takes upload
    (its fallback for branches named `*/artifacts` is a hidden coupling). The CLI's "can I read this run's folder
    here?" checks (`runners/job.py`, `bit_accuracy.py`, `qa.py`) were left apart: each is `not uploads_files` with a
    different local condition. `api.notify_qa_database` and the other direct `requests` callers could use `http_client`.
-   The files pre-check (`snippets/qaboard-files-server.conf`) passes `$request_uri`: switching to `$uri` needs
-   `path_from_url` to stop decoding a second time first (`%252e` would become `..`).
 15. Trying Windows clients.
 
 ## 4. If the server ever talks to object storage itself
-Not built, and not planned until a mounted file system proves not to be enough.
+> **Status (2026-11-30): option A is built** for S3-compatible storage, as designed here (the server owns the index,
+> presigned uploads, reads through `/s/`): `docs/design/bring-your-own-bucket.md` says what exists, what changed
+> (boto3 rather than §4.4's picks; a `buckets` table next to the storage locations) and what is left (Cantaloupe,
+> parts, GCS and Azure). The rest of this section is kept as the plan it was.
 
 ### 4.1 The principle: the server owns the index
 Whatever the storage, the server keeps: the database (metrics, statuses), every run's manifest with sha256,

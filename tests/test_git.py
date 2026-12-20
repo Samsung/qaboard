@@ -186,3 +186,54 @@ class TestGitPythonWrappers(unittest.TestCase):
 
 if __name__ == '__main__':
   unittest.main()
+
+
+class TestInputGitState(unittest.TestCase):
+  """Whether a run's commit has its input as it is, for inputs in the repository (a relative database)"""
+  def setUp(self):
+    self.tmp = Path(tempfile.mkdtemp())
+    self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+    self.repo = self.tmp / 'repo'
+    data = self.repo / 'data'
+    data.mkdir(parents=True)
+    git('init', '-q', cwd=self.repo)
+    (data / 'committed.png').write_bytes(b'a')
+    (data / 'changed.png').write_bytes(b'a')
+    (self.repo / '.gitignore').write_text('*.raw\n')
+    git('add', '.', cwd=self.repo)
+    git('commit', '-q', '-m', 'inputs', cwd=self.repo)
+    (data / 'changed.png').write_bytes(b'b')
+    (data / 'new.png').write_bytes(b'a')
+    (data / 'staged.png').write_bytes(b'a')
+    git('add', 'data/staged.png', cwd=self.repo)
+    (data / 'big.raw').write_bytes(b'a')
+    (self.tmp / 'elsewhere.png').write_bytes(b'a')
+
+  def state(self, path):
+    from qaboard.git import input_git_state
+    return input_git_state(self.repo / path, self.repo)
+
+  def test_files(self):
+    self.assertIsNone(self.state('data/committed.png'))
+    self.assertEqual(self.state('data/changed.png'), 'modified')
+    self.assertEqual(self.state('data/new.png'), 'untracked')
+    # added, not committed: the commit doesn't have it
+    self.assertEqual(self.state('data/staged.png'), 'untracked')
+    self.assertEqual(self.state('data/big.raw'), 'ignored')
+    self.assertEqual(self.state('../elsewhere.png'), 'outside')
+    # qa says missing inputs elsewhere
+    self.assertIsNone(self.state('data/missing.png'))
+
+  def test_folders_are_their_worst_file(self):
+    self.assertEqual(self.state('data'), 'ignored')
+    (self.repo / 'data' / 'big.raw').unlink()
+    self.assertEqual(self.state('data'), 'untracked')
+
+  def test_not_a_repository(self):
+    from qaboard.git import input_git_state
+    self.assertIsNone(input_git_state(self.tmp / 'elsewhere.png', self.tmp))
+
+  def test_the_warning_says_what_to_do(self):
+    from qaboard.git import input_git_warning, INPUT_GIT_STATES
+    for state in INPUT_GIT_STATES:
+      self.assertIn("can't be reproduced from its commit", input_git_warning(state, Path('data/a.png')))

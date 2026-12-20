@@ -1,11 +1,12 @@
 import { useSiteConfig, useUser } from "../hooks";
-import { Button, Callout, Classes, Icon, Intent } from "@blueprintjs/core";
+import { Button, Classes, Icon, Intent } from "@blueprintjs/core";
 import { LoginHint } from "./authentication/login";
+import { Callout } from "./headings";
 
 const formatDate = iso => {
   if (!iso) return null
   const date = new Date(iso)
-  return isNaN(date) ? iso : date.toLocaleString()
+  return isNaN(date) ? iso : date.toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 // Tells users when they can't run from a commit's artifacts (redo, tuning), why, and how to get them back.
@@ -20,6 +21,11 @@ export const ArtifactsCallout = ({ deleted, artifacts, waiting, onRestore }) => 
   const broken = artifacts?.ok === false && artifacts?.exists !== false
   // e.g. some files listed in the manifests are missing: runs may not need them, so we only warn
   const warnings = artifacts?.warnings ?? []
+  // the server's admins turned off what would bring them back (backend/server_actions.py): it says what to do instead
+  const refused = artifacts?.restore_refused
+  // an agent of the project runs its batches from its own copy of the repository: nothing here needs the artifacts
+  if (artifacts?.not_needed) return null
+  if (refused) onRestore = undefined
   if (!deleted && !broken && !recreating && warnings.length === 0) return null
 
   const problems = (artifacts?.problems ?? []).filter(p => p !== "The artifacts were deleted.")
@@ -29,6 +35,7 @@ export const ArtifactsCallout = ({ deleted, artifacts, waiting, onRestore }) => 
     return <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 10px', fontSize: '12px' }} data-testid="artifacts-callout">
       <Icon icon="info-sign" size={12} style={{ marginRight: '5px', verticalAlign: '-1px' }}/>
       <span title={problems.join('\n')}>This commit's artifacts are incomplete: runs can't be started from the web app until they're restored.</span>
+      {refused && <>{' '}{refused}</>}
       {onRestore && <>{' '}<Button
         size="small"
         variant="minimal"
@@ -69,7 +76,8 @@ export const ArtifactsCallout = ({ deleted, artifacts, waiting, onRestore }) => 
     {artifacts?.recreate_errors?.length > 0 && <p className={Classes.INTENT_DANGER}>
       Fix <code>recreate_artifacts</code> in qaboard.yaml: {artifacts.recreate_errors.join(' ')}
     </p>}
-    {!recreating && <p>
+    {!recreating && refused && <p>{refused}</p>}
+    {!recreating && !refused && <p>
       {artifacts?.recreate
         ? <>QA-Board can ask {artifacts.recreate} to rebuild them. Redoing runs or starting tuning also does it.</>
         : <>QA-Board can restore the files from the source code, but not build outputs like binaries.{' '}

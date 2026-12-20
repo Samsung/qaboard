@@ -75,7 +75,7 @@ const batch_of = (runs, data = { type: 'local' }) => ({
   outputs: Object.fromEntries(runs.map(r => [r.id, r])),
   filtered: { outputs: runs.map(r => `${r.id}`), running_outputs: 0, pending_outputs: 0, deleted_outputs: 0 },
 });
-const renderBatch = runs => renderWithProviders(<BatchStatusMessages project="p" commit={{ id: 'abc' }} batch={batch_of(runs)} filter=""/>);
+const renderBatch = (runs, commit = { id: 'abc' }) => renderWithProviders(<BatchStatusMessages project="p" commit={commit} batch={batch_of(runs)} filter=""/>);
 
 describe('the batch callout', () => {
   it('counts runs that differ only by their unpushed commits as different states', () => {
@@ -111,9 +111,24 @@ describe('the batch callout', () => {
     expect(screen.getByRole('button', { name: 'View' })).toBeInTheDocument();
   });
 
-  it('keeps the old warning for runs that recorded nothing', () => {
+  it('says without alarm that runs which recorded nothing may differ from their commit', () => {
     renderBatch([run(1), run(2)]);
-    expect(screen.getByText('Be careful, those are local runs')).toBeInTheDocument();
+    expect(screen.getByText('Local runs')).toBeInTheDocument();
+    expect(screen.queryByText(/Be careful/)).toBeNull();
+  });
+
+  it('says nothing of the code of runs outside git: there is no commit it could differ from', () => {
+    const { container } = renderBatch([run(1), run(2)], { id: '<local:alice>' });
+    expect(screen.queryByText('Local runs')).toBeNull();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("informs, doesn't warn, when the server kept only the changes' summary", () => {
+    const summary = changes({ patch: { omitted: 'level' } });
+    const { container } = renderBatch([run(1, summary), run(2, summary)]);
+    expect(screen.getByText(/Local runs on/)).toHaveTextContent('Local runs on 3f2a1b9c with uncommitted changes: 3 files, +40 −12');
+    expect(container.querySelector('.bp6-intent-warning')).toBeNull();
+    expect(screen.getByRole('button', { name: 'View changes' })).toBeInTheDocument();
   });
 });
 
@@ -243,32 +258,40 @@ describe('LocalChangesView', () => {
     expect(screen.getByText('in2.raw')).toBeInTheDocument();
     expect(screen.getByText('abcdef0')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show only these 2 runs' }));
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('filter')).toBe('id:(1|2)(?!\\d)'));
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('filter')).toBe('id:(1|2)(?![0-9a-z])'));
+  });
+
+  it('filters runs by their public ids, from servers that hide integer ids', async () => {
+    const public_run = (id, ...rest) => ({ ...run(1, ...rest), id, public_id: id });
+    const groups = group_local_changes([public_run('aaaaaaaaaaaaaaaa', changes()), public_run('bbbbbbbbbbbbbbbb', changes())]);
+    renderWithProviders(<LocalChangesView groups={groups}/>);
+    fireEvent.click(screen.getByRole('button', { name: 'Show only these 2 runs' }));
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('filter')).toBe('id:(aaaaaaaaaaaaaaaa|bbbbbbbbbbbbbbbb)(?![0-9a-z])'));
   });
 });
 
 
 describe('the Code menu', () => {
   it("says when the git host doesn't have the commit yet", async () => {
-    const { Menu } = await import('@blueprintjs/core');
+    const { NavList } = await import('../../SiderNav');
     const { CodeMenu } = await import('../../../AppSider');
     const project_data = { data: { git: { web_url: 'https://github.com/kitefin/isp', path_with_namespace: 'kitefin/isp' } } };
-    renderWithProviders(<Menu><CodeMenu project="kitefin/isp" project_data={project_data} commit={{ id: '0123456789abcdef' }} unpushed={{ sha: '0123456789abcdef' }}/></Menu>);
-    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: /Code/ }));
+    renderWithProviders(<NavList><CodeMenu project="kitefin/isp" project_data={project_data} commit={{ id: '0123456789abcdef' }} unpushed={{ sha: '0123456789abcdef' }}/></NavList>);
+    fireEvent.click(screen.getByRole('button', { name: 'More links to the code' }));
     expect(await screen.findByText(/Not pushed: the git host doesn't have/)).toHaveTextContent("Not pushed: the git host doesn't have 01234567 yet");
     // links to the commit would 404: the menu goes to the repository, and to the last pushed commit
-    expect(screen.getByRole('menuitem', { name: /Changes in/ })).toHaveAttribute('aria-disabled', 'true');
-    const code = screen.getByRole('menuitem', { name: /^Code/ });
-    expect((code.closest('a') ?? code.querySelector('a')).getAttribute('href')).toBe('https://github.com/kitefin/isp');
+    expect(screen.getByText(/Changes in/).closest('.bp6-menu-item')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('link', { name: /Changes in/ })).toBeNull();
+    expect(screen.getByRole('link', { name: /^Code/ })).toHaveAttribute('href', 'https://github.com/kitefin/isp');
   });
 
   it('links to the last pushed commit', async () => {
-    const { Menu } = await import('@blueprintjs/core');
+    const { NavList } = await import('../../SiderNav');
     const { CodeMenu } = await import('../../../AppSider');
     const project_data = { data: { git: { web_url: 'https://github.com/kitefin/isp', path_with_namespace: 'kitefin/isp' } } };
-    renderWithProviders(<Menu><CodeMenu project="kitefin/isp" project_data={project_data} commit={{ id: '0123456789abcdef' }} unpushed={{ sha: '0123456789abcdef', base: 'bbbbbbbbcccc' }}/></Menu>);
-    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: /Code/ }));
-    const item = await screen.findByRole('menuitem', { name: /Last pushed commit, bbbbbbbb/ });
-    expect((item.closest('a') ?? item.querySelector('a')).getAttribute('href')).toBe('https://github.com/kitefin/isp/commit/bbbbbbbbcccc');
+    renderWithProviders(<NavList><CodeMenu project="kitefin/isp" project_data={project_data} commit={{ id: '0123456789abcdef' }} unpushed={{ sha: '0123456789abcdef', base: 'bbbbbbbbcccc' }}/></NavList>);
+    fireEvent.click(screen.getByRole('button', { name: 'More links to the code' }));
+    const item = await screen.findByRole('link', { name: /Last pushed commit, bbbbbbbb/ });
+    expect(item).toHaveAttribute('href', 'https://github.com/kitefin/isp/commit/bbbbbbbbcccc');
   });
 });

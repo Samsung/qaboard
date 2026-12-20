@@ -10,6 +10,7 @@ How we know a batch is over, cheaply even for batches with thousands of runs:
   the pending runs only. When none are left, we claim the notification and send it, exactly once.
 """
 import logging
+import datetime
 from backend import clock
 from urllib.parse import urljoin
 
@@ -19,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from backend.config import qaboard_url
 from backend.models import BatchNotification, Output, Batch
 from .mail import email_settings, recipient_for, send_email
+from ..settings import app_name
 from .batch_email import render_batch_email, summarize, tuning_params
 
 logger = logging.getLogger(__name__)
@@ -109,6 +111,49 @@ def on_run_ended(session, root_command_id):
     session.rollback()
 
 
+def notify_failure(session, command_id, ci_commit, batch, user_name, failure, data=None):
+  """
+  `qa batch` command `command_id` can't go on (e.g. out of disk space, qaboard/disk_full.py): we email now, rather
+  than when its runs end. With the notification it asked for (the web app asks for the batches it starts), else a new
+  one for `user_name`. Never twice: not if the email of the batch's end left already.
+  Returns (notification, None), or (None, why we can't).
+  """
+  notification, error = request_batch_notification(session, command_id, ci_commit, batch, user_name, data=data)
+  if error:
+    return None, error
+  claimed = (session
+    .query(BatchNotification)
+    .filter(BatchNotification.id == notification.id, BatchNotification.status == 'waiting')
+    .update({'status': 'sending', 'finished_at': clock.utcnow()}, synchronize_session=False)
+  )
+  session.commit()
+  if not claimed:
+    return notification, None
+  notification = session.get(BatchNotification, notification.id)
+  notification.data = {**(notification.data or {}), 'failure': failure}
+  send_batch_notification(session, notification)
+  return notification, None
+
+
+# Sending an email takes seconds: a notification `sending` for longer lost the process that claimed it
+SENDING_TIMEOUT = datetime.timedelta(hours=1)
+
+
+def fail_stale_sending(session, now=None) -> int:
+  """
+  Called by the jobs worker: the notifications whose process died while sending them (e.g. a deploy) are failed
+  rather than `sending` forever. Not sent again: the email may have left. Returns how many.
+  """
+  now = now or clock.utcnow()
+  failed = (session
+    .query(BatchNotification)
+    .filter(BatchNotification.status == 'sending', BatchNotification.finished_at < now - SENDING_TIMEOUT)
+    .update({'status': 'failed', 'error': "The server stopped while sending it."}, synchronize_session=False)
+  )
+  session.commit()
+  return failed
+
+
 def command_runs(session, notification):
   """The runs of the notification's command, in all the batches of its commit"""
   rows = (session
@@ -121,7 +166,8 @@ def command_runs(session, notification):
     .all()
   )
   return [{
-    'id': output.id,
+    # what links to the run (filter=id:...): its public id, else its integer id (backend/public_ids.py)
+    'id': output.public_id or output.id,
     'input': shorten(output.test_input.path if output.test_input else None, 72),
     'platform': output.platform,
     'batch': label,
@@ -180,11 +226,14 @@ def send_batch_notification(session, notification):
       'duration_s': (finished_at - notification.created_date).total_seconds(),
       'started_at': format_time(notification.created_date),
       'docs_url': docs_url('docs/user-guide/running-from-the-webapp#emails-when-batches-end'),
+      'app_name': app_name(),
+      # `qa batch` ran out of disk space (notify_failure)
+      'failure': data.get('failure'),
     })
     send_email(notification.recipient, subject, html, text_content, headers={
       'X-QABoard-Project': ci_commit.project_id,
       'X-QABoard-Batch': label,
-      'X-QABoard-Status': 'failed' if summary['failed'] else 'succeeded',
+      'X-QABoard-Status': 'disk_full' if data.get('failure') else 'failed' if summary['failed'] else 'succeeded',
     })
     notification.status = 'sent'
     notification.sent_at = clock.utcnow()

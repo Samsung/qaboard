@@ -34,7 +34,9 @@ export default defineConfig({
   // shorter on a machine that isn't busy
   workers: process.env.SHOTS_WORKERS ? Number(process.env.SHOTS_WORKERS) : 1,
   timeout: 120_000,
-  reporter: process.env.CI ? [['list'], ['junit', { outputFile: '../out/junit.xml' }]] : 'list',
+  // out/playwright.json: which shots failed, for `publish.py failures` (docs-media/README.md#when-some-captures-fail)
+  reporter: [['list'], ['json', { outputFile: '../out/playwright.json' }], ...(process.env.CI ? [['junit', { outputFile: '../out/junit.xml' }] as const] : [])],
+  // also holds .last-run.json, what `npm run capture -- --last-failed` runs again
   outputDir: '../out/test-results',
   use: rendering,
   projects: [

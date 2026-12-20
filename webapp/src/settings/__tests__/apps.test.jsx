@@ -2,6 +2,7 @@
  * Settings → Connected apps: the apps users allowed (MCP clients), and revoking them.
  * Run with: cd webapp && npm test -- apps.test
  */
+import { MemoryRouter } from 'react-router';
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 import { AppsTab } from '../AppsTab';
@@ -50,7 +51,7 @@ describe('AppsTab', () => {
 test('the apps\' tokens are not among the access tokens', async () => {
   const token = { id: 1, kind: 'personal', name: 'ci-bot', scopes: ['read'], status: 'active', created_at: '2026-11-01T00:00:00Z' };
   mockApi({ 'GET /api/v1/user/tokens': { tokens: [token, { ...token, id: 2, kind: 'oauth', name: 'Open WebUI' }] } });
-  renderWithProviders(<TokensTab user={alice}/>, { user: alice });
+  renderWithProviders(<MemoryRouter><TokensTab user={alice}/></MemoryRouter>, { user: alice });
   expect(await screen.findByText('ci-bot')).toBeInTheDocument();
   expect(screen.queryByText('Open WebUI')).not.toBeInTheDocument();
 });

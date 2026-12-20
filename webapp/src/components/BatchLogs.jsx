@@ -3,7 +3,6 @@ import styled from "styled-components";
 import {
   Button,
   Classes,
-  NonIdealState,
   SegmentedControl,
 } from "@blueprintjs/core";
 
@@ -12,6 +11,9 @@ import { BatchCommands, batchEntries } from './logs/BatchCommands'
 import { BatchesComparison } from './logs/BatchesComparison'
 import { DirectoryActions } from './logs/DirectoryActions'
 import { fileExists } from './logs/fetchRange'
+import { NonIdealState } from "./states";
+import { HeadingLevel } from "./headings";
+import { shared_configuration } from "../configurations/tokens";
 
 // where it was defined before
 export { commandLogs } from './logs/BatchCommands'
@@ -37,8 +39,11 @@ const SectionHeading = styled.div`
   flex-wrap: wrap;
   gap: 2px;
   margin: 28px 0 10px 0;
+  /* sections of the Logs view: smaller than its title (CiCommitResults' ViewTitle, 20px), not Blueprint's 22px */
   h3 {
     margin: 0 6px 0 0;
+    font-size: 16px;
+    line-height: 24px;
   }
   .spacer {
     flex: 1;
@@ -78,6 +83,8 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
     .map(id => batch.outputs[id])
     .filter(output => !!output && output.output_type !== "optim_iteration"),
   [batch])
+  // the rows say how runs differ, not what they all share
+  const shared = useMemo(() => shared_configuration(outputs), [outputs])
   const failed = useMemo(() => outputs.filter(output => output.is_failed), [outputs])
   const pending = useMemo(() => outputs.filter(output => output.is_pending), [outputs])
   const successful = useMemo(() => outputs.filter(o => !o.is_failed && !o.is_pending && !o.is_running), [outputs])
@@ -93,7 +100,8 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
 
   const shown = { failed, pending, successful }[filter] ?? outputs
   const has_runs = Object.keys(batch.outputs ?? {}).length > 0
-  const has_batch_log = batch_log === true || batch_log === 'error'
+  // not when we can't read it: it's an old batch's, it would only show an error
+  const has_batch_log = batch_log === true
   const n_commands = batchEntries(batch).length
   const has_pending_runs = Object.values(batch.outputs ?? {}).some(output => output.is_pending)
   const showBatchLog = () => {
@@ -114,9 +122,6 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
   return <>
     <SectionHeading style={{ marginTop: 0 }}>
       <h3 className={Classes.HEADING}>Commands</h3>
-      <span className={Classes.TEXT_MUTED} style={{ fontSize: 13 }}>
-        {n_commands ? 'how the batch was started, most recent first' : null}
-      </span>
       <span className="spacer" />
       {!!batch.batch_dir_url && <DirectoryActions url={batch.batch_dir_url} what="the batch directory" />}
     </SectionHeading>
@@ -137,7 +142,8 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
       No <code className={Classes.CODE}>qa batch</code> command was saved for this batch.
     </p>}
     {has_batch_log && <RunList ref={batch_log_ref} style={{ marginTop: 8, scrollMarginTop: 16 }}>
-      <RunLogs
+      {/* under Commands */}
+      <HeadingLevel><RunLogs
         id="batch"
         output={batch_output}
         project={project}
@@ -145,7 +151,7 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
         title="Batch logs"
         expanded={expanded.has('batch')}
         onToggle={toggle}
-      />
+      /></HeadingLevel>
     </RunList>}
 
     <SectionHeading>
@@ -190,6 +196,7 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
             commit={commit}
             expanded={expanded.has(output.id)}
             onToggle={toggle}
+            shared={shared}
           />)}
         </RunList>
       : <NonIdealState
@@ -199,7 +206,7 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
         />
     }
     {shown.length > limit && <Button style={{ marginTop: 8 }} variant="outlined" fill onClick={() => setLimit(limit => limit + PAGE_SIZE)}>
-      Show {Math.min(PAGE_SIZE, shown.length - limit)} more ({(shown.length - limit).toLocaleString()} hidden)
+      Show {Math.min(PAGE_SIZE, shown.length - limit)} more ({(shown.length - limit).toLocaleString('en')} hidden)
     </Button>}
   </>
 }

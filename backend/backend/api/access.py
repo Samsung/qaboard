@@ -6,13 +6,16 @@ from flask import request, jsonify, g
 
 from backend import app, db_session
 from ..audit import audit
-from ..access import authorize, can, denied, effective_visibility, owners, role_of
+from ..access import authorize, can, denied, effective_visibility, owners, role_of, hides_projects
 from ..access.grants import AccessError, clean_path, set_grant, grants_on, serialize as serialize_grant, set_visibility, check_keeps_an_owner, changed
 from ..access.policy import ROLES, LEVELS
 from ..sign_in.access import notify, public_url, serialize as serialize_request
+from ..settings import app_name
 from ..tokens import utcnow
 from ..sign_in.profiles import avatar_url
-from .auth import authenticated, login_required
+from .auth import authenticated, login_required, hidden_refusal
+from ..public_ids import resolves
+from ..models import AccessRequest, RoleGrant
 
 
 def access_error(e: AccessError):
@@ -120,14 +123,19 @@ def create_project_grant():
   return jsonify(serialized), 201 if created else 200
 
 
-@app.route('/api/v1/project/access/grants/<int:grant_id>', methods=['DELETE'])
-@app.route('/api/v1/project/access/grants/<int:grant_id>/', methods=['DELETE'])
+@app.route('/api/v1/project/access/grants/<ref:grant_id>', methods=['DELETE'])
+@app.route('/api/v1/project/access/grants/<ref:grant_id>/', methods=['DELETE'])
 @login_required
+@resolves(RoleGrant, 'grant_id')
 def delete_project_grant(grant_id):
   from ..models import RoleGrant
   grant = RoleGrant.query.filter(RoleGrant.id == grant_id, RoleGrant.resource_type == 'project').one_or_none()
+  not_found = (jsonify({"error": "This member doesn't exist, or you can't see it.", "reason": "not_found"}), 404)
   if grant is None:
-    return jsonify({"error": "This member doesn't exist."}), 404
+    return not_found
+  # who can't see the project gets the same answer as for grants that don't exist
+  if refused := hidden_refusal(grant.resource_id, not_found):
+    return refused
   if forbidden := may_manage(grant.resource_id):
     return forbidden
   try:
@@ -172,7 +180,12 @@ def request_project_access():
   project_id, error = project_param(body.get('project'))
   if error:
     return error
-  if not project_exists(project_id):
+  # a token restricted to other projects doesn't reach this one: it isn't told whether its user has a role there
+  if g.actor.token is not None and not g.actor.allows_project(project_id):
+    return jsonify({"error": f"This token can't access {project_id}.", "reason": "token_project"}), 403
+  exists = project_exists(project_id)
+  # projects.hide_from_outsiders: answered like a project that exists (nobody is told: it has no owners)
+  if not exists and not hides_projects():
     return jsonify({"error": f"There is no project {project_id}."}), 404
   wanted = body.get('role')
   if wanted not in ROLES:
@@ -192,18 +205,24 @@ def request_project_access():
   who = f"{user.full_name} ({user.user_name})" if user.full_name else user.user_name
   text = (f"{who} asks for the {wanted} role on {project_id}." + (f"\nTheir message: {request_row.message}" if request_row.message else '')
           + f"\nApprove or deny: {public_url()}/{project_id}/access")
-  notify(text, subject=f"QA-Board: {who} asks for access to {project_id}", to_users=managers_of(project_id))
+  if exists:
+    notify(text, subject=f"{app_name()}: {who} asks for access to {project_id}", to_users=managers_of(project_id))
   return jsonify(serialize_request(request_row)), 201 if not existing else 200
 
 
-@app.route('/api/v1/project/access/requests/<int:request_id>', methods=['POST'])
-@app.route('/api/v1/project/access/requests/<int:request_id>/', methods=['POST'])
+@app.route('/api/v1/project/access/requests/<ref:request_id>', methods=['POST'])
+@app.route('/api/v1/project/access/requests/<ref:request_id>/', methods=['POST'])
 @login_required
+@resolves(AccessRequest, 'request_id')
 def decide_project_access(request_id):
   from ..models import AccessRequest
   request_row = AccessRequest.query.filter(AccessRequest.id == request_id, AccessRequest.kind == 'project').one_or_none()
+  not_found = (jsonify({"error": "This request doesn't exist, or you can't see it.", "reason": "not_found"}), 404)
   if request_row is None:
-    return jsonify({"error": "This request doesn't exist."}), 404
+    return not_found
+  # who can't see the project gets the same answer as for requests that don't exist
+  if refused := hidden_refusal(request_row.resource_id, not_found):
+    return refused
   if forbidden := may_manage(request_row.resource_id):
     return forbidden
   if request_row.status != 'pending':
@@ -215,6 +234,10 @@ def decide_project_access(request_id):
   project_id = request_row.resource_id
   if decision == 'approve':
     role = body.get('role') or request_row.role
+    # the request may be older than the user's current role: approving it would demote them, or drop an expiry
+    current, _ = role_of(request_row.user, project_id)
+    if role in ROLES and LEVELS[current] >= LEVELS[role]:
+      return jsonify({"error": f"{request_row.user.user_name} already has the {current} role on {project_id}: deny this request, or change their role in the members list."}), 409
     try:
       grant, _ = set_grant(g.actor, {"type": "user", "id": request_row.user_id}, role, 'project', project_id, source='request')
     except AccessError as e:
@@ -229,10 +252,10 @@ def decide_project_access(request_id):
   db_session.commit()
   changed()
   if request_row.status == 'approved':
-    text = f"You're now a {request_row.role} of {project_id} in QA-Board: {public_url()}/{project_id}"
+    text = f"You're now a {request_row.role} of {project_id} in {app_name()}: {public_url()}/{project_id}"
   else:
     text = f"Your request for the {request_row.role} role on {project_id} was denied. Ask its owners if you think it's a mistake."
-  notify(text, subject=f"QA-Board: your access to {project_id}", to_user=request_row.user)
+  notify(text, subject=f"{app_name()}: your access to {project_id}", to_user=request_row.user)
   return jsonify(serialize_request(request_row))
 
 
@@ -240,23 +263,36 @@ def decide_project_access(request_id):
 @app.route('/api/v1/directory/', methods=['GET'])
 @login_required
 def directory():
-  """Users and groups, for the member pickers"""
+  """
+  Users and groups, for the member pickers. With users.directory "shared" (servers whose users come from several
+  organizations), only those who share a project, namespace or group with the caller match what they type; anyone
+  else only by their exact user name, email or group name (backend/directory.py). Admins find everyone.
+  """
   from ..models import User, Group
   from ..search import escape_like
-  from sqlalchemy import or_
+  from ..settings import setting
+  from .. import directory as directory_lib
+  from sqlalchemy import or_, func
   q = (request.args.get('q') or '').strip()[:100]
   if not q:
     return jsonify({"users": [], "groups": []})
   pattern = f"%{escape_like(q)}%"
+  matches_user = User.user_name.ilike(pattern, escape='\\') | User.full_name.ilike(pattern, escape='\\') | User.email.ilike(pattern, escape='\\')
+  matches_group = Group.name.ilike(pattern, escape='\\')
+  if setting('users.directory') == 'shared' and not (g.actor.user is not None and directory_lib.sees_everyone(g.actor.user)):
+    shared = directory_lib.shared_with(g.actor.user)
+    exact = q.lower()
+    matches_user = (matches_user & User.id.in_(sorted(shared.user_ids))) | (func.lower(User.user_name) == exact) | (func.lower(User.email) == exact)
+    matches_group = (matches_group & Group.id.in_(sorted(shared.group_ids))) | (func.lower(Group.name) == exact)
   users = (User.query
            .filter(User.status == 'active')
            # a project's service accounts can't reach other projects: no need to offer them
            .filter(or_(User.owner_type.is_(None), User.owner_type != 'project'))
-           .filter(User.user_name.ilike(pattern, escape='\\') | User.full_name.ilike(pattern, escape='\\') | User.email.ilike(pattern, escape='\\'))
+           .filter(matches_user)
            .order_by(User.user_name).limit(10).all())
-  groups = Group.query.filter(Group.name.ilike(pattern, escape='\\')).order_by(Group.name).limit(10).all()
+  groups = Group.query.filter(matches_group).order_by(Group.name).limit(10).all()
   return jsonify({
-    "users": [{"id": u.id, "user_name": u.user_name, "full_name": u.full_name, "kind": u.kind, "avatar_url": avatar_url(u)} for u in users],
-    "groups": [{"id": group.id, "name": group.name, "description": group.description} for group in groups],
+    "users": [{"id": u.id, "public_id": u.public_id, "user_name": u.user_name, "full_name": u.full_name, "kind": u.kind, "avatar_url": avatar_url(u)} for u in users],
+    "groups": [{"id": group.id, "public_id": group.public_id, "name": group.name, "description": group.description} for group in groups],
   })
 

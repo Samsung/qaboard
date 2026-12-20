@@ -105,13 +105,13 @@ const scenarios = {
     return measure(page, cdp, async () => {
       await page.goto(`/${project}/commit/c0000?reference=c0001&selected_views=summary`);
       await page.getByText('Summary').first().waitFor({ timeout: 60_000 });
-      await page.getByText(/^PSNR/).first().waitFor({ timeout: 60_000 });
+      await page.getByText(/^psnr/i).first().waitFor({ timeout: 60_000 });
     });
   },
   'commit page: type a filter': async page => {
     const cdp = await setup(page);
     await page.goto(`/${project}/commit/c0000?reference=c0001&selected_views=summary`);
-    await page.getByText(/^PSNR/).first().waitFor({ timeout: 60_000 });
+    await page.getByText(/^psnr/i).first().waitFor({ timeout: 60_000 });
     // the fixed navbars overlap: focus without clicking
     const filter = page.locator('#filter-new-input');
     await filter.focus();
@@ -128,7 +128,7 @@ const scenarios = {
   'commit page: open the visualizations': async page => {
     const cdp = await setup(page);
     await page.goto(`/${project}/commit/c0000?reference=c0001&selected_views=summary`);
-    await page.getByText(/^PSNR/).first().waitFor({ timeout: 60_000 });
+    await page.getByText(/^psnr/i).first().waitFor({ timeout: 60_000 });
     return measure(page, cdp, async () => {
       await page.getByText('Visualizations').first().click();
       await page.locator('.output-card').nth(10).waitFor({ timeout: 60_000 });
@@ -138,24 +138,28 @@ const scenarios = {
   'commit page: switch references': async page => {
     const cdp = await setup(page);
     await page.goto(`/${project}/commit/c0000?reference=c0001&compare=c0002&selected_views=summary`);
-    await page.getByText(/^PSNR/).first().waitFor({ timeout: 60_000 });
-    const shows = number => page.locator(`[role="tab"][aria-selected="true"][aria-label^="Reference ${number}:"]`).waitFor({ timeout: 60_000 });
+    await page.getByText(/^psnr/i).first().waitFor({ timeout: 60_000 });
+    // the header's row of the reference compared is the anchor, and the Summary compares with it
+    const shows = async id => {
+      await page.getByRole('button', { name: `${id} is the anchor` }).waitFor({ timeout: 60_000 });
+      await page.getByText(`Summary (new vs ${id})`).waitFor({ timeout: 60_000 });
+    };
     const first = await measure(page, cdp, async () => {
       await page.keyboard.press('r');
-      await shows(2);
+      await shows('c0002');
       await page.waitForFunction(() => new URLSearchParams(location.search).get('reference') === 'c0002');
     });
     // back to a reference we've seen: it's cached
     const back = await measure(page, cdp, async () => {
       await page.keyboard.press('r');
-      await shows(1);
+      await shows('c0001');
     });
     return { ...first, back_time: back.time, back_blocking: back.blocking };
   },
   'commit page: open the metrics table': async page => {
     const cdp = await setup(page);
     await page.goto(`/${project}/commit/c0000?reference=c0001&selected_views=summary`);
-    await page.getByText(/^PSNR/).first().waitFor({ timeout: 60_000 });
+    await page.getByText(/^psnr/i).first().waitFor({ timeout: 60_000 });
     return measure(page, cdp, async () => {
       await page.getByRole('radio', { name: 'Table', exact: true }).click();
       // the table's first rows
@@ -177,7 +181,7 @@ const scenarios = {
       return route.fulfill({ body, contentType: 'application/json', headers: { ETag: etag } });
     });
     await page.goto(`/${project}/commit/c0000?reference=c0001&selected_views=summary`);
-    await page.getByText(/^PSNR/).first().waitFor({ timeout: 60_000 });
+    await page.getByText(/^psnr/i).first().waitFor({ timeout: 60_000 });
     // once the commit is stale (staleTime), reconnecting refreshes it
     await page.waitForTimeout(10_500);
     return measure(page, cdp, async () => {

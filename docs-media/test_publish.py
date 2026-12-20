@@ -166,6 +166,7 @@ def run_publish(tmp_path: Path, manifest: Path | None = None, **kwargs) -> int:
     if not manifest.exists():
         manifest.write_text(json.dumps({"$schema": "./media.schema.json", "version": 1,
                                         "base_url": "https://qaboard-media.sivoov.app", "shots": {}}))
+    kwargs.setdefault("keep_going", False)
     args = Namespace(base_url=None, only=None, dry_run=True, out=str(tmp_path / "out"), manifest=str(manifest), **kwargs)
     return publish.publish(args)
 
@@ -281,31 +282,132 @@ def test_dark_variant(tmp_path, monkeypatch):
         f["bytes"] for e in shots.values() for f in publish.entry_files(e) if not f["key"].endswith(".png"))
 
 
-def test_dark_capture_must_match_the_light_one(tmp_path):
+def test_dark_capture_must_match_the_light_one(tmp_path, capsys):
     out = tmp_path / "out"
     still_capture(out, "commit/themed", ui_image(2880, 1800))
     still_capture(out / "commit/themed", "dark", dark_image(2880, 1600), id="commit/themed")
-    with pytest.raises(publish.PublishError, match="they must match"):
-        run_publish(tmp_path)
+    assert run_publish(tmp_path) == 1
+    assert "they must match" in capsys.readouterr().err
     # and a dark capture alone has nothing to be a variant of
     (out / "commit/themed/meta.json").unlink()
-    with pytest.raises(publish.PublishError, match="no light capture"):
-        run_publish(tmp_path)
+    assert run_publish(tmp_path) == 1
+    assert "no light capture" in capsys.readouterr().err
+
+
+def published_entry(id_: str) -> dict:
+    return {"kind": "still", "width": 1440, "height": 900, "lqip": "data:image/webp;base64,AA==", "alt": "A synthetic page with six run cards.",
+            "project": "image-quality", "captured": "2026-10-12", "app_version": "1.1.1+0000000",
+            "source_spec": "docs-media/shots/commit.spec.ts",
+            "files": {r: {"key": f"shots/{id_}/{'0' * 16}.{r}", "bytes": 1} for r in ("avif", "webp", "png")}}
+
+
+def published_manifest(path: Path, *ids: str) -> Path:
+    path.write_text(json.dumps({"$schema": "./media.schema.json", "version": 1, "base_url": "https://qaboard-media.sivoov.app",
+                                "shots": {id_: published_entry(id_) for id_ in ids}}))
+    return path
 
 
 def test_dark_capture_waits_when_its_light_one_failed(tmp_path):
     # the light capture is published at 1440x900; this run only has a dark one, of another size (the page changed)
     out = tmp_path / "out"
-    manifest = tmp_path / "media.json"
-    entry = {"kind": "still", "width": 1440, "height": 900, "lqip": "data:image/webp;base64,AA==", "alt": "A synthetic page with six run cards.",
-             "project": "image-quality", "captured": "2026-10-12", "app_version": "1.1.1+0000000",
-             "source_spec": "docs-media/shots/commit.spec.ts",
-             "files": {r: {"key": f"shots/commit/themed/{'0' * 16}.{r}", "bytes": 1} for r in ("avif", "webp", "png")}}
-    manifest.write_text(json.dumps({"$schema": "./media.schema.json", "version": 1, "base_url": "https://qaboard-media.sivoov.app",
-                                    "shots": {"commit/themed": entry}}))
+    manifest = published_manifest(tmp_path / "media.json", "commit/themed")
     still_capture(out / "commit/themed", "dark", dark_image(2880, 1600), id="commit/themed")
     assert run_publish(tmp_path, manifest) == 0
     assert json.loads((out / "publish-report.json").read_text())["shots"]["commit/themed (dark)"]["status"] == "skipped"
+
+
+def test_keep_going_publishes_what_passes(tmp_path, monkeypatch):
+    # an over-budget still, and a new shot with only its dark capture: they fail, the others are published
+    out = tmp_path / "out"
+    manifest = published_manifest(tmp_path / "media.json", "commit/noisy")
+    still_capture(out, "commit/fine", ui_image(2880, 1800))
+    noise = Image.fromarray(np.random.default_rng(1).integers(0, 256, (1000, 1600, 3), dtype=np.uint8))
+    still_capture(out, "commit/noisy", noise)
+    still_capture(out / "commit/dark-only", "dark", dark_image(2880, 1800), id="commit/dark-only")
+    assert run_publish(tmp_path, manifest) == 1
+    assert not (out / "publish-report.json").exists()  # without --keep-going, nothing
+
+    manifests = []
+    monkeypatch.setattr(publish, "validate", lambda m: manifests.append(m) or VALIDATE(m))
+    assert run_publish(tmp_path, manifest, keep_going=True) == 1
+    shots = manifests[-1]["shots"]
+    assert set(shots) == {"commit/fine", "commit/noisy"}
+    assert shots["commit/noisy"] == published_entry("commit/noisy")  # its published version, untouched
+    report = json.loads((out / "publish-report.json").read_text())
+    assert report["changed"] == ["commit/fine"]
+    assert set(report["failed"]) == {"commit/noisy", "commit/dark-only (dark)"}
+    assert "no light capture" in report["failed"]["commit/dark-only (dark)"][0]
+    gallery = (out / "gallery.md").read_text()
+    assert "commit/fine" in gallery and "commit/noisy" not in gallery
+
+
+def playwright_report(out: Path, tests: list[tuple[str, str, str, str]], errors: list | None = None) -> None:
+    """out/playwright.json, like Playwright's JSON reporter: (title, project, status, expectedStatus) per test"""
+    specs = [{"title": title, "tests": [{"projectName": project, "status": status, "expectedStatus": expected}]}
+             for title, project, status, expected in tests]
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "playwright.json").write_text(json.dumps({"suites": [{"title": "commit.spec.ts", "specs": [],
+                                                                 "suites": [{"title": "", "specs": specs}]}],
+                                                     "errors": errors or []}))
+
+
+def run_failures(tmp_path: Path, only: str, capture_outcome: str = "failure") -> tuple[str, str]:
+    summary = tmp_path / "summary.md"
+    args = Namespace(out=str(tmp_path / "out"), only=only, capture_outcome=capture_outcome,
+                     retry="gh workflow run docs-media.yml --ref my-branch -f commit_to_branch=true", summary=str(summary))
+    assert publish.failures(args) == 0
+    return (tmp_path / "out" / "failed.txt").read_text().strip(), summary.read_text() if summary.exists() else ""
+
+
+def test_failures_list_what_to_capture_again(tmp_path):
+    out = tmp_path / "out"
+    playwright_report(out, [
+        ("checks", "setup", "expected", "passed"),
+        ("commit/fine", "stills", "expected", "passed"),
+        ("commit/fine", "stills-dark", "flaky", "passed"),
+        ("commit/light-only", "stills-dark", "skipped", "skipped"),   # its `themes`
+        ("commit/broken", "stills-dark", "unexpected", "passed"),
+        ("commit/not-run", "clips", "skipped", "passed"),             # interrupted, or its setup failed
+        ("lib fixture", "lib", "unexpected", "passed"),
+    ])
+    (out / "cli/first-run").mkdir(parents=True)
+    (out / "cli/first-run/meta.json").write_text("{}")
+    (out / "publish-report.json").write_text(json.dumps({"failed": {"commit/over-budget": ["webp is too big"]}}))
+    (out / "gallery.md").write_text("### Docs media\n\nNo shot changed beyond the dedupe tolerance.\n")
+    failed, summary = run_failures(tmp_path, "commit/*,cli/first-run,cli/doctor")
+    # cli/doctor was selected and has no meta.json: its tape failed, or wasn't recorded
+    assert failed == "cli/doctor,commit/broken,commit/not-run,commit/over-budget"
+    assert "`commit/broken (dark)`" in summary
+    assert "gh workflow run docs-media.yml --ref my-branch -f commit_to_branch=true -f only='cli/doctor,commit/broken,commit/not-run,commit/over-budget'" in summary
+    gallery = (out / "gallery.md").read_text()
+    assert gallery.startswith("### Docs media\n\nNo shot changed") and "#### Not published" in gallery
+
+
+def test_failures_when_nothing_was_captured(tmp_path):
+    # the demo data failed to restore: no out/ at all, everything selected is to capture again
+    failed, summary = run_failures(tmp_path, "commit/*,cli/doctor", capture_outcome="skipped")
+    assert failed == "commit/*,cli/doctor" and "Nothing was published" in summary
+
+
+def test_failures_when_nothing_was_published(tmp_path):
+    # strict runs publish nothing when something failed, and a spec that doesn't load captures nothing: all again
+    out = tmp_path / "out"
+    playwright_report(out, [("commit/fine", "stills", "expected", "passed")])
+    (out / "publish-report.json").write_text(json.dumps({"failed": {}}))
+    (out / "cli/doctor").mkdir(parents=True)
+    (out / "cli/doctor/meta.json").write_text("{}")
+    assert run_failures(tmp_path, "commit/*,cli/doctor") == ("", "")
+    playwright_report(out, [], errors=[{"message": "Error: [shots] commit/x: alt text is required\n  at ..."}])
+    failed, summary = run_failures(tmp_path, "commit/*,cli/doctor")
+    assert failed == "commit/*,cli/doctor" and "alt text is required" in summary
+    playwright_report(out, [("commit/broken", "stills", "unexpected", "passed")])
+    (out / "publish-report.json").unlink()
+    failed, summary = run_failures(tmp_path, "commit/*,cli/doctor")
+    assert failed == "commit/*,cli/doctor" and "Nothing was published" in summary and "`commit/broken`" in summary
+    # only tapes selected: Playwright ran no test
+    (out / "playwright.json").unlink()
+    (out / "publish-report.json").write_text(json.dumps({"failed": {}}))
+    assert run_failures(tmp_path, "cli/doctor", capture_outcome="success")[0] == ""
 
 
 if __name__ == "__main__":

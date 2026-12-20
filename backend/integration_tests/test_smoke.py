@@ -3,10 +3,10 @@ from .conftest import login, bearer
 
 
 def test_signup_login_me(client):
-  response = client.post('/api/v1/user/signup/', data={"user_name": "alice", "password": "pw", "email": "a@example.com", "full_name": "Alice"})
+  response = client.post('/api/v1/user/signup/', data={"user_name": "alice", "password": "pw-secret", "email": "a@example.com", "full_name": "Alice"})
   assert response.status_code == 200, response.get_json()
   assert "password" not in response.get_json()
-  response = client.post('/api/v1/user/auth/', data={"username": "alice", "password": "pw"})
+  response = client.post('/api/v1/user/auth/', data={"username": "alice", "password": "pw-secret"})
   assert response.status_code == 200
   assert "data" not in response.get_json()
   me = client.get('/api/v1/user/me/').get_json()
@@ -21,6 +21,16 @@ def test_wrong_password_doesnt_say_which(client, make_user):
     response = client.post('/api/v1/user/auth/', data=form)
     assert response.status_code == 403
     assert response.get_json() == {"error": "Wrong user name or password.", "reason": "invalid_credentials"}
+
+
+def test_account_without_password_is_refused_like_a_wrong_password(client, make_user):
+  from backend.database import db_session
+  user = make_user('alice')
+  user.password = None
+  db_session.commit()
+  response = client.post('/api/v1/user/auth/', data={"username": "alice", "password": "anything"})
+  assert response.status_code == 403
+  assert response.get_json() == {"error": "Wrong user name or password.", "reason": "invalid_credentials"}
 
 
 def test_milestones(logged_in, make_client):

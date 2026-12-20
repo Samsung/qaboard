@@ -5,7 +5,6 @@ import { create } from "zustand";
 import {
   Alert,
   Button,
-  Callout,
   Classes,
   Colors,
   Dialog,
@@ -29,6 +28,7 @@ import {
 } from "./api";
 import { useMilestones, useMilestoneActions } from "./hooks";
 import { join_title, project_name } from "../pageTitle";
+import { Callout } from "../components/headings";
 
 
 const Summary = styled.div`

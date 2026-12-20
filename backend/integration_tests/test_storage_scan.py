@@ -139,7 +139,11 @@ def test_exports(alice, logged_in, admin, world, storage):
   assert alice.get('/api/v1/storage/overview').get_json()["exports"]["count"] == 1
   bob = logged_in('bob')
   assert bob.get('/api/v1/storage/exports').get_json()["exports"] == []
-  assert bob.post('/api/v1/storage/exports/delete', json={"ids": [export.id]}).status_code == 403
+  # others' exports answer like ids that don't exist: ids are sequential
+  refused = bob.post('/api/v1/storage/exports/delete', json={"ids": [export.id]})
+  absent = bob.post('/api/v1/storage/exports/delete', json={"ids": [export.id + 1000]})
+  assert (refused.status_code, refused.get_json()) == (absent.status_code, absent.get_json()) and refused.status_code == 400
+  assert str(folder) not in refused.get_data(as_text=True)
   answer = alice.post('/api/v1/storage/exports/delete', json={"ids": [export.id]})
   assert answer.status_code == 201
   run_jobs()
@@ -147,6 +151,33 @@ def test_exports(alice, logged_in, admin, world, storage):
   assert alice.get('/api/v1/storage/exports').get_json()["exports"] == []
   deletions = alice.get('/api/v1/storage/jobs').get_json()["jobs"]
   assert deletions[0]["kind"] == 'delete_exports' and deletions[0]["status"] == 'done'
+
+
+def test_exports_others_exported_into(alice, logged_in, admin, world, storage):
+  """Deleting an export deletes what others exported into its folder: the web app names them, and the job checks again"""
+  from backend.exports import record
+  from backend.database import db_session
+  folder = storage / 'exports' / 'alice' / 'two'
+  folder.mkdir(parents=True)
+  (folder / '0.qa.url').write_text('[InternetShortcut]')
+  export_id = record(folder, project_id='proj', user_name='alice').id
+  db_session.commit()
+  record(folder, project_id='proj', user_name='bob')
+  db_session.commit()
+  listed = {e["id"]: e for e in alice.get('/api/v1/storage/exports').get_json()["exports"]}
+  assert listed[export_id]["exported_by"] == ['alice', 'bob'] and listed[export_id]["can_delete"] is True
+  assert logged_in('bob').post('/api/v1/storage/exports/delete', json={"ids": [export_id]}).status_code == 400, "alice's export"
+  assert alice.post('/api/v1/storage/exports/delete', json={"ids": [export_id]}).status_code == 201
+  # bob exports into it again before the job runs: the job checks again
+  record(folder, project_id='proj', user_name='bob')
+  db_session.commit()
+  run_jobs()
+  assert folder.exists(), "bob exported there since alice asked"
+  assert alice.get('/api/v1/storage/jobs').get_json()["jobs"][0]["progress"]["exports_failed"] == 1
+  # asked again, it's deleted
+  assert alice.post('/api/v1/storage/exports/delete', json={"ids": [export_id]}).status_code == 201
+  run_jobs()
+  assert not folder.exists()
 
 
 def test_exports_root(admin, monkeypatch, storage):
@@ -350,6 +381,20 @@ def test_scans_stop_inside_big_folders(admin, storage, monkeypatch):
   assert admin.get('/api/v1/admin/scans').get_json()["scans"] == []
 
 
+def test_scans_whose_job_died_before_saving_them_are_over(admin, storage):
+  """The worker died before the job saved which scan was its own: its resumed job starts another one and ends that one"""
+  from backend.database import db_session
+  from backend.models import StorageScan
+  write(storage / 'data')
+  answer = start(admin, kind='scan_storage', roots=[str(storage)], min_size_mb=0, threads=1)
+  db_session.add(StorageScan(job_id=answer["id"], roots=[str(storage)], status='running'))
+  db_session.commit()
+  run_jobs()
+  assert job(admin, answer["id"])["status"] == 'done'
+  db_session.expire_all()
+  assert [s.status for s in StorageScan.query.filter(StorageScan.job_id == answer["id"]).order_by(StorageScan.id)] == ['failed', 'done']
+
+
 def test_running_scans_cant_be_deleted(admin, storage):
   start(admin, kind='scan_storage', roots=[str(storage)])
   from backend.database import db_session
@@ -426,6 +471,10 @@ def test_admins_see_everyones_untracked_files(admin, alice, world, storage):
   listed = lambda answer: [e["path"] for e in answer["entries"]]  # noqa: E731
   mine = admin.get('/api/v1/storage/untracked').get_json()
   assert mine["user"] == 'root' and str(paths["untracked"]) in listed(mine) and str(paths["junk"]) not in listed(mine)
+  # others can't tell what the scan found of bob's, nor whose files they are
+  refused = alice.post('/api/v1/storage/untracked/delete', json={"paths": [str(paths["junk"])]})
+  absent = alice.post('/api/v1/storage/untracked/delete', json={"paths": [str(paths["junk"]) + '-absent']})
+  assert (refused.status_code, refused.get_json()) == (absent.status_code, absent.get_json()) and refused.status_code == 400
   everyone = admin.get('/api/v1/storage/untracked?scope=all').get_json()
   assert everyone["user"] is None and str(paths["untracked"]) in listed(everyone) and str(paths["junk"]) in listed(everyone)
   assert everyone["totals"]["bytes"] == result["untracked_bytes"]

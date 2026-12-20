@@ -11,13 +11,14 @@ The environment can do it instead, for automated installs:
   QABOARD_ADMIN_USER (default: admin) when the server starts without admins. Later changes don't change the password.
 - QABOARD_SETUP_TOKEN chooses the setup token, else it's derived from the server's SECRET_KEY: every replica agrees.
 - QABOARD_SETUP=off turns the setup page off: admins then come from QABOARD_ADMINS or `qaboard-admin create-admin`.
+- QABOARD_SETUP_PROFILE answers the setup page's question, who uses the server (PROFILES), and is its default there.
 """
 import logging
 import os
 import hmac
 import hashlib
 import secrets
-from typing import Optional
+from typing import Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -38,10 +39,12 @@ def password_problem(password) -> Optional[str]:
   return None
 
 
-def user_name_problem(user_name) -> Optional[str]:
-  """Why a new local account can't have this user name, else None. Same rules as sign-up (api/auth.py)."""
-  from .models import User
-  from .search import escape_like
+def user_name_format_problem(user_name) -> Optional[str]:
+  """
+  Why no new local account can have this user name, whoever has it, else None. A user name is also the user's own
+  namespace, the first part of their projects' ids (projects.personal_namespace): no spaces, no `.` or `..`, no
+  emails (`@`).
+  """
   if not isinstance(user_name, str) or not user_name.strip():
     return "Choose a user name."
   if user_name != user_name.strip() or any(c.isspace() for c in user_name):
@@ -49,8 +52,22 @@ def user_name_problem(user_name) -> Optional[str]:
   # service accounts are named like ci[bot] or group/repo/ci[bot] (backend/service_accounts.py)
   if any(c in user_name for c in '[]/'):
     return "User names can't have [, ] or /."
+  # people see project ids: an email there would be everyone's to read
+  if '@' in user_name:
+    return "User names can't have @: they name your projects, which others see. Don't use your email."
+  if user_name in ('.', '..') or '\0' in user_name:
+    return "Choose another user name: it names your projects, like alice/my-project."
   if len(user_name) > 100:
     return "This user name is too long."
+  return None
+
+
+def user_name_problem(user_name) -> Optional[str]:
+  """Why a new local account can't have this user name, else None. Same rules as sign-up (api/auth.py)."""
+  from .models import User
+  from .search import escape_like
+  if problem := user_name_format_problem(user_name):
+    return problem
   # "ALICE" next to "alice" would be confusing, and look like an admin from $QABOARD_ADMINS
   if User.query.filter(User.user_name.ilike(escape_like(user_name), escape='\\')).first():
     return "This user name is already taken."
@@ -135,14 +152,72 @@ RECOMMENDED_SETTINGS = {
 }
 
 
-def save_recommended_settings(user):
-  """In the current session, audited, as the first admin: the caller commits"""
+# What every new server saves when its first admin is created, by the setup page or QABOARD_ADMIN_PASSWORD, whatever
+# defaults they chose: safer behaviours that existing servers can't get by default without breaking. The environment
+# still wins over them (QABOARD_PROXY_VERIFY_TLS=false, QABOARD_DATA_ROOTS_REQUIRED=false).
+NEW_SERVER_SETTINGS = {
+  # the image and webhook proxies check certificates
+  'web.proxy_verify_tls': True,
+  # data folders only inside QABOARD_DATA_ROOTS (backend/data_folders.py)
+  'storage.data_roots_required': True,
+  # projects' webhooks only reach the internet, and the hosts admins configured (backend/outbound.py)
+  'actions.webhooks_private_networks': False,
+  # who can't see a project doesn't learn whether it exists, nor who owns it (backend/access/__init__.py)
+  'projects.hide_from_outsiders': True,
+  # the member pickers find the people who share a project, namespace or group with you, others by their exact name
+  # or email: signed-in users can't list the server's users (backend/directory.py)
+  'users.directory': 'shared',
+  # any signed-in user would start tasks on the Celery workers that wait for an SSH connection (WebCDE, api/tasks.py)
+  'actions.ssh_sessions': False,
+}
+
+
+# Who uses the server, asked by the setup page (QABOARD_SETUP_PROFILE for automated installs): what each saves on top of
+# NEW_SERVER_SETTINGS and RECOMMENDED_SETTINGS (it wins over them). Saved once: changing the answer later is changing
+# these settings in Admin → Settings.
+PROFILES = {
+  # one organization, whose runners often share a storage with the server: nothing more
+  'one-organization': {},
+  # several organizations, or anyone on the internet: nothing is shared unless someone grants it
+  'several-organizations': {
+    # runs send their files (uploads, buckets): the server reads no folder that clients name (backend/storage.py)
+    'storage.shared_folders': False,
+    # an input, its metadata and its runs are a namespace's own (backend/input_scopes.py); results need a token
+    'inputs.shared_by': 'namespace',
+    # only the people owners give a role see a project
+    'projects.default_visibility': 'private',
+  },
+}
+DEFAULT_PROFILE = 'one-organization'
+
+
+def env_profile() -> Tuple[str, Optional[str]]:
+  """QABOARD_SETUP_PROFILE: (the profile, None), else (DEFAULT_PROFILE, why the value isn't a profile)"""
+  value = os.environ.get('QABOARD_SETUP_PROFILE', '').strip()
+  if value and value not in PROFILES:
+    return DEFAULT_PROFILE, f"QABOARD_SETUP_PROFILE is \"{value}\": choose {' or '.join(PROFILES)}."
+  return value or DEFAULT_PROFILE, None
+
+
+def save_settings(values: dict, user=None, profile=None):
+  """In the current session, audited, as the first admin (or the environment's): the caller commits"""
   from . import settings
-  from .audit import audit
-  for key, value in RECOMMENDED_SETTINGS.items():
+  from .audit import audit, system_audit
+  meta = {"from": "setup", **({"profile": profile} if profile else {})}
+  for key, value in values.items():
     before = settings.setting(key)
     settings.save(key, value, by=user)
-    audit('setting.update', 'setting', key, key, user=user, changes={key: {"from": before, "to": value}}, meta={"from": "setup"})
+    changes = {key: {"from": before, "to": value}}
+    if user is not None:
+      audit('setting.update', 'setting', key, key, user=user, changes=changes, meta=meta)
+    else:
+      system_audit('setting.update', label='QABOARD_ADMIN_PASSWORD', target_type='setting', target_id=key, target_label=key,
+                   changes=changes, meta=meta)
+
+
+def save_new_server_settings(user=None, recommended=False, profile=DEFAULT_PROFILE):
+  """What a new server saves: NEW_SERVER_SETTINGS, RECOMMENDED_SETTINGS if chosen, the profile's: once each"""
+  save_settings({**NEW_SERVER_SETTINGS, **(RECOMMENDED_SETTINGS if recommended else {}), **PROFILES[profile]}, user, profile=profile)
 
 
 # ——— QABOARD_ADMIN_PASSWORD ———
@@ -192,15 +267,23 @@ def create_env_admin() -> Optional[str]:
     return None
   if problem := password_problem(password):
     return f"WARNING: QABOARD_ADMIN_PASSWORD is ignored: {problem}"
+  # a typo must not set up the server for one organization when it was meant for several
+  profile, problem = env_profile()
+  if problem:
+    return f"WARNING: QABOARD_ADMIN_PASSWORD is ignored: {problem}"
   from sqlalchemy import text
   # several processes start at once: one creates the admin
   db_session.execute(text("SELECT pg_advisory_xact_lock(hashtext('qaboard-first-admin'))"))
   if User.query.filter(User.user_name == user_name).one_or_none() is not None:
     db_session.rollback()
     return None
+  # not a server whose users have no admin yet, e.g. with LDAP accounts
+  new_server = User.query.filter(User.kind == 'human').first() is None
   user = new_local_user(user_name, password, is_admin=True)
   system_audit('user.create', label='QABOARD_ADMIN_PASSWORD', target_type='user', target_id=user.id, target_label=user.user_name,
                meta={"login_type": "LOCAL", "is_admin": True, "from": "QABOARD_ADMIN_PASSWORD"})
+  if new_server:
+    save_new_server_settings(profile=profile)
   db_session.commit()
   return f"Created the admin {user_name}, with the password of QABOARD_ADMIN_PASSWORD"
 

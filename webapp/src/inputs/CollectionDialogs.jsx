@@ -3,8 +3,8 @@ import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import {
-  Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, Icon, InputGroup, Intent, Menu, MenuItem,
-  NonIdealState, SegmentedControl, TextArea,
+  Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, Icon, InputGroup, Intent, Menu, MenuItem,
+  SegmentedControl, TextArea,
 } from "@blueprintjs/core";
 
 import { history } from "../router";
@@ -17,6 +17,9 @@ import {
 } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
 import { Thumbnail } from "./InputGrid";
+import { ref } from '../publicIds';
+import { Callout } from "../components/headings";
+import { NonIdealState } from "../components/states";
 
 
 const Strip = styled.div`
@@ -52,7 +55,7 @@ export const InputsStrip = ({ project, inputs = [], count }) => {
   return <Strip aria-label={`${count} input${count === 1 ? '' : 's'}`}>
     {shown.map(input => <span key={input.id} className="qa-strip-thumb" title={input.path}><Thumbnail project={project} input={input} alt={input_name(input)}/></span>)}
     <span className={Classes.TEXT_MUTED} style={{ marginLeft: 4 }}>
-      <strong style={{ color: 'var(--qa-text, inherit)' }}>{count.toLocaleString()}</strong> input{count === 1 ? '' : 's'}
+      <strong style={{ color: 'var(--qa-text, inherit)' }}>{count.toLocaleString('en')}</strong> input{count === 1 ? '' : 's'}
       {count > shown.length && shown.length > 0 && <>, {shown.length} shown</>}
     </span>
   </Strip>;
@@ -82,8 +85,21 @@ const notes_for_adding = (notes, initial_notes) => {
   return text === initial_notes.trim() ? added => `${added_notes(added)}. ${text}` : text;
 };
 
-// Opens a collection from a toast
-const open_action = (project, collection) => collection?.id ? { text: 'Open collection', onClick: () => history.push(collection_path(project, collection)) } : undefined;
+// Opens a collection from a toast. A link: middle and Ctrl/⌘ clicks open a tab, and when the app can't navigate (the
+// click failed in the toaster's own React root), the browser still goes there
+export const open_action = (project, collection) => {
+  if (!collection?.id) return undefined;
+  const path = collection_path(project, collection);
+  return {
+    text: 'Open collection',
+    href: path,
+    onClick: event => {
+      if (event?.button > 0 || event?.metaKey || event?.ctrlKey || event?.shiftKey || event?.altKey) return;
+      event?.preventDefault?.();
+      history.push(path);
+    },
+  };
+};
 
 // `onSaved(collection)`. `notes`: the notes of version 1, prefilled (where the inputs came from), users can edit them
 // Like milestones': personal first, shared by developers
@@ -119,7 +135,7 @@ export const SaveCollectionDialog = ({ project, ids: given_ids, inputs = [], not
     try {
       const saved = await actions.create({ name: normalized, description, inputs: ids, notes: notes.trim() || undefined, shared: visibility === 'shared' });
       toaster.show({
-        message: <>Saved <strong>{pretty_name(saved?.name ?? normalized)}</strong> with {count.toLocaleString()} input{count === 1 ? '' : 's'}</>,
+        message: <>Saved <strong>{pretty_name(saved?.name ?? normalized)}</strong> with {count.toLocaleString('en')} input{count === 1 ? '' : 's'}</>,
         intent: Intent.SUCCESS, icon: 'folder-close', timeout: 8000,
         action: open_action(project, saved),
       });
@@ -194,7 +210,7 @@ export const SaveCollectionDialog = ({ project, ids: given_ids, inputs = [], not
           <p>{existing.id ? 'Pick another name, or use the existing collection.' : 'Pick another name: a collection you don\'t see has it.'}</p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {existing.id && <Button icon="folder-open" text="Open it" onClick={() => { onClose(); history.push(collection_path(project, existing)); }}/>}
-            {existing.id && <Button icon="add" intent={Intent.PRIMARY} text={`Add the ${count.toLocaleString()} input${count === 1 ? '' : 's'} to it`} loading={saving} onClick={add_to_existing}/>}
+            {existing.id && <Button icon="add" intent={Intent.PRIMARY} text={`Add the ${count.toLocaleString('en')} input${count === 1 ? '' : 's'} to it`} loading={saving} onClick={add_to_existing}/>}
           </div>
         </Callout>}
         {!!error && <Callout intent={Intent.DANGER} icon="error">{errorMessage(error)}</Callout>}
@@ -225,19 +241,19 @@ export const addInputs = async ({ actions, project, collection, ids, notes }) =>
     const text = typeof notes === 'function' ? notes(added) : notes;
     const saved = await actions.save(collection, { inputs, base_version, notes: text || added_notes(added) });
     toaster.show({
-      message: <>Added {added.toLocaleString()} input{added === 1 ? '' : 's'} to <strong>{pretty_name(collection.name)}</strong>: version {saved?.latest_version ?? base_version + 1}</>,
+      message: <>Added {added.toLocaleString('en')} input{added === 1 ? '' : 's'} to <strong>{pretty_name(collection.name)}</strong>: version {saved?.latest_version ?? base_version + 1}</>,
       intent: Intent.SUCCESS, icon: 'folder-close', timeout: 8000,
       action: open_action(project, collection),
     });
     return saved;
   };
   let latest = collection.latest_version;
-  if (!latest) latest = (await http.get(`/api/v1/collections/${collection.id}`, { params: { project } })).data.latest_version;
+  if (!latest) latest = (await http.get(`/api/v1/collections/${ref(collection)}`, { params: { project } })).data.latest_version;
   try {
     return await attempt(latest);
   } catch (error) {
     if (!is_conflict(error)) throw error;
-    return attempt(conflict_data(error).latest_version ?? (await http.get(`/api/v1/collections/${collection.id}`, { params: { project } })).data.latest_version);
+    return attempt(conflict_data(error).latest_version ?? (await http.get(`/api/v1/collections/${ref(collection)}`, { params: { project } })).data.latest_version);
   }
 };
 
@@ -323,8 +339,8 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs = [], no
         {!!picked && <p aria-live="polite" style={{ marginBottom: 4 }}>
           {members.isPending ? <span className={Classes.TEXT_MUTED}>Checking which inputs are already in it…</span>
             : members.isError ? <span className={Classes.TEXT_MUTED}>Inputs already in it won't be added twice.</span>
-            : new_count === 0 ? <strong>{count === 1 ? 'It is already in it' : `All ${count.toLocaleString()} are already in it`}: nothing to add.</strong>
-            : <><strong>{already_count > 0 ? `${already_count.toLocaleString()} already in it, ` : ''}{new_count.toLocaleString()} will be added</strong>.</>}
+            : new_count === 0 ? <strong>{count === 1 ? 'It is already in it' : `All ${count.toLocaleString('en')} are already in it`}: nothing to add.</strong>
+            : <><strong>{already_count > 0 ? `${already_count.toLocaleString('en')} already in it, ` : ''}{new_count.toLocaleString('en')} will be added</strong>.</>}
         </p>}
         {!!picked && <p className={Classes.TEXT_MUTED}>
           Saves <strong>{pretty_name(picked.name)}@{picked.latest_version + 1}</strong>: its {picked.size ?? ''} inputs, then the new ones. @{picked.latest_version} doesn't change.

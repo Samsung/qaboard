@@ -66,18 +66,80 @@ def test_setup_creates_the_first_admin_and_signs_in(setup_on, client):
 def test_setup_saves_the_recommended_access_defaults(setup_on, client, defaults):
   """By default, or when asked: projects created by namespace members, internal, signed-in users viewers"""
   from backend import settings
-  from backend.first_admin import RECOMMENDED_SETTINGS
+  from backend.first_admin import RECOMMENDED_SETTINGS, NEW_SERVER_SETTINGS
   response = setup(client, **({"defaults": defaults} if defaults else {}))
   assert response.status_code == 201, response.get_json()
   settings.invalidate_cache()
   saved = {key: settings.source(key) for key in RECOMMENDED_SETTINGS}
+  # whatever the defaults: certificates are checked, data folders need QABOARD_DATA_ROOTS
+  assert {key: settings.setting(key) for key in NEW_SERVER_SETTINGS} == NEW_SERVER_SETTINGS
   if defaults == 'open':
     assert set(saved.values()) == {'default'}
     assert settings.setting('projects.create') == 'anywhere'
+    assert len(events('setting.update')) == len(NEW_SERVER_SETTINGS)
   else:
     assert set(saved.values()) == {'database'}
     assert {key: settings.setting(key) for key in RECOMMENDED_SETTINGS} == RECOMMENDED_SETTINGS
-    assert len(events('setting.update')) == len(RECOMMENDED_SETTINGS)
+    assert len(events('setting.update')) == len(RECOMMENDED_SETTINGS) + len(NEW_SERVER_SETTINGS)
+
+
+def test_new_servers_hide_projects_and_users_from_outsiders(setup_on, client, make_client, make_user):
+  """Whatever the defaults chosen: outsiders can't tell which projects exist, nor list the server's users"""
+  from backend import settings
+  from backend.settings import DEFINITIONS
+  # servers set up before keep what they did
+  assert DEFINITIONS['projects.hide_from_outsiders'].default is False and DEFINITIONS['users.directory'].default == 'everyone'
+  assert setup(client, defaults='open').status_code == 201
+  settings.invalidate_cache()
+  make_user('carol')
+  make_user('dave')
+  dave = login(make_client(), 'dave')
+  refused = dave.get('/api/v1/project?project=carol/secret')
+  assert refused.status_code == 403 and refused.get_json()["may_not_exist"] is True and refused.get_json()["owners"] == []
+  # carol shares nothing with dave: found by her exact user name only
+  assert dave.get('/api/v1/directory?q=car').get_json()["users"] == []
+  assert [u["user_name"] for u in dave.get('/api/v1/directory?q=carol').get_json()["users"]] == ["carol"]
+
+
+@pytest.mark.parametrize('defaults', ['recommended', 'open'])
+def test_setup_for_several_organizations(setup_on, client, defaults):
+  """Who uses the server: several organizations share nothing unless someone grants it"""
+  from backend import settings
+  from backend.first_admin import RECOMMENDED_SETTINGS, NEW_SERVER_SETTINGS
+  status = client.get('/api/v1/setup').get_json()
+  assert status["profile"] == 'one-organization' and set(status["profiles"]) == {'one-organization', 'several-organizations'}
+  response = setup(client, defaults=defaults, profile='several-organizations')
+  assert response.status_code == 201, response.get_json()
+  settings.invalidate_cache()
+  assert settings.setting('storage.shared_folders') is False
+  assert settings.setting('inputs.shared_by') == 'namespace'
+  # it wins over the recommended defaults' "internal"
+  assert settings.setting('projects.default_visibility') == 'private'
+  assert {key: settings.setting(key) for key in NEW_SERVER_SETTINGS} == NEW_SERVER_SETTINGS
+  # each saved once, audited with the answer
+  saved = {e.target_id for e in events('setting.update')}
+  assert len(events('setting.update')) == len(saved)
+  assert saved == {*NEW_SERVER_SETTINGS, *(RECOMMENDED_SETTINGS if defaults == 'recommended' else {}),
+                   'storage.shared_folders', 'inputs.shared_by', 'projects.default_visibility'}
+  assert all(e.meta == {"from": "setup", "profile": "several-organizations"} for e in events('setting.update'))
+  [event] = events('setup.first_admin')
+  assert event.meta["profile"] == 'several-organizations'
+
+
+def test_setup_profile_from_the_environment(setup_on, monkeypatch, client):
+  """QABOARD_SETUP_PROFILE is the answer chosen by default"""
+  from backend import settings
+  monkeypatch.setenv('QABOARD_SETUP_PROFILE', 'several-organizations')
+  assert client.get('/api/v1/setup').get_json()["profile"] == 'several-organizations'
+  assert setup(client).status_code == 201
+  settings.invalidate_cache()
+  assert settings.setting('inputs.shared_by') == 'namespace'
+
+
+def test_setup_refuses_unknown_profiles(setup_on, client):
+  response = setup(client, profile='everyone')
+  assert response.status_code == 400 and response.get_json()["field"] == 'profile'
+  assert client.get('/api/v1/setup').get_json()["open"] is True
 
 
 def test_setup_needs_the_token(setup_on, client):
@@ -115,10 +177,10 @@ def test_setup_validates(setup_on, client, body, field):
 
 def test_signup_waits_for_the_setup(setup_on, make_client):
   """Else whoever reaches a new server first would get its first account"""
-  response = make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw"})
+  response = make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw-secret"})
   assert response.status_code == 403 and response.get_json()["reason"] == "setup_required"
   setup(make_client())
-  assert make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw"}).status_code == 200
+  assert make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw-secret"}).status_code == 200
 
 
 def test_setup_works_when_sign_in_is_required(setup_on, monkeypatch, client):
@@ -180,6 +242,48 @@ def test_env_admin_is_created_once(monkeypatch, make_client):
   login(make_client(), 'admin', PASSWORD)
   [event] = events('user.create')
   assert event.actor_kind == 'system' and event.actor_label == 'QABOARD_ADMIN_PASSWORD'
+  # a new server: it gets the new servers' settings
+  from backend import settings
+  from backend.first_admin import NEW_SERVER_SETTINGS
+  settings.invalidate_cache()
+  assert {key: settings.setting(key) for key in NEW_SERVER_SETTINGS} == NEW_SERVER_SETTINGS
+  assert all(e.actor_label == 'QABOARD_ADMIN_PASSWORD' for e in events('setting.update'))
+
+
+def test_env_admin_with_a_setup_profile(monkeypatch):
+  monkeypatch.setenv('QABOARD_ADMIN_PASSWORD', PASSWORD)
+  monkeypatch.setenv('QABOARD_SETUP_PROFILE', 'several-organizations')
+  from backend.first_admin import create_env_admin
+  assert "Created the admin admin" in create_env_admin()
+  from backend import settings
+  settings.invalidate_cache()
+  assert settings.setting('storage.shared_folders') is False and settings.setting('inputs.shared_by') == 'namespace'
+  assert settings.setting('projects.default_visibility') == 'private'
+
+
+def test_env_admin_refuses_an_unknown_setup_profile(monkeypatch):
+  """A typo must not set up a server for one organization when it was meant for several"""
+  monkeypatch.setenv('QABOARD_ADMIN_PASSWORD', PASSWORD)
+  monkeypatch.setenv('QABOARD_SETUP_PROFILE', 'several-organisations')
+  from backend.first_admin import create_env_admin
+  message = create_env_admin()
+  assert "ignored" in message and "several-organizations" in message
+  from backend.models import User
+  assert User.query.count() == 0 and not events('setting.update')
+
+
+def test_env_admin_of_an_existing_server_changes_no_setting(monkeypatch, make_user):
+  """A server with users but no admin yet (e.g. LDAP accounts) isn't new: its behaviour doesn't change"""
+  make_user('alice')
+  monkeypatch.setenv('QABOARD_ADMIN_PASSWORD', PASSWORD)
+  monkeypatch.setenv('QABOARD_SETUP_PROFILE', 'several-organizations')
+  from backend.first_admin import create_env_admin, NEW_SERVER_SETTINGS
+  assert "Created the admin admin" in create_env_admin()
+  from backend import settings
+  settings.invalidate_cache()
+  assert {settings.source(key) for key in NEW_SERVER_SETTINGS} == {'default'}
+  assert settings.source('inputs.shared_by') == 'default'
+  assert not events('setting.update')
 
 
 def test_env_admin_user_name_and_file(monkeypatch, tmp_path, make_client):

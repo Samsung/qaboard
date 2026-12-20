@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } fr
 import { ANALYSES, STATS, alongImage, formatStat, formatStatDelta, profilesOf, statsOf, statsTsv } from './analysis';
 import { pixelDensityRatio } from './comparison';
 import { CHANNELS } from './histogram';
-import { highlightMask } from './imageAnalysis';
+import { highlightFromApp, highlightMask } from './imageAnalysis';
 import { CHANNEL_COLORS, CHANNEL_TITLES, ChannelButtons, Histogram, LineLegend, readHistograms } from './panels';
 import { ProfilePlot } from './profilePlot';
 import { GroupingPicker, ImageChannelButtons, ImageValuesView, SensorCard, useImageAnalysis } from './sensorPanel';
@@ -38,27 +38,56 @@ const useAfterDraws = (controller, read, key) => {
 
 const CORS_ERROR = "The image server doesn't allow reading the pixels (CORS)";
 
+// The pixels in a range of the image values: from what was read (highlightMask), or from the app when it computed the
+// analysis (highlightFromApp: asked again at most every 150ms while users drag). { a, b } or null.
+const useHighlightMasks = ({ results, images, active, range, hidden, comparing, getImageHighlight, controller }) => {
+  const shown = useMemo(() => channel => !hidden.has(channel.cell ?? channel.key), [hidden]);
+  const local = useMemo(() => {
+    if (!active || !range || !results?.a?.chunks) return null;
+    return { a: highlightMask(results.a, range, shown), b: comparing && results.b?.chunks ? highlightMask(results.b, range, shown) : null };
+  }, [active, range, results, shown, comparing]);
+  const [remote, setRemote] = useState(null);
+  const from_app = active && !!range && !!results?.a && !results.a.chunks && !!getImageHighlight;
+  const key = from_app ? JSON.stringify([range, [...hidden].sort()]) : '';
+  const ask = useEffectEvent(signal => {
+    // about as many cells as the pane's pixels
+    const canvas = controller.canvas('a');
+    const maxPixels = Math.max(1 << 18, Math.min(1 << 23, (canvas?.width ?? 1024) * (canvas?.height ?? 1024)));
+    const names = comparing && results.b ? ['a', 'b'] : ['a'];
+    Promise.all(names.map(name => highlightFromApp(getImageHighlight, images[name], results[name], range, shown, { signal, maxPixels }))).then(masks => {
+      if (!signal.aborted) setRemote({ results, masks: { a: masks[0], b: masks[1] ?? null } });
+    }, () => {});
+  });
+  useEffect(() => {
+    if (!from_app) return;
+    const abort = new AbortController();
+    const timer = setTimeout(() => ask(abort.signal), 150);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [from_app, key, results]);
+  if (local) return local;
+  // the mask of other results (another view) isn't shown
+  return from_app && remote?.results === results ? remote.masks : null;
+};
+
 // What the analysis measures: the displayed values (8-bit, what users see), or the image's own (getPixels)
 const VALUES = [
   { value: 'display', label: 'Displayed', title: 'The displayed values: 8-bit sRGB, at the screen\'s resolution' },
   { value: 'image', label: 'Image values', title: "The image's own values (raw, 10-bit, 16-bit…), at full resolution, per channel of the sensor: R, Gr, Gb, B" },
 ];
 
-export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange, channels, onChannelsChange, range, onRangeChange, imageRange = null, onImageRangeChange, onImageHighlightChange, onGuideChange, values, onValuesChange, images, sizes, getPixels, imageValuesUnavailable, sensor, onSensorChange, sensorRemembered }) => {
+export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange, channels, onChannelsChange, range, onRangeChange, imageRange = null, onImageRangeChange, onImageHighlightChange, onGuideChange, values, onValuesChange, images, sizes, getPixels, getImageAnalysis = null, getImageHighlight = null, imageValuesUnavailable, sensor, onSensorChange, sensorRemembered }) => {
   const image_values = values === 'image' && !!getPixels;
-  const state = useImageAnalysis({ controller, images, comparing, sizes, getPixels, setting: sensor, active: image_values });
+  const state = useImageAnalysis({ controller, images, comparing, sizes, getPixels, getImageAnalysis, setting: sensor, active: image_values });
   const [hidden, setHidden] = useState(() => new Set());
   const pointer = useSyncExternalStore(controller.subscribePointer, controller.getPointer);
   const pixel = image_values && pointer ? controller.imagePixel('a', pointer.point) : null;
   const marker = pixel ? { x: pixel.x + 0.5, y: pixel.y + 0.5 } : null;
   const analysis = state.results?.a ?? null;
   // The pixels in the range picked on the histogram of the image values, for the viewers to highlight
-  const results = state.results;
-  const masks = useMemo(() => {
-    if (!image_values || view !== 'histogram' || !imageRange || !results?.a) return null;
-    const shown = channel => !hidden.has(channel.cell ?? channel.key);
-    return { a: highlightMask(results.a, imageRange, shown), b: comparing && results.b ? highlightMask(results.b, imageRange, shown) : null };
-  }, [image_values, view, imageRange, results, hidden, comparing]);
+  const masks = useHighlightMasks({ results: state.results, images, active: image_values && view === 'histogram', range: imageRange, hidden, comparing, getImageHighlight, controller });
   useEffect(() => {
     onImageHighlightChange?.(masks);
   }, [masks, onImageHighlightChange]);

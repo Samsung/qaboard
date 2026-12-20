@@ -8,14 +8,14 @@ Before you run a commit on more tests, check which tests a batch runs, or write 
 
 A **batch** of tests is a named list of inputs, each with its configurations: `quant-search` is the detector's outdoor
 and small-objects slices, with the int8 model at 320 px. Batches are defined in YAML files: the commit's own, from its
-repository, and two files you edit in the web app. The **Available Tests** view, in the sidebar of the commit page
-under **Tuning**, shows which tests each batch runs, and lets you write your own.
+repository, and two files you edit in the web app. The **Test lists** view, in the sidebar of the commit page
+under **Run**, shows which tests each batch runs, and lets you write your own.
 
 ## Check which tests a batch runs {/* #which-tests-run */}
-1. Open **Available Tests**. The **Batches** panel, on the right, lists the batches of the file you're looking at.
+1. Open **Test lists**. The **Batches** panel, on the right, lists the batches of the file you're looking at.
 2. Hover a batch and click its eye icon (**List its tests**). For another batch, like the commit's `ci`, or a pattern like `nightly-*`, click **Check any batch or pattern…** and type its name.
 3. **Which tests run?** opens: the tests the batch resolves to on this commit, with all the batch files, and the file that defines it.
-4. Click **Run…** to open **Run Tests / Tuning** with this batch filled in: see
+4. Click **Run…** to open **Run tests / tuning** with this batch filled in: see
    [Run tests or a tuning experiment](/docs/user-guide/running-from-the-webapp#running-tests-and-tuning).
 
 <Shot

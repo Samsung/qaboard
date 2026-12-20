@@ -511,20 +511,31 @@ describe('milestone links', () => {
     renderPage('2-best-denoiser', '9-old-release');
     await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${SHA}`));
     expect(window.location.search).not.toContain('reference');
-    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/The milestone “old release” \(#9\) doesn't exist anymore: the results are compared with the default reference/) }));
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/Could not find the milestone “old release” \(#9\): the results are compared with the default reference/) }));
     toast.mockRestore();
   });
 
   test('a deleted milestone says what it was, and offers the other one', async () => {
     stubApi({ 'GET /api/v1/milestones/9': () => [404, { error: 'deleted' }], 'GET /api/v1/milestones/4': milestones[3] });
     renderPage('9-old-release', '4-bob');
-    expect(await screen.findByText(/The milestone “old release” \(#9\) doesn't exist anymore/)).toBeInTheDocument();
+    expect(await screen.findByText('Could not find the milestone “old release” (#9)')).toBeInTheDocument();
     expect(await screen.findByText(/Open the other milestone/)).toBeInTheDocument();
+    // where to find the others: the project's milestones, in their dialog
+    expect(screen.getByRole('button', { name: 'All milestones' })).toBeInTheDocument();
+  });
+
+  test("a milestone users can't see says who to ask", async () => {
+    stubApi({ 'GET /api/v1/milestones/9': () => [403, {}] });
+    renderPage('9-old-release');
+    expect(await screen.findByText('You don\'t have access to the milestone “old release” (#9)')).toBeInTheDocument();
+    expect(screen.getByText("Ask the project's owners for access.")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 
   test('not a milestone link', () => {
     renderPage('best');
-    expect(screen.getByText("This link doesn't point to a milestone")).toBeInTheDocument();
+    expect(screen.getByText('Could not find the milestone “best”')).toBeInTheDocument();
+    expect(screen.getByText(/Milestone links look like/)).toBeInTheDocument();
   });
 });
 

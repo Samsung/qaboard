@@ -17,6 +17,15 @@ When something goes wrong, the message says what to do: a wrong password, a disa
 admins), or a sign-in to start again. Single sign-on errors come with a **reference**: give it to your admins, it
 tells them what happened.
 
+**Creating a QA-Board account** (**Create one**, when your server allows it): your user name also names your
+projects, like `your-name/my-project`, so it has no spaces. You may be asked to answer a captcha
+and to confirm your email: open the link we email you, in the same browser or on your phone. The page where you
+signed up then goes on by itself, signed in, to the page you wanted, e.g. the one `qa auth login` opened. If you
+lost the email, signing in tells you where it went and sends it again. When your server offers GitHub or Google,
+their buttons create your account too, without a password or an email to confirm: the first time, you choose your
+user name (never your email: others see it in your projects' names). If your email is already a confirmed one of
+your account, they sign in to it, and you get an email saying so.
+
 **If your account waits for an admin**, you see a page saying so after you sign in. Say why you need QA-Board (your
 team, your projects): the admins are told, and you get an email when they decide.
 
@@ -28,9 +37,10 @@ Open **Settings** from your account menu, at the bottom of the sidebar (or the t
 **Runs activity** and **Storage usage**:
 - **Profile**: your name, email and user name, as your server knows them. Your picture and job title come from your
   company's sign-in (single sign-on, LDAP or SAML), updated each time you sign in. Add **Your other git emails**, so
-  that the commits you made with them count as yours.
+  that the commits you made with them count as yours. **Groups** lists the groups that give you access to projects,
+  and when they were read from your company's directory or sign-in ([just added to a group?](#just-added-to-a-group)).
 - **Preferences**: the theme (**Same as your system**, **Light** or **Dark**), **Compact** or **Comfortable** commit
-  lists and run cards, whether runs' names start with their batch and database, the values written on the pixels,
+  lists, whether runs' names start with their batch and database, the values written on the pixels,
   the runs' settings... When you're signed in, your preferences and pinned
   projects follow you to other browsers and computers.
 - **Access tokens**: tokens for scripts and CI (below).
@@ -41,7 +51,9 @@ Open **Settings** from your account menu, at the bottom of the sidebar (or the t
   remove no longer signs you in, e.g. a password you no longer trust, and its other browsers are signed out. Link
   single sign-on again from there; for the others, ask your admins. With a
   QA-Board account (a local account, e.g. one an admin created for you), **Change your password** there: your other
-  browsers are signed out. If you forgot it, ask your admins: they give you a new one.
+  browsers are signed out. If you forgot it, click **Forgot your password?** on the sign-in page: we email your
+  account a link to choose a new one, that works once, for an hour, and signs you out of every browser. Without it
+  (the server doesn't send emails, or your account has no email), ask your admins: they give you a new one.
 - **CLI sign-ins**: the computers where you ran `qa auth login`. Revoke the ones you don't use anymore.
 - **Connected apps**: the apps you allowed to read QA-Board as you, e.g. an AI assistant (below). Revoke the ones you
   don't use anymore.
@@ -50,6 +62,13 @@ Open **Settings** from your account menu, at the bottom of the sidebar (or the t
   and the CLI logins you approved. If you see something you didn't do, revoke your tokens and tell your admins.
 
 <Shot id="account/preferences" />
+
+### Just added to a group?
+You don't need to sign out and in again. When QA-Board refuses you a project, it first reads your groups again from
+your company's directory (LDAP) or single sign-on, and lets you in if one of them now gives you access. It does that
+at most every 5 minutes: the refusal says which groups you're in and when they were read. To ask again sooner, use
+**Read my groups again** on the refusal or in **Settings → Profile**. Directory changes can take a few minutes to
+reach QA-Board's directory server. Still refused? The project's owners decide who can see it: request access.
 
 ## Access tokens
 Scripts and CI jobs use tokens to act as you. Create one in **Settings → Access tokens**:
@@ -62,14 +81,17 @@ Scripts and CI jobs use tokens to act as you. Create one in **Settings → Acces
 <Shot id="account/create-token" />
 
 The token is shown **once**: copy it then, and store it like a password, e.g. in your CI's secrets as `QABOARD_TOKEN`.
+The dialog gives the commands that use it, with your server's address: `qa` also needs `QABOARD_URL` in CI.
 The list shows when and from where each token was last used. Revoke a token as soon as you don't need it, or if it
 may have leaked: it stops working at once.
 
 See [CI integration](/docs/ci-integration#tokens) and the [HTTP API](/docs/http-api#authentication) for how to use tokens.
 
 ## Signing in from the qa CLI
-Run `qa auth login`, open the link it prints in any browser (it also works when `qa` runs on a server you reach over
-SSH), check that the code is the one in your terminal, and approve. See [Signing in](/docs/installation#signing-in).
+Run `qa auth login` with your server's address (**Settings → CLI sign-ins** gives the command), open the link it prints in any browser (it also works when `qa` runs on a server you reach over
+SSH), check that the code is the one in your terminal, and approve. No account yet? Create one from the sign-in page
+it shows: you come back to approve. Codes work for 15 minutes: when one expires, `qa` prints a new one to type in the
+page. See [Signing in](/docs/installation#signing-in).
 
 <Shot id="account/cli-sign-in" />
 
@@ -77,14 +99,15 @@ SSH), check that the code is the one in your terminal, and approve. See [Signing
 Apps your admins registered, like an AI assistant connected to [QA-Board's MCP server](/docs/mcp), can ask to read
 QA-Board as you. The first time, they send you to a QA-Board page that says which app asks, what it can do (**Read
 your projects and results**: never change anything), where it sends you back, and as whom. **Allow** sends you back
-to the app, signed in; **Deny** sends you back without access.
+to the app, signed in; **Deny** sends you back without access. An app connected to the MCP server only reads what
+the MCP server's tools read: not your settings or tokens.
 
 Only allow an app you just started connecting yourself, and check where it sends you back. Revoke it anytime in
 **Settings → Connected apps**: its tokens stop working at once. Apps you don't use for months must ask you again.
 Allowing an app again replaces what you allowed it before: it is listed once.
 
 ## Verified runs
-Runs sent with a token show who really sent them: hover a run's name on its card, and its **Run Info** reads "Sent by
+Runs sent with a token show who really sent them: hover a run's name on its card, and its **Run info** reads "Sent by
 ines with token nightly CI". The batch logs show a check mark next to the user of each `qa batch`. Runs sent without
 a token only carry the user name `qa` found on the computer that ran them: your server can mark them as unverified,
 or require tokens to send results.

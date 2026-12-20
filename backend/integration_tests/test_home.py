@@ -118,3 +118,51 @@ def test_my_projects(logged_in, client):
   assert projects['third/repo']['my_latest_activity'] is None
   # only for signed-in users
   assert 'my_latest_activity' not in client.get('/api/v1/projects?summary=true').get_json()[PROJECT]
+
+
+def test_aggregated_metrics_are_numbers_that_fit_in_floats(logged_in, client):
+  """Batches' metrics aggregate the numbers of the valid runs: not strings, booleans, objects, nor numbers too big for floats"""
+  from sqlalchemy import text
+  from backend.database import db_session
+  alice = logged_in('alice')
+  values = [1, 2.5, -4, 1e100, "3", True, None, {"a": 1}, [1]]
+  for index, value in enumerate(values):
+    run(client, batch_label='mixed', user='alice', rel_input_path=f'inputs/{index}.txt', metrics={"m": value})
+  run(client, batch_label='mixed', user='alice', rel_input_path='inputs/failed.txt', metrics={"m": 1000}, is_failed=True)
+  # JSON can't say it, numeric can: e.g. from another client
+  run(client, batch_label='mixed', user='alice', rel_input_path='inputs/huge.txt', metrics={"m": 0})
+  db_session.execute(text("""UPDATE outputs SET metrics = '{"m": 1e400}' WHERE metrics->'m' = '0'"""))
+  db_session.commit()
+  batches = alice.get('/api/v1/batches', query_string={"project": PROJECT, "metrics": '{"m": 0}'}).get_json()
+  assert [b['label'] for b in batches] == ['mixed']
+  aggregated = batches[0]['aggregated_metrics']
+  numbers = [1, 2.5, -4, 1e100]
+  assert aggregated == {'m_median': (1 + 2.5) / 2, 'm_average': sum(numbers) / 4, 'm_sum': sum(numbers)}
+
+
+def test_batches_across_projects_load_their_projects_together(logged_in, client):
+  """Each batch's folder needs its commit's project: they're loaded in one query, not one per project"""
+  from sqlalchemy import event
+  from backend.database import engine, db_session
+  alice = logged_in('alice')
+  def project_queries():
+    statements = []
+    listen = lambda conn, cursor, statement, *args: statements.append(statement)
+    db_session.remove()
+    event.listen(engine, 'before_cursor_execute', listen)
+    try:
+      response = alice.get('/api/v1/batches', query_string={"scope": "mine"})
+    finally:
+      event.remove(engine, 'before_cursor_execute', listen)
+    assert response.status_code == 200, response.get_data(as_text=True)
+    return len([s for s in statements if 'FROM projects' in s])
+  def run_in(project):
+    label = f'@alice| {project}'
+    run(client, project=project, batch_label=label, user='alice')
+    # batches without a folder of their own: under their commit's, which depends on the project
+    set_batch(label, batch_dir_override=None)
+  run_in(PROJECT)
+  few = project_queries()
+  for project in ('a/one', 'b/two', 'c/three', 'd/four'):
+    run_in(project)
+  assert project_queries() == few

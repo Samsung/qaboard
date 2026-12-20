@@ -81,7 +81,7 @@ export const topics = {
     </>,
     links: [
       ['Parallel coordinates, Wikipedia', 'https://en.wikipedia.org/wiki/Parallel_coordinates'],
-      ['Tuning Analysis', 'docs:user-guide/running-from-the-webapp#tuning-analysis'],
+      ['Tuning analysis', 'docs:user-guide/running-from-the-webapp#tuning-analysis'],
     ],
   },
   pareto: {

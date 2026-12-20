@@ -1,6 +1,12 @@
 import os
 from pathlib import Path
 
+import qaboard.conventions
+
+# qaboard.yaml's paths ($VARIABLES) only read the variables of the server's environment that admins list: projects'
+# senders write them, and the server reads its secrets from there (qaboard/conventions.py location_from_spec)
+qaboard.conventions.EXPAND_ENVIRONMENT_VARIABLES = frozenset(v.strip() for v in os.environ.get('QABOARD_YAML_VARIABLES', '').split(',') if v.strip())
+
 qaboard_url = os.getenv('QABOARD_URL', 'http://qaboard')
 
 # Deprecated: git hosts are configured in git_hosts/__init__.py, use `git_hosts.default.url`
@@ -22,6 +28,10 @@ default_artifacts_root = default_storage_root
 # Clients tell us where they saved their results, but the server only writes, deletes or runs code inside these
 # folders (see backend/storage.py). Separated by ":" like $PATH.
 storage_roots = [Path(p) for p in os.environ.get('QABOARD_STORAGE_ROOTS', str(default_storage_root)).split(':') if p]
+
+# Data folders (backend/data_folders.py), the folders admins add for QA-Board to read, must be inside these folders.
+# Separated by ":" like $PATH. Not set: anywhere but the system's and the server's own folders.
+data_roots = [Path(p) for p in os.environ.get('QABOARD_DATA_ROOTS', '').split(':') if p]
 
 # Runs without a storage shared with the server send it their files over HTTP (`storage: upload` in qaboard.yaml):
 # it saves them in this folder, see backend/uploads.py. "off": the server doesn't accept files.

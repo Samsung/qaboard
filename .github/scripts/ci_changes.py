@@ -45,7 +45,8 @@ DEMO_DATA = [
 
 JOBS: Dict[str, List[str]] = {
   # The tests read the whole repository (the docs pages qa links to, the nginx config, the chart's values, the
-  # examples' qaboard.yaml...): anything but what other jobs or workflows own
+  # examples' qaboard.yaml...): anything but what other jobs or workflows own. (The sites' packages and their
+  # tests live in the site repositories, qaboard-site-sirc and qaboard-site-dsk, and run in their CI.)
   "python": [
     "**",
     "!webapp/**",
@@ -53,8 +54,12 @@ JOBS: Dict[str, List[str]] = {
     "!website/**", "website/docs/**", "website/release-notes/**", "website/media.json",
     "!.github/**", ".github/scripts/check_migrations.py", ".github/scripts/shuffled_tests.py",
   ],
-  # vite bundles the release notes and the schemas, the viewers' tests read the shared fixtures
-  "webapp": ["webapp/**", "website/release-notes/**", "qaboard/schemas/**", "tests/fixtures/**"],
+  # vite bundles the release notes and the schemas, the viewers' tests read the shared fixtures; the job also runs the
+  # app of `qa mcp` in an MCP Apps host, with the tools of `qa mcp` on the tests' fake QA-Board (tests/mcp_app/)
+  "webapp": [
+    "webapp/**", "website/release-notes/**", "qaboard/schemas/**", "tests/fixtures/**",
+    "tests/mcp_app/**", "tests/fake_qaboard.py", "qaboard/mcp_*.py", "qaboard/evidence*.py",
+  ],
   # Builds every image (the backend's has qaboard/ and tests/, the frontend's the release notes), deploys them, tests
   # the backend, uploads end to end, a rolling deploy. The website's pages are built by website.yml.
   "docker": [
@@ -63,33 +68,43 @@ JOBS: Dict[str, List[str]] = {
     "services/**", "deployments/*", "deployments/example/**", *DOCKERFILES,
     ".github/scripts/uploads_e2e.py", ".github/scripts/load.py",
   ],
+  # The backend's and the website's images built with a site directory outside the repository (deployments/example/,
+  # .github/site-directory.docker-bake.hcl): what those two images are built from
+  "site-directory": [
+    "backend/**", "qaboard/**", "pyproject.toml", "uv.lock",
+    "website/package.json", "website/yarn.lock", "website/release-notes/**",
+    "deployments/*", "deployments/example/**", *DOCKERFILES, ".github/site-directory.docker-bake.hcl",
+  ],
   "helm": ["charts/**", "deployments/example/values.yaml"],
   # E2E: the Docker Compose quickstart, with its demo data
   "quickstart": ["deployments/quickstart/**", *DEMO_DATA, *DOCKERFILES],
-  # E2E: the chart on kind, demo data, `qa batch` in the cluster, batches the server starts on Kubernetes
+  # E2E: the chart on kind, demo data, `qa batch` in the cluster, batches the server starts on Kubernetes, smart search
   "helm-e2e": [
     "charts/**", ".github/scripts/helm_e2e.py", *DEMO_DATA, *DOCKERFILES,
+    "services/embeddings/**", "backend/backend/embeddings.py", "backend/backend/jobs/index_inputs.py",
     "qaboard/runners/kubernetes.py", "qaboard/runners/registry.py", "qaboard/on_server.py", "qaboard/commit_artifacts.py",
     "backend/backend/server_runner.py", "backend/backend/runner_jobs.py", "backend/backend/local_jobs.py",
     "backend/backend/tokens.py", "backend/backend/api/tuning.py", "backend/backend/api/commit_artifacts.py",
   ],
-  # E2E: `qa batch --runner kubernetes` on kind. Not the other runners: the kubernetes runner doesn't import them
+  # E2E: `qa batch --runner kubernetes` on kind. Not the other runners: the kubernetes runner doesn't import them.
+  # Also what the pods' `qa run` sends results and artifacts with
   "kubernetes-runner-e2e": [
     "qaboard/runners/**", ".github/scripts/kubernetes_runner_e2e.py",
+    "qaboard/upload.py", "qaboard/http_client.py", "qaboard/commit_artifacts.py", "qaboard/reporting.py",
     "!qaboard/runners/lsf.py", "!qaboard/runners/celery*.py", "!qaboard/runners/dask_runner.py",
     "!qaboard/runners/jenkins_windows.py", "!qaboard/runners/local.py",
   ],
 }
 E2E = {"quickstart", "helm-e2e", "kubernetes-runner-e2e"}
 
-# Not jobs of ci.yaml: what .gitlab-ci.yml (SIRC) asks with --check. Its default branch runs them all.
+# Not jobs of ci.yaml: what the sites' pipelines (qaboard-site-sirc, qaboard-site-dsk) ask with --check. Their
+# default branches run them all.
 SITE_CHECKS: Dict[str, List[str]] = {
   # The tests that send real jobs to LSF (QA_TESTS_LSF=1, see tests/sample_project.py); tests/test_runners.py checks
   # the bsub commands without LSF, everywhere
   "lsf": [
     "qaboard/runners/lsf.py", "qaboard/runners/env.py", "qaboard/runners/base.py", "qaboard/runners/job.py",
     "qaboard/sample_project/**", "tests/sample_project.py", "tests/test_cli.py", "tests/test_cli_subproject.py",
-    "deployments/sirc/.envrc", ".gitlab-ci.yml",
   ],
 }
 
@@ -253,3 +268,4 @@ def main() -> int:
 
 if __name__ == "__main__":
   sys.exit(main())
+

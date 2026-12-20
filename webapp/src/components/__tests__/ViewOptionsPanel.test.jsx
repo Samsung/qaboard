@@ -1,9 +1,11 @@
 // The view options of the commit page: the dynamic options shared by the output cards, and the panel docked on the right
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
+import { renderWithProviders as render } from '../../test-utils';
 
 import ViewOptionsPanel from '../ViewOptionsPanel';
 import { rail_width, useSidePanelExpanded } from '../SidePanel';
 import { configureOption } from '../../utils/dynamicOptions';
+import { narrow_window_query, phone_window_query } from '../../narrowWindow';
 
 // The panel starts collapsed on narrow screens like jsdom's: most tests look at its content
 const window_width = window.innerWidth;
@@ -36,7 +38,7 @@ const panel_props = (controls, props = {}) => ({
   controls: { show: {}, dynamic_options: {}, dynamic_options_sync: {}, ...controls },
   visualizations: [{ name: 'Out', path: ':frame/out.png' }],
   controls_extra: [],
-  selected_views: ['output-list'],
+  selected_views: ['visualizations'],
   new_batch: { used_metrics: [] },
   available_metrics: {},
   sort_by: "id",
@@ -105,6 +107,13 @@ test('sections tell whether they are expanded', () => {
   expect(sorting).toHaveAttribute('aria-expanded', 'true');
   fireEvent.click(sorting);
   expect(sorting).toHaveAttribute('aria-expanded', 'false');
+});
+
+test("images are compared from above them, not from the panel: it has their contact sheet, and no cards' density", () => {
+  panel({ image_mode: 'wipe' });
+  expect(screen.getByRole('checkbox', { name: /Images as a contact sheet/ })).toBeInTheDocument();
+  expect(screen.queryByRole('combobox', { name: 'Compare images' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('radiogroup', { name: 'Run cards density' })).not.toBeInTheDocument();
 });
 
 test('options chosen per run are set in each run card', () => {
@@ -207,7 +216,7 @@ describe('the docked panel', () => {
     // a dot on the sections that differ from the defaults
     expect(screen.getByTestId('changed-dynamic_options')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sort runs: Run id, newest first (changed)' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Visualizations: 1 of 1 shown' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Visuals (Visualizations): 1 of 1 shown' })).toBeInTheDocument();
     expect(screen.queryByTestId('changed-visualizations')).not.toBeInTheDocument();
     fireEvent.click(files);
     const section = screen.getByRole('button', { name: 'Files to show' });
@@ -287,7 +296,7 @@ describe('the docked panel', () => {
 
 test("the output files' options are in the panel, and open there from the output files view", () => {
   const onToggleFileOption = vi.fn(() => () => {});
-  const props = panel_props({}, { selected_views: ['bit-accuracy'], new_batch: { used_metrics: [], outputs: { 1: {} } }, onToggleFileOption });
+  const props = panel_props({}, { selected_views: ['output-files'], new_batch: { used_metrics: [], outputs: { 1: {} } }, onToggleFileOption });
   const { rerender } = render(<Panel {...props} file_options={{ show_all_files: false, expand_all: true }} />);
   expect(screen.getByText('Output files')).toBeInTheDocument();
   expect(screen.getByRole('checkbox', { name: /Expand all folders/ })).toBeChecked();
@@ -324,7 +333,108 @@ test("when runs ask for their own view, a switch turns it off, and visualization
   expect(screen.queryByText('1 run')).not.toBeInTheDocument();
 });
 
+test("what the app shows by itself for runs started from code is listed first, so that people can hide it", () => {
+  const onToggleShow = vi.fn(() => () => {});
+  const outputs = { 1: { id: 1, data: { sdk: {} } } };
+  const props = { new_batch: { used_metrics: [], outputs }, dynamic_options: {}, onToggleShow, automatic_views: ['Logged series', 'Logged media'] };
+  const { unmount } = panel({}, props);
+  const switches = screen.getAllByRole('checkbox').map(element => element.closest('label').textContent);
+  expect(switches.slice(0, 3)).toEqual(['Logged serieslogged', 'Logged medialogged', 'Out']);
+  expect(screen.getByRole('checkbox', { name: /Logged series/ })).toBeChecked();
+  expect(screen.getByText('3 of 3 shown')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Logged series/ }));
+  expect(onToggleShow).toHaveBeenCalledWith('Logged series');
+  unmount();
+
+  panel({ show: { 'Logged series': false } }, props);
+  expect(screen.getByRole('checkbox', { name: /Logged series/ })).not.toBeChecked();
+  expect(screen.getByText('2 of 3 shown')).toBeInTheDocument();
+});
+
 test("without runs that ask for their own view, there is no switch for it", () => {
   panel({}, { new_batch: { used_metrics: [], outputs: { 1: { id: 1, configurations: ['base', { roi: [{ x: 0, y: 0, w: 1, h: 1 }] }] } } } });
   expect(screen.queryByText(/Each test's own view/)).not.toBeInTheDocument();
+});
+
+describe('adding a visualization', () => {
+  const runs = { 1: { id: 1, output_dir_url: '/s/out/1' }, 2: { id: 2, output_dir_url: '/s/out/2' } };
+  const new_batch = { used_metrics: [], outputs: runs, filtered: { outputs: ['1', '2'] } };
+  const with_files = (props = {}) => {
+    const onUpdateControls = vi.fn();
+    const result = panel({}, { new_batch, onUpdateControls, ...props });
+    act(() => {
+      result.queryClient.setQueryData(['manifest', '/s/out/1/manifest.outputs.json'], { '000/depth.png': {}, '001/depth.png': {}, 'log.txt': {} });
+      result.queryClient.setQueryData(['manifest', '/s/out/2/manifest.outputs.json'], { '000/depth.png': {} });
+    });
+    return onUpdateControls;
+  };
+
+  test('typed: previews what the path shows in the runs, then adds it', async () => {
+    const onUpdateControls = with_files();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Path of the files to show' }), { target: { value: ':frame/depth.png' } });
+    expect(await screen.findByText(/Shows 2 files in 2 of the 2 runs checked/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(onUpdateControls).toHaveBeenCalledWith({ added: [{ name: 'Depth', path: ':frame/depth.png', added: true }] });
+  });
+
+  test('suggested from the runs files', async () => {
+    const onUpdateControls = with_files();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add :frame/depth.png' }));
+    expect(onUpdateControls).toHaveBeenCalledWith({ added: [{ name: 'Depth', path: ':frame/depth.png', added: true }] });
+  });
+
+  test('added ones can be removed, and copied for qaboard.yaml', () => {
+    const added = [{ name: 'Depth', path: ':frame/depth.png', added: true }];
+    const onUpdateControls = with_files({
+      controls: { show: {}, dynamic_options: {}, dynamic_options_sync: {}, added },
+      visualizations: [{ name: 'Out', path: ':frame/out.png' }, ...added],
+    });
+    expect(screen.getByRole('button', { name: 'Copy for qaboard.yaml' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Depth' }));
+    expect(onUpdateControls).toHaveBeenCalledWith({ added: undefined });
+  });
+});
+
+test("the options of what the app shows by itself are listed, e.g. the frames of a run's images", () => {
+  const step = configureOption({ name: 'frame', views: ['Frame'], paths: ['results/frame_:frame.png'] }, ['1', '2', '3']);
+  const props = { visualizations: [], dynamic_options: { frame: step }, automatic_views: ['Frame'] };
+  const { unmount } = panel({}, props);
+  expect(screen.getByRole('slider', { name: 'Frame' })).toBeInTheDocument();
+  unmount();
+  // hidden, its options are too
+  panel({ show: { Frame: false } }, props);
+  expect(screen.queryByRole('slider', { name: 'Frame' })).not.toBeInTheDocument();
+});
+
+// Phones: no rail, a floating button opens the panel as a sheet from the bottom, over the page
+describe('on phones', () => {
+  let matchMedia;
+  beforeEach(() => {
+    matchMedia = window.matchMedia;
+    window.matchMedia = query => ({ matches: query === phone_window_query || query === narrow_window_query, media: query, addEventListener: () => {}, removeEventListener: () => {} });
+    resize(390);
+  });
+  afterEach(() => { window.matchMedia = matchMedia; });
+  const style = name => content_area.style.getPropertyValue(name);
+
+  test('a floating button opens the options in a sheet, which a tap outside closes; the results keep the width', () => {
+    // opened on a wider screen, it still starts closed
+    panel({ dynamic_options: { frame: ['2'] } });
+    expect(style('--qa-side-panel-space')).toBe('0px');
+    // room at the bottom for the button
+    expect(style('--qa-side-panel-bottom-space')).toBe('72px');
+    expect(screen.queryByText('Files to show')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Show the view options \(\d+ changed from the defaults\)$/ }));
+    expect(screen.getByText('Files to show')).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'View options' })).toHaveAttribute('data-sheet');
+    expect(screen.queryByRole('separator', { name: 'Resize the view options' })).not.toBeInTheDocument();
+    // not remembered: it covers the page
+    expect(localStorage.getItem('controls-panel-expanded')).toBe('true');
+    fireEvent.click(document.querySelector('[data-sheet]').previousElementSibling);
+    expect(screen.queryByText('Files to show')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Show the view options/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close the view options' }));
+    expect(screen.getByRole('button', { name: /^Show the view options/ })).toBeInTheDocument();
+    expect(localStorage.getItem('controls-panel-expanded')).toBe('true');
+  });
 });

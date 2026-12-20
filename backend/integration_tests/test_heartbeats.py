@@ -40,6 +40,24 @@ def test_runs_report_progress(logged_in):
   assert response.status_code == 200, response.get_json()
 
 
+def test_a_silent_run_that_reports_again_keeps_when_it_started(logged_in):
+  """It wasn't dead: the same attempt goes on (Activity's durations)"""
+  from backend import heartbeats
+  from backend.database import db_session
+  from backend.models import Output
+  alice = logged_in('alice', is_admin=True)
+  token = new_token(alice)["token"]
+  long_ago = clock.utcnow() - datetime.timedelta(hours=1)
+  run = make_run(is_pending=True, is_running=True, queued_at=long_ago, started_at=long_ago, reported_at=long_ago, data={"heartbeat": True})
+  assert heartbeats.fail_silent_runs() == 1
+  response = alice.application.test_client().patch(f'/api/v1/output/{run}/progress', json={"metrics": {"loss": 0.5}}, headers=bearer(token))
+  assert response.status_code == 200, response.get_json()
+  db_session.remove()
+  output = db_session.get(Output, run)
+  assert (output.is_running, output.is_failed) == (True, False)
+  assert (output.queued_at, output.started_at, output.finished_at) == (long_ago, long_ago, None)
+
+
 def test_scripts_add_metrics_to_finished_runs(logged_in):
   alice = logged_in('alice', is_admin=True)
   token = new_token(alice)["token"]

@@ -8,17 +8,46 @@ import { http } from "../api/http";
 
 // What the URL says => the API's parameters. `scope`: me (default), all, or user (with `user`).
 export const whoseParams = ({ scope, user }) => ({ scope: scope || 'me', user: scope === 'user' ? user : undefined });
-export const filterParams = ({ project, folder, branch, older, search }) => ({
-  project: project || undefined,
-  folder: folder || undefined,
-  branch: branch || undefined,
-  older_than_days: older || undefined,
-  search: search || undefined,
-});
+
+// The projects: `project`, one or several ids (comma-separated) people chose, else `projects`, what they typed to find
+// projects: patterns (* is anything, slashes too: "monorepo/*"), or a part of their names, comma-separated
+const splitList = value => (value ?? '').split(',').map(part => part.trim()).filter(Boolean);
+export const projectIds = filters => splitList(filters.project);
+export const projectPatterns = text => splitList(text).map(part => /[*?]/.test(part) ? part : `*${part}*`);
+// The one project the page is about, if any: its rules, its quotas, "only X is shown"
+export const singleProject = filters => {
+  const ids = projectIds(filters);
+  return ids.length === 1 ? ids[0] : '';
+};
+// One project is `project`, which GETs check people can read; several, or patterns, are `projects`, where the server
+// reads only those they may read
+export const projectParams = filters => {
+  const ids = projectIds(filters);
+  if (ids.length === 1) return { project: ids[0] };
+  const projects = ids.length ? ids : projectPatterns(filters.projects);
+  return projects.length ? { projects: projects.join(',') } : {};
+};
+// What the filters say of the projects, in words: "proj/a", "3 projects", "the projects matching mono/*"
+export const projectsLabel = filters => {
+  const ids = projectIds(filters);
+  if (ids.length === 1) return ids[0];
+  if (ids.length > 1) return `${ids.length} projects`;
+  return filters.projects ? `the projects matching ${filters.projects}` : '';
+};
+export const filterParams = filters => {
+  const { folder, branch, older, search } = filters;
+  return {
+    ...projectParams(filters),
+    folder: folder || undefined,
+    branch: branch || undefined,
+    older_than_days: older || undefined,
+    search: search || undefined,
+  };
+};
 
 export const overviewQuery = filters => queryOptions({
-  queryKey: ['storage', 'overview', whoseParams(filters), filters.project ?? ''],
-  queryFn: async ({ signal }) => (await http.get('/api/v1/storage/overview', { params: { ...whoseParams(filters), project: filters.project || undefined }, signal })).data,
+  queryKey: ['storage', 'overview', whoseParams(filters), projectParams(filters)],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/storage/overview', { params: { ...whoseParams(filters), ...projectParams(filters) }, signal })).data,
   placeholderData: keepIfSameWhose(whoseParams(filters)),
   staleTime: 30 * 1000,
   // while the usage is being computed
@@ -98,11 +127,12 @@ export const rulesQuery = project => queryOptions({
   staleTime: 5 * 60 * 1000,
 });
 
-// The exports QA-Board tracks: {exports, totals: {count, bytes, linked_bytes}}
-export const exportsQuery = (filters, sort = 'size') => queryOptions({
-  queryKey: ['storage', 'exports', whoseParams(filters), filters.project ?? '', sort],
+// The exports QA-Board tracks: {exports, totals: {count, bytes, linked_bytes}}, and with `linked` (an export's id, from
+// ?export= in the page's URL), `linked`: that export's record wherever it is in the list, also once deleted, or null
+export const exportsQuery = (filters, sort = 'size', linked = null) => queryOptions({
+  queryKey: ['storage', 'exports', whoseParams(filters), projectParams(filters), sort, linked ?? ''],
   queryFn: async ({ signal }) => (await http.get('/api/v1/storage/exports', {
-    params: { ...whoseParams(filters), project: filters.project || undefined, sort }, signal,
+    params: { ...whoseParams(filters), ...projectParams(filters), sort, export: linked || undefined }, signal,
   })).data,
   placeholderData: keepIfSameWhose(whoseParams(filters)),
   staleTime: 30 * 1000,

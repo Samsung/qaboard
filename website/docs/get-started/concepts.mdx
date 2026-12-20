@@ -2,66 +2,84 @@
 id: concepts
 title: Key concepts
 sidebar_label: Key concepts
-description: The words QA-Board uses (projects, commits, batches, runs, inputs, configurations, references, milestones, metrics) and who does what between the qa command line and the server.
+description: How QA-Board's pieces fit together in one picture (projects, inputs, test lists, commits, batches, tests, runs, references, milestones), each word in a line or two, and who does what between the qa command line and the server.
 ---
-QA-Board shows the results of your code, commit by commit, next to a reference. This page explains the words it
-uses, in the order you meet them.
+import HowItFits from '@site/static/img/concepts/how-it-fits.svg';
 
-## The command line and the server
+QA-Board shows the results of your code, commit by commit, next to a reference's. This picture shows how its pieces
+fit together, from your project down to one run. Each word is then defined in a line or two, with a link to the page
+that tells more.
+
+<figure className="qb-diagram">
+  <HowItFits role="img" titleId="how-it-fits-title" />
+  <figcaption>
+    Read it top to bottom: a project's test lists say what to run, CI runs them on each commit into its
+    **default** batch, and each run is shown next to the reference's run of the same test. Names from the demo project
+    `kitefin/camera-isp`. [Open it full size](pathname:///img/concepts/how-it-fits.svg).
+  </figcaption>
+</figure>
+
+## Your project {/* #your-project */}
+- **Project**: a git repository, or a folder of one, with *qaboard.yaml* at its root. `project.name` is its id, like
+  `kitefin/camera-isp`. See [Project setup](/docs/project-init).
+- **Input**: what a run works on: an image, a video, a recording, a load profile, a folder. An input is a path in
+  the folder your inputs live in, like `photos/facade.png`. See [Inputs](/docs/inputs).
+- **`database`**: the key of *qaboard.yaml* that names the folder your inputs live in (`inputs.database`). Input
+  paths start from it. It's a folder of files, not a database you query. See
+  [Set where your inputs are](/docs/inputs#the-database).
+- **Configuration**: the settings a run uses, like `base` or `low-light`; their meaning is up to your code. Tuning
+  adds parameters on top, shown as `key: value`. See [Configurations](/docs/specifying-configurations).
+- **Test**: an input with a configuration, like `photos/facade.png` with `low-light`. The web app compares and charts
+  results test by test.
+- **Test list**: tests listed under a name in a YAML file, like `ci` in *qa/batches.yaml*: `qa batch ci` runs them.
+  The web app's **Test lists** view shows which tests each one runs, and lets you write your own. See
+  [Batches of inputs](/docs/batches-running-on-multiple-inputs) and
+  [Choosing the tests to run](/docs/user-guide/available-tests).
+
+## Your results {/* #your-results */}
+- **Commit**: a version of your code, named by its hash, like `d820bd5d`. QA-Board shows results commit by commit.
+- **Branch**: a line of commits. The **reference branch** (`project.reference_branch`, often `main`) is the code
+  everyone uses: its latest results are the default reference.
+- **Batch**: a commit's runs with the same label. The batch CI runs is **default**; tuning experiments and your own
+  runs get their own label (`qa --label`), so their own batch. The runs of several `qa batch` commands with the same
+  label are one batch. The web app's batch selector picks one.
+- **Run**: one test, run on one commit, on one platform: an instance of the test. A run writes output files, returns
+  metrics and has a log. Runs from your computer also save what you changed and didn't commit yet: see
+  [local changes](/docs/local-changes).
+- **Platform**: where the code runs or what it targets, like `linux`, or `hw-model` for a chip's model. Runs are
+  compared with reference runs on the same platform when there are some. See
+  [Database and platform](/docs/batches-running-on-multiple-inputs#setting-a-custom-database).
+- **Output files**: what runs write: images, plots, flame graphs, text, videos, reports. *qaboard.yaml* says which
+  to show and how; the web app shows them next to the reference's. See [Visualizations](/docs/visualizations).
+- **Metric**: a number a run returns: PSNR, mAP, p99 latency. Your code can declare its label, unit, **target** and
+  whether smaller is better, so the web app colors improvements green and regressions red. See
+  [Metrics](/docs/computing-quantitative-metrics).
+
+## Comparing {/* #comparing */}
+- **New and reference**: what you look at, and what it's compared with. Each new run is compared with the
+  reference's run of the same test. By default, the reference is the latest
+  commit with results on the reference branch. See [New and reference](/docs/user-guide/comparing-results).
+- **Milestone**: a commit's batch saved to use as a reference: a release, a benchmark, your best tuning. Shared with
+  the project, or only for you. See [Milestones](/docs/user-guide/milestones).
+- **Trends**: tests, benchmarks and metrics across the commits of a branch, to find the commit that changed a
+  metric. See [Trends](/docs/user-guide/trends).
+- **Tuning**: batches that try parameter values, started from the web app or with `qa optimize`, compared in
+  **Tuning analysis**. See [Tuning from the web app](/docs/tuning-from-the-webapp).
+
+<Shot id="commit/visualizations" caption="The commit page, where these meet: each card is one run of the batch, with its main metrics and how they changed, then its output images, new and reference side by side." />
+
+## The command line and the server {/* #the-command-line-and-the-server */}
 - **`qa`** is the command line. It runs your code where you start it: your computer, a CI runner, a cluster. It
   wraps your code with a small Python function, saves each run's output files and sends its metrics to the server.
   See [Running your code](/docs/running-your-code).
-- **The server** stores what runs report in a database, and serves the web app. It reads the output files from a
-  storage that every machine running `qa` also mounts, at the same path (by default `/mnt/qaboard`, often an NFS
-  share). See [Where is the data saved?](/docs/storage/where-is-the-data) Machines that can't mount it
-  [send it their files](/docs/storage/uploads).
+- **The server** stores what runs report in its own database (PostgreSQL), and serves the web app. It reads the
+  output files from a storage that every machine running `qa` also mounts, at the same path (by default
+  `/mnt/qaboard`, often an NFS share). See [Where is the data saved?](/docs/storage/where-is-the-data) Machines that
+  can't mount it [send it their files](/docs/storage/uploads).
 - ***qaboard.yaml***, at the root of your project, tells `qa` how to run your code, where your inputs are, which
   metrics matter and how to show your outputs. See [Project setup](/docs/project-init).
 
-## What you run
-- **Project**: usually a git repository, sometimes a folder of one. `project.name` in *qaboard.yaml* is its id, e.g.
-  `kitefin/camera-isp`.
-- **Commit**: a version of your code. QA-Board shows results per commit: the commit page is where you spend most of
-  your time.
-- **Input**: what a run works on: an image, a video, a recording, a load profile, a folder. Inputs are paths,
-  relative to a folder set in *qaboard.yaml* (the database). See [Inputs](/docs/inputs).
-- **Configuration**: the settings of a run, e.g. `base` or `low-light`. Their meaning is up to your code. Tuning adds
-  parameters on top, shown as `key: value` tags. See [Configurations](/docs/specifying-configurations).
-- **Platform**: where the code runs or what it targets, e.g. `linux` or a hardware model. Runs are compared on the same
-  platform.
-- **Run**: your code from one commit, on one input, with one configuration, on one platform. A run has output files,
-  metrics and a log. An input with its configuration is a **test**, as in the web app's **Available Tests**. Runs
-  from your computer also save what you changed and didn't commit yet: see [local changes](/docs/local-changes).
-- **Batch**: the inputs and configurations listed under a name in your batches file: `qa batch ci` runs those listed
-  under `ci`. See [Batches of inputs](/docs/batches-running-on-multiple-inputs).
-- **Label**: the name of a group of a commit's runs, set with `qa --label`. CI runs have the label `default`, shown
-  as **CI**; tuning experiments and your own runs get their own labels. The web app's batch selector picks a label:
-  the runs of several `qa batch` commands with the same label show together.
-
-## What you see
-On a commit page, each run's metrics and outputs are shown next to its reference run's:
-
-<Shot id="commit/visualizations" caption="A commit's runs: each card has the run's main metrics and how they changed, then its output images, new and reference side by side." />
-
-- **Metrics**: numbers each run returns: quality, speed, errors. The web app shows them all. Your code can declare
-  their label, unit, **target** and whether smaller is better, so the web app can color improvements and regressions.
-  See [Metrics](/docs/computing-quantitative-metrics).
-- **Outputs**: the files runs write, shown side by side with the reference's: images with synced zoom, plots, flame
-  graphs, text, videos, HTML reports. *qaboard.yaml* says which files to show and how. See
-  [Visualizations](/docs/visualizations).
-- **New and reference**: a commit's results are always shown next to a reference's. By default the reference is the
-  latest commit with results on the project's **reference branch** (`project.reference_branch`). Each run is
-  compared with the reference run of the same input, with the closest configuration. You can stack several references
-  on one page and switch between them. See [New and reference](/docs/user-guide/comparing-results).
-- **Milestone**: a commit's batch kept as a reference: a release, a benchmark, "before my refactor". Shared
-  milestones are listed for everyone in the project, the others only for you. See
-  [References and milestones](/docs/references-and-milestones).
-- **Trends**: tests, benchmarks and metrics across the commits of a branch, to see what broke since when and find
-  the commit that changed a metric. See [Trends](/docs/user-guide/trends).
-- **Tuning**: batches that try parameter values, started from the web app or with `qa optimize`, then compared in the
-  **Tuning Analysis** view. See [Tuning from the web app](/docs/tuning-from-the-webapp).
-
-## Where to go next
+## Where to go next {/* #where-to-go-next */}
 - [Run QA-Board on your computer](/docs/get-started/quickstart), then
   [wrap your own project](/docs/get-started/tutorial).
 - [The user guide](/docs/user-guide/overview), if someone already set up your project and you look at results.

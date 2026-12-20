@@ -1,8 +1,9 @@
 // What a run logged while it ran, e.g. a training's loss at each step (run.log() in Python, see qaboard/series.py):
 // one plot per series, the reference run's on the same axes, dashed. While the run goes on, the plots follow it.
 import { lazy, Suspense, useMemo, useState } from "react";
+import { is_running } from "../runStatus";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Callout, Classes, InputGroup, Tag } from "@blueprintjs/core";
+import { Button, Classes, InputGroup, Tag } from "@blueprintjs/core";
 
 import Plot from "../components/Plot";
 import { fileQuery } from "../api/queries";
@@ -10,12 +11,13 @@ import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { STEP_CURSOR_COLOR, plot_colors } from "../sideColors";
 import { useIsDark } from "../theme";
 import { useLabels } from "../hooks";
-import { format_duration, smooth, sorted_keys } from "./series/series";
+import { axis_choices, format_duration, plot_axis, smooth, sorted_keys, x_values } from "./series/series";
 import { mediaStepFor } from "./media/media";
 import { useMediaModel } from "./media/useMediaModel";
 import { useWidth } from "./audio/hooks";
 import { SYSTEM_METRICS_FILE } from "./runView";
 import { REFRESH_INTERVAL, SeriesOptions, parse_file, plot_config, plot_layout, useSeriesOptions } from "./series/SeriesOptions";
+import { Callout } from "../components/headings";
 
 const LoadableTextViewer = lazy(() => import('./textViewer'));
 
@@ -24,16 +26,16 @@ const SHOWN_AT_FIRST = 12;
 const PLOT_WIDTH = 400;
 const PLOT_MIN_WIDTH = 340;
 const PLOT_HEIGHT = 250;
-const x_values = (series, x) => x === 'time' ? series.time : series.step;
 
 // The traces of one series: the reference's under the new run's. Downsampled series show the range of the values
 // each point stands for. With smoothing, the values as they are stay behind, faded.
-export const series_traces = (key, { model_new, model_ref, options, names, colors }) => {
+// axis: the plot's horizontal axis, the same for both runs (plot_axis)
+export const series_traces = (key, { model_new, model_ref, options, names, colors, axis = plot_axis([model_new, model_ref], key, options.x) }) => {
   const traces = [];
   for (const [side, model] of [['ref', model_ref], ['new', model_new]]) {
     const series = model?.series?.[key];
-    if (!series) continue;
-    const x = x_values(series, options.x);
+    const x = x_values(model, key, axis);
+    if (!series || !x) continue;
     const color = colors[side];
     const smoothed = options.smoothing > 0;
     if (!smoothed && series.min && series.max) {
@@ -61,9 +63,9 @@ export const series_traces = (key, { model_new, model_ref, options, names, color
 // media_step: the step the card's logged media show (media/LoggedMedia.jsx), a cursor on the plots. onStep: clicking
 // a plot moves the media there
 // Plots take the width of their column: as many columns as fit, at least PLOT_MIN_WIDTH wide
-const SeriesPlot = ({ name, traces, options, media_step, onStep }) => {
+const SeriesPlot = ({ name, traces, options, axis, media_step, onStep }) => {
   const [cell, width] = useWidth(PLOT_WIDTH);
-  const layout = plot_layout(name, options, { width, height: PLOT_HEIGHT });
+  const layout = plot_layout(name, options, { width, height: PLOT_HEIGHT, axis });
   if (media_step !== undefined && media_step !== null)
     layout.shapes = [{ type: 'line', xref: 'x', yref: 'paper', x0: media_step, x1: media_step, y0: 0, y1: 1, line: { color: STEP_CURSOR_COLOR, width: 1.5 } }];
   const onClick = onStep ? event => {
@@ -90,13 +92,13 @@ const SeriesViewer = ({ output_new, output_ref, path, path_ref, labels: labels_,
   const url_new = output_new?.output_dir_url && path ? `${output_new.output_dir_url}/${path}` : undefined;
   const url_ref = url_new && output_ref?.output_dir_url ? `${output_ref.output_dir_url}/${path_ref ?? path}` : undefined;
   const query_new = useQuery({
-    ...fileQuery(url_new, { is_running: output_new?.is_running, responseType: 'text' }),
-    refetchInterval: output_new?.is_running ? REFRESH_INTERVAL : false,
+    ...fileQuery(url_new, { is_running: is_running(output_new), responseType: 'text' }),
+    refetchInterval: is_running(output_new) ? REFRESH_INTERVAL : false,
   });
   // without the reference's file, we show the new one alone
   const query_ref = useQuery({
-    ...fileQuery(url_ref, { is_running: output_ref?.is_running, responseType: 'text' }),
-    refetchInterval: output_ref?.is_running ? REFRESH_INTERVAL : false,
+    ...fileQuery(url_ref, { is_running: is_running(output_ref), responseType: 'text' }),
+    refetchInterval: is_running(output_ref) ? REFRESH_INTERVAL : false,
   });
   // runs that logged media: the plots show the step their media show, the reference's media steps included, like the
   // section's (media/LoggedMedia.jsx reads the same files)
@@ -129,10 +131,11 @@ const SeriesViewer = ({ output_new, output_ref, path, path_ref, labels: labels_,
   const model_ref = is_other_run ? parsed_ref.model : null;
   const keys = sorted_keys(Object.keys(model_new.series));
   if (keys.length === 0)
-    return <Callout compact icon="info-sign">{output_new?.is_running ? "The run hasn't logged anything yet." : "The run logged no series."}</Callout>;
+    return <Callout compact icon="info-sign">{is_running(output_new) ? "The run hasn't logged anything yet." : "The run logged no series."}</Callout>;
 
-  // runs that logged media: the plots and the media share their step (by step, the series of the run itself)
-  const linked = has_media && options.x === 'step';
+  // runs that logged media: the plots by step and the media share their step
+  const axes = axis_choices([model_new, model_ref]);
+  const axis_of = key => plot_axis([model_new, model_ref], key, options.x);
   // what the media show: the step chosen (for all the cards), snapped to the runs' steps, by default the new run's last
   const cursor = media_new?.steps.length ? mediaStepFor(media_new, media_ref, media_step) : media_step;
   const needle = filter.trim().toLowerCase();
@@ -146,7 +149,7 @@ const SeriesViewer = ({ output_new, output_ref, path, path_ref, labels: labels_,
 
   return <div data-testid="series-viewer">
     <div style={toolbar_style}>
-      {output_new?.is_running && <Tag minimal intent="primary" icon="pulse">Live</Tag>}
+      {is_running(output_new) && <Tag minimal intent="primary" icon="pulse">Live</Tag>}
       <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>
         {keys.length} series{last > 0 && <>, logged over {format_duration(last)}</>}
       </span>
@@ -154,18 +157,23 @@ const SeriesViewer = ({ output_new, output_ref, path, path_ref, labels: labels_,
         <span style={{ color: colors.new, fontWeight: 600 }}>— {names.new}</span>{' '}
         <span style={{ color: colors.ref, fontWeight: 600 }}>- - {names.ref}</span>
       </span>}
-      <SeriesOptions options={options} setOptions={setOptions} preview={preview}/>
+      <SeriesOptions options={options} setOptions={setOptions} preview={preview} axes={axes}/>
       {keys.length > 6 && <InputGroup size="small" leftIcon="search" placeholder="Filter series" value={filter} onChange={e => setFilter(e.target.value)} style={{ width: 160 }}/>}
     </div>
     <div style={grid_style}>
-      {shown.map(key => <SeriesPlot
-        key={key}
-        name={key}
-        options={options}
-        traces={series_traces(key, { model_new, model_ref, options, names, colors })}
-        media_step={linked ? cursor : undefined}
-        onStep={linked ? step => onControlsChange({ media_step: step }) : undefined}
-      />)}
+      {shown.map(key => {
+        const axis = axis_of(key);
+        const linked = has_media && axis === 'step';
+        return <SeriesPlot
+          key={key}
+          name={key}
+          options={options}
+          axis={axis}
+          traces={series_traces(key, { model_new, model_ref, options, names, colors, axis })}
+          media_step={linked ? cursor : undefined}
+          onStep={linked ? step => onControlsChange({ media_step: step }) : undefined}
+        />;
+      })}
     </div>
     {matching.length > shown.length && <Button size="small" variant="minimal" icon="chevron-down" onClick={() => setShowAll(true)}>
       Show the {matching.length - shown.length} other series

@@ -2,7 +2,7 @@
 id: runners
 title: Choose where runs execute
 sidebar_label: Where runs execute
-description: Pick the runner that sends the runs of qa batch to your computer, an HPC cluster, Kubernetes, Celery workers or Windows hosts, and know what each one needs.
+description: Pick the runner that sends the runs of qa batch to your computer, an HPC cluster, Kubernetes, Celery workers or your organization's own systems, and know what each one needs.
 ---
 
 `qa batch` hands its runs to a *runner*: your computer, an HPC cluster, Kubernetes, a pool of workers. Pick the
@@ -20,7 +20,7 @@ runner, the runs are the same `qa run` commands, and the web app shows their res
 | A Kubernetes cluster | `kubernetes` | a pod of a Kubernetes Job, or several runs one after the other in each pod | [Kubernetes](/docs/kubernetes-runner) |
 | A Kubernetes cluster, with many short runs | `dask` | a task on Dask workers that run as pods | [Dask on Kubernetes](/docs/dask-integration#kubernetes) |
 | Machines that are always on (GPU boxes, lab machines) | `celery` | a task that a Celery worker picks up | [Celery](/docs/celery-integration) |
-| Windows machines, through Jenkins | `windows` | a build of a Jenkins job | [Windows with Jenkins](/docs/jenkins-integration) |
+| Your organization's own systems | a runner of your [site package](/docs/installation#site-runners), e.g. `windows` | what the site's runner does, e.g. a build of a Jenkins job on Windows | Your site's docs; [Windows with Jenkins](/docs/jenkins-integration) |
 
 Already running batches with MLflow, W&B Launch, ClearML, Slurm job arrays or Kubernetes Jobs? See
 [Coming from another tool](/docs/coming-from-other-tools): each one, mapped to *qaboard.yaml*.
@@ -152,10 +152,16 @@ web app can do with them.
 | `dask` | Yes: a driver job keeps the runs going | Yes, except with `cluster.type: local`. Slurm, PBS, SGE, HTCondor and OAR need their commands on the server; an existing cluster, its scheduler in the server's settings | Yes |
 | `kubernetes` | Yes | Yes: deletes the batch's Jobs | Yes, as the user who starts them |
 | `celery` | Yes | Yes: revokes the tasks, when they were sent to the server's broker, with Celery 5.3 or later | Yes |
-| `windows` | Yes | No | Redo isn't supported |
+| A site package's, e.g. `windows` | `windows`: yes | No | No |
 
 Stopping and starting runs from the web app needs settings on the server: your QA-Board admins follow
 [Run batches from the web app](/docs/backend-admin/runners).
+
+**When the server can't reach your compute**, like a QA-Board server in the cloud and a cluster behind your
+firewall, run an agent next to your scheduler: `qa agent run`, on a machine that can submit its jobs. It asks
+QA-Board for the batches people start, from the web app or with `qa batch --commit`, checks out the commit, and runs
+`qa batch` there with the runner of the commit's *qaboard.yaml*. See
+[When the server can't reach your compute](/docs/tuning-from-the-webapp#agents).
 
 <details>
 <summary>Logs of each runner</summary>

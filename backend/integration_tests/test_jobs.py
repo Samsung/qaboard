@@ -125,6 +125,10 @@ def test_hard_delete_removes_deleted_runs_and_keeps_the_rest(admin, world, stora
   emptied_run = world.run(emptied, files=True)
   other = world.run(world.batch('other-project'))
   batch_id, emptied_id = batch.id, emptied.id
+  # what their soft delete left, measured then
+  for run, left in [(with_files, 100), (emptied_run, 20)]:
+    output = world.db.get(Output, run.id)
+    output.data = {**output.data, "storage_left": left}
   world.commit()
 
   answer = start(admin, projects=['proj*'], created_before='1month')
@@ -141,7 +145,8 @@ def test_hard_delete_removes_deleted_runs_and_keeps_the_rest(admin, world, stora
   progress = done["progress"]
   assert progress["runs_deleted"] == 3 and progress["runs_without_files"] == 1 and progress["runs_with_files"] == 2
   assert progress["batches_deleted"] == 1 and progress["projects_total"] == 1 and progress["projects_done"] == 1
-  assert [line["message"] for line in done["log"]][-1] == 'Done'
+  assert progress["bytes_deleted"] == 120
+  assert [line["message"] for line in done["log"]][-1] == 'Done: 120 B freed'
 
 
 def test_hard_delete_keeps_milestones(admin, world):
@@ -362,11 +367,59 @@ def test_jobs_are_validated_and_one_runs_at_a_time(admin, logged_in):
   assert [j["kind"] for j in listed["jobs"]] == ['garbage_collect', 'hard_delete']
   assert listed["workers"] == {"online": [], "last_seen_at": None}
   assert [j["kind"] for j in admin.get('/api/v1/admin/jobs?status=queued,running').get_json()["jobs"]] == ['garbage_collect']
+  # kinds separated by commas
+  assert [j["kind"] for j in admin.get('/api/v1/admin/jobs?kind=hard_delete').get_json()["jobs"]] == ['hard_delete']
+  assert [j["kind"] for j in admin.get('/api/v1/admin/jobs?kind=hard_delete,garbage_collect').get_json()["jobs"]] == ['garbage_collect', 'hard_delete']
 
   from backend.models import AuditEvent
   assert [e.action for e in AuditEvent.query.filter(AuditEvent.target_type == 'job').order_by(AuditEvent.id)] == ['job.create', 'job.create', 'job.cancel']
   bob = logged_in('bob')
   assert bob.post('/api/v1/admin/jobs', json={"kind": "hard_delete"}).status_code == 403
+
+
+def test_jobs_people_start_wait_for_the_one_running(admin):
+  """Kinds that run one at a time: people's jobs are queued behind the one running, schedules' are skipped"""
+  from backend.database import db_session
+  from backend.models import Job
+  from backend.jobs import queue
+  first = start(admin, projects=['a*'])
+  assert queue.claim('worker:1') == first["id"]
+  second = start(admin, projects=['b*'])
+  assert second["status"] == 'queued' and second["waits_for"]["id"] == first["id"]
+  assert job(admin, second["id"])["waits_for"]["id"] == first["id"]
+  # the same job, again: it's already queued
+  again = admin.post('/api/v1/admin/jobs', json={"kind": "hard_delete", "params": {"projects": ["b*"]}})
+  assert again.status_code == 409 and again.get_json()["job"]["id"] == second["id"]
+  # a schedule doesn't pile up behind it
+  try:
+    queue.create('hard_delete', {"projects": ["c*"]})
+    raise AssertionError("expected Busy")
+  except queue.Busy as e:
+    assert e.job.id == first["id"]
+  db_session.rollback()
+  # no worker takes it while the first runs, other kinds go on
+  other = start(admin, kind='garbage_collect', projects=['p*'], older_than='2weeks')
+  assert queue.claim('worker:2') == other["id"]
+  assert queue.claim('worker:2') is None
+  row = db_session.get(Job, first["id"])
+  row.status, row.finished_at = 'done', queue.utcnow()
+  db_session.commit()
+  assert queue.claim('worker:2') == second["id"]
+  assert "waits_for" not in job(admin, second["id"])
+
+
+def test_jobs_can_be_found_by_any_word(admin):
+  first = start(admin, projects=['group/alpha*'], dry_run=True)
+  second = start(admin, kind='garbage_collect', projects=['group/beta'], older_than='2weeks')
+  found = lambda q: [j["id"] for j in admin.get('/api/v1/admin/jobs', query_string={"q": q}).get_json()["jobs"]]
+  assert found('alpha') == [first["id"]]
+  assert found('group/') == [second["id"], first["id"]]
+  assert found('group beta') == [second["id"]], "every word"
+  assert found('old results') == [second["id"]], "the kinds' labels"
+  assert found(f'#{first["id"]}') == [first["id"]]
+  assert found(first["public_id"]) == [first["id"]]
+  assert found('root') == [second["id"], first["id"]], "who started them"
+  assert found('100%_') == []
 
 
 def test_running_jobs_can_be_cancelled(admin, world, monkeypatch):
@@ -420,6 +473,69 @@ def test_interrupted_jobs_resume(admin, world, monkeypatch):
   assert done["progress"]["projects_done"] == 3 and done["progress"]["runs_deleted"] == 3
   assert [line["message"] for line in done["log"] if line["message"].startswith(('Starting', 'Resuming'))] == [
     'Starting: Hard-delete the deleted runs of *', 'Resuming: Hard-delete the deleted runs of *']
+
+
+def test_jobs_that_finish_while_their_worker_stops_are_done(admin, monkeypatch):
+  """A deploy stops the worker just as a job ends: it's done, not queued again to run twice"""
+  from backend.jobs import hard_delete
+  from backend.jobs.worker import Worker
+  answer = start(admin)
+  worker = Worker(poll_seconds=0, echo=False)
+  def finishes(params, report):
+    worker.stop()  # after its last check: it has nothing left to do
+  monkeypatch.setattr(hard_delete, 'run', finishes)
+  worker.loop(once=True)
+  done = job(admin, answer["id"])
+  assert done["status"] == 'done' and done["attempts"] == 1 and done["finished_at"]
+
+
+def test_housekeeping_runs_while_a_long_job_runs(admin, monkeypatch):
+  """An hours-long hard delete doesn't hold back the stale-job reaper, failing silent runs, schedules..."""
+  import threading
+  from backend.jobs import hard_delete
+  from backend.jobs.worker import Worker
+  answer = start(admin)
+  worker = Worker(poll_seconds=0.05, echo=False)
+  started, housekept, seen = threading.Event(), threading.Event(), {}
+  real_housekeeping = worker.housekeeping
+  def housekeeping():
+    real_housekeeping()
+    if started.is_set():
+      housekept.set()
+  worker.housekeeping = housekeeping
+  def blocks(params, report):
+    started.set()
+    seen["housekept"] = housekept.wait(30)
+    worker.stop()
+  monkeypatch.setattr(hard_delete, 'run', blocks)
+  loop = threading.Thread(target=worker.loop)  # not in the main thread: it would handle SIGTERM
+  loop.start()
+  loop.join(60)
+  assert not loop.is_alive() and seen["housekept"]
+  assert job(admin, answer["id"])["status"] == 'done'
+
+
+def test_two_jobs_of_a_kind_cant_start_at_once(admin):
+  """An admin and a schedule add a job of the same kind at the same time: the second waits for the first, and is refused"""
+  import threading
+  from backend.database import db_session
+  from backend.jobs import queue
+  first = queue.create('hard_delete', {})  # not committed yet
+  seen = {}
+  def second():
+    try:
+      seen["job"] = queue.create('hard_delete', {}).id
+    except queue.Busy as e:
+      seen["busy"] = e.job.id
+    finally:
+      db_session.remove()  # this thread's session
+  thread = threading.Thread(target=second)
+  thread.start()
+  thread.join(timeout=1)
+  assert thread.is_alive(), "it waits for the first transaction"
+  db_session.commit()
+  thread.join(timeout=10)
+  assert seen == {"busy": first.id}
 
 
 def test_jobs_of_dead_workers_are_queued_again(admin):
@@ -563,7 +679,7 @@ def test_scheduled_jobs_that_crash_are_reported(admin, alerts, monkeypatch):
   [email] = alerts["emails"]
   assert email["to"] == 'root@example.com'
   assert email["subject"] == '[QA-Board] Scheduled job failed: nightly purge'
-  assert 'RuntimeError: boom' in email["text"] and f'/admin/storage/jobs/{job_id}' in email["text"]
+  assert 'RuntimeError: boom' in email["text"] and f'/admin/jobs/{job_id}' in email["text"]
 
 
 def test_scheduled_jobs_that_catch_errors_are_reported(admin, alerts, monkeypatch):
@@ -754,6 +870,69 @@ def test_garbage_collection_deletes_runs_whatever_happened_to_the_artifacts(admi
   answer = start(admin, kind='garbage_collect', projects=['proj'], can_delete_reference_branch=True)
   run_jobs()
   assert live(ids.values()) == {ids['reference'], ids['milestone'], ids['recent']}
+
+
+def test_garbage_collection_says_what_it_freed(admin, world):
+  from backend.database import db_session
+  from backend.models import Output
+  measured = world.run(world.batch('proj', hexsha='1' * 40), deleted=False, files=True, size=1000)
+  unknown = world.run(world.batch('proj', hexsha='2' * 40), deleted=False, files=True)
+  old_commits(world, 'proj')
+  world.commit()
+
+  answer = start(admin, kind='garbage_collect', projects=['proj'], dry_run=True)
+  run_jobs()
+  dry = job(admin, answer["id"])
+  assert dry["progress"]["bytes_deleted"] == 1000 and dry["progress"]["outputs_unmeasured"] == 1
+
+  answer = start(admin, kind='garbage_collect', projects=['proj'])
+  run_jobs()
+  done = job(admin, answer["id"])
+  assert done["status"] == 'done', done
+  db_session.expire_all()
+  left = db_session.get(Output, measured.id).data["storage_left"]
+  assert 0 < left < 1000, "the manifest stays"
+  assert done["progress"]["bytes_deleted"] == 1000 - left and done["progress"]["outputs_unmeasured"] == 1
+  assert done["log"][-1]["message"].startswith('Done: ') and done["log"][-1]["message"].endswith(' freed')
+  assert unknown.id
+
+
+def test_garbage_collection_deletes_commits_with_nothing_left(admin, world):
+  """Runs are cleaned, the hard delete removes them and their batch, and the next pass the commit: nothing is left"""
+  from backend.models import CiCommit
+  def commit(hexsha, days, artifacts_deleted=True):
+    when = now() - datetime.timedelta(days=days)
+    commit = CiCommit(hexsha, project=world.project('proj'), branch='feature', authored_datetime=when)
+    commit.latest_output_datetime, commit.artifacts_deleted = when, artifacts_deleted
+    world.db.add(commit)
+  world.run(world.batch('proj', hexsha='1' * 40), deleted=False, files=True)
+  commit('2' * 40, days=400, artifacts_deleted=False)  # its artifacts are still there, maybe to run tests again
+  commit('3' * 40, days=1)                             # recent: its batches were just deleted
+  commit('4' * 40, days=400)                           # nothing left
+  world.db.flush()
+  ran = world.db.query(CiCommit).filter(CiCommit.hexsha == '1' * 40).one()
+  ran.authored_datetime = ran.latest_output_datetime = now() - datetime.timedelta(days=400)
+  ran.artifacts_deleted = True
+  world.commit()
+  def commits():
+    world.db.expire_all()
+    return {c.hexsha[0] for c in world.db.query(CiCommit).filter(CiCommit.project_id == 'proj')}
+
+  answer = start(admin, kind='garbage_collect', projects=['proj'])
+  run_jobs()
+  done = job(admin, answer["id"])
+  assert done["status"] == 'done', done
+  assert done["progress"]["commits_deleted"] == 1 and done["progress"]["outputs"] == 1
+  # its cleaned run is still in the database
+  assert commits() == {'1', '2', '3'}
+
+  answer = start(admin, kind='hard_delete', projects=['proj'])
+  run_jobs()
+  assert job(admin, answer["id"])["status"] == 'done'
+  answer = start(admin, kind='garbage_collect', projects=['proj'])
+  run_jobs()
+  assert job(admin, answer["id"])["progress"]["commits_deleted"] == 1
+  assert commits() == {'2', '3'}
 
 
 def test_garbage_collection_keeps_pending_runs(admin, world):
@@ -948,6 +1127,7 @@ def test_delete_artifacts(admin, world, storage):
   run_jobs()
   dry = job(admin, answer["id"])
   assert dry["status"] == 'done' and dry["progress"]["commits_deleted"] == 2 and (old_dir / 'build' / 'app').exists()
+  assert dry["progress"]["bytes_deleted"] == len('app') and dry["log"][-1]["message"] == 'Done: 3 B to free'
   db_session.expire_all()
   assert not db_session.get(CiCommit, gone).artifacts_deleted
 
@@ -957,6 +1137,7 @@ def test_delete_artifacts(admin, world, storage):
   assert done["status"] == 'done', done["error"]
   progress = done["progress"]
   assert progress["commits_deleted"] == 2 and progress["commits_without_files"] == 1 and progress["artifacts_files"] == 1
+  assert progress["bytes_deleted"] == len('app'), "keep.txt is kept"
   # the reference branch's commits aren't even looked at
   assert progress["commits_protected"] == 1 and progress["commits_busy"] == 1
   assert not (old_dir / 'build' / 'app').exists() and (old_dir / 'build' / 'keep.txt').exists()
@@ -965,7 +1146,7 @@ def test_delete_artifacts(admin, world, storage):
   db_session.expire_all()
   deleted = {c.id: c for c in CiCommit.query.filter(CiCommit.artifacts_deleted.is_(True))}
   assert set(deleted) == {old, gone}
-  assert deleted[old].data['artifacts_deleted']['by'] == f'admin job #{answer["id"]}'
+  assert deleted[old].data['artifacts_deleted']['by'] == f'admin job #{answer["public_id"]}'
   assert deleted[gone].data['artifacts_deleted']['already_gone'] is True
 
   # the reference branch's older commits, when asked (its latest stays)

@@ -2,7 +2,8 @@
 What admins (and users, for what they own) do with what scans found, and with exports:
 - delete_paths: deletes folders or files a scan found, that QA-Board doesn't use (untracked runs and exports, what
   deleted runs and artifacts left, other folders without tracked runs inside).
-- delete_exports: deletes tracked exports.
+- delete_exports: deletes tracked exports, as their destination says (export_destinations): their folder or zip, or
+  their folder in a bucket; exports on a team's machine are only forgotten. Those still being made stop.
 - import_runs: adds to QA-Board the untracked runs a scan found in a batch's folder: from their run.json, manifest
   and metrics, like `qa` would have.
 They run in the worker's interactive lane: people wait for them.
@@ -16,7 +17,7 @@ from ..models import Export, Output, TestInput, StorageScanEntry, Batch
 from ..storage import check_storage_path
 from ..fs_utils import rmtree, rm_empty_parents
 from qaboard.attempts import split as split_attempt, latest_attempt
-from .. import locations, storage_usage, accounts
+from .. import input_scopes, locations, storage_usage, accounts
 from ..input_catalog import record_run_in_savepoint
 from . import params as p
 from .common import quiet
@@ -106,12 +107,16 @@ class DeletePaths:
 class DeleteExports:
   INTERACTIVE = True
   CONCURRENT = True
-  PARAMS = ('export_ids', 'requested_by', 'description')
+  # updated_at: {id: ISO date}, the latest export into each when asked. Someone may have exported into it since.
+  PARAMS = ('export_ids', 'requested_by', 'description', 'updated_at')
 
   @staticmethod
   def validate(params):
     p.known_keys(params, DeleteExports.PARAMS)
-    return {"export_ids": ids_or_paths(params, 'export_ids', int), "requested_by": params.get('requested_by'), "description": params.get('description')}
+    if not isinstance(params.get('updated_at') or {}, dict):
+      raise p.ParamsError("`updated_at` must map exports' ids to dates")
+    return {"export_ids": ids_or_paths(params, 'export_ids', int), "requested_by": params.get('requested_by'), "description": params.get('description'),
+            "updated_at": params.get('updated_at') or {}}
 
   @staticmethod
   def describe(params):
@@ -126,12 +131,15 @@ class DeleteExports:
       export = db_session.get(Export, export_id)
       if export is None or export.deleted_at:
         continue
-      path = Path(export.path)
+      path = export.path
+      asked = params['updated_at'].get(str(export_id))
+      if asked and export.updated_at.isoformat() != asked:
+        report.error('other', f"Someone exported into {path} since you asked to delete it: it's kept. Delete it again if you still want to.", path=path)
+        report.add(exports_failed=1)
+        continue
       try:
-        check_storage_path(path)
-        with quiet():
-          rmtree(path)
-          rm_empty_parents(path)
+        if left := delete_files(export):
+          report.error('other', left, path=export.path, project_id=export.project_id)
       except Exception as e:
         report.exception(e, path=path)
         report.add(exports_failed=1)
@@ -139,6 +147,16 @@ class DeleteExports:
       export.deleted_at, export.deleted_by = utcnow(), params.get('requested_by')
       db_session.commit()
       report.add(exports_deleted=1, bytes_deleted=export.bytes or 0, linked_bytes=export.linked_bytes or 0)
+
+
+def delete_files(export: Export):
+  """
+  Deletes an export's files as its destination says (export_destinations: its folder, its zip, its folder in a
+  bucket; nothing on a team's machine). Returns why files stay, if some do. An export still being made stops: its
+  job or its agent notices it was deleted, and removes what it wrote since
+  """
+  from ..export_destinations import destination_class
+  return destination_class(export.destination).delete(export)
 
 
 def read_json(path: Path):
@@ -196,9 +214,13 @@ class ImportRuns:
       metrics = read_json(Path(path) / 'metrics.json') or {}
       size = sum(f.get('st_size', 0) for f in manifest.values() if isinstance(f, dict)) if isinstance(manifest, dict) else entry.bytes
       database = str(run_info.get('database') or '/')
-      test_input = TestInput.query.filter(TestInput.database == database, TestInput.path == str(run_info['input_path'])).one_or_none()
+      project_id = getattr(getattr(batch, 'ci_commit', None), 'project_id', None)
+      scope = input_scopes.scope_of(project_id, database) if project_id else input_scopes.SERVER
+      if scope:
+        input_scopes.ensure_scoped_uniqueness(db_session)
+      test_input = TestInput.query.filter(TestInput.scope == scope, TestInput.database == database, TestInput.path == str(run_info['input_path'])).one_or_none()
       if test_input is None:
-        test_input = TestInput(database, run_info['input_path'])
+        test_input = TestInput(database, run_info['input_path'], scope=scope)
         db_session.add(test_input)
       output = Output(
         batch_id=batch_id, test_input=test_input, platform=run_info.get('platform') or 'linux',
@@ -211,7 +233,6 @@ class ImportRuns:
       )
       db_session.add(output)
       # the project's Inputs tab lists the input, like for runs `qa` sends (api/outputs.py): never fails the import
-      project_id = getattr(getattr(batch, 'ci_commit', None), 'project_id', None)
       if project_id:
         db_session.flush() # a new input gets its id
         record_run_in_savepoint(db_session, test_input.id, project_id, new_output=True, now=output.created_date)

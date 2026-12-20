@@ -180,24 +180,46 @@ with perf, py-spy, async-profiler, Go or Node.js, the formats and the `unit` opt
 [Profiles and flame graphs](/docs/flame-graphs).
 
 ## Test reports {/* #test-reports */}
-**Files:** *junit.xml*, *\*.junit.xml*, *\*-junit.xml*, *TEST-\*.xml* (Maven Surefire and Gradle), or any file with
-`type: junit/xml`, in the JUnit XML format that most test runners write:
+**Files:** test reports in the JUnit XML format that most test runners write, and in five others. QA-Board tells
+them by their names, and their format by what's in them:
 
-| Test runner | Writes a JUnit XML report with |
-|---|---|
-| pytest | `pytest --junitxml=junit.xml` |
-| GoogleTest | `./my_tests --gtest_output=xml:junit.xml` |
-| CTest | `ctest --output-junit junit.xml` (one test case per test executable) |
-| Maven Surefire, Gradle | `target/surefire-reports/TEST-*.xml`, `build/test-results/test/TEST-*.xml` |
-| Jest, Go, cargo nextest | `jest-junit`, `go-junit-report`, nextest's `junit` profile |
+| Format | Named | Written by |
+|---|---|---|
+| JUnit XML | *junit.xml*, *\*.junit.xml*, *\*-junit.xml*, *TEST-\*.xml*, or any file with `type: junit/xml` | `pytest --junitxml=junit.xml`, GoogleTest (`--gtest_output=xml:junit.xml`), CTest (`--output-junit junit.xml`, one test case per test executable), Maven Surefire and Gradle (`TEST-*.xml`), `jest-junit`, cargo nextest's `junit` profile |
+| `go test -json` | *go-test.json*, *\*.gotest.json* (or *.jsonl*) | `go test -json ./... > go-test.json`, `gotestsum --jsonfile go-test.json` |
+| TRX (.NET) | *\*.trx* | `dotnet test --logger "trx;LogFileName=tests.trx"` (xUnit.net, NUnit, MSTest), `vstest.console /logger:trx` |
+| [CTRF](https://ctrf.io) | *ctrf-report.json*, *\*.ctrf.json* | The CTRF reporters of Jest, Playwright, Cypress, Vitest, WebdriverIO and others |
+| TAP | *\*.tap* | `node --test --test-reporter=tap > tests.tap`, tape, Perl's test scripts, `bats --tap` |
+| [Allure](https://allurereport.org) results | The *allure-results/* folder, given to `qa upload`; *allure-results.json*, its results in one file | Allure's adapters: `pytest --alluredir=allure-results`, allure-junit5, allure-testng, allure-playwright, allure-vitest, allure-jest, Allure.NUnit and others |
+
+They all read into the same tests: a test's id is its package, class or suites, then its name
+(`example.com/kitefin/codec::TestVarint/large`, `auth > login::user can log in`), matched with the reference's.
+- **Flaky**: a JUnit test that failed then passed when run again (Surefire's `<flakyFailure>`), a CTRF test that passed
+  after a failed attempt, a Go test that failed then passed in the same file (`gotestsum --rerun-fails`), an Allure test
+  with a failed and a passed result.
+- **Skipped**: also TRX's `NotExecuted` and `Inconclusive`, CTRF's `pending` and `other`, TAP's `# SKIP` and failed
+  `# TODO`, Allure's `unknown`.
+- **Go**: subtests are tests (`TestVarint/large`), and so is a package that didn't build or crashed before its tests
+  failed: `(build failed)` or `(package failed)`, with its error. Benchmarks are left out: see
+  [benchmarks](/docs/benchmarks#harnesses).
+- **TAP**: subtests are grouped under their parent, which isn't a test; node:test's `duration_ms` is the time.
+- **Allure**: an adapter writes a folder, *allure-results/*, with a *&lt;uuid&gt;-result.json* per test. `qa upload
+  allure-results/` saves the folder as it is, and its results in one file, *allure-results.json*, that the viewer,
+  Trends and the metrics read. From `run()`, `qaboard.test_reports.combine_allure_results("allure-results")` makes that
+  file. A test's id comes from its `fullName`: pytest's `tests.test_codec.TestVarint#test_large` is
+  `tests.test_codec.TestVarint::test_large`, the id of `pytest --junitxml`; JUnit 5's and TestNG's
+  `com.example.CodecTest.decodes` is `com.example.CodecTest::decodes`. Parameters are added like pytest's ids,
+  `test_sizes[300]`, except masked and hidden ones. `broken` is an error, `unknown` is skipped, and the results of
+  the same test (`testCaseId` and parameters) are its retries: flaky when one failed and another passed. The viewer
+  shows each failure's message and trace; steps and attachments stay in the folder.
 
 The viewer shows the run's tests as a tree, compared with the reference run's: new failures, fixed, added, removed,
 newly flaky and skipped tests, with each failure's message, trace and output. How people use it:
 [Test reports](/docs/user-guide/other-viewers#test-reports).
 
-To bring a report in from a CI job without writing a `run()`, `qa upload junit.xml` saves it as a run, with the
+To bring a report in from a CI job without writing a `run()`, `qa upload junit.xml` (or *go-test.json*, *tests.trx*, *allure-results/*...) saves it as a run, with the
 counts of tests as metrics: see [Upload results from any tool](/docs/upload-results). From `run()`,
-`qaboard.junit.junit_metrics(path)` returns the same metrics. They come in the `Tests` group, the counts add up over a
+`qaboard.junit.junit_metrics(path)` returns the same metrics, for reports of any of these formats. They come in the `Tests` group, the counts add up over a
 commit's runs, and `passed`, `failed`... are parts of `tests`, so **Trends** shows them over time without
 configuration: see [Track tests and benchmarks over time](/docs/tests-and-benchmarks-over-time) and
 [grouping metrics](/docs/computing-quantitative-metrics#grouping-metrics).
@@ -262,6 +284,9 @@ the step, the time in seconds since the epoch, and the values logged together.
 - Values are numbers. Write `"NaN"`, `"Infinity"` and `"-Infinity"` as texts: they show as gaps.
 - Lines without `_step` count from the previous one. Lines that aren't objects are skipped, like a last line cut
   when the run was killed.
+- To plot a series by another one, like the epoch, write both in the same lines: people pick **By epoch** in the
+  web app. Runs from Python make it the default with [`start_run(x=...)`](/docs/log-from-code#series), which saves
+  the axis in *series.json*: `"axis": "epoch"` and its values, `"x"`, in each series.
 - The viewer keeps 500 to 1000 points per series, and shows the range of the values each point stands for: long
   runs stay fast, and a spike still shows. *series.json* is that reduced version, written by the Python package
   next to the full *series.jsonl*, so that the web app doesn't download the whole history.
@@ -386,8 +411,11 @@ them, QA-Board sandboxes them (`QABOARD_SANDBOX_HTML`, on by default since Novem
   scripts run (e.g. to draw charts) but can't read QA-Board's pages, cookies or local storage, or call its API as the
   user. What they load is requested without the user's session: if your server restricts who can read files, they
   can't load files of restricted projects. Reports without scripts load them as usual.
-- Opened in a tab, HTML and SVG files show in QA-Board's origin, but their scripts don't run. To see a report's
-  charts, open it in QA-Board.
+- Opened in a tab, HTML, SVG and XML files show in QA-Board's file page, in a frame under a header that says which
+  project and run they belong to and who sent them: reports run their scripts there too, sandboxed like in the run
+  cards (`QABOARD_FRAME_HTML`, on by default). Scripts and `qa` still get the file itself, and **Download** (or
+  `?download` in the link) saves it ([open files](/docs/user-guide/files#html-files)). Browsers that don't send
+  `Sec-Fetch-Dest` (before 2023) show the file on its own, without its scripts.
 
 Server admins who trust everyone who saves runs can turn it off, `QABOARD_SANDBOX_HTML=false` for the backend and the
 proxy (with Docker Compose, in your env file or `.env`; with the helm chart, `config.QABOARD_SANDBOX_HTML`): HTML and
@@ -401,23 +429,62 @@ run cards. The HTML viewer then shows reports without their scripts.
 />
 
 ## Point clouds and trajectories {/* #point-clouds-and-trajectories */}
-**Point clouds** are *.pcd* files, ascii or binary (not `binary_compressed`), with `x y z` fields: other fields are
-ignored. The 3D viewer draws the new run's points, the reference's, and a ground truth if you have one, on the same
-axes: in the colors of what people compare (blue for new, purple for the first reference), and green.
+**Point clouds** are *.pcd*, *.ply* or *.las* files. The 3D viewer draws the new run's points, the reference's, and a
+ground truth if you have one, on the same axes, z up: in the colors of what people compare (blue for new, purple for
+the first reference), and green. People can also color the points by height, by what the files have (intensity, colors,
+labels, normals), or by their distance to the ground truth.
 
 ```yaml title="qaboard.yaml"
 outputs:
   visualizations:
   - name: Map
-    path: map.pcd                     # or a pattern, like keyframes/:id/cloud.pcd: a select picks the file
+    path: map.pcd                     # or .ply, .las; or a pattern, like keyframes/:id/cloud.pcd: a select picks the file
     path_groundtruth: map.truth.pcd   # optional, in the new run's folder
     point_size: 2                     # pixels
+    color_by: cloud                   # how the points are colored at first: height, groundtruth... (below)
 ```
 
 <Shot
   id="commit/pointcloud"
   caption="The map the robot built, against where the shelves really are, in green: false loop closures put shelves meters away."
 />
+
+<details>
+<summary>Formats, fields and large clouds</summary>
+
+| Format | What the viewer reads |
+|---|---|
+| PCD (PCL, Open3D) | `ascii`, `binary` and `binary_compressed` (PCL's default) |
+| PLY (Open3D, PCL, CloudCompare) | `ascii`, `binary_little_endian` and `binary_big_endian`: the vertices. Faces and other elements are skipped, so meshes show as their vertices. |
+| LAS 1.0 to 1.4 | Point formats 0 to 10, not compressed: convert LAZ files with `laszip` or PDAL first |
+
+- Besides `x y z`, the viewer reads colors (PCD's packed `rgb` or `rgba`; `red green blue` in 8 or 16 bits, or as
+  floats from 0 to 1), intensity (`intensity`, `reflectance`, `reflectivity`), labels (`label`, `class`,
+  `classification`, `semantic`, `instance`...) and normals (`normal_x normal_y normal_z` or `nx ny nz`), also with
+  CloudCompare's `scalar_` prefix. LAS files give their intensity, classification and colors. Other fields are ignored.
+- Points with a coordinate that isn't a number, like the NaN points of a depth camera's organized clouds, are skipped
+  and counted next to the cloud's points.
+- Clouds of more than 5 million points show every Nth point, N the smallest that keeps them at 5 million or less, and say
+  so, for instance "5,000,000 of 12,000,000 points (every 3rd)". Files are read in a background thread (a Web Worker),
+  so the page stays responsive while they load.
+- Coordinates far from 0, like UTM coordinates in LAS files, keep their precision.
+- The files don't say their units: the grid's cells, the clouds' size and the distances are in the files' units.
+
+`color_by` is how the points are colored at first; people change it in the viewer. When the clouds don't have what it
+needs, they are colored by cloud.
+
+| `color_by` | Colors |
+|---|---|
+| `cloud` (default) | Each cloud in its color: new, reference, ground truth |
+| `height` | z, through a colormap |
+| `intensity` | The files' intensity, through a colormap |
+| `rgb` | The files' colors |
+| `label` | A color per label, the same in every cloud |
+| `normals` | The normals' x y z as red, green, blue |
+| `groundtruth` | The new and reference points by their distance to the nearest point of the ground truth |
+| `reference` | The new points by their distance to the nearest point of the reference |
+
+</details>
 
 **6DoF trajectories** are tab-separated values with a header row: a `t` column (seconds), then one column per pose
 value, for instance `x y z yaw pitch roll` or `x y z q_w q_x q_y q_z`. Give them `type: 6dof/txt`. The viewer plots
@@ -440,6 +507,116 @@ outputs:
 
 The `pointcloud/txt` viewer was written for a time-of-flight camera's runs: `Frame<N>/pointcloud.pcd` and depth maps
 for each frame listed in the run's metrics. Use `pointcloud/pcd` for anything else.
+
+## Volumes {/* #volumes */}
+**Files:** NIfTI volumes, *.nii* and *.nii.gz*, or any file with `type: volume/nifti`.
+
+For 3D grids of values: CT, MRI and ultrasound scans, microscopy stacks, simulation fields. The viewer shows the three
+slices through a point (**XY**, **XZ**, **YZ**, along the file's axes), the new run's next to the reference's, at the
+same point, zoom and window. Voxels keep their shape: a 0.3 × 0.3 × 0.9 mm voxel is drawn three times as high as wide.
+
+Label maps, volumes of integers on the same grid where 0 is the background, are drawn over the slices, a color per
+label: the run's segmentation with `path_labels`, and a ground truth with `path_groundtruth`.
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Scan
+    path: volume.nii.gz
+    path_labels: labels.nii.gz              # optional: a label map, in each run's folder
+    path_groundtruth: labels.truth.nii.gz   # optional: another, in the new run's folder, outlined in green
+    window: [-160, 240]                     # the values from black to white at first; default: 1st and 99th percentiles
+    colormap: gray                          # or inverted, viridis, inferno, turbo
+    opacity: 0.3                            # of the labels' fill; 0 for their outlines only
+    plane: all                              # or xy, xz, yz: one slice, new and reference side by side
+```
+
+- The new run's labels are filled and outlined on its slices, the reference's on the reference's. When both have
+  labels, the reference's outlines are also drawn dashed on the new slices: a segmentation that shrank or moved shows
+  at a glance. Under the slices, each label has the volume it takes in each map, from the voxels' size.
+- A run without the labels' file shows its volume alone; so does a reference without the volume.
+
+Write the files with your usual library, for instance [nibabel](https://nipy.org/nibabel/):
+
+```python
+import nibabel as nib
+import numpy as np
+
+spacing = (0.3, 0.3, 0.9)  # mm
+nib.save(nib.Nifti1Image(volume.astype(np.float32), np.diag([*spacing, 1])), context.output_dir / "volume.nii.gz")
+nib.save(nib.Nifti1Image(labels.astype(np.uint8), np.diag([*spacing, 1])), context.output_dir / "labels.nii.gz")
+```
+
+With SimpleITK: `sitk.WriteImage(image, "volume.nii.gz")`.
+
+<details>
+<summary>What the viewer reads, and large volumes</summary>
+
+| | |
+|---|---|
+| Formats | NIfTI-1 and NIfTI-2 in one file, little or big endian, gzipped or not. Not the *.hdr* + *.img* pairs. |
+| Voxels | `uint8`, `int8`, `int16`, `uint16`, `int32`, `uint32`, `float32`, `float64`. Not RGB or complex values. |
+| Values | The header's `scl_slope` and `scl_inter` are applied: CT scans read in Hounsfield units. NaN is transparent. |
+| Voxel size | The header's `pixdim`, in its units (mm when it doesn't say) |
+| Several volumes (4D) | The first one is shown |
+| Size | Up to 512 × 512 × 512 voxels (134 million). Beyond, the viewer says so: save a cropped or downsampled copy. |
+
+- Slices are drawn along the file's axes: x to the right and y down in **XY**, z down in **XZ** and **YZ**. The
+  header's orientation (qform, sform) isn't applied, and positions in mm are the voxel's indices times its size.
+- Label maps must have the volume's grid. Maps saved as floats are rounded.
+- The new volume and the reference's are matched voxel by voxel. When their grids differ, the viewer says so.
+- Files are decompressed and read in a background thread (a Web Worker), in the browser: a 512 × 512 × 400 scan with
+  its labels takes a few seconds and several hundred MB of memory. Compress large volumes (*.nii.gz*): they are
+  downloaded whole.
+
+</details>
+
+## Robotics recordings {/* #recordings */}
+**Files:** *.mcap* and Rerun's *.rrd*, or any file with `type: recording`.
+
+The [Rerun](https://rerun.io) viewer (open source, MIT or Apache 2.0) shows the new run's recording next to the
+reference's: 3D views, images, transforms and time series on one timeline, at the same time in both. It reads MCAP
+files with ROS 2 messages (CDR) or Foxglove's schemas: point clouds, transforms, raw and compressed images, camera
+calibrations, compressed video, GPS fixes, logs. ROS 1 bags and ROS 2 *.db3* files need converting first, for instance
+with the [`mcap` CLI](https://mcap.dev/guides/cli): `mcap convert input.bag output.mcap`.
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Recording
+    path: recording.mcap
+    target_frame: map        # the frame the 3D views show. Default: the data's root frame (map, world, odom...)
+    blueprint: layout.rbl    # optional: a Rerun blueprint among the run's files, for the views' layout
+    align: start             # start (default): the same time since the start of each recording; same: the same timestamps
+    time: end                # start paused at: start, end, or seconds since the start. Default: playing from the start
+    camera: above            # see the 3D views from above, both from the same place
+    default_hidden: true     # recordings are large: people switch them on in the View options
+```
+
+Without a blueprint, the 3D view takes two thirds of the width and the other views are stacked next to it.
+
+To write MCAP from Python, the [Foxglove SDK](https://docs.foxglove.dev/docs/sdk/introduction) (`pip install
+foxglove-sdk`) logs its schemas to a file; the [robotics example](/docs/use-cases/robotics-3d) writes the depth
+camera, the transforms, the estimated and true paths and the map it built, in
+[`qa/recording.py`](https://github.com/Samsung/qaboard/blob/master/examples/robotics-3d/qa/recording.py). Foxglove's
+`PosesInFrame` isn't drawn by Rerun: write paths as point clouds. Rerun's SDK writes *.rrd* files.
+
+<Shot
+  id="commit/recording"
+  caption="The fast figure-8's recording at its end, seen from above, new next to the reference: false loop closures twist the new map away from the ground truth, in green."
+/>
+
+<details>
+<summary>More about recordings</summary>
+
+- The viewer is WebAssembly: 75 MB, 19 MB compressed, downloaded the first time a recording shows on screen, then
+  cached by the browser. It needs WebGL 2 or WebGPU; without them, the card offers to download the file.
+- It sends no usage data and doesn't check for updates: it works on servers without Internet access.
+- With two recordings, each viewer keeps up to 1.5 GiB of data in memory: Rerun drops the oldest data past that.
+- If your own nginx serves QA-Board's web app, serve *.wasm* files as `application/wasm`: browsers then compile the
+  viewer while it downloads.
+
+</details>
 
 ## Write your own viewer {/* #write-your-own-viewer */}
 <Anchor id="more-viewers" />

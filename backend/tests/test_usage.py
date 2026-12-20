@@ -341,12 +341,12 @@ def postgres(monkeypatch):
         source text NOT NULL, event text NOT NULL, user_id integer, user_name text, verified boolean NOT NULL DEFAULT true,
         client_id text, project_id text, properties jsonb NOT NULL DEFAULT '{}'
       ) ON COMMIT DROP;
-      CREATE TEMPORARY TABLE users (id serial PRIMARY KEY, user_name text, full_name text, kind text NOT NULL DEFAULT 'human', status text NOT NULL DEFAULT 'active') ON COMMIT DROP;
+      CREATE TEMPORARY TABLE users (id serial PRIMARY KEY, user_name text, full_name text, email text, kind text NOT NULL DEFAULT 'human', status text NOT NULL DEFAULT 'active') ON COMMIT DROP;
       CREATE TEMPORARY TABLE groups (id serial PRIMARY KEY, name text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE group_members (id serial PRIMARY KEY, group_id integer, user_id integer) ON COMMIT DROP;
       CREATE TEMPORARY TABLE ci_commits (id serial PRIMARY KEY, project_id text, latest_output_datetime timestamptz) ON COMMIT DROP;
       CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, ci_commit_id integer, origin text) ON COMMIT DROP;
-      CREATE TEMPORARY TABLE outputs (id serial PRIMARY KEY, batch_id integer, created_date timestamp) ON COMMIT DROP;
+      CREATE TEMPORARY TABLE outputs (id serial PRIMARY KEY, batch_id integer, created_date timestamp, data json NOT NULL DEFAULT '{}') ON COMMIT DROP;
     """)
 
     class Result:
@@ -375,20 +375,27 @@ def insert_event(cursor, event, days_ago=1, user_id=None, user_name=None, source
     (NOW - datetime.timedelta(days=days_ago), source, event, user_id, user_name, verified, project_id, json.dumps(properties)))
 
 
-def insert_ci_runs(cursor, project_id, n, days_ago=2):
+def insert_ci_runs(cursor, project_id, n, days_ago=2, origin='ci', run_origin='ci'):
+  """n runs in a new batch of a new commit. `origin`: the batch's, `run_origin`: the runs' (data.origin), None for older ones"""
   # like api/outputs.py, the commit says when it last got runs
   cursor.execute("INSERT INTO ci_commits (project_id, latest_output_datetime) VALUES (%s, %s) RETURNING id", (project_id, NOW - datetime.timedelta(days=days_ago)))
   commit_id = cursor.fetchone()['id']
-  cursor.execute("INSERT INTO batches (ci_commit_id, origin) VALUES (%s, 'ci') RETURNING id", (commit_id,))
+  cursor.execute("INSERT INTO batches (ci_commit_id, origin) VALUES (%s, %s) RETURNING id", (commit_id, origin))
   batch_id = cursor.fetchone()['id']
+  insert_runs(cursor, batch_id, n, days_ago, run_origin)
+  return batch_id
+
+
+def insert_runs(cursor, batch_id, n, days_ago=2, run_origin='ci'):
+  data = json.dumps({"origin": run_origin} if run_origin else {})
   for _ in range(n):
-    cursor.execute("INSERT INTO outputs (batch_id, created_date) VALUES (%s, %s)", (batch_id, NOW - datetime.timedelta(days=days_ago)))
+    cursor.execute("INSERT INTO outputs (batch_id, created_date, data) VALUES (%s, %s, %s)", (batch_id, NOW - datetime.timedelta(days=days_ago), data))
 
 
 @pytest.fixture
 def sample(postgres):
   cursor = postgres
-  cursor.execute("INSERT INTO users (id, user_name, full_name) VALUES (1, 'alice', 'Alice A'), (2, 'bob', 'Bob B')")
+  cursor.execute("INSERT INTO users (id, user_name, full_name, email) VALUES (1, 'alice', 'Alice A', 'alice@example.com'), (2, 'bob', 'Bob B', NULL)")
   cursor.execute("INSERT INTO groups (id, name) VALUES (1, 'team')")
   cursor.execute("INSERT INTO group_members (group_id, user_id) VALUES (1, 1), (1, 2)")
   # alice looks at results in the web app, on 3 days, and starts a tuning
@@ -429,9 +436,27 @@ def test_summary_counts(sample):
   assert counts['commits_viewed'] == 2 and counts['comparisons'] == 1 and counts['outputs_opened'] == 1 and counts['image_viewer_uses'] == 1
   assert counts['batches_started'] == 2 and counts['batches_started_by_kind'] == {'tuning': 1, 'automated_tuning': 0, 'run_tests': 0, 'redo': 0, 'cli': 1}
   assert counts['cli_commands'] == 4 and counts['exports'] == 1 and counts['milestones'] == 1
-  assert counts['ci_runs'] == 5
+  assert counts['ci_runs'] == 5 and counts['people_runs'] == 0 and counts['runs'] == 5 and counts['batches'] == 2
+  assert counts['runs_by_origin'] == {'ci': 5, 'webapp': 0, 'local': 0, 'unknown': 0}
+  assert counts['batches_by_origin'] == {'ci': 2, 'webapp': 0, 'local': 0, 'unknown': 0}
   previous = result['previous_counts']
   assert previous['events'] == 1 and previous['web_users'] == 1 and previous['commits_viewed'] == 1 and previous['ci_runs'] == 0
+
+
+def test_summary_parts(sample):
+  whole = usage.summary(usage.Filters(period()))
+  events = usage.summary(usage.Filters(period()), 'events')
+  runs = usage.summary(usage.Filters(period()), 'runs')
+  # the parts are the whole, apart
+  assert {**events['counts'], **runs['counts']} == whole['counts']
+  assert 'runs' not in events['counts'] and 'users' not in runs['counts']
+  assert events['since'] == whole['since'] and events['part'] == 'events' and events['previous'] is False
+  before = usage.summary(usage.Filters(period()), 'events', previous=True)
+  assert before['counts'] == {k: v for k, v in whole['previous_counts'].items() if k in events['counts']}
+  # the dates of the period before
+  assert before['until'] == whole['since'] and before['since'] == "2026-09-04T12:00:00Z"
+  with pytest.raises(ValueError):
+    usage.summary(usage.Filters(period()), 'nope')
 
 
 def test_summary_of_a_project_or_a_product(sample):
@@ -446,7 +471,7 @@ def test_timeseries_fills_empty_buckets(sample):
   days = usage.timeseries(usage.Filters(period()), 'day')
   assert len(days) == 31 and days[0]['start'] == "2026-10-04T00:00:00Z" and days[-1]['start'] == "2026-11-03T00:00:00Z"
   by_day = {d['start']: d for d in days}
-  assert by_day["2026-11-02T00:00:00Z"] == {"start": "2026-11-02T00:00:00Z", "web_users": 1, "cli_users": 2, "commits_viewed": 1, "outputs_opened": 1, "batches_started": 2, "cli_commands": 3}
+  assert by_day["2026-11-02T00:00:00Z"] == {"start": "2026-11-02T00:00:00Z", "web_users": 1, "cli_users": 2, "commits_viewed": 1, "outputs_opened": 1, "batches_started": 2, "cli_commands": 3, "ci_runs": 0, "people_runs": 0}
   assert by_day["2026-10-31T00:00:00Z"]["commits_viewed"] == 1 and by_day["2026-10-20T00:00:00Z"]["web_users"] == 0
   weeks = usage.timeseries(usage.Filters(period()), 'week')
   assert [w['start'] for w in weeks][:2] == ["2026-09-28T00:00:00Z", "2026-10-05T00:00:00Z"] and weeks[-1]['start'] == "2026-11-02T00:00:00Z"
@@ -460,6 +485,7 @@ def test_users_leaderboard(sample):
   assert [u['user_name'] for u in users] == ['alice', 'bob', 'carol']
   alice, bob, carol = users
   assert alice['full_name'] == 'Alice A' and alice['verified'] and alice['active_days'] == 3 and alice['commits_viewed'] == 2
+  assert alice['email'] == 'alice@example.com' and bob['email'] is None and carol['email'] is None
   assert alice['web_events'] == 10 and alice['batches_started'] == 1 and alice['projects'] == ['repo/sub'] and alice['last_seen_at'] == "2026-11-02T12:00:00Z"
   assert bob['user_id'] == 2 and not bob['verified'] and bob['cli_commands'] == 3 and bob['batches_started'] == 1 and bob['active_days'] == 2
   assert carol['user_id'] is None and carol['full_name'] is None and carol['projects'] == ['other/repo']
@@ -492,6 +518,78 @@ def test_projects_and_their_status(sample):
   insert_event(sample, 'page_view', 60, user_id=1, user_name='alice', route='commit', commit_id='older', project_id='old/repo')
   statuses = {p['project_id']: p['status'] for p in usage.projects(usage.Filters(usage.Period(NOW - datetime.timedelta(days=50), NOW)))}
   assert statuses['old/repo'] == 'active'
+
+
+def test_runs_by_origin(sample):
+  # the web app redid 2 runs of a CI batch: they're people's, the batch stays the CI's
+  batch_id = insert_ci_runs(sample, 'repo/sub', 1, days_ago=1)
+  insert_runs(sample, batch_id, 2, days_ago=1, run_origin='webapp')
+  # a batch from a terminal, an older batch whose runs and itself don't say, and an older run of a local batch
+  insert_ci_runs(sample, 'repo/sub', 4, days_ago=1, origin='local', run_origin='local')
+  insert_ci_runs(sample, 'legacy/repo', 3, days_ago=1, origin=None, run_origin=None)
+  insert_ci_runs(sample, 'other/repo', 1, days_ago=1, origin='local', run_origin=None)
+  # before the period
+  insert_ci_runs(sample, 'repo/sub', 7, days_ago=40, origin='webapp', run_origin='webapp')
+  counts = usage.counts(usage.Filters(period()))
+  assert counts['runs'] == 16 and counts['ci_runs'] == 6 and counts['people_runs'] == 7
+  assert counts['runs_by_origin'] == {'ci': 6, 'webapp': 2, 'local': 5, 'unknown': 3}
+  assert counts['batches'] == 6 and counts['batches_by_origin'] == {'ci': 3, 'webapp': 0, 'local': 2, 'unknown': 1}
+  previous = usage.counts(usage.Filters(period()), previous=True)
+  assert previous['runs'] == 7 and previous['people_runs'] == 7 and previous['batches_by_origin']['webapp'] == 1
+  # of a project
+  counts = usage.counts(usage.Filters(period(), 'repo'))
+  assert counts['runs'] == 10 and counts['ci_runs'] == 4 and counts['people_runs'] == 6 and counts['batches'] == 3
+  # per day
+  by_day = {d['start']: d for d in usage.timeseries(usage.Filters(period()), 'day')}
+  assert (by_day["2026-11-02T00:00:00Z"]['ci_runs'], by_day["2026-11-02T00:00:00Z"]['people_runs']) == (1, 7)
+  assert (by_day["2026-11-01T00:00:00Z"]['ci_runs'], by_day["2026-11-01T00:00:00Z"]['people_runs']) == (5, 0)
+  # per project: runs people started make a project active, even without views
+  projects = {p['project_id']: p for p in usage.projects(usage.Filters(period()))}
+  assert (projects['repo/sub']['ci_runs'], projects['repo/sub']['people_runs']) == (4, 6)
+  assert (projects['legacy/repo']['ci_runs'], projects['legacy/repo']['people_runs'], projects['legacy/repo']['status']) == (0, 0, 'active')
+  assert projects['nobody/looks']['status'] == 'ci_only'
+  assert (projects['other/repo']['people_runs'], projects['other/repo']['status']) == (1, 'new')
+
+
+def test_activities_count_people_and_events(sample):
+  activities = usage.activities(usage.Filters(period()))
+  by_id = {a['id']: a for a in activities}
+  # every known activity is listed, in order, even when nobody did it
+  assert [a['id'] for a in activities[:len(usage.ACTIVITIES)]] == [a.id for a in usage.ACTIVITIES]
+  assert by_id['tuning'] == {"id": "tuning", "label": "Tuning", "description": "Started a tuning from the web app", "group": "doing", "events": 1, "people": 1}
+  assert by_id['automated_tuning']['people'] == 0 and by_id['automated_tuning']['events'] == 0
+  # bob's batch that ran, not his dry run; carol's qa run too
+  assert by_id['qa_batch']['people'] == 1 and by_id['qa_batch']['events'] == 1
+  assert by_id['cli']['people'] == 2 and by_id['cli']['events'] == 4
+  # the other events, by name
+  assert by_id['event:page_view'] == {"id": "event:page_view", "label": "page_view", "description": "Sent the page_view event", "group": "events", "events": 4, "people": 1}
+  assert not any(a['id'] == 'event:batch_start' for a in activities)
+  # of a project
+  by_id = {a['id']: a for a in usage.activities(usage.Filters(period(), 'other/repo'))}
+  assert by_id['cli']['people'] == 1 and by_id['tuning']['people'] == 0 and 'event:page_view' not in by_id
+
+
+def test_people_of_an_activity(sample):
+  people = usage.activity_people(usage.Filters(period()), usage.activity_of('tuning'))
+  assert people == [{"user_id": 1, "user_name": "alice", "full_name": "Alice A", "email": "alice@example.com", "verified": True, "times": 1,
+                     "first_at": "2026-11-02T12:00:00Z", "last_at": "2026-11-02T12:00:00Z", "projects": ["repo/sub"]}]
+  # the latest first: carol ran qa a day ago, bob two days ago (and a day ago)
+  people = usage.activity_people(usage.Filters(period()), usage.activity_of('cli'))
+  assert [(p['user_name'], p['times'], p['verified']) for p in people] == [('bob', 3, False), ('carol', 1, False)]
+  assert people[0]['first_at'] == "2026-11-01T12:00:00Z" and people[0]['last_at'] == "2026-11-02T12:00:00Z"
+  insert_event(sample, 'cli_command', 0, user_name='carol', source='cli', verified=False, command='run', project_id='other/repo')
+  people = usage.activity_people(usage.Filters(usage.Period(NOW - datetime.timedelta(days=30), NOW + datetime.timedelta(hours=1))), usage.activity_of('cli'))
+  assert [p['user_name'] for p in people] == ['carol', 'bob']
+  assert usage.activity_people(usage.Filters(period()), usage.activity_of('event:page_view'))[0]['times'] == 4
+  assert usage.activity_people(usage.Filters(period()), usage.activity_of('automated_tuning')) == []
+
+
+def test_activity_names():
+  assert usage.activity_of('automated_tuning').id == 'automated_tuning'
+  assert usage.activity_of('event:tuning_form_feedback').condition == "event = 'tuning_form_feedback'"
+  # anything else isn't SQL
+  for bad in (None, '', 'nope', "event:x' OR 1=1 --", 'event:', 'event:Page'):
+    assert usage.activity_of(bad) is None, bad
 
 
 def test_one_user(sample):
@@ -608,6 +706,10 @@ def test_admin_summary_and_timeseries(dummy_app, sample):
   status, data = get(dummy_app, api.admin_usage_summary, "since=2026-10-04&until=2026-11-02")
   assert status == 200 and data['counts']['users'] == 3 and data['previous_counts']['users'] == 1
   assert data['until'] == "2026-11-03T00:00:00Z"
+  status, data = get(dummy_app, api.admin_usage_summary, "since=2026-10-04&until=2026-11-02&part=runs&previous=1")
+  assert status == 200 and data['part'] == 'runs' and data['previous'] is True and 'previous_counts' not in data
+  assert data['until'] == "2026-10-04T00:00:00Z" and data['counts']['ci_runs'] == 0
+  assert get(dummy_app, api.admin_usage_summary, "part=everything")[0] == 400
   status, data = get(dummy_app, api.admin_usage_timeseries, "since=2026-10-04&until=2026-11-02&bucket=week")
   assert status == 200 and data['bucket'] == 'week' and len(data['buckets']) == 6
   status, data = get(dummy_app, api.admin_usage_timeseries, "bucket=month")
@@ -633,6 +735,19 @@ def test_admin_tables_as_csv(dummy_app, sample):
     assert status == 200 and name in lines[1] and len(lines) >= 2
   status, text = get(dummy_app, api.admin_usage_users, "format=csv")
   assert text.splitlines()[0] == ",".join(api.USER_COLUMNS)
+
+
+def test_admin_activities_and_people(dummy_app, sample):
+  status, data = get(dummy_app, api.admin_usage_activities, "since=2026-10-04&until=2026-11-02")
+  assert status == 200 and data['activities'][0]['id'] == 'tuning' and data['activities'][0]['people'] == 1
+  status, data = get(dummy_app, api.admin_usage_people, "since=2026-10-04&until=2026-11-02&activity=tuning")
+  assert status == 200 and data['activity']['label'] == 'Tuning' and [p['email'] for p in data['people']] == ['alice@example.com']
+  status, text = get(dummy_app, api.admin_usage_people, "since=2026-10-04&until=2026-11-02&activity=cli&format=csv")
+  lines = text.splitlines()
+  assert status == 200 and lines[0] == ",".join(api.PEOPLE_COLUMNS) and len(lines) == 3 and lines[1].startswith('2,bob,') and lines[2].startswith(',carol,')
+  for bad in ("", "activity=nope", "activity=event:DROP"):
+    status, data = get(dummy_app, api.admin_usage_people, bad)
+    assert status == 400 and 'activity' in data['error']
 
 
 def test_admin_events_export(dummy_app, sample):

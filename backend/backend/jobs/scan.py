@@ -496,7 +496,12 @@ def run(params: dict, report: Reporter):
   scan_id = report.progress.get('scan_id')
   scan = db_session.get(StorageScan, scan_id) if scan_id else None
   if scan is None:
-    scan = StorageScan(job_id=getattr(report, 'job_id', None), roots=roots, status='running', created_at=utcnow(),
+    job_id = getattr(report, 'job_id', None)
+    if job_id is not None:
+      # the job died before it saved which scan was its own: that one is over, this one starts again
+      (StorageScan.query.filter(StorageScan.job_id == job_id, StorageScan.status == 'running')
+       .update({"status": 'failed', "finished_at": utcnow()}, synchronize_session=False))
+    scan = StorageScan(job_id=job_id, roots=roots, status='running', created_at=utcnow(),
                        totals={}, min_bytes=int(params['min_size_mb'] * 1000 * 1000))
     db_session.add(scan)
     db_session.commit()
