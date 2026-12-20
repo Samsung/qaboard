@@ -464,6 +464,12 @@ def chmod_shared(path: Path, mode=0o666):
     pass
 
 
+def freed_by_deleting(path) -> int:
+  """The bytes deleting a file or folder frees: files with other hard links don't count, they stay"""
+  measured = measure(path)
+  return max(0, measured["bytes"] - measured["linked_bytes"])
+
+
 def measure(path: Path, seen_inodes: set = None) -> dict:
   """
   What's in a folder (or a file): {bytes, files, linked_bytes, owners: {uid: bytes}, newest_mtime}, without following

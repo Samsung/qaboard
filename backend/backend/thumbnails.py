@@ -395,6 +395,33 @@ def _warm_one(path: str, size: int):
       _warming["queued"] -= 1
 
 
+def thumbnail_of_copy(name: str, version: int, size: int, copy) -> Optional[bytes]:
+  """
+  `thumbnail_of` for a file the server reads from a copy (an input in a bucket): kept on disk under its `name` and
+  `version` (e.g. from the object's ETag), so that `copy()` (a download, returning a path or None) runs on misses only.
+  """
+  cache = disk_cache()
+  if cache is None:
+    local = copy()
+    return thumbnail_of(str(local), version, size) if local is not None else None
+  file = cache.key(name, version, size)
+  hit, data = cache.get(file)
+  if hit:
+    if isinstance(data, DecodeFailed):
+      raise data
+    return data
+  local = copy()
+  if local is None:
+    return None
+  try:
+    data = make_thumbnail(str(local), size)
+  except DecodeFailed as e:
+    cache.put(file, e)
+    raise
+  cache.put(file, data)
+  return data
+
+
 def thumbnail_of(path: str, mtime_ns: int, size: int) -> Optional[bytes]:
   """
   A JPEG of the file at its version mtime_ns, or None (no decoder reads it): kept on disk, else cached up to

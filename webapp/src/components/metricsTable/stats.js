@@ -74,7 +74,8 @@ export const changes = (values, values_ref, metric) => {
       const { delta, delta_relative } = diff_cell(value, value_ref);
       if (delta === 0) { unchanged++; relative[n++] = 0; continue; }
       changed++;
-      relative[n++] = delta_relative;
+      // from 0, a change has no relative size: counted, but not in the median change
+      if (delta_relative !== null) relative[n++] = delta_relative;
       if (known && (metric.smaller_is_better ? delta < 0 : delta > 0)) better++;
       else if (known) worse++;
     } else if (JSON.stringify(value) === JSON.stringify(value_ref)) {

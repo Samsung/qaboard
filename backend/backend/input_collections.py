@@ -259,6 +259,9 @@ def normalize_folder(folder) -> str:
   if not isinstance(folder, str):
     return ''
   folder = folder.strip()
+  if folder.startswith('s3://'):
+    # inputs in a bucket: their full path is their URL
+    return 's3://' + '/'.join(part for part in folder[5:].split('/') if part)
   parts = '/'.join(part for part in folder.split('/') if part)
   return f"/{parts}" if folder.startswith('/') and parts else parts
 
@@ -525,9 +528,16 @@ def full_path(database: str, path: str) -> str:
 
 
 def input_file(database: str, path: str) -> Optional[str]:
-  """The absolute path of an input, None if its database isn't an absolute path"""
+  """
+  The absolute path of an input, None if its database isn't an absolute path. An input in a bucket connected for
+  inputs (database s3://...): the path that names it for the code that reads files (bucket_inputs.virtual_path),
+  where no file is: readers go through `api/files.py` `readable_file` or `bucket_files.local_copy`.
+  """
   database, path = str(database or ''), str(path or '')
   if not database.startswith('/'):
+    from . import bucket_inputs
+    if bucket_inputs.is_url(database) and bucket_inputs.server_reads(database, path):
+      return bucket_inputs.virtual_path(database, path)
     return None
   return (database.rstrip('/') + '/' + path.lstrip('/')) if path else database
 

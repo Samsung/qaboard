@@ -216,12 +216,14 @@ def jobs_start(kind, param_list):
     except ValueError:
       params[key] = value
   try:
-    job = queue.create(kind, params, label='qaboard-admin')
+    job = queue.create(kind, params, label='qaboard-admin', wait=True)
   except (ParamsError, queue.Busy) as e:
     raise click.ClickException(str(e))
   system_audit('job.create', target_type='job', target_id=job.id, target_label=kind, meta={"kind": kind, "params": job.params})
   db_session.commit()
-  click.echo(f"Queued job {job.id}: {queue.serialize_job(job)['description']}")
+  answer = queue.serialize_job(job)
+  waits = f" (it waits for job {answer['waits_for']['id']} to finish)" if answer.get('waits_for') else ''
+  click.echo(f"Queued job {job.id}: {answer['description']}{waits}")
 
 
 @jobs.command('list')

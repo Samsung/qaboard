@@ -17,16 +17,17 @@ import {
 } from "@blueprintjs/core";
 
 import { OutputViewer } from "./OutputViewer";
+import { KeepHeight } from "../components/KeepHeight";
 import { config_visualizations } from "./controls";
 import { is_visualization_shown, run_shown, with_run_files } from "./runView";
 import { added_view, suggest_views } from "./addedViews";
 import { MetricsTags, card_metric_keys } from "../components/metrics";
-import { is_junit } from "./fileTypes";
+import { is_test_report } from "./fileTypes";
 import { OutputActions, OutputTags, StatusTag, RunBadges, style_skeleton } from '../components/tags'
 import { runTime } from '../components/RunInfoMenu'
 import { RunName } from '../components/runNames'
 import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
-import { usePrefsStore } from '../stores/prefs'
+import { usePrefsStore, useCardsFullWidth } from '../stores/prefs'
 import { humanFileSize } from "./bit_accuracy/utils";
 
 import { updateSelected, useReferencesTogether, useSides } from "../hooks";
@@ -297,6 +298,8 @@ const OutputCard = memo(function OutputCard(props) {
   } = props;
   const controls = props.controls ?? {};
   const contact_sheet = usePrefsStore(state => state.imageContactSheet);
+  // users can see the cards as wide as the page, whatever width qaboard.yaml gives them (the button above the cards)
+  const full_width = useCardsFullWidth(project);
   const sync_prefs = controls.dynamic_options_sync ?? no_options;
   const synced_values = controls.dynamic_options ?? no_options;
 
@@ -379,6 +382,10 @@ const OutputCard = memo(function OutputCard(props) {
     });
   }, [together, output_new, manifests_others, has_output_dir]);
 
+  // the references compared with the run, and whether their files are listed
+  const references_shown = [output_ref?.id, ...together.map(reference => reference.key)].join('|');
+  const references_loaded = !query_ref.isFetching && !others.some(other => other.loading);
+
   // Without onRegisterOutputOptions (e.g. on the Trends page), we don't show options
   const outputs_config = config?.outputs;
   const with_options = !!onRegisterOutputOptions;
@@ -443,10 +450,13 @@ const OutputCard = memo(function OutputCard(props) {
   if (!output_new || (output_new.is_pending && !is_running(output_new)))
     return <span key="loading" />
 
+  const { width: configured_width, ...config_style } = config?.outputs?.style ?? {};
   const style = {
-    ...config?.outputs?.style,
+    ...config_style,
+    ...(full_width ? {} : { width: configured_width }),
     ...props.style,
   }
+  if (style.width === undefined) delete style.width;
   const error = { new: query_new.error, reference: query_ref.error, parse: parse_errors.length > 0 ? parse_errors : undefined, registration: registration_error };
 
   // what users chose in the view options, else what the run asks to show (its `view`), else the project's defaults
@@ -631,7 +641,7 @@ const OutputCard = memo(function OutputCard(props) {
   } else {
     const { main_metrics, available_metrics } = metrics ?? {};
     // a JUnit report shows its tests' counts and time in tiles: the card's tags don't say them again
-    const shows_junit = views.some(view => is_shown(view) && is_junit(view.path));
+    const shows_junit = views.some(view => is_shown(view) && is_test_report(view.path));
     const card_keys = card_metric_keys(main_metrics, available_metrics ?? {}, output_new.metrics ?? {});
     const tag_keys = shows_junit ? card_keys.filter(key => !is_tests_metric(available_metrics?.[key])) : card_keys;
     content = <>
@@ -729,7 +739,9 @@ const OutputCard = memo(function OutputCard(props) {
       {output_new.deleted && <Tag key="new-deleted" intent={Intent.DANGER}>Deleted</Tag>}
       {output_ref?.deleted && <Tag key="ref-deleted" intent={Intent.WARNING}>Reference deleted</Tag>}
       {/* the viewers' headings are under the run's name */}
-      <HeadingLevel>{content}</HeadingLevel>
+      {/* other references (a milestone picked in the header...): the card keeps its size while their files load,
+          so that the cards above don't move people on the page */}
+      <HeadingLevel><KeepHeight id={references_shown} settled={references_loaded}>{content}</KeepHeight></HeadingLevel>
     </SlimCard>
   </div>
 })

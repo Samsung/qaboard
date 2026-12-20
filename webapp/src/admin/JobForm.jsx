@@ -272,7 +272,7 @@ export const JobDialog = ({ kind, isOpen, onClose, initial, title }) => {
     setServerError(null);
     startJob(queryClient, kind, toParams(kind, form))
       .then(job => {
-        toaster.show({ message: `Started job #${ref(job)}${job.dry_run ? ' (dry run)' : ''}`, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
+        toaster.show({ message: `${job.waits_for ? 'Queued' : 'Started'} job #${ref(job)}${job.dry_run ? ' (dry run)' : ''}${job.waits_for ? `: it starts when #${ref(job.waits_for)} is done` : ''}`, intent: Intent.SUCCESS, icon: 'tick', timeout: job.waits_for ? 6000 : 3000 });
         onClose();
         history.push(jobUrl(job));
       })

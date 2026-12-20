@@ -8,18 +8,17 @@ import { useLocation } from 'react-router';
 import { create } from 'zustand';
 
 import { ImageViewer } from '../../image-viewer';
-import { ANALYSES } from '../../image-viewer/analysis';
-import { MODES } from '../../image-viewer/modes';
 import { run_view } from '../runView';
 import { errorMessage, http, isAbort } from '../../api/http';
 import { track } from '../../analytics';
-import { updateSelected, useComparison, useLabels, useSelected, useSiteConfig, useUser } from '../../hooks';
+import { updateSelected, useComparison, useInputBuckets, useLabels, useSelected, useServerReadsFolders, useSiteConfig, useUser } from '../../hooks';
 import { resolved_selection, set_base } from '../../selection';
 import { usePrefsStore } from '../../stores/prefs';
 import { at_most, is_same_data, same_pixels_only } from '../../utils';
 import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
 import { run_image_urls } from './utils';
-import { COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, pickCompared, runInput } from './compareWith';
+import { asked_file, asked_images } from './askedView';
+import { COMPARE_SCOPES, comparedChoice, compareCandidates, INPUT, inputChoice, notReadCandidate, useComparedStore, useNewPageKey } from './compareWith';
 import { annotationProvider, isGroupShown, regionProviders } from './regionProviders';
 import { AnnotationGroups } from './AnnotationGroups';
 import { regionsQuery, sizeKey } from './regionSearch';
@@ -31,10 +30,12 @@ import './image-viewer-theme.css';
 
 // An image of a run, served by the site's IIIF image server, else as browsers decode it (run_image_urls)
 const runImage = (output, path, manifest, image_servers, label, color) => {
-  const { iiif, url, href, file } = run_image_urls(output.output_dir_url, path, manifest, image_servers);
+  const { iiif, url, href, file, levelsFromValues } = run_image_urls(output.output_dir_url, path, manifest, image_servers);
   return {
     iiif,
     url,
+    // raws a site's own image server renders: no levels from their values, which show another image
+    ...(levelsFromValues ? {} : { levelsFromValues }),
     label,
     color: color?.hex,
     textColor: color?.text,
@@ -80,14 +81,15 @@ const reference_path = (path, manifest) => {
 };
 
 // ...or another image of the run, e.g. its ground truth, picked in the viewer's "vs" menu. Its input comes first.
-const otherImages = ({ output_new, path, manifests, image_servers, input }) => {
-  const own_input = input ? [{
+// When QA-Board can't read the input (`not_read`: on the machines that run only, a bucket that isn't connected), the menu says so.
+const otherImages = ({ output_new, path, manifests, image_servers, input, not_read }) => {
+  const own_input = !input ? notReadCandidate(not_read) : [{
     id: INPUT,
     image: runImage({ output_dir_url: input.dir_url }, input.name, null, image_servers, 'input'),
     group: 'Suggested',
     detail: `The run's input: ${input.name}`,
     title: input.file,
-  }] : [];
+  }];
   if (output_new.deleted || !output_new.output_dir_url) return own_input;
   return [...own_input, ...compareCandidates(path, manifests?.new, image_servers).map(({ path: other, suggested, reason }) => ({
     id: other,
@@ -96,19 +98,6 @@ const otherImages = ({ output_new, path, manifests, image_servers, input }) => {
     detail: reason,
   }))];
 };
-
-// The image picked to compare with is the same for the viewers of a visualization: each run's viewer compares with its
-// own file of that name, e.g. every run with its ground truth. Or users pick for one run, to spot-check it. Like the
-// adjustments, it's not saved, and it's for the page: another commit or batch compares with the reference again.
-const useComparedStore = create(set => ({
-  // { [path]: { page, all, runs } } (compareWith.js)
-  by_path: {},
-  scope: 'all',
-  setScope: scope => set({ scope }),
-  set: (path, output_id, other, page) => set(state => ({
-    by_path: { ...state.by_path, [path]: pickCompared(state.by_path[path], output_id, other, state.scope, page) },
-  })),
-}));
 
 // The image's own values (e.g. 16-bit, raw...), read by the server, as binary: the viewer asks for tiles of 64x64, and
 // a patch of 256x256 to guess the sensor of the analysis panel
@@ -147,14 +136,20 @@ const binaryGet = async (url, params, responseType, signal) => {
   }
 };
 // Tiles the server computes from the images' own values (backend/backend/api/value_tiles.py): the display
-// adjustments' tone, as a PNG, and the largest difference of two images, as log codes (image-viewer/serverTiles.js)
+// adjustments' tone, as a PNG, and the difference of two images, as log codes (image-viewer/serverTiles.js): in each
+// cell the largest of its pixels, or their RMS or mean (`aggregation`). 'max' is what servers answer without being
+// asked, so we don't ask: a server from before the aggregations ignores the parameter and answers the largest.
 const getLevelsTile = async (image, { scale, x, y, tone }, { signal }) => {
   const { data } = await binaryGet('/api/v1/output/image/levels-tile', { image_url: image.file, scale, x, y, ...tone }, 'blob', signal);
   return createImageBitmap(data);
 };
 const inflate = async data => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
-const getDiffTile = async (image, other, { scale, x, y }, { signal }) => {
-  const { data, headers } = await binaryGet('/api/v1/output/image/diff-tile', { image_url: image.file, image_url_ref: other.file, scale, x, y }, 'arraybuffer', signal);
+export const diffTileParams = (image, other, { scale, x, y, aggregation }) => ({
+  image_url: image.file, image_url_ref: other.file, scale, x, y,
+  ...(aggregation && aggregation !== 'max' ? { aggregation } : {}),
+});
+const getDiffTile = async (image, other, tile, { signal }) => {
+  const { data, headers } = await binaryGet('/api/v1/output/image/diff-tile', diffTileParams(image, other, tile), 'arraybuffer', signal);
   const [height, width] = headers.get('X-Tile-Shape').split(',').map(Number);
   return { width, height, codes: await inflate(data) };
 };
@@ -263,11 +258,6 @@ const usePageKey = () => {
   const comparison = useComparison();
   return [useLocation().pathname, comparison?.new_batch?.id, comparison?.ref_batch?.id].join(' ');
 };
-// ...for the other images of the runs: their commit and batch. Switching references keeps them.
-const useNewPageKey = () => {
-  const comparison = useComparison();
-  return [useLocation().pathname, comparison?.new_batch?.id].join(' ');
-};
 
 // The server reads the images' values and compares them for signed-in users only
 const SIGN_IN_VALUES = "Sign in (in the sidebar) to read the images' own values: raw, 16-bit…";
@@ -361,10 +351,10 @@ const ImageViewerForRuns = ({
   boxes_ref,
 }) => {
   const labels = useLabels(labels_);
-  // What the run asks for its images (its `view.images`): the comparison mode, the analysis panel
-  const asked = run_views !== false ? run_view(output_new).images : null;
-  const asked_mode = MODES.some(m => m.value === asked?.mode) ? asked.mode : undefined;
-  const asked_analysis = ANALYSES.some(a => a.value === asked?.analysis) ? asked.analysis : undefined;
+  // What the run asks for its images (its `view.images`, askedView.js): the comparison mode, the analysis panel, what
+  // to compare with and how the difference shows. It's where the viewer starts: what people pick wins.
+  const asked = asked_images(run_views !== false ? run_view(output_new).images : null);
+  const { mode: asked_mode, analysis: asked_analysis } = asked;
   // the panel's view is a preference shared by the viewers: this viewer keeps its own when the run asked for one
   const [own_analysis, setOwnAnalysis] = useState(asked_analysis);
   const { image_servers } = useSiteConfig();
@@ -392,8 +382,9 @@ const ImageViewerForRuns = ({
   const [local_mode, setLocalMode] = useState(undefined);
   const [local_diff, setLocalDiff] = useState(undefined);
   // `diff` is how the URL said "difference mode" before there were modes
-  const mode = (onControlsChange ? image_mode : local_mode) ?? (diff ? 'difference' : asked_mode ?? 'side-by-side');
-  const diff_settings = onControlsChange ? image_diff : local_diff;
+  // A target shows in the difference: a run that asks for one opens on it
+  const mode = (onControlsChange ? image_mode : local_mode) ?? (diff ? 'difference' : asked_mode ?? (asked.as === 'target' ? 'difference' : 'side-by-side'));
+  const diff_settings = (onControlsChange ? image_diff : local_diff) ?? asked.diff;
 
   const image = runImage(output_new, path, manifests?.new, image_servers, labels.new, labels.colors.new);
   // Identical files: we show one. When a run is compared with itself it's obvious, else we say it.
@@ -450,16 +441,25 @@ const ImageViewerForRuns = ({
   const contact_sheet = usePrefsStore(state => state.imageContactSheet);
   const page_shown = usePageComparisonStore(state => state.shown);
   const setPageShown = usePageComparisonStore(state => state.setShown);
-  const input = runInput(output_new, image_servers);
-  const compare_with = otherImages({ output_new, path, manifests, image_servers, input });
+  const reads_folders = useServerReadsFolders();
+  const input_buckets = useInputBuckets(project, output_new?.test_input_database);
+  const { input, not_read } = inputChoice(output_new, image_servers, undefined, { reads_folders, buckets: input_buckets });
+  const compare_with = otherImages({ output_new, path, manifests, image_servers, input, not_read });
   const compared_entry = useComparedStore(state => state.by_path[path]);
   const compared_page = useNewPageKey();
-  const { compared, alone } = comparedFor(compared_entry, output_new.id, compared_page);
+  // what was picked in the page, else what the run asks for: a file, or its input
+  const asked_compared = asked.file ? { file: asked_file(asked.file, path, !!input), as: asked.as } : null;
+  const { compared, as: compared_as, alone, from_run } = comparedChoice(compared_entry, output_new.id, compared_page, asked_compared);
   const setCompared = useComparedStore(state => state.set);
+  const setComparedAs = useComparedStore(state => state.setAs);
   const compare_scope = useComparedStore(state => state.scope);
   const setCompareScope = useComparedStore(state => state.setScope);
   // when the run has it: else the viewer says so, and shows the reference
-  const other = compare_with.some(candidate => candidate.id === compared) ? compared : null;
+  const picked = compare_with.some(candidate => candidate.id === compared) ? compared : null;
+  // As the target, it replaces nothing: the image and its reference are both compared with it (the viewer's
+  // comparedAs, which needs a reference). The pair compared stays the image and its reference, for all that follows.
+  const is_target = !!picked && compared_as === 'target' && !!(together ? sides[0]?.image : reference);
+  const other = is_target ? null : picked;
   const same_as_other = !!other && is_same_data(path, manifests?.new?.[path], manifests?.new?.[other]);
   const signed_in = useUser().is_logged;
   // the regions where the images differ: of the image and the other image of the run, or its reference
@@ -540,10 +540,12 @@ const ImageViewerForRuns = ({
     compareWith={compare_with}
     compared={compared}
     onComparedChange={value => { use('compare'); setCompared(path, output_new.id, value, compared_page); }}
+    comparedAs={compared_as}
+    onComparedAsChange={value => { use('compare-target'); setComparedAs(path, output_new.id, value, compared_page); }}
     compareScopes={COMPARE_SCOPES}
     compareScope={compare_scope}
     onCompareScopeChange={setCompareScope}
-    comparedNote={alone ? 'this run' : undefined}
+    comparedNote={alone ? 'this run' : from_run && picked ? "the test's view" : undefined}
     mode={mode}
     onModeChange={value => onControlsChange ? onControlsChange({ image_mode: value, diff: undefined }) : setLocalMode(value)}
     diff={diff_settings}

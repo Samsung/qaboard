@@ -6,17 +6,18 @@
 // the paths visualizations use (`frame_:frame.png`, `:folder/output.jpg`), and rank them by how many runs have them.
 import { matchPath } from "../router";
 import { config_visualizations } from "./controls";
-import { is_audio, is_benchmarks, is_flame_graph, is_junit, is_recording, is_transcript } from "./fileTypes";
+import { is_audio, is_benchmarks, is_flame_graph, is_test_report, is_recording, is_transcript, is_volume } from "./fileTypes";
 
 // what the viewers show well, by how much people want them: images first
 const KINDS = [
   { kind: 'image', is: path => /\.(png|jpe?g|bmp|tiff?|pdf|dng|exr)$/i.test(path) },
   { kind: 'video', is: path => /\.(mp4|m4v|mov|webm|mkv|gif|webp)$/i.test(path) },
   { kind: 'plot', is: path => /plotly\.(json|html)$/i.test(path) || /\.(html?|svg)$/i.test(path) },
-  { kind: 'report', is: path => is_junit(path) || is_benchmarks(path) || is_flame_graph(path) || is_transcript(path) },
+  { kind: 'report', is: path => is_test_report(path) || is_benchmarks(path) || is_flame_graph(path) || is_transcript(path) },
   { kind: 'audio', is: is_audio },
   { kind: 'point cloud', is: path => /\.(pcd|ply|las)$/i.test(path) },
   { kind: 'recording', is: is_recording },
+  { kind: 'volume', is: is_volume },
 ];
 export const kind_of = path => KINDS.find(({ is }) => is(path))?.kind;
 const kind_rank = kind => KINDS.findIndex(k => k.kind === kind);

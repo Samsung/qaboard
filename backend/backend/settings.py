@@ -654,6 +654,11 @@ DEFINITIONS = {
     None, str, env='QABOARD_WEBHOOK_SECRET', nullable=True, secret=True,
     label="Webhook secret", group='git', docs="/docs/backend-admin/git-hosts",
   ),
+  'git.clones': Definition(
+    "The server clones the projects' repositories from their git hosts, and fetches them on pushes: to read qaboard.yaml on the reference branch, the commits of branch and tag names in links, the commits that project.milestones protect from cleanups, and to restore artifacts from the source code. Off: it never reaches git hosts for repositories, and relies on what qa sends with results.",
+    True, bool, env='QABOARD_GIT_CLONES', parse_env=env_flag,
+    label="Clone repositories", group='git', docs="/docs/backend-admin/git-hosts#without-clones",
+  ),
   'git.gitlab_web_logins': Definition(
     "Accounts QA-Board signs in to GitLab's web pages with, to show users the images of private repositories (projects' avatars and badges): GitLab's API can't serve them.",
     [], Records, env='GITLAB_AUTH', record_key='hostname',

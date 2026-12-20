@@ -40,9 +40,9 @@ from ..access import can
 from ..access.policy import prefixes
 from .. import locations, projects, storage
 from ..audit import audit
-from .. import input_files, input_previews
+from .. import bucket_inputs, buckets, input_files, input_previews
 from .auth import get_current_user, require_project_access, login_required, ingest_access
-from .files import readable_file
+from .files import readable_file, check_read_access
 from ..public_ids import resolves, ref_of
 from ..models import TestInput
 
@@ -322,7 +322,8 @@ def warm_thumbnails(rows) -> int:
   """Queues the thumbnails of these inputs, those in the storage (like the file rules): no user sees them yet"""
   from ..thumbnails import warm
   from ..files import is_listable
-  paths = [p for p in (input_file(row['database'], row['path']) for row in rows) if p and is_listable(p)]
+  # not those in buckets: each would be downloaded, for inputs nobody may look at
+  paths = [p for p in (input_file(row['database'], row['path']) for row in rows) if p and not bucket_inputs.is_virtual(p) and is_listable(p)]
   try:
     return warm(paths)
   except Exception as e:
@@ -387,10 +388,50 @@ def get_input(input_id):
   collections = [{"id": c['id'], "public_id": c.get('public_id'), "name": c['name'], "project": c['project'], "latest_version": c['latest_version'],
                   "versions": int(c['versions']), "in_latest": bool(c['in_latest'])}
                  for c in catalog.input_collections(input_id, prefixes(project_id), user_id)]
+  file = file_of(row)
+  not_read = not_read_of(row, file)
+  file.pop('bucket_problem', None)
   return jsonify({**serialize_input(row, project_id), "runs": [serialize_run(r) for r in runs], "runs_limit": MAX_RUNS,
                   # `runs` is the list here: how many there are in all (Input's `runs`)
                   "runs_count": int(row.get('runs') or 0),
-                  "batches": batches, "collections": collections, "sidecars": sidecars_of(row), **file_of(row)})
+                  "batches": batches, "collections": collections, "sidecars": sidecars_of(row), **file,
+                  # when the server can't read the file at all: the viewers say it, they show at most what runs sent
+                  **({"not_read": not_read} if not_read else {})})
+
+
+BUCKET_ADVICE = ("To open inputs in the viewers and compare outputs with them, keep them in a bucket: name them s3://bucket/folder in "
+                 "qaboard.yaml (inputs.database), and connect the bucket in the project's Admin → Storage, for \"Inputs\".")
+
+
+def not_read_of(row, file: dict) -> Optional[dict]:
+  """
+  Why the server can't read an input's file, wherever it looks: {reason, message}. None when it reads it, or when the
+  reason is about this file only (missing, not allowed: the thumbnail's answer says those).
+  `bucket_not_connected`, `bucket_refused` (connected, and it doesn't answer or refuses us), `repository` (a relative database), `on_runners` (a folder of the machines that run, on a
+  server that doesn't share their storage).
+  """
+  if file.get('file_url'):
+    return None
+  database = str(row['database'] or '')
+  preview = " It shows the preview a run sent, not the file." if input_previews.enabled() else ""
+  if file.get('bucket_problem'):
+    return {"reason": "bucket_refused", "message": f"QA-Board couldn't read this input in its bucket: {file['bucket_problem']}{preview} "
+            "A project owner tests the bucket's connection in the project's Admin → Storage."}
+  if bucket_inputs.is_url(database):
+    if bucket_inputs.server_reads(database, row['path']):
+      return None
+    return {"reason": "bucket_not_connected", "message": f"No bucket connected for inputs reaches {database}: QA-Board can't read this input.{preview} "
+            "A project owner connects it in the project's Admin → Storage, for \"Inputs\"."}
+  if not database.startswith('/'):
+    # where the server shares the machines' storage, a folder it mounts does it too
+    advice = ("To open inputs in the viewers and compare outputs with them, keep them in a folder the server reads (an absolute inputs.database), or in a bucket."
+              if storage.shared_paths() else BUCKET_ADVICE)
+    return {"reason": "repository", "message": f"This input is in the project's repository: QA-Board doesn't read it.{preview} {advice}"}
+  from ..files import is_readable
+  absolute = input_file(database, row['path'])
+  if storage.shared_paths() or (absolute and is_readable(absolute)):
+    return None
+  return {"reason": "on_runners", "message": f"This input is a file of the machines that run, not of QA-Board, which can't read it.{preview} {BUCKET_ADVICE}"}
 
 
 def input_seen_from(input_id: int, project_id: str, scope: List[str]):
@@ -428,6 +469,8 @@ def file_of(row) -> dict:
   absolute = input_file(row['database'], row['path'])
   if absolute is None:
     return {}
+  if bucket_inputs.is_virtual(absolute):
+    return bucket_file_of(absolute)
   path, denied = readable_file(f"/s{quote(absolute)}")
   if denied or not os.path.exists(path):
     return {}
@@ -439,6 +482,53 @@ def file_of(row) -> dict:
           "files": [{"name": name, "size": size, "url": quote(f"/s{path}/{name}")} for name, size in files]}
 
 
+def readable_bucket_input(absolute: str):
+  """(the virtual path, None) of an input in a bucket the user can read, else (None, an error response). No copy is made"""
+  from ..files import is_readable
+  if not is_readable(absolute):
+    return None, (jsonify({"error": "No bucket of inputs reaches this input (anymore).", "reason": "bucket_not_connected"}), 404)
+  denied = check_read_access(absolute)
+  return (None, denied) if denied else (absolute, None)
+
+
+def bucket_file_of(absolute: str) -> dict:
+  """`file_of` for an input in a bucket: the same answer, its files under /s/ like the others (nginx proxies the bucket)"""
+  path, denied = readable_bucket_input(absolute)
+  if denied:
+    return {}
+  try:
+    info = bucket_inputs.stat(path)
+    if info is None:
+      return {}
+    answer = {"file_url": quote(f"/s{path}"), "storage": "bucket"}
+    if not info['is_folder']:
+      return {**answer, "size": info['size']}
+    files, truncated = bucket_inputs.folder_files(path, MAX_FOLDER_FILES)
+  except Exception as e:
+    why = str(e) if isinstance(e, buckets.BucketError) else buckets.describe(e)
+    logger.info("could not describe %s in its bucket: %s", absolute, why)
+    # not hidden behind a preview: the viewers say the bucket doesn't answer (not_read_of)
+    return {"bucket_problem": why}
+  return {**answer, "is_folder": True, "files_truncated": truncated,
+          "files": [{"name": name, "size": size, "url": quote(f"/s{path}/{name}")} for name, size in files]}
+
+
+def bucket_sidecars_of(absolute: str) -> Optional[List[dict]]:
+  """`sidecars_of` for an input in a bucket: the files next to it that share its name (0001.raw: 0001.metadata.yaml)"""
+  path, denied = readable_bucket_input(absolute)
+  found = bucket_inputs.find(path) if not denied else None
+  if found is None or not found.key:
+    return None
+  try:
+    objects, is_folder, _ = bucket_inputs.input_objects(found.bucket, found.key, MAX_SIDECARS + 1)
+  except Exception:
+    return None
+  folder = path.rsplit('/', 1)[0]
+  key_folder = found.key.rsplit('/', 1)[0] + '/' if '/' in found.key else ''
+  return [{"name": item['key'][len(key_folder):], "size": item['size'], "url": quote(f"/s{folder}/{item['key'][len(key_folder):]}")}
+          for item in objects if item['key'] != found.key and not item['key'].startswith(f"{found.key}/")][:MAX_SIDECARS]
+
+
 def sidecars_of(row) -> Optional[List[dict]]:
   """
   The files that come with the input (qaboard.input_collections.sidecars: `0001.metadata.yaml`, a site's `0001.imgprops`),
@@ -448,6 +538,8 @@ def sidecars_of(row) -> Optional[List[dict]]:
   absolute = input_file(row['database'], row['path'])
   if absolute is None:
     return None
+  if bucket_inputs.is_virtual(absolute):
+    return bucket_sidecars_of(absolute)
   path, denied = readable_file(f"/s{quote(absolute)}")
   if denied:
     return None
@@ -481,8 +573,16 @@ def input_path(input_id):
   if row is None:
     return None, None, input_not_found(project_id), None
   absolute = input_file(row['database'], row['path'])
+  if absolute is None and bucket_inputs.is_url(str(row['database'] or '')):
+    return None, None, (jsonify({
+      "error": f"No bucket connected for inputs reaches {row['database']}: the server doesn't read this input. A project owner connects it in Admin → Storage, for \"Inputs\".",
+      "reason": "bucket_not_connected"}), 404), None
   if absolute is None:
     return None, None, (jsonify({"error": "This input is in the project's repository (its database is relative): the server doesn't read it.", "reason": "not_a_file"}), 404), None
+  if bucket_inputs.is_virtual(absolute):
+    # in a bucket: named, not copied. Callers that read it ask for a copy (bucket_inputs.image_copy)
+    path, denied = readable_bucket_input(absolute)
+    return (None, None, denied, None) if denied else (path, project_id, None, row)
   # the file browser's rules: only files in the storage, that the user can read
   path, denied = readable_file(f"/s{quote(absolute)}")
   if denied:
@@ -535,7 +635,8 @@ def check_files():
   back = input_files.forget_those_back() if after == 0 else []
   rows = catalog.input_refs_after(readable_scope(project_id), filters, after, CHECK_CHUNK)
   # the file rules, as for thumbnails: we don't tell whether files the user can't read exist
-  resolve = input_files.resolver(lambda absolute: readable_file(f"/s{quote(absolute)}")[0])
+  # (inputs in buckets are asked about where they are, never copied)
+  resolve = input_files.resolver(lambda absolute: readable_bucket_input(absolute)[0] if bucket_inputs.is_virtual(absolute) else readable_file(f"/s{quote(absolute)}")[0])
   reach = input_files.Reachability()
   states: dict = {}
   last = after
@@ -618,6 +719,8 @@ def input_thumbnail(input_id):
   if error:
     # a file the server doesn't read (in the repository, not in the storage...): what the project's runs sent of it
     return preview_response(input_id) or error
+  if bucket_inputs.is_virtual(str(path)):
+    return bucket_input_thumbnail(input_id, str(path), project_id, row)
   try:
     stat = Path(path).stat()
   except OSError:
@@ -677,6 +780,72 @@ def input_thumbnail(input_id):
     response.mimetype = 'image/jpeg'
   response.set_etag(etag)
   # The server doesn't cache the big ones: browsers keep them longer. The ETag changes with the file.
+  response.headers['Cache-Control'] = 'private, max-age=86400' if is_cached(size) else 'private, max-age=604800'
+  response.headers['X-Content-Type-Options'] = 'nosniff'
+  return response
+
+
+def bucket_input_thumbnail(input_id, path: str, project_id: str, row):
+  """
+  The thumbnail of an input in a bucket: made from a copy of its image (of a folder: its first image), kept like the
+  others. A file's version is its ETag: a HEAD answers 304 and cache hits, the file is only copied to make one.
+  """
+  from ..thumbnails import thumbnail_of_copy, is_cached, Busy, DecodeFailed
+  from .. import bucket_files
+  size = thumbnail_size(request.args.get('size'))
+
+  def refused(e: buckets.BucketError):
+    # too big to copy, or the bucket refuses: what runs sent, else why
+    if preview := preview_response(input_id):
+      return preview
+    response = make_response(jsonify({"error": str(e), "reason": e.reason}), 404 if e.status == 413 else e.status)
+    response.headers['Cache-Control'] = 'private, max-age=300'
+    return response
+
+  try:
+    info = bucket_inputs.stat(path)
+    # what shows it: the file, or a folder's first image
+    image = bucket_inputs.folder_cover(path) if info is not None and info['is_folder'] else path
+    version_of = (info if image == path else bucket_inputs.stat(image)) or {}
+  except buckets.BucketError as e:
+    return refused(e)
+  if info is None:
+    remember_file_state(row, project_id, input_files.MISSING)
+    response = make_response(jsonify({"error": "The input's file isn't in the bucket (anymore?).", "reason": "missing_file"}), 404)
+    response.headers['Cache-Control'] = 'private, max-age=300'
+    return response
+  remember_file_state(row, project_id, input_files.FOUND)
+  if image is None:
+    response = make_response(jsonify({"error": "This folder has no image to show.", "reason": "no_thumbnail", "is_folder": True}), 404)
+    response.headers['Cache-Control'] = 'private, max-age=3600'
+    return response
+  version = int(hashlib.sha1(f"{version_of.get('etag')}:{version_of.get('size')}".encode()).hexdigest()[:15], 16)
+  etag = hashlib.sha1(f"{image}:{version}:{size}".encode()).hexdigest()
+  if etag in request.if_none_match:
+    response = make_response('', 304)
+  else:
+    try:
+      data = thumbnail_of_copy(image, version, size, lambda: bucket_files.local_copy(image))
+    except buckets.BucketError as e:
+      return refused(e)
+    except Busy:
+      return busy_response()
+    except DecodeFailed as e:
+      response = make_response(jsonify({
+        "error": f"The thumbnail decoder `{e.decoder}` failed on this file ({e.error}). The server tries again in a few minutes.",
+        "reason": "thumbnail_failed", "decoder": e.decoder,
+      }), 422)
+      response.headers['Cache-Control'] = 'private, max-age=300'
+      return response
+    if data is None:
+      if preview := preview_response(input_id):
+        return preview
+      response = make_response(jsonify({"error": "QA-Board can't make a thumbnail of this file's format.", "reason": "no_thumbnail"}), 404)
+      response.headers['Cache-Control'] = 'private, max-age=3600'
+      return response
+    response = make_response(data)
+    response.mimetype = 'image/jpeg'
+  response.set_etag(etag)
   response.headers['Cache-Control'] = 'private, max-age=86400' if is_cached(size) else 'private, max-age=604800'
   response.headers['X-Content-Type-Options'] = 'nosniff'
   return response
@@ -774,6 +943,12 @@ def input_file_content(input_id):
       "error": f"Browsers can't show {suffix or 'these'} files: use the thumbnail.", "reason": "unsupported_format",
       "thumbnail_url": thumbnail_url(ref_of(db_session.get(TestInput, input_id)), project_id, 1024),
     }), 415
+  if bucket_inputs.is_virtual(str(path)):
+    # in a bucket: the file under /s/, where nginx proxies the bucket (same origin, Range)
+    response = make_response('', 302)
+    response.headers['Location'] = quote(f"/s{path}")
+    response.headers['Cache-Control'] = 'private, max-age=300'
+    return response
   if not Path(path).is_file():
     return jsonify({"error": "The input's file doesn't exist (anymore?).", "reason": "missing_file"}), 404
   response = send_file(str(path), conditional=True, max_age=3600)

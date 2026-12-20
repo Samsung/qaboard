@@ -130,7 +130,7 @@ def test_my_commits(make_user, make_client, client):
   assert set(commits(alice, scope='mine')) == set('abde')
 
   counts = alice.get('/api/v1/commit-counts', query_string={"project": PROJECT, **WINDOW}).get_json()
-  assert counts == {"all": 5, "mine": 4, "without_ci": 1}
+  assert counts == {"all": 5, "mine": 4, "without_ci": 1, "mine_without_ci": 1}
 
   batches = alice.get('/api/v1/batches', query_string={"scope": "mine"}).get_json()
   assert [(b['label'], b['project'], b['commit']['id'][:1], b['origin']) for b in batches] == [('@alice| try', PROJECT, 'b', 'local')]
@@ -197,3 +197,4 @@ def test_someone_elses_batches(make_user, make_client, logged_in, client, monkey
   assert root.post('/api/v1/project/access/visibility', json={"project": PROJECT, "visibility": "private"}).status_code == 200
   assert labels('alice') == []
   assert carol.get('/api/v1/batches', query_string={"scope": "mine", "user": "alice", "project": PROJECT}).status_code in (403, 404)
+

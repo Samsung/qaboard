@@ -211,7 +211,7 @@ class GarbageEvent:
   """
   def __init__(self, project_id, settings):
     self.project_id, self.settings, self.event = project_id, settings, None
-    self.counts = {"runs": 0, "commits": 0, "commits_deleted": 0, "artifacts": 0, "artifacts_files": 0}
+    self.counts = {"runs": 0, "commits": 0, "commits_deleted": 0, "artifacts": 0, "artifacts_files": 0, "bytes": 0}
 
   def add(self, **counts):
     for k, v in counts.items():
@@ -232,6 +232,12 @@ class GarbageEvent:
       self.event.audit_quiet = False
       # written again (expired since the last commit): printed with the final counts
       self.event.meta = {**self.counts, **self.settings}
+
+
+def recorded_size(data, key: str):
+  """A size the server recorded in a run's data (`storage`: what it stored, `storage_left`: what deleting it left), else None"""
+  value = data.get(key) if isinstance(data, dict) else None
+  return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else None
 
 
 def _collect_project_garbage(project, report, now, before, default_after, can_delete_reference_branch,
@@ -330,6 +336,7 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
 
       nb_outputs = 0
       nb_outputs_deleted = 0
+      nb_bytes_deleted = 0
       nb_pending = 0
       if can_delete_outputs:
           for o in outputs:
@@ -343,9 +350,17 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
                   continue
               if verbose:
                   report.log(f"  {o}")
+              size = recorded_size(o.data, 'storage')
               try:
                   o.delete(dryrun=dryrun)
                   nb_outputs_deleted += 1
+                  # what it stored, as recorded when it ended, less what soft deletes keep (manifests...)
+                  if size is None:
+                      report.add(outputs_unmeasured=1)
+                  else:
+                      bytes_freed = max(0, size - (0 if dryrun else recorded_size(o.data, 'storage_left') or 0))
+                      nb_bytes_deleted += bytes_freed
+                      report.add(bytes_deleted=bytes_freed)
               except Exception as e:
                   report.exception(e, path=getattr(o, 'output_dir_override', None), project_id=project.id, batch_id=o.batch_id, output_id=o.id)
                   if not dryrun:
@@ -372,7 +387,8 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
               report.error(kind, error, project_id=project.id)
           # we keep the commit if something went wrong, so that we try again next time
           deleted_artifacts = not summary["errors"]
-          report.add(artifacts=1, artifacts_files=summary["nb_deleted"])
+          report.add(artifacts=1, artifacts_files=summary["nb_deleted"], bytes_deleted=summary.get("bytes", 0))
+          nb_bytes_deleted += summary.get("bytes", 0)
       if nb_outputs_deleted or summary["nb_deleted"]:
           report.add(commits=1)
       if not dryrun:
@@ -385,6 +401,7 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
           garbage_event.add(
             runs=nb_outputs_deleted, commits=1 if nb_outputs_deleted or summary["nb_deleted"] else 0, commits_deleted=1 if commit_deleted else 0,
             artifacts=1 if deleted_artifacts and summary["nb_deleted"] else 0, artifacts_files=summary["nb_deleted"],
+            bytes=nb_bytes_deleted,
           )
           # the artifacts' state must be saved as soon as possible: if we crash later, we must not lose that they were deleted
           commit_id = commit.id

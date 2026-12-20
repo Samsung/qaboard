@@ -25,6 +25,9 @@ the videos differ.
 - **Zoom and pan**: the mouse wheel or a pinch zooms, dragging pans. Both videos follow.
 - **Read the pixels**: hover a pixel to see its values in both videos, on the line above them.
 
+Like the image viewer's, the toolbar shows its other tools while your mouse is over the viewer (always on touch
+screens), and the videos' sizes only when they differ: hover a video's name for its size.
+
 The keys work on the viewer you clicked, else the one under your mouse. The keyboard button at the right of the
 toolbar lists them all (phones don't show it), and so does the [table below](#keyboard-shortcuts).
 
@@ -84,6 +87,24 @@ displays; the server compares the decoded values in [**Differences**](#where-the
 
 QA-Board remembers the mode, the measure and the pixel values you pick, in your browser, for all the videos. When both
 runs saved the same file, one video shows, tagged *same video as the reference*.
+
+## Compare with another file {/* #compare-with-another-file */}
+To compare a video with the run's input, its ground truth or another stage, instead of the reference, click
+**vs reference ▾** next to the modes (or **vs** the name you gave the reference), like in the
+[image viewer](/docs/user-guide/image-viewer#compare-with-another-file-of-the-run). The menu lists the run's input first,
+then the run's other videos, the likeliest first: the same name in another folder (`gt/clip.mp4` for `out/clip.mp4`),
+then names that start alike in the same folder. Pick one: it takes the reference's place in every mode, with its file
+name on a teal label (**input** for the input), and **Differences** compares the new video with it.
+
+- Every run's viewer of that visualization then compares with its own file of that name. **This run**, under **Apply
+  to**, picks for this run only.
+- The undo button next to the menu, or <kbd>c</kbd>, goes back to the reference; <kbd>c</kbd> again, back to the file.
+- Runs without a reference can compare with their other videos too: the menu then reads **Compare with…**.
+- The input is listed when it's a video the server reads: in the storage, a
+  [data folder](/docs/backend-admin/storage#data-folders) your admins added, or a
+  [bucket connected for the project's inputs](/docs/inputs-in-buckets). When it can't read it, the menu says why
+  in the input's place. Animated images (*.gif*, *.webp*) don't
+  have the menu.
 
 ## Play, pause and step through frames {/* #play-and-step */}
 New and reference play as one. While they play, the reference's speed is nudged to stay on the new one's frames, and
@@ -258,6 +279,7 @@ while you type in a text box.
 | <kbd>&lt;</kbd> <kbd>&gt;</kbd> | Slower or faster |
 | <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> | **Side by side**, **Wipe**, **Single**, **Difference** (<kbd>4</kbd> again: between the videos, or alone) |
 | <kbd>t</kbd> | Swap the sides. In **Single**: show the other video. The difference alone: swap its order |
+| <kbd>c</kbd> | Compare with the reference, or with the file picked last in the **vs** menu |
 | <kbd>+</kbd> <kbd>-</kbd> <kbd>0</kbd> | Zoom in, zoom out, fit |
 | Wheel, pinch, drag | Zoom, pan (drag moves the wipe when not zoomed in) |
 | <kbd>p</kbd> | Show or hide the pixel values written on the pixels |

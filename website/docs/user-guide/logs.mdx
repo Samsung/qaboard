@@ -55,7 +55,8 @@ A run stuck as pending or running whose job is gone never reports: its **⋯** m
 failed, so that you can redo it.
 
 ## Reading a log {/* #reading-a-log */}
-Click a run to open it. Above its log, its input path and full configuration: hover a setting to copy it. In the log:
+Click a run to open it. Above its log, one line says how long it ran and what it used of its machine (below), with its
+input path when its name doesn't say it. **Configuration** shows all its settings: hover one to copy it. In the log:
 
 - colors, line numbers and progress bars show as in a terminal; error lines are red, warnings orange;
 - **N errors** jumps to the next error;
@@ -69,10 +70,11 @@ Click a run to open it. Above its log, its input path and full configuration: ho
   *log.attempt1.lsf.txt*: often the only place that says why an attempt failed, e.g. LSF's report of a job it
   killed because it used too much memory.
 
-Open a run's logs to see what it used of its machine: *6.8 GiB peak memory · 1.0 core · GPU 0: 87% · 21 GiB / 40 GiB*.
+What a run used of its machine reads like *6.8 GiB peak memory · 1.0 core · GPU 0: 87% · 21 GiB / 40 GiB*.
 Hover it for the details, and click **Plot** to see them over time ([memory, CPU and GPUs](/docs/system-metrics)).
 
-Each run's line says how long it ran, and has buttons to copy the path of its output directory (its link, on a server
+Each run's line only shows the settings that tell it apart from the batch's other runs (all of them when it's alone),
+and has buttons to copy the path of its output directory (its link, on a server
 whose storage you don't open from your computer, e.g. in the cloud), open it in the
 [file browser](/docs/user-guide/files), and a **⋯** menu: its input's **Trends**, its batch, input path and database
 (click to copy), who ran it, its compute time, date, storage, peak memory and GPUs, and the actions to redo, mark as failed or delete
@@ -82,7 +84,7 @@ start with them.
 
 <Shot
   id="logs/runs"
-  caption="Tobias's commit, its runs sorted by status: the run LSF stopped comes first, tagged with why; the others say how long they ran. The filters above count each status."
+  caption="Tobias's commit, its runs sorted by status: the run LSF stopped comes first, tagged with why. The filters above count each status."
 />
 
 <details>
@@ -162,7 +164,7 @@ They are listed with the other [commands that started the batch](#batch-commands
 
 ## The commands that started a batch {/* #batch-commands */}
 At the top of the Logs view, **Commands** lists the `qa batch` (and `qa optimize`) commands that started the batch,
-the latest first, wherever they ran (**Show N older** for more than four). Each one says where it comes from:
+the latest, wherever it ran (**Show N older commands** lists the others, latest first). Each one says where it comes from:
 *from QA-Board* (with its status: **Queued**, **Running**, **Failed**, **Done**, **Stopped**), **Terminal**
 (`qa batch`) or **CI**, who started it and when, on which host or where it runs (e.g. an LSF job, a
 Kubernetes job, or the QA-Board server itself), and the batch files its batches come from. The buttons next to
@@ -174,7 +176,7 @@ computer, e.g. in the cloud), or open it.
   caption="A tuning sweep started from QA-Board: its qa batch command, with its own logs, then its runs."
 />
 
-Commands from a terminal or the CI show what was typed, to copy. Click a command to open it: the batches it ran, the
+Commands from a terminal or the CI show what was typed, with a button to copy it. Click a command to open it: the batches it ran, the
 aliases that reached them and the files they come from, and its log when QA-Board has it. Commands started from
 QA-Board also show where their batches are defined, linked to your git server at the commit or to
 **Test lists**, the command QA-Board ran and its log, live while it runs; their folder buttons open the folder
@@ -193,11 +195,10 @@ open the job's page and its logs: see [Integrations](/docs/user-guide/running-fr
 
 ## Did the batches change? {/* #compare-batches */}
 Results differ from the reference, and you wonder whether the batch itself changed: an input added, a configuration
-edited. When QA-Board saved the batches of two commands, **Batches that ran**, above the commands, compares them: the
-latest of this batch with the latest of the [reference batch](/docs/user-guide/comparing-results), else with the
-previous command of this batch. Pick other commands in its menus, from either batch.
-
-It says **Same batches**, or what changed, like *low-light changed, smoke added*. **Show the changes** shows the two
+edited. When QA-Board saved the batches of two commands, it compares them: the latest of this batch with the latest of the
+[reference batch](/docs/user-guide/comparing-results), else with the previous command of this batch. When they
+differ, **Batches that ran**, above the commands, says what changed, like *low-light changed, smoke added*; when they
+are the same, it says nothing. Pick other commands in its menus, from either batch. **Show the changes** shows the two
 files side by side (or **Inline**). The comments at their top, like when each command started, are left out: they
 always differ. Batches and aliases compare by their content, whatever the order of their keys.
 

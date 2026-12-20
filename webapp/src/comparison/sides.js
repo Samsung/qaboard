@@ -77,10 +77,11 @@ export const side_warning = run => {
 };
 
 
-// A metric's cells, one per side: [{ value, is_best, delta_relative, change }]
+// A metric's cells, one per side: [{ value, is_best, delta, delta_relative, change }]
 //   is_best: the best value, by the metric's direction. None when we don't know it, or when all values are the same.
-//   delta_relative, change ('better' | 'worse' | 'same' | 'changed'): vs the base's value, undefined on the base
-//   and without both numbers. Changes under 1% are 'same', like the cards' tags; 'changed' without a known direction.
+//   delta, delta_relative, change ('better' | 'worse' | 'same' | 'changed'): vs the base's value, undefined on the base
+//   and without both numbers; delta_relative is null from a base of 0 with a change. Changes under 1% are 'same',
+//   like the cards' tags; 'changed' without a known direction.
 export const metric_cells = (runs, metric) => {
   const values = runs.map(run => run.output?.metrics?.[metric.key]);
   const numbers = values.filter(is_number);
@@ -94,10 +95,12 @@ export const metric_cells = (runs, metric) => {
   return values.map((value, index) => {
     const cell = { value, is_best: best !== undefined && value === best };
     if (index === base_index || !is_number(value) || !is_number(base_value)) return cell;
-    const { delta_relative } = diff_cell(value, base_value);
-    const improved = metric.smaller_is_better ? delta_relative < -threshold : delta_relative > threshold;
-    const change = Math.abs(delta_relative) <= threshold ? 'same' : !known ? 'changed' : improved ? 'better' : 'worse';
-    return { ...cell, delta_relative, change };
+    const { delta, delta_relative } = diff_cell(value, base_value);
+    // from 0, a change has no relative size (null): any change counts, the way it went
+    const size = delta_relative ?? Math.sign(delta);
+    const improved = metric.smaller_is_better ? size < -threshold : size > threshold;
+    const change = Math.abs(size) <= threshold ? 'same' : !known ? 'changed' : improved ? 'better' : 'worse';
+    return { ...cell, delta, delta_relative, change };
   });
 };
 

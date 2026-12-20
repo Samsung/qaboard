@@ -1,0 +1,16 @@
+{
+  "_": "`go test -json ./...` on a module with a package that doesn't build, then its failed test run again (gotestsum --rerun-fails writes both runs in one file): TestRetryFlaky failed then passed, so it's flaky; the parent TestVarint fails with its subtest; the package that didn't build is a test that errored. Read the same by qaboard/test_reports.py (tests/test_test_reports.py) and webapp/src/viewers/junit/formats.js (webapp/src/viewers/__tests__/testReports.test.js).",
+  "format": "go",
+  "report": "go-test.json",
+  "tests": [
+    {"id": "example.com/kitefin/broken::(build failed)", "status": "error", "time": 0.0},
+    {"id": "example.com/kitefin/client::TestConnect", "status": "passed", "time": 0.0},
+    {"id": "example.com/kitefin/codec::TestCRC", "status": "passed", "time": 0.01},
+    {"id": "example.com/kitefin/codec::TestVarint/small", "status": "passed", "time": 0.0},
+    {"id": "example.com/kitefin/codec::TestVarint/large", "status": "failed", "time": 0.0},
+    {"id": "example.com/kitefin/codec::TestVarint", "status": "failed", "time": 0.0},
+    {"id": "example.com/kitefin/codec::TestDecodeFuzzCorpus", "status": "skipped", "time": 0.0},
+    {"id": "example.com/kitefin/codec::TestRetryFlaky", "status": "flaky", "time": 0.0}
+  ],
+  "metrics": {"tests": 8, "passed": 3, "failed": 2, "errors": 1, "skipped": 1, "flaky": 1}
+}

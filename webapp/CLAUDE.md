@@ -115,6 +115,8 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
 - **Transcripts** (conversations with LLMs): `viewers/transcript/`: `parse.js` reads Inspect's JSON logs and chat
   messages into one shape (Inspect's words: sample, epoch, scores), `diff.js` aligns two conversations. Tested on real
   Inspect logs (`tests/fixtures/transcripts/`). Plan: `docs/evals-and-reviews-plan.md`.
+- **Volumes** (NIfTI): `viewers/volume/`: `nifti.js` reads the files (tested on what nibabel writes,
+  `tests/fixtures/volumes/`), `slices.js` has the slices' colors, outlines and geometry, `pane.js` draws them.
 - **Logged media**: reads the index `qaboard/media.py` writes (*media.jsonl*, *media/*). Design: `docs/design/logged-media.md`.
 - **Metrics table / Diff**: `components/tables.jsx`, `components/metricsTable/`.
 - **Local changes** of a run: `components/LocalChanges/`.

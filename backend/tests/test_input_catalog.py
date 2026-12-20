@@ -121,6 +121,11 @@ def db(request, monkeypatch):
     # Redis: tests' versions (counts, ids) repeat
     monkeypatch.setattr(metadata_store, "_stores", {})
     monkeypatch.setattr(metadata_store, "SHARED", False)
+    # what requests leave for the background (backend/background.py) runs before they answer: on this connection
+    from backend import background
+    monkeypatch.setattr(background, "INLINE", True)
+    # which process refreshed the live filter isn't shared through Redis either: tests' projects and generations repeat
+    monkeypatch.setattr(catalog, "claim_refresh", lambda project_id, full, generation: True)
     yield SimpleNamespace(cursor=cursor, connection=connection)
   finally:
     connection.rollback()
@@ -259,7 +264,9 @@ def test_the_live_filter_hides_the_inputs_whose_runs_were_deleted_until_a_new_ru
   refreshed = []
   monkeypatch.setattr(catalog, "ensure_hidden", ORIGINAL_ENSURE_HIDDEN)
   monkeypatch.setattr(catalog, "_refreshed", {})
-  monkeypatch.setattr(catalog, "commit_refresh", lambda: refreshed.append('commit'))
+  # in the background for requests (backend/background.py): here before the query (the db fixture), to see what it writes
+  refresh_hidden_of = catalog.refresh_hidden_of
+  monkeypatch.setattr(catalog, "refresh_hidden_of", lambda todo, generation: refreshed.append(dict(todo)) or refresh_hidden_of(todo, generation))
   assert ('/data', 'day/sun.png') not in paths(catalog.list_inputs(['a'], InputFilters()))
   hidden = "SELECT hidden_runs FROM input_projects WHERE test_input_id = %s AND project_id = 'a'"
   assert one(db.cursor, hidden, inputs.sun)['hidden_runs'] == 1
@@ -269,7 +276,7 @@ def test_the_live_filter_hides_the_inputs_whose_runs_were_deleted_until_a_new_ru
   found = catalog.list_inputs(['a'], InputFilters(), with_facets=True)
   assert ('/data', 'day/sun.png') in paths(found) and found['total'] == 5
   assert catalog.list_input_ids(['a'], InputFilters())['total'] == 5
-  assert refreshed == ['commit'], "refreshed once, for the first query"
+  assert refreshed == [{'a': True}], "refreshed once, in full, for the first query"
   # its runs deleted: hidden once the runs' commit says so (live_changed)
   db.cursor.execute("UPDATE outputs SET deleted = true WHERE test_input_id = %s", (inputs.sun,))
   assert ('/data', 'day/sun.png') in paths(catalog.list_inputs(['a'], InputFilters()))
@@ -1137,3 +1144,86 @@ def test_stores_not_shared_are_built_without_waiting(shared_stores, monkeypatch)
   started = time.monotonic()
   assert metadata_store.store_of(['p'], (1,)).startswith("built by")
   assert time.monotonic() - started < 1
+
+
+def test_requests_dont_wait_for_the_live_filter(db, inputs, monkeypatch):
+  """The refresh of the hidden inputs runs in the background: queries read what the last one wrote"""
+  from backend import background
+  monkeypatch.setattr(catalog, "ensure_hidden", ORIGINAL_ENSURE_HIDDEN)
+  monkeypatch.setattr(catalog, "_refreshed", {})
+  submitted = []
+  monkeypatch.setattr(background, "submit", lambda key, work: submitted.append((key, work)))
+  # never refreshed: nothing is hidden yet, and the refresh is asked for once
+  assert ('/data', 'day/sun.png') in paths(catalog.list_inputs(['a'], InputFilters()))
+  assert ('/data', 'day/sun.png') in paths(catalog.list_inputs(['a'], InputFilters()))
+  assert [key for key, _ in submitted] == [('inputs-hidden', (('a', True),))]
+  submitted.pop()[1]()
+  assert ('/data', 'day/sun.png') not in paths(catalog.list_inputs(['a'], InputFilters()))
+  assert submitted == []
+  # a refresh that fails is asked for again by the next request
+  catalog.live_changed()
+  monkeypatch.setattr(catalog, "refresh_hidden_of", lambda todo, generation: 1 / 0)
+  catalog.list_inputs(['a'], InputFilters())
+  with pytest.raises(ZeroDivisionError):
+    submitted.pop()[1]()
+  catalog.list_inputs(['a'], InputFilters())
+  assert len(submitted) == 1
+
+
+def test_one_process_refreshes_the_live_filter(shared_stores, monkeypatch):
+  monkeypatch.setattr(catalog, "redis_client", shared_stores.redis)
+  monkeypatch.setattr(catalog, "redis_available", lambda: True)
+  generation = (b'3', b'1')
+  assert catalog.claim_refresh('p', False, generation)
+  assert not catalog.claim_refresh('p', False, generation), "another process did, for this generation"
+  assert catalog.claim_refresh('p', False, (b'4', b'1')), "runs were deleted since"
+  assert catalog.claim_refresh('p', True, (b'4', b'1')), "a full refresh looks at more rows"
+  assert not catalog.claim_refresh('p', True, (b'4', b'1'))
+  assert not catalog.claim_refresh('p', False, (b'4', b'1')), "a full refresh is also a live one"
+  # a refresh that failed: the others do it
+  catalog.release_refresh('p', True)
+  assert catalog.claim_refresh('p', True, (b'4', b'1'))
+
+
+def test_facets_are_served_with_the_last_store_while_the_next_is_built(db, inputs, monkeypatch):
+  """The API's facets don't wait for a store: counted with the scope's last one, `stale`, until the next is built"""
+  from backend import background
+  if not metadata_store.ENABLED:
+    return
+  c = db.cursor
+  i = add_input(c, 'm.png')
+  c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": {"camera": "A"}}), i))
+  add_run(c, 's', i)
+  submitted = []
+  monkeypatch.setattr(background, "submit", lambda key, work: submitted.append((key, work)))
+  def served():
+    facets = catalog.served_facets(['s'], InputFilters(), True, False)
+    return facets['stale'], facets['total'], [(v['value'], v['count']) for v in facets['metadata'][0]['values']]
+  # the first time ever: the request builds the store
+  assert served() == (False, 1, [('A', 1)]) and submitted == []
+  # a new input: the total is current, the metadata the last store's, and the next store is asked for
+  j = add_input(c, 'n.png')
+  c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": {"camera": "B"}}), j))
+  add_run(c, 's', j)
+  assert served() == (True, 2, [('A', 1)])
+  assert [key for key, _ in submitted] == [('metadata-store', ('s',))]
+  # built: counted with it, and cached
+  submitted.pop()[1]()
+  assert served() == (False, 2, [('A', 1), ('B', 1)]) and submitted == []
+
+
+def test_folders_of_inputs_in_buckets_keep_their_url(db, inputs):
+  c = db.cursor
+  for path, database in (('night/1.png', 's3://frames/drives'), ('day/1.png', 's3://frames/drives'), ('a.png', 's3://fruit'), ('x/1.png', '/data')):
+    add_run(c, 'cloud', add_input(c, path, database))
+  # a bucket is one folder at the root, never 's3:' then ''
+  found = catalog.list_inputs(['cloud'], InputFilters())
+  assert (found['root'], found['location']) == ('', '')
+  assert sorted((f['folder'], f['count']) for f in found['folders']) == [('/data', 1), ('s3://frames', 2), ('s3://fruit', 1)]
+  found = catalog.list_inputs(['cloud'], InputFilters(folder='s3://frames'))
+  assert (found['total'], found['location']) == (2, 's3://frames/drives')
+  assert [f['folder'] for f in found['folders']] == ['s3://frames/drives/day', 's3://frames/drives/night']
+  # buckets only: their common folder is the root, not 's3:/'
+  found = catalog.list_inputs(['cloud'], InputFilters(database='s3://frames/drives'))
+  assert found['location'] == 's3://frames/drives'
+  assert (catalog.common_folder('s3://frames/a.png', 's3://fruit/b.png'), catalog.common_folder('s3://frames/a.png', 's3://frames/b.png')) == ('', 's3://frames')

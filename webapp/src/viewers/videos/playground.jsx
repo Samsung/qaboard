@@ -2,7 +2,8 @@
 // (e2e/fixtures/: AV1, 320×180, 100 frames at 25 fps; the new one has a box the reference doesn't), with made-up
 // server answers: what's in the files, the decoded values and where the videos differ, as VideoViewer.jsx gives them.
 // ?single without a reference, ?dark for the dark theme, ?width=600 for a narrow card, ?new=<url>&ref=<url> for your
-// own files (e.g. files in webapp/public/), ?offline without the server's answers (as when signed out).
+// own files (e.g. files in webapp/public/), ?offline without the server's answers (as when signed out). The "vs" menu
+// offers made-up other videos of the run: its input (the reference's file) and a ground truth (the new one's).
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Classes } from '@blueprintjs/core';
@@ -68,10 +69,19 @@ const Playground = () => {
       style={{ width: width ? Number(width) : '100%', maxWidth: '100%' }}
       video={{ url: params.get('new') ?? fixture_new, label: 'agent/denoiser', color: '#2d72d2', textColor: '#fff', info: offline ? undefined : info }}
       reference={params.has('single') ? null : { url: params.get('ref') ?? fixture_ref, label: 'main', color: '#c87619', textColor: '#fff', info: offline ? undefined : info }}
+      quietToolbar
       getPixels={offline ? undefined : getPixels}
       decodedUnavailable={offline ? 'Sign in (in the sidebar) to read the decoded values of the frames' : undefined}
       differences={differences}
       regionSets={params.has('single') ? [] : [{ id: 'auto-video', label: 'Differences, whole video', regions, loading: state.loading, load: differences?.load }]}
+      compareWith={[
+        { id: 'input', label: 'input', group: 'Suggested', detail: "The run's input: aisle-drive.mp4", video: { url: params.get('ref') ?? fixture_ref, info: offline ? undefined : info } },
+        { id: 'gt/video.mp4', group: 'Suggested', detail: 'Same name, in gt/', video: { url: params.get('new') ?? fixture_new, info: offline ? undefined : info } },
+      ]}
+      compareScopes={[
+        { value: 'all', label: 'All runs', title: 'Every run compares with its own file of that name', phrase: 'in every run' },
+        { value: 'run', label: 'This run', title: 'Only this run: the others keep what they compare with', phrase: 'in this run only' },
+      ]}
     />
     <p className="qa-muted">Below the viewer: the page scrolls.</p>
   </div>;

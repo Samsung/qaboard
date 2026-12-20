@@ -619,9 +619,13 @@ def get_levels_tile():
 @login_required
 def get_diff_tile():
   """
-  A tile of the largest difference of two images' own values in each cell, per channel: the image viewer's
-  difference shows any change with it, at any zoom (it would average out, and changes of 16-bit images are lost in
-  8 bits). Query: image_url and image_url_ref (the first image minus the second), scale, x, y (like /levels-tile).
+  A tile of the difference of two images' own values in each cell, per channel: the image viewer's difference shows
+  any change with it, at any zoom (changes of 16-bit images are lost in 8 bits).
+  Query: image_url and image_url_ref (the first image minus the second), scale, x, y (like /levels-tile), and
+  aggregation: what a cell keeps of its pixels' differences when zoomed out (value_tiles.AGGREGATIONS). max (the
+  default): the largest, so that one changed pixel shows at any zoom; rms: their root mean square; mean: their mean.
+  The last two for differences like noise, where the largest lights up everything. A cell with any difference is
+  never coded as none.
   Answers the codes of the differences (value_tiles.encode_differences: 0 for none, then a log scale), zlib-compressed:
   h x w x 3 bytes, h and w in X-Tile-Shape. Images of other sizes, or that can't be compared, answer 400.
   """
@@ -630,6 +634,11 @@ def get_diff_tile():
     scale, tx, ty = _tile_index()
   except (KeyError, ValueError) as e:
     return jsonify({"error": f"scale, x and y are integers: {e}"}), 400
+  aggregation = request.args.get('aggregation', 'max')
+  try:
+    value_tiles.check_aggregation(aggregation)
+  except ValueError as e:
+    return jsonify({"error": str(e)}), 400
   a, path_a, bits_a, error = _readable_image(request.args.get('image_url'))
   if error:
     return error
@@ -641,8 +650,10 @@ def get_diff_tile():
     scales = value_tiles.check_pair(a, b, (bits_a, bits_b))
     level = None
     if scale >= value_tiles.CACHED_SCALE:
-      level = cached_array(['diff', VALUE_TILES_VERSION, _file_key(path_a), _file_key(path_b)], lambda: value_tiles.diff_level(a, b, scales))
-    codes = value_tiles.diff_tile(a, b, scale, tx, ty, level, scales)
+      # max: the key it always had, so that the levels already cached are still used
+      key = ['diff', VALUE_TILES_VERSION, _file_key(path_a), _file_key(path_b)] + ([] if aggregation == 'max' else [aggregation])
+      level = cached_array(key, lambda: value_tiles.diff_level(a, b, scales, aggregation))
+    codes = value_tiles.diff_tile(a, b, scale, tx, ty, level, scales, aggregation)
   except ValueError as e:
     return jsonify({"error": str(e)}), 400
   return Response(value_tiles.compress(codes), mimetype='application/octet-stream', headers={

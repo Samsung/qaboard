@@ -4,6 +4,7 @@ reports, benchmark files, profiles, coverage, logs.
 
     pytest --junitxml=junit.xml --benchmark-json=pytest.benchmarks.json
     qa upload junit.xml pytest.benchmarks.json
+    qa upload allure-results/          # Allure's folder: its results also go in one file, allure-results.json
 
 It is `qaboard.start_run()` from the shell (qaboard/active_run.py): the run has the same identity as any run (project,
 commit, batch, input, configurations), so the web app compares it with the reference's. The files are saved in the
@@ -14,9 +15,11 @@ import glob
 from importlib import import_module
 import json
 import os
+import posixpath
 import shlex
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -99,9 +102,42 @@ def files_of(paths: list[Path], rename: str | None = None, skipped: Path | None 
   return files
 
 
+def with_allure_results(files: dict[str, Path], folder: Path) -> dict[str, Path]:
+  """
+  `files`, and for each folder of Allure results among them (allure-results/<uuid>-result.json, one per test and
+  retry), the same results in one file next to it (written in `folder`): allure-results.json for allure-results/,
+  else <folder>.allure-results.json. The test viewer, the comparison with the reference, Trends and the tests' metrics
+  read that file like any test report; the folder is saved as it is, attachments included.
+  """
+  from .test_reports import combine_allure_results, is_allure_result
+  parents = sorted({posixpath.dirname(name) for name in files if is_allure_result(name)})
+  added = dict(files)
+  for parent in parents:
+    if not parent:
+      name = 'allure-results.json'
+    elif posixpath.basename(parent).lower().endswith('allure-results'):
+      name = f"{parent}.json"
+    else:
+      name = f"{parent}.allure-results.json"
+    if name in added:
+      continue  # theirs
+    results = [file for file_name, file in files.items() if is_allure_result(file_name) and posixpath.dirname(file_name) == parent]
+    try:
+      combined = combine_allure_results(results)
+    except ValueError:
+      continue  # none is valid
+    path = folder / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(combined)
+    click.secho(f"qaboard: {parent or '.'}/ has {len(results)} Allure results: saved together as {name}, that the test viewer opens", dim=True, err=True)
+    added[name] = path
+  return added
+
+
 def read_metrics(files: dict[str, Path]) -> dict[str, Any]:
   """The metrics of the test reports and benchmark files among `files`, recognized by their names like the web app does"""
-  from .junit import is_junit, read_junit, junit_metrics, merge_reports
+  from .junit import junit_metrics, merge_reports
+  from .test_reports import is_test_report, read_test_report
   from .benchmarks import is_benchmarks, benchmark_metrics
   metrics: dict[str, Any] = {}
   reports: list[list[dict[str, Any]]] = []
@@ -109,10 +145,10 @@ def read_metrics(files: dict[str, Path]) -> dict[str, Any]:
   benchmark_files = [name for name in files if is_benchmarks(name)]
   for name, file in files.items():
     try:
-      if is_junit(name):
+      if is_test_report(name):
         # several reports are one suite in pieces (Maven and Gradle write a file per class): their tests add up.
         # A test in several of them (junit.xml and the re-run of its failures, rerun.junit.xml) counts once
-        reports.append(read_junit(file))
+        reports.append(read_test_report(file))
         has_reports = True
       elif name in benchmark_files:
         # several benchmark files: their file's name tells apart benchmarks with the same name, and their charts
@@ -126,14 +162,31 @@ def read_metrics(files: dict[str, Path]) -> dict[str, Any]:
     metrics.update(junit_metrics(merge_reports(reports)))
   for name, file in files.items():
     # a test report under another name is only a file: say how to make it more
-    if name.lower().endswith('.xml') and not is_junit(name) and file.stat().st_size < 50e6:
-      try:
-        read_junit(file)
-      except Exception:
-        continue
-      click.secho(f"NOTE: {file} looks like a test report, but isn't named like one (junit.xml, *.junit.xml, *-junit.xml, TEST-*.xml): it is saved as any file. "
-                  "For the test viewer and the tests' metrics, save it with --as junit.xml.", fg='yellow', err=True)
+    suggested = unnamed_report(name, file)
+    if suggested:
+      click.secho(f"NOTE: {file} looks like a test report, but isn't named like one (junit.xml, *.junit.xml, TEST-*.xml, go-test.json, "
+                  f"*.trx, ctrf-report.json, *.tap, allure-results/): it is saved as any file. For the test viewer and the tests' metrics, save it with --as {suggested}.", fg='yellow', err=True)
   return metrics
+
+
+# The name to give a test report of each format with --as
+REPORT_NAMES = {'junit': 'junit.xml', 'go': 'go-test.json', 'ctrf': 'ctrf-report.json'}
+
+
+def unnamed_report(name: str, file: Path) -> str | None:
+  """The name to give `file`, a test report under a name that isn't one, else None"""
+  from .test_reports import detect_format, is_allure_result, is_test_report, read_test_report
+  if is_test_report(name) or is_allure_result(name) or not name.lower().endswith(('.xml', '.json', '.jsonl', '.ndjson')) or file.stat().st_size >= 50e6:
+    return None
+  try:
+    with file.open('rb') as f:
+      format = detect_format(f.read(2048))
+    if format not in REPORT_NAMES:
+      return None
+    # benchmarks.json, metrics.json...: only what reads as tests
+    return REPORT_NAMES[format] if read_test_report(file) else None
+  except Exception:
+    return None
 
 
 def given_metrics(pairs: tuple[str, ...], metrics_file: str | None) -> dict[str, Any]:
@@ -200,8 +253,9 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
       qa -c O3 upload --input codec cpu.folded -m throughput_mbps=812.5
 
   A file keeps its name in the run, a folder its name and content. The web app opens files with the viewer their
-  name picks, next to the reference run's: junit.xml and *.junit.xml are test reports, *.benchmarks.json benchmark
-  files, *.folded flame graphs... Test reports and benchmark files also give the run its metrics.
+  name picks, next to the reference run's: junit.xml, *.trx, go-test.json, ctrf-report.json and *.tap are test reports, *.benchmarks.json benchmark
+  files, *.folded flame graphs... Test reports and benchmark files also give the run its metrics. Allure's
+  allure-results/ folder is saved with its results in one file too, allure-results.json, that the test viewer opens.
 
   The run is identified like those of `qa run`: the project, the commit, the batch (`qa --label`), its input (--input)
   and configurations (`qa --configuration`). Uploading the same again replaces it.
@@ -244,8 +298,10 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
 
   # everything is checked before anything is sent
   runs = []
-  for run_paths in ([[path] for path in found] if each else [found]):
-    files = files_of(run_paths, rename, skipped=local_runs)
+  # Allure's results in one file, until the runs are sent
+  combined = Path(ctx.with_resource(tempfile.TemporaryDirectory(prefix='qa-upload-')))
+  for index, run_paths in enumerate([[path] for path in found] if each else [found]):
+    files = with_allure_results(files_of(run_paths, rename, skipped=local_runs), combined / str(index))
     runs.append((input_name or default_input(run_paths), files, {**({} if no_read else read_metrics(files)), **metrics}))
   if len({name for name, _, _ in runs}) != len(runs):
     raise click.UsageError("--each names each run after its path, without its extension: some of these paths would be the same run. Upload them one by one, with --input.")

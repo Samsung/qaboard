@@ -860,6 +860,19 @@ def check_database(database: Path, input_type: str = 'default', configured: bool
   if not configured:
     return Check(name, WARNING, f"inputs.database isn't set: input paths are relative to {Path(os.path.abspath(database))}.",
                  fix=f"If your inputs are elsewhere, in qaboard.yaml:\n{snippet}\nDocs: {docs('inputs')}")
+  from . import bucket_inputs
+  url = bucket_inputs.url_of(database)
+  if url and bucket_inputs.is_downloaded(database):
+    # in a bucket this machine downloads from: the folder fills as runs need inputs, the server must reach the bucket
+    try:
+      reached = bucket_inputs.connected(url)
+    except bucket_inputs.BucketInputsError as e:
+      return Check(name, ERROR, f"{url}: {e}", fix=f"Docs: {docs('inputs-in-buckets')}")
+    if not reached:
+      return Check(name, ERROR, f"{url}: no bucket connected to QA-Board for this project's inputs reaches it.",
+                   fix=f"A project owner connects it in the project's Admin → Storage, for \"Inputs\". Or, if this machine has the files: "
+                       f"QABOARD_INPUTS_MOUNTS=\"{url}=/path/to/them\"\nDocs: {docs('inputs-in-buckets')}")
+    return Check(name, OK, f"{url} (read through QA-Board from {reached}, downloaded to {database})")
   if not database.exists():
     return Check(name, ERROR, f"{database} doesn't exist, or isn't mounted here.",
                  fix=f"Mount it, or fix inputs.database in qaboard.yaml:\n{snippet}\nFor one command: qa --database /path/to/inputs batch <batch>\nDocs: {docs('inputs')}")

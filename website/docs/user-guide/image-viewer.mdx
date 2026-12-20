@@ -256,7 +256,9 @@ on the pixel under your mouse in each. Press <kbd>4</kbd> again, or the three-co
 difference alone, larger. Where the images don't differ, a faded copy of the image tells you where you are, and a legend
 says what the colors mean.
 
-Pick how to measure it next to the modes, and its maximum or amplification:
+Pick how to measure it next to the modes, and its maximum or amplification. **Log**, next to them, puts the colors
+on a log scale: small differences get more of the colors, e.g. to see noise next to large differences. The legend
+then says *log*.
 
 | Measure | What it shows | Use it for |
 |---|---|---|
@@ -267,16 +269,27 @@ Pick how to measure it next to the modes, and its maximum or amplification:
 | **Any change** | In red, every pixel whose value changed at all. | Changes that should be none, like a refactor. |
 
 :::info[The difference of the images' values]
-Signed in, when the images have the same size, QA-Board's server also compares the images' own values, and the legend
-says **image values** (**comparing the values…** meanwhile: you see the difference of the displayed colors):
+Signed in, when the images have the same size, QA-Board's server also compares the images' own values. A spinner
+turns in the legend meanwhile: you see the difference of the displayed colors. Then the legend says nothing more,
+its tooltip does; a warning shows only when the server could not compare them (hover it to see why):
 - **Any change** shows every pixel that differs, even by less than a displayed step (1/256 of the range) in a 16-bit,
   float or raw image.
 - **Absolute** amplifies those small differences.
 - The other measures stay computed on the displayed colors. Where those look the same, or too close to color, but the
   values differ, they show their faintest color: never more than a larger difference.
 
-Zoomed out, a screen pixel shows the largest difference of the image pixels under it: a single pixel that changed
-still shows.
+Zoomed out, a point of the screen covers many pixels of the image. It shows the largest of their differences: a
+single pixel that changed still shows. With **Absolute**, a menu next to the amplification picks what it shows
+instead:
+
+| Zoomed out | A point shows | Use it for |
+|---|---|---|
+| **largest** (default) | The largest difference of the pixels under it. | Checking that nothing changed: nothing hides. With noise, everything lights up. |
+| **RMS** | Their root mean square: how strong the differences are around there, where large ones count more. | Noise, like what a codec loses: where it's stronger shows, as a local PSNR would. |
+| **mean** | Their average. | The overall level of the differences. A few pixels that differ a lot fade away. |
+
+At 1:1 or closer, the three are the same. The other measures compare the displayed colors, which average when
+zoomed out: the menu is for **Absolute**, when the server compares the values.
 
 Otherwise, the difference is of what the viewer displays: 8-bit colors, at your screen's resolution. Changes smaller
 than a displayed step don't show, and the legend says **8-bit display**; zoomed out, a screen pixel averages many
@@ -299,6 +312,9 @@ let the server find [where the images differ](#find-where-images-differ), and fo
 - Swapping the sides keeps the difference between the images. It's of the image shown first minus the other: in
   **Signed**, red is where the image shown first is brighter, and the legend names it.
 - **Copy the difference** and **Save the difference (PNG)** are in the copy button's menu, in **Difference** mode.
+- The blue to red colors (**Signed**, and [which image is further](#compare-both-with-a-target) from a target) have
+  even steps on both sides: small differences get as much contrast as large ones. The faintest color is still a
+  visible tint, so that a small difference doesn't look like the faded image around it.
 
 </details>
 
@@ -310,9 +326,11 @@ first, then the run's other images, the likeliest first: the same name in anothe
 <kbd>Enter</kbd>. It takes the reference's place in every mode, with its file name on a teal label (**input** for the
 input).
 
-The input is listed when it's an image (or a format your site's image servers open, like raw files) in a folder the
-server reads: the storage, or a [data folder](/docs/backend-admin/storage#data-folders) your admins added. Inputs in
-your project's repository aren't.
+The input is listed when it's an image (or a format your site's image servers open, like raw files) the server
+reads: in the storage, a [data folder](/docs/backend-admin/storage#data-folders) your admins added, or a
+[bucket connected for the project's inputs](/docs/inputs-in-buckets). When QA-Board can't read it (it's on the
+machines that run only, or its bucket isn't connected), the menu says so in the input's place, greyed out: hover it
+for what to do. Inputs in your project's repository aren't listed.
 
 <Shot id="commit/image-vs-file" />
 
@@ -327,6 +345,36 @@ runs of the page. A run without the file compares with its reference, with a war
   other images don't show the menu.
 - The file you pick is for the page: on another commit or batch, images compare with their reference again.
   Switching references keeps it.
+- A project can pick for you: tests can say what their images are compared with when the page opens (the menu's
+  button then says *the test's view*), see [each test's own view](/docs/visualizations#per-test-views). Your pick wins.
+
+### Compare both with a target {/* #compare-both-with-a-target */}
+When what matters is how far each image is from a third one, like the input a codec compressed or a ground truth,
+keep the reference and make that image the **target**: in the **vs** menu, under **With reference**, pick **As the
+target of both** (instead of **Instead of it**), then the image. The button reads *vs reference · target input*,
+and **Difference** shows:
+
+- on each side, the difference of new, and of the reference, with the target: each one's error, with *− input* under
+  its name;
+- between them, **which is further**: red where the image shown first (new, unless you swapped) is further from the
+  target than the other, blue where it is closer, and the faded target where they are as far. The legend's ends are the measure's
+  maximum, or 255 over the amplification: one image right, the other that wrong.
+
+Nobody has to save difference images: the viewer computes them from the files. **With the images** (or <kbd>4</kbd>)
+shows *which is further* alone, larger. The measure, its maximum and **Log** apply to all three. In the other modes
+you see new and the reference, as usual.
+
+<details>
+<summary>Good to know</summary>
+
+- Like the file picked, the target is for the page, for all its runs or **This run**. Without a reference (or when
+  the files are identical), the image picked is simply compared with the image.
+- With a target, the differences are of the displayed colors, also for 16-bit or raw images: the server's comparison
+  of the images' values is for the difference of two images.
+- With [several references](#several-references-at-once), a target set before shows each image's difference with it,
+  without *which is further*; the menu doesn't offer to set one there.
+
+</details>
 
 ## Several references at once {/* #several-references-at-once */}
 To see new next to the last release and the latest `main` at once, stack those references (see
@@ -418,8 +466,9 @@ again, or leave the viewer and come back: the viewer's toolbar, values and analy
 **Single**, where a click shows the other image, <kbd>Shift</kbd>+click pins.
 
 Zoom in until the pixels are large enough to hold their numbers (around 3000%) and the values are written **on the
-pixels**, in black or white so that you can read them. A badge under the images says which ones you're reading:
-*Values: image (I;16)* or *Values: displayed, 8-bit*. Pick them with the **123** button above the images (**Image
+pixels**, in black or white so that you can read them. They are the image's values: a quiet badge under the images
+gives their format when it isn't 8-bit, e.g. *I;16*, with a spinner while they load, and says *displayed values, 8-bit*
+when you read those instead. Pick them with the **123** button above the images (**Image
 values**, **Displayed values** or **Off**); <kbd>p</kbd> hides or shows them. Your browser remembers the choice.
 
 <Shot id="commit/pixel-values" />
@@ -569,7 +618,8 @@ over a false-color palette.
 Images with more than 8 bits (16-bit, float, raw) show as 8 bits: stretched by a gain, their steps would show as
 bands. Signed in, QA-Board's server applies the exposure, gamma, brightness, contrast and channel to the images' own
 values instead: the viewer shows its 8-bit version while you move the sliders, then the server's, all at once, when
-it arrives.
+it arrives. Not for raw images that your site's own image server renders into colors (a server set for their
+extensions): QA-Board can't render them the same way, so the adjustments apply to what that server shows, in 8 bits.
 
 The adjustments apply to both images, and to the same visualization in the other runs' cards, so that they stay
 comparable. Only the display changes: the pixel values, the difference and the histograms are the images'. A dot on the

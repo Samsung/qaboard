@@ -47,7 +47,7 @@ export const PreferencesTab = ({ user }) => {
       <FormGroup label="Theme">
         <SegmentedControl aria-label="Theme" options={theme_options} value={theme} onValueChange={setTheme} inline/>
       </FormGroup>
-      <FormGroup label="Lists of commits" helperText={commit_density_help}>
+      <FormGroup label="Lists of commits and batches" helperText={commit_density_help}>
         <SegmentedControl aria-label="Commit list density" options={density_options} value={density} onValueChange={setDensity} inline/>
       </FormGroup>
       <FormGroup label="Batch and database in runs' names" helperText="Runs' names can start with the batch and the database of their input, in the run cards, the logs and the tables.">

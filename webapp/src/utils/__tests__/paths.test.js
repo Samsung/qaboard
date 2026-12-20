@@ -2,7 +2,7 @@
  * What the export dialog makes of the folders people paste, and where the server lets them export (utils/paths.js)
  * Run with: cd webapp && npm test -- utils/
  */
-import { setPathMappings, pasted_path, is_windows_path, windows_roots, windows_to_linux, exportDestinations, likely_windows } from '../paths';
+import { setPathMappings, pasted_path, is_windows_path, windows_roots, windows_to_linux, exportDestinations, likely_windows, path_to_windows, input_file_path, in_input_buckets, readsFolders } from '../paths';
 
 afterEach(() => {
   setPathMappings([]);
@@ -46,5 +46,33 @@ describe('Where people export', () => {
     expect(likely_windows()).toBe(true);
     platform.mockReturnValue('MacIntel');
     expect(likely_windows()).toBe(false);
+  });
+});
+
+
+describe('Inputs in buckets', () => {
+  it('are named by a path of the server, when a connected bucket reaches them', () => {
+    const buckets = ['s3://team-datasets/camera/', 's3://other/'];
+    expect(input_file_path('s3://team-datasets/camera/', '/night/a.png', buckets)).toBe('/qaboard-bucket-inputs/team-datasets/camera/night/a.png');
+    expect(input_file_path('s3://other', 'a.png', buckets)).toBe('/qaboard-bucket-inputs/other/a.png');
+    expect(in_input_buckets('s3://team-datasets/camera-2', 'a.png', buckets)).toBe(false);
+    expect(input_file_path('s3://team-datasets/elsewhere', 'a.png', buckets)).toBeNull();
+    expect(input_file_path('s3://team-datasets/camera', 'a.png', undefined)).toBeNull();
+    // folders are what they were
+    expect(input_file_path('/mnt/data/', 'a.png', buckets)).toBe('/mnt/data/a.png');
+    expect(input_file_path('tests/data', 'a.png', buckets)).toBeNull();
+  });
+
+  it('keep their URL as a Windows path', () => {
+    setPathMappings([['\\\\netapp\\algo', '/algo']]);
+    expect(path_to_windows('s3://team-datasets/camera/a.png')).toBe('s3://team-datasets/camera/a.png');
+    expect(path_to_windows('/algo/a/b.png')).toBe('\\\\netapp\\algo\\a\\b.png');
+    setPathMappings([]);
+  });
+
+  it('servers say whether they read the folders runs read', () => {
+    expect(readsFolders({ storage: { shared_paths: true } })).toBe(true);
+    expect(readsFolders({ storage: { shared_paths: false, data_folders: true } })).toBe(true);
+    expect(readsFolders({ storage: { shared_paths: false, data_folders: false } })).toBe(false);
   });
 });

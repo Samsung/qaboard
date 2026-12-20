@@ -6,7 +6,7 @@ import csv
 import io
 
 from flask import request, jsonify, g, Response, stream_with_context
-from sqlalchemy import func
+from sqlalchemy import func, or_, cast, Text
 from sqlalchemy.exc import OperationalError
 
 from backend import app, db_session
@@ -46,6 +46,31 @@ def get_job_or_404(job_id):
   return job, None
 
 
+def search(q: str) -> list:
+  """
+  Jobs that have every word of `q` somewhere: their id (#12, or a public id), kind or its label, status, parameters
+  (projects, paths, descriptions...), who started them, their worker, their error.
+  """
+  conditions = []
+  for word in q.split()[:10]:
+    escaped = word.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+    like = f"%{escaped}%"
+    matches = [
+      Job.kind.ilike(like), Job.status.ilike(like), Job.created_by_label.ilike(like), Job.worker.ilike(like),
+      Job.error.ilike(like), cast(Job.params, Text).ilike(like),
+    ]
+    labelled = [kind for kind, label in kinds.LABELS.items() if word.lower() in label.lower()]
+    if labelled:
+      matches.append(Job.kind.in_(labelled))
+    number = word.lstrip('#')
+    if number.isdigit() and len(number) < 18:
+      matches.append(Job.id == int(number))
+    if len(word) > 3:
+      matches.append(Job.public_id == word.lstrip('#'))
+    conditions.append(or_(*matches))
+  return conditions
+
+
 @app.route('/api/v1/admin/jobs', methods=['GET'])
 @app.route('/api/v1/admin/jobs/', methods=['GET'])
 @admin_required
@@ -60,6 +85,8 @@ def admin_jobs():
     query = query.filter(Job.kind.in_(request.args['kind'].split(',')))
   if request.args.get('schedule'):
     query = query.filter(Job.schedule_id == int_arg('schedule', 0))
+  if request.args.get('q'):
+    query = query.filter(*search(request.args['q']))
   if request.args.get('before_id'):
     query = query.filter(Job.id < int_arg('before_id', 0))
   jobs = query.order_by(Job.id.desc()).limit(limit + 1).all()
@@ -77,7 +104,7 @@ def admin_jobs():
 def admin_create_job():
   data = body()
   try:
-    job = queue.create(data.get('kind'), data.get('params') or {}, user=g.actor.user)
+    job = queue.create(data.get("kind"), data.get("params") or {}, user=g.actor.user, wait=True)
   except queue.Busy as e:
     return jsonify({"error": str(e), "job": queue.serialize_job(e.job)}), 409
   audit('job.create', 'job', job.id, kinds.LABELS.get(job.kind, job.kind), meta={"kind": job.kind, "params": job.params})
@@ -156,7 +183,7 @@ def admin_retry_job(job_id):
   if 'dry_run' in body():
     params['dry_run'] = body()['dry_run']
   try:
-    new_job = queue.create(job.kind, params, user=g.actor.user)
+    new_job = queue.create(job.kind, params, user=g.actor.user, wait=True)
   except queue.Busy as e:
     return jsonify({"error": str(e), "job": queue.serialize_job(e.job)}), 409
   audit('job.create', 'job', new_job.id, kinds.LABELS.get(new_job.kind, new_job.kind), meta={"kind": new_job.kind, "params": new_job.params, "retry_of": job.id})
@@ -319,7 +346,7 @@ def admin_run_job_schedule(schedule_id):
   if error:
     return error
   try:
-    job = queue.create(schedule.kind, schedule.params, user=g.actor.user, schedule=schedule)
+    job = queue.create(schedule.kind, schedule.params, user=g.actor.user, schedule=schedule, wait=True)
   except queue.Busy as e:
     return jsonify({"error": str(e), "job": queue.serialize_job(e.job)}), 409
   schedule.last_run_at, schedule.last_job_id, schedule.last_message = queue.utcnow(), job.id, None

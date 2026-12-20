@@ -409,10 +409,11 @@ Design: `docs/design/inputs-and-collections.md`.
   paths and their folders. Remove the parameter and the `databases` facet once no link uses them. [S, API]
 - The metadata facets are counted from `input_metadata` (rows kept by triggers, `backend/metadata_sync.py`) in a store
   per scope and process (`backend/metadata_store.py`, 36 MB for 2M rows, shared through Redis; `QABOARD_METADATA_STORE=0`
-  counts in SQL; a failure to build or count falls back to SQL). Each version of a scope's inputs and metadata, one
-  request builds it again (~2 s for 2M rows, ~350 MB at its peak) while the others wait: a project whose CI adds inputs
-  every few minutes pays it often. An update of the arrays instead of a rebuild, or a rebuild in the background that
-  serves the previous store meanwhile, would fix it. Scopes above `QABOARD_METADATA_STORE_MAX_ROWS` (5M) are counted
+  counts in SQL; a failure to build or count falls back to SQL). Each version of a scope's inputs and metadata, it is
+  built again (~2 s for 2M rows, ~350 MB at its peak) in the background, in a thread of the web process that got the
+  request (`backend/background.py`), while requests count with the previous store (`stale`): a project whose CI adds
+  inputs every few minutes rebuilds it at each visit, and filters ticked meanwhile are counted without the new inputs'
+  metadata. An update of the arrays instead of a rebuild would fix it. Scopes above `QABOARD_METADATA_STORE_MAX_ROWS` (5M) are counted
   in SQL from the same rows: ~1.35 s for 2M rows. [M, perf]
 - `metadata_values` and `metadata_keys` are never pruned: values no input has anymore stay (a float per input per run
   that writes metadata: ~50 bytes each). Delete those without rows when it matters. Keys longer than 1000 bytes and
@@ -842,6 +843,43 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   then answers 500 for every missing file: nginx can't make the `error_page` depend on the other snippet.
   `tests/test_nginx_snippets.py` checks the repository's configurations; sites with their own must include both.
 
+## Inputs in buckets (`backend/bucket_inputs.py`, `qaboard/bucket_inputs.py`, December 2026)
+Design: `docs/design/bucket-inputs.md`. Checked end to end against moto (integration tests, and a `qa batch` on the
+dev server); never against a real cloud bucket, nginx or Cantaloupe.
+
+- **The cache trusts sizes and modification times** (not ETags: multipart ETags aren't hashes); with servers that
+  don't send `modified`, sizes only. Files removed from a folder input stay in the cache. Nothing evicts the cache.
+  Downloads are locked per file with `flock` (`.locks/` in the cache): none on Windows, and none on shared disks
+  whose file system ignores locks (some NFSv3 setups): runs then each download, and the atomic rename keeps it safe.
+- **`qa run` asks the server each time**, also for a cached input: no offline runs without a mount. Signed URLs
+  live an hour: a folder input whose downloads queue longer than that fails (5,000 files at most anyway).
+- **Filters that read files at batch time**: a custom `metadata()` used by `only`/`exclude` downloads every input
+  the batch lists first (`iterators.filter_metadata`), one at a time, where `qa batch` runs. Entrypoints' own
+  `iter_inputs` get paths of the cache that aren't downloaded yet: documented as not stable. Mounts work.
+- `Run.input_path` (SDK, `qaboard.runs()`) is the cache or mount path, whether or not the file is there.
+  `start_run(database="s3://...")` fetches its input, but only says so when the download fails: the run goes on.
+- **Thumbnails**: the server HEADs the object (a request to the bucket per thumbnail, also for a 304), and copies
+  the file only to make a thumbnail it doesn't have. Files above `QABOARD_BUCKET_CACHE_MAX_FILE_MB` have no thumbnail,
+  and runs aren't asked for a preview of inputs in connected buckets (`input_previews.server_reads` doesn't check
+  the bucket: a request per run that starts). In the Inputs grid, a bucket that fails shows the preview a run sent,
+  if any, without saying so (the opened input says it: `not_read`).
+- **Annotation sources and regions** take absolute paths (`api/annotations.py`): none on inputs in buckets.
+- **Agents**: the "Run tests" form still says `unlisted` with agents, though the server could list a bucket's
+  inputs itself. Redone runs are allowed when the commit's `inputs.database` (or `--databases`) covers their URL.
+- **A bucket name is one storage per server** for inputs: the first scope to connect a name keeps it, which on a
+  multi-tenant server lets a tenant squat a name (admins disconnect it). `s3://` only: no `gs://`, `az://`.
+- **The image server** asks for files without a user: any connected bucket that reaches the file signs
+  (`for_any_reader`). Mitigated by requiring a readable file to connect; credentials that read only part of their
+  folder remain (design doc, residual risks). Tiles need `QABOARD_IMAGE_SERVER_SECRET`, like runs' files in buckets,
+  and the connection test doesn't check it.
+- **Public projects**: anyone gets listings (100k keys) and hour-long signed URLs (5,000 a request) of the connected
+  folder, outside nginx's limits and unaudited (reads).
+- **nginx with one `/s/<folder>/` location per folder** (older sites) has none for `/s/qaboard-bucket-inputs/`.
+- `outputs.output_dir_uses_database` names the folder after the bucket and key: runs made before on a mount named
+  by its path land elsewhere.
+- Matching existing runs (`qa batch` skip, `assert-exists`) compares URLs: runs recorded with a mounted path before
+  the project switched to a URL don't match.
+
 ## Storage quotas (`backend/quotas.py`, December 2026)
 Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it shipped:
 - The roadmap calls storage quotas experimental, but their docs pages and release notes don't. Decide which is
@@ -1072,6 +1110,16 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - "How far apart" in the image viewer is the mean difference of the displayed views (8-bit, at screen resolution), not
   of the files: a guide, not a bit-accuracy check. Images with another aspect ratio than the anchor's are compared at
   the same width, so their bottoms don't match. [M, behaviour]
+- **The image viewer's target and aggregations** (December 2026; `comparedAs`, `diff.aggregation`, a run's
+  `view.images.compare` / `target` / `diff`: `webapp/src/viewers/images/askedView.js`). Knowingly left:
+  the aggregation (largest, RMS, mean) only applies to the Absolute method, from the server's tiles: the other methods
+  compare the displayed 8-bit colors, which average when zoomed out. With a target, the side panes are tiles
+  (`tiles.jsx`): no values written on their pixels, no levels from the server, and none of the three panes uses the
+  server's value differences (`diff_values` is off): 16-bit and raw images are compared as displayed. With several
+  references together, the menu doesn't offer the role (a target set before, or by the run's view, shows each tile's
+  difference with it, without "which is further"), and there is no target per reference. A run's `view.images.diff`
+  is given whole (run_view merges `images` one level deep), and the mode a target opens on (`difference`) doesn't wait
+  for the run to have the file. [M, behaviour]
 - **Tiles from the images' values** (the image viewer's levels and difference from the server, December 2026:
   `backend/backend/api/value_tiles.py`, `webapp/src/image-viewer/serverTiles.js`). Only for two images of the same
   size, not in the tiles of more than two images (n-way), not in the `qa mcp` app (its tokens are refused there).
@@ -1082,8 +1130,11 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   want their own service. Every tile is an API request: with `limits.requests_per_minute` set low, a few views reach it (they're
   not in `UNCOUNTED_PATHS`). The levels' tone ignores alpha, and float images whose max ≤ 1 are taken as 0-1.
   Integers of more than 16 bits (raws read by cde in 64 bits) are scaled by the bit depth their reader's metadata
-  gives, else by the fewest usual bits that hold the largest values sampled: a dark raw without one looks brighter
-  than the site's image server may show it.
+  gives, else by the fewest usual bits that hold the largest values sampled. The levels are a scaling of the values:
+  images a site's own image server shows (`image_servers`' other endpoints, e.g. raws it renders into RGB) get none
+  (`levelsFromValues: false`, `run_image_urls`), so their adjustments stretch 8-bit steps. Rendering them the same way
+  (e.g. with the site's converter, with an exposure) would give them levels. Their value differences still come from
+  the server: those of the raw values, shown over the image server's rendering.
   Also: 8-bit images get them too (no 8-bit steps to fix, but their difference shows changes the display rounds the
   same; decoding a 200-megapixel JPEG fills ~600 MB of the image cache); zoomed in past 1/16 on a big image, every tile
   of the difference reads the files' rows (a level reduced by 4, cached, would answer most zooms); the tiles are kept in

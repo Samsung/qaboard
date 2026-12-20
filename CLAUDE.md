@@ -82,12 +82,15 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
 - **File formats read in Python and in the web app**, tested on the same fixtures:
   `qaboard/benchmarks.py` / `webapp/src/viewers/benchmarks/parse.js` (`tests/fixtures/benchmarks/`),
   `qaboard/series.py` / `webapp/src/viewers/series/series.js` (`tests/fixtures/series/`),
-  `qaboard/media.py` / `webapp/src/viewers/media/media.js` (`tests/fixtures/media/`).
+  `qaboard/media.py` / `webapp/src/viewers/media/media.js` (`tests/fixtures/media/`),
+  test reports: `qaboard/junit.py` + `qaboard/test_reports.py` (go test -json, TRX, CTRF, TAP, Allure results) /
+  `webapp/src/viewers/junit/parse.js` + `formats.js` (`tests/fixtures/junit/`, `tests/fixtures/test-reports/`).
 - **Tiles from the images' values** (the image viewer's levels and difference): `backend/backend/api/value_tiles.py`
-  computes them, `webapp/src/image-viewer/serverTiles.js` reads them (tile size, the log codes of differences) and
+  computes them, `webapp/src/image-viewer/serverTiles.js` reads them (tile size, the log codes of differences, their
+  aggregations `max` / `rms` / `mean`: `AGGREGATIONS` in `metrics.js`, sent by `viewers/images/QaboardImageViewer.jsx`) and
   `adjustments.js` `toneOf` / `filterPrimitives` apply the same tone in the same order; the playground fakes them.
-- **File names the viewers recognize** (`webapp/src/viewers/fileTypes.js`) are the ones `qaboard/junit.py` and
-  `qaboard/benchmarks.py` read metrics from.
+- **File names the viewers recognize** (`webapp/src/viewers/fileTypes.js`) are the ones `qaboard/test_reports.py` and
+  `qaboard/benchmarks.py` read metrics from (`tests/fixtures/file-types.json`).
 - **The tests' fake server** (`tests/test_active_run.py`) answers like the real backend endpoints.
 - **Refusal codes**: `Reason` in `qaboard/conventions.py`, shared with the backend.
 - **Exports agents write** (`qa agent run --export-to`): `qaboard/export_agent.py` (the agent: claim, plan, files,
@@ -107,11 +110,16 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
   it, **where people export** (`exports.destinations`: folders where shared, else zips, or `storage.export_destinations`):
   `offered()` in `backend/backend/export_destinations/`, read by `useExportDestinations` (`webapp/src/hooks.js`,
   `exportDestinations` in `utils/paths.js`, the default of servers that don't say) and `tests/fake_qaboard.py`.
+- **Inputs in buckets** (`database: s3://bucket/folder`, a bucket connected for `inputs`): the server names them by a
+  path nothing is at, `/qaboard-bucket-inputs/<bucket>/<key>` (`backend/backend/bucket_inputs.py`), which the web app
+  builds too (`input_file_path` in `webapp/src/utils/paths.js`) and the dev file server relays
+  (`docs-media/demo/local-stack/fileserver.py`); `qaboard/bucket_inputs.py` asks `backend/backend/api/input_buckets.py`
+  for listings and signed URLs. Design: `docs/design/bucket-inputs.md`.
 - **Links that open Run tests / tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
   `prepare_tuning` in `qaboard/evidence_work.py`, read by `webapp/src/components/tuning/prefill_link.js`.
 
 ## Design docs, known warts, TODO
-- Design: `docs/design/` (ingest/upload/SDK, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files, smart search of inputs...), `docs/rfcs/`
+- Design: `docs/design/` (ingest/upload/SDK, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files, smart search of inputs, inputs in buckets...), `docs/rfcs/`
   (SDK runs, local changes, ...). Read the relevant one before changing a subsystem.
 - Plans: `docs/quality-ledger-plan.md` (noise, the gate, the decision record), `docs/evals-and-reviews-plan.md`
   (LLM evals, trials, blind reviews by several people), `docs/data-plan.md` (inputs, collections, annotations,

@@ -200,6 +200,7 @@ class DeleteArtifacts:
       commits_deleted=0 if summary["errors"] else 1,
       commits_failed=1 if summary["errors"] else 0,
       artifacts_files=summary["nb_deleted"],
+      bytes_deleted=summary.get("bytes", 0),
       artifacts_files_kept=summary.get("kept", 0),
     )
     if self.dry_run:

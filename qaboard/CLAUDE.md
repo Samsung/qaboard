@@ -44,8 +44,9 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
   save runs in the project's `output/` and send their files (`upload.py`) to the server's `QABOARD_UPLOAD_ROOT`.
 - When the project connected a bucket (`docs/design/bring-your-own-bucket.md`), the uploader asks the server where
   each big file goes (`Uploader._plan`) and sends it there with `http_client.put_to_storage`: never with our token.
-- `qa upload` (`upload_command.py`) is `start_run()` from the shell, for files other tools wrote; `junit.py` and
-  `benchmarks.py` read their metrics, by the file names the web app's viewers recognize.
+- `qa upload` (`upload_command.py`) is `start_run()` from the shell, for files other tools wrote; `junit.py` (with
+  `test_reports.py` for go test -json, TRX, CTRF, TAP, Allure) and `benchmarks.py` read their metrics, by the file names the
+  web app's viewers recognize.
 - Everything a run tells the server besides its results (files, heartbeats): `reporting.py` `RunReporter`, used by
   `qa run` and `start_run()`. Runs report at least every 2 minutes, else the server fails them (`heartbeat.py`).
 - Requests go through `http_client.py` (retries only when a call asks for them); `api.notify_qa_database` and a few
@@ -55,6 +56,11 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
 - A preview of the run's input, when the server's answer to the run's start asks for one (it doesn't read the file):
   `input_previews.py`, sent from a thread by `RunReporter.send_input_preview`. Made by the site's thumbnail
   decoders (`thumbnails.py`: the entry points the server uses too, and `from_pixels`), else by Pillow.
+- **Inputs in buckets** (`bucket_inputs.py`, standard library only at import): a database named `s3://bucket/folder` is a
+  local folder for the rest of `qa` (a mount, `inputs.mounts` / `$QABOARD_INPUTS_MOUNTS`, else the cache,
+  `inputs.cache` / `$QABOARD_INPUTS_CACHE`): resolve databases with `bucket_inputs.location(x) or Path(x)`, never
+  `Path(url)`, and send `name_of(database)`. `qa batch` globs the server's listing, `qa run` fetches its input.
+  Server side: `backend/backend/bucket_inputs.py`; design: `docs/design/bucket-inputs.md`.
 - `tests/test_active_run.py` has a fake server that answers like the real endpoints: change them together.
 - Design and decisions: `docs/design/ingest-upload-sdk.md` (what's left: §3); limits: `docs/warts.md`.
 

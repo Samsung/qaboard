@@ -91,6 +91,10 @@ def is_readable(path: str) -> bool:
   Only for reading: before writing, deleting, cleaning or running code, the check is storage.check_storage_path,
   which never includes the data folders.
   """
+  from . import bucket_inputs
+  if bucket_inputs.is_virtual(normalize(str(path))):
+    # an input in a bucket connected for inputs (bucket_inputs.py): nothing of the server's is under that name
+    return bucket_inputs.connected_for(normalize(str(path)))
   real = Path(os.path.realpath(path))
   if any(real.is_relative_to(private_dir) for private_dir in private_dirs()):
     return False

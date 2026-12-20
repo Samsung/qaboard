@@ -13,11 +13,20 @@ set -u
 case "${PGADMIN_CONFIG_AUTHENTICATION_SOURCES:-}" in
   *webserver*)
     (
-      # Wait for the image to set up its database and start serving: setup.py must not create the database too
+      # Wait for the image to set up its database and start serving: setup.py must not create the database too.
+      # The check must never go through a proxy: images built at the sites carry http_proxy for the outside world,
+      # and a proxy answers for 127.0.0.1 too (at SIRC it answered 400, so this check failed for the container's
+      # whole life, the webserver account was never made, and admins could only see pgAdmin's own login page).
+      # ProxyHandler({}) disables the environment's proxies for this check.
       port="${PGADMIN_LISTEN_PORT:-80}"
+      check="
+import urllib.request
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+opener.open('http://127.0.0.1:$port/misc/ping', timeout=2)
+"
       ready=""
       for _ in $(seq 300); do
-        if /venv/bin/python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$port/misc/ping', timeout=2)" 2>/dev/null; then
+        if /venv/bin/python3 -c "$check" 2>/dev/null; then
           ready=1
           break
         fi
@@ -28,13 +37,24 @@ case "${PGADMIN_CONFIG_AUTHENTICATION_SOURCES:-}" in
         exit 1
       fi
       cd /pgadmin4 || exit 1
-      created=$(/venv/bin/python3 setup.py add-external-user "$PGADMIN_DEFAULT_EMAIL" --auth-source webserver \
-                --email "$PGADMIN_DEFAULT_EMAIL" --admin --active 2>&1)
-      echo "qaboard: webserver account $PGADMIN_DEFAULT_EMAIL: $created"
+      # Retry the account creation: pgAdmin that is slow to finish its own setup makes it fail once.
+      # add-external-user answers 0 with "User already exists" on a restart: then keep the account's servers.
+      servers="${PGADMIN_SERVER_JSON_FILE:-/pgadmin4/servers.json}"
+      created=""
+      i=0
+      until created=$(/venv/bin/python3 setup.py add-external-user "$PGADMIN_DEFAULT_EMAIL" --auth-source webserver --email "$PGADMIN_DEFAULT_EMAIL" --admin --active 2>&1); do
+        i=$((i + 1))
+        if [ "$i" -ge 12 ]; then
+          echo "qaboard: couldn't create the webserver account $PGADMIN_DEFAULT_EMAIL: QA-Board's admins can't be signed in: $created" >&2
+          exit 1
+        fi
+        echo "qaboard: the webserver account isn't made yet, retrying in 5s: $created" >&2
+        sleep 5
+      done
+      echo "qaboard: webserver account $PGADMIN_DEFAULT_EMAIL: $(echo "$created" | tail -n 1)"
       case "$created" in
-        *"already exists"*) ;;  # a restart: keep its servers, admins may have added some
+        *"already exists"*) ;;
         *)
-          servers="${PGADMIN_SERVER_JSON_FILE:-/pgadmin4/servers.json}"
           if [ -f "$servers" ]; then
             /venv/bin/python3 setup.py load-servers "$servers" --user "$PGADMIN_DEFAULT_EMAIL" --auth-source webserver
           fi

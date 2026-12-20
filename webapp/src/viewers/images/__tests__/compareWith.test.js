@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { closeness, comparedFor, compareCandidates, pickCompared, runInput } from '../compareWith';
+import { closeness, comparedChoice, comparedFor, compareCandidates, inputChoice, inputNotRead, notReadCandidate, pickCompared, pickComparedAs, runInput, useComparedStore, INPUT_NOT_READ } from '../compareWith';
 import { run_image_urls } from '../utils';
 
 const manifest = paths => Object.fromEntries(paths.map(path => [path, { st_size: 1 }]));
@@ -70,6 +70,53 @@ describe("the run's input", () => {
   });
 });
 
+describe("inputs QA-Board can't read", () => {
+  const run = (database, path) => ({ test_input_database: database, test_input_path: path });
+  const buckets = ['s3://team-datasets/camera/'];
+
+  it('reads inputs in the buckets the project connected for them', () => {
+    const input = runInput(run('s3://team-datasets/camera', 'night/IMG 0042.png'), undefined, undefined, { buckets });
+    expect(input).toEqual({
+      file: '/qaboard-bucket-inputs/team-datasets/camera/night/IMG 0042.png',
+      dir_url: '/s/qaboard-bucket-inputs/team-datasets/camera/night',
+      name: 'IMG 0042.png',
+    });
+    expect(inputNotRead(run('s3://team-datasets/camera', 'night/a.png'), undefined, undefined, { buckets })).toBeNull();
+    // only under the folder that is connected: a neighbour that starts alike isn't
+    expect(runInput(run('s3://team-datasets/camera-private', 'a.png'), undefined, undefined, { buckets })).toBeNull();
+    expect(runInput(run('s3://team-datasets/camera', 'a.png'))).toBeNull();
+  });
+
+  it("says that a bucket isn't connected, once it knows", () => {
+    const output = run('s3://other/sets', 'a.png');
+    expect(inputNotRead(output, undefined, undefined, { buckets }).detail).toMatch(/bucket isn’t connected/);
+    expect(inputNotRead(output, undefined, undefined, { buckets: [] }).title).toMatch(/Admin → Storage/);
+    // while the buckets aren't known (loading, the server didn't answer): nothing is claimed
+    expect(inputNotRead(output, undefined, undefined, { buckets: undefined })).toBeNull();
+    expect(inputChoice(output, undefined, undefined, { buckets: undefined })).toEqual({ input: null, not_read: null });
+  });
+
+  it("says that an input is only on the machines that run, on servers that don't read their folders", () => {
+    const output = run('/mnt/data', 'a.png');
+    expect(inputNotRead(output, undefined, undefined, { reads_folders: true })).toBeNull();
+    const not_read = inputNotRead(output, undefined, undefined, { reads_folders: false });
+    expect(not_read.detail).toMatch(/on the machines that run/);
+    expect(not_read.title).toMatch(/s3:\/\/bucket\/folder/);
+    expect(inputChoice(output, undefined, undefined, { reads_folders: false })).toEqual({ input: null, not_read });
+    expect(inputChoice(output, undefined, undefined, { reads_folders: true }).input.file).toBe('/mnt/data/a.png');
+    // nothing to say: not an image, no input, an input in the repository
+    for (const other of [run('/mnt/data', 'clip.mp4'), run('/mnt/data', ''), run('tests/data', 'a.png'), undefined])
+      expect(inputNotRead(other, undefined, undefined, { reads_folders: false })).toBeNull();
+  });
+
+  it('lists it in the menu as a line that can’t be picked', () => {
+    expect(notReadCandidate(null)).toEqual([]);
+    expect(notReadCandidate({ detail: 'why', title: 'what to do' })).toEqual([
+      { id: INPUT_NOT_READ, label: 'input', group: 'Suggested', unavailable: true, detail: 'why', title: 'what to do' },
+    ]);
+  });
+});
+
 describe('what the runs compare with', () => {
   it('is the same file for every run, or one run picks alone', () => {
     let entry = pickCompared(undefined, 1, 'gt/a.png', 'all');
@@ -94,5 +141,58 @@ describe('what the runs compare with', () => {
     entry = pickCompared(entry, 2, 'input.png', 'run', '/p/commit/b 8');
     expect(comparedFor(entry, 1, '/p/commit/b 8')).toEqual({ compared: null, alone: false });
     expect(comparedFor(entry, 2, '/p/commit/b 8')).toEqual({ compared: 'input.png', alone: true });
+  });
+
+  it('keeps the role of what is picked: in the place of the reference, or the target of both', () => {
+    let entry = pickCompared(undefined, 1, 'gt/a.png', 'all', 'page');
+    expect(comparedChoice(entry, 1, 'page')).toEqual({ compared: 'gt/a.png', as: 'image', alone: false, from_run: false });
+    entry = pickComparedAs(entry, 1, 'target', 'all', 'page');
+    expect(comparedChoice(entry, 2, 'page')).toMatchObject({ compared: 'gt/a.png', as: 'target' });
+    // one run alone, the others keep theirs
+    entry = pickComparedAs(entry, 2, 'image', 'run', 'page');
+    expect(comparedChoice(entry, 2, 'page')).toMatchObject({ compared: 'gt/a.png', as: 'image' });
+    expect(comparedChoice(entry, 1, 'page')).toMatchObject({ compared: 'gt/a.png', as: 'target' });
+    // another file keeps the role, for all the runs again
+    entry = pickCompared(entry, 1, 'input.png', 'all', 'page');
+    expect(comparedChoice(entry, 1, 'page')).toMatchObject({ compared: 'input.png', as: 'target' });
+    entry = pickComparedAs(entry, 1, 'target', 'all', 'page');
+    expect(comparedChoice(entry, 2, 'page')).toMatchObject({ as: 'target' });
+    // like the pick, the role is for its page
+    expect(comparedChoice(entry, 1, 'other page')).toEqual({ compared: null, as: 'image', alone: false, from_run: false });
+    // the videos, which have no target, read the same picks
+    expect(comparedFor(entry, 1, 'page')).toEqual({ compared: 'input.png', alone: false });
+  });
+
+  it("starts from what the run asks for, until people pick", () => {
+    const asked = { file: 'gt/a.png', as: 'target' };
+    expect(comparedChoice(undefined, 1, 'page', asked)).toEqual({ compared: 'gt/a.png', as: 'target', alone: false, from_run: true });
+    expect(comparedChoice(undefined, 1, 'page', { file: 'gt/a.png', as: 'image' })).toMatchObject({ compared: 'gt/a.png', as: 'image', from_run: true });
+    expect(comparedChoice(undefined, 1, 'page', { file: null, as: 'target' })).toMatchObject({ compared: null, from_run: false });
+    // the role alone: the run's file stays
+    let entry = pickComparedAs(undefined, 1, 'image', 'all', 'page');
+    expect(comparedChoice(entry, 1, 'page', asked)).toMatchObject({ compared: 'gt/a.png', as: 'image', from_run: true });
+    // a pick wins, the reference too
+    entry = pickCompared(undefined, 1, null, 'all', 'page');
+    expect(comparedChoice(entry, 1, 'page', asked)).toEqual({ compared: null, as: 'target', alone: false, from_run: false });
+    entry = pickCompared(undefined, 1, 'other.png', 'all', 'page');
+    expect(comparedChoice(entry, 2, 'page', asked)).toMatchObject({ compared: 'other.png', as: 'target', from_run: false });
+    // one run picked alone: the others keep what they ask for
+    entry = pickCompared(undefined, 2, null, 'run', 'page');
+    expect(comparedChoice(entry, 2, 'page', asked)).toMatchObject({ compared: null, alone: true, from_run: false });
+    expect(comparedChoice(entry, 1, 'page', asked)).toMatchObject({ compared: 'gt/a.png', alone: false, from_run: true });
+    expect(comparedFor(entry, 1, 'page')).toEqual({ compared: null, alone: false });
+    // on another page, the run's ask again
+    expect(comparedChoice(pickCompared(undefined, 1, null, 'all', 'page'), 1, 'other page', asked)).toMatchObject({ compared: 'gt/a.png', from_run: true });
+  });
+
+  it('is shared by the viewers of a path, through the store', () => {
+    const { set, setAs, setScope } = useComparedStore.getState();
+    set('out/a.png', 1, 'gt/a.png', 'page');
+    setAs('out/a.png', 1, 'target', 'page');
+    setScope('run');
+    setAs('out/a.png', 2, 'image', 'page');
+    const entry = useComparedStore.getState().by_path['out/a.png'];
+    expect(comparedChoice(entry, 1, 'page')).toMatchObject({ compared: 'gt/a.png', as: 'target' });
+    expect(comparedChoice(entry, 2, 'page')).toMatchObject({ compared: 'gt/a.png', as: 'image' });
   });
 });

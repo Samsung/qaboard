@@ -180,24 +180,46 @@ with perf, py-spy, async-profiler, Go or Node.js, the formats and the `unit` opt
 [Profiles and flame graphs](/docs/flame-graphs).
 
 ## Test reports {/* #test-reports */}
-**Files:** *junit.xml*, *\*.junit.xml*, *\*-junit.xml*, *TEST-\*.xml* (Maven Surefire and Gradle), or any file with
-`type: junit/xml`, in the JUnit XML format that most test runners write:
+**Files:** test reports in the JUnit XML format that most test runners write, and in five others. QA-Board tells
+them by their names, and their format by what's in them:
 
-| Test runner | Writes a JUnit XML report with |
-|---|---|
-| pytest | `pytest --junitxml=junit.xml` |
-| GoogleTest | `./my_tests --gtest_output=xml:junit.xml` |
-| CTest | `ctest --output-junit junit.xml` (one test case per test executable) |
-| Maven Surefire, Gradle | `target/surefire-reports/TEST-*.xml`, `build/test-results/test/TEST-*.xml` |
-| Jest, Go, cargo nextest | `jest-junit`, `go-junit-report`, nextest's `junit` profile |
+| Format | Named | Written by |
+|---|---|---|
+| JUnit XML | *junit.xml*, *\*.junit.xml*, *\*-junit.xml*, *TEST-\*.xml*, or any file with `type: junit/xml` | `pytest --junitxml=junit.xml`, GoogleTest (`--gtest_output=xml:junit.xml`), CTest (`--output-junit junit.xml`, one test case per test executable), Maven Surefire and Gradle (`TEST-*.xml`), `jest-junit`, cargo nextest's `junit` profile |
+| `go test -json` | *go-test.json*, *\*.gotest.json* (or *.jsonl*) | `go test -json ./... > go-test.json`, `gotestsum --jsonfile go-test.json` |
+| TRX (.NET) | *\*.trx* | `dotnet test --logger "trx;LogFileName=tests.trx"` (xUnit.net, NUnit, MSTest), `vstest.console /logger:trx` |
+| [CTRF](https://ctrf.io) | *ctrf-report.json*, *\*.ctrf.json* | The CTRF reporters of Jest, Playwright, Cypress, Vitest, WebdriverIO and others |
+| TAP | *\*.tap* | `node --test --test-reporter=tap > tests.tap`, tape, Perl's test scripts, `bats --tap` |
+| [Allure](https://allurereport.org) results | The *allure-results/* folder, given to `qa upload`; *allure-results.json*, its results in one file | Allure's adapters: `pytest --alluredir=allure-results`, allure-junit5, allure-testng, allure-playwright, allure-vitest, allure-jest, Allure.NUnit and others |
+
+They all read into the same tests: a test's id is its package, class or suites, then its name
+(`example.com/kitefin/codec::TestVarint/large`, `auth > login::user can log in`), matched with the reference's.
+- **Flaky**: a JUnit test that failed then passed when run again (Surefire's `<flakyFailure>`), a CTRF test that passed
+  after a failed attempt, a Go test that failed then passed in the same file (`gotestsum --rerun-fails`), an Allure test
+  with a failed and a passed result.
+- **Skipped**: also TRX's `NotExecuted` and `Inconclusive`, CTRF's `pending` and `other`, TAP's `# SKIP` and failed
+  `# TODO`, Allure's `unknown`.
+- **Go**: subtests are tests (`TestVarint/large`), and so is a package that didn't build or crashed before its tests
+  failed: `(build failed)` or `(package failed)`, with its error. Benchmarks are left out: see
+  [benchmarks](/docs/benchmarks#harnesses).
+- **TAP**: subtests are grouped under their parent, which isn't a test; node:test's `duration_ms` is the time.
+- **Allure**: an adapter writes a folder, *allure-results/*, with a *&lt;uuid&gt;-result.json* per test. `qa upload
+  allure-results/` saves the folder as it is, and its results in one file, *allure-results.json*, that the viewer,
+  Trends and the metrics read. From `run()`, `qaboard.test_reports.combine_allure_results("allure-results")` makes that
+  file. A test's id comes from its `fullName`: pytest's `tests.test_codec.TestVarint#test_large` is
+  `tests.test_codec.TestVarint::test_large`, the id of `pytest --junitxml`; JUnit 5's and TestNG's
+  `com.example.CodecTest.decodes` is `com.example.CodecTest::decodes`. Parameters are added like pytest's ids,
+  `test_sizes[300]`, except masked and hidden ones. `broken` is an error, `unknown` is skipped, and the results of
+  the same test (`testCaseId` and parameters) are its retries: flaky when one failed and another passed. The viewer
+  shows each failure's message and trace; steps and attachments stay in the folder.
 
 The viewer shows the run's tests as a tree, compared with the reference run's: new failures, fixed, added, removed,
 newly flaky and skipped tests, with each failure's message, trace and output. How people use it:
 [Test reports](/docs/user-guide/other-viewers#test-reports).
 
-To bring a report in from a CI job without writing a `run()`, `qa upload junit.xml` saves it as a run, with the
+To bring a report in from a CI job without writing a `run()`, `qa upload junit.xml` (or *go-test.json*, *tests.trx*, *allure-results/*...) saves it as a run, with the
 counts of tests as metrics: see [Upload results from any tool](/docs/upload-results). From `run()`,
-`qaboard.junit.junit_metrics(path)` returns the same metrics. They come in the `Tests` group, the counts add up over a
+`qaboard.junit.junit_metrics(path)` returns the same metrics, for reports of any of these formats. They come in the `Tests` group, the counts add up over a
 commit's runs, and `passed`, `failed`... are parts of `tests`, so **Trends** shows them over time without
 configuration: see [Track tests and benchmarks over time](/docs/tests-and-benchmarks-over-time) and
 [grouping metrics](/docs/computing-quantitative-metrics#grouping-metrics).
@@ -485,6 +507,69 @@ outputs:
 
 The `pointcloud/txt` viewer was written for a time-of-flight camera's runs: `Frame<N>/pointcloud.pcd` and depth maps
 for each frame listed in the run's metrics. Use `pointcloud/pcd` for anything else.
+
+## Volumes {/* #volumes */}
+**Files:** NIfTI volumes, *.nii* and *.nii.gz*, or any file with `type: volume/nifti`.
+
+For 3D grids of values: CT, MRI and ultrasound scans, microscopy stacks, simulation fields. The viewer shows the three
+slices through a point (**XY**, **XZ**, **YZ**, along the file's axes), the new run's next to the reference's, at the
+same point, zoom and window. Voxels keep their shape: a 0.3 × 0.3 × 0.9 mm voxel is drawn three times as high as wide.
+
+Label maps, volumes of integers on the same grid where 0 is the background, are drawn over the slices, a color per
+label: the run's segmentation with `path_labels`, and a ground truth with `path_groundtruth`.
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Scan
+    path: volume.nii.gz
+    path_labels: labels.nii.gz              # optional: a label map, in each run's folder
+    path_groundtruth: labels.truth.nii.gz   # optional: another, in the new run's folder, outlined in green
+    window: [-160, 240]                     # the values from black to white at first; default: 1st and 99th percentiles
+    colormap: gray                          # or inverted, viridis, inferno, turbo
+    opacity: 0.3                            # of the labels' fill; 0 for their outlines only
+    plane: all                              # or xy, xz, yz: one slice, new and reference side by side
+```
+
+- The new run's labels are filled and outlined on its slices, the reference's on the reference's. When both have
+  labels, the reference's outlines are also drawn dashed on the new slices: a segmentation that shrank or moved shows
+  at a glance. Under the slices, each label has the volume it takes in each map, from the voxels' size.
+- A run without the labels' file shows its volume alone; so does a reference without the volume.
+
+Write the files with your usual library, for instance [nibabel](https://nipy.org/nibabel/):
+
+```python
+import nibabel as nib
+import numpy as np
+
+spacing = (0.3, 0.3, 0.9)  # mm
+nib.save(nib.Nifti1Image(volume.astype(np.float32), np.diag([*spacing, 1])), context.output_dir / "volume.nii.gz")
+nib.save(nib.Nifti1Image(labels.astype(np.uint8), np.diag([*spacing, 1])), context.output_dir / "labels.nii.gz")
+```
+
+With SimpleITK: `sitk.WriteImage(image, "volume.nii.gz")`.
+
+<details>
+<summary>What the viewer reads, and large volumes</summary>
+
+| | |
+|---|---|
+| Formats | NIfTI-1 and NIfTI-2 in one file, little or big endian, gzipped or not. Not the *.hdr* + *.img* pairs. |
+| Voxels | `uint8`, `int8`, `int16`, `uint16`, `int32`, `uint32`, `float32`, `float64`. Not RGB or complex values. |
+| Values | The header's `scl_slope` and `scl_inter` are applied: CT scans read in Hounsfield units. NaN is transparent. |
+| Voxel size | The header's `pixdim`, in its units (mm when it doesn't say) |
+| Several volumes (4D) | The first one is shown |
+| Size | Up to 512 × 512 × 512 voxels (134 million). Beyond, the viewer says so: save a cropped or downsampled copy. |
+
+- Slices are drawn along the file's axes: x to the right and y down in **XY**, z down in **XZ** and **YZ**. The
+  header's orientation (qform, sform) isn't applied, and positions in mm are the voxel's indices times its size.
+- Label maps must have the volume's grid. Maps saved as floats are rounded.
+- The new volume and the reference's are matched voxel by voxel. When their grids differ, the viewer says so.
+- Files are decompressed and read in a background thread (a Web Worker), in the browser: a 512 × 512 × 400 scan with
+  its labels takes a few seconds and several hundred MB of memory. Compress large volumes (*.nii.gz*): they are
+  downloaded whole.
+
+</details>
 
 ## Robotics recordings {/* #recordings */}
 **Files:** *.mcap* and Rerun's *.rrd*, or any file with `type: recording`.

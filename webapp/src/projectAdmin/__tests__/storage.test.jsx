@@ -480,7 +480,7 @@ describe('what a bucket is for', () => {
     const { fetch } = renderPage({ [`GET ${api}`]: storage(), [`POST ${api}/preview`]: { url: 's3://team-results/qaboard/', policy }, [`POST ${api}`]: { saved: false, test: test_ok } });
     const form = await openForm();
     const choice = form.getByRole('group', { name: 'What this bucket is for' });
-    expect(within(choice).getAllByRole('checkbox').map(box => box.closest('label').textContent)).toEqual(["Runs' files", "Commits' artifacts", 'Exports']);
+    expect(within(choice).getAllByRole('checkbox').map(box => box.closest('label').textContent)).toEqual(["Runs' files", "Commits' artifacts", 'Exports', 'Inputs']);
     expect(within(choice).getByLabelText("Runs' files")).toBeChecked();
     // at least one
     expect(within(choice).getByLabelText("Runs' files")).toBeDisabled();
@@ -490,6 +490,24 @@ describe('what a bucket is for', () => {
     fireEvent.click(form.getByRole('button', { name: 'Test connection' }));
     await form.findByRole('status', { name: 'Connection test' });
     expect(body(calls(fetch, 'POST', api)[0])).toMatchObject({ purposes: ['runs'] });
+  });
+
+  it('connects a bucket of inputs apart: only read, never also where runs go', async () => {
+    const { fetch } = renderPage({ [`GET ${api}`]: storage(), [`POST ${api}/preview`]: { url: 's3://team-results/qaboard/', policy }, [`POST ${api}`]: { saved: false, test: test_ok } });
+    const form = await openForm();
+    fill(form);
+    fireEvent.click(form.getByLabelText('Inputs'));
+    // the box that was ticked doesn't stay: a dataset's bucket doesn't take the project's runs
+    expect(form.getByLabelText("Runs' files")).not.toBeChecked();
+    expect(form.getByLabelText('Inputs')).toBeChecked();
+    expect(form.queryByLabelText('Largest file a run can keep')).not.toBeInTheDocument();
+    fireEvent.click(form.getByRole('button', { name: 'Test connection' }));
+    await form.findByRole('status', { name: 'Connection test' });
+    expect(body(calls(fetch, 'POST', api)[0])).toMatchObject({ purposes: ['inputs'] });
+    // and back
+    fireEvent.click(form.getByLabelText("Commits' artifacts"));
+    expect(form.getByLabelText('Inputs')).not.toBeChecked();
+    expect(form.getByLabelText("Commits' artifacts")).toBeChecked();
   });
 
   it("connects a bucket for commits' artifacts, exports, or several", async () => {

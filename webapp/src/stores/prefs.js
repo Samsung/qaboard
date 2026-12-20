@@ -52,6 +52,8 @@ export const usePrefsStore = create()(persist(
     // the run cards' Plotly figures of a file zoom and pan with the same file's figures in the other cards (else only
     // with their reference's, in the same card)
     plotsZoomTogether: true,
+    // project => true: run cards are as wide as the page, whatever width qaboard.yaml sets them (outputs.style.width)
+    cardsFullWidth: {},
     // contact sheet: the image viewers show their images in one row, without their toolbar until users ask for it
     imageContactSheet: false,
     // project => what users said of the sensor of its raw images: CFA, black level... (see the image viewer's `sensor`)
@@ -67,6 +69,10 @@ export const usePrefsStore = create()(persist(
     shorten_long_settings: true,
     // project => the last scope users picked on its page: "mine" or "all"
     listScope: {},
+    // project => whether users last hid the CI's batches on its page (the default hides them, see useListScope)
+    listHideCi: {},
+    // what the project pages list, as users last picked: "batches" or "commits". null: the default (see CiCommitList)
+    listView: null,
     // other emails in users' git config: their commits are theirs too (the server reads it, see backend/mine.py)
     git_emails: [],
     // batch id => {failed, at}: the batches users dismissed from the home page's "Needs attention", with how many
@@ -117,6 +123,10 @@ export const usePrefsStore = create()(persist(
     setImageDetails: shown => set({ imageDetails: !!shown }),
     setImageContactSheet: on => set({ imageContactSheet: !!on }),
     setPlotsZoomTogether: on => set({ plotsZoomTogether: !!on }),
+    setCardsFullWidth: (project, on) => set(state => {
+      const { [project ?? '']: _previous, ...others } = state.cardsFullWidth ?? {};
+      return { cardsFullWidth: on ? { ...others, [project ?? '']: true } : others };
+    }),
     setReferencesTogether: on => set({ referencesTogether: !!on }),
     setComparisonDetails: details => set({ comparisonDetails: details === 'matrices' ? 'matrices' : 'line' }),
     setMetricsMatrixLayout: layout => set({ metricsMatrixLayout: ['results', 'metrics'].includes(layout) ? layout : 'auto' }),
@@ -140,6 +150,8 @@ export const usePrefsStore = create()(persist(
     setShowcasesFolded: (project, folded) => set(state => ({ showcasesFolded: { ...state.showcasesFolded, [project]: !!folded } })),
     dismissSetupGuide: project => set(state => ({ setupGuideDismissed: { ...state.setupGuideDismissed, [project]: true } })),
     setListScope: (project, scope) => set(state => ({ listScope: { ...state.listScope, [project]: scope } })),
+    setListHideCi: (project, hide) => set(state => ({ listHideCi: { ...state.listHideCi, [project]: !!hide } })),
+    setListView: view => set({ listView: ['batches', 'commits'].includes(view) ? view : null }),
     setExportLast: (project, settings) => set(state => ({ exportLast: { ...state.exportLast, [project]: settings } })),
     // a preset with the same name, for the same projects, is replaced
     saveExportPreset: ({ name, project = null, settings }) => set(state => {
@@ -173,6 +185,7 @@ export const usePrefsStore = create()(persist(
   { name: 'qaboard-prefs', version: 1 },
 ));
 
+export const useCardsFullWidth = project => usePrefsStore(state => !!state.cardsFullWidth?.[project ?? '']);
 export const useTuningForm = project => usePrefsStore(state => state.tuning[project] ?? empty);
 // whatever was saved, "comfortable" or "compact"
 export const useCommitListDensity = () => usePrefsStore(state => state.commitListDensity === 'compact' ? 'compact' : 'comfortable');

@@ -32,6 +32,7 @@ import { with_added_views } from "./viewers/addedViews";
 import { started_from_code } from "./viewers/runView";
 import { ExportPlugin } from "./plugins/ExportPlugin";
 import EmptyLoading from "./components/EmptyLoading";
+import { KeepHeight } from "./components/KeepHeight";
 import { LegacyExportPlugin } from "./plugins/LegacyExportPlugin";
 import { ScriptPlugin } from "./plugins/ScriptPlugin";
 import { humanFileSize, file_options as file_options_list, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
@@ -45,6 +46,7 @@ import { SHARED_BATCHES_FILE } from "./components/tuning/availableTests";
 
 import PrivateContent from "./components/authentication/PrivateContent"
 import ViewOptionsPanel from "./components/ViewOptionsPanel";
+import { CardWidthButton } from "./components/CardWidthButton";
 import { useSidePanelExpanded } from "./components/SidePanel";
 import { SharedConfigurationContext } from "./configurations/ConfigurationsTags";
 import { ConfigurationOverview } from "./configurations/ConfigurationOverview";
@@ -387,6 +389,8 @@ const CiCommitResults = () => {
     filter_ref={filter_batch_ref}
   />;
   const runs_actions = <>{export_plugin}{legacy_export_plugin}{script_plugin}</>;
+  // with a width in qaboard.yaml, cards are side by side: users can see them as wide as the page
+  const configured_width = views_config.outputs?.style?.width;
   // The metrics view shown, if any: Summary, each run's values or their changes (one entry of the sidebar)
   const metrics_view = views.find(is_metrics_view);
   const showMetricsView = view => {
@@ -422,6 +426,9 @@ const CiCommitResults = () => {
   const expanded_references = useLedgerStore(state => state.expanded);
   const header_height = commit_header_height({ selected_views, references: comparison.references, expanded: expanded_references });
   const table_props = { sorting: comparison.sorting, onSort: sort_runs, stickyTop: header_height };
+  // the results compared: when they change, the page keeps its height until they're loaded (components/KeepHeight.jsx)
+  const results_shown = JSON.stringify([new_project, new_commit_id, selected_batch_new, ref_project, ref_commit_id, selected_batch_ref]);
+  const results_loaded = !!new_commit?.is_loaded && (!ref_commit || !!ref_commit.is_loaded);
 
   return (
     <SharedConfigurationContext value={shared}>
@@ -436,6 +443,8 @@ const CiCommitResults = () => {
         {warning_messages}
       </Messages>}
 
+      {/* Showing other results (a milestone, another commit...) keeps people's place on the page while they load */}
+      <KeepHeight id={results_shown} settled={results_loaded} anchors="[data-output-id]" top={header_height}>
       {(!!new_commit) && (
           <>
             <Messages key="filters">
@@ -592,7 +601,7 @@ const CiCommitResults = () => {
              </ViewSection>}
 
             {views.includes('visualizations') && <ViewSection>
-              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}{runs_actions}</> : script_plugin}/>
+              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}{runs_actions}{configured_width && <CardWidthButton project={new_project} width={configured_width} top={header_height}/>}</> : script_plugin}/>
               {!has_cards
                 ? <NonIdealState
                     icon="heatmap"
@@ -636,6 +645,7 @@ const CiCommitResults = () => {
 
           </>
         )}
+      </KeepHeight>
 
       {/* Only the views of the runs' results have view options: elsewhere (editing batches, the tuning form...) they would
           only take room. Without results, there is nothing to change either. */}

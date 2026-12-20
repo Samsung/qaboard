@@ -86,3 +86,7 @@ The viewer shows the images among them (PNG, JPEG, BMP, WebP...) next to the inp
 
 Set it in the backend's environment, and in your [site package](/docs/installation#with-your-organizations-site-package)'s
 defaults for `qa` and scripts. Prefer exact names: each costs one check, while a glob (`{stem}.*`) lists the folder.
+
+Inputs [in a bucket](/docs/inputs-in-buckets) follow the same rules: `qa` downloads their sidecars with them, from
+the database's folder only. Rules for files outside `<stem>.*` next to the input cost the server a request to the
+bucket each.

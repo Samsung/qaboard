@@ -197,7 +197,7 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
     "Shows a run's output next to the reference run's, by its type, like the web app's viewers: images (any format the "
     "web app shows, e.g. 16-bit TIFF, RAW) as PNG with crops of where they differ most; benchmarks (each benchmark's "
     "change, with the harness's spread), flame graphs (functions whose share of time changed most), series such as "
-    "training curves (last/min/max), JUnit test reports (broken, fixed, still failing, new, removed), Plotly figures and "
+    "training curves (last/min/max), test reports (JUnit XML, go test -json, TRX, CTRF, TAP: broken, fixed, still failing, new, removed), Plotly figures and "
     "logged media; text files (log.txt too) as a diff. Without `path`, lists the run's files and their types, the "
     "changed ones first. Run ids come from compare and failures: pass the `reference_run_id` they give, so that the "
     "reference is the one compared."))

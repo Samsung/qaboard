@@ -130,6 +130,14 @@ export const inputs_filters_from_query = (query, { shared_paths = true } = {}) =
 });
 // Whether the list is ranked by smart search: the sort doesn't apply then
 export const is_smart = filters => !!(filters?.ask?.trim() || filters?.similar);
+// Text typed in the smart search box that's a path or a file's name, not a description of images: a slash, an
+// extension, or one word with digits (IMG_0042, frame-001). The page offers to search the paths instead.
+export const looks_like_path = text => {
+  const t = (text ?? '').trim();
+  if (!t) return false;
+  if (/[/\\]/.test(t) || /\.[a-z0-9]{2,5}$/i.test(t)) return true;
+  return !/\s/.test(t) && /\d/.test(t) && /^[\w.-]+$/.test(t);
+};
 
 // Pages of inputs: the grid loads them as users scroll
 export const inputs_page_size = 200;
@@ -199,6 +207,12 @@ export const inputsQuery = (project, filters) => {
 // The metadata of what the filters match: {metadata: [facets], total} (`inputs` is empty), the slowest to count.
 // The count and the folders are asked for apart (foldersQuery), and come sooner. The previous filters' stay shown
 // while it loads.
+// `stale`: the server counted with what it had while it counts the project's inputs again (they changed since: seconds
+// for millions of values). We ask again until it's done, a few times at most.
+export const stale_refetch_ms = 2000;
+export const max_stale_refetches = 15;
+export const refetch_while_stale = query =>
+  query.state.data?.stale && query.state.dataUpdateCount <= max_stale_refetches ? stale_refetch_ms : false;
 export const facetsQuery = (project, filters) => {
   // of every match: not ranked by smart search
   const params = { ...inputs_params(project, filters), sort: undefined, ask: undefined, similar: undefined, facets: 'metadata', limit: 1 };
@@ -208,6 +222,7 @@ export const facetsQuery = (project, filters) => {
     enabled: !!project,
     staleTime: 60 * 1000,
     placeholderData: keepPreviousData,
+    refetchInterval: refetch_while_stale,
   });
 };
 
@@ -359,9 +374,12 @@ export const database_label = database => {
 // -- Folders: of the inputs' full paths (database/path)
 
 // " /data//night/ " => "/data/night". Relative ones (links from before full paths) stay relative: "night//a/" => "night/a"
+// Folders of inputs in buckets keep their URL's scheme: " s3://frames//night/ " => "s3://frames/night"
 export const normalize_folder = folder => {
   const raw = String(folder ?? '').trim();
-  const parts = raw.split(/[\\/]/).map(part => part.trim()).filter(Boolean).join('/');
+  const scheme = raw.match(/^[a-z][a-z0-9+.-]*:\/\//i)?.[0] ?? '';
+  const parts = raw.slice(scheme.length).split(/[\\/]/).map(part => part.trim()).filter(Boolean).join('/');
+  if (scheme) return parts ? `${scheme}${parts}` : '';
   return /^[\\/]/.test(raw) && parts ? `/${parts}` : parts;
 };
 

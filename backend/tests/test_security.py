@@ -178,6 +178,8 @@ class FakeBatch:
   def __init__(self, project_id, label="default"):
     self.id = 1
     self.label = label
+    # what deleting it remembers (backend/deleted_batches.py)
+    self.ci_commit_id, self.origin, self.user_name, self.user_id, self.latest_output_datetime = 10, None, None, None, None
     self.ci_commit = SimpleNamespace(project_id=project_id, hexsha="abc", batches=[self], get_or_create_batch=MagicMock())
     self.ci_commit.project = SimpleNamespace(protected_ref_commits=[], milestones_on=lambda hexsha=None: [])
     self.outputs = []
@@ -1845,3 +1847,13 @@ def test_same_origin_is_not_an_opaque_origin(dummy_app, headers, same_origin):
   from backend.actor import is_same_origin
   with dummy_app.test_request_context("/api/v1/export", headers=headers):
     assert is_same_origin() is same_origin
+
+
+def test_repos_without_clones(git_utils, local_repos, tmp_path, monkeypatch):
+  assert local_repos.get("org/repo").head.commit
+  monkeypatch.setenv("QABOARD_GIT_CLONES", "false")
+  # neither new clones nor the ones we have
+  for path in ("org/repo", "org/other"):
+    with pytest.raises(git_utils.ClonesDisabled):
+      local_repos.get(path)
+  assert not (tmp_path / "git" / "org" / "other").exists()

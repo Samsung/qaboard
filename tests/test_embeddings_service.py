@@ -70,6 +70,9 @@ class TestEmbeddingsService(unittest.TestCase):
     # never the zero vector: the backend normalizes them
     self.assertGreater(sum(abs(v) for v in unknown), 0)
     self.assertTrue(all(isinstance(v, float) for v in red))
+    # words with their punctuation: the backend sends searches as captions ("a photo of red.")
+    status, captions = self.call('/embed/texts', {"texts": ["a photo of red.", "red"]})
+    self.assertEqual(captions['embeddings'][0], captions['embeddings'][1])
 
   def test_refusals(self):
     self.assertEqual(self.call('/embed/images', {"images": []})[0], 400)

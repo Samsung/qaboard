@@ -36,6 +36,7 @@ from .conventions import make_batch_dir, make_batch_conf_dir, RUN_DIR_VARIABLE
 from .conventions import serialize_config, deserialize_config, get_settings
 from .utils import PathType, entrypoint_module, load_tuning_search
 from . import input_previews
+from . import bucket_inputs
 from .utils import save_outputs_manifest, total_storage
 from .utils import redirect_std_streams, clean_output_dir, interrupted_by_sigterm, ignored_signals
 from . import attempts
@@ -50,6 +51,7 @@ exit_if_results_refused = lazy_function('.api', 'exit_if_results_refused')
 print_auth_error = lazy_function('.api', 'print_auth_error')
 from .iterators import iter_inputs, iter_parameters, load_runs_file, iter_runs, rerun_job_options, local_job_options
 from .payloads import RUN_DATA_FIELDS
+from . import disk_full
 from .batch_logs import saves_logs, batch_log
 
 from .config import config_has_error, ignore_config_errors, report_missing_storage, storage_needed_by, default_share, missing_storage
@@ -195,6 +197,10 @@ def qa(ctx, platform, configurations, label, tuning, tuning_filepath, dryrun, sh
   # `qa doctor` says when the input type is unknown
   known_type = input_type == 'default' or input_type in ((config.get('inputs') or {}).get('types') or {})
   ctx.obj['inputs_settings'] = get_settings(input_type if known_type or ctx.invoked_subcommand != 'doctor' else 'default', config)
+  if database:
+    # --database s3://bucket/folder: the folder that stands for it on this machine (qaboard/bucket_inputs.py)
+    from .bucket_inputs import location as bucket_location
+    database = bucket_location(database) or database
   ctx.obj['database'] = database if database else get_default_database(ctx.obj['inputs_settings'])
   # configuration singular is for backward compatibility to a time where there was a single str config
   ctx.obj['configuration'] = ':'.join(configurations) if configurations else get_default_configuration(ctx.obj['inputs_settings'])
@@ -358,7 +364,8 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
     with (run_context.output_dir / 'run.json').open('w') as f:
       json.dump({
         # run_context.database is always made absolute, we keep it relative if given so
-        "database": str(ctx.obj["database"]),
+        # (in a bucket: its URL, like QA-Board is told)
+        "database": str(bucket_inputs.name_of(ctx.obj["database"])),
         "input_path": str(run_context.rel_input_path),
         "input_type": run_context.type,
         "configurations": run_context.configurations,
@@ -1453,6 +1460,8 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
     ui.warning("qa batch can't see which runs are pending: it may start them again.")
   log = batch_log(ctx)
   command_id = os.environ.get('QA_BATCH_COMMAND_ID', log['command_id'] if log else str(uuid.uuid4())) # unique IDs for triggered runs makes it easier to wait/cancel them 
+  # QA-Board knows the batch by it: if we run out of disk space, it emails who started it (disk_full.py)
+  disk_full.ready(command_id)
   from .notify import is_nested, inherit_root_command, notify_channel, print_notification
   nested, started_by_qaboard = is_nested(), 'QA_BATCH_COMMAND_ID' in os.environ
   # The runs of `qa batch` commands started by this one (e.g. pipeline steps) count as its runs:
@@ -1796,7 +1805,8 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
           f'--label {shell_value(ctx.obj["raw_batch_label"])}' if ctx.obj["raw_batch_label"] != default_batch_label else None,
           platform_cli,
           f'--type {shell_value(run_context.type)}' if run_context.type != default_input_type else None,
-          f'--database {shell_value(run_context.database.as_posix())}' if run_context.database != get_default_database(ctx.obj['inputs_settings']) else None,
+          # (in a bucket: its URL, the machine that runs has its own cache or mount)
+          f'--database {shell_value(bucket_inputs.url_of(run_context.database) or run_context.database.as_posix())}' if run_context.database != get_default_database(ctx.obj['inputs_settings']) else None,
           configuration_cli,
           tuning_cli,
           # there is no `qa skip` or `qa assert-exists`: here those runs are pending (see --action-on-pending)

@@ -1,11 +1,11 @@
 """
 What `look_at_output` (qaboard/evidence.py) says of outputs that the web app's viewers read by their format rather
-than as images or text: benchmarks, profiles (flame graphs), series, JUnit test reports, Plotly figures, logged media.
+than as images or text: benchmarks, profiles (flame graphs), series, test reports (JUnit XML, go test -json, TRX, CTRF, TAP), Plotly figures, logged media.
 Each answer compares a run's file with the reference run's, compactly: the counts, then what moved most.
 
 Types are recognized the way the web app picks a viewer (webapp/src/viewers/OutputViewer.jsx): images by their
 extension, then the `type` of the qaboard.yaml visualization whose `path` matches the file, then the file's name. The
-names' rules live next to the parsers (is_benchmarks, is_junit, is_flame_graph, is_series), tested on the same names
+names' rules live next to the parsers (is_benchmarks, is_test_report, is_flame_graph, is_series), tested on the same names
 as the web app's (tests/fixtures/file-types.json). Nothing here knows what a metric or a test means: what the outputs
 are about comes from the files and from qaboard.yaml.
 
@@ -30,7 +30,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .benchmarks import Benchmark, Benchmarks, DISPLAY_UNITS, is_benchmarks, parse_benchmarks
 from .flamegraphs import Profile, detect_format, is_flame_graph, read_profile
-from .junit import FAILING, is_junit, parse_junit
+from .junit import FAILING
+from .test_reports import is_test_report, parse_test_report
 from .media import INDEX as MEDIA_INDEX, parse_media_index
 from .series import is_series, parse_series
 from .evidence_base import (Answer, Api, EvidenceError, TooLarge, IMAGES, TEXTS, MAX_ITEMS, code, consistency, extension, format_bytes,
@@ -86,7 +87,7 @@ def declared_kind(declared: str) -> str:
 NAMED_LIKE: Tuple[Tuple[str, Callable[[str], bool]], ...] = (
   ('plotly', lambda path: path.endswith('plotly.json')),
   ('flame', is_flame_graph),
-  ('junit', is_junit),
+  ('junit', is_test_report),
   ('benchmarks', is_benchmarks),
   ('series', is_series),
   # the "Logged media" of runs (webapp/src/viewers/runView.js)
@@ -492,10 +493,10 @@ def compare_series(new: Dict[str, Any], ref: Optional[Dict[str, Any]], context: 
   return Table(title, summary, ['series', 'last (ref)', 'last (new)', 'change', 'min (ref → new)', 'max (ref → new)', 'points'], rows, charts=charts)
 
 
-# ---------------------------------------------------------------------------- JUnit test reports
+# ---------------------------------------------------------------------------- Test reports (JUnit XML and the formats of test_reports.py)
 
 def parse_report(content: bytes, context: Context) -> List[Dict[str, Any]]:
-  return parse_junit(content, context.path)
+  return parse_test_report(content, context.path)
 
 
 # What changed for a test, the most important first, and how the app colors it
@@ -525,7 +526,7 @@ def status_counts(cases: List[Dict[str, Any]]) -> str:
 
 
 def compare_reports(new: List[Dict[str, Any]], ref: Optional[List[Dict[str, Any]]], context: Context) -> Table:
-  title = 'test report (JUnit)'
+  title = 'test report'
   if ref is None:
     failing = [c for c in new if c['status'] in (*FAILING, 'flaky')]
     rows = [Row([c['id'], c['status'], format_number(c['time'], ' s')], 'worse' if c['status'] in FAILING else 'changed') for c in failing]
@@ -662,7 +663,7 @@ FORMATS: Dict[str, Format] = {
   'benchmarks': Format('benchmarks', parse_benchmark_file, compare_benchmarks),
   'flame': Format('flame graph', parse_profile, compare_profiles),
   'series': Format('series', parse_series_file, compare_series),
-  'junit': Format('test report (JUnit)', parse_report, compare_reports),
+  'junit': Format('test report', parse_report, compare_reports),
   'plotly': Format('Plotly figure', parse_figure, compare_figures),
   'media': Format('logged media', parse_media, compare_media),
 }

@@ -337,14 +337,28 @@ test('phones: project pages, their bars, drawers and dialogs fit the screen', as
     // the bar's dates, refresh and search are all in view, the search an icon that takes the bar once focused
     const bar = page.locator('.bp6-navbar').first();
     expect(await bar.evaluate(element => element.scrollWidth - element.clientWidth), `commits bar at ${width}px`).toBeLessThanOrEqual(0);
-    const search = page.getByPlaceholder(/Search commits/);
+    const search = page.getByPlaceholder(/Search, or go to/);
     await search.click();
     expect((await search.boundingBox()).width, `focused search at ${width}px`).toBeGreaterThan(width / 2);
+    // focused, the search starts where the bar's content does and ends in the screen: nothing of the dates peeks out
+    const search_box = await search.boundingBox();
+    expect(search_box.x + search_box.width, `focused search at ${width}px`).toBeLessThanOrEqual(width);
+    await expect(page.locator('.bp6-navbar .bp6-navbar-group').first()).toHaveCSS('visibility', 'hidden');
     await page.keyboard.press('Escape');
 
     await page.goto(`/${project}/commit/abc123`);
     await expect(page.getByRole('region', { name: 'What we compare' })).toBeVisible();
     await fits('commit page', width);
+    // a row's filter takes the row once focused, without the help's tooltip, and stays in the screen
+    const filter = page.getByRole('textbox', { name: 'Filter runs', exact: true });
+    await filter.click();
+    const filter_box = await filter.boundingBox();
+    expect(filter_box.width, `focused filter at ${width}px`).toBeGreaterThan(width / 2);
+    expect(filter_box.x + filter_box.width, `focused filter at ${width}px`).toBeLessThanOrEqual(width);
+    await expect(page.getByRole('button', { name: 'How to filter runs' }).first()).toBeHidden();
+    await fits('commit page, filter focused', width);
+    await page.keyboard.press('Escape');
+    await page.locator('body').click({ position: { x: 5, y: 400 } });
     // the header's rows end in the screen
     for (const row of await page.locator('.qa-comparison-header .qa-row').all()) {
       const box = await row.boundingBox();

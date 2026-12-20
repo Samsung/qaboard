@@ -151,6 +151,9 @@ QA-Board will email ines@kitefin.example when the runs end (`export QA_NOTIFY=no
 It's the same email users get when they start a batch from the web app
 ([what it says](/docs/user-guide/running-from-the-webapp#emails-when-batches-end)): one per `qa batch`, when its last
 run ends.
+- When `qa batch` runs out of disk space (or over your quota) and isn't in a terminal, e.g. in a cluster job, the
+  email comes right away: where it couldn't write, and the error. Its log may stop there, since the log is what fails
+  first. `qa batch` doesn't stop for it: its runs go on if they have the space.
 - To stop them, `export QA_NOTIFY=none`.
 - When the server can't send emails, or doesn't know your address, `qa batch` says so only if you set
   `QA_NOTIFY=email`.

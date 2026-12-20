@@ -25,6 +25,16 @@ describe('run_view', () => {
     expect(has_run_view(output)).toBe(true);
   });
 
+  it('keeps what the images are compared with and how their difference shows, the last one whole', () => {
+    const output = {
+      test_input_metadata: { view: { images: { compare: 'gt/{name}', diff: { method: 'absolute', gain: 8 } } } },
+      configurations: [{ view: { images: { target: 'input', diff: { method: 'deltaE', max: 3 } } } }],
+    };
+    expect(run_view(output).images).toMatchObject({ compare: 'gt/{name}', target: 'input', diff: { method: 'deltaE', max: 3 } });
+    expect(run_view(output).images.diff).not.toHaveProperty('gain');
+    expect(has_run_view({ configurations: [{ view: { images: { target: 'input' } } }] })).toBe(true);
+  });
+
   it('is empty for runs that ask nothing, and regions alone are not a view', () => {
     expect(run_view({ configurations: ['base'] })).toEqual({ images: { roi: [] } });
     expect(run_view(undefined).images.roi).toEqual([]);

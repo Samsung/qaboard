@@ -13,6 +13,7 @@ import { DirectoryActions } from './logs/DirectoryActions'
 import { fileExists } from './logs/fetchRange'
 import { NonIdealState } from "./states";
 import { HeadingLevel } from "./headings";
+import { shared_configuration } from "../configurations/tokens";
 
 // where it was defined before
 export { commandLogs } from './logs/BatchCommands'
@@ -82,6 +83,8 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
     .map(id => batch.outputs[id])
     .filter(output => !!output && output.output_type !== "optim_iteration"),
   [batch])
+  // the rows say how runs differ, not what they all share
+  const shared = useMemo(() => shared_configuration(outputs), [outputs])
   const failed = useMemo(() => outputs.filter(output => output.is_failed), [outputs])
   const pending = useMemo(() => outputs.filter(output => output.is_pending), [outputs])
   const successful = useMemo(() => outputs.filter(o => !o.is_failed && !o.is_pending && !o.is_running), [outputs])
@@ -97,7 +100,8 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
 
   const shown = { failed, pending, successful }[filter] ?? outputs
   const has_runs = Object.keys(batch.outputs ?? {}).length > 0
-  const has_batch_log = batch_log === true || batch_log === 'error'
+  // not when we can't read it: it's an old batch's, it would only show an error
+  const has_batch_log = batch_log === true
   const n_commands = batchEntries(batch).length
   const has_pending_runs = Object.values(batch.outputs ?? {}).some(output => output.is_pending)
   const showBatchLog = () => {
@@ -118,9 +122,6 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
   return <>
     <SectionHeading style={{ marginTop: 0 }}>
       <h3 className={Classes.HEADING}>Commands</h3>
-      <span className={Classes.TEXT_MUTED} style={{ fontSize: 13 }}>
-        {n_commands ? 'how the batch was started, most recent first' : null}
-      </span>
       <span className="spacer" />
       {!!batch.batch_dir_url && <DirectoryActions url={batch.batch_dir_url} what="the batch directory" />}
     </SectionHeading>
@@ -195,6 +196,7 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
             commit={commit}
             expanded={expanded.has(output.id)}
             onToggle={toggle}
+            shared={shared}
           />)}
         </RunList>
       : <NonIdealState

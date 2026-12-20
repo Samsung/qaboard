@@ -1,10 +1,10 @@
 // Admin → Jobs: the server's background jobs, whatever they do (clean the storage, update users' groups, export files,
 // index inputs...), their schedules, and the workers that run them (`qaboard-admin jobs worker`, next to the backend).
 // A job's page (JobDetail.jsx) shows its progress and errors. Storage starts its own jobs, and links here.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router";
-import { Alert, Button, ButtonGroup, Card, Classes, Collapse, HTMLSelect, HTMLTable, Intent, Switch, Tag, Tooltip } from "@blueprintjs/core";
+import { Alert, Button, ButtonGroup, Card, Classes, Collapse, HTMLSelect, HTMLTable, InputGroup, Intent, Switch, Tag, Tooltip } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
@@ -59,6 +59,7 @@ export const JobsTable = ({ jobs }) => <div style={{ overflowX: 'auto' }}>
           </td>
           <td>
             <JobStatus job={job}/>
+            {job.waits_for && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>after <Link to={jobUrl(job.waits_for)}>#{ref(job.waits_for)}</Link></div>}
             {isStale(job) && <div><Tag minimal intent={Intent.WARNING}>No news from its worker</Tag></div>}
           </td>
           <td style={{ minWidth: 180 }}>{progressSummary(job)}</td>
@@ -73,30 +74,64 @@ export const JobsTable = ({ jobs }) => <div style={{ overflowX: 'auto' }}>
 </div>;
 
 
-// "" for all of them, else a kind or a group of kinds (jobs.jsx job_groups), in the URL: Storage's Jobs tab links here
-const JobsList = ({ filter, setFilter }) => {
-  const { data, isPending, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } = useInfiniteQuery(jobsQuery({ kind: kindsOf(filter) }));
+// What people type, once they pause
+const useDebounced = (value, delay = 300) => {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return debounced;
+};
+
+const status_options = [
+  { value: '', label: 'Any status' },
+  { value: 'queued,running', label: 'Queued or running' },
+  { value: 'queued', label: 'Queued' },
+  { value: 'running', label: 'Running' },
+  { value: 'done', label: 'Done' },
+  { value: 'done_with_errors,failed', label: 'Went wrong' },
+  { value: 'done_with_errors', label: 'Done with errors' },
+  { value: 'failed', label: 'Failed' },
+  { value: 'cancelled', label: 'Cancelled' },
+];
+
+// filters: {kind: "" for all of them, else a kind or a group of kinds (jobs.jsx job_groups), status, q: words to find},
+// in the URL: Storage's Jobs tab links here
+const JobsList = ({ filters, setFilters }) => {
+  const { kind: filter, status, q } = filters;
+  const searched = useDebounced(q.trim());
+  const { data, isPending, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage, isFetching } = useInfiniteQuery(jobsQuery({ kind: kindsOf(filter), status, q: searched }));
   const jobs = data?.pages.flatMap(page => page.jobs) ?? [];
   const workers = data?.pages[0]?.workers;
   const kinds = data?.pages[0]?.kinds ?? {};
   const options = [
-    { value: '', label: 'All jobs' },
+    { value: '', label: 'All kinds' },
     ...Object.entries(job_groups).map(([value, group]) => ({ value, label: `${group.label} jobs` })),
     ...Object.entries({ ...kind_labels, ...kinds }).sort(([, a], [, b]) => a.localeCompare(b)).map(([value, label]) => ({ value, label })),
   ];
   if (filter && !options.some(option => option.value === filter)) options.push({ value: filter, label: filter });
+  const filtered = !!(filter || status || searched);
   return <section aria-label="Jobs" style={{ marginBottom: 32 }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10, flexWrap: 'wrap' }}>
       <Heading look={4} style={{ margin: 0 }}>Jobs</Heading>
-      <HTMLSelect aria-label="Which jobs" value={filter} onChange={event => setFilter(event.target.value)} options={options}/>
+      <InputGroup
+        type="search" leftIcon="search" aria-label="Find jobs" style={{ width: 340 }}
+        placeholder="Find: project, path, user, #id, error…" value={q}
+        onChange={event => setFilters({ q: event.target.value })}
+        rightElement={isFetching && !isFetchingNextPage && searched ? <Tag minimal>…</Tag> : undefined}
+      />
+      <HTMLSelect aria-label="Which jobs" value={filter} onChange={event => setFilters({ kind: event.target.value })} options={options}/>
+      <HTMLSelect aria-label="Status" value={status} onChange={event => setFilters({ status: event.target.value })} options={status_options}/>
+      {filtered && <Button variant="minimal" icon="cross" text="Clear" onClick={() => setFilters({ kind: '', status: '', q: '' })}/>}
     </div>
     {isPending && <Loading label="Loading the jobs"/>}
     {error && <AdminError error={error} refetch={refetch} what="the jobs"/>}
     {!isPending && !error && <>
       <div style={{ marginBottom: 12 }}><Workers workers={workers} queued={jobs.some(job => job.status === 'queued')}/></div>
       {jobs.length === 0
-        ? filter
-          ? <NonIdealState icon="filter" title="No jobs of this kind" action={<Button text="Show all jobs" onClick={() => setFilter('')}/>}/>
+        ? filtered
+          ? <NonIdealState icon="filter" title="No jobs match" action={<Button text="Show all jobs" onClick={() => setFilters({ kind: '', status: '', q: '' })}/>}/>
           : <NonIdealState icon="history" title="No jobs yet" description="Jobs you start, and those of the schedules, show up here, with their progress and errors."/>
         : <>
           <JobsTable jobs={jobs}/>
@@ -248,11 +283,21 @@ const maintenance = [
   },
 ];
 
-// /admin/jobs, ?kind= filters the list
+// /admin/jobs, ?kind=, ?status= and ?q= filter the list
+const filter_keys = ['kind', 'status', 'q'];
 export const Jobs = () => {
   const location = useLocation();
-  const filter = new URLSearchParams(location.search).get('kind') ?? '';
-  const setFilter = value => history.replace(`/admin/jobs${value ? `?kind=${encodeURIComponent(value)}` : ''}`);
+  const search = new URLSearchParams(location.search);
+  const filters = Object.fromEntries(filter_keys.map(key => [key, search.get(key) ?? '']));
+  const setFilters = changes => {
+    const next = new URLSearchParams();
+    for (const key of filter_keys) {
+      const value = key in changes ? changes[key] : filters[key];
+      if (value) next.set(key, value);
+    }
+    const query = next.toString();
+    history.replace(`/admin/jobs${query ? `?${query}` : ''}`);
+  };
   return <>
     <p className={Classes.TEXT_MUTED} style={{ maxWidth: 760 }}>
       What the server does in the background: cleaning the storage (started from <Link to="/admin/storage">Storage</Link>),
@@ -260,7 +305,7 @@ export const Jobs = () => {
     </p>
     <JobCards actions={maintenance} label="Start a job"/>
     <Schedules/>
-    <JobsList filter={filter} setFilter={setFilter}/>
+    <JobsList filters={filters} setFilters={setFilters}/>
   </>;
 };
 

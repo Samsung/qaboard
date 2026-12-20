@@ -959,3 +959,25 @@ def test_the_connection_test_says_what_parts_need(team, s3, monkeypatch):
   assert failed["hint"] == f"Allow s3:ListBucketMultipartUploads on arn:aws:s3:::{BUCKET} for these credentials: copy the policy below."
   # the upload the test started was dropped all the same
   assert unfinished(s3) == []
+
+
+def test_a_reader_that_finds_the_copy_once_locked_leaves_no_lock(team, s3, client, monkeypatch):
+  """A reader that looked for the copy just before another's download ended, then took the lock: it finds the copy,
+  and removes the lock file it opened again (it was left in the cache)"""
+  from backend import bucket_files
+  run_id, folder, prefix = uploaded_run(team, s3)
+  with client.application.test_request_context():
+    copy = bucket_files.local_copy(f"{folder}/plots/big.bin")
+  assert copy.is_file()
+  touch = bucket_files._touch
+  calls = []
+
+  def not_yet_then_there(target):
+    calls.append(target)
+    return len(calls) > 1 and touch(target)
+
+  monkeypatch.setattr(bucket_files, '_touch', not_yet_then_there)
+  with client.application.test_request_context():
+    assert bucket_files.local_copy(f"{folder}/plots/big.bin") == copy
+  assert len(calls) == 2
+  assert [p.name for p in copy.parent.iterdir()] == [copy.name]

@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import styled from "styled-components";
 import { DateTime } from "luxon";
-import { AnchorButton, Button, Classes, Collapse, Colors, Icon, Intent, Tag, Tooltip } from "@blueprintjs/core";
+import { AnchorButton, Button, Classes, Collapse, Icon, Intent, Tag, Tooltip } from "@blueprintjs/core";
 
 import { folder_url } from "../../utils/paths";
 import { copyWithToast } from "../../utils/clipboard";
@@ -84,24 +84,11 @@ const CommandHeader = styled(Header)`
   }
 `
 
-const CommandLine = styled.pre`
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 0 8px 8px 42px;
-  padding: 4px 4px 4px 10px;
-  border-radius: 3px;
-  background: ${Colors.LIGHT_GRAY5};
+// The command, in the row: one line, in full when hovered
+const CommandText = styled.code`
   font-size: 12px;
-  .${Classes.DARK} & {
-    background: ${Colors.DARK_GRAY3};
-  }
-  code {
-    flex: 1;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    padding-top: 3px;
-  }
+  font-weight: 600;
+  margin-right: 6px;
 `
 
 const Hint = styled.span`
@@ -112,7 +99,7 @@ const Hint = styled.span`
   margin: 0 6px;
 `
 
-const NotSaved = ({ text, why }) => <Tooltip content={<div style={{ maxWidth: 360 }}>{why} QA-Board saves the logs of each run, they are below.</div>}>
+const NotSaved = ({ text = "Logs not saved", why }) => <Tooltip content={<div style={{ maxWidth: 360 }}>{why} QA-Board saves the logs of each run, they are below.</div>}>
   <Hint className={Classes.TEXT_MUTED}><Icon icon="info-sign" size={12} />{text}</Hint>
 </Tooltip>
 
@@ -154,7 +141,12 @@ const CommandRow = ({ id, command, logs, batch, project, commit, live, latest, e
         : <span style={{ width: 24, flex: 'none' }} />}
       <Tag minimal icon={origin.icon}>{origin.text}</Tag>
       <Meta>
-        <strong>{(command.argv ?? []).includes('optimize') ? 'qa optimize' : 'qa batch'}</strong>
+        {text
+          ? <CommandText className={Classes.MONOSPACE_TEXT} title={(command.argv ?? []).join(' ')}>{text}</CommandText>
+          : <strong>{(command.argv ?? []).includes('optimize') ? 'qa optimize' : 'qa batch'}</strong>}
+        {!!text && <Tooltip content="Copy the command">
+          <Button size="small" variant="minimal" icon="duplicate" aria-label="Copy the command" onClick={() => copyWithToast(text, { what: 'the command' })} />
+        </Tooltip>}
         <span className={Classes.TEXT_MUTED}>
           {!!command.user && <>by {latest ? <SubmittedBy data={{ user: command.user, submitted_by: batch.data?.submitted_by }} /> : command.user} · </>}
           <Tooltip content={created_at.isValid ? formatDateTime(created_at.toLocal(), DateTime.DATETIME_FULL) : ''}>{relative(created_at)}</Tooltip>
@@ -169,17 +161,11 @@ const CommandRow = ({ id, command, logs, batch, project, commit, live, latest, e
           {expanded ? 'Hide its logs' : 'Show its logs'}
         </Button>}
         {logs === 'batch-log' && <Button size="small" variant="minimal" intent={Intent.PRIMARY} icon="console" onClick={onShowBatchLog}>Show its logs</Button>}
-        {logs === 'terminal' && <NotSaved text="Logs not saved: started from a terminal" why="qa batch printed its logs in the terminal it was started from. Recent versions of qaboard save them." />}
-        {logs === 'unknown' && <NotSaved text="Logs not saved" why="QA-Board doesn't have the logs of this qa batch." />}
+        {logs === 'terminal' && <NotSaved why="qa batch printed its logs in the terminal it was started from. Recent versions of qaboard save them." />}
+        {logs === 'unknown' && <NotSaved why="QA-Board doesn't have the logs of this qa batch." />}
         <RunAgainButton entry={{ kind: 'command', id, command }} batch={batch} project={project} commit={commit} />
       </span>
     </CommandHeader>
-    {!!text && <CommandLine className={Classes.MONOSPACE_TEXT}>
-      <code title={(command.argv ?? []).join(' ')}>{text}</code>
-      <Tooltip content="Copy the command">
-        <Button size="small" variant="minimal" icon="duplicate" aria-label="Copy the command" onClick={() => copyWithToast(text, { what: 'the command' })} />
-      </Tooltip>
-    </CommandLine>}
     {can_expand && <Collapse isOpen={expanded} transitionDuration={150}>
       <Content>
         <SnapshotSummary snapshot={snapshot} />
@@ -190,7 +176,8 @@ const CommandRow = ({ id, command, logs, batch, project, commit, live, latest, e
 }
 
 
-const SHOWN = 4
+// the latest says how the batch was started: the older ones are a click away
+const SHOWN = 1
 
 /**
  * How the batch was started: the `qa batch` commands, from QA-Board, a terminal or the CI, most recent first.
@@ -240,7 +227,7 @@ export const BatchCommands = ({ batch, project, commit, has_runs, has_pending_ru
           />)}
     </RunList>
     {entries.length > SHOWN && <Button style={{ marginTop: 6 }} size="small" variant="minimal" onClick={() => setShowAll(!show_all)}>
-      {show_all ? 'Show less' : `Show ${entries.length - SHOWN} older`}
+      {show_all ? 'Show less' : `Show ${plural(entries.length - SHOWN, 'older command')}`}
     </Button>}
   </>
 }

@@ -606,11 +606,20 @@ const format_delta = delta_relative => {
 };
 
 // How a value changed vs the anchor's, where several results are compared (metric_cells in src/comparison/sides.js):
-// "+4%", colored when better or worse, and in words on hover: which way deltas read depends on the anchor
-const AnchorDelta = ({ cell, label, anchor_label, className = 'delta' }) => cell.delta_relative === undefined ? null
-  : <span className={`${className} ${cell.change}`} title={delta_words(label, cell.delta_relative, anchor_label)}>
+// "+4%", colored when better or worse, and in words on hover: which way deltas read depends on the anchor.
+// From an anchor's 0, the change itself: "+2"
+const AnchorDelta = ({ cell, metric, label, anchor_label, className = 'delta' }) => {
+  if (cell.delta_relative === undefined) return null;
+  if (cell.delta_relative === null) {
+    const words = `${label} is ${format_metric(Math.abs(cell.delta), metric)} ${cell.delta > 0 ? 'higher' : 'lower'} than ${anchor_label}, the anchor, which is 0`;
+    return <span className={`${className} ${cell.change}`} title={words}>
+      {cell.delta > 0 ? '+' : ''}{format_metric(cell.delta, metric, { unit: false })}
+    </span>;
+  }
+  return <span className={`${className} ${cell.change}`} title={delta_words(label, cell.delta_relative, anchor_label)}>
     {cell.delta_relative === 0 ? '=' : format_delta(cell.delta_relative)}
   </span>;
+};
 
 const delta_intent = (delta_relative, smaller_is_better) => {
   if (smaller_is_better === null) return Intent.DEFAULT;

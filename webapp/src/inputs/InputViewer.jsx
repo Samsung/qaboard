@@ -4,7 +4,7 @@
 import { Fragment, Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
-import { AnchorButton, Button, Checkbox, Classes, Colors, HTMLSelect, Icon, Overlay2, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
+import { AnchorButton, Button, Checkbox, Classes, Colors, HTMLSelect, Icon, Intent, Overlay2, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
 import { DateTime } from "luxon";
 
 import { Link } from "../router";
@@ -336,6 +336,12 @@ const InputPicture = ({ project, input }) => {
   return <InputImageOrSidecars project={project} input={input} data={data}/>;
 };
 
+// QA-Board can't read the input's file at all (GET /inputs/<id> `not_read`: on the machines that run only, in a bucket
+// that isn't connected, in the repository): said on the picture, which is at most a preview a run sent
+const NotReadNotice = ({ not_read }) => <Tag minimal intent={Intent.WARNING} icon="offline" title={not_read.message}>
+  {not_read.reason === 'bucket_not_connected' ? 'bucket not connected' : not_read.reason === 'bucket_refused' ? 'bucket not reached' : 'not the file'}: a preview sent by a run
+</Tag>;
+
 const InputImageOrSidecars = ({ project, input, data }) => {
   const images = image_sidecars(data?.sidecars);
   const [shown, setShown] = useState(the_input);
@@ -344,7 +350,7 @@ const InputImageOrSidecars = ({ project, input, data }) => {
     ? <Suspense fallback={<Spinner size={32}/>}>
       <InputImage key={sidecar.url} syncKey={`input-${input.id}`} image={{ url: sidecar.url, label: sidecar.name, href: sidecar.url }}/>
     </Suspense>
-    : <InputFile project={project} input={input}/>;
+    : <InputFile project={project} input={input} not_read={data?.not_read}/>;
   if (images.length === 0) return picture;
   return <div className="qa-viewer-pictures">
     <SegmentedControl
@@ -359,7 +365,7 @@ const InputImageOrSidecars = ({ project, input, data }) => {
   </div>;
 };
 
-const InputFile = ({ project, input }) => {
+const InputFile = ({ project, input, not_read }) => {
   const browser_image = is_browser_image(input.path);
   const file = browser_image ? input_file_url(project, input) : null;
   const file_status = useImageStatus(file);
@@ -369,14 +375,17 @@ const InputFile = ({ project, input }) => {
   const preview_status = useImageStatus(preview);
   const status = use_preview ? preview_status : file_status;
   if (status === 'loading') return <Spinner size={32} aria-label="Loading the image"/>;
-  if (status === 'error') return <NoPreview input={input} url={preview}/>;
+  if (status === 'error') return not_read
+    ? <NonIdealState className={Classes.DARK} icon="offline" title="QA-Board can’t read this input" description={not_read.message}/>
+    : <NoPreview input={input} url={preview}/>;
   const url = use_preview ? preview : file;
   return <Suspense fallback={<Spinner size={32}/>}>
     <InputImage
       key={url}
       syncKey={`input-${input.id}`}
       image={{ url, label: input_name(input), href: use_preview ? input_file_url(project, input) : url }}
-      notice={use_preview ? <Tag minimal icon="info-sign" title="Browsers can't decode this format: the server decoded it into a JPEG (1024 pixels at most)">preview</Tag> : undefined}
+      notice={use_preview && not_read ? <NotReadNotice not_read={not_read}/>
+        : use_preview ? <Tag minimal icon="info-sign" title="Browsers can't decode this format: the server decoded it into a JPEG (1024 pixels at most)">preview</Tag> : undefined}
     />
   </Suspense>;
 };

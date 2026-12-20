@@ -100,6 +100,13 @@ describe('the Metrics diff', () => {
     });
   });
 
+  it('has no relative change from a reference of 0, like the Summary', () => {
+    expect(diff_cell(2, 0)).toEqual({ delta: 2, delta_relative: null });
+    expect(diff_cell(-1, 0)).toEqual({ delta: -1, delta_relative: null });
+    expect(diff_cell(0, 0)).toEqual({ delta: 0, delta_relative: 0 });
+    expect(diff_cell(3, 2).delta_relative).toBeCloseTo(0.5, 4);
+  });
+
   it('shows those changes', () => {
     const { new_batch, ref_batch, available_metrics } = load();
     render(<TableCompare new_batch={new_batch} ref_batch={ref_batch} available_metrics={available_metrics} metrics={['psnr', 'latency_p99']} />);
