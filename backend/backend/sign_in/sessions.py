@@ -145,7 +145,7 @@ def upgrades_old_cookie(user) -> bool:
 
 def serialize(row, current_id=None) -> dict:
   return {
-    "id": row.id,
+    "id": row.id, "public_id": row.public_id,
     "current": row.id == current_id,
     "provider_id": row.provider_id,
     "created_at": iso(row.created_at),

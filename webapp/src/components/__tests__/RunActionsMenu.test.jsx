@@ -5,9 +5,12 @@
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { Button, PopoverNext } from '@blueprintjs/core';
 
-import { RunActionsMenu, OutputTags } from '../tags';
+import { RunActionsMenu, OutputActions } from '../tags';
 import { toaster } from '../../toaster';
 import { renderWithProviders } from '../../test-utils';
+import { copyWithToast } from '../../utils/clipboard';
+
+vi.mock('../../utils/clipboard', async original => ({ ...await original(), copyWithToast: vi.fn() }));
 
 
 const output = { id: 7, test_input_path: 'scenes/indoor.mp4', test_input_metadata: {}, is_pending: false, deleted: false };
@@ -28,6 +31,20 @@ describe('RunActionsMenu', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/v1/output/7/', expect.objectContaining({ method: 'DELETE' })));
     // the toaster is mocked in setupTests.js
     await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Deleted scenes/indoor.mp4' }), 'run-action-7'));
+  });
+
+  it("says why runs can't be redone here, instead of redoing them", async () => {
+    renderWithProviders(<RunActionsMenu output={output} project="p" commit={{ id: 'abc' }} />, {
+      siteConfig: { batches: { start: 'no_runner', redo: 'no_runner' } }, user: { is_logged: true, user_name: 'alice' },
+    });
+    const note = await screen.findByTestId('batches-unavailable-menu');
+    expect(note).toHaveTextContent("This QA-Board server doesn't redo runs itself, and no agent runs this project's.");
+    expect(screen.getByText('Redo').closest('a')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(note);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText("Runs can't be redone from here")).toBeInTheDocument();
+    expect(dialog.getByTestId('agent-command')).toHaveTextContent('qa agent run');
+    expect(fetch.mock.calls.map(([url]) => url)).not.toContain('/api/v1/output/redo/7/');
   });
 
   it('redoes a run right away', async () => {
@@ -84,7 +101,7 @@ describe('RunActionsMenu', () => {
 });
 
 
-describe('OutputTags', () => {
+describe('OutputActions', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("says where to install WebCDE when it isn't running", async () => {
@@ -94,12 +111,42 @@ describe('OutputTags', () => {
     }));
     const run = { ...output, platform: 'linux', configurations: [], output_dir_url: '/s/mnt/qaboard/run', output_type: 'run' };
     renderWithProviders(
-      <OutputTags output={run} manifests={{ new: { 'sim/cde.sh': {} } }} project="p" commit={{ id: 'abcdef12' }}/>,
+      <OutputActions output={run} manifests={{ new: { 'sim/cde.sh': {} } }} project="p" commit={{ id: 'abcdef12' }}/>,
       { siteConfig: { webcde_installer: '\\\\server\\share\\WebCDE_Setup.exe' } },
     );
     fireEvent.click(screen.getByText('WebCDE'));
     await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({
       message: 'Could not connect to WebCDE (CDEWebService) on your computer. Please start WebCDE.exe (install it from \\\\server\\share\\WebCDE_Setup.exe).',
     })));
+  });
+
+  it("offers the output directory's path to copy, and WebCDE", () => {
+    const run = { ...output, platform: 'linux', configurations: [], output_dir_url: '/s/mnt/qaboard/run', output_type: 'run' };
+    renderWithProviders(<OutputActions output={run} manifests={{ new: { 'sim/cde.sh': {} } }} project="p" commit={{ id: 'abcdef12' }}/>, { siteConfig: {} });
+    expect(screen.getByText('WebCDE')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the path of the output directory' }));
+    expect(copyWithToast).toHaveBeenLastCalledWith('/mnt/qaboard/run', expect.anything());
+  });
+
+  it("offers its link instead where people don't open the server's folders, and no WebCDE", () => {
+    const run = { ...output, platform: 'linux', configurations: [], output_dir_url: '/s/mnt/qaboard/run', output_type: 'run' };
+    renderWithProviders(<OutputActions output={run} manifests={{ new: { 'sim/cde.sh': {} } }} project="p" commit={{ id: 'abcdef12' }}/>, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    expect(screen.queryByText('WebCDE')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Copy the path/ })).not.toBeInTheDocument();
+    // the folder still opens in the browser
+    expect(screen.getByRole('button', { name: 'Open the output directory' })).toHaveAttribute('href', '/s/mnt/qaboard/run/');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the link to the output directory' }));
+    expect(copyWithToast).toHaveBeenLastCalledWith(`${window.location.origin}/s/mnt/qaboard/run/`, expect.anything());
+  });
+
+  it("offers this run's link or the reference's", async () => {
+    const run = { ...output, platform: 'linux', configurations: [], output_dir_url: '/s/mnt/qaboard/run', output_type: 'run' };
+    const reference = { ...run, id: 8, output_dir_url: '/s/mnt/qaboard/ref' };
+    renderWithProviders(<OutputActions output={run} output_ref={reference} project="p" commit={{ id: 'abcdef12' }}/>, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the link to the output directory' }));
+    const links = await screen.findAllByRole('menuitem', { name: 'Copy link' });
+    expect(links).toHaveLength(2);
+    fireEvent.click(links[1]);
+    expect(copyWithToast).toHaveBeenLastCalledWith(`${window.location.origin}/s/mnt/qaboard/ref/`, { what: "the link to the reference's output directory" });
   });
 });

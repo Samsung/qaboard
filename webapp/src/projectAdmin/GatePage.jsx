@@ -5,9 +5,10 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Button, Callout, Classes, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent, Radio, RadioGroup, Switch,
+  Button, Classes, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent, Radio, RadioGroup, Switch,
 } from "@blueprintjs/core";
 import { DateTime } from "luxon";
+import { formatDateTime } from '../utils/dates';
 import styled from "styled-components";
 
 import { useSelected } from "../selection";
@@ -15,7 +16,7 @@ import { useSiteConfig } from "../hooks";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { parseDate } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError } from "../components/states";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { ProjectAdminTabs } from "./ProjectAdminTabs";
 import { projectSettingsQuery, saveGate } from "./api";
@@ -23,6 +24,7 @@ import {
   rule_kinds, aggregates, is_regression_kind, has_aggregate, check_text, limit_text, rule_rows, new_rule,
   form_from_gate, gate_from_form, scope_parts, expect_batches_text,
 } from "./rules";
+import { Callout, Heading } from "../components/headings";
 
 
 // Below the fixed navbar, like the Access page
@@ -36,7 +38,7 @@ const Page = styled.div`
   section + section {
     margin-top: 28px;
   }
-  h4.${Classes.HEADING} {
+  h2.${Classes.HEADING} {
     margin-bottom: 8px;
   }
   .qa-muted-line {
@@ -145,7 +147,7 @@ export const YamlRules = ({ reference }) => {
   // the server only has the configuration of projects that sent results
   if (!reference.has_config)
     return <section aria-label="Rules in qaboard.yaml">
-      <h4 className={Classes.HEADING}>Rules in qaboard.yaml</h4>
+      <Heading look={4}>Rules in qaboard.yaml</Heading>
       <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>QA-Board hasn't received results from this project yet.</p>
     </section>;
   let content;
@@ -165,7 +167,7 @@ export const YamlRules = ({ reference }) => {
       <OtherChecks max_failed_runs={reference.max_failed_runs} require_bit_accuracy={reference.require_bit_accuracy} expect_batches={reference.expect_batches} none="not checked"/>
     </>;
   return <section aria-label="Rules in qaboard.yaml">
-    <h4 className={Classes.HEADING}>Rules in qaboard.yaml</h4>
+    <Heading look={4}>Rules in qaboard.yaml</Heading>
     {content}
     <p className={`${Classes.TEXT_MUTED} qa-note`}>
       From the reference branch{reference.branch && <> (<code>{reference.branch}</code>)</>}. Commits are checked against the rules in their own qaboard.yaml: change them there.
@@ -376,13 +378,13 @@ const LastChanged = ({ gate_updated }) => {
   if (!gate_updated || (!gate_updated.by && !date?.isValid)) return null;
   return <p className={`${Classes.TEXT_MUTED} qa-note`}>
     Last changed{gate_updated.by && <> by {gate_updated.by}</>}
-    {date?.isValid && <> on <time dateTime={gate_updated.at}>{date.toLocaleString(DateTime.DATETIME_MED)}</time></>}
+    {date?.isValid && <> on <time dateTime={gate_updated.at}>{formatDateTime(date, DateTime.DATETIME_MED)}</time></>}
   </p>;
 };
 
 // `settings`: what the server answers, see projectSettingsQuery
 export const ProjectRules = ({ settings }) => <section aria-label="Project rules">
-  <h4 className={Classes.HEADING}>Project rules</h4>
+  <Heading look={4}>Project rules</Heading>
   <p className={`${Classes.TEXT_MUTED} qa-muted-line`}>
     Checked on every commit, on top of the commit's own rules. No commit can change them.
   </p>
@@ -416,7 +418,7 @@ export const GatePage = () => {
   usePageTitle(join_title('Quality gate', project_name(project)));
   return <Page>
     <ProjectAdminTabs project={project} current="gate"/>
-    <h2 className={Classes.HEADING} style={{ marginBottom: 4 }}>Quality gate</h2>
+    <Heading look={2} level={1} style={{ marginBottom: 4 }}>Quality gate</Heading>
     <p className={`${Classes.TEXT_MUTED} qa-muted-line`} style={{ overflowWrap: 'anywhere' }}>
       The rules every commit of <strong>{project}</strong> is held to.
     </p>

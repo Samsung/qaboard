@@ -1,21 +1,28 @@
-// Admin → Users: search, filters and pages. Filters are in the URL (?search=&status=&admin=true&offset=)
+// Admin → Users: search, filters, sort and pages. They are in the URL (?search=&status=&admin=true&sort=-created_date&offset=)
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Button, Classes, HTMLSelect, HTMLTable, InputGroup, Intent, NonIdealState, Switch, Tag, Tooltip } from "@blueprintjs/core";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Classes, HTMLSelect, HTMLTable, InputGroup, Intent, Switch, Tag, Tooltip } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 
 import { history, Link } from "../router";
 import { UserAvatar } from "../components/avatars";
 import { Time, AdminTag, loginTypeLabel } from "../settings/format";
-import { Loading } from "../settings/states";
+import { Loading, NonIdealState } from "../components/states";
 import { AdminError } from "./states";
-import { usersQuery, users_page_size } from "./api";
+import { usersQuery, users_page_size, deletePendingUsers } from "./api";
+import { errorMessage } from "../api/http";
+import { toaster } from "../toaster";
 import { CreateUserDialog } from "./CreateUserDialog";
+import { ref } from '../publicIds';
+import { SortHeader, nextSort, readSortParam, sortParam } from "../components/sortable";
 
 
 export const UserTags = ({ user }) => <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4 }}>
   {user.status === 'disabled' && <Tag minimal intent={Intent.DANGER}>Disabled</Tag>}
   {user.status === 'pending' && <Tag minimal intent={Intent.WARNING}>Pending</Tag>}
+  {user.status === 'unverified' && <Tooltip content="Signed up, but didn't confirm their email yet: they can't sign in." hoverOpenDelay={300}>
+    <Tag minimal>Email not confirmed</Tag>
+  </Tooltip>}
   {user.is_admin && <Tooltip content={user.is_admin_from_env ? "Admin from the server's environment (QABOARD_ADMINS)" : "Admin"} hoverOpenDelay={300}>
     <AdminTag from_env={user.is_admin_from_env}/>
   </Tooltip>}
@@ -27,7 +34,44 @@ const status_options = [
   { value: 'active', label: 'Active' },
   { value: 'pending', label: 'Pending' },
   { value: 'disabled', label: 'Disabled' },
+  { value: 'unverified', label: 'Email not confirmed' },
 ];
+
+// Accounts that never got in, which admins delete in bulk, e.g. after a flood of sign-ups
+const deletable_statuses = ['pending', 'unverified'];
+
+const DeleteListed = ({ status, search, total }) => {
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const label = status === 'pending' ? 'waiting for an admin' : "that didn't confirm their email";
+  const remove = () => {
+    setBusy(true);
+    deletePendingUsers(queryClient, { status, search })
+      .then(({ deleted, remaining }) => toaster.show({
+        message: `Deleted ${deleted} account${deleted === 1 ? '' : 's'}${remaining ? `: ${remaining} left, delete again for the rest` : ''}.`,
+        intent: Intent.SUCCESS, icon: 'tick', timeout: 5000,
+      }))
+      .catch(error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 }))
+      .finally(() => { setBusy(false); setConfirming(false); });
+  };
+  return <>
+    <Button icon="trash" intent={Intent.DANGER} variant="outlined" text={`Delete these ${total}`} onClick={() => setConfirming(true)}/>
+    <Alert
+      isOpen={confirming}
+      intent={Intent.DANGER}
+      icon="trash"
+      cancelButtonText="Cancel"
+      confirmButtonText="Delete"
+      loading={busy}
+      onCancel={() => setConfirming(false)}
+      onConfirm={remove}
+      canEscapeKeyCancel
+    >
+      <p>Delete the {total} account{total === 1 ? '' : 's'} {label}{search ? <> matching <strong>{search}</strong></> : ''}? Admins aren't deleted. Their requests go with them; people can sign up again.</p>
+    </Alert>
+  </>;
+};
 
 const readFilters = search => {
   const params = new URLSearchParams(search);
@@ -35,15 +79,17 @@ const readFilters = search => {
     search: params.get('search') ?? '',
     status: params.get('status') ?? '',
     admin: params.get('admin') === 'true',
+    sort: params.get('sort') ?? '',
     offset: Math.max(0, parseInt(params.get('offset') ?? '0', 10) || 0),
   };
 };
 
-const writeFilters = ({ search, status, admin, offset }) => {
+const writeFilters = ({ search, status, admin, sort, offset }) => {
   const params = new URLSearchParams();
   if (search) params.set('search', search);
   if (status) params.set('status', status);
   if (admin) params.set('admin', 'true');
+  if (sort) params.set('sort', sort);
   if (offset) params.set('offset', String(offset));
   const query = params.toString();
   history.replace(`/admin/users${query ? `?${query}` : ''}`);
@@ -69,6 +115,10 @@ export const Users = () => {
   const users = data?.users ?? [];
   const total = data?.total ?? 0;
   const filtered = !!(filters.search || filters.status || filters.admin);
+  // sorted by the server: the table has a page of the users
+  const sort = readSortParam(filters.sort);
+  const onSort = (key, first) => setFilters({ sort: sortParam(nextSort(sort, key, first)) });
+  const header = (key, label, props = {}) => <SortHeader column={key} sort={sort} onSort={onSort} {...props}>{label}</SortHeader>;
 
   return <section aria-label="Users">
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginBottom: 16 }}>
@@ -86,6 +136,7 @@ export const Users = () => {
       <span style={{ marginLeft: 'auto' }} className={Classes.TEXT_MUTED}>
         {!isPending && !error && `${total} user${total === 1 ? '' : 's'}`}
       </span>
+      {deletable_statuses.includes(filters.status) && !filters.admin && total > 0 && !isPending && !error && <DeleteListed status={filters.status} search={filters.search} total={total}/>}
       <Button icon="new-person" intent={Intent.PRIMARY} text="New user" onClick={() => setCreating(true)}/>
     </div>
     <CreateUserDialog isOpen={creating} onClose={() => setCreating(false)}/>
@@ -98,7 +149,7 @@ export const Users = () => {
         title={filtered ? 'No matching users' : 'No users yet'}
         description={filtered ? 'Change the filters to see more users.' : 'Users appear here once they sign in, or once you create their account.'}
         action={filtered
-          ? <Button icon="cross" text="Clear the filters" onClick={() => { setSearch(''); writeFilters({}); }}/>
+          ? <Button icon="cross" text="Clear the filters" onClick={() => { setSearch(''); writeFilters({ sort: filters.sort }); }}/>
           : <Button icon="new-person" intent={Intent.PRIMARY} text="New user" onClick={() => setCreating(true)}/>}
       />
       : <>
@@ -106,22 +157,23 @@ export const Users = () => {
           <HTMLTable compact interactive style={{ width: '100%' }} aria-label="Users">
             <thead>
               <tr>
-                <th>User</th>
-                <th>Email</th>
-                <th>Sign-in</th>
-                <th>Status</th>
+                {header('name', 'User')}
+                {header('email', 'Email')}
+                {header('login_type', 'Sign-in')}
+                {header('status', 'Status')}
                 <th>Active tokens</th>
-                <th>Last sign-in</th>
-                <th>Created</th>
+                {header('last_seen_at', 'Last seen', { first: 'desc', title: 'Their last request in the web app, with a token, or their last sign-in' })}
+                {header('last_login_at', 'Last sign-in', { first: 'desc' })}
+                {header('created_date', 'Created', { first: 'desc' })}
               </tr>
             </thead>
             <tbody>
-              {users.map(user => <tr key={user.id} onClick={event => { if (!event.target.closest('a')) history.push(`/admin/users/${user.id}`); }} style={{ cursor: 'pointer' }}>
+              {users.map(user => <tr key={user.id} onClick={event => { if (!event.target.closest('a')) history.push(`/admin/users/${ref(user)}`); }} style={{ cursor: 'pointer' }}>
                 <td>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <UserAvatar user={user} size="24px" alt=""/>
                     <div style={{ minWidth: 0 }}>
-                      <Link to={`/admin/users/${user.id}`}><strong>{user.full_name || user.user_name}</strong></Link>
+                      <Link to={`/admin/users/${ref(user)}`}><strong>{user.full_name || user.user_name}</strong></Link>
                       {user.full_name && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>{user.user_name}</div>}
                     </div>
                   </div>
@@ -130,6 +182,7 @@ export const Users = () => {
                 <td>{loginTypeLabel(user.login_type) ?? '—'}</td>
                 <td><UserTags user={user}/></td>
                 <td>{user.active_tokens ?? 0}</td>
+                <td><Time iso={user.last_seen_at}/></td>
                 <td><Time iso={user.last_login_at}/></td>
                 <td><Time iso={user.created_date}/></td>
               </tr>)}

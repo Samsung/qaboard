@@ -8,10 +8,15 @@ const default_config = { outputs: { visualizations: [{ name: 'Output', path: 'im
 
 // A gradient. The new image has a dark square the reference doesn't have.
 const size = { width: 512, height: 384 };
+// An image's label once its size is known: the label gives the size in its tooltip (on the label itself only when the
+// images' sizes differ)
+const loadedLabel = (scope, name) => scope.getByRole('button', { name, exact: true }).and(scope.locator('[title*="512×384"]'));
 const square = (x, y) => x >= 100 && x < 140 && y >= 100 && y < 140;
 const images = {
   new: { ...size, pixel: (x, y) => square(x, y) ? [20, 20, 20] : [x >> 1, y >> 1, 128] },
   ref: { ...size, pixel: (x, y) => [x >> 1, y >> 1, 128] },
+  // the runs' inputs (test_input_database)
+  input: { ...size, pixel: (x, y) => [x >> 2, y >> 2, 64] },
 };
 // the image of a file of a run: stages/denoise.png is the inverted image
 const imageOf = (hexsha, file) => file === 'stages/denoise.png'
@@ -109,6 +114,9 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
         });
       return route.fulfill({ json: { values, meta: { mode } } });
     }
+    // like a server that doesn't analyze images: the viewer reads their pixels
+    if (url.pathname === '/api/v1/output/image/analysis' || url.pathname === '/api/v1/output/image/highlight')
+      return route.fulfill({ status: 404, json: { error: 'Not Found' } });
     const key = Object.keys(api).sort((a, b) => b.length - a.length).find(k => url.pathname.startsWith(k));
     return route.fulfill({ json: key ? api[key] : {} });
   });
@@ -122,8 +130,9 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
   await page.route('**/iiif/2/**', route => {
     const { pathname } = new URL(route.request().url());
     const [identifier, ...request] = pathname.replace(/^\/iiif\/2\//, '').split('/');
-    const [, , folder, , ...file] = decodeURIComponent(identifier).split('/');
-    const image = imageOf(hexshaOf(folder), file.join('/'));
+    const path = decodeURIComponent(identifier);
+    const [, , folder, , ...file] = path.split('/');
+    const image = path.startsWith('mnt/database/') ? images.input : imageOf(hexshaOf(folder), file.join('/'));
     if (request.join('/') === 'info.json') return route.fulfill({ json: info(identifier, image) });
     return route.fulfill({ body: tile(request.join('/'), image), contentType: 'image/png' });
   });
@@ -138,9 +147,11 @@ const navigate = (page, url) => page.evaluate(url => {
 }, url);
 
 const errors = [];
+// the 404s of the server that doesn't analyze images (setup), which the browser logs
+const unanalyzed = msg => /\/api\/v1\/output\/image\/(analysis|highlight)\?/.test(msg.location()?.url ?? '');
 test.beforeEach(async ({ page }) => {
   errors.length = 0;
-  page.on('console', msg => msg.type() === 'error' && errors.push(msg.text()));
+  page.on('console', msg => msg.type() === 'error' && !unanalyzed(msg) && errors.push(msg.text()));
   page.on('pageerror', error => errors.push(error.message));
 });
 test.afterEach(() => {
@@ -156,6 +167,18 @@ const settledZoom = async page => {
     last = await zoom(page);
     return last === previous;
   }, { intervals: [250] }).toBe(true);
+  return last;
+};
+
+// The box of an element once it stopped moving (e.g. the page scrolling)
+const settledBox = async locator => {
+  let last = null;
+  await expect.poll(async () => {
+    const box = await locator.boundingBox();
+    const same = !!last && box.x === last.x && box.y === last.y;
+    last = box;
+    return same;
+  }).toBe(true);
   return last;
 };
 
@@ -176,8 +199,8 @@ const darkPixels = (canvas, region) => countPixels(canvas, region, true);
 
 test('compares images side by side, with a wipe, toggling, and as their difference', async ({ page }) => {
   await setup(page);
-  await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^ref 512×384/ })).toBeVisible();
+  await expect(loadedLabel(page, 'new')).toBeVisible();
+  await expect(loadedLabel(page, 'ref')).toBeVisible();
 
   // the values under the pointer: displayed, and the image's own from the server
   const stage = page.locator('.qiv-stage');
@@ -231,7 +254,7 @@ test('compares images side by side, with a wipe, toggling, and as their differen
 
 test('pins a pixel on click: its values stay while the mouse moves and modes change, until it leaves the viewer', async ({ page }) => {
   await setup(page);
-  await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(page, 'new')).toBeVisible();
   const box = await page.locator('.qiv-pane').first().boundingBox();
   const readout = page.locator('.qiv-readout');
   await page.mouse.click(box.x + box.width * 120 / 512, box.y + box.height * 120 / 384);
@@ -268,16 +291,16 @@ test('pins a pixel on click: its values stay while the mouse moves and modes cha
 
 test('shows the difference between the images, or alone', async ({ page }) => {
   await setup(page);
-  await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(page, 'new')).toBeVisible();
   await page.getByRole('radio', { name: 'Difference' }).click();
 
   // new | difference | reference
   const diff_pane = page.locator('.qiv-diff-between');
   await expect(diff_pane).toBeVisible();
   const [a, diff, b] = await Promise.all([
-    page.getByRole('button', { name: /^new 512×384/ }).boundingBox(),
+    loadedLabel(page, 'new').boundingBox(),
     diff_pane.boundingBox(),
-    page.getByRole('button', { name: /^ref 512×384/ }).boundingBox(),
+    loadedLabel(page, 'ref').boundingBox(),
   ]);
   expect(a.x).toBeLessThan(diff.x);
   expect(diff.x + diff.width).toBeLessThan(b.x);
@@ -301,7 +324,7 @@ test('shows the difference between the images, or alone', async ({ page }) => {
   // Difference again: the difference alone, larger
   await page.getByRole('radio', { name: 'Difference' }).click();
   await expect(diff_pane).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeHidden();
+  await expect(loadedLabel(page, 'new')).toBeHidden();
   expect((await page.locator('.qiv-diff-pane').boundingBox()).width).toBeGreaterThan(1.5 * diff.width);
   await expect(page).toHaveURL(/alone/);
   // and back
@@ -312,7 +335,7 @@ test('shows the difference between the images, or alone', async ({ page }) => {
 test('writes the values of the pixels on them when zoomed in', async ({ page }) => {
   const { pixel_requests } = await setup(page);
   const stage = page.locator('.qiv-stage');
-  await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(page, 'new')).toBeVisible();
   const box = await stage.boundingBox();
   await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2);
   const fit = await zoom(page);
@@ -325,11 +348,11 @@ test('writes the values of the pixels on them when zoomed in', async ({ page }) 
   await expect.poll(() => countPixels(values, [0, 0, 1, 1])).toBeGreaterThan(200);
   // fetched by tiles of 64x64
   expect(pixel_requests.every(r => r.w <= 64 && r.h <= 64)).toBe(true);
-  await expect(page.locator('.qiv-values-badge')).toHaveText('Values: image (RGB;10)');
+  await expect(page.locator('.qiv-values-badge')).toHaveText('RGB;10');
   // or the displayed ones
   await page.getByRole('button', { name: 'Pixel values' }).click();
   await page.getByRole('radio', { name: /^Displayed values/ }).check();
-  await expect(page.locator('.qiv-values-badge')).toHaveText('Values: displayed, 8-bit');
+  await expect(page.locator('.qiv-values-badge')).toHaveText('displayed values, 8-bit');
   await page.keyboard.press('Escape');
   // hidden with p, and back
   await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2);
@@ -337,12 +360,12 @@ test('writes the values of the pixels on them when zoomed in', async ({ page }) 
   await expect.poll(() => countPixels(values, [0, 0, 1, 1])).toBe(0);
   await expect(page.locator('.qiv-values-badge')).toHaveCount(0);
   await page.keyboard.press('p');
-  await expect(page.locator('.qiv-values-badge')).toHaveText('Values: displayed, 8-bit');
+  await expect(page.locator('.qiv-values-badge')).toHaveText('displayed values, 8-bit');
 });
 
 test('analyzes the view: histogram, row and column profiles, statistics, and remembers the view', async ({ page }) => {
   await setup(page);
-  await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(page, 'new')).toBeVisible();
   const box = await page.locator('.qiv-pane').first().boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.keyboard.press('a');
@@ -352,7 +375,9 @@ test('analyzes the view: histogram, row and column profiles, statistics, and rem
   await page.getByRole('radio', { name: 'Row / column' }).click();
   await expect(page.locator('.qiv-profile')).toHaveCount(2);
   await page.getByLabel('Profiles of').selectOption('pointer');
-  await page.mouse.move(box.x + box.width * 300 / 512, box.y + box.height * 300 / 384);
+  // opening the panel scrolled the page to it
+  const here = await settledBox(page.locator('.qiv-pane').first());
+  await page.mouse.move(here.x + here.width * 300 / 512, here.y + here.height * 300 / 384);
   await expect(page.locator('.qiv-profile-title').first()).toContainText(/Row (29\d|30[0-4])(?!\d)/);
   await expect(page.locator('.qiv-profile-readout').first()).toContainText('B 128.0 / 128.0');
   // hovering a profile shows its column on the images
@@ -368,14 +393,59 @@ test('analyzes the view: histogram, row and column profiles, statistics, and rem
 
   // the view picked last opens next time
   await page.reload();
-  await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(page, 'new')).toBeVisible();
   await page.getByRole('button', { name: /analysis of the view/ }).click();
   await expect(page.getByRole('radio', { name: 'Statistics' })).toBeChecked();
 });
 
+test('fits each curve on its own, counts the pixels at a value, and makes the histogram taller', async ({ page }) => {
+  await setup(page);
+  await expect(loadedLabel(page, 'new')).toBeVisible();
+  await page.getByRole('button', { name: /analysis of the view/ }).click();
+  await expect(page.getByRole('radio', { name: 'Histogram' })).toBeChecked();
+  const plot = page.locator('.qiv-histogram-plot');
+  const drawn = () => plot.locator('canvas').evaluate(canvas => canvas.toDataURL());
+  await expect.poll(async () => (await drawn()).length).toBeGreaterThan(2000);
+
+  // each curve to its own highest bin: drawn otherwise
+  const shared = await drawn();
+  await plot.getByRole('button', { name: 'fit each' }).click();
+  await expect(plot.getByRole('button', { name: 'fit each' })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(drawn).not.toBe(shared);
+
+  // hovering a value: the share of the pixels drawn at it, and how many
+  const box = await settledBox(plot);
+  await page.mouse.move(box.x + box.width * 128.5 / 256, box.y + box.height / 2);
+  await expect(page.locator('.qiv-histogram-readout')).toContainText(/^128/);
+  await expect(page.locator('.qiv-histogram-readout')).toContainText(/%\s\([\d,]+\)/);
+
+  // taller, then back
+  const height = box.height;
+  await plot.getByRole('button', { name: 'Taller histogram' }).click();
+  await expect.poll(async () => (await plot.boundingBox()).height).toBeGreaterThan(2 * height);
+  await plot.getByRole('button', { name: 'Shorter histogram' }).click();
+  await expect.poll(async () => (await plot.boundingBox()).height).toBe(height);
+
+  // the image values too: how many of the values of each channel are in a bin
+  await page.getByRole('radio', { name: 'Image values' }).click();
+  const values = page.locator('.qiv-image-histogram-plot');
+  await expect(values.getByRole('button', { name: 'fit each' })).toBeVisible();
+  // until the analysis is done: the sensor's card shows above, the histogram moves
+  let at = null;
+  let dx = 0;
+  await expect(async () => {
+    await values.scrollIntoViewIfNeeded();
+    at = await values.boundingBox();
+    await page.mouse.move(at.x + at.width / 2 + (dx++ % 3), at.y + at.height / 2);
+    await expect(page.locator('.qiv-image-histogram .qiv-histogram-readout')).toContainText(/%\s\([\d,]+\)/, { timeout: 500 });
+  }).toPass();
+  await values.getByRole('button', { name: 'Taller histogram' }).click();
+  await expect.poll(async () => (await values.boundingBox()).height).toBeGreaterThan(at.height);
+});
+
 test('analyzes raw images by channel of their CFA, from their metadata or guessed from the pixels', async ({ page }) => {
   await setup(page, { raw: true });
-  await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(page, 'new')).toBeVisible();
   await page.getByRole('button', { name: /analysis of the view/ }).click();
   await page.getByRole('radio', { name: 'Statistics' }).click();
   await page.getByRole('radio', { name: 'Image values' }).click();
@@ -404,7 +474,7 @@ test('analyzes raw images by channel of their CFA, from their metadata or guesse
   await expect(card.locator('.qiv-sensor-facts')).toContainText('black 60');
   await page.keyboard.press('Escape');
   await page.reload();
-  await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(page, 'new')).toBeVisible();
   await page.getByRole('button', { name: /analysis of the view/ }).click();
   await expect(page.getByRole('radio', { name: 'Image values' })).toBeChecked();
   await expect(card.locator('.qiv-sensor-title')).toContainText('GBRG · Bayer');
@@ -414,7 +484,7 @@ test('analyzes raw images by channel of their CFA, from their metadata or guesse
 
 test('reads the displayed value of the pixel it names, also on the edges of pixels', async ({ page }) => {
   await setup(page);
-  await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(page, 'new')).toBeVisible();
   const pane = page.locator('.qiv-pane').first();
   const box = await pane.boundingBox();
   // zoomed on the dark square's left edge (x = 100)
@@ -435,7 +505,7 @@ test('reads the displayed value of the pixel it names, also on the edges of pixe
 
 test('shows one set of values for 8-bit images', async ({ page }) => {
   await setup(page, { eight_bit: true });
-  await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(page, 'new')).toBeVisible();
   // zoomed out, the screen blends the pixels with their neighbors: their displayed values differ a bit
   const box = await page.locator('.qiv-pane').first().boundingBox();
   await page.mouse.move(box.x + box.width * 0.47, box.y + box.height * 0.45);
@@ -454,7 +524,7 @@ test('keeps the zoom when the file shown changes', async ({ page }) => {
     qatools_config: { outputs: { visualizations: [{ name: 'Output', path: 'stages/:stage.png' }] } },
     manifests: { new: files, ref: { 'stages/denoise.png': { st_size: 1000, md5: 'c' }, 'stages/sharpen.png': { st_size: 1000, md5: 'd' } } },
   });
-  await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(page, 'new')).toBeVisible();
   // where the stage is picked (the panel narrows the viewer)
   await page.getByRole('button', { name: 'Show the view options' }).click();
   await page.waitForTimeout(500);
@@ -475,10 +545,12 @@ test('keeps the zoom when the file shown changes', async ({ page }) => {
 
 test('compares in full screen', async ({ page }) => {
   await setup(page);
-  await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(page, 'new')).toBeVisible();
   // a tall screen (browsers don't resize a window in full screen)
   await page.setViewportSize({ width: 1280, height: 1024 });
   const before = await page.locator('.qiv-stage').boundingBox();
+  // one full screen: the image viewer's. The run card has none of its own
+  await expect(page.getByRole('button', { name: /full screen/i })).toHaveCount(1);
   await page.getByRole('button', { name: 'Full screen (f)' }).click();
   await expect.poll(() => page.evaluate(() => document.fullscreenElement?.classList.contains('qiv'))).toBe(true);
   // the images take the screen
@@ -489,7 +561,7 @@ test('compares in full screen', async ({ page }) => {
   await page.getByRole('radio', { name: 'Difference' }).click();
   const diff = page.locator('.qiv-diff-between');
   await expect(diff).toBeVisible();
-  await expect.poll(async () => (await diff.boundingBox()).y).toBeGreaterThan((await page.getByRole('button', { name: /^new 512×384/ }).boundingBox()).y + 300);
+  await expect.poll(async () => (await diff.boundingBox()).y).toBeGreaterThan((await loadedLabel(page, 'new').boundingBox()).y + 300);
   await page.getByRole('button', { name: 'Exit full screen (f or Esc)' }).click();
   // in the card, in a row
   await expect.poll(async () => Math.abs((await diff.boundingBox()).y - (await page.locator('.qiv-pane').first().boundingBox()).y)).toBeLessThan(2);
@@ -570,7 +642,7 @@ test("shows the annotations of the input, the user's workspaces first, and remem
 test('finds where the images differ in all the runs, and ranks them', async ({ page }) => {
   const { diff_requests } = await setup(page, { runs: ['A', 'B', 'C'], differences: { A: 0.3, C: 0.05 } });
   const first = page.locator('.output-card[data-output-id="100"]');
-  await expect(first.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(first, 'new')).toBeVisible();
   await first.getByRole('button', { name: 'Regions of interest' }).click();
   await page.getByRole('menuitem', { name: 'Where they differ, in all 3 runs…' }).click();
 
@@ -610,7 +682,7 @@ test('finds where the images differ in all the runs, and ranks them', async ({ p
   // on another page, nothing is compared until users ask
   await navigate(page, `/${project}/commit/ref?reference=new&selected_views=output-list`);
   const other = page.locator('.output-card[data-output-id="200"]');
-  await expect(other.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(other, 'new')).toBeVisible();
   await page.waitForTimeout(1000);
   await expect(page.locator('.qiv-region')).toHaveCount(0);
   expect(diff_requests).toHaveLength(requests);
@@ -623,15 +695,16 @@ test('finds where the images differ in all the runs, and ranks them', async ({ p
 test('logged out: says to sign in for the images\' own values and to find where they differ', async ({ page }) => {
   const { pixel_requests, diff_requests } = await setup(page, { runs: ['A', 'B'], differences: { A: 0.3 }, signed_in: false });
   const first = page.locator('.output-card[data-output-id="100"]');
-  await expect(first.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(first, 'new')).toBeVisible();
   await expect(first.locator('.qiv-readout')).toContainText("Sign in (in the sidebar) to read the images' own values");
   await first.getByRole('button', { name: 'Regions of interest' }).click();
   // no search over all the runs
   await expect(page.getByRole('menuitem', { name: /in all 2 runs/ })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Where they differ: perceptual' }).click();
   await expect(first.locator('.qiv-regions')).toContainText('Sign in (in the sidebar) to find where the images differ');
-  // hovering shows the displayed values only, without asking the server
-  await first.locator('.qiv-stage').hover();
+  // hovering shows the displayed values only, without asking the server. In an image: the stage's center is the gap
+  // between the two
+  await first.locator('.qiv-pane').first().hover();
   await expect(first.locator('.qiv-readout')).toContainText('x ');
   expect(pixel_requests).toHaveLength(0);
   expect(diff_requests).toHaveLength(0);
@@ -640,7 +713,7 @@ test('logged out: says to sign in for the images\' own values and to find where 
 test('says which runs it compares, and which wait for their turn', async ({ page }) => {
   await setup(page, { runs: ['A', 'B', 'C', 'D', 'E'], differences: { A: 0.3 }, diff_delay: 1500 });
   const first = page.locator('.output-card').first();
-  await expect(first.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(first, 'new')).toBeVisible();
   await first.getByRole('button', { name: 'Regions of interest' }).click();
   await page.getByRole('menuitem', { name: 'Where they differ, in all 5 runs…' }).click();
   const dialog = page.getByRole('dialog');
@@ -663,7 +736,7 @@ const labelsOf = async card => {
 test('swaps or flips the images of every viewer of the page', async ({ page }) => {
   await setup(page, { runs: ['A', 'B'] });
   const [first, second] = [100, 101].map(id => page.locator(`.output-card[data-output-id="${id}"]`));
-  await expect(second.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(second, 'new')).toBeVisible();
   await expect.poll(() => labelsOf(second)).toEqual(['new', 'ref']);
   // t over one viewer swaps them all
   await first.locator('.qiv-pane').first().hover({ position: { x: 50, y: 50 } });
@@ -720,7 +793,7 @@ test('compares with another file of the runs, in every run or one', async ({ pag
   await expect.poll(() => labelsOf(second)).toEqual(['new', 'ref']);
   // the run's other images, found by name
   await first.getByRole('button', { name: /vs ref/ }).click();
-  await expect(first.getByRole('option')).toHaveText([/ref/, /stages\/denoise\.png/]);
+  await expect(first.getByRole('option')).toHaveText([/ref/, /^input/, /stages\/denoise\.png/]);
   await page.keyboard.type('denoise');
   await page.keyboard.press('Enter');
   // every run compares with its own file
@@ -746,12 +819,31 @@ test('compares with another file of the runs, in every run or one', async ({ pag
   await expect.poll(() => labelsOf(second)).toEqual(['new', 'ref']);
 });
 
+test("compares with each run's input", async ({ page }) => {
+  const inputs = new Set();
+  page.on('request', request => {
+    const path = decodeURIComponent(new URL(request.url()).pathname);
+    if (path.startsWith('/iiif/2/mnt/database/') && path.endsWith('/info.json')) inputs.add(path.split('/')[6]);
+  });
+  await setup(page, { runs: ['A', 'B'] });
+  const [first, second] = [100, 101].map(id => page.locator(`.output-card[data-output-id="${id}"]`));
+  await expect.poll(() => labelsOf(second)).toEqual(['new', 'ref']);
+  await first.getByRole('button', { name: /vs ref/ }).click();
+  await expect(first.getByRole('option', { name: /^input/ })).toContainText("The run's input: A.png");
+  await first.getByRole('option', { name: /^input/ }).click();
+  await expect.poll(() => labelsOf(first)).toEqual(['new', 'input']);
+  await expect.poll(() => labelsOf(second)).toEqual(['new', 'input']);
+  await expect(first.locator('.qiv-toast')).toHaveText('Comparing with input in every run');
+  // each run's own input, read by the image server from the inputs' folder
+  await expect.poll(() => [...inputs].sort()).toEqual(['A.png', 'B.png']);
+});
+
 test('runs a blind test: shuffled, called A and B, then revealed', async ({ page }) => {
   // the test's seed: the first and third viewers show the reference first, the second doesn't
   await page.addInitScript(() => { Math.random = () => 0.25; });
   await setup(page, { runs: ['A', 'B', 'C'] });
   const cards = [100, 101, 102].map(id => page.locator(`.output-card[data-output-id="${id}"]`));
-  await expect(cards[1].getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await expect(loadedLabel(cards[1], 'new')).toBeVisible();
 
   // from the toolbar, or h
   await cards[0].getByRole('button', { name: 'Blind test' }).click();

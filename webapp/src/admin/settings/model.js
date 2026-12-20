@@ -111,6 +111,13 @@ export const recordTitle = (setting, record) => {
   return field ? record[field.name] : 'New entry';
 };
 
+// Fields that depend on others (`when`, e.g. the Telegram fields of notifications): shown, required and sent only when they apply
+export const fieldApplies = (field, record) => !field.when
+  || Object.entries(field.when).every(([name, values]) => values.includes(record?.[name]));
+
+// A field's empty value
+const emptyValue = field => field.type === 'list' ? [] : field.type === 'bool' ? false : null;
+
 // A new record with the fields' defaults
 export const emptyRecord = setting => Object.fromEntries((setting.fields ?? []).map(field => [field.name, field.default ?? (field.type === 'bool' ? false : field.type === 'list' ? [] : '')]));
 
@@ -119,7 +126,9 @@ export const recordForServer = (setting, record) => {
   const out = record.id && !String(record.id).startsWith('env-') ? { id: record.id } : {};
   for (const field of setting.fields ?? []) {
     const value = record[field.name];
-    if (field.secret)
+    if (!fieldApplies(field, record))
+      out[field.name] = emptyValue(field);
+    else if (field.secret)
       out[field.name] = typeof value === 'string' && value !== '' ? value : value === true ? true : null;
     else if (field.type === 'list')
       out[field.name] = Array.isArray(value) ? value : String(value ?? '').split(',').map(v => v.trim()).filter(Boolean);
@@ -135,7 +144,7 @@ export const recordForServer = (setting, record) => {
 export const recordErrors = (setting, record, { is_new }) => {
   const errors = {};
   for (const field of setting.fields ?? []) {
-    if (!field.required) continue;
+    if (!field.required || !fieldApplies(field, record)) continue;
     const value = record[field.name];
     const kept_secret = field.secret && value === true && !is_new;
     if (!kept_secret && isEmpty(typeof value === 'string' ? value.trim() : value === true ? null : value))

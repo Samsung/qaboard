@@ -52,7 +52,7 @@ export const KeyHeader = ({ name, kind, step, step_new, step_ref, ref_logs = tru
 
 // Images: a grid of thumbnails over the reference's, box controls, the evolution strip and the image viewer under the
 // sample's row
-const ImageKey = ({ name, items_new, items_ref, step_new, model_new, model_ref, output_new, output_ref, names, colors, onStep, focus, setFocus, flipped, width, viewer, box_filters, setBoxFilters, only_ref }) => {
+const ImageKey = ({ name, items_new, items_ref, step_new, model_new, model_ref, output_new, output_ref, names, colors, onStep, focus, setFocus, flip, width, viewer, box_filters, setBoxFilters, only_ref }) => {
   const is_focused = focus.key === name;
   const opened = is_focused && focus.open && focus.sample ? matchItem(focus.sample, items_new).item : null;
   const evolving = !only_ref && is_focused && focus.evolution && focus.sample ? focus.sample : null;
@@ -67,7 +67,7 @@ const ImageKey = ({ name, items_new, items_ref, step_new, model_new, model_ref, 
       name={name} sample={evolving} model_new={model_new} model_ref={model_ref} output_new={output_new} output_ref={output_ref}
       step={step_new} onStep={onStep} onClose={() => setFocus({ evolution: false })} names={names} colors={colors} filters={box_filters}
     />,
-    opened && <div key="viewer" ref={opened_ref} style={{ margin: '4px 0 8px', scrollMarginTop: STICKY_MARGIN }}>
+    opened && <div key="viewer" ref={opened_ref} data-media-opened={opened_sample} className="qa-media-opened" style={{ margin: '4px 0 8px', scrollMarginTop: STICKY_MARGIN }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, marginBottom: 2 }}>
         <Icon icon="zoom-in" size={12}/><strong>{caption_of(opened)}</strong>
         <span style={{ flex: 1 }}/>
@@ -81,7 +81,7 @@ const ImageKey = ({ name, items_new, items_ref, step_new, model_new, model_ref, 
     <ImageGrid
       items_new={items_new} items_ref={items_ref} output_new={output_new} output_ref={output_ref} names={names} colors={colors}
       size={size} width={width} side_by_side_room={side_by_side} filters={box_filters} badges={!counts.uniform}
-      flipped={is_focused && flipped} focused={is_focused ? focus.sample : null}
+      flip={flip?.key === name ? flip.side : null} focused={is_focused ? focus.sample : null}
       onOpen={sample => setFocus({ key: name, sample, open: !(is_focused && focus.open && focus.sample === sample) })}
       onEvolution={only_ref ? undefined : sample => setFocus({ key: name, sample, evolution: !(evolving === sample) })}
       // under the row of the sample they're about: the strip of the sample users are on, the image they opened
@@ -152,7 +152,7 @@ const OtherKey = ({ items_new, items_ref, names, viewer }) => items_new.map(item
 const RENDERERS = { image: ImageKey, text: TextKey, audio: AudioKey, table: TableKey, histogram: HistogramKey };
 
 // One key: what it logged at the step, and the reference's. The props are the section's (LoggedMedia).
-export const MediaKey = ({ name, model_new, model_ref, step, output_new, output_ref, viewer_props, labels, names: names_, colors: colors_, onStep, focus, setFocus, flipped, pinned, onPin, width }) => {
+export const MediaKey = ({ name, model_new, model_ref, step, output_new, output_ref, viewer_props, labels, names: names_, colors: colors_, onStep, focus, setFocus, flip, onFlip, pinned, onPin, width }) => {
   const { Viewer: CustomViewer, fileUrl } = useMediaContext();
   const Viewer = CustomViewer ?? OutputViewer;
   const [box_filters, setBoxFilters] = useState(NO_BOX_FILTERS);
@@ -194,14 +194,27 @@ export const MediaKey = ({ name, model_new, model_ref, step, output_new, output_
       name={name} entry={entry} entry_ref={shown.model_ref?.keys[name]} items_new={items_new} items_ref={items_ref}
       step_new={shown.at.step} step_ref={shown.at_ref?.step} model_new={shown.model_new} model_ref={shown.model_ref}
       output_new={shown.output_new} output_ref={shown.output_ref} names={shown.names} colors={shown.colors} labels={only_ref ? undefined : labels}
-      onStep={onStep} focus={focus} setFocus={setFocus} flipped={flipped} width={width} viewer={viewer} viewer_props={viewer_props}
+      onStep={onStep} focus={focus} setFocus={setFocus} flip={flip} width={width} viewer={viewer} viewer_props={viewer_props}
       box_filters={box_filters} setBoxFilters={setBoxFilters} only_ref={only_ref}
     />;
   }
 
   const first = items_new[0];
   const download = first?.path && kind !== 'histogram' ? fileUrl(shown.output_new, first.path) : null;
+  const flipping = flip?.key === name;
   const actions = <>
+    {/* space: one image per sample, new or reference in the same spot */}
+    {kind === 'image' && !only_ref && items_ref && items_new.length > 0 && <Tooltip content={`${flipping ? 'Show the other' : `Flip ${names_.new} and ${names_.reference}`} in the same spot (space)`} compact>
+      <Button
+        size="small" variant="minimal" icon="swap-vertical" active={flipping}
+        aria-label={`Flip ${names_.new} and ${names_.reference} of ${name}`}
+        text={flipping ? (flip.side === 'reference' ? names_.reference : names_.new) : undefined}
+        onClick={() => onFlip(name, flipping && flip.side === 'reference' ? 'new' : 'reference')}
+      />
+    </Tooltip>}
+    {flipping && <Tooltip content={`${names_.new} over ${names_.reference} again (Esc)`} compact>
+      <Button size="small" variant="minimal" icon="cross" aria-label={`Stop flipping ${name}`} onClick={() => onFlip(name, null)}/>
+    </Tooltip>}
     {kind === 'image' && !only_ref && items_new.length > 0 && <Tooltip content="Across the steps (e)" compact>
       <Button size="small" variant="minimal" icon="film" aria-label={`Evolution of ${name}`} onClick={() => setFocus({ key: name, sample: focus.key === name && focus.sample ? focus.sample : sampleKey(first, items_new), evolution: !(focus.key === name && focus.evolution) })}/>
     </Tooltip>}

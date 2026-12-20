@@ -1,8 +1,9 @@
 // The values to try written as JavaScript, for people who generate them with code instead of listing them.
-// It runs in a worker, stopped after a time limit (code_runner.js). What it may be:
+// It runs in a worker, stopped after a time limit, in an origin of its own (code_runner.js). What it may be:
 // - a function body that returns them: `return {gain: range(0, 10)}`, or a list of parameter sets
 // - an expression: an arrow function `() => ({...})`, a list `[...]`, an object with comments or unquoted keys
 // Helpers it can call, like numpy's: range, linspace, geomspace (`code_helpers`, described in `code_helpers_dts`).
+// The worker runs this file alone, from its text: it must not import anything.
 
 // 0.1 + 0.2 => 0.3
 const tidy = number => Number(number.toPrecision(12));
@@ -120,7 +121,7 @@ const run = text => {
 };
 
 /**
- * Runs the code people wrote, here and now: code_runner.js runs it in a worker, with a time limit. Returns {value}
+ * Runs the code people wrote, here and now: only in the worker of code_runner.js, never in the page. Returns {value}
  * with what it returns, if it has the expected shape, or {error, line}: the message, and the line of the code where
  * it threw when the browser says.
  */
@@ -139,12 +140,15 @@ export const check_code = text => {
   return { error: message_of(body.error), line: null };
 };
 
-// The previous form runs the code where it is, and many times per change: once per text
-let last = { text: null, result: null };
-/** run_code, remembering the last text. Only for the previous form: code that never ends freezes the page. */
-export const evaluate_code = text => {
-  if (last.text !== text) last = { text, result: run_code(text) };
-  return last.result;
+/** run_code, for the worker: what the code returns goes back as data (functions or cycles in it would not) */
+export const run_code_as_data = text => {
+  const result = run_code(text);
+  if (result.error) return result;
+  try {
+    return { value: JSON.parse(JSON.stringify(result.value)) };
+  } catch (error) {
+    return { error: `The code returns something that isn't data: ${error.message}`, line: null };
+  }
 };
 
 let monaco_ready = false;

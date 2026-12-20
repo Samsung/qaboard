@@ -56,8 +56,15 @@ ignore_config_errors = ignore_config_errors or is_doctor_command
 # `qa upload` saves files as a run, also outside a project: it says itself what it misses (qaboard/upload_command.py)
 # `qa fetch-artifacts` and `qa send-batch-log` only talk to the server
 # `qa completion` and `qa version` don't need one either, nor `qa project` (it uses the project's name when there is one)
-COMMANDS_WITHOUT_PROJECT = ('upload', 'fetch-artifacts', 'send-batch-log', 'restore', 'completion', 'version', 'project')
-is_command_without_project = is_qa_program(sys.argv) and invoked_command(sys.argv) in COMMANDS_WITHOUT_PROJECT
+COMMANDS_WITHOUT_PROJECT = ('upload', 'fetch-artifacts', 'send-batch-log', 'restore', 'completion', 'version', 'project', 'agent')
+
+
+def sends_unsent_runs(argv: list[str]) -> bool:
+  """`qa sync [folders]`, not `qa sync --input x`: it sends runs their server didn't get (qaboard/unsent.py), from any folder"""
+  return invoked_command(argv) == 'sync' and not any(arg in ('-i', '--input') or arg.startswith('--input=') for arg in argv)
+
+
+is_command_without_project = is_qa_program(sys.argv) and (invoked_command(sys.argv) in COMMANDS_WITHOUT_PROJECT or sends_unsent_runs(sys.argv))
 ignore_config_errors = ignore_config_errors or is_command_without_project
 # `qa --version`, and shell completion (qaboard/completion.py): it prints nothing but candidates, without a project too
 ignore_config_errors = ignore_config_errors or '--version' in sys.argv or '_QA_COMPLETE' in os.environ
@@ -127,10 +134,15 @@ SETTING_TYPES: list[tuple[tuple[str, ...], tuple]] = [
   (('inputs', 'batches'), (str, list)),
   (('inputs', 'groups'), (str, list)),
   (('inputs', 'database'), (str, dict)),
+  (('inputs', 'previews'), (bool,)),
+  (('inputs', 'cache'), (str, dict)),
+  (('inputs', 'mounts'), (dict,)),
   (('outputs',), (dict,)),
   (('outputs', 'metrics'), (str,)),
   (('storage',), (str, dict)),
   (('ci_root',), (str, dict)),
+  (('agent',), (dict,)),
+  (('agent', 'setup'), (str,)),
   (('runners',), (dict,)),
   (('runners', 'default'), (str,)),
   (('lsf',), (dict,)),
@@ -210,11 +222,13 @@ config : dict[str, Any] = {}
 # The top-most qaboard.yaml is the root project
 # The current subproject corresponds to the lowest qaboard.yaml
 if not qatools_config_paths:
-  root_qatools = None
-  project_dir = None
+  # None without a qaboard.yaml, but typed as the paths they are in a project: commands that need one stop first
+  # (ui.error above), and the others check (`if project`)
+  root_qatools: Path = None  # ty: ignore[invalid-assignment]
+  project_dir: Path = None  # ty: ignore[invalid-assignment]
   root_qatools_config: dict[str, Any] = {}
-  project = None
-  project_root = None
+  project: Path = None  # ty: ignore[invalid-assignment]
+  project_root: Path = None  # ty: ignore[invalid-assignment]
   subproject = Path(".")
   interpolation_vars = {}
 else:
@@ -423,10 +437,13 @@ def default_share(offline: bool = False) -> tuple[bool, str | None]:
   """
   if offline or not root_qatools_config:
     return False, None
+  from .credentials import default_server, may_send_to
+  server, source = default_server()
+  if not may_send_to(server):
+    return False, "no QA-Board server is configured: set QABOARD_URL, or sign in with `qa auth login --server <url>`"
   if is_ci:
     return True, None
-  from .credentials import default_server
-  if default_server()[1] is None:
+  if source is None:
     return False, "no QA-Board server is set: set QABOARD_URL, or sign in with `qa auth login --server <url>`"
   if missing_storage and not uploads_files:
     paths = ', '.join(str(p) for p in missing_storage)

@@ -5,7 +5,22 @@
 // - unless its path starts with one of `bit_accuracy.ignore`, or with one of the files that change at each run.
 
 // files that change from run to run, always ignored
-export const IGNORED_FILES = ['manifest.inputs.json', 'run.json', 'log.txt', 'log.lsf.txt', 'log.attempt', 'metrics.json', 'metrics_definitions.json', 'latest_attempt.txt', '.nfs000*'];
+export const IGNORED_FILES = ['manifest.inputs.json', 'run.json', 'log.txt', 'log.lsf.txt', 'log.attempt', 'metrics.json', 'metrics_definitions.json', 'latest_attempt.txt', 'system.series.json', '.system.series.json.', '.nfs000*'];
+
+// Files QA-Board writes in the run's folder that have their own page, Logs: the run's log, its runner's (LSF, Dask,
+// Kubernetes, why it was pending), those of its earlier attempts (LOG, RUNNER_LOGS, ATTEMPT_LOG in qaboard/attempts.py),
+// and what it used of its machine (qaboard/system_metrics.py, and the file that replaces it while it's written).
+// The Output files view lists them only with "Show all files", never checked for bit-accuracy.
+const QABOARD_FILES = [
+  /^log(\.attempt[1-9][0-9]*)?(\.(lsf|dask|k8s|pending))?\.txt$/,
+  /^latest_attempt\.txt$/,
+  /^system\.series\.json$/,
+  /^\.system\.series\.json\./,
+];
+export const is_qaboard_file = path => QABOARD_FILES.some(r => r.test(path));
+
+// The manifest without QA-Board's own files
+export const withoutQaboardFiles = manifest => manifest && Object.fromEntries(Object.entries(manifest).filter(([path]) => !is_qaboard_file(path)));
 
 const escapeRegExp = s => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
@@ -56,7 +71,22 @@ export const bitAccuracyChecker = bit_accuracy => {
   const ignore = [...asList(bit_accuracy?.ignore), ...IGNORED_FILES];
   const included = patterns.map(p => fnmatchRegExp(`*${p}`));
   const excluded = ignore.map(i => fnmatchRegExp(`${i}*`));
-  return path => included.some(r => r.test(path)) && !excluded.some(r => r.test(path));
+  return path => !is_qaboard_file(path) && included.some(r => r.test(path)) && !excluded.some(r => r.test(path));
+};
+
+// Returns a function telling why a file isn't checked for bit-accuracy (null when it is), for people:
+// the files QA-Board writes at every run, those qaboard.yaml ignores, those its patterns don't list.
+export const notCheckedReason = bit_accuracy => {
+  const configured = asList(bit_accuracy?.patterns);
+  const included = (configured.length > 0 ? configured : ['*']).map(p => fnmatchRegExp(`*${p}`));
+  const ignored = asList(bit_accuracy?.ignore).map(i => fnmatchRegExp(`${i}*`));
+  const always_ignored = IGNORED_FILES.map(i => fnmatchRegExp(`${i}*`));
+  return path => {
+    if (is_qaboard_file(path) || always_ignored.some(r => r.test(path))) return 'it changes at every run (QA-Board writes it), so it is never checked';
+    if (ignored.some(r => r.test(path))) return 'qaboard.yaml ignores it (bit_accuracy.ignore)';
+    if (!included.some(r => r.test(path))) return "qaboard.yaml's bit_accuracy.patterns don't list it";
+    return null;
+  };
 };
 
 

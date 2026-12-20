@@ -92,3 +92,127 @@ class TestFetchedManifests(unittest.TestCase):
 
 if __name__ == '__main__':
   unittest.main()
+
+
+class TestLocalPath(unittest.TestCase):
+  """`run.local_path(name)`: the file in the run's folder when it is here, else a copy fetched once"""
+  def setUp(self):
+    tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp.cleanup)
+    for patch in (mock.patch.dict(os.environ, {'XDG_CACHE_HOME': tmp.name}), mock.patch.object(run_files, 'RETRY_DELAYS', (0.0,))):
+      patch.start()
+      self.addCleanup(patch.stop)
+    self.tmp = Path(tmp.name)
+    self.server = FakeServer()
+    self.addCleanup(self.server.close)
+    self.url = RUN['output_dir_url']
+    self.server.served[f"{self.url}/checkpoints/last.pt"] = b'weights'
+
+  def local_path(self, name, run=RUN, **kwargs):
+    return run_files.local_path(self.server.url, run, name, token='token', **kwargs)
+
+  def gets(self, name):
+    return [path for method, path, _, _ in self.server.requests if method == 'GET' and path.endswith(name)]
+
+  def test_the_file_of_a_mounted_folder_is_not_fetched(self):
+    folder = self.tmp / 'run'
+    (folder / 'checkpoints').mkdir(parents=True)
+    (folder / 'checkpoints/last.pt').write_bytes(b'here')
+    self.assertEqual(self.local_path('checkpoints/last.pt', folder=folder), folder / 'checkpoints/last.pt')
+    self.assertEqual(self.server.requests, [])
+
+  def test_fetched_once_for_a_finished_run(self):
+    path = self.local_path('checkpoints/last.pt', folder=Path('/not/mounted/here'))
+    self.assertEqual(path.read_bytes(), b'weights')
+    self.assertIn(self.tmp / 'qaboard/files', path.parents)
+    self.assertEqual(self.local_path('checkpoints/last.pt'), path)
+    self.assertEqual(len(self.gets('last.pt')), 1)
+    # a run done again is another attempt
+    again = self.local_path('checkpoints/last.pt', run={**RUN, 'finished_at': '2026-11-20T10:00:00'})
+    self.assertNotEqual(again, path)
+
+  def test_fetched_each_time_while_the_run_writes(self):
+    run = {**RUN, 'is_pending': True, 'finished_at': None}
+    self.local_path('checkpoints/last.pt', run=run)
+    self.server.served[f"{self.url}/checkpoints/last.pt"] = b'newer'
+    self.assertEqual(self.local_path('checkpoints/last.pt', run=run).read_bytes(), b'newer')
+
+  def test_processes_that_ask_at_once_fetch_it_once(self):
+    import threading
+    started, release = threading.Event(), threading.Event()
+    fetch = run_files.fetch_file
+    fetched = []
+
+    def slow_fetch(*args, **kwargs):
+      fetched.append(args[2])
+      started.set()
+      release.wait(10)
+      return fetch(*args, **kwargs)
+    results = []
+    with mock.patch.object(run_files, 'fetch_file', slow_fetch):
+      threads = [threading.Thread(target=lambda: results.append(self.local_path('checkpoints/last.pt'))) for _ in range(3)]
+      for thread in threads:
+        thread.start()
+      self.assertTrue(started.wait(10))
+      release.set()
+      for thread in threads:
+        thread.join(20)
+    self.assertEqual(len(set(results)), 1)
+    self.assertEqual(results[0].read_bytes(), b'weights')
+    # (and the run's manifest, once, for the file's size)
+    self.assertEqual([name for name in fetched if name != 'manifest.outputs.json'], ['checkpoints/last.pt'])
+    # nothing is left next to it
+    self.assertEqual([p.name for p in results[0].parent.iterdir()], ['last.pt'])
+
+  def test_a_copy_shorter_than_the_manifest_says_is_not_kept(self):
+    import json
+    self.server.served[f"{self.url}/manifest.outputs.json"] = json.dumps({
+      'checkpoints/last.pt': {'st_size': 4096}, 'notes.txt': {'st_size': 5}, 'big.bin': {'st_size': 3},
+    }).encode()
+    with self.assertRaisesRegex(run_files.ResultsError, 'got 7 bytes'):
+      self.local_path('checkpoints/last.pt')
+    self.assertFalse(list((self.tmp / 'qaboard/files').rglob('last.pt')))
+    # text files are listed with their line ends normalized: the file can be longer than listed
+    self.server.served[f"{self.url}/notes.txt"] = b'a\r\nb\r\n'
+    self.server.served[f"{self.url}/big.bin"] = b'abc'
+    self.assertEqual(self.local_path('notes.txt').read_bytes(), b'a\r\nb\r\n')
+    self.assertEqual(self.local_path('big.bin').read_bytes(), b'abc')
+
+  def test_no_such_file(self):
+    with self.assertRaisesRegex(FileNotFoundError, 'has no such file'):
+      self.local_path('missing.bin')
+    with self.assertRaises(FileNotFoundError):
+      run_files.local_path(None, RUN, 'checkpoints/last.pt')
+
+  def test_paths_stay_in_the_run(self):
+    for name in ('../other/secret', '/etc/passwd', '', '.', 'a/../../b'):
+      with self.assertRaises(ValueError, msg=name):
+        self.local_path(name)
+    self.assertEqual(self.server.requests, [])
+
+  def test_a_folder_is_what_the_manifest_lists_in_it(self):
+    import json
+    self.server.served[f"{self.url}/checkpoints/best.pt"] = b'best'
+    self.server.served[f"{self.url}/manifest.outputs.json"] = json.dumps({
+      'checkpoints/last.pt': {'md5': '00'},
+      'checkpoints/best.pt': {'st_size': 4},
+      'log.txt': {},
+    }).encode()
+    folder = self.local_path('checkpoints')
+    self.assertEqual(sorted(p.name for p in folder.iterdir()), ['best.pt', 'last.pt'])
+    self.assertEqual(self.gets('log.txt'), [])
+
+  def test_the_least_recently_used_files_are_removed_over_the_limit(self):
+    old = self.local_path('checkpoints/last.pt')
+    os.utime(old, (1, 1))
+    self.server.served[f"{self.url}/big.bin"] = b'x' * 100
+    other = {**RUN, 'id': 8}
+    with mock.patch.dict(os.environ, {'QABOARD_CACHE_MAX_GB': '1e-7'}):  # 100 bytes
+      new = self.local_path('big.bin', run=other)
+    self.assertTrue(new.exists())
+    self.assertFalse(old.exists())
+    # what was just asked for stays, whatever its size
+    with mock.patch.dict(os.environ, {'QABOARD_CACHE_MAX_GB': '1e-9'}):
+      self.server.served[f"{self.url}/c.bin"] = b'x' * 50
+      self.assertTrue(self.local_path('c.bin', run=other).exists())
+      self.assertTrue(new.exists())

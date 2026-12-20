@@ -35,6 +35,17 @@ shows its new visualizations for that batch. The commit's other batches, like th
 `qa run` doesn't change which *qaboard.yaml* a batch uses.
 :::
 
+### Try it in the web app first {/* #try-in-the-web-app */}
+In a commit's **View options**, under **Visualizations**, **Add a visualization** takes a `path` like those above and
+says how many of the runs' files it matches as you type. It also suggests paths from the runs' files: those that
+differ only by a number become an option (`:frame/output.jpg`), like the same file in several folders. What you add
+shows on every card and is kept in the page's link, for you and those you send it to. **Copy for qaboard.yaml** gives
+the YAML to paste, to show it to everyone in every commit.
+
+Runs sent without visualizations in *qaboard.yaml* (`qa upload`, `qaboard.start_run()`) show their images, videos,
+plots and HTML pages by themselves, grouped the same way ([what they show](/docs/upload-results#files)). Once
+*qaboard.yaml* lists visualizations, cards show those instead.
+
 ## Which viewer opens a file {/* #available-file-viewers */}
 The extension picks the viewer. Set `type` when it doesn't say, e.g. `type: 6dof/txt` for a trajectory saved as
 *poses.tsv*.
@@ -49,20 +60,22 @@ The extension picks the viewer. Set `type` when it doesn't say, e.g. `type: 6dof
 | *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json*... ([from your harness](/docs/benchmarks)) | `benchmarks` | **Benchmarks**, each against the reference's, beyond noise or within it | [Benchmarks](/docs/user-guide/other-viewers#benchmarks) |
 | *series.json*, *series.jsonl*, *\*.series.json* ([logged from your code](/docs/log-from-code)) | `series` | **Logged series**: one plot per series, the reference's on the same axes | [Logged series](/docs/user-guide/other-viewers#logged-series) |
 | *transcript.json*, *\*.transcript.json*, *.jsonl* | `transcript` | **Transcript**: a conversation with an LLM, its tool calls and scores, aligned with the reference's | [Conversations with LLMs](/docs/user-guide/other-viewers#transcripts) |
-| *junit.xml*, *\*.junit.xml*, *TEST-\*.xml* | `junit/xml` | **Test report**: new failures, fixed, flaky tests | [Test reports](/docs/user-guide/other-viewers#test-reports) |
+| *junit.xml*, *\*.junit.xml*, *TEST-\*.xml*, *go-test.json*, *\*.trx*, *ctrf-report.json*, *\*.tap*, *allure-results.json* | `junit/xml` | **Test report**: new failures, fixed, flaky tests | [Test reports](/docs/user-guide/other-viewers#test-reports) |
 | *.html* | `text/html` | **HTML**, in a frame, without scripts | [HTML reports](/docs/user-guide/other-viewers#html-reports) |
-| *.pcd* | `pointcloud/pcd` | **Point cloud** in 3D, with the reference's and a ground truth | [Point clouds](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
+| *.pcd*, *.ply*, *.las* | `pointcloud/pcd` | **Point cloud** in 3D, with the reference's and a ground truth | [Point clouds](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
+| *.nii*, *.nii.gz* | `volume/nifti` | **Volume**: slices of a 3D scan, with the reference's, label maps and a ground truth | [Volumes](/docs/user-guide/other-viewers#volumes) |
 | any, e.g. *.tsv* | `6dof/txt` | **6DoF trajectory**, with the reference's and the ground truth | [Trajectories](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
 | any | `pointcloud/txt` | A time-of-flight camera's frames: point clouds and depth maps (legacy layout) | |
 | anything else: *.txt*, *.json*, *.log*... | `text/plain` | **Text**, diffed with the reference's | [Text](/docs/user-guide/other-viewers#text) |
 
 <Anchor id="video-viewer" /><Anchor id="point-clouds-and-trajectories" />
-What each viewer reads (video codecs, point cloud formats, the trajectories' columns...) and its options are in
+What each viewer reads (video codecs, point cloud formats, volumes' data types, the trajectories' columns...) and its options are in
 [Viewers and file formats](/docs/viewers).
 
 ## Show several files, hide the debug ones {/* #hidden-by-default */}
 Cards show the visualizations in the order of the list. Those with `default_hidden: true` start hidden: people turn
-them on in the **View options**. Hide the debug plots and the large files.
+them on in the **View options**, or from a card that shows nothing else, which says they're hidden. Hide the debug
+plots and the large files.
 
 ```yaml title="qaboard.yaml" {7-9}
 outputs:
@@ -115,6 +128,19 @@ view:
   show: [Output, Edge profile]
 ```
 
+A codec's tests care about what each output lost of its input. There is no need to save difference images: ask
+the viewer to compare the output and its reference with the input, and it shows each one's difference with it, and
+[which is further](/docs/user-guide/image-viewer#compare-both-with-a-target):
+
+```yaml title="qa/batches.yaml"
+codec:
+  inputs:
+  - photos/
+  configs:
+  - base
+  - view: {images: {mode: difference, target: input, diff: {method: deltaE, max: 3, scale: log}}}
+```
+
 *qaboard.yaml* still lists the visualizations: a run picks among them. Runs that say nothing show the project's
 defaults, like before.
 
@@ -122,11 +148,18 @@ defaults, like before.
 |---|---|
 | `show` | The names of the visualizations the run's card shows by default, instead of the project's (those without `default_hidden`). Names that aren't in *qaboard.yaml* are ignored. |
 | `images.mode` | How the run's images are compared until people pick a mode: `side-by-side`, `wipe`, `single` or `difference`. |
+| `images.compare` | What the run's images are compared with instead of the reference, until people pick in the **vs** menu: `input` (the run's input), or a file of the run by its path, like `gt/{name}`. In the path, `{name}`, `{stem}` and `{dir}` stand for the shown image's file name, its name without extension and its folder. |
+| `images.target` | The same values, as the [target](/docs/user-guide/image-viewer#compare-both-with-a-target): the image and its reference are both compared with it, and the images open on their **Difference** unless `mode` says otherwise. It wins over `compare`. |
+| `images.diff` | The settings of the [difference](/docs/user-guide/image-viewer#the-difference) until people change them: `method` (`perceptual`, `deltaE`, `absolute`, `signed` or `exact`), its `max` (perceptual: a fraction, like `0.05`; deltaE) or `gain` (absolute, signed), `scale` (`linear` or `log`) and `aggregation` (`max`, `rms` or `mean`: what a point shows when zoomed out, for `absolute`). Given whole: the last `diff` replaces the others. |
 | `images.analysis` | Opens the analysis panel under the run's images, on `histogram`, `profiles` (rows and columns) or `stats`. |
 | `images.roi` | [Regions of interest](#regions-of-interest). A `roi` key next to `view` does the same. |
 
 - **Image options are for all the run's images**, not for one visualization: they also apply to an image opened from
-  the **Output Files**.
+  the **Output files**.
+- **`input` needs an input the server reads**: an image (or a format your image servers open) in the storage or a
+  [data folder](/docs/backend-admin/storage#data-folders), like in the viewer's
+  [**vs** menu](/docs/user-guide/image-viewer#compare-with-another-file-of-the-run). When a run doesn't have the file
+  asked for, its viewer says so and compares with the reference. Values the viewer doesn't know are ignored.
 - **When several apply**, the input's metadata comes first, then the configurations in order: the last one wins, key
   by key, and lists of regions add up.
 - **People keep the last word.** What they turn on or off in the **View options** applies to all runs, and
@@ -139,7 +172,7 @@ defaults, like before.
 ## Every file your run writes {/* #output-files */}
 A visualization only chooses what shows on the cards: QA-Board keeps every file your run writes in
 `context.output_dir`.
-- The **Output Files** view lists all of a run's files, and which differ from the reference's: see
+- The **Output files** view lists all of a run's files, and which differ from the reference's: see
   [the commit page](/docs/user-guide/commit-page#output-files). `qa` writes their sizes and hashes in
   *manifest.outputs.json* at the end of each run, next to the run's log (*log.txt*) and metrics (*metrics.json*).
 - The [file browser](/docs/user-guide/files) opens any run's folder.
@@ -304,7 +337,8 @@ videos and HTML reports fill the card, but not more than the window's height: an
 scrolls. Plots, point clouds, test reports and benchmarks keep their own size.
 
 To see several cards side by side, set their width in `outputs.style`: they're at most that wide, and as many as fit
-share a row. Set a visualization's size in its `style`: `width`, and for HTML reports `maxHeight` (or `none`).
+share a row. People can still see them as wide as the page, with the button above the cards
+([run cards](/docs/user-guide/commit-page#run-cards)). Set a visualization's size in its `style`: `width`, and for HTML reports `maxHeight` (or `none`).
 
 ```yaml title="qaboard.yaml"
 outputs:
@@ -320,15 +354,17 @@ outputs:
 
 ## The view commit pages open on {/* #default-view */}
 Commit pages open on **Visualizations** when *qaboard.yaml* declares some, else on the metrics' **Summary** when the runs
-have metrics, else on the runs' **Output Files**. When every run failed, they open on the **Logs**. To always open
+have metrics, else on the runs' **Output files**. When every run failed, they open on the **Logs**. To always open
 another view, set `outputs.default_tab_details`:
 
 ```yaml title="qaboard.yaml"
 outputs:
-  default_tab_details: summary   # or table-kpi (Metrics Table), table-compare (Metrics Diff), output-list, bit-accuracy, logs
+  default_tab_details: summary   # or metrics-table, metrics-diff, visualizations, output-files, logs
 ```
 
-Links that name a view (`selected_views` in the URL) still open it.
+Links that name a view (`selected_views` in the URL) still open it. The views' older names (`table-kpi`,
+`table-compare`, `output-list`, `bit-accuracy`) still work, here and in links; older QA-Board servers
+only know those.
 
 ## Viewer options {/* #viewer-options */}
 <Anchor id="viewer-configuration" />
@@ -369,10 +405,12 @@ outputs:
 ## When nothing shows {/* #troubleshooting */}
 - **Invalid visualization path** on the cards: the web app can't read a `path` pattern. Hover the tag for the error.
 - A line like **2 more without files in these runs**, under the visualizations of the View options: hover it to see
-  which visualizations found no file in the runs shown. Compare their `path` with the run's files in **Output Files**.
+  which visualizations found no file in the runs shown. Compare their `path` with the run's files in **Output files**.
 - A run without the file shows nothing for that visualization. A file only the new run has shows alone, without the
   reference's.
 - You changed *qaboard.yaml* but the cards didn't: see [when the web app sees your changes](#show-an-image).
+- A card that only says its visualizations are hidden, or that none of them has files in its run: its buttons show
+  them, or [add one](#try-in-the-web-app) for the run's files.
 
 ## Examples
 The demo projects show complete configurations, with what they look like in the web app:

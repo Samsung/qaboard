@@ -11,6 +11,7 @@ import { ComparisonContext, TogetherContext } from '../../hooks';
 import { side_color } from '../../sideColors';
 
 import { OutputCardsList } from '../OutputCardsList';
+import { CardWidthButton } from '../../components/CardWidthButton';
 import { usePrefsStore } from '../../stores/prefs';
 
 
@@ -88,30 +89,45 @@ describe('OutputCardsList', () => {
     cards(narrow.container).forEach(card => expect(card.style.width).not.toBe('100%'));
   });
 
+  it('makes all the cards as wide as the page with the button above them, whatever width qaboard.yaml sets', () => {
+    const config = { outputs: { visualizations: [], style: { width: '840px' } } };
+    const { container } = renderWithProviders(<MemoryRouter>
+      <CardWidthButton project="proj" width="840px"/>
+      <OutputCardsList {...props} {...batches(2)} config={config}/>
+    </MemoryRouter>);
+    cards(container).forEach(card => expect(card.style.width).not.toBe('100%'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cards as wide as the page' }));
+    cards(container).forEach(card => expect(card.style.width).toBe('100%'));
+    // remembered for this project only
+    expect(usePrefsStore.getState().cardsFullWidth).toEqual({ proj: true });
+    // back: jsdom ignores min(840px, 100%) and keeps the previous width, so we check the preference
+    fireEvent.click(screen.getByRole('button', { name: 'Cards at most 840px wide' }));
+    expect(usePrefsStore.getState().cardsFullWidth).toEqual({});
+  });
+
   it('keeps cards light until they come into view', () => {
     const { container } = render_list({ ...props, ...batches(2) });
     expect(screen.getByText('input_1')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Full screen')).toBeNull();
+    expect(screen.queryByLabelText('Run actions')).toBeNull();
     act(() => mockAllIsIntersecting(true));
-    expect(screen.getAllByLabelText('Full screen')).toHaveLength(2);
+    expect(screen.getAllByLabelText('Run actions')).toHaveLength(2);
     expect(cards(container)).toHaveLength(2);
   });
 
-  it('has compact cards: one line per run, the configuration as text, the same menu as the logs', async () => {
-    usePrefsStore.setState({ outputCardDensity: 'compact' });
-    try {
-      const outputs = { 1: make_output(1, { configurations: ['base'], extra_parameters: { lr: 0.1 }, metrics: { compute_time: 125 } }) };
-      const { container } = render_list({ ...props, new_batch: { outputs, filtered: { outputs: [1] } }, ref_batch: { outputs: {} } });
-      act(() => mockAllIsIntersecting(true));
-      expect(container.querySelector('.bp6-card.output-card')).toHaveClass('compact');
-      expect(screen.getByText('lr=0.1 · base')).toBeInTheDocument();
-      expect(screen.getByTitle('Compute time')).toHaveTextContent('2min5s');
-      fireEvent.click(screen.getByLabelText('Run actions'));
-      expect(await screen.findByText('Input path')).toBeInTheDocument();
-      expect(screen.getByText('Redo')).toBeInTheDocument();
-    } finally {
-      act(() => usePrefsStore.setState({ outputCardDensity: 'comfortable' }));
-    }
+  it("gives the cards' header its actions, each named, and a line of the run's key facts", async () => {
+    const outputs = { 1: make_output(1, { configurations: ['base'], metrics: { compute_time: 125 }, data: { storage: 15_000 } }) };
+    render_list({ ...props, new_batch: { outputs, filtered: { outputs: [1] } }, ref_batch: { outputs: {} } });
+    act(() => mockAllIsIntersecting(true));
+    // the viewers have their own full screen: the card has none
+    expect(screen.queryByLabelText('Full screen')).toBeNull();
+    expect(screen.getByLabelText('Open the output directory')).toBeInTheDocument();
+    expect(screen.getByLabelText('Copy the path of the output directory')).toBeInTheDocument();
+    expect(screen.getByTitle('Compute time')).toHaveTextContent('2min5s');
+    expect(screen.getByTitle('Storage used by its output files')).toHaveTextContent('15.0 kB');
+    expect(screen.getByTitle(/^Created /)).toHaveTextContent(/ago$/);
+    fireEvent.click(screen.getByLabelText('Run actions'));
+    expect(await screen.findByText('Input path')).toBeInTheDocument();
+    expect(screen.getByText('Redo')).toBeInTheDocument();
   });
 
   it('shows the run info in the cards\' menus too, like in the logs', async () => {

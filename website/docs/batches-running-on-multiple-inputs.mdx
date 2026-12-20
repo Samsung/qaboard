@@ -145,7 +145,8 @@ hard-cases:
   `qa collections show night/hard-cases@2`.
 
 ## Database and platform {/* #setting-a-custom-database */}
-A batch can set its own `database`, where its inputs are, and its `platform`, like the camera ISP's `bitexact` batch
+A batch can set its own `database`, where its inputs are (a folder, or a [bucket](/docs/inputs-in-buckets) like
+`s3://team-datasets/camera`), and its `platform`, like the camera ISP's `bitexact` batch
 above. Runs are compared with the reference's runs on the same platform. At the top of a batch file, `database`,
 `configs` and `platform` are defaults for the file's batches that don't set their own:
 
@@ -208,7 +209,7 @@ every ISO, and the fixed-point model:
 Aliases can list other aliases, and wildcards like `sweep-*`.
 
 ## Edit and check batches in the web app {/* #in-the-web-app */}
-The [Available Tests](/docs/user-guide/available-tests) view edits private and shared
+The [Test lists](/docs/user-guide/available-tests) view edits private and shared
 batches, flags YAML mistakes and unknown keys as you type, and lists the tests each batch resolves to on a commit:
 
 <Shot

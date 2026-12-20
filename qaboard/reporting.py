@@ -26,8 +26,12 @@ from typing import Any
 from collections.abc import Callable, Sequence
 
 from . import heartbeat
+from .conventions import is_id
 from .results import ResultsError, _request
 from .upload import SYNC_INTERVAL, Uploader
+
+# how long the end of a run waits for its input's preview to be sent
+PREVIEW_WAIT = 10
 
 
 class RunReporter:
@@ -53,7 +57,7 @@ class RunReporter:
     self.sync_interval = sync_interval
     self.beat_while_running = beat_while_running
     self.heartbeat_interval = heartbeat_interval
-    self.id: int | None = None
+    self.id: int | str | None = None
     self.uploader: Uploader | None = None
     # after finish(): whether the server has all the run's files (True when it doesn't take them: they aren't its)
     self.files_sent: bool | None = None
@@ -69,6 +73,7 @@ class RunReporter:
     self._finished = threading.Event()
     self._closed = False
     self._lock = threading.RLock()
+    self._preview: threading.Thread | None = None
 
   @property
   def known(self) -> bool:
@@ -81,7 +86,7 @@ class RunReporter:
     return self._finishing
 
   # --- while the run goes on -----------------------------------------------------------------------------------------
-  def start(self, run_id: int) -> 'RunReporter':
+  def start(self, run_id: int | str) -> 'RunReporter':
     """The server knows the run: its files go as they change, and heartbeats start (see `beat_while_running`)"""
     with self._lock:
       if self._closed:
@@ -96,6 +101,19 @@ class RunReporter:
       if self.beat_while_running or self._finishing:
         self._start_heartbeat()
     return self
+
+  def send_input_preview(self, answer: dict[str, Any] | None, project: str, path: str | Path | None) -> None:
+    """
+    When the server's answer to the run's start asks for a preview of its input (it doesn't read the file), makes
+    one and sends it, in a thread: the run doesn't wait (qaboard/input_previews.py). `finish()` gives it a moment.
+    """
+    wanted = (answer or {}).get('input_preview')
+    if not isinstance(wanted, dict) or not is_id(wanted.get('input_id')) or path is None or self._preview is not None:
+      return
+    from . import input_previews
+    self._preview = threading.Thread(target=input_previews.send, name='qaboard-input-preview', daemon=True,
+                                     args=(self.server, project, wanted['input_id'], path, self._token))
+    self._preview.start()
 
   def reported(self) -> None:
     """The server just heard from the run, e.g. it took a request about it: no heartbeat needed for a while"""
@@ -130,7 +148,7 @@ class RunReporter:
     return True
 
   # --- when it ends --------------------------------------------------------------------------------------------------
-  def finish(self, create: Callable[[], int | None] | None = None) -> bool:
+  def finish(self, create: Callable[[], int | str | None] | None = None) -> bool:
     """
     The run's work is done: sends all its files, before the caller says how it ended (the files of finished runs
     don't change). `create()`: when the server never heard of the run, tells it that it runs, and returns its id or
@@ -146,9 +164,12 @@ class RunReporter:
     try:
       return self._finish(create)
     finally:
+      # the input's preview, if it's still on its way (a short run): a moment, not more
+      if self._preview is not None:
+        self._preview.join(PREVIEW_WAIT)
       self._finished.set()
 
-  def _finish(self, create: Callable[[], int | None] | None) -> bool:
+  def _finish(self, create: Callable[[], int | str | None] | None) -> bool:
     if not self.uploads:
       self.files_sent = True
       return True

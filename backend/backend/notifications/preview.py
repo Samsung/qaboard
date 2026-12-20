@@ -73,6 +73,10 @@ examples = {
   'tuning-with-failures': (runs(30, [0.1, 0.2, 0.3, 0.4, 0.5, 0.6], failures=3), {'label': 'denoise-sweep', 'duration_s': 5040}),
   'all-succeeded': (runs(42, [0.35]), {'label': 'nightly-check', 'duration_s': 754}),
   'all-failed': (runs(12, [0.35], failures=12), {'label': 'try-new-blending', 'duration_s': 95, 'source': 'cli'}),
+  # `qa batch` ran out of disk space where nobody watched it (qaboard/disk_full.py)
+  'out-of-disk-space': ([], {'label': 'denoise-sweep', 'duration_s': 40, 'failure': {
+    'reason': 'disk_full', 'errno': 'EDQUOT', 'error': 'Disk quota exceeded',
+    'path': '/algo/denoiser/batches/denoise-sweep/qaboard-batches/20261215-1002-3f9c2a71/log.txt'}}),
 }
 
 

@@ -2,6 +2,7 @@
 // attempts ended, with their metrics (data.attempt, data.previous_attempts: backend/attempts.py).
 import { Classes, Intent, Tag, Tooltip } from "@blueprintjs/core";
 import { DateTime } from "luxon";
+import { formatDateTime } from '../utils/dates';
 
 import { previousAttempts, attemptLogs } from "../utils/attempts";
 import { memoryText, peakMemory } from "../utils/resources";
@@ -16,7 +17,7 @@ export const previousAttemptText = ({ attempt, status, started_at, user, in_plac
   return [
     in_place ? `An earlier run in the same folder ${status_text[status] ?? 'ended'}` : `Attempt ${attempt ?? '?'} ${status_text[status] ?? 'ended'}`,
     user ? `by ${user}` : null,
-    when?.isValid ? when.toLocal().toLocaleString(DateTime.DATETIME_MED) : null,
+    when?.isValid ? formatDateTime(when.toLocal(), DateTime.DATETIME_MED) : null,
   ].filter(Boolean).join(', ');
 };
 

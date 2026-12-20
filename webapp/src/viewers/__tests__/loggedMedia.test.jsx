@@ -10,6 +10,7 @@ import SeriesViewer from '../series';
 import BoxControls from '../media/BoxControls';
 import Timeline from '../media/Timeline';
 import { MediaContext, run_file_url } from '../media/context';
+import { fullscreenWhenThere } from '../media/fullscreen';
 import { OutputViewer } from '../OutputViewer';
 import { usePrefsStore } from '../../stores/prefs';
 import { renderWithProviders } from '../../test-utils';
@@ -171,6 +172,23 @@ describe('LoggedMedia: what runs logged', () => {
     expect(screen.getByRole('slider', { name: 'Step' })).toHaveAttribute('aria-valuemax', '199999');
   });
 
+  it("previews the new run's image and the reference's on hover, those of the sample users are on", async () => {
+    const { rerender } = render({ onControlsChange: () => {} });
+    await screen.findByTestId('logged-media');
+    const timeline = screen.getByRole('slider', { name: 'Step' });
+    // jsdom lays out nothing: the timeline starts at 0, its first step
+    fireEvent.mouseMove(timeline, { clientX: 0 });
+    const preview = screen.getByTestId('media-timeline-preview');
+    expect(preview).toHaveTextContent('step 0');
+    // the first sample, cat, in each run: the reference logged it second
+    expect(images(preview)).toEqual(['/s/new/media/val/samples/0_0.png', '/s/ref/media/val/samples/0_1.png']);
+    expect(preview).toHaveTextContent('val/samples · cat');
+    rerender(wrap(<LoggedMedia path="media.jsonl" output_new={output_new} output_ref={output_ref} project="p" onControlsChange={() => {}} media_focus={{ run: 1, key: 'val/samples', sample: 'id:dog' }}/>));
+    fireEvent.mouseMove(timeline, { clientX: 1 });
+    expect(images(screen.getByTestId('media-timeline-preview'))).toEqual(['/s/new/media/val/samples/0_1.png', '/s/ref/media/val/samples/0_0.png']);
+    fireEvent.mouseLeave(timeline);
+    expect(screen.queryByTestId('media-timeline-preview')).not.toBeInTheDocument();
+  });
 });
 
 describe('LoggedMedia: steps and samples', () => {
@@ -395,6 +413,9 @@ describe('LoggedMedia: keyboard', () => {
     const strip = await screen.findByTestId('evolution-strip');
     // the first image at the step: dog, at every step it was logged, wherever the loader put it
     expect(strip).toHaveTextContent('across 2 steps');
+    // the rows named once, in the header; under a frame, only the reference's own step when it isn't the same
+    expect(within(strip).getByTestId('evolution-rows')).toHaveTextContent(/above, .* below/);
+    await waitFor(() => expect(strip).toHaveTextContent('@ 0'));
     await waitFor(() => expect(images(strip)).toEqual(['/s/new/media/val/samples/0_1.png', '/s/ref/media/val/samples/0_0.png', '/s/new/media/val/samples/10_0.png', '/s/ref/media/val/samples/0_0.png']));
     fireEvent.keyDown(button, { key: 'Escape' });
     expect(screen.queryByTestId('evolution-strip')).not.toBeInTheDocument();
@@ -432,6 +453,85 @@ describe('LoggedMedia: keyboard', () => {
     expect(images(key('val/samples'))).toEqual(order);
     fireEvent.keyDown(within(key('val/samples')).getAllByRole('button', { name: /Open dog/ })[0], { key: ' ' });
     expect(images(key('val/samples'))[0]).toBe('/s/ref/media/val/samples/0_1.png');
+  });
+
+  it('flips new and reference in place with space: one image per sample, Esc shows both again', async () => {
+    render();
+    await screen.findByTestId('logged-media');
+    const both = images(key('val/samples'));
+    expect(both).toEqual(['/s/new/media/val/samples/10_1.png', '/s/ref/media/val/samples/0_1.png', '/s/new/media/val/samples/10_0.png', '/s/ref/media/val/samples/0_0.png']);
+    const cat = within(key('val/samples')).getAllByRole('button', { name: /Open cat/ })[0];
+    cat.focus();
+    fireEvent.keyDown(cat, { key: ' ' });
+    // each sample's spot shows the reference's image, then the new run's: the same button, that keeps the focus
+    expect(images(key('val/samples'))).toEqual(['/s/ref/media/val/samples/0_1.png', '/s/ref/media/val/samples/0_0.png']);
+    expect(within(key('val/samples')).getAllByRole('button', { name: /^Open/ })[0]).toBe(cat);
+    expect(cat).toHaveFocus();
+    fireEvent.keyDown(cat, { key: ' ' });
+    expect(images(key('val/samples'))).toEqual(['/s/new/media/val/samples/10_1.png', '/s/new/media/val/samples/10_0.png']);
+    fireEvent.keyDown(cat, { key: 'Escape' });
+    expect(images(key('val/samples'))).toEqual(both);
+    // with the mouse: the key's header
+    fireEvent.click(within(key('val/samples')).getByRole('button', { name: 'Flip new and reference of val/samples' }));
+    expect(images(key('val/samples'))).toEqual(['/s/ref/media/val/samples/0_1.png', '/s/ref/media/val/samples/0_0.png']);
+    fireEvent.click(within(key('val/samples')).getByRole('button', { name: 'Flip new and reference of val/samples' }));
+    expect(images(key('val/samples'))).toEqual(['/s/new/media/val/samples/10_1.png', '/s/new/media/val/samples/10_0.png']);
+    fireEvent.click(within(key('val/samples')).getByRole('button', { name: 'Stop flipping val/samples' }));
+    expect(images(key('val/samples'))).toEqual(both);
+  });
+
+  describe('f: full screen', () => {
+    let requested;
+    beforeEach(() => {
+      requested = [];
+      Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+      Element.prototype.requestFullscreen = function () { requested.push(this); return Promise.resolve(); };
+    });
+    afterEach(() => {
+      delete document.fullscreenEnabled;
+      delete Element.prototype.requestFullscreen;
+    });
+    // like the app's image viewer, which has its own full screen
+    const ImageViewer = ({ path }) => <div className="qiv" data-testid="viewer">{path}</div>;
+    const renderWith = viewer => renderWithProviders(<MediaContext.Provider value={{ fileUrl: run_file_url, Viewer: viewer }}>
+      <LoggedMedia path="media.jsonl" output_new={output_new} output_ref={output_ref} project="p"/>
+    </MediaContext.Provider>);
+
+    it('opens the sample in the image viewer, which takes the screen', async () => {
+      renderWith(ImageViewer);
+      await screen.findByTestId('logged-media');
+      fireEvent.keyDown(within(key('val/samples')).getAllByRole('button', { name: /Open dog/ })[0], { key: 'f' });
+      // it stays open under the sample's row when people leave full screen
+      const viewer = await within(key('val/samples')).findByTestId('viewer');
+      expect(viewer).toHaveTextContent('media/val/samples/10_0.png');
+      await waitFor(() => expect(requested).toEqual([viewer]));
+    });
+
+    it("takes the element a viewer marks, else what opened, when the viewer has no full screen of its own", async () => {
+      const OtherViewer = ({ path }) => <div data-testid="viewer"><div data-media-fullscreen>{path}</div></div>;
+      renderWith(OtherViewer);
+      await screen.findByTestId('logged-media');
+      fireEvent.keyDown(within(key('val/samples')).getAllByRole('button', { name: /Open dog/ })[0], { key: 'f' });
+      await waitFor(() => expect(requested).toHaveLength(1));
+      expect(requested[0]).toHaveAttribute('data-media-fullscreen');
+      // a viewer that shows nothing of the sort: what opened, once the viewer had its time
+      requested = [];
+      const root = document.createElement('div');
+      const opened = root.appendChild(document.createElement('div'));
+      fullscreenWhenThere(root, () => opened, 50);
+      expect(requested).toEqual([]);
+      await waitFor(() => expect(requested).toEqual([opened]));
+    });
+
+    it('opens the sample where it is when the browser has no full screen', async () => {
+      delete document.fullscreenEnabled;
+      renderWith(ImageViewer);
+      await screen.findByTestId('logged-media');
+      fireEvent.keyDown(within(key('val/samples')).getAllByRole('button', { name: /Open dog/ })[0], { key: 'f' });
+      expect(await within(key('val/samples')).findByTestId('viewer')).toBeInTheDocument();
+      await new Promise(resolve => setTimeout(resolve, 200));
+      expect(requested).toEqual([]);
+    });
   });
 
   it('takes the focus on a click, and opens its own help with ?, not the app\'s', async () => {

@@ -13,8 +13,9 @@
 Publishes the captures in docs-media/out/ to the qaboard-media bucket and records them in website/media.json.
 See docs-media/README.md#publishing-publishpy.
 
-  uv run docs-media/publish.py [--only GLOB] [--dry-run]
+  uv run docs-media/publish.py [--only GLOB] [--dry-run] [--keep-going]
   uv run docs-media/publish.py gc [--dry-run]
+  uv run docs-media/publish.py failures --only GLOB [--retry CMD] [--summary FILE]   # what to capture again (CI)
 
 1. Encode each out/<area>/<subject>/ (meta.json + still.png, frames + frames.ffconcat, or tape.mp4/tape.webm),
    and its dark/ folder: the same shot in the web app's dark theme, the entry's `dark` variant
@@ -34,13 +35,13 @@ import datetime as dt
 import fnmatch
 import hashlib
 import html
+import importlib.util
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -883,16 +884,29 @@ def publish(args: argparse.Namespace) -> int:
         log(f"  {sizes}, lqip {len(e.lqip)} B" + (f", {e.duration} s" if e.duration else ""))
         results.append(e)
 
+    # A dark capture is a variant of the light one: the same kind and size, and a light capture in this run or published
+    lights = {e.id: e for e in results if e.theme == "light" and not e.errors}
+    for e in results:
+        if e.theme != "dark" or e.errors:
+            continue
+        light = lights.get(e.id)
+        if light and (light.kind, light.width, light.height) != (e.kind, e.width, e.height):
+            e.errors.append(f"it is a {e.width}x{e.height} {e.kind}, its light capture a {light.width}x{light.height} {light.kind}: "
+                            "they must match")
+        elif not light and e.id not in old_manifest["shots"]:
+            e.errors.append("the shot has no light capture, in this run or published")
+
     failed = [e for e in results if e.errors]
-    if failed:
-        for e in failed:
-            log(f"ERROR {e.label}: " + "; ".join(e.errors))
+    for e in failed:
+        log(f"ERROR {e.label}: " + "; ".join(e.errors))
+    if failed and not args.keep_going:
         log("Nothing was uploaded.")
         return 1
+    # --keep-going: the others are published, the failed shots keep their published version
+    results = [e for e in results if not e.errors]
 
     new_manifest = json.loads(json.dumps(old_manifest))
     new_manifest["base_url"] = base_url
-    lights = {e.id: e for e in results if e.theme == "light"}
     darks = {e.id for e in results if e.theme == "dark"}
     for e in results:
         old = old_manifest["shots"].get(e.id)
@@ -952,6 +966,7 @@ def publish(args: argparse.Namespace) -> int:
     report = {
         "changed": [e.label for e in changed],
         "unchanged": [e.label for e in results if e.status in ("unchanged", "same as light")],
+        "failed": {e.label: e.errors for e in failed},
         "dry_run": args.dry_run,
         "served_bytes": total,
         "shots": {e.label: {"status": e.status, "diff": e.diff, "files": {r: p.stat().st_size for r, p in e.files.items()}}
@@ -959,6 +974,97 @@ def publish(args: argparse.Namespace) -> int:
     }
     (out / "publish-report.json").write_text(json.dumps(report, indent=2) + "\n")
     log(f"{len(changed)} changed, {len(results) - len(changed)} unchanged. Gallery: {out / 'gallery' / 'index.html'}")
+    if failed:
+        log(f"{len(failed)} failed and kept their published version: {', '.join(e.label for e in failed)}")
+        return 1
+    return 0
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# failures: what this run didn't publish, to capture it again (README.md#when-some-captures-fail)
+
+PLAYWRIGHT_REPORT = "playwright.json"            # shots/playwright.config.ts's JSON reporter, in out/
+CAPTURE_PROJECTS = {"stills", "clips", "stills-dark", "clips-dark"}
+
+
+def capture_failures(report: Path) -> tuple[list[str], str | None]:
+    """The stills and clips Playwright didn't capture (labels: `<id>` or `<id> (dark)`): a test that failed, or didn't run
+    (its setup failed, the run was interrupted), not one a shot's `themes` skips. With a reason when the report says
+    nothing about the shots (none, or a spec that doesn't load: no test ran)"""
+    if not report.exists():
+        return [], f"no Playwright report ({report.name})"
+    data = json.loads(report.read_text())
+    if data.get("errors"):
+        return [], "Playwright: " + "; ".join(e.get("message", "?").splitlines()[0] for e in data["errors"])
+    failed = []
+
+    def walk(suite: dict) -> None:
+        for spec in suite.get("specs", []):
+            for test in spec.get("tests", []):
+                status = test.get("status")
+                if test.get("projectName") not in CAPTURE_PROJECTS or not ID_RE.match(spec.get("title", "")):
+                    continue
+                if status in ("expected", "flaky") or (status == "skipped" and test.get("expectedStatus") == "skipped"):
+                    continue
+                failed.append(spec["title"] + (" (dark)" if test["projectName"].endswith("-dark") else ""))
+        for child in suite.get("suites", []):
+            walk(child)
+
+    for suite in data.get("suites", []):
+        walk(suite)
+    return sorted(set(failed)), None
+
+
+def tape_failures(out: Path, only: str | None) -> list[str]:
+    """The selected tapes without a meta.json: record.py writes it last, so a tape that failed or wasn't recorded has none"""
+    spec = importlib.util.spec_from_file_location("record", DOCS_MEDIA / "tapes" / "record.py")
+    record = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(record)
+    ids = [record.tape_id(t) for t in sorted((DOCS_MEDIA / "tapes").glob("*.tape")) if not t.name.startswith("_")]
+    return [id_ for id_ in ids if selected(id_, only) and not (out / id_ / "meta.json").exists()]
+
+
+def failures(args: argparse.Namespace) -> int:
+    """Lists what this run didn't publish (out/failed.txt: ids, comma-separated) and the command that captures it again,
+    in the job summary and the gallery's comment. Exits 0: the steps that failed already fail the job."""
+    out = Path(args.out)
+    captures, why = capture_failures(out / PLAYWRIGHT_REPORT)
+    if why and args.capture_outcome == "success":
+        why = None   # e.g. only tapes are selected
+    tapes = tape_failures(out, args.only)
+    report_path = out / "publish-report.json"
+    published = json.loads(report_path.read_text()) if report_path.exists() else None
+    rejected = sorted((published or {}).get("failed", {}))
+    labels = sorted(set(captures + tapes + rejected))
+    # nothing was published (strict runs that failed, publish.py stopped), or the captures can't be told apart: all again
+    whole = published is None or why is not None
+    if whole:
+        retry = args.only or "*"
+    else:
+        retry = ",".join(dict.fromkeys(label.removesuffix(" (dark)") for label in labels))
+    out.mkdir(parents=True, exist_ok=True)   # none when the demo data didn't restore
+    (out / "failed.txt").write_text(retry + "\n" if retry else "")
+    if not retry:
+        log("Everything selected was captured and published")
+        return 0
+
+    code = lambda ids: ", ".join(f"`{i}`" for i in ids)  # noqa: E731
+    md = ["", "#### Not published", ""]
+    if labels:
+        md.append(f"{len(labels)} failed: {code(labels)}. They keep their published version (if any).")
+    if why:
+        md.append(f"The stills and clips can't be told apart ({why}).")
+    if published is None:
+        md.append("Nothing was published: see the Publish step.")
+    md += ["", "Capture them again:", "", "```bash", f"{args.retry} -f only='{retry}'", "```", ""]
+    text = "\n".join(md)
+    log(text)
+    gallery = out / "gallery.md"
+    gallery.write_text((gallery.read_text() if gallery.exists() else "### Docs media\n") + text)
+    if args.summary:
+        with open(args.summary, "a") as f:
+            f.write("### Docs media\n" + text)
+    print(retry)
     return 0
 
 
@@ -1053,6 +1159,8 @@ def main() -> int:
     sub = parser.add_subparsers(dest="command")
     parser.add_argument("--only", help="comma-separated globs over shot ids, e.g. 'commit/*,history/*'")
     parser.add_argument("--dry-run", action="store_true", help="encode, check and compare, but upload and write nothing")
+    parser.add_argument("--keep-going", action="store_true",
+                        help="publish the shots that pass when others fail (budgets...): those keep their published version, exit 1")
     parser.add_argument("--out", default=str(OUT), help="the captures (default docs-media/out)")
     parser.add_argument("--manifest", default=str(MANIFEST), help="default website/media.json")
     parser.add_argument("--readme", default=str(README), help="its media follow the manifest (default README.md)")
@@ -1060,8 +1168,16 @@ def main() -> int:
     gc_parser.add_argument("--dry-run", action="store_true")
     gc_parser.add_argument("--days", type=int, default=90)
     gc_parser.add_argument("--no-prs", action="store_true", help="don't look at open pull requests (needs gh otherwise)")
+    failures_parser = sub.add_parser("failures", help="after a run: what wasn't published (out/failed.txt), how to capture it again")
+    failures_parser.add_argument("--only", help="the run's selection (globs over shot ids)")
+    failures_parser.add_argument("--capture-outcome", default="",
+                                 help="the outcome of the stills' and clips' step: unless success, no Playwright report means all failed")
+    failures_parser.add_argument("--retry", default="gh workflow run docs-media.yml", help="the command that captures shots again, before -f only=...")
+    failures_parser.add_argument("--summary", help="append the Markdown to this file ($GITHUB_STEP_SUMMARY)")
     args = parser.parse_args()
     try:
+        if args.command == "failures":
+            return failures(args)
         return gc(args) if args.command == "gc" else publish(args)
     except PublishError as error:
         log(f"ERROR: {error}")

@@ -1,11 +1,15 @@
 // Renders the difference of what two viewers display, on the GPU.
 //
+// With a mask of where the images' own values differ (from the app: serverLayers.jsx), what the displayed colors show
+// as identical, or as too small to color, but differs, shows as the faintest difference: red in "Any change", the
+// colormap's first color in the others. Never more than a larger difference: the colors keep their order.
+//
 // All the viewers of the page share one WebGL context: browsers keep only ~16 per page. We draw there, and copy the
 // result to each viewer's canvas. Without WebGL (or with images too large for the GPU) we compute it on the CPU,
 // with the same functions as the values under the pointer (metrics.js).
 
 import { colormap } from './colormaps';
-import { CONTEXT_BELOW, normalizeDiff, renderDiff as renderDiffOnCpu } from './metrics';
+import { CONTEXT_BELOW, FAINTEST, LOG_STEEPNESS, normalizeDiff, renderDiff as renderDiffOnCpu } from './metrics';
 
 const METHODS = { absolute: 0, signed: 1, perceptual: 2, deltaE: 3, exact: 4 };
 
@@ -23,25 +27,39 @@ precision highp float;
 uniform sampler2D a;
 uniform sampler2D b;
 uniform sampler2D luts;
+uniform sampler2D mask;
+uniform sampler2D target;
+uniform bool masked;
+uniform bool versus;
+uniform bool logarithmic;
 uniform int method;
 uniform float gain;
 uniform float maximum;
 varying vec2 uv;
 
 const float CONTEXT_BELOW = ${CONTEXT_BELOW.toFixed(4)};
+const float FAINTEST = ${FAINTEST.toFixed(4)};
+const float LOG_STEEPNESS = ${LOG_STEEPNESS.toFixed(1)};
 
 // 0-255, transparent pixels over white
 vec3 opaque(vec4 c) { return 255.0 + (c.rgb * 255.0 - 255.0) * c.a; }
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 vec3 context(vec3 c) { return vec3((255.0 + (luma(c) - 255.0) * 0.1) / 255.0); }
 // row 0: inferno, reversed. row 1: diverging
+// the colors start FAINTEST in the colormaps: their first ones look like the faded image
+float position(float amount) { return FAINTEST + (1.0 - FAINTEST) * min(amount, 1.0); }
 vec3 heat(float amount) {
-  float i = floor(255.0 * (1.0 - min(amount, 1.0)) + 0.5);
+  float i = floor(255.0 * (1.0 - position(amount)) + 0.5);
   return texture2D(luts, vec2((i + 0.5) / 256.0, 0.25)).rgb;
 }
 vec3 diverging(float amount) {
-  float i = floor(255.0 * (0.5 + 0.5 * amount) + 0.5);
+  float i = floor(255.0 * (0.5 + 0.5 * sign(amount) * position(abs(amount))) + 0.5);
   return texture2D(luts, vec2((i + 0.5) / 256.0, 0.75)).rgb;
+}
+// the share of the colors an amount (0 to 1) gets
+float scaled(float amount) {
+  amount = min(amount, 1.0);
+  return logarithmic ? log(1.0 + LOG_STEEPNESS * amount) / log(1.0 + LOG_STEEPNESS) : amount;
 }
 
 float yiq(vec3 c1, vec3 c2) {
@@ -112,23 +130,43 @@ float deltaE2000(vec3 l1, vec3 l2) {
   return sqrt(max(0.0, tl * tl + tc * tc + th * th + R_T * tc * th));
 }
 
+// How far apart two pixels are, as a share of the method's setting (metrics.js errorAmount)
+float error(vec3 c1, vec3 c2) {
+  if (method == 0) { vec3 d = abs(c1 - c2); return max(d.r, max(d.g, d.b)) * gain / 255.0; }
+  if (method == 1) return abs(luma(c1) - luma(c2)) * gain / 255.0;
+  if (method == 2) return sqrt(yiq(c1, c2) / 35215.0) / maximum;
+  if (method == 3) return deltaE2000(lab(c1), lab(c2)) / maximum;
+  return any(greaterThan(abs(c1 - c2), vec3(0.5))) ? 1.0 : 0.0;
+}
+
 void main() {
   vec3 ca = opaque(texture2D(a, uv));
   vec3 cb = opaque(texture2D(b, uv));
+  // the images' values differ here (any coverage: zoomed out, the mask is smoothed)
+  bool differs = masked && texture2D(mask, uv).a > 0.0;
   vec3 color;
-  if (method == 0) {
-    color = min(abs(ca - cb) * gain, vec3(255.0)) / 255.0;
+  if (versus) {
+    // which image is further from the target
+    vec3 ct = opaque(texture2D(target, uv));
+    float further = min(error(ca, ct), 1.0) - min(error(cb, ct), 1.0);
+    float amount = sign(further) * scaled(abs(further));
+    color = abs(amount) >= CONTEXT_BELOW / 2.0 ? diverging(amount) : context(ct);
+  } else if (method == 0) {
+    vec3 d = abs(ca - cb) * gain / 255.0;
+    color = vec3(scaled(d.r), scaled(d.g), scaled(d.b));
   } else if (method == 1) {
-    float amount = clamp((luma(ca) - luma(cb)) * gain / 255.0, -1.0, 1.0);
-    color = abs(amount) < CONTEXT_BELOW / 2.0 ? context(ca) : diverging(amount);
-  } else if (method == 2) {
-    float amount = sqrt(yiq(ca, cb) / 35215.0) / maximum;
-    color = amount < CONTEXT_BELOW ? context(ca) : heat(amount);
-  } else if (method == 3) {
-    float amount = deltaE2000(lab(ca), lab(cb)) / maximum;
-    color = amount < CONTEXT_BELOW ? context(ca) : heat(amount);
+    float shown = (luma(ca) - luma(cb)) * gain / 255.0;
+    float amount = sign(shown) * scaled(abs(shown));
+    if (abs(amount) >= CONTEXT_BELOW / 2.0) color = diverging(amount);
+    else if (!differs) color = context(ca);
+    // the faintest color of its sign; neither when the displayed brightness is the same
+    else if (shown == 0.0) color = (diverging(CONTEXT_BELOW / 2.0) + diverging(-CONTEXT_BELOW / 2.0)) / 2.0;
+    else color = diverging(sign(shown) * CONTEXT_BELOW / 2.0);
+  } else if (method == 2 || method == 3) {
+    float amount = scaled(error(ca, cb));
+    color = amount >= CONTEXT_BELOW ? heat(amount) : differs ? heat(CONTEXT_BELOW) : context(ca);
   } else {
-    color = any(greaterThan(abs(ca - cb), vec3(0.5))) ? vec3(230.0, 30.0, 30.0) / 255.0 : context(ca);
+    color = differs || any(greaterThan(abs(ca - cb), vec3(0.5))) ? vec3(230.0, 30.0, 30.0) / 255.0 : context(ca);
   }
   gl_FragColor = vec4(color, 1.0);
 }`;
@@ -172,6 +210,8 @@ const setup = () => {
     return t;
   };
   const textures = [texture(0), texture(1)];
+  const mask_texture = texture(3);
+  const target_texture = texture(4);
   texture(2);
   const luts = new Uint8Array(256 * 2 * 4);
   [colormap('inferno'), colormap('diverging')].forEach((lut, row) => {
@@ -185,10 +225,17 @@ const setup = () => {
   gl.uniform1i(uniform('a'), 0);
   gl.uniform1i(uniform('b'), 1);
   gl.uniform1i(uniform('luts'), 2);
+  gl.uniform1i(uniform('mask'), 3);
+  gl.uniform1i(uniform('target'), 4);
   const state = {
     canvas,
     gl,
     textures,
+    mask_texture,
+    target_texture,
+    masked: uniform('masked'),
+    versus: uniform('versus'),
+    logarithmic: uniform('logarithmic'),
     method: uniform('method'),
     gain: uniform('gain'),
     maximum: uniform('maximum'),
@@ -203,7 +250,7 @@ const setup = () => {
   return state;
 };
 
-const renderOnGpu = (target, a, b, diff, width, height) => {
+const renderOnGpu = (target, a, b, diff, width, height, mask, versus) => {
   if (gpu_failed) return false;
   if (!shared) {
     try {
@@ -226,7 +273,20 @@ const renderOnGpu = (target, a, b, diff, width, height) => {
     gl.bindTexture(gl.TEXTURE_2D, textures[unit]);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
   });
-  const { method, gain = 1, max = 1 } = normalizeDiff(diff);
+  if (mask) {
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, shared.mask_texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, mask);
+  }
+  if (versus) {
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, shared.target_texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, versus);
+  }
+  gl.uniform1i(shared.masked, mask ? 1 : 0);
+  gl.uniform1i(shared.versus, versus ? 1 : 0);
+  const { method, gain = 1, max = 1, scale } = normalizeDiff(diff);
+  gl.uniform1i(shared.logarithmic, scale === 'log' ? 1 : 0);
   gl.uniform1i(shared.method, METHODS[method]);
   gl.uniform1f(shared.gain, gain);
   gl.uniform1f(shared.maximum, max);
@@ -258,22 +318,27 @@ const pixelsOf = (source, width, height) => {
 
 // Draws the difference of two canvases of the same size (what two viewers display) into `target`, resized to them.
 // They can be <video> elements too: their current frames, compared at the same relative positions when their sizes differ.
+// mask: a canvas of their size, opaque where the images' own values differ, or null (see the top of this file).
+// versus: a canvas of their size, what both are compared with (e.g. their input): the difference of their errors
+// against it shows instead, red where `a` is further from it than `b`, blue where it is closer (metrics.js).
 // Throws an Error users can read, e.g. when the image server doesn't send CORS headers.
-export const renderDiff = (target, a, b, diff) => {
+export const renderDiff = (target, a, b, diff, mask = null, versus = null) => {
   const size_a = sizeOf(a);
   const size_b = sizeOf(b);
-  const width = Math.min(size_a.width, size_b.width);
-  const height = Math.min(size_a.height, size_b.height);
+  const size_versus = versus ? sizeOf(versus) : size_a;
+  const width = Math.min(size_a.width, size_b.width, size_versus.width);
+  const height = Math.min(size_a.height, size_b.height, size_versus.height);
   if (!width || !height) return;
   if (target.width !== width || target.height !== height) {
     target.width = width;
     target.height = height;
   }
   try {
-    if (renderOnGpu(target, a, b, diff, width, height)) return;
+    const usable_mask = mask && mask.width === width && mask.height === height ? mask : null;
+    if (renderOnGpu(target, a, b, diff, width, height, usable_mask, versus)) return;
     const context = target.getContext('2d');
     const out = context.createImageData(width, height);
-    renderDiffOnCpu(pixelsOf(a, width, height), pixelsOf(b, width, height), out.data, diff);
+    renderDiffOnCpu(pixelsOf(a, width, height), pixelsOf(b, width, height), out.data, diff, usable_mask ? pixelsOf(usable_mask, width, height) : null, versus ? pixelsOf(versus, width, height) : null);
     context.putImageData(out, 0, 0);
   } catch (error) {
     if (error?.name === 'SecurityError') throw new Error(cors_message, { cause: error });

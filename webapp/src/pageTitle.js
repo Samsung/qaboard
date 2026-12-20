@@ -3,7 +3,7 @@
 // Titles read "[status] subject · section · project": the most distinctive part first, since tabs truncate from the
 // right and the browser's tab search matches their start. Only what users chose names a tab: the names they gave the
 // results, their milestone, the batch, the commit. Switching views or filters doesn't rename it, except for the views
-// people keep open on purpose (Logs, Tuning Analysis), named after the subject.
+// people keep open on purpose (Logs, Tuning analysis), named after the subject.
 // The status comes first, only while there is something to say:
 //   12/40 ISP v2 vs baseline · isp     runs still pending or running: how many are done
 //   3✕ ISP v2 vs baseline · isp        finished, 3 runs failed
@@ -11,14 +11,14 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { useComparison } from './hooks'
+import { useAppName, useComparison } from './hooks'
 import { commitSummaryQuery } from './api/queries'
 import { batchSubmissions, isStarting } from './components/logs/submissions'
-import { pretty_label } from './utils'
+import { is_placeholder_commit, placeholder_title, placeholder_user, pretty_label } from './utils'
+import { VIEWS } from './views'
 import { useFavicon } from './favicon'
 
 
-export const APP_NAME = 'QA-Board'
 
 // "isp" for "group/isp"
 export const project_name = project => (project ?? '').split('/').filter(Boolean).slice(-1)[0] ?? ''
@@ -26,26 +26,35 @@ export const project_name = project => (project ?? '').split('/').filter(Boolean
 // Joins the parts of a title, without the empty ones
 export const join_title = (...parts) => parts.filter(part => part !== undefined && part !== null && part !== '' && part !== false).join(' · ')
 
-// The app's own pages: "Profile · Settings · QA-Board"
-export const app_title = (...parts) => join_title(...parts, APP_NAME)
+// The app's own pages: "Profile · Settings · QA-Board", with the server's name (web.app_name)
+export const app_title = (app_name, ...parts) => join_title(...parts, app_name)
 
 // Commit lists: the branch, else whose commits, else the project's
 export const list_title = ({ project, branch, committer }) => join_title(branch || (committer ? `${committer}'s commits` : 'Commits'), project_name(project))
 
 export const history_title = ({ project, branch }) => join_title(branch ? `Trends of ${branch}` : 'Trends', project_name(project))
 
-// The views that are destinations: people open them in their own tab, so the tab says so (after the subject)
-const sections = [['logs', 'Logs'], ['optimization', 'Tuning Analysis'], ['tuning', 'Run Tests / Tuning'], ['groups', 'Available Tests'], ['local-changes', 'Local changes']]
+// The h1 of pages without a visible title, for screen readers: what the tab says, as a sentence with the whole project
+export const list_heading = ({ project, branch, committer }) => branch ? `Commits on ${branch} in ${project}`
+  : committer ? `${committer}'s commits in ${project}` : `Commits of ${project}`
+export const history_heading = ({ project, branch }) => branch ? `Trends of ${branch} in ${project}` : `Trends of ${project}`
 
-export const short_id = commit_id => (commit_id ?? '').slice(0, 8)
+// The views that are destinations: people open them in their own tab, so the tab says so (after the subject)
+const sections = Object.entries(VIEWS).filter(([, view]) => view.destination).map(([id, view]) => [id, view.label])
+
+// none for the placeholder commit of runs outside git, "<local:alice>"
+export const short_id = commit_id => is_placeholder_commit(commit_id) ? '' : (commit_id ?? '').slice(0, 8)
 
 // The commit page: what users named the results (or their milestones), else the batch, else the commit.
 //   name_new, name_ref: what the new results and the reference are called, null when nobody named them
 export const commit_title = ({ project, name_new, name_ref, commit_id, branch, batch, views = [], prefix = '' }) => {
   const sha = short_id(commit_id)
   const batch_name = batch && batch.label && batch.label !== 'default' ? pretty_label(batch).trim() : null
+  // runs outside git: whose runs they are, or the batch when it says more than that ("alice 🏠 lr-sweep")
+  const own_default = !batch?.label || batch.label === 'default' || batch.label === `@${placeholder_user(commit_id)}| default`
   let subject
-  if (name_new) subject = name_ref ? `${name_new} vs ${name_ref}` : name_new
+  if (is_placeholder_commit(commit_id) && !name_new && !name_ref) subject = own_default ? placeholder_title(commit_id) : batch_name
+  else if (name_new) subject = name_ref ? `${name_new} vs ${name_ref}` : name_new
   else if (name_ref) subject = `${sha || 'commit'} vs ${name_ref}`
   else if (batch_name) subject = sha ? `${batch_name} on ${sha}` : batch_name
   else subject = [sha, branch].filter(Boolean).join(' ') || 'Commit'
@@ -101,6 +110,13 @@ export const usePageTitle = title => {
   useEffect(() => {
     if (title) document.title = title
   }, [title])
+}
+
+
+// The tab's title on the app's own pages: usePageTitle(app_title(...)) with the server's name
+export const useAppPageTitle = (...parts) => {
+  const app_name = useAppName()
+  usePageTitle(app_title(app_name, ...parts))
 }
 
 
@@ -187,4 +203,6 @@ export const useCommitTab = () => {
   const { prefix, state } = status_badge(status, { unseen })
   usePageTitle(commit_id ? commit_title({ ...parts, prefix }) : null)
   useFavicon(state)
+  // the page's h1: the tab's title, without the runs' status
+  return commit_title(parts)
 }

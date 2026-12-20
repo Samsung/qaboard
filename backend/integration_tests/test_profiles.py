@@ -38,7 +38,7 @@ def test_oidc_sign_in_saves_the_profile_and_picture(idp, make_client):
   client = make_client()
   idp.sign_in(client)
   me = client.get('/api/v1/user/me/').get_json()
-  assert me["avatar_url"].startswith(f"/api/v1/users/{me['user_id']}/picture?v=")
+  assert me["avatar_url"].startswith(f"/api/v1/users/{me['user_public_id']}/picture?v=")
   assert me["profile"]["title"] == "Algorithm engineer" and me["profile"]["department"] == "Camera"
   assert me["profile"]["organization"] == "sirc"
   assert me["profile"]["picture_source"] == "Single sign-on"
@@ -104,6 +104,9 @@ def test_pictures_need_a_signed_in_user(make_user, make_client):
   make_user('bob')
   assert login(make_client(), 'bob').get(url).status_code == 200
   assert login(make_client(), 'bob').get('/api/v1/users/999999/picture').status_code == 404
+  # ids are sequential: without the URL an answer gave (its ?v=), a picture isn't found
+  assert login(make_client(), 'bob').get(f'/api/v1/users/{user.id}/picture').status_code == 404
+  assert login(make_client(), 'bob').get(f'/api/v1/users/{user.id}/picture?v=000000000000').status_code == 404
 
 
 def test_ldap_profile_and_picture(monkeypatch, make_user):

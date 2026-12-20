@@ -31,9 +31,9 @@ pytest tests --junitxml=junit.xml
 pytest benchmarks --benchmark-json=pytest.benchmarks.json
 ```
 
-Keep these names: *junit.xml* and *\*.benchmarks.json* tell QA-Board what the files are. GoogleTest, CTest, Maven,
-cargo nextest and `go test` write the same JUnit XML report: see their options in
-[test reports](/docs/viewers#test-reports). Google Benchmark, hyperfine, Criterion, JMH and `go test -bench` write
+Keep these names: *junit.xml* and *\*.benchmarks.json* tell QA-Board what the files are. GoogleTest, CTest, Maven
+and cargo nextest write the same JUnit XML report; `go test -json` (*go-test.json*), .NET's TRX (*\*.trx*), CTRF
+(*ctrf-report.json*), TAP (*\*.tap*) reports and Allure's *allure-results/* folder are read too: see [test reports](/docs/viewers#test-reports). Google Benchmark, hyperfine, Criterion, JMH and `go test -bench` write
 benchmark files QA-Board reads: see [harnesses](/docs/benchmarks#harnesses).
 
 ## 2. Upload them from your CI {/* #upload */}
@@ -94,7 +94,7 @@ measured. A change smaller than the spread stays gray:
 <Shot id="commit/benchmarks" />
 
 How to read both: [test reports](/docs/user-guide/other-viewers#test-reports) and
-[benchmarks](/docs/user-guide/other-viewers#benchmarks) in the user guide. The **Metrics Diff** has their counts and
+[benchmarks](/docs/user-guide/other-viewers#benchmarks) in the user guide. The **Metrics diff** has their counts and
 times against the reference's.
 
 ## 4. Follow them over the commits {/* #trends */}

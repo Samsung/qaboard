@@ -45,15 +45,15 @@ describe('logsHint', () => {
 
 describe('LogsMenuItem', () => {
   it('shows the failures on the Logs entry', () => {
-    render(<LogsMenuItem batch={{ failed_outputs: 3, pending_outputs: 0, running_outputs: 0 }} />)
+    render(<LogsMenuItem href="/logs" batch={{ failed_outputs: 3, pending_outputs: 0, running_outputs: 0 }} />)
     expect(screen.getByText('3 failed').closest('.bp6-tag')).toHaveClass('bp6-intent-danger')
-    expect(screen.getByRole('menuitem')).toHaveAttribute('title', '3 runs failed: see why in the logs')
-    expect(screen.getByRole('menuitem')).toHaveTextContent('Logs')
+    expect(screen.getByRole('link')).toHaveAttribute('title', '3 runs failed: see why in the logs')
+    expect(screen.getByRole('link')).toHaveTextContent('Logs')
   })
 
   it('stays plain when all is well', () => {
-    render(<LogsMenuItem batch={{ failed_outputs: 0, pending_outputs: 0, running_outputs: 0 }} />)
-    expect(screen.getByRole('menuitem')).toHaveTextContent(/^Logs$/)
-    expect(screen.getByRole('menuitem')).not.toHaveAttribute('title')
+    render(<LogsMenuItem href="/logs" batch={{ failed_outputs: 0, pending_outputs: 0, running_outputs: 0 }} />)
+    expect(screen.getByRole('link')).toHaveTextContent(/^Logs$/)
+    expect(screen.getByRole('link')).not.toHaveAttribute('title')
   })
 })

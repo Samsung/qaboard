@@ -72,4 +72,23 @@ describe('regions menu and strip', () => {
     expect(screen.getByText('Workspace 7')).toBeTruthy();
     expect(screen.getByText('Open in IQE').closest('a').getAttribute('href')).toBe('https://app/1');
   });
+
+  it("shows the active region by scrolling the strip, not the page", () => {
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const rect = (left, width) => () => ({ left, right: left + width, top: 0, bottom: 40, width, height: 40 });
+    const set = { id: 'presets', label: 'Presets', regions: [regions[0], regions[2], regions[0]] };
+    try {
+      const { container, rerender } = render(<RegionsStrip set={set} index={0} size={size} onSelect={() => {}} onRetry={() => {}} outlines onOutlinesChange={() => {}} />);
+      const list = container.querySelector('.qiv-regions-list');
+      list.getBoundingClientRect = rect(0, 100);
+      container.querySelectorAll('.qiv-region')[2].getBoundingClientRect = rect(150, 40);
+      rerender(<RegionsStrip set={set} index={2} size={size} onSelect={() => {}} onRetry={() => {}} outlines onOutlinesChange={() => {}} />);
+      expect(list.scrollLeft).toBe(90);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
 });

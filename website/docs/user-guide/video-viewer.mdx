@@ -15,7 +15,8 @@ the videos differ.
 />
 
 ## The basics {/* #the-basics */}
-- **Play or pause**: click the videos, or press <kbd>Space</kbd>. Both play together. Paused, both show the same
+- **Play or pause**: press <kbd>Space</kbd>, or click the play button (on the videos until they play, then under
+  them). Both play together. Paused, both show the same
   frame.
 - **Step frame by frame**: <kbd>←</kbd> and <kbd>→</kbd>, or the step buttons next to play. With <kbd>Shift</kbd>,
   move by a second.
@@ -24,8 +25,11 @@ the videos differ.
 - **Zoom and pan**: the mouse wheel or a pinch zooms, dragging pans. Both videos follow.
 - **Read the pixels**: hover a pixel to see its values in both videos, on the line above them.
 
+Like the image viewer's, the toolbar shows its other tools while your mouse is over the viewer (always on touch
+screens), and the videos' sizes only when they differ: hover a video's name for its size.
+
 The keys work on the viewer you clicked, else the one under your mouse. The keyboard button at the right of the
-toolbar lists them all, and so does the [table below](#keyboard-shortcuts).
+toolbar lists them all (phones don't show it), and so does the [table below](#keyboard-shortcuts).
 
 :::info
 What the server reads from the files needs you to be signed in: exact frame numbers, decoded values, **What's in the
@@ -65,7 +69,7 @@ Pick how to compare above the videos. The modes are the
 |---|---|
 | **Side by side** | New on the left, reference on the right. A cross marks the spot under your mouse on the other video. |
 | **Wipe** | One video over the other: drag the divider to see new on one side, reference on the other. |
-| **Single** | One video at a time, in place: <kbd>t</kbd> (or a click on its label) shows the other, then the first again. |
+| **Single** | One video at a time, in place: <kbd>t</kbd> (or a click on the video) shows the other, then the first again. |
 | **Difference** | Their difference, between the videos (new \| difference \| reference). **With the videos**, **Difference** again, or <kbd>4</kbd> again, shows it alone, larger. |
 
 The difference is computed on your graphics card for every frame shown, also while the videos play. Pick how to
@@ -77,12 +81,30 @@ displays; the server compares the decoded values in [**Differences**](#where-the
 - **Blind test** (or <kbd>h</kbd>) shows the videos in a random order, called A and B, until you click **Reveal**, then
   **Done**. During the test, the **Frames** menu doesn't open the files, and saved frames are named A and B. See
   [blind test](/docs/user-guide/image-viewer#blind-test).
-- Zoomed in, you see the actual pixels, not a blur, and a minimap shows where you are: click or drag it to move.
-  **1:1** shows one video pixel per screen pixel, the percentage (or <kbd>0</kbd>) fits the videos again. Videos of
-  different resolutions stay in sync.
+- Scroll or pinch to zoom (or <kbd>+</kbd> <kbd>-</kbd>), drag to pan. Zoomed in, you see the actual pixels, not a
+  blur, and a minimap shows where you are (not on phones): click or drag it to move. **1:1** shows one video pixel per
+  screen pixel, the percentage (or <kbd>0</kbd>) fits the videos again. Videos of different resolutions stay in sync.
 
 QA-Board remembers the mode, the measure and the pixel values you pick, in your browser, for all the videos. When both
 runs saved the same file, one video shows, tagged *same video as the reference*.
+
+## Compare with another file {/* #compare-with-another-file */}
+To compare a video with the run's input, its ground truth or another stage, instead of the reference, click
+**vs reference ▾** next to the modes (or **vs** the name you gave the reference), like in the
+[image viewer](/docs/user-guide/image-viewer#compare-with-another-file-of-the-run). The menu lists the run's input first,
+then the run's other videos, the likeliest first: the same name in another folder (`gt/clip.mp4` for `out/clip.mp4`),
+then names that start alike in the same folder. Pick one: it takes the reference's place in every mode, with its file
+name on a teal label (**input** for the input), and **Differences** compares the new video with it.
+
+- Every run's viewer of that visualization then compares with its own file of that name. **This run**, under **Apply
+  to**, picks for this run only.
+- The undo button next to the menu, or <kbd>c</kbd>, goes back to the reference; <kbd>c</kbd> again, back to the file.
+- Runs without a reference can compare with their other videos too: the menu then reads **Compare with…**.
+- The input is listed when it's a video the server reads: in the storage, a
+  [data folder](/docs/backend-admin/storage#data-folders) your admins added, or a
+  [bucket connected for the project's inputs](/docs/inputs-in-buckets). When it can't read it, the menu says why
+  in the input's place. Animated images (*.gif*, *.webp*) don't
+  have the menu.
 
 ## Play, pause and step through frames {/* #play-and-step */}
 New and reference play as one. While they play, the reference's speed is nudged to stay on the new one's frames, and
@@ -162,9 +184,10 @@ Hover a pixel: the line above the videos shows its coordinates, its values in ea
 measure picked for the difference (perceptual, ΔE...) is computed on the displayed colors. **dec** at the end of the line
 switches the values to hexadecimal.
 
-**Shift+click a pixel to pin it** (a click plays or pauses): its values stay in the line while you move the mouse, e.g.
+**Click a pixel to pin it**, like in the image viewer (in **Single**, where a click shows the other video,
+Shift+click): its values stay in the line while you move the mouse, e.g.
 to select and copy them, also while the video plays or you step through frames, and a framed crosshair marks it on the
-videos. A **Pinned** tag starts the line. To follow the pointer again, click the tag, press <kbd>Esc</kbd>, Shift+click
+videos. A **Pinned** tag starts the line. To follow the pointer again, click the tag, press <kbd>Esc</kbd>, click
 the pixel again, or leave the viewer and come back: its toolbar, e.g. to switch modes, and the values don't count.
 
 Zoom in on paused videos until a pixel is about 30 screen pixels wide, and the values are written on the pixels
@@ -236,9 +259,11 @@ e.g. *out.new.frame12.png*, and opens the original files. Frames are copied as y
 without the display adjustments.
 
 ## Full screen {/* #full-screen */}
-The full screen button at the right of the toolbar, or <kbd>f</kbd>, gives the whole screen to the videos, with the
-toolbar and the timeline: modes, the difference, regions and pixel values all work there. <kbd>Esc</kbd> or
-<kbd>f</kbd> leaves.
+The full screen button at the right of the toolbar, <kbd>f</kbd>, or a double-click on the videos gives the whole
+screen to the videos, centered between the toolbar and the timeline: modes, the difference, regions, pixel values and
+the histogram all work there. Where it makes them larger, the videos show one above the other, e.g. side by side on a
+portrait screen, and the difference shows under the two videos. Side by side, two wide videos leave room above and
+under them on a wide screen: **Wipe** or **Single** fill it. <kbd>Esc</kbd> or <kbd>f</kbd> leaves.
 
 ## Keyboard shortcuts {/* #keyboard-shortcuts */}
 They work on the viewer in full screen, else the one you clicked, else the one under your mouse. They're ignored
@@ -246,21 +271,22 @@ while you type in a text box.
 
 | Keys | What they do |
 |---|---|
-| <kbd>Space</kbd>, <kbd>k</kbd> | Play or pause (or click the videos) |
-| <kbd>Shift</kbd>+click | Pin the pixel's values, to select them; <kbd>Esc</kbd> follows the pointer again |
+| <kbd>Space</kbd>, <kbd>k</kbd> | Play or pause |
+| Click (<kbd>Shift</kbd>+click in **Single**) | Pin the pixel's values, to select them; <kbd>Esc</kbd> follows the pointer again |
 | <kbd>←</kbd> <kbd>→</kbd>, <kbd>,</kbd> <kbd>.</kbd> | Previous or next frame |
 | <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> | Back or forward one second |
 | <kbd>Home</kbd> <kbd>End</kbd> | First or last frame |
 | <kbd>&lt;</kbd> <kbd>&gt;</kbd> | Slower or faster |
 | <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> | **Side by side**, **Wipe**, **Single**, **Difference** (<kbd>4</kbd> again: between the videos, or alone) |
-| <kbd>t</kbd> | Swap the sides. Showing one video or the difference alone: the other video, their difference, and again |
+| <kbd>t</kbd> | Swap the sides. In **Single**: show the other video. The difference alone: swap its order |
+| <kbd>c</kbd> | Compare with the reference, or with the file picked last in the **vs** menu |
 | <kbd>+</kbd> <kbd>-</kbd> <kbd>0</kbd> | Zoom in, zoom out, fit |
 | Wheel, pinch, drag | Zoom, pan (drag moves the wipe when not zoomed in) |
 | <kbd>p</kbd> | Show or hide the pixel values written on the pixels |
 | <kbd>[</kbd> <kbd>]</kbd> | Previous or next region |
 | <kbd>n</kbd> <kbd>N</kbd> | Next or previous frame where the videos differ most, once you ran **Differences** |
 | <kbd>h</kbd> | Blind test, then reveal, then end it |
-| <kbd>f</kbd>, <kbd>Esc</kbd> | Full screen, leave it |
+| <kbd>f</kbd> (or double-click the videos), <kbd>Esc</kbd> | Full screen, leave it |
 | <kbd>m</kbd> | Mute or unmute |
 
 ## "Can't play this video" {/* #cant-play-this-video */}

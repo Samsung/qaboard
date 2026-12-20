@@ -7,7 +7,7 @@ description: Fail the CI when a commit changes output files byte for byte, and s
 
 Check that a change leaves your outputs identical, byte for byte: a refactoring, a compiler upgrade, or a model of a
 chip that the silicon must match. `qa check-bit-accuracy` fails your CI when output files differ from the
-reference's, and the web app's **Output Files** view shows which files changed, and how.
+reference's, and the web app's **Output files** view shows which files changed, and how.
 
 <Clip
   id="cli/bit-accuracy"
@@ -43,14 +43,14 @@ commit.
    `<your-qaboard>` is your server's address, like `localhost:5151`.
 
 3. **Push a commit.** When files differ, `qa check-bit-accuracy` lists them, run by run, prints a link to the
-   commit's **Output Files** view, and exits with an error. When they're all identical, it passes.
+   commit's **Output files** view, and exits with an error. When they're all identical, it passes.
 
 `qa check-bit-accuracy` also compares the runs' input files (see [manifests](#input-and-output-manifests)), so it
 tells you when a change comes from the inputs. To fail on metrics instead of files, see the
 [quality gate](/docs/quality-gate), whose `require_bit_accuracy` checks the same files.
 
 ## See which files changed {/* #soft-bit-accuracy-checks-from-the-ui */}
-The commit page's **Output Files** view lists the files of each run that differ from the reference run's (identical
+The commit page's **Output files** view lists the files of each run that differ from the reference run's (identical
 files are hidden by default). Click a file to diff it with the reference's:
 
 <Shot
@@ -86,7 +86,7 @@ bit_accuracy:
   *log.lsf.txt* and *manifest.inputs.json* (`qa check-bit-accuracy` compares it on its own, see
   [manifests](#input-and-output-manifests)).
 
-The web app's **Output Files** and the [quality gate](/docs/quality-gate)'s `require_bit_accuracy` check the same
+The web app's **Output files** and the [quality gate](/docs/quality-gate)'s `require_bit_accuracy` check the same
 files.
 
 ### Line endings {/* #line-endings */}

@@ -80,13 +80,13 @@ qa doctor --runner kubernetes --test-job
 |---|---|
 | `qa` and *qaboard.yaml* | `qa`'s version and Python's; *qaboard.yaml* is found, valid YAML, and matches its schema (when `jsonschema` is installed: `pip install jsonschema`); the entrypoint exists and compiles; the batches files; the git commit. |
 | QA-Board server | It answers and reaches its database; you're signed in or have a token, with the scopes, projects and expiry it needs; your role in the project. |
-| Storage | The results storage exists or can be created, is writable, and has free space; the server reads it; the artifacts storage; each input type's inputs database is readable. Without a shared storage: the server [accepts the runs' files](/docs/storage/uploads), and you have a token. |
+| Storage | The results storage exists or can be created, is writable, and has free space; the server reads it; the artifacts storage; each input type's inputs database is readable (for [inputs in a bucket](/docs/inputs-in-buckets): a bucket connected to QA-Board reaches it). Without a shared storage: the server [accepts the runs' files](/docs/storage/uploads), and you have a token. |
 | `local` | The concurrency and the timeout are valid; `qa` is on the `PATH`. `--test-job`: runs `qa --help`. |
 | `lsf` | `bsub` is on the `PATH`, or the bridge in `QA_RUNNERS_LSF_BRIDGE` is valid; `bwait`; the queue exists and is open; `bjobs` answers. `--test-job`: an LSF job writes in the results storage. |
 | `celery` | Celery is installed; the broker answers and accepts the account; workers reply; a worker listens to the runs' queue. `--test-job`: a worker runs a task. |
 | `dask` | `distributed` is installed. With `scheduler_address`: the scheduler answers, and has workers. Otherwise, per `cluster.type`: dask-jobqueue and the scheduler's submit command, and the worker job script it would send (OAR: the `walltime`); dask-kubernetes, the image, the kubeconfig context, the Dask operator and your permissions. `--test-job`: a worker runs `id; hostname`. |
-| `windows` | The Jenkins job's URL; Jenkins answers; the token; the Windows path of your project. `--test-job`: a build. |
 | `kubernetes` | The settings have the right types (e.g. `resources`, `mounts`); the Python client is installed; the kubeconfig and its context (in a pod: its ServiceAccount); the credential plugin is on your `PATH`; the API answers, and Kubernetes is 1.29 or later; the namespace; your permissions in it; the Kueue queue; the image; the image pull secrets; the mounts, their PersistentVolumeClaims, and that they cover the project and the results; the user pods run as, against the namespace's Pod Security level. `--test-job`: a pod checks the mounts, that it can write the results as its user, `qa`, and, with a `timeout`, the image's `timeout` command. |
+| A site package's runner | Its own checks, e.g. `windows`: the Jenkins job's URL; Jenkins answers; the token; the Windows path of your project. `--test-job`: a build. |
 
 `qa doctor` reads the runner's settings from *qaboard.yaml* and the environment: options of `qa batch` like
 `--lsf-queue` aren't checked.
@@ -102,7 +102,7 @@ Role you need in your namespace. Send them its output.
 
 <Cards>
   <Card title="Choose where runs execute" to="/docs/runners">
-    Local, LSF, Slurm and other HPC schedulers, Kubernetes, Celery, Windows.
+    Local, LSF, Slurm and other HPC schedulers, Kubernetes, Celery.
   </Card>
   <Card title="Run batches on Kubernetes" to="/docs/kubernetes-runner">
     Permissions, shared storage, quotas, and what to do when pods stay pending.

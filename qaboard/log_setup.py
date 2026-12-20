@@ -75,7 +75,7 @@ class ScrubSecrets(logging.Filter):
 
 class _Stderr(logging.StreamHandler):
   """Writes to sys.stderr as it is when logging, e.g. a run's log.txt tee (utils.redirect_std_streams), or tests' capture"""
-  @property  # type: ignore[override]
+  @property
   def stream(self):
     return sys.stderr
 
@@ -91,8 +91,7 @@ def parse_level(value: str | None) -> int | None:
   value = str(value).strip()
   if value.isdigit():
     return int(value)
-  level = logging.getLevelName(value.upper())
-  return level if isinstance(level, int) else None
+  return logging.getLevelNamesMapping().get(value.upper())
 
 
 def level_for(verbose: int = 0, env: Mapping[str, str] | None = None) -> int:

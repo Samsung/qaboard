@@ -25,4 +25,7 @@ const AudioFileViewer = ({ output_new, output_ref, path, path_ref, labels, heigh
   />;
 };
 
+// A file that isn't a run's, by its URL: an input (src/inputs/InputViewer.jsx)
+export const AudioUrlViewer = ({ src, name, height }) => <AudioViewer src={src} labels={useLabels({ new: name })} height={height}/>;
+
 export default AudioFileViewer;

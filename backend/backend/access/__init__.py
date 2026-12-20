@@ -138,6 +138,9 @@ def role_of(user, project_id: str):
     if resource_type == 'instance' or (resource_type == 'project' and applies_to(resource_id, project_id)):
       consider(grant_role, how)
   visibility = effective_visibility(project_id)['effective']
+  # projects.hide_from_outsiders: projects that don't exist are private, like those outsiders can't tell them from
+  if visibility in ('public', 'internal') and project_id and hides_projects() and not project_exists(project_id):
+    visibility = 'private'
   if visibility == 'public':
     consider('viewer', 'visibility')
   if visibility in ('public', 'internal') and user is not None:
@@ -203,16 +206,57 @@ def subject_of(subject_type: str, subject_id: int) -> dict:
   if subject_type == 'user':
     user = User.query.filter(User.id == subject_id).one_or_none()
     from ..sign_in.profiles import avatar_url
-    return {"type": "user", "id": subject_id, "name": user.user_name if user else f"#{subject_id}", "full_name": (user.full_name if user else None),
+    return {"type": "user", "id": subject_id, "public_id": user.public_id if user else None,
+            "name": user.user_name if user else "a deleted user", "full_name": (user.full_name if user else None),
             "kind": user.kind if user else None, "avatar_url": avatar_url(user)}
   group = Group.query.filter(Group.id == subject_id).one_or_none()
-  return {"type": "group", "id": subject_id, "name": group.name if group else f"#{subject_id}"}
+  return {"type": "group", "id": subject_id, "public_id": group.public_id if group else None,
+          "name": group.name if group else "a deleted group"}
 
 
 VERBS = {
   'project.read': "see", 'runs.ingest': "send results to", 'runs.act': "change the runs of",
   'milestones.write': "save milestones in", 'collections.write': "save collections in", 'project.access': "manage who can access",
 }
+
+
+def project_exists(project_id: str) -> bool:
+  """The project, or projects under it (e.g. a/b for a): from all the projects' ids, read once per request"""
+  from ..models import Project
+  path = (project_id or '').strip('/')
+  cache = _request_cache()
+  if 'project_paths' not in cache:
+    paths = set()
+    for (id,) in Project.query.with_entities(Project.id).all():
+      paths.update(prefixes(id))
+    cache['project_paths'] = paths
+  if path in cache['project_paths']:
+    return True
+  # created since we read them (the first results of a project): asked again, misses aren't kept
+  from ..search import escape_like
+  found = Project.query.filter((Project.id == path) | Project.id.like(f"{escape_like(path)}/%", escape='\\')).first() is not None
+  if found:
+    cache['project_paths'].add(path)
+  return found
+
+
+def hides_projects() -> bool:
+  from ..settings import setting
+  return bool(setting('projects.hide_from_outsiders'))
+
+
+def no_such_project(project_id: str):
+  """
+  The answer for a project that doesn't exist. With projects.hide_from_outsiders, the refusal its caller would get if
+  it existed and were private: who can't see a project can't tell it from one that doesn't exist.
+  """
+  from ..actor import error
+  if not hides_projects():
+    return error(404, 'not_found', f"There is no project {project_id}.")
+  actor = current_actor()
+  user = actor.user if actor is not None else None
+  return denied(Decision(allowed=False, permission='project.read', project_id=project_id, required=required_role('project.read'),
+                         reason='missing_role' if user is not None else 'sign_in_required'))
 
 
 def invalid_project(project_id):
@@ -281,18 +325,23 @@ def denied(decision: Decision):
     return jsonify({"error": f"This token can't do this: it needs the \"{decision.required}\" scope.", "reason": "missing_scope", "required": decision.required}), 403
   if decision.reason == 'token_project':
     return jsonify({"error": f"This token can't access {project}.", "reason": "token_project"}), 403
+  # projects.hide_from_outsiders: who can't see the project doesn't learn whether it exists, nor who owns it (access
+  # requests still reach them). `may_not_exist` tells the web app to say so, for projects that exist or not alike.
+  hidden = {"may_not_exist": True} if decision.project_id and decision.role is None and hides_projects() else {}
   if decision.reason == 'sign_in_required':
-    return error(401, 'sign_in_required', f"Sign in to {VERBS.get(decision.permission, 'access')} {project}.")
+    return error(401, 'sign_in_required', f"Sign in to {VERBS.get(decision.permission, 'access')} {project}.", **hidden)
   verb = VERBS.get(decision.permission, 'access')
-  if decision.role is None:
+  if hidden:
+    message = f"You don't have access to {project}, or it doesn't exist."
+  elif decision.role is None:
     message = f"You don't have access to {project}."
   else:
     message = f"You need the {decision.required} role to {verb} {project}: you're a {decision.role}."
   refreshed = decision.groups
   body = {
     "error": message + groups_hint(refreshed), "reason": "missing_role", "required": decision.required, "role": decision.role,
-    "project": decision.project_id, "owners": owners(decision.project_id) if decision.project_id else [],
-    "can_request": bool(decision.project_id),
+    "project": decision.project_id, "owners": owners(decision.project_id) if decision.project_id and not hidden else [],
+    "can_request": bool(decision.project_id), **hidden,
     **({"groups": refreshed.as_json()} if refreshed is not None else {}),
   }
   return jsonify(body), 403

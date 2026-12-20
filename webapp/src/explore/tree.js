@@ -111,18 +111,21 @@ export function build_tree(projects, { favorites = {}, now = Date.now() } = {}) 
 // How many projects are in those nodes, them included
 export const count_projects = nodes => nodes.reduce((n, node) => n + node.nb_projects + (node.project ? 1 : 0), 0);
 
+// A project alone, without what's below it, named by its full path: in filtered lists and Featured
+export const flat_node = (id, project, { favorites = {}, now = Date.now() } = {}) => {
+  const pinned = !!favorites[id];
+  return {
+    id, name: id, project, pinned, has_pinned: pinned, children: [], quiet_children: [], nb_projects: 0,
+    activity: project.activity ?? null, last_activity: last_activity(project), quiet: is_quiet(project, { pinned, now }),
+  };
+};
+
 // With a filter: the matching projects, flat, quiet ones included
 export function filter_projects(projects, query, { favorites = {}, now = Date.now() } = {}) {
   const matcher = match_query(query);
   return Object.entries(projects)
     .filter(([id]) => matcher(id))
-    .map(([id, project]) => {
-      const pinned = !!favorites[id];
-      return {
-        id, name: id, project, pinned, has_pinned: pinned, children: [], quiet_children: [], nb_projects: 0,
-        activity: project.activity ?? null, last_activity: last_activity(project), quiet: is_quiet(project, { pinned, now }),
-      };
-    })
+    .map(([id, project]) => flat_node(id, project, { favorites, now }))
     .sort(by_relevance);
 }
 

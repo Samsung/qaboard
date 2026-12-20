@@ -28,7 +28,7 @@ DEVICE_CODE = {
   "verification_uri": f"{SERVER}/device", "verification_uri_complete": f"{SERVER}/device?code=WDJB-MJHT",
   "expires_in": 900, "interval": 5,
 }
-APPROVED = {"access_token": "qab_pat_new", "token_type": "Bearer", "token_id": 12, "user_name": "alice",
+APPROVED = {"access_token": "qab_pat_new", "token_type": "Bearer", "token_id": 12, "token_public_id": "tokenpublicidqqq", "user_name": "alice",
             "scopes": ["read", "ingest", "act"], "expires_at": None, "idle_expiry_days": 180}
 
 
@@ -305,6 +305,19 @@ class TestLogin(AuthTestCase):
     self.assertEqual((me_call[1], me_call[2]['Authorization']), ('/api/v1/user/me/', 'Bearer qab_pat_new'))
     login = self.hosts()[SERVER]
     self.assertEqual((login['user'], login['token'], login['token_id'], login['minted_by']), ('alice', 'qab_pat_new', 12, 'device'))
+    self.assertEqual(login['token_public_id'], 'tokenpublicidqqq')
+
+  def test_server_as_argument(self):
+    """`qa auth login https://...`, like the docs and qa's messages say"""
+    result = self.qa_auth('login', SERVER, '--no-browser', server=self.device_server(response(200, APPROVED)))
+    self.assertEqual(result.exit_code, 0, result.output)
+    self.assertIn(f'Signed in to {SERVER} as alice.', result.output)
+    self.assertEqual(self.hosts()[SERVER]['token'], 'qab_pat_new')
+    # the same server twice is fine, two are not
+    self.assertEqual(self.qa_auth('login', SERVER, '--server', f'{SERVER}/', '--no-browser', server=self.device_server(response(200, APPROVED))).exit_code, 0)
+    result = self.qa_auth('login', SERVER, '--server', 'https://other.example', '--no-browser')
+    self.assertEqual(result.exit_code, 2)
+    self.assertIn('Two servers', result.output)
 
   def test_denied(self):
     result = self.qa_auth('login', '--server', SERVER, '--no-browser', server=self.device_server(
@@ -316,10 +329,25 @@ class TestLogin(AuthTestCase):
     self.assertFalse(self.hosts_path.exists())
 
   def test_expired(self):
-    result = self.qa_auth('login', '--server', SERVER, '--no-browser', server=self.device_server(response(400, {"error": "expired_token"})))
+    server = self.device_server(response(400, {"error": "expired_token"}))
+    result = self.qa_auth('login', '--server', SERVER, '--no-browser', server=server)
     self.assertEqual(result.exit_code, 1)
     self.assertIn('The code expired before the sign-in was approved. Run `qa auth login` again.', result.output)
     self.assertFalse(self.hosts_path.exists())
+    # after an hour of new codes
+    self.assertEqual(server.paths('POST').count('/api/v1/auth/device/code'), 4)
+
+  def test_expired_codes_are_renewed(self):
+    """Signing up and confirming an email can take longer than a code lasts: qa shows a new one, the browser isn't opened again"""
+    server = self.device_server(response(400, {"error": "authorization_pending"}), response(400, {"error": "expired_token"}), response(200, APPROVED))
+    with mock.patch('webbrowser.open', return_value=True) as open_browser, mock.patch.object(self.auth, 'can_open_browser', return_value=True):
+      result = self.qa_auth('login', '--server', SERVER, server=server)
+    self.assertEqual(result.exit_code, 0, result.output)
+    self.assertEqual(server.paths('POST').count('/api/v1/auth/device/code'), 2)
+    self.assertIn("The code expired before the sign-in was approved. Here is a new one: type it in the browser's page.", result.output)
+    self.assertEqual(result.output.count('Your one-time code: WDJB-MJHT'), 2)
+    open_browser.assert_called_once()
+    self.assertEqual(self.hosts()[SERVER]['token'], 'qab_pat_new')
 
   def test_ctrl_c(self):
     server = self.device_server(response(400, {"error": "authorization_pending"}))
@@ -578,6 +606,20 @@ class TestStatusLogoutToken(AuthTestCase):
     self.assertIn(f'Signed out of {SERVER}.', result.output)
     self.assertEqual(self.hosts(), {})
 
+  def test_logout_names_the_token_by_its_public_id(self):
+    self.save({'user': 'alice', 'token': 'qab_pat_saved', 'token_id': 12, 'token_public_id': 'tokenpublicidqqq', 'minted_by': 'device'})
+    server = FakeServer({('DELETE', '/api/v1/user/tokens/tokenpublicidqqq'): [response(200, {"id": 12, "status": "revoked"})]})
+    result = self.qa_auth('logout', '--server', SERVER, server=server)
+    self.assertEqual(result.exit_code, 0, result.output)
+    self.assertEqual(server.paths('DELETE'), ['/api/v1/user/tokens/tokenpublicidqqq'])
+    self.assertIn('Revoked the token on the server.', result.output)
+    # a server rolled back to a version without public ids: its integer id
+    self.save({'user': 'alice', 'token': 'qab_pat_saved', 'token_id': 12, 'token_public_id': 'tokenpublicidqqq', 'minted_by': 'device'})
+    server = FakeServer({('DELETE', '/api/v1/user/tokens/12'): [response(200, {"id": 12, "status": "revoked"})]})
+    result = self.qa_auth('logout', '--server', SERVER, server=server)
+    self.assertEqual(server.paths('DELETE'), ['/api/v1/user/tokens/tokenpublicidqqq', '/api/v1/user/tokens/12'])
+    self.assertIn('Revoked the token on the server.', result.output)
+
   def test_logout_of_a_token_qa_did_not_create(self):
     # --with-token, or older hosts.yaml that don't say
     for login in [{'minted_by': 'with-token'}, {}]:
@@ -741,6 +783,35 @@ class TestIngestMessages(AuthTestCase):
     self.assertEqual(code, 1)
     self.assertEqual(stderr, 'error: QA-Board refused the results (token_expired): they were not saved.\n'
                              'hint: Set QABOARD_TOKEN to a valid token with the ingest scope for group/repo.\n')
+
+  def test_storage_refusals(self):
+    """Refusals of where runs save their files: each with its own fix, failing in CI"""
+    no_shared_storage = {"error": "This QA-Board server has no storage shared with runs: they send it their files. "
+                                  "Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload).", "reason": "no_shared_storage"}
+    uploads_disabled = {"error": "This server doesn't accept uploaded files.", "reason": "uploads_disabled"}
+    cases = [
+      (no_shared_storage, {}, 'Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload): runs then send their files to the server.'),
+      (no_shared_storage, {'QA_STORAGE': '/mnt/qaboard'}, 'Unset QA_STORAGE, or set QA_STORAGE=upload: runs then send their files to the server.'),
+      (uploads_disabled, {}, 'Set `storage` in qaboard.yaml (or QA_STORAGE) to a folder the server reads too'),
+    ]
+    for body, environ, fix in cases:
+      with self.subTest(body['reason'], **environ), mock.patch.dict(os.environ, environ), mock.patch('qaboard.api.results_refused', None), mock.patch('qaboard.auth._warnings_shown', set()):
+        os.environ.pop('QA_AUTH_WARNING_SHOWN', None)
+        if not environ:
+          os.environ.pop('QA_STORAGE', None)
+        result, stderr = self.notify(response(400, body))
+        self.assertIsNone(result)
+        lines = stderr.splitlines()
+        # the server's error, but the fix it says: qa's own follows, not two
+        said = "This QA-Board server has no storage shared with runs: they send it their files." if body is no_shared_storage else body['error']
+        self.assertEqual(lines[0], f"warning: QA-Board refused the results: {said}")
+        self.assertTrue(lines[1].startswith(f"hint: {fix}"), lines)
+        self.assertEqual(stderr.count('storage: upload'), 1 if body is no_shared_storage and not environ else 0, stderr)
+        with mock.patch('qaboard.config.is_ci', True):
+          code, stderr = self.exit_if_results_refused()
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr.splitlines()[0], f"error: QA-Board refused the results ({body['reason']}): they were not saved.")
+        self.assertTrue(stderr.splitlines()[1].startswith(f"hint: {fix}"), stderr)
 
   def test_in_ci_other_failures_stay_warnings(self):
     from qaboard.http_client import FINAL_RETRY_DELAYS

@@ -34,6 +34,11 @@ outputs:
       type: pointcloud/pcd
       path_groundtruth: map.truth.pcd    # ...and where they really are
       default_hidden: true
+    - name: Recording
+      path: recording.mcap               # what the robot saw and where it thought it was (qa/recording.py), in the Rerun viewer
+      time: end                          # paused at the end: the whole path and map
+      camera: above
+      default_hidden: true
     - name: Loop closures
       path: loop_closures.json
       default_hidden: true

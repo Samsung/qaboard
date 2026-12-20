@@ -91,10 +91,11 @@ def claim(user, every: datetime.timedelta) -> bool:
   requests, in any process, don't all query the directory.
   """
   from sqlalchemy import text
-  from ..database import engine
+  # side_engine: the request's session may hold one of the pool's connections (backend/database.py)
+  from ..database import side_engine
   now = utcnow()
   try:
-    with engine.connect() as connection:
+    with side_engine.connect() as connection:
       with connection.begin():
         connection.execute(text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
         result = connection.execute(

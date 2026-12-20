@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parse } from 'yaml'
 import MarkdownIt from 'markdown-it'
+import { inline_icons } from './blueprintIcons.js'
 
 // In docker, webapp/Dockerfile copies the notes next to the app
 export const NOTES_DIR = process.env.QABOARD_RELEASE_NOTES_DIR
@@ -80,7 +81,10 @@ export const releaseNotes = ({ includeDrafts = !!process.env.QABOARD_RELEASE_NOT
     const bundle = id === resolved(ID)
       ? { notes: notes.map(({ html: _html, ...note }) => note) }
       : Object.fromEntries(notes.map(note => [note.slug, note.html]))
-    return `export default ${JSON.stringify(bundle)}`
+    // The highlights of the newest notes show on the home page and in the popup (periods that ended in the last 60
+    // days: up to 3 notes): their icons come with the notes, the others load when they show (blueprintIcons.js)
+    const icons = id === resolved(ID) ? [...new Set(notes.slice(0, 3).flatMap(n => n.highlights ?? []).map(h => h.icon || 'star'))] : []
+    return `${inline_icons(icons)}export default ${JSON.stringify(bundle)}`
   },
   configureServer(server) {
     // new notes, and changes to the notes, reload the app

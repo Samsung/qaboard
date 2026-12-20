@@ -91,7 +91,8 @@ In prose, call them by their role: "the camera ISP project", "the inference gate
   `-5d` are the weekend: the seeder warns about commits there.
 - Each project's history spans about 6 weeks before T0, mostly on weekdays, within the authors' hours.
 - The newest finished results are at least 10 minutes before T0; one batch per project is still running at T0.
-- The quickstart's demo-data image shifts all dates on restore so that T0 becomes the restore time.
+- The quickstart's demo-data image shifts all dates on restore so that T0 becomes the restore time, then again each
+  time it starts (and daily with Helm) so that T0 stays the present.
 
 ### Branches
 - `main` is the reference branch everywhere, set explicitly in *qaboard.yaml*.

@@ -17,6 +17,10 @@ info:
       tokens**, or use `qa auth token`. In this page, signed-in users are already authenticated by their session.
     - **Errors** are JSON: `{"error": "<what went wrong>", "reason": "<a stable code, when there is one>"}`.
     - Runs are called *outputs* in the API.
+    - **Ids**: objects have an integer `id` and a random `public_id`; paths and bodies take either. Servers with
+      `api.hide_integer_ids` send the public id as `id` (and in `batch_id`, `user_id`...): read ids as strings or
+      integers. Those servers answer 409 `client_outdated` to older `qa` versions, which need integer ids (a
+      `qaboard/<version>` User-Agent without the `X-QABoard-Ids: public` header).
 
     This document covers the endpoints for reading results, adding metrics to runs and starting batches on a commit.
     Others serve the web app and may change. It is written
@@ -41,7 +45,7 @@ tags:
   - name: Runs
     description: A run (an *output* in the API), its files, and metrics added by scripts.
   - name: Compare
-    description: A commit's runs against a reference, like the **Summary** and **Metrics Diff** views.
+    description: A commit's runs against a reference, like the **Summary** and **Metrics diff** views.
   - name: Batches
     description: >-
       Start a batch on a commit, as the web app's **Run Tests / Tuning** does: QA-Board runs `qa batch` (or
@@ -52,6 +56,10 @@ tags:
     description: The inputs runs used, their thumbnails and files.
   - name: Collections
     description: Named, versioned lists of inputs, for batches (`collections:` in batch files).
+  - name: Exports
+    description: >-
+      Runs' files gathered and named to compare them side by side, as the commit page's **Export** does: downloaded as
+      a zip, or written in a folder of the server's storage when people open its folders.
   - name: Account
     description: Who you are, and which token you use.
   - name: OAuth
@@ -319,6 +327,7 @@ paths:
         - $ref: "#/components/parameters/withOutputsFalse"
         - $ref: "#/components/parameters/metricsToAggregate"
         - $ref: "#/components/parameters/scope"
+        - $ref: "#/components/parameters/scopeUser"
       responses:
         "200": {$ref: "#/components/responses/Commits"}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -445,6 +454,7 @@ paths:
           in: query
           description: "`mine`: the batches you started; `others`: the others'. Needs to be signed in."
           schema: {type: string, enum: [all, mine, others], default: all}
+        - $ref: "#/components/parameters/scopeUser"
         - name: origin
           in: query
           description: "Comma-separated: where the batches were started, among `webapp`, `local` and `ci`."
@@ -487,6 +497,181 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
+  /experiments:
+    get:
+      tags: [Runs]
+      operationId: listExperiments
+      summary: List a project's experiments
+      description: >-
+        A project's experiments, the latest first: its batches' names without the `@user| ` prefix of the runs made
+        outside the CI, so that everyone's runs of `backbone/lr-sweep` are one experiment. Each with its number of runs,
+        how many run, wait or failed, and when it last got a run. Names with slashes make a tree in the **Runs** page.
+      parameters:
+        - {$ref: "#/components/parameters/project"}
+        - {$ref: "#/components/parameters/RunsSinceDays"}
+        - {$ref: "#/components/parameters/RunsScope"}
+        - {$ref: "#/components/parameters/RunsOrigin"}
+        - {$ref: "#/components/parameters/RunsUser"}
+        - {$ref: "#/components/parameters/RunsFromCode"}
+      responses:
+        "200":
+          description: Experiments. The `X-Has-More` header says if there were more than the 2000 listed.
+          headers:
+            X-Has-More: {$ref: "#/components/headers/X-Has-More"}
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    experiment: {type: string, example: backbone/lr-sweep}
+                    batches: {type: integer, description: "Its batches: one per commit, and per person outside the CI."}
+                    runs: {type: integer}
+                    running: {type: integer}
+                    pending: {type: integer, description: Waiting to start.}
+                    failed: {type: integer}
+                    latest: {type: string, format: date-time, nullable: true}
+                    from_code: {type: boolean, description: "Has runs started with `qaboard.start_run()`."}
+                    users: {type: array, items: {type: string}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /runs:
+    get:
+      tags: [Runs]
+      operationId: listRuns
+      summary: List a project's runs across commits
+      description: >-
+        A project's runs, whatever their commit: the running first, then the latest. Each with its batch (and
+        experiment) and commit. What the **Runs** page lists, and `qaboard.runs(project=, experiment=)` reads.
+      parameters:
+        - {$ref: "#/components/parameters/project"}
+        - name: experiment
+          in: query
+          description: The runs of this experiment and of those under it (`backbone` includes `backbone/lr-sweep`).
+          schema: {type: string}
+          example: backbone/lr-sweep
+        - {$ref: "#/components/parameters/RunsSinceDays"}
+        - {$ref: "#/components/parameters/RunsScope"}
+        - {$ref: "#/components/parameters/RunsOrigin"}
+        - {$ref: "#/components/parameters/RunsUser"}
+        - {$ref: "#/components/parameters/RunsFromCode"}
+        - name: status
+          in: query
+          description: "Comma-separated, among `running`, `pending`, `failed` and `finished`."
+          schema: {type: string}
+          example: running,failed
+        - name: q
+          in: query
+          description: >-
+            The web app's filter on runs (inputs, configurations, parameters, `id:`...), that also matches the
+            experiment, who ran it and the commit. It reads at most the 5000 latest runs: the `X-Scanned` header
+            says when it stopped there.
+          schema: {type: string}
+          example: lr=0.001
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, maximum: 100000, default: 0}
+      responses:
+        "200":
+          description: Runs. The `X-Has-More` header says if there are more.
+          headers:
+            X-Has-More: {$ref: "#/components/headers/X-Has-More"}
+            X-Scanned:
+              description: With `q`, when the filter only looked at this many runs, the latest of the selection.
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  allOf:
+                    - {$ref: "#/components/schemas/Run"}
+                    - type: object
+                      properties:
+                        batch:
+                          type: object
+                          properties:
+                            id: {type: [integer, string], description: "The integer id, or the public id when the server hides integer ids."}
+                            public_id: {type: [string, "null"]}
+                            label: {type: string, example: "@alice| backbone/lr-sweep"}
+                            experiment: {type: string, example: backbone/lr-sweep}
+                            origin: {type: string, enum: [webapp, local, ci], nullable: true}
+                            user_name: {type: string, nullable: true}
+                        commit:
+                          type: object
+                          properties:
+                            id: {type: string}
+                            branch: {type: string}
+                            message: {type: string, nullable: true}
+                            committer_name: {type: string, nullable: true}
+                            authored_datetime: {type: string, format: date-time, nullable: true}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /output/:
+    post:
+      tags: [Runs]
+      operationId: sendRun
+      summary: Create or update a run
+      description: |
+        What `qa run`, `qa batch` and `qaboard.start_run()` send when a run is queued, starts and ends: the run is
+        found by its project, commit, batch label, input, platform, configurations and tuning parameters, and created
+        the first time. Its commit, batch and project are created too. Same access as the results `qa` sends
+        (`ingest.auth`). The body has more fields than listed here (`qaboard/payloads.py` builds it).
+
+        **The run's public id** can be chosen by the client (`public_id`), so that it knows the run's link before the
+        answer, and a request sent again (after a timeout) never makes two runs: a new run takes it; a run that exists
+        keeps its own (it was done before, e.g. by `qa batch` that queued it, or again on the same commit), and so do
+        runs that sent the same one. Use the answer's `public_id`. Refused (`400`, `reason: invalid_public_id`, the same
+        answer whatever the cause) when it isn't 16 characters of `a-z` and `2-7`, is only digits, or is another
+        run's: send the run again without it. Servers from before public ids ignore it, and answer none.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [commit_sha, project, batch_label, database, input_path, platform, configurations, extra_parameters, job_type, user]
+              additionalProperties: true
+              properties:
+                project: {type: string}
+                commit_sha: {type: string}
+                batch_label: {type: string}
+                database: {type: string}
+                input_path: {type: string, description: "The input's path, relative to its database."}
+                platform: {type: string}
+                configurations: {type: array, items: {}}
+                extra_parameters: {type: object, additionalProperties: true}
+                job_type: {type: string, enum: [ci, local]}
+                user: {type: string}
+                is_pending: {type: boolean}
+                is_running: {type: boolean}
+                is_failed: {type: boolean}
+                metrics: {type: object, additionalProperties: true}
+                public_id:
+                  type: string
+                  pattern: "^[a-z2-7]{16}$"
+                  description: The public id the client chose for the run (not only digits). Taken by new runs only.
+      responses:
+        "200":
+          description: The run, as saved.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Run"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
   /output/{output_id}:
     get:
       tags: [Runs]
@@ -521,7 +706,8 @@ paths:
       description: >-
         The files in the run's folder, by path relative to it. Download them from
         `<server><output_dir_url>/<path>`. The list the run saved, else (while it runs, or when it saved none)
-        the folder listed now. It changes nothing: to save the list again, `POST` here.
+        the folder listed now (and, for runs that keep files in their project's bucket, the bucket's). It changes
+        nothing: to save the list again, `POST` here.
       parameters:
         - $ref: "#/components/parameters/outputId"
       responses:
@@ -541,7 +727,8 @@ paths:
       description: >-
         Lists the run's folder again and saves the list, without hashes, for example after adding a file to it.
         Signed-in users only; the tokens of batches QA-Board started, for their batch's runs only. Runs that sent
-        their files keep the list they sent, with hashes: this returns it.
+        their files keep the list they sent, with hashes: this returns it. Runs that keep files in their project's
+        bucket: their files now, in the folder and the bucket, not saved.
       parameters:
         - $ref: "#/components/parameters/outputId"
       responses:
@@ -611,6 +798,217 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+
+  /output/{output_id}/upload-plan:
+    post:
+      tags: [Runs]
+      operationId: planRunUpload
+      summary: Ask where a running run sends its big files
+      description: |
+        When the run's project connected a bucket (its Admin → Storage page), the server keeps the run's log,
+        metrics, manifest and small files, and the others go straight to the bucket. For the files given, the answer
+        has a URL to `PUT` each of those to, signed for that file, its size and its SHA-256, valid for `expires_in`
+        seconds: send the file as the body, with the `headers` given, and nothing of QA-Board's (no token).
+        The files that the answer doesn't list go to the server, with `PUT /output/{output_id}/files/{path}`.
+        `{"direct": false}`: the project has no bucket, everything goes to the server.
+
+        With `"parts": true`, files of 100 MiB or more are sent in parts (S3's multipart uploads) instead: their
+        answer is `{upload_id, size, part_size, parts_count, token, parts}`, with the URLs of the first parts. `PUT`
+        each part (bytes `(number - 1) * part_size` to `number * part_size` of the file) to its URL, keep the
+        `ETag` the storage answers, ask for the next parts' URLs with `upload-plan/parts`, then complete with
+        `upload-plan/complete`, or give up with `upload-plan/abort`. Without it, files over 5 GiB are refused.
+
+        Same rules as sending a file: a token that can send results to the project, a run that hasn't ended.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/outputId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  maxItems: 1000
+                  items:
+                    type: object
+                    required: [path, size]
+                    properties:
+                      path: {type: string, description: "The file's path in the run's folder."}
+                      size: {type: integer, minimum: 0}
+                      sha256: {type: string, description: "The file's SHA-256, in hexadecimal: the bucket checks it (not for files sent in parts)."}
+                parts: {type: boolean, description: "The client sends big files in parts."}
+      responses:
+        "200":
+          description: Where the files go.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  direct: {type: boolean, description: "Whether the project has a bucket."}
+                  min_size: {type: integer, description: "Smaller files stay on the server: no need to ask about them."}
+                  expires_in: {type: integer}
+                  files:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      description: "`{url, headers}`, or for a file sent in parts `{upload_id, size, part_size, parts_count, token, parts}`."
+                      properties:
+                        url: {type: string}
+                        headers: {type: object, additionalProperties: {type: string}}
+                        upload_id: {type: string}
+                        size: {type: integer}
+                        part_size: {type: integer}
+                        parts_count: {type: integer}
+                        token: {type: string}
+                        parts: {$ref: "#/components/schemas/UploadParts"}
+                  refused:
+                    type: object
+                    description: "Files that can't be stored, by path, with why (e.g. `too_large`)."
+                    additionalProperties: {$ref: "#/components/schemas/Error"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: "The run has ended (`reason: not_running`), or saves its files in a shared storage (`not_uploaded`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "507":
+          description: "A storage quota is used up (`reason: quota_exceeded`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /output/{output_id}/upload-plan/parts:
+    post:
+      tags: [Runs]
+      operationId: planRunUploadParts
+      summary: More URLs for a file sent in parts
+      description: |
+        The URLs of the parts from `first` (at most 500), for a file the upload plan said to send in parts: the next
+        ones, or the same again when they expired. Same rules as the upload plan.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/outputId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/UploadInParts"
+                - type: object
+                  properties:
+                    first: {type: integer, minimum: 1, description: "The first part's number."}
+      responses:
+        "200":
+          description: The parts' URLs.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  parts: {$ref: "#/components/schemas/UploadParts"}
+                  expires_in: {type: integer}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: "The run has ended (`reason: not_running`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /output/{output_id}/upload-plan/complete:
+    post:
+      tags: [Runs]
+      operationId: completeRunUploadParts
+      summary: Complete a file sent in parts
+      description: |
+        Once every part is sent: the server completes the upload with the parts' ETags, and checks the file in the
+        bucket has the planned size. Same rules as the upload plan.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/outputId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/UploadInParts"
+                - type: object
+                  required: [parts]
+                  properties:
+                    parts:
+                      type: array
+                      description: "Every part, in order."
+                      items:
+                        type: object
+                        required: [number, etag]
+                        properties:
+                          number: {type: integer}
+                          etag: {type: string, description: "The `ETag` the storage answered for the part."}
+      responses:
+        "200":
+          description: The file is in the bucket.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  path: {type: string}
+                  size: {type: integer}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: "The run has ended (`reason: not_running`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "422":
+          description: "The storage refused the parts, or the file doesn't have the planned size (`reason: bucket_refused`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /output/{output_id}/upload-plan/abort:
+    post:
+      tags: [Runs]
+      operationId: abortRunUploadParts
+      summary: Give up a file sent in parts
+      description: |
+        Drops the parts sent of a file. Also after the run ended. Same rules as the upload plan otherwise.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/outputId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UploadInParts"}
+      responses:
+        "200":
+          description: The parts are dropped.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  aborted: {type: boolean}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
 
   /output/{output_id}/files/{path}:
     put:
@@ -696,8 +1094,9 @@ paths:
       summary: List the artifacts sent for a commit
       description: |
         The artifacts `qa save-artifacts` sent for a commit of a project without a storage shared with the server.
-        Download each file from `<server><url>/<path>`. `hash` changes when any file does: `qa fetch-artifacts`
-        caches them by it.
+        Download each file from `<server><url>/<path>`, or when it has a `download` URL (the file is in the
+        project's bucket for artifacts), from that URL, signed for that file for an hour: send it nothing of
+        QA-Board's (no token). `hash` changes when any file does: `qa fetch-artifacts` caches them by it.
       parameters:
         - name: commit
           in: path
@@ -721,12 +1120,100 @@ paths:
                         sha256: {type: string}
                         size: {type: integer}
                         executable: {type: boolean}
+                        download: {type: string, description: "For files in the project's bucket: a URL that reads it, for an hour."}
                   hash: {type: string, description: "The SHA-256 of the files' paths, SHA-256 and modes."}
                   url: {type: string, description: "Where the files are served, like /s/..."}
                   subproject: {type: string, description: "The project's folder in the repository, \"\" at its root."}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404":
           description: "The server doesn't know the commit, or has no artifacts for it (`not_uploaded`, `deleted`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "502":
+          description: "The project's bucket that has them can't be reached (`bucket_refused`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /commit/{commit}/artifacts/upload-plan:
+    post:
+      tags: [Commits]
+      operationId: planCommitArtifacts
+      summary: Ask where a commit's artifacts go
+      description: |
+        When the project connected a bucket for its commits' artifacts (its Admin → Storage page), `qa
+        save-artifacts` sends most files straight there. For the files given, the answer has a URL to `PUT` each of
+        those to, signed for that file, its size and its SHA-256, valid for `expires_in` seconds: send the file as
+        the body, with the `headers` given, and nothing of QA-Board's (no token). The files the answer doesn't list,
+        like the manifests and what the server reads itself (qaboard.yaml, the batch files, the entrypoint), go to
+        the server with `PUT /commit/{commit}/artifacts/files/{path}`. `{"direct": false}`: the project has no
+        bucket for artifacts, everything goes to the server.
+
+        Same rules as sending a file: a token that can send results to the project, a commit the server knows.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: commit
+          in: path
+          required: true
+          description: The commit's full sha.
+          schema: {type: string, pattern: "^[0-9a-f]{40}$"}
+        - $ref: "#/components/parameters/project"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  maxItems: 1000
+                  items:
+                    type: object
+                    required: [path, size, sha256]
+                    properties:
+                      path: {type: string, description: "The file's path in the repository."}
+                      size: {type: integer, minimum: 0}
+                      sha256: {type: string, description: "The file's SHA-256, in hexadecimal: the bucket checks it."}
+      responses:
+        "200":
+          description: Where the files go.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  direct: {type: boolean, description: "Whether the project has a bucket for artifacts."}
+                  max_file_size: {type: integer, description: "The largest file the bucket takes."}
+                  expires_in: {type: integer}
+                  files:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        url: {type: string}
+                        headers: {type: object, additionalProperties: {type: string}}
+                  refused:
+                    type: object
+                    description: "Files that can't be stored, by path, with why (e.g. `too_large`)."
+                    additionalProperties: {$ref: "#/components/schemas/Error"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: "The server doesn't know the commit (`unknown_commit`): send it first."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: "The bucket that has the commit's artifacts isn't connected anymore (`bucket_refused`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "507":
+          description: "A storage quota is used up (`reason: quota_exceeded`)."
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -740,7 +1227,8 @@ paths:
         Saves a file of a commit's artifacts, for projects without a storage shared with the server: `qa
         save-artifacts` sends them like this, each file then the manifests that list them
         (`<subproject>/manifests/<group>.json`). The commit must exist (`POST /commit/`). Sending a file again
-        replaces it. Always needs a token that can send results to the project.
+        replaces it. Always needs a token that can send results to the project. A file that belongs in the
+        project's bucket for artifacts is passed on to it (clients that don't ask `upload-plan` first).
       security:
         - bearerAuth: []
       parameters:
@@ -871,7 +1359,7 @@ paths:
       operationId: compareCommit
       summary: Compare a commit's runs with a reference
       description: |
-        The numbers of the commit page's **Summary** and **Metrics Diff**: each metric's median against the
+        The numbers of the commit page's **Summary** and **Metrics diff**: each metric's median against the
         reference's, and each run against its reference run. `qa gate` uses it.
 
         Check `status` first: the numbers are final only when it is `complete`.
@@ -890,7 +1378,7 @@ paths:
         - name: reference
           in: query
           description: >-
-            A shared milestone's label (or `#<id>` for any milestone), a commit sha, or a branch: its latest commit
+            A shared milestone's label (or `#<id>` for any milestone, its public or integer id), a commit sha, or a branch: its latest commit
             with runs in the batch, other than this one. Default: `gate.reference` in the commit's *qaboard.yaml*, else
             `project.reference_branch`.
           schema: {type: string}
@@ -1068,13 +1556,17 @@ paths:
         - $ref: "#/components/parameters/project"
         - {name: q, in: query, description: "Words the input's full path contains, all of them, case-insensitively.", schema: {type: string, maxLength: 500}}
         - {name: folder, in: query, description: "Only the inputs under this folder of their full path, e.g. `/data/night/street`. Relative (`night/street`): of their path in their database.", schema: {type: string}}
-        - {name: meta, in: query, description: "Metadata filters, JSON, for every key either `[values]`: inputs whose `data.metadata[key]` is one of the values (compared as text: `3`, `true`, `rain`), or `{min, max}`: inputs whose `data.metadata[key]` is a JSON number in the range (inclusive; a bound left out or null is none; other values never match). E.g. `{\"weather\": [\"rain\", \"snow\"], \"iso\": {\"min\": 200, \"max\": 800}}`. At most 10 keys.", schema: {type: string}}
+        - {name: meta, in: query, description: "Metadata filters, JSON, for every key either `[values]`: inputs whose `data.metadata[key]` is one of the values (compared as text: `3`, `true`, `rain`), `{not: [values]}`: inputs whose `data.metadata[key]` is none of the values (those without the key too), or `{min, max}`: inputs whose `data.metadata[key]` is a number, or text that reads as one, in the range (inclusive; a bound left out or null is none; other values never match). E.g. `{\"weather\": [\"rain\", \"snow\"], \"iso\": {\"min\": 200, \"max\": 800}}`. At most 10 keys.", schema: {type: string}}
         - {name: only, in: query, description: "Filters on the inputs' metadata, JSON, written and matched like a batch file's `only`: for every key a comparison of numbers (`\">=800\"`, `\"<3\"`, `\"==1\"`), a wildcard pattern in any case (`\"*night*\"`), a list (any of them), a value (`true`, `800`), or a mapping for nested metadata. Inputs must match all the keys. `input_path` is the full path, `rel_input_path` the path in the database.", schema: {type: string}, example: '{"iso": ">=800", "sensor": ["imx-a", "imx-b"]}'}
         - {name: exclude, in: query, description: "Like `only`: the inputs that match all of its keys are left out.", schema: {type: string}, example: '{"location": "outdoor"}'}
         - {name: database, in: query, description: Only the inputs of this database., schema: {type: string}}
         - {name: live, in: query, description: "`1` (default): hides the inputs whose runs were all deleted (inputs added without runs stay). `0`: all.", schema: {type: string, enum: ["0", "1"], default: "1"}}
-        - {name: sort, in: query, description: "`last_run`: the latest used first (default). `path`.", schema: {type: string, enum: [last_run, path], default: last_run}}
-        - {name: facets, in: query, description: "`1`: count `total`, `databases` and `folders`. Default: on the first page only.", schema: {type: string, enum: ["0", "1"]}}
+        - {name: missing, in: query, description: "The inputs whose file the server found missing (`file_missing_since`): `hide` them (default), `show` them, or `only` them.", schema: {type: string, enum: [hide, show, only], default: hide}}
+        - {name: unreachable, in: query, description: "The inputs not on the server: in no folder it reads (storage, data folders), or in a folder it found unmounted. Those in the caller's home folder (`QABOARD_HOME_FOLDERS`) never are. `show` them (default: scripts may run where the files are), `hide` them (the web app), or `only` them.", schema: {type: string, enum: [show, hide, only], default: show}}
+        - {name: sort, in: query, description: "`last_run`: the latest used first (default). `first_run`: the latest first used or added first. `runs`: the most runs first. `path`, `path_desc`: by full path. `name`: by file name. `meta:<key>`, `meta_desc:<key>`: by a key of the metadata, numbers (also written as text) in their order, then text, the inputs without the key last.", schema: {type: string, default: last_run}, example: "meta_desc:iso"}
+        - {name: facets, in: query, description: "`1`: count `total`, `databases`, `folders` and `metadata`. Default: on the first page only. `folders`: `total`, `root`, `location`, `here` and `folders` only (`databases` and `metadata` are null): cheaper, for a tree that asks for the folders of each folder it opens. `metadata`: all but `folders` and `here`. With `folders` or `metadata`, `inputs` is empty: the counts only. Counting reads every matching input (its metadata is the slowest): clients that show the inputs first ask for pages with `0`, and for the counts apart.", schema: {type: string, enum: ["0", "1", folders, metadata]}}
+        - {name: ask, in: query, description: "Smart search, on servers with an embeddings service (`smart_search` in `/config`): the inputs that match the other filters, ranked by how well they show this text (`a cyclist in the rain`), the most similar first, those indexed only (see `smart`). `sort` is ignored. 409 `smart_search_off` without a service, 503 `smart_search_unavailable` when it doesn't answer.", schema: {type: string, maxLength: 300}}
+        - {name: similar, in: query, description: "Smart search, like `ask`: ranked by how much they look like this input (its id). 409 `not_indexed` while it has no embedding.", schema: {type: string}}
         - {name: fields, in: query, description: "`id`: only the ids of every input that matches, not a page (see above).", schema: {type: string, enum: [id]}}
         - $ref: "#/components/parameters/pageLimit"
         - $ref: "#/components/parameters/offset"
@@ -1087,10 +1579,20 @@ paths:
                 type: object
                 properties:
                   ids: {type: array, items: {type: integer}, description: "With `fields=id`: every match's id, in order (empty when `too_many`)."}
+                  smart:
+                    type: object
+                    description: "With `ask` or `similar`: `model` (the embeddings' model), `ranked` (the matches with an embedding: `total`), `matches` (every match), `capped` (more matched than were ranked: the 500,000 latest are). The inputs have their `score`, the cosine similarity."
+                    properties:
+                      model: {type: string}
+                      ranked: {type: integer}
+                      matches: {type: integer}
+                      capped: {type: boolean}
                   too_many: {type: boolean, description: "With `fields=id`: more than `max` inputs match."}
                   max: {type: integer, description: "With `fields=id`: the most ids answered, 50,000."}
                   inputs: {type: array, items: {$ref: "#/components/schemas/Input"}}
                   total: {type: [integer, "null"], description: "How many inputs match the filters (null without facets, or with `fields=id` when `too_many`)."}
+                  missing: {type: [integer, "null"], description: "How many inputs match the other filters and have a missing file, shown or not (null without facets)."}
+                  offline: {type: [integer, "null"], description: "How many inputs match the other filters and are not on the server (see `unreachable`), shown or not (null without facets)."}
                   databases:
                     type: [array, "null"]
                     items: {type: object, properties: {database: {type: string}, count: {type: integer}}}
@@ -1185,6 +1687,7 @@ paths:
         - {name: meta, in: query, description: "As in `GET /inputs` (the filter on `key` is ignored).", schema: {type: string}}
         - {name: database, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
         - {name: live, in: query, description: "As in `GET /inputs`.", schema: {type: string, enum: ["0", "1"], default: "1"}}
+        - {name: missing, in: query, description: "As in `GET /inputs`.", schema: {type: string, enum: [hide, show, only], default: hide}}
       responses:
         "200":
           description: The key's values that match.
@@ -1194,14 +1697,66 @@ paths:
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+  /inputs/check-files:
+    post:
+      tags: [Inputs]
+      operationId: checkInputFiles
+      summary: Check whether inputs' files are still there
+      description: >-
+        Checks the files of the inputs that match the filters of `GET /inputs` (its query parameters, `missing`
+        ignored: those already marked are checked too). Marks those missing, so the Inputs page hides them, and clears
+        those found again. A file is marked missing only when its folder is reachable: its database exists and isn't
+        empty, nor is the deepest folder left on its way (an empty folder is likely an unmounted volume). Those are
+        `unknown`, as are the files you can't read. One chunk of inputs per request, by id: call again with `after`
+        until `done`. Runs on an input, and `POST /inputs`, also clear its mark.
+      parameters:
+        - $ref: "#/components/parameters/project"
+        - {name: q, in: query, description: "As in `GET /inputs`.", schema: {type: string, maxLength: 500}}
+        - {name: folder, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
+        - {name: meta, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
+        - {name: database, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
+        - {name: live, in: query, description: "As in `GET /inputs`.", schema: {type: string, enum: ["0", "1"], default: "1"}}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                after: {type: integer, minimum: 0, description: "The `after` of the previous answer: the id of the last input checked."}
+      responses:
+        "200":
+          description: What this chunk found.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  checked: {type: integer}
+                  found: {type: integer}
+                  missing: {type: integer}
+                  unknown: {type: integer, description: "Not checked: their folder looks unmounted, or you can't read them."}
+                  hidden_folders: {type: integer, description: "Folders newly found unmounted: their inputs are not on the server (`unreachable`)."}
+                  folders_back: {type: integer, description: "Folders found unmounted before that are back."}
+                  marked: {type: integer, description: "Newly marked missing."}
+                  cleared: {type: integer, description: "Found again."}
+                  after: {type: integer}
+                  done: {type: boolean}
+                  unreachable:
+                    type: array
+                    description: "A few folders whose inputs weren't checked, with how many."
+                    items: {type: object, properties: {folder: {type: string}, count: {type: integer}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
   /inputs/{input_id}:
     get:
       tags: [Inputs]
       operationId: getInput
       summary: Get an input and its latest runs
       description: >-
-        The input, with the 50 latest runs on it of the project and of its subprojects, deleted or not. Inputs of
-        collections the project sees are found even if its runs never used them.
+        The input, with the 50 latest runs on it of the project and of its subprojects, deleted or not, the batches
+        that ran on it and the collections that have it. Inputs of collections the project sees are found even if
+        its runs never used them.
       parameters:
         - $ref: "#/components/parameters/inputId"
         - $ref: "#/components/parameters/project"
@@ -1215,7 +1770,33 @@ paths:
                   - $ref: "#/components/schemas/Input"
                   - type: object
                     properties:
-                      runs: {type: array, items: {$ref: "#/components/schemas/InputRun"}}
+                      runs: {type: array, description: "The latest runs on it, `runs_limit` at most (here `runs` is this list: the count is `runs_count`).", items: {$ref: "#/components/schemas/InputRun"}}
+                      runs_count: {type: integer, description: "How many runs of the project (and its subprojects) used it."}
+                      runs_limit: {type: integer, description: "The most runs listed."}
+                      batches:
+                        type: array
+                        description: "The batches that ran on it, the latest first (30 at most): batches are named in batch files."
+                        items:
+                          type: object
+                          properties:
+                            batch: {type: string}
+                            project: {type: string}
+                            runs: {type: integer}
+                            last_run_at: {type: [string, "null"], format: date-time}
+                            commit: {type: [string, "null"], description: "The commit of its latest run on the input."}
+                            branch: {type: [string, "null"]}
+                      collections:
+                        type: array
+                        description: "The collections the project sees that have it (not the archived ones): those whose latest version has it first."
+                        items:
+                          type: object
+                          properties:
+                            id: {type: integer}
+                            name: {type: string}
+                            project: {type: string}
+                            latest_version: {type: integer}
+                            versions: {type: integer, description: "How many of its versions have the input."}
+                            in_latest: {type: boolean}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
@@ -1228,7 +1809,9 @@ paths:
       description: >-
         A JPEG at most `size` pixels wide and high, cached. Images Pillow opens, the first frame of videos, and the
         formats the server's site decoders read. `404` (`no_thumbnail`) when none reads it, `missing_file` when the
-        file is gone. The input must be one the project sees (like `GET /inputs/{input_id}`: its runs, or those of
+        file is gone, `unreachable` (with `folder`) when the server doesn't see its folder (not mounted). `422`
+        (`thumbnail_failed`, with `decoder`) when a decoder that reads the format failed on this file (out of memory, a
+        corrupt file): tried again a few minutes later. The input must be one the project sees (like `GET /inputs/{input_id}`: its runs, or those of
         its subprojects you can read, used it, or a collection it sees has it), else `404` (`input_not_found`), and
         you need to be able to read the file, like in the file browser. Without `project`, `400`.
       parameters:
@@ -1467,6 +2050,7 @@ paths:
                           properties:
                             position: {type: integer, description: "From 0, in the version's order."}
                   total: {type: integer}
+                  missing: {type: [integer, "null"], description: "How many of the version's inputs have a missing file: batches on it would fail on them (the first page only)."}
                   version: {type: integer}
                   limit: {type: integer}
                   offset: {type: integer}
@@ -1617,6 +2201,234 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /exports/preview:
+    post:
+      tags: [Exports]
+      operationId: previewExport
+      summary: Preview an export into a folder
+      description: >-
+        What the export into a folder would do, without writing anything: the files' names (the first 500), those used
+        by several files, the files already there, and `limit`: what it downloads from buckets against what the server
+        downloads per export. Servers whose storage people don't open from their computers refuse it (400
+        `no_shared_paths`): export a zip. So do servers whose admins don't offer folders (400 `export_destination_off`,
+        with the `destinations` it offers, like `/config`'s `exports.destinations`). A `folder.path` on Windows is on
+        one of the shares the server maps, else 400 `unknown_windows_share`, with the `shares` it knows.
+      requestBody: {$ref: "#/components/requestBodies/Export"}
+      responses:
+        "200":
+          description: What the export would do.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExportPreview"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /exports:
+    post:
+      tags: [Exports]
+      operationId: export
+      summary: Export runs' files into a folder
+      description: >-
+        Writes the files in a folder of the server's storage, with `0.export.csv` and `0.export.json` (where each file
+        comes from), and answers where. Only on servers whose storage people open from their computers, else 400
+        `no_shared_paths`: export a zip. Refused like the preview (`export_destination_off`, `unknown_windows_share`).
+      requestBody: {$ref: "#/components/requestBodies/Export"}
+      responses:
+        "200":
+          description: What the export did.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ExportPreview"
+                  - type: object
+                    properties:
+                      nb_files_exported: {type: integer}
+                      errors: {type: array, items: {type: string}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: Several files would have the same name, or paths are too long for Windows.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413":
+          description: More than the server downloads per export from buckets (`QABOARD_EXPORT_DOWNLOAD_MAX_MB`, 2 GB by default).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /exports/zip/preview:
+    post:
+      tags: [Exports]
+      operationId: previewExportZip
+      summary: Preview an export as a zip
+      description: >-
+        What the zip would have: the files' names (the first 500), those used by several files, its `filename`, and
+        `limit`: what its files weigh (crops not counted) against what the server sends per download. Servers that
+        don't offer zips refuse it (400 `export_destination_off`, with the `destinations` they offer): by default,
+        servers whose storage people open from their computers offer folders instead.
+      requestBody: {$ref: "#/components/requestBodies/ExportZip"}
+      responses:
+        "200":
+          description: What the zip would have.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExportPreview"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /exports/zip:
+    post:
+      tags: [Exports]
+      operationId: exportZip
+      summary: Download an export as a zip
+      description: >-
+        Checks the export like the preview, then sends the zip while it's written: the files, `0.export.csv` and
+        `0.export.json` (where each file comes from), `0.qa.html` and `0.qa.url` (the commit page), and
+        `0.export-errors.txt` when files failed. Files not sent within about 3 minutes are left out, and listed there:
+        export fewer at once. Nothing is kept on the server: to download it again, send the request again.
+      requestBody: {$ref: "#/components/requestBodies/ExportZip"}
+      responses:
+        "200":
+          description: The zip.
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: Several files would have the same name.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413":
+          description: More than the server sends per download (`QABOARD_EXPORT_DOWNLOAD_MAX_MB`, 2 GB by default).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /exports/{destination}/preview:
+    post:
+      tags: [Exports]
+      operationId: previewExportLater
+      summary: Preview an export made later
+      description: >-
+        What the export would have, like the preview of a zip, with what its destination says: `delivery` (the
+        destination), `where` it goes, and `refusal` ({message, reason}) when it can't be made now, else null.
+        `archive`: a zip prepared, then downloaded from a link (`filename`, `archive`). `bucket`: files in the
+        project's bucket for exports. `agent`: files in a folder of an agent's machine, with `agent` (its folder, and
+        whether the agent can take it: `state`).
+      parameters:
+        - {$ref: "#/components/parameters/ExportDestination"}
+      requestBody: {$ref: "#/components/requestBodies/Export"}
+      responses:
+        "200":
+          description: What the export would have.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExportPreview"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /exports/{destination}:
+    post:
+      tags: [Exports]
+      operationId: exportLater
+      summary: Export in the background, as a zip to download from a link, into the project's bucket or a folder of an agent
+      description: >-
+        Checks the export like the preview, then it's made in the background, without the deadline of a download:
+        the same files and reports as `/exports/zip`. Follow it with `GET /exports/{id}`. Who asked gets an email
+        when it's ready, when the server sends emails. A destination the server doesn't offer is refused, here and
+        in the preview (400 `export_destination_off`): `archive` is offered with zips, `bucket` and `agent` only when
+        the server's admins turn them on (`storage.export_destinations`).
+        `archive`: the server makes the zip; download it from `download_url`, until `expires_at`. 400 `no_archives`
+        when the server has no folder to keep them.
+        `bucket`: the server writes the files in a new folder of the project's bucket for exports, `bucket_url`, kept
+        until deleted; 400 `no_exports_bucket` when the project's owners connected none.
+        `agent`: with `agent: {name, root}`, one of the project's agents (`qa agent run --export-to NAME=FOLDER`)
+        writes the files into `<root>/<user>/<project>/<date>-<name>-<id>` on its machine (`where`, `agent`); 400
+        `no_export_agent` when it doesn't exist, has no such folder, or isn't running.
+      parameters:
+        - {$ref: "#/components/parameters/ExportDestination"}
+      requestBody: {$ref: "#/components/requestBodies/Export"}
+      responses:
+        "201":
+          description: The export, queued.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExportRecord"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: Several files would have the same name.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413":
+          description: "Zips: more than the server exports at once (`QABOARD_EXPORT_DOWNLOAD_MAX_MB`, 2 GB by default)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /exports/{export_id}:
+    get:
+      tags: [Exports]
+      operationId: getExport
+      summary: An export, and its state
+      description: "Your exports (admins: everyone's), as Storage usage → Exports lists them. Others get 404."
+      parameters:
+        - {name: export_id, in: path, required: true, schema: {type: string}, description: Its public id.}
+      responses:
+        "200":
+          description: The export.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExportRecord"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "410": {$ref: "#/components/responses/ExportGone"}
+
+  /exports/{export_id}/download:
+    get:
+      tags: [Exports]
+      operationId: downloadExport
+      summary: Download an export made as a zip
+      description: >-
+        The zip, once its `state` is `done`, to who asked and admins. Ranges are supported. The link goes by email:
+        browsers (`Accept: text/html`) that aren't signed in are sent to sign in first, and those it refuses to the
+        export in the web app, `/storage/exports?export=<id>&problem=<reason>`, which says why.
+      parameters:
+        - {name: export_id, in: path, required: true, schema: {type: string}, description: Its public id.}
+      responses:
+        "200":
+          description: The zip.
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+        "302":
+          description: "Browsers: to sign in, or to the export in the web app (`problem`: the refusal's reason)."
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: Not ready yet (`export_not_ready`), failed (`export_failed`), or not a zip (`not_a_zip`).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "410": {$ref: "#/components/responses/ExportGone"}
+
   /user/me/:
     get:
       tags: [Account]
@@ -1700,7 +2512,7 @@ paths:
         - {name: code_challenge_method, in: query, required: true, schema: {type: string, const: S256}}
         - {name: scope, in: query, description: "`read` (the default). Other scopes are ignored.", schema: {type: string, default: read}}
         - {name: state, in: query, description: Sent back as it is., schema: {type: string}}
-        - {name: resource, in: query, description: "What the token is for (RFC 8707), e.g. QA-Board's MCP server `https://<qaboard>/mcp`: recorded, the token works on the whole API.", schema: {type: string, format: uri}}
+        - {name: resource, in: query, description: "What the token is for (RFC 8707): QA-Board's MCP server `https://<qaboard>/mcp` (also without a resource), whose tokens only call what the MCP server calls; or `https://<qaboard>` for the whole API, read-only.", schema: {type: string, format: uri}}
       responses:
         "302": {description: "To the consent page, or back to the app with an error."}
         "400": {description: "Unknown app (`invalid_client`) or redirect URI (`invalid_request`): an HTML page for users."}
@@ -1714,8 +2526,9 @@ paths:
         The token endpoint. Apps authenticate with their secret: HTTP Basic (`client_secret_basic`) or in the form
         (`client_secret_post`). `authorization_code` exchanges a code (single use, 2 minutes) checking its PKCE
         `code_verifier`; `refresh_token` gives new tokens. Refresh tokens are used once: a used one, like a used code,
-        revokes what it gave. The access token is a QA-Board token (`qab_tmp_…`, kind `oauth`, scope `read`) that
-        works on the whole API for an hour; `GET /user/me/` says which app it is for. Refresh tokens expire after
+        revokes what it gave. The access token is a QA-Board token (`qab_tmp_…`, kind `oauth`, scope `read`) for an
+        hour, for the grant's resource: the MCP server's are refused elsewhere (403 `mcp_token`); `GET /user/me/`
+        says which app it is for. Refresh tokens expire after
         `oauth.refresh_idle_expiry_days` (90) days without use. Recorded in the audit log (`oauth.token`).
       security:
         - {}
@@ -1804,7 +2617,14 @@ paths:
       summary: Revoke an app you allowed
       description: Its tokens stop working, it must ask you again. Recorded in the audit log (`oauth_grant.revoke`).
       parameters:
-        - {name: grant_id, in: path, required: true, schema: {type: integer}}
+        - name: grant_id
+          in: path
+          required: true
+          description: The grant's public id (`public_id`), or its integer id (`id`).
+          schema:
+            oneOf:
+              - {type: string, pattern: '^[a-z2-7]{16}$'}
+              - {type: integer}
       responses:
         "200":
           description: Revoked.
@@ -2017,17 +2837,56 @@ components:
       schema: {type: string, enum: ["true", "false"]}
 
   parameters:
+    ExportDestination:
+      name: destination
+      in: path
+      required: true
+      description: "Where an export made later goes: `archive`, a zip to download from a link; `bucket`, a folder in the project's bucket for exports; `agent`, a folder of an agent's machine."
+      schema: {type: string, enum: [archive, bucket, agent]}
+    RunsSinceDays:
+      name: since_days
+      in: query
+      description: Only runs from the last days. At most 90 with the CI's runs (no `origin`, or one with `ci`).
+      schema: {type: integer, minimum: 1, maximum: 3650, default: 30}
+    RunsScope:
+      name: scope
+      in: query
+      description: "`mine`: the runs of the batches you started; `others`: the others'. Needs to be signed in."
+      schema: {type: string, enum: [all, mine, others], default: all}
+    RunsOrigin:
+      name: origin
+      in: query
+      description: "Comma-separated: where the batches were started, among `webapp`, `local` and `ci`."
+      schema: {type: string}
+      example: webapp,local
+    RunsUser:
+      name: user
+      in: query
+      description: Only the runs of this person (their user name).
+      schema: {type: string}
+    RunsFromCode:
+      name: from_code
+      in: query
+      description: "Only the batches with runs started from code, with `qaboard.start_run()`."
+      schema: {type: boolean, default: false}
     inputId:
       name: input_id
       in: path
       required: true
-      description: The input's id (`id` of an `Input`).
-      schema: {type: integer}
+      description: The input's public id (`public_id` of an `Input`), or its integer id (`id`).
+      schema:
+        oneOf:
+          - {type: string, pattern: '^[a-z2-7]{16}$'}
+          - {type: integer}
     collectionId:
       name: collection_id
       in: path
       required: true
-      schema: {type: integer}
+      description: The collection's public id (`public_id`), or its integer id (`id`).
+      schema:
+        oneOf:
+          - {type: string, pattern: '^[a-z2-7]{16}$'}
+          - {type: integer}
     collectionVersion:
       name: version
       in: query
@@ -2070,9 +2929,14 @@ components:
       name: output_id
       in: path
       required: true
-      description: The run's id (`id` in the commit's `outputs`).
-      schema: {type: integer}
-      example: 184467
+      description: >-
+        The run's public id (`public_id`), or its integer id (`id` in the commit's `outputs`): runs from before
+        public ids have none until an admin gives them one, and older clients send integers.
+      schema:
+        oneOf:
+          - {type: string, pattern: '^[a-z2-7]{16}$'}
+          - {type: integer}
+      example: k3vq7ztd2mxw5abc
     commitsQuery:
       name: q
       in: query
@@ -2134,8 +2998,34 @@ components:
       in: query
       description: "`mine`: only commits you wrote or have batches in. Needs to be signed in."
       schema: {type: string, enum: [all, mine], default: all}
+    scopeUser:
+      name: user
+      in: query
+      description: "With `scope=mine` (or `others`): whose, instead of yours. A user name or an email; without such an account, the batches `qa` sent as that user name. Only in the projects you can read."
+      schema: {type: string}
+      example: alice
 
   requestBodies:
+    Export:
+      required: true
+      description: >-
+        What the web app's **Export** dialog sends: the runs and what to call them, a pattern of files, a template of
+        names (the same names as the web app's, `qaboard/export_names.py`), and where the files go.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ExportRequest"}
+    ExportZip:
+      required: true
+      description: The same request as an export into a folder, as JSON, or in a form's `request` field (what the web app submits).
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ExportRequest"}
+        application/x-www-form-urlencoded:
+          schema:
+            type: object
+            required: [request]
+            properties:
+              request: {type: string, description: The request's JSON, as text.}
     StartBatch:
       required: true
       description: What the web app's **Run Tests / Tuning** form sends. Only `batch_label` and `selected_group` are required.
@@ -2263,8 +3153,160 @@ components:
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
+    ExportGone:
+      description: >-
+        The export was deleted, or expired (`export_gone`): `deleted_at`, `expired` (deleted by the retention of
+        prepared zips and failed exports), its `project_id` and `hexsha` to export again. Also a zip that isn't there anymore.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
 
   schemas:
+    ExportRequest:
+      type: object
+      required: [project, runs, files]
+      properties:
+        project: {type: string}
+        runs:
+          type: array
+          description: >-
+            The runs to export (at most 50,000), and what names say about them: `fields` (input, settings, side...),
+            `regions` of interest to export as crops ({name, x, y, w, h, unit: px or fraction}).
+          items:
+            type: object
+            required: [id]
+            properties:
+              id: {oneOf: [{type: integer}, {type: string}]}
+              side: {type: string, enum: [new, reference]}
+              fields: {type: object, additionalProperties: {type: string}}
+              regions: {type: array, items: {type: object}}
+        files: {type: string, description: "A pattern in each run's folder, e.g. *.png or **/*.jpg.", example: "*.png"}
+        template: {type: string, example: "{input}__{settings}__{file}__{side}"}
+        separator: {type: string, description: What replaces the slashes of paths in names., default: _}
+        windows: {type: boolean, default: true, description: Names and paths Windows opens.}
+        file_in_names: {oneOf: [{type: boolean, const: true}, {type: string, const: auto}], default: true}
+        whole_files: {type: boolean, default: true, description: false to export only the crops.}
+        folders: {type: boolean, default: true, description: Export the folders the pattern matches with their files.}
+        type: {type: string, enum: [link, copy], default: link, description: "Folders only: zips have copies."}
+        folder:
+          type: object
+          description: "Folders: {name, id} for a new folder, or {path}: a Linux path, or a Windows one on a share the server maps (drive letters, `\\\\server\\share`, either slash, in quotes or not). Zips: `name` and `id` name the zip."
+          properties:
+            name: {type: string}
+            id: {type: string, pattern: "^[0-9a-f]{8}$"}
+            path: {type: string}
+        agent:
+          type: object
+          description: "Into a folder of an agent (`POST /exports/agent`): the agent's name, and the name of one of its folders (`--export-to NAME=FOLDER`)."
+          properties:
+            name: {type: string}
+            root: {type: string}
+        sides:
+          type: object
+          description: The commit page the export comes from, for the link back to it.
+    ExportPreview:
+      type: object
+      properties:
+        nb_files: {type: integer}
+        nb_runs: {type: integer}
+        nb_crops: {type: integer}
+        files:
+          type: array
+          description: The first 500 files, in order.
+          items:
+            type: object
+            properties:
+              to: {type: string, description: The file's name in the export.}
+              run: {oneOf: [{type: integer}, {type: string}]}
+              side: {type: string}
+              file: {type: string, description: "Its path in the run's folder."}
+              region: {type: [string, "null"]}
+        nb_collisions: {type: integer}
+        errors: {type: array, items: {type: string}}
+        destination: {type: string, enum: [folder, zip, archive, bucket, agent]}
+        where: {type: string, description: "Exports made later: where they go, for people, e.g. s3://team-results/qaboard/exports/alice/acme/app/, results/alice/acme/app/2027-04-02-night-1a2b3c4d on lab-agent."}
+        refusal:
+          type: [object, "null"]
+          description: "Exports made later: why the destination can't take it now (the export would be refused the same), else null."
+          properties:
+            message: {type: string}
+            reason: {type: string, example: no_export_agent}
+        agent: {$ref: "#/components/schemas/ExportAgent"}
+        nb_downloads: {type: integer, description: The files downloaded from the projects' buckets.}
+        download_bytes: {type: integer}
+        limit:
+          type: object
+          description: >-
+            What the export moves in its request, against what the server moves at most per export
+            (`QABOARD_EXPORT_DOWNLOAD_MAX_MB`): into a folder, what it downloads from buckets; a zip, what its files
+            weigh, crops not counted. `error`: why it's too much, or null.
+          properties:
+            bytes: {type: integer}
+            max: {type: integer}
+            error: {type: [string, "null"]}
+        filename: {type: string, description: "Zips: the file's name, e.g. group-project-1a2b3c4d-night-scenes.zip."}
+        folder: {type: string, description: Folders.}
+        delivery:
+          type: string
+          enum: [download, archive, bucket, agent]
+          description: >-
+            Zips: how the web app gets it. `download` at once, or `archive` for big zips (from `archive.from` bytes):
+            prepared with `POST /exports/archive`. Exports made later: their destination.
+        archive:
+          type: object
+          description: "Zips prepared later: from what size (`from`), for how many `days` they're kept, whether the server prepares any."
+          properties:
+            from: {type: integer}
+            days: {type: integer}
+            available: {type: boolean, description: Whether the server keeps zips to download later.}
+        email: {type: [string, "null"], description: "Exports made later: whom we email when it's ready, null: nobody (it's in Storage usage → Exports)."}
+    ExportAgent:
+      type: object
+      description: >-
+        Into a folder of an agent: which agent, its folder (`root`) and the export's folder in it. While it waits for
+        the agent (previews, queued exports): whether it can take it, `state`: `ready`, `busy` (it runs batches: it
+        takes it when one ends), `offline` (not running), `missing_folder` (running without that folder).
+      properties:
+        name: {type: string, example: lab-agent}
+        root: {type: string, example: results}
+        folder: {type: string, example: alice/acme/app/2027-04-02-night-1a2b3c4d}
+        online: {type: boolean}
+        busy: {type: boolean}
+        state: {type: string, enum: [ready, busy, offline, missing_folder]}
+    ExportRecord:
+      type: object
+      description: An export the server keeps track of, as listed in Storage usage → Exports.
+      properties:
+        id: {type: integer}
+        public_id: {type: string}
+        name: {type: [string, "null"]}
+        project_id: {type: [string, "null"]}
+        hexsha: {type: [string, "null"]}
+        destination: {type: string, enum: [folder, archive, bucket, agent]}
+        destination_label: {type: string, description: "The destination, for people: A folder, A zip to download, The project's bucket, A team machine."}
+        where: {type: [string, "null"], description: "Where it is, for people: its folder, its zip's name, its s3:// folder, <root>/<folder> on <agent>."}
+        state: {type: string, enum: [queued, running, done, failed]}
+        message: {type: [string, "null"], description: Why it failed, or what went wrong with some files.}
+        progress:
+          type: object
+          properties:
+            files: {type: [integer, "null"]}
+            done: {type: [integer, "null"]}
+            failed: {type: [integer, "null"]}
+        bytes: {type: [integer, "null"]}
+        files: {type: [integer, "null"]}
+        filename: {type: [string, "null"]}
+        download_url: {type: string, description: "Zips, once done: where to download them."}
+        bucket_url: {type: string, description: "Exports to the project's bucket: their folder there, an s3:// URL."}
+        bucket_deletes: {type: boolean, description: "Exports to the project's bucket: whether deleting it deletes its files (its owners may not let QA-Board delete there)."}
+        sync_command: {type: string, description: "Exports to the project's bucket, once done: the AWS CLI command that downloads them."}
+        console_url: {type: [string, "null"], description: "Exports to the project's bucket, once done: their folder in the AWS console, for Amazon S3."}
+        agent: {$ref: "#/components/schemas/ExportAgent"}
+        agent_path: {type: [string, "null"], description: "Into a folder of an agent, once done: the folder's path on its machine."}
+        agent_bytes: {type: [integer, "null"], description: "Into a folder of an agent, once done: what it wrote, as it says (it doesn't count in the server's storage)."}
+        expires_at: {type: [string, "null"], format: date-time, description: "Zips prepared later, and failed exports: when they're deleted."}
+        deleted_at: {type: [string, "null"], format: date-time}
+        created_at: {type: string, format: date-time}
     OAuthClient:
       type: object
       properties:
@@ -2283,6 +3325,11 @@ components:
       description: An app a user allowed.
       properties:
         id: {type: integer}
+        public_id:
+          type: [string, "null"]
+          description: >-
+            What links and clients use to name it: random, unlike `id`. Null for rows from before public ids, until
+            an admin gives them one (the `public_ids` job). Endpoints take either.
         client:
           type: object
           properties:
@@ -2312,6 +3359,7 @@ components:
         errors: {type: array, items: {type: string}, description: Why the batch can't start. Empty when it can.}
         warnings: {type: array, items: {type: string}, description: What may go wrong, e.g. missing inputs.}
         error: {type: string, description: The errors, in one sentence.}
+        runner_problems: {type: array, items: {type: string}, description: "Those of the `errors` that say nothing runs batches from here: the server starts none itself (`QABOARD_TUNING_RUNNER`), or no agent of the project can run it."}
         batches: {type: array, items: {type: string}, description: The batches that would run, aliases resolved.}
         definitions:
           type: array
@@ -2341,6 +3389,26 @@ components:
         error: {type: string, description: What went wrong, for people.}
         reason: {type: string, description: "A stable code for scripts, when there is one, e.g. `token_expired`."}
       required: [error]
+
+    UploadInParts:
+      type: object
+      description: A file the upload plan said to send in parts, with what the plan gave for it.
+      required: [path, upload_id, size, part_size, token]
+      properties:
+        path: {type: string, description: "The file's path in the run's folder."}
+        upload_id: {type: string}
+        size: {type: integer}
+        part_size: {type: integer}
+        token: {type: string, description: "Binds the upload to the run, the file and its size."}
+
+    UploadParts:
+      type: array
+      items:
+        type: object
+        properties:
+          number: {type: integer, description: "From 1. Bytes `(number - 1) * part_size` to `number * part_size` of the file."}
+          url: {type: string, description: "PUT the part's bytes there, nothing of QA-Board's (no token)."}
+          headers: {type: object, additionalProperties: {type: string}}
 
     MetricDefinition:
       type: object
@@ -2547,6 +3615,11 @@ components:
         A batch: runs started together with the same label, e.g. by the CI (`default`) or from the web app.
       properties:
         id: {type: integer}
+        public_id:
+          type: [string, "null"]
+          description: >-
+            What links and clients use to name it: random, unlike `id`. Null for rows from before public ids, until
+            an admin gives them one (the `public_ids` job). Endpoints take either.
         commit_id: {type: string, description: The commit's sha.}
         label: {type: string, description: "`default` for the CI batch, shown as **CI** in the web app."}
         created_date: {type: string, format: date-time}
@@ -2607,6 +3680,12 @@ components:
       description: A run of the code on an input with configurations (an *output* in the API).
       properties:
         id: {type: integer}
+        public_id:
+          type: [string, "null"]
+          description: >-
+            What links and clients use to name the run: random, unlike `id`. `qa` chooses it for the runs it
+            creates (`POST /output/`). Null for runs from before public ids, until an admin gives them one (the
+            `public_ids` job). Endpoints take either.
         output_type:
           type: string
           description: "`optim_iteration` for the evaluations of automated tunings, else usually empty."
@@ -2732,7 +3811,7 @@ components:
               delta_relative: {type: [number, "null"], description: "`delta` divided by the reference median's absolute value."}
         tests:
           type: array
-          description: The **Metrics Diff**'s rows, one per run of the commit.
+          description: The **Metrics diff**'s rows, one per run of the commit.
           items:
             type: object
             properties:
@@ -2800,6 +3879,17 @@ components:
       type: object
       properties:
         id: {type: integer}
+        public_id:
+          type: [string, "null"]
+          description: >-
+            Random, unlike `id`. Null for rows from before public ids, until an admin gives them one (the `public_ids`
+            job). Endpoints take either.
+        number:
+          type: [integer, "null"]
+          description: >-
+            Its number in the project, what links (`/<project>/milestone/<number>-<slug>`) and `#<number>` references
+            use: `GET /milestones/<number>?project=<project>`. Older milestones' number is their `id`. Null for
+            milestones an older server saved, until the next one saved in the project.
         project: {type: string}
         label: {type: string}
         group: {type: string}
@@ -2832,7 +3922,8 @@ components:
         key: {type: string}
         count: {type: integer, description: "How many inputs have it."}
         distinct: {type: integer, description: "How many values it has (values over 200 characters aren't counted)."}
-        type: {type: string, enum: [number, string, boolean, mixed], description: "The JSON type of all its values, `mixed` when they have several."}
+        type: {type: string, enum: [number, string, boolean, mixed], description: "The JSON type of all its values, `mixed` when they have several. Text that reads as a number (`\"800\"`, `\"1e-3\"`) counts as a number, and ranges filter it as one."}
+        numbers_as_text: {type: boolean, description: "Numbers only: some are written as text (`\"800\"`)."}
         values: {type: array, description: "The 20 most common, as text.", items: {type: object, properties: {value: {type: string}, count: {type: integer}}}}
         min: {type: number, description: "Numbers only: the smallest."}
         max: {type: number, description: "Numbers only: the largest."}
@@ -2843,12 +3934,23 @@ components:
             Numbers only: how many inputs have a value in each bin, from `min` to `max`. 20 bins, `[start, end)` (the last
             one includes `max`); integers that span fewer than 20 have one bin per integer, `[n, n + 1)`.
           items: {type: object, properties: {start: {type: number}, end: {type: number}, count: {type: integer}}}
+        log_histogram:
+          type: array
+          description: >-
+            Positive numbers whose max is at least 10 times their min (iso, exposures): the same as `histogram`, with 20
+            bins evenly spaced in log(value), from `min` to `max`.
+          items: {type: object, properties: {start: {type: number}, end: {type: number}, count: {type: integer}}}
 
     Input:
       type: object
       description: An input runs used. Inputs are global, a database and a path in it.
       properties:
         id: {type: integer}
+        public_id:
+          type: [string, "null"]
+          description: >-
+            What links and clients use to name it: random, unlike `id`. Null for rows from before public ids, until
+            an admin gives them one (the `public_ids` job). Endpoints take either.
         database: {type: string}
         path: {type: string, description: Relative to the database.}
         name: {type: string, description: "The path's last part, e.g. `street.raw`."}
@@ -2859,6 +3961,7 @@ components:
         first_run_at: {type: [string, "null"], format: date-time}
         last_run_at: {type: [string, "null"], format: date-time}
         thumbnail_url: {type: string, description: "`/api/v1/inputs/<id>/thumbnail?project=<the project asked about>`: add `&size=`."}
+        file_missing_since: {type: [string, "null"], format: date-time, description: "When the server found its file missing (its folder reachable). `null`: found, or not checked."}
         url: {type: [string, "null"], description: "The file under `/s/`, like runs' `output_dir_url`. `null` when the database isn't an absolute path."}
 
     InputRun:
@@ -2879,11 +3982,13 @@ components:
         is_pending: {type: boolean}
         is_running: {type: boolean}
         output_dir_url: {type: [string, "null"]}
+        input_git: {type: [string, "null"], enum: [outside, ignored, untracked, modified, null], description: "The input is in the repository (a relative database) and the run's commit doesn't have it as it is: the run can't be reproduced from its commit. `null` otherwise."}
 
     UserRef:
       type: [object, "null"]
       properties:
         id: {type: integer}
+        public_id: {type: [string, "null"], description: "What links name the user by: random, unlike `id`."}
         user_name: {type: [string, "null"]}
         full_name: {type: [string, "null"]}
 
@@ -2892,6 +3997,11 @@ components:
       description: A named, versioned list of inputs of a project. Its subprojects see it too.
       properties:
         id: {type: integer}
+        public_id:
+          type: [string, "null"]
+          description: >-
+            What links and clients use to name it: random, unlike `id`. Null for rows from before public ids, until
+            an admin gives them one (the `public_ids` job). Endpoints take either.
         project: {type: string}
         name: {type: string, description: "`/` nests groups, e.g. `night/hard-cases`."}
         description: {type: string}

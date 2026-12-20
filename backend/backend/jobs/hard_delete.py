@@ -25,12 +25,15 @@ from sqlalchemy.orm import contains_eager
 from ..locations import local_path
 from ..database import db_session
 from ..models import Project, CiCommit, Batch, Output
+from .. import deleted_batches
 from ..storage import check_storage_path
 from ..fs_utils import rmtree, rm_empty_parents
 from ..attempts import forget_attempts
+from ..clean import recorded_size
 from . import params as p
 from .common import matching_projects, quiet, Folders, StorageUnavailable, Protection
 from .report import Reporter, utcnow
+from ..public_ids import ref_of
 
 
 PARAMS = ('projects', 'exclude_projects', 'runs', 'created_before', 'created_after', 'dry_run')
@@ -245,14 +248,14 @@ class HardDelete:
         try:
           output_dir = output.get_output_dir(batch_dir)
         except Exception as e:  # e.g. legacy runs without their input
-          report.error('other', f"Could not find the folder of run {output.id}: {e}", output_id=output.id, **context)
+          report.error('other', f"Could not find the folder of run {ref_of(output)}: {e}", output_id=output.id, **context)
           report.add(runs_failed=1)
           continue
-        self.delete_run(output.id, bool(output.deleted), output_dir, folders, to_delete, context)
+        self.delete_run(output.id, bool(output.deleted), output_dir, folders, to_delete, context, size_left=recorded_size(output.data, 'storage_left'))
     # Runs saved elsewhere: each has its folder, often in a few missing parent folders
-    for output_id, deleted, output_dir in runs.filter(Output.output_dir_override.isnot(None)).with_entities(Output.id, Output.deleted, Output.output_dir_override):
+    for output_id, deleted, output_dir, storage_url, data in runs.filter(Output.output_dir_override.isnot(None)).with_entities(Output.id, Output.deleted, Output.output_dir_override, Output.storage_url, Output.data):
       # a path, or a URL in a storage location (backend/locations.py)
-      self.delete_run(output_id, bool(deleted), local_path(output_dir), folders, to_delete, context)
+      self.delete_run(output_id, bool(deleted), local_path(output_dir), folders, to_delete, context, storage_url=storage_url, size_left=recorded_size(data, 'storage_left'))
 
     if self.dry_run or not to_delete:
       report.add(runs_deleted=len(to_delete))
@@ -264,6 +267,8 @@ class HardDelete:
       if not db_session.query(Output.id).filter(Output.batch_id == batch.id).limit(1).first():
         db_session.query(Batch).filter(Batch.id == batch.id).delete(synchronize_session=False)
         batch_deleted = True
+        # lists still say people ran there (models/DeletedBatch.py): all its runs were in to_delete
+        deleted_batches.record(db_session, deleted_batches.snapshot(db_session, batch, runs=len(to_delete)))
       db_session.commit()
     except Exception as e:
       db_session.rollback()
@@ -280,14 +285,26 @@ class HardDelete:
     to_delete.append(output_id)
     self.report.add(runs_without_files=1, **({} if deleted else {"live_runs_without_files": 1}))
 
-  def delete_run(self, output_id: int, deleted: bool, output_dir: Path, folders: Folders, to_delete: list, context: dict):
-    """A run whose folder may exist"""
+  def delete_run(self, output_id: int, deleted: bool, output_dir: Path, folders: Folders, to_delete: list, context: dict, storage_url=None, size_left=None):
+    """
+    A run whose folder may exist. `storage_url`: where its project's bucket keeps its files (backend/buckets.py).
+    `size_left`: what its soft delete left, measured then (data.storage_left): what deleting its files frees
+    """
     try:
       missing = self.missing(folders, output_dir, deleted)
     except StorageUnavailable as e:
       self.report.error('storage', str(e), path=e.path, output_id=output_id, **context)
       self.report.add(runs_failed=1)
       return
+    if missing and storage_url and not deleted:
+      return  # its files may all be in its project's bucket: users still have it
+    if missing and storage_url and self.runs != 'missing_files' and not self.dry_run:
+      try:
+        delete_bucket_files(storage_url, context['project_id'], output_id)
+      except Exception as e:
+        self.report.exception(e, path=storage_url, output_id=output_id, **context)
+        self.report.add(runs_failed=1)
+        return
     if missing:
       self.without_files(output_id, deleted, to_delete)
       return
@@ -297,9 +314,12 @@ class HardDelete:
       return  # we don't delete files in this mode
     if self.dry_run:
       to_delete.append(output_id)
-      self.report.add(runs_with_files=1)
+      self.report.add(runs_with_files=1, bytes_deleted=size_left or 0)
       return
     try:
+      if storage_url:
+        # soft deletes keep the log and what isn't an output, in the bucket too: they go now
+        delete_bucket_files(storage_url, context['project_id'], output_id)
       delete_files(output_dir)
     except Exception as e:
       self.report.exception(e, path=output_dir, output_id=output_id, **context)
@@ -307,7 +327,15 @@ class HardDelete:
       return
     folders.missing.add(str(output_dir))
     to_delete.append(output_id)
-    self.report.add(runs_with_files=1)
+    self.report.add(runs_with_files=1, bytes_deleted=size_left or 0)
+
+
+def delete_bucket_files(storage_url: str, project_id: str, output_id: int) -> None:
+  """All the run's files in its project's bucket, after a move of them in progress (backend/bucket_moves.py)"""
+  from .. import buckets
+  from ..bucket_moves import wait_for_move
+  wait_for_move(db_session, output_id)
+  buckets.delete_run_files(storage_url, project_id)
 
 
 def run(params: dict, report: Reporter):

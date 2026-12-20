@@ -24,18 +24,18 @@ def clean_path(value) -> str:
 
 
 def subject_exists(subject: dict):
-  """(type, id) of a {type: user|group, id} the client sent"""
+  """(type, integer id) of a {type: user|group, id} the client sent: `id` is their integer or public id (backend/public_ids.py)"""
   from ..models import User, Group
+  from ..public_ids import find, parse_ref
   if not isinstance(subject, dict) or subject.get('type') not in ('user', 'group'):
     raise AccessError("Who? Send `subject`: {type: user or group, id}.")
-  try:
-    subject_id = int(subject.get('id'))
-  except (TypeError, ValueError):
+  ref = subject.get('id')
+  if parse_ref(ref) is None:
     raise AccessError("Who? Send `subject`: {type: user or group, id}.")
-  model = User if subject['type'] == 'user' else Group
-  if model.query.filter(model.id == subject_id).one_or_none() is None:
+  row = find(User if subject['type'] == 'user' else Group, ref)
+  if row is None:
     raise AccessError(f"This {subject['type']} doesn't exist.", 404)
-  return subject['type'], subject_id
+  return subject['type'], row.id
 
 
 def parse_expiry(value) -> Optional[datetime.datetime]:
@@ -109,7 +109,7 @@ def serialize(grant, project_id: Optional[str] = None) -> dict:
   from ..tokens import iso
   granted_by = subject_of('user', grant.granted_by_id) if grant.granted_by_id else None
   return {
-    "id": grant.id,
+    "id": grant.id, "public_id": grant.public_id,
     "subject": subject_of(grant.subject_type, grant.subject_id),
     "role": grant.role,
     "resource_type": grant.resource_type,

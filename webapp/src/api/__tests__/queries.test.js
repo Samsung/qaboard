@@ -166,12 +166,15 @@ describe("a finished run's manifest", () => {
     }
   });
 
-  test("is listed without saving it for people who aren't signed in", async () => {
-    const refused = new Response('{"error": "Sign in to do this."}', { status: 401 });
-    expect(await fetchManifest(new Response('', { status: 404 }), refused, new Response(files))).toEqual([
-      { 'out.png': { st_size: 3 } },
-      ['GET /s/run/manifest.outputs.json', 'POST /api/v1/output/7/manifest/', 'GET /api/v1/output/7/manifest/'],
-    ]);
+  test("is listed without saving it for people who aren't signed in, and viewers", async () => {
+    for (const status of [401, 403]) {
+      queryClient.clear();
+      const refused = new Response('{"error": "Refused."}', { status });
+      expect(await fetchManifest(new Response('', { status: 404 }), refused, new Response(files))).toEqual([
+        { 'out.png': { st_size: 3 } },
+        ['GET /s/run/manifest.outputs.json', 'POST /api/v1/output/7/manifest/', 'GET /api/v1/output/7/manifest/'],
+      ]);
+    }
   });
 
   test('other errors are errors', async () => {

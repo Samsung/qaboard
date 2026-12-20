@@ -3,6 +3,7 @@
  * Run with: cd webapp && npm test -- VideoViewer
  */
 import { act, fireEvent, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 
 import { renderWithProviders } from '../../../test-utils';
 import { http } from '../../../api/http';
@@ -45,12 +46,12 @@ const load = (video, { duration = 10, width = 640, height = 360 } = {}) => {
 };
 
 const signed_in = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Alice', email: null };
-const viewer = (props, { user = signed_in } = {}) => renderWithProviders(<VideoViewer
+const viewer = (props, { user = signed_in } = {}) => renderWithProviders(<MemoryRouter><VideoViewer
   output_new={output('new')}
   path="video.mp4"
   manifests={{ new: manifest('a'), reference: manifest('b') }}
   {...props}
-/>, { user });
+/></MemoryRouter>, { user });
 
 const labels = container => [...container.querySelectorAll('.qiv-label')].map(label => `${label.textContent}@${label.classList.contains('qiv-label-left') ? 'left' : 'right'}`);
 
@@ -87,7 +88,19 @@ describe('VideoViewer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Play' }));
     expect(video_new.play).toHaveBeenCalled();
     expect(video_ref.play).toHaveBeenCalled();
-    expect(labels(container)).toEqual(['new640×360@left', 'reference640×360@left']);
+    expect(labels(container)).toEqual(['new@left', 'reference@left']);
+  });
+
+  it('says the sizes only when they differ, like the image viewer', () => {
+    const { container } = viewer({ output_ref: output('ref') });
+    load(screen.getByLabelText('New video'));
+    load(screen.getByLabelText('Reference video'));
+    expect(labels(container)).toEqual(['new@left', 'reference@left']);
+    expect(container.querySelector('.qiv-label').title).toContain('new: 640×360');
+    // no line of gestures: they're in the tooltips and the shortcuts
+    expect(container.querySelector('.qiv-readout').textContent).toBe('');
+    load(screen.getByLabelText('Reference video'), { width: 320, height: 180 });
+    expect(labels(container)).toEqual(['new640×360@left', 'reference320×180@left']);
   });
 
   it('highlights a range of values picked on the histogram', () => {
@@ -150,6 +163,12 @@ describe('VideoViewer', () => {
     // clicking Single again flips the videos
     fireEvent.click(screen.getByRole('radio', { name: 'Single' }));
     expect(shown()).toMatch(/^reference/);
+    // so does a click on the video, like in the image viewer (Shift+click pins a pixel)
+    const stage = screen.getByRole('application');
+    fireEvent.pointerDown(stage, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(stage, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    expect(shown()).toMatch(/^new/);
+    expect(screen.getByLabelText('New video').paused).toBe(true);
   });
 
   it('shows the difference between the videos, or alone', () => {
@@ -160,7 +179,7 @@ describe('VideoViewer', () => {
     // between them, with the image viewer's methods
     expect(screen.getByText('difference')).toBeInTheDocument();
     expect(screen.getByLabelText('How to compute the difference')).toHaveValue('perceptual');
-    expect(labels(container)).toEqual(['new640×360@left', 'reference640×360@left', 'difference@left']);
+    expect(labels(container)).toEqual(['new@left', 'reference@left', 'difference@left']);
     fireEvent.click(screen.getByRole('radio', { name: 'Difference' }));
     expect(screen.queryByText('difference')).toBeNull();
     fireEvent.change(screen.getByLabelText('How to compute the difference'), { target: { value: 'absolute' } });
@@ -186,9 +205,9 @@ describe('VideoViewer', () => {
     fireEvent.keyDown(document, { key: '2' });
     expect(container.querySelector('.video-wipe')).not.toBeNull();
     // t swaps the sides
-    expect(labels(container)).toEqual(['new640×360@left', 'reference640×360@right']);
+    expect(labels(container)).toEqual(['new@left', 'reference@right']);
     fireEvent.keyDown(document, { key: 't' });
-    expect(labels(container)).toEqual(['reference640×360@left', 'new640×360@right']);
+    expect(labels(container)).toEqual(['reference@left', 'new@right']);
     fireEvent.keyDown(document, { key: ' ' });
     expect(video_new.play).toHaveBeenCalled();
     // < and > change the speed
@@ -206,12 +225,12 @@ describe('VideoViewer', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Wipe' }));
     fireEvent.click(screen.getByRole('button', { name: /Blind test/ }));
     // what shows first, on the left, is A
-    expect(labels(container)).toEqual(['A640×360@left', 'B640×360@right']);
+    expect(labels(container)).toEqual(['A@left', 'B@right']);
     expect(screen.queryByRole('menuitem', { name: /Open the/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Reveal/ }));
     expect(labels(container).join()).toMatch(/new · [AB]/);
     fireEvent.click(screen.getByRole('button', { name: /Done/ }));
-    expect(labels(container)).toEqual(['new640×360@left', 'reference640×360@right']);
+    expect(labels(container)).toEqual(['new@left', 'reference@right']);
   });
 
   it('explains why a video can\'t play', () => {
@@ -231,7 +250,8 @@ describe('VideoViewer', () => {
     expect(screen.getByAltText('Reference')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
     expect(screen.queryByRole('radio', { name: 'Difference' })).toBeNull();
-    expect(http.get).not.toHaveBeenCalled();
+    // (the site's configuration aside: whether the server reads the inputs' folders)
+    expect(http.get.mock.calls.filter(([url]) => url !== '/api/v1/config')).toEqual([]);
   });
 
   it('encodes file names', () => {
@@ -302,10 +322,58 @@ describe('VideoViewer', () => {
     expect(video.currentTime).toBeCloseTo(40.5 / 25);
   });
 
+  it("compares with the run's input or another of its videos, like the image viewer", async () => {
+    http.get.mockResolvedValue({ data: info() });
+    http.post.mockResolvedValue({ data: { frames: [], compared: 0, complete: true, reason: null, regions: [] } });
+    const run = { ...output('new'), test_input_database: '/data/clips', test_input_path: 'aisle drive.mp4' };
+    const files = { 'video.mp4': { md5: 'a', st_size: 1 }, 'gt/video.mp4': { md5: 'c', st_size: 1 }, 'log.txt': { md5: 'd', st_size: 1 } };
+    const { container } = viewer({ output_new: run, output_ref: output('ref'), manifests: { new: files, reference: manifest('b') } });
+    fireEvent.click(screen.getByRole('button', { name: /vs reference/ }));
+    const options = within(screen.getByRole('listbox', { name: 'Compare with' })).getAllByRole('option');
+    expect(options.map(option => option.textContent)).toEqual([
+      expect.stringMatching(/^reference/),
+      expect.stringMatching(/^input.*aisle drive\.mp4/),
+      expect.stringMatching(/^gt\/video\.mp4Same name, in gt\//),
+    ]);
+    expect(screen.getByPlaceholderText('Find a video…')).toBeInTheDocument();
+    // the input takes the reference's place: played from its folder, compared by the server
+    fireEvent.click(options[1]);
+    const other = screen.getByLabelText('Reference video');
+    expect(other.getAttribute('src')).toBe('/s/data/clips/aisle%20drive.mp4');
+    expect(container.querySelector('.video-viewer')).toHaveClass('qiv-vs-other');
+    load(screen.getByLabelText('New video'));
+    load(other);
+    fireEvent.click(screen.getByRole('button', { name: 'Differences' }));
+    await screen.findByText(/Identical decoded frames/);
+    expect(http.post).toHaveBeenCalledWith('/api/v1/output/video/diff', expect.objectContaining({
+      path: 'video.mp4', output_dir_url_ref: '/s/data/clips', path_ref: 'aisle drive.mp4',
+    }), expect.anything());
+    expect(http.get).toHaveBeenCalledWith('/api/v1/output/video/info', expect.objectContaining({ params: { video_url: '/s/data/clips/aisle drive.mp4' } }));
+    // c goes back to the reference, then to the video picked last
+    screen.getByRole('application').focus();
+    fireEvent.keyDown(document.activeElement, { key: 'c' });
+    expect(screen.getByLabelText('Reference video').getAttribute('src')).toBe('/s/outputs/ref/video.mp4');
+    fireEvent.keyDown(document.activeElement, { key: 'c' });
+    expect(screen.getByLabelText('Reference video').getAttribute('src')).toBe('/s/data/clips/aisle%20drive.mp4');
+  });
+
+  it('compares a run without reference with its other videos', () => {
+    const files = { 'out/video.mp4': { md5: 'a', st_size: 1 }, 'in/video.mp4': { md5: 'a', st_size: 1 } };
+    viewer({ path: 'out/video.mp4', manifests: { new: files } });
+    expect(screen.queryByLabelText('Reference video')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Compare with…/ }));
+    fireEvent.click(screen.getByRole('option', { name: /in\/video\.mp4/ }));
+    expect(screen.getByLabelText('Reference video').getAttribute('src')).toBe('/s/outputs/new/in/video.mp4');
+    expect(screen.getByText('same data as video.mp4')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show the video alone' }));
+    expect(screen.queryByLabelText('Reference video')).toBeNull();
+  });
+
   it('says to log in to read and compare the decoded frames', async () => {
     viewer({ output_ref: output('ref') }, { user: { is_logged: false, user_id: null, user_name: null, full_name: null, email: null } });
     // the server only reads the videos for signed-in users: we don't ask
-    expect(http.get).not.toHaveBeenCalled();
+    // (the site's configuration aside: whether the server reads the inputs' folders)
+    expect(http.get.mock.calls.filter(([url]) => url !== '/api/v1/config')).toEqual([]);
     expect(screen.getByText(/Sign in \(in the sidebar\) to read the decoded values/)).toBeInTheDocument();
     const differences = screen.getByRole('button', { name: 'Differences' });
     expect(differences).toBeDisabled();

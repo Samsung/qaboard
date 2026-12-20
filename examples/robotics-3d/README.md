@@ -38,6 +38,7 @@ qa batch sweep-keyframes --tuning-search '{"search_type": "grid", "parameter_sea
 | `qa/loop_closure.py` | Revisits: candidates, ICP verification and overlap, the keyframes' pose graph |
 | `qa/evaluate.py` | ATE after alignment, RPE over 1 m, drift at the end |
 | `qa/outputs.py` | Trajectory files, the video, the error plot, the map image and point clouds |
+| `qa/recording.py` | `recording.mcap`, with the Foxglove SDK: the depth camera, the transforms, the estimated and true paths, the map as it grows (the web app replays it in the Rerun viewer) |
 | `qa/metrics.yaml`, `qa/batches.yaml` | Metrics (labels, units, targets) and batches (`ci`, `sweep-keyframes`) |
 
 **Flags** describe the code's choices (keyframes, the IMU's weight, loop closures): `qa/main.py` reads them from

@@ -174,7 +174,7 @@ def forward(source: BinaryIO, out: BinaryIO, sender: LogSender, interval: float 
 @click.command(name='send-batch-log', hidden=True)
 @click.argument('command_id')
 def send_batch_log(command_id: str):
-  """Copies stdin to stdout, and appends it to the log of the batch QA-Board started (`command_id`), on the server."""
+  """Copy stdin to stdout, and append it to the log of the batch QA-Board started (`command_id`), on the server."""
   from urllib.parse import quote
   from .api import qaboard_url
   from .results import _request

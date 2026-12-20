@@ -241,3 +241,57 @@ def default_branch(repo_root: Path | None, environ=os.environ) -> str | None:
     return None
   ref = p.stdout.decode('utf-8', errors='replace').strip() if p.returncode == 0 else ''
   return ref.split('/', 1)[1] if ref.startswith('origin/') else None
+
+
+# What `input_git_state` says of an input in the repository that its commit doesn't have as it is. The server keeps
+# only these (backend/backend/api/outputs.py update_run_data), the web app shows them (webapp/src/inputs/).
+INPUT_GIT_STATES = ('outside', 'ignored', 'untracked', 'modified')
+
+
+def input_git_state(path: Path, repo_root: Path, timeout: float = 10.0) -> str | None:
+  """
+  Whether a run can get its input back from its commit, for inputs whose database is relative (in the repository):
+  None when it can (committed, unchanged), or when we can't tell (no git, a timeout, a missing input: qa says it).
+  Else, of INPUT_GIT_STATES: 'outside' (not in the repository, e.g. `../data`), 'ignored' (.gitignore),
+  'untracked' (never committed, or added but not committed), 'modified' (changed since the commit). For a folder, the
+  first of these that one of its files is. QA-Board doesn't keep inputs: those runs can't be reproduced.
+  """
+  path, repo_root = Path(path), Path(repo_root)
+  try:
+    absolute, root = path.resolve(), repo_root.resolve()
+  except OSError:
+    return None
+  if not absolute.exists():
+    return None
+  if not absolute.is_relative_to(root):
+    return 'outside'
+  try:
+    status = subprocess.run(
+      ['git', 'status', '--porcelain', '--ignored=matching', '--untracked-files=all', '--', str(absolute)],
+      cwd=root, capture_output=True, timeout=timeout,
+    )
+  except (OSError, subprocess.TimeoutExpired):
+    return None
+  if status.returncode != 0:
+    return None
+  codes = {line[:2].decode(errors='replace') for line in status.stdout.splitlines() if line.strip()}
+  if '!!' in codes:
+    return 'ignored'
+  # `A `: added to the index, not committed: the commit doesn't have it either
+  if '??' in codes or any(code.startswith('A') for code in codes):
+    return 'untracked'
+  if codes:
+    return 'modified'
+  return None
+
+
+def input_git_warning(state: str, input_path: Path) -> str:
+  """What `qa run` says of a run whose input (in the repository) its commit doesn't have as it is"""
+  why = {
+    'outside': "isn't in the repository",
+    'ignored': "is ignored by git (.gitignore)",
+    'untracked': "isn't committed",
+    'modified': "has changes that aren't committed",
+  }[state]
+  return (f"The input {input_path} {why}: QA-Board doesn't keep inputs, so this run can't be reproduced from its commit. "
+          "Commit it, or keep your inputs in a database with an absolute path (inputs.database in qaboard.yaml).")

@@ -4,7 +4,7 @@
  */
 import {
   app_items, fuzzy_match, group_sections, highlight_parts, looks_like_sha, rank_app_items, rank_batches, rank_branches,
-  rank_commits, rank_projects,
+  rank_collections, rank_commits, rank_inputs, rank_projects,
 } from '../logic';
 
 const now = Date.parse('2026-10-20T12:00:00Z');
@@ -77,7 +77,7 @@ describe('rank_batches', () => {
   const batches = [batch(1, 'sweep', 'kitefin/k3', 'feature'), batch(2, '@alice| denoise', 'hdr/tonemap', 'master'), { ...batch(3, 'default', 'kitefin/k5', 'master'), origin: 'ci' }];
 
   it('keeps the latest first without a query', () => {
-    expect(titles(rank_batches(batches, ''))).toEqual(['sweep', 'denoise', 'CI batch']);
+    expect(titles(rank_batches(batches, ''))).toEqual(['sweep', 'denoise', 'default']);
   });
 
   it('matches their name or project', () => {
@@ -170,4 +170,35 @@ it('highlights the matched characters', () => {
   expect(highlight_parts('tonemap', [0, 1, 4])).toEqual([
     { text: 'to', match: true }, { text: 'ne', match: false }, { text: 'm', match: true }, { text: 'ap', match: false },
   ]);
+});
+
+
+describe('collections and inputs', () => {
+  const collections = [
+    { id: 1, name: 'night/hard-cases', project: 'p', description: 'iso >= 800' },
+    { id: 2, name: 'nightly', project: 'p', pinned: true },
+    { id: 3, name: 'day', project: 'p', description: 'night and day' },
+  ];
+
+  it('rank collections by name, then their description', () => {
+    expect(rank_collections('p', collections, '')).toEqual([]);
+    expect(rank_collections(null, collections, 'night')).toEqual([]);
+    expect(titles(rank_collections('p', collections, 'hard'))).toEqual(['night / hard-cases']);
+    // the description counts less than the name
+    expect(titles(rank_collections('p', collections, 'night')).at(-1)).toBe('day');
+    expect(rank_collections('p', collections, 'hard')[0].url).toBe('/p/collections/1');
+  });
+
+  it("keep the server's inputs, names that match first", () => {
+    const inputs = [{ id: 5, path: '/data/night/a.raw' }, { id: 6, path: '/data/x/night.raw' }];
+    expect(rank_inputs('p', inputs, '')).toEqual([]);
+    const ranked = rank_inputs('p', inputs, 'night');
+    expect(ranked.map(item => item.title)).toEqual(['night.raw', 'a.raw']);
+    expect(ranked[1].url).toBe('/p/inputs?input=5');
+  });
+
+  it("are pages of projects", () => {
+    expect(app_items({ user: { is_logged: true } }).map(item => item.key)).not.toContain('page:inputs');
+    expect(app_items({ user: { is_logged: true }, project: 'p' }).map(item => item.key)).toEqual(expect.arrayContaining(['page:inputs', 'page:collections']));
+  });
 });

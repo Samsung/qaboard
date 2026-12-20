@@ -12,12 +12,11 @@ from sqlalchemy.orm.attributes import flag_modified
 from backend import app, db_session
 from ..access import invalid_project
 from .auth import is_authorized_user, login_required, require_project_access, ingest_access, forbidden_project
-from ..actor import batch_token_limits, is_batch_request
 from ..models import Project, CiCommit, latest_successful_commit
 from ..reference_branch import reference_branch_of
 from ..storage import UnsafePathError
 from .. import recreate_artifacts
-from ..artifacts import UPLOADED_ARTIFACTS
+from ..artifacts import UPLOADED_ARTIFACTS, ARTIFACTS_SENT_BY
 from ..metrics_aggregation import parse_metrics_arg
 
 logger = logging.getLogger(__name__)
@@ -36,27 +35,19 @@ def api_ci_commit(commit_id=None):
       return error
     # git_commit_sha for backward-compatibility
     hexsha = commit_id or request.json.get('commit_sha') or request.json.get('git_commit_sha')
-    if refused := batch_token_limits(request.json.get('project'), hexsha, any_batch=True, what="send this commit"):
-      return refused
-    from_batch = is_batch_request()
+    # (batch tokens are refused first: the commit is everyone's, a batch only sends its own results, actor.BATCH_TOKEN_ENDPOINTS)
     try:
       commit = CiCommit.get_or_create(
         session=db_session,
         hexsha=hexsha,
         project_id=request.json['project'],
         data=request.json,
-        existing_only=from_batch,
       )
     except Exception as e:
       # usually a commit we don't know, and whose git repository we can't read
       db_session.rollback()
       project = request.json.get('project', 'unknown')
       return jsonify({"error": f"{e}\n Project: {project} - There is an issue with your commit id ({hexsha})"}), 404
-    if from_batch:
-      # the commit is everyone's: its metadata, whether its artifacts are usable, who sent it. A batch only sends
-      # its own results (`qa batch` and `qa run` never send commits, `qa save-artifacts` does)
-      db_session.rollback()
-      return jsonify({"status": "OK", "warning": "Batch tokens don't change commits: nothing was saved."})
     if not commit.data:
       commit.data = {}
     # Clients can store any metadata with each commit.
@@ -66,7 +57,7 @@ def api_ci_commit(commit_id=None):
     if not isinstance(commit_data, dict):
       commit_data = {}
     # QA-Board's own bookkeeping, clients can't change it
-    commit_data = {k: v for k, v in commit_data.items() if k not in ('artifacts_recreation', 'artifacts_deleted', 'submitted_by', UPLOADED_ARTIFACTS)}
+    commit_data = {k: v for k, v in commit_data.items() if k not in ('artifacts_recreation', 'artifacts_deleted', 'submitted_by', UPLOADED_ARTIFACTS, ARTIFACTS_SENT_BY)}
     commit.data = {**commit.data, **commit_data}
     if submitted_by:
       commit.data['submitted_by'] = submitted_by
@@ -136,7 +127,9 @@ def api_ci_commit(commit_id=None):
     if not ci_commit:
       # if the user provided what looks like a commit ID, we want to fail fast
       # otherwise the code below is super slow
-      if re.match(r'^[0-9a-fA-F]{40}$', commit_id):
+      # (and short ids: git would find a commit whose id starts like this, and we just looked for one, without
+      #  cloning the repository for each link someone mistyped. Only digits may be a tag, e.g. 20261201)
+      if re.fullmatch(r'[0-9a-fA-F]{7,40}', commit_id) and re.search(r'[a-fA-F]', commit_id):
         return jsonify({'error': f'Sorry, we could not find any data on commit ID {commit_id} in project {project_id}.'}), 404
       # A tag, or a branch whose latest results we saw on another branch: git knows its commit.
       # It's a GET: we only look for that commit's results, we don't create it.
@@ -205,15 +198,25 @@ def commit_artifacts_info(ci_commit):
     # after a while, redo/tuning ask the CI again
     "recreating": recreate_artifacts.in_progress(ci_commit.data.get('artifacts_recreation')),
     "deletion": dict_or_none(ci_commit.data.get('artifacts_deleted')),
+    # why the server won't bring them back, for users, when its admins turned that off (server_actions.py)
+    "restore_refused": None,
   }
   # the configuration comes from unauthenticated API calls: it must never break the commit page
   try:
     settings = ci_commit.recreate_artifacts_settings
+    info["restore_refused"] = (recreate_artifacts.refused(settings) or {}).get("message")
     if settings:
       info["recreate_errors"] = recreate_artifacts.validate(settings, recreate_artifacts.template_variables(ci_commit))
       info["recreate"] = recreate_artifacts.describe(settings)
   except Exception as e:
     info["recreate_errors"] = [f"Could not read `recreate_artifacts`: {e}"]
+  # an agent of the project runs its batches from its own copy of the repository (backend/agents.py): missing
+  # artifacts stop nothing, the web app doesn't warn about them
+  try:
+    from .. import agents
+    info["not_needed"] = bool(agents.exclusive() and agents.agent_tokens(ci_commit.project_id))
+  except Exception:
+    info["not_needed"] = False
   return info
 
 
@@ -246,5 +249,6 @@ def commit_save_artifacts():
   db_session.add(ci_commit)
   db_session.commit()
   if result["status"] == "failed":
-    return jsonify({"error": result["message"], **result}), 500
+    # 403: the admins turned it off (server_actions.py)
+    return jsonify({"error": result["message"], **result}), 403 if result.get("reason") else 500
   return jsonify(result)

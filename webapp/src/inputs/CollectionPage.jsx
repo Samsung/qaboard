@@ -7,30 +7,33 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
 import { DateTime } from "luxon";
 import {
-  Alert, AnchorButton, Button, Callout, Classes, Colors, Icon, InputGroup, Intent, Menu, MenuDivider, MenuItem,
-  NonIdealState, PopoverNext, SegmentedControl, Tab, Tabs, Tag, TextArea, Tooltip,
+  Alert, AnchorButton, Button, Classes, Colors, Icon, InputGroup, Intent, Menu, MenuDivider, MenuItem,
+  PopoverNext, SegmentedControl, Tab, Tabs, Tag, TextArea, Tooltip,
 } from "@blueprintjs/core";
 
 import { Link, history, useRouter } from "../router";
 import { useSelected, updateSelected } from "../selection";
 import { useUrlText, useUser } from "../hooks";
-import { errorMessage } from "../api/http";
 import { copyWithToast, copyLink } from "../utils/clipboard";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { toaster } from "../toaster";
 import {
   collectionQuery, collectionInputsQuery, collection_ref, collection_path, inputs_path, pretty_name, python_snippet,
   yaml_snippet, batch_name, export_yaml_url, fetchMemberIds, next_members, is_conflict, pin_label, pin_key, is_pinned_for, creator_name,
-  name_parts, collections_index_path, conflict_data,
+  name_parts, collections_index_path, conflict_data, collection_keys,
 } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
 import { collections_icon } from "./icons";
 import { usePagedInputs } from "./usePaged";
-import { InputGrid } from "./InputGrid";
+import { InputGrid, missing_badge } from "./InputGrid";
 import { InputViewer } from "./InputViewer";
 import { Page } from "./InputsPage";
 import { empty_selection } from "./gridSelection";
 import { CodeBlock } from "../components/CodeBlock";
+import { CannotShow, ViewError, NonIdealState } from "../components/states";
+import { ref, parse_ref } from '../publicIds';
+import { Callout } from "../components/headings";
+import { toRelative, formatDateTime } from '../utils/dates';
 
 
 const Columns = styled.div`
@@ -158,9 +161,9 @@ const EditBar = styled.div`
   box-shadow: 0 0 0 1px rgba(17, 20, 24, 0.4), 0 8px 24px rgba(17, 20, 24, 0.35);
 `;
 
-const full_date = date => date ? DateTime.fromISO(date).toLocaleString(DateTime.DATETIME_MED) : '';
-const relative = date => date ? DateTime.fromISO(date).toRelative() : '';
-const plural = (n, word) => `${Number(n ?? 0).toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+const full_date = date => date ? formatDateTime(DateTime.fromISO(date), DateTime.DATETIME_MED) : '';
+const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
+const plural = (n, word) => `${Number(n ?? 0).toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`;
 
 // Code to copy
 const Code = ({ code, language, what, label }) => <div className="qa-code">
@@ -235,15 +238,17 @@ const PinMenu = ({ collection, my_groups, can_pin_everyone, togglePin }) => {
 };
 
 // Why we can't show a collection
-const Problem = ({ error, project }) => {
-  const status = error?.response?.status;
-  return <NonIdealState
-    icon={status === 403 ? 'lock' : status === 404 ? 'folder-close' : 'error'}
-    title={status === 404 ? "This collection doesn't exist" : status === 403 ? "You can't see this collection" : 'Could not load the collection'}
-    description={status === 404 ? 'The link may be wrong, or it was in another project.' : errorMessage(error)}
-    action={<Link to={collections_index_path(project)}><Button icon={collections_icon} text="All the collections"/></Link>}
-  />;
-};
+// the page's title: nothing else shows
+const Problem = ({ error, status, refetch, project }) => <CannotShow
+  level={1}
+  error={error}
+  status={status}
+  refetch={refetch}
+  kind="collection"
+  hint="It may have been deleted, or it's in another project."
+  ask="the collection's owners"
+  list={{ to: collections_index_path(project), text: 'All collections' }}
+/>;
 
 
 const CollectionPage = () => {
@@ -251,13 +256,14 @@ const CollectionPage = () => {
   const { match } = useRouter();
   const user = useUser();
   const queryClient = useQueryClient();
-  const id = Number(match.params.collection_id);
+  // its public id, or integer id (links from before public ids)
+  const id = parse_ref(match.params.collection_id);
   const version_param = /^\d+$/.test(query.version ?? '') ? Number(query.version) : null;
   const tab = ['python', 'yaml'].includes(query.tab) ? query.tab : 'inputs';
   const set = (changes, options) => updateSelected(changes, { defaults: { tab: 'inputs', q: '', input: '', version: '' }, ...options });
   const [search, onSearch] = useUrlText(typeof query.q === 'string' ? query.q : '', q => set({ q }, { replace: true }), 300);
 
-  const { data: collection, error, isPending } = useQuery(collectionQuery(id, version_param, project));
+  const { data: collection, error, isPending, refetch } = useQuery(collectionQuery(id, version_param, project));
   const { my_groups, can_share } = useCollections(project);
   const actions = useCollectionActions(project);
   const version = version_param ?? collection?.version?.version ?? collection?.latest_version;
@@ -269,8 +275,8 @@ const CollectionPage = () => {
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(null);
 
-  if (Number.isNaN(id)) return <Page><Problem error={{ response: { status: 404 } }} project={project}/></Page>;
-  if (error) return <Page><Problem error={error} project={project}/></Page>;
+  if (id === null) return <Page><Problem status={404} project={project}/></Page>;
+  if (error) return <Page><Problem error={error} refetch={refetch} project={project}/></Page>;
   if (isPending || !collection) return <Page aria-busy="true">
     <h1 className={`${Classes.HEADING} ${Classes.SKELETON}`}>Loading the collection</h1>
     <p className={Classes.SKELETON}>Its versions and inputs</p>
@@ -313,7 +319,7 @@ const CollectionPage = () => {
       set({ version: '' });
     } catch (err) {
       if (is_conflict(err)) {
-        const fresh = await queryClient.fetchQuery({ ...collectionQuery(collection.id, null, project), staleTime: 0 }).catch(() => null);
+        const fresh = await queryClient.fetchQuery({ ...collectionQuery(ref(collection), null, project), staleTime: 0 }).catch(() => null);
         setConflict({ latest: conflict_data(err).latest_version ?? fresh?.latest_version ?? null, by: creator_name(fresh?.version ?? fresh) });
       }
     } finally {
@@ -323,8 +329,10 @@ const CollectionPage = () => {
   const reload = () => {
     setConflict(null);
     setEditing(null);
-    queryClient.invalidateQueries({ queryKey: ['collection', collection.id] });
-    queryClient.invalidateQueries({ queryKey: ['collection-inputs', collection.id] });
+    for (const key of collection_keys(collection)) {
+      queryClient.invalidateQueries({ queryKey: ['collection', key] });
+      queryClient.invalidateQueries({ queryKey: ['collection-inputs', key] });
+    }
     set({ version: '' });
   };
 
@@ -450,12 +458,17 @@ const CollectionPage = () => {
               {paged.isPending ? '' : search ? `${plural(paged.count, 'input')} match` : plural(paged.count, 'input')}
             </span>
           </div>
-          {paged.error ? <NonIdealState icon="error" title="Could not load its inputs" description={errorMessage(paged.error)} action={<Button icon="refresh" text="Retry" onClick={() => paged.refetch()}/>}/>
+          {/* deleted files: batches on this version would fail on them (the server checks them: backend/input_files.py) */}
+          {paged.first?.missing > 0 && <Callout intent={Intent.WARNING} icon="search" role="status" title={`${plural(paged.first.missing, 'input')} of this version ${paged.first.missing === 1 ? 'has' : 'have'} a missing file`}>
+            Batches on it would fail on {paged.first.missing === 1 ? 'it' : 'them'}: {can_write ? 'remove them in a new version, or bring their files back' : 'bring their files back, or ask its owners for a new version without them'}.
+            Their tiles say <em>file missing</em>.
+          </Callout>}
+          {paged.error ? <ViewError error={paged.error} refetch={paged.refetch} what="its inputs"/>
             : !paged.isPending && paged.count === 0
               ? <NonIdealState
                   icon={search ? 'search' : 'folder-close'}
                   title={search ? 'No inputs match' : 'This version has no inputs'}
-                  action={can_write && !search ? <Link to={inputs_path(project, { add_to: collection.id })}><Button icon="add" text="Add inputs"/></Link> : undefined}
+                  action={can_write && !search ? <Link to={inputs_path(project, { add_to: ref(collection) })}><Button icon="add" text="Add inputs"/></Link> : undefined}
                 />
               : <InputGrid
                   project={project}
@@ -468,6 +481,7 @@ const CollectionPage = () => {
                   onSelectionChange={setSelection}
                   onOpen={openViewer}
                   removed={removed}
+                  badge={missing_badge}
                 />}
         </>}
 
@@ -475,11 +489,11 @@ const CollectionPage = () => {
           <strong>Editing</strong>
           <span className={Classes.TEXT_MUTED}>
             {selected.length > 0 ? `${plural(selected.length, 'input')} selected` : 'Select inputs to remove them'}
-            {removed.size > 0 && ` · ${removed.size.toLocaleString()} to remove`}
+            {removed.size > 0 && ` · ${removed.size.toLocaleString('en')} to remove`}
           </span>
           {selected.length > 0 && !selected.every(i => removed.has(i.id)) && <Button intent={Intent.DANGER} icon="remove" text={`Remove ${selected.length}`} onClick={removeSelected}/>}
           {selected.some(i => removed.has(i.id)) && <Button icon="undo" text="Keep them" onClick={restoreSelected}/>}
-          <AnchorButton icon="add" text="Add inputs" href={inputs_path(project, { add_to: collection.id })} onClick={event => { event.preventDefault(); history.push(inputs_path(project, { add_to: collection.id })); }} title="Pick inputs on the Inputs page: they're added as a new version"/>
+          <AnchorButton icon="add" text="Add inputs" href={inputs_path(project, { add_to: ref(collection) })} onClick={event => { event.preventDefault(); history.push(inputs_path(project, { add_to: ref(collection) })); }} title="Pick inputs on the Inputs page: they're added as a new version"/>
           <span style={{ flex: 1 }}/>
           <TextArea
             aria-label="Notes for the new version"

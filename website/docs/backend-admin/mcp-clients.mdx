@@ -64,6 +64,10 @@ QA-Board doesn't support dynamic client registration yet: clients that require i
 ## What the apps can do {/* #what-apps-can-do */}
 - **Read only**: their tokens have the `read` scope, and only see what the user can see. They can't change anything,
   create tokens or allow other apps.
+- **For the MCP server only**: tokens for `https://<your-qaboard>/mcp`, the resource MCP clients ask for, only read
+  what the MCP server's tools read: not the user's settings, tokens or audit log, nor the admin pages of admins.
+  Apps that don't name a resource get the same. An app that calls QA-Board's API asks for the resource
+  `https://<your-qaboard>` instead; elsewhere, its tokens are refused with `mcp_token`.
 - **Short-lived tokens**: an access token lasts an hour, then the app refreshes it. The previous access token works
   until it expires, so that a long call isn't cut. Refresh tokens are used once: one that comes back a second time,
   like a code used twice, revokes what the user allowed.
@@ -83,7 +87,8 @@ over 90 days ago: the audit log keeps its events.
 
 QA-Board's metadata (RFC 8414) is at `https://<your-qaboard>/.well-known/oauth-authorization-server`. Its issuer is
 `QABOARD_URL` (else the host of the request), so set it to the URL users reach QA-Board at. The flow is the authorization code flow with PKCE
-(`S256`, required), and the `resource` parameter (RFC 8707). Apps authenticate to the token endpoint with HTTP Basic
+(`S256`, required), and the `resource` parameter (RFC 8707): `https://<your-qaboard>/mcp` (the default) or
+`https://<your-qaboard>` for the whole API, read-only. Apps authenticate to the token endpoint with HTTP Basic
 (`client_secret_basic`) or in the form (`client_secret_post`). The redirects back to the app carry `iss` (RFC 9207).
 The revocation endpoint (RFC 7009) revokes everything a refresh token or an access token came with. The endpoints
 are under `/api/v1/oauth/` and documented in the [HTTP API](/docs/http-api) reference.

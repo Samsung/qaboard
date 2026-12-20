@@ -79,6 +79,10 @@ def pytest_configure():
         from flask import jsonify
         return jsonify({"error": "Forbidden: You don't have permission to access this project"}), 403
     auth_mod.require_project_access = require_project_access
+    # Like the real one: objects of projects users can't see answer like those that don't exist
+    def hidden_refusal(project_id, not_found):
+        return None if auth_mod.is_authorized_user(None, project_id) else not_found
+    auth_mod.hidden_refusal = hidden_refusal
     auth_mod.forbidden_project = lambda project_id=None, permission='project.read': (jsonify_forbidden())
     sys.modules['backend.api.auth'] = auth_mod
     api_mod.auth = auth_mod
@@ -92,6 +96,7 @@ def pytest_configure():
     models_mod.latest_successful_commit = MagicMock()
     models_mod.Batch = MagicMock()
     models_mod.ProjectView = MagicMock()
+    models_mod.DeletedBatch = MagicMock()
     models_mod.Milestone = MagicMock()
     models_mod.MilestoneFavorite = MagicMock()
     models_mod.MilestoneGroupFavorite = MagicMock()
@@ -161,6 +166,21 @@ def dummy_app():
     Assumes only usage with it is: `dummy_app.test_request_context()` and therefore shared per session.
     """
     return Flask(__name__)
+
+
+@pytest.fixture(autouse=True)
+def shared_auth_mock_is_restored():
+    """
+    The unit tests share one mock of `is_authorized_user`, which allows by default. Tests that make it refuse
+    (`.return_value = False`) would decide for whichever tests run after them in the same process.
+    """
+    yield
+    import sys
+    from unittest.mock import DEFAULT, NonCallableMock
+    mock = getattr(sys.modules.get('backend.api.auth'), 'is_authorized_user', None)
+    if isinstance(mock, NonCallableMock):
+        mock.return_value = DEFAULT
+        mock.side_effect = None
 
 
 @pytest.fixture

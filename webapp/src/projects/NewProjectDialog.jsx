@@ -3,7 +3,7 @@
 // The first `qa run` creates projects too: the dialog says so, with the commands.
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, InputGroup, Intent } from "@blueprintjs/core";
+import { Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, InputGroup, Intent } from "@blueprintjs/core";
 
 import { history } from "../router";
 import { path_segment } from "../selection";
@@ -11,6 +11,7 @@ import { useUser } from "../hooks";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { newProjectCheckQuery, createProject, projectIdProblem } from "./api";
+import { Callout } from "../components/headings";
 
 
 // what people type, checked once they pause
@@ -50,8 +51,10 @@ export const NewProjectDialog = ({ isOpen, onClose }) => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const typed = id.trim();
-  const problem = projectIdProblem(typed);
-  const checked = useDebounced(problem ? '' : typed);
+  // "alice/", as the dialog opens: the name comes next, it isn't a mistake
+  const unfinished = /^[^/\s]+\/$/.test(typed);
+  const problem = unfinished ? null : projectIdProblem(typed);
+  const checked = useDebounced(problem || unfinished ? '' : typed);
   const { data: check, isFetching } = useQuery(newProjectCheckQuery(checked));
   const current = check && check.project === typed ? check : null;
 
@@ -77,12 +80,14 @@ export const NewProjectDialog = ({ isOpen, onClose }) => {
       <DialogBody>
         {error && <Callout intent={Intent.DANGER} role="alert" compact style={{ marginBottom: 12 }}>{error}</Callout>}
         <FormGroup label="Project" labelFor="new-project-id" intent={problem ? Intent.DANGER : undefined}
-          helperText={problem ?? <>namespace/name: your user name, or a team's namespace. It never changes: results are stored under it.</>}>
+          helperText={problem ?? (unfinished
+            ? <>Now its name, after <code>{typed}</code>, e.g. <code>{typed}isp</code>.</>
+            : <>namespace/name: {user.user_name ? <>your own namespace, <code>{user.user_name}/</code>, or a team's</> : "your user name, or a team's namespace"}. It never changes: results are stored under it.</>)}>
           <InputGroup id="new-project-id" value={id} onChange={e => setId(e.target.value)} autoFocus required spellCheck={false}
             className={Classes.MONOSPACE_TEXT} placeholder="camera-algo/isp" intent={problem ? Intent.DANGER : undefined}/>
         </FormGroup>
         <div aria-live="polite" style={{ minHeight: 24, marginBottom: 12 }}>
-          {!problem && typed && (current ? <CheckResult check={current} onUse={setId}/> : isFetching && <span className={Classes.TEXT_MUTED}>Checking…</span>)}
+          {!problem && !unfinished && typed && (current ? <CheckResult check={current} onUse={setId}/> : isFetching && <span className={Classes.TEXT_MUTED}>Checking…</span>)}
         </div>
         <FormGroup label="Display name" labelFor="new-project-name" labelInfo="(optional)">
           <InputGroup id="new-project-name" value={displayName} onChange={e => setDisplayName(e.target.value)} maxLength={200} placeholder="Image pipeline"/>
@@ -102,7 +107,7 @@ export const NewProjectDialog = ({ isOpen, onClose }) => {
       </DialogBody>
       <DialogFooter actions={<>
         <Button text="Cancel" onClick={onClose}/>
-        <Button type="submit" intent={Intent.PRIMARY} text="Create" loading={saving} disabled={!!problem || !typed || (current && !current.allowed)}/>
+        <Button type="submit" intent={Intent.PRIMARY} text="Create" loading={saving} disabled={!!problem || unfinished || !typed || (current && !current.allowed)}/>
       </>}/>
     </form>
   </Dialog>;

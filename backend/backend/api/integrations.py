@@ -8,11 +8,11 @@ import html
 import time
 import json
 import datetime
-from urllib.parse import urlparse, urljoin
+from urllib.parse import urlparse, urljoin, unquote
 
 from flask import request, jsonify, make_response, g
 import requests
-from requests import Request, Session
+from requests import Request
 from requests.utils import quote
 from requests.auth import HTTPBasicAuth
 
@@ -23,6 +23,7 @@ from ..git_utils import check_project_path
 from ..models import Project, CiCommit
 from ..settings import setting
 from ..audit import audit, capped, update_meta
+from .. import server_actions, outbound, limits, project_secrets
 from .auth import login_required, require_project_access
 from ..access import can
 from ..logs import url_for_logs
@@ -233,6 +234,14 @@ def is_proxy_allowed(url):
   return parsed.scheme in ('http', 'https') and parsed.hostname in proxy_hosts()
 
 
+def is_image_response(r) -> bool:
+  """Whether a host answered with an image (or a 304 for one the browser has)"""
+  if r.status_code == 304:
+    return True
+  content_type = (r.headers.get('Content-Type') or '').split(';')[0].strip().lower()
+  return content_type.startswith('image/')
+
+
 # TODO: get password for gitlab-adm to avoid any auth and password changes
 # TODO: if expired, renew the token...
 @app.route("/api/v1/git/proxy")
@@ -261,6 +270,10 @@ def proxy_gitlab():
     url = urljoin(url, r.headers['Location'])
   else:
     return jsonify({"error": "Too many redirects"}), 502
+  if not is_image_response(r):
+    # It's for images. Other answers, read with our account's session (GitLab's pages, its API...), stay with us
+    logger.info("Refused to proxy %s: HTTP %s, not an image (%s)", url_for_logs(url), r.status_code, r.headers.get('Content-Type'))
+    return jsonify({"error": "QA-Board's server only proxies images from git hosts: this URL didn't answer with one."}), 415
   resp = make_response(r.content, r.status_code)
   for k in proxy_response_headers:
     if k in r.headers:
@@ -281,6 +294,14 @@ def proxy_gitlab():
 # requests.request's arguments the web app can give, from qaboard.yaml's `webhook`
 WEBHOOK_FIELDS = {'method', 'url', 'params', 'data', 'json', 'headers', 'auth'}
 WEBHOOK_METHODS = {'GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'}
+# Who may ask: the hosts come from qaboard.yaml, which a project's developers write. Checking a link (GET or HEAD
+# without a body) is reading: whoever sees the project, the web app does it for each link of its integrations.
+# Anything else sends a request on the project's behalf: its developers (runs.act), like starting its CI jobs.
+LINK_CHECK_METHODS = {'GET', 'HEAD'}
+# Per person and minute (backend/limits.py), whatever the project: the web app checks each link every 10 s while a
+# page shows it, people send webhooks with a click
+LINK_CHECKS_PER_MINUTE = 300
+WEBHOOKS_SENT_PER_MINUTE = 30
 HOP_BY_HOP_HEADERS = {'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade'}
 # Users' cookies stay ours, and the target is not our server
 webhook_request_dropped_headers = {*HOP_BY_HOP_HEADERS, 'host', 'cookie', 'content-length'}
@@ -339,14 +360,20 @@ def configs_of(project_id, commit_id=None, with_batches=True):
         yield None, (batch.data or {}).get('qatools_config')
 
 
-def webhook_allowed_hosts(project_id=None, commit_id=None):
-  """(hostnames, hostname templates) the webhook proxy can call"""
-  hosts = {*proxy_hosts(), *jenkins_credentials()}
+def admin_webhook_hosts() -> set:
+  """The hosts admins configured that webhooks can call, whatever their address (backend/outbound.py)"""
+  hosts = {h.lower() for h in proxy_hosts() if h} | set(jenkins_credentials())
   # our own pages, at the URL admins configured (the Host header is the client's choice)
   for url in [os.environ.get('QABOARD_URL'), *(setting('auth.allowed_origins') or [])]:
     hostname = urlparse(url).hostname if isinstance(url, str) and '//' in url else None
     if hostname:
       hosts.add(hostname.lower())
+  return hosts
+
+
+def webhook_allowed_hosts(project_id=None, commit_id=None):
+  """(hostnames, hostname templates) the webhook proxy can call"""
+  hosts = admin_webhook_hosts()
   templates = set()
   if project_id:
     for project_data, config in configs_of(project_id, commit_id):
@@ -376,6 +403,35 @@ def is_webhook_allowed(url, allowed):
   return hostname in hosts or any(matches_template(template, hostname) for template in templates)
 
 
+def trusted_integrations(project_id):
+  """
+  The integrations whose requests may use the project's secrets: those of the project's qaboard.yaml, from its
+  reference branch (models/CiCommit.py keeps it, from trusted pushers: sender_trust.py), never a branch's or a batch's
+  """
+  project = Project.query.filter(Project.id == project_id).one_or_none()
+  config = (project.data or {}).get('qatools_config') if project is not None else None
+  return list(iter_integrations(config.get('integrations') if isinstance(config, dict) else None))
+
+
+def secrets_refusal(project_id):
+  """None if the caller may send the project's secrets with its integrations: its developers, signed in, else the response"""
+  from .. import tokens
+  actor = g.get('actor')
+  if actor is None or actor.user is None:
+    return jsonify({"error": "Sign in to use the integrations that send the project's secrets.", "reason": "sign_in_required"}), 401
+  if actor.token is not None and (not actor.has_scope('act') or tokens.is_batch_token(actor.token)):
+    return jsonify({"error": "Only people, signed in or with a token with the \"act\" scope, use the integrations that send the project's secrets.", "reason": "missing_scope", "required": "act"}), 403
+  if not isinstance(project_id, str) or not project_id:
+    return jsonify({"error": "Which project's secrets? Send `project`.", "reason": "project_required"}), 400
+  return require_project_access(None, project_id, 'runs.act')
+
+
+def auth_pair(data):
+  """(username, password) of a webhook's `auth`, if it has one: echoed as an Authorization header, it's base64"""
+  auth = data.get('auth') if isinstance(data, dict) else None
+  return (str(auth.get('username', '')), str(auth.get('password', ''))) if isinstance(auth, dict) else None
+
+
 @app.route("/api/v1/webhook/proxy", methods=['POST'])
 @app.route("/api/v1/webhook/proxy/", methods=['POST'])
 @login_required
@@ -383,13 +439,31 @@ def proxy_webook():
   """
   Sends qaboard.yaml's webhooks, and checks its links, for the web app. Query string: ?project=&commit=
   Body: the arguments of requests.request: method, url, params, data, json, headers, auth: {username, password}
+  Checking a link (GET or HEAD, no body) needs to see the project (login_required), sending anything else runs.act.
   """
+  if refused := server_actions.refusal('webhooks'):
+    return refused
+  project_id = request.args.get('project')
+  if not project_id:
+    # the project's integrations decide what the server calls
+    return jsonify({"error": "Which project's integrations? Add ?project= (and &commit=).", "reason": "project_required"}), 400
   data = request.get_json(silent=True)
   if not isinstance(data, dict) or not isinstance(data.get('url'), str) or not data['url']:
     return jsonify({"error": "Expected a JSON object with a url"}), 400
   unknown = set(data) - WEBHOOK_FIELDS
   if unknown:
     return jsonify({"error": f"Unsupported webhook options: {', '.join(sorted(unknown))}. Use {', '.join(sorted(WEBHOOK_FIELDS))}."}), 400
+  # ${secrets.X}: the project's integration the web app made it from, rebuilt with the secrets (project_secrets.py)
+  secrets, log_url = None, data['url']
+  if project_secrets.sends_secrets(data):
+    if refused := secrets_refusal(project_id):
+      return refused
+    try:
+      secrets = project_secrets.resolve(project_id, data, trusted_integrations(project_id), 'webhook')
+      secrets.check_host(urlparse(secrets.value['url']).hostname)
+    except project_secrets.SecretError as e:
+      return jsonify({"error": e.message, "reason": e.reason}), e.status
+    data = secrets.value
   method = str(data.get('method') or 'GET').upper()
   if method not in WEBHOOK_METHODS:
     return jsonify({"error": f"Unsupported method: {method}"}), 400
@@ -405,21 +479,52 @@ def proxy_webook():
       return jsonify({"error": "auth must be {username, password}"}), 400
     auth = HTTPBasicAuth(str(auth.get('username', '')), str(auth.get('password', '')))
 
-  allowed = webhook_allowed_hosts(request.args.get('project'), request.args.get('commit'))
+  link_check = method in LINK_CHECK_METHODS and data.get('data') is None and data.get('json') is None and secrets is None
+  if not link_check and (forbidden := require_project_access(None, project_id, 'runs.act')):
+    return forbidden
+  actor = g.get('actor')
+  user_id = getattr(getattr(actor, 'user', None), 'id', None) or (g.get('user') or {}).get('user_id')
+  subject = f"user:{user_id}" if user_id is not None else f"address:{request.remote_addr or 'unknown'}"
+  counter, cap, what = ('webhook_checks', LINK_CHECKS_PER_MINUTE, "link checks") if link_check else ('webhooks_sent', WEBHOOKS_SENT_PER_MINUTE, "webhooks")
+  if refused := limits.per_minute_refusal(counter, subject, cap, what):
+    return refused
+
+  allowed = webhook_allowed_hosts(project_id, request.args.get('commit'))
+  # the integrations' hosts must also resolve to addresses projects' requests reach, where they connect too
+  checks = outbound.policy(admin_webhook_hosts())
   url = data['url']
-  logger.info("Webhook: %s %s", method, url_for_logs(url), extra={"project": request.args.get('project')})
-  session = Session()
+  # with secrets, what the integration says: the URL may hold one
+  logger.info("Webhook: %s %s", method, url_for_logs(log_url), extra={"project": project_id})
+  values = secrets.values if secrets is not None else []
+  scrubbed = lambda text: project_secrets.scrub_text(str(text), values) if values else str(text)
+  session = outbound.session(checks)
   for _ in range(5):
     if not is_webhook_allowed(url, allowed):
-      logger.info("Refused to call %s: not an allowed host", url_for_logs(url))
-      return jsonify({"error": f"QA-Board's server doesn't call {urlparse(url).hostname or url}: it only calls the hosts of the project's integrations, git hosts and QABOARD_PROXY_HOSTS."}), 403
+      logger.info("Refused to call %s: not an allowed host", url_for_logs(log_url if secrets is not None else url))
+      return jsonify({"error": scrubbed(f"QA-Board's server doesn't call {urlparse(url).hostname or url}: it only calls the hosts of the project's integrations, git hosts and QABOARD_PROXY_HOSTS.")}), 403
+    if refusal := outbound.check_url(url, checks):
+      logger.info("Refused to call %s: %s", url_for_logs(log_url if secrets is not None else url), scrubbed(refusal))
+      return jsonify({"error": scrubbed(refusal)}), 403
+    if secrets is not None:
+      # recorded before it leaves, whatever the answer
+      audit('project_secret.use', 'project_secret', ','.join(sorted(secrets.rows)), str(secrets.integration.get('text') or secrets.integration.get('name') or 'webhook')[:200],
+            project_id=project_id, meta={"integration": "webhook", "secrets": sorted(secrets.rows), "host": urlparse(url).hostname, "method": method})
+      secrets.mark_used(getattr(g.get('actor'), 'user', None))
+      db_session.commit()
     prepared = Request(method, url, params=data.get('params'), data=data.get('data'), json=data.get('json'), headers=headers, auth=auth).prepare()
     try:
       r = session.send(prepared, verify=verify_tls(), allow_redirects=False, timeout=(10, 60))
     except requests.RequestException as e:
+      if refusal := outbound.refusal_of(e):
+        logger.info("Refused to call %s: %s", url_for_logs(log_url if secrets is not None else url), scrubbed(refusal))
+        return jsonify({"error": scrubbed(refusal)}), 403
       return jsonify({"error": f"Could not reach {urlparse(url).hostname}: {type(e).__name__}"}), 502
     if not r.is_redirect:
       break
+    if secrets is not None:
+      # the secrets went where their owners said: not wherever the answer points
+      return jsonify({"status_code": r.status_code, "redirected_to": scrubbed(urljoin(url, r.headers.get('Location') or '')),
+                      "message": "The redirect was not followed: requests with secrets don't follow redirects."})
     # We follow redirects ourselves to check where they go. Like browsers, 301-303 become GETs (but not HEADs).
     next_url = urljoin(url, r.headers['Location'])
     if r.status_code in (301, 302, 303) and method not in ('GET', 'HEAD'):
@@ -430,11 +535,11 @@ def proxy_webook():
     url = next_url
   else:
     return jsonify({"error": "Too many redirects"}), 502
-  resp = make_response(r.content, r.status_code)
+  resp = make_response(project_secrets.scrub(r.content, values, auth_pair(data)) if values else r.content, r.status_code)
   for k, v in r.headers.items():
     if k.lower() in webhook_response_dropped_headers or k.lower().startswith('access-control-'):
       continue
-    resp.headers.set(k, v)
+    resp.headers.set(k, scrubbed(v) if values else v)
   # The answer is served from our domain: don't let e.g. an HTML page run scripts
   resp.headers.set('Content-Security-Policy', "default-src 'none'; sandbox")
   resp.headers.set('X-Content-Type-Options', 'nosniff')
@@ -446,7 +551,8 @@ def proxy_webook():
 # ==========================================
 # qaboard.yaml: integrations: [{text: "My job", gitlabCI: {job_name: "my-job"}}]
 # The web app sends {project, gitlab_host, project_id, commit_id, job_name, job_id?}
-# We use the server's token: users can only see and play the jobs of the projects they can access, on their repository.
+# We use the server's token: users can only see and play the jobs of the projects they can access, on their repository,
+# and only play those a qaboard.yaml lists (the project's, the commit's or its batches': gitlab_job_declared).
 
 def gitlab_project(data, permission):
   """(the GitLab host, the URL-quoted path of the repository) of the QA-Board project `data['project']`"""
@@ -496,6 +602,21 @@ def gitlab_pipeline_jobs(host, project_id, commit_id):
       return jobs
     page += 1
 
+def gitlab_job_declared(project_id, commit_id, job_name) -> bool:
+  """
+  Whether a qaboard.yaml lists the job: the project's, or the one of the commit it is played for (and its batches'),
+  like the web app shows them. Integrations defined on a branch only work on its commits.
+  """
+  if not isinstance(job_name, str) or not job_name:
+    return False
+  for _, config in configs_of(project_id, commit_id if isinstance(commit_id, str) else None):
+    for integration in iter_integrations(config.get('integrations') if isinstance(config, dict) else None):
+      gitlab = integration.get('gitlabCI')
+      if isinstance(gitlab, dict) and matches_template(gitlab.get('job_name'), job_name):
+        return True
+  return False
+
+
 def gitlab_job_named(host, project_id, commit_id, job_name):
   jobs = gitlab_pipeline_jobs(host, project_id, commit_id)
   matching_jobs = [j for j in jobs if j['name'] == job_name]
@@ -533,9 +654,13 @@ def gitlab_play_manual_job():
   """
   Trigger a GitlabCI manual job.
   """
+  if refused := server_actions.refusal('ci_jobs'):
+    return refused
   data = request.get_json(silent=True)
   try:
     host, project_id = gitlab_project(data, 'runs.act')
+    if not gitlab_job_declared(data['project'], data.get('commit_id'), data.get('job_name')):
+      raise IntegrationError(f"The qaboard.yaml of {data['project']} has no gitlabCI integration with job_name {data.get('job_name')!r}", 403)
     job = gitlab_job_named(host, project_id, data['commit_id'], data['job_name'])
     # It starts code in CI: recorded whether GitLab accepts or not
     meta = {"repo": str(data.get('project_id'))[:200], "commit": str(data['commit_id'])[:100], "job_id": job['id'], "host": host.url}
@@ -732,6 +857,8 @@ def github_workflow_dispatch():
   """
   Starts a GitHub Actions workflow (it needs a `workflow_dispatch` trigger) on a branch or tag.
   """
+  if refused := server_actions.refusal('ci_jobs'):
+    return refused
   data = request.get_json()
   try:
     host, repo, workflow = github_workflow(data, dispatch=True)
@@ -787,92 +914,89 @@ def jenkins_build():
     return jsonify({"error": "Expected a JSON object"}), 400
   if forbidden := jenkins_trigger_access(data, checking=True):
     return forbidden
-  if "build_url" in data or "web_url" in data:
-    if "build_url" in data:
-      url = data['build_url']
-    else:
-      url = data['web_url']
-    if isinstance(url, str) and not url.endswith("/api/json"):
-      url = f"{url.rstrip('/')}/api/json"
-  else:
-    url = data.get('url')
+  url = jenkins_build_status_url(data)
   if not isinstance(url, str) or not jenkins_status_url_allowed(url):
     return jsonify({"error": f"ERROR: {url} is not on a Jenkins server QA-Board has credentials for (with the scheme and port of the Jenkins jobs projects use)"}), 403
   credentials = jenkins_hostname_credentials(url)
   if not credentials:
     return jsonify({"error": f"ERROR: QA-Board has no credentials for the Jenkins server {urlparse(url).hostname}, to check {url}. Admins add it in Admin → Settings → Jenkins."}), 403
   try:
-    # TODO: add something proper to do retriess
-    # https://urllib3.readthedocs.io/en/latest/reference/urllib3.util.html#urllib3.util.Retry
-    # from requests.adapters import Retry, HTTPAdapter
-    # s = requests.Session()
-    # retries = Retry(total=5, backoff_factor=1, status_forcelist=[ 502, 503, 504 ])
-    # s.mount('http://', HTTPAdapter(max_retries=retries))
-    # s.get("http://httpstat.us/503")
-
-    # @retry(tries=3) # pip install retry...
-    def fetch():
-      # https://docs.python-requests.org/en/master/user/advanced/#timeouts
-      # not redirects: they could go anywhere, with the credentials
-      return requests.get(url, timeout=(60, 3.5*60), allow_redirects=False, **credentials)
-    # LOL Jenkins is super unstable... WIP until we add something proper...
-    import time
-    try:
-      r = fetch()
-    except:
-      try:
-        time.sleep(1)
-        r = fetch()
-      except:
-        try:
-          time.sleep(1)
-          r = fetch()
-        except:
-          try:
-            time.sleep(1)
-            r = fetch()
-          except:
-            r = fetch()
+    r = jenkins_get(url, credentials)
   except Exception as e:
     logger.warning("Could not check the Jenkins build %s: %s", url_for_logs(url), type(e).__name__)
-    return jsonify({"error": f"ERROR: checking the build status: {e}"}), 500
+    return jsonify({"error": f"ERROR: checking the build status: could not reach {urlparse(url).hostname} ({type(e).__name__})"}), 500
   try:
     build_data = r.json()
-    if not isinstance(build_data, dict) or 'building' not in build_data:
+    if not isinstance(build_data, dict) or not ('building' in build_data or is_queue_item(build_data)):
       raise ValueError("not a build")
   except Exception as e:
     # never the body: it's whatever the URL answers, read with the server's credentials
     logger.warning("%s: HTTP %s, not a Jenkins build: %s", url_for_logs(url), r.status_code, e)
     return jsonify({"error": f"ERROR: malformed Jenkins response, when checking the build status: HTTP {r.status_code} ({r.headers.get('Content-Type')}) from {url}, not a Jenkins build's JSON"}), 500
-  # https://javadoc.jenkins-ci.org/hudson/model/Result.html
-  allow_failure = False
-  if build_data.get('blocked'):
-    status = "BLOCKED"
-  if build_data.get('stuck'):
-    status = "STUCK"
-  if build_data['building']:
-    status = "running"
-  elif build_data.get('result'):
-    if build_data['result'] == 'SUCCESS':
-      status = "success"
-    elif build_data['result'] == 'UNSTABLE':
-      allow_failure = True
-      status = "UNSTABLE"
-    elif build_data['result'] == 'FAILURE':
-      status = "failed"
-    elif build_data['result'] == 'NOT_BUILT':
-      status = "NOT_BUILT"
-    elif build_data['result'] == 'ABORTED':
-      status = "ABORTED"
-    else:
-      return jsonify({"error": "ERROR: unknown status"}), 500
-  else:
-    status = "canceled"
+  if is_queue_item(build_data):
+    # Still in Jenkins' queue when the trigger stopped waiting: once Jenkins started it, its build
+    executable = build_data.get('executable')
+    build_url = executable.get('url') if isinstance(executable, dict) else None
+    if build_data.get('cancelled'):
+      return jsonify({"status": "canceled", "allow_failure": False, "url": url})
+    if not isinstance(build_url, str) or not build_url:
+      # `url` again: the web app keeps checking it
+      return jsonify({"status": "BLOCKED" if build_data.get('blocked') else "STUCK" if build_data.get('stuck') else "pending",
+                      "allow_failure": False, "url": url, "why": str(build_data.get('why') or '')[:300] or None})
+    build_url = jenkins_same_host(urljoin(url, build_url), url)
+    build_json_url = jenkins_build_status_url({"web_url": build_url})
+    if not jenkins_status_url_allowed(build_json_url):
+      return jsonify({"error": f"ERROR: Jenkins started the build at {build_url}, where QA-Board doesn't send its credentials"}), 403
+    try:
+      r = jenkins_get(build_json_url, credentials)
+      build_data = r.json()
+      if not isinstance(build_data, dict) or 'building' not in build_data:
+        raise ValueError("not a build")
+    except Exception as e:
+      logger.warning("Could not check the Jenkins build %s: %s", url_for_logs(build_json_url), type(e).__name__)
+      return jsonify({"error": f"ERROR: checking the build status: {build_url} didn't answer with a Jenkins build ({type(e).__name__})"}), 500
+    url = build_json_url
+  status, allow_failure = jenkins_status(build_data)
+  if status is None:
+    return jsonify({"error": f"ERROR: unknown Jenkins result: {str(build_data.get('result'))[:50]}"}), 500
   return jsonify({
     "status": status,
     "allow_failure": allow_failure,
-    "web_url": url,
+    # the build's page, not its JSON
+    "web_url": re.sub(r"api/json/?$", "", url),
   })
+
+
+def is_queue_item(data: dict) -> bool:
+  """A Jenkins queue item (/queue/item/N/api/json): builds have `building`, queue items `why`, `executable`..."""
+  return 'building' not in data and any(k in data for k in ('executable', 'why', 'cancelled', 'buildable', 'inQueueSince'))
+
+
+def jenkins_get(url, credentials, tries=4):
+  """GET a Jenkins JSON URL, again after a second when Jenkins doesn't answer (it can be unstable)"""
+  for attempt in range(tries):
+    try:
+      # not redirects: they could go anywhere, with the credentials
+      return requests.get(url, timeout=(60, 3.5*60), allow_redirects=False, **credentials)
+    except Exception:  # requests' errors, and whatever an unstable Jenkins makes it raise
+      if attempt == tries - 1:
+        raise
+      time.sleep(1)
+
+
+# https://javadoc.jenkins-ci.org/hudson/model/Result.html => the statuses of the web app's tags (GitLab's, and these)
+JENKINS_RESULTS = {'SUCCESS': 'success', 'UNSTABLE': 'UNSTABLE', 'FAILURE': 'failed', 'NOT_BUILT': 'NOT_BUILT', 'ABORTED': 'ABORTED'}
+
+def jenkins_status(build_data: dict):
+  """(status, allow_failure) of a Jenkins build's JSON; (None, False) for a result we don't know"""
+  if build_data.get('building'):
+    return "running", False
+  result = build_data.get('result')
+  if not result:
+    return "canceled", False
+  if result not in JENKINS_RESULTS:
+    return None, False
+  return JENKINS_RESULTS[result], result == 'UNSTABLE'
 
 
 
@@ -885,16 +1009,39 @@ def jenkins_build_trigger():
   `qa` can also call it without a user, like it sends results (unless ingest.auth is "token"): then only for the
   Jenkins jobs that the project's qaboard.yaml lists.
   """
+  if refused := server_actions.refusal('ci_jobs'):
+    return refused
   data = request.get_json(silent=True)
   if not isinstance(data, dict):
     return jsonify({"error": "Expected a JSON object"}), 400
   if forbidden := jenkins_trigger_access(data):
     return forbidden
+  project_id = data.get('project') if isinstance(data.get('project'), str) else None
+  # ${secrets.X}, e.g. the job's `token`: the project's integration it was made from, rebuilt with the secrets
+  secrets, label = None, str(data.get('build_url'))[:200]
+  if project_secrets.sends_secrets(data):
+    if refused := secrets_refusal(project_id):
+      return refused
+    try:
+      secrets = project_secrets.resolve(project_id, data, trusted_integrations(project_id), 'jenkins', ignore=('project',))
+      build_url = secrets.value.get('build_url')
+      secrets.check_host(urlparse(build_url).hostname if isinstance(build_url, str) else None)
+    except project_secrets.SecretError as e:
+      return jsonify({"error": e.message, "reason": e.reason}), e.status
+    label = str(secrets.integration['jenkins'].get('build_url'))[:200]
+    audit('project_secret.use', 'project_secret', ','.join(sorted(secrets.rows)), str(secrets.integration.get('text') or label)[:200],
+          project_id=project_id, meta={"integration": "jenkins", "secrets": sorted(secrets.rows), "host": urlparse(build_url).hostname})
+    secrets.mark_used(g.actor.user)
+    db_session.commit()
+    data = secrets.value
   response = trigger_jenkins_build(data)
   if not isinstance(response, tuple): # started
-    project_id = data.get('project') if isinstance(data.get('project'), str) else None
-    audit('jenkins.build', 'jenkins_job', None, str(data['build_url'])[:200], project_id=project_id, meta={"cause": str(data.get('cause'))[:200]})
+    audit('jenkins.build', 'jenkins_job', None, label, project_id=project_id, meta={"cause": str(data.get('cause'))[:200]})
     db_session.commit()
+  if secrets is not None:
+    # the queue item lists the build's parameters, errors quote the job
+    body = response[0] if isinstance(response, tuple) else response
+    body.set_data(project_secrets.scrub(body.get_data(), secrets.values))
   return response
 
 
@@ -918,14 +1065,16 @@ def batch_token_jenkins_limits(data, project_id, checking):
   """
   A batch token (tokens.mint_for_batch) starts the Jenkins builds of the windows runner for its batch: of its project
   and commit, and only the jobs their qaboard.yaml lists, never any job on the Jenkins hosts we have credentials for.
-  Checking a build's status only says the status, on those hosts: `qa` doesn't say the project there.
+  It checks the status of those jobs' builds only (batch_token_jenkins_status_limits).
   None if it can (or it's not a batch token), else the response to return.
   """
   from .. import tokens
   from ..actor import batch_token_refused
   token = g.actor.token
-  if not tokens.is_batch_token(token) or checking:
+  if not tokens.is_batch_token(token):
     return None
+  if checking:
+    return batch_token_jenkins_status_limits(data, project_id)
   commit_id = data.get('commit') if isinstance(data.get('commit'), str) else None
   build_url = data.get('build_url')
   if not project_id or not tokens.batch_allows(token, project_id, commit_id, any_batch=True):
@@ -933,6 +1082,36 @@ def batch_token_jenkins_limits(data, project_id, checking):
   # not the batches' qaboard.yaml: the token sends its batch's
   if not isinstance(build_url, str) or not is_declared_jenkins_job(build_url, project_id, commit_id, with_batches=False):
     return batch_token_refused(f"start Jenkins jobs that {jenkins_jobs_owner(project_id)} doesn't list (runners.jenkins.build_url, or jenkins integrations)")
+  return None
+
+
+def jenkins_build_status_url(data):
+  """
+  The JSON URL of the build whose status jenkins_build reads, from what the trigger answered (or the windows runner
+  sends): the build's `web_url` once Jenkins started it, else its queue item's `url`
+  """
+  url = data.get('build_url', data.get('web_url')) if ("build_url" in data or "web_url" in data) else data.get('url')
+  if isinstance(url, str) and url and "/api/json" not in url:
+    url = f"{url.rstrip('/')}/api/json"
+  return url
+
+
+def batch_token_jenkins_status_limits(data, project_id):
+  """
+  A batch token checks the status of the builds of the Jenkins jobs it may start (batch_token_jenkins_limits): of its
+  project's (or the sub-project's it says), at its commit. Older `qa` don't say the project: the token's.
+  """
+  from .. import tokens
+  from ..actor import batch_token_refused
+  token = g.actor.token
+  commit_id = (token.data or {}).get('commit')
+  if not project_id or not tokens.batch_allows(token, project_id, commit_id, any_batch=True):
+    project_id = (token.data or {}).get('project')
+  url = jenkins_build_status_url(data)
+  # a build: <job>/<number>/api/json
+  match = re.fullmatch(r'(?P<job>.+)/\d+/api/json', url.strip()) if isinstance(url, str) else None
+  if match is None or not is_declared_jenkins_job(match.group('job'), project_id, commit_id, with_batches=False):
+    return batch_token_refused(f"check Jenkins builds of jobs that {jenkins_jobs_owner(project_id)} doesn't list (runners.jenkins.build_url, or jenkins integrations)")
   return None
 
 
@@ -1054,12 +1233,58 @@ def jenkins_build_url_allowed(build_url, project_id=None, commit_id=None) -> boo
   return isinstance(project_id, str) and bool(project_id) and is_declared_jenkins_job(build_url, project_id, commit_id)
 
 
+# A job's URL: .../job/<name>, maybe in folders (/job/a/job/b) or views (/view/v/job/a), after Jenkins' root URL (its
+# context path, e.g. /jenkins in https://ci/jenkins/job/x)
+JENKINS_JOB_PATH = re.compile(r'(?P<root>(?:/[^/]+)*?)(?:/view/[^/]+)*(?:/job/[^/]+)+/?')
+
+
+def jenkins_job_root(path: str):
+  """The context path before a Jenkins job's path ('' at the server's root), None if `path` isn't a job's"""
+  match = JENKINS_JOB_PATH.fullmatch(path or '')
+  return match.group('root') if match else None
+
+
+def jenkins_roots(project_id=None, commit_id=None) -> set:
+  """The context paths of the Jenkins jobs projects list ('' for jobs at the server's root)"""
+  urls = set(declared_jenkins_jobs())
+  if isinstance(project_id, str) and project_id:
+    urls |= {url for _, config in configs_of(project_id, commit_id if isinstance(commit_id, str) else None) for url in jenkins_jobs(config) if isinstance(url, str)}
+  roots = {''}
+  for url in urls:
+    root = jenkins_job_root(urlparse(url.strip()).path)
+    if root and '${' not in root:
+      roots.add(root)
+  return roots
+
+
+def jenkins_job_url_problem(build_url, project_id=None, commit_id=None):
+  """
+  None if `build_url` is a Jenkins job's URL, else why not. We add /buildWithParameters (or /build) and POST there with
+  the server's Jenkins credentials: anything else (a query string, `..`, a path that isn't a job's) would reach other
+  Jenkins endpoints with them, e.g. the script console. Jobs under a context path (/jenkins/job/x) need a project's
+  qaboard.yaml to list a job under it.
+  """
+  parsed = urlparse(build_url.strip())
+  if parsed.query or parsed.fragment or parsed.params or '?' in build_url or '#' in build_url or '\\' in build_url:
+    return "it has a query string or a fragment: Jenkins jobs' parameters go in `params`"
+  segments = [unquote(segment) for segment in parsed.path.split('/')]
+  if any(segment in ('.', '..') or '/' in segment or '\\' in segment for segment in segments):
+    return "its path has . or .. segments"
+  root = jenkins_job_root(parsed.path)
+  if root is None:
+    return "it's not a Jenkins job's URL (…/job/<name>)"
+  if root not in jenkins_roots(project_id, commit_id):
+    return f"QA-Board knows no Jenkins jobs under {root}/: list one in a project's qaboard.yaml (runners.jenkins.build_url, or a jenkins integration)"
+  return None
+
+
 def trigger_jenkins_build(data, declared=False):
   """
   Triggers a Jenkins build, waits a little for Jenkins to start it, and returns the response and its status code.
   data: {build_url, params|parameters?, token?, cause?, project?, commit?}
   declared: the job comes from the project's qaboard.yaml (recreate_artifacts), not from the client.
   """
+  server_actions.require('ci_jobs')
   if 'build_url' not in data:
       return jsonify({"error": f"ERROR: the integration is missing `build_url` (in your qaboard.yaml)"}), 400
   if not isinstance(data['build_url'], str):
@@ -1070,6 +1295,8 @@ def trigger_jenkins_build(data, declared=False):
   # the credentials only go to the Jenkins servers, not to other services on the same hosts
   if not (url_origin(data['build_url']) is not None if declared else jenkins_build_url_allowed(data['build_url'], data.get('project'), data.get('commit'))):
     return jsonify({"error": f"ERROR: {data['build_url']} is not a Jenkins job QA-Board can start: use http(s) on the default port, or the scheme and port of the Jenkins jobs in the projects' qaboard.yaml."}), 403
+  if not declared and (problem := jenkins_job_url_problem(data['build_url'], data.get('project'), data.get('commit'))):
+    return jsonify({"error": f"ERROR: {data['build_url']} is not a Jenkins job QA-Board can start: {problem}."}), 403
   build_url = re.sub("/$", "", data['build_url'])
   params = {
     "cause": data.get('cause', "Triggered via QA-Board"),

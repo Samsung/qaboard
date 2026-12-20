@@ -58,16 +58,52 @@ export const DIFF_METHODS = {
 
 export const DEFAULT_DIFF = { method: 'perceptual' };
 
+// Zoomed out, a pixel of the screen covers many pixels of the image: what it shows of their differences, where the
+// app computes them from the images' own values (getDiffTile: serverTiles.js). At 1:1 or closer they are the same.
+export const AGGREGATIONS = {
+  max: {
+    label: 'Largest',
+    title: 'Zoomed out, each point shows the largest difference of the pixels under it',
+    description: 'Nothing hides: one pixel that differs shows from afar. Noise lights up everything.',
+  },
+  rms: {
+    label: 'RMS',
+    title: 'Zoomed out, each point shows the root mean square of the differences of the pixels under it',
+    description: 'How strong the differences are around there, like a local PSNR: for noise, e.g. what a codec loses. Large differences count more.',
+  },
+  mean: {
+    label: 'Mean',
+    title: 'Zoomed out, each point shows the mean of the differences of the pixels under it',
+    description: 'The average difference around there. A few pixels that differ a lot fade away.',
+  },
+};
+export const DEFAULT_AGGREGATION = 'max';
+
 // Valid settings, whatever we're given (e.g. from a URL)
+// - scale: 'log' gives small differences more of the colors (linear otherwise), for methods with a setting
+// - aggregation: see AGGREGATIONS (kept only when it isn't the default)
 export const normalizeDiff = diff => {
   const method = DIFF_METHODS[diff?.method] ? diff.method : DEFAULT_DIFF.method;
   const { setting, default: fallback } = DIFF_METHODS[method];
   const value = Number(diff?.[setting]);
-  return setting ? { method, [setting]: Number.isFinite(value) && value > 0 ? value : fallback } : { method };
+  const normalized = setting ? { method, [setting]: Number.isFinite(value) && value > 0 ? value : fallback } : { method };
+  if (setting && diff?.scale === 'log') normalized.scale = 'log';
+  if (AGGREGATIONS[diff?.aggregation] && diff.aggregation !== DEFAULT_AGGREGATION) normalized.aggregation = diff.aggregation;
+  return normalized;
 };
 
 // Under this fraction of `max`, heatmaps show the image instead, faded: it tells where we are
 export const CONTEXT_BELOW = 0.05;
+// The smallest difference shown isn't the colormaps' first color (pale yellow, or the diverging one's white), which
+// looks like the faded image around it: the colors start this far in.
+export const FAINTEST = 0.1;
+// Where in a colormap (0 to 1) an amount (0 to 1) shows
+export const colorPosition = amount => FAINTEST + (1 - FAINTEST) * Math.min(1, amount);
+
+// The log scale: an amount (0 to 1, of the setting) to the share of the colors it gets. Two decades: 1% of the
+// setting shows like 15% does on the linear scale.
+export const LOG_STEEPNESS = 100;
+export const scaleAmount = (amount, scale) => scale === 'log' ? Math.log1p(LOG_STEEPNESS * amount) / Math.log1p(LOG_STEEPNESS) : amount;
 
 
 // --- Colors ---
@@ -162,24 +198,25 @@ export const opaque = (r, g, b, a = 255) => {
 // - value: what the method measures, e.g. ΔE, or null for "absolute" (see delta)
 // - amount: the value relative to the setting, from 0 (identical) to 1 (the colormap's last color), or -1 to 1 for "signed"
 export const diffAt = (diff, a, b) => {
-  const { method, gain, max } = normalizeDiff(diff);
+  const { method, gain, max, scale } = normalizeDiff(diff);
   const ca = opaque(...a);
   const cb = opaque(...b);
   const delta = [0, 1, 2].map(i => Math.round(ca[i] - cb[i]));
+  const scaled = amount => Math.sign(amount) * scaleAmount(Math.min(1, Math.abs(amount)), scale);
   switch (method) {
     case 'absolute':
-      return { delta, value: null, amount: Math.min(1, Math.max(...delta.map(Math.abs)) * gain / 255) };
+      return { delta, value: null, amount: scaled(Math.max(...delta.map(Math.abs)) * gain / 255) };
     case 'signed': {
       const value = luma(...ca) - luma(...cb);
-      return { delta, value, amount: Math.max(-1, Math.min(1, value * gain / 255)) };
+      return { delta, value, amount: scaled(value * gain / 255) };
     }
     case 'perceptual': {
       const value = Math.sqrt(yiqDistance(ca, cb) / YIQ_MAX);
-      return { delta, value, amount: Math.min(1, value / max) };
+      return { delta, value, amount: scaled(value / max) };
     }
     case 'deltaE': {
       const value = deltaE2000(srgbToLab(...ca), srgbToLab(...cb));
-      return { delta, value, amount: Math.min(1, value / max) };
+      return { delta, value, amount: scaled(value / max) };
     }
     default: {
       const value = delta.some(d => d !== 0) ? 1 : 0;
@@ -206,9 +243,25 @@ export const formatDiffValue = (method, value) => {
 // The faded gray image shown where heatmaps show no difference (pixelmatch's)
 const context_gray = (r, g, b) => 255 + (luma(r, g, b) - 255) * 0.1;
 
+// How far apart two pixels are for a method, as a share of its setting (1: the colormap's last color), not clamped.
+// What the comparison of two images' errors (renderDiff's `target`) subtracts.
+export const errorAmount = (method, ca, cb, gain, max) => {
+  switch (method) {
+    case 'absolute': return Math.max(Math.abs(ca[0] - cb[0]), Math.abs(ca[1] - cb[1]), Math.abs(ca[2] - cb[2])) * gain / 255;
+    case 'signed': return Math.abs(luma(...ca) - luma(...cb)) * gain / 255;
+    case 'perceptual': return Math.sqrt(yiqDistance(ca, cb) / YIQ_MAX) / max;
+    case 'deltaE': return deltaE2000(srgbToLab(...ca), srgbToLab(...cb)) / max;
+    default: return ca[0] !== cb[0] || ca[1] !== cb[1] || ca[2] !== cb[2] ? 1 : 0;
+  }
+};
+
 // Renders the difference of two RGBA buffers of the same size into `out` (e.g. ImageData.data), like the GPU does.
-export const renderDiff = (a, b, out, diff) => {
-  const { method, gain, max } = normalizeDiff(diff);
+// mask: an RGBA buffer of their size, opaque where the images' own values differ, or null (see diffRenderer.js)
+// target: an RGBA buffer of their size, e.g. the input both images come from. With it, what shows is which image is
+// further from the target: the method's error of `a` minus the error of `b` (each up to the setting), red where `a`
+// is further, blue where it is closer.
+export const renderDiff = (a, b, out, diff, mask = null, target = null) => {
+  const { method, gain, max, scale } = normalizeDiff(diff);
   const heat = colormap('inferno');
   const diverging = colormap('diverging');
   const put = (i, r, g, b_) => {
@@ -223,53 +276,70 @@ export const renderDiff = (a, b, out, diff) => {
   };
   // the colormap is reversed: yellow for small differences, black for large ones
   const put_heat = (i, amount) => {
-    const j = 3 * Math.round(255 * (1 - Math.min(1, amount)));
+    const j = 3 * Math.round(255 * (1 - colorPosition(amount)));
     put(i, heat[j], heat[j + 1], heat[j + 2]);
   };
+  const diverging_at = amount => {
+    const j = 3 * Math.round(255 * (0.5 + 0.5 * Math.sign(amount) * colorPosition(Math.abs(amount))));
+    return [diverging[j], diverging[j + 1], diverging[j + 2]];
+  };
+  const scaled = amount => scaleAmount(Math.min(1, amount), scale);
+  // the faintest colors: where the values differ, though the displayed ones show nothing
+  const faint_up = diverging_at(CONTEXT_BELOW / 2);
+  const faint_down = diverging_at(-CONTEXT_BELOW / 2);
+  const faint_neither = faint_up.map((c, k) => (c + faint_down[k]) / 2);
   for (let i = 0; i < a.length; i += 4) {
     const ca = opaque(a[i], a[i + 1], a[i + 2], a[i + 3]);
     const cb = opaque(b[i], b[i + 1], b[i + 2], b[i + 3]);
+    const differs = !!mask && mask[i + 3] > 0;
+    if (target) {
+      const ct = opaque(target[i], target[i + 1], target[i + 2], target[i + 3]);
+      const further = Math.min(1, errorAmount(method, ca, ct, gain, max)) - Math.min(1, errorAmount(method, cb, ct, gain, max));
+      const amount = Math.sign(further) * scaled(Math.abs(further));
+      if (Math.abs(amount) >= CONTEXT_BELOW / 2) put(i, ...diverging_at(amount));
+      else put_context(i, ct);
+      continue;
+    }
     switch (method) {
       case 'absolute':
-        put(i, ...[0, 1, 2].map(c => Math.min(255, Math.abs(ca[c] - cb[c]) * gain)));
+        put(i, ...[0, 1, 2].map(c => 255 * scaled(Math.abs(ca[c] - cb[c]) * gain / 255)));
         break;
       case 'signed': {
-        const amount = Math.max(-1, Math.min(1, (luma(...ca) - luma(...cb)) * gain / 255));
-        if (Math.abs(amount) < CONTEXT_BELOW / 2) put_context(i, ca);
-        else {
-          const j = 3 * Math.round(255 * (0.5 + 0.5 * amount));
-          put(i, diverging[j], diverging[j + 1], diverging[j + 2]);
-        }
+        const shown = (luma(...ca) - luma(...cb)) * gain / 255;
+        const amount = Math.sign(shown) * scaled(Math.abs(shown));
+        if (Math.abs(amount) >= CONTEXT_BELOW / 2) put(i, ...diverging_at(amount));
+        else if (!differs) put_context(i, ca);
+        else put(i, ...(shown === 0 ? faint_neither : shown > 0 ? faint_up : faint_down));
         break;
       }
-      case 'perceptual': {
-        const amount = Math.sqrt(yiqDistance(ca, cb) / YIQ_MAX) / max;
-        if (amount < CONTEXT_BELOW) put_context(i, ca);
-        else put_heat(i, amount);
-        break;
-      }
+      case 'perceptual':
       case 'deltaE': {
-        const amount = deltaE2000(srgbToLab(...ca), srgbToLab(...cb)) / max;
-        if (amount < CONTEXT_BELOW) put_context(i, ca);
-        else put_heat(i, amount);
+        const amount = scaled(errorAmount(method, ca, cb, gain, max));
+        if (amount >= CONTEXT_BELOW) put_heat(i, amount);
+        else if (differs) put_heat(i, CONTEXT_BELOW);
+        else put_context(i, ca);
         break;
       }
       default:
-        if (ca[0] !== cb[0] || ca[1] !== cb[1] || ca[2] !== cb[2]) put(i, 230, 30, 30);
+        if (differs || ca[0] !== cb[0] || ca[1] !== cb[1] || ca[2] !== cb[2]) put(i, 230, 30, 30);
         else put_context(i, ca);
     }
   }
   return out;
 };
 
-// The legend of a method: what the colors mean
-export const diffLegend = diff => {
-  const { method, gain, max } = normalizeDiff(diff);
+// The legend of a method: what the colors mean. With `versus` (two images' errors against a target): which is further.
+// skip: the colors start that far in the colormap (see FAINTEST); log: on the log scale
+export const diffLegend = (diff, { versus = false } = {}) => {
+  const { method, gain, max, scale } = normalizeDiff(diff);
   const { format } = DIFF_METHODS[method];
+  const log = scale === 'log';
+  const most = method === 'exact' ? '' : DIFF_METHODS[method].setting === 'gain' ? `${Math.round(255 / gain)}` : format(max);
+  if (versus) return { colormap: 'diverging', skip: FAINTEST, from: `−${most}`, to: `+${most}`, note: '', log };
   switch (method) {
-    case 'absolute': return { colormap: null, from: '0', to: `${Math.round(255 / gain)}+`, note: 'per channel' };
-    case 'signed': return { colormap: 'diverging', from: `−${Math.round(255 / gain)}`, to: `+${Math.round(255 / gain)}`, note: 'luma' };
-    case 'exact': return { colormap: null, from: '', to: '', note: 'red: differs' };
-    default: return { colormap: 'inferno', reverse: true, from: '0', to: `${format(max)}+`, note: '' };
+    case 'absolute': return { colormap: null, from: '0', to: `${most}+`, note: 'per channel', log };
+    case 'signed': return { colormap: 'diverging', skip: FAINTEST, from: `−${most}`, to: `+${most}`, note: 'luma', log };
+    case 'exact': return { colormap: null, from: '', to: '', note: 'red: differs', log: false };
+    default: return { colormap: 'inferno', reverse: true, skip: FAINTEST, from: '0', to: `${most}+`, note: '', log };
   }
 };
