@@ -250,29 +250,33 @@ def local_copy(path: str) -> Optional[Path]:
   if _touch(target):
     return target
   target.parent.mkdir(parents=True, exist_ok=True)
-  # one download per file, whatever the process: the others wait, then find it. Removed once done (with names that
-  # start with ".", the eviction leaves it and the temporary files): who opened it before waits on it all the same
+  # one download per file, whatever the process: the others wait, then find it. Who holds it removes it, whether it
+  # downloaded or found the copy (a reader that looked just before a download ended opens it again, it was left in
+  # the cache). Names start with ".": the eviction leaves it and the temporary files. Who opened it before it was
+  # removed waits on it all the same
   lock = target.with_name(f".{target.name}.lock")
   fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
   try:
     fcntl.flock(fd, fcntl.LOCK_EX)
-    if _touch(target):
-      return target
-    # room first: the cache never holds more than its size plus the downloads in progress
-    evict(reserve=size)
-    temporary = target.with_name(f".{uuid.uuid4().hex}.tmp")
     try:
-      buckets.download_file(found.bucket, found.key, temporary)
-      os.replace(temporary, target)
+      if _touch(target):
+        return target
+      # room first: the cache never holds more than its size plus the downloads in progress
+      evict(reserve=size)
+      temporary = target.with_name(f".{uuid.uuid4().hex}.tmp")
+      try:
+        buckets.download_file(found.bucket, found.key, temporary)
+        os.replace(temporary, target)
+      finally:
+        try:
+          os.unlink(temporary)
+        except OSError:
+          pass
     finally:
       try:
-        os.unlink(temporary)
+        os.unlink(lock)
       except OSError:
         pass
-    try:
-      os.unlink(lock)
-    except OSError:
-      pass
   finally:
     os.close(fd)
   evict(keep=target)
