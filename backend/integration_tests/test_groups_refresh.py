@@ -76,7 +76,7 @@ def test_users_can_ask(setup):
   response = alice.post('/api/v1/user/groups/refresh')
   assert response.status_code == 200, response.get_json()
   body = response.get_json()
-  assert body["groups"] == [{"id": setup["camera"]["id"], "name": "camera", "source": "rule"}]
+  assert body["groups"] == [{"id": setup["camera"]["id"], "public_id": setup["camera"]["public_id"], "name": "camera", "source": "rule"}]
   assert body["refresh"]["added"] == ["camera"] and body["sources"] == ["LDAP"] and body["refreshed_at"]
   assert alice.get(f'/api/v1/commits?project={PROJECT}').status_code == 200
   # not in a loop

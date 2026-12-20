@@ -45,6 +45,18 @@ class TestFixtures(unittest.TestCase):
     self.assertEqual(parse_series(history, max_points=2)['series'], json.loads((FIXTURES / 'training.downsampled.expected.json').read_text())['series'])
     self.assertEqual(parse_series(json.dumps(expected))['series'], expected['series'])
 
+  def test_axes(self):
+    # val/loss by epoch, logged with it; train/loss too, with the last epoch logged before (null before the first)
+    for max_points, name in ((500, 'epochs.expected.json'), (2, 'epochs.downsampled.expected.json')):
+      with tempfile.TemporaryDirectory() as d:
+        shutil.copy(FIXTURES / 'epochs.series.jsonl', Path(d) / HISTORY)
+        summary = SeriesWriter(d, resume=True, max_points=max_points, axes={'*': 'epoch'}).summary()
+      del summary['updated_at']
+      expected = json.loads((FIXTURES / name).read_text())
+      self.assertEqual(summary, expected)
+      # like parse_series in webapp/src/viewers/series/series.js
+      self.assertEqual(parse_series(json.dumps(expected))['series'], expected['series'])
+
   def test_parse_series_refuses_other_files(self):
     for text, error in (('', 'empty file'), ('{"format": "other"}', 'not a qaboard-series file'), ('[1, 2]', 'no line is a JSON object'),
                         ('{"name": "x"}', 'no line has a number')):
@@ -190,6 +202,45 @@ class TestWriter(unittest.TestCase):
     writer.append({'loss': 0.5}, time=101.0)
     writer.close()
     self.assertEqual(read_series(self.output_dir, 'loss'), [Point(0, 1.0, 100.0), Point(1, 0.5, 101.0)])
+
+
+  def test_axes_are_exact_whatever_the_length(self):
+    writer = SeriesWriter(self.output_dir, max_points=50, axes={'val/*': 'epoch', 'train/loss': 'samples'})
+    for step in range(10_000):
+      row = {'train/loss': 1 / (step + 1), 'samples': 32 * (step + 1)}
+      if step % 1000 == 999:
+        row.update({'epoch': step // 1000 + 1, 'val/loss': 1 / (step // 1000 + 1)})
+      writer.append(row, step=step)
+    series = writer.summary()['series']
+    train, val = series['train/loss'], series['val/loss']
+    self.assertLessEqual(len(train['step']), 100)
+    # the samples at each bucket's last point, not a mean
+    self.assertEqual(train['x'], [32 * (step + 1) for step in train['step']])
+    self.assertEqual((val['axis'], val['x']), ('epoch', list(range(1, 11))))
+    self.assertNotIn('axis', series['epoch'])
+
+  def test_axes_declared_later_and_resumed(self):
+    writer = SeriesWriter(self.output_dir)
+    writer.append({'loss': 3.0, 'epoch': 0})
+    writer.set_axis('loss', 'epoch')
+    writer.append({'loss': 2.0})                 # the last epoch logged before
+    writer.append({'loss': 1.0, 'epoch': 1})
+    writer.close()
+    self.assertEqual(writer.summary()['series']['loss']['x'], [None, 0, 1])
+    # the axes are in series.json: a resumed run keeps them, before its code declares them again
+    resumed = SeriesWriter(self.output_dir, resume=True)
+    self.assertEqual(resumed.axes, {'loss': 'epoch'})
+    resumed.append({'loss': 0.5, 'epoch': 2})
+    self.assertEqual(resumed.summary()['series']['loss']['x'], [0, 0, 1, 2])
+    # another axis: the values of the first aren't of this one
+    resumed.set_axis('*', 'time_s')
+    resumed.set_axis('loss', 'lr')
+    self.assertEqual(resumed.summary()['series']['loss']['x'], [None] * 4)
+    self.assertEqual(resumed.axis_of('epoch'), 'time_s')
+    self.assertIsNone(resumed.axis_of('time_s'))
+    for key in ('step', 'time', '_step'):
+      with self.assertRaisesRegex(ValueError, "can't be an axis"):
+        resumed.set_axis('loss', key)
 
 
 class TestDownsampled(unittest.TestCase):

@@ -42,7 +42,7 @@ your account, as milestones listed only for you.
 ## Compare with a milestone {/* #finding-milestones */}
 Milestones are listed in two menus:
 
-- The **Change** menu (**✎**) of the page's rows: pick a milestone in a reference's menu to compare with it, in the
+- The **Change ▾** menu of the page's rows: pick a milestone in a reference's menu to compare with it, in the
   **new** results' to look at it. Its batch and filter are selected too. With
   [several references](/docs/user-guide/comparing-results#several-references), it replaces the one compared, or compares
   with it if it is one of them already. To compare with it too, hover it and click its **Stack as a
@@ -89,11 +89,14 @@ only those; plain words search them too. When a milestone is listed only because
 </details>
 
 ## Share a milestone {/* #links-to-milestones */}
-Each milestone has a link, like `https://<your-qaboard>/kitefin/detector/milestone/12-kd-1-3`. Copy it from the
+Each milestone has a link, like `https://<your-qaboard>/kitefin/detector/milestone/12-kd-1-3`, with its number in the
+project (`#12`). Copy it from the
 menus (hover the milestone), from **Manage milestones…**, or with **Copy link** in the milestone's dialog. It opens
 the milestone's results.
 
-- Only the number matters: renaming a milestone keeps its links working.
+- Only the number matters: renaming a milestone keeps its links working. Your personal milestones and the shared ones
+  are numbered together, and links from before numbers keep working. A number is never given again: the link of a
+  deleted milestone opens nothing rather than another one.
 - Anyone who can see the project can open the link, even for milestones listed only for you.
 
 To share a comparison of two milestones, add the reference milestone after `?vs=`:
@@ -142,7 +145,7 @@ A milestone protects its results, so that you can compare with them months later
 - The cleanup of old results keeps the batches that are milestones: only those, not the commit's other batches (see
   [Deleting old data](/docs/storage/deleting-old-data)).
 - The web app won't delete all the runs of a milestone's batch: delete the milestone first. You can still delete its
-  failed runs, or only its output files (switch on **Delete files, keep metadata** in the bar's menu). In the commit
+  failed runs, or only its output files (**Delete files, keep metadata** in the delete dialog, from the row's **⋯ → Delete**). In the commit
   list, **Delete all runs, except milestones…** deletes the commit's other batches.
 
 Projects can also list releases as milestones in *qaboard.yaml*: see

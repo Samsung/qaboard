@@ -28,9 +28,15 @@ def png(width: int, height: int, value: int = 128) -> bytes:
   return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 0, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
 
 
+def public_id(id):
+  """A run's public id (backend/public_ids.py): 16 characters of base32"""
+  return ('run' + chr(ord('a') + id)).ljust(16, 'q')
+
+
 def output(id, input, metrics, is_failed=False, commit=NEW, configurations=('base',), data=None):
   return {
-    'id': id, 'output_type': '', 'platform': 'linux', 'configurations': list(configurations), 'extra_parameters': {},
+    # the new commit's runs are recent, with a public id; the reference's are older than public ids
+    'id': id, 'public_id': public_id(id) if commit == NEW else None, 'output_type': '', 'platform': 'linux', 'configurations': list(configurations), 'extra_parameters': {},
     'metrics': metrics, 'is_failed': is_failed, 'is_pending': False, 'is_running': False, 'data': data or {}, 'deleted': False,
     'created_date': '2026-11-10T10:00:00', 'output_dir_url': f"/s/mnt/qaboard/{commit[:8]}/{input.replace('/', '_')}",
     'test_input_database': '/data', 'test_input_path': input, 'test_input_metadata': {},
@@ -161,7 +167,8 @@ def compare_answer(reference=None):
   for id, o in NEW_OUTPUTS.items():
     ref = REF_OUTPUTS[pairs[id]]
     cells = {k: c for k in ('psnr', 'latency_ms') if (c := cell(o['metrics'].get(k), ref['metrics'].get(k)))}
-    tests.append({'id': id, 'reference_id': pairs[id], 'reference_mismatch': None, 'test_input_path': o['test_input_path'],
+    tests.append({'id': id, 'reference_id': pairs[id], 'public_id': o['public_id'], 'reference_public_id': ref['public_id'],
+                  'reference_mismatch': None, 'test_input_path': o['test_input_path'],
                   'test_input_database': '/data', 'label': None, 'platform': 'linux', 'configurations': o['configurations'],
                   'extra_parameters': {}, 'is_failed': o['is_failed'], 'batch': 'ci', 'metrics': cells, 'bit_accurate': None})
   return {
@@ -218,20 +225,112 @@ AVAILABLE_BATCHES = {'batches': [{'name': 'night', 'kind': 'batch', 'inputs': 2}
                                  {'name': 'all', 'kind': 'alias', 'batches': ['night', 'day']}], 'files': [], 'warnings': []}
 
 
+# What the image server answers to browsers on other origins (services/nginx/cors)
+CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, HEAD',
+        'Access-Control-Allow-Headers': 'Authorization, Origin, X-Requested-With, Content-Type, Accept'}
+# The token for images only, of POST output/image/access
+IMAGES_TOKEN = 'qab_tmp_imagesonly'
+IMAGE_SIZE = (640, 480)
+
+
+def pattern(x: int, y: int, w: int, h: int, width: int, height: int, changed: bool = False) -> bytes:
+  """A region of the image the fake image server streams, scaled: a checkerboard, with a darker square when `changed`"""
+  rows = []
+  for j in range(height):
+    row = bytearray(b'\x00')
+    v = y + j * h // height
+    for i in range(width):
+      u = x + i * w // width
+      value = 200 if (u // 40 + v // 40) % 2 else 120
+      row.append(40 if changed and 280 <= u < 360 and 200 <= v < 280 else value)
+    rows.append(bytes(row))
+  def chunk(kind, data):
+    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+  return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 0, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b'')
+
+
+# The app of `qa mcp`, as the web app serves it: a stand-in for its build (webapp/src/mcp-app/)
+APP = '<!doctype html><html><head><meta name="qaboard-mcp-app" content="1"></head><body>ui/initialize</body></html>'
+
+
+def without_integer_ids(value):
+  """Like the server with api.hide_integer_ids (backend/integer_ids.py scrub): ids are public ids, every row has one"""
+  if isinstance(value, list):
+    return [without_integer_ids(v) for v in value]
+  if not isinstance(value, dict):
+    return value
+  if value and all(k.isdigit() for k in value) and all(isinstance(v, dict) and str(v.get('id')) == k for k, v in value.items()):
+    value = {v.get('public_id') or public_id(v['id']): v for v in value.values()}
+  scrubbed = {}
+  for key, item in value.items():
+    item = item if key in ('metrics', 'extra_parameters', 'configurations') else without_integer_ids(item)
+    if isinstance(item, int) and not isinstance(item, bool) and (key == 'id' or key.endswith('_id')):
+      item = value.get('public_id' if key == 'id' else key[:-3] + '_public_id') or public_id(item)
+    scrubbed[key] = item
+  if 'public_id' in scrubbed and isinstance(scrubbed.get('id'), str):
+    scrubbed['public_id'] = scrubbed['id']
+  return scrubbed
+
+
 class Handler(BaseHTTPRequestHandler):
   requests_seen: list = []
   signed_in = True
+  # whether the web app serves the app of `qa mcp` (servers older than it don't)
+  has_app = True
+  # whether the server gives tokens for images (POST output/image/access: servers older than it don't)
+  has_image_access = True
+  # api.hide_integer_ids (backend/integer_ids.py): ids are public ids, and older qa are refused
+  hide_integer_ids = False
 
   def log_message(self, *args):
     pass
 
-  def answer(self, status, body, content_type='application/json'):
+  def answer(self, status, body, content_type='application/json', headers=None):
+    if Handler.hide_integer_ids and not isinstance(body, bytes):
+      # like the server: older qa (without the header) are told to upgrade
+      if self.path.startswith('/api/') and (self.headers.get('User-Agent') or '').startswith('qaboard/') and self.headers.get('X-QABoard-Ids') != 'public':
+        status, body = 409, {'error': 'Upgrade qa', 'reason': 'client_outdated'}
+      body = without_integer_ids(json.loads(json.dumps(body)))
     data = body if isinstance(body, bytes) else json.dumps(body).encode()
     self.send_response(status)
     self.send_header('Content-Type', content_type)
+    for name, value in (headers or {}).items():
+      self.send_header(name, value)
     self.send_header('Content-Length', str(len(data)))
     self.end_headers()
     self.wfile.write(data)
+
+  def do_OPTIONS(self):
+    # the image server's answer to browsers' preflights (services/nginx/cors)
+    self.send_response(200)
+    for name, value in CORS.items():
+      self.send_header(name, value)
+    self.send_header('Content-Length', '0')
+    self.end_headers()
+
+  def answer_viewer(self, path):
+    """
+    The image server, for a viewer in a browser on another origin (the app of `qa mcp`, in a chat client's frame): a
+    real IIIF service of a 640x480 image, with the token for images only (POST output/image/access), like nginx and
+    the backend answer (services/nginx/cors, backend/api/files.py authorize_files)
+    """
+    if self.headers.get('Authorization') != f"Bearer {IMAGES_TOKEN}":
+      return self.answer(401, {'error': 'Log in to see these files.', 'reason': 'login'}, headers=CORS)
+    identifier, _, rest = path[len('/iiif/2/'):].partition('/')
+    if rest == 'info.json':
+      return self.answer(200, {
+        '@context': 'http://iiif.io/api/image/2/context.json', '@id': f"http://{self.headers['Host']}/iiif/2/{identifier}",
+        'protocol': 'http://iiif.io/api/image', 'width': IMAGE_SIZE[0], 'height': IMAGE_SIZE[1],
+        'tiles': [{'width': 256, 'height': 256, 'scaleFactors': [1, 2, 4]}],
+        'profile': ['http://iiif.io/api/image/2/level2.json', {'formats': ['png', 'jpg'], 'qualities': ['default'], 'supports': ['sizeByW', 'regionByPx']}],
+      }, headers=CORS)
+    region, size = rest.split('/')[:2]
+    x, y, w, h = (0, 0, *IMAGE_SIZE) if region == 'full' else (int(v) for v in region.split(','))
+    asked = [int(v) if v else None for v in size.lstrip('!').split(',')] if ',' in size else [w, h]
+    width = asked[0] or round(w * asked[1] / h)
+    height = (asked[1] if len(asked) > 1 else None) or round(h * width / w)
+    # the reference's image differs in a square
+    return self.answer(200, pattern(x, y, w, h, width, height, changed=REF[:8] in unquote(identifier)), 'image/png', headers=CORS)
 
   def do_POST(self):
     parts = urlsplit(self.path)
@@ -239,6 +338,8 @@ class Handler(BaseHTTPRequestHandler):
     Handler.requests_seen.append(('POST', parts.path, body, self.headers.get('Authorization')))
     if parts.path == '/api/v1/tests/batches':
       return self.answer(200, AVAILABLE_BATCHES)
+    if parts.path == '/api/v1/output/image/access' and Handler.has_image_access:
+      return self.answer(200, {'token': IMAGES_TOKEN, 'expires_at': '2099-01-01T00:00:00+00:00'})
     if parts.path == '/api/v1/output/image/diff':
       return self.answer(200, [{'x': 10, 'y': 20, 'w': 30, 'h': 40, 'peak_x': 20, 'peak_y': 30, 'value': 0.4}])
     self.answer(404, {'error': 'not found'})
@@ -247,8 +348,11 @@ class Handler(BaseHTTPRequestHandler):
     parts = urlsplit(self.path)
     path, query = unquote(parts.path), {k: v[0] for k, v in parse_qs(parts.query).items()}
     Handler.requests_seen.append(('GET', parts.path, query, self.headers.get('Authorization')))
+    if path == '/mcp-app.html':
+      # the web app's build has the app; without it, the web app answers its page for any path
+      return self.answer(200, (APP if Handler.has_app else '<html><div id="root"></div></html>').encode(), 'text/html')
     if path == '/api/v1/config':
-      return self.answer(200, {'image_servers': {'default': '/iiif/2/'}})
+      return self.answer(200, {'image_servers': {'default': '/iiif/2/'}, 'storage': {'shared_folders': True, 'shared_paths': True}, 'exports': {'destinations': ['folder']}})
     if path == '/api/v1/project':
       return self.answer(200, PROJECT_DATA)
     if path == '/api/v1/projects':
@@ -257,12 +361,18 @@ class Handler(BaseHTTPRequestHandler):
       return self.answer(200, {'is_authenticated': True, 'user_name': 'alice', 'full_name': 'Alice'} if Handler.signed_in else {'is_authenticated': False})
     if path == '/api/v1/batches':
       if Handler.signed_in and query.get('scope') == 'mine':
-        return self.answer(200, [b for b in my_batches() if query.get('project') in (None, b['project'])])
+        # ?user=: someone else's (bob has the same batches as alice, nobody else any)
+        who = query.get('user') or 'alice'
+        found = [{**b, 'user_name': who} for b in my_batches() if who in ('alice', 'bob')]
+        return self.answer(200, [b for b in found if query.get('project') in (None, b['project'])])
       return self.answer(401, {'error': 'Sign in to see your batches', 'reason': 'sign_in_required'})
     if path == '/api/v1/milestones':
       recently = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=2)).strftime('%Y-%m-%dT%H:%M:%SZ')
       return self.answer(200, {'milestones': [{'id': 1, 'label': 'v1.0', 'shared': True, 'is_mine': False, 'updated_at': recently},
-                                              {'id': 2, 'label': 'mine', 'shared': False, 'is_mine': True, 'updated_at': recently, 'commit': REF, 'batch': 'default'}],
+                                              {'id': 2, 'public_id': 'mstnpublicidqqqq', 'number': 7, 'label': 'mine', 'shared': False, 'is_mine': True, 'updated_at': recently, 'commit': REF, 'batch': 'default',
+                                               'owner': {'user_name': 'alice', 'full_name': 'Alice'}},
+                                              {'id': 3, 'label': 'bobs', 'shared': True, 'is_mine': False, 'updated_at': recently, 'commit': REF, 'batch': 'default',
+                                               'owner': {'user_name': 'bob', 'full_name': 'Bob'}}],
                                'favorite_groups': []})
     if path.startswith('/api/v1/commits'):
       if query.get('batch') == 'nightly':
@@ -281,14 +391,16 @@ class Handler(BaseHTTPRequestHandler):
       return self.answer(200, commit_answer(REF, REF_OUTPUTS))
     if path.startswith('/api/v1/output/'):
       rest = path[len('/api/v1/output/'):].strip('/')
-      run_id, _, what = rest.partition('/')
-      run = NEW_OUTPUTS.get(int(run_id)) or REF_OUTPUTS.get(int(run_id))
+      ref, _, what = rest.partition('/')
+      # the integer or the public id, like the server
+      run = next((o for o in [*NEW_OUTPUTS.values(), *REF_OUTPUTS.values()] if ref in (str(o['id']), o['public_id'], public_id(o['id']))), None)
       if not run:
-        return self.answer(404, {'error': f"Cannot find output {run_id}"})
+        return self.answer(404, {'error': f"There is no run {ref}, or you can't see it.", 'reason': 'not_found'})
+      run_id = run['id']
       if what == 'manifest':
         # the same files in every run, with different contents except same.txt
         return self.answer(200, {name: {**meta, 'md5': meta['md5'] if name == 'same.txt' else f"{meta['md5']}{run_id}"} for name, meta in FILES.items()})
-      sha = NEW if int(run_id) in NEW_OUTPUTS else REF
+      sha = NEW if run_id in NEW_OUTPUTS else REF
       return self.answer(200, {**run, 'project': PROJECT, 'commit_id': sha, 'batch_label': 'default', 'batch_id': 1})
     if path.startswith('/s/'):
       run = next((o for o in [*NEW_OUTPUTS.values(), *REF_OUTPUTS.values()] if path.startswith(o['output_dir_url'] + '/')), None)
@@ -302,6 +414,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.answer(200, content if isinstance(content, bytes) else content.encode(), 'text/plain')
       return self.answer(404, b'', 'text/plain')
     if path.startswith('/iiif/2/'):
+      if self.headers.get('Origin'):
+        return self.answer_viewer(parts.path)  # the identifier's slashes stay encoded
       if path.endswith('/info.json'):
         return self.answer(200, {'width': 640, 'height': 480})
       return self.answer(200, png(8, 6), 'image/png')

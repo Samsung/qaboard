@@ -1,5 +1,5 @@
 #!/bin/bash
-# Entrypoint of the db service (see deployments/sirc/sirc.yml): starts PostgreSQL with the official image's
+# Entrypoint of the db service (docker-compose.yml; site overlays can mount their own, e.g. SIRC's): starts PostgreSQL with the official image's
 # entrypoint, with QA-Board's settings: $QABOARD_DB_CONFIG, by default qaboard.conf next to this script
 # (services/db/ is mounted at /opt in docker-compose.yml, so: `entrypoint: /opt/init.sh`).
 #
@@ -15,7 +15,7 @@
 # Why a wrapper: the copy must be owned by postgres, and we cannot chown the mounted file on our shared storage. The
 # official entrypoint only initializes the database and switches from root to postgres if the command starts with
 # "postgres", so we can't simply change the command. Nothing here depends on the PostgreSQL version or on where
-# $PGDATA is (the postgres:18 image moved it to /var/lib/postgresql/18/docker).
+# $PGDATA is (docker-compose.yml sets it: images 18+ default to /var/lib/postgresql/<major>/docker).
 set -euo pipefail
 
 SELF=$(readlink -f "${BASH_SOURCE[0]}")
@@ -74,6 +74,12 @@ if [ $# -eq 0 ] || [ "${1:0:1}" = "-" ]; then
   set -- postgres "$@"
 fi
 
+if [ -s "$PGDATA/PG_VERSION" ] && [ -n "${PG_MAJOR:-}" ] && [ "$(cat "$PGDATA/PG_VERSION")" != "$PG_MAJOR" ]; then
+  # PostgreSQL would refuse to start anyway ("database files are incompatible with server"): say what to do
+  echo "[init.sh] ERROR: this database was created by PostgreSQL $(cat "$PGDATA/PG_VERSION"), this image is PostgreSQL $PG_MAJOR." >&2
+  echo "[init.sh] Set QABOARD_POSTGRES_VERSION=$(cat "$PGDATA/PG_VERSION") in your env file, or upgrade the database with a dump and a restore" >&2
+  echo "[init.sh] (website/docs/backend-admin/deployment.mdx#upgrading-postgresql)." >&2
+fi
 if [ -s "$PGDATA/PG_VERSION" ]; then
   # Never prevent the database from starting: at worst it starts with the settings it had before
   apply_config || echo "[init.sh] WARNING: could not apply $CONFIG_SOURCE, PostgreSQL starts with its previous settings" >&2

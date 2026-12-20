@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, useEffect, useMemo, useState } from "react";
 import { useInView } from "react-intersection-observer";
-import { Button, Callout, Intent, NonIdealState } from "@blueprintjs/core";
+import { Button, Intent } from "@blueprintjs/core";
 
 import { useSelected, useUrlText, updateSelected } from "../hooks";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./bit_accuracy/utils";
 import { OutputCard } from "./OutputCard";
-import { useOutputCardDensity } from "../stores/prefs";
-import { ParameterCards } from "../components/tuning/ParameterCards";
 import { explore } from "../components/tuning/explore";
+import { Callout } from "../components/headings";
+import { NonIdealState } from "../components/states";
+
+// ?by_parameters=1 only: loaded when it's shown
+const ParameterCards = lazy(() => import("../components/tuning/ParameterCards").then(module => ({ default: module.ParameterCards })));
 
 
 // Cards are light until they scroll into view: they only then fetch their files and render viewers.
@@ -26,7 +29,6 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   const [files_filter, onFilesFilterChange] = useUrlText(query.files_filter || '', value => save('files_filter', value));
   const update = name => name === 'files_filter' ? onFilesFilterChange : e => save(name, e?.target?.value ?? e);
   const toggle = name => () => save(name, !flag(name));
-  const compact = useOutputCardDensity() === 'compact';
 
   const outputs = useMemo(() => (new_batch?.filtered?.outputs ?? [])
     .map(id => [id, new_batch.outputs[id]])
@@ -46,6 +48,7 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   const by_parameters = type !== 'bit_accuracy' && query.by_parameters === '1' && outputs.length > 0;
   const explored = useMemo(() => by_parameters ? explore(outputs.map(([, output]) => output)) : null, [by_parameters, outputs]);
   if (explored)
+    // loaded on demand: the commit page's boundary (CiCommitResults.jsx) keeps the cards shown until its code is there
     return <ParameterCards
       explored={explored}
       ref_batch={ref_batch}
@@ -87,7 +90,7 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
         style={{
           display: "flex",
           justifyContent: "flex-start",
-          columnGap: compact ? "8px" : "15px",
+          columnGap: "15px",
           flexFlow: "row wrap",
         }}
       >

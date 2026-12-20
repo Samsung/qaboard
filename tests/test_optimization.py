@@ -473,6 +473,13 @@ class TestCheckConfig(unittest.TestCase):
     self.assertIn('search_space', errors[1])
     self.assertIn('n_startup_trials', errors[2])
 
+  def test_docs_link(self):
+    # the server links to its own docs, like the web app's messages
+    config = {**self.VALID, 'solver': {'n_initial_points': 5}}
+    self.assertIn('https://samsung.github.io/qaboard/docs/auto-optimization', check_config(config)[0])
+    docs = 'https://qa.example.com/docs/auto-optimization'
+    self.assertIn(f'See {docs}', check_config(config, docs=docs)[0])
+
   def test_not_a_mapping(self):
     self.assertEqual(len(check_config(['a'])), 1)
     self.assertEqual(len(check_config(None)), 1)

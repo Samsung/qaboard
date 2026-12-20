@@ -245,8 +245,49 @@ class TestDropIn(WandbTestCase):
     """))
     metrics = self.metrics(self.run_dir('summaries'))
     self.assertEqual((metrics['val/acc'], metrics['loss'], metrics['first'], metrics['late']), (3, 1, 2, 2))
-    for warned in ('define_metric(summary="first")', 'define_metric(step_metric=...)'):
-      self.assertIn(warned, result.stderr)
+    self.assertIn('define_metric(summary="first")', result.stderr)
+    self.assertNotIn('step_metric', result.stderr)
+
+  def test_goals_by_name_and_pattern(self):
+    # goal= is in older W&B versions (not 0.31)
+    self.ok(self.python("""
+      import qaboard.integrations.wandb as wandb
+      wandb.init(name="goals")
+      wandb.define_metric("val/*", goal="maximize")
+      wandb.define_metric("val/loss", goal="minimize")      # a name wins over a pattern
+      for step in (1, 2):
+        wandb.log({"val/acc": 0.5 * step, "val/loss": 1 / step, "loss": 1})
+      wandb.summary["val/top5"] = 0.9                         # summary values too
+      wandb.finish()
+    """))
+    definitions = json.loads((self.run_dir('goals') / 'metrics_definitions.json').read_text())
+    self.assertEqual({k: definitions[k]['smaller_is_better'] for k in ('val/acc', 'val/loss', 'val/top5')},
+                     {'val/acc': False, 'val/loss': True, 'val/top5': False})
+    self.assertNotIn('smaller_is_better', definitions.get('loss', {}))
+
+  def test_step_metric_is_the_axis_of_plots(self):
+    # like Hugging Face's and Lightning's loggers: their global step is every series' axis, logged with them
+    result = self.ok(self.python("""
+      import qaboard.integrations.wandb as wandb
+      run = wandb.init(name="axes")
+      wandb.define_metric("train/global_step")
+      wandb.define_metric("*", step_metric="train/global_step", step_sync=True)
+      epoch = wandb.define_metric("epoch")
+      for step in (10, 20, 30):
+        wandb.log({"train/loss": 1 / step, "train/global_step": step})
+      wandb.log({"val/acc": 0.5, "epoch": 1})
+      wandb.define_metric("val/*", step_metric=epoch)   # after the run started, with what define_metric returned
+      wandb.log({"val/acc": 0.7, "epoch": 2})
+      wandb.finish()
+    """))
+    summary = json.loads((self.run_dir('axes') / 'series.json').read_text())
+    self.assertEqual(summary['axes'], {'*': 'train/global_step', 'val/*': 'epoch'})
+    series = summary['series']
+    self.assertEqual((series['train/loss']['axis'], series['train/loss']['x']), ('train/global_step', [10, 20, 30]))
+    self.assertNotIn('axis', series['train/global_step'])
+    # by epoch once val/* is: the point before has no epoch
+    self.assertEqual((series['val/acc']['axis'], series['val/acc']['x']), ('epoch', [None, 2]))
+    self.assertNotIn('step_metric', result.stderr)
 
   def test_media_are_logged_at_their_step(self):
     result = self.ok(self.python("""
@@ -341,7 +382,8 @@ class TestDropIn(WandbTestCase):
       wandb.log({"loss": 1})
       wandb.finish()
       offline = wandb.init(name="offline", mode="offline")
-      assert offline.qaboard.share is False
+      # like `wandb sync` for W&B's copy: kept to send with `qa sync`, the server isn't told now
+      assert offline.qaboard.share is True and offline.qaboard._offline
       offline.finish()
       with wandb.init(name="crash"):
         wandb.log({"loss": 1})
@@ -353,6 +395,8 @@ class TestDropIn(WandbTestCase):
     self.assertEqual(sorted(runs), ['again', 'again2', 'crash', 'exit-code', 'offline', 'ok'])
     failed = {name: self.metrics(run_dir)['is_failed'] for name, run_dir in runs.items()}
     self.assertEqual(failed, {'again': False, 'again2': False, 'crash': True, 'exit-code': True, 'offline': False, 'ok': False})
+    self.assertTrue((runs['offline'] / '.qaboard/unsent.json').is_file())
+    self.assertIn(f"qa sync {runs['offline']}", result.stderr)
 
   def test_runs_end_with_the_process(self):
     self.ok(self.python("""
@@ -455,6 +499,34 @@ class TestMirror(WandbTestCase):
     """, fake_wandb=True))
     self.assertEqual(self.runs(), {})
 
+  def test_wandb_turned_off_by_the_environment(self):
+    # how teams stop sending runs to W&B: QA-Board still gets them, shared as usual. A mode in the code applies to both
+    code = """
+      import qaboard.integrations.wandb as qw
+      from qaboard.integrations.wandb import _mirror
+      wandb = qw.mirror()
+      run = wandb.init(name="training")
+      wandb.log({"loss": 1})
+      bridge = _mirror._runs[id(run)][1]
+      assert bridge.wandb_only and bridge.run is not None and not bridge.local, vars(bridge)
+      wandb.finish()
+    """
+    for env in ({'WANDB_MODE': 'disabled'}, {'WANDB_MODE': 'offline'}, {'WANDB_DISABLED': 'true'}):
+      with self.subTest(**env):
+        result = self.ok(self.python(code, fake_wandb=True, QA_QUIET='', **env))
+        self.assertIn('QA-Board still gets the runs', result.stderr)
+        self.assertEqual(self.metrics(self.run_dir('training'))['loss'], 1)
+    self.ok(self.python("""
+      import qaboard.integrations.wandb as qw
+      from qaboard.integrations.wandb import _mirror
+      wandb = qw.mirror()
+      run = wandb.init(name="offline-in-code", mode="offline")
+      wandb.log({"loss": 1})
+      assert _mirror._runs[id(run)][1].local
+      wandb.finish()
+    """, fake_wandb=True, WANDB_MODE='disabled'))
+    self.assertIn('offline-in-code', self.runs())
+
 
 @unittest.skipIf(importlib.util.find_spec('wandb') is not None, "wandb is installed: the runner mirrors it instead of giving the shim, and it wants an API key")
 class TestRunner(WandbTestCase):
@@ -463,6 +535,13 @@ class TestRunner(WandbTestCase):
     self.assertIn("wandb isn't installed", result.stderr)
     self.assertIn("args ['train.py', 'x']", result.stdout)
     self.assertEqual(self.metrics(self.run_dir('coco-mini'))['loss'], 1)
+
+  def test_wandb_disabled_by_the_environment(self):
+    # python -m: wandb isn't installed, W&B was turned off. Imported as a drop-in, the shim is the tracker: no run
+    self.ok(self.python(TestMirror.TRAINING, args=('-m', 'qaboard.integrations.wandb', 'train.py'), WANDB_MODE='disabled'))
+    self.assertEqual(self.metrics(self.run_dir('coco-mini'))['loss'], 1)
+    self.ok(self.python(TestMirror.TRAINING.replace('import wandb', 'import qaboard.integrations.wandb as wandb').replace('coco-mini', 'drop-in'), WANDB_MODE='disabled'))
+    self.assertNotIn('drop-in', self.runs())
 
   def test_the_folder_of_wandb_offline_runs_isnt_wandb(self):
     # W&B saves offline runs in ./wandb/: without the package, it imports as an empty namespace package

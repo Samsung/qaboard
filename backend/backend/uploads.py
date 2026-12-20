@@ -419,8 +419,11 @@ def _append(target: Path, source: BinaryIO, length: int, sha256: Optional[str], 
   with os.fdopen(os.open(target, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o644), 'r+b') as f:
     # one writer at a time: the size we check is the size we write at
     fcntl.flock(f, fcntl.LOCK_EX)
-    size = os.fstat(f.fileno()).st_size
-    if size != offset:
+    st = os.fstat(f.fileno())
+    # removed while we waited for the lock (moved to the run's bucket when it ended, backend/bucket_moves.py): what
+    # we'd add would be lost. The client sends the file whole, to a new one
+    size = st.st_size if st.st_nlink else 0
+    if size != offset or not st.st_nlink:
       raise UploadError(409, f"The file has {size} bytes, not {offset}: send it whole.", Reason.OFFSET_MISMATCH, size=size)
     f.seek(offset)
     try:

@@ -12,8 +12,9 @@ from backend import app, db_session
 from ..models import CiCommit, Project
 from ..models.Project import update_project, protected_ref_commits_cache
 from ..git_hosts import git_hosts, committers, HOST_TYPES, UntrustedHost
-from .auth import login_required, require_project_access
+from .auth import login_required, require_project_access, hidden_refusal
 from ..audit import audit
+from .. import deleted_batches
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,17 @@ def delete_commit(commit_id, project_id=None):
   if project_id:
     ci_commits = ci_commits.filter(CiCommit.project_id == project_id)
   ci_commits = ci_commits.all()
+  if not project_id:
+    # a commit's id is not a secret (it's in git): without a project, the projects the caller can't see are answered like
+    # a commit they don't have, not with a refusal that names them
+    visible = []
+    for ci_commit in ci_commits:
+      refused = hidden_refusal(ci_commit.project_id, False)
+      if refused is None:
+        visible.append(ci_commit)
+      elif refused is not False:
+        return refused
+    ci_commits = visible
   if not ci_commits:
     return jsonify({"error": f"Cannot find the commit {commit_id}" + (f" in {project_id}" if project_id else "")}), 404
   # Checked for all the projects first: we delete everything or nothing
@@ -56,7 +68,10 @@ def delete_commit(commit_id, project_id=None):
           db_session.rollback()
           return jsonify(stop_status), 500
         audit('batch.delete', 'batch', batch.id, batch.label, project_id=ci_commit.project_id, meta={"commit": ci_commit.hexsha})
+        # lists still say people ran there (models/DeletedBatch.py)
+        deleted = deleted_batches.snapshot(db_session, batch)
         batch.delete(session=db_session)
+        deleted_batches.record(db_session, deleted, deleted_by=g.user.get('user_name'))
     db_session.commit()
   except Exception:
     db_session.rollback()

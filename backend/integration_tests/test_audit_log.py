@@ -126,41 +126,54 @@ def test_unknown_actions_fail_in_tests(team):
 
 
 def test_committed_events_on_stdout(team, monkeypatch, capsys):
-  from sqlalchemy import event
-  from sqlalchemy.orm import Session
   from backend import audit as audit_lib
   from backend.database import db_session
   monkeypatch.setattr(audit_lib, 'to_stdout', True)
-  audit_lib.install_stdout()
-  try:
-    capsys.readouterr()
-    audit_lib.system_audit('batch.delete', target_type='batch', target_id=7, target_label='rolled back', project_id=PROJECT)
-    db_session.flush()
-    db_session.rollback()
-    audit_lib.system_audit('batch.delete', target_type='batch', target_id=8, target_label='kept', project_id=PROJECT)
-    db_session.commit()
-    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith('qaboard-audit ')]
-    assert len(lines) == 1
-    printed = json.loads(lines[0][len('qaboard-audit '):])
-    assert printed["target_label"] == "kept" and printed["action"] == "batch.delete" and printed["id"] and printed["created_at"]
-    # completed later: printed again, with the same id
-    from backend.models import AuditEvent
-    audit_lib.update_meta(AuditEvent.query.filter(AuditEvent.id == printed["id"]).one(), status="done")
-    db_session.commit()
-    [again] = [json.loads(line[len('qaboard-audit '):]) for line in capsys.readouterr().out.splitlines() if line.startswith('qaboard-audit ')]
-    assert again["id"] == printed["id"] and again["meta"]["status"] == "done"
+  # installed by backend/database.py
+  capsys.readouterr()
+  audit_lib.system_audit('batch.delete', target_type='batch', target_id=7, target_label='rolled back', project_id=PROJECT)
+  db_session.flush()
+  db_session.rollback()
+  audit_lib.system_audit('batch.delete', target_type='batch', target_id=8, target_label='kept', project_id=PROJECT)
+  db_session.commit()
+  lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith('qaboard-audit ')]
+  assert len(lines) == 1
+  printed = json.loads(lines[0][len('qaboard-audit '):])
+  assert printed["target_label"] == "kept" and printed["action"] == "batch.delete" and printed["id"] and printed["created_at"]
+  # completed later: printed again, with the same id
+  from backend.models import AuditEvent
+  audit_lib.update_meta(AuditEvent.query.filter(AuditEvent.id == printed["id"]).one(), status="done")
+  db_session.commit()
+  [again] = [json.loads(line[len('qaboard-audit '):]) for line in capsys.readouterr().out.splitlines() if line.startswith('qaboard-audit ')]
+  assert again["id"] == printed["id"] and again["meta"]["status"] == "done"
 
-    # a savepoint that rolls back forgets its own events, not those of the transaction around it
-    audit_lib.system_audit('batch.delete', target_type='batch', target_id=9, target_label='before', project_id=PROJECT)
-    try:
-      with db_session.begin_nested():
-        audit_lib.system_audit('batch.delete', target_type='batch', target_id=10, target_label='in the savepoint', project_id=PROJECT)
-        raise RuntimeError
-    except RuntimeError:
-      pass
-    db_session.commit()
-    labels = [json.loads(line[len('qaboard-audit '):])["target_label"] for line in capsys.readouterr().out.splitlines() if line.startswith('qaboard-audit ')]
-    assert labels == ["before"]
-  finally:
-    for name, fn in [('after_flush', audit_lib.remember_flushed), ('after_commit', audit_lib.print_committed), ('after_soft_rollback', audit_lib.forget_rolled_back)]:
-      event.remove(Session, name, fn)
+  # a savepoint that rolls back forgets its own events, not those of the transaction around it
+  audit_lib.system_audit('batch.delete', target_type='batch', target_id=9, target_label='before', project_id=PROJECT)
+  try:
+    with db_session.begin_nested():
+      audit_lib.system_audit('batch.delete', target_type='batch', target_id=10, target_label='in the savepoint', project_id=PROJECT)
+      raise RuntimeError
+  except RuntimeError:
+    pass
+  db_session.commit()
+  labels = [json.loads(line[len('qaboard-audit '):])["target_label"] for line in capsys.readouterr().out.splitlines() if line.startswith('qaboard-audit ')]
+  assert labels == ["before"]
+
+
+def test_committed_events_send_notifications(team, monkeypatch):
+  """Created events are notified once committed (backend/notifications/events.py): not rolled back ones, not again when completed"""
+  from backend import audit as audit_lib
+  from backend.database import db_session
+  from backend.notifications import events
+  dispatched = []
+  monkeypatch.setattr(events, 'dispatch', lambda committed: dispatched.append([e["target_label"] for e in committed]))
+  audit_lib.system_audit('batch.delete', target_type='batch', target_id=7, target_label='rolled back', project_id=PROJECT)
+  db_session.flush()
+  db_session.rollback()
+  assert dispatched == []
+  event = audit_lib.system_audit('batch.delete', target_type='batch', target_id=8, target_label='kept', project_id=PROJECT)
+  db_session.commit()
+  assert dispatched == [['kept']]
+  audit_lib.update_meta(event, status="done")
+  db_session.commit()
+  assert dispatched == [['kept']]

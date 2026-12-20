@@ -122,6 +122,12 @@ def test_render_partial_failure():
   assert 'you started this batch from QA-Board' in text
 
 
+def test_render_with_another_app_name():
+  _, html, text = render_batch_email(summarize([run(1, psnr=31)], metrics_config), {**info, 'app_name': 'QA Marks'})
+  assert 'QA-Board' not in html and 'QA-Board' not in text
+  assert 'you started this batch from QA Marks' in text and 'Open in QA Marks' in html
+
+
 def test_render_success_and_failure():
   subject, html, _ = render_batch_email(summarize([run(1, psnr=31), run(2, psnr=32)], metrics_config), info)
   assert subject == 'sweep: all 2 runs succeeded · isp/denoiser'
@@ -133,6 +139,44 @@ def test_render_success_and_failure():
   assert 'QA_NOTIFY=none' in text
   # the default batch has no ?batch=
   assert 'https://qa.example.com/isp/denoiser/commit/abcdef1234567890"' in html
+
+
+def test_render_out_of_disk_space():
+  """`qa batch` ran out of disk space (qaboard/disk_full.py): said before its runs end"""
+  failure = {'reason': 'disk_full', 'errno': 'ENOSPC', 'error': 'No space left on device', 'path': '/storage/batches/sweep/log.txt'}
+  subject, html, text = render_batch_email(summarize([], metrics_config), {**info, 'failure': failure})
+  assert subject == 'sweep: out of disk space · isp/denoiser'
+  assert 'Out of disk space' in html and 'sweep ran out of disk space' in html
+  assert 'qa batch could not write in /storage/batches/sweep/log.txt: No space left on device.' in text
+  assert 'Free some space' in html and 'Free some space' in text
+  assert 'ENOSPC · No space left on device' in html
+  # no counts of runs it didn't start
+  assert 'Runs: 0' not in text and 'Succeeded' not in html
+  # with the runs it started
+  _, html, text = render_batch_email(summarize([run(1, psnr=31), run(2, failed=True)], metrics_config), {**info, 'failure': failure})
+  assert 'Runs: 2' in text and 'Out of disk space' in html
+
+
+def test_notify_failure(monkeypatch):
+  import backend.notifications.batches as batches
+  sent = []
+  monkeypatch.setattr(batches, 'send_batch_notification', lambda session, notification: sent.append(notification))
+  notification = MagicMock(id=7, data={'source': 'webapp'})
+  monkeypatch.setattr(batches, 'request_batch_notification', lambda *args, **kwargs: (notification, None))
+  session = MagicMock()
+  session.query.return_value.filter.return_value.update.return_value = 1
+  session.get.return_value = notification
+  failure = {'reason': 'disk_full'}
+  assert batches.notify_failure(session, 'c1', None, None, 'jdoe', failure) == (notification, None)
+  assert sent == [notification]
+  # the web app's request, with the failure
+  assert notification.data == {'source': 'webapp', 'failure': failure}
+  # already sent, e.g. its runs ended: not twice
+  session.query.return_value.filter.return_value.update.return_value = 0
+  batches.notify_failure(session, 'c1', None, None, 'jdoe', failure)
+  assert len(sent) == 1
+  monkeypatch.setattr(batches, 'request_batch_notification', lambda *args, **kwargs: (None, "can't send emails"))
+  assert batches.notify_failure(session, 'c1', None, None, 'jdoe', failure) == (None, "can't send emails")
 
 
 def test_html_works_in_outlook():
@@ -156,6 +200,8 @@ def test_email_settings():
   settings = email_settings({'QABOARD_SMTP_HOST': 'smtp', 'QABOARD_SMTP_SECURITY': 'starttls', 'QABOARD_EMAIL_DOMAIN': '@example.com'})
   assert settings.enabled and settings.port == 587 and settings.domain == 'example.com'
   assert settings.sender == 'QA-Board <qaboard@example.com>'
+  # a server with another name sends as it
+  assert email_settings({'QABOARD_SMTP_HOST': 'smtp', 'QABOARD_EMAIL_DOMAIN': 'example.com', 'QABOARD_APP_NAME': 'QA Marks'}).sender == 'QA Marks <qaboard@example.com>'
   assert email_settings({'QABOARD_SMTP_HOST': 'smtp', 'QABOARD_SMTP_SECURITY': 'ssl'}).port == 465
   assert email_settings({'QABOARD_SMTP_HOST': 'smtp'}).port == 25
   assert email_settings({'QABOARD_SMTP_HOST': 'smtp', 'QABOARD_SMTP_SECURITY': 'bad'}).security == 'none'
@@ -281,8 +327,13 @@ def test_webapp_requests(monkeypatch, dummy_app):
     # not for automated tuning yet
     assert tuning.notify_when_done({'notify': 'email'}, 'c1', None, None, 'jdoe', True) is None
     assert tuning.notify_when_done({'notify': 'email', 'batch_label': 'x'}, 'c1', None, None, 'jdoe', False) == {'error': "can't send emails"}
-    # on by default, e.g. for clients that don't know about emails
+    # on by default, e.g. for clients that don't know about emails, where the server sends emails
+    monkeypatch.setattr(tuning, 'email_enabled', lambda: True)
     assert tuning.notify_when_done({'batch_label': 'x'}, 'c1', None, None, 'jdoe', False) == {'error': "can't send emails"}
+    # elsewhere nobody asked: no warning (the web app asks only when the server sends emails)
+    monkeypatch.setattr(tuning, 'email_enabled', lambda: False)
+    assert tuning.notify_when_done({'batch_label': 'x'}, 'c1', None, None, 'jdoe', False) is None
+    assert tuning.notify_when_done({'notify': 'email', 'batch_label': 'x'}, 'c1', None, None, 'jdoe', False) == {'error': "can't send emails"}
 
 
 @pytest.fixture

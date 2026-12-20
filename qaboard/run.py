@@ -21,6 +21,23 @@ def _win_normalize(p: Path) -> Path:
     return p
 
 
+def _bucket_location(database):
+    from .bucket_inputs import location
+    return location(database)
+
+
+def _fetch_bucket_input(database, input_path):
+    from . import bucket_inputs
+    if not bucket_inputs.is_downloaded(database):
+        return
+    import click
+    try:
+        bucket_inputs.fetch(database, input_path, echo=lambda message: click.echo(message, err=True))
+    except bucket_inputs.BucketInputsError as e:
+        from .ui import fail
+        fail(str(e))
+
+
 @dataclass
 class RunContext:
     """
@@ -58,13 +75,16 @@ class RunContext:
 
     # QA-Board ID
     id: str | None = None
+    # what links name the run by (qaboard/public_ids.py): chosen by `qa run` before QA-Board knows the run, then the
+    # one QA-Board answered (a run it knew keeps its own). None with servers from before public ids
+    public_id: str | None = None
 
     # When the input comes from a collection of the batch (`collections: [night/hard@2]`): the reference, as written,
     # the version it resolved to when the batch started, and the collection's id: names can be reused after a rename
     # (qaboard/input_collections.py). Set by `qa batch`, that sends them when it creates the run: not in `qa run`.
     collection: str | None = None
     collection_version: int | None = None
-    collection_id: int | None = None
+    collection_id: int | str | None = None
 
     @property
     def rel_input_path(self):
@@ -136,7 +156,8 @@ class RunContext:
         from qaboard.api import url_to_dir
         return RunContext(
             input_path=Path(output['test_input_path']),
-            database=output['test_input_database'],
+            # (in a bucket: the folder that stands for it here, qaboard/bucket_inputs.py)
+            database=_bucket_location(output['test_input_database']) or output['test_input_database'],
             input_metadata=output.get('test_input_metadata', {}),
             configurations=output['configurations'],
             extra_parameters=output['extra_parameters'],
@@ -167,6 +188,8 @@ class RunContext:
             # (without the `\\?\UNC\` prefix resolve() can keep on Windows, or the server stores two names for one database)
             ctx.obj["database"] = _win_normalize(database)
         input_path_absolute = (database / input_path).resolve()
+        # an input in a bucket: downloaded now, if this machine doesn't have it yet (qaboard/bucket_inputs.py)
+        _fetch_bucket_input(database, input_path)
         if not input_path_absolute.exists():
             from .ui import fail
             fail(f"The input {input_path} doesn't exist: no {input_path_absolute}",
@@ -234,7 +257,7 @@ class RunContext:
 
     @property
     def dryrun(self):
-        return self.click_context.obj['dryrun']
+        return self.click_context.obj['dryrun']  # ty: ignore[missing-union-attribute]: set once the run starts
 
     @property
     def forwarded_args(self):

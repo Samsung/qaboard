@@ -21,8 +21,8 @@ from click.shell_completion import CompletionItem, ShellComplete, add_completion
 
 COMPLETE_VAR = '_QA_COMPLETE'
 SHELLS = ('bash', 'zsh', 'fish', 'powershell')
-# qaboard/runners/__init__.py's `runners`: not imported here, it imports their clients (tests/test_completion.py checks it)
-RUNNERS = ('local', 'lsf', 'celery', 'dask', 'windows', 'kubernetes')
+# qaboard/runners/__init__.py's BUILTIN_RUNNERS: not imported here, it imports their clients (tests/test_completion.py checks it)
+RUNNERS = ('local', 'lsf', 'celery', 'dask', 'kubernetes')
 ACTIONS_ON_EXISTING = ('run', 'postprocess', 'sync', 'skip', 'assert-exists')
 ACTIONS_ON_PENDING = ('wait', 'sync', 'skip', 'run')
 # at most this many paths for --input: databases can be huge
@@ -161,7 +161,10 @@ def complete_configurations(ctx, param, incomplete):
 
 @_quiet
 def complete_runners(ctx, param, incomplete):
-  return _candidates(RUNNERS, incomplete)
+  # and those of site packages, by their entry points' names: without loading them
+  from .site_config import site_entry_points, ignores_site
+  site = [] if ignores_site() else [ep.name for ep in site_entry_points('qaboard.runners')]
+  return _candidates([*RUNNERS, *site], incomplete)
 
 
 @_quiet

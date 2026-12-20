@@ -25,18 +25,19 @@ async function zoom(ui: Ui, scope: Locator, point: { x: number; y: number }, ste
 }
 
 // Where the point at that date is, on the first line of a Plotly chart, or the first whose name has `line` in it
-// (CommitsEvolution draws a point per commit, a line per test named after its input)
+// (CommitsEvolution draws a point per commit, a line per test named after its input; x is the commit's position, its
+// date is in customdata)
 async function pointAt(ui: Ui, plot: Locator, date: string, line?: string) {
   await ui.plots();
   return plot.evaluate((gd, [date, line]) => {
     const { data, _fullLayout: layout } = gd as unknown as {
-      data: Array<{ x: string[]; y: number[]; name?: string }>;
-      _fullLayout: { xaxis: { _offset: number; d2p(v: string): number }; yaxis: { _offset: number; d2p(v: number): number } };
+      data: Array<{ x: number[]; y: number[]; customdata: string[]; name?: string }>;
+      _fullLayout: { xaxis: { _offset: number; d2p(v: number): number }; yaxis: { _offset: number; d2p(v: number): number } };
     };
     const trace = line === undefined ? data[0] : data.find(t => t.name?.includes(line));
     if (!trace) throw new Error(`no line named ${line}: ${data.map(t => t.name).join(', ')}`);
-    const { x, y } = trace;
-    const i = x.findIndex(v => Math.abs(new Date(v).getTime() - new Date(date).getTime()) < 60_000);
+    const { x, y, customdata: dates } = trace;
+    const i = dates.findIndex(v => Math.abs(new Date(v).getTime() - new Date(date).getTime()) < 60_000);
     if (i < 0) throw new Error(`no point at ${date}`);
     return { x: layout.xaxis._offset + layout.xaxis.d2p(x[i]), y: layout.yaxis._offset + layout.yaxis.d2p(y[i]) };
   }, [date, line] as const);
@@ -187,7 +188,7 @@ shot('history/test-volume', {
   target: page => [
     performanceOverTime(page).getByText('Performance over time', { exact: true }),
     performanceOverTime(page).locator('.js-plotly-plot').first(),
-    performanceOverTime(page).getByText(/may not be evaluated on the same tests/),
+    performanceOverTime(page).getByText(/may not be the same tests in every commit/),
   ],
   padding: 8,
 });

@@ -71,7 +71,7 @@ describe('Access page, for owners', () => {
     expect(tabs.getByRole('link', { name: 'Access' })).toHaveAttribute('aria-current', 'page');
     expect(tabs.getByRole('link', { name: 'Quality gate' })).toHaveAttribute('href', `/${project}/admin/gate`);
     // above the page's title
-    const title = screen.getByRole('heading', { name: 'Access', level: 2 });
+    const title = screen.getByRole('heading', { name: 'Access', level: 1 });
     expect(tabs.getByRole('link', { name: 'Access' }).compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await screen.findByRole('table', { name: 'Members' });
   });
@@ -133,32 +133,43 @@ describe('Access page, for owners', () => {
   });
 
   it('adds a member picked in the directory', async () => {
+    // the directory's matches for what was typed. The picker lists it (q='') once it opens: nobody matches nothing
     const fetch = mockApi({
       'GET /api/v1/project/access': manager_access(),
-      'GET /api/v1/directory': { users: [{ id: 5, user_name: 'carol', full_name: 'Carol', avatar_url: '/api/v1/users/5/picture?v=1' }], groups: [{ id: 9, name: 'carol-fans' }] },
+      'GET /api/v1/directory': url => [new URL(url, 'http://localhost').searchParams.get('q') === 'car'
+        ? { users: [{ id: 5, user_name: 'carol', full_name: 'Carol', avatar_url: '/api/v1/users/5/picture?v=1' }], groups: [{ id: 9, name: 'carol-fans' }] }
+        : { users: [], groups: [] }, 200],
       'POST /api/v1/project/access/grants': grant({ id: 10 }),
     });
-    renderAt(`/${project}/access`, <AccessPage/>, { user: alice });
-    fireEvent.click(await screen.findByRole('button', { name: 'Add member' }));
-    const dialog = within(await screen.findByRole('dialog'));
-    const input = dialog.getByLabelText('User or group');
-    act(() => input.focus());
-    fireEvent.change(input, { target: { value: 'car' } });
-    // searched a moment after typing
-    const carol = await screen.findByRole('option', { name: /Carol/ });
-    expect(carol.querySelector('img')).toHaveAttribute('src', '/api/v1/users/5/picture?v=1');
-    fireEvent.click(within(await screen.findByRole('option', { name: /carol-fans/ })).getByText('carol-fans'));
-    expect(input).toHaveValue('carol-fans');
-    await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/directory?q=car').length).toBeGreaterThan(0));
-    fireEvent.click(dialog.getByLabelText(/^Developer/));
-    fireEvent.change(dialog.getByLabelText(/Expires/), { target: { value: '2027-01-31' } });
-    fireEvent.click(dialog.getByRole('button', { name: 'Add member' }));
-    await waitFor(() => expect(calls(fetch, 'POST', '/api/v1/project/access/grants')).toHaveLength(1));
-    const sent = body(calls(fetch, 'POST', '/api/v1/project/access/grants')[0]);
-    expect(sent).toMatchObject({ project, subject: { type: 'group', id: 9 }, role: 'developer' });
-    expect(sent.expires_at).toMatch(/^2027-0[12]-/);
-    await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Added the group carol-fans as developer' })));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // the search waits for users to stop typing, the dialog fades out: don't wait for them
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderAt(`/${project}/access`, <AccessPage/>, { user: alice });
+      fireEvent.click(await screen.findByRole('button', { name: 'Add member' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      const input = dialog.getByLabelText('User or group');
+      act(() => input.focus());
+      fireEvent.change(input, { target: { value: 'car' } });
+      // searched a moment after typing
+      await act(() => vi.advanceTimersByTimeAsync(250));
+      const carol = await screen.findByRole('option', { name: /Carol/ });
+      expect(calls(fetch, 'GET', '/api/v1/directory?q=car')).toHaveLength(1);
+      expect(carol.querySelector('img')).toHaveAttribute('src', '/api/v1/users/5/picture?v=1');
+      fireEvent.click(within(screen.getByRole('option', { name: /carol-fans/ })).getByText('carol-fans'));
+      expect(input).toHaveValue('carol-fans');
+      fireEvent.click(dialog.getByLabelText(/^Developer/));
+      fireEvent.change(dialog.getByLabelText(/Expires/), { target: { value: '2027-01-31' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Add member' }));
+      await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Added the group carol-fans as developer' })));
+      const sent = calls(fetch, 'POST', '/api/v1/project/access/grants');
+      expect(sent).toHaveLength(1);
+      expect(body(sent[0])).toMatchObject({ project, subject: { type: 'group', id: 9 }, role: 'developer' });
+      expect(body(sent[0]).expires_at).toMatch(/^2027-0[12]-/);
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('changes a role', async () => {
@@ -250,6 +261,15 @@ describe('Access page, for others', () => {
     expect(screen.getByRole('form', { name: 'Request access' })).toBeInTheDocument();
   });
 
+  it("doesn't say who owns projects the server hides from outsiders", async () => {
+    const hidden = { error: `You don't have access to ${project}, or it doesn't exist.`, reason: 'missing_role', required: 'viewer', project, owners: [], can_request: true, may_not_exist: true };
+    mockApi({ 'GET /api/v1/project/access': () => [hidden, 403] });
+    renderAt(`/${project}/access`, <AccessPage/>, { user: bob });
+    expect(await screen.findByText(/If this one exists, your request reaches its owners/)).toBeInTheDocument();
+    expect(screen.queryByText(/This project has no owners yet/)).not.toBeInTheDocument();
+    expect(screen.getByRole('form', { name: 'Request access' })).toBeInTheDocument();
+  });
+
   it('asks anonymous users to sign in', async () => {
     const fetch = mockApi({});
     renderAt(`/${project}/access`, <AccessPage/>, { user: { is_logged: false } });
@@ -271,6 +291,22 @@ describe('Projects users have no access to', () => {
     expect(screen.getByText('You need the viewer role to see it.')).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Owners' })).getByText('alice')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Request access' })).toHaveAttribute('href', `/${project}/access`);
+  });
+
+  it("say they may not exist where the server hides projects from outsiders", async () => {
+    const hidden = { ...forbidden, error: `You don't have access to ${project}, or it doesn't exist.`, owners: [], may_not_exist: true };
+    mockApi({ 'GET /api/v1/project': () => [hidden, 403] });
+    renderAt(`/${project}/commits`, <ProjectAccessGate><p>The commits</p></ProjectAccessGate>, { user: { is_logged: true, user_id: 3, user_name: 'bob' } });
+    expect(await screen.findByText(`You don't have access to ${project}`)).toBeInTheDocument();
+    expect(screen.getByText(/It doesn't exist, or its owners didn't give you access/)).toBeInTheDocument();
+    expect(screen.queryByText('You need the viewer role to see it.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Owners' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Request access' })).toHaveAttribute('href', `/${project}/access`);
+    expect(errorMessage(new HttpError({ status: 403, data: hidden }))).toBe(`You don't have access to ${project}, or it doesn't exist.`);
+    // signed out: signing in won't tell who owns it
+    const error = new HttpError({ status: 401, data: { reason: 'sign_in_required', error: `Sign in to see ${project}.`, may_not_exist: true } });
+    renderAt(`/${project}/commits`, <NoProjectAccess project={project} error={error}/>, { user: { is_logged: false } });
+    expect(screen.queryByText('Sign in to see who owns it.')).not.toBeInTheDocument();
   });
 
   it("don't hide the Access page", async () => {

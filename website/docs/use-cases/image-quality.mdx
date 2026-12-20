@@ -51,8 +51,24 @@ charts that didn't change last.
 
 <Shot id="commit/regions-all-runs" />
 
+### Find which setting makes the halos
+The commit changed two settings at once: a stronger denoise and a higher detail boost. A sweep tried 4 denoise
+strengths by 3 detail boosts in low light. Look at its images
+[by parameters](/docs/user-guide/running-from-the-webapp#by-parameters): pin the run with the boost at 1.0, then slide
+one parameter. The card shows each run in place, at the same zoom. The boost changes the window frame's edges, the
+denoise strength the noise everywhere.
+
+<Clip id="tuning/by-parameters" />
+
+**Tuning analysis** compares the 12 parameter sets by edge overshoot. The line with the most overshoot comes from the
+highest boost with the weakest denoise, the best one from the lowest boost with the strongest denoise. At every denoise
+strength, more boost means more overshoot: the boost makes the halos.
+
+<Shot id="tuning/parallel-coordinates" />
+
 ### Check the fix
-A clamp on the sharpening keeps the PSNR gain. Drag the divider: the dark rims fade, the edges stay crisp.
+Rather than lowering the boost, a clamp limits it near strong edges, and the PSNR gain stays. Drag the divider: the
+dark rims fade, the edges stay crisp.
 
 <Compare before="commit/halo-before" after="commit/halo-after" beforeLabel="Bilateral denoiser" afterLabel="With the clamp" />
 
@@ -82,7 +98,7 @@ Trends follows one input across commits: hover a point to compare its output wit
 <Shot id="history/image-diff" />
 
 ### Hand over to silicon, bit-exact
-On the fixed-point model, **Output Files** lists only the files that changed, each diffed with the reference's: here a
+On the fixed-point model, **Output files** lists only the files that changed, each diffed with the reference's: here a
 rounding change in the register dump. A commit that changes none is tagged **Bit-accurate**, and
 `qa check-bit-accuracy` fails CI otherwise.
 
@@ -116,8 +132,9 @@ integers, like a camera chip.
 
 1. A new bilateral denoiser wins 1.6 dB of PSNR in low light and halves the noise. It's merged.
 2. The images show halos along strong edges: the edge overshoot went from about 4% to 11%.
-3. A clamp on the sharpening keeps the PSNR gain and brings the overshoot back to 5%.
-4. On the fixed-point model, rounding changes are checked bit for bit before they reach the chip.
+3. A sweep of the denoise strength and the detail boost shows that the boost makes them.
+4. A clamp on the sharpening keeps the PSNR gain and brings the overshoot back to 5%.
+5. On the fixed-point model, rounding changes are checked bit for bit before they reach the chip.
 
 </details>
 

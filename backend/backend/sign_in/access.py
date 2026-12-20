@@ -1,7 +1,7 @@
 """
 Who gets an account (`auth.access_policy`), and the requests of users waiting for an admin.
-Admins hear about new requests by email (when QA-Board can send emails) and through `auth.access_request_webhook`.
-Requesters get an email when an admin decides.
+Admins hear about new requests through notifications (backend/notifications/events.py: the event
+access_request.to_admins, emailed to the admins by default). Requesters get an email when an admin decides.
 """
 import logging
 import threading
@@ -35,9 +35,13 @@ def pending_request(user):
           .order_by(AccessRequest.id.desc()).first())
 
 
-def request_access(user, message: str = '', notify_admins: bool = True):
-  """The user's pending request, created if needed. Added to the database session: the caller commits."""
+def request_access(user, message: str = ''):
+  """
+  The user's pending request, created if needed. Added to the database session: the caller commits.
+  Audited when new, or when the user says why: the admins are told (notifications' access_request.to_admins).
+  """
   from backend import db_session
+  from ..audit import audit
   from ..models import AccessRequest
   request_row = pending_request(user)
   is_new = request_row is None
@@ -46,8 +50,14 @@ def request_access(user, message: str = '', notify_admins: bool = True):
     db_session.add(request_row)
   if message:
     request_row.message = message[:2000]
-  if notify_admins and (is_new or message):
-    notify(new_request_text(user, request_row), subject=f"QA-Board: {user.full_name or user.user_name} asks for access", to_admins=True)
+  if is_new or message:
+    from .signup_limits import request_meta
+    who = f"{user.full_name} ({user.user_name})" if user.full_name and user.full_name != user.user_name else user.user_name
+    audit('access_request.create' if is_new else 'access_request.update', 'user', user.id, who, user=user, meta={
+      "kind": 'instance', **({"email": user.email} if user.email else {}), **({"message": request_row.message} if request_row.message else {}),
+      # accounts held by auth.signups_per_day: one notification a day, not one each
+      **request_meta(user, is_new),
+    })
   return request_row
 
 
@@ -67,12 +77,32 @@ def decide(user, status: str, by=None):
     row.decided_at = utcnow()
     row.decided_by_id = by.id if by is not None else None
   request_row = rows[0]
-  if request_row.status == 'approved':
-    text = f"Your access to QA-Board was approved. Sign in at {public_url()}."
-  else:
-    text = "Your request to use QA-Board was denied. Ask a QA-Board admin if you think it's a mistake."
-  notify(text, subject="QA-Board: your access request", to_user=user)
+  text, html = decision_email(user, request_row.status == 'approved')
+  from ..settings import app_name
+  notify(text, subject=f"{app_name()}: your access request", to_user=user, html=html)
   return request_row
+
+
+def decision_email(user, approved: bool) -> tuple:
+  """What users read when an admin decides on their account: (text, html). Approved, where to sign in and what next."""
+  from ..settings import app_name
+  name = app_name()
+  hello = f"Hi {user.full_name or user.user_name},"
+  if not approved:
+    text = f"{hello}\n\nYour request to use {name} was denied. Ask an admin of {name} if you think it's a mistake."
+    return text, '<p>' + escape(text).replace('\n', '<br>') + '</p>'
+  url = server_url()
+  where = f"Sign in at {url}" if url else f"Sign in to {name}"
+  cli = f"qa auth login --server {url}" if url else "qa auth login"
+  # with the site's packages, like the web app's snippets (web.cli_requirements)
+  install = "pip install " + " ".join(['qaboard', *[r for r in setting('web.cli_requirements') or [] if r != 'qaboard']])
+  text = (f"{hello}\n\nAn admin approved your {name} account ({user.user_name}). {where}: your home page says how to send your first results.\n\n"
+          f"To send results from your computer, install qa ({install}), then sign in from your terminal: {cli}")
+  html = (f"<p>{escape(hello)}</p>"
+          f"<p>An admin approved your {escape(name)} account (<strong>{escape(user.user_name)}</strong>). "
+          + (f"<a href=\"{escape(url)}\">Sign in</a>: your home page says how to send your first results.</p>" if url else f"{escape(where)}: your home page says how to send your first results.</p>")
+          + f"<p>To send results from your computer, install <code>qa</code> (<code>{escape(install)}</code>), then sign in from your terminal: <code>{escape(cli)}</code></p>")
+  return text, html
 
 
 def reviewers():
@@ -82,54 +112,46 @@ def reviewers():
   return [u for u in User.query.filter(User.status == 'active', User.kind == 'human').all() if is_admin(u)]
 
 
-def public_url() -> str:
+def server_url() -> Optional[str]:
+  """The web app's address, for links in emails (QABOARD_URL), else None"""
   import os
-  return (os.environ.get('QABOARD_URL') or '').rstrip('/') or 'QA-Board'
+  return (os.environ.get('QABOARD_URL') or '').strip().rstrip('/') or None
 
 
-def new_request_text(user, request_row) -> str:
-  who = f"{user.full_name} ({user.user_name})" if user.full_name else user.user_name
-  email = f", {user.email}" if user.email else ''
-  message = f"\nTheir message: {request_row.message}" if request_row.message else ''
-  return f"{who}{email} signed in to QA-Board and waits for an admin.{message}\nApprove or deny: {public_url()}/admin/users/{user.id}"
+def public_url() -> str:
+  return server_url() or 'QA-Board'
 
 
-def notify(text: str, subject: str, to_admins: bool = False, to_user=None, to_users=()):
-  """Emails and the webhook, in the background: they never block or fail the request"""
+def notify(text: str, subject: str, to_user=None, to_users=(), html: Optional[str] = None):
+  """
+  Emails people about their requests, or those they decide (not the admins: notifications do), in the background.
+  `html`: the email's HTML, else the text's.
+  """
   from ..notifications.mail import email_enabled, is_email
-  recipients = []
-  if email_enabled():
-    if to_admins:
-      recipients = [u.email for u in reviewers() if is_email(u.email)]
-    for user in [to_user, *to_users]:
-      if user is not None and is_email(user.email) and user.email not in recipients:
-        recipients.append(user.email)
-  webhook = setting('auth.access_request_webhook') if to_admins else None
-  if not recipients and not webhook:
+  if not email_enabled():
     return
-  threading.Thread(target=_send, args=(text, subject, recipients, webhook), name='access-notify', daemon=True).start()
+  recipients = []
+  for user in [to_user, *to_users]:
+    if user is not None and is_email(user.email) and user.email not in recipients:
+      recipients.append(user.email)
+  if recipients:
+    threading.Thread(target=_send, args=(text, subject, recipients, html), name='access-notify', daemon=True).start()
 
 
-def _send(text, subject, recipients, webhook):
+def _send(text, subject, recipients, html=None):
   from ..notifications.mail import send_email
+  html = html or '<p>' + escape(text).replace('\n', '<br>') + '</p>'
   for to in recipients:
     try:
-      html = '<p>' + escape(text).replace('\n', '<br>') + '</p>'
       send_email(to, subject, html, text, headers={'X-QABoard-Notification': 'access-request'})
     except Exception as e:
-      logger.warning("Could not email %s about an access request: %s: %s", to, type(e).__name__, e)
-  if webhook:
-    import requests
-    try:
-      requests.post(webhook, json={"text": text}, timeout=10).raise_for_status()
-    except Exception as e:
-      logger.warning("The access request webhook failed: %s", type(e).__name__)
+      logger.warning("Could not email %s about a request: %s: %s", to, type(e).__name__, e)
 
 
 def serialize(request_row) -> dict:
   user = request_row.user
   return {
-    "id": request_row.id,
+    "id": request_row.id, "public_id": request_row.public_id,
     "kind": request_row.kind,
     "message": request_row.message,
     "status": request_row.status,
@@ -138,5 +160,5 @@ def serialize(request_row) -> dict:
     # project requests: which project, which role
     "project": request_row.resource_id,
     "role": request_row.role,
-    "user": {"id": user.id, "user_name": user.user_name, "full_name": user.full_name, "email": user.email, "avatar_url": avatar_url(user)} if user else None,
+    "user": {"id": user.id, "public_id": user.public_id, "user_name": user.user_name, "full_name": user.full_name, "email": user.email, "avatar_url": avatar_url(user)} if user else None,
   }

@@ -12,7 +12,9 @@ by pointing QABOARD_SITE_CONFIG to it (see `site_qaboard_config`).
 Install a site package to auto-configure, e.g. from <site>/cli in your site directory (its own repository):
     pip install --upgrade "qaboard-site-mysite @ git+ssh://git@git.example.com/infra/qaboard-site#subdirectory=mysite/cli"
 
-Set QABOARD_IGNORE_SITE=1 to ignore the installed site packages' defaults, e.g. in qaboard's own tests.
+Site packages can also add runners (`qaboard.runners` entry points: qaboard/runners/__init__.py).
+
+Set QABOARD_IGNORE_SITE=1 to ignore the installed site packages' defaults and runners, e.g. in qaboard's own tests.
 """
 import os
 import json
@@ -28,10 +30,15 @@ def site_entry_points(group):
     return entry_points(group=group)
 
 
+def ignores_site() -> bool:
+    """QABOARD_IGNORE_SITE: the site packages' defaults and runners are ignored"""
+    return os.environ.get('QABOARD_IGNORE_SITE', '').lower() in ('1', 'true', 'yes', 'on')
+
+
 def _load_site_defaults():
     """Discover and load site defaults from installed entry points."""
     defaults = {}
-    if os.environ.get('QABOARD_IGNORE_SITE', '').lower() in ('1', 'true', 'yes', 'on'):
+    if ignores_site():
         return defaults
     try:
         eps = site_entry_points("qaboard.site")

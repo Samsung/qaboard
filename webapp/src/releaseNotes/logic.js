@@ -6,6 +6,9 @@ export const LAST_SEEN_KEY = 'qaboard.release-notes.last-seen';
 export const POPUP_MAX_AGE_DAYS = 60;
 // The hash that opens the panel: https://qa/#whats-new
 export const HASH = '#whats-new';
+// Pages people go through to do one thing, often from a link a tool gave them (sign in, approve `qa auth login` or
+// an MCP client...): the popup would be in their way. They see it later, on another page.
+export const QUIET_PATHS = ['/login', '/setup', '/device', '/oauth/consent', '/verify-email', '/signup/choose-name', '/reset-password'];
 
 export const AUDIENCES = {
   'users': { label: 'Users', intent: 'primary' },
@@ -66,6 +69,16 @@ export const popupNotes = (notes, lastSeen, now = new Date()) => {
 
 // What to remember once the notes were shown: the newest finished period
 export const lastSeenSlug = (notes, now = new Date()) => notes.find(n => !isPreview(n, now))?.slug ?? null;
+
+// In a browser that never saw the notes, people are new: what changed before they came means nothing to them yet.
+// What's already published counts as seen, and only the periods that end after their first visit pop up.
+// Returns the last seen period to use, after remembering it.
+export const firstVisitBaseline = (notes, lastSeen, now = new Date()) => {
+  if (lastSeen) return lastSeen;
+  const newest = lastSeenSlug(notes, now);
+  if (newest) setLastSeen(newest);
+  return newest;
+};
 
 
 

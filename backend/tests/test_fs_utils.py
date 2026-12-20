@@ -6,7 +6,8 @@ import tempfile
 
 import pytest
 
-from backend.fs_utils import rmtree, as_user, mkdir_shared, chmod_shared, owner, owner_ids, unix_identity, UnknownAccountError
+from backend import fs_utils
+from backend.fs_utils import rmtree, as_user, CannotActAsError, can_switch_users, can_write, mkdir_shared, chmod_shared, owner, owner_ids, unix_identity, UnknownAccountError
 
 
 @pytest.fixture
@@ -38,6 +39,48 @@ def test_as_user_raises_when_the_child_dies(me, temp_dir):
   with pytest.raises(Exception, match="exited"):
     as_user(me, lambda: os._exit(3))
   assert list(temp_dir.iterdir()) == []
+
+
+def test_as_user_says_when_the_server_cant_switch_users(temp_dir, monkeypatch):
+  """
+  E.g. uWSGI's workers after UWSGI_UID, without `cap`: a bare EPERM, without a path, that exports blamed on the user's
+  account. Refused before forking when we know, else from the child
+  """
+  monkeypatch.setattr(fs_utils, 'unix_identity', lambda user: (os.geteuid() + 4242, os.getegid(), [os.getegid()]))
+  monkeypatch.setattr(fs_utils, 'can_switch_users', lambda: False)
+  def fork():
+    raise AssertionError("forked")
+  monkeypatch.setattr(os, 'fork', fork)
+  with pytest.raises(CannotActAsError, match="can't act as alice: the server runs as .* without the CAP_SETUID"):
+    as_user('alice', lambda: 1)
+  assert list(temp_dir.iterdir()) == []
+  # we couldn't tell: the child tries, and says why it failed
+  monkeypatch.undo()
+  monkeypatch.setattr(tempfile, 'tempdir', str(temp_dir))
+  monkeypatch.setattr(fs_utils, 'unix_identity', lambda user: (os.geteuid() + 4242, os.getegid(), [os.getegid()]))
+  monkeypatch.setattr(fs_utils, 'can_switch_users', lambda: None)
+  def refused(*args):
+    raise PermissionError(errno.EPERM, 'Operation not permitted')
+  for name in ('setgroups', 'setegid', 'seteuid'):
+    monkeypatch.setattr(os, name, refused)
+  with pytest.raises(CannotActAsError, match="can't act as alice") as raised:
+    as_user('alice', lambda: 1)
+  assert not isinstance(raised.value, OSError) and raised.value.user == 'alice'
+
+
+def test_can_switch_users_reads_the_capabilities(monkeypatch, tmp_path):
+  monkeypatch.setattr(os, 'geteuid', lambda: 1411)
+  status = tmp_path / 'status'
+  real_open = open
+  monkeypatch.setattr('builtins.open', lambda path, *args, **kwargs: real_open(status if path == '/proc/self/status' else path, *args, **kwargs))
+  status.write_text("Name:\tuwsgi\nCapEff:\t0000000000000000\n")
+  assert can_switch_users() is False
+  status.write_text("Name:\tuwsgi\nCapEff:\t00000000000000c0\n") # cap = setgid,setuid
+  assert can_switch_users() is True
+  status.write_text("Name:\tuwsgi\nCapEff:\t0000000000000080\n") # setuid alone
+  assert can_switch_users() is False
+  status.unlink()
+  assert can_switch_users() is None
 
 
 @pytest.fixture
@@ -208,3 +251,25 @@ def test_deletes_from_the_command_line(tmp_path):
   (folder / 'sub' / 'file.txt').write_text('x')
   subprocess.run([sys.executable, str(Path(backend.fs_utils.__file__)), str(folder)], check=True, timeout=60)
   assert not folder.exists()
+
+
+def test_can_write_doesnt_trust_access_alone(tmp_path, monkeypatch):
+  """access() says no when the call itself fails (NFS, faccessat2 refused by seccomp): we try, and only a refusal is a no"""
+  assert can_write(tmp_path) == (True, None)
+  # access() fails, but the folder is writable: we create and remove a file
+  monkeypatch.setattr(os, 'access', lambda *args, **kwargs: False)
+  assert can_write(tmp_path, effective_ids=True) == (True, None)
+  assert list(tmp_path.iterdir()) == []
+  def failing(code):
+    def mkstemp(*args, **kwargs):
+      raise OSError(code, os.strerror(code), str(tmp_path / '.qaboard-write-check-x'))
+    return mkstemp
+  for code in [errno.EACCES, errno.EPERM, errno.EROFS]:
+    monkeypatch.setattr(tempfile, 'mkstemp', failing(code))
+    writable, error = can_write(tmp_path)
+    assert writable is False and error.errno == code
+  # the filesystem doesn't say: e.g. autofs's "Too many levels of symbolic links", I/O errors, stale NFS handles
+  for code in [errno.ELOOP, errno.EIO, errno.ESTALE]:
+    monkeypatch.setattr(tempfile, 'mkstemp', failing(code))
+    writable, error = can_write(tmp_path)
+    assert writable is None and error.errno == code

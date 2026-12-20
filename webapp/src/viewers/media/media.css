@@ -59,3 +59,11 @@
 .qa-media-score .bp6-slider {
   min-width: 0;
 }
+
+/* f: what opened takes the screen when it isn't the image viewer, which has its own full screen */
+.qa-media-opened:fullscreen,
+[data-media-fullscreen]:fullscreen {
+  background: var(--qa-surface, #fff);
+  padding: 16px;
+  overflow: auto;
+}

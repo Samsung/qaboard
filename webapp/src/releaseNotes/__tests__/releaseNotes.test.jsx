@@ -12,6 +12,7 @@ import bundle from 'virtual:release-notes';
 import bundle_html from 'virtual:release-notes-html';
 import {
   LAST_SEEN_KEY,
+  firstVisitBaseline,
   popupNotes,
   unseenNotes,
   periodEnd,
@@ -61,6 +62,18 @@ describe('which notes are new', () => {
     expect(lastSeenSlug(notes, november)).toBe('2026-10');
     // editing or re-dating a finished note doesn't notify again
     expect(popupNotes([note('2026-10', '2026-11-20'), ...notes.slice(1)], '2026-10', november)).toEqual([]);
+  });
+  test('on a first visit, what is published counts as seen', () => {
+    window.localStorage.clear();
+    expect(firstVisitBaseline(notes, null, now)).toBe('2026-09');
+    expect(window.localStorage.getItem(LAST_SEEN_KEY)).toBe('2026-09');
+    expect(popupNotes(notes, '2026-09', new Date('2026-11-02T12:00:00Z')).map(n => n.slug)).toEqual(['2026-10']);
+    // returning visitors keep theirs
+    expect(firstVisitBaseline(notes, '2026-q2', now)).toBe('2026-q2');
+    // nothing finished yet: nothing to remember
+    window.localStorage.clear();
+    expect(firstVisitBaseline(notes.slice(0, 1), null, now)).toBe(null);
+    expect(window.localStorage.getItem(LAST_SEEN_KEY)).toBe(null);
   });
   test('dates stored by older versions are still understood', () => {
     // the October note was seen mid-October: it pops up again once October is over
@@ -205,15 +218,44 @@ describe('the What\'s new popup', () => {
     highlights: [{ title: 'Flying cars', description: 'They fly.', audience: 'users', icon: 'airplane', link: '/docs/faq' }],
     html: '<h2>Web app</h2><ul><li>Added flying cars</li></ul>',
   });
-  const renderApp = () => renderWithProviders(
+  const signed_in = { is_logged: true, user_name: 'ada' };
+  // users who came before: they saw an older period
+  const returning = () => window.localStorage.setItem(LAST_SEEN_KEY, '2000-01');
+  const renderApp = ({ user = signed_in } = {}) => renderWithProviders(
     <ReleaseNotesProvider load={() => Promise.resolve([recent])} popupDelay={0}>
       <WhatsNewButton />
     </ReleaseNotesProvider>,
-    { siteConfig: { docs_root: '/' } }
+    { siteConfig: { docs_root: '/' }, user }
   );
-  beforeEach(() => window.localStorage.clear());
+  beforeEach(() => { window.localStorage.clear(); window.history.pushState({}, '', '/'); });
+
+  test('does not open on a first visit, and remembers what was already published', async () => {
+    renderApp();
+    await waitFor(() => expect(window.localStorage.getItem(LAST_SEEN_KEY)).toBe(slug));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(screen.queryByText('Flying cars')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('whats-new-unread')).not.toBeInTheDocument();
+  });
+
+  test('does not open for signed-out visitors', async () => {
+    returning();
+    renderApp({ user: { is_logged: false } });
+    expect(await screen.findByTestId('whats-new-unread')).toBeInTheDocument();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(screen.queryByText('Flying cars')).not.toBeInTheDocument();
+  });
+
+  test.each(['/oauth/consent', '/device', '/login'])('does not open on %s', async pathname => {
+    returning();
+    window.history.pushState({}, '', `${pathname}?client_id=x`);
+    renderApp();
+    expect(await screen.findByTestId('whats-new-unread')).toBeInTheDocument();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(screen.queryByText('Flying cars')).not.toBeInTheDocument();
+  });
 
   test('opens once for new notes, then the button reopens them', async () => {
+    returning();
     renderApp();
     expect(await screen.findByText('Flying cars')).toBeInTheDocument();
     expect(screen.getByTestId('whats-new-unread')).toBeInTheDocument();
@@ -235,7 +277,7 @@ describe('the What\'s new popup', () => {
       <ReleaseNotesProvider load={() => Promise.resolve([boats])} popupDelay={0}>
         <WhatsNewButton />
       </ReleaseNotesProvider>,
-      { siteConfig: { docs_root: '/' } }
+      { siteConfig: { docs_root: '/' }, user: signed_in }
     );
     await new Promise(resolve => setTimeout(resolve, 20));
     fireEvent.click(screen.getByLabelText("What's new"));
@@ -247,11 +289,12 @@ describe('the What\'s new popup', () => {
   });
 
   test('does not open when the popup is turned off (in development)', async () => {
+    returning();
     renderWithProviders(
       <ReleaseNotesProvider load={() => Promise.resolve([recent])} popupDelay={0} autoPopup={false}>
         <WhatsNewButton />
       </ReleaseNotesProvider>,
-      { siteConfig: { docs_root: '/' } }
+      { siteConfig: { docs_root: '/' }, user: signed_in }
     );
     expect(await screen.findByTestId('whats-new-unread')).toBeInTheDocument();
     await new Promise(resolve => setTimeout(resolve, 20));
@@ -277,7 +320,7 @@ describe('the What\'s new popup', () => {
       <ReleaseNotesProvider load={() => Promise.resolve([latest])} popupDelay={0}>
         <WhatsNewButton />
       </ReleaseNotesProvider>,
-      { siteConfig: { docs_root: '/' } }
+      { siteConfig: { docs_root: '/' }, user: signed_in }
     );
     await new Promise(resolve => setTimeout(resolve, 20));
     fireEvent.click(screen.getByLabelText("What's new"));
@@ -285,6 +328,7 @@ describe('the What\'s new popup', () => {
   });
 
   test('opens on any page, and navigating afterwards does not reopen it', async () => {
+    returning();
     window.history.pushState({}, '', '/some/project/commit/abc');
     const { rerender } = renderApp();
     expect(await screen.findByText('Flying cars')).toBeInTheDocument();
@@ -308,7 +352,7 @@ describe('the What\'s new popup', () => {
       <ReleaseNotesProvider load={() => Promise.resolve([current])} popupDelay={0}>
         <WhatsNewButton />
       </ReleaseNotesProvider>,
-      { siteConfig: { docs_root: '/' } }
+      { siteConfig: { docs_root: '/' }, user: signed_in }
     );
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(screen.queryByText('Hover boards')).not.toBeInTheDocument();

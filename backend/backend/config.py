@@ -1,6 +1,12 @@
 import os
 from pathlib import Path
 
+import qaboard.conventions
+
+# qaboard.yaml's paths ($VARIABLES) only read the variables of the server's environment that admins list: projects'
+# senders write them, and the server reads its secrets from there (qaboard/conventions.py location_from_spec)
+qaboard.conventions.EXPAND_ENVIRONMENT_VARIABLES = frozenset(v.strip() for v in os.environ.get('QABOARD_YAML_VARIABLES', '').split(',') if v.strip())
+
 qaboard_url = os.getenv('QABOARD_URL', 'http://qaboard')
 
 # Deprecated: git hosts are configured in git_hosts/__init__.py, use `git_hosts.default.url`

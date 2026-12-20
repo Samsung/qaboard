@@ -343,7 +343,7 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
               {formatGain(gain)} to match
             </Tag>}
             {track && !difference_lane && track.levels.clipped > 0 && <Tag minimal round intent={Intent.DANGER} title="Samples at full scale, in red on the waveform">
-              {track.levels.clipped.toLocaleString()} clipped
+              {track.levels.clipped.toLocaleString('en')} clipped
             </Tag>}
           </div>
           <div

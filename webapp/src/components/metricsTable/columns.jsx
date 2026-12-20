@@ -57,7 +57,7 @@ export const SortButton = ({ sort_key, sorting, onSort, children, className, ...
 // The header over a metric's column(s): its label, then which way is better and its target, or its unit.
 // sorts_by: what sorting by it sorts by, e.g. "the new runs' values, not by the change"
 // hint: how the table shows it, e.g. that cells are shaded by rank
-// sort_key: what clicking it sorts by, e.g. change_key(m.key) in the Metrics Diff. By default the metric's values.
+// sort_key: what clicking it sorts by, e.g. change_key(m.key) in the Metrics diff. By default the metric's values.
 // note: after the details, e.g. what the column's changes are relative to
 export const MetricColumnHeader = ({ metric: m, sort_key = m.key, sorting, onSort, colSpan, hint, sorts_by, target_hint, note }) => {
   const order = onSort ? sort_state(sorting, sort_key) : null;
@@ -121,7 +121,7 @@ const MetBar = ({ met, count }) => <span className="met-bar" aria-hidden>
   <span style={{ width: `${100 * met / count}%` }}/>
 </span>;
 
-// A Metrics Table column's summary: the distribution of its values, their median, and how many runs meet the target.
+// A Metrics table column's summary: the distribution of its values, their median, and how many runs meet the target.
 // side: what the column shows, e.g. "new". decimals: the column's (column_decimals)
 export const DistributionSummary = ({ stats, metric, side, decimals, meets }) => {
   if (stats.count === 0)
@@ -144,7 +144,7 @@ export const DistributionSummary = ({ stats, metric, side, decimals, meets }) =>
   </td>;
 };
 
-// A Metrics Diff column's summary: how many runs got better, worse, or didn't change
+// A Metrics diff column's summary: how many runs got better, worse, or didn't change
 export const ChangesSummary = ({ changes: c, metric }) => {
   const total = c.changed + c.unchanged;
   if (total === 0)

@@ -3,6 +3,8 @@ FROM debian:trixie-slim
 
 # Proxy/cert configuration — no-ops when args are empty (open-source builds)
 ARG PROXY_URL=""
+# A CA to trust, as the backend does: nginx verifies projects' buckets with the system's CAs (bucket-cas.sh)
+ARG CA_CERT_URL=""
 ARG NO_PROXY=""
 
 RUN if [ -n "$PROXY_URL" ]; then \
@@ -29,7 +31,13 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends \
     nginx libnginx-mod-http-dav-ext \
 # envsubst
     gettext-base \
+# the CAs nginx verifies projects' buckets with (bucket-cas.sh), and wget for CA_CERT_URL's
+    ca-certificates wget \
     && rm -rf /var/lib/apt/lists/* \
+    && if [ -n "$CA_CERT_URL" ]; then \
+      wget "$CA_CERT_URL" -O "/usr/local/share/ca-certificates/$(basename "$CA_CERT_URL")" && \
+      update-ca-certificates; \
+    fi \
 # forward request and error logs to docker log collector
     && ln -sf /dev/stdout /var/log/nginx/access.log \
     && ln -sf /dev/stderr /var/log/nginx/error.log

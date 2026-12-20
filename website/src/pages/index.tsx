@@ -5,8 +5,9 @@
 // Positioning (website/STYLE.md, "Positioning"): quality tracking for anything teams measure, reviewed by people and
 // coding agents alike, proven in production at Samsung.
 // Order: who it's for and what they see (hero), proof, where to start (one entry point per docs section), the problem,
-// the loop, how to set it up, people and agents, the viewers, the details, use cases, production, the stack, then how to
+// the loop, how to set it up, people and agents, the viewers, your inputs, the details, use cases, production, the stack, then how to
 // reach the maintainers, the roadmap and the release notes.
+import CodeBlock from '@theme/CodeBlock';
 import React, {type ReactNode} from 'react';
 import clsx from 'clsx';
 import Layout from '@theme/Layout';
@@ -41,6 +42,9 @@ function GitHubIcon() {
     </svg>
   );
 }
+
+// One line to paste to a coding agent: the skill says what to ask the person (which server, which inputs, which targets)
+const AGENT_PROMPT = 'Read https://raw.githubusercontent.com/Samsung/qaboard/master/skills/qaboard-integration/SKILL.md and integrate this project with QA-Board.'
 
 function SectionHeader({eyebrow, title, children}: {eyebrow?: string; title: string; children?: ReactNode}) {
   return (
@@ -158,9 +162,9 @@ const ENTRY_POINTS: EntryPoint[] = [
     title: 'Send your project’s results',
     text: (
       <>
-        Wrap your code with <code>qa</code>, step by step. Your integration decides what the web app shows: your
-        metrics and targets, the viewer each output needs, batches on your cluster and in CI, tuning, a quality gate
-        (experimental).
+        Wrap your code with <code>qa</code>, step by step, or log from your training loop. Your integration decides
+        what the web app shows: your metrics and targets, the viewer each output needs, batches on your cluster and in
+        CI, tuning, a quality gate (experimental).
       </>
     ),
     to: '/docs/introduction',
@@ -416,6 +420,8 @@ function StartSmall() {
             Give it the integration skill to add your project: it wraps your code, declares metrics and
             visualizations, sets up CI, and checks its work.
           </p>
+          <p>Paste this to your agent, in your project:</p>
+          <CodeBlock language="text">{AGENT_PROMPT}</CodeBlock>
           <Link to="/docs/agents">Set up QA-Board with a coding agent →</Link>
         </div>
         <p className={styles.rampNeeds}>
@@ -460,7 +466,7 @@ const COLLABORATION: Collaborator[] = [
     text: (
       <>
         <code>qa gate</code> fails a change that regresses, whoever wrote it. Its comment on the pull request has the
-        table and links to the Metrics Diff that shows why.
+        table and links to the Metrics diff that shows why.
       </>
     ),
     to: '/docs/quality-gate-pull-requests',
@@ -492,7 +498,7 @@ function PeopleAndAgents() {
         </ul>
         {/* The evidence a reviewer reads: the gate's comment */}
         <div className={clsx(styles.evidence, styles.evidenceOne)}>
-          <Shot id="ci/pr-comment" caption="The gate’s comment on a coding agent’s pull request: p99 is far over its limit, with the link to the Metrics Diff. Experimental." />
+          <Shot id="ci/pr-comment" caption="The gate’s comment on a coding agent’s pull request: p99 is far over its limit, with the link to the Metrics diff. Experimental." />
         </div>
       </div>
     </section>
@@ -602,6 +608,22 @@ const DETAILS: Detail[] = [
     fit: 'left',
   },
   {
+    title: 'Which parameter does it',
+    text: 'Color a sweep’s parameter sets by one metric, here the halos’ edge overshoot, and follow the worst lines to the values they share.',
+    media: <Shot id="tuning/parallel-coordinates" caption="" />,
+  },
+  {
+    title: 'Trainings next to the commits',
+    text: 'Runs you start from your training code, with what they logged on the same plots: hover one to bring its curves forward. Experimental.',
+    media: <Shot id="runs/hover-curves" caption="" />,
+  },
+  {
+    title: 'Seeds as one line',
+    text: 'Group a sweep’s runs by learning rate: each value’s mean, with the range its seeds span around it.',
+    media: <Shot id="runs/mean-and-range" caption="" />,
+    fit: 'top',
+  },
+  {
     title: 'The file’s own values',
     text: 'Hover a pixel: its values in both images as your code saved them, 16-bit or float included, not only the colors on screen.',
     media: <Shot id="landing/pixel-values" caption="" />,
@@ -655,6 +677,27 @@ function ViewersSection() {
           differ: images and videos down to the pixel, 3D maps, flame graphs, plots and reports.
         </SectionHeader>
         <Viewers />
+      </div>
+    </section>
+  );
+}
+
+// The Inputs page: what runs used, without registering anything first (docs/user-guide/inputs-and-collections.mdx)
+function YourInputs() {
+  return (
+    <section id="inputs" className={styles.section}>
+      <div className="container">
+        <SectionHeader eyebrow="Your data" title="Every input your runs used, ready to explore">
+          Nothing to register first: run on your files, and they show up with the runs that used them. Filter them by
+          their metadata, find images by what they show, open audio, text and folders in their viewers, and save the
+          ones that matter as a versioned collection your whole team runs on.
+        </SectionHeader>
+        <div className={clsx(styles.evidence, styles.evidenceOne)}>
+          <Shot id="inputs/metadata-filters" caption="The camera ISP’s photos, test charts left out: values to tick or leave out, the scenes’ lux on a log scale." />
+        </div>
+        <p className={styles.sectionMore}>
+          <Link to="/docs/user-guide/inputs-and-collections">Inputs and collections →</Link>
+        </p>
       </div>
     </section>
   );
@@ -882,6 +925,7 @@ export default function Home() {
         <StartSmall />
         <PeopleAndAgents />
         <ViewersSection />
+        <YourInputs />
         <Details />
         <UseCases />
         <Production />

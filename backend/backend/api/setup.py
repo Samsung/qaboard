@@ -20,6 +20,9 @@ def setup_status():
     "default_user_name": first_admin.DEFAULT_ADMIN_USER,
     "min_password_length": first_admin.MIN_PASSWORD_LENGTH,
     "recommended_settings": first_admin.RECOMMENDED_SETTINGS,
+    # who uses the server: what each answer saves, and the answer chosen by default (QABOARD_SETUP_PROFILE)
+    "profiles": first_admin.PROFILES,
+    "profile": first_admin.env_profile()[0],
   })
 
 
@@ -27,10 +30,11 @@ def setup_status():
 @app.route('/api/v1/setup/', methods=['POST'])
 def setup_first_admin():
   """
-  {token, user_name, password, full_name?, email?, defaults?: recommended (default) | open}: creates the first admin,
-  and signs them in. "recommended" saves first_admin.RECOMMENDED_SETTINGS: projects are created by the members of
-  their namespace, and are internal, with signed-in users as viewers. "open" keeps the defaults, what servers did before.
-  Either way, first_admin.NEW_SERVER_SETTINGS are saved.
+  {token, user_name, password, full_name?, email?, defaults?: recommended (default) | open, profile?}: creates the
+  first admin, and signs them in. "recommended" saves first_admin.RECOMMENDED_SETTINGS: projects are created by the
+  members of their namespace, and are internal, with signed-in users as viewers. "open" keeps the defaults, what servers
+  did before. Either way, first_admin.NEW_SERVER_SETTINGS are saved, then the settings of `profile`, who uses the
+  server (first_admin.PROFILES; by default QABOARD_SETUP_PROFILE's, else one-organization).
   """
   body = request.get_json(silent=True) or {}
   if not first_admin.setup_open():
@@ -62,12 +66,14 @@ def setup_first_admin():
   if defaults not in ('recommended', 'open'):
     db_session.rollback()
     return jsonify({"error": "defaults is \"recommended\" or \"open\".", "reason": "invalid", "field": "defaults"}), 400
+  profile = body.get('profile') or first_admin.env_profile()[0]
+  if profile not in first_admin.PROFILES:
+    db_session.rollback()
+    return jsonify({"error": f"profile is {' or '.join(first_admin.PROFILES)}.", "reason": "invalid", "field": "profile"}), 400
 
   user = first_admin.new_local_user(user_name, password, full_name=full_name, email=email, is_admin=True)
-  audit('setup.first_admin', 'user', user.id, user.user_name, user=user, meta={"login_type": "LOCAL", "defaults": defaults})
-  first_admin.save_new_server_settings(user)
-  if defaults == 'recommended':
-    first_admin.save_recommended_settings(user)
+  audit('setup.first_admin', 'user', user.id, user.user_name, user=user, meta={"login_type": "LOCAL", "defaults": defaults, "profile": profile})
+  first_admin.save_new_server_settings(user, recommended=defaults == 'recommended', profile=profile)
   db_session.commit()
   logger.info("%s set up QA-Board: they're its first admin", user.user_name)
 

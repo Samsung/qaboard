@@ -6,6 +6,7 @@ import { BaseToggle, Chip, PinnedTag } from '../../image-viewer/panels';
 import { DIFF_METHODS, diffAt, formatDiffValue, normalizeDiff } from '../../image-viewer/metrics';
 import { formatNumber, formatSigned } from '../../image-viewer/pixels';
 import { Icon, Spinner } from '../../image-viewer/ui';
+import { formatSize, sizesDiffer } from '../../image-viewer/grid';
 import { displayPixel } from './frames';
 import { useFrameVersion } from './overlays';
 import { formatFps, formatTime } from './utils';
@@ -147,7 +148,8 @@ const PixelOf = ({ label, intent, display, decoded, pixel, base, why, showMode =
 </span>;
 
 // The pixel under the pointer (point: { u, v } in [0, 1] of the frames), for the videos in the order they show
-export const Readout = ({ controller, point, videos, sizes, frames, why, unavailable, order, comparing, names, neutral, diff, base, onToggleBase, tiles, pinned = false, onUnpin }) => {
+// labeled: the videos' labels already say their sizes. hint: the gestures, for touch screens (no tooltips)
+export const Readout = ({ controller, point, videos, sizes, frames, why, unavailable, order, comparing, names, neutral, diff, base, onToggleBase, tiles, pinned = false, onUnpin, pinHint = 'click a pixel to pin it', labeled = false, hint }) => {
   'use no memo';
   const pixel = which => {
     const size = sizes[which];
@@ -169,10 +171,12 @@ export const Readout = ({ controller, point, videos, sizes, frames, why, unavail
   const [first, second] = order;
   const intent = which => neutral ? 'neutral' : which === 'new' ? 'primary' : 'warning';
   if (!point) {
-    const size = s => s?.width ? `${s.width}×${s.height}` : '…';
+    // Until a pixel is hovered, like the image viewer: the sizes when they tell something (one video, or sizes that
+    // differ), and what can't be shown. The gestures are in the tooltips and the shortcuts, but on touch screens.
+    const show_sizes = !labeled && (!comparing || sizesDiffer(sizes.new, sizes.reference));
     return <div className="qiv-readout qiv-muted">
-      <span>{shown.map(which => comparing ? `${names[which]} ${size(sizes[which])}` : size(sizes[which])).join(' · ')}</span>
-      <span className="qiv-readout-hint">Hover a pixel for its values · Shift+click to pin it · scroll to zoom · drag to pan · click to play{unavailable && <> · <span className="qiv-warning-text">{unavailable}</span></>}</span>
+      {show_sizes && <span>{shown.map(which => comparing ? `${names[which]} ${formatSize(sizes[which]) ?? '…'}` : formatSize(sizes[which]) ?? '…').join(' · ')}</span>}
+      {(hint || unavailable) && <span className="qiv-readout-hint">{hint}{hint && unavailable && ' · '}{unavailable && <span className="qiv-warning-text">{unavailable}</span>}</span>}
     </div>;
   }
   const { method } = normalizeDiff(diff);
@@ -187,7 +191,7 @@ export const Readout = ({ controller, point, videos, sizes, frames, why, unavail
     {pinned && <PinnedTag onUnpin={onUnpin} what="video" />}
     <div
       className="qiv-readout qiv-readout-values"
-      title={pinned ? 'The pixel you pinned: select its values to copy them' : 'The pixel under the pointer: Shift+click to pin it, to keep its values and select them'}
+      title={pinned ? 'The pixel you pinned: select its values to copy them' : `The pixel under the pointer: ${pinHint}, to keep its values and select them`}
     >
     {coordinates && <span className="qiv-coordinates" aria-label="Pixel">x {coordinates.x} y {coordinates.y} </span>}
     {moved && <span className="qiv-coordinates qiv-muted">({names[second]} x {pixels[second].x} y {pixels[second].y}) </span>}
@@ -291,14 +295,15 @@ export const FrameBadge = memo(({ controller, comparing, names, frameType }) => 
 // --- Keyboard shortcuts ---
 
 export const SHORTCUTS = [
-  ['Space, k', 'Play / pause (or click the video)'],
-  ['Shift+click', "Pin the pixel: its values stay while you move the mouse away, to select them. Esc, or leaving the viewer and coming back, follows the pointer again"],
+  ['Space, k', 'Play / pause'],
+  ['Click', "Pin the pixel (Shift+click in Single, where a click shows the other video): its values stay while you move the mouse away, to select them. Click it again, Esc, or leave the viewer and come back to follow the pointer again"],
   ['← → , .', 'Previous / next frame'],
   ['Shift ← →', 'Back / forward 1 second'],
   ['Home End', 'First / last frame'],
   ['< >', 'Slower / faster'],
   ['1 2 3 4', 'Side by side / wipe / single / difference (4 again: between the videos, or alone)'],
-  ['t', 'Toggle: swap the sides. Showing one video or the difference alone: the other video, the difference, and again'],
+  ['t', 'Swap the sides. In Single: show the other video. The difference alone: swap its order'],
+  ['c', 'Compare with the reference, or with the video picked last in the vs menu (e.g. the input)'],
   ['+ − 0', 'Zoom in / out / fit'],
   ['Wheel, pinch', 'Zoom'],
   ['Drag', 'Pan (or move the wipe when not zoomed)'],
@@ -306,7 +311,7 @@ export const SHORTCUTS = [
   ['[ ]', 'Previous / next region of interest'],
   ['n N', 'Next / previous frame where the videos differ most (once found)'],
   ['h', 'Blind test: the videos in a random order, called A and B. h again reveals them, then ends it'],
-  ['f', 'Full screen'],
+  ['f', 'Full screen (or double-click the video)'],
   ['m', 'Mute / unmute'],
 ];
 

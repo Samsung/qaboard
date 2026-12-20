@@ -10,8 +10,7 @@ import { MilestonesPanel } from "../milestones/MilestonesPanel";
 import { commitQuery, nb_outputs } from "../api/queries";
 import { useComparison, useSiteConfig, updateSelected } from "../hooks";
 import { remove_reference } from "../selection";
-import { history } from "../router";
-import { toaster } from "../toaster";
+import { changeWithUndo } from "../selectionUndo";
 
 
 // The "+" menu is open: other menus open it too ("Stack another reference…")
@@ -49,13 +48,7 @@ export function usePrefetchNeighbors(references, ref_index, ready) {
 export const removeReference = (selected, index, name) => {
   const changes = remove_reference(selected, index);
   if (Object.keys(changes).length === 0) return;
-  const before = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-  updateSelected(changes);
-  toaster.show({
-    message: `Removed ${name ?? 'the reference'} from the comparison`,
-    icon: 'cross',
-    action: { text: 'Undo', icon: 'undo', onClick: () => history.push(before) },
-  }, 'remove-reference');
+  changeWithUndo(() => updateSelected(changes), `Removed ${name ?? 'the reference'} from the comparison`, { key: 'remove-reference', icon: 'cross' });
 };
 
 // A side's name, after a dot of its color

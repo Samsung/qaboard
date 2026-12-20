@@ -1,8 +1,8 @@
 // Settings → Preferences: the same controls as in the pages, in one place
 import { Classes, FormGroup, Radio, RadioGroup, SegmentedControl, Switch } from "@blueprintjs/core";
 
-import { usePrefsStore, useCommitListDensity, useOutputCardDensity, useRunNameOrigin } from "../stores/prefs";
-import { density_options, commit_density_help, card_density_help } from "../components/DensityControl";
+import { usePrefsStore, useCommitListDensity, useRunNameOrigin } from "../stores/prefs";
+import { density_options, commit_density_help } from "../components/DensityControl";
 import { run_name_origin_options } from "../components/RunInfoMenu";
 
 
@@ -25,8 +25,6 @@ export const PreferencesTab = ({ user }) => {
   const setTheme = usePrefsStore(state => state.setTheme);
   const density = useCommitListDensity();
   const setDensity = usePrefsStore(state => state.setCommitListDensity);
-  const card_density = useOutputCardDensity();
-  const setCardDensity = usePrefsStore(state => state.setOutputCardDensity);
   const run_name_origin = useRunNameOrigin();
   const setRunNameOrigin = usePrefsStore(state => state.setRunNameOrigin);
   const pixel_values = usePrefsStore(state => state.imagePixelValues);
@@ -35,6 +33,8 @@ export const PreferencesTab = ({ user }) => {
   const toggleHideShared = usePrefsStore(state => state.toggleHideSharedSettings);
   const shorten_long = usePrefsStore(state => state.shorten_long_settings !== false);
   const toggleShortenLong = usePrefsStore(state => state.toggleShortenLongSettings);
+  const feedback_button = usePrefsStore(state => state.feedbackButton !== false);
+  const setFeedbackButton = usePrefsStore(state => state.setFeedbackButton);
   const nb_favorites = usePrefsStore(state => Object.values(state.favorites).filter(Boolean).length);
 
   return <section aria-label="Preferences">
@@ -47,11 +47,8 @@ export const PreferencesTab = ({ user }) => {
       <FormGroup label="Theme">
         <SegmentedControl aria-label="Theme" options={theme_options} value={theme} onValueChange={setTheme} inline/>
       </FormGroup>
-      <FormGroup label="Lists of commits" helperText={commit_density_help}>
+      <FormGroup label="Lists of commits and batches" helperText={commit_density_help}>
         <SegmentedControl aria-label="Commit list density" options={density_options} value={density} onValueChange={setDensity} inline/>
-      </FormGroup>
-      <FormGroup label="Run cards" helperText={card_density_help}>
-        <SegmentedControl aria-label="Run cards density" options={density_options} value={card_density} onValueChange={setCardDensity} inline/>
       </FormGroup>
       <FormGroup label="Batch and database in runs' names" helperText="Runs' names can start with the batch and the database of their input, in the run cards, the logs and the tables.">
         <RadioGroup selectedValue={run_name_origin} onChange={e => setRunNameOrigin(e.currentTarget.value)}>
@@ -74,6 +71,9 @@ export const PreferencesTab = ({ user }) => {
       <FormGroup label="Runs' settings" helperText="Click a shortened setting in any run to switch between shortened and full settings.">
         <Switch checked={!!hide_shared} onChange={toggleHideShared} label="Hide the settings all runs share, show them once above the runs"/>
         <Switch checked={shorten_long} onChange={toggleShortenLong} label="Shorten long settings with …, e.g. paths, commands and lists. Hover them to see them in full"/>
+      </FormGroup>
+      <FormGroup label="Feedback" helperText="Without it, send feedback from the cheat sheet (?) or the command palette (Ctrl K).">
+        <Switch checked={feedback_button} onChange={event => setFeedbackButton(event.target.checked)} label="Show the Feedback button at the bottom right of the pages"/>
       </FormGroup>
       <FormGroup label="Pinned projects">
         <span className={Classes.TEXT_MUTED}>

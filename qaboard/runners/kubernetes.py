@@ -216,7 +216,7 @@ def install_hint() -> str:
 
 def import_kubernetes():
   try:
-    import kubernetes # type: ignore
+    import kubernetes
   except ImportError:
     raise Exception(f'The kubernetes runner needs the kubernetes Python client: {install_hint()}') from None
   return kubernetes
@@ -713,7 +713,7 @@ def job_body(options: KubernetesOptions, name: str, namespace: str, command: lis
     },
   }
   if indexed:
-    controlled['spec'].update({'completionMode': 'Indexed', 'maxFailedIndexes': completions})
+    controlled['spec'] = {**controlled['spec'], 'completionMode': 'Indexed', 'maxFailedIndexes': completions}
   merged = deep_merge(deep_merge(deep_merge(defaults, template), from_options), controlled)
   if 'image' not in merged['spec']['template']['spec']['containers'][0]:
     raise Exception('Set runners.kubernetes.image in qaboard.yaml: an image with `qa` and what your code needs.')
@@ -818,7 +818,7 @@ class Kube:
 
   def call(self, api: str, method: str, *args, **kwargs) -> Any:
     """Note: a create retried after a lost response can get 409 AlreadyExists: see create_job"""
-    import urllib3 # type: ignore
+    import urllib3
     deadline = time.monotonic() + self.retry_for
     delay = 1.0
     reconnected = False
@@ -1619,7 +1619,7 @@ class Doctor:
 
   def check_client(self):
     try:
-      import kubernetes # type: ignore
+      import kubernetes
     except ImportError:
       self.blocked = True
       yield Check('Kubernetes: Python client', ERROR, 'The kubernetes Python client is not installed.', fix=install_hint())

@@ -76,10 +76,50 @@ def is_human(user) -> bool:
   return user is not None and getattr(user, 'kind', 'human') == 'human'
 
 
+# Names that would pass for the server's staff or pages: no one claims them by signing up, with a public sign-in
+# method, or with a first project. Admins do. More in the setting namespaces.reserved (e.g. organizations' names).
+RESERVED_NAMES = frozenset({
+  'admin', 'admins', 'administrator', 'root', 'superuser', 'sysadmin', 'system', 'staff', 'moderator', 'official',
+  'qaboard', 'qa-board', 'support', 'help', 'helpdesk', 'security', 'abuse', 'postmaster', 'hostmaster', 'webmaster',
+  'noreply', 'no-reply', 'anonymous', 'api', 'www', 's', 'static', 'assets', 'auth', 'oauth', 'login', 'logout',
+  'signin', 'signup', 'setup', 'settings', 'account', 'accounts', 'billing', 'explore', 'activity', 'storage',
+  'verify-email',
+})
+
+
+def is_reserved(name: Optional[str]) -> bool:
+  """Whether only admins give this name to a namespace or an account (RESERVED_NAMES, namespaces.reserved), any case"""
+  from .settings import setting
+  if not isinstance(name, str) or not name.strip():
+    return False
+  name = name.strip().casefold()
+  return name in RESERVED_NAMES or name in {str(n).strip().casefold() for n in setting('namespaces.reserved') or []}
+
+
+def unclaimable(path: str) -> Optional[str]:
+  """
+  Why people can't claim this namespace, which doesn't exist yet: it's reserved, or another namespace has the same
+  name in another case (`Acme` next to `acme`). None when they can, per namespaces.create. Admins always can.
+  """
+  from sqlalchemy import func
+  from .models import Namespace
+  if is_reserved(path):
+    return f"{path} is a reserved name on this server"
+  other = Namespace.query.filter(func.lower(Namespace.path) == path.lower(), Namespace.path != path).first()
+  if other is not None:
+    return f"{path} is too close to the namespace {other.path}"
+  return None
+
+
 def personal_namespace(user) -> Optional[str]:
-  """A user's own namespace: their user name, if it can be the first part of project ids"""
+  """
+  A user's own namespace: their user name, if it can be the first part of project ids. Not a name they can't claim
+  (`unclaimable`), unless it's theirs already.
+  """
   from .access.policy import is_valid_project_id
   if not is_human(user) or not user.user_name or '/' in user.user_name or not is_valid_project_id(user.user_name, new=True):
+    return None
+  if find_namespace(user.user_name) is None and unclaimable(user.user_name):
     return None
   return user.user_name
 
@@ -106,7 +146,7 @@ def member_role(user, project_id: str) -> Optional[str]:
 
 def admins_to_ask(limit=3) -> list:
   from .sign_in.access import reviewers
-  return [{"type": "user", "id": u.id, "name": u.user_name, "full_name": u.full_name} for u in reviewers()[:limit]]
+  return [{"type": "user", "id": u.id, "public_id": u.public_id, "name": u.user_name, "full_name": u.full_name} for u in reviewers()[:limit]]
 
 
 def _names(subjects) -> str:
@@ -130,17 +170,40 @@ def check_create(actor, project_id: str, root: Optional[str] = None) -> CreateCh
   `root`: the project.name of its qaboard.yaml, for sub-projects (group/repo for group/repo/sub): what hints suggest to change.
   """
   from .access.policy import is_valid_project_id
-  from .access import owners
   from .models import Project
-  from .settings import setting
   check = CreateCheck(allowed=False, project_id=project_id)
   if not is_valid_project_id(project_id, new=True):
     check.reason, check.error = 'invalid_project', "This isn't a valid project: name it like namespace/name, without . or .. or empty parts."
     return check
   from backend import db_session
   if db_session.get(Project, project_id) is not None:
+    if hidden_from(actor, project_id):
+      # projects.hide_from_outsiders: refused like a project that doesn't exist, unless they could create that one
+      refused = _check_new(actor, project_id, root, check, hide=True)
+      if not refused.allowed:
+        return refused
+      check = CreateCheck(allowed=False, project_id=project_id)
     check.reason, check.error = 'exists', f"{project_id} already exists."
     return check
+  return _check_new(actor, project_id, root, check, hide=hides_projects())
+
+
+def hides_projects() -> bool:
+  from .settings import setting
+  return bool(setting('projects.hide_from_outsiders'))
+
+
+def hidden_from(actor, project_id: str) -> bool:
+  """Whether the project must look like it doesn't exist to the actor (projects.hide_from_outsiders)"""
+  from .access import authorize
+  return hides_projects() and not authorize(actor, 'project.read', project_id).allowed
+
+
+def _check_new(actor, project_id: str, root: Optional[str], check: CreateCheck, hide: bool) -> CreateCheck:
+  """check_create for a project that doesn't exist, or must look so (`hide`: nothing says whether it exists)"""
+  from .access import owners
+  from .settings import setting
+  yet = '' if hide else f", and {project_id} doesn't exist yet"
   user = actor.user if actor is not None else None
   if actor is not None and actor.token is not None and not actor.allows_project(project_id):
     check.reason, check.error = 'token_project', f"This token can't create {project_id}."
@@ -168,9 +231,14 @@ def check_create(actor, project_id: str, root: Optional[str] = None) -> CreateCh
   if actor is not None and actor.is_admin:
     check.allowed = True
     return check
+  from . import limits
+  if full := limits.namespace_is_full(ns_path):
+    admins = admins_to_ask()
+    return deny(CREATE_DENIED, f"{ns_path} has {full} projects, the most this server allows per namespace.",
+                f"Archive or delete projects of {ns_path} you don't use, or ask an admin{_names(admins)} to create {project_id} or to raise the limit.", admins, suggest=False)
   if mode == 'admins':
     admins = admins_to_ask()
-    return deny(CREATE_DENIED, f"Only QA-Board admins create projects on this server, and {project_id} doesn't exist yet.",
+    return deny(CREATE_DENIED, f"Only QA-Board admins create projects on this server{yet}.",
                 f"Ask an admin{_names(admins)} to create {project_id} (`qa project create {project_id}`, or New project on QA-Board's home page), then send your results again.",
                 admins, suggest=False)
   single = '/' not in project_id.strip('/')
@@ -185,6 +253,11 @@ def check_create(actor, project_id: str, root: Optional[str] = None) -> CreateCh
     check.allowed = True
     return check
   if namespace is None:
+    if why := unclaimable(ns_path):
+      admins = admins_to_ask()
+      own_fix = f"Use your own namespace: set project.name to {name_suggestion} in qaboard.yaml, or ask" if name_suggestion else "Ask"
+      return deny(CREATE_DENIED, f"{why}: only admins create the namespace {ns_path}.",
+                  f"{own_fix} an admin{_names(admins)} to create the namespace {ns_path}.", admins)
     if setting('namespaces.create') == 'admins':
       admins = admins_to_ask()
       own_fix = f"Use your own namespace: set project.name to {name_suggestion} in qaboard.yaml, or ask" if name_suggestion else "Ask"
@@ -202,9 +275,10 @@ def check_create(actor, project_id: str, root: Optional[str] = None) -> CreateCh
   if allows(member_role(user, project_id), 'runs.ingest'):
     check.allowed = True
     return check
-  namespace_owners = owners(ns_path)
+  # who isn't a member doesn't learn who is
+  namespace_owners = owners(ns_path) if not hide else []
   own_fix = f", or use your own namespace: set project.name to {name_suggestion} in qaboard.yaml" if name_suggestion else ''
-  return deny(CREATE_DENIED, f"Only the developers and owners of the namespace {ns_path} create its projects, and {project_id} doesn't exist yet.",
+  return deny(CREATE_DENIED, f"Only the developers and owners of the namespace {ns_path} create its projects{yet}.",
               f"Ask an owner of {ns_path}{_names(namespace_owners) if namespace_owners else _names(admins_to_ask())} for the developer role on {ns_path}, or to create {project_id}{own_fix}.",
               namespace_owners or admins_to_ask())
 

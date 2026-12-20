@@ -3,6 +3,7 @@
  * revoking one.
  * Run with: cd webapp && npm test -- settings
  */
+import { MemoryRouter } from 'react-router';
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { DateTime } from 'luxon';
 
@@ -65,7 +66,7 @@ describe('TokensTab', () => {
       token({ id: 3, name: 'laptop', kind: 'cli', data: { hostname: 'host-12' } }),
       token({ id: 4, name: 'gone', status: 'revoked' }),
     ] });
-    renderWithProviders(<TokensTab user={alice}/>);
+    renderWithProviders(<MemoryRouter><TokensTab user={alice}/></MemoryRouter>);
     const row = within(await screen.findByTestId('token-1'));
     expect(row.getByText('ci-bot')).toBeInTheDocument();
     expect(row.getByText('qab_pat_Xk3f…')).toBeInTheDocument();
@@ -85,7 +86,7 @@ describe('TokensTab', () => {
 
   it('says what tokens are for when there is none, with one button to create one', async () => {
     mockApi({ tokens: [] });
-    renderWithProviders(<TokensTab user={alice}/>);
+    renderWithProviders(<MemoryRouter><TokensTab user={alice}/></MemoryRouter>);
     expect(await screen.findByText('No access tokens yet')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create a token' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New token' })).not.toBeInTheDocument();
@@ -94,7 +95,7 @@ describe('TokensTab', () => {
   it('adds projects with Enter, without creating the token, and keeps the secret on Escape', async () => {
     const secret = 'qab_pat_0123456789abcdefghijABCDEFGHIJ0123456789xyzXYZ';
     const fetch = mockApi({ tokens: [], created: { ...token({ id: 9, name: 'nightly', projects: ['group/*'] }), token: secret } });
-    renderWithProviders(<TokensTab user={alice}/>);
+    renderWithProviders(<MemoryRouter><TokensTab user={alice}/></MemoryRouter>);
     fireEvent.click(await screen.findByRole('button', { name: 'Create a token' }));
     const dialog = within(await screen.findByRole('dialog'));
     // no placeholder that looks like a value
@@ -122,7 +123,7 @@ describe('TokensTab', () => {
 
   it("follows the server's token policy: its default lifetime, and its maximum", async () => {
     mockApi({ tokens: [] });
-    renderWithProviders(<TokensTab user={alice}/>, { siteConfig: { tokens: { default_lifetime_days: 180, max_lifetime_days: 365 } } });
+    renderWithProviders(<MemoryRouter><TokensTab user={alice}/></MemoryRouter>, { siteConfig: { tokens: { default_lifetime_days: 180, max_lifetime_days: 365 } } });
     fireEvent.click(await screen.findByRole('button', { name: 'Create a token' }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getAllByRole('radio').map(radio => radio.closest('label').textContent)).toEqual(['30 days', '90 days', '180 days', '1 year']);
@@ -133,7 +134,7 @@ describe('TokensTab', () => {
   it('creates a token and shows its secret once', async () => {
     const secret = 'qab_pat_0123456789abcdefghijABCDEFGHIJ0123456789xyzXYZ';
     const fetch = mockApi({ tokens: [], created: { ...token({ id: 9, name: 'nightly' }), token: secret } });
-    renderWithProviders(<TokensTab user={alice}/>);
+    renderWithProviders(<MemoryRouter><TokensTab user={alice}/></MemoryRouter>);
     fireEvent.click(await screen.findByRole('button', { name: 'Create a token' }));
     const dialog = within(await screen.findByRole('dialog'));
     // only admins can give the admin scope
@@ -148,8 +149,9 @@ describe('TokensTab', () => {
     const [, init] = fetch.mock.calls.find(([url, init]) => url === '/api/v1/user/tokens' && init?.method === 'POST');
     expect(JSON.parse(init.body)).toEqual({ name: 'nightly', scopes: ['read', 'ingest', 'act'], projects: [], expires_in_days: 365 });
     expect(dialog.getByDisplayValue(secret)).toBeInTheDocument();
-    expect(dialog.getByText(code(`export QABOARD_TOKEN=${secret}`))).toBeInTheDocument();
-    expect(dialog.getByText(code(/qa auth login --with-token/))).toBeInTheDocument();
+    // qa needs the server too: CI jobs don't have a sign-in that says it
+    expect(dialog.getByText(code(`export QABOARD_URL=${window.location.origin}\nexport QABOARD_TOKEN=${secret}`))).toBeInTheDocument();
+    expect(dialog.getByText(code(`echo "$QABOARD_TOKEN" | qa auth login --with-token --server ${window.location.origin}`))).toBeInTheDocument();
     expect(dialog.getByText(/Authorization: Bearer/)).toBeInTheDocument();
     fireEvent.click(dialog.getByRole('button', { name: 'Copy' }));
     expect(copyWithToast).toHaveBeenCalledWith(secret, expect.anything());
@@ -165,7 +167,7 @@ describe('TokensTab', () => {
 
   it("says why the server refused, e.g. tokens can't live forever", async () => {
     mockApi({ tokens: [], create_error: { error: 'Tokens expire after 365 days at most on this server.' } });
-    renderWithProviders(<TokensTab user={{ ...alice, is_admin: true }}/>);
+    renderWithProviders(<MemoryRouter><TokensTab user={{ ...alice, is_admin: true }}/></MemoryRouter>);
     fireEvent.click(await screen.findByRole('button', { name: 'Create a token' }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByRole('checkbox', { name: /Admin/ })).toBeInTheDocument();
@@ -179,7 +181,7 @@ describe('TokensTab', () => {
 
   it('revokes tokens after asking', async () => {
     const fetch = mockApi({ tokens: [token({ id: 7 })] });
-    renderWithProviders(<TokensTab user={alice}/>);
+    renderWithProviders(<MemoryRouter><TokensTab user={alice}/></MemoryRouter>);
     fireEvent.click(await screen.findByRole('button', { name: 'Revoke ci-bot' }));
     const alert = within(await screen.findByRole('alertdialog'));
     expect(alert.getByText(/will stop working/)).toBeInTheDocument();
@@ -192,7 +194,7 @@ describe('TokensTab', () => {
 describe('CliTab', () => {
   it('lists CLI sign-ins by computer, with how to sign in', async () => {
     mockApi({ tokens: [token({ id: 1 }), token({ id: 3, name: 'qa CLI on host-12', kind: 'cli', data: { client: 'qa CLI on host-12', hostname: 'host-12' }, expires_at: null, idle_expiry_days: 180 })] });
-    renderWithProviders(<CliTab/>);
+    renderWithProviders(<MemoryRouter><CliTab/></MemoryRouter>);
     const row = within(await screen.findByTestId('token-3'));
     expect(row.getByText('host-12')).toBeInTheDocument();
     // the client, without repeating the computer
@@ -200,7 +202,10 @@ describe('CliTab', () => {
     expect(row.queryByText(/qa CLI on host-12/)).not.toBeInTheDocument();
     expect(row.getByText('After 180 days unused')).toBeInTheDocument();
     expect(screen.queryByTestId('token-1')).not.toBeInTheDocument();
-    expect(screen.getByText(code('qa auth login'))).toBeInTheDocument();
+    // the server to sign in to: a new qa doesn't know it
+    expect(screen.getByText(code(`qa auth login --server ${window.location.origin}`))).toBeInTheDocument();
+    expect(screen.getByText('pip install --upgrade qaboard')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'access token' })).toHaveAttribute('href', '/settings/tokens');
   });
 });
 
@@ -225,4 +230,13 @@ describe('expiryOptions', () => {
 test('dates of a few seconds ago say "just now"', () => {
   renderWithProviders(<Time iso={DateTime.utc().minus({ seconds: 2 }).toISO()}/>);
   expect(screen.getByText('just now')).toBeInTheDocument();
+});
+
+test('dates in a few seconds say so, in English, like those further away', () => {
+  renderWithProviders(<>
+    <Time iso={DateTime.utc().plus({ seconds: 30 }).toISO()}/>
+    <Time iso={DateTime.utc().plus({ minutes: 14, seconds: 30 }).toISO()}/>
+  </>);
+  expect(screen.getByText('in a few seconds')).toBeInTheDocument();
+  expect(screen.getByText('in 14 minutes')).toBeInTheDocument();
 });

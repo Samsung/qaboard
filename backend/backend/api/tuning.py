@@ -36,13 +36,14 @@ from ..config import qaboard_data_shared_dir
 from ..shell_utils import safe_user_name, lsf_bridge_command
 from ..storage import check_storage_path, UnsafePathError
 from ..submissions import record_submission, MAX_SUBMISSIONS, user_batch_dir, submission_dir, append_log, startup_logs # noqa: F401
-from ..submissions import submission_request, history_entry
+from ..submissions import submission_request, history_entry, batch_outputs_dir
 from ..artifacts import ArtifactsUnavailable, EXIT_TRAP, cd_lines, runner_unsupported
 from ..server_runner import server_runner, runs_in_server, refusal as runner_refusal, DOCS
 from ..runner_jobs import driver_without_storage
-from .. import tokens
+from .. import tokens, agents, agent_dispatch, uploads, limits
 from ..audit import audit, capped, fingerprint, update_meta
 from ..notifications.batches import request_batch_notification, cancel_batch_notification
+from ..notifications.mail import email_enabled
 from .auth import login_required, reads_only, require_project_access, is_authorized_user, forbidden_project
 
 logger = logging.getLogger(__name__)
@@ -149,6 +150,29 @@ def _is_file(path):
     return False, str(e)
 
 
+def outside_artifacts(path: Path, root: Path) -> Optional[str]:
+  """
+  None if the server may read a batches file the commit's qaboard.yaml names: in the commit's artifacts, else why not.
+  Its senders choose the path: not any file the server reads (another project's, the server's own...). Servers with a
+  storage shared with runs (storage.shared_folders) also read those in that storage, outside of the uploaded runs.
+  """
+  from ..storage import shared_folders
+  from ..files import is_readable
+  real = Path(os.path.realpath(path))
+  if real.is_relative_to(os.path.realpath(root)):
+    return None
+  if shared_folders() and is_readable(str(real)) and not uploads.project_of(str(real)):
+    return None
+  return "QA-Board only reads the batches files in the commit's artifacts: give its path relative to the root qaboard.yaml."
+
+
+def _readable_batches_file(path: Path, root: Path):
+  """(exists, error) of a batches file the commit's qaboard.yaml names: see outside_artifacts"""
+  if problem := outside_artifacts(path, root):
+    return False, problem
+  return _is_file(path)
+
+
 def commit_batches_files(ci_commit, config):
   """
   The batch files listed in a commit's qaboard.yaml (`inputs.batches`), as saved in its artifacts.
@@ -175,10 +199,10 @@ def commit_batches_files(ci_commit, config):
       if not matches:
         files.append({"source": "commit", "path": str(path), "location": root / path, "exists": False})
       for match in matches:
-        exists, error = _is_file(root / match)
+        exists, error = _readable_batches_file(root / match, root)
         files.append({"source": "commit", "path": match, "location": root / match, "exists": exists, **({"error": error} if error else {})})
     else:
-      exists, error = _is_file(root / path)
+      exists, error = _readable_batches_file(root / path, root)
       files.append({"source": "commit", "path": str(path), "location": root / path, "exists": exists, **({"error": error} if error else {})})
   return files
 
@@ -428,6 +452,10 @@ def get_group():
     # it may run `qa batch --list` in the commit's artifacts
     if forbidden := require_project_access(None, project_id):
         return forbidden
+    if agents.wanted(project_id, request.args.get('run_on')):
+        # an agent of the project runs its batches, from its own copy of the repository: we have neither the commit's
+        # batch files nor its inputs. The form says so, and lets people start (`unlisted`)
+        return jsonify({"tests": [], "unlisted": True, "files": [], "definitions": [], "warnings": []})
     project = Project.get_or_create(session=db_session, id=project_id)
     data = request.get_json()
     try:
@@ -590,7 +618,11 @@ def get_group():
         default_database = commit_database(get_default_database(input_settings, commit_interpolation_vars(project)), ci_commit)
         # batches' `collections` resolve here, not with a request to our own API (api/collections.py)
         from .collections import in_process_resolver
-        with recording_missing_inputs() as missing, resolving_collections_with(in_process_resolver(project_id)):
+        # databases in buckets connected for inputs (s3://...): listed here, with the project's bucket (bucket_inputs.py)
+        from qaboard.bucket_inputs import listing_with
+        from .. import bucket_inputs
+        with recording_missing_inputs() as missing, resolving_collections_with(in_process_resolver(project_id)), \
+             listing_with(lambda url, prefix: bucket_inputs.listing(project_id, url, prefix)):
             tests = list(
                 iter_inputs(
                     names,                   # batches
@@ -687,6 +719,10 @@ def list_batches():
     if forbidden := require_project_access(None, project_id):
         return forbidden
     data = request.get_json(silent=True) or {}
+    for_agents = agents.wanted(project_id, data.get('run_on') or request.args.get('run_on'))
+    if for_agents and not agents.takes_server_batches(project_id):
+        # agents run the batches of the commit's own files, which we don't have: people type their names
+        return jsonify({"batches": [], "files": [], "warnings": [], "agents": True, **({"definition": None} if request.args.get("definition") else {})})
     try:
         files = [{"source": "qaboard", "path": f"{group}.yml", "location": get_groups_path(project_id, name=group, create=False), "exists": True} for group in list(data.get("groups") or [])]
     except (ValueError, TypeError) as e:
@@ -697,7 +733,9 @@ def list_batches():
     files = [f for f in files if f["exists"]]
 
     warnings = []
-    commit_id = request.args.get("commit")
+    # for agents that also run the batches kept in QA-Board: those are listed; the commit's own are still typed
+    # (`agents`: names that aren't listed are the commit's, not typos)
+    commit_id = None if for_agents else request.args.get("commit")
     artifacts_dir = None
     if commit_id:
         try:
@@ -719,6 +757,7 @@ def list_batches():
         "batches": describe_batches(files_batches),
         "files": [{"source": f["source"], "path": f["path"], "status": f["status"], **{k: f[k] for k in ("error", "batches") if k in f}} for f in files],
         "warnings": warnings,
+        **({"agents": True} if for_agents else {}),
     })
 
 
@@ -786,8 +825,8 @@ def _generate_batch_script(ci_commit, user, working_directory, command_id, batch
     envrcs = [f'source {quote(str(p / ".envrc"))}\n' for p in parent_including_cwd if (p / '.envrc').exists()]
 
     uploaded = ci_commit.uploaded_artifacts_dir is not None
-    default_user = os.environ.get('QABOARD_DEFAULT_USER', 'qaboard')
-    outputs_dir_prefix = str(ci_commit.outputs_dir).replace(f'/outputs/{default_user}/', f'/outputs/{user}/')
+    # where its runs go: its token keeps them there (tokens.output_dir_allowed)
+    outputs_dir_prefix = str(batch_outputs_dir(ci_commit, user))
     script = "".join([
         "#!/bin/bash\n",
         # Helps users understand why they see no runs
@@ -1096,9 +1135,9 @@ def check_tuning_search(tuning_search) -> list:
             return [f"The automated tuning configuration is not valid YAML: {e}"]
         if not isinstance(optim_config, dict):
             return ["The automated tuning configuration should be a YAML mapping, with an `objective`, an `evaluations` budget and a `search_space`."]
-        # the same checks as `qa optimize`, with the same messages
+        # the same checks as `qa optimize`, with the same messages as the web app's (which link to the same docs)
         from qaboard.optimization import check_config
-        return check_config(optim_config)
+        return check_config(optim_config, docs=docs_link('/docs/auto-optimization'))
     if search_type not in ('grid', 'sampler'):
         return [f"Unknown search type: {search_type}"]
     if parameter_search is None:
@@ -1154,7 +1193,10 @@ def check_tuning_request(ci_commit, data, user_name=None):
         config = {}
 
     # where the server runs `qa batch`, if anywhere
-    if problem := runner_refusal() or runner_unsupported(ci_commit, server_runner()):
+    # (the web app says why nothing runs it in its own words, before people fill the form: runner_problems)
+    refused = runner_refusal()
+    runner_problems = [refused] if refused else []
+    if problem := refused or runner_unsupported(ci_commit, server_runner()):
         errors.append(problem)
 
     label = str(data.get('batch_label') or '').strip()
@@ -1229,6 +1271,8 @@ def check_tuning_request(ci_commit, data, user_name=None):
         "batches": batches,
         "definitions": definitions,
         "batches_files": batches_files,
+        # those of the errors that say that nothing runs batches from here (webapp/src/batchSituation.js says it first)
+        "runner_problems": runner_problems,
     }
 
 
@@ -1243,8 +1287,10 @@ def check_tuning(hexsha):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "Send the request as a JSON object.", "errors": ["Send the request as a JSON object."], "warnings": []}), 400
+    if agents.wanted(project_id, data.get('run_on')):
+        return jsonify(check_agent_request(project_id, with_defaults(data, g.user.get('user_name'))))
     check = check_tuning_request(ci_commit, data, user_name=g.user.get('user_name'))
-    return jsonify({k: v for k, v in check.items() if k in ("errors", "warnings", "artifacts", "batches", "definitions")})
+    return jsonify({k: v for k, v in check.items() if k in ("errors", "warnings", "artifacts", "batches", "definitions", "runner_problems")})
 
 
 @app.route("/api/v1/commit/<hexsha>/batch", methods=["POST"], strict_slashes=False)
@@ -1257,6 +1303,9 @@ def start_tuning(hexsha):
 
     if forbidden := require_project_access(None, project_id):
         return forbidden
+    # its runs would be refused: the server's runs of the day, or the person's of the month (backend/limits.py)
+    if refused := limits.batch_refusal(getattr(g.get('actor'), 'user', None)):
+        return refused
     # We run as the logged-in user, ignoring data['user']
     try:
         user = safe_user_name(g.user['user_name'])
@@ -1269,6 +1318,9 @@ def start_tuning(hexsha):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "Send the request as a JSON object.", "errors": ["Send the request as a JSON object."], "warnings": []}), 400
+    # the project's team runs its batches: an agent of theirs takes the request (backend/agents.py)
+    if agents.wanted(project_id, data.get('run_on')):
+        return start_with_agent(ci_commit, with_defaults(data, user_name=user), user)
     # before anything is restored or written
     if refused := runner_refusal():
         return jsonify({"error": refused, "errors": [refused], "warnings": [], "reason": Reason.NO_SERVER_RUNNER}), 400
@@ -1416,7 +1468,8 @@ def start_tuning(hexsha):
 
     try:
         # runs without a shared storage, or on servers that require tokens, send results with a token of the user
-        token = tokens.mint_for_batch(g.get('actor'), ci_commit, command_id, runner, batch_label=str(data['batch_label']), log_dir=log_dir, until_stopped=do_optimize, optimize=do_optimize)
+        token = tokens.mint_for_batch(g.get('actor'), ci_commit, command_id, runner, batch_label=str(data['batch_label']), log_dir=log_dir, until_stopped=do_optimize, optimize=do_optimize,
+                                     outputs_dir=batch_outputs_dir(ci_commit, user))
         if runner == 'lsf':
             submission.update(_dispatch_lsf(qa_batch_path, log_dir, user, ci_commit, do_optimize))
             submission["status"] = "submitted"
@@ -1459,6 +1512,83 @@ def start_tuning(hexsha):
     return jsonify({"cmd": runner, "stdout": "OK", "submission": submission, "warning": restored_message, "notification": notification})
 
 
+def check_agent_request(project_id, data):
+    """
+    Like check_tuning_request, for a batch an agent of the project would run: the server has neither the commit's
+    files nor its inputs, the agent reads the batches in its checkout. {errors, warnings, artifacts, batches, definitions}
+    """
+    errors = agents.check_request(data)
+    runner_problems = [problem] if (problem := agents.refusal(project_id, data.get('run_on'))) else []
+    errors += runner_problems
+    if data.get('batches_files') and not agents.takes_server_batches(project_id):
+        errors.append("The project's agents only run the batches of the commit's own batch files: commit the ones you send, "
+                      "or who runs an agent starts it with --server-batches.")
+    if not uploads.enabled(project_id):
+        # an agent's disk isn't ours: its runs send their files. Said before anything is cloned or built there
+        errors.append(f"Agents' runs send their files to QA-Board, which doesn't take them for {project_id}: {uploads.disabled_message()}")
+    names, _ = selected_batches(data)
+    serving = [a for a in agents.serving(project_id) if a['online'] and agents.named(data.get('run_on')) in (None, a['name'])]
+    online = [a['name'] for a in serving]
+    # with every agent busy (e.g. a CI job running the batch it was started for), the project's CI can start another
+    idle = [a['name'] for a in serving if not a['busy']]
+    warnings = [f"An agent of the project runs it ({', '.join(online[:3])}), from its own copy of the repository: the batches are the commit's."] if online else []
+    ci = None if idle or errors or agents.named(data.get('run_on')) else agent_dispatch.available(project_id)
+    if ci:
+        warnings = [f"A CI job runs it: QA-Board starts {ci['label']}, which takes the time a job takes to start there. The batches are the commit's."]
+    return {"errors": errors, "warnings": warnings, "artifacts": {"ok": True}, "batches": names, "definitions": [], "agents": online, "dispatch": bool(ci),
+            "runner_problems": runner_problems}
+
+
+def start_with_agent(ci_commit, data, user):
+    """The batch waits for an agent of the project: recorded like the batches we start, with nothing on our disk"""
+    check = check_agent_request(ci_commit.project_id, data)
+    if check["errors"]:
+        return jsonify({"error": " ".join(check["errors"]), "errors": check["errors"], "warnings": check["warnings"]}), 400
+    if agents.waiting_of(g.actor.user.id, ci_commit.project_id) >= agents.MAX_WAITING:
+        message = f"{agents.MAX_WAITING} batches you started in {ci_commit.project_id} already wait for an agent: wait for them to start."
+        return jsonify({"error": message, "errors": [message], "warnings": [], "reason": Reason.RATE_LIMITED}), 429
+    batch = ci_commit.get_or_create_batch(data['batch_label'])
+    db_session.add(ci_commit)
+    db_session.commit()
+    command_id = str(uuid.uuid4())
+    created_at = clock.utcnow()
+    names, _ = selected_batches(data)
+    submission = {
+        "id": command_id,
+        "created_at": created_at.isoformat() + 'Z',
+        "user": user,
+        "runner": "agent",
+        "batch": " ".join(names),
+        "request": submission_request({**data, "selected_group": names}),
+        # submitted once an agent took it (agents.claim), then done or failed
+        "status": "submitting",
+        "agent_status": agents.WAITING,
+    }
+    record_submission(batch, submission)
+    db_session.add(batch)
+    batch_request = agents.create_request(ci_commit, batch, data, g.actor.user, command_id)
+    audit('batch.start', 'batch', batch.id, batch.label, project_id=ci_commit.project_id, meta={
+        "commit": ci_commit.hexsha, "batch_label": str(data['batch_label']), "runner": "agent",
+        "search_type": data['tuning_search'].get('search_type'), "command_id": command_id,
+        "batches": capped(names), "platform": data.get('platform'), "overwrite": data["overwrite"] in ("on", True),
+        **fingerprint(data['tuning_search']), "status": "waiting",
+    })
+    db_session.commit()
+    if check["dispatch"]:
+        # no agent is free: the project's CI workflow is the agent, started for this batch
+        problem = agent_dispatch.dispatch(batch_request)
+        if problem:
+            agents.end(batch_request, agents.FAILED, problem)
+            db_session.commit()
+            return jsonify({"error": problem, "errors": [problem], "warnings": []}), 502
+        workflow = agent_dispatch.label(agent_dispatch.for_project(ci_commit.project_id))
+        batch_request.request = {**batch_request.request, "dispatched": workflow}
+        agents._update_submission(batch_request, dispatched=workflow)
+        db_session.commit()
+    # (who runs it was said when the request was checked)
+    return jsonify({"cmd": "agent", "stdout": "OK", "submission": submission, "warning": None})
+
+
 def notify_when_done(data, command_id, ci_commit, batch, user, do_optimize):
     """
     We email users when the batch's runs end (for now everyone gets them, clients can send notify: false).
@@ -1468,6 +1598,9 @@ def notify_when_done(data, command_id, ci_commit, batch, user, do_optimize):
         return None
     if do_optimize:
         # not supported yet: its iterations are separate batches, between them no runs are pending
+        return None
+    # on by default where the server sends emails: elsewhere, nobody asked (the web app only asks when it can), no warning
+    if 'notify' not in data and not email_enabled():
         return None
     notification, error = request_batch_notification(
         db_session, command_id, ci_commit, batch, user,

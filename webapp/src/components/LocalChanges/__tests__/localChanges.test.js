@@ -67,6 +67,9 @@ describe('wording', () => {
     expect(restore_command({ id: '12' })).toBe('qa restore 12');
     expect(restore_command({ id: '12; rm -rf ~' })).toBeNull();
     expect(restore_command({})).toBeNull();
+    // public ids: servers that hide integer ids send only them
+    expect(restore_command({ id: 'aaaaaaaaaaaaaaaa', public_id: 'aaaaaaaaaaaaaaaa' })).toBe('qa restore aaaaaaaaaaaaaaaa');
+    expect(restore_command({ id: 12, public_id: 'aaaaaaaaaaaaaaaa' })).toBe('qa restore aaaaaaaaaaaaaaaa');
   });
 });
 

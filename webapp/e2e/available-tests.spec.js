@@ -1,4 +1,4 @@
-// The "Available Tests" view, that edits the files defining batches, against a mocked API.
+// The "Test lists" view, that edits the files defining batches, against a mocked API.
 import { test, expect } from '@playwright/test';
 
 const project = 'group/repo';
@@ -194,6 +194,8 @@ test('the tuning form says where the batch is defined, and links to it', async (
   await search.fill('nightly');
   await search.press('Enter');
   await expect(page.getByTestId('batch-tests')).toContainText('1 test');
+  // the tests are a line, listed on demand
+  await page.getByTestId('batch-tests-toggle').click();
   await expect(page.getByTestId('batch-tests')).toContainText('images/A.jpg');
   const defined = page.getByLabel('Where the batch is defined');
   // the files, not each of the batches

@@ -1,9 +1,9 @@
-// Admin → Storage: what a job does (the projects, the dates...), to start it now or on a schedule.
+// Admin → Storage and Jobs: what a job does (the projects, the dates...), to start it now or on a schedule.
 // The server checks everything again: its errors are shown at the top of the form.
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, InputGroup, Intent, Radio, RadioGroup,
+  Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, InputGroup, Intent, Radio, RadioGroup,
   Switch, Tag,
 } from "@blueprintjs/core";
 
@@ -12,8 +12,11 @@ import { toaster } from "../toaster";
 import { history } from "../router";
 import { parseDate } from "../settings/format";
 import { DateTime } from "luxon";
+import { formatDateTime } from '../utils/dates';
 import { startJob, saveSchedule, estimateJob, matchingProjectsQuery, nextRunsQuery } from "./api";
-import { kind_labels, number } from "./jobs";
+import { kind_labels, number, jobUrl } from "./jobs";
+import { ref } from '../publicIds';
+import { Callout } from "../components/headings";
 
 
 // "a*, b" => ["a*", "b"]
@@ -269,9 +272,9 @@ export const JobDialog = ({ kind, isOpen, onClose, initial, title }) => {
     setServerError(null);
     startJob(queryClient, kind, toParams(kind, form))
       .then(job => {
-        toaster.show({ message: `Started job #${job.id}${job.dry_run ? ' (dry run)' : ''}`, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
+        toaster.show({ message: `${job.waits_for ? 'Queued' : 'Started'} job #${ref(job)}${job.dry_run ? ' (dry run)' : ''}${job.waits_for ? `: it starts when #${ref(job.waits_for)} is done` : ''}`, intent: Intent.SUCCESS, icon: 'tick', timeout: job.waits_for ? 6000 : 3000 });
         onClose();
-        history.push(`/admin/storage/jobs/${job.id}`);
+        history.push(jobUrl(job));
       })
       .catch(error => setServerError({ message: errorMessage(error), job: error?.response?.data?.job }))
       .finally(() => setBusy(false));
@@ -282,7 +285,7 @@ export const JobDialog = ({ kind, isOpen, onClose, initial, title }) => {
       <DialogBody>
         {server_error && <Callout intent={Intent.DANGER} style={{ marginBottom: 16 }} role="alert" title="The server refused it">
           {server_error.message}
-          {server_error.job && <div><Button variant="minimal" size="small" text={`See job #${server_error.job.id}`} onClick={() => { onClose(); history.push(`/admin/storage/jobs/${server_error.job.id}`); }}/></div>}
+          {server_error.job && <div><Button variant="minimal" size="small" text={`See job #${ref(server_error.job)}`} onClick={() => { onClose(); history.push(jobUrl(server_error.job)); }}/></div>}
         </Callout>}
         <p className={Classes.TEXT_MUTED}>{what_is_kept[kind]}</p>
         <JobParamsFields kind={kind} form={form} set={set} errors={errors}/>
@@ -319,7 +322,7 @@ const NextRuns = ({ cron, timezone }) => {
   const { data, error, isPending } = useQuery(nextRunsQuery(debounced.cron, debounced.timezone));
   if (!debounced.cron?.trim() || isPending) return null;
   if (error) return <span className={Classes.INTENT_DANGER} role="alert">{errorMessage(error)}</span>;
-  return <span className={Classes.TEXT_MUTED}>Next: {data.slice(0, 3).map(iso => parseDate(iso).toLocaleString(DateTime.DATETIME_MED)).join(', ')}</span>;
+  return <span className={Classes.TEXT_MUTED}>Next: {data.slice(0, 3).map(iso => formatDateTime(parseDate(iso), DateTime.DATETIME_MED)).join(', ')}</span>;
 };
 
 

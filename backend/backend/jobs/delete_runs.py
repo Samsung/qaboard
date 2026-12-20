@@ -17,6 +17,7 @@ from .. import storage_usage
 from . import params as p
 from .common import quiet
 from .report import Reporter
+from ..public_ids import ref_of
 
 
 PARAMS = ('batch_ids', 'owner', 'folder', 'description', 'dry_run')
@@ -82,7 +83,8 @@ def run(params: dict, report: Reporter):
       milestones[project_id] = db_session.get(Project, project_id).milestone_batches
     runs = (db_session.query(Output).filter(Output.batch_id == batch_id, Output.deleted.isnot(True)))
     if owner is not None:
-      runs = runs.filter(func.coalesce(Output.data['user'].as_string(), '') == owner)
+      # like storage_usage.RUN_USER: the account that sent the run when the server knows it, else who it says
+      runs = runs.filter(func.coalesce(Output.data['submitted_by']['user_name'].as_string(), Output.data['user'].as_string(), '') == owner)
     runs = runs.all()
     context = {"project_id": project_id, "batch_id": batch_id}
     if batch.label in milestones[project_id].of_commit(project_id, commit.hexsha):
@@ -102,7 +104,7 @@ def run(params: dict, report: Reporter):
             report.add(runs_kept_outside_folder=1)
             continue
         except Exception as e:
-          report.error('other', f"Could not find the folder of run {output.id}: {e}", output_id=output.id, **context)
+          report.error('other', f"Could not find the folder of run {ref_of(output)}: {e}", output_id=output.id, **context)
           report.add(runs_failed=1)
           continue
       if dry_run:

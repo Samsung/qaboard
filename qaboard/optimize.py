@@ -4,6 +4,7 @@ import uuid
 import yaml
 import json
 import datetime
+import shlex
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -20,18 +21,45 @@ batch_info = lazy_function('.api', 'batch_info')
 notify_qa_database = lazy_function('.api', 'notify_qa_database')
 print_url = lazy_function('.api', 'print_url')
 matching_output = lazy_function('.api', 'matching_output')
-from .config import project, subproject, commit_id, outputs_commit, available_metrics, default_batches_files, default_platform
+from .config import project, subproject, commit_id, available_metrics, default_batches_files, default_platform
 from .conventions import batch_dir
 from .utils import PathType, getenvs
+from . import disk_full
 from .batch_logs import saves_logs, batch_log, run_in_log
 from .run import RunContext
+from .public_ids import new_public_id
 
 seed = int(os.environ.get('QA_SEED', 101))
 
 
+def iteration_args(ctx, batch_label: str, params: dict) -> list[str]:
+  """
+  The arguments of an iteration's `qa ... batch`. They are run without a shell: labels and batches' names come from
+  requests when an agent runs us, and the arguments people forward stay one argument each.
+  """
+  obj = ctx.obj
+  return [
+    '--label', batch_label,
+    *(['--offline'] if obj['offline'] or not obj['share'] else []),
+    *(['--platform', str(obj['platform'])] if obj['platform'] != default_platform else []),
+    *(['--configuration', str(obj['configuration'])] if ctx.params.get('configurations') else []),
+    '--tuning', json.dumps(params, sort_keys=True, cls=makeNumpyEncoder()),
+    'batch',
+    *[arg for file in obj['batches_files'] for arg in ('--batches-file', str(file))],
+    *[arg for batch in obj['batches'] for arg in ('--batch', str(batch))],
+    # we notably forward --batch
+    *obj['forwarded_args'],
+  ]
+
+
+def _run_on_option(f):
+  from .on_server import run_on_option
+  return run_on_option(f)
+
 @click.command(context_settings=dict(
     ignore_unknown_options=True,
 ))
+@_run_on_option
 @click.option('--commit', 'on_commit', help="Have QA-Board run the optimization on this pushed commit (id, branch, tag), as from its web app, from the commit's artifacts. Batches come from the commit's inputs.batches, then your shared and private batches in QA-Board, then the --batches-file you send (read last, they win). Needs --label. Prints the batch's page and returns.")
 @click.option('--batch', '-b', 'batches', required=True, multiple=True, shell_complete=complete_batches, help="Use the inputs+configs+database in those batches")
 @click.option('--batches-file', 'batches_files', default=default_batches_files, multiple=True, help="YAML file listing batches of inputs+config+database selected from the database.")
@@ -51,6 +79,8 @@ def optimize(ctx, on_commit, batches, batches_files, config_file, checkpoint, pa
     return start_on_server(ctx, on_commit, list(batches), batches_files, optimize_config=config_file, forwarded_args=forwarded_args)
   from .qa import check_storage
   check_storage(ctx)
+  from .conventions import with_extra_batches_files
+  batches_files = with_extra_batches_files(batches_files)
   import random
   random.seed(seed)
   import numpy as np
@@ -58,6 +88,8 @@ def optimize(ctx, on_commit, batches, batches_files, config_file, checkpoint, pa
 
   log = batch_log(ctx)
   command_id = os.environ.get('QA_BATCH_COMMAND_ID', log['command_id'] if log else str(uuid.uuid4())) # unique IDs for triggered runs makes it easier to wait/cancel them 
+  # QA-Board knows the batch by it: if we run out of disk space, it emails who started it (disk_full.py)
+  disk_full.ready(command_id)
   command_data = {
     "command_created_at_datetime":  datetime.datetime.now(datetime.UTC).replace(tzinfo=None).isoformat(), # UTC, without offset like qa batch
     "argv": sys.argv,
@@ -73,6 +105,8 @@ def optimize(ctx, on_commit, batches, batches_files, config_file, checkpoint, pa
   from .notify import inherit_root_command
   inherit_root_command(ctx, os.environ.get('QA_BATCH_ROOT_COMMAND_ID') or command_id)
 
+  # read now, not when this module was imported: the storage's folders are the current project's and environment's
+  from .config import outputs_commit
   batch_dir_for = lambda label: batch_dir(outputs_commit, label, save_with_ci=True)
   optim_dir = batch_dir_for(ctx.obj['batch_label'])
   optim_dir.mkdir(parents=True, exist_ok=True)
@@ -161,6 +195,8 @@ def optimize(ctx, on_commit, batches, batches_files, config_file, checkpoint, pa
           # we want to show in the summary tab the best results for the tuning experiment
           # but in the exploration see the results per iteration....
           "input_type": 'optim_iteration', # or... single ? don't show them in the UI
+          # a new run per iteration: we choose its public id (qaboard/public_ids.py)
+          "public_id": new_public_id(),
           "is_pending": False,
           "is_failed": failed,
           "metrics": {
@@ -290,35 +326,18 @@ def init_optimization(optim_config_file, checkpoint, ctx, parallel_param_samplin
     iteration = trial_number + 1
     params = {**preset_params, **opt_params}
     batch_label = f"{ctx.obj['raw_batch_label']}|iter{iteration}"
-    command = ' '.join([
-      'qa',
-      f"--label '{batch_label}'",
-      '--offline' if ctx.obj['offline'] or not ctx.obj['share'] else '',
-      f'--platform "{ctx.obj["platform"]}"' if ctx.obj['platform'] != default_platform else '',
-      f"--configuration '{ctx.obj['configuration']}'" if ctx.params.get('configurations') else '',
-      f"--tuning '{json.dumps(params, sort_keys=True, cls=makeNumpyEncoder())}'",
-      'batch',
-      ' '.join([f'--batches-file "{b}"' for b in ctx.obj["batches_files"]]),
-      ' '.join([f'"{b}"' for b in ctx.obj["batches"]]),
-      # we notably forward --batch
-      ' '.join(ctx.obj["forwarded_args"]),
-    ])
-    click.secho(command, fg="blue")
-    import re
-    command = re.sub('^qa', 'python -m qaboard', command) # helps make sure we run the right thing when testing 
-    if str(subproject) != '.':
-      command = f"cd {subproject} && {command}"
+    args = iteration_args(ctx, batch_label, params)
+    click.secho(shlex.join(['qa', *args]), fg="blue")
+    # the qaboard we are: helps make sure we run the right thing when testing
+    command = [sys.executable, '-m', 'qaboard', *args]
+    cwd = subproject if str(subproject) != '.' else None
 
     if not ctx.obj['dryrun']:
       if batch_log(ctx):
         # The iterations don't save their own logs, they would be lost with their batches
-        returncode = run_in_log(command)
+        returncode = run_in_log(command, cwd=cwd)
       else:
-        returncode = subprocess.run(
-            command,
-            shell=True,
-            encoding="utf-8",
-        ).returncode
+        returncode = subprocess.run(command, cwd=cwd).returncode
       if returncode != 0:
         ui.error(f"Iteration {iteration}'s batch failed (exit code {returncode}).", hint="Its runs' logs in QA-Board say which failed, and why")
 
@@ -384,8 +403,10 @@ def code_definitions() -> dict[str, dict[str, Any]]:
   """
   import requests
   from .api import api_prefix, api_verify, api_timeout, headers
+  from .credentials import check_destination
   from .http_client import LOG_HOOKS
   try:
+    check_destination(api_prefix)
     r = requests.get(f'{api_prefix}/commit/{commit_id}', params={
       "project": Path(project).as_posix() if project else '',
       "with_outputs": "false",

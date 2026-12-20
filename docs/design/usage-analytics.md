@@ -42,7 +42,7 @@ Status: decided 2026-11-03, M1-M3 in progress. Section 12 has the contract as bu
 - Users have groups (`groups`, `group_members`, synced from LDAP and OIDC claims daily): "usage by team" is a join away.
   Projects are strings with the subproject path (`repo/subproject`): "usage per product and subproject" is a `GROUP BY`.
 - The jobs worker runs nightly maintenance (storage usage, groups): the place for retention and any rollup.
-- Metabase at SIRC reads the QA-Board database directly (`deployments/sirc/metabase.yml`).
+- Metabase at SIRC reads the QA-Board database directly (`sirc/metabase.yml` in its site repository).
 - The `qa` CLI knows if it runs in CI (`config.is_ci`, `run_context()`), has a server URL and a token from
   `qa auth login` (`api.headers_for`), an `--offline` flag, and already does one cheap network call a day
   (`check_for_updates`, PyPI, 1s timeout).
@@ -131,7 +131,7 @@ holding a zoom key doesn't send 200 events):
 
 - `commit_compare` (same_branch) when a reference commit is chosen or changed
 - `output_open` (viewer: images | video | plotly | text | html | pointcloud | flame_graph | junit | bit_accuracy | tof | slam | ...)
-- `image_viewer_use` (feature: compare | pixel_pin | region | histogram | analysis | annotations | colormap | adjustments)
+- `image_viewer_use` (feature: compare | pixel_pin | flip | region | histogram | analysis | annotations | colormap | adjustments)
 - `batch_start` (kind: tuning | automated_tuning | run_tests | redo, n_runs) when the web app starts one
 - `batch_stop`, `batch_delete`, `export_start`, `milestone_save`
 - kept: `command_palette_open`, `command_palette_select`, `release_notes_popup`, `release_notes_open`
@@ -182,6 +182,10 @@ A new tab, `/admin/usage`, with a period selector (7 d, 30 d, 90 d, 12 months) a
 
 **Leaderboards** (top 25, CSV of everything): users (active days, commits looked at, batches started, last seen),
 groups (same, members active / members), projects and products (same, plus runs from CI for scale).
+
+As built, the page has tabs (`/admin/usage/{people,groups,projects}`), each asking only for its own numbers: Summary
+(tiles and trends), People (who did what: pick an activity, get the people with their emails, to contact them; no
+activity: the users' leaderboard), Groups, Projects (with the adoption status).
 
 **Adoption per project** (the table for "is it used, and how much"):
 
@@ -294,8 +298,14 @@ id or by product, the first path element; `format=csv` on the tables):
   `exports`, `milestones`, `ci_runs` (runs of batches with origin `ci`, from the `outputs` table).
 - `GET /api/v1/admin/usage/timeseries?bucket=day|week` → `{buckets: [{start, web_users, cli_users, commits_viewed,
   outputs_opened, batches_started, cli_commands}]}`, weeks start on Monday.
-- `GET /api/v1/admin/usage/users` → `{users: [{user_id, user_name, full_name, verified, active_days, web_events,
+- `GET /api/v1/admin/usage/users` → `{users: [{user_id, user_name, full_name, email, verified, active_days, web_events,
   cli_commands, commits_viewed, batches_started, last_seen_at, projects: [top 3 project ids]}]}`, most active first.
+- `GET /api/v1/admin/usage/activities` → `{activities: [{id, label, description, group, people, events}]}`: the
+  activities admins ask "who did it" about (`ACTIVITIES` in `backend/usage.py`: an event, sometimes with a batch
+  kind), even when nobody did, then the other events recorded in the period as `event:<name>`.
+- `GET /api/v1/admin/usage/people?activity=<id|event:name>` → `{activity, people: [{user_id, user_name, full_name,
+  email, verified, times, first_at, last_at, projects}]}`, the most recent first (500 at most; the CSV has the same
+  columns). It's how admins find whom to ask about their experience.
 - `GET /api/v1/admin/usage/groups` → `{groups: [{group_id, name, members, active_members, active_days, commits_viewed,
   batches_started, cli_commands}]}`.
 - `GET /api/v1/admin/usage/projects` → `{projects: [{project_id, product, people, commits_viewed, outputs_opened,

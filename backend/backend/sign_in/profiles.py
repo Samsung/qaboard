@@ -251,7 +251,8 @@ def avatar_url(user) -> Optional[str]:
   picture = (getattr(user, 'profile', None) or {}).get('picture') if user is not None else None
   if not picture or not picture.get('sha256'):
     return None
-  return f"/api/v1/users/{user.id}/picture?v={picture['sha256'][:12]}"
+  # the user's public id, else (users from before public ids) their integer id: backend/public_ids.py
+  return f"/api/v1/users/{getattr(user, 'public_id', None) or user.id}/picture?v={picture['sha256'][:12]}"
 
 
 def public(user) -> dict:

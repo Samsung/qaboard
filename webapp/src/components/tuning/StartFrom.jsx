@@ -1,13 +1,15 @@
-// Run Tests / Tuning: "Start from a previous batch". Lists what was started from QA-Board in the project, on any
+// Run tests / tuning: "Start from a previous batch". Lists what was started from QA-Board in the project, on any
 // commit, and fills the form like it was then. The server remembers it with each batch (see history.js).
 import { useState } from "react";
 import styled from "styled-components";
 import { useQuery } from "@tanstack/react-query";
 import { DateTime } from "luxon";
-import { Button, Classes, Icon, InputGroup, Intent, NonIdealState, PopoverNext, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
+import { Button, Classes, Icon, InputGroup, Intent, PopoverNext, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
 
-import { http, errorMessage } from "../../api/http";
+import { http } from "../../api/http";
+import { QueryError, NonIdealState } from "../states";
 import { describe_request, request_batches } from "./history";
+import { toRelative, formatDateTime } from '../../utils/dates';
 
 
 const Panel = styled.div`
@@ -25,13 +27,13 @@ const Panel = styled.div`
 
 const when = created_at => {
   const date = DateTime.fromISO(String(created_at ?? ''));
-  return date.isValid ? { relative: date.toRelative(), exact: date.toLocaleString(DateTime.DATETIME_MED) } : null;
+  return date.isValid ? { relative: toRelative(date), exact: formatDateTime(date, DateTime.DATETIME_MED) } : null;
 };
 
 const HistoryList = ({ project, commit_id, onPick }) => {
   const [scope, setScope] = useState('mine');
   const [search, setSearch] = useState('');
-  const { data, isPending, error } = useQuery({
+  const { data, isPending, error, refetch } = useQuery({
     queryKey: ['tuning-history', project, scope],
     queryFn: async ({ signal }) => (await http.get('/api/v1/tuning/history', { params: { project, scope }, signal, background: true })).data,
     staleTime: 30 * 1000,
@@ -54,7 +56,7 @@ const HistoryList = ({ project, commit_id, onPick }) => {
     </div>
     <div className="qa-history-list">
       {isPending ? <div style={{ padding: 24 }}><Spinner size={20} aria-label="Loading the previous batches"/></div>
-        : error ? <NonIdealState icon="error" iconSize={32} title="Could not list the previous batches" description={errorMessage(error)}/>
+        : error ? <QueryError error={error} refetch={refetch} what="the previous batches" compact/>
         : shown.length === 0 ? <NonIdealState
             icon="history"
             iconSize={32}

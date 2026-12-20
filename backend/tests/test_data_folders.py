@@ -232,3 +232,22 @@ def test_new_servers_require_data_roots(folders, monkeypatch):
   assert files.is_readable(str(tmp_path / "datasets/a/0001.png"))
   # only the environment changes it: not an admin's session in Admin → Settings
   assert settings.DEFINITIONS['storage.data_roots_required'].edited_in
+
+
+def test_why_a_file_is_not_read(folders, monkeypatch):
+  """The 403 of a file the server doesn't read says what admins change (files.not_readable), without naming their folders"""
+  tmp_path, _ = folders
+  monkeypatch.setattr(config, "data_roots", [])
+  monkeypatch.setenv("QABOARD_DATA_ROOTS_REQUIRED", "false")
+  body = files.not_readable(str(tmp_path / "elsewhere/x.png"))
+  assert (body['reason'], body['detail']) == ('not-listable', 'no_data_folder') and "Data folders" in body['error']
+  assert files.not_readable(str(tmp_path / "server/data/x"))['detail'] == 'server_folder'
+  # required and not set: the first thing to fix, even for files in a data folder
+  monkeypatch.setenv("QABOARD_DATA_ROOTS_REQUIRED", "true")
+  for path in ("elsewhere/x.png", "datasets/a/0001.png"):
+    body = files.not_readable(str(tmp_path / path))
+    assert body['detail'] == 'data_roots_unset' and "QABOARD_DATA_ROOTS" in body['error']
+  # set, but the data folder is outside
+  monkeypatch.setattr(config, "data_roots", [tmp_path / "storage"])
+  body = files.not_readable(str(tmp_path / "datasets/a/0001.png"))
+  assert body['detail'] == 'outside_data_roots' and str(tmp_path) not in body['error']

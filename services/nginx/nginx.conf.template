@@ -18,6 +18,8 @@ http {
 	tcp_nodelay on;
 	keepalive_timeout 65;
 	types_hash_max_size 2048;
+	# QA-Board's maps (conf.d/, e.g. users' files on hosts of their own) are more than nginx's default makes room for
+	variables_hash_max_size 2048;
 	# the version in error pages and headers only helps attackers
 	server_tokens off;
 

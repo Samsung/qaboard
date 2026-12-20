@@ -118,7 +118,7 @@ class Table:
     return [row[index] for row in self.data]
 
   def get_dataframe(self) -> Any:
-    import pandas  # type: ignore[import-untyped,import-not-found,unused-ignore]
+    import pandas
     return pandas.DataFrame(self.data, columns=self.columns)
 
 
@@ -375,11 +375,12 @@ def _boxes(value: Any) -> list[dict[str, Any]]:
       # the real wandb's BoundingBoxes2D: the boxes in _val, the labels in _class_labels
       boxes_val = getattr(spec, '_val', None)
       spec = boxes_val if isinstance(boxes_val, dict) else {'box_data': boxes_val, 'class_labels': getattr(spec, '_class_labels', None)}
-    if not isinstance(spec.get('box_data'), list):
+    box_data = spec.get('box_data')
+    if not isinstance(box_data, list):
       continue
     class_labels = spec.get('class_labels')
     labels = {str(k): str(v) for k, v in class_labels.items()} if isinstance(class_labels, dict) else {}
-    for box in spec['box_data']:
+    for box in box_data:
       if not isinstance(box, dict):
         continue
       position = box.get('position') or {}

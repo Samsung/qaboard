@@ -29,7 +29,7 @@ docs-media/
                        # webapp_runs.py (the examples' inputs and runs for the web app's tuning forms)
   demo-data/           # the demo-data image: Dockerfile, restore.sh (see "The demo-data image")
   tests/fixture/       # a tiny project and story that exercise everything seed.py does, in about 2 minutes
-  publish.py           # uv script: encode, dedupe, upload, write website/media.json; `gc` subcommand
+  publish.py           # uv script: encode, dedupe, upload, write website/media.json; `gc` and `failures` subcommands
   shots/
     package.json       # pinned @playwright/test, same version as webapp/
     playwright.config.ts
@@ -61,7 +61,8 @@ website/
 - **Areas** (adding one means editing this list): `quickstart`, `cli`, `ci`, `projects`, `commits`, `integrations`,
   `commit`, `logs`, `history`, `tuning`, `files`, `whats-new`, `auth`, `landing`, `activity` (Runs activity),
   `storage` (Storage usage), `account` (Settings), `access` (a project's Access tab), `project-admin` (a project's
-  other Admin pages: Quality gate), `admin` (the admin panel).
+  other Admin pages: Quality gate), `admin` (the admin panel), `runs` (a project's Runs page), `inputs` (a project's
+  Inputs and Collections pages).
   The area is where the shot is taken in the app (or `cli`/`quickstart`/`ci` for terminals and CI), not the doc page.
 - The subject names what's shown, not how: `commit/flame-diff`, not `commit/flame-graph-2`.
 - An id is permanent. If what it shows changes meaning, retire it (`status: retired` in `shots.yaml`) and pick a new id.
@@ -116,7 +117,7 @@ The quickstarts start QA-Board with the demo projects: Docker Compose
 uv run docs-media/snapshot.py image --tag ghcr.io/samsung/qaboard:demo-data   # this checkout's snapshot; --key, --latest, --file
 ```
 
-- The image is `postgres:16-alpine` (the quickstarts' database, so its layers are already there) with the snapshot's
+- The image is `postgres:16-alpine` (the demo stack's, which dumps `db.sql`: the oldest database it's restored into, the Helm chart's) with the snapshot's
   `db.sql`, its results as `results.tar`, and [`demo-data/restore.sh`](demo-data/restore.sh) as entrypoint.
 - `results.tar` stores files with the same content and mode once: the others are hard links, and stay hard links
   when restored. Most outputs don't change from one commit to the next: the 2.2 GB of results of the image-quality
@@ -138,6 +139,16 @@ uv run docs-media/snapshot.py image --tag ghcr.io/samsung/qaboard:demo-data   # 
   doesn't move dates: captures freeze the clock at T0. With the Helm chart, the migrations Job restores the database
   and the backend's init container the results: each moves its dates to its own restore time, seconds or minutes
   apart. `demo_data_e2e.py` (below) checks that the commits' dates moved, once.
+- **Dates follow the time**: the database keeps the demo's T0 (`qaboard_demo.state`, the results their shift in
+  `.qaboard-demo/shift`). Each later run of `restore.sh` moves the demo projects' dates up to T0 to the present when
+  T0 is more than an hour old (`QABOARD_DEMO_REFRESH_AFTER`), so that a demo server running for weeks still shows
+  recent commits. Only the rows of the demo projects (in `metadata.json`) move: the projects, their commits,
+  batches, runs, and the rows with their `project_id`. Other projects, users and sessions stay as they are. Dates
+  after T0, what people did since the last move, move the next time: nothing ever moves past now. The Compose quickstart runs it at each `docker compose up`; the
+  Helm chart when the backend starts, at each upgrade (the migrations Job) and every day (`demoData.refresh`, a
+  CronJob). `QABOARD_DEMO_REFRESH=0` (`demoData.refresh.enabled: false`) turns it off. Databases restored before
+  T0 was kept get it from the time the restore saved their "Things to try" (`web.showcases`), if they have the demo
+  projects; other databases are never moved.
 - [`.github/workflows/docs-media.yml`](../.github/workflows/docs-media.yml) builds it from the snapshot it restores
   or seeds, tests it with the Compose quickstart (on port 5252, next to the demo stack) and this run's images, then
   pushes it from master (`demo-data`, `demo-data-<commit>`) and release tags (`demo-data-<version>`). Pull requests
@@ -162,6 +173,11 @@ uv run docs-media/snapshot.py restore           # the demo stack at http://local
 uv run docs-media/tapes/record.py --only 'cli/*'                 # tapes -> docs-media/out/
 uv run docs-media/publish.py --only 'commit/*,cli/*' --dry-run   # encode, check budgets, compare; then without --dry-run
 ```
+
+- **When some fail**, capture only those again, then publish the whole selection:
+  `npm run capture -- --last-failed` (same `SHOTS_ONLY`, or none: Playwright reruns the tests that failed, from
+  `out/test-results/.last-run.json`), and `record.py --only` with the tapes it lists at the end (it records every tape,
+  then fails naming those that did). See [When some captures fail](#when-some-captures-fail).
 
 - **The demo facts** (T0, project ids, commits) come from what `seed.py` writes in
   `$QABOARD_DEMO_RESULTS/.qaboard-demo/demo.json` (default `/mnt/qaboard`, restored with the snapshot). The environment
@@ -416,6 +432,7 @@ shot('commit/pixel-tooltip', {
   - `qaboard.release-notes.last-seen`: the slug of the newest release note whose period ended before T0 (a
     `YYYY-MM-DD` date works too), so What's new doesn't pop up (except in `whats-new/*`);
   - `controls-panel-expanded`: `false` unless the shot needs the panel;
+  - `qaboard-prefs`: the Feedback button hidden (`feedbackButton: false`), else it sits at every capture's bottom right;
   - no redux-persist state (favorites and date ranges come from the URL or the actions).
 - **Waits** (`ui.settle()`, called after navigation and after `actions`):
   1. `document.fonts.ready`;
@@ -510,7 +527,8 @@ the same rules as captures: the demo world only, real outputs and measurements, 
 
 ## Budgets
 
-`publish.py` fails, before uploading anything, when a file is over budget.
+`publish.py` fails, before uploading anything, when a file is over budget (with `--keep-going`: that shot fails, the
+others are published).
 
 | Kind | Rule |
 |---|---|
@@ -522,8 +540,9 @@ the same rules as captures: the demo world only, real outputs and measurements, 
 
 ## Publishing (`publish.py`)
 
-`uv run docs-media/publish.py [--only GLOBS] [--dry-run] [--base-url URL] [--manifest PATH]`, then
-`publish.py gc [--dry-run] [--days 90] [--no-prs]`. Encoders: `install-tools.sh` (oxipng 10.2.0, libavif 1.4.2,
+`uv run docs-media/publish.py [--only GLOBS] [--dry-run] [--keep-going] [--base-url URL] [--manifest PATH]`, then
+`publish.py gc [--dry-run] [--days 90] [--no-prs]`; `publish.py failures` in CI (see
+[When some captures fail](#when-some-captures-fail)). Encoders: `install-tools.sh` (oxipng 10.2.0, libavif 1.4.2,
 libwebp 1.6.0) and the distribution's ffmpeg (Ubuntu 24.04: 6.1.1). Budgets count 1 KB = 1000 bytes.
 
 1. **Encode** each `out/<id>/`, and each `out/<id>/dark/` (see [Light and dark](#light-and-dark)):
@@ -559,6 +578,9 @@ libwebp 1.6.0) and the distribution's ffmpeg (Ubuntu 24.04: 6.1.1). Budgets coun
    It needs `origin/master` and the tags fetched, and lists pull requests with `gh api` (`GH_TOKEN`).
 6. **Gallery:** `out/gallery.md` (before/after from `base_url`, for the PR comment), `out/gallery/index.html` (local
    files, a workflow artifact) and `out/publish-report.json`.
+   - Only the shots with an `out/<id>/meta.json` are published, and the others keep their entry: captures write it last,
+     so a shot that failed has none. A shot that fails `publish.py`'s checks (budgets, sizes...) stops everything,
+     unless `--keep-going`: then the others are published, the report lists it under `failed`, and it exits 1.
 7. A shot fails if `shots.yaml` lists `anchors` its capture didn't record.
 8. **Dark variants:** a dark capture becomes the entry's `dark` (`files`, `lqip`; the anchors are the light one's). It
    must have the light capture's kind and size, and a light capture, in the same run or published. It's deduped like
@@ -715,7 +737,7 @@ Canonical values (`stack.ts`, the only place they're defined; the first one is t
 
 | Trigger | What happens |
 |---|---|
-| `workflow_dispatch`, inputs `only` (glob over ids, default `*`), `reseed` (default false), `publish` (default true) | The main way: capture the matching shots; with `publish`, upload and open a PR with `website/media.json` |
+| `workflow_dispatch`, inputs `only` (glob over ids, default `*`), `themes`, `reseed` (default false), `publish` (default true), `commit_to_branch` (default false) | The main way: capture the matching shots; with `publish`, upload and open a PR with `website/media.json`, or with `commit_to_branch`, commit it to the dispatched branch (not the default branch) and comment its PR's gallery |
 | PR labeled `docs-media` (same-repo branches only) | Capture the affected shots, upload, commit `website/media.json` to the PR branch, comment a before/after gallery |
 | Tag `v*` | Reseed if the snapshot key changed, full refresh in strict mode, build and push the demo-data image (`demo-data-<version>`), open a PR |
 | Monthly (`17 6 2 * *`, with the release notes) | Full refresh from the snapshot; opens a PR only if something changed beyond the tolerance; runs `publish.py gc` |
@@ -723,7 +745,7 @@ Canonical values (`stack.ts`, the only place they're defined; the first one is t
 - Never on push. One run per ref at a time (`concurrency`), PR runs cancel the previous one.
 - A capture that fails (a spec waiting for an element the web app no longer has fails after 20 s,
   `SHOTS_ACTION_TIMEOUT`) doesn't stop the others from being published, except in strict runs: the failed shots keep
-  their published version, and the job fails.
+  their published version, and the job fails. See [When some captures fail](#when-some-captures-fail).
 - The stack runs this checkout's images (built like CI's, from its layer cache), so web app changes show.
   `affected.py` computes the affected shots of a pull request.
 - **Affected shots** on a PR: every still and clip (the specs' areas, not the tapes) if `webapp/**` or
@@ -748,3 +770,24 @@ Canonical values (`stack.ts`, the only place they're defined; the first one is t
   publish it (see [The demo-data image](#the-demo-data-image)). Then the demo stack stops, and the quickstarts' tapes
   are recorded with it and this run's images (about 10 minutes with kind), before `publish.py`.
 - **Permissions:** `contents: write`, `pull-requests: write`, `packages: write` (the demo-data image).
+
+### When some captures fail
+
+A full capture takes over an hour: capture again only what failed, and keep what passed.
+- **What's published:** everything that was captured. A still, clip or tape that failed (Playwright retries a capture
+  once), and a shot `publish.py` refuses (`--keep-going`: over budget, a clip too short...), keep their published
+  version. Strict runs (tags) publish nothing if a capture or tape failed. A dark capture whose light one failed is
+  published if it has the published light one's size.
+- **What failed:** the job summary, the PR's gallery comment (or the body of the PR the run opens) and
+  `out/failed.txt` (in the `docs-media-gallery` artifact, with Playwright's `playwright.json` and the screenshots of
+  the failures in `test-results/failures/`) list the failed shots and the command that captures only them, e.g.
+  `gh workflow run docs-media.yml --ref my-branch -f commit_to_branch=true -f only='commit/flame-diff,cli/gate'`.
+  When nothing was published (a strict run, or `publish.py` stopped) or Playwright couldn't load the specs, the command
+  captures the run's whole selection again.
+- **Where the retry lands:** where the first run's results did. On a PR, `commit_to_branch` commits to its branch (the
+  label's runs capture every affected shot again on each push: retry with the dispatch instead). After a dispatch that
+  opened a PR, the command commits to that PR's branch (`docs-media/refresh-<run id>`). A dispatch with
+  `commit_to_branch` and a PR run on the same branch don't wait for each other: the second rebases its commit before
+  pushing.
+- **Locally:** `npm run capture -- --last-failed`, `record.py --only` with the tapes it lists, then `publish.py` with the
+  first selection (see [Producing media](#producing-media)).

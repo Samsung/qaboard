@@ -15,6 +15,7 @@ vi.mock('../../components/Plot', () => ({
     data-testid="plot"
     data-title={layout.title.text}
     data-yaxis={layout.yaxis.type}
+    data-xaxis={layout.xaxis.title?.text ?? ''}
     data-cursor={layout.shapes?.[0]?.x0}
     data-traces={data.filter(t => t.name).map(t => `${t.name} ${t.line.color} ${t.line.dash ?? 'solid'} x=${t.x.join(' ')} y=${t.y.join(' ')}`).join(',')}
   />,
@@ -28,6 +29,15 @@ const files = {
   }),
   '/s/ref/series.json': summary({ 'train/loss': { points: 2, step: [0, 10], time: [0, 30], value: [5, 3] } }),
   '/s/new/series.jsonl': '{"_step":0,"_time":1,"loss":1}\n{"_step":1,"_time":2,"loss":0.5}\n',
+  // val/loss by epoch (run.set_axis), logged at the end of each epoch; the reference logged the epoch without declaring it
+  '/s/new/epochs.series.json': summary({
+    'val/loss': { points: 3, step: [3, 7, 11], time: [3, 7, 11], value: [1.5, 1, 0.8], axis: 'epoch', x: [1, 2, 3] },
+    epoch: { points: 3, step: [3, 7, 11], time: [3, 7, 11], value: [1, 2, 3] },
+  }),
+  '/s/ref/epochs.series.json': summary({
+    'val/loss': { points: 2, step: [3, 7], time: [3, 7], value: [1.4, 0.9] },
+    epoch: { points: 2, step: [3, 7], time: [3, 7], value: [1, 2] },
+  }),
   '/s/new/eval.series.json': '{"model": "resnet50", "series": "not ours"}',
   '/s/new/media.jsonl': '{"_step":0,"key":"a","kind":"text","path":"a0.txt"}\n{"_step":10,"key":"a","kind":"text","path":"a10.txt"}\n',
 };
@@ -74,8 +84,31 @@ describe('SeriesViewer', () => {
     fireEvent.click(screen.getByLabelText('Log scale'));
     // the changes to the page's controls: the other options chosen stay
     expect(onControlsChange).toHaveBeenLastCalledWith({ series: { x: 'time', log: false } });
-    fireEvent.change(screen.getByLabelText('Horizontal axis'), { target: { value: 'step' } });
-    expect(onControlsChange).toHaveBeenLastCalledWith({ series: { x: 'step', log: true } });
+    // without axes declared, by step is the default
+    fireEvent.change(screen.getByLabelText('Horizontal axis'), { target: { value: '' } });
+    expect(onControlsChange).toHaveBeenLastCalledWith({ series: { x: undefined, log: true } });
+    // any series can be the axis
+    fireEvent.change(screen.getByLabelText('Horizontal axis'), { target: { value: 'lr' } });
+    expect(onControlsChange).toHaveBeenLastCalledWith({ series: { x: 'lr', log: true } });
+  });
+
+  it('plots a series by the axis it declares, the same for the reference', async () => {
+    const onControlsChange = vi.fn();
+    renderWithProviders(<SeriesViewer path="epochs.series.json" output_new={output_new} output_ref={output_ref} onControlsChange={onControlsChange}/>);
+    // the reference didn't declare it: its epochs at the same steps
+    expect(await traces('val/loss')).toBe('reference #9752fe dash x=1 2 y=1.4 0.9,new #2d72d2 solid x=1 2 3 y=1.5 1 0.8');
+    const plot = (await screen.findAllByTestId('plot')).find(plot => plot.dataset.title === 'val/loss');
+    expect(plot.dataset.xaxis).toBe('epoch');
+    const menu = screen.getByLabelText('Horizontal axis');
+    expect([...menu.options].map(option => option.text)).toEqual(['By epoch', 'By step', 'By time', 'By val/loss']);
+    fireEvent.change(menu, { target: { value: 'step' } });
+    expect(onControlsChange).toHaveBeenLastCalledWith({ series: { x: 'step' } });
+  });
+
+  it('plots by step when people choose it', async () => {
+    renderWithProviders(<SeriesViewer path="epochs.series.json" output_new={output_new} output_ref={output_ref} series={{ x: 'step' }}/>);
+    expect(await traces('val/loss')).toBe('reference #9752fe dash x=3 7 y=1.4 0.9,new #2d72d2 solid x=3 7 11 y=1.5 1 0.8');
+    expect((await screen.findAllByTestId('plot')).find(plot => plot.dataset.title === 'val/loss').dataset.xaxis).toBe('');
   });
 
   it('reads the history when there is no summary', async () => {

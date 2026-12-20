@@ -29,6 +29,12 @@ server. See [Where is the data saved?](/docs/storage/where-is-the-data)
 No, but it's what gives every commit results to compare with. Without a CI, `qa batch` saves your runs and
 shows them in the web app, in a batch named after you (see [CI integration](/docs/ci-integration#without-a-ci)).
 
+## I train models. Do I use `qa run` or `start_run()`? {/* #trainings */}
+Both, for different questions. Log the training from its loop with `qaboard.start_run()` (experimental): its curves,
+samples and checkpoints, compared with other trainings on the **Runs** page whatever their commit. Then evaluate the
+model you keep with `qa run` and `qa batch` on your test set: its outputs on each input against the released model's,
+commit after commit, and a gate in the CI. See [Deep learning](/docs/deep-learning).
+
 ## Can I use GitHub-hosted runners? {/* #github-hosted-runners */}
 Yes, when your server [accepts results over HTTP](/docs/storage/uploads) (experimental): set `QA_STORAGE: upload`
 in the job, and `qa` sends the runs' files to the server. Otherwise `qa` writes results to a storage that the server

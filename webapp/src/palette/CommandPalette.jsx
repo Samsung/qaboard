@@ -1,5 +1,5 @@
 // The command palette: Ctrl+K (⌘K on macOS), or "/" when not typing, opens it from any page, to go to a project,
-// a branch or commit of the current project, one of the user's recent batches, a page of the app, or do an action.
+// a branch, commit, collection or input of the current project, one of the user's recent batches, a page of the app, or do an action.
 // Mounted once in App.jsx; buttons open it with useCommandPalette().open. Matching and ranking: logic.js.
 import { createContext, useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { queryOptions, useQuery } from "@tanstack/react-query";
@@ -10,21 +10,27 @@ import styled from "styled-components";
 import { DateTime } from "luxon";
 
 import { http } from "../api/http";
-import { matchRoutes } from "../router";
-import { app_paths, project_routes } from "../route_paths";
-import { useProjects, useSiteConfig, useUser } from "../hooks";
+import { current_project } from "../route_paths";
+import { useAppName, useProjectData, useProjects, useSiteConfig, useUser } from "../hooks";
+import { has_runs_page } from "../runs/state";
 import { usePrefsStore } from "../stores/prefs";
 import { useIsDark } from "../theme";
 import { is_typing, useHelpSheet } from "../components/HelpSheet";
 import { useReleaseNotes } from "../releaseNotes/ReleaseNotes";
+import { useFeedback } from "../feedback/Feedback";
 import { useSignOut } from "../components/authentication/Auth";
 import { requestLogin } from "../components/authentication/login";
 import { ProjectAvatar } from "../components/avatars";
 import { origins } from "../BatchList";
 import { track } from "../analytics";
+import { collections_icon } from "../inputs/icons";
+import { useCollections } from "../inputs/hooks";
+import { input_name, inputs_params } from "../inputs/api";
 import {
-  app_items, group_sections, highlight_parts, looks_like_sha, rank_app_items, rank_batches, rank_branches, rank_commits, rank_projects,
+  app_items, group_sections, highlight_parts, looks_like_sha, rank_app_items, rank_batches, rank_branches, rank_collections, rank_commits,
+  rank_inputs, rank_projects,
 } from "./logic";
+import { toRelative } from '../utils/dates';
 
 
 const PaletteContext = createContext({ open: () => {}, isOpen: false });
@@ -136,14 +142,20 @@ const useDebounced = (value, delay) => {
   return debounced;
 };
 
-// The project whose page we're on, if any (the app's own pages are matched first, like in App.jsx)
-const app_routes = Object.values(app_paths).map(path => ({ path, exact: true }));
-export const current_project = pathname => {
-  if (pathname === '/' || matchRoutes(app_routes, pathname)) return null;
-  const id = matchRoutes(project_routes, pathname)?.match.params.project_id;
-  if (!id) return null;
-  try { return decodeURIComponent(id) } catch { return id }
-};
+// The project whose page we're on, if any (route_paths.js)
+export { current_project };
+
+// The project's inputs whose paths contain the words (the Inputs page's search)
+const inputs_limit = 5;
+const inputsSearchQuery = (project, q) => queryOptions({
+  queryKey: ['inputs', project, 'palette', q],
+  queryFn: async ({ signal }) => {
+    const { data } = await http.get('/api/v1/inputs', { params: { ...inputs_params(project, { q }), facets: 0, limit: inputs_limit }, signal, background: true });
+    return Array.isArray(data?.inputs) ? data.inputs : [];
+  },
+  staleTime: 60 * 1000,
+  placeholderData: (previous, previous_query) => previous_query?.queryKey[1] === project ? previous : undefined,
+});
 
 
 // ---------------------------------------------------------------- the palette
@@ -151,6 +163,7 @@ const debounce_ms = 200;
 
 const CommandPalette = ({ isOpen, onClose, typing }) => {
   const title_id = useId();
+  const app_name = useAppName();
   return <PaletteDialog
     isOpen={isOpen}
     onClose={onClose}
@@ -158,7 +171,7 @@ const CommandPalette = ({ isOpen, onClose, typing }) => {
     aria-labelledby={title_id}
     transitionDuration={120}
   >
-    <h2 id={title_id} style={visually_hidden}>Search QA-Board</h2>
+    <h2 id={title_id} style={visually_hidden}>Search {app_name}</h2>
     {/* nothing is fetched until it opens */}
     {isOpen && <PaletteContent onClose={onClose} typing={typing}/>}
   </PaletteDialog>;
@@ -175,6 +188,7 @@ const PaletteContent = ({ onClose, typing }) => {
   const favorites = usePrefsStore(state => state.favorites);
   const { open: openReleaseNotes } = useReleaseNotes();
   const { open: openHelp } = useHelpSheet();
+  const { open: openFeedback } = useFeedback();
   const signOut = useSignOut();
 
   const [query, setQuery] = useState(typing.take);
@@ -203,21 +217,30 @@ const PaletteContent = ({ onClose, typing }) => {
   const branches = useQuery({ ...branchesQuery(project, branch_word), enabled: !!project && !!branch_word });
   const sha = project && looks_like_sha(debounced) ? debounced.toLowerCase() : null;
   const commits = useQuery({ ...commitsQuery(project, sha), enabled: !!sha });
+  const collections = useCollections(project);
+  // two letters at least: one matches most paths
+  const input_words = project && debounced.length >= 2 && !sha ? debounced : null;
+  const inputs = useQuery({ ...inputsSearchQuery(project, input_words), enabled: !!input_words });
 
-  const pages = useMemo(() => app_items({ user, docs_root, is_dark }), [user, docs_root, is_dark]);
+  // the project's own pages too, e.g. its runs
+  const project_data = useProjectData(project);
+  const has_runs = has_runs_page(project_data);
+  const pages = useMemo(() => app_items({ user, docs_root, is_dark, project, has_runs }), [user, docs_root, is_dark, project, has_runs]);
   const sections = useMemo(() => group_sections([
     ...rank_commits(project, commits.data, trimmed),
     ...rank_projects(projects.data, trimmed, { favorites, now }),
     ...rank_branches(project, branches.data, trimmed),
+    ...rank_collections(project, collections.list, trimmed),
+    ...rank_inputs(project, input_words ? inputs.data : [], trimmed),
     ...rank_batches(user.is_logged ? batches.data : [], trimmed),
     ...rank_app_items(pages, trimmed),
-  ], trimmed), [project, commits.data, projects.data, branches.data, batches.data, pages, favorites, now, trimmed, user.is_logged]);
+  ], trimmed), [project, commits.data, projects.data, branches.data, collections.list, input_words, inputs.data, batches.data, pages, favorites, now, trimmed, user.is_logged]);
   const items = useMemo(() => sections.flatMap(section => section.items), [sections]);
 
   // The first item is active until users pick another; it follows the best match while results arrive
   const active = items.find(item => item.key === active_key) ?? items[0] ?? null;
   const loading = (projects.isPending && !projects.data)
-    || (!!project && trimmed !== '' && (trimmed !== debounced || branches.isFetching))
+    || (!!project && trimmed !== '' && (trimmed !== debounced || branches.isFetching || inputs.isFetching))
     || (!!sha && commits.isFetching);
 
   const select = (item, event) => {
@@ -234,11 +257,12 @@ const PaletteContent = ({ onClose, typing }) => {
     if (item.action === 'whats-new') openReleaseNotes('command-palette');
     if (item.action === 'theme') setTheme(is_dark ? 'light' : 'dark');
     if (item.action === 'cheat-sheet') openHelp();
+    if (item.action === 'feedback') openFeedback('command-palette');
     if (item.action === 'sign-out') signOut();
     if (item.action === 'sign-in') requestLogin();
   };
 
-  const placeholder = project ? 'Search projects, branches, commits, pages…' : 'Search projects, batches, pages…';
+  const placeholder = project ? 'Search projects, branches, commits, collections, inputs, pages…' : 'Search projects, batches, pages…';
   return <QueryList
     items={items}
     itemListPredicate={keep_all}
@@ -316,7 +340,7 @@ const keep_all = (query, items) => items;
 const Highlighted = ({ text, positions }) => highlight_parts(text, positions)
   .map((part, i) => part.match ? <mark key={i}>{part.text}</mark> : <span key={i}>{part.text}</span>);
 
-const relative = date => date ? DateTime.fromISO(date, { zone: 'utc' }).toRelative({ style: 'short' }) : null;
+const relative = date => date ? toRelative(DateTime.fromISO(date, { zone: 'utc' }), { style: 'short' }) : null;
 
 // What a batch's runs are doing: running, failed, or done
 const BatchState = ({ batch }) => {
@@ -357,6 +381,31 @@ const RowContent = ({ item }) => {
           <span className="qa-palette-subtitle">{batch.project}{batch.commit?.branch && <> · {batch.commit.branch}</>}</span>
         </span>
         <span className="qa-palette-meta"><BatchState batch={batch}/><span>{relative(batch.latest_output_datetime)}</span></span>
+      </>;
+    }
+    case 'collections': {
+      const { collection } = item;
+      return <>
+        <Icon icon={collections_icon} className="qa-palette-icon"/>
+        <span className="qa-palette-text">
+          {title}
+          {(collection.description || collection.inherited) && <span className="qa-palette-subtitle">{collection.inherited ? `From ${collection.project}` : collection.description}</span>}
+        </span>
+        <span className="qa-palette-meta">
+          {collection.pinned && <Icon icon="pin" size={12} title="Pinned"/>}
+          {collection.favorite && <Icon icon="star" size={12} title="Favorite"/>}
+          <span>{(collection.size ?? 0).toLocaleString('en-US')} input{collection.size === 1 ? '' : 's'}</span>
+        </span>
+      </>;
+    }
+    case 'inputs': {
+      const { input } = item;
+      return <>
+        <Icon icon="media" className="qa-palette-icon"/>
+        <span className="qa-palette-text">
+          {title}
+          <span className="qa-palette-subtitle" title={input.path}>{input.path !== input_name(input) ? input.path : input.database}</span>
+        </span>
       </>;
     }
     case 'branches':
@@ -446,7 +495,8 @@ export const PaletteButton = ({ dark = false, compact = false, fill = false, cla
       size="small"
       icon="search"
       onClick={() => open('button')}
-      aria-label="Search"
+      // contains the visible text, for people who name what they see (WCAG 2.5.3); only the icon when compact
+      aria-label={compact ? 'Search' : `Search ${shortcut_label}`}
       fill={fill && !compact}
       alignText={fill ? 'left' : undefined}
       aria-keyshortcuts={is_mac ? 'Meta+K /' : 'Control+K /'}
@@ -690,9 +740,10 @@ const TriggerButton = styled(Button)`
   }
   /* only the icon on phones, or where there's no room */
   &&.qa-compact .qa-trigger-text, &&.qa-compact .${Classes.KEY} { display: none; }
-  &&&.qa-compact { padding: 0 7px; }
+  /* no gaps around what's hidden */
+  &&&.qa-compact { padding: 0 7px; gap: 0; }
   @media (max-width: 640px) {
-    &&& { padding: 0 7px; }
+    &&& { padding: 0 7px; gap: 0; }
     .qa-trigger-text, .${Classes.KEY} { display: none; }
   }
 `;
