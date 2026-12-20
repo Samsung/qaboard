@@ -488,6 +488,15 @@ class TestAdminLogin(AuthTestCase):
     self.assertEqual(api_token(SERVER), ('qab_pat_admin', 'hosts.yaml (admin)'))
     self.assertEqual(resolve_token(SERVER), ('qab_pat_saved', 'hosts.yaml'))
 
+  def test_a_new_sign_in_keeps_the_admin_one(self):
+    # else its token, still valid, would be lost without being revoked
+    admin = {'user': 'alice', 'token': 'qab_pat_admin', 'token_id': 40, 'minted_by': 'device', 'expires_at': '2099-01-02T03:04:05Z'}
+    self.save({'user': 'alice', 'token': 'qab_pat_saved', 'token_id': 12, 'admin': admin})
+    from qaboard.credentials import save_login
+    save_login(SERVER, user='alice', token='qab_pat_new', token_id=13, minted_by='device')
+    login = self.hosts()[SERVER]
+    self.assertEqual((login['token'], login['admin']), ('qab_pat_new', admin))
+
   def test_expired_admin_sign_ins_are_not_used(self):
     self.save({'user': 'alice', 'token': 'qab_pat_saved', 'token_id': 12,
                'admin': {'user': 'alice', 'token': 'qab_pat_admin', 'token_id': 40, 'expires_at': '2020-01-01T00:00:00Z'}})

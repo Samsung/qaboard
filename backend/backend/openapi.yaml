@@ -3055,6 +3055,84 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
+  /admin/security:
+    get:
+      tags: [Administration]
+      operationId: getSecurityReview
+      summary: The security review
+      description: >-
+        In the web app, **Admin → Security**: the settings that matter for security, what this server has, and what is
+        recommended for servers exposed to the internet. `maintainers` is whom to ask for help setting up.
+      responses:
+        "200":
+          description: The review.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  maintainers: {type: object, properties: {email: {type: string}}}
+                additionalProperties: true
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /admin/smart-search:
+    get:
+      tags: [Administration]
+      operationId: getSmartSearch
+      summary: The smart search index
+      description: >-
+        In the web app, **Admin → Settings → Smart search**: the embeddings service (`service`), whether smart search is
+        on, the inputs indexed, waiting and skipped per project and why (`stats`, `null` without a service), the codes of
+        why inputs are skipped (`reasons`), and the latest runs and the schedule of the `index_inputs` job.
+      responses:
+        "200":
+          description: The index.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service: {type: object, additionalProperties: true}
+                  enabled: {type: boolean}
+                  reasons: {type: object, additionalProperties: true}
+                  stats: {type: [object, "null"], additionalProperties: true}
+                  jobs: {type: array, items: {type: object, additionalProperties: true}}
+                  schedule: {type: [object, "null"], additionalProperties: true}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /admin/smart-search/retry:
+    post:
+      tags: [Administration]
+      operationId: retrySmartSearch
+      summary: Index skipped inputs again
+      description: >-
+        The next runs of the `index_inputs` job try again the inputs they skipped with the service's model: those skipped
+        for `reasons` (codes of `GET /admin/smart-search`'s `reasons`), else all. E.g. after a decoder for their format
+        was installed. The embeddings service must answer. Recorded in the audit log (`smart_search.retry`).
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reasons: {type: array, items: {type: string}}
+      responses:
+        "200":
+          description: How many inputs will be tried again, with which model.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  inputs: {type: integer}
+                  model: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "503": {description: The embeddings service doesn't answer.}
+
   /admin/overview/usage:
     get:
       tags: [Administration]
@@ -3145,6 +3223,91 @@ paths:
                       field: {type: string, enum: [user_name, email, password, is_admin]}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+
+  /admin/users/delete-pending:
+    post:
+      tags: [Users and groups]
+      operationId: deletePendingUsers
+      summary: Delete accounts that never got in
+      description: >-
+        Deletes the accounts with this `status` (sign-ups waiting for an admin, or to confirm their email) among those
+        **Admin → Users** lists with this `search`, e.g. after a flood of sign-ups. Never admins nor service accounts.
+        Up to 500 per request: call it again while `remaining` isn't 0. Their sessions, identities and requests go with
+        them. Recorded in the audit log (`user.delete_pending`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {type: string, enum: [pending, unverified]}
+                search: {type: string}
+      responses:
+        "200":
+          description: How many were deleted, and how many are left.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: {type: integer}
+                  remaining: {type: integer}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /admin/users/{user_id}/limits:
+    get:
+      tags: [Users and groups]
+      operationId: getUserLimits
+      summary: A user's own limits
+      description: >-
+        The limits set for this user instead of the server's (`limits`: `runs_per_person_month`,
+        `requests_per_minute`), and their new runs this month (`runs`). In the web app, **Admin → Users**, then a user.
+      parameters:
+        - {name: user_id, in: path, required: true, description: The user's id., schema: {type: string}}
+      responses:
+        "200":
+          description: Their limits.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UserLimits"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    put:
+      tags: [Users and groups]
+      operationId: setUserLimits
+      summary: Set a user's own limits
+      description: >-
+        Replaces the user's limits: those left out follow the server's settings again. Recorded in the audit log
+        (`user.limits`) when something changed.
+      parameters:
+        - {name: user_id, in: path, required: true, description: The user's id., schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                limits:
+                  type: object
+                  properties:
+                    runs_per_person_month: {type: integer}
+                    requests_per_minute: {type: integer}
+      responses:
+        "200":
+          description: Their limits.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UserLimits"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
 
   /admin/users/{user_id}:
     get:
@@ -4006,6 +4169,54 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
+  /admin/usage/activities:
+    get:
+      tags: [Administration]
+      operationId: getUsageActivities
+      summary: What people did
+      description: >-
+        What people did in the period (tuning, comparisons, `qa batch`... and the other events), with how many people
+        did each. `GET /admin/usage/people?activity=` lists them.
+      parameters:
+        - {name: since, in: query, description: "Default: 30 days before `until`.", schema: {type: string}}
+        - {name: until, in: query, description: "Default and at most: now.", schema: {type: string}}
+        - {name: project, in: query, required: false, schema: {type: string}}
+      responses:
+        "200":
+          description: The activities.
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /admin/usage/people:
+    get:
+      tags: [Administration]
+      operationId: getUsagePeople
+      summary: Who did an activity
+      description: >-
+        Who did an activity in the period, the latest first: to ask them about it. `activity` is one of
+        `GET /admin/usage/activities`'s, or `event:<name>`.
+      parameters:
+        - {name: activity, in: query, required: true, schema: {type: string, example: automated_tuning}}
+        - {name: since, in: query, description: "Default: 30 days before `until`.", schema: {type: string}}
+        - {name: until, in: query, description: "Default and at most: now.", schema: {type: string}}
+        - {name: project, in: query, required: false, schema: {type: string}}
+        - {name: format, in: query, description: A CSV file instead., schema: {type: string, enum: [csv]}}
+      responses:
+        "200":
+          description: The people.
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+            text/csv:
+              schema: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
   /admin/usage/events:
     get:
       tags: [Administration]
@@ -4602,6 +4813,35 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "No such location (`reason: not_found`)."}
         "409": {description: "Runs are in it (`reason: has_runs`)."}
+
+  /admin/notifications/test:
+    post:
+      tags: [Administration]
+      operationId: testNotification
+      summary: Test a notification rule
+      description: >-
+        Sends a rule of `notifications.rules` now, saved or being edited, with the latest event it matches, and says what
+        went wrong. Its secret fields that are `true` take the saved rule's (the rule with the same `id`, else `name`).
+        Recorded in the audit log (`setting.test_notification`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rule]
+              properties:
+                rule: {type: object, additionalProperties: true, description: "A rule, as in the setting `notifications.rules`."}
+      responses:
+        "200":
+          description: Sent.
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "502": {description: "Sending failed: `error` says why."}
 
   /admin/jobs:
     get:
@@ -5561,6 +5801,76 @@ paths:
         "400": {description: "`gate` is missing or invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/secrets:
+    get:
+      tags: [Project settings]
+      operationId: getProjectSecrets
+      summary: A project's secrets
+      description: >-
+        The names, hosts and use of the secrets of a project or a group of projects, for its integrations, never their
+        values. A project also uses its groups' secrets, unless it has one of the same name. `can_manage`: whether you
+        can change them. Developers of the project.
+      parameters:
+        - $ref: "#/components/parameters/project"
+      responses:
+        "200":
+          description: The secrets.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: {type: string}
+                  secrets: {type: array, items: {type: object, additionalProperties: true}}
+                  can_manage: {type: boolean}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+    put:
+      tags: [Project settings]
+      operationId: saveProjectSecret
+      summary: Add or change a secret
+      description: >-
+        Owners, signed in in the browser: tokens are refused (403, `session_required`). Leave `value` out to keep it.
+        Recorded in the audit log (`project_secret.create`, `project_secret.update`).
+      parameters:
+        - $ref: "#/components/parameters/project"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, hosts]
+              properties:
+                name: {type: string}
+                value: {type: string}
+                hosts: {type: array, items: {type: string}}
+                note: {type: string}
+      responses:
+        "200": {description: Changed., content: {application/json: {schema: {type: object, properties: {secret: {type: object, additionalProperties: true}}}}}}
+        "201": {description: Added., content: {application/json: {schema: {type: object, properties: {secret: {type: object, additionalProperties: true}}}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/secrets/{name}:
+    delete:
+      tags: [Project settings]
+      operationId: deleteProjectSecret
+      summary: Delete a secret
+      description: >-
+        Owners, signed in in the browser: tokens are refused (403, `session_required`). Recorded in the audit log
+        (`project_secret.delete`).
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - $ref: "#/components/parameters/project"
+      responses:
+        "200": {description: Deleted., content: {application/json: {schema: {type: object, properties: {deleted: {type: boolean}}}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
 
   /project/access:
     get:
@@ -7854,6 +8164,16 @@ components:
           schema: {$ref: "#/components/schemas/Error"}
 
   schemas:
+    UserLimits:
+      type: object
+      properties:
+        limits:
+          type: object
+          description: The limits set for this user; those left out follow the server's settings.
+          properties:
+            runs_per_person_month: {type: integer}
+            requests_per_minute: {type: integer}
+        runs: {type: object, additionalProperties: true, description: Their new runs this month.}
     ExportRequest:
       type: object
       required: [project, runs, files]

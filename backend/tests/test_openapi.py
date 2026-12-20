@@ -59,6 +59,14 @@ NOT_DOCUMENTED = {
   ('/user/auth/', 'post'): "the web app's sign-in form; scripts use tokens",
   ('/user/logout/', 'post'): "the web app's sign-out; scripts revoke their token",
   ('/user/signup/', 'post'): "the web app's sign-up form",
+  ('/user/signup/continue', 'post'): "the web app's sign-up form, after the email is confirmed",
+  ('/user/verify-email', 'post'): "the link of the email that confirms a sign-up",
+  ('/user/verify-email/', 'post'): "the link of the email that confirms a sign-up",
+  ('/user/verify-email/resend', 'post'): "the web app's sign-up form",
+  ('/user/verify-email/resend/', 'post'): "the web app's sign-up form",
+  ('/user/auth/password-reset', 'post'): "the web app's Forgot password form",
+  ('/user/auth/password-reset/check', 'post'): "the link of the password reset email",
+  ('/user/auth/password-reset/confirm', 'post'): "the link of the password reset email",
 }
 
 
