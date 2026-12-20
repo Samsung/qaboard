@@ -23,6 +23,11 @@ export interface ImageDescriptor {
   href?: string;
   /** With more than two images: false when users can't make it the anchor by clicking its name */
   canAnchor?: boolean;
+  /**
+   * false when what the viewer shows isn't the image's values (e.g. a raw image an image server renders into RGB):
+   * the app's `getLevelsTile` isn't asked for it, the adjustments apply to what shows
+   */
+  levelsFromValues?: boolean;
   [key: string]: unknown;
 }
 

@@ -618,7 +618,8 @@ over a false-color palette.
 Images with more than 8 bits (16-bit, float, raw) show as 8 bits: stretched by a gain, their steps would show as
 bands. Signed in, QA-Board's server applies the exposure, gamma, brightness, contrast and channel to the images' own
 values instead: the viewer shows its 8-bit version while you move the sliders, then the server's, all at once, when
-it arrives.
+it arrives. Not for raw images that your site's own image server renders into colors (a server set for their
+extensions): QA-Board can't render them the same way, so the adjustments apply to what that server shows, in 8 bits.
 
 The adjustments apply to both images, and to the same visualization in the other runs' cards, so that they stay
 comparable. Only the display changes: the pixel values, the difference and the histograms are the images'. A dot on the

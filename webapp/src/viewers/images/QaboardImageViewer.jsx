@@ -30,10 +30,12 @@ import './image-viewer-theme.css';
 
 // An image of a run, served by the site's IIIF image server, else as browsers decode it (run_image_urls)
 const runImage = (output, path, manifest, image_servers, label, color) => {
-  const { iiif, url, href, file } = run_image_urls(output.output_dir_url, path, manifest, image_servers);
+  const { iiif, url, href, file, levelsFromValues } = run_image_urls(output.output_dir_url, path, manifest, image_servers);
   return {
     iiif,
     url,
+    // raws a site's own image server renders: no levels from their values, which show another image
+    ...(levelsFromValues ? {} : { levelsFromValues }),
     label,
     color: color?.hex,
     textColor: color?.text,
