@@ -152,13 +152,16 @@ uWSGI answers requests from several worker processes, and Prometheus only talks 
 
 The metrics that need a query are computed in the background at most once a minute per container, and scrapes get the last values: scraping every 15 seconds doesn't load the database, and a storage that hangs doesn't hang the scrape (`QABoardMetricsStale` tells you).
 
+## Where a request's time went
+Every answer of the API says how long the server took in its `Server-Timing` header (`total`), which browsers show in their developer tools: **Network**, a request, **Timing**. Compare it with the time the browser waited: the rest is the network, or the request waiting for a connection. The Inputs page's requests also say what took the time: `page` (the inputs shown), `matches` (finding what the filters match), `store` and `count` (counting their metadata), and whether the counts were `cached`, `computed`, or `stale` while the server counts again in the background.
+
 ## Sentry
 QA-Board can report errors and performance data to [Sentry](https://sentry.io), or to your own [self-hosted Sentry](https://develop.sentry.dev/self-hosted/):
 
 - **Backend**: errors, traces of the API requests with their database queries, and profiles (which functions take time).
 - **Web app**: errors with readable stack traces (if you upload the source maps), page loads and navigations with their web vitals (LCP, CLS, INP), the API calls they make, and session replays. When a page or a viewer crashes, users see that the error was reported, and can add what they were doing: it comes as user feedback, linked to the error. The `error_boundary` tag says what crashed (`viewer`, `page`, `routes`, `app`). The backend's traces continue the web app's, so you see a page load and the API requests it made in the same trace.
 - **Celery workers**: errors and traces of the tasks.
-- **Jobs worker**: the server's jobs (Admin → Storage) that fail or go wrong, see [below](#jobs-worker).
+- **Jobs worker**: the server's jobs (Admin → Jobs) that fail or go wrong, see [below](#jobs-worker).
 - **`qa` in CI**: errors, see [below](#the-qa-cli).
 
 Nothing is sent unless you set a DSN. Users are only identified by their username: no emails, IP addresses or cookies. Tokens and secrets in URLs (e.g. `?token=`), `Authorization` headers and webhook secrets are filtered out before anything is sent.

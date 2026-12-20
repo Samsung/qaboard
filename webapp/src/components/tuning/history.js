@@ -49,7 +49,7 @@ export const form_from_request = (request, label = request?.batch_label) => {
     const yaml = typeof tuning_search.parameter_search === 'string' && tuning_search.parameter_search.trim() ? tuning_search.parameter_search : null;
     return {
       form: { ...prefill_form(common), search_type: 'optimize', ...(yaml ? prefill_form({ parameter_search_auto: yaml }) : {}) },
-      missing: yaml ? null : "its automated tuning configuration: open its batch, Tuning Analysis has it",
+      missing: yaml ? null : "its automated tuning configuration: open its batch, Tuning analysis has it",
     };
   }
   if (!is_kept(request))

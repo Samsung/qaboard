@@ -48,16 +48,25 @@ export const histogram = (canvas, highlight = null) => {
   return histogramOf(data, width, height, highlight);
 };
 
-// The highest share of the pixels in a bin, of the channels shown. Not the clipped values (0 and 255): they'd squash the rest.
+// The highest share of the pixels in a bin of a channel. Not the clipped values (0 and 255): they'd squash the rest.
+export const channelMax = (bins, total) => {
+  let max = 0;
+  for (let i = 1; i < 255; i++) max = Math.max(max, bins[i] / (total || 1));
+  return max;
+};
+
+// The highest share of the pixels in a bin, of the channels shown
 export const histogramMax = (series, channels) => {
   let max = 0;
   for (const s of series)
     s.bins.forEach((bins, c) => {
-      if (!channels[c]) return;
-      for (let i = 1; i < 255; i++) max = Math.max(max, bins[i] / (s.total || 1));
+      if (channels[c]) max = Math.max(max, channelMax(bins, s.total));
     });
   return max;
 };
+
+// 1,234,567
+export const formatCount = n => Math.round(n).toLocaleString('en-US');
 
 // The value under a position on the histogram, 0 (left) to 1 (right)
 export const valueAt = fraction => Math.min(255, Math.max(0, Math.floor(fraction * 256)));

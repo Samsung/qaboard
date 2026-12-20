@@ -2,6 +2,7 @@
 import Plotly from "plotly.js/dist/plotly.min.js";
 import createPlotlyComponent from "react-plotly.js/factory";
 import { useIsDark } from "../theme";
+import { useIsPhone } from "../siderState";
 
 // Plotly draws synchronously. When many plots change at once (e.g. switching the reference on the commit page),
 // react-plotly.js would draw them all in one long task, and the page would freeze until they're done. We draw them
@@ -108,17 +109,31 @@ export const applyTemplate = (layout, dark) => {
 export const hover = (gd, where) => Plotly.Fx.hover(gd, where);
 export const unhover = gd => Plotly.Fx.unhover(gd);
 export const restyle = (gd, update) => gd.isConnected ? Plotly.restyle(gd, update) : undefined;
+// Plotly keeps the edits users make (zoom, pan...) across redraws with the same uirevision: this one is kept like theirs.
+// Plotly's own mouse handlers do the same (plot_api.js' guiEdit), with a private function it doesn't export.
+export const relayoutLikeUsers = (gd, update) => {
+  if (!gd.isConnected || !gd._fullLayout) return undefined;
+  gd._fullLayout._guiEditing = true;
+  try {
+    return Plotly.relayout(gd, update);
+  } finally {
+    gd._fullLayout._guiEditing = false;
+  }
+};
 
-// Since plotly.js@4 the mode bar has an "Upload to Cloud" button by default: it would send the data to Plotly's servers
-export const plotConfig = config => ({ showSendToCloud: false, ...config });
+// Since plotly.js@4 the mode bar has an "Upload to Cloud" button by default: it would send the data to Plotly's servers.
+// On phones there is no mode bar, whatever the viewer asks: a tap shows it and it stays, over the figure's title and
+// legend, its buttons too small for fingers. Figures still zoom with a drag, and a double tap resets them.
+export const plotConfig = (config, phone = false) => ({ showSendToCloud: false, ...config, ...(phone ? { displayModeBar: false } : {}) });
 
 const PlotlyPlot = props => {
   const dark = useIsDark();
+  const phone = useIsPhone();
   upgradeFigure(props.data, props.layout);
   applyTemplate(props.layout, dark);
   // react-plotly.js only updates unchanged figures on a new revision
   const revision = `${props.revision ?? ''}-${dark ? 'dark' : 'light'}`;
-  return <BasePlot {...props} config={plotConfig(props.config)} revision={revision}/>;
+  return <BasePlot {...props} config={plotConfig(props.config, phone)} revision={revision}/>;
 };
 
 export default PlotlyPlot;

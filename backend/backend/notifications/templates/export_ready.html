@@ -1,0 +1,70 @@
+{#
+  Sent when an export people get later is ready, or failed: see backend/notifications/exports.py.
+  Like batch_ended.html, for Outlook: tables for layout, inline styles, no CSS variables or web fonts.
+#}
+{% set font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" %}
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>{{ subject }}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F0F2F5;" bgcolor="#F0F2F5">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F0F2F5" style="background-color:#F0F2F5;">
+<tr>
+<td align="center" style="padding:24px 12px 32px 12px;">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" align="center" style="width:600px;max-width:600px;">
+  <tr>
+    <td bgcolor="#1C2127" style="background-color:#1C2127;padding:14px 32px;font-family:{{ font }};font-size:15px;line-height:20px;font-weight:700;color:#FFFFFF;">
+      {{ app_name }}<span style="float:right;font-weight:400;font-size:13px;color:#ABB3BF;">{{ project }}</span>
+    </td>
+  </tr>
+  <tr>
+    <td bgcolor="{{ '#238551' if ready else '#CD4246' }}" height="4" style="background-color:{{ '#238551' if ready else '#CD4246' }};height:4px;font-size:4px;line-height:4px;">&nbsp;</td>
+  </tr>
+  <tr>
+    <td bgcolor="#FFFFFF" style="background-color:#FFFFFF;padding:28px 32px;font-family:{{ font }};font-size:14px;line-height:21px;color:#1C2127;">
+      <p style="margin:0 0 12px 0;font-size:20px;line-height:26px;font-weight:600;">{{ headline }}</p>
+      <p style="margin:0 0 16px 0;">{{ summary }}</p>
+      {% if message %}<p style="margin:0 0 16px 0;color:{{ '#935610' if ready else '#AC2F33' }};">{{ message }}</p>{% endif %}
+      {% if ready and download_url %}
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 20px 0;">
+        <tr>
+          <td bgcolor="#2D72D2" style="background-color:#2D72D2;border-radius:3px;">
+            <a href="{{ download_url }}" style="display:inline-block;padding:10px 20px;font-family:{{ font }};font-size:14px;font-weight:600;color:#FFFFFF;text-decoration:none;">Download {{ filename }}</a>
+          </td>
+        </tr>
+      </table>
+      <p style="margin:0 0 8px 0;color:#5F6B7C;font-size:13px;">Sign in to QA-Board to download it{% if expires %}, until {{ expires }}{% endif %}. It's also in <a href="{{ page_url }}">Storage usage → Exports</a>, where you can delete it sooner.</p>
+      {% elif ready and sync_command %}
+      <p style="margin:0 0 8px 0;">Get the files with your own access to the bucket (ask the project's owners if you don't have it), e.g. with the AWS CLI:</p>
+      <p style="margin:0 0 16px 0;padding:8px 12px;background-color:#F6F7F9;font-family:Menlo,Consolas,monospace;font-size:13px;word-break:break-all;">{{ sync_command }}</p>
+      {% if console_url %}<p style="margin:0 0 16px 0;"><a href="{{ console_url }}">Open the folder in the AWS console</a></p>{% endif %}
+      <p style="margin:0 0 8px 0;color:#5F6B7C;font-size:13px;">It's also in <a href="{{ page_url }}">Storage usage → Exports</a>, where you can delete it.</p>
+      {% elif ready %}
+      <p style="margin:0 0 8px 0;"><a href="{{ page_url }}">See it in Storage usage → Exports</a>.</p>
+      {% else %}
+      {% if commit_url %}
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 20px 0;">
+        <tr>
+          <td bgcolor="#2D72D2" style="background-color:#2D72D2;border-radius:3px;">
+            <a href="{{ commit_url }}" style="display:inline-block;padding:10px 20px;font-family:{{ font }};font-size:14px;font-weight:600;color:#FFFFFF;text-decoration:none;">Export again</a>
+          </td>
+        </tr>
+      </table>
+      {% endif %}
+      <p style="margin:0 0 8px 0;color:#5F6B7C;font-size:13px;">It's also in <a href="{{ page_url }}">Storage usage → Exports</a>.</p>
+      {% endif %}
+    </td>
+  </tr>
+  <tr>
+    <td style="padding:16px 32px;font-family:{{ font }};font-size:12px;line-height:18px;color:#5F6B7C;">You asked {{ app_name }} for this export{% if commit_url %} from <a href="{{ commit_url }}" style="color:#5F6B7C;">this commit</a>{% endif %}.</td>
+  </tr>
+</table>
+</td>
+</tr>
+</table>
+</body>
+</html>

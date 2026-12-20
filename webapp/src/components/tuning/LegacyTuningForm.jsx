@@ -1,4 +1,4 @@
-// The previous Run Tests / Tuning form, kept for a while: people can go back to it from the new one (FormVersion.jsx).
+// The previous Run tests / tuning form, kept for a while: people can go back to it from the new one (FormVersion.jsx).
 // Don't add features here. Remove it once people stopped choosing it.
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
@@ -8,12 +8,13 @@ import { http, errorMessage, isArtifactsError } from "../../api/http";
 import { requestLogin } from "../authentication/login";
 import { useUser, useRefreshCommit, updateSelected, useSiteConfig } from "../../hooks";
 import { usePrefsStore, useTuningForm } from "../../stores/prefs";
+import { useBatchSituation } from "../../batchSituation";
+import { BatchesUnavailable } from "../BatchesUnavailable";
 
 import MonacoEditor from "../MonacoEditor";
 
 import {
   Classes,
-  Callout,
   Intent,
   Button,
   ButtonGroup,
@@ -40,9 +41,11 @@ import { BatchDefinitions, BatchWarnings } from './BatchReport'
 import { openInAvailableTests } from './availableTests'
 import OptimizeSetup from './OptimizeSetup'
 import { convert_register_pastes } from './registers'
-import { evaluate_code } from './code'
+import { useCodeResult } from './code_runner'
 import { template as optimize_template, parse as parse_optimize, check as check_optimize, continuation, from_space, grid_to_space, recommended_evaluations } from './optimize_config'
 import Learn from './learn'
+import { Callout } from "../headings";
+import { toRelative } from '../../utils/dates';
 
 
 const MAX_RUNS = 5000;
@@ -98,21 +101,30 @@ const wrap_values_in_array = object => Object.fromEntries(
   Object.entries(object).map(([key, value]) => [key, wrap_in_array(value)])
 );
 
-const eval_function = text => evaluate_code(text).value ?? null;
+const is_json = text => {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+// The text that is code, to run in the worker (code_runner.js), like the new form: never in the page
+const code_of = text => text && !is_json(text) ? text : null;
 
-// Parses a string describing a tuning set into an object.
-const eval_combinations = param_search_text => {
+// Parses a string describing a tuning set into an object. `code_result`: what the code returned, if it is code
+const eval_combinations = (param_search_text, code_result) => {
   if (param_search_text === '') return {combinations: {}, language: 'javascript'};
 
   let combinations = null;
   let language;
   // users can directly provide tuning sets via objects or arrays of objects
-  try {
+  if (!code_of(param_search_text)) {
     combinations = JSON.parse(param_search_text);
     language = "yaml" // no json support out of the box, yaml is superset so..
-  } catch {
+  } else {
     // or they can provide a function that returns a tuning set
-    combinations = eval_function(param_search_text);
+    combinations = code_result?.value ?? null;
     language = "javascript"
   }
   if (Array.isArray(combinations))
@@ -134,9 +146,9 @@ const grid_combinations = param_search => {
 };
 
 
-const combinations_info = (parameter_search, search_options, search_type) => {
+const combinations_info = (parameter_search, code_result, search_options, search_type) => {
   try {
-    const { combinations: tuning_sets, language } = eval_combinations(parameter_search);
+    const { combinations: tuning_sets, language } = eval_combinations(parameter_search, code_result);
     const combinations = grid_combinations(tuning_sets);
     if (combinations === null)
       return { combinations: "invalid", language };
@@ -218,7 +230,7 @@ const SnapshotCallout = ({ snapshot, onDrop }) => {
   </Callout>;
   return <Callout icon="history" intent={Intent.PRIMARY} style={{ margin: '-8px 0 15px', maxWidth: 640 }} title={`The batches as they ran in ${snapshot.from}`}>
     <p style={{ margin: '0 0 6px 0' }}>
-      QA-Board sends the definitions it saved when <strong>{snapshot.from}</strong> started{when.isValid ? ` (${when.toRelative()})` : ''}:
+      QA-Board sends the definitions it saved when <strong>{snapshot.from}</strong> started{when.isValid ? ` (${toRelative(when)})` : ''}:
       they replace the current ones of {snapshot.names?.length ? snapshot.names.join(', ') : 'those batches'} and of the aliases that reach them.
     </p>
     <Button size="small" icon="cross" onClick={onDrop}>Use the batches as defined now</Button>
@@ -229,6 +241,8 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const logged_user = useUser();
   const { docs_root, support_url, email_notifications } = useSiteConfig();
   const form = useTuningForm(project);
+  // whether anything can run it from here (the same as the new form's)
+  const situation = useBatchSituation(project, { commit });
   const updateTuning = usePrefsStore(state => state.updateTuning);
   const refresh = useRefreshCommit();
   const [submitted, setSubmitted] = useState(false);
@@ -237,7 +251,7 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const touch = name => () => setTouched(touched => touched[name] ? touched : { ...touched, [name]: true });
   const is_missing = (name, value) => !!touched[name] && !value;
 
-  const default_parameter_search_auto = useMemo(() => optimize_template(metrics), [metrics]);
+  const default_parameter_search_auto = useMemo(() => optimize_template(metrics, docs_root), [metrics, docs_root]);
   const default_user = (config.runners || config).lsf?.user;
   const {
     experiment_name = "",
@@ -255,9 +269,10 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const batches_files = batches_snapshot?.files ?? null;
   const user = logged_user.user_name || form.user || default_user;
 
+  const code_result = useCodeResult(code_of(parameter_search));
   const { combinations, language } = useMemo(
-    () => combinations_info(parameter_search, search_options, search_type),
-    [parameter_search, search_options, search_type],
+    () => combinations_info(parameter_search, code_result, search_options, search_type),
+    [parameter_search, code_result, search_options, search_type],
   );
   const is_logged = logged_user.is_logged;
   const { group_info: selected_group_info, loading: selected_group_info_loading, error } = useGroupInfo({
@@ -268,7 +283,7 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const request = useMemo(() => {
     let combinations;
     try {
-      combinations = search_type === 'optimize' ? parameter_search_auto : eval_combinations(parameter_search).combinations;
+      combinations = search_type === 'optimize' ? parameter_search_auto : eval_combinations(parameter_search, code_result).combinations;
     } catch {
       combinations = undefined; // the editor already says it's invalid
     }
@@ -291,7 +306,7 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
       // an email when the last run ends (everyone gets them for now, not for automated tuning yet)
       notify: email_notifications && search_type !== 'optimize' ? 'email' : undefined,
     };
-  }, [project, experiment_name, platform, search_type, search_options, parameter_search, parameter_search_auto, selected_group, available_tests_files, batches_files, user, overwrite, email_notifications]);
+  }, [project, experiment_name, platform, search_type, search_options, parameter_search, code_result, parameter_search_auto, selected_group, available_tests_files, batches_files, user, overwrite, email_notifications]);
   const check = useTuningCheck({ project, commit_id: commit?.id, request, is_logged });
   // the automated tuning's configuration, checked as users type. The server checks it too, with the same messages.
   const optimize_errors = useMemo(() => {
@@ -299,8 +314,8 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
     const { config: optimize_config, errors } = parse_optimize(parameter_search_auto);
     if (errors.length) return errors;
     const continuing = continuation(commit, experiment_name, optimize_config);
-    return [...check_optimize(optimize_config, metrics).map(e => e.message), ...(continuing?.error ? [continuing.error] : [])];
-  }, [search_type, parameter_search_auto, metrics, commit, experiment_name]);
+    return [...check_optimize(optimize_config, metrics, docs_root).map(e => e.message), ...(continuing?.error ? [continuing.error] : [])];
+  }, [search_type, parameter_search_auto, metrics, commit, experiment_name, docs_root]);
   // the answer to the last start, until users change something
   const [submit_check, setSubmitCheck] = useState(null);
   const current_check = submit_check?.request === request ? submit_check : check;
@@ -389,14 +404,14 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const grid_space = useMemo(() => {
     if (search_type === 'optimize' || typeof combinations !== 'number' || combinations < 12) return null;
     try {
-      const space = grid_to_space(eval_combinations(parameter_search).combinations);
+      const space = grid_to_space(eval_combinations(parameter_search, code_result).combinations);
       if (!space) return null;
       const evaluations = recommended_evaluations(space.rows);
       return evaluations < combinations ? { ...space, evaluations } : null;
     } catch {
       return null;
     }
-  }, [search_type, combinations, parameter_search]);
+  }, [search_type, combinations, parameter_search, code_result]);
   const searchGridAutomatically = () => updateTuning(project, {
     search_type: 'optimize',
     optimize_mode: 'guided',
@@ -493,7 +508,8 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const cannot_tune_on_branch = !!commit?.branch && Array.isArray(tuning_branches) && !branch_matches(commit.branch, tuning_branches, subproject)
     
   return <>
-    {!any_runner_configured && <Callout intent={Intent.WARNING} title="Runs will start on the QA-Board server" icon="warning-sign" style={{marginBottom: '15px'}}>
+    <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 15 }}/>
+    {!any_runner_configured && !situation.blocked && <Callout intent={Intent.WARNING} title="Runs will start on the QA-Board server" icon="warning-sign" style={{marginBottom: '15px'}}>
       <p>This project has no runner for a cluster or task queue: runs share the server's CPUs, and stop if it restarts. <a href={`${docs_root}docs/runners`}>Choose where runs execute</a>, and see <a href={`${docs_root}docs/backend-admin/runners`}>what the server needs</a>.</p>
     </Callout>}
     {check_warnings.length > 0 && <Callout intent={Intent.WARNING} title="Before you start" icon="warning-sign" style={{marginBottom: '15px'}} data-testid="tuning-check-warnings">
@@ -553,7 +569,7 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
         </PopoverNext>}
         <p style={{marginBottom: '5px'}}>
           {is_missing('selected_group', selected_group) && "Choose a batch. "}
-          Batches are listed in <button type="button" style={link_button_style} onClick={() => updateSelected({ selected_views: 'groups' })}>Available Tests</button>.
+          Batches are listed in <button type="button" style={link_button_style} onClick={() => updateSelected({ selected_views: 'test-lists' })}>Test lists</button>.
         </p>
         {error && <p><Tag icon='warning-sign' intent={Intent.DANGER}>{error}</Tag></p>}
         {selected_group_info_loading && <span className={Classes.TEXT_MUTED}><Spinner size={12} style={{display: 'inline-flex', marginRight: '5px'}}/>Listing the tests…</span>}
@@ -641,6 +657,7 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
       data-testid="tuning-start"
       disabled={
         submitted ||
+        situation.blocked ||
         !is_logged ||
         check_errors.length > 0 ||
         !user ||

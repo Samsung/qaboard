@@ -11,13 +11,16 @@ from .. import service_accounts as accounts
 from .auth import session_required
 from .service_accounts import managed_account, error
 from .tokens import public_url
+from ..public_ids import resolves
+from ..models import User
 
 logger = logging.getLogger(__name__)
 
 
-@app.route('/api/v1/service-accounts/<int:account_id>/ci-trust', methods=['POST'])
-@app.route('/api/v1/service-accounts/<int:account_id>/ci-trust/', methods=['POST'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/ci-trust', methods=['POST'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/ci-trust/', methods=['POST'])
 @session_required
+@resolves(User, 'account_id')
 def create_ci_trust(account_id):
   """{provider: github|gitlab|other, issuer?, audience?, repository, ref?, environment?, conditions?}: the account"""
   user, response = managed_account(account_id)
@@ -33,9 +36,10 @@ def create_ci_trust(account_id):
   return jsonify(accounts.serialize(user, with_tokens=True)), 201
 
 
-@app.route('/api/v1/service-accounts/<int:account_id>/ci-trust/<policy_id>', methods=['DELETE'])
-@app.route('/api/v1/service-accounts/<int:account_id>/ci-trust/<policy_id>/', methods=['DELETE'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/ci-trust/<policy_id>', methods=['DELETE'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/ci-trust/<policy_id>/', methods=['DELETE'])
 @session_required
+@resolves(User, 'account_id')
 def delete_ci_trust(account_id, policy_id):
   user, response = managed_account(account_id)
   if response:

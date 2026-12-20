@@ -68,6 +68,15 @@ An image is a URL, or an object:
 `iiifUrl(server, path)` builds the URL of a file on servers whose identifiers are paths:
 `iiifUrl('https://iiif.example.com/iiif/2/', 'runs/42/out.tiff')`.
 
+Where cookies don't reach the image server (the viewer in a sandboxed frame, or on another site), give the IIIF
+service's `headers`: they're sent with info.json and every tile. A function is called for each request, e.g. for a
+token that you renew. With `url` too, the plain image shows when the service refuses (an expired token, a page whose
+Content-Security-Policy doesn't allow the server). The regions' thumbnails don't show: `<img>` sends no headers.
+
+```jsx
+<ImageViewer image={{ iiif, headers: { Authorization: `Bearer ${token}` }, url: preview }} />
+```
+
 The images don't have to be "new" and "reference": compare an output with the input, two stages of a pipeline, two
 algorithms... The labels say which is which.
 
@@ -165,6 +174,15 @@ run of the page or this one only: the menu shows them under **Apply to**, the me
 The viewer doesn't know where the images come from: QA-Board lists the files of the run, the likeliest first (the same
 name in another folder, names that start alike next to it).
 
+#### The target of both images
+With a reference, the menu asks what the image picked is: **Instead of it** (the default, above), or **As the target of
+both**, e.g. the input both images come from, or a ground truth. The images stay new and reference, and the toolbar
+reads **vs reference · target input.png**. Picking a target switches to **Difference**, where each image shows as its
+difference with the target (labelled "− input.png"), and the middle shows which is further from it: red where new is
+further, blue where it is closer, the faded target where they're as far. With more than two images, every tile, the
+anchor too, shows its difference with the target. Control it with `comparedAs` (`'image'` or `'target'`) and
+`onComparedAsChange`.
+
 ### Pixel values: the image's, or the displayed ones
 There are two kinds of values, and the viewer always says which one users look at:
 
@@ -175,8 +193,9 @@ There are two kinds of values, and the viewer always says which one users look a
 
 Without more, the viewer only knows the displayed values. Give it `getPixels` to read the image's: they show under the
 pointer next to the displayed ones (labelled `image` and `display`; for 8-bit images, whose `mode` is `L`, `LA`, `RGB`,
-`RGBA` or `RGBX`, only the image's, unlabelled), and on the pixels when users zoom in, with a badge
-("Values: image (I;16)" or "Values: displayed, 8-bit"). Users switch between them in the toolbar's values menu, or hide
+`RGBA` or `RGBX`, only the image's, unlabelled), and on the pixels when users zoom in, with a quiet badge: the image's
+format for images with more than 8 bits (e.g. `I;16`), nothing for 8-bit ones, "displayed values, 8-bit" when they're
+the displayed ones, and a small spinner while they load. Users switch between them in the toolbar's values menu, or hide
 them with <kbd>p</kbd>.
 
 ```jsx
@@ -214,11 +233,56 @@ JSON works too, but binary is about 3× smaller and needs no parsing. QA-Board's
 `GET /api/v1/output/image/pixels?image_url=…&x=…&y=…&w=…&h=…&format=binary` (backend/backend/api/image.py): it
 answers with the values' type and shape in `X-Pixels-Dtype` and `X-Pixels-Shape`, and keeps the decoded images on disk.
 
+### Tiles from the images' own values
+The viewer draws 8-bit tiles: with more bits (16-bit, float, raw), adjustments like a gain stretch 8-bit steps, and
+the difference misses changes smaller than a step. Apps that can read the values give tiles computed from them, drawn
+over the viewer's own rendering (`serverTiles.js`, `serverLayers.jsx`):
+- `getLevelsTile(image, { scale, x, y, tone })`: the adjustments' tone (`Tone` in `index.d.ts`: a channel, exposure,
+  gamma, brightness, contrast, in that order, clipped after each like an SVG filter) applied to the image's values, as
+  something to draw (an `ImageBitmap`). Asked for images with more than 8 bits (from `getPixels`' answers) when the
+  tone changes the display; the rest of the adjustments (sharpen, invert, false colors) apply over it. Not for images
+  with `levelsFromValues: false`, whose display isn't their values (e.g. raws an image server renders into RGB): the
+  adjustments apply to what shows.
+- `getDiffTile(image, other, { scale, x, y, aggregation }, { signal })`: per cell and RGB channel, |image − other| of
+  its pixels, in the 0-255 display scale, coded in 8 bits (0: none, then 14 codes per doubling from 255/65535/2;
+  `DIFFERENCES` decodes them). For images of the same size. **Any change** shows every difference, **Absolute**
+  amplifies them; the other measures stay on the displayed colors, and where they show no difference but the values
+  differ, their faintest color (`renderDiff`'s mask in `diffRenderer.js`): never more than a larger difference.
+
+  `aggregation` says what a cell keeps of its pixels' differences, when it covers more than one (`scale` > 1):
+  `'max'`, the largest (the default: one pixel that differs shows from afar), `'rms'`, their root mean square (how
+  strong the differences are around there, e.g. noise or what a codec loses), or `'mean'`. Only **Absolute** asks for
+  another than `'max'`: the others need only where the values differ. With `getDiffTile`, **Absolute** has a select
+  for it, **Zoomed out: largest / RMS / mean** (`diff.aggregation`, `AGGREGATIONS`); at 1:1 or closer they're the same.
+
+While the difference's tiles load, a small spinner shows in its legend; nothing once they show (the legend's tooltip
+says what they show), and a warning only where some failed: there, the difference is of the displayed colors.
+
+A tile has 256×256 cells, each `scale`×`scale` pixels of the image (`scale` a power of 2, cut at the image's edges);
+tile (x, y) starts at pixel (256·scale·x, 256·scale·y). The viewer asks for the tiles in view at the zoom, aborts those
+that leave it, waits for sliders to stay still 250 ms, and shows a new setting's tiles only once all those in view
+arrived: until then, its own rendering. Zoomed in or out, tiles of other scales stand in for those on their way.
+QA-Board's server computes them (`backend/backend/api/value_tiles.py`); the playground fakes them in JavaScript.
+
 ### Raw images: analysis by channel of the sensor
 With `getPixels`, the analysis panel (<kbd>a</kbd>) measures the image's own values too: **Image values**, next to
 its views. Its histograms, row and column profiles and statistics are then per channel of the sensor's color filter
 array (CFA): R, Gr, Gb and B, R G B, or each sub-pixel of the cells (R1 to R4 in Tetra...), on the values at full
 resolution. Views up to 2 million pixels are read whole, larger ones in strips across them, by requests of 256×256.
+Values above the white level are never cut: the histogram's axis goes to the highest value.
+
+That's up to 32 requests and 4 MB for each view, and a sample on large ones. Apps that can aggregate the values where
+they are give `getImageAnalysis` (and `getImageHighlight`, for the pixels in a range): the viewer then reads only the
+patch it guesses the sensor from, and sends the region and which channel each pixel is in. The types are in
+`index.d.ts` (`ImageAnalysisRequest`, `ImageAnalysis`). QA-Board's server does it over every pixel of the view
+(`GET /api/v1/output/image/analysis` and `/highlight`, backend/backend/image_analysis.py): about a second for 100
+million 16-bit pixels, 300 kB.
+
+The histogram's **log x** and **log y** buttons, in its corner, put the values or the counts on a log scale: the dark
+values of HDR or linear images spread out, rare values (hot pixels, a few clipped ones) show. The log scale of the
+values is log10(1 + v): integers keep one bin each for the small values. It isn't offered when values go below 0.
+**fit each** scales each curve to its own highest bin (their shapes compare, their heights don't), and the last
+button makes the histogram taller. Hovering reads each bin's share of a channel's values, and how many.
 
 A card says what the sensor is, with a diagram of the CFA, and where each value comes from:
 
@@ -337,15 +401,19 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `quietToolbar` | boolean | `false` | The secondary tools and the hints show only on hover or focus (not in full screen): e.g. for pages with many viewers |
 | `compareWith` | `[{ id, image, label?, group?, detail?, title? }]` | `[]` | [Other images](#comparing-with-other-images) users can compare with instead of the reference |
 | `compared`, `defaultCompared`, `onComparedChange` | `string \| null` | `null` | The id of the image of `compareWith` compared with, `null`: the reference |
+| `comparedAs`, `defaultComparedAs`, `onComparedAsChange` | `'image' \| 'target'` | `'image'` | With a reference, what the image picked is: in its place, or [the target of both](#the-target-of-both-images) |
 | `compareScopes`, `compareScope`, `onCompareScopeChange` | `[{ value, label, title?, phrase? }]`, `string` | `[]` | Where a pick applies, e.g. `'all'` the runs or this `'run'` |
 | `comparedNote` | `string` | | Next to what's compared with, in the toolbar |
 | `mode`, `defaultMode`, `onModeChange` | `'side-by-side' \| 'wipe' \| 'single' \| 'difference'` | `'side-by-side'` | How they're compared |
-| `diff`, `defaultDiff`, `onDiffChange` | `{ method, gain?, max?, layout? }` | `{ method: 'perceptual' }` | [The difference](#the-difference), and whether the images show on its sides (`layout: 'between'`, the default) or not (`'alone'`) |
+| `diff`, `defaultDiff`, `onDiffChange` | `{ method, gain?, max?, scale?, aggregation?, layout? }` | `{ method: 'perceptual' }` | [The difference](#the-difference), its scale (`scale: 'log'`, else linear), what it shows zoomed out with `getDiffTile` (`aggregation`), and whether the images show on its sides (`layout: 'between'`, the default) or not (`'alone'`) |
 | `adjustments`, `defaultAdjustments`, `onAdjustmentsChange` | `{ brightness, contrast, gamma, sharpen, channel, falseColor, invert }` | none | How images look. Only the display changes. |
 | `pixelValues`, `defaultPixelValues`, `onPixelValuesChange` | `'image' \| 'display' \| 'off'` | `'image'` | [Values](#pixel-values-the-images-or-the-displayed-ones) written on the pixels when zoomed in. `'image'` needs `getPixels`, else they're the displayed ones. |
 | `getPixels` | `(image, { x, y, w, h }, { signal }) => Promise<{ data, width, height, channels?, mode? } \| { values, mode? }>` | | The image's own values, by tiles of 64×64 |
+| `getLevelsTile`, `getDiffTile` | `(image, { scale, x, y, tone }, { signal }) => Promise<CanvasImageSource>`, `(image, other, { scale, x, y, aggregation }, { signal }) => Promise<{ width, height, codes }>` | | [Tiles computed from the images' own values](#tiles-from-the-images-own-values): the adjustments' tone, the difference |
+| `getImageAnalysis`, `getImageHighlight` | `(image, request, { signal }) => Promise<ImageAnalysis \| null>`, `Promise<ImageHighlight>` | | The [analysis of the image values](#raw-images-analysis-by-channel-of-the-sensor) of the view, and the pixels in a range, computed by the app, e.g. on its server: the viewer doesn't read the view with `getPixels`. `null` when the app can't for that image: the viewer reads it with `getPixels` |
 | `imageValuesUnavailable` | `string` | | Without `getPixels`, why the image's own values aren't available, e.g. "Log in to read the images' own values" |
-| `onUse` | `(feature) => void` | | Told when users pin a pixel (`'pixel_pin'`) or open the analysis panel (`'histogram'`, `'analysis'`), e.g. to count usage |
+| `onViewChange` | `({ x, y, w, h, width, height }) => void` | | Told the region of the image in view, in its pixels (and the image's size), once users stop zooming and panning. Give a stable function |
+| `onUse` | `(feature) => void` | | Told when users pin a pixel (`'pixel_pin'`), flip through more than two images (`'flip'`) or open the analysis panel (`'histogram'`, `'analysis'`), e.g. to count usage |
 | `analysis`, `defaultAnalysis`, `onAnalysisChange` | `'histogram' \| 'profiles' \| 'stats'` | the one picked last on the page | The view of the analysis panel under the images (<kbd>a</kbd> shows it) |
 | `defaultShowAnalysis` | `boolean` | `false` | Whether the analysis panel is open when the viewer first shows |
 | `analysisValues`, `defaultAnalysisValues`, `onAnalysisValuesChange` | `'display' \| 'image'` | `'display'` | What the analysis measures: the displayed values, or the [image's own](#raw-images-analysis-by-channel-of-the-sensor) (needs `getPixels`) |
@@ -363,7 +431,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `className`, `style` | | | On the viewer's root |
 
 The types are in `index.d.ts`. The package also exports helpers: `iiifUrl`, `thumbnailUrl`, `openImage`,
-`DIFF_METHODS`, `normalizeDiff`, `diffAt`, `regionAsYaml`, `scaleRegion`, `clipRegion`, `MODES`.
+`DIFF_METHODS`, `AGGREGATIONS`, `normalizeDiff`, `diffAt`, `regionAsYaml`, `scaleRegion`, `clipRegion`, `MODES`.
 
 ### Keyboard
 Anywhere on the page: for the viewer in full screen, else under the mouse, else that has the focus, else the one used
@@ -388,6 +456,14 @@ them. Click **Difference** again (or press <kbd>4</kbd> again) to see it alone, 
 Heatmaps show small differences in yellow and large ones (up to `max`) in black, over a faded copy of the image that
 tells where you are. A legend says what the colors mean. Hovering shows the difference per channel, and the method's
 measure, e.g. ΔE.
+
+The colors start a bit into the colormap (`FAINTEST`, 10%): its first color, pale yellow (white for **Signed**), looks
+like the faded image around it, and the smallest differences shown would hide in it. The diverging colormap of
+**Signed** is resampled for even perceptual steps, as light at the same distance from its center on both sides.
+
+**Log** (`scale: 'log'`, for the methods with a setting) gives small differences more of the colors: 1% of the
+setting shows like 15% does on the linear scale, e.g. to see noise next to large differences. The legend says
+"log", and `diffAt`'s `amount` follows the scale.
 
 It is computed on what the viewer **displays**: 8-bit sRGB at the screen's resolution. Zoomed out, a screen pixel is a
 downscaled version of many image pixels, and small differences can average out: zoom to 1:1 or more to compare every
@@ -432,7 +508,7 @@ The viewer inherits the font of the page.
 | `panels.jsx` | Values under the pointer, histograms, adjustments, regions |
 | `histogram.js`, `highlightRenderer.js` | Histograms, and the range of values highlighted from them, on the GPU (one more WebGL context shared by all the viewers) |
 | `analysis.js`, `analysisPanel.jsx`, `profilePlot.jsx` | The analysis panel: histogram, row and column profiles, statistics of the view (displayed values) |
-| `cfa.js`, `imageAnalysis.js`, `regionValues.js`, `sensorPanel.jsx` | The analysis of the image's own values: CFAs and their guess, reading the view with `getPixels`, the sensor's card |
+| `cfa.js`, `imageAnalysis.js`, `regionValues.js`, `histogramScale.js`, `sensorPanel.jsx` | The analysis of the image's own values: CFAs and their guess, reading the view with `getPixels` (or asking `getImageAnalysis`), the histograms' bins and log scales, the sensor's card |
 | `adjustments.js` | Display adjustments, as an SVG filter: they don't touch the pixels we read |
 | `regions.js`, `pixels.js`, `colormaps.js` | Helpers |
 | `ui.jsx`, `icons.js`, `image-viewer.css` | Buttons, menus, icons (from Blueprint): the viewer doesn't need a UI kit |

@@ -48,7 +48,7 @@ def create_admin(user_name, with_password, email, full_name):
     if not password:
       raise click.ClickException("The password can't be empty.")
     from backend.api.auth import create_user
-    user = create_user({"user_name": user_name, "full_name": full_name, "email": email, "password": password, "login_type": "LOCAL", "data": {}})
+    user = create_user({"user_name": user_name, "full_name": full_name, "email": email, "password": password, "login_type": "LOCAL", "data": {}}, sign_up=False)
     system_audit('user.create', target_type='user', target_id=user.id, target_label=user.user_name, meta={"login_type": "LOCAL"})
   changes = {}
   if not user.is_admin:
@@ -216,12 +216,14 @@ def jobs_start(kind, param_list):
     except ValueError:
       params[key] = value
   try:
-    job = queue.create(kind, params, label='qaboard-admin')
+    job = queue.create(kind, params, label='qaboard-admin', wait=True)
   except (ParamsError, queue.Busy) as e:
     raise click.ClickException(str(e))
   system_audit('job.create', target_type='job', target_id=job.id, target_label=kind, meta={"kind": kind, "params": job.params})
   db_session.commit()
-  click.echo(f"Queued job {job.id}: {queue.serialize_job(job)['description']}")
+  answer = queue.serialize_job(job)
+  waits = f" (it waits for job {answer['waits_for']['id']} to finish)" if answer.get('waits_for') else ''
+  click.echo(f"Queued job {job.id}: {answer['description']}{waits}")
 
 
 @jobs.command('list')

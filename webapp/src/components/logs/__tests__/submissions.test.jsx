@@ -5,7 +5,8 @@
 import { render, screen, renderHook, waitFor, fireEvent } from '@testing-library/react';
 
 import { batchSubmissions, isStarting, is_final, lastErrorLine, parseExitMarker, submissionState, useSubmissionStatus, whereItRuns } from '../submissions';
-import { SubmissionCallout, failureSummary, waitingHint } from '../BatchSubmissions';
+import { waitingHint } from '../BatchSubmissions';
+import { SubmissionCallout, failureSummary } from '../SubmissionCallout';
 import { parseLsfReport } from '../lsf';
 
 
@@ -184,6 +185,16 @@ describe('SubmissionCallout', () => {
     const batch = { data: { submissions: { a: { ...lsf_submission, status: 'done' } } } }
     render(<SubmissionCallout batch={batch} has_runs={false} />)
     expect(screen.getByText("qa batch didn't start any run")).toBeInTheDocument()
+  })
+
+  it("says that a batch waits for the project's agents", () => {
+    const waiting = { id: 'a', created_at: new Date().toISOString(), runner: 'agent', status: 'submitting', agent_status: 'waiting' }
+    const { unmount } = render(<SubmissionCallout batch={{ data: { submissions: { a: waiting } } }} has_runs={false} />)
+    expect(screen.getByText('Your batch is waiting for an agent')).toBeInTheDocument()
+    expect(screen.getByTestId('submission-waits-for-agent')).toHaveTextContent('If no agent asks for work for 15 minutes, it expires.')
+    unmount()
+    render(<SubmissionCallout batch={{ data: { submissions: { a: { ...waiting, dispatched: 'qaboard-agent.yml of acme/app' } } } }} has_runs={false} />)
+    expect(screen.getByTestId('submission-waits-for-agent')).toHaveTextContent('QA-Board started qaboard-agent.yml of acme/app')
   })
 
   it('renders nothing for batches not started from QA-Board', () => {

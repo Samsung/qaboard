@@ -25,11 +25,24 @@ Results live on a shared storage, and QA-Board serves its files under `/s/`: the
 - **Navigate**: click a folder, or a part of the path at the top. The browser's back and forward buttons work, and links open in new tabs as usual.
 - **Go to a path**: click next to the path at the top, or press <kbd>g</kbd>, and type or paste a **Linux path**, a **Windows path** (`\\server\share\...`) or a **QA-Board link**.
 - **Copy paths**: **Copy path** and **Windows** at the top copy the folder's path. Hover a file to copy its path, or download it.
+  On a server whose storage you don't open from your computer, e.g. in the cloud, you copy and paste links instead: **Copy link**, and <kbd>c</kbd> copies the selection's link.
 - **Filter**: type part of a name, or a glob like `*.png` or `frame_??.raw`. Hidden files (starting with `.`) are not shown, unless they match the filter or you click the eye icon.
 - **Sort**: click a column's name. Folders always come first, and names are sorted "naturally": `frame2` comes before `frame10`.
 - **See more**: hover a size for the exact number of bytes, a date for the exact time, and a name for its permissions (and where a link points to).
 
 Files open in the browser as usual. Large files and logs open fast.
+
+## HTML reports and other pages {/* #html-files */}
+HTML, SVG and XML files open in QA-Board's file page: the file shows in a frame, under a header that says it's a
+file a run uploaded, to which project, and who sent it, with links to the run's **Results**, its folder,
+**Download**, and **Report** when your admins set where to report files. A report's scripts run in the frame,
+sandboxed: they can't act as you in QA-Board. The link in your browser's address bar stays the file's, to share as
+before. Scripts and `qa` still get the file itself; add `?download` to a link to save the file instead.
+
+Some servers serve runs' files from hosts of their own, one per project on another domain (your admins set it up):
+files you open in a tab, HTML reports included, open there as they are, without QA-Board's header. The first time you
+open a private file of a project there, your browser goes through QA-Board to check who you are, then comes back. The
+links in your address bar, on QA-Board's address or on the files host, work for anyone who can read the file.
 
 ## Redo or delete a run from its folder {/* #runs */}
 In a run's output folder, or in a folder inside it, a bar shows the run: its status, the input it ran on, its batch and who started it. From there you can:
@@ -73,7 +86,7 @@ Press <kbd>?</kbd> to see them all.
 />
 
 ## Restricted folders {/* #restricted-folders */}
-Your admins can restrict who can see the files of some projects or folders. If you see **Sign in to see these files**, sign in with its **Sign in** button. If you see **You don't have access**, ask them for access.
+Your admins can restrict who can see the files of some projects or folders. If you see **Sign in to see these files**, sign in with its **Sign in** button. If you see **You don't have access**, ask them for access. On servers shared by several organizations, the files of private projects you can't see show as **Not found**: if you aren't signed in, sign in first.
 
 ## The plain index {/* #the-plain-index */}
 Scripts and tools like `curl` and `wget` still get the plain index of the folders. To see it in your browser, click **Plain index** at the bottom of the page, or add `?view=nginx` to the link.

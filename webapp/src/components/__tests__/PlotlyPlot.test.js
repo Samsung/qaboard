@@ -38,3 +38,10 @@ test('hides the "Upload to Cloud" button unless asked', () => {
   expect(plotConfig(undefined)).toEqual({ showSendToCloud: false });
   expect(plotConfig({ responsive: true })).toEqual({ showSendToCloud: false, responsive: true });
 });
+
+test('on phones, no mode bar over the figures, whatever the viewer asks', () => {
+  expect(plotConfig({ displayModeBar: true, responsive: true }, true)).toEqual({ showSendToCloud: false, displayModeBar: false, responsive: true });
+  expect(plotConfig(undefined, true)).toEqual({ showSendToCloud: false, displayModeBar: false });
+  // desktops: as asked
+  expect(plotConfig({ displayModeBar: true }, false)).toEqual({ showSendToCloud: false, displayModeBar: true });
+});

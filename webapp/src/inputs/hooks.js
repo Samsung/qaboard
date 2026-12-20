@@ -6,8 +6,9 @@ import { toaster } from "../toaster";
 import { track } from "../analytics";
 import {
   collectionsQuery, createCollection, saveVersion, updateCollection, setFavorite, setPin, pretty_name,
-  is_pinned_for, pin_key, pin_label, everyone,
+  is_pinned_for, pin_key, pin_label, everyone, collection_keys,
 } from "./api";
+import { ref } from '../publicIds';
 
 
 // The collections users see from a project: its own and its ancestors'. Empty while they load.
@@ -33,19 +34,21 @@ export const useCollections = (project, { archived = false } = {}) => {
 // Saving, archiving, favorites and pins. They toast errors, and throw them, except 409s that callers handle.
 export const useCollectionActions = project => {
   const queryClient = useQueryClient();
-  const refresh = id => {
+  const refresh = collection => {
     queryClient.invalidateQueries({ queryKey: ['collections'] });
-    if (id !== undefined) {
-      queryClient.invalidateQueries({ queryKey: ['collection', Number(id)] });
-      queryClient.invalidateQueries({ queryKey: ['collection-inputs', Number(id)] });
+    // pages are cached by the id their URL has: public or integer
+    for (const key of collection_keys(collection)) {
+      queryClient.invalidateQueries({ queryKey: ['collection', key] });
+      queryClient.invalidateQueries({ queryKey: ['collection-inputs', key] });
     }
   };
   // edits the cached collection everywhere: lists and pages
-  const patch = (id, change) => {
+  const patch = (collection, change) => {
     queryClient.setQueriesData({ queryKey: ['collections'] }, data => data?.collections
-      ? { ...data, collections: data.collections.map(c => c.id === id ? { ...c, ...change(c) } : c) }
+      ? { ...data, collections: data.collections.map(c => c.id === collection.id ? { ...c, ...change(c) } : c) }
       : data);
-    queryClient.setQueriesData({ queryKey: ['collection', Number(id)] }, data => data ? { ...data, ...change(data) } : data);
+    for (const key of collection_keys(collection))
+      queryClient.setQueriesData({ queryKey: ['collection', key] }, data => data ? { ...data, ...change(data) } : data);
   };
   const fail = (what, error) => {
     if (error?.response?.status !== 409)
@@ -67,9 +70,9 @@ export const useCollectionActions = project => {
   // a new version with these inputs, on top of `base_version`
   const save = async (collection, { inputs, base_version, notes }) => {
     try {
-      const saved = await saveVersion(collection.id, { inputs, base_version, notes });
+      const saved = await saveVersion(ref(collection), { inputs, base_version, notes });
       track('collection_version', { inputs: inputs.length }, { project_id: project });
-      refresh(collection.id);
+      refresh(collection);
       return saved;
     } catch (error) {
       return fail(`save a new version of ${pretty_name(collection.name)}`, error);
@@ -78,11 +81,11 @@ export const useCollectionActions = project => {
 
   const toggleFavorite = async collection => {
     const favorite = !collection.favorite;
-    patch(collection.id, () => ({ favorite }));
+    patch(collection, () => ({ favorite }));
     try {
-      await setFavorite(collection.id, favorite, project);
+      await setFavorite(ref(collection), favorite, project);
     } catch (error) {
-      patch(collection.id, () => ({ favorite: !favorite }));
+      patch(collection, () => ({ favorite: !favorite }));
       return fail(favorite ? 'add the collection to your favorites' : 'remove the collection from your favorites', error);
     }
   };
@@ -90,14 +93,14 @@ export const useCollectionActions = project => {
   // group: {id, name}, or null for everyone on the project
   const togglePin = async (collection, group) => {
     const pinned = !is_pinned_for(collection, group);
-    const set = value => patch(collection.id, c => ({
+    const set = value => patch(collection, c => ({
       pinned_for: value ? [...(c.pinned_for ?? []), group ?? everyone] : (c.pinned_for ?? []).filter(g => pin_key(g) !== pin_key(group)),
     }));
     set(pinned);
     try {
-      await setPin(collection.id, pin_key(group) === 'everyone' ? null : group.id ?? group, pinned);
+      await setPin(ref(collection), pin_key(group) === 'everyone' ? null : ref(group) ?? group, pinned);
       toaster.show({ message: pinned ? `Pinned ${pretty_name(collection.name)} for ${pin_label(group)}` : `Unpinned ${pretty_name(collection.name)} for ${pin_label(group)}`, intent: Intent.SUCCESS, icon: 'pin', timeout: 3000 });
-      refresh(collection.id);
+      refresh(collection);
     } catch (error) {
       set(!pinned);
       return fail(pinned ? 'pin the collection' : 'unpin the collection', error);
@@ -106,13 +109,13 @@ export const useCollectionActions = project => {
 
   const setArchived = async (collection, archived) => {
     try {
-      await updateCollection(collection.id, { archived });
-      patch(collection.id, () => ({ archived }));
+      await updateCollection(ref(collection), { archived });
+      patch(collection, () => ({ archived }));
       toaster.show({
         message: archived ? `Archived ${pretty_name(collection.name)}: hidden from lists, it still works in code and batch files` : `Unarchived ${pretty_name(collection.name)}`,
         intent: Intent.SUCCESS, icon: archived ? 'archive' : 'unarchive', timeout: 5000,
       });
-      refresh(collection.id);
+      refresh(collection);
     } catch (error) {
       return fail(archived ? 'archive the collection' : 'unarchive the collection', error);
     }
@@ -120,9 +123,9 @@ export const useCollectionActions = project => {
 
   const describe = async (collection, fields) => {
     try {
-      const saved = await updateCollection(collection.id, fields);
-      patch(collection.id, () => fields);
-      refresh(collection.id);
+      const saved = await updateCollection(ref(collection), fields);
+      patch(collection, () => fields);
+      refresh(collection);
       return saved;
     } catch (error) {
       return fail('save the collection', error);
@@ -132,13 +135,13 @@ export const useCollectionActions = project => {
   // shared: with the project, or personal again (its creator only)
   const setShared = async (collection, shared) => {
     try {
-      await updateCollection(collection.id, { shared });
-      patch(collection.id, () => ({ shared }));
+      await updateCollection(ref(collection), { shared });
+      patch(collection, () => ({ shared }));
       toaster.show({
         message: shared ? `Shared ${pretty_name(collection.name)} with the project` : `${pretty_name(collection.name)} is personal again: only you see it`,
         intent: Intent.SUCCESS, icon: shared ? 'people' : 'person', timeout: 5000,
       });
-      refresh(collection.id);
+      refresh(collection);
     } catch (error) {
       return fail(shared ? 'share the collection' : 'make the collection personal', error);
     }

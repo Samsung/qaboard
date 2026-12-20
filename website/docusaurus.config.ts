@@ -366,7 +366,8 @@ if (is_for_webapp) {
   // build for the app at /docs
   config = {
     ...config,
-    url: process.env.QABOARD_URL as string,
+    // docker-compose.yml's default when the build gets no QABOARD_URL (e.g. CI's example site)
+    url: process.env.QABOARD_URL || 'http://localhost:5151',
     baseUrl: '/docs/',
   }
 }

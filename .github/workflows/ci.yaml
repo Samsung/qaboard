@@ -62,6 +62,7 @@ jobs:
       quickstart: ${{ steps.changes.outputs.quickstart }}
       helm-e2e: ${{ steps.changes.outputs.helm-e2e }}
       kubernetes-runner-e2e: ${{ steps.changes.outputs.kubernetes-runner-e2e }}
+      site-directory: ${{ steps.changes.outputs.site-directory }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -99,11 +100,12 @@ jobs:
       - name: Install dependencies
         # 3.14 also gets the optional dependencies (runners, mlflow, qa mcp), so their tests run; 3.11 checks qa works without them
         run: uv sync --locked --extra dev ${{ matrix.python == '3.14' && '--extra celery --extra dask --extra kubernetes --extra dask-kubernetes --extra mlflow --extra mcp' || '' }}
-      - name: Lint with flake8
-        # syntax errors, undefined names, unused imports and variables (see .flake8)
-        run: uv run --no-sync flake8 backend qaboard --count --show-source --statistics
-      - name: Type Checks with MyPy
-        run: uv run --no-sync mypy -p qaboard --ignore-missing-imports
+      - name: Lint with ruff
+        # syntax errors, undefined names, unused imports and variables ([tool.ruff] in pyproject.toml)
+        run: uv run --no-sync ruff check backend qaboard --output-format=github
+      - name: Type checks with ty
+        # the qaboard package ([tool.ty] in pyproject.toml); 3.11 without the optional dependencies, 3.14 with them
+        run: uv run --no-sync ty check --output-format=github
       - name: Release notes
         # valid frontmatter and docs links, and notes being written short enough to read (see CLAUDE.md)
         if: matrix.python == '3.11'
@@ -121,6 +123,9 @@ jobs:
         run: |
           if [ "$BASE" = "0000000000000000000000000000000000000000" ]; then exit 0; fi
           .github/scripts/check_migrations.py "$BASE"
+      - name: nginx, for the tests that run its configuration (tests/test_nginx_files.py)
+        # the runners' image has it; else Ubuntu's
+        run: command -v nginx || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends nginx)
       - name: Unit Tests
         run: |
           # git is needed in the tests and setup to fail if not setup
@@ -134,6 +139,8 @@ jobs:
           else
             uv run --no-sync green -vvv --quiet-stdout tests
           fi
+      # (The sites' packages and their tests live in the site repositories, qaboard-site-sirc and
+      # qaboard-site-dsk: their CI checks them against the qaboard commit they deploy with.)
       # Same build as the PyPI publish workflow (pypy.yml)
       - name: Build the package
         if: matrix.python == '3.11'
@@ -188,11 +195,30 @@ jobs:
         if: matrix.part == 'build and e2e'
       - run: npm run e2e
         if: matrix.part == 'build and e2e'
+      # The app of `qa mcp` (built above: build/mcp-app.html) in a host that uses the official MCP Apps bridge and
+      # applies the specification's Content-Security-Policy, with the tools of `qa mcp` against the tests' fake
+      # QA-Board: the protocol's messages, the viewers, the image viewer's stream. See tests/mcp_app/README.md
+      - uses: astral-sh/setup-uv@v10.3.3
+        if: matrix.part == 'build and e2e'
+        with:
+          python-version: '3.14'
+      - name: The app of qa mcp, in an MCP Apps host
+        if: matrix.part == 'build and e2e'
+        working-directory: tests/mcp_app
+        run: |
+          uv sync --locked --extra dev --extra mcp --project ../..
+          npm install --no-audit --no-fund
+          npm run build
+          uv run --no-sync --project ../.. python harness.py 5199 &
+          timeout 60 sh -c 'until curl -sf http://127.0.0.1:5199/fake > /dev/null; do sleep 1; done'
+          npm run check
       - uses: actions/upload-artifact@v7
         if: failure() && matrix.part == 'build and e2e'
         with:
           name: playwright-results
-          path: webapp/test-results/
+          path: |
+            webapp/test-results/
+            tests/mcp_app/screenshots/
           retention-days: 7
 
   docker:
@@ -240,20 +266,8 @@ jobs:
             proxy.cache-to=type=gha,scope=proxy,mode=max,ignore-error=true
             cantaloupe.cache-from=type=gha,scope=cantaloupe
             cantaloupe.cache-to=type=gha,scope=cantaloupe,mode=max,ignore-error=true
-      - name: A site directory outside the repository
-        # deployments/example/ as a site's own repository, cloned next to this one (website/docs/backend-admin/site-directory.mdx):
-        # its overlay renders, the backend installs its site package, the docs build its site docs. The builder reuses
-        # the layers built above.
-        run: |
-          mkdir -p ../qaboard-site && cp -r deployments/example ../qaboard-site/example
-          ./deployments/deploy.py ../qaboard-site/example/production.env compose config --quiet
-          docker buildx build -f backend/Dockerfile --target site --load -t qaboard-site-example:backend \
-            --build-context site-config=../qaboard-site/example --build-arg QABOARD_EXTRA=example .
-          docker run --rm -e PYTHONPATH=/opt/site-packages qaboard-site-example:backend \
-            python -c "import qaboard_site_example; print(qaboard_site_example.defaults['QABOARD_URL'])"
-          docker buildx build -f website/Dockerfile --target build --load -t qaboard-site-example:website \
-            --build-context site-config=../qaboard-site/example --build-arg QABOARD_SITE=example .
-          docker run --rm qaboard-site-example:website sh -c 'find build/site -name "*.html" | grep installation'
+            embeddings.cache-from=type=gha,scope=embeddings
+            embeddings.cache-to=type=gha,scope=embeddings,mode=max,ignore-error=true
       - name: Deploy
         # Silent runs fail after a minute, not 15: the end-to-end test of uploads kills one (.env: see docker-compose.yml).
         # It also starts a batch from the web app: the server runs it in its container only when asked to (local runner)
@@ -274,14 +288,29 @@ jobs:
         run: >-
           ./deployments/deploy.py deployments/production.env compose exec -T
           -e QABOARD_TEST_DATABASE_URL=postgresql://qaboard:password@db:5432/qaboard
-          backend python -m pytest -q -p no:cacheprovider tests
+          backend python -m pytest -q -p no:cacheprovider -n 4 tests
       - name: Backend integration tests
-        # The real app, without mocks, in a database the tests create and drop (see backend/integration_tests/conftest.py)
+        # The real app, without mocks, in a database the tests create and drop (see backend/integration_tests/conftest.py).
+        # In 4 processes (pytest-xdist), each with its own database: one took about 5 minutes, the longest step
         run: >-
           ./deployments/deploy.py deployments/production.env compose exec -T
           -e BACKEND_TEST_MODE=no-mock
           -e QABOARD_TEST_DATABASE_URL=postgresql://qaboard:password@db:5432/qaboard
-          backend python -m pytest -q -p no:cacheprovider integration_tests
+          backend python -m pytest -q -p no:cacheprovider -n 4 integration_tests
+      - name: Backend tests on PostgreSQL 12
+        # The server above runs docker-compose.yml's default PostgreSQL; SIRC and DSK still run 12, pinned by
+        # QABOARD_POSTGRES_VERSION until they upgrade (docs/known-issues.md): the queries and migrations must work there too.
+        # Remove this step once they upgraded.
+        run: |
+          docker run -d --name pg12 --network qaboard_default -e POSTGRES_USER=qaboard -e POSTGRES_PASSWORD=password \
+            -e POSTGRES_DB=qaboard --health-cmd "pg_isready -U qaboard -d qaboard" --health-interval 2s postgres:12-alpine
+          timeout 60 sh -c 'until [ "$(docker inspect -f {{.State.Health.Status}} pg12)" = healthy ]; do sleep 1; done'
+          pytest_on_pg12() {
+            ./deployments/deploy.py deployments/production.env compose exec -T \
+              -e QABOARD_TEST_DATABASE_URL=postgresql://qaboard:password@pg12:5432/qaboard "$@"
+          }
+          pytest_on_pg12 backend python -m pytest -q -p no:cacheprovider -n 4 tests
+          pytest_on_pg12 -e BACKEND_TEST_MODE=no-mock backend python -m pytest -q -p no:cacheprovider -n 4 integration_tests
       - uses: astral-sh/setup-uv@v10.3.3
         with:
           enable-cache: true
@@ -321,16 +350,56 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker compose push backend frontend website proxy cantaloupe
+          # embeddings: the model of smart search, in a profile of docker-compose.yml
+          docker compose --profile embeddings push backend frontend website proxy cantaloupe embeddings
           if [ -z "$DOCKERHUB_TOKEN" ]; then
             echo "::notice::DOCKERHUB_USERNAME/DOCKERHUB_TOKEN secrets are not set, not mirroring the images to Docker Hub"
             exit 0
           fi
           echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
-          for service in backend frontend website proxy cantaloupe; do
+          for service in backend frontend website proxy cantaloupe embeddings; do
             docker tag "$QABOARD_IMAGE:$service-$QABOARD_VERSION" "$DOCKERHUB_IMAGE:$service-$QABOARD_VERSION"
             docker push "$DOCKERHUB_IMAGE:$service-$QABOARD_VERSION"
           done
+
+  # Not in the docker job: it took 2 minutes there, on the path of every run. It builds from the layers the docker job
+  # caches (.github/site-directory.docker-bake.hcl; on a cold cache, both build them: this job only reads the cache).
+  site-directory:
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.site-directory == 'true'
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # no step pushes
+      - name: A site directory outside the repository
+        # deployments/example/ as a site's own repository, cloned next to this one (website/docs/backend-admin/site-directory.mdx)
+        run: |
+          mkdir -p ../qaboard-site && cp -r deployments/example ../qaboard-site/example
+          ./deployments/deploy.py ../qaboard-site/example/production.env compose config --quiet
+          # CDE_PACKAGE: a stand-in for SIRC's cde, which needs pandas (the backend doesn't have it): the image installs
+          # the site packages' dependencies, but not again those the backend has (numpy), and its build imports them
+          mkdir -p ../qaboard-site/example/fake-cde/cde && touch ../qaboard-site/example/fake-cde/cde/__init__.py
+          printf '[project]\nname = "cde"\nversion = "0.1"\ndependencies = ["numpy", "pandas"]\n[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n' > ../qaboard-site/example/fake-cde/pyproject.toml
+          printf 'import numpy\nimport pandas\nImageType = None\n' > ../qaboard-site/example/fake-cde/cde/image.py
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the images with the site directory
+        # the backend installs its site package, the docs build its site docs
+        uses: docker/bake-action@v7
+        with:
+          source: .
+          files: .github/site-directory.docker-bake.hcl
+          load: true
+      - name: The site's package and docs are in the images
+        run: |
+          docker run --rm qaboard-site-example:backend python -c "
+          import numpy, pandas, qaboard_site_example
+          print(qaboard_site_example.defaults['QABOARD_URL'])
+          assert pandas.__file__.startswith('/opt/site-packages/'), pandas.__file__
+          assert not numpy.__file__.startswith('/opt/site-packages/'), numpy.__file__
+          "
+          docker run --rm qaboard-site-example:website sh -c 'find build/site -name "*.html" | grep installation'
 
   # The development setup of CONTRIBUTING.md starts: development.yml isn't used anywhere else in CI (#140).
   # On master only, and not needed to publish the images: a broken dev setup doesn't block a release.
@@ -454,6 +523,10 @@ jobs:
           grep -q "The database already has QA-Board tables" /tmp/demo-data.log
           grep -q "The results are already in" /tmp/demo-data.log
           uv run "$GITHUB_WORKSPACE/.github/scripts/demo_data_e2e.py" http://localhost:5151 --no-browser
+          # Its dates follow the time: moved to the present (by a few seconds here) on the real tables
+          docker compose run --rm -e QABOARD_DEMO_REFRESH_AFTER=0 demo-data | tee /tmp/demo-data-refresh.log
+          grep -q "Moved the dates of the demo" /tmp/demo-data-refresh.log
+          uv run "$GITHUB_WORKSPACE/.github/scripts/demo_data_e2e.py" http://localhost:5151 --no-browser
       - name: Logs on failure
         if: failure()
         run: |
@@ -500,6 +573,7 @@ jobs:
             website.cache-from=type=gha,scope=website
             proxy.cache-from=type=gha,scope=proxy
             cantaloupe.cache-from=type=gha,scope=cantaloupe
+            embeddings.cache-from=type=gha,scope=embeddings
       - uses: astral-sh/setup-uv@v10.3.3
         with:
           enable-cache: true
@@ -526,7 +600,7 @@ jobs:
           kind create cluster --name qaboard --config charts/qaboard/kind.yaml
           docker buildx prune --all --force > /dev/null
           images=()
-          for service in backend frontend website proxy cantaloupe demo-data; do images+=("$QABOARD_IMAGE:$service-$QABOARD_VERSION"); done
+          for service in backend frontend website proxy cantaloupe embeddings demo-data; do images+=("$QABOARD_IMAGE:$service-$QABOARD_VERSION"); done
           kind load docker-image --name qaboard "${images[@]}"
           docker image rm "${images[@]}" > /dev/null
           # Helm 4.2.1 waited out the full --timeout after deleting hooks, then reported success anyway
@@ -601,6 +675,17 @@ jobs:
           kubectl port-forward svc/qaboard-proxy 5151:80 >> /tmp/port-forward.log 2>&1 &
           curl -sSf --retry 10 --retry-all-errors --retry-delay 3 http://localhost:5151/api/v1/health
           uv run --frozen python .github/scripts/helm_e2e.py http://localhost:5151 --kubernetes
+      # embeddings.enabled: the model's Deployment, its volume, the backend's QABOARD_EMBEDDINGS_URL; the jobs worker
+      # indexes images of the results storage, the Inputs tab's search ranks them. toy/colors: no weights to download
+      - name: Smart search
+        run: |
+          helm upgrade qaboard charts/qaboard -f charts/qaboard/quickstart.yaml --wait --timeout 15m \
+            --set image.repository="$QABOARD_IMAGE" --set-string image.version="$QABOARD_VERSION" \
+            --set embeddings.enabled=true --set embeddings.model=toy/colors
+          pkill -f 'kubectl port-forward' || true
+          kubectl port-forward svc/qaboard-proxy 5151:80 >> /tmp/port-forward.log 2>&1 &
+          curl -sSf --retry 10 --retry-all-errors --retry-delay 3 http://localhost:5151/api/v1/health
+          uv run --frozen python .github/scripts/helm_e2e.py http://localhost:5151 --smart-search
       - name: Cluster state on failure
         # also when the job's timeout cancels it
         if: failure() || cancelled()
@@ -654,7 +739,7 @@ jobs:
     # Also when a job failed or the run was cancelled: a skipped ci-ok would pass the required check
     if: always()
     timeout-minutes: 5
-    needs: [changes, python, webapp, docker, helm, quickstart, helm-e2e, kubernetes-runner-e2e]
+    needs: [changes, python, webapp, docker, site-directory, helm, quickstart, helm-e2e, kubernetes-runner-e2e]
     steps:
       - name: Every job passed or wasn't needed
         env:
@@ -677,7 +762,7 @@ jobs:
     runs-on: ubuntu-latest
     if: (github.event_name == 'push' && github.ref == 'refs/heads/master') || github.event_name == 'release'
     timeout-minutes: 15
-    needs: [python, webapp, docker, helm, helm-e2e, quickstart]
+    needs: [python, webapp, docker, site-directory, helm, helm-e2e, quickstart]
     permissions:
       contents: read
       packages: write
@@ -708,7 +793,7 @@ jobs:
           fi
           # Retags in the registry, nothing is rebuilt or uploaded again
           for image in "${images[@]}"; do
-            for service in backend frontend website proxy cantaloupe; do
+            for service in backend frontend website proxy cantaloupe embeddings; do
               docker buildx imagetools create -t "$image:$service$suffix" "$image:$service-${GITHUB_SHA::8}"
             done
           done

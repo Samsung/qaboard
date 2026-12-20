@@ -56,7 +56,7 @@ describe('BatchDefinitions', () => {
     expect(within(defined).queryByRole('link')).toBeNull();
   });
 
-  it("opens QA-Board's files in Available Tests, at the batch", () => {
+  it("opens QA-Board's files in Test lists, at the batch", () => {
     const onOpen = vi.fn();
     renderWithProviders(<BatchDefinitions
       definitions={[

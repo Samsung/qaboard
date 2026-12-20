@@ -1,0 +1,172 @@
+---
+id: smart-search
+sidebar_label: Smart search
+title: Smart search of inputs
+description: "Let people find inputs by what the images show, with a CLIP-like model: run the embeddings service and set one variable."
+---
+With **smart search**, the [Inputs page](/docs/user-guide/inputs-and-collections#smart-search) finds images by what
+they show, e.g. *a cyclist in the rain* or *lens flare*, and the inputs that look like one you picked. It needs an
+**embeddings service**: a small container that runs a CLIP-like model next to QA-Board. QA-Board never sends images
+anywhere else.
+
+## Turn it on
+### With Docker Compose
+1. Start the service: the `embeddings` profile of the Compose deployment (the `embeddings` image, CPU-only). Add to
+   your env file:
+   ```bash
+   COMPOSE_PROFILES=embeddings          # with your other profiles, comma-separated
+   ```
+2. Tell the backend where it is, in `.env`:
+   ```bash
+   QABOARD_EMBEDDINGS_URL=http://embeddings:8000
+   ```
+3. Deploy. On its first start the service downloads its model (~600 MB for the default) into a volume.
+
+### With the Helm chart
+```yaml
+embeddings:
+  enabled: true
+  # model: ViT-B-32/laion2b_s34b_b79k
+```
+The chart runs the service, keeps the downloaded models in a volume (`embeddings.models.persistence`), and sets the
+backend's `QABOARD_EMBEDDINGS_URL`. Behind a proxy or without Hugging Face: [below](#behind-a-proxy-or-without-internet).
+For a GPU: `embeddings.image`, built as
+below, and `embeddings.resources.limits."nvidia.com/gpu": 1`. Other options: the `embeddings` section of the chart's
+`values.yaml`.
+
+The jobs worker then indexes the inputs in the background (**Admin → Jobs**, schedule *Smart search of inputs*):
+every 15 minutes, for 10 minutes at most, 120 images a minute. It reads each input's thumbnail (making the missing
+ones on the way), else the [preview runs sent](/docs/backend-admin/thumbnails#previews-sent-by-runs), and stores
+the model's vector in the database (about 1 KB per input). New inputs are found by smart search after the next run
+of the job. Change its pace in the schedule's parameters: `per_minute`, `minutes`, `batch` (images per call to the
+service).
+
+## See how it's going
+**Admin → Settings → Smart search** shows where the index stands: the inputs **indexed**, **waiting** for the next runs
+of the job, and **skipped** because they have no image, with why, their file extensions and a few examples, per
+project too, and the job's last run. Each run of the job (**Admin → Jobs**) counts what it indexed, from the inputs'
+files or from previews, what it skipped and why, and what's left; its log says the same in a sentence.
+
+Inputs are skipped when:
+- **Not an image**: no [thumbnail decoder](/docs/backend-admin/thumbnails) reads their format (tables, text, archives...).
+- **Unreadable**: a decoder reads the format, but failed on the file (a truncated file...).
+- **A folder without images**: folder inputs are indexed by their first image, like the Inputs page shows them.
+- **Not on the server**: the server can't read the file, and no run sent a [preview](/docs/backend-admin/thumbnails#previews-sent-by-runs).
+- **Missing file**.
+
+The model never sees those. The job doesn't try the first three again: their files won't turn into images. It does when
+a run sends a preview of one, or when you click **Try again** next to the reason, e.g. after installing a decoder for
+their format. The last two are tried again after `retry_after_days` (7 by default, a parameter of the schedule), in case
+the storage gets mounted or the file comes back.
+
+## Projects
+By default every project's inputs are indexed. On servers with many inputs, choose the projects people search, in
+**Admin → Settings → Smart search → Projects**: names or patterns, e.g. `algo/*` and `isp/denoise`, and `!<pattern>`
+to leave some out, e.g. `!synthetic/*` for projects of generated images. Only the inputs of those projects are indexed
+and kept in the backend's memory, and the Inputs page offers smart search only there. A change applies within a
+minute, without a restart: the job indexes the projects added, the backend reloads the vectors of the projects chosen.
+The vectors of projects left out stay in the database, so adding them back is instant.
+
+**Smart search** in the same section turns it all off: the web app hides it, the job stops, the backend frees the
+memory.
+
+## Behind a proxy, or without internet
+The service downloads its model from Hugging Face on its first start, into `/models/hub` (`HF_HOME=/models`): the
+Compose volume `embedding_models`, or the chart's `embeddings.models` volume. Later starts read it from there.
+
+**Through a proxy that re-signs TLS**, the usual cause of `SSL: CERTIFICATE_VERIFY_FAILED`:
+- Compose sites that build their images: build `embeddings` with the same `PROXY_URL`, `CA_CERT_URL` and `NO_PROXY`
+  build args as the backend. The image then trusts that CA (pip at build time, the download at runtime).
+- Otherwise, give the container the proxy and a CA bundle that includes your proxy's CA:
+  ```bash
+  HTTPS_PROXY=http://proxy.example.com:8080
+  SSL_CERT_FILE=/etc/site-ca/ca-bundle.crt        # mounted in the container
+  REQUESTS_CA_BUNDLE=/etc/site-ca/ca-bundle.crt
+  HF_HUB_DISABLE_XET=1                            # Hugging Face's Xet downloads may not use the bundle
+  ```
+  With the chart: `embeddings.env`, and the bundle from a ConfigMap with `embeddings.extraVolumes` and
+  `extraVolumeMounts`.
+- The proxy must allow `huggingface.co` and the hosts it redirects downloads to (`*.hf.co`).
+
+**Without internet**, download the model on a machine that has it, copy it into the volume, and set
+`HF_HUB_OFFLINE=1`:
+```bash
+# on a machine with internet (behind a proxy too: SSL_CERT_FILE=<your CA bundle>)
+HF_HOME=./models HF_HUB_DISABLE_XET=1 uvx --from huggingface_hub hf download \
+  laion/CLIP-ViT-B-32-laion2B-s34B-b79K --include "open_clip_*"
+# into the Compose volume, as the service's user (it needn't be running)
+tar -C models -c hub | docker compose run --rm -T --no-deps --entrypoint tar embeddings -C /models -x
+```
+Other models: the Hugging Face repository open_clip downloads them from (`hf-hub:` models: the repository named,
+downloaded whole, without `--include`). The model's name stays the same (`QABOARD_CLIP_MODEL`), so the vectors keep
+theirs.
+
+<details>
+<summary>Into the chart's volume</summary>
+
+The volume is mounted by the embeddings pod, which can't start without the model: copy through a pod of its own,
+with the release's name in place of `qaboard`.
+```bash
+kubectl scale deploy/qaboard-embeddings --replicas 0
+kubectl run models-copy --image=busybox --restart=Never --overrides='{"spec": {"securityContext": {"runAsUser": 1000, "fsGroup": 1000},
+  "volumes": [{"name": "models", "persistentVolumeClaim": {"claimName": "qaboard-embeddings-models"}}],
+  "containers": [{"name": "models-copy", "image": "busybox", "command": ["sleep", "3600"], "volumeMounts": [{"name": "models", "mountPath": "/models"}]}]}}'
+kubectl wait --for=condition=Ready pod/models-copy
+tar -C models -c hub | kubectl exec -i models-copy -- tar -C /models -x
+kubectl delete pod models-copy
+helm upgrade ... --set-string embeddings.env.HF_HUB_OFFLINE=1   # scales it back up
+```
+</details>
+
+## Choose the model
+`QABOARD_CLIP_MODEL` sets the service's model, any model of [OpenCLIP](https://github.com/mlfoundations/open_clip):
+`<architecture>/<pretrained weights>` or `hf-hub:<repository>`.
+
+| Model | Size | Notes |
+|---|---|---|
+| `ViT-B-32/laion2b_s34b_b79k` (default) | ~600 MB | Runs well on CPUs |
+| `ViT-L-14/laion2b_s32b_b82k` | ~1.7 GB | Better at small details; a GPU is worth it |
+| `hf-hub:timm/ViT-B-16-SigLIP` | ~800 MB | SigLIP: often better at rare words |
+| `xlm-roberta-base-ViT-B-32/laion5b_s13b_b90k` | ~1.4 GB | Understands searches in other languages than English |
+
+When you change the model, the job indexes every input again with it: until it's done, smart search ranks only the
+inputs it already indexed. With an NVIDIA GPU, build the image with
+`--build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu124` and give the container the GPU.
+
+<details>
+<summary>Your own model service</summary>
+
+QA-Board talks to the service with three JSON calls: implement them to use another model, another runtime, or a
+service you already have. Images and texts must be in the same space; vectors don't need to be normalized.
+
+```text
+GET  /info                                    → {"model": "<name>", "dim": 512}
+POST /embed/images {"images": [base64 JPEG]}  → {"embeddings": [[float] × dim, ...]}
+POST /embed/texts  {"texts": ["..."]}         → {"embeddings": [[float] × dim, ...]}
+```
+
+`model` names the vectors: when it changes, QA-Board indexes the inputs again. Images are thumbnails, at most 256
+pixels wide and high, up to 16 per call.
+</details>
+
+## What to expect
+- CLIP models know photos of the world: scenes, objects, weather, light (*night*, *backlit*, *tunnel*, *snow*). They
+  are weaker at what only image-quality people look for (*slight noise in the shadows*), at counting, and at images
+  far from photos: raw sensor data tone-mapped by a [thumbnail decoder](/docs/backend-admin/thumbnails), depth maps,
+  medical or industrial images. Try a few searches on your data before announcing it.
+- Inputs the server has no image of (no thumbnail, no preview) are never ranked: the Inputs page says how many, and
+  [Admin → Settings → Smart search](#see-how-its-going) why.
+- Search ranks the inputs that match the page's filters by comparing vectors in memory, in each backend process: ~20
+  ms for 30,000 inputs, plus the query that finds them. Each process keeps the vectors of the [projects chosen](#projects)
+  (~550 bytes per input: 55 MB for 100,000, per uWSGI process), loaded on its first smart search (a few seconds for a
+  million inputs).
+- Indexing goes at the job's pace: 120 images a minute for 10 minutes every 15 minutes, ~4,800 an hour at most
+  (thumbnails to make slow it down), so a first index of 30,000 inputs takes 6 hours or more, a million about a week.
+  Raise `per_minute` and `minutes` in its schedule if the service keeps up.
+- An input's file that changes after it was indexed keeps its old vector. Its modification time is kept with it, to
+  index changed files again in a later version.
+
+## Turn it off
+For a while: turn off **Smart search** in **Admin → Settings → Smart search**. For good: unset
+`QABOARD_EMBEDDINGS_URL`, stop the service, and disable the job's schedule in **Admin → Jobs**. Either way the
+vectors stay in the database (`input_embeddings`): delete its rows to free the space.

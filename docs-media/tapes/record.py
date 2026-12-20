@@ -9,6 +9,8 @@ docs-media/tapes/<area>-<subject>.tape makes out/<area>/<subject>/tape.mp4, tape
 
   uv run docs-media/tapes/record.py [--only GLOB] [--skip GLOB]
 
+Every selected tape is recorded, even when one fails: then it exits 1, listing the failed ones.
+
 A tape starts with `# key: value` lines, then `Source "tapes/_settings.tape"`:
   project   the demo project (examples/<project>), or none
   user      the persona running the commands (examples/README.md#people): QA_USER and git identity
@@ -318,8 +320,19 @@ def main() -> int:
         log("No tape matches")
         return 0
     facts = demo_facts()
+    failed = []
     for tape in tapes:
-        record(tape, facts)
+        # one tape failing doesn't stop the others: publish.py publishes what was recorded, the failed ones keep their
+        # published version. meta.json is written last: without it, publish.py skips the tape
+        try:
+            record(tape, facts)
+        except (Exception, SystemExit) as error:
+            log(f"{tape_id(tape)}: FAILED: {error}")
+            (OUT / tape_id(tape) / "meta.json").unlink(missing_ok=True)
+            failed.append(tape_id(tape))
+    if failed:
+        log(f"{len(failed)} of {len(tapes)} tapes failed, record them again with: --only '{','.join(failed)}'")
+        return 1
     return 0
 
 

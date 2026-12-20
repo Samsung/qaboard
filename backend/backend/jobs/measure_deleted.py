@@ -12,6 +12,7 @@ from .. import storage_usage
 from . import params as p
 from .common import Folders, matching_projects
 from .report import Reporter
+from ..public_ids import ref_of
 
 
 PARAMS = ('projects', 'exclude_projects')
@@ -56,7 +57,7 @@ def run(params: dict, report: Reporter):
         missing = not folders.exists(output_dir, outside_storage=True)
       except Exception as e:
         # e.g. the storage isn't mounted: we'll measure it next time
-        report.error('storage', f"run {output.id}: {e}", output_id=output.id, path=getattr(e, 'path', None))
+        report.error('storage', f"run {ref_of(output)}: {e}", output_id=output.id, path=getattr(e, 'path', None))
         continue
       if missing:
         data = dict(output.data or {})

@@ -94,13 +94,38 @@ input and configurations from a commit to the next ([what makes a run](/docs/log
 | Tag `mlflow.source.git.commit` | The commit, when it isn't the current one |
 | Tags | Parameters, under `tags/`: `tags/team` |
 | `mlflow.note.content`, the user, the source file, the parent run | Parameters: `mlflow/note`, `mlflow/user`, `mlflow/source`, `mlflow/parent_run_id`. In mirror mode, also the MLflow run's id and address, `mlflow/run_id` and `mlflow/url` |
-| `log_metric(key, value, step)` | A point of the series `key`, at `step`. The series' last value is a metric of the run, like MLflow's latest value |
+| `log_metric(key, value, step)` | A point of the series `key`, at `step` ([series](/docs/log-from-code#series)). The series' last value is a metric of the run, like MLflow's latest value: [choose another](#epochs) |
 | A metric logged several times without a step | A series, at steps 0, 1, 2...: MLflow gives them all step 0 |
+| Datasets: `log_input(dataset, context="training")` | Parameters, `datasets/training/<name>`: the dataset's digest and source type. They don't identify the run |
 | `end_run()`, leaving the `with` block | The run ends: finished, or failed for `FAILED` and `KILLED` and when an exception ends the block |
 | Artifacts | Files of the run, in its folder: `log_artifact("a.png", "plots")` is *plots/a.png* |
 
 The QA-Board run starts at the MLflow run's first metric or artifact (or its end), so that the parameters logged
 first are its configurations. Code that logs everything with autolog does that already.
+
+## Plot by epoch, choose the metrics {/* #epochs */}
+MLflow's metrics have a step only. Where the step is the epoch, as with Keras' and Lightning's `autolog()` (their
+metrics of each epoch), the plots are by epoch already. Where it is the global step, as with Hugging Face's and
+Lightning's MLflow loggers, log `epoch` as a metric too, at the same step, and choose the axis without changing the
+code:
+
+```bash
+QABOARD_MLFLOW_X=epoch                        # every series is plotted by epoch
+QABOARD_MLFLOW_X='val_*=epoch,eval/*=epoch'   # these only; the others by step
+```
+
+It is [`start_run(x=...)`](/docs/log-from-code#series): each point keeps the epoch logged with it, in the same
+`log_metrics()` call or before it, else the last one before. In the web app you can still plot by step, time, or any
+series.
+
+Each series' last value is a metric of the run. `QABOARD_MLFLOW_SUMMARY` chooses another, like
+`start_run(summary=...)`: `last`, `min`, `max`, `mean`, or `none` to keep a series out of the metrics.
+
+```bash
+QABOARD_MLFLOW_SUMMARY='val_loss=min,val_acc=max,lr*=none'
+```
+
+Values that can't be used are said once and left out: your code goes on.
 
 <details>
 <summary>Choose which parameters identify runs</summary>
@@ -143,7 +168,7 @@ and lists everything it skipped when the run ends, in the same words as this tab
 |---|---|---|
 | `start_run`, `end_run`, `set_experiment`, `create_experiment`, `get_experiment_by_name`, `active_run`, `last_active_run` | Supported | Supported |
 | `log_param(s)`, `log_metric(s)`, `set_tag(s)`, `log_batch`, `synchronous=False` | Supported. Parameters logged after the first metric or artifact are parameters, not configurations: *mlflow.log_param after the run's first metric, file or end* | Supported |
-| `log_artifact(s)`, `log_dict`, `log_text`, `log_figure`, `log_image` | Supported: files of the run, shown by the viewer their type picks. An artifact named like QA-Board's own files (*metrics.json*, *log.txt*...) is saved under *mlflow/* | Supported |
+| `log_artifact(s)`, `log_dict`, `log_text`, `log_figure`, `log_image` | Supported: [files of the run](/docs/log-from-code#artifacts), shown by the viewer their type picks; checkpoints (`.pt`, `.ckpt`, `.safetensors`...) are listed first on the Runs page. An artifact named like QA-Board's own files (*metrics.json*, *log.txt*...) is saved under *mlflow/* | Supported |
 | `log_image(key=..., step=...)` | Supported: [logged media](/docs/log-from-code#media), on the run's card at their step with a slider, next to the reference run's. One image per key and step | Supported |
 | `log_table` | Supported: a table on the run's card, at the run's last step, and its JSON file. Tables saved as *.parquet* are only files | Supported |
 | `autolog()` (scikit-learn, PyTorch Lightning, Keras, XGBoost...) | Supported: parameters, metrics, models as files | Supported |
@@ -153,7 +178,11 @@ and lists everything it skipped when the run ends, in the same words as this tab
 | `delete_tag` | Partial: the tag stays a parameter of the QA-Board run: *MlflowClient.delete_tag* | Supported, and the parameter stays |
 | `delete_run`, `delete_experiment`, `rename_experiment`, `delete_logged_model`, deleting artifacts | Not supported: QA-Board keeps runs, batches and files; delete runs from the web app: *mlflow.delete_run*, *mlflow.delete_experiment*, *MlflowClient.rename_experiment*, *MlflowClient.delete_logged_model*, *deleting artifacts (MlflowClient.delete_artifacts)* | Supported in MLflow; QA-Board keeps its runs |
 | Experiment tags | Not supported: kept in this process only: *experiment tags* | Supported in MLflow |
-| Datasets: `log_input`, autolog's datasets | Not supported: log the dataset's name and digest as parameters, before the first metric, to make them part of the identity: *datasets (mlflow.log_input)* | Kept in MLflow only: *datasets (mlflow.log_input)* |
+| `log_metric(step=...)`, plots by epoch | Supported: series by step; by epoch with [`QABOARD_MLFLOW_X`](#epochs) | Supported |
+| `log_metric(timestamp=...)` | Partial: a point's time is when it's logged | Supported in MLflow |
+| Summaries (min, max...) and which way is better | Not in MLflow: [`QABOARD_MLFLOW_SUMMARY`](#epochs); declare directions with [`qaboard.define_metric()`](/docs/log-from-code#metrics) | Same |
+| Datasets: `log_input`, autolog's datasets | Supported: parameters, `datasets/<context>/<name>`, with the digest and source type; they don't identify the run. To make a dataset part of the identity, log its name as a parameter before the first metric | Supported |
+| Audio, video, histograms | Not in MLflow: `log_artifact()` of a *.wav* or *.mp4* is a file of the run, opened by its viewer. Per step, use [`qaboard.start_run()`'s media](/docs/log-from-code#media) | Same |
 | Logged models without a run (`initialize_logged_model`) | Not supported: QA-Board saves a model's files in its run's folder: *logged models without a run (mlflow.initialize_logged_model)* | Kept in MLflow only |
 | Model registry: `register_model`, `log_model(registered_model_name=...)`, `models:/<name>/<version>` | Not supported, it raises an error: *the model registry (mlflow.register_model, models:/&lt;name&gt;/&lt;version&gt; URIs)*. Use mirror mode | Supported in MLflow |
 | Tracing: `mlflow.trace`, `start_span`, GenAI autologging | Not supported, your code goes on: *MLflow Tracing (mlflow.trace, mlflow.start_span, GenAI autologging)* | Supported in MLflow |

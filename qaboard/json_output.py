@@ -7,11 +7,11 @@ import sys
 import json
 import contextlib
 from typing import Any, TextIO
-from collections.abc import Iterator
+from collections.abc import Generator
 
 
 @contextlib.contextmanager
-def stdout_to_stderr() -> Iterator[None]:
+def stdout_to_stderr() -> Generator[None, None, None]:
   """
   What the command prints goes to stderr, also from the processes it starts (their stdout is our file descriptor 1).
   Print the JSON once it's done.

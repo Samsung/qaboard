@@ -38,6 +38,14 @@ export const linear_ticks = (min, max, count = 3) => {
   return ticks;
 };
 
+// The ticks whose labels don't overlap: at least `gap` pixels from the previous one kept, bottom up
+export const spaced_ticks = (ticks, y, gap) => {
+  const kept = [];
+  for (const tick of [...ticks].sort((a, b) => y(b) - y(a)))
+    if (kept.length === 0 || y(kept.at(-1)) - y(tick) >= gap) kept.push(tick);
+  return kept;
+};
+
 // Where to draw the values next to a box: spread across `width` (the same way each time), at `y(value)`.
 // Values that would be drawn at the same place, to `cell` pixels, are drawn once: batches can have thousands of runs,
 // in plots 100 pixels high.

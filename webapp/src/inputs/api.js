@@ -2,28 +2,54 @@
 // - The Inputs tab lists every input the project's runs (and its subprojects') used: /<project>/inputs
 // - Collections are named, versioned lists of inputs of a project: /<project>/collections/<id>
 // The API is backend/backend/api/inputs.py and collections.py, documented in backend/backend/openapi.yaml.
-import { queryOptions, infiniteQueryOptions } from "@tanstack/react-query";
+import { queryOptions, infiniteQueryOptions, keepPreviousData } from "@tanstack/react-query";
 
 import { http } from "../api/http";
 import { path_segment, stringify_query } from "../selection";
+import { ref, is_ref } from '../publicIds';
+import { is_audio } from "../viewers/fileTypes";
 
 
 // -- Inputs
 
-// What the Inputs page asks for, from its URL: ?q=&folder=&database=&meta=&live=0&sort=path
+// What the Inputs page asks for, from its URL: ?q=&folder=&database=&meta=&live=0&missing=show|only&unreachable=show|only&sort=path
 // `folder`: a folder of the inputs' full paths (/data/night), `meta`: filters on their metadata (JSON in the URL), each
-// key {key: [values]} (any of them, compared as text) or {key: {min, max}} (numbers in the range, inclusive; a bound
-// can be null)
-export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, live: true, sort: 'last_run' };
+// key {key: [values]} (any of them, compared as text), {key: {not: [values]}} (none of them: the inputs without the key
+// stay) or {key: {min, max}} (numbers in the range, inclusive; a bound can be null)
+export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, live: true, missing: 'hide', unreachable: 'hide', sort: 'last_run' };
+// what to do with the inputs whose file the server found missing (Input.file_missing_since): hide them, show them, only them
+export const missing_filters = ['hide', 'show', 'only'];
+// ...and with those "not on the server": in a folder it doesn't see (not mounted in its container, not a data folder).
+// Hidden too, but the viewer's own home folder. The server shows them by default (for scripts): we always say.
+export const unreachable_filters = missing_filters;
 export const inputs_sorts = [
   { value: 'last_run', label: 'Last used', title: 'The inputs runs used most recently first' },
-  { value: 'path', label: 'Path', title: 'In alphabetical order of their path' },
+  { value: 'first_run', label: 'Newest', title: 'The inputs first used, or added, most recently first' },
+  { value: 'runs', label: 'Most runs', title: 'The inputs with the most runs first' },
+  { value: 'path', label: 'Path, A to Z', title: 'In alphabetical order of their full path' },
+  { value: 'path_desc', label: 'Path, Z to A', title: 'In reverse alphabetical order of their full path' },
+  { value: 'name', label: 'File name', title: 'In alphabetical order of their file name, whatever their folder' },
 ];
+// ...and by a key of their metadata: "meta:iso" (lowest first), "meta_desc:iso" (highest first). Numbers, also written
+// as text, in their order; the inputs without the key last.
+export const meta_sort = (key, descending = false) => `${descending ? 'meta_desc' : 'meta'}:${key}`;
+// "meta_desc:iso" => {key: "iso", descending: true}, null for the other sorts
+export const parse_meta_sort = sort => {
+  const match = /^(meta|meta_desc):(.+)$/s.exec(sort ?? '');
+  return match ? { key: match[2], descending: match[1] === 'meta_desc' } : null;
+};
+export const sort_label = sort => {
+  const meta = parse_meta_sort(sort);
+  return meta ? `${meta.key}, ${meta.descending ? 'highest' : 'lowest'} first` : inputs_sorts.find(s => s.value === sort)?.label ?? sort;
+};
+const is_sort = sort => inputs_sorts.some(s => s.value === sort) || !!parse_meta_sort(sort);
 
 const text = value => typeof value === 'string' ? value : '';
 const finite = value => typeof value === 'number' && Number.isFinite(value);
+// a metadata filter that leaves values out: {not: [values]}
+export const is_excluded = filter => !!filter && typeof filter === 'object' && !Array.isArray(filter) && 'not' in filter;
 // a metadata filter that is a range, {min, max}, not a list of values
-export const is_range = filter => !!filter && typeof filter === 'object' && !Array.isArray(filter);
+export const is_range = filter => !!filter && typeof filter === 'object' && !Array.isArray(filter) && !is_excluded(filter);
 // {min: 200} => {min: 200, max: null}; null without any bound
 const clean_range = range => {
   const min = finite(range.min) ? range.min : null;
@@ -41,16 +67,32 @@ export const parse_meta = value => {
 };
 const clean_values = values => (Array.isArray(values) ? values : [values])
   .filter(v => v !== null && v !== undefined).map(v => typeof v === 'string' ? v : JSON.stringify(v));
+const clean_excluded = filter => {
+  const values = clean_values(filter.not);
+  return values.length > 0 ? { not: values } : null;
+};
 const clean_meta = meta => !meta || typeof meta !== 'object' || Array.isArray(meta) ? {} : Object.fromEntries(Object.entries(meta)
-  .map(([key, filter]) => [key, is_range(filter) ? clean_range(filter) : clean_values(filter)])
-  .filter(([key, filter]) => key && filter && (is_range(filter) || filter.length > 0)));
+  .map(([key, filter]) => [key, is_excluded(filter) ? clean_excluded(filter) : is_range(filter) ? clean_range(filter) : clean_values(filter)])
+  .filter(([key, filter]) => key && filter && (is_range(filter) || is_excluded(filter) || filter.length > 0)));
 // ...and back, for the URL and the API: '' without filters
 export const stringify_meta = meta => Object.keys(clean_meta(meta)).length ? JSON.stringify(clean_meta(meta)) : '';
-// a value added or removed (it replaces a range on the key)
+// a value to keep, added or removed (it replaces a range or left-out values on the key)
 export const toggle_meta = (meta, key, value) => {
-  const values = is_range(meta[key]) ? [] : meta[key] ?? [];
+  const values = Array.isArray(meta[key]) ? meta[key] : [];
   const next = values.includes(value) ? values.filter(v => v !== value) : [...values, value];
   return clean_meta({ ...meta, [key]: next });
+};
+// a value to leave out, added or removed (it replaces a range or kept values on the key)
+export const exclude_meta = (meta, key, value) => {
+  const values = is_excluded(meta[key]) ? meta[key].not : [];
+  const next = values.includes(value) ? values.filter(v => v !== value) : [...values, value];
+  return clean_meta({ ...meta, [key]: { not: next } });
+};
+// the key's kept values become the ones left out, and back: "all but these"
+export const invert_meta = (meta, key) => {
+  const filter = meta[key];
+  if (is_excluded(filter)) return clean_meta({ ...meta, [key]: filter.not });
+  return Array.isArray(filter) ? clean_meta({ ...meta, [key]: { not: filter } }) : clean_meta(meta);
 };
 // the key's range, {min, max} (null: no bound), or null to remove its filter
 export const set_meta_range = (meta, key, range) => clean_meta({ ...meta, [key]: range ? { min: range.min ?? null, max: range.max ?? null } : [] });
@@ -59,39 +101,87 @@ export const set_meta_range = (meta, key, range) => clean_meta({ ...meta, [key]:
 export const format_number = n => !finite(n) ? '' : Math.abs(n) >= 1 || n === 0
   ? n.toLocaleString('en-US', { maximumFractionDigits: 2 })
   : Number(n.toPrecision(3)).toString();
-// a key's filter in words: "weather rain or snow", "iso 200 to 800", "iso ≥ 200"
+// a key's filter in words: "weather rain or snow", "weather not rain or snow", "iso 200 to 800", "iso ≥ 200"
 export const describe_meta = (key, filter) => {
+  if (is_excluded(filter)) return `${key} not ${filter.not.join(' or ')}`;
   if (!is_range(filter)) return `${key} ${filter.join(' or ')}`;
   const { min, max } = filter;
   if (min !== null && max !== null) return min === max ? `${key} ${format_number(min)}` : `${key} ${format_number(min)} to ${format_number(max)}`;
   return min !== null ? `${key} ≥ ${format_number(min)}` : `${key} ≤ ${format_number(max)}`;
 };
 
-export const inputs_filters_from_query = query => ({
+// Where people don't open the server's folders (`shared_paths`, useSharedPaths), inputs are on the team's storage, out of
+// the server's reach, and that's normal: all are shown, and the page doesn't offer the filter
+export const inputs_defaults_of = ({ shared_paths = true } = {}) => shared_paths ? inputs_defaults : { ...inputs_defaults, unreachable: 'show' };
+
+export const inputs_filters_from_query = (query, { shared_paths = true } = {}) => ({
   q: text(query.q),
   folder: normalize_folder(text(query.folder)),
   database: text(query.database),
   meta: parse_meta(query.meta),
   live: query.live !== '0' && query.live !== 'false',
-  sort: inputs_sorts.some(s => s.value === query.sort) ? query.sort : inputs_defaults.sort,
+  missing: missing_filters.includes(query.missing) ? query.missing : inputs_defaults.missing,
+  unreachable: shared_paths && unreachable_filters.includes(query.unreachable) ? query.unreachable : inputs_defaults_of({ shared_paths }).unreachable,
+  sort: is_sort(query.sort) ? query.sort : inputs_defaults.sort,
+  // smart search (servers with an embeddings service, `smart_search` in /api/v1/config): the inputs that match, by what
+  // they show (`ask`, a text) or by how much they look like an input (`similar`, its id), the most similar first
+  ask: text(query.ask),
+  similar: text(query.similar),
 });
+// Whether the list is ranked by smart search: the sort doesn't apply then
+export const is_smart = filters => !!(filters?.ask?.trim() || filters?.similar);
+// Text typed in the smart search box that's a path or a file's name, not a description of images: a slash, an
+// extension, or one word with digits (IMG_0042, frame-001). The page offers to search the paths instead.
+export const looks_like_path = text => {
+  const t = (text ?? '').trim();
+  if (!t) return false;
+  if (/[/\\]/.test(t) || /\.[a-z0-9]{2,5}$/i.test(t)) return true;
+  return !/\s/.test(t) && /\d/.test(t) && /^[\w.-]+$/.test(t);
+};
 
 // Pages of inputs: the grid loads them as users scroll
 export const inputs_page_size = 200;
 
 // The parameters of GET /inputs: only those that aren't the defaults, so that equal filters share their cache
-export const inputs_params = (project, { q, folder, database, meta, live, sort } = {}) => ({
+export const inputs_params = (project, { q, folder, database, meta, live, missing, unreachable, sort, ask, similar } = {}) => ({
   project,
   q: q?.trim() || undefined,
   folder: folder || undefined,
   database: database || undefined,
   meta: stringify_meta(meta) || undefined,
   live: live === false ? 0 : 1,
-  sort: sort || inputs_defaults.sort,
+  missing: missing && missing !== 'hide' ? missing : undefined,
+  // the server's default is to show them: hidden unless said
+  unreachable: unreachable === 'show' ? undefined : unreachable || 'hide',
+  sort: ask?.trim() || similar ? undefined : sort || inputs_defaults.sort,
+  ask: ask?.trim() || undefined,
+  similar: ask?.trim() ? undefined : similar || undefined,
 });
 
-// {inputs: [Input], total, databases: [{database, count}], folders: [{folder, count}]}, by pages.
-// The server counts total, databases and folders for the first page only (null or missing on the next ones): read them on pages[0].
+// "Check files": whether the files of the inputs that match the filters are still there, a chunk per request (POST
+// /inputs/check-files). {checked, found, missing, unknown, marked, cleared, after, done, unreachable: [{folder, count}]}
+export const checkFiles = async (project, filters, after = 0, { signal } = {}) => {
+  const { missing: _, sort: __, unreachable: ___, ask: ____, similar: _____, ...params } = inputs_params(project, filters);
+  return (await http.post('/api/v1/inputs/check-files', { after }, { params, signal })).data;
+};
+
+// The answers of every chunk, added up
+export const add_checks = (total, chunk) => {
+  const unreachable = new Map((total?.unreachable ?? []).map(u => [u.folder, u.count]));
+  for (const { folder, count } of chunk.unreachable ?? []) unreachable.set(folder, (unreachable.get(folder) ?? 0) + count);
+  const sum = key => (total?.[key] ?? 0) + (chunk[key] ?? 0);
+  return {
+    checked: sum('checked'), found: sum('found'), missing: sum('missing'), unknown: sum('unknown'), marked: sum('marked'), cleared: sum('cleared'),
+    hidden_folders: sum('hidden_folders'), folders_back: sum('folders_back'),
+    after: chunk.after, done: chunk.done,
+    unreachable: [...unreachable].map(([folder, count]) => ({ folder, count })).sort((a, b) => b.count - a.count).slice(0, 5),
+  };
+};
+
+// {inputs: [Input]}, by pages, without what the server counts (facets=0: total, folders and metadata are null): counting
+// reads every matching input's metadata, seconds for 60k inputs, when a page takes 0.1 s. The page shows the inputs at
+// once and asks for the counts apart (facetsQuery).
+// Other servers' pages may have a total on pages[0]:
 export const inputs_total = pages => pages?.[0]?.total ?? null;
 export const inputs_next_offset = (last, pages) => {
   const loaded = pages.reduce((n, page) => n + (page.inputs?.length ?? 0), 0);
@@ -104,18 +194,70 @@ export const inputsQuery = (project, filters) => {
   const params = inputs_params(project, filters);
   return infiniteQueryOptions({
     queryKey: ['inputs', project, { ...params, project: undefined }],
-    queryFn: async ({ pageParam, signal }) => (await http.get('/api/v1/inputs', { params: { ...params, limit: inputs_page_size, offset: pageParam }, signal })).data,
+    queryFn: async ({ pageParam, signal }) => (await http.get('/api/v1/inputs', { params: { ...params, facets: 0, limit: inputs_page_size, offset: pageParam }, signal })).data,
     initialPageParam: 0,
     getNextPageParam: inputs_next_offset,
     enabled: !!project,
     staleTime: 60 * 1000,
+    // other filters: the list shown stays until the next one is there, so the page doesn't jump (isPlaceholderData)
+    placeholderData: keepPreviousData,
   });
 };
+
+// The metadata of what the filters match: {metadata: [facets], total} (`inputs` is empty), the slowest to count.
+// The count and the folders are asked for apart (foldersQuery), and come sooner. The previous filters' stay shown
+// while it loads.
+// `stale`: the server counted with what it had while it counts the project's inputs again (they changed since: seconds
+// for millions of values). We ask again until it's done, a few times at most.
+export const stale_refetch_ms = 2000;
+export const max_stale_refetches = 15;
+export const refetch_while_stale = query =>
+  query.state.data?.stale && query.state.dataUpdateCount <= max_stale_refetches ? stale_refetch_ms : false;
+export const facetsQuery = (project, filters) => {
+  // of every match: not ranked by smart search
+  const params = { ...inputs_params(project, filters), sort: undefined, ask: undefined, similar: undefined, facets: 'metadata', limit: 1 };
+  return queryOptions({
+    queryKey: ['inputs', project, 'facets', { ...params, project: undefined }],
+    queryFn: async ({ signal }) => (await http.get('/api/v1/inputs', { params, signal })).data,
+    enabled: !!project,
+    staleTime: 60 * 1000,
+    placeholderData: keepPreviousData,
+    refetchInterval: refetch_while_stale,
+  });
+};
+
+// The folders in `folder` ('' for all the inputs' folders) that have inputs matching the other filters:
+// {root, location, folders: [{folder, name, count}], here, total}, for the tree of folders, which asks for each folder
+// users open, and for the page's count (the folder shown). `location`: the deepest folder all of them are in (chains of single folders are skipped).
+export const foldersQuery = (project, filters, folder) => {
+  const params = { ...inputs_params(project, { ...filters, folder }), sort: undefined, facets: 'folders', limit: 1 };
+  return queryOptions({
+    queryKey: ['inputs', project, 'folders', { ...params, project: undefined }],
+    queryFn: async ({ signal }) => (await http.get('/api/v1/inputs', { params, signal })).data,
+    enabled: !!project,
+    staleTime: 60 * 1000,
+    placeholderData: keepPreviousData,
+  });
+};
+// The rows under a folder of the tree: its subfolders, named from it ("night", or "2024/night" when single folders
+// were skipped); when its inputs are all in one deeper folder, that one. [{folder, name, count}]
+export const folder_children = (folder, data) => {
+  if (!data) return [];
+  const from = normalize_folder(folder);
+  const relative = path => from && path.startsWith(`${from}/`) ? path.slice(from.length + 1) : path;
+  const location = normalize_folder(data.location);
+  // only folders in it: a row is never its own child, whatever the server answers
+  const inside = (data.folders ?? []).filter(f => !from || (f.folder !== from && f.folder.startsWith(`${from}/`)));
+  if (inside.length > 0) return inside.map(f => ({ folder: f.folder, name: from ? relative(f.folder) : location ? f.name : f.folder, count: f.count }));
+  return location && location !== from && location.startsWith(`${from}/`) ? [{ folder: location, name: relative(location), count: data.total ?? 0 }] : [];
+};
+// Whether `folder` is `ancestor` or in it
+export const in_folder = (folder, ancestor) => !!folder && (folder === ancestor || folder.startsWith(`${ancestor}/`));
 
 // A metadata key's values that contain `search`, counted with the page's filters but the key's own:
 // {key, count, distinct, type, values: [{value, count}]}, for a facet with more values than the 20 it lists
 export const metadataValuesQuery = (project, filters, key, search) => {
-  const params = { ...inputs_params(project, filters), sort: undefined, key, search };
+  const params = { ...inputs_params(project, filters), sort: undefined, ask: undefined, similar: undefined, key, search };
   return queryOptions({
     queryKey: ['inputs', project, 'metadata-values', { ...params, project: undefined }],
     queryFn: async ({ signal }) => (await http.get('/api/v1/inputs/metadata-values', { params, signal })).data,
@@ -138,12 +280,16 @@ export const fetchMatchingIds = async (project, filters, { signal } = {}) => {
 export const filters_key = filters => JSON.stringify({ ...inputs_params('', filters), project: undefined, sort: undefined });
 
 // The filters in words: ['search "night"', 'folder /data/night/street', 'weather rain or snow', 'hiding inputs whose runs were deleted']
-export const describe_filters = ({ q, folder, database, meta, live } = {}) => [
+export const describe_filters = ({ q, folder, database, meta, live, missing, unreachable, ask, similar } = {}) => [
+  ask?.trim() && `smart search "${ask.trim()}"`,
+  !ask?.trim() && similar && `looking like input ${similar}`,
   q?.trim() && `search "${q.trim()}"`,
   folder && `folder ${folder}`,
   database && `database ${database}`,
   ...Object.entries(clean_meta(meta)).map(([key, filter]) => describe_meta(key, filter)),
   live !== false && 'hiding inputs whose runs were deleted',
+  missing === 'only' && 'only inputs whose file is missing',
+  unreachable === 'only' && 'only inputs not on the server',
 ].filter(Boolean);
 
 const count_inputs = n => `${n.toLocaleString('en-US')} input${n === 1 ? '' : 's'}`;
@@ -170,11 +316,25 @@ export const inputQuery = (project, id) => queryOptions({
 // The project the input is seen from: the server checks that it sees the input (its ids are sequential), like
 // GET /inputs/<id>. 256 pixels, the grid's: no size, like the server's `thumbnail_url`.
 const project_param = project => `project=${encodeURIComponent(project ?? '')}`;
-export const thumbnail_url = (project, input, size = 256) => `/api/v1/inputs/${input.id}/thumbnail?${project_param(project)}${size === 256 ? '' : `&size=${size}`}`;
-export const input_file_url = (project, input) => `/api/v1/inputs/${input.id}/file?${project_param(project)}`;
+export const thumbnail_url = (project, input, size = 256) => `/api/v1/inputs/${ref(input)}/thumbnail?${project_param(project)}${size === 256 ? '' : `&size=${size}`}`;
+export const input_file_url = (project, input) => `/api/v1/inputs/${ref(input)}/file?${project_param(project)}`;
 
 // Formats browsers decode: the image viewer opens their file. For the others (raw...), the server's preview.
 export const is_browser_image = path => /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(path ?? '');
+
+// What kind of file an input is, for the viewer that opens it (InputViewer.jsx) and its tile's placeholder: 'image'
+// (browsers decode it), 'video', 'audio', 'text', else null: the server's preview, when a decoder makes one.
+// The names the run cards' viewers recognize: viewers/fileTypes.js, viewers/OutputViewer.jsx.
+const video_files = /\.(mp4|m4v|mov|webm|mkv|ogv)$/i;
+const text_files = /\.(txt|log|json|jsonl|ndjson|ya?ml|csv|tsv|md|xml|ini|toml|cfg|conf|srt|vtt|html?|py|c|cc|cpp|h|hpp|js|ts|sh|patch|diff)$/i;
+export const file_kind = path => {
+  const name = path ?? '';
+  if (is_browser_image(name)) return 'image';
+  if (is_audio(name)) return 'audio';
+  if (video_files.test(name)) return 'video';
+  if (text_files.test(name)) return 'text';
+  return null;
+};
 
 // What users see and copy: "/data/night/IMG_0042.raw", the database and the path joined (like the server's full_path)
 export const full_path = input => {
@@ -183,6 +343,22 @@ export const full_path = input => {
   const database = String(input.database ?? ''), path = String(input.path ?? '');
   if (database === '' || database === '.') return path;
   return `${database.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
+};
+
+// Inputs whose database is relative ("tests/data"): in the project's repository, relative to its qaboard.yaml's
+// folder, as it was at each run's commit. The server doesn't read them (no thumbnail, no file). Not "/data/...",
+// "C:/...", nor "//server/share".
+export const in_repository = input => {
+  const path = full_path(input);
+  return !!path && !/^([\\/]|[A-Za-z]:)/.test(path);
+};
+
+// Why a run's commit doesn't have its input as it is (qaboard/git.py INPUT_GIT_STATES): it can't be reproduced from it
+export const input_git_labels = {
+  outside: ['input outside the repository', "Its input isn't in the repository: the commit doesn't have it."],
+  ignored: ['input not in git', "Its input is ignored by git (.gitignore): the commit doesn't have it."],
+  untracked: ['input not committed', "Its input wasn't committed: the commit doesn't have it."],
+  modified: ['input changed', "Its input had changes that weren't committed: the commit has another version of it."],
 };
 
 // "night/IMG_0042.raw" => "IMG_0042.raw"
@@ -198,37 +374,23 @@ export const database_label = database => {
 // -- Folders: of the inputs' full paths (database/path)
 
 // " /data//night/ " => "/data/night". Relative ones (links from before full paths) stay relative: "night//a/" => "night/a"
+// Folders of inputs in buckets keep their URL's scheme: " s3://frames//night/ " => "s3://frames/night"
 export const normalize_folder = folder => {
   const raw = String(folder ?? '').trim();
-  const parts = raw.split(/[\\/]/).map(part => part.trim()).filter(Boolean).join('/');
+  const scheme = raw.match(/^[a-z][a-z0-9+.-]*:\/\//i)?.[0] ?? '';
+  const parts = raw.slice(scheme.length).split(/[\\/]/).map(part => part.trim()).filter(Boolean).join('/');
+  if (scheme) return parts ? `${scheme}${parts}` : '';
   return /^[\\/]/.test(raw) && parts ? `/${parts}` : parts;
 };
 
-// The breadcrumb from `root`, where every input is, to `location`, the folder shown:
-//   ("/mnt/data/x", "/mnt/data/x/night/cam0") => [{name: "/mnt/data/x", folder: ""}, {name: "night", folder: "/mnt/data/x/night"}, {name: "cam0", ...}]
-// The root is one crumb, its full path: it's what tells where the inputs are. A location outside the root (a relative
-// folder of an older link) is a crumb after it.
-export const folder_breadcrumb = (root, location) => {
-  root = normalize_folder(root);
-  location = normalize_folder(location);
-  const absolute = location.startsWith('/') || root.startsWith('/');
-  const crumbs = [{ name: root || (absolute ? '/' : 'All folders'), folder: '' }];
-  if (!location || location === root) return crumbs;
-  if (root && !location.startsWith(`${root}/`)) return [...crumbs, { name: location, folder: location }];
-  const parts = location.slice(root.length).split('/').filter(Boolean);
-  const start = root || (absolute ? '' : null);
-  return [...crumbs, ...parts.map((name, i) => {
-    const below = parts.slice(0, i + 1).join('/');
-    return { name, folder: start === null ? below : `${start}/${below}` };
-  })];
-};
-
-// Where an input is from the folder shown: ("/data/x/night/cam0/1.png", "/data/x") => "night/cam0"
+// Where an input is from the folder shown: ("/data/x/night/cam0/1.png", "/data/x") => "./night/cam0", "./" in it.
+// "./" says the folder shown was taken away; without one (inputs in several top folders: "/"), the full folder: "/data/x"
 export const folder_from = (path, location) => {
-  const folder = String(path ?? '').split('/').slice(0, -1).join('/');
+  const parts = String(path ?? '').split('/').slice(0, -1);
+  const folder = parts.join('/') || (parts.length ? '/' : '');
   const base = normalize_folder(location);
-  if (!base) return folder.replace(/^\//, '');
-  return folder === base ? '' : folder.startsWith(`${base}/`) ? folder.slice(base.length + 1) : folder;
+  if (!base) return folder;
+  return folder === base ? './' : folder.startsWith(`${base}/`) ? `./${folder.slice(base.length + 1)}` : folder;
 };
 
 // -- Collections
@@ -268,7 +430,7 @@ export const parse_ref = ref => {
   return { project: project ?? null, name: normalize_name(name), version: version === undefined ? null : version === 'latest' ? 'latest' : Number(version) };
 };
 
-export const collection_path = (project, collection, version) => `/${path_segment(project)}/collections/${collection.id ?? collection}${version ? `?version=${version}` : ''}`;
+export const collection_path = (project, collection, version) => `/${path_segment(project)}/collections/${typeof collection === 'object' ? ref(collection) : collection}${version ? `?version=${version}` : ''}`;
 export const collections_index_path = project => `/${path_segment(project)}/collections`;
 export const inputs_path = (project, query = {}) => {
   const search = stringify_query(Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '')));
@@ -297,7 +459,7 @@ export const yaml_snippet = (ref, name, configurations = ['base']) => [
   `    - ${ref}`,
 ].join('\n');
 
-export const export_yaml_url = (collection, version) => `/api/v1/collections/${collection.id}/export.yaml${version ? `?version=${version}` : ''}`;
+export const export_yaml_url = (collection, version) => `/api/v1/collections/${ref(collection)}/export.yaml${version ? `?version=${version}` : ''}`;
 
 
 // {collections: [Collection], ...}: the project's and its ancestors'.
@@ -314,18 +476,22 @@ export const collectionsQuery = (project, { archived = false } = {}) => queryOpt
 
 // A collection, a version of it (the latest by default) and its versions
 // `project`: the project users look from, the collection's or a subproject's
+// `id`: its public or integer id (the page's URL has either); cached by it, as a text (collection_keys)
 export const collectionQuery = (id, version, project) => queryOptions({
-  queryKey: ['collection', Number(id), version ? Number(version) : 'latest', project ?? null],
+  queryKey: ['collection', String(id), version ? Number(version) : 'latest', project ?? null],
   queryFn: async ({ signal }) => (await http.get(`/api/v1/collections/${id}`, { params: { version: version || undefined, project: project || undefined }, signal })).data,
-  enabled: id !== undefined && id !== null && !Number.isNaN(Number(id)),
+  enabled: is_ref(id),
   retry: false,
   staleTime: 60 * 1000,
 });
 
+// What collection pages are cached by: their URL's id, public or integer
+export const collection_keys = collection => [String(collection?.id ?? ''), collection?.public_id].filter(Boolean);
+
 // The inputs of a version, in their order. The server answers {inputs, total}, or a list
 const as_members = data => Array.isArray(data) ? { inputs: data, total: data.length } : { ...data, inputs: data?.inputs ?? [], total: data?.total ?? data?.inputs?.length ?? 0 };
 export const collectionInputsQuery = (id, version, { q, project } = {}) => infiniteQueryOptions({
-  queryKey: ['collection-inputs', Number(id), version ? Number(version) : 'latest', { q: q?.trim() || undefined, project: project || undefined }],
+  queryKey: ['collection-inputs', String(id), version ? Number(version) : 'latest', { q: q?.trim() || undefined, project: project || undefined }],
   queryFn: async ({ pageParam, signal }) => as_members((await http.get(`/api/v1/collections/${id}/inputs`, {
     params: { version: version || undefined, q: q?.trim() || undefined, project: project || undefined, limit: inputs_page_size, offset: pageParam }, signal,
   })).data),

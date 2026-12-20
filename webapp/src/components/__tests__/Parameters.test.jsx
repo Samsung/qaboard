@@ -61,7 +61,7 @@ describe('CommitParameters', () => {
     expect(await screen.findByTestId('viewer')).toHaveTextContent('"md5":"a"');
     rerender(page({ id: 'b', artifacts_url: '/b' }));
     expect(await screen.findByText(/"md5":"b"/)).toBeInTheDocument();
-    expect(screen.queryByText(/Could not find/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/were saved for this commit/)).not.toBeInTheDocument();
     expect(fetch.mock.calls.map(([url]) => url)).toContain('/b/manifests/build.json');
   });
 
@@ -71,7 +71,36 @@ describe('CommitParameters', () => {
     renderWithProviders(<HistoryRouter history={history}>
       <CommitParameters config={{}} new_commit={{ id: 'new', artifacts_url: '/new' }}/>
     </HistoryRouter>, { siteConfig: {} });
-    expect(await screen.findByText('Could not find the configurations')).toBeInTheDocument();
+    expect(await screen.findByText('No configurations were saved for this commit')).toBeInTheDocument();
+    expect(screen.getByText('qa save-artifacts')).toBeInTheDocument();
+    // nothing to filter or compare: one message, no controls
+    expect(screen.queryByText('Show all files')).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Filter by path')).not.toBeInTheDocument();
+    // the server's answer is in the details, not the headline
+    expect(screen.getByText('Details').closest('details')).not.toHaveAttribute('open');
+    expect(screen.getByText('/new/manifests/configurations.json')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it("says when the server refuses the artifacts, the raw answer in the details", async () => {
+    history.replace('/p/commit/new');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('/mnt/x is outside the served roots', { status: 403, statusText: 'Forbidden' })));
+    renderWithProviders(<HistoryRouter history={history}>
+      <CommitParameters config={{}} new_commit={{ id: 'new', artifacts_url: '/new' }}/>
+    </HistoryRouter>, { siteConfig: {} });
+    expect(await screen.findByText("QA-Board can't read this commit's configurations")).toBeInTheDocument();
+    expect(screen.getByText(/outside the served roots/).closest('details')).not.toBeNull();
+    expect(screen.queryByText('Show all files')).not.toBeInTheDocument();
+  });
+
+  it('offers to retry when the storage fails', async () => {
+    history.replace('/p/commit/new');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({}, 502));
+    renderWithProviders(<HistoryRouter history={history}>
+      <CommitParameters config={{}} new_commit={{ id: 'new', artifacts_url: '/new' }}/>
+    </HistoryRouter>, { siteConfig: {} });
+    expect(await screen.findByText('Could not load the configurations')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
   it('says when the commit has no artifacts', () => {

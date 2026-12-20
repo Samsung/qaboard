@@ -216,7 +216,7 @@ class QAError(click.ClickException):
   def __init__(self, message: str, hint=None, exit_code: int = 1):
     super().__init__(message)
     self.hint = hint
-    self.exit_code = exit_code  # type: ignore[misc]  # a class variable in some versions of click
+    self.exit_code = exit_code  # ty: ignore[invalid-attribute-access]: a class variable in some versions of click
 
   def show(self, file: IO | None = None):
     error(self.format_message(), hint=self.hint)
@@ -262,7 +262,7 @@ class UsageError(click.UsageError):
   def __init__(self, cause: click.UsageError):
     super().__init__(cause.message, cause.ctx)
     self.cause = cause
-    self.exit_code = cause.exit_code  # type: ignore[misc]
+    self.exit_code = cause.exit_code  # ty: ignore[invalid-attribute-access]
 
   def format_message(self) -> str:
     return self.cause.format_message()
@@ -276,6 +276,32 @@ def _styled(e: click.UsageError) -> click.UsageError:
   if isinstance(e, UsageError) or type(e).__name__ == 'NoArgsIsHelpError':
     return e
   return UsageError(e)
+
+
+class SectionedCommand(click.Command):
+  """
+  A click.Command whose --help lists options by section, e.g. one per runner: `sections` is a list of
+  (title, option names, an optional line said after them). Options of no section are listed last, under "Options".
+  """
+  def __init__(self, *args, sections=(), **kwargs):
+    super().__init__(*args, **kwargs)
+    self.sections = sections
+
+  def format_options(self, ctx, formatter):
+    params = [p for p in self.get_params(ctx) if not isinstance(p, click.Argument)]
+    records = {p.name: p.get_help_record(ctx) for p in params}
+    in_sections = {name for _, names, *_ in self.sections for name in names}
+    for title, names, *text in self.sections:
+      rows = [records[name] for name in names if records.get(name)]
+      if rows:
+        with formatter.section(title):
+          formatter.write_dl(rows)
+          if text:
+            formatter.write_text(text[0])
+    others = [record for p in params if p.name not in in_sections and (record := records.get(p.name))]
+    if others:
+      with formatter.section("Options"):
+        formatter.write_dl(others)
 
 
 class Group(click.Group):
@@ -321,6 +347,8 @@ def request_problem(e: BaseException) -> str:
   Why a request did not reach a server, in a few words: "connection refused", "timed out", "unknown host"...
   (the messages of requests are long). Without importing requests.
   """
+  if getattr(e, 'not_configured', False):  # credentials.check_destination
+    return "no QA-Board server is configured"
   text = str(e)
   lowered = text.lower()
   classes = _classes(e)
@@ -385,7 +413,7 @@ def print_table(columns: Sequence[str], rows: Iterable[Sequence[Any]], stream: I
   from rich import box
   table = Table(title=title, box=box.SIMPLE_HEAD, header_style='bold', show_edge=False, pad_edge=False, title_justify='left')
   for index, column in enumerate(columns):
-    table.add_column(column, justify=(justify[index] if justify else 'left'), overflow='fold')  # type: ignore[arg-type]
+    table.add_column(column, justify=(justify[index] if justify else 'left'), overflow='fold')  # ty: ignore[invalid-argument-type]
   for index, row in enumerate(rows):
     table.add_row(*['' if value is None else str(value) for value in row], style=styles[index] if styles else None)
   console(stream).print(table)

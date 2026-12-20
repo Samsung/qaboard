@@ -7,7 +7,7 @@ from flask import request, jsonify, g
 
 from backend import app, db_session
 from .. import projects
-from ..access import authorize, denied, owners
+from ..access import authorize, denied, owners, no_such_project
 from ..access.grants import AccessError, clean_path
 from ..access.policy import VISIBILITIES, ROLES
 from ..actor import error
@@ -144,7 +144,7 @@ def project_lifecycle():
     return denied(read)
   project = db_session.get(Project, project_id)
   if project is None:
-    return error(404, 'not_found', f"There is no project {project_id}.")
+    return no_such_project(project_id)
   return jsonify({**serialize(project), "can_archive": authorize(g.actor, 'project.access', project_id).allowed})
 
 

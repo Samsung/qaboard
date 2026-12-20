@@ -1,5 +1,5 @@
 /**
- * The new Run Tests / Tuning form and the previous one: switching both ways, feedback, the batches changed for one
+ * The new Run tests / tuning form and the previous one: switching both ways, feedback, the batches changed for one
  * run, and the values typed in the table sent as the server expects.
  * Run with: cd webapp && npm test -- FormVersion
  */
@@ -10,6 +10,7 @@ import { renderWithProviders } from '../../../test-utils';
 import { usePrefsStore } from '../../../stores/prefs';
 import { toaster } from '../../../toaster';
 import * as analytics from '../../../analytics';
+import { reset_code_runner } from '../code_runner';
 import { changed_batches, batches_text_error, expand_selection, reconcile_for_this_run, snapshot_for_this_run, FOR_THIS_RUN_FILE } from '../BatchesForThisRun';
 
 vi.mock('../../MonacoEditor', () => ({
@@ -49,6 +50,34 @@ describe('the previous form', () => {
     expect(usePrefsStore.getState().tuningForm).toBe('new');
     expect(await screen.findByTestId('batch-picker')).toBeInTheDocument();
     expect(track).toHaveBeenLastCalledWith('tuning_form_feedback', { switched_to: 'new' }, { project_id: 'proj' });
+  });
+
+  it('runs code in the worker, never in the page', async () => {
+    // e.g. code from "Start from a previous batch": someone else's
+    usePrefsStore.setState({ tuningForm: 'previous' });
+    usePrefsStore.getState().updateTuning('proj', { parameter_search: 'globalThis.ran_in_page = true\nreturn {a: [1, 2, 3]}' });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ tests: [] }));
+    const urls = [];
+    vi.stubGlobal('Worker', class extends EventTarget {
+      constructor(url) {
+        super();
+        urls.push(url);
+      }
+      postMessage({ id }) {
+        setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { id, result: { value: { a: [1, 2, 3] } } } })), 10);
+      }
+      terminate() {}
+    });
+    try {
+      render();
+      expect(await screen.findByText('Explores 3 combinations')).toBeInTheDocument();
+      expect(urls).toHaveLength(1);
+      expect(urls[0]).toMatch(/^data:/);
+      expect(globalThis.ran_in_page).toBeUndefined();
+    } finally {
+      reset_code_runner();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('takes feedback without leaving the new form', async () => {
@@ -148,7 +177,7 @@ describe('the batches changed for this run', () => {
       return json({});
     });
     render();
-    await screen.findByTestId('batch-smoke');
+    await screen.findByText('2 inputs');
     fireEvent.click(screen.getByTestId('batch-change-for-this-run'));
     const editor = await screen.findByTestId('editor-batches-for-this-run');
     expect(editor.value).toContain('smoke:\n  inputs:\n    - a.jpg\n    - b.jpg\n  configs:\n    - base\n');
@@ -161,7 +190,7 @@ describe('the batches changed for this run', () => {
     const files = [{ path: FOR_THIS_RUN_FILE, content: 'smoke:\n  inputs: [a.jpg]\n' }];
     expect(usePrefsStore.getState().tuning.proj.batches_snapshot).toEqual({ for_this_run: true, files, names: ['smoke'] });
     expect(await screen.findByTestId('batches-for-this-run')).toHaveTextContent('smoke runs with the definitions you changed');
-    expect(within(screen.getByTestId('batch-smoke')).getByText('for this run')).toBeInTheDocument();
+    expect(within(screen.getByTestId('batch-chip-smoke')).getByText('for this run')).toBeInTheDocument();
     // the tests are listed with them, and they are sent when starting
     await waitFor(() => expect(fetch.mock.calls.some(([url, init]) => url.startsWith('/api/v1/tests/group?') && JSON.parse(init.body).batches_files?.[0]?.path === FOR_THIS_RUN_FILE)).toBe(true));
     fireEvent.click(await screen.findByText('Start 1 run'));
@@ -169,10 +198,11 @@ describe('the batches changed for this run', () => {
     const [, init] = fetch.mock.calls.find(([url]) => url === '/api/v1/commit/abcdef12/batch?project=proj');
     expect(JSON.parse(init.body).batches_files).toEqual(files);
     // another batch chosen instead: the editor shows only it, and says what changed
-    fireEvent.click(within(screen.getByTestId('batch-smoke')).getByRole('checkbox'));
-    fireEvent.click(within(screen.getByTestId('batch-hdr')).getByRole('checkbox'));
+    fireEvent.click(screen.getByLabelText('Remove smoke'));
+    fireEvent.focus(screen.getByLabelText('Find a batch, or type a name'));
+    fireEvent.click(screen.getByTestId('batch-hdr'));
     expect(await screen.findByTestId('batches-for-this-run-ignored')).toHaveTextContent('ignored: smoke');
-    expect(within(screen.getByTestId('batch-smoke')).queryByText('for this run')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('batch-chip-smoke')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Edit the changes' }));
     await waitFor(() => expect(screen.getByTestId('editor-batches-for-this-run').value).toMatch(/^# Changed for this run only.*\nhdr:\n  inputs:\n    - c.jpg\n$/s));
     expect(screen.getByTestId('batches-for-this-run-reconciled')).toHaveTextContent('removed smoke. added hdr');

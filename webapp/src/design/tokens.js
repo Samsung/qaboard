@@ -133,6 +133,9 @@ export const sidebar = {
   
   // Z-index
   zIndex: 15,
+  // expanded over the page on narrow windows: above the page's fixed panels (View options, feedback button: 19),
+  // under Blueprint's overlays (20, in portals after it)
+  overlayZIndex: 20,
   
   // Animation timing
   collapseTransition: '300ms cubic-bezier(0.4, 0.0, 0.2, 1)',

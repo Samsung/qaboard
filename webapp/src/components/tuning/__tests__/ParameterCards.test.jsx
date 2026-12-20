@@ -12,7 +12,7 @@ import { renderWithProviders } from '../../../test-utils';
 
 // the card: which run it shows, against which
 vi.mock('../../../viewers/OutputCard', () => ({
-  OutputCard: ({ output_new, output_ref, keep_files }) => <div data-testid="card" data-keep={String(!!keep_files)}>
+  OutputCard: ({ output_new, output_ref, keep_files, labels }) => <div data-testid="card" data-keep={String(!!keep_files)} data-labels={labels ? `${labels.new} | ${labels.reference}` : ''}>
     run {output_new.id} vs {output_ref ? output_ref.id : 'none'}
   </div>,
 }));
@@ -75,6 +75,8 @@ describe('ParameterCards', () => {
     const ref = shown('a.png · base').match(/vs (\d+)/)[1];
     expect(runs[ref].params).toEqual({ strength: 2, mode: 'slow' });
     expect(runs[ref].test_input_path).toBe('a.png');
+    // the images are named by their values, not "new" and the reference's name
+    expect(within(card_of('a.png · base')).getByTestId('card').dataset.labels).toBe('strength: 1, mode: fast | pinned: strength: 2, mode: slow');
   });
 
   it('lets one test have its own values', () => {
@@ -92,6 +94,19 @@ describe('ParameterCards', () => {
     show(grid());
     expect(within(card_of('b.png · base')).getByText('5 of 6 parameter sets')).toBeInTheDocument();
     expect(within(card_of('a.png · base')).queryByText(/parameter sets/)).toBeNull();
+  });
+
+  it('keeps long values in their card: no segments, cut in the middle, the full value in the tooltip', () => {
+    // a command line tried on both images, with a threshold
+    const long = n => `--pipeline full --denoise nlm --sharpen unsharp --tonemap filmic --gamma 2.2 --variant ${n}`;
+    show(['a.png', 'b.png'].flatMap(input => [1, 2].flatMap(variant => [1, 2, 3].map(t => run(input, { args: long(variant), t }, { psnr: t })))));
+    const control = within(card_of('a.png · base')).getByTestId('parameter-args');
+    const select = within(control).getByRole('combobox', { name: 'args' });
+    expect(select).toHaveAttribute('title', long(1));
+    const labels = within(select).getAllByRole('option').map(o => o.textContent);
+    expect(labels.every(l => l.length <= 48)).toBe(true);
+    // what tells them apart
+    expect(labels).toEqual(['…--variant 1', '…--variant 2']);
   });
 
   it('opens on a test once, then forgets it', () => {

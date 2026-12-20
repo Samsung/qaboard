@@ -1,5 +1,5 @@
 /**
- * Links that open Run Tests / Tuning filled in: what they can fill, and what they can't.
+ * Links that open Run tests / tuning filled in: what they can fill, and what they can't.
  * Run with: cd webapp && npm test -- prefill_link
  */
 import { parse_prefill_link, form_from_link, describe_link, prefill_link, limits } from '../prefill_link';

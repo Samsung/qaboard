@@ -1,0 +1,41 @@
+{{ headline }}
+
+{{ summary }}
+{% if message %}
+
+{{ message }}
+{% endif %}
+{% if ready and download_url %}
+
+Download it (sign in to QA-Board){% if expires %}, until {{ expires }}{% endif %}:
+{{ download_url }}
+
+It's also in Storage usage → Exports, where you can delete it sooner:
+{{ page_url }}
+{% elif ready and sync_command %}
+
+Get the files with your own access to the bucket (ask the project's owners if you don't have it), e.g. with the AWS CLI:
+{{ sync_command }}
+{% if console_url %}
+
+Or in the console: {{ console_url }}
+{% endif %}
+
+It's also in Storage usage → Exports, where you can delete it:
+{{ page_url }}
+{% elif ready %}
+
+It's in Storage usage → Exports:
+{{ page_url }}
+{% else %}
+
+{% if commit_url %}Export again from the commit's page:
+{{ commit_url }}
+
+{% endif %}See it in Storage usage → Exports:
+{{ page_url }}
+{% endif %}
+{% if commit_url %}
+
+You asked {{ app_name }} for this export from {{ commit_url }}
+{% endif %}

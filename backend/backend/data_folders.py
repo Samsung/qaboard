@@ -158,6 +158,37 @@ def contains(real: Path) -> bool:
   return not any(real == d or real.is_relative_to(d) for d in forbidden_dirs())
 
 
+# What admins do when a file can't be read, for the error responses (`files.not_readable`): the folders aren't named,
+# only the setting to change, since users who aren't admins see them too.
+SET_DATA_ROOTS = ("set QABOARD_DATA_ROOTS in the backend's environment to the folders of your data, separated by \":\" "
+                  "(e.g. /mnt/nas:/data), and restart the server")
+
+
+def why_not_read(real: Path) -> tuple:
+  """(detail, message): why no data folder lets the server read `real` (symlinks resolved), for a file contains() refuses"""
+  if any(real == d or real.is_relative_to(d) for d in forbidden_dirs()):
+    return 'server_folder', ("QA-Board reads only its storage and the data folders admins add, never the server's own "
+                                    "folders or the system's: this file is in one.")
+  in_folder = False
+  for folder in paths():
+    try:
+      folder_real = _real(folder)
+    except (OSError, ValueError):
+      continue
+    if str(folder_real) not in TOO_WIDE and (real == folder_real or real.is_relative_to(folder_real)):
+      in_folder = True
+      break
+  if not roots() and roots_required():
+    return 'data_roots_unset', (
+      f"QA-Board reads only its storage and the data folders admins add, and this server requires QABOARD_DATA_ROOTS for "
+      f"data folders, which isn't set. An admin should {SET_DATA_ROOTS}, then add this file's folder in Admin → Storage → Data folders.")
+  if in_folder:
+    return 'outside_data_roots', ("A data folder contains this file, but it is outside QABOARD_DATA_ROOTS: an admin adds its "
+                                  "folder to QABOARD_DATA_ROOTS in the backend's environment and restarts the server.")
+  return 'no_data_folder', ("No data folder contains this file: QA-Board reads only its storage and the data folders admins add "
+                            "(Admin → Storage → Data folders).")
+
+
 # ==========================================
 # Changes, from the admin API and `qaboard-admin data-folders`. Callers commit.
 def add(path: str, check: bool = True, by=None, record: Optional[Callable] = None) -> str:

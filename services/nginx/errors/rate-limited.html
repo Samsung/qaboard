@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Too many requests - QA-Board</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --background: #f6f7f9; --card: #ffffff; --text: #1c2127; --muted: #5f6b7c; --border: #dce0e5;
+    --accent: #2d72d2; --code: #edeff2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: #1c2127; --card: #252a31; --text: #f6f7f9; --muted: #abb3bf; --border: #404854;
+      --accent: #4c90f0; --code: #2f343c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
+    background: var(--background); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  main {
+    max-width: 560px; width: 100%; padding: 32px; border-radius: 8px;
+    background: var(--card); border: 1px solid var(--border);
+  }
+  .brand { margin: 0 0 24px; font-weight: 600; letter-spacing: .02em; color: var(--accent); }
+  h1 { margin: 0 0 12px; font-size: 22px; line-height: 1.3; }
+  p { margin: 0 0 12px; }
+  a { color: var(--accent); }
+  details { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 14px; color: var(--muted); }
+  summary { cursor: pointer; }
+  details p { margin: 8px 0 0; }
+  code { padding: 1px 4px; border-radius: 3px; background: var(--code); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <p class="brand">QA-Board</p>
+<!--# if expr="$limit_conn_status = REJECTED" -->
+  <h1>Too many downloads at once</h1>
+  <p>This server sends a few files at a time to each address, and yours is downloading as many as it allows. Wait for one to finish, then <a href="">try again</a>.</p>
+<!--# else -->
+  <h1>Too many requests</h1>
+  <p>This server limits how many requests each address sends, and yours sent more. Wait a moment, then <a href="">try again</a>.</p>
+<!--# endif -->
+  <details>
+    <summary>For admins</summary>
+    <p>The proxy's limits per client refused this request (<code>QABOARD_FILES_*</code>, or the sign-in's). Its log says which limit, and the client: <code>docker compose logs proxy</code>, or <code>kubectl logs</code> of its pods. When people share an address (an office, a VPN, a proxy in front of QA-Board without <code>QABOARD_TRUSTED_PROXY_HOPS</code>), they share its limits.</p>
+    <p>Request id: <code><!--# echo var="qaboard_request_id" default="" --></code></p>
+  </details>
+</main>
+</body>
+</html>

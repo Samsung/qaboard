@@ -183,7 +183,7 @@ def find_config_files(start: Path) -> tuple[list[tuple[dict[str, Any], Path]], C
 def schema_errors(content: dict[str, Any]) -> list[str] | None:
   """The errors of a qaboard.yaml against its JSON schema, as "path: message". None if jsonschema isn't installed."""
   try:
-    from jsonschema import Draft202012Validator  # type: ignore
+    from jsonschema import Draft202012Validator
   except ImportError:
     return None
   schemas_dir = Path(__file__).parent / 'schemas'
@@ -377,8 +377,13 @@ def check_server(server, verify: Any = True, timeout=TIMEOUT) -> tuple[Check, di
   """
   import requests
   from .credentials import describe_body
+  from .credentials import may_send_to, NOT_CONFIGURED, NOT_CONFIGURED_HINTS
   name = "QA-Board server"
   where = server.described()
+  # qa never sends anything to a server you didn't configure or sign in to, not even this check
+  if not may_send_to(server.url):
+    return Check(name, ERROR, f"{NOT_CONFIGURED} (qa would use {server.url}, but you didn't configure it or sign in to it)",
+                 fix='\n'.join(NOT_CONFIGURED_HINTS)), None
   try:
     r = requests.get(f"{server.api_prefix}/health", verify=verify, timeout=timeout, hooks=LOG_HOOKS)
   except requests.RequestException as e:
@@ -544,6 +549,9 @@ def check_server_sees(server, path: Path, token: str | None, verify: Any = True,
   posix = serialize_path(path)
   url = f"{server.url}/s{quote(posix)}/"
   headers = {'Accept': 'application/json', **({'Authorization': f"Bearer {token}"} if token else {})}
+  from .credentials import may_send_to, NOT_CONFIGURED
+  if not may_send_to(url):
+    return Check(name, SKIPPED, NOT_CONFIGURED)
   try:
     r = requests.get(url, headers=headers, verify=verify, timeout=timeout, hooks=LOG_HOOKS)
   except requests.RequestException as e:
@@ -713,6 +721,71 @@ def check_uploads(site: dict[str, Any] | None, token: str | None) -> Check:
   return Check(name, OK, f"Without a storage shared with the server, `qa run`, `qa batch` and CI runs send it their files{limit}. They are saved in the project's output/ folder first.")
 
 
+def check_server_reads_folders(site: dict[str, Any] | None, config: dict[str, Any] | None = None, project: Path | None = None,
+                               subproject: Path | None = None) -> Check | None:
+  """
+  The project saves runs in a folder (`storage` in qaboard.yaml, or QA_STORAGE): an ERROR if the server reads no
+  folder runs name (`storage.shared_folders` in its settings, /api/v1/config): it refuses their results. None if it
+  reads them, didn't answer, or is older than the setting. It names the folder and where it was set.
+  """
+  storage = site.get('storage') if isinstance(site, dict) else None
+  if not isinstance(storage, dict) or storage.get('shared_folders') is not False:
+    return None
+  from .conventions import storage_fix, Reason
+  from .site_config import site_qaboard_config
+  if os.environ.get('QA_STORAGE'):
+    where = "QA_STORAGE"
+  else:
+    where = "`storage` in qaboard.yaml" + (" or your site's settings" if site_qaboard_config().get('storage') else "")
+  folder = ''
+  if config is not None and project is not None:
+    qaboard_config = config_module()
+    previous, qaboard_config.ignore_config_errors = qaboard_config.ignore_config_errors, True
+    try:
+      outputs_root, _, _ = qaboard_config.storage_roots(dict(config), project, subproject or Path(), raise_errors=True)
+      folder = f" ({outputs_root})" if str(outputs_root) not in ('', '.') else ''
+    except (ValueError, TypeError):
+      pass
+    finally:
+      qaboard_config.ignore_config_errors = previous
+  return Check("Results storage", ERROR, f"Shared results are saved in a folder{folder}, set by {where}, but this QA-Board server has no storage shared with runs: "
+               "it refuses the results of `qa run`, `qa batch` and CI runs saved there.",
+               fix=f"{storage_fix(Reason.NO_SHARED_STORAGE)}\nDocs: {docs('storage/uploads')}")
+
+
+def check_bucket(server, token: str | None, project: str | None, verify: Any = True, timeout=TIMEOUT) -> Check | None:
+  """
+  When the project connected a bucket (its Admin → Storage page), runs send their big files straight to it, with URLs
+  the server signs: this machine must reach the bucket, not only QA-Board. None when there is nothing to check: no
+  bucket, a server from before buckets, or one that doesn't answer us.
+  """
+  import requests
+  name = "Project's bucket"
+  from .credentials import may_send_to
+  if not token or not project or not may_send_to(server.url):
+    return None
+  try:
+    r = requests.get(f"{server.api_prefix}/project/storage/destination", params={'project': project},
+                     headers={'Accept': 'application/json', 'Authorization': f"Bearer {token}"}, verify=verify, timeout=timeout, hooks=LOG_HOOKS)
+  except requests.RequestException:
+    return None
+  body = json_of(r)
+  bucket = body.get('bucket') if r.ok and isinstance(body, dict) else None
+  if not isinstance(bucket, dict) or not isinstance(bucket.get('endpoint'), str):
+    return None
+  url, endpoint = bucket.get('url'), bucket['endpoint']
+  size = human_size(bucket['min_size']) if isinstance(bucket.get('min_size'), int) and bucket['min_size'] > 0 else None
+  what = f"The run's files of {size} or more" if size else "The run's files (but its log, metrics and manifest)"
+  try:
+    # any answer will do, even a refusal: we only ask whether this machine gets there. Nothing of ours is sent
+    requests.head(endpoint, timeout=timeout, allow_redirects=False)
+  except requests.RequestException as e:
+    return Check(name, ERROR, f"{what} go straight from this machine to the project's bucket, {url}, but it can't reach {endpoint}: {describe_error(e)}.",
+                 fix=f"Allow this machine (its firewall, its proxy: HTTPS_PROXY, NO_PROXY) to reach {endpoint}.\n"
+                     f"The project's owners choose the bucket in its Admin → Storage page.\nDocs: {docs('storage/buckets')}")
+  return Check(name, OK, f"{what} go straight from this machine to the project's bucket, {url} ({endpoint} answers). The rest goes to the server.")
+
+
 def check_storage_setting(config: dict[str, Any], project: Path, subproject: Path) -> Check | None:
   """An ERROR if qaboard.yaml (or QA_STORAGE) doesn't say where to save shared results, None if it does."""
   qaboard_config = config_module()
@@ -787,6 +860,19 @@ def check_database(database: Path, input_type: str = 'default', configured: bool
   if not configured:
     return Check(name, WARNING, f"inputs.database isn't set: input paths are relative to {Path(os.path.abspath(database))}.",
                  fix=f"If your inputs are elsewhere, in qaboard.yaml:\n{snippet}\nDocs: {docs('inputs')}")
+  from . import bucket_inputs
+  url = bucket_inputs.url_of(database)
+  if url and bucket_inputs.is_downloaded(database):
+    # in a bucket this machine downloads from: the folder fills as runs need inputs, the server must reach the bucket
+    try:
+      reached = bucket_inputs.connected(url)
+    except bucket_inputs.BucketInputsError as e:
+      return Check(name, ERROR, f"{url}: {e}", fix=f"Docs: {docs('inputs-in-buckets')}")
+    if not reached:
+      return Check(name, ERROR, f"{url}: no bucket connected to QA-Board for this project's inputs reaches it.",
+                   fix=f"A project owner connects it in the project's Admin → Storage, for \"Inputs\". Or, if this machine has the files: "
+                       f"QABOARD_INPUTS_MOUNTS=\"{url}=/path/to/them\"\nDocs: {docs('inputs-in-buckets')}")
+    return Check(name, OK, f"{url} (read through QA-Board from {reached}, downloaded to {database})")
   if not database.exists():
     return Check(name, ERROR, f"{database} doesn't exist, or isn't mounted here.",
                  fix=f"Mount it, or fix inputs.database in qaboard.yaml:\n{snippet}\nFor one command: qa --database /path/to/inputs batch <batch>\nDocs: {docs('inputs')}")
@@ -801,9 +887,12 @@ def check_database(database: Path, input_type: str = 'default', configured: bool
 # Runners
 ###############################################################################
 
-def runner_settings_key(runner: str) -> str:
-  """The runner `windows` has its settings under runners.jenkins."""
-  return 'jenkins' if runner == 'windows' else runner
+def runner_settings_key(runner: str, registry: dict[str, Any] | None = None) -> str:
+  """Where a runner's settings are under `runners:` in qaboard.yaml: its name, unless the runner says (settings_key)"""
+  if registry is None:
+    from .runners import runners as registry
+  assert registry is not None
+  return getattr(registry.get(runner), 'settings_key', None) or runner
 
 
 def runner_job_options(runner: str, config: dict[str, Any], project: Path | None, user: str, batch_dir: Path, cwd: Path,
@@ -846,12 +935,14 @@ def runner_job_options(runner: str, config: dict[str, Any], project: Path | None
   return options
 
 
-def unknown_runner_fix(runner: str, known: Iterable[str]) -> str:
-  if runner == 'jenkins':
-    return ("The Jenkins runner is named `windows`, while its settings are under runners.jenkins. In qaboard.yaml:\n"
-            f"runners:\n  default: local   # or windows\n  jenkins:\n    build_url: ...\nDocs: {docs('jenkins-integration')}")
+def unknown_runner_fix(runner: str, known: dict[str, Any]) -> str:
+  # e.g. a runner named `windows` with its settings under runners.jenkins
+  named = next((name for name, Runner in known.items() if getattr(Runner, 'settings_key', None) == runner), None)
+  if named:
+    return (f"The runner is named `{named}`, while its settings are under runners.{runner}. In qaboard.yaml:\n"
+            f"runners:\n  default: local   # or {named}\n  {runner}:\n    ...")
   return (f"Use one of them, e.g. qa doctor --runner local, or in qaboard.yaml:\nrunners:\n  default: local\n"
-          f"Docs: {docs('using-the-qa-cli#batch-runners')}")
+          f"Site packages can add runners. Docs: {docs('using-the-qa-cli#batch-runners')}")
 
 
 def check_runner(runner: str, job_options: dict[str, Any], test_job: bool = False, registry: dict[str, Any] | None = None) -> Iterator[Check]:
@@ -1028,6 +1119,8 @@ def run_doctor(obj: dict[str, Any], runner: str, test_job: bool = False, echo=cl
     state['token'] = qa_token
     server_check, site = check_server(server, verify=api_verify)
     state['site'] = site
+    state['verify'] = api_verify
+    state['project_name'] = Path(project).as_posix() if project else None
     yield server_check
     if site is None:
       return
@@ -1052,9 +1145,14 @@ def run_doctor(obj: dict[str, Any], runner: str, test_job: bool = False, echo=cl
       batch_label = label if is_ci else f"@{user}| {label}"
       state['batch_dir'] = make_batch_dir(qaboard_config.outputs_commit, batch_label, platform, configurations, extra_parameters, True)
       yield check_uploads(state['site'], state['token'])
+      if state.get('server') is not None:
+        bucket = check_bucket(state['server'], state['token'], state.get('project_name'), verify=state.get('verify', True))
+        if bucket is not None:
+          yield bucket
     else:
       assert project is not None
-      setting_error = check_storage_setting(config, project, subproject)
+      # the server reads no folder: where results would go here doesn't matter
+      setting_error = check_server_reads_folders(state['site'], config, project, subproject) or check_storage_setting(config, project, subproject)
       if setting_error:
         yield setting_error
       else:

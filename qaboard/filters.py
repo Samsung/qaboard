@@ -70,7 +70,7 @@ def run_params(configurations: list[Any] | None, extra_parameters: dict[str, Any
   return params
 
 
-def searched_text(*, id: Any, test_input_path: str, platform: str | None, configurations: list[Any] | None,
+def searched_text(*, id: Any, public_id: str | None = None, test_input_path: str, platform: str | None, configurations: list[Any] | None,
                   extra_parameters: dict[str, Any] | None, test_input_metadata: dict[str, Any] | None = None,
                   batch: str | None = None, is_failed: bool = False, is_pending: bool = False, is_running: bool = False,
                   changes: str = '') -> str:
@@ -85,7 +85,9 @@ def searched_text(*, id: Any, test_input_path: str, platform: str | None, config
   # JavaScript prints a missing batch as "undefined": nobody filters on it, we keep the texts identical
   batch_text = batch if batch is not None else 'undefined'
   params = js_stringify(run_params(configurations, extra_parameters))
-  return f"{test_input_path} {js_stringify(configurations)} {metadata} {params} {batch_text} {failed} {pending} {status} {platform} id:{id}{changes}"
+  # the public id (backend/public_ids.py) before the integer id: links with id:<id>$ keep matching
+  ids = f"id:{public_id} id:{id}" if public_id else f"id:{id}"
+  return f"{test_input_path} {js_stringify(configurations)} {metadata} {params} {batch_text} {failed} {pending} {status} {platform} {ids}{changes}"
 
 
 def changes_keyword(data: dict[str, Any]) -> str:
@@ -108,6 +110,7 @@ def searched_text_of(output: dict[str, Any]) -> str:
     extra_parameters = {**extra_parameters, **data['params']}
   return searched_text(
     id=output.get('id'),
+    public_id=output.get('public_id'),
     test_input_path=str(output.get('test_input_path', '')),
     platform=output.get('platform'),
     configurations=output.get('configurations'),

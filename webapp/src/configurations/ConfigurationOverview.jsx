@@ -38,6 +38,14 @@ const Row = styled.div`
     align-items: center;
     gap: 8px;
   }
+  /* phones: the label on its own line, the values under it as wide as the box */
+  @media (max-width: 640px) {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    .label {
+      flex-basis: 100%;
+    }
+  }
 `;
 
 const shown_settings = 8;

@@ -4,6 +4,16 @@
     # users' HTML files under /s/, see conf.d/qaboard-files.conf
     add_header "Content-Security-Policy" $qaboard_files_csp always;
     add_header "X-Content-Type-Options" $qaboard_files_nosniff always;
+    # ?download saves them; users' HTML has a file page at the same URL (QABOARD_FRAME_HTML)
+    add_header "Content-Disposition" $qaboard_files_disposition always;
+    add_header "Vary" $qaboard_files_vary always;
+    # on the files hosts (QABOARD_FILES_URL, conf.d/qaboard-files-host.conf), with their cookie when renewed
+    add_header "X-Robots-Tag" $qaboard_files_host_robots always;
+    add_header "Referrer-Policy" $qaboard_files_host_referrer always;
+    add_header "Cross-Origin-Resource-Policy" $qaboard_files_host_corp always;
+    add_header "Set-Cookie" $qaboard_files_set_cookie always;
+    # files: as the check said (snippets/qaboard-files-auth.conf)
+    add_header "Cache-Control" $qaboard_files_cache_control always;
   }
   # Preflighted requests
   if ($request_method = OPTIONS ) {

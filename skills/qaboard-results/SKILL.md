@@ -5,7 +5,7 @@ description: Read QA-Board results from scripts and agents, and add metrics and 
 
 # Read QA-Board results, add metrics and files to runs
 
-QA-Board is an experiment tracker: **runs** (one input, some configurations) in **batches**, on **commits**, compared
+QA-Board tracks quality: **runs** (one input, some configurations) in **batches**, on **commits**, compared
 with the same runs on a **reference** commit. People pick runs in the web app; its URL names them exactly. Docs:
 https://samsung.github.io/qaboard/docs/apis
 
@@ -22,13 +22,18 @@ for run in qb.runs(url):
     run.metrics          # {'map': 0.31, 'latency_ms': 21.3, 'is_failed': False, ...}
     run.output_dir       # Path to its files (shared storage); None if deleted
     run.state            # 'pending' | 'running' | 'finished'; run.is_failed
-    run.id, run.commit, run.batch, run.project, run.url, run.input_metadata, run.data, run.created_at
+    run.id (the public id on servers that hide integer ids), run.public_id (what links use, random; None on older servers. `qa` and `start_run()` choose it for the runs they create, a run done again keeps its own), run.commit, run.batch, run.project, run.url, run.input_metadata, run.data, run.created_at
 ```
 
 - The filter in the URL is applied like the web app does, so you see exactly the runs the person saw. Add
   `status:success` to the filter to skip failed and unfinished runs (they may have no files).
 - Without a URL: `qb.runs(project="group/repo", commit="main", batch="ci", filter="night")`. `commit` can be a branch
   or tag; `branch=` gives the latest commit with results on it. `side="reference"` gives the reference bar's runs.
+- Runs across commits, like the web app's **Runs** page (trainings, `start_run(experiment=...)`):
+  `qb.runs(project="group/repo", experiment="backbone/lr-sweep", since=7)` (that experiment and those under it,
+  any commit, running first; `scope="mine"`, `status="failed"`, `include_ci=True`), or the Runs page's address.
+  `run.experiment` names it, `run.series("val/loss")` reads what it logged: `(step, value, time)` rows.
+  https://samsung.github.io/qaboard/docs/user-guide/runs
 - Deleted runs and `qa optimize` iterations are left out unless `include_deleted=True` / `include_hidden=True`.
 - Shell: `qa runs "<url>"` prints one output folder per line; `--json` prints everything above. Works outside a project.
 - Auth: `qa auth login --server <url>` once, or `QABOARD_TOKEN` (only sent to the configured server). A server behind a
@@ -39,6 +44,7 @@ for run in qb.runs(url):
 from qaboard import Metric
 for run in qb.runs(url + "%20status:success", dry_run=True):   # finished runs only; dry_run prints, drop it to send
     run.log_metrics({"sharpness": Metric(measure(run.output_dir / "output.png"), smaller_is_better=False)})
+    run.local_path("checkpoints/last.pt")                        # a file of the run as a local path: its folder if mounted here, else downloaded once
     run.log_artifact("sharpness/map.png", png_bytes_or_path)     # a file in the run's folder, shown in the web app
 ```
 `log_metrics`: the server merges the metrics into the run's and records who (the token's user), when and which
@@ -59,7 +65,7 @@ A change is better when its runs beat the *same* runs on the reference, not when
 When the `qaboard` MCP server is connected (`qa mcp`, https://samsung.github.io/qaboard/docs/mcp), its tools do the
 steps below for you: `compare` (step 3-4, with the tests that moved most and a sign test), `failures` (failed runs
 grouped by error, new or not), `look_at_output` (a run's image next to the reference's, crops of where they differ, or
-a text diff), `metric_history`, `check_gate` (step 2), `my_work` (what the person ran lately, not the CI's).
+a text diff), `metric_history`, `check_gate` (step 2), `my_work` (what the person, or with `person` a colleague, ran lately, not the CI's).
 Still run the batch (step 1) and report with the links they give. When the person should start a tuning
 themselves, `prepare_tuning` gives a link to the web app's form filled in.
 
@@ -97,7 +103,7 @@ themselves, `prepare_tuning` gives a link to the web app's form filled in.
    `reference_mismatch` when the pairing isn't exact.
    `status` must be `complete`; `running`/`missing` say why.
 4. Report per test: which inputs improved, which regressed, which failed; the metric's direction
-   (`smaller_is_better`); and the link to the Metrics Diff
+   (`smaller_is_better`); and the link to the Metrics diff
    (`<server>/<project>/commit/<sha>?batch=<label>&selected_views=table-compare`). Say when a reference run is
    missing or the comparison is partial.
 
@@ -118,7 +124,8 @@ Base: `$QABOARD_URL/api/v1`. Reading is anonymous unless the server restricts th
 
 Every parameter and field: `$QABOARD_URL/api/v1/openapi.json` (OpenAPI 3.1), or the guide
 https://samsung.github.io/qaboard/docs/http-api. Starting runs or batches needs a token with the `act`
-scope: prefer `qa batch --commit <sha>` for a pushed commit, or `qa batch` from a checkout.
+scope: prefer `qa batch --commit <sha>` for a pushed commit, or `qa batch` from a checkout. Where the project has agents on
+other machines or sites and the server runs batches too, `--run-on agent` (or `agent:<name>`) sends it to one.
 
 ## Don'ts
 - Don't modify or delete anything under the results storage (`/mnt/qaboard`-like paths from `output_dir`): folders

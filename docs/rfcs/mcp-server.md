@@ -1,6 +1,7 @@
 # RFC: an MCP server for QA-Board (`qa mcp`)
 
-Status: a first version is implemented, November 2026, as experimental: see "What ships" at the end. Owner: the
+Status: implemented, as experimental: a first version in November 2026 ("What ships"), the app's second version in
+December 2026 ("The app, second version"). Owner: the
 maintainers. Related: the roadmap's "Agents" section (`website/docs/roadmap.mdx`), item F of
 `docs/quality-ledger-plan.md` (an evidence pack), the skills in `skills/`, `website/docs/agents.mdx`.
 
@@ -30,7 +31,7 @@ MCP earns its place where the HTTP API leaves the agent (or the person) with wor
    teams build by hand against their database, with QA-Board's numbers (the same medians as the web app's) and links
    back to the pages that show the outputs.
 5. **Links for humans.** An agent that wants to convince a person should hand over the page that shows the
-   evidence: the Metrics Diff against the reference, the history of a metric, the image viewer on a test. Every tool
+   evidence: the Metrics diff against the reference, the history of a metric, the image viewer on a test. Every tool
    answer carries those links; agents can't guess the web app's URL scheme.
 6. **Packaged workflows.** MCP prompts (slash commands in Claude Code) ship the review procedure with the server:
    "did my change help", "review this batch", "nightly report".
@@ -41,7 +42,7 @@ verdict CI trusts, and the HTTP API stays the integration surface for scripts.
 ## Who it's for, and how they'd use it
 | Who | Client | Story |
 |---|---|---|
-| A coding agent changing an algorithm | Claude Code, Codex, Cursor (terminal or IDE) | Pushes, runs `qa batch --commit`, then asks `compare` and `failures`, looks at the worst regressions' outputs, and reports to the person with the Metrics Diff link. Monitors its own progress over its experiments with `metric_history`. |
+| A coding agent changing an algorithm | Claude Code, Codex, Cursor (terminal or IDE) | Pushes, runs `qa batch --commit`, then asks `compare` and `failures`, looks at the worst regressions' outputs, and reports to the person with the Metrics diff link. Monitors its own progress over its experiments with `metric_history`. |
 | A person reviewing an agent's (or a colleague's) change | Claude Desktop, VS Code chat | "Is this commit better than main? Show me where the images changed." Gets the comparison table, the crops and links, in the chat. |
 | A team lead | Claude Desktop, claude.ai, M365 Copilot | "How did the nightly do this week, which metrics drifted?" Gets a chart with the step changes and the commits that caused them. |
 
@@ -55,7 +56,7 @@ results do reach the model in Claude Code.
   becoming aware of each algorithm's parameters). Coding agents also have `qa batch --commit` (the `act` scope).
   Write tools, if ever, come with a confirmation (MCP's multi-round-trip requests, 2026-07-28 spec).
 - **Same numbers as the web app.** Tools call the server's endpoints (`/compare`, `/commits`, `/output/<id>`...);
-  medians, matching of reference runs and metric directions are the server's, as in the Summary and Metrics Diff.
+  medians, matching of reference runs and metric directions are the server's, as in the Summary and Metrics diff.
 - **Text for the model, structure for the UI.** `content` is compact Markdown the model reads; `structuredContent`
   holds the data the app renders (per the MCP Apps guidance it's not meant for the model's context). Lists are cut
   (top N), and the text says what was left out and how to get it (`runs_table`, the link).
@@ -72,7 +73,7 @@ results do reach the model in Claude Code.
 ## Tools (first version)
 | Tool | For the task | Built on |
 |---|---|---|
-| `my_work` | "How did my tuning go?" The person's batches and tunings started from the web app or a terminal (not the CI's: in a monorepo most CI runs have nothing to do with their work), across projects, by project and branch, with run counts, failures, unfinished runs and the default metric; the milestones they saved; with a project, the CI's results on their own commits. Chat clients know nothing else of what the person works on. | `/user/me/`, `/batches?scope=mine&origin=webapp,local`, `/milestones`, `/commits?scope=mine&only_ci_batches=true` |
+| `my_work` | "How did my tuning go?" The person's batches and tunings started from the web app or a terminal (not the CI's: in a monorepo most CI runs have nothing to do with their work), across projects, by project and branch, with run counts, failures, unfinished runs and the default metric; the milestones they saved; with a project, the CI's results on their own commits. With `person`, a colleague's (their shared milestones), in the projects the caller can read. Chat clients know nothing else of what the person works on. | `/user/me/`, `/batches?scope=mine&origin=webapp,local` (`&user=`), `/milestones`, `/commits?scope=mine&only_ci_batches=true` |
 | `prepare_tuning` | "Try these values." A link to a commit's Run Tests / Tuning, filled in (`?selected_views=tuning&prefill=<JSON>`: label, batches, `parameter_search` as the server takes it, search type, `n_iter`); checks the batch names and counts the runs. Starts nothing. | `/tests/batches` (now `@reads_only`), `/commit/<sha>`; the web app reads the link in `webapp/src/components/tuning/` |
 | `find_results` | Orient: projects, recent commits with results (a branch, a search), their batches and run counts, milestones. | `/projects`, `/commits`, `/milestones` |
 | `compare` | "Is this commit better than the reference?" Per metric: medians, change, direction, tests better/worse (sign test); new failures; worst regressions and best improvements; reruns; links. Takes a web app URL as is. | `/commit/<sha>/compare`, `/commit/<sha>` |
@@ -85,9 +86,10 @@ results do reach the model in Claude Code.
 Prompts: `did_my_change_help`, `review_results`, `nightly_report`.
 
 App: one `ui://qaboard/results.html` resource, bound to `compare`, `metric_history` and `look_at_output`: a metrics
-table with the regressions, a line chart with the step changes, images side by side. Clicking opens the web app page
-(`ui/open-link`); "Ask about this" posts a question to the chat (`ui/message`); a click on a test asks the server
-for its images (`tools/call`). Self-contained HTML (no CDN: QA-Board runs in air-gapped networks), host theme
+table with the regressions, a line chart with the step changes, images side by side or swapped in place, and the web
+app's viewers for the outputs that have a standalone one (see "The app, second version"). Clicking opens the web app
+page (`ui/open-link`); "Ask about this" posts a question to the chat (`ui/message`); a click on a test asks the server
+for its outputs (`tools/call`). Self-contained HTML (no CDN: QA-Board runs in air-gapped networks), host theme
 variables when given.
 
 ## Deployment
@@ -108,7 +110,9 @@ variables when given.
      resource/mcp` (and without `/mcp`, which some clients try) says resource `<public URL>/mcp`, authorization server
      `<public URL>`, scope `read`; a request without a good token gets a 401 whose `WWW-Authenticate` points there.
      Clients then read QA-Board's RFC 8414 metadata (`/.well-known/oauth-authorization-server`, the backend) and get a
-     token for each person. Tokens are ordinary API tokens (kind `oauth`, scope `read`), not bound to an audience.
+     token for each person. Tokens are API tokens (kind `oauth`, scope `read`) for that resource: QA-Board only
+     accepts them where the MCP server calls with them (`actor.MCP_TOKEN_ENDPOINTS`, backend's `tests/test_oauth.py`
+     checks it against `evidence*.py`).
    - **Tokens**: the server checks one with `GET /api/v1/user/me/` (it must be authenticated and have `read`) and
      remembers the answer for a minute, by the token's hash. Each tool call builds its `evidence.Api` with the
      caller's token, so QA-Board checks every request it makes, and the answer is what that person may read;
@@ -157,7 +161,113 @@ reference's CI runs when the reference has none; without a commit, the checkout'
 logs are readable (they aren't in manifests); crops never upscale; `metric_history` asks for enough commits, shows the
 typical step and flags steps where runs changed; unknown metrics are errors; lists in `data` are cut.
 
+## The app, second version (December 2026)
+The first app was one hand-written file: fine for a table and a chart, far from the web app's viewers. What changed:
+
+- **Built from the web app's sources.** `webapp/src/mcp-app/` (React) is built by `npm run build:mcp-app`
+  (`webapp/vite.mcp-app.config.js`) into one HTML file, scripts and styles inside: about 1.1 MB then (1.8 with the
+  image viewer), shown about 250 ms after the host loads it. It bundles the standalone viewers (benchmarks, flame graphs, JUnit
+  reports, conversations: they import nothing from the web app, which is what makes this possible; the JUnit viewer
+  was split from its adapter for it) and Blueprint, with only the icons the sources name. The build fails when a
+  file of the web app gets in, when the page would load anything, and past 2 MB.
+- **Served by QA-Board, not packaged with `qa`.** The file is part of the web app's build (`npm run build` runs
+  `build:mcp-app`: `build/mcp-app.html`, at `/mcp-app.html` next to the web app), and `qa mcp` asks its server for it
+  (`fetch_app`): over stdio when it starts, the remote server when a host reads the app (the proxy may start after
+  it), kept 10 minutes. A page without `<meta name="qaboard-mcp-app">` isn't the app (the web app answers its own
+  page for paths it doesn't know): the tools are then offered without an app, as text, like before MCP Apps.
+  Why not in the Python package: the built file in git is 1 MB of generated code to review and keep in step, and
+  building it with the package puts Node in the wheel's build, in the backend's image and in every `pip install`
+  of the repository. Why this is sound: the viewers are the web app's, of the version deployed, and a server is
+  always there (the tools read it). What it costs: `qa` and the app can be of different versions. The app shows
+  answers it doesn't know as text and keeps the summary when `read_output` isn't there; `data.version` is there
+  for the day a change can't be read by older apps.
+- **Whole files for the viewers: `read_output`**, a tool only the app sees (`_meta.ui.visibility: ["app"]`). The web
+  app's viewers read whole files; `look_at_output` answers summaries, for models. `read_output` gives a run's file
+  and the reference run's as text, at most 4 MB each (formats whole or not at all, text and logs cut), gzip
+  decompressed. Clients without MCP Apps list every tool: a model that calls it reads one line that says to use
+  `look_at_output`, the files are in `structuredContent` only.
+- **Summary first, viewer when it's there.** For a `look_at_output` answer the app shows the table the model got at
+  once, asks for the files, and swaps the viewer in; when the files can't be had (too large, a host without tool
+  calls) the table stays, with why. Under a comparison, files with a viewer are asked for directly: one call.
+- **A text viewer** of its own: a line diff (Myers, capped: texts too different are shown as replaced), unified or
+  side by side, unchanged lines folded, the changed part of a line marked. Not Monaco: several MB.
+- **Fullscreen** (`ui/request-display-mode`) when the host lists it: the viewers get the window's height.
+- **What the person looks at** (`ui/update-model-context`): the comparison, the test, the file, a diff, images
+  swapped in place. Each update replaces the last, sent once the person stops moving; names from runs are quoted,
+  on one line, short, like in questions.
+- **No "Flicker" button**: it alternated the images for a few seconds without saying which was shown. Images are
+  now in the web app's viewer, whose "Single" mode shows one image, named, and swaps on a click.
+- **React escapes everything.** The first app built HTML strings and escaped by hand; results of unexpected shapes
+  (an object where a name should be) are turned to text, and a view that still fails shows the answer's text.
+
+Not in it: series, Plotly figures and logged media (their viewers draw with Plotly: 4 MB), audio and video (binary
+files). Images got the web app's viewer next (next section). They keep the first version's table and curves.
+
+## The image viewer in the app (December 2026)
+What people missed most next to the web app: zooming on a 50 MP output, new and reference in sync. The first apps
+showed PNGs of at most 768 px and three crops that the server picked, in a view of their own.
+
+**One image viewer, the web app's.** `webapp/src/image-viewer/` is standalone (React and OpenSeadragon only, other
+apps install it): the app bundles it, like the other viewers (640 kB: the app is 1.8 MB, 400 kB gzipped). No second
+viewer to maintain: its modes (side by side, wipe, one at a time, difference), synced zoom, the regions where the
+images differ, histograms and keys come with it, and its fixes too. What differs in a chat is only **where the
+pixels come from**, and the viewer has one place for that: `openImage` in `sources.js` turns `{ url }` or `{ iiif }`
+into an OpenSeadragon tile source.
+
+**The pixels, two ways** (`webapp/src/mcp-app/images.jsx`):
+1. **The images `look_at_output` sent**, as `{ url: "data:..." }`: always there, what the model saw. Zoom stops at
+   what was sent; the crops of where the images differ are a choice above the viewer.
+2. **The image QA-Board streams**, `{ iiif, headers, url }`, tile by tile like in the web app, when the frame can
+   reach the server. The app tries it once (the image's `info.json`, the request the viewer makes) and keeps 1 when
+   it fails; the viewer itself shows `url` when the service stops answering. A line under the images says which of
+   the two people look at.
+
+What stood in the way of 2, and what we did:
+- **The frame has no cookies** (sandboxed, another origin), and **the person's token must never reach it**: it reads
+  everything they can. So the server gives a **token for images**: `POST /api/v1/output/image/access` (a read: it
+  gives what the caller reads already, for less time, to fewer places), asked by `qa mcp` with the person's token
+  for a tool only the app sees, `image_access`.
+  - It reads the image files it was made for (at most 8: an image and what it's compared with), **through the image
+    server only**, for an hour. Refused everywhere else, before anything (`actor.resolve_actor`): the API, the files
+    under `/s/`, the same image as a file, asking for another token.
+  - It is the person's: each time nginx asks (`/api/v1/files/authorize`, as for sessions), their rights are checked
+    again. What they lose, it loses; it has the projects of the token that asked for it.
+  - Nothing new in nginx or in the image server: `/iiif/` already took tokens in `Authorization`, from other origins
+    (`services/nginx/cors`), and nginx keeps the backend's answer a minute per image and token. The new surface is one
+    endpoint, one kind of token, and the two checks that confine it (`backend/integration_tests/test_image_tokens.py`).
+  - Not signed links: a signature in the URL would have needed nginx to key its cache on it, and stays in logs. Not
+    audited: one per image people look at, and it reads nothing they didn't just read. It shows in their tokens
+    while it lasts, and they can revoke it.
+  - What leaks if the token does (a host that logs tool results): two images of one run, for an hour, to someone who
+    can reach the server.
+- **Hosts give the frame no network** but what the resource declares: `_meta.ui.csp` names QA-Board's origin
+  (`connectDomains`, `resourceDomains`). A host that ignores it gets the images that were sent.
+- **`<img>` can't send a token**, and strict policies refuse `blob:` URLs: the viewer fetches the tiles of services
+  with `headers` and draws them as bitmaps. A feature of the standalone viewer (`{ iiif, headers }`, a function for
+  tokens that are renewed: the app asks again 2 minutes before the hour), of use to any app in a frame.
+- **Hosts' pages are HTTPS**: a QA-Board served over plain HTTP is mixed content there, and gets the images that
+  were sent. Nothing to do about it here.
+- An image server on another host than QA-Board never sees the token (`image_access` refuses).
+
+**The model follows**: the viewer tells apps the region in view once people stop moving (`onViewChange`, new), and
+`ui/update-model-context` says it in pixels, with how the images are compared; `look_at_output(region=...)` shows
+the model the same crop. The person points, the model looks.
+
+What stays the web app's: what needs QA-Board's API from the viewer's adapter (the image's own 16-bit or float
+values: here the values are the display's, 8-bit; regions of interest providers; comparing with other runs' images).
+They could come through tools, one by one.
+
+Not built: **tiles through a tool** (an OpenSeadragon tile source that asks `tools/call` for batches of tiles), for
+the frames that can't reach QA-Board (HTTP-only servers, hosts that ignore the declared domains). It would be a third
+way for pixels to come, slower; worth it if those cases turn out to be common.
+
+Checked in a host that applies the specification's policy (`tests/mcp_app/`, in CI's `webapp` job): the stream with
+the token, a host that doesn't open the frame, a server that doesn't give access.
+
 ## Left for later
+- The app: viewers for series, Plotly figures and logged media without Plotly; Blueprint's stylesheet is a third of
+  the file, most of it unused; a test of an old `qa` with a new app; the image's own values in the image viewer
+  (a tool like the web app's `output/image/pixels`); tiles through a tool for frames that can't reach QA-Board.
 - `my_work` per input or per parameter ("the values I tried for threshold"), across tunings.
 - Links filled in for other forms: a milestone to save, a comparison, failed runs to redo.
 - Provenance: mark what agents started (`run_context.agent`, from the variables coding agents set), shown as a badge.

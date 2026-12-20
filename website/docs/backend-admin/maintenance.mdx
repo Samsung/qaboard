@@ -1,0 +1,101 @@
+---
+id: maintenance
+title: Announce and run maintenance
+sidebar_label: Maintenance
+description: "Announce maintenance with a banner on every page, keep QA-Board readable in read-only mode while its database is under maintenance, and what users and `qa` see when the server or its database is down."
+---
+Before you upgrade QA-Board, move its database or restore a backup, tell people with a **banner** on every page. While
+the work happens, put the server in **read-only mode**: people still look at results, and nothing changes under
+you. If the server or its database goes down anyway, the web app and `qa` say so clearly, wait, and carry on once
+it's back.
+
+## Banners {/* #banners */}
+In **Admin → Settings → Maintenance**, write the **Banner**, e.g. *Maintenance on Saturday 8:00-10:00 UTC: QA-Board
+will be read-only. [Details](https://example.com/maintenance)*. It shows at the bottom of every page of the web app,
+signed in or not, within a few minutes.
+
+- **Banner level**: `info` (blue), `warning` (orange) or `danger` (red). People close info and warning banners, and
+  don't see them again until you change the text. Danger banners stay.
+- **Banner from** and **Banner until**: when it shows, e.g. `2026-12-24T10:00Z`, in UTC unless the time says
+  otherwise. Without an end, it shows until you clear the text.
+- Links are written `[label](https://...)`, like the footer's. The text is shown as text, never as HTML.
+- `qa` prints it once per command, from a header of the server's answers (`X-QABoard-Banner`).
+
+Like every setting, each has an environment variable: `QABOARD_BANNER_TEXT`, `QABOARD_BANNER_LEVEL`,
+`QABOARD_BANNER_STARTS_AT`, `QABOARD_BANNER_ENDS_AT`.
+
+## Read-only mode {/* #read-only-mode */}
+Turn on **Read-only mode** in **Admin → Settings → Maintenance**, with a **Read-only message** if you like ("The
+database moves to a new server until 10:00 UTC."). Then:
+
+- People browse projects, commits and runs, and open the viewers, as usual. Every page says the server is read-only,
+  with your message.
+- Changes are refused, whoever sends them, admins included: `POST`, `PUT`, `PATCH` and `DELETE` requests answer
+  `503` with the reason `read_only` and `Retry-After: 60`. In the web app, the action fails with that sentence.
+- Results `qa` and the SDK send are refused the same way: they [keep trying for a while](#what-qa-does).
+- These still work: signing in and out (also `qa auth login`), **admins changing settings** (to turn read-only mode
+  off), what nginx asks before it serves files, and the requests that only read with a `POST` (comparing images, a
+  batch's checks).
+- The jobs worker pauses: no job starts, the running ones stop at their next check and are queued again, and
+  housekeeping waits. Runs can't send their heartbeats meanwhile: none is failed for being silent until they've had
+  their usual time ([`QABOARD_SILENT_RUN_TIMEOUT_MINUTES`](/docs/deploy#optional-environment-variables)) after it ends.
+- Git hosts' push webhooks are refused too: send the missed ones again from the git host if you need them.
+
+Turning it on and off from the page is in the [audit log](/docs/backend-admin/audit-log) (*Changed a setting*).
+
+### When the database itself is under maintenance
+Settings saved in the page live in the database: set **`QABOARD_READ_ONLY=true`** (and optionally
+`QABOARD_READ_ONLY_MESSAGE`) in the backend's environment instead, and restart it. The environment wins, and the
+server reads it without its database. Remove it when you're done.
+
+A database that only takes reads (e.g. while you switch to a standby) gets the same answer: changes are refused with
+`503 read_only`, reads work.
+
+## When the server or its database is down {/* #outages */}
+- **The database doesn't answer**: the API answers `503` with the reason `unavailable`, "QA-Board can't reach its
+  database right now", and `Retry-After: 30`, instead of an error page. The next request connects again: nothing to
+  restart once the database is back. `/api/v1/health` answers `503` too, for your load balancer and probes.
+- **The backend doesn't answer**: nginx answers the same way, with the reason `unavailable`.
+- **Full maintenance**: to take the whole server down, nginx answers every request with the reason `maintenance` and
+  your message: see [deployment](/docs/backend-admin/deployment#maintenance-page).
+
+### What people see
+The web app shows one banner, *Can't reach QA-Board, retrying…* (or your maintenance message), instead of an error for
+each request. It checks the server with backoff, and once it answers, the banner goes and the page loads what it
+missed. A single failed request isn't an outage: the banner shows once the health check fails too.
+
+### What `qa` does {/* #what-qa-does */}
+Every request `qa` and the SDK send is tried again a few times when the server is busy or restarting. The ones whose
+failure would lose results (a run's end, its last files, `qa save-artifacts`) keep trying **for up to 10 minutes**
+when the server answers `maintenance`, `read_only` or `unavailable` with a `Retry-After` of at most a minute, and say
+it once:
+
+```
+warning: QA-Board is in maintenance (Back at 10:00 UTC): trying again for up to 10 min...
+```
+
+So long runs survive a short maintenance. After that, they fail with the server's message, and the run's results stay
+on disk. `QA_MAINTENANCE_WAIT` changes how long, in minutes (`0`: don't wait). The minutes are shared by the whole
+command, from the first such answer to the next one that works.
+
+## The answers, for scripts
+Your own scripts can do the same: wait for `Retry-After`, and show `error`.
+
+```json
+{
+  "error": "QA-Board is read-only for maintenance: changes aren't saved, try again later. Back at 10:00 UTC.",
+  "reason": "read_only",
+  "retry_after": 60,
+  "message": "Back at 10:00 UTC."
+}
+```
+
+| Reason | Status | When |
+|---|---|---|
+| `read_only` | 503 | The server is in read-only mode, or its database only takes reads: changes are refused, reads work |
+| `unavailable` | 502, 503, 504 | The server or its database isn't answering |
+| `maintenance` | 503 | An admin put the whole server in maintenance: nothing answers |
+
+`message` is what admins wrote, when they did. `GET /api/v1/config` says whether the server is read-only
+(`read_only: {"message": ...}` or `null`) and the current banner (`banner: {"text", "level", "starts_at", "ends_at"}` or
+`null`), for anyone, signed in or not.

@@ -98,6 +98,10 @@ app.kubernetes.io/component: {{ index . 1 }}
       valueFrom: {secretKeyRef: {name: {{ include "qaboard.secretName" $ }}, key: QABOARD_DB_PASSWORD, optional: true}}
     {{- end }}
     - {name: QABOARD_DEMO_RESULTS, value: {{ include "qaboard.demoDataPath" $ | quote }}}
+    {{- if not $.Values.demoData.refresh.enabled }}
+    # The dates stay those of the restore
+    - {name: QABOARD_DEMO_REFRESH, value: "0"}
+    {{- end }}
   {{- if ne $what "database" }}
   volumeMounts:
     - {name: demo-data, mountPath: {{ include "qaboard.demoDataPath" $ | quote }}}
@@ -202,4 +206,13 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- $url = printf "http%s://%s" (ternary "s" "" (not (empty .Values.ingress.tls))) .Values.ingress.host -}}
 {{- end -}}
 {{- required "Set mcp.publicUrl (or config.QABOARD_URL): the URL clients reach QA-Board at" $url | trimSuffix "/" -}}
+{{- end -}}
+
+{{/* Users' files on hosts of their own (QABOARD_FILES_URL, a base): config.QABOARD_FILES_URL, else the ingress's filesHost, else empty */}}
+{{- define "qaboard.filesUrl" -}}
+{{- $url := .Values.config.QABOARD_FILES_URL | default "" -}}
+{{- if and (not $url) .Values.ingress.enabled .Values.ingress.filesHost -}}
+{{- $url = printf "http%s://%s" (ternary "s" "" (not (empty .Values.ingress.filesTls))) .Values.ingress.filesHost -}}
+{{- end -}}
+{{- $url | trimSuffix "/" -}}
 {{- end -}}

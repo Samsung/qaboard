@@ -88,3 +88,64 @@ def test_folders_are_real_folders(export_api, tmp_path):
   assert (export / 'dma_out@new' / 'sub' / 'b.bin').samefile(source / 'sub' / 'b.bin')
   # again: already there
   export_api.export_to(export / 'dma_out@new', source, type='link', replace=False)
+
+
+def test_files_only_a_bucket_has_are_downloaded(export_api, tmp_path, monkeypatch):
+  """Runs that keep their files in their project's bucket: downloaded (export_files.fetch), in real folders, up to the export's limit"""
+  fetched = []
+  def fetch(item, dest, type, user=None):
+    fetched.append((item.key, str(dest), type))
+    dest.write_text(item.key)
+  monkeypatch.setattr(export_api, 'fetch', fetch)
+  objects = {name: SimpleNamespace(key=f"run/{name}", size=10) for name in ('dma_out/a.bin', 'dma_out/sub/b.bin', 'out.png')}
+  export = tmp_path / 'export'
+  export.mkdir()
+  assert export_api.export_from_bucket(export / 'out@new.png', objects, 'out.png', False, 'link') == 1
+  assert export_api.export_from_bucket(export / 'dma_out@new', objects, 'dma_out', True, 'link') == 2
+  assert (export / 'dma_out@new' / 'sub' / 'b.bin').read_text() == 'run/dma_out/sub/b.bin'
+  with pytest.raises(FileExistsError):
+    export_api.export_from_bucket(export / 'out@new.png', objects, 'out.png', False, 'link')
+  export_api.export_from_bucket(export / 'out@new.png', objects, 'out.png', False, 'link', replace=True)
+  # past the limit, files aren't downloaded
+  budget = {"left": 15}
+  assert export_api.export_from_bucket(export / 'again.png', objects, 'out.png', False, 'link', budget=budget) == 1
+  with pytest.raises(Exception, match='QABOARD_EXPORT_DOWNLOAD_MAX_MB'):
+    export_api.export_from_bucket(export / 'more.png', objects, 'out.png', False, 'link', budget=budget)
+  assert len(fetched) == 5 and not (export / 'more.png').exists()
+
+
+def test_refused_where_people_dont_open_the_servers_folders(export_api, dummy_app, monkeypatch):
+  """storage.shared_paths off: a folder of the server is no use, /api/v1/exports sends zips"""
+  from flask import g
+  monkeypatch.setattr(export_api, 'shared_paths', lambda: False)
+  with dummy_app.test_request_context('/api/v1/export/?project=p&new_commit_id=abc', method='POST'):
+    g.user = {"user_name": "alice"}
+    g.actor = SimpleNamespace(user=None, token='a token')
+    response = export_api.export_to_folder()
+    assert response.status_code == 400 and response.get_json()['reason'] == 'no_shared_paths' and 'zip' in response.get_json()['error']
+
+
+def test_windows_folders_and_destinations(export_api, dummy_app, monkeypatch):
+  """Like /api/v1/exports: Windows paths on no share the server maps are refused with the shares it knows, and folders when admins don't offer them"""
+  import qaboard.compat
+  import backend.export_destinations as destinations
+  from flask import g
+  monkeypatch.setattr(export_api, 'shared_paths', lambda: True)
+  monkeypatch.setattr(export_api, 'require_project_access', lambda *args, **kwargs: None)
+  commit = SimpleNamespace(hexsha='abc', get_or_create_batch=lambda label: SimpleNamespace(id=1, outputs=[]))
+  monkeypatch.setattr(export_api, 'load_commit', lambda project, commit_id: commit)
+  monkeypatch.setattr(qaboard.compat, 'mappings', (('\\\\netapp\\algo', '/algo'),))
+  offered = ['folder']
+  monkeypatch.setattr(destinations, 'offered', lambda: offered)
+  def export(export_dir):
+    with dummy_app.test_request_context('/api/v1/export/', query_string={"project": "p", "new_commit_id": "abc", "export_dir": export_dir}, method='POST'):
+      g.user = {"user_name": "alice"}
+      g.actor = SimpleNamespace(user=None, token='a token')
+      response = export_api.export_to_folder()
+      return response.status_code, response.get_json()
+  status, error = export('"\\\\elsewhere\\share\\x"')
+  assert (status, error['reason'], error['shares']) == (400, 'unknown_windows_share', ['\\\\netapp\\algo'])
+  assert error['error'].startswith("QA-Board doesn't know where \\\\elsewhere\\share\\x is")
+  offered = ['zip']
+  status, error = export('/algo/x')
+  assert (status, error['reason'], error['destinations']) == (400, 'export_destination_off', ['zip'])

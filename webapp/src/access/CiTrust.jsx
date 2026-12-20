@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent, Tag,
+  Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent, Tag,
 } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
@@ -13,6 +13,7 @@ import { useSiteConfig } from "../hooks";
 import { Time } from "../settings/format";
 import { Snippet } from "../settings/CreateTokenDialog";
 import { addCiTrust, removeCiTrust } from "./serviceAccountsApi";
+import { Callout, Heading } from "../components/headings";
 
 
 const GITLAB_COM = 'https://gitlab.com';
@@ -159,7 +160,7 @@ export const CiTrust = ({ account }) => {
   return <section aria-label="Trusted CI jobs" style={{ marginTop: 24 }}>
     <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 8 }}>
       <div>
-        <h5 className={Classes.HEADING} style={{ margin: '0 0 4px' }}>Trusted CI jobs</h5>
+        <Heading look={5} level={3} style={{ margin: '0 0 4px' }}>Trusted CI jobs</Heading>
         <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>
           GitHub Actions or GitLab CI jobs that act as {account.user_name} without a stored secret: <code>qa</code> exchanges
           their ID token for a token that works {hours} hours.

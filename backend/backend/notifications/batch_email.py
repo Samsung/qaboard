@@ -207,12 +207,21 @@ def plural(n, word, words=None) -> str:
 def email_content(summary, info) -> dict:
   """
   The texts and links of the email. info: {qaboard_url, project_id, project_name, hexsha, branch, commit_message,
-  committer, label, selected_group, platform, source, user_name, duration_s, started_at, docs_url}
+  committer, label, selected_group, platform, source, user_name, duration_s, started_at, docs_url, app_name}
   """
   status = status_of(summary)
   label = info['label']
+  app_name = info.get('app_name') or 'QA-Board'
   total, failed = summary['total'], summary['failed']
-  if status == 'success':
+  # `qa batch` ran out of disk space (qaboard/disk_full.py): said as soon as it happens, whatever its runs did so far
+  failure = info.get('failure')
+  if failure:
+    status = 'danger'
+    headline = f"{label} ran out of disk space"
+    where = f" in {failure['path']}" if failure.get('path') else ''
+    verdict = f"qa batch could not write{where}: {failure.get('error') or 'no space left'}"
+    subject = f"{label}: out of disk space"
+  elif status == 'success':
     headline = f"{label} is done"
     verdict = f"All {plural(total, 'run')} succeeded" if total > 1 else "The run succeeded"
     subject = f"{label}: {'all ' if total > 1 else ''}{plural(total, 'run')} succeeded"
@@ -236,7 +245,7 @@ def email_content(summary, info) -> dict:
     run['url'] = commit_url(info['qaboard_url'], info['project_id'], info['hexsha'], batch=run.get('batch') or label, filter=f"id:{run['id']}", selected_views='logs')
 
   duration = format_duration(info.get('duration_s'))
-  preheader = [verdict, f"in {duration}" if duration != '–' else None]
+  preheader = [verdict, f"after {duration}" if failure and duration != '–' else f"in {duration}" if duration != '–' and not failure else None]
   best = summary['ranking']['rows'][0] if summary['ranking'] else None
   if best:
     preheader.append(f"· best {summary['ranking']['metric']}: {best['value']} with {best['params']}")
@@ -259,12 +268,17 @@ def email_content(summary, info) -> dict:
     details.append(('Tuning', f"{plural(summary['combinations'], 'combination')} of parameters", links['tuning']))
   details.append(('Started', ' · '.join(x for x in (info.get('started_at'), f"from {source}", f"as {info['user_name']}" if info.get('user_name') else None) if x), None))
 
+  if failure:
+    details.append(('Error', ' · '.join(x for x in (failure.get('errno'), failure.get('error')) if x), None))
+    if failure.get('path'):
+      details.append(('Where', failure['path'], None))
   if info.get('source') == 'webapp':
-    reason = "You get this email because you started this batch from QA-Board."
+    reason = f"You get this email because you started this batch from {app_name}."
   else:
     reason = "You get this email because you started this batch with qa batch. To stop them: export QA_NOTIFY=none."
   return {
     'status': status,
+    'failure': failure,
     'color': colors[status],
     'subject': subject,
     'preheader': ' '.join(x for x in preheader if x),
@@ -276,6 +290,7 @@ def email_content(summary, info) -> dict:
     'reason': reason,
     'docs_url': info.get('docs_url'),
     'project_name': info['project_name'],
+    'app_name': app_name,
   }
 
 

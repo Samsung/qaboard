@@ -1,6 +1,6 @@
 """
 Encrypts the secrets QA-Board stores in its database: secret settings (Jenkins and git tokens, the SMTP password...),
-the client secrets of sign-in providers, and users' refresh tokens.
+the client secrets of sign-in providers, users' refresh tokens, and projects' secrets (project_secrets.py).
 
 The key is never stored in the database: a dump, a backup or a staging copy of it would hold both the secrets and
 what decrypts them. It comes from, in this order:
@@ -263,6 +263,12 @@ def stored_secrets() -> Iterator[StoredSecret]:
     def replace(value, identity=identity):
       identity.refresh_token_encrypted = value
     yield StoredSecret('refresh_token', f"Refresh token of a {identity.provider_id} account", identity.refresh_token_encrypted, replace)
+  from . import buckets
+  yield from buckets.stored_secrets()
+  from . import agent_dispatch
+  yield from agent_dispatch.stored_secrets()
+  from . import project_secrets
+  yield from project_secrets.stored_secrets()
 
 
 def describe_key(key: Optional[Key]) -> Optional[dict]:

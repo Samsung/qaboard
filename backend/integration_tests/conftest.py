@@ -59,6 +59,8 @@ else:
     # every test also runs the hooks that count requests for Prometheus (test_monitoring.py)
     'QABOARD_METRICS': '1',
     'QABOARD_METRICS_DIR': str(data_dir / 'metrics'),
+    # what requests leave for the background (backend/background.py) is done before they answer: tests see it
+    'QABOARD_BACKGROUND': 'inline',
   })
   for name in ['QABOARD_LOGIN_TYPE', 'QABOARD_LOGIN_REQUIRED', 'QABOARD_DISABLE_SIGNUP', 'QABOARD_INGEST_AUTH',
                'QABOARD_ADMINS', 'QABOARD_ADMIN_USER', 'QABOARD_ADMIN_PASSWORD', 'QABOARD_ADMIN_PASSWORD_FILE', 'QABOARD_SETUP_TOKEN', 'QABOARD_LOGIN_RESTRICTED', 'QABOARD_URL', 'QABOARD_ALLOWED_ORIGINS', 'SENTRY_DSN',
@@ -108,6 +110,16 @@ def empty_database(app, monkeypatch, request):
   # the admin overview keeps its usage-based items for a few minutes, Admin > Usage its tables
   admin.usage_items.cache_clear()
   usage.cached_usage.cache_clear()
+  # the Inputs page's facets: the next test's inputs have the same ids (RESTART IDENTITY)
+  from backend import input_catalog
+  input_catalog.cached_facets.cache_clear()
+  from backend import metadata_store
+  metadata_store.clear()
+  # the live filter: which projects this process refreshed (input_projects.hidden_runs)
+  input_catalog._refreshed.clear()
+  # the unreachable folders each process keeps a few seconds
+  from backend import input_files
+  input_files.reset_caches()
 
 
 @pytest.fixture
@@ -129,7 +141,7 @@ def make_user():
     user = create_user({
       "user_name": user_name, "full_name": user_name.title(), "email": email or f"{user_name}@example.com",
       "password": password, "login_type": "LOCAL", "data": {},
-    })
+    }, sign_up=False)
     for key, value in fields.items():
       setattr(user, key, value)
     db_session.commit()

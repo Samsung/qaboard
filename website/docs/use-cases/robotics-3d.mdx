@@ -16,6 +16,8 @@ against the ground truth and the reference's, the map it built, and what the sen
 - **Every sequence, against the ground truth and the reference.** Trajectories per axis and in 3D, with the error
   over time, for each sequence, on every commit.
 - **The map, in 3D.** Orbit the point cloud the robot built, against where the points really are.
+- **The recording, replayed.** What the robot saw and where it thought it was, from an MCAP file, in the Rerun
+  viewer next to the reference's, at the same time.
 - **The sensors, in sync with the result.** Sensor videos play next to the reference's, frame by frame, so
   you see the moment the estimate leaves the truth.
 - **Regressions caught per sequence.** Trends follows a trajectory metric commit after commit; `qa gate`
@@ -37,6 +39,13 @@ shelves meters away. Drag to orbit, show or hide each cloud.
 
 <Shot id="commit/pointcloud" />
 
+### The recording, replayed
+The run also saves an MCAP file: the depth camera, the transforms, the estimated and true paths, and the map as it
+grows. The card replays it in the Rerun viewer next to the reference's, at the same time, both seen from the same
+place: scrub to the moment the new map twists, and see what the camera saw then.
+
+<Shot id="commit/recording" />
+
 ### And everything else your code writes
 The error over time is a Plotly figure with the reference's curve dashed on the same axes; a top-down map over the
 true layout is an image, compared with the [image viewer](/docs/user-guide/image-viewer). **Trends** follows the
@@ -45,7 +54,8 @@ error of one sequence across commits, so the step where the fast figure-8 starte
 
 ## How it's set up {/* #the-configuration */}
 Each sequence is a folder with a `sequence.yaml`: the path and the warehouse's seed. The 6DoF viewer reads tab-separated
-poses, with the ground truth in `GT_final.txt`; the point cloud viewer reads PCD files, with an optional ground truth.
+poses, with the ground truth in `GT_final.txt`; the point cloud viewer reads PCD files, with an optional ground truth. The recording is an MCAP file written with the
+Foxglove SDK (`qa/recording.py`).
 
 <RepoFile path="examples/robotics-3d/qaboard.yaml" title="qaboard.yaml" section="inputs,outputs,gate" />
 

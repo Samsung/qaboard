@@ -4,13 +4,43 @@ The conventions about where QA-Board stores results.
 import os
 import re
 import json
+import string
 import hashlib
 from pathlib import Path
 
-import yaml
-
+from . import bucket_inputs
 from .git import git_show
 
+
+# Which $VARIABLES of the environment paths in qaboard.yaml get: True for all of them, else the names allowed. The
+# server allows only those its admins list (backend/backend/config.py): there, qaboard.yaml is whatever its senders
+# wrote, and the environment is the server's own, with its secrets. Set once when the backend is imported, never by `qa`.
+EXPAND_ENVIRONMENT_VARIABLES: bool | frozenset = True
+ENVIRONMENT_VARIABLE = re.compile(r'\$(\w+|\{([^}]*)\})')
+
+
+def expand_variables(location: str) -> str:
+  """os.path.expandvars, with only the variables EXPAND_ENVIRONMENT_VARIABLES allows"""
+  allowed = EXPAND_ENVIRONMENT_VARIABLES
+  if allowed is True:
+    return os.path.expandvars(location)
+  def replace(match):
+    name = match.group(2) if match.group(2) is not None else match.group(1)
+    return os.environ[name] if allowed and name in allowed and name in os.environ else match.group(0)
+  return ENVIRONMENT_VARIABLE.sub(replace, location)
+
+
+class PathFormatter(string.Formatter):
+  """
+  str.format for qaboard.yaml's paths: {subproject.name} and {subproject.parts[0]}, but no private attribute
+  ({project.__class__...} reaches any module's globals, e.g. os.environ).
+  """
+  def get_field(self, field_name, args, kwargs):
+    # the attributes: what isn't between [] (those index what the values hold)
+    attributes = re.sub(r'\[[^\]]*\]', '', field_name).split('.')[1:]
+    if any(attribute.startswith('_') for attribute in attributes):
+      raise ValueError(f"Paths in qaboard.yaml can't use private attributes: {{{field_name}}}")
+    return super().get_field(field_name, args, kwargs)
 
 
 def location_from_spec(spec: str | dict | os.PathLike, interpolation_vars: dict | None = None) -> Path:
@@ -23,10 +53,12 @@ def location_from_spec(spec: str | dict | os.PathLike, interpolation_vars: dict 
       raise ValueError(f"Expected a key named {mount_flavor} or path in {spec}.")
   else:
     location = spec
-  location = os.path.expandvars(location)
+  location = expand_variables(os.fspath(location))
   if interpolation_vars:
-    location = location.format(**interpolation_vars)
-  return Path(location)
+    location = PathFormatter().format(str(location), **interpolation_vars)
+  # a database of inputs in a bucket (s3://bucket/folder): the folder that stands for it here (qaboard/bucket_inputs.py)
+  from .bucket_inputs import location as bucket_location
+  return bucket_location(location) or Path(location)
 
 
 # `qa run` says where the run it is doing is saved, to the code it runs and what that code starts: qaboard.start_run()
@@ -50,6 +82,37 @@ def ci_project() -> str | None:
   return os.environ.get('QA_PROJECT') or os.environ.get('GITHUB_REPOSITORY') or os.environ.get('CI_PROJECT_PATH') or None
 
 
+# How the server names its rows (runs, inputs, collections...): an integer id, or a public id (16 characters of a-z and
+# 2-7). Servers with api.hide_integer_ids answer with public ids only, `id` included (backend/backend/integer_ids.py):
+# code reads ids as either, never as an int. ID_HEADER says it to the server: older `qa` are refused there.
+PUBLIC_ID = re.compile(r'^[a-z2-7]{16}$')
+ID_HEADER = ('X-QABoard-Ids', 'public')
+
+
+def is_id(value) -> bool:
+  """An id the server gave: an integer id or a public id"""
+  if isinstance(value, bool):
+    return False
+  return isinstance(value, int) or (isinstance(value, str) and PUBLIC_ID.match(value) is not None)
+
+
+# --- exports that agents write (qaboard/export_agent.py; the server: backend/backend/export_agents.py, api/export_agents.py) ---
+# the name of a folder agents export to (`qa agent run --export-to NAME=FOLDER`): what people choose in the export dialog
+EXPORT_ROOT_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+
+
+class ExportFailure:
+  """
+  What an agent says of a file of an export it didn't write: {to, file, step, code, error}. `step` is one of
+  backend/backend/export_problems.py STEPS ('download': getting it, 'copy': writing it, 'crop'); `code` an errno name
+  (its disk), a storage's code (the bucket it downloaded from), or one of these
+  """
+  REFUSED_FILE = 'refused_file'                                # the server doesn't send the file (403)
+  GONE = 'gone'                                                # the file isn't there anymore (404)
+  UNSAFE_PATH = 'UnsafePathError'                              # a name the agent doesn't write: outside its folder
+  STEPS = ('download', 'copy', 'crop', 'folder')
+
+
 class Reason:
   """
   Why the server refuses what clients send: the `reason` of its JSON errors, {"error": <for people>, "reason": <for
@@ -60,12 +123,36 @@ class Reason:
   # --- projects (backend/backend/projects.py): 403s with a `hint` that says what to do ---
   PROJECT_CREATE_DENIED = 'project_create_denied'              # the project doesn't exist, and projects.create doesn't let the sender create it
   PROJECT_ARCHIVED = 'project_archived'                        # the project is archived: it takes no new results
+  # 429, with `limit`, `per` ("minute", "day", "month") and `retry_after` (seconds, also in Retry-After): too many requests
+  # this minute (limits.requests_per_minute: wait), or no more new runs of the project today (limits.runs_per_day), of
+  # the person this month (limits.runs_per_person_month, `scope` "person") or of the server today
+  # (limits.runs_per_day_total, `scope` "server"). Longer than http_client.MAX_RETRY_AFTER: not worth waiting for, say it
+  RATE_LIMITED = 'rate_limited'
   # --- the run or the project can't send files ---
   UPLOADS_DISABLED = 'uploads_disabled'                        # the server takes no files (QABOARD_UPLOAD_ROOT), or not this project's
   UPLOADS_UNSUPPORTED_PROJECT = 'uploads_unsupported_project'  # the project has a folder named like the server's runs folder
+  NO_SHARED_STORAGE = 'no_shared_storage'                      # the server reads no folder runs name: set `storage: upload`
   UPLOADS_FOLDER = 'uploads_folder'                            # results saved directly in the folder of uploaded files
   INVALID_RUN = 'invalid_run'                                  # the run's names can't be folders' names
+  # --- exports (backend/api/export_files.py) ---
+  NO_SHARED_PATHS = 'no_shared_paths'                          # people don't open the server's folders (storage.shared_paths): exports are zips, not folders
+  NO_ARCHIVES = 'no_archives'                                  # the server keeps no zips to prepare: no exports folder, nor uploads' folder
+  EXPORT_DESTINATION_OFF = 'export_destination_off'            # the server doesn't offer this destination (storage.export_destinations): /api/v1/config's `exports.destinations` says which it does
+  UNKNOWN_WINDOWS_SHARE = 'unknown_windows_share'              # a Windows path on no share the server maps (QABOARD_PATH_MAPPINGS): `shares` lists those it knows
+  # an export made later (backend/backend/api/exports.py), and its zip's download
+  EXPORT_NOT_READY = 'export_not_ready'                        # 409: the export is still being made: nothing to download yet
+  EXPORT_FAILED = 'export_failed'                              # 409: the export failed (`error` says why): nothing to download
+  EXPORT_GONE = 'export_gone'                                  # 410: the export was deleted, or expired (`deleted_at`, `expired`), or its zip is gone
+  NOT_A_ZIP = 'not_a_zip'                                      # 409: the export isn't a zip to download (it went to a bucket, a team machine...)
+  EXPORT_TOKEN = 'export_token'                                # 403: only the token an agent got with the export it claimed, for that export while it writes it
+  NO_EXPORTS_BUCKET = 'no_exports_bucket'                      # the project connected no bucket for exports (Admin → Storage)
+  NO_EXPORT_AGENT = 'no_export_agent'                          # the export's agent doesn't exist, has no such folder (--export-to), or isn't running
+  # --- the run's public id, that qa chooses (qaboard/public_ids.py) ---
+  # not 16 characters of a-z and 2-7, only digits, or another run's: one answer for all, it says nothing of other runs. qa sends the run again without it
+  INVALID_PUBLIC_ID = 'invalid_public_id'
   NOT_UPLOADED = 'not_uploaded'                                # the run (or commit's artifacts) is in a shared storage, not sent
+  # a commit's artifacts were sent by someone else: only they, the project's owners and its service accounts replace them
+  ARTIFACTS_OWNED = 'artifacts_owned'
   NOT_RUNNING = 'not_running'                                  # the run ended: its files and progress don't change anymore
   PROXY_MISCONFIGURED = 'proxy_misconfigured'                  # nginx didn't check the token first: its configuration misses a snippet
   METRICS_EXIST = 'metrics_exist'                              # run.log_metrics() of metrics the run returned, without overwrite
@@ -78,6 +165,8 @@ class Reason:
   DIGEST_MISMATCH = 'digest_mismatch'
   TOO_LARGE = 'too_large'                                      # 413, with `max_file_size`
   STORAGE_FULL = 'storage_full'                                # 507
+  QUOTA_EXCEEDED = 'quota_exceeded'                            # 507: a storage quota of the user in the project, the user, the project or its group, with `scope` (member, user, project, group), `place`, `limit`, `used`, `needed`
+  BUCKET_REFUSED = 'bucket_refused'                            # the project's bucket (Admin → Storage) refused a file, or can't be reached
   PATH_CONFLICT = 'path_conflict'                              # a file where there is a folder, or the other way
   OFFSET_MISMATCH = 'offset_mismatch'                          # 409 with the file's `size`: send it whole, or from there
   # --- a commit's artifacts ---
@@ -89,19 +178,59 @@ class Reason:
   # --- batch tokens (tokens.mint_for_batch in backend/backend/tokens.py) ---
   BATCH_TOKEN_REQUIRED = 'batch_token_required'                # only the batch's own token sends its log
   INVALID_LOG_DIR = 'invalid_log_dir'
-  BATCH_TOKEN_LIMITED = 'batch_token_limited'                  # a batch's token only changes its batch (commit + label) of its project
+  BATCH_TOKEN_LIMITED = 'batch_token_limited'                  # a batch's token only changes its batch (commit + label; a redo's runs) of its project, reads what runs need
+  # --- api.hide_integer_ids (backend/backend/integer_ids.py) ---
+  CLIENT_OUTDATED = 'client_outdated'                          # 409: this qa reads ids as integers, the server sends public ids: upgrade
+  # --- maintenance (backend/backend/maintenance.py; nginx answers the last two too, services/nginx/) ---
+  # Answered with `retry_after` (seconds, also in Retry-After), maybe a `message` from the admins. qa keeps trying the
+  # requests whose failure loses results for a while (http_client.MAINTENANCE_WAIT), the web app shows one banner.
+  READ_ONLY = 'read_only'                                      # 503: the server is in read-only mode (maintenance.read_only): changes are refused, reads work
+  UNAVAILABLE = 'unavailable'                                  # 502/503/504: the server or its database isn't answering (nginx when the backend is down, the backend when its database is)
+  MAINTENANCE = 'maintenance'                                  # 503: an admin put the whole server in maintenance (nginx's flag file): nothing answers
 
 
 # Refusals whose fix the server says (`hint`), e.g. whom to ask to create the project: qa shows it as is
 SERVER_HINTED_REFUSALS = (Reason.PROJECT_CREATE_DENIED, Reason.PROJECT_ARCHIVED)
-# Why the server refuses runs that send their files, and what to do about it (qa run, start_run(), qa upload)
+# Refusals that say it all in their error: nothing to fix on the sender's side
+SERVER_LIMITS = (Reason.RATE_LIMITED,)
+# The server is under maintenance or down for a while: the same request works later (qaboard/http_client.py)
+MAINTENANCE_REASONS = (Reason.READ_ONLY, Reason.UNAVAILABLE, Reason.MAINTENANCE)
+# Why the server refuses runs that send their files (fix: UPLOAD_FIX)...
 UPLOAD_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.UPLOADS_UNSUPPORTED_PROJECT, Reason.INVALID_RUN)
+# ...or runs that say where they saved them, to a server without a storage shared with runs (storage.shared_folders).
+# qa run, qa batch, start_run() and qa upload say it with what to do (storage_fix); in CI, `qa` fails
+STORAGE_REFUSALS = (*UPLOAD_REFUSALS, Reason.NO_SHARED_STORAGE)
 # Why the server takes no more file of a run: the uploader stops asking (qaboard/upload.py)
-RUN_FILES_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.NOT_UPLOADED, Reason.NOT_RUNNING, Reason.PROXY_MISCONFIGURED)
+RUN_FILES_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.NOT_UPLOADED, Reason.NOT_RUNNING, Reason.PROXY_MISCONFIGURED, Reason.QUOTA_EXCEEDED)
 # Why the server has no artifacts of a commit to give (qaboard/commit_artifacts.py): none to fetch, not an error
 NO_ARTIFACTS = (Reason.NOT_UPLOADED, Reason.DELETED, Reason.UNKNOWN_COMMIT)
 UPLOAD_FIX = ("Set `storage` in qaboard.yaml (or QA_STORAGE) to a folder the server reads too, or ask its administrators to accept files (QABOARD_UPLOAD_ROOT). "
               "If your organization has a site package (qaboard-site-...), install it: it says where results are saved.")
+
+
+# What qa says of a no_shared_storage refusal: the server's error ends with a fix too (backend/storage.py
+# NO_SHARED_FOLDERS), that storage_fix says more precisely. Not two fixes one after the other
+NO_SHARED_STORAGE_WHY = "This QA-Board server has no storage shared with runs: they send it their files."
+
+
+def storage_refusal(reason: str | None, error: str | None) -> str | None:
+  """The server's `error` of a refusal in STORAGE_REFUSALS, without a fix: storage_fix says it after"""
+  return NO_SHARED_STORAGE_WHY if reason == Reason.NO_SHARED_STORAGE else error
+
+
+def storage_fix(reason: str | None, environ=None) -> str | None:
+  """What to do about a refusal in STORAGE_REFUSALS: where the project saves its runs (qaboard.yaml or QA_STORAGE)"""
+  if reason in UPLOAD_REFUSALS:
+    return UPLOAD_FIX
+  if reason != Reason.NO_SHARED_STORAGE:
+    return None
+  environ = os.environ if environ is None else environ
+  qa_storage = environ.get('QA_STORAGE')
+  if qa_storage and not is_upload_storage(qa_storage):
+    # it wins over qaboard.yaml
+    return "Unset QA_STORAGE, or set QA_STORAGE=upload: runs then send their files to the server."
+  # `storage: upload` wins over a storage the site's settings name, where removing `storage` doesn't
+  return "Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload): runs then send their files to the server."
 
 
 def namespace_for(project_config: dict, environ=None) -> str | None:
@@ -151,6 +280,18 @@ def get_settings(inputs_type, config):
     settings['globs'] = settings.get('glob')
   return settings
 
+
+
+# Batches files read after the others (theirs win), listed with the system's path separator: how `qa agent run
+# --server-batches` adds the batches people keep in QA-Board to the commit's own, without knowing which those are
+EXTRA_BATCHES_FILES = 'QA_EXTRA_BATCHES_FILES'
+
+
+def with_extra_batches_files(files):
+  import os
+  extra = [Path(p) for p in os.environ.get(EXTRA_BATCHES_FILES, '').split(os.pathsep) if p]
+  # (once: `qa optimize` passes its files on to the `qa batch` of each evaluation, which reads the variable too)
+  return [*files, *(p for p in extra if p not in [Path(f) for f in files])] if extra else files
 
 
 def batches_files(config, batch_paths, project, subproject, root_qatools):
@@ -268,26 +409,6 @@ def pretty_hash(params_str, maxlen=20):
 
 
 
-def hash_parameters(parameters):
-  # we can specify either None, directly parameters, or a Path
-  if not parameters:
-    params = {}
-  elif isinstance(parameters, dict):
-    params = parameters
-  else:
-    with parameters.open('r') as f:
-      if parameters.suffix == '.yaml':
-        params = yaml.load(f, Loader=yaml.SafeLoader)
-      elif parameters.suffix == '.cde':
-        from cde import Config
-        params = Config.loads(f.read()).asdict()
-      else:
-        params = json.load(f)
-  return make_hash(params)
-
-
-
-
 def make_hash(obj):
   params_s = json.dumps(obj, sort_keys=True)
   return hashlib.md5(params_s.encode()).hexdigest()
@@ -370,7 +491,11 @@ def output_dirs_for_input_part(input_path, database, config):
     input_dir = input_path.with_suffix('')
     input_dir = Path(slugify_hash(input_dir.as_posix(), maxlength=70))
     if config.get('outputs', {}).get('output_dir_uses_database'):
-        if not database.is_absolute():
+        url = bucket_inputs.url_of(database)
+        if url:
+            # in a bucket: named by the bucket and its folder, not by where this machine keeps them
+            input_dir = Path(*url[len(bucket_inputs.SCHEME):].split('/')) / input_dir
+        elif not database.is_absolute():
             input_dir = database / input_dir
         else:
             input_dir = database.relative_to(database.anchor) / input_dir

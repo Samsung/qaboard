@@ -1,13 +1,16 @@
 import { describe, it, expect } from 'vitest';
 
 import { dragRange } from '../histogram';
-import { analyzeImage, binsToRange, highlightMask, MASK, rangeToBins } from '../imageAnalysis';
+import { analyzeImage, binsToRange, highlightFromApp, highlightMask, MASK, rangeToBins } from '../imageAnalysis';
+import { histogramEdges } from '../histogramScale';
 
-// An analysis as analyzeImage returns it, with only what the highlight needs
-const analysisOf = ({ edges, bins, integers = true, chunks = [], channels = [{ key: 'V' }], channelAt = () => 0, sampled = false }) => ({
-  edges,
+// An analysis as analyzeImage returns it, with only what the highlight needs: bins of edges[0] to edges[1], evenly
+const analysisOf = ({ edges: [lo, top], bins, integers = true, chunks = [], channels = [{ key: 'V' }], channelAt = () => 0, sampled = false, log = null }) => ({
   integers,
-  histograms: [new Float64Array(bins)],
+  histograms: {
+    linear: { edges: Float64Array.from({ length: bins + 1 }, (_, k) => lo + k * (top - lo) / bins), counts: [new Float64Array(bins)] },
+    log,
+  },
   chunks,
   channels,
   channelAt,
@@ -37,6 +40,16 @@ describe('binsToRange / rangeToBins', () => {
   it('clamps ranges out of the histogram', () => {
     const analysis = analysisOf({ edges: [0, 256], bins: 256 });
     expect(rangeToBins(analysis, { lo: -5, hi: 1000 })).toEqual([0, 255]);
+  });
+  it('maps log bins, and keeps the range when the scale changes', () => {
+    const log = { ...histogramEdges(0, 4095, true, true), counts: [] };
+    const analysis = analysisOf({ edges: [0, 4096], bins: 512, log });
+    const [k0, k1] = rangeToBins(analysis, { lo: 3, hi: 3 }, 'log');
+    // one bin per integer for the small values
+    expect(binsToRange(analysis, k0, k1, 'log')).toEqual({ lo: 3, hi: 3 });
+    const range = binsToRange(analysis, log.edges.length - 3, log.edges.length - 2, 'log');
+    expect(range.hi).toBe(4095);
+    expect(binsToRange(analysis, ...rangeToBins(analysis, range, 'log'), 'log')).toEqual(range);
   });
 });
 
@@ -101,5 +114,78 @@ describe('analyzeImage', () => {
     // the odd columns
     expect(mask.selected).toBe(32);
     expect(mask.total).toBe(64);
+  });
+});
+
+describe('analyzeImage, the values not cut', () => {
+  // a 12-bit image dark around its center, where the sensor is guessed from a patch of 256x256
+  const W = 2000;
+  const H = 8;
+  const valueAt = x => x < 1800 ? 100 : 4000;
+  const getPixels = async (image, region) => ({
+    values: Array.from({ length: region.h }, () => Array.from({ length: region.w }, (_, i) => valueAt(region.x + i))),
+    mode: 'I;16',
+  });
+  it('shows the values above the white level guessed from a dark patch', async () => {
+    const analysis = await analyzeImage(getPixels, { url: 'test-dark-patch' }, { x: 0, y: 0, w: W, h: H }, { width: W, height: H }, { kind: 'mono', grouping: 'cfa' });
+    // guessed again from the values of the view: 12-bit, not 8
+    expect(analysis.sensor.bits).toBe(12);
+    expect(analysis.range).toEqual([0, 4095]);
+    const { edges, counts } = analysis.histograms.linear;
+    expect(edges[edges.length - 1]).toBe(4096);
+    const last = counts[0].findLastIndex(n => n > 0);
+    expect(edges[last]).toBeLessThanOrEqual(4000);
+    expect(edges[last + 1]).toBeGreaterThan(4000);
+    expect(counts[0][last]).toBe((W - 1800) * H);
+    expect(analysis.histograms.log.edges[1]).toBe(1);
+  });
+});
+
+describe('analyzeImage, computed by the app', () => {
+  it('asks for the channels of each pixel of the CFA, and reads only the patch', async () => {
+    const reads = [];
+    const getPixels = async (image, region) => {
+      reads.push(region);
+      return { values: Array.from({ length: region.h }, (_, y) => Array.from({ length: region.w }, (_, x) => 100 + 50 * ((region.x + x) % 2) + 10 * ((region.y + y) % 2))), mode: 'I;16' };
+    };
+    const requests = [];
+    const getImageAnalysis = async (image, request) => {
+      requests.push(request);
+      return {
+        region: request.region, channels: 4, integers: true, range: [100, 160],
+        stats: [0, 1, 2, 3].map(c => ({ count: 10, mean: 100 + c, std: 1, min: 100, p1: 100, median: 100, p99: 100, max: 160, low: null, high: 0 })),
+        histograms: { linear: { edges: [0, 1, 2, 4096], counts: [[0, 0, 10], [0, 0, 10], [0, 0, 10], [0, 0, 10]] }, log: null },
+        columns: { length: 0, stride: 4, x: [], mean: [], std: [], min: [], max: [] },
+        rows: { length: 0, stride: 4, x: [], mean: [], std: [], min: [], max: [] },
+      };
+    };
+    const analysis = await analyzeImage(getPixels, { url: 'test-app-analysis' }, { x: 0, y: 0, w: 2000, h: 1000 }, { width: 2000, height: 1000 }, { kind: 'mosaic', pattern: 'RGGB', block: 1, grouping: 'cfa' }, { getImageAnalysis });
+    expect(reads).toHaveLength(1);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ region: { x: 0, y: 0, w: 2000, h: 1000 }, layout: { kind: 'cfa', period: 2, plane: 'first' } });
+    // R at (0, 0), B at (1, 1)
+    const names = analysis.channels.map(c => c.key);
+    expect(requests[0].layout.cells.map(c => names[c])).toEqual(['R', 'Gr', 'Gb', 'B']);
+    expect(analysis.range).toEqual([0, 4095]);
+    expect(analysis.plan).toMatchObject({ sampled: false, server: true });
+    expect(analysis.stats[0].signal).toBe(100);
+    // the highlight comes from the app too
+    const mask = await highlightFromApp(async (image, request) => {
+      expect(request).toMatchObject({ lo: 120, hi: 200, shown: [true, false, false, true], layout: requests[0].layout });
+      return { x: 0, y: 0, w: 1000, h: 500, scale: 2, inside: new Uint8Array(1), outside: new Uint8Array(1), selected: 5, total: 10 };
+    }, { url: 'test-app-analysis' }, analysis, { lo: 120, hi: 200 }, channel => ['R', 'B'].includes(channel.key));
+    expect(mask).toMatchObject({ selected: 5, total: 10, sampled: false, chunks: [{ scale: 2, w: 1000 }] });
+  });
+
+  it("reads the values itself when the app can't (null)", async () => {
+    const reads = [];
+    const getPixels = async (image, region) => {
+      reads.push(region);
+      return { values: Array.from({ length: region.h }, () => Array.from({ length: region.w }, () => 300)), mode: 'I;16' };
+    };
+    const analysis = await analyzeImage(getPixels, { url: 'test-app-without-analysis' }, { x: 0, y: 0, w: 100, h: 80 }, { width: 100, height: 80 }, { kind: 'mono' }, { getImageAnalysis: async () => null });
+    expect(analysis.plan.server).toBeFalsy();
+    expect(analysis.chunks).not.toBeNull();
+    expect(analysis.stats[0].mean).toBe(300);
   });
 });

@@ -1,0 +1,3 @@
+<!--# block name="null" -->null<!--# endblock --><!--# if expr="$qaboard_maintenance" -->{"error": "QA-Board is under maintenance: try again later.", "reason": "maintenance", "retry_after": 30, "message": <!--# include virtual="/__qaboard/errors/message.json" stub="null" -->}
+<!--# else -->{"error": "The QA-Board server isn't answering (it may be restarting): try again in a minute.", "reason": "unavailable", "retry_after": 30}
+<!--# endif -->

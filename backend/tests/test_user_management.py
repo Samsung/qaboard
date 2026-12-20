@@ -90,6 +90,30 @@ def no_database(monkeypatch):
   return values
 
 
+def test_app_name_and_footer(no_database, monkeypatch):
+  # the open-source project's name and credits
+  assert settings.app_name() == 'QA-Board' and settings.setting('web.footer') == settings.CREDITS
+  # another name: the footer doesn't speak for the project, unless admins write one
+  no_database['web.app_name'] = 'QA Marks'
+  assert settings.app_name() == 'QA Marks' and settings.setting('web.footer') is None
+  no_database['web.footer'] = '© Acme · [Terms](https://acme.example/terms)'
+  assert settings.setting('web.footer') == '© Acme · [Terms](https://acme.example/terms)'
+  monkeypatch.setenv('QABOARD_APP_NAME', 'Env Marks')
+  assert settings.app_name() == 'Env Marks'
+  assert settings.validate('web.footer', ' [Help](mailto:help@acme.example) ') == '[Help](mailto:help@acme.example)'
+  for bad in ('[x](javascript:alert(1))', '[x](/relative)', 'x' * 501):
+    with pytest.raises(ValueError):
+      settings.validate('web.footer', bad)
+  for good in ('https://acme.example/logo.png', '/s/branding/logo.svg', 'data:image/png;base64,iVBORw0KGgo='):
+    assert settings.validate('web.logo_url', good) == good
+  for bad in ('javascript:alert(1)', '//evil.example/x.png', 'data:text/html;base64,PGI+', 'data:image/png;base64,' + 'A' * 200_000):
+    with pytest.raises(ValueError):
+      settings.validate('web.logo_url', bad)
+  for bad in ('', 'a' * 41, 'QA<b>', 'two\nlines'):
+    with pytest.raises(ValueError):
+      settings.validate('web.app_name', bad)
+
+
 def test_settings_env_then_database_then_default(no_database, monkeypatch):
   assert settings.setting('ingest.auth') == 'token' and settings.source('ingest.auth') == 'default'
   no_database['ingest.auth'] = 'warn'
@@ -187,3 +211,21 @@ def test_audit_events_leave_secrets_out():
   printed = fingerprint({"parameters": {"iso": 100, "password": "hunter2"}})
   assert "hunter2" not in printed["parameters"] and "iso" in printed["parameters"]
   assert printed["parameters_sha256"] == fingerprint({"parameters": {"iso": 100, "password": "other"}})["parameters_sha256"]
+
+
+def test_the_email_of_an_approved_account_says_where_to_sign_in_and_what_next(no_database, monkeypatch):
+  from backend.sign_in.access import decision_email
+  no_database['web.app_name'] = 'Acme QA'
+  no_database['web.cli_requirements'] = ['qaboard-site-acme']
+  monkeypatch.setenv('QABOARD_URL', 'https://qa.acme.example/')
+  alice = SimpleNamespace(user_name='alice', full_name='Alice <Liddell>')
+  text, html = decision_email(alice, approved=True)
+  assert text.startswith("Hi Alice <Liddell>,\n\nAn admin approved your Acme QA account (alice). Sign in at https://qa.acme.example: ")
+  assert "pip install qaboard qaboard-site-acme" in text and text.endswith("qa auth login --server https://qa.acme.example")
+  assert '<a href="https://qa.acme.example">Sign in</a>' in html and "Alice &lt;Liddell&gt;" in html and "<Liddell>" not in html
+  # without the server's address: no link to a server we don't know
+  monkeypatch.delenv('QABOARD_URL')
+  text, html = decision_email(alice, approved=True)
+  assert "Sign in to Acme QA:" in text and "<a " not in html and text.endswith("qa auth login")
+  text, html = decision_email(alice, approved=False)
+  assert "Your request to use Acme QA was denied." in text and "Alice &lt;Liddell&gt;" in html

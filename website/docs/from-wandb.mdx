@@ -58,6 +58,19 @@ with wandb.init(project="detector", group="lr-sweep", name="coco-mini", config={
 The module has W&B's API, `wandb` doesn't have to be installed, and nothing is sent to W&B. `run.qaboard` is the
 QA-Board run, with [its own methods](/docs/log-from-code#logging), and `run.dir` its folder.
 
+## Stop sending runs to W&B {/* #stop-wandb */}
+Keep the code, and the frameworks that log through W&B (Hugging Face's `report_to="wandb"`, Lightning's
+`WandbLogger`), and turn W&B off where they run:
+
+```bash
+WANDB_MODE=disabled python -m qaboard.integrations.wandb train.py
+```
+
+W&B's library still runs, but sends nothing and keeps nothing; QA-Board gets the runs, shared as usual
+(`QA_OFFLINE=1` keeps them on this machine). `WANDB_MODE=offline` does the same, and W&B also keeps its files in
+*./wandb/* for `wandb sync`. A `mode=` written in the code applies to both: `wandb.init(mode="disabled" if debug else
+None)` still logs nothing anywhere while you debug.
+
 ## How runs are identified {/* #identity */}
 A QA-Board run is identified by its project, commit, batch, input and configuration
 ([what makes a run](/docs/log-from-code#identity)): runs with the same input and configuration are compared from a
@@ -71,8 +84,9 @@ commit to the next.
 | `config=`, `wandb.config.update()`, `wandb.config.x = ...` | The configuration, one mapping. Dictionaries, `argparse` namespaces, absl flags and YAML files |
 | `tags=`, `notes=`, `job_type=`, `entity=`, `id=` | Parameters: `wandb/tags`... They don't identify the run |
 | `resume="allow"`, `"must"`, `"auto"`, `True` | `start_run(resume=True)`: the run continues, with its steps |
-| `mode="offline"`, `WANDB_MODE=offline` | The run stays on this machine, like `share=False` |
-| `mode="disabled"`, `WANDB_MODE=disabled` | No run |
+| `mode="offline"` in the code | The server isn't told now: `qa sync` sends the run later, like `wandb sync` ([send a run later](/docs/log-from-code#send-later)) |
+| `mode="disabled"` in the code | No run |
+| `WANDB_MODE=offline` or `disabled`, `wandb offline`, `wandb disabled` | Mirrored (`python -m`, `mirror()`): W&B is off or offline, and QA-Board gets the run as usual ([stop using W&B](#stop-wandb)). With the drop-in module: like the same mode in the code |
 | W&B's environment variables | `WANDB_PROJECT`, `WANDB_RUN_GROUP`, `WANDB_NAME`, `WANDB_TAGS`... are read like W&B does |
 
 **The QA-Board run starts at the first call that logs something** (`log`, `summary`, an artifact, `run.dir`, the
@@ -81,8 +95,15 @@ kept as parameters, with a warning: they don't change which run it is.
 
 - **Steps** follow W&B's: each `log()` is a step, `commit=False` adds to the current one, `step=` jumps ahead, and a
   step lower than the current one is ignored.
+- **Plot by epoch**: `define_metric("val/*", step_metric="epoch")` plots the series by `epoch` by default, like
+  [`start_run(x=...)`](/docs/log-from-code#series): log the epoch with the values, `wandb.log({"val/loss": loss,
+  "epoch": epoch})`. Each point keeps the epoch logged with it, else the last one before (W&B's `step_sync`). The
+  loggers of Hugging Face and Lightning set `define_metric("*", step_metric="train/global_step")`: their curves are
+  by global step, like in W&B. In the web app you can still plot by step, time, or any series.
 - **Summaries**: each series' last value is a metric of the run. `define_metric("val/loss", summary="min")` makes it
   the minimum, also with patterns (`"val/*"`), and `run.summary["mAP"] = 0.41` sets a metric.
+  `define_metric("val/loss", goal="minimize")` (W&B versions that have `goal`) says which way is better, also with
+  patterns, like [`Metric(smaller_is_better=True)`](/docs/log-from-code#metrics).
 - **Several runs in a process**: like W&B, `wandb.init()` gives the active run again in a script, and finishes it
   first with `reinit=True` or in a notebook.
 - **Distributed trainings**: only rank 0 logs to QA-Board (`RANK`, `LOCAL_RANK`). Other ranks say so once.
@@ -91,9 +112,12 @@ kept as parameters, with a warning: they don't change which run it is.
 
 ## What is kept {/* #compatibility */}
 **Supported**: `wandb.init()` and its run (`name`, `id`, `config`, `summary`, `dir`, `url`, `step`, a `with` block),
-`wandb.log()` of numbers (also numpy and PyTorch scalars, nested dictionaries), `run.summary`, `wandb.config`,
-`define_metric(summary="min" | "max" | "mean" | "last" | "none")`, `wandb.finish()`, `resume`, the modes. System
-metrics (CPU, memory, GPU) are sampled by QA-Board itself.
+`wandb.log()` of numbers (also numpy and PyTorch scalars, nested dictionaries) with W&B's steps (`step=`,
+`commit=False`), [plots by epoch](#identity) (`define_metric(step_metric=...)`), summaries
+(`define_metric(summary="min" | "max" | "mean" | "last" | "none")`) and goals, `run.summary`, `wandb.config`,
+[media](/docs/log-from-code#media) (images with their boxes, audio, video, tables, histograms, HTML, Plotly),
+artifacts and `wandb.save()` as the run's files, `wandb.finish()`, `resume`, the modes. System metrics (CPU, memory,
+GPU) are sampled by QA-Board itself ([system metrics](/docs/system-metrics)).
 
 <details>
 <summary>Every W&B feature, and what to do instead</summary>
@@ -103,35 +127,45 @@ metrics (CPU, memory, GPU) are sampled by QA-Board itself.
 | `wandb.Image`, `Audio`, `Video`, `Table`, `Histogram`, `Html`, `Plotly`, matplotlib figures in `log()`, and lists of them | Supported: [logged media](/docs/log-from-code#media), on the run's card at their step, next to the reference run's. Videos from frames need Pillow (the real wandb saves them itself) | |
 | `wandb.Image(boxes=...)` | Supported: drawn on the image, with their class and score | |
 | `wandb.Image(masks=...)` | Not kept: the image is logged without its masks | Log the masks as images of their own |
+| `wandb.Histogram(np_histogram=...)`, `wandb.Table(dataframe=...)`, media in a table's cells | Supported | |
 | `wandb.plot.*` in `log()` | Partial: the chart's table is logged, shown as a table, not drawn as a chart | Log the values as series, or a Plotly figure |
 | `wandb.Object3D`, `Molecule` in `log()` | Partial: made from a file, the file is logged at its step; from data, not kept | |
 | Texts in `log()` | Partial: the last one is a metric of the run. Series are numbers | |
 | Other values in `log()` (lists...) | Not kept | |
 | `config` changed after the first log | Partial: kept as parameters, not in the run's identity | Set it in `wandb.init(config=...)` |
 | A config that isn't a mapping, namespace or absl flags | Not kept | Pass a dictionary |
-| `define_metric(step_metric="epoch")` | Not supported: series have one x axis, the step | Log the x value as its own series |
+| `wandb.log(step=...)`, `commit=False` | Supported: W&B's steps, the [series](/docs/log-from-code#series)' steps. A step lower than the current one is ignored, like in W&B | |
+| `define_metric(step_metric="epoch")`, also `"val/*"` and `"*"` | Supported: the series are plotted by `epoch` by default, with the last epoch logged at each point (W&B's `step_sync`) ([plot by epoch](/docs/log-from-code#series)) | |
+| `define_metric(step_metric="_step")` | Supported: the plots stay by step | |
+| `define_metric(summary="min" \| "max" \| "mean" \| "last" \| "none")`, also with patterns | Supported: the series' [summary](/docs/log-from-code#series), the run's metric | |
+| `define_metric(goal="minimize" \| "maximize")`, also with patterns | Supported: which way is better for the metric, like `Metric(smaller_is_better=...)` ([metrics](/docs/log-from-code#metrics)) | |
 | `define_metric(summary="best")` | Partial: with `goal="minimize"` or `"maximize"`, the min or max | |
 | `define_metric(summary="first" \| "copy")`, several summaries | Not supported: one summary per series, last, min, max or mean | `run.summary["x"] = value` |
-| `define_metric(hidden=True)` | Not supported: the series is shown | `summary="none"` keeps it out of the metrics |
+| `define_metric(hidden=True)` | Not supported: the series is shown, and its last value is a metric, like in W&B's summary | `summary="none"` keeps it out of the metrics |
+| `run.summary[...]`, `wandb.summary.update()` | Supported: [metrics](/docs/log-from-code#metrics) of the run, numbers, booleans and short texts. They replace a series' summary of the same name | |
 | Summary values that aren't numbers, booleans or texts; deleting them | Not kept | |
 | Renaming a run after it logged (`run.name = ...`) | Not supported: the name is the input, fixed when the run starts | `wandb.init(name=...)` |
 | Logging `is_failed` or `compute_time`, names over 200 characters | Not kept: QA-Board sets the first two | Another name |
-| `log_artifact()`, `log_model()`, `wandb.Artifact` | Partial: the files are copied in the run's *artifacts/&lt;name&gt;/* folder. No versions, aliases or lineage | |
+| `log_artifact()`, `log_model()`, `wandb.Artifact` | Partial: the files are copied in the run's *artifacts/&lt;name&gt;/* folder ([files](/docs/log-from-code#artifacts)); checkpoints (`.pt`, `.ckpt`, `.safetensors`...) are listed first on the Runs page. No versions, aliases or lineage | |
 | `Artifact.add_reference()`, `Artifact.add()` | Not copied | `add_file()`, `add_dir()` |
 | `use_artifact()`, `use_model()`, `artifact.download()` | Not supported: no artifact store | Read the files where they are |
 | `link_model()`, the model registry | Not supported | Link to your registry with [badges](/docs/deep-learning#workflows) |
 | `wandb.save()` | Supported: the files are copied in the run, again when it ends | Or write them in `run.dir` |
 | `wandb.restore()` | Not supported | Read the files from the previous run's folder |
 | `wandb.watch()` | Not supported: no gradients or parameters histograms | Log their norms with `wandb.log()` |
+| `run.url`, `run.get_url()` | Supported: the run's address in QA-Board's web app | |
+| `wandb.finish(exit_code=1)`, an exception | Supported: the run is failed | |
 | `wandb.alert()` | Not supported: runs started from code send no alerts | |
 | `wandb.sweep()`, `wandb.agent()` | Not supported (mirrored, each trial's run is a QA-Board run) | [`qa optimize`](/docs/auto-optimization), or a loop over configurations |
 | `wandb.Api()` | Not supported | [`qaboard.runs(url)`](/docs/apis#runs-in-scripts) |
 | `log_code()`, `init(save_code=True)` | Not supported: the commit identifies the code, and a run whose files differ is marked as such | |
 | `mark_preempting()` | Not supported | Start the run again with `resume=True` ([resume](/docs/log-from-code#attempts)) |
+| `init(resume=...)`, `init(id=...)` | Supported: `resume` continues the run of the same identity ([resume](/docs/log-from-code#attempts)); `id` is a parameter, `wandb/id` | |
 | `init(fork_from=...)`, `init(resume_from=...)` | Not supported: runs aren't forked or rewound | `resume=True`, or a new run |
+| `WANDB_MODE=offline`, then `wandb sync` | Supported. Mirrored, QA-Board gets the run as it goes ([stop using W&B](#stop-wandb)), and `wandb sync` sends W&B's copy to W&B only. With the drop-in module, the run is kept in its folder and `qa sync` sends it ([send a run later](/docs/log-from-code#send-later)) | |
 | `init(sync_tensorboard=True)`, `monitor_gym` | Not supported | Log the values with `wandb.log()` |
 | Other functions of `wandb` and of its runs | QA-Board's module: they do nothing, said once | |
-| Framework loggers (Lightning, Transformers, Keras) | With `wandb` installed and mirrored: what they log through W&B's API | |
+| Framework loggers (Lightning, Transformers, Keras) | With `wandb` installed and mirrored: what they log through W&B's API, also with W&B [turned off](#stop-wandb), plotted by their global step like in W&B | |
 
 </details>
 

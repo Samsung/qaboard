@@ -25,6 +25,60 @@
       "junit"
     ]
   },
+  "test_report": {
+    "_": "Test reports of other formats than JUnit XML (the junit names above are test reports too): qaboard/test_reports.py is_test_report, webapp/src/viewers/fileTypes.js is_test_report",
+    "yes": [
+      "go-test.json",
+      "gotest.json",
+      "out/unit.gotest.jsonl",
+      "integration-go-test.ndjson",
+      "tests.trx",
+      "TestResults/ci_build-agent_2026-12-18_21_04_12.trx",
+      "ctrf-report.json",
+      "ctrf/ctrf-report.json",
+      "ctrf.json",
+      "playwright.ctrf.json",
+      "jest-ctrf-report.json",
+      "allure-results.json",
+      "build/allure-results.json",
+      "unit.allure-results.json",
+      "node.tap",
+      "out/Tests.TAP"
+    ],
+    "no": [
+      "go.json",
+      "test.json",
+      "mygotest.json",
+      "go-test.txt",
+      "go-test.expected.json",
+      "ctrf-report.expected.json",
+      "allure-results.expected.json",
+      "allure-results",
+      "my-allure-results.json.bak",
+      "report.json",
+      "ctrf-report.json.bak",
+      "notctrf.json",
+      "tests.trx.bak",
+      "tap",
+      "tap.txt",
+      "results.xml"
+    ]
+  },
+  "allure_result": {
+    "_": "The results Allure's adapters write in allure-results/, one per test: read together (qaboard/test_reports.py is_allure_result, webapp/src/viewers/fileTypes.js is_allure_result), not test reports by themselves",
+    "yes": [
+      "0c1a683c-8708-4b65-a466-7eba2cb6acde-result.json",
+      "allure-results/B5A5A6EF-A2A8-439A-A1D3-7761C6387106-result.json"
+    ],
+    "no": [
+      "0c1a683c-8708-4b65-a466-7eba2cb6acde-container.json",
+      "0c1a683c-8708-4b65-a466-7eba2cb6acde-attachment.txt",
+      "test-result.json",
+      "result.json",
+      "allure-results.json",
+      "0c1a683c-8708-4b65-a466-7eba2cb6acde-result.json.bak"
+    ]
+  },
   "benchmarks": {
     "yes": [
       "benchmarks.json",

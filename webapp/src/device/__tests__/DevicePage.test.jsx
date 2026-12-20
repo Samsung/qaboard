@@ -81,6 +81,31 @@ describe('DevicePage', () => {
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
   });
 
+  it("takes the new code qa shows once one expired, e.g. while they confirmed their email", async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      if (url === '/api/v1/auth/device?code=WDJB-MJHT') return json({ ...request, status: 'expired' });
+      if (url === '/api/v1/auth/device?code=BCDF-GHJK') return json({ ...request, user_code: 'BCDF-GHJK' });
+      return json({ is_authenticated: false });
+    });
+    renderAt('/device?code=WDJB-MJHT', alice);
+    expect(await screen.findByText('This code expired')).toBeInTheDocument();
+    expect(screen.getByText(/is still waiting in your terminal, it shows a new code/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'bcdf-ghjk' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Authorize qa CLI on host-12?')).toBeInTheDocument();
+    expect(history.location.search).toBe('?code=BCDF-GHJK');
+  });
+
+  it('says when the code expired while they read it', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url, init = {}) => url.startsWith('/api/v1/auth/device') && init.method === 'POST'
+      ? json({ error: 'This code expired: run `qa auth login` again to get a new one.', status: 'expired' }, 409)
+      : url.startsWith('/api/v1/auth/device') ? json(request) : json({ is_authenticated: false }));
+    renderAt('/device?code=WDJB-MJHT', alice);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText('This code expired')).toBeInTheDocument();
+    expect(screen.getByLabelText('Code')).toBeInTheDocument();
+  });
+
   it('says when the sign-in was already approved, e.g. in another tab', async () => {
     // the server says "approved" once the CLI got its token
     mockApi({ device: { ...request, status: 'approved' } });
@@ -97,6 +122,25 @@ describe('DevicePage', () => {
     expect(screen.getAllByRole('heading')).toHaveLength(1);
     const command = screen.getAllByText('qa auth login');
     expect(command.every(element => element.tagName === 'CODE')).toBe(true);
+  });
+
+  it("tells pending accounts to come back once approved, with the code", async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => url.startsWith('/api/v1/user/me')
+      ? json({ is_authenticated: false, is_anonymous: true, is_active: false, reason: 'user_pending', error: "This account is waiting for an admin's approval.",
+               pending: { user_name: 'carol', full_name: null, email: null, reviewers: [], request: null } })
+      : json({}));
+    renderAt('/device?code=WDJB-MJHT', undefined);
+    expect(await screen.findByText('Your account is waiting for approval')).toBeInTheDocument();
+    expect(screen.getByText(/Once your account is approved, come back here/)).toHaveTextContent('(code WDJB-MJHT)');
+    expect(history.location.pathname).toBe('/device');
+    expect(fetch.mock.calls.some(([url]) => url.startsWith('/api/v1/auth/device'))).toBe(false);
+  });
+
+  it('says when the code expires, in English', async () => {
+    mockApi({ device: { ...request, created_at: new Date(Date.now() - 60_000).toISOString(), expires_at: new Date(Date.now() + 14.5 * 60_000).toISOString() } });
+    renderAt('/device?code=WDJB-MJHT', alice);
+    expect(await screen.findByText('in 14 minutes')).toBeInTheDocument();
+    expect(screen.getByText('1 minute ago')).toBeInTheDocument();
   });
 
   it('sends signed-out users to the sign-in page, which comes back with the code', async () => {

@@ -44,6 +44,7 @@ def email_settings(environ=None, overrides=None) -> EmailSettings:
   From the settings (Admin → Settings → Email, the environment winning).
   environ: {variable: value} instead, e.g. in tests. overrides: {setting: value} over them, e.g. to test new values.
   """
+  from ..settings import DEFAULT_APP_NAME
   if environ is None:
     from ..settings import setting
     get = setting
@@ -66,6 +67,7 @@ def email_settings(environ=None, overrides=None) -> EmailSettings:
   except ValueError:
     timeout = 15
   domain = (get('email.domain') or '').strip().lstrip('@') or None
+  name = (get('web.app_name') or '').strip() or DEFAULT_APP_NAME
   return EmailSettings(
     host=(get('email.smtp_host') or '').strip() or None,
     port=port,
@@ -73,7 +75,7 @@ def email_settings(environ=None, overrides=None) -> EmailSettings:
     user=get('email.smtp_user') or None,
     password=get('email.smtp_password') or None,
     timeout=timeout,
-    sender=get('email.from') or f"QA-Board <qaboard@{domain or socket.getfqdn()}>",
+    sender=get('email.from') or f"{name} <qaboard@{domain or socket.getfqdn()}>",
     reply_to=get('email.reply_to') or None,
     domain=domain,
   )
@@ -120,6 +122,8 @@ def build_message(to, subject, html, text, settings: EmailSettings, headers=None
   # e.g. X-QABoard-Project, for users' mail rules
   for name, value in (headers or {}).items():
     if value:
+      # e.g. a Reply-To of their own, instead of the server's
+      del message[name]
       message[name] = str(value).replace('\n', ' ')
   message.set_content(text)
   message.add_alternative(html, subtype='html')

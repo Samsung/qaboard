@@ -184,17 +184,19 @@ def redirect_std_streams(file, color=None):
 
 
 class TeeStream:
-  """Writes to a stream, and to a file"""
-  def __init__(self, stream, file):
+  """Writes to a stream, and to a file. `on_error(error, path)`: when writing in the file fails"""
+  def __init__(self, stream, file, on_error=None):
     self.stream = stream
     self.file = file
+    self.on_error = on_error
   def write(self, data):
     written = self.stream.write(data)
     try:
       self.file.write(data)
       self.file.flush()
-    except (OSError, ValueError): # e.g. full storage: users still see the output
-      pass
+    except (OSError, ValueError) as e: # e.g. full storage: users still see the output
+      if self.on_error is not None:
+        self.on_error(e, getattr(self.file, 'name', None))
     return written
   def flush(self):
     self.stream.flush()
@@ -224,7 +226,7 @@ class TeeStream:
 
 
 @contextmanager
-def tee_std_streams(file):
+def tee_std_streams(file, on_error=None):
   """
   Also writes what we print (stdout, stderr) to an open file, e.g. to save the logs of `qa batch`.
   Unlike redirect_std_streams, we restore the previous streams after the block,
@@ -232,7 +234,7 @@ def tee_std_streams(file):
   Subprocesses still only write to the terminal, e.g. local runs (they save their own logs).
   """
   previous = sys.stdout, sys.stderr
-  sys.stdout, sys.stderr = TeeStream(sys.stdout, file), TeeStream(sys.stderr, file)
+  sys.stdout, sys.stderr = TeeStream(sys.stdout, file, on_error), TeeStream(sys.stderr, file, on_error)
   try:
     yield
   except BaseException as e:
@@ -312,7 +314,7 @@ def entrypoint_module_path(entrypoint):
       name = f'qaboard-entrypoint'
       # https://docs.python.org/3/library/importlib.html#importing-a-source-file-directly
       spec = importlib.util.spec_from_file_location(name, entrypoint)
-      assert spec
+      assert spec and spec.loader
       module = importlib.util.module_from_spec(spec)
       sys.path.insert(0, os.path.abspath(str(entrypoint.parent)))
       spec.loader.exec_module(module)
@@ -494,6 +496,11 @@ def md5_hex(path, length=None):
   return md5.hexdigest()
 
 
+def _warn_image_metadata(path: Path, e: Exception):
+  from .ui import warning
+  warning(f"Could not read the image metadata of {path}, its manifest has only its md5: {type(e).__name__}: {e}")
+
+
 # we want to allow new hex attributes, but some are critical 
 checked_cde_attrs = ("width", "height", "format", "md5_data")
 
@@ -514,14 +521,18 @@ def _file_info(path : Path, compute_hashes=True):
           except ImportError:
             pass
           else:
-            hex_attr = hex_attributes(path)
-            hash_length = hex_attr.get('footer_start_pos')
-            info['md5_data'] = md5_hex(path, hash_length)
-            image_meta = hex_attr
+            try:
+              hex_attr = hex_attributes(path)
+            except Exception as e:
+              _warn_image_metadata(path, e)
+            else:
+              hash_length = hex_attr.get('footer_start_pos')
+              info['md5_data'] = md5_hex(path, hash_length)
+              image_meta = hex_attr
         if path.suffix.lower() in [".png", ".bmp", ".jpg", ".jpeg"]:
           try: # can fail for corrupted/empty images
             from idb_client.v2.utils import Md5HashCalculator
-            info['md5_data'] = Md5HashCalculator.from_image(path)
+            info['md5_data'] = Md5HashCalculator.from_image(str(path))
           except Exception:
             pass
 
@@ -531,7 +542,12 @@ def _file_info(path : Path, compute_hashes=True):
           except ImportError:
             pass
           else:
-            image_meta = read_imgprops(path)
+            # the .imgprops next to a RAW is written by capture tools, some write invalid JSON,
+            # e.g. Windows paths with unescaped backslashes: the file still gets its md5
+            try:
+              image_meta = read_imgprops(path)
+            except Exception as e:
+              _warn_image_metadata(path, e)
 
         if image_meta:
           for attr in checked_cde_attrs:
@@ -583,7 +599,7 @@ def total_storage(manifest):
   return sum([f['st_size'] for f in manifest.values()])
 
 
-def load_tuning_search(tuning_search: str, tuning_search_file: Path) -> tuple[dict, str]:
+def load_tuning_search(tuning_search: str, tuning_search_file: Path) -> tuple[dict | None, str]:
   if tuning_search and tuning_search_file:
     from .ui import fail
     fail("Give only one of --tuning-search or --tuning-search-file.")
@@ -598,14 +614,23 @@ def load_tuning_search(tuning_search: str, tuning_search_file: Path) -> tuple[di
       tuning_search_dict = yaml.load(tuning_search, Loader=yaml.SafeLoader)
       filetype = 'yaml'
     elif suffix == '.json':
-      tuning_search_dict = json.loads(tuning_search)
+      tuning_search_dict = _tuning_search_json(tuning_search, f"--tuning-search-file {tuning_search_file}")
       filetype = 'json'
     else:
-      raise ValueError(f"Unsupported --tuning-search-file format: {suffix}")
+      from .ui import fail
+      fail(f"--tuning-search-file {tuning_search_file}: use a .json, .yaml or .yml file, not {suffix or 'a file without extension'}.")
   else:
-    tuning_search_dict = json.loads(tuning_search) if tuning_search else None
+    tuning_search_dict = _tuning_search_json(tuning_search, f"--tuning-search '{tuning_search}'") if tuning_search else None
     filetype = 'json' # we default to json
   return tuning_search_dict, filetype
+
+
+def _tuning_search_json(text: str, what: str):
+  try:
+    return json.loads(text)
+  except ValueError as e:
+    from .ui import fail
+    fail(f"{what} is not valid JSON: {e}", hint='e.g. --tuning-search \'{"parameter_search": {"threshold": [0.1, 0.5]}}\'')
 
 
 

@@ -65,11 +65,14 @@ describe('BatchLogs', () => {
     expect(screen.getByRole('heading', { name: 'Commands' })).toBeInTheDocument()
     expect(screen.getByLabelText('Open the batch directory')).toHaveAttribute('href', '/s/b/')
     expect(screen.getByLabelText('Copy the path of the batch directory')).toBeInTheDocument()
+    // the latest command, the older ones a click away
+    expect(screen.queryByText('Logs in the CI job')).toBeNull()
+    fireEvent.click(screen.getByText('Show 1 older command'))
     expect(screen.getByText('Logs in the CI job').closest('a')).toHaveAttribute('href', 'https://gitlab.example.com/job/1')
-    expect(screen.getByText('Logs not saved: started from a terminal')).toBeInTheDocument()
+    expect(screen.getByText('Logs not saved')).toBeInTheDocument()
     expect(screen.getByText("Dask workers' logs").closest('a')).toHaveAttribute('href', '/s/b/dask/c2000000/')
     // the most recent first
-    const texts = [...document.querySelectorAll('pre code')].map(code => code.textContent)
+    const texts = [...document.querySelectorAll('code.bp6-monospace-text')].map(code => code.textContent)
     expect(texts).toEqual(['qa --share batch nightly', 'qa batch ci'])
     // there is no log.txt in the batch directory
     await waitFor(() => expect(fetch).toHaveBeenCalledWith('/s/b/log.txt', expect.anything()))
@@ -131,6 +134,7 @@ describe('BatchLogs', () => {
       repo_file_url={path => `https://git/p/blob/abc/${path}`}
     />)
     expect(screen.getByText(/from 2 batch files/)).toBeInTheDocument()
+    fireEvent.click(screen.getByText(/^Show \d+ older command/))
     expect(screen.getByText(/from qa\/batches\.yaml/)).toBeInTheDocument()
     fireEvent.click(screen.getAllByLabelText('Show the logs')[0])
     const defined = await screen.findByLabelText('Where the batch is defined')
@@ -145,9 +149,9 @@ describe('BatchLogs', () => {
     }]))
     files['/s/b/qaboard-batches/1/log.txt'] = 'the oldest\n'
     renderLogs(makeBatch({ commands: { s1: { command_created_at_datetime: created_at, argv: ['qa', 'batch', '1'], share: false } }, submissions }))
-    // the 4 most recent are shown (s1 is both a submission and a command)
-    expect(screen.getByText('Show 2 older')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('Show 2 older'))
+    // the most recent is shown (s1 is both a submission and a command)
+    expect(screen.getByText('Show 5 older commands')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Show 5 older commands'))
     fireEvent.click(screen.getAllByLabelText('Show the logs').at(-1))
     expect(await screen.findByText('the oldest')).toBeInTheDocument()
     fireEvent.click(screen.getByText('Show less'))

@@ -60,6 +60,23 @@ class TestNotifyQaDatabase(unittest.TestCase):
       self.assertIsNone(notify_qa_database(share=True, batch_label="default", is_pending=False, is_running=False))
     self.assertEqual(post.call_count, 3)
 
+  def test_a_refused_public_id_is_left_to_the_server(self):
+    # the public id qa chose for a run (qaboard/public_ids.py): sent again without it, the server chooses one
+    import io
+    import json
+    from contextlib import redirect_stderr
+    from qaboard.api import notify_qa_database
+    refused = mock.Mock(status_code=400, text='{}')
+    refused.json.return_value = {'error': "public_id must be...", 'reason': 'invalid_public_id'}
+    ok = mock.Mock(status_code=200, text='{}')
+    ok.json.return_value = {'id': 1, 'public_id': 'serverspublicidq'}
+    with mock.patch("requests.post", side_effect=[refused, ok]) as post, redirect_stderr(io.StringIO()) as stderr:
+      answer = notify_qa_database(share=True, batch_label="default", is_pending=True, is_running=True, public_id='abcdefghijklmnop')
+    self.assertEqual(answer, ok.json.return_value)
+    sent = [json.loads(call.kwargs['data']) for call in post.call_args_list]
+    self.assertEqual([body.get('public_id') for body in sent], ['abcdefghijklmnop', None])
+    self.assertNotIn('Failed', stderr.getvalue())
+
   def test_requests_have_a_timeout(self):
     """A hung server must not block CI jobs forever"""
     from qaboard.api import notify_qa_database, get_output, batch_info, api_timeout

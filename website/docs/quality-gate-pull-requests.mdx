@@ -39,16 +39,16 @@ on each push. The CI job's exit code stays the verdict; these only report it.
    It prints, on stderr, the status and the comment it would post, and on which pull request: a new comment, or the
    one it would update (see [try it without posting](#dry-run)).
 4. **Push a commit that has an open pull request.** The comment shows up, with the gate's table and a link to the
-   **Metrics Diff**. Later runs edit it: reviewers read one comment, about the latest results.
+   **Metrics diff**. Later runs edit it: reviewers read one comment, about the latest results.
 
 A commit without an open pull request, like a push to your main branch, gets no comment and no warning. Failing to
 comment never changes the exit code.
 
 ## What the comment says {/* #what-the-comment-says */}
-The comment has the verdict, the gate's table, and the link to the Metrics Diff, like the terminal's output and the
+The comment has the verdict, the gate's table, and the link to the Metrics diff, like the terminal's output and the
 GitHub Actions job summary. It also says what a reviewer should know and that doesn't change the verdict:
 
-<Shot id="ci/pr-comment" caption="The comment on a pull request whose p99 latency regressed: the verdict, the link to the Metrics Diff, and each check against its limit." />
+<Shot id="ci/pr-comment" caption="The comment on a pull request whose p99 latency regressed: the verdict, the link to the Metrics diff, and each check against its limit." />
 
 - **Runs that were done again.** "3 runs were done again: 1 passed after a failed attempt", then each of them with
   how its earlier attempts ended. A result that took several tries may be a flaky test or a retried CI job: the
@@ -76,7 +76,7 @@ keeps the others.
 
 ## Commit statuses {/* #commit-statuses */}
 `--post-status` posts a commit status named `qaboard/gate` (`qaboard/gate/<subproject>` in a
-[subproject](/docs/monorepo-subprojects)), that links to the Metrics Diff. Require it in your branch protection rules
+[subproject](/docs/monorepo-subprojects)), that links to the Metrics diff. Require it in your branch protection rules
 if you like: the job's exit code already acts as a check.
 
 - **GitHub:** `success`, `failure`, or `error` when the gate can't decide.

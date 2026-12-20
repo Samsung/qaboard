@@ -1,5 +1,5 @@
 /**
- * The numbers of the Summary and Metrics Diff views, on the fixture shared with the backend's tests:
+ * The numbers of the Summary and Metrics diff views, on the fixture shared with the backend's tests:
  * GET /api/v1/commit/<sha>/compare (used by `qa gate`) must give the same, see backend/tests/test_compare.py.
  * Run with: cd webapp && npm test -- compare
  */
@@ -67,7 +67,7 @@ describe('the Summary', () => {
 });
 
 
-describe('the Metrics Diff', () => {
+describe('the Metrics diff', () => {
   it('matches each run with the reference run of the fixture', () => {
     const { new_batch } = load();
     const rows = new_batch.filtered.outputs
@@ -98,6 +98,13 @@ describe('the Metrics Diff', () => {
         expectClose(delta_relative, expected.metrics[key].delta_relative);
       });
     });
+  });
+
+  it('has no relative change from a reference of 0, like the Summary', () => {
+    expect(diff_cell(2, 0)).toEqual({ delta: 2, delta_relative: null });
+    expect(diff_cell(-1, 0)).toEqual({ delta: -1, delta_relative: null });
+    expect(diff_cell(0, 0)).toEqual({ delta: 0, delta_relative: 0 });
+    expect(diff_cell(3, 2).delta_relative).toBeCloseTo(0.5, 4);
   });
 
   it('shows those changes', () => {

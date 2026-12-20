@@ -78,14 +78,23 @@ class TestHttpServer(unittest.TestCase):
   @classmethod
   def setUpClass(cls):
     import uvicorn
-    from qaboard.mcp_http import create_app
+    from qaboard import mcp_http
     cls.qaboard = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     threading.Thread(target=cls.qaboard.serve_forever, daemon=True).start()
     cls.qaboard_url = f"http://127.0.0.1:{cls.qaboard.server_address[1]}"
     cls.socket = free_socket()
     cls.url = f"http://127.0.0.1:{cls.socket.getsockname()[1]}"
     # requests go to the fake QA-Board's address, links name the public one
-    cls.uvicorn = uvicorn.Server(uvicorn.Config(create_app(cls.qaboard_url, PUBLIC_URL), log_level='warning'))
+    # the server keeps its token checks a while: each test starts without them (see setUp)
+    cls.verifiers = []
+    class Verifier(mcp_http.QABoardTokens):
+      def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        cls.verifiers.append(self)
+    with mock.patch.object(mcp_http, 'QABoardTokens', Verifier):
+      app = mcp_http.create_app(cls.qaboard_url, PUBLIC_URL)
+    assert cls.verifiers, "create_app no longer builds its QABoardTokens"
+    cls.uvicorn = uvicorn.Server(uvicorn.Config(app, log_level='warning'))
     cls.thread = threading.Thread(target=cls.uvicorn.run, kwargs={'sockets': [cls.socket]}, daemon=True)
     cls.thread.start()
     while not cls.uvicorn.started:
@@ -103,6 +112,8 @@ class TestHttpServer(unittest.TestCase):
     fake.Handler.requests_seen.clear()
     Handler.checked.clear()
     Handler.cookies.clear()
+    for verifier in self.verifiers:
+      verifier._answers.clear()
     # this machine's credentials must never be used: a token in the environment, and one `qa auth login` saved
     patcher = mock.patch.dict(os.environ, {'QABOARD_TOKEN': 'machine-token', 'QABOARD_URL': self.qaboard_url})
     patcher.start()

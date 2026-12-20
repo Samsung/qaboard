@@ -171,7 +171,7 @@ def _children_cpu() -> float | None:
 def allocated_cpus() -> int | None:
   """The cores the run may use, e.g. those its scheduler gave the job (Linux), else None"""
   try:
-    return len(os.sched_getaffinity(0))  # type: ignore[attr-defined]
+    return len(os.sched_getaffinity(0))
   except (AttributeError, OSError):
     return None
 
@@ -327,6 +327,12 @@ def _number(text: str) -> float | None:
     return None
 
 
+def _megabytes(text: str) -> float | None:
+  """nvidia-smi's MiB, in bytes"""
+  value = _number(text)
+  return None if value is None else value * MB
+
+
 class NvidiaSmi:
   """GPUs from `nvidia-smi --query-...`: an extra process at each sample"""
   QUERY = 'index,uuid,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,power.limit'
@@ -349,8 +355,7 @@ class NvidiaSmi:
       index, uuid, name, utilization, used, total, temperature, power, limit = row[:9]
       gpus.append(GpuSample(
         index=int(index), uuid=uuid, name=name, utilization=_number(utilization),
-        memory_used=None if _number(used) is None else _number(used) * MB,  # type: ignore[operator]
-        memory_total=None if _number(total) is None else _number(total) * MB,  # type: ignore[operator]
+        memory_used=_megabytes(used), memory_total=_megabytes(total),
         temperature=_number(temperature), power=_number(power), power_limit=_number(limit),
       ))
     processes: dict[str, dict[int, float]] = {}
@@ -417,7 +422,7 @@ class Nvml:
 def gpu_reader() -> Any | None:
   """How we read GPUs here: NVML, nvidia-smi, or None when there are none"""
   try:
-    import pynvml  # type: ignore[import-not-found]
+    import pynvml
     return Nvml(pynvml)
   except Exception:  # not installed, or no driver
     pass

@@ -2,7 +2,7 @@
  * Explore: sites have hundreds of projects, we render them progressively, as a tree. It shows each project's description.
  * Run with: cd webapp && npm test -- ExplorePage
  */
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 import ExplorePage from '../ExplorePage';
@@ -31,7 +31,7 @@ const fetchMock = vi.fn(async url => {
 });
 
 // getAllByRole is slow with many elements
-const shown_projects = () => [...document.querySelectorAll('h5')].map(h => h.textContent);
+const shown_projects = () => [...document.querySelectorAll('[data-testid="explore-node"] .bp6-heading')].map(h => h.textContent);
 
 const renderList = () => renderWithProviders(<MemoryRouter><ExplorePage/></MemoryRouter>, { siteConfig: {} });
 
@@ -102,12 +102,12 @@ const project = (description, git = {}) => ({
   },
 });
 
-const renderProjects = (projects, siteConfig = {}) => {
+const renderProjects = (projects, siteConfig = {}, user = { is_logged: true, user_name: 'ines' }) => {
   const queryClient = makeQueryClient();
   queryClient.setQueryData(projectsQuery.queryKey, normalize_projects(projects));
   return renderWithProviders(<MemoryRouter><ExplorePage /></MemoryRouter>, {
     queryClient,
-    user: { is_logged: true, user_name: 'ines' },
+    user,
     siteConfig: { docs_root: '/', login_required: false, ...siteConfig },
   });
 };
@@ -140,7 +140,11 @@ describe('ExplorePage descriptions', () => {
 
   it("without projects, links to the docs and to the server's support page", () => {
     renderProjects({}, { docs_root: '/qa/', support_url: 'https://support.example.com/qaboard' });
-    expect(screen.getByRole('link', { name: 'get started' })).toHaveAttribute('href', '/qa/docs/installation');
+    expect(screen.getByRole('link', { name: 'where to start' })).toHaveAttribute('href', '/qa/docs/get-started/overview');
+    // every way to send results
+    expect(screen.getByRole('link', { name: 'qa batch' })).toHaveAttribute('href', '/qa/docs/running-your-code');
+    expect(screen.getByRole('link', { name: 'qa upload' })).toHaveAttribute('href', '/qa/docs/upload-results');
+    expect(screen.getByRole('link', { name: 'qaboard.start_run()' })).toHaveAttribute('href', '/qa/docs/log-from-code');
     expect(screen.getByRole('link', { name: 'ask the maintainers' })).toHaveAttribute('href', 'https://support.example.com/qaboard');
   });
 });
@@ -177,6 +181,11 @@ describe('ExplorePage tree', () => {
     // closing a group
     fireEvent.click(screen.getByRole('button', { name: '5 projects' }));
     expect(shown_projects()).toEqual(['kitefin']);
+  });
+
+  it('shows the quiet projects when all are quiet, instead of an empty page', () => {
+    renderProjects({ 'old/one': ci_only, 'old/two': ci_only });
+    expect(shown_projects()).toEqual(['old', 'one', 'two']);
   });
 
   it('links to projects, with their full id', () => {
@@ -226,5 +235,90 @@ describe('SubprojectsCard', () => {
   it('shows nothing without subprojects', () => {
     const { container } = renderCard('other', { 'repo': used, 'repo/a': used, 'other': used });
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+
+describe('ExplorePage for signed-out visitors', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    usePrefsStore.setState({ favorites: {}, exploreGroups: {} });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const projects = { 'acme/isp': used, 'acme/examples': used, 'acme/private': used };
+  const welcome = {
+    title: 'QA-Board at Acme',
+    text: 'The quality of our algorithms, commit by commit.\nOne line.\n\nOpen a project, or [read about us](https://example.com/about). [Not a link](javascript:alert(1))',
+  };
+  const signed_out = { is_logged: false, user_name: null };
+
+  it("shows the welcome admins wrote, with its paragraphs and links", () => {
+    renderProjects(projects, { welcome }, signed_out);
+    const section = screen.getByTestId('welcome');
+    expect(screen.getByRole('heading', { level: 1, name: 'QA-Board at Acme' })).toBeInTheDocument();
+    expect(section.querySelectorAll('p')).toHaveLength(2);
+    expect(section.querySelectorAll('p br')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'read about us' })).toHaveAttribute('href', 'https://example.com/about');
+    // only web pages and mailto: links
+    expect(screen.queryByRole('link', { name: 'Not a link' })).not.toBeInTheDocument();
+    // Blueprint's AnchorButtons are links with the role of buttons
+    expect(within(section).getByRole('button', { name: /Sign in/ })).toHaveAttribute('href', '/login');
+    expect(within(section).getByRole('button', { name: /How QA-Board works/ })).toHaveAttribute('href', '/docs/get-started/overview');
+    // only where people can sign up
+    expect(within(section).queryByRole('button', { name: /Create an account/ })).not.toBeInTheDocument();
+  });
+
+  it("invites visitors to create an account where they can", () => {
+    renderProjects(projects, { welcome, local_signup: true }, signed_out);
+    expect(within(screen.getByTestId('welcome')).getByRole('button', { name: /Create an account/ })).toHaveAttribute('href', '/login?signup=1');
+  });
+
+  it('shows no welcome to signed-in users, or when admins wrote none', () => {
+    renderProjects(projects, { welcome }).unmount();
+    expect(screen.queryByTestId('welcome')).not.toBeInTheDocument();
+    renderProjects(projects, {}, signed_out);
+    expect(screen.queryByTestId('welcome')).not.toBeInTheDocument();
+  });
+
+  it('lists the featured projects first, in the order admins chose, only those the visitor can read', () => {
+    // acme/hidden isn't in the projects the server sent: the visitor can't read it
+    renderProjects(projects, { welcome, featured_projects: ['acme/examples', 'acme/hidden', 'acme/isp'] }, signed_out);
+    const featured = within(screen.getByRole('region', { name: 'Featured' }));
+    expect(featured.getAllByRole('heading', { level: 3 }).map(h => h.textContent)).toEqual(['acme/examples', 'acme/isp']);
+    expect(within(screen.getByTestId('welcome')).getByRole('button', { name: /Featured projects/ })).toHaveAttribute('href', '#featured');
+    // filtering hides them: the matches are the list
+    fireEvent.change(screen.getByLabelText('Filter projects'), { target: { value: 'isp' } });
+    expect(screen.queryByRole('region', { name: 'Featured' })).not.toBeInTheDocument();
+  });
+
+  it("shows the featured projects' things to try, as links to their views", () => {
+    const showcases = [
+      { project: 'acme/isp', title: 'Compare two denoisers', text: 'Zoom on the edges.', link: '/acme/isp/commit/abc?selected_views=output-list' },
+      { project: 'acme/isp', title: 'Trends of the PSNR', text: null, link: '/acme/isp/history/main' },
+      { project: 'acme/isp', title: 'Third', text: null, link: '/acme/isp/commit/abc?selected_views=summary' },
+      // past the third: on the project's page
+      { project: 'acme/isp', title: 'Fourth', text: null, link: '/acme/isp/commit/abc' },
+      // not featured: not on Explore (its page shows it)
+      { project: 'acme/other', title: 'Elsewhere', text: null, link: '/acme/other' },
+    ];
+    renderProjects(projects, { welcome, featured_projects: ['acme/examples', 'acme/isp'], showcases }, signed_out);
+    const to_try = within(screen.getByRole('list', { name: 'Things to try in acme/isp' }));
+    expect(to_try.getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Compare two denoisersZoom on the edges.', '/acme/isp/commit/abc?selected_views=output-list'],
+      ['Trends of the PSNR', '/acme/isp/history/main'],
+      ['Third', '/acme/isp/commit/abc?selected_views=summary'],
+    ]);
+    expect(screen.getByRole('link', { name: '1 more on its page' })).toHaveAttribute('href', '/acme/isp');
+    expect(screen.getAllByTestId('showcases')).toHaveLength(1);
+    expect(screen.queryByText('Elsewhere')).not.toBeInTheDocument();
+    // the welcome's first button leads to them
+    expect(within(screen.getByTestId('welcome')).getByRole('button', { name: /Things to try/ })).toHaveAttribute('href', '#featured');
+  });
+
+  it('shows no Featured section when no featured project is readable', () => {
+    renderProjects(projects, { welcome, featured_projects: ['acme/hidden'] }, signed_out);
+    expect(screen.queryByRole('region', { name: 'Featured' })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('welcome')).queryByRole('button', { name: /Featured projects/ })).not.toBeInTheDocument();
   });
 });

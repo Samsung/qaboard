@@ -19,6 +19,9 @@ NAME_RE = re.compile(r'^[a-z0-9][a-z0-9._-]{0,39}$')
 SUFFIX = '[bot]'
 # what their tokens can do: no admin API
 SCOPES = ('read', 'ingest', 'act')
+# What their tokens can be created with: also an agent's, alone on its token (backend/agents.py). Not what CI jobs'
+# tokens get (ci_trust.py: SCOPES): a token with the agent scope does nothing else
+TOKEN_SCOPES = (*SCOPES, 'agent')
 
 
 class ServiceAccountError(Exception):
@@ -119,7 +122,7 @@ def set_role(actor, user, role: Optional[str]):
   previous = grant.role if grant is not None else None
   if role == previous:
     return
-  subject = {"type": "user", "id": user.id, "name": user.user_name}
+  subject = {"type": "user", "id": user.id, "public_id": user.public_id, "name": user.user_name}
   if role is None:
     if resource_type == 'project':
       raise ServiceAccountError("A project's service account needs a role on it: delete the account instead.")
@@ -161,7 +164,7 @@ def serialize(user, with_tokens: bool = False) -> dict:
   grant = grant_of(user)
   tokens = sorted(user.tokens, key=lambda t: (t.created_at is not None, t.created_at, t.id), reverse=True)
   info = {
-    "id": user.id,
+    "id": user.id, "public_id": user.public_id,
     "name": user.full_name,
     "user_name": user.user_name,
     "description": (user.data or {}).get('description') or '',

@@ -24,6 +24,9 @@ every candidate with the model you ship, slice by slice, class by class, down to
   (experimental) fails CI when a model regresses.
 - **Next to your training stack.** Each run links to the model it evaluated: its model card, its training run. See
   [deep learning](/docs/deep-learning).
+- **Trainings too, across commits.** Experimental: training code that logs with `qaboard.start_run()` gets the
+  project's [Runs page](/docs/user-guide/runs): experiments as a tree, every run's curves together, the best run and
+  its checkpoints one click away.
 
 ## See it in action
 The pictures come from a demo detector, at the moment its first int8 model is compared with the fp32 release.
@@ -49,7 +52,7 @@ Your code writes any HTML: here AP per class and object size, and the images whe
 <Shot id="commit/html-report" />
 
 ### Win it back with tuning
-`qa optimize` searches the quantization and post-processing settings. **Tuning Analysis** shows how the search went,
+`qa optimize` searches the quantization and post-processing settings. **Tuning analysis** shows how the search went,
 the best parameters, and whether more evaluations would help.
 
 <Shot id="tuning/analysis" />
@@ -59,6 +62,29 @@ The tuned model's commit is saved as a milestone, with a name and notes, shared 
 compared with it.
 
 <Shot id="commit/milestone" />
+
+### Train the next one, and pick it on the Runs page {/* #trainings */}
+Experimental. The next model starts with trainings. The training script logs each one with `qaboard.start_run()`:
+its loss and validation mAP at each step, its predictions on a few validation photos, its parameters, its
+checkpoints. The project's **Runs** page lists them by experiment, whoever ran them and whatever their commit, with
+their curves on the same plots.
+
+<Shot id="runs/experiments" />
+
+A learning rate sweep over three seeds, grouped by `lr` and drawn as mean and range: 0.001 ends highest, 0.003 learns
+faster then ends lower, and one of its seeds diverged.
+
+<Shot id="runs/mean-and-range" />
+
+Two backbones at that learning rate, one open against the other: the metrics' change, the curves overlaid, and the
+checkpoint to evaluate next, on the test set, as above ([evaluate a model](/docs/deep-learning#evaluate-a-model)).
+
+<Shot id="runs/compare" />
+
+The curves say how much better; the photos say where. Follow one photo over the training, the boxes each model found
+at each validation, its labels dashed:
+
+<Shot id="runs/media-evolution" />
 
 ## How it's set up {/* #the-configuration */}
 `:image` in a path gives a slider over the slice's images, synced across runs. The plots set their traces' colors, so
@@ -91,6 +117,10 @@ not from people. The int8 model is scored with its reference arithmetic (quantiz
 rather than with ONNX Runtime's int8 kernels, which round differently from one CPU to another, so its metrics don't
 move from one CI runner to the next.
 
+The trainings on the Runs page are the exception: they are simulated. Training the detector takes hours of GPU per run,
+so their curves come from a model of how a training goes, not from training it. They are real `start_run()` runs
+sent to the server, like a training script sends them.
+
 </details>
 
 You need Python 3.11 or later and [uv](https://docs.astral.sh/uv/). The first run downloads the photos (about 20 MB)
@@ -113,6 +143,6 @@ tuning.
 ## Where next
 <Cards>
   <Card title="Deep learning and MLOps" to="/docs/deep-learning" eyebrow="Project integration">Evaluate models next to the training tracker you already use, and gate releases in CI.</Card>
-  <Card title="Reading metrics" to="/docs/user-guide/metrics" eyebrow="User guide">The Summary, the Metrics Table and the Metrics Diff, and what their colors mean.</Card>
+  <Card title="Reading metrics" to="/docs/user-guide/metrics" eyebrow="User guide">The Summary, the Metrics table and the Metrics diff, and what their colors mean.</Card>
   <Card title="Automated tuning" to="/docs/user-guide/automated-tuning" eyebrow="User guide">Find the best parameters, then read what the search found.</Card>
 </Cards>

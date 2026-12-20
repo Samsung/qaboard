@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { reference_branch_of } from '../defaults';
 import { useQueryClient } from "@tanstack/react-query";
 
 import {
   Alert,
-  Callout,
   Classes,
   Icon,
   Intent,
@@ -16,6 +15,8 @@ import {
   InputGroup,
   ControlGroup,
   Dialog,
+  DialogBody,
+  DialogFooter,
   Tooltip,
   PopoverNext,
   Switch,
@@ -23,59 +24,50 @@ import {
 import { MultiSelect } from "@blueprintjs/select";
 
 import { CommitAvatar } from "./avatars";
-import { DoneAtTag } from "./DoneAtTag";
 import { SelectBatchesNav } from "./tuning/SelectBatches";
 import { openAddReference, removeReference } from "./AddReference";
-import { CommitId } from "./CommitId";
+import { CommitId, copy_commit_id } from "./CommitId";
 import { SideLabel, milestone_label_hint } from "./SideLabel";
 import { MilestonesPanel } from "../milestones/MilestonesPanel"
 import { CommitMilestoneButton } from "../milestones/CommitMilestone"
 import { milestone_name, milestones_of, milestone_selection_changes, stack_milestone_changes, prefetch_milestone } from "../milestones/api"
 import { useMilestones } from "../milestones/hooks"
 
-import { shortId, pretty_label, is_placeholder_commit } from "../utils";
+import { pretty_label, is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils";
 import { http, errorMessage, isArtifactsError } from "../api/http";
 import { commitQuery } from "../api/queries";
 import { useRefreshCommit, useUrlText, updateSelected, useSiteConfig, useUser } from "../hooks";
 import { is_default_name, switch_new_and_reference } from "../selection";
 import { LoginMenuItem } from "./authentication/login";
+import { useBatchSituation } from "../batchSituation";
+import { BatchesUnavailableDialog } from "./BatchesUnavailable";
+import { blocked_summary } from "../batchSituation";
 import { redo_local_note } from "./LocalChanges/localChanges";
 import { toaster } from "../toaster"
 import { history } from "../router"
 import { target_audit_location } from "../projectAdmin/api"
 import { track } from "../analytics"
-import { copyDirectory } from "./logs/DirectoryActions"
-import { hasPathMappings } from "../utils/paths"
-import { CopyLinkButton } from "./CopyLinkButton"
+import { CopyFolderMenuItems } from "./logs/DirectoryActions"
+import { changeWithUndo } from "../selectionUndo"
+import { usePickerFromMenu, usePickerRow } from "./HeaderPickers"
+import { ref } from '../publicIds';
+import { Callout } from "./headings";
 
 
 // error: why we could not load the commit, e.g. "404 ..."
 const CommitMessage = ({ commit, error, style: extra_style }) => {
   const user = useUser();
   const style = { whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden', ...extra_style }
+  // runs outside git: whose runs they are (normalize_commit), and what that means
+  if (is_placeholder_commit(commit?.id))
+    return <span style={style} title={placeholder_hint}>{placeholder_title(commit.id)}</span>
   if (!commit?.message) {
-    if (is_placeholder_commit(commit?.id))
-      return <span className={Classes.TEXT_MUTED} style={style} title="qaboard.start_run() and qa upload attach the runs they start outside a git repository to a commit of their own, per user. Pass commit= to attach them to a real one.">Runs outside a git repository</span>
     if (error)
-      return <span className={Classes.TEXT_MUTED} style={style}>{error.startsWith('404') ? "Commit not found" : !user.is_logged && /^40[13]\b/.test(error) ? "Sign in to see this commit" : "Could not load this commit"}</span>
+      return <span className={Classes.TEXT_MUTED} style={style}>{error.startsWith('404') ? "Could not find this commit" : !user.is_logged && /^40[13]\b/.test(error) ? "Sign in to see this commit" : "Could not load this commit"}</span>
     return <span className={Classes.SKELETON} style={style} aria-busy="true">Loading the commit's message…</span>
   }
   return <span style={style} title={commit.message}>
     {commit.message}
-  </span>
-}
-
-const CommitBranchButton = ({ commit, error, onClick, style }) => {
-  const has_branch = !!commit?.branch
-  // we won't learn the branch: no placeholder
-  if (!has_branch && (error || is_placeholder_commit(commit?.id)))
-    return null
-  return <span style={style}>
-    <Tooltip content={<span>Click to select the latest commit from <code>{has_branch ? commit.branch : 'the branch'}</code></span>}>
-      <Button style={{marginLeft: '10px'}} size="small" variant="minimal" onClick={() => { if (has_branch) onClick(commit.branch) }} className={has_branch ? null : Classes.SKELETON} icon="git-branch" >
-        <span className="commit-header-branch">{has_branch ? commit.branch : 'master'}</span>
-      </Button>
-    </Tooltip>
   </span>
 }
 
@@ -111,17 +103,25 @@ const confirmations = {
 // same_as_new: the reference shows the same results as the new commit, there is nothing to compare
 // references: for the reference, all those users selected (see useComparison), we show one at a time
 // side: what we compare, from useComparison().compared: its label, color, milestone...
-// link: {text, details} for the Copy link button, on the new commit's bar
 // slot: what's before the name (the swap button, the radio of the reference compared), context: what we say about
-// the commit instead of its message, extra: more actions at the end of the row, handle: to drag the row by its name,
+// the commit instead of its message, extra: more actions at the end of the row (on new's: the page's link and refresh),
+// handle: to drag the row by its name,
 // badge: after the name (e.g. "base"), match: after the batch (how the new runs found their run in this one)
-const CommitNavbar = ({ update, loading, commit, batch, filter, project, project_data, selected, type, same_as_new = false, references, side, link, slot, context, extra, handle, badge, match }) => {
+const CommitNavbar = ({ update, commit, batch, filter, project, project_data, selected, type, same_as_new = false, references, side, slot, context, extra, handle, badge, match }) => {
   const queryClient = useQueryClient();
   const refreshCommit = useRefreshCommit();
   const [waiting, setWaiting] = useState(false);
   const is_logged = useUser().is_logged;
+  // in the commit page's header: the row's pickers (HeaderPickers.jsx), also opened from the Change menu
+  const picker_row = usePickerRow();
+  const menu_picker = usePickerFromMenu(picker_row?.key);
   const [soft_delete, setSoftDelete] = useState(false);
   const { docs_root } = useSiteConfig();
+  // whether anything can redo the batch's runs from here: if not, the menu says why instead
+  const side_project_key = `${type}_project`;
+  const side_project = selected[side_project_key] ?? project;
+  const redo_situation = useBatchSituation(side_project, { redo: true, commit });
+  const cannot_redo = redo_situation.blocked;
   const milestones = useMilestones(project);
   // what users called the results, if they did: milestones are called by their name, also instead of "ref 2"
   // a variable, not a template literal as the key below: the React Compiler doesn't compile those
@@ -139,6 +139,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
   const [dst_batch_label, setDstBatchLabel] = useState('');
   const [project_input, setProjectInput] = useState(null);
   const [files_delete_filter, setFilesDeleteFilter] = useState(null);
+  const [show_redo_why, setShowRedoWhy] = useState(false);
 
   const project_attr = `${type}_project`
   const commit_attr = `${type}_commit_id`
@@ -174,7 +175,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
   const renameBatch = () => {
     const label = dst_batch_label
     setShowRenameDialog(false)
-    batchAction(() => http.post(`/api/v1/batch/rename/`, {id: batch.id, label}), {
+    batchAction(() => http.post(`/api/v1/batch/rename/`, {id: ref(batch), label}), {
       requested: `Renaming ${batch.label}…`,
       done: `Renamed ${batch.label} to ${label}`,
     })
@@ -183,7 +184,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
   const moveBatch = () => {
     const label = dst_batch_label
     setShowMoveDialog(false)
-    batchAction(() => http.post(`/api/v1/batch/move/`, {id: batch.id, label, filter: batch_filter}), {
+    batchAction(() => http.post(`/api/v1/batch/move/`, {id: ref(batch), label, filter: batch_filter}), {
       requested: `Moving the runs of ${batch.label}…`,
       done: `Moved the runs of ${batch.label} to ${label}`,
     })
@@ -196,7 +197,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
     const key = `redo-${type}`
     setWaiting(true)
     toaster.show({message: `Starting the runs of ${pretty_label(batch)} again…`, icon: 'time'}, key);
-    http.post(`/api/v1/batch/redo/`, {id: batch.id, only_failed, only_deleted, output_ids})
+    http.post(`/api/v1/batch/redo/`, {id: ref(batch), only_failed, only_deleted, output_ids})
       .then(({ data }) => {
         setWaiting(false)
         const runs = data?.submission?.runs
@@ -219,7 +220,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
   const deleteBatch = ({ only_failed = false } = {}) => {
     const what = `${only_failed ? 'the failed runs' : 'all the runs'} of ${pretty_label(batch)}`
     const files = soft_delete ? 'the files of ' : ''
-    return batchAction(() => http.delete(`/api/v1/batch/${batch.id}/`, {
+    return batchAction(() => http.delete(`/api/v1/batch/${ref(batch)}/`, {
       params: {...(only_failed ? {only_failed} : {}), soft: soft_delete, filter: files_delete_filter},
     }), {
       requested: `Deleting ${files}${what}…`,
@@ -252,7 +253,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
         toaster.show({message: `Kept ${pretty_label(batch)}: it is a milestone`, intent: Intent.WARNING});
         continue
       }
-      requests.push(http.delete(`/api/v1/batch/${batch.id}/`, {
+      requests.push(http.delete(`/api/v1/batch/${ref(batch)}/`, {
         params: {soft: soft_delete, filter: files_delete_filter}
       }))
     }
@@ -305,8 +306,6 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
   const handleDeleteBatchesPaste = labels => setShowDeleteBatchesValues(values => [...values, ...labels])
 
 
-  // While users type a commit id, the first change adds a browser history entry, the next ones replace it
-  const [typing, setTyping] = useState(false)
   // The page fetches the commit, then replaces the short id with the full id in the URL
   const selectCommit = (value, input = project_input) => {
     const id = value?.target?.value ?? value;
@@ -317,25 +316,19 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
     updateSelected({
       [commit_attr]: id,
       ...(input ? {[project_attr]: input} : {}),
-    }, {replace: typing})
-    setTyping(true)
+    })
   };
 
-  // We wait for users to pause typing: each id we put in the URL fetches a commit with all its outputs
-  const typing_timer = useRef(null)
-  useEffect(() => () => clearTimeout(typing_timer.current), [])
-  const typeCommit = event => {
-    const id = event.target.value
-    clearTimeout(typing_timer.current)
-    typing_timer.current = setTimeout(() => selectCommit(id), 300)
-  }
+  // What the Change menu does only changes what the page shows (the URL): each change says so, with an Undo
+  const row_name = type === 'new' ? 'New' : 'The reference'
+  const changeProject = input => changeWithUndo(() => selectCommit(commit?.id, input), `${row_name} shows the project ${input || project} now`)
 
   // with several references, the next one is shown
   const removeSelection = () => references?.length > 1
     ? removeReference({ ...selected, references }, selected.ref_index, side?.label)
-    : updateSelected({ [commit_attr]: '' })
+    : changeWithUndo(() => updateSelected({ [commit_attr]: '' }), type === 'new' ? 'Cleared the new commit' : 'Removed the reference', { icon: 'cross' })
 
-  const selectBranch = async branch => {
+  const showBranch = async branch => {
     const commit_project = selected[project_attr]
     try {
       const branch_commit = await queryClient.fetchQuery(commitQuery({project: commit_project, branch}))
@@ -345,25 +338,26 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
       toaster.show({message: `Could not find the latest commit on ${branch}: ${errorMessage(error)}`, intent: Intent.DANGER});
     }
   };
+  const selectBranch = branch => changeWithUndo(() => showBranch(branch), `${row_name} shows the latest commit on ${branch} now`)
 
-  const selectMilestone = milestone => {
+  const selectMilestone = milestone => changeWithUndo(() => {
     // milestones from qaboard.yaml are only a branch, tag or commit
     if (!milestone.commit && milestone.branch)
-      return selectBranch(milestone.branch)
+      return showBranch(milestone.branch)
     // the page asks for the commit once it re-rendered for the new URL: we start now
     prefetch_milestone(queryClient, milestone)
     // with several references: one of them is shown, not added twice
     updateSelected(milestone_selection_changes(milestone, type, { ...selected, references }))
-  };
+  }, `${row_name} shows ${milestone_name(milestone)} now`);
   // ...or added to them: the reference row's menu stacks milestones too
-  const stackMilestone = milestone => {
+  const stackMilestone = milestone => changeWithUndo(() => {
     if (!milestone.commit && milestone.branch)
-      return selectBranch(milestone.branch)
+      return showBranch(milestone.branch)
     prefetch_milestone(queryClient, milestone)
     updateSelected(stack_milestone_changes(milestone, { ...selected, references }))
-  };
+  }, `Added ${milestone_name(milestone)} to the references`);
 
-  const copyToOtherType = () => {
+  const copyToOtherType = () => changeWithUndo(() => {
     const other_commit_attr = `${other_type}_commit_id`
     const other_batch_attr = `selected_batch_${other_type}`
     const other_filter_attr = `filter_batch_${other_type}`
@@ -374,10 +368,10 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
       [other_filter_attr]: selected[filter_attr],
       [other_project_attr]: selected[project_attr],
     })
-  }
+  }, type === 'new' ? 'The reference shows the same results as new now' : 'New shows the same results as the reference now')
 
   // names users gave follow their results, "new" and "ref" stay in their bars
-  const switchSelection = () => updateSelected(switch_new_and_reference(selected))
+  const switchSelection = () => changeWithUndo(() => updateSelected(switch_new_and_reference(selected)), 'Swapped new and the reference')
 
 
   const reference_branch = reference_branch_of(project_data);
@@ -392,6 +386,10 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
     onSelect={selectMilestone}
     onStack={type === 'ref' ? stackMilestone : undefined}
     before={<>
+      <li className={`qa-view-only ${Classes.TEXT_MUTED}`} style={{ display: 'flex', gap: 6, fontSize: 12, padding: '4px 7px 6px', lineHeight: 1.4, maxWidth: 320 }}>
+        <Icon icon="eye-open" size={12} style={{ marginTop: 2, flex: 'none' }}/>
+        <span>Choose what this row shows. Only your view changes: nothing is saved or deleted, and <b>Undo</b> or your browser's Back brings it back.</span>
+      </li>
       <MenuDivider title="Change project"/>
       <ControlGroup>
         <InputGroup
@@ -401,13 +399,17 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
           onChange={e => setProjectInput(e.target.value)}
           onBlur={e => {
             setProjectInput(e.target.value)
-            selectCommit(commit?.id, e.target.value)
+            changeProject(e.target.value)
           }}
           fill
         />
-        <Button icon="arrow-right" aria-label="Show this commit in the project" onClick={() => selectCommit(commit?.id)}></Button>
+        <Button icon="arrow-right" aria-label="Show this commit in the project" onClick={() => changeProject(project_input)}></Button>
       </ControlGroup>
       <MenuDivider title="Quick actions"/>
+      {!!picker_row && <>
+        <MenuItem text={picker_row.branch ? `Other commits on ${picker_row.branch}…` : 'Other commits…'} icon="git-commit" onClick={() => menu_picker.open('commits')} />
+        <MenuItem text="Recent batches…" icon="history" onClick={() => menu_picker.open('batches')} />
+      </>}
       <MenuItem text="Swap new and the reference" icon="swap-vertical" onClick={switchSelection} />
       <MenuItem text={type === 'ref' ? 'Show it as the new results too' : 'Compare with these results'} label={type === 'ref' ? 'replaces new' : 'replaces the reference'} icon={type === 'ref' ? "chevron-up" : "chevron-down"} onClick={copyToOtherType} />
       {type === 'ref' && <MenuItem text="Stack another reference…" icon="layers" label="compare with several" onClick={openAddReference} />}
@@ -446,30 +448,145 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
     <li>Redo and Move apply to the runs that match. Delete applies to the whole batch.</li>
   </ul>
   const project_shown = selected[project_attr] ?? project
-  // What the commit is: shown on demand, next to its id (users paste ids to compare with other commits)
-  const details = <div style={{ padding: '10px 12px', width: 340, display: 'grid', gap: 8 }}>
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-      <CommitAvatar size='20px' commit={commit} project={project_shown} />
-      <CommitMessage commit={commit} error={error_text} style={{ minWidth: 0, flex: '1 1 auto', fontWeight: 500 }} />
-    </div>
-    {(!error_text || !!commit?.authored_datetime) && <DoneAtTag project={project} commit={commit} className={Classes.TEXT_MUTED} />}
-    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', marginLeft: -6 }}>
-      <InputGroup
-        leftIcon="git-commit"
-        style={{ width: '130px' }}
-        inputClassName={Classes.MONOSPACE_TEXT}
-        onChange={typeCommit}
-        onBlur={() => setTyping(false)}
-        size="small"
-        placeholder="commit id"
-        aria-label={`The ${type === 'new' ? 'new' : 'reference'} commit`}
-        defaultValue={commit?.id ? shortId(project, commit.id) : ''}
-        key={commit?.id ? shortId(project, commit.id) : ''}
-      />
-      <CommitBranchButton commit={commit} error={error_text} onClick={selectBranch} style={{ minWidth: 0 }} />
-    </div>
-    {!!selected[project_attr] && project !== selected[project_attr] && <div><Tag minimal icon="git-repo">{selected[project_attr]}</Tag></div>}
-  </div>
+  const other_project = !!selected[project_attr] && project !== selected[project_attr]
+  // links in menus open in the app, ctrl/cmd/shift-click in a new tab or window, as links do
+  const go = to => event => {
+    if (event.button !== 0 || event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    history.push(to);
+  }
+  const audit_location = has_selected_batch && batch.id !== undefined && batch.id !== null ? target_audit_location(project_shown, 'batch', ref(batch)) : null
+  const committer_location = commit?.committer_name ? `/${project_shown}/committer/${commit.committer_name}` : null
+  const is_delete = confirming === 'delete-failed' || confirming === 'delete-all'
+  // a milestone's runs stay: only their files can be deleted
+  const keeps_milestone = confirming === 'delete-all' && is_milestone
+  // Delete files, keep metadata: asked in the delete dialogs, for each deletion
+  const openDelete = action => {
+    setSoftDelete(action === 'delete-all' && is_milestone)
+    setFilesDeleteFilter(null)
+    setConfirming(action)
+  }
+  const soft_delete_fields = ({ locked = false } = {}) => <>
+    <Switch
+      checked={soft_delete}
+      disabled={locked}
+      label="Delete files, keep metadata"
+      onChange={() => setSoftDelete(!soft_delete)}
+    />
+    <p className={Classes.TEXT_MUTED} style={{ marginTop: -6 }}>Deletes the output files to free storage. The runs stay listed with their metrics, and can be redone later.</p>
+    {soft_delete && <InputGroup
+      placeholder="Only files matching (*.png, **/*.bin)"
+      aria-label="Only delete files matching these patterns"
+      leftIcon="filter"
+      value={files_delete_filter ?? ''}
+      intent={files_delete_filter ? Intent.PRIMARY : undefined}
+      onChange={e => setFilesDeleteFilter(e.target.value)}
+      style={{ marginBottom: 10 }}
+    />}
+  </>
+
+  // The ⋯ menu: the row's folders, what changes its batch, what deletes it. The dialogs are outside the menu: its
+  // submenus close when the mouse leaves them.
+  const more_menu = !!commit && <Menu>
+    {!!commit.id && <MenuItem icon="duplicate" text="Copy the commit id" label={<span className={Classes.MONOSPACE_TEXT}>{commit.id.slice(0, 7)}</span>} onClick={() => copy_commit_id(commit.id)}/>}
+    {!!committer_location && <MenuItem icon="person" text={`Commits by ${commit.committer_name}`} href={committer_location} onClick={go(committer_location)}/>}
+    <MenuItem icon="folder-open" text="Files">
+      <MenuDivider title="The commit's artifacts"/>
+      <CopyFolderMenuItems url={commit.artifacts_url} what="the commit's artifacts" text="Copy the directory"/>
+      <MenuItem text="View in browser" rel="noopener noreferrer" target="_blank" href={commit.artifacts_url} icon="folder-shared-open"/>
+      {has_selected_batch && <>
+        <MenuDivider title={`The outputs of ${pretty_label(batch)}`}/>
+        <CopyFolderMenuItems url={batch.batch_dir_url} what="the batch's outputs" text="Copy the directory"/>
+        <MenuItem text="View in browser" rel="noopener noreferrer" target="_blank" href={batch.batch_dir_url} icon="folder-shared-open"/>
+      </>}
+    </MenuItem>
+    {has_selected_batch && <>
+      <MenuItem icon="cog" text="Manage the batch">
+        <MenuItem
+          icon="edit"
+          text={batch_filter ? "Rename the whole batch…" : "Rename the batch…"}
+          disabled={waiting || !is_logged}
+          onClick={() => setShowRenameDialog(true)}
+        />
+        <MenuItem
+          icon="send-to-graph"
+          text={batch_filter ? "Move the filtered runs to another batch…" : "Move runs to another batch…"}
+          disabled={waiting || !is_logged}
+          onClick={() => setShowMoveDialog(true)}
+        />
+        <MenuDivider/>
+        {redo_counts.deleted_outputs > 0 && <MenuItem
+          icon="redo"
+          text={batch_filter ? "Redo filtered deleted runs" : "Redo deleted runs"}
+          intent={Intent.WARNING}
+          disabled={waiting || !is_logged || cannot_redo}
+          onClick={() => redo({only_deleted: true})}
+        />}
+        {redo_counts.failed_outputs > 0 && <MenuItem
+          icon="redo"
+          text={batch_filter ? "Redo filtered failed runs" : "Redo failed runs"}
+          intent={Intent.WARNING}
+          disabled={waiting || !is_logged || cannot_redo}
+          onClick={() => redo({only_failed: true})}
+        />}
+        <MenuItem
+          icon="redo"
+          text={batch_filter ? `Redo the ${runs(batch.filtered?.outputs?.length ?? 0)} that match the filter…` : "Redo all runs…"}
+          intent={Intent.WARNING}
+          disabled={waiting || !is_logged || cannot_redo || (!!batch_filter && !batch.filtered?.outputs?.length)}
+          onClick={() => setConfirming('redo-all')}
+        />
+        {is_logged && cannot_redo && <MenuItem
+          icon="info-sign"
+          text="Why runs can't be redone…"
+          htmlTitle={blocked_summary(redo_situation)}
+          onClick={() => setShowRedoWhy(true)}
+          data-testid="batches-unavailable-menu"
+        />}
+        {is_logged && !!audit_location && <>
+          <MenuDivider/>
+          {/* the project's audit log about this batch: for developers and owners, the page says so to the others */}
+          <MenuItem
+            text="Audit log of this batch"
+            htmlTitle="Who started, redid, renamed, moved or deleted its runs"
+            icon="history"
+            href={audit_location}
+            onClick={go(audit_location)}
+          />
+        </>}
+      </MenuItem>
+      <MenuItem icon="trash" text="Delete" intent={Intent.DANGER}>
+        <MenuItem
+          icon="trash"
+          text="Delete failed runs…"
+          intent={Intent.DANGER}
+          disabled={waiting || !is_logged || !batch.failed_outputs}
+          onClick={() => openDelete('delete-failed')}
+        />
+        <MenuItem
+          icon={is_milestone ? "star" : "trash"}
+          text="Delete all runs…"
+          htmlTitle={is_milestone ? "This batch is a milestone: only its files can be deleted" : undefined}
+          intent={Intent.DANGER}
+          disabled={waiting || !is_logged}
+          onClick={() => openDelete('delete-all')}
+        />
+        <MenuItem
+          icon="trash"
+          text="Delete multiple batches…"
+          intent={Intent.DANGER}
+          disabled={waiting || !is_logged}
+          onClick={() => {
+            setSoftDelete(false)
+            setFilesDeleteFilter(null)
+            setShowDeleteBatchesDialog(true)
+          }}
+        />
+      </MenuItem>
+    </>}
+    {!is_logged && <><MenuDivider/><LoginMenuItem/></>}
+  </Menu>
+
   return <>
     <span className="qa-row-slot">{slot}</span>
     <span className="qa-row-label" {...handle}>
@@ -488,9 +605,12 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
     </span>
     <CommitId id={commit?.id}/>
     <span className="qa-row-context">
-      {!!selected[project_attr] && project !== selected[project_attr] && <Tag minimal icon="git-repo" title="Its results are from another project" style={{ marginRight: 6, flex: 'none' }}>{selected[project_attr]}</Tag>}
+      {/* another project: its name is cut from the left, its end is what usually differs */}
+      {other_project && <Tag minimal icon="git-repo" className="qa-project" title={`Results from the project ${selected[project_attr]}`}>
+        <span className="qa-project-name"><bdi>{selected[project_attr]}</bdi></span>
+      </Tag>}
       {context ?? <>
-        {(!error_text || !!commit?.committer_name) && <CommitAvatar size='18px' commit={commit} project={project_shown} style={{ marginRight: '6px', flex: 'none' }} />}
+        {(!error_text || !!commit?.committer_name) && !is_placeholder_commit(commit?.id) && <CommitAvatar size='18px' commit={commit} project={project_shown} style={{ marginRight: '6px', flex: 'none' }} />}
         <CommitMessage commit={commit} error={error_text} style={{ minWidth: 0, flex: '0 1 auto' }} />
       </>}
       {same_as_new && <Tooltip content={references?.length > 1 ? "Both rows show the same runs: nothing to compare. Compare with another reference (r), or pick another one" : "Both rows show the same runs: nothing to compare. Pick another reference"} targetProps={{style: {alignSelf: "center", flex: 'none'}}}>
@@ -518,7 +638,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
       />
       {match}
     </span>
-    <span className="qa-row-filter">
+    <span className={`qa-row-filter ${filter_text ? 'is-filtering' : ''}`}>
       <InputGroup
         id={`filter-${type}-input`}
         size="small"
@@ -536,13 +656,14 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
           >{batch.filtered.outputs?.length ?? 0} of {nb_runs(batch)}</span>}
           {!!filter_text && <Button size="small" variant="minimal" icon="cross" aria-label="Clear the filter" onClick={() => onFilterChange('')}/>}
           <Tooltip content={filter_help}>
-            <Button size="small" variant="minimal" icon="help" className={`${Classes.TEXT_MUTED} qa-row-hover`} aria-label="How to filter runs"/>
+            <Button size="small" variant="minimal" icon="help" className={`${Classes.TEXT_MUTED} qa-row-hover qa-filter-help`} aria-label="How to filter runs"/>
           </Tooltip>
         </>}
       />
     </span>
     <span className="qa-row-actions">
-      <CommitMilestoneButton
+      {/* phones hide it: the row's batch needs the room (ComparisonHeader.jsx) */}
+      <span className="qa-row-milestone"><CommitMilestoneButton
         name_shown={side?.label}
         project={project}
         project_shown={selected[project_attr]}
@@ -551,262 +672,150 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
         filter={batch_filter}
         runs={commit?.batches ? (batch_filter ? batch?.filtered?.outputs?.length : nb_runs(batch)) : undefined}
         new_side={type === 'ref' ? {project: selected.new_project ?? project, commit: selected.new_commit_id, batch: selected.selected_batch_new, filter: selected.filter_batch_new} : undefined}
-      />
-      <PopoverNext placement="bottom-end" content={details}>
-        <Tooltip content="The commit: its id, message, author, branch" hoverOpenDelay={400}>
-          <Button size="small" variant="minimal" icon="info-sign" className={Classes.TEXT_MUTED} aria-label={`About the ${type === 'new' ? 'new' : 'reference'} commit`}/>
+      /></span>
+      <PopoverNext placement="bottom-end" content={change_menu} onClosed={menu_picker.onClosed}>
+        <Tooltip content={<span>
+          <b>Show other results</b> in this row: another commit, a milestone, another project…
+          <br/>Only changes what you see, nothing is modified.
+        </span>} hoverOpenDelay={200}>
+          {/* labelled, it's the row's main action; the caret says it opens a list to pick from, as the row's message
+              and author do. Not a pencil: in QA-Board that is for what changes results, like renaming a batch */}
+          <Button size="small" variant="minimal" endIcon="caret-down" className="qa-change" text="Change" aria-label={`Change what the ${type === 'new' ? 'new' : 'reference'} row shows`}/>
         </Tooltip>
       </PopoverNext>
-      <PopoverNext placement="bottom-end" content={change_menu}>
-        <Tooltip content="Another commit, a milestone, another project…" hoverOpenDelay={400}>
-          <Button size="small" variant="minimal" icon="edit" className={Classes.TEXT_MUTED} aria-label={`Change the ${type === 'new' ? 'new' : 'reference'} commit`}/>
-        </Tooltip>
-      </PopoverNext>
-      {!!commit && <>
-        {link ? <CopyLinkButton size="small" {...link}/> : <span className="qa-action-slot"/>}
-        <Tooltip content="Reload this commit's results">
-          <Button
-            size="small"
-            className={Classes.TEXT_MUTED} minimal
-            icon="refresh"
-            aria-label="Reload this commit's results"
-            disabled={loading}
-            onClick={refresh}
-          />
-        </Tooltip>
-        <PopoverNext placement="bottom" content={<Menu>
-          <MenuDivider title="Commit"/>
-          {hasPathMappings() && <MenuItem text="Copy artifacts directory" label={<Tag minimal>windows</Tag>} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(commit.artifacts_url, { windows: true })} />}
-          <MenuItem text="Copy artifacts directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(commit.artifacts_url)} />
-          <MenuItem text="View in browser" rel="noopener noreferrer" target="_blank" href={commit.artifacts_url} className={Classes.TEXT_MUTED} minimal icon="folder-shared-open"/>
-          {has_selected_batch && <>
-          <MenuDivider title="Batch"/>
-          {hasPathMappings() && <MenuItem text="Copy output directory" label={<Tag minimal>windows</Tag>} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(batch.batch_dir_url, { windows: true })} />}
-          <MenuItem text="Copy output directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(batch.batch_dir_url)} />
-          <MenuItem text="View in browser" rel="noopener noreferrer" target="_blank" href={batch.batch_dir_url} className={Classes.TEXT_MUTED} minimal icon="folder-shared-open"/>
-          {/* the project's audit log about this batch: for developers and owners, the page says so to the others */}
-          {is_logged && batch.id !== undefined && batch.id !== null && <MenuItem
-            text="Audit log of this batch"
-            htmlTitle="Who started, redid, renamed, moved or deleted its runs"
-            className={Classes.TEXT_MUTED}
-            minimal
-            icon="history"
-            href={target_audit_location(selected[project_attr] ?? project, 'batch', batch.id)}
-            onClick={event => {
-              // ctrl/cmd/shift-click open it in a new tab or window, as links do
-              if (event.button !== 0 || event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return;
-              event.preventDefault();
-              history.push(target_audit_location(selected[project_attr] ?? project, 'batch', batch.id));
-            }}
-          />}
-          <MenuDivider/>
-          {!is_logged && <LoginMenuItem/>}
-          <Dialog
-            isOpen={show_rename_dialog}
-            onOpening={() => setDstBatchLabel(batch.label)}
-            onClose={() => setShowRenameDialog(false)}
-            title={batch_filter.length > 0 ? "Rename whole batch" : "Rename batch" }
-            icon="edit"
-          >
-            <div className={Classes.DIALOG_BODY}>
-              <input
-                value={dst_batch_label}
-                onChange={event => setDstBatchLabel(event.target.value)}
-                className={Classes.INPUT}
-                style={{marginBottom: '15px'}}
-              />
-              <p>You won't be able to rename a batch with pending runs.</p>
-            </div>
-            <div className={Classes.DIALOG_FOOTER}>
-              <div className={Classes.DIALOG_FOOTER_ACTIONS}>
-                <Button onClick={() => setShowRenameDialog(false)}>Close</Button>
-                <Button onClick={renameBatch} intent={Intent.PRIMARY}>Rename</Button>
-              </div>
-            </div>
-          </Dialog>
-          <Dialog
-            isOpen={show_move_dialog}
-            onOpening={() => setDstBatchLabel(batch.label)}
-            onClose={() => setShowMoveDialog(false)}
-            title={batch_filter.length > 0 ? "Move the filtered runs to another batch" : "Move runs to another batch" }
-            icon="send-to-graph"
-          >
-            <div className={Classes.DIALOG_BODY}>
-              <input
-                value={dst_batch_label}
-                onChange={event => setDstBatchLabel(event.target.value)}
-                className={Classes.INPUT}
-                style={{marginBottom: '15px'}}
-              />
-              <p>The destination batch will be created if needed.</p>
-            </div>
-            <div className={Classes.DIALOG_FOOTER}>
-              <div className={Classes.DIALOG_FOOTER_ACTIONS}>
-                <Button onClick={() => setShowMoveDialog(false)}>Close</Button>
-                <Button onClick={moveBatch} intent={Intent.PRIMARY}>Move</Button>
-              </div>
-            </div>
-          </Dialog>
-          <MenuItem
-            icon="send-to-graph"
-            text={batch_filter.length > 0 ? "Move the filtered runs to another batch" : "Move runs to another batch"}
-            minimal
-            disabled={waiting || !is_logged}
-            shouldDismissPopover={false}
-            onClick={() => setShowMoveDialog(true)}
-          >
-          </MenuItem>
-          <MenuItem
-            icon="edit"
-            text={batch_filter.length > 0 ? "Rename whole batch" : "Rename batch"}
-            minimal
-            disabled={waiting || !is_logged}
-            shouldDismissPopover={false}
-            onClick={() => setShowRenameDialog(true)}
-          />
-          {redo_counts.deleted_outputs > 0 && <MenuItem
-            icon="redo"
-            text={batch_filter ? "Redo filtered deleted runs" : "Redo deleted runs"}
-            intent={Intent.WARNING}
-            minimal
-            disabled={waiting || !is_logged}
-            onClick={() => redo({only_deleted: true})}
-          />}
-          {redo_counts.failed_outputs > 0 && <MenuItem
-            icon="redo"
-            text={batch_filter ? "Redo filtered failed runs" : "Redo failed runs"}
-            intent={Intent.WARNING}
-            minimal
-            disabled={waiting || !is_logged}
-            onClick={() => redo({only_failed: true})}
-          />}
-          <MenuItem
-            icon="redo"
-            text={batch_filter ? `Redo the ${runs(batch.filtered?.outputs?.length ?? 0)} that match the filter…` : "Redo all runs…"}
-            intent={Intent.WARNING}
-            minimal
-            disabled={waiting || !is_logged || (!!batch_filter && !batch.filtered?.outputs?.length)}
-            onClick={() => setConfirming('redo-all')}
-          />
-          <MenuDivider/>
-          <MenuItem
-            icon="trash"
-            text={`Delete failed runs${soft_delete ? "' files" : ''}…`}
-            intent={Intent.DANGER}
-            minimal
-            disabled={waiting || !is_logged || !batch.failed_outputs}
-            onClick={() => setConfirming('delete-failed')}
-          />
-          <MenuItem
-            icon={!is_milestone ? "trash" : "star"}
-            text={`Delete all runs${soft_delete ? "' files" : ''}…`}
-            intent={Intent.DANGER}
-            minimal
-            disabled={waiting || !is_logged || (is_milestone && !soft_delete)}
-            htmlTitle={(is_milestone && !soft_delete) ? "This batch is a milestone: delete the milestone first, or delete only its files (switch on “Delete files, keep metadata”)." : undefined}
-            onClick={() => setConfirming('delete-all')}
-          />
-          <MenuItem
-              text="Delete files, keep metadata"
-              shouldDismissPopover={false}
-              htmlTitle="Deletes the output files to free storage, keeps the runs and their metrics"
-              labelElement={<Switch checked={soft_delete} innerLabelChecked="soft" aria-label="Delete files, keep metadata" onChange={() => setSoftDelete(!soft_delete)} />}
-          />
-          <MenuItem
-            icon="trash"
-            text={"Delete multiple batches"}
-            intent={Intent.DANGER}
-            minimal
-            disabled={waiting || !is_logged}
-            shouldDismissPopover={false}
-            onClick={() => setShowDeleteBatchesDialog(true)}
-          />
-          {soft_delete && <Tooltip content="Only delete files matching these patterns, e.g. *.png, **/*.bin" fill>
-            <InputGroup
-              placeholder="Delete patterns (*.png, **/*.py)"
-              aria-label="Only delete files matching these patterns"
-              leftIcon="filter"
-              value={files_delete_filter ?? ''}
-              intent={files_delete_filter ? Intent.PRIMARY : undefined}
-              onChange={e => setFilesDeleteFilter(e.target.value)}
-              fill
-            />
-          </Tooltip>
-          }
-        </>}
-        </Menu>
-        }>
+      {more_menu ? <PopoverNext placement="bottom-end" content={more_menu}>
+        <Tooltip content="Files, the batch's actions, delete" hoverOpenDelay={400}>
           <Button size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} aria-label="Commit and batch actions"/>
-        </PopoverNext>
-        <Alert
-          isOpen={!!confirmation}
-          icon={confirmation?.icon}
-          intent={confirmation?.intent}
-          cancelButtonText="Cancel"
-          confirmButtonText={confirmation?.confirm}
-          canEscapeKeyCancel
-          onCancel={() => setConfirming(null)}
-          onConfirm={confirmAction}
-        >
-          {!!confirmation && <>
-            <p><strong>{confirmation.title(confirmation_counts)}</strong></p>
-            {confirming === 'redo-all'
-              ? <>
-                <p>{confirmation.body()}</p>
-                {!!redo_note && <Callout intent={Intent.WARNING} compact>{redo_note} To run them with their changes, get their code with <code>qa restore &lt;run id&gt;</code>.</Callout>}
-              </>
-              : <>
-                {soft_delete
-                  ? <p>Their metrics are kept. {!!files_delete_filter && <>Only the files matching <code>{files_delete_filter}</code> are deleted.</>}</p>
-                  : <p>Their output files and metrics will be deleted. This can't be undone.</p>}
-                {!!batch_filter && <p>The filter doesn't apply: the whole batch is deleted.</p>}
-              </>}
-          </>}
-        </Alert>
-      </>}
-        <Dialog
-          isOpen={show_delete_batches_dialog}
-          onOpening={() => setShowDeleteBatchesValues([])}
-          onClose={() => setShowDeleteBatchesDialog(false)}
-          title={"Delete all runs in multiple batches" }
-          icon="trash"
-          intent={Intent.DANGER}
-        >
-          <div className={Classes.DIALOG_BODY}>
-            <MultiSelect
-              items={Object.keys(commit?.batches ?? {})}
-              itemRenderer={renderBatchItem}
-              tagRenderer={label => label}
-              query={show_delete_batches_query}
-              onQueryChange={setShowDeleteBatchesQuery}
-              selectedItems={show_delete_batches_values}
-              itemPredicate={(query, label) => label.toLowerCase().includes(query.toLowerCase())}
-              tagInputProps={{
-                tagProps: {minimal: true},
-                inputProps: { 'aria-label': 'Batches to delete' },
-                onRemove: (_tag, index) => deselectDeleteBatch(index),
-                rightElement: show_delete_batches_values.length > 0 ? <Button icon="cross" minimal={true} aria-label="Clear the batches to delete" onClick={() => setShowDeleteBatchesValues([])} /> : undefined
-              }}
-              placeholder="Select batches to delete..."
-              noResults={<MenuItem disabled text="No batch matches." />}
-              onItemSelect={handleDeleteBatchSelect}
-              onItemsPaste={handleDeleteBatchesPaste}
-            >
-            </MultiSelect>
-            <p><Button size="small" onClick={() => setShowDeleteBatchesValues(Object.keys(commit?.batches ?? {}))}>Select all batches</Button></p>
-            <p>Batches that are milestones are kept, unless you only delete their files.</p>
-          </div>
-          <div className={Classes.DIALOG_FOOTER}>
-            <div className={Classes.DIALOG_FOOTER_ACTIONS}>
-              <Button onClick={() => setShowDeleteBatchesDialog(false)}>Close</Button>
-              <Button disabled={waiting || show_delete_batches_values.length === 0} onClick={deleteBatches} intent={Intent.DANGER}>
-                {show_delete_batches_values.length > 0 ? `Delete ${show_delete_batches_values.length} batch${show_delete_batches_values.length === 1 ? '' : 'es'}` : 'Delete'}
-              </Button>
-            </div>
-          </div>
-        </Dialog>
+        </Tooltip>
+      </PopoverNext> : <span className="qa-action-slot"/>}
       {extra}
     </span>
+    {/* the menu's dialogs, in portals */}
+    {has_selected_batch && <>
+      <Dialog
+        isOpen={show_rename_dialog}
+        onOpening={() => setDstBatchLabel(batch.label)}
+        onClose={() => setShowRenameDialog(false)}
+        title={batch_filter ? "Rename the whole batch" : "Rename the batch"}
+        icon="edit"
+      >
+        <DialogBody>
+          <input
+            value={dst_batch_label}
+            onChange={event => setDstBatchLabel(event.target.value)}
+            className={Classes.INPUT}
+            aria-label="The batch's new name"
+            style={{marginBottom: '15px'}}
+          />
+          <p>You won't be able to rename a batch with pending runs.</p>
+        </DialogBody>
+        <DialogFooter actions={<>
+          <Button onClick={() => setShowRenameDialog(false)}>Close</Button>
+          <Button onClick={renameBatch} intent={Intent.PRIMARY}>Rename</Button>
+        </>}/>
+      </Dialog>
+      <Dialog
+        isOpen={show_move_dialog}
+        onOpening={() => setDstBatchLabel(batch.label)}
+        onClose={() => setShowMoveDialog(false)}
+        title={batch_filter ? "Move the filtered runs to another batch" : "Move runs to another batch"}
+        icon="send-to-graph"
+      >
+        <DialogBody>
+          <input
+            value={dst_batch_label}
+            onChange={event => setDstBatchLabel(event.target.value)}
+            className={Classes.INPUT}
+            aria-label="The destination batch"
+            style={{marginBottom: '15px'}}
+          />
+          <p>The destination batch will be created if needed.</p>
+        </DialogBody>
+        <DialogFooter actions={<>
+          <Button onClick={() => setShowMoveDialog(false)}>Close</Button>
+          <Button onClick={moveBatch} intent={Intent.PRIMARY}>Move</Button>
+        </>}/>
+      </Dialog>
+    </>}
+    {show_redo_why && <BatchesUnavailableDialog situation={redo_situation} project={side_project} isOpen onClose={() => setShowRedoWhy(false)}/>}
+    <Alert
+      isOpen={confirming === 'redo-all'}
+      icon="redo"
+      intent={Intent.WARNING}
+      cancelButtonText="Cancel"
+      confirmButtonText="Redo runs"
+      canEscapeKeyCancel
+      onCancel={() => setConfirming(null)}
+      onConfirm={confirmAction}
+    >
+      {confirming === 'redo-all' && <>
+        <p><strong>{confirmation.title(confirmation_counts)}</strong></p>
+        <p>{confirmation.body()}</p>
+        {!!redo_note && <Callout intent={Intent.WARNING} compact>{redo_note} To run them with their changes, get their code with <code>qa restore &lt;run id&gt;</code>.</Callout>}
+      </>}
+    </Alert>
+    <Dialog
+      isOpen={is_delete}
+      onClose={() => setConfirming(null)}
+      title={soft_delete ? 'Delete files' : 'Delete runs'}
+      icon="trash"
+      role="alertdialog"
+    >
+      {is_delete && <>
+        <DialogBody>
+          <p><strong>{confirmation.title(confirmation_counts)}</strong></p>
+          {soft_delete_fields({ locked: keeps_milestone })}
+          {keeps_milestone && <Callout intent={Intent.PRIMARY} icon="star" compact style={{ marginBottom: 10 }}>This batch is a milestone: only its files can be deleted. To delete its runs, delete the milestone first.</Callout>}
+          {soft_delete
+            ? <p>Their metrics are kept. {!!files_delete_filter && <>Only the files matching <code>{files_delete_filter}</code> are deleted.</>}</p>
+            : <p>Their output files and metrics will be deleted. This can't be undone.</p>}
+          {!!batch_filter && <p>The filter doesn't apply: the whole batch is deleted.</p>}
+        </DialogBody>
+        <DialogFooter actions={<>
+          <Button onClick={() => setConfirming(null)}>Cancel</Button>
+          <Button intent={Intent.DANGER} icon="trash" onClick={confirmAction}>{soft_delete ? 'Delete files' : 'Delete runs'}</Button>
+        </>}/>
+      </>}
+    </Dialog>
+    <Dialog
+      isOpen={show_delete_batches_dialog}
+      onOpening={() => setShowDeleteBatchesValues([])}
+      onClose={() => setShowDeleteBatchesDialog(false)}
+      title="Delete all runs in multiple batches"
+      icon="trash"
+    >
+      <DialogBody>
+        <MultiSelect
+          items={Object.keys(commit?.batches ?? {})}
+          itemRenderer={renderBatchItem}
+          tagRenderer={label => label}
+          query={show_delete_batches_query}
+          onQueryChange={setShowDeleteBatchesQuery}
+          selectedItems={show_delete_batches_values}
+          itemPredicate={(query, label) => label.toLowerCase().includes(query.toLowerCase())}
+          tagInputProps={{
+            tagProps: {minimal: true},
+            inputProps: { 'aria-label': 'Batches to delete' },
+            onRemove: (_tag, index) => deselectDeleteBatch(index),
+            rightElement: show_delete_batches_values.length > 0 ? <Button icon="cross" minimal={true} aria-label="Clear the batches to delete" onClick={() => setShowDeleteBatchesValues([])} /> : undefined
+          }}
+          placeholder="Select batches to delete..."
+          noResults={<MenuItem disabled text="No batch matches." />}
+          onItemSelect={handleDeleteBatchSelect}
+          onItemsPaste={handleDeleteBatchesPaste}
+        >
+        </MultiSelect>
+        <p><Button size="small" onClick={() => setShowDeleteBatchesValues(Object.keys(commit?.batches ?? {}))}>Select all batches</Button></p>
+        {soft_delete_fields()}
+        <p>Batches that are milestones are kept, unless you only delete their files.</p>
+      </DialogBody>
+      <DialogFooter actions={<>
+        <Button onClick={() => setShowDeleteBatchesDialog(false)}>Close</Button>
+        <Button disabled={waiting || show_delete_batches_values.length === 0} onClick={deleteBatches} intent={Intent.DANGER}>
+          {show_delete_batches_values.length > 0 ? `Delete ${soft_delete ? 'the files of ' : ''}${show_delete_batches_values.length} batch${show_delete_batches_values.length === 1 ? '' : 'es'}` : 'Delete'}
+        </Button>
+      </>}/>
+    </Dialog>
   </>;
 }
 

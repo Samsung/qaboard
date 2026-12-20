@@ -1,4 +1,4 @@
-// "Choose the values" of Run Tests / Tuning: the one model of the parameters to try, and its conversions.
+// "Choose the values" of Run tests / tuning: the one model of the parameters to try, and its conversions.
 //
 // A row is {key, mode, values}: the parameter as the code reads it, how to try it ('values': each value, in every
 // combination with the other rows of its set), and the values. A set is a list of rows: every combination of its

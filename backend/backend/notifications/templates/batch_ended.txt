@@ -1,12 +1,17 @@
 {{ headline }}
-{{ verdict }}{% if duration != '–' %} in {{ duration }}{% endif %}.
+{{ verdict }}{% if duration != '–' and not failure %} in {{ duration }}{% endif %}.
+{% if failure %}
+Its logs may stop there, and its runs may fail too. Free some space (or ask for a bigger quota), then start the batch again.
+{% endif %}
 
 View results: {{ links.results }}
 {% if links.failed %}
 Logs of the failed runs: {{ links.failed }}
 {% endif %}
 
+{% if not failure or summary.total %}
 Runs: {{ '{:,}'.format(summary.total) }}   Succeeded: {{ '{:,}'.format(summary.succeeded) }}   Failed: {{ '{:,}'.format(summary.failed) }}   Duration: {{ duration }}
+{% endif %}
 {% if summary.metrics %}
 
 MAIN METRICS (median of the successful runs)
@@ -43,6 +48,6 @@ DETAILS
 {% endfor %}
 
 --
-{{ reason }} QA-Board sends one email per batch, when its last run ends, and never for CI runs.
+{{ reason }} {{ app_name }} sends one email per batch, when its last run ends or when it runs out of disk space, and never for CI runs.
 {% if docs_url %}About these emails: {{ docs_url }}
 {% endif %}

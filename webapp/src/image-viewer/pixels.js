@@ -36,3 +36,33 @@ export const cellFont = (cell, lines, digits) => {
   // several lines of tiny text are unreadable
   return size >= (lines > 1 ? 9 : 7) ? Math.floor(size * 2) / 2 : null;
 };
+
+// The difference of two pixels' own values, channel by channel: first − second, or null when they can't be compared.
+// Pixels with as many channels are subtracted as they are. Otherwise, by their number of channels: 1 is gray, 2 gray
+// and alpha, 3 RGB, 4 RGBA: gray counts in each color channel (like the server's comparison, and like the display),
+// and alpha is compared only when both have it, e.g. a gray image (raw) and an RGB one give 3 values.
+// Other numbers of channels (e.g. 5 bands and 3) can't be compared: null. A missing value (null) stays null.
+const color_channels = n => n === 1 || n === 2 ? [0, 0, 0] : n === 3 || n === 4 ? [0, 1, 2] : null;
+export const subtractValues = (first, second) => {
+  if (!first || !second || first.length === 0 || second.length === 0) return null;
+  const sub = (x, y) => x === null || x === undefined || y === null || y === undefined ? null : x - y;
+  if (first.length === second.length) return first.map((v, c) => sub(v, second[c]));
+  const colors_first = color_channels(first.length);
+  const colors_second = color_channels(second.length);
+  if (!colors_first || !colors_second) return null;
+  const delta = [0, 1, 2].map(c => sub(first[colors_first[c]], second[colors_second[c]]));
+  const has_alpha = n => n === 2 || n === 4;
+  if (has_alpha(first.length) && has_alpha(second.length)) delta.push(sub(first[first.length - 1], second[second.length - 1]));
+  return delta;
+};
+
+// Whether every change of the image's own values changes what the screen shows: images of 8 bits or less, from the
+// values' type (a typed array), else from their mode (e.g. "L", "RGB"). 16-bit, float and raw images are shown in 8
+// bits: their small changes don't show. null when we don't know.
+const EIGHT_BIT_MODES = ['1', 'L', 'LA', 'La', 'P', 'PA', 'RGB', 'RGBA', 'RGBa', 'RGBX', 'CMYK', 'YCbCr', 'LAB', 'HSV'];
+export const displayKeepsChanges = ({ mode, data } = {}) => {
+  if (data instanceof Uint8Array || data instanceof Uint8ClampedArray || data instanceof Int8Array) return true;
+  if (ArrayBuffer.isView(data) && !(data instanceof DataView)) return false;
+  if (mode) return EIGHT_BIT_MODES.includes(mode);
+  return null;
+};

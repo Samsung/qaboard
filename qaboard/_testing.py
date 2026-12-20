@@ -25,6 +25,11 @@ def _module(name: str):
 
 def reset_process_state() -> None:
   """Forgets what earlier `qa` commands and start_run() kept for the process: what a run in a fresh process sees"""
+  agent = _module('qaboard.agent')
+  if agent is not None:
+    agent._shutdown.clear()
+    agent._builds_in_use.clear()
+    agent._build_locks.clear()
   qa = _module('qaboard.qa')
   if qa is not None:
     # what runs that didn't end left running
@@ -46,6 +51,15 @@ def reset_process_state() -> None:
     api.results_refused = None
     api._said_unreachable.clear()
     api.aggregated_metrics.cache_clear()
+
+  disk_full = _module('qaboard.disk_full')
+  if disk_full is not None:
+    # the watcher of a `qa batch` that didn't end
+    disk_full.current = None
+
+  http_client = _module('qaboard.http_client')
+  if http_client is not None:
+    http_client._maintenance.update(since=None, said=False)
 
   auth = _module('qaboard.auth')
   if auth is not None:

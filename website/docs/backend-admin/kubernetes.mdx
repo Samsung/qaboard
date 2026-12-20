@@ -29,7 +29,7 @@ Open [http://localhost:5151](http://localhost:5151). The first install downloads
 GitHub CI runs these same commands on every commit (the `helm-e2e` job), with the images it just built. Then it checks the demo data (a small test project) through the API and in a browser, runs a `qa batch` in the cluster, checks its results through the web server, and upgrades the release.
 :::
 
-What `quickstart.yaml` sets up: a PostgreSQL pod, one replica of each service, the Cantaloupe image server, no ingress (hence the port-forward), the results storage in `/tmp/qaboard`, and the docs' demo projects (`demoData`). Before the backend first starts, an init container restores their database, unless it already has QA-Board's tables, and their results, in a volume of their own mounted at `/mnt/qaboard`, the path their database has. Without `demoData`, the projects list is empty until you save results.
+What `quickstart.yaml` sets up: a PostgreSQL pod, one replica of each service, the Cantaloupe image server, no ingress (hence the port-forward), the results storage in `/tmp/qaboard`, and the docs' demo projects (`demoData`). Before the backend first starts, an init container restores their database, unless it already has QA-Board's tables, and their results, in a volume of their own mounted at `/mnt/qaboard`, the path their database has. Without `demoData`, the projects list is empty until you save results. On a server without a shared storage, add their results as a data folder ([demo projects](/docs/backend-admin/uploads#no-shared-storage)).
 
 ### Save results from your laptop
 The `qa` CLI saves results in a folder, and tells the server where they are: the server must see them at the same absolute path. `kind.yaml` shares your computer's `/tmp/qaboard` with the cluster at the same path, and the chart mounts it in QA-Board's pods. Point the CLI to the server and to this folder:
@@ -83,6 +83,7 @@ helm install qaboard oci://ghcr.io/samsung/charts/qaboard \
 | migrations | Job | Before each upgrade, and after the first install. If they fail, the release fails and the running version is untouched. |
 | redis | Deployment | A cache, no persistence |
 | cantaloupe | Deployment (`cantaloupe.enabled`) | IIIF image server: tiles for big images in the image viewer |
+| embeddings | Deployment (`embeddings.enabled`) | The model of [smart search](./smart-search.mdx): only the backend calls it. Its models are downloaded once, into a volume |
 | backups | CronJob (`backup.enabled`) | `pg_dump` to a volume |
 | rabbitmq, flower | Deployments (`celery.enabled`) | Only with `QABOARD_TUNING_RUNNER=celery`. Anyone who can connect to RabbitMQ can run commands on the Celery workers: set `celery.rabbitmq.user`, and `QABOARD_RABBITMQ_PASSWORD` in the secret with `celery.rabbitmq.passwordFromSecret: true` (default: `guest:guest`). Flower, at `/flower/`, asks for a login if the secret has `FLOWER_BASIC_AUTH` (`user:password`) |
 
@@ -139,8 +140,34 @@ ingress:
 ```
 
 Users and the `qa` CLI then use `QABOARD_URL=https://qaboard.example.com`. Behind the ingress, set
-`QABOARD_TRUSTED_PROXY_HOPS: "1"` in `config`, so that the audit log records users' IPs (see
-[rate limits and proxies](/docs/backend-admin/sign-in#rate-limits-and-proxies)).
+`QABOARD_TRUSTED_PROXY_HOPS: "1"` in `config`, so that the audit log records users' IPs and the proxy's limits count
+each user, not the ingress (see [rate limits and proxies](/docs/backend-admin/sign-in#rate-limits-and-proxies)).
+
+On a server open to people outside a trusted team, limit what each client downloads: the chart passes these from
+`config` to the proxy and to the backend ([limits per client](/docs/backend-admin/deployment#limits-per-client)).
+
+```yaml title="my-values.yaml"
+config:
+  QABOARD_TRUSTED_PROXY_HOPS: "1"
+  QABOARD_FILES_REQUESTS_PER_SECOND: "20"
+  QABOARD_FILES_CONNECTIONS: "8"
+  QABOARD_FILES_BYTES_PER_SECOND: 2m
+  QABOARD_FILES_THROTTLE_AFTER: 20m
+```
+
+To serve users' files from hosts of their own, one per project on another domain
+([why](/docs/backend-admin/security#files-host)), add the domain and a wildcard certificate for it: the ingress routes
+`*.files.example.net` to the same proxy, and the chart sets `QABOARD_FILES_URL`. The secret holds a certificate for
+`*.files.example.net`, e.g. from cert-manager with a DNS-01 issuer (its Cloudflare solver, if Cloudflare runs your DNS:
+[with Cloudflare](/docs/backend-admin/deployment#files-host)). The base can be an apex domain of its own, e.g.
+`filesHost: qaboard-files.example`.
+
+```yaml title="my-values.yaml"
+ingress:
+  filesHost: files.example.net
+  filesTls:
+    - secretName: qaboard-files-tls
+```
 
 ### Authentication
 Set the [sign-in settings](./managing-users.mdx#environment-variables) in `config`, and their secrets in the secret.
@@ -185,6 +212,25 @@ helm -n qaboard rollback qaboard   # to the previous revision
 - Read the [release notes](/release-notes) before upgrading, "Before you upgrade" first: settings to check and data to
   move before the migrations run.
 
+### Maintenance page {/* #maintenance-page */}
+While you work on the database, turn on the [maintenance page](deployment.mdx#maintenance-page): the proxy answers
+every request with it (a `503`, JSON with `"reason": "maintenance"` for `qa` and other programs), with your message.
+
+```bash
+# --no-hooks: the migrations Job needs the database
+helm upgrade qaboard oci://ghcr.io/samsung/charts/qaboard -n qaboard --reuse-values --no-hooks \
+     --set maintenance.enabled=true --set maintenance.message="Back at 14:00 UTC"
+# ...work on the database...
+helm upgrade qaboard oci://ghcr.io/samsung/charts/qaboard -n qaboard --reuse-values --no-hooks --set maintenance.enabled=false
+```
+
+- Use the chart's version you run (`--version`), or the change upgrades QA-Board too.
+- The proxy pods aren't restarted: the setting is a ConfigMap mounted as a folder, which kubelet updates within a
+  minute or two. The page is on once `kubectl -n qaboard exec deploy/qaboard-proxy -- ls /etc/qaboard/maintenance`
+  lists `on`.
+- The backend's probes ask it directly, not through the proxy: they keep working. A load balancer that checks
+  `/api/v1/health` through the proxy sees the server as unavailable.
+
 ### Start batches from the web app
 To let users start, redo and stop batches on the cluster, as themselves, list the namespaces where their runs
 execute:
@@ -205,9 +251,22 @@ backend runs `qa batch` in its own pod, which reaches QA-Board through the proxy
 `QABOARD_HOST`). Projects without a shared storage work either way: their batches download the commit's artifacts
 `qa save-artifacts` sent, and send their results back.
 
+### Smart search
+To let people search inputs by what the images show (a CLIP-like model):
+
+```yaml title="my-values.yaml"
+embeddings:
+  enabled: true
+```
+
+The chart runs the model's service and sets the backend's `QABOARD_EMBEDDINGS_URL`; the jobs worker indexes the
+inputs in the background. On first start the service downloads its model (~600 MB) from Hugging Face into a volume:
+without access, set `embeddings.env.HF_ENDPOINT` to a mirror. Models, GPUs, what to expect:
+[Smart search](./smart-search.mdx).
+
 ### Differences with docker compose
 - **Old frontend bundles are not kept**: with compose, the bundles of previous versions stay in a volume, so clients that didn't reload keep working. On Kubernetes each proxy pod only has the current bundle, so a client with an old tab gets errors when it lazy-loads a page, until it reloads.
-- **The backend runs as root**: it can use `sudo` to delete outputs as their owner, and uwsgi drops privileges (`UWSGI_UID`). Namespaces with the *restricted* Pod Security Standard won't accept it: use *baseline*.
+- **The backend runs as root**: it can use `sudo` to delete outputs as their owner, and uwsgi drops privileges (`UWSGI_UID`), keeping the `SETUID` and `SETGID` capabilities to copy files as users in exports: a container without them doesn't start. Namespaces with the *restricted* Pod Security Standard won't accept it: use *baseline*.
 
 ### Troubleshooting
 ```bash
