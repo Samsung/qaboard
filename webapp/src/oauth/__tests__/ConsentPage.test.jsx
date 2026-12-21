@@ -44,6 +44,20 @@ afterEach(() => {
 
 
 describe('ConsentPage', () => {
+  it('names the host that vouches for apps known by their URL', async () => {
+    mockApi({ details: {
+      ...consent,
+      client: { id: null, name: 'Claude', client_id: 'https://claude.ai/oauth/mcp-oauth-client-metadata', kind: 'metadata_document', host: 'claude.ai' },
+      redirect_uri: 'https://claude.ai/api/mcp/auth_callback', redirect_host: 'claude.ai',
+    } });
+    renderAt(`/oauth/consent?${request}`, alice);
+    expect(await screen.findByText('Allow Claude to use QA-Board as you?')).toBeInTheDocument();
+    expect(screen.getByText('Identified by')).toBeInTheDocument();
+    expect(screen.getAllByText('claude.ai', { selector: 'strong' })).toHaveLength(2);
+    expect(screen.getByText(/admins accept apps from claude\.ai/)).toBeInTheDocument();
+    expect(screen.queryByText(/registered this app/)).not.toBeInTheDocument();
+  });
+
   it('shows the app, what it can do, where it goes back and as whom, then allows it', async () => {
     const fetch = mockApi();
     renderAt(`/oauth/consent?${request}`, alice);

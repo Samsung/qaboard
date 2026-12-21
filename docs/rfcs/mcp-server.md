@@ -122,8 +122,10 @@ variables when given.
      buffering (answers stream as Server-Sent Events, with keep-alive pings). In compose, nginx looks the `mcp`
      service up when requests come (Docker's DNS), so the proxy starts without it. The SDK's DNS rebinding checks are
      off: every request needs a token, and the Host is the public one.
-   - Still needed for clients in a vendor's cloud (claude.ai, M365 Copilot): the server must be reachable from there,
-     which on-premise deployments usually aren't; and Client ID Metadata Documents on the authorization server.
+   - Clients in a vendor's cloud (claude.ai, ChatGPT, M365 Copilot) need the server to be reachable from there, which
+     on-premise deployments usually aren't. Claude, ChatGPT, Claude Code and VS Code identify themselves with Client
+     ID Metadata Documents, which the authorization server accepts from the hosts admins allow
+     (`backend/oauth_client_metadata.py`). M365 Copilot needs dynamic client registration, not done.
 
 ## Gaps found on the way, and what this PR does about them
 | Gap | Done here? |

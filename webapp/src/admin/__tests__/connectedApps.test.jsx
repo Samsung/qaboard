@@ -49,6 +49,18 @@ describe('ConnectedApps', () => {
     expect(within(table).getByText('Old app')).toBeInTheDocument();
   });
 
+  it('lists apps known by their URL, which only admins revoke', async () => {
+    const claude = {
+      ...open_webui, id: 4, client_id: 'https://claude.ai/oauth/mcp-oauth-client-metadata', name: 'Claude', kind: 'metadata_document',
+      host: 'claude.ai', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'], secret_prefix: '', created_by: null,
+    };
+    mockApi({ 'GET /api/v1/admin/oauth/clients': { clients: [claude] } });
+    renderWithProviders(<ConnectedApps/>, { user: admin });
+    expect(await screen.findByText('known by its URL, on claude.ai')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change Claude' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revoke Claude' })).toBeInTheDocument();
+  });
+
   it('registers an app, and shows its secret once', async () => {
     const fetch = mockApi({
       'GET /api/v1/admin/oauth/clients': { clients: [] },

@@ -245,6 +245,12 @@ def _check_hosts(values):
     _check_not_local(urlparse(f"//{value}").hostname or value)
 
 
+def _check_client_metadata_hosts(values):
+  for value in values:
+    if value != '*' and (not isinstance(value, str) or not re.fullmatch(r'[a-z0-9.-]+(:\d+)?', value.lower()) or '.' not in value):
+      raise ValueError(f"{value!r} isn't a host name, e.g. claude.ai, or * for any host on the internet")
+
+
 def _check_timezone(value):
   import pytz
   try:
@@ -634,6 +640,12 @@ DEFINITIONS = {
     "The apps users allow (MCP clients like Open WebUI) must ask again after this many days without getting a token: users then allow them again.",
     90, int, minimum=1, label="Unused connected apps expire after", group='tokens', unit='days',
     docs="/docs/backend-admin/mcp-clients",
+  ),
+  'oauth.client_metadata_hosts': Definition(
+    "Apps that identify themselves by a URL on these hosts connect to QA-Board's MCP server without being registered: users give them QA-Board's MCP URL, then allow them. claude.ai: Claude (web, Desktop, mobile) and Claude Code; chatgpt.com: ChatGPT; vscode.dev: VS Code. * allows any host on the internet. Empty: only the apps registered in Admin → Connected apps.",
+    ['claude.ai', 'chatgpt.com', 'vscode.dev'], list, env='QABOARD_OAUTH_CLIENT_METADATA_HOSTS', parse_env=env_list,
+    label="Apps that connect without registration, from", group='tokens', placeholder="claude.ai", check=_check_client_metadata_hosts,
+    docs="/docs/backend-admin/mcp-clients#apps-known-by-their-url",
   ),
 
   # ---- Git hosts
