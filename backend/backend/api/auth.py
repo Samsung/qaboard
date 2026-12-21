@@ -107,6 +107,14 @@ not_authorized_error = "The user is not authorized, please contact QA-Board admi
 #        Needs to be namespaced under "ldap". 
 
 
+def cross_site_refusal():
+  """None, or the refusal of an anonymous form that another website sent. actor.py refuses those of signed-in users"""
+  from ..actor import is_cross_site
+  if is_cross_site():
+    return jsonify({"error": "This change was sent from another website: QA-Board refused it.", "reason": "cross_site_write"}), 403
+  return None
+
+
 @app.route('/api/v1/user/signup/', methods=['POST'])
 def signup():
   """
@@ -119,6 +127,8 @@ def signup():
   from ..first_admin import setup_open, password_problem, user_name_format_problem, is_namespace
   from ..audit import client_ip
   from ..notifications.mail import is_email
+  if refused := cross_site_refusal():
+    return refused
   if setup_open():
     return jsonify({"error": "QA-Board isn't set up yet: its first account is the admin's, created on the setup page.", "reason": "setup_required"}), 403
   if not setting('auth.local_signup'):
@@ -227,7 +237,7 @@ def verify_email():
   actor = g.get('actor')
   # (already signed in: the page sent it twice)
   signed_in = (actor is not None and actor.user is not None and actor.token is None and actor.user.id == user.id) or \
-              (email_verification.signed_up_here() == user.id and sign_in_signed_up(user))
+              (email_verification.signed_up_here() is user and sign_in_signed_up(user))
   return jsonify({"user_name": user.user_name, "status": user.status, "signed_in": bool(signed_in)})
 
 
@@ -249,8 +259,7 @@ def continue_signup():
   The sign-up form asks while it waits for the email to be confirmed, maybe on another device: once it is, this
   browser, which signed up with the password, is signed in. => {status, signed_in, ...what signing in answers}
   """
-  user_id = email_verification.signed_up_here()
-  user = db_session.get(User, user_id) if user_id is not None else None
+  user = email_verification.signed_up_here()
   if user is None:
     email_verification.forget()
     return jsonify({"error": "This browser has no sign-up waiting for its email: sign in.", "reason": "no_signup"}), 404
@@ -369,6 +378,9 @@ LOGIN_ERRORS = {
 
 @app.route('/api/v1/user/auth/', methods=['POST'])
 def auth_post():
+  # another website could sign its visitors in as an account of its own, that then gets their work
+  if refused := cross_site_refusal():
+    return refused
   if current_user.is_authenticated:
     logout_user()
   username = request.form.get('username')

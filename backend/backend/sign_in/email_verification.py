@@ -16,6 +16,7 @@ $QABOARD_ADMINS and groups' email rules. Only while the account's email is still
 - The browser that signed up continues signed in once the email is confirmed, in it or elsewhere (a phone's mail
   app): it sent the password, the link proves the email. The signed session cookie remembers the account
   (`remember`), and the verify page or the sign-up form, which asks while it waits, sign it in (`signed_up_here`).
+  Once: a copy of the cookie is worth nothing after the account's first sign-in, or once its password changed.
   Another browser opening the link only confirms the email: it doesn't know the password.
 - Users who lost the email sign in: with the right password, they're told to confirm their email and can ask for
   the link again (`resend`), at most every RESEND_EVERY.
@@ -23,6 +24,7 @@ $QABOARD_ADMINS and groups' email rules. Only while the account's email is still
   their link expired (`release_stale`). They never signed in: nothing else refers to them.
 """
 import datetime
+import hmac
 import logging
 import os
 import re
@@ -137,18 +139,27 @@ def _send(to, subject, html, text):
 def remember(user):
   """This browser signed up the account, with its password: it continues signed in once the email is confirmed"""
   from flask import session
-  session[SESSION_KEY] = {"u": user.id, "at": int(time.time())}
+  from .password_reset import fingerprint
+  session[SESSION_KEY] = {"u": user.id, "at": int(time.time()), "f": fingerprint(user)}
 
 
-def signed_up_here() -> Optional[int]:
-  """The id of the account this browser signed up, while its link works, else None"""
+def signed_up_here():
+  """The account this browser signed up, while its link works, if it never signed in and has the same password. Else None"""
   from flask import session
+  from backend import db_session
+  from ..models import User
+  from .password_reset import fingerprint
   saved = session.get(SESSION_KEY)
   if not isinstance(saved, dict) or not isinstance(saved.get('u'), int) or not isinstance(saved.get('at'), int):
     return None
   if time.time() - saved['at'] > LINK_MAX_AGE.total_seconds():
     return None
-  return saved['u']
+  user = db_session.get(User, saved['u'])
+  if user is None or user.last_login_at is not None:
+    return None
+  if not isinstance(saved.get('f'), str) or not hmac.compare_digest(saved['f'], fingerprint(user)):
+    return None
+  return user
 
 
 def forget():

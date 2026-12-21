@@ -239,3 +239,53 @@ def test_captcha_without_keys_is_off(client, logged_in, monkeypatch):
   monkeypatch.setenv('QABOARD_ADMINS', 'root')
   checks = {item["id"]: item for item in logged_in('root').get('/api/v1/admin/overview').get_json()["checklist"]}
   assert checks["signup_captcha"]["title"] == "The captcha has no keys"
+
+
+def signup_cookie(client):
+  return client.get_cookie('session').value
+
+
+def continue_with(make_client, cookie):
+  """Another browser, with a copy of the cookie"""
+  other = make_client()
+  other.set_cookie('session', cookie)
+  return other.post('/api/v1/user/signup/continue')
+
+
+def test_the_sign_up_cookie_signs_in_once(client, emails, make_client):
+  assert signup(client).status_code == 200
+  copy = signup_cookie(client)
+  assert make_client().post('/api/v1/user/verify-email', json={"token": token_in(emails[0])}).get_json()["signed_in"] is False
+  assert client.post('/api/v1/user/signup/continue').get_json()["signed_in"] is True
+  client.post('/api/v1/user/logout/')
+  answer = continue_with(make_client, copy)
+  assert answer.status_code == 404 and answer.get_json()["reason"] == "no_signup"
+  # nor by opening the link again
+  other = make_client()
+  other.set_cookie('session', copy)
+  assert other.post('/api/v1/user/verify-email', json={"token": token_in(emails[0])}).get_json()["signed_in"] is False
+
+
+def test_the_sign_up_cookie_ends_with_the_password(client, emails, make_client):
+  from backend.database import db_session
+  from werkzeug.security import generate_password_hash
+  assert signup(client).status_code == 200
+  copy = signup_cookie(client)
+  make_client().post('/api/v1/user/verify-email', json={"token": token_in(emails[0])})
+  user().password = generate_password_hash('another-password')
+  db_session.commit()
+  assert continue_with(make_client, copy).status_code == 404
+
+
+def test_other_websites_dont_sign_their_visitors_in(client):
+  assert signup(client).status_code == 200
+  form = {"username": "alice", "password": "pw-secret"}
+  for origin in ('https://elsewhere.example', 'null'):
+    answer = client.post('/api/v1/user/auth/', data=form, headers={"Origin": origin})
+    assert answer.status_code == 403 and answer.get_json()["reason"] == "cross_site_write"
+    answer = client.post('/api/v1/user/signup/', data={"user_name": "bob", "password": "pw-secret"}, headers={"Origin": origin})
+    assert answer.status_code == 403 and answer.get_json()["reason"] == "cross_site_write"
+  assert client.get('/api/v1/user/me/').get_json().get("user_name") is None
+  # ours, and scripts
+  assert client.post('/api/v1/user/auth/', data=form, headers={"Origin": "http://localhost"}).status_code == 200
+  assert client.post('/api/v1/user/auth/', data=form).status_code == 200
