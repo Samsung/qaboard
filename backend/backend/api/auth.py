@@ -116,7 +116,7 @@ def signup():
   Limits for servers open to sign-up (backend/sign_in/signup_limits.py): sign-ups per address and day, blocked email
   domains, and new accounts per day, beyond which they wait for an admin.
   """
-  from ..first_admin import setup_open, password_problem, user_name_format_problem
+  from ..first_admin import setup_open, password_problem, user_name_format_problem, is_namespace
   from ..audit import client_ip
   from ..notifications.mail import is_email
   if setup_open():
@@ -166,7 +166,7 @@ def signup():
   email_verification.release_stale(user_name, email)
   # "ALICE" next to "alice" would be confusing, and look like an admin from $QABOARD_ADMINS
   from ..search import escape_like
-  if User.query.filter(User.user_name.ilike(escape_like(user_name), escape='\\')).first():
+  if User.query.filter(User.user_name.ilike(escape_like(user_name), escape='\\')).first() or is_namespace(user_name):
     return jsonify({"error": "This user name is already taken: choose another one.", "reason": "user_name_taken", "field": "user_name"}), 409
   # admins whatever the database says: they sign in with the directory, or get an account from `qaboard-admin create-admin`
   from ..admins import env_admins

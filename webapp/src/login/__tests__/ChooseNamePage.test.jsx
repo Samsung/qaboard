@@ -36,6 +36,7 @@ afterEach(() => vi.restoreAllMocks());
 test('says what the server would refuse, as people type', () => {
   expect(userNameHint('jane.doe@gmail.com')).toMatch(/can't have @/);
   expect(userNameHint('Jane Doe')).toMatch(/spaces/);
+  expect(userNameHint('j\u0430ne')).toMatch(/only have letters/);
   expect(userNameHint('jane.doe')).toBe(null);
 });
 

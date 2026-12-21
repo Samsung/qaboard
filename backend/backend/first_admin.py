@@ -15,6 +15,7 @@ The environment can do it instead, for automated installs:
 """
 import logging
 import os
+import re
 import hmac
 import hashlib
 import secrets
@@ -59,6 +60,9 @@ def user_name_format_problem(user_name) -> Optional[str]:
     return "Choose another user name: it names your projects, like alice/my-project."
   if len(user_name) > 100:
     return "This user name is too long."
+  # look-alikes of another account's name: letters of other alphabets, invisible characters
+  if not re.fullmatch(r'[A-Za-z0-9._-]+', user_name):
+    return "User names only have letters (a-z), digits, -, _ and ."
   return None
 
 
@@ -72,6 +76,13 @@ def user_name_problem(user_name) -> Optional[str]:
   if User.query.filter(User.user_name.ilike(escape_like(user_name), escape='\\')).first():
     return "This user name is already taken."
   return None
+
+
+def is_namespace(user_name) -> bool:
+  """Whether a group or an organization has this name, in any case: no one signs up as them, their projects aren't theirs"""
+  from .models import Namespace
+  from .search import escape_like
+  return Namespace.query.filter(Namespace.path.ilike(escape_like(user_name), escape='\\')).first() is not None
 
 
 def email_problem(email) -> Optional[str]:

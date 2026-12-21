@@ -382,6 +382,8 @@ def signup(auth, dummy_app, monkeypatch):
   auth.User.query.filter.return_value.first.return_value = None
   # unconfirmed accounts are released in SQL (integration_tests/test_signup_verification.py)
   monkeypatch.setattr(auth.email_verification, "release_stale", lambda *args: False)
+  # nor namespaces (integration_tests/test_projects.py)
+  monkeypatch.setattr("backend.first_admin.is_namespace", lambda user_name: False)
   def post(form=SIGNUP_FORM):
     with dummy_app.test_request_context("/api/v1/user/signup/", method="POST", data=form):
       return auth.signup()

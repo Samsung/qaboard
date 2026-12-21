@@ -72,7 +72,8 @@ projects as on `camera-algo`, or in **Admin → Groups**.
 | `admins` | admins only |
 
 `namespaces.create` says who claims a namespace that doesn't exist yet, e.g. a new team's. It's `anyone` signed in by
-default, and they become its owner, or `admins`. Archived projects are hidden from the lists and refuse new results:
+default, and they become its owner, or `admins`. A name that is someone's user name is their own namespace, even before
+their first project: nobody else claims it (admins can, e.g. for an organization). Archived projects are hidden from the lists and refuse new results:
 owners archive and unarchive them in their **Access** tab, or with `qa project archive`.
 
 People create projects with **New project** (home page, Explore), `qa project create`, or their first `qa run`. When

@@ -223,3 +223,63 @@ def test_webhooks_dont_create_projects_under_a_strict_policy(monkeypatch):
   update_project(push, db_session)
   assert project_row('camera/isp').created_via == 'webhook'
   assert projects.projects_for_repo('gitlab.example.com', 'camera/isp') == ['camera/isp']
+
+
+ORIGIN = {"Origin": "http://localhost:5151"}
+
+
+@pytest.mark.parametrize('mode', ['namespace-members', 'anywhere'])
+def test_nobody_claims_the_namespace_of_someone_else(client, logged_in, make_user, monkeypatch, mode):
+  """An account's user name is its namespace before its first project: strangers don't become its owner"""
+  policy(monkeypatch, mode, 'anyone')
+  alice, mallory = logged_in('alice'), logged_in('mallory')
+  answers = {project: mallory.post('/api/v1/projects', json={"project": project}, headers=ORIGIN) for project in ('alice/x', 'Alice/x', 'alice')}
+  assert role('mallory', 'alice') is None and role('mallory', 'Alice') is None
+  if mode == 'namespace-members':
+    assert {a.status_code for a in answers.values()} == {403}
+    assert "another account's user name" in answers['alice/x'].get_json()["error"]
+  else:
+    # projects are created anywhere, like in any namespace: it's still alice's
+    assert answers['alice/x'].status_code == 201 and role('mallory', 'alice/x') == 'owner'
+    assert role('alice', 'alice') == 'owner'
+    assert answers['Alice/x'].status_code == 403
+    assert answers['alice'].status_code == 201
+  # alice can create her projects, and owns them
+  response = alice.post('/api/v1/projects', json={"project": "alice/isp", "visibility": "private"}, headers=ORIGIN)
+  assert response.status_code == 201, response.get_json()
+  assert role('alice', 'alice') == 'owner'
+  from backend.models import Namespace, User
+  namespace = Namespace.query.filter(Namespace.path == 'alice').one()
+  assert namespace.kind == 'user' and namespace.user_id == User.query.filter(User.user_name == 'alice').one().id
+  assert mallory.get('/api/v1/project/access?project=alice/isp').status_code in (403, 404)
+
+
+def test_results_of_a_ci_in_someones_namespace(client, logged_in, monkeypatch):
+  """Without a policy, results nobody signs create projects anywhere: the namespace is its account's"""
+  policy(monkeypatch, 'anywhere', 'anyone')
+  logged_in('alice')
+  assert client.post('/api/v1/commit/', json=commit('alice/isp')).status_code == 200
+  assert role('alice', 'alice') == 'owner'
+
+
+def test_admins_create_an_organization_named_like_an_account(client, logged_in, monkeypatch):
+  policy(monkeypatch, 'namespace-members', 'anyone')
+  logged_in('acme')
+  root = logged_in('root', is_admin=True)
+  assert root.post('/api/v1/projects', json={"project": "acme/isp", "visibility": "private"}, headers=ORIGIN).status_code == 201
+  assert role('root', 'acme') == 'owner' and role('acme', 'acme') is None
+
+
+def test_sign_ups_dont_take_the_name_of_an_organization(client, logged_in, monkeypatch):
+  policy(monkeypatch, 'namespace-members', 'anyone')
+  alice = logged_in('alice')
+  assert alice.post('/api/v1/projects', json={"project": "acme/isp"}, headers=ORIGIN).status_code == 201
+  sign_up = lambda name: client.post('/api/v1/user/signup/', data={"user_name": name, "password": "a-long-password-1", "email": "new@example.com"})
+  for name in ('acme', 'ACME'):
+    answer = sign_up(name)
+    assert answer.status_code == 409 and answer.get_json()["reason"] == 'user_name_taken', name
+  # look-alikes of alice: a Cyrillic letter, a character nobody sees, letters of another width
+  for name in ('\u0430lice', 'alice\u200b', '\uff41lice'):
+    answer = sign_up(name)
+    assert answer.status_code == 400 and answer.get_json()["reason"] == 'user_name_invalid', ascii(name)
+  assert sign_up('new-user_1.x').status_code == 200

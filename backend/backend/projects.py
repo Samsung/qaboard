@@ -96,10 +96,19 @@ def is_reserved(name: Optional[str]) -> bool:
   return name in RESERVED_NAMES or name in {str(n).strip().casefold() for n in setting('namespaces.reserved') or []}
 
 
-def unclaimable(path: str) -> Optional[str]:
+def account_named(path: str):
+  """The person whose user name this is, in any case (the exact name first), None if nobody's"""
+  from sqlalchemy import func
+  from .models import User
+  users = User.query.filter(func.lower(User.user_name) == path.lower(), User.kind == 'human').order_by(User.id).all()
+  return next((u for u in users if u.user_name == path), users[0] if users else None)
+
+
+def unclaimable(path: str, user=None) -> Optional[str]:
   """
-  Why people can't claim this namespace, which doesn't exist yet: it's reserved, or another namespace has the same
-  name in another case (`Acme` next to `acme`). None when they can, per namespaces.create. Admins always can.
+  Why `user` can't claim this namespace, which doesn't exist yet: it's reserved, another namespace has the same
+  name in another case (`Acme` next to `acme`), or it's another person's user name: their own namespace, whether they
+  have projects yet or not. None when they can, per namespaces.create. Admins always can.
   """
   from sqlalchemy import func
   from .models import Namespace
@@ -108,6 +117,10 @@ def unclaimable(path: str) -> Optional[str]:
   other = Namespace.query.filter(func.lower(Namespace.path) == path.lower(), Namespace.path != path).first()
   if other is not None:
     return f"{path} is too close to the namespace {other.path}"
+  if user is None or user.user_name != path:
+    account = account_named(path)
+    if account is not None and (user is None or account.id != user.id):
+      return f"{path} is another account's user name"
   return None
 
 
@@ -119,7 +132,7 @@ def personal_namespace(user) -> Optional[str]:
   from .access.policy import is_valid_project_id
   if not is_human(user) or not user.user_name or '/' in user.user_name or not is_valid_project_id(user.user_name, new=True):
     return None
-  if find_namespace(user.user_name) is None and unclaimable(user.user_name):
+  if find_namespace(user.user_name) is None and unclaimable(user.user_name, user):
     return None
   return user.user_name
 
@@ -253,7 +266,9 @@ def _check_new(actor, project_id: str, root: Optional[str], check: CreateCheck, 
     check.allowed = True
     return check
   if namespace is None:
-    if why := unclaimable(ns_path):
+    # where anyone creates projects anywhere, e.g. a CI's first results: it's still that person's (ensure_namespace)
+    is_theirs = mode == 'anywhere' and namesake(ns_path) is not None
+    if not is_theirs and (why := unclaimable(ns_path, user)):
       admins = admins_to_ask()
       own_fix = f"Use your own namespace: set project.name to {name_suggestion} in qaboard.yaml, or ask" if name_suggestion else "Ask"
       return deny(CREATE_DENIED, f"{why}: only admins create the namespace {ns_path}.",
@@ -290,8 +305,18 @@ def lock(path: str):
   db_session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"qaboard-namespace:{path}"})
 
 
+def namesake(path: str):
+  """The person a new namespace belongs to whoever creates it, since it's their user name. None if nobody's"""
+  from .sign_in.email_verification import UNVERIFIED
+  account = account_named(path)
+  return account if account is not None and account.user_name == path and account.status != UNVERIFIED and not is_reserved(path) else None
+
+
 def ensure_namespace(actor, path: str, kind: str = 'org', display_name: Optional[str] = None):
-  """The namespace, created if needed: with its creator as owner (people only). Returns (namespace, created)."""
+  """
+  The namespace, created if needed: with its creator as owner (people only). Returns (namespace, created).
+  Named like someone's account, it's theirs, not its creator's. Except for admins: they can create an organization's.
+  """
   from backend import db_session
   from .models import Namespace
   from .audit import audit
@@ -299,9 +324,12 @@ def ensure_namespace(actor, path: str, kind: str = 'org', display_name: Optional
   if namespace is not None:
     return namespace, False
   user = actor.user if actor is not None else None
+  if (user is None or user.user_name != path) and not (actor is not None and actor.is_admin):
+    if account := namesake(path):
+      user, kind = account, 'user'
   namespace = Namespace(path=path, kind=kind, display_name=display_name or None, created_at=clock.utcnow(),
                         user_id=user.id if kind == 'user' and user is not None else None,
-                        created_by_id=user.id if user is not None else None, data={})
+                        created_by_id=actor.user.id if actor is not None and actor.user is not None else None, data={})
   db_session.add(namespace)
   db_session.flush()
   owner = None
@@ -394,9 +422,10 @@ def create(actor, project_id: str, via: str, display_name: Optional[str] = None,
   if is_human(user):
     db_session.flush()
     _clear_access_cache()
-    if member_role(user, project_id) != 'owner':
+    # a project without a namespace (`isp`): owning it is owning the namespace, which may be someone else's
+    if project_id != ns_path and member_role(user, project_id) != 'owner':
       set_grant(actor, {"type": "user", "id": user.id}, 'owner', 'project', project_id, source='create')
-    owner = user.user_name
+    owner = user.user_name if member_role(user, project_id) == 'owner' else None
   if visibility is not None:
     set_visibility(actor, project_id, visibility)
   added = []

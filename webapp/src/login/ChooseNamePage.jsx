@@ -32,6 +32,7 @@ export const userNameHint = name => {
   if (name.includes('@')) return "User names can't have @: they name your projects, which others see. Don't use your email.";
   if (/[[\]/]/.test(name)) return "User names can't have [, ] or /.";
   if (name === '.' || name === '..') return "Choose another user name.";
+  if (/[^A-Za-z0-9._-]/.test(name)) return "User names only have letters (a-z), digits, -, _ and .";
   return null;
 };
 
