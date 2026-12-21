@@ -177,6 +177,18 @@ test('the swap button swaps the new results and the reference compared', async (
   expect(query().get('reference')).toBe(a);
 });
 
+test('the swap button stays at the start of the first row with several references', async () => {
+  show(`/p/commit/${a}?reference=${b}&compare=${e}`);
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, eeeeeee'));
+  const swap = header().getByRole('button', { name: 'Swap new and master' });
+  expect(swap.closest('.qa-row-slot')).toBe(swap.closest('.qa-row').firstElementChild);
+});
+
+test('the author is read once: the avatar next to the name is decorative', async () => {
+  show(`/p/commit/${a}?reference=${b}`);
+  await waitFor(() => expect(header().getAllByRole('button', { name: /^Ada, .* ago ?: recent batches$/ })).toHaveLength(2));
+});
+
 test('past 4 references, they scroll, the footer says how many are out of sight, and all can show', async () => {
   show(`/p/commit/${a}?reference=${b}&compare=${c}&compare=${d}&compare=${e}&compare=${f}`);
   await waitFor(() => expect(header().getByText('5 references')).toBeInTheDocument());

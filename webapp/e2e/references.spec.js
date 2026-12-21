@@ -217,3 +217,33 @@ test('a milestone picked in the Change menu replaces the reference compared, not
   await comparing(page, 'release 1.0');
   await expect.poll(() => row_names(page)).toEqual(['new', 'ccccccc', 'release 1.0']);
 });
+
+// Narrow windows drop parts of the rows: what's left stays named, in the screen, and lined up from a row to the next.
+// The pickers opened from the Change menu used to open in the page's corner when the part they open from was hidden
+test('narrow windows: the rows line up, Change keeps its name, its pickers open under their row', async ({ page }) => {
+  for (const width of [1600, 1280, 1000, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/${project}/commit/${a}?reference=${c}`);
+    await comparing(page, 'ccccccc');
+    await expect(header(page).getByText('Tuning the sharpening')).toBeAttached();
+    const rows = await header(page).locator('.qa-row').all();
+    expect(rows).toHaveLength(2);
+    for (const cell of ['.qa-row-context', '.qa-row-who', '.qa-row-batch', '.qa-row-actions']) {
+      const [first, second] = await Promise.all(rows.map(row => row.locator(cell).evaluate(element => element.getBoundingClientRect().x)));
+      expect(Math.abs(first - second), `${cell} at ${width}px`).toBeLessThan(1);
+    }
+    const change = page.getByRole('button', { name: 'Change what the reference row shows' });
+    if (width >= 1000) await expect(change.getByText('Change')).toBeVisible();
+    await change.click();
+    await page.getByRole('menuitem', { name: 'Recent batches…' }).click();
+    const picker = page.locator('.qa-picker');
+    await expect(picker).toBeVisible();
+    const bottom = await rows[1].evaluate(element => element.getBoundingClientRect().bottom);
+    await expect.poll(async () => (await picker.boundingBox())?.y, { message: `the picker is under its row at ${width}px` }).toBeGreaterThan(bottom - 12);
+    await page.keyboard.press('Escape');
+    await expect(picker).toBeHidden();
+  }
+  // what failed is said in words
+  await expect(header(page).getByRole('button', { name: /^Batch: default 2 failed/ })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+});
