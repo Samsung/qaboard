@@ -72,6 +72,17 @@ def set_unlinked(user, provider_id: str, value: bool) -> bool:
   return True
 
 
+def users_with_verified_email(email: str) -> list:
+  """The accounts that `email` was verified for (verified_emails), whatever the email they show"""
+  from sqlalchemy import func, or_
+  from ..models import User, UserIdentity
+  email = email.strip().lower()
+  if '@' not in email:
+    return []
+  by_identity = User.id.in_(UserIdentity.query.with_entities(UserIdentity.user_id).filter(func.lower(UserIdentity.email) == email))
+  return [user for user in User.query.filter(or_(func.lower(User.email) == email, by_identity)).order_by(User.id).limit(50) if email in verified_emails(user)]
+
+
 def verified_emails(user, identities=None) -> set:
   """
   The user's emails we can trust (lowercase), e.g. for email_domain group rules, the `domains` access policy and

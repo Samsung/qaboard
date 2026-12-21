@@ -186,8 +186,12 @@ def create_account(provider, claims: dict, user_name: str, email: Optional[str])
   from ..audit import client_ip
   public = is_public(provider)
   new_account_refusal(provider, email, user_name, public)
+  verified = claims.get('email_verified') in (True, 'true')
   if email and User.query.filter(User.email == email).one_or_none() is not None:
     email_for_account = None # emails are unique: the other account keeps it
+  elif public and not verified:
+    # anyone writes any address there. It would keep its owner from signing up, and show as this account's
+    email_for_account = None
   else:
     email_for_account = email
   full_name = claims.get(provider.claim('name'))
@@ -197,7 +201,7 @@ def create_account(provider, claims: dict, user_name: str, email: Optional[str])
     email=email_for_account,
     login_type='OIDC',
     data={},
-    status=new_user_status(email, verified=claims.get('email_verified') in (True, 'true')),
+    status=new_user_status(email, verified=verified),
   )
   db_session.add(user)
   db_session.flush()

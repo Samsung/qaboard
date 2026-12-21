@@ -8,6 +8,7 @@ from urllib.parse import urlparse, parse_qs, urlencode
 import pytest
 import responses
 
+from .conftest import login
 from .test_oidc import FakeIdP, error_of, idp  # noqa: F401 (a fixture)
 
 
@@ -360,3 +361,35 @@ def test_servers_cant_change_under_their_users(github, logged_in, make_client, m
   assert github.sign_in(make_client()).status_code == 302
   response = root.post('/api/v1/admin/sign-in/providers/github', json={"base_url": "https://github.example.com"})
   assert response.status_code == 400 and "can't change" in response.get_json()["error"]
+
+
+def test_the_member_picker_only_finds_verified_emails(github, make_user, make_client, monkeypatch):
+  """users.directory shared: people add who they know by their email, which must be theirs"""
+  from backend.database import db_session
+  from backend.models import User
+  monkeypatch.setenv('QABOARD_USERS_DIRECTORY', 'shared')
+  # signs up with someone else's email, that nobody confirmed
+  typed = make_user('typed')
+  typed.email = 'carol@example.com'
+  db_session.commit()
+  make_user('alice')
+  alice = login(make_client(), 'alice')
+  found = lambda q: [u["user_name"] for u in alice.get('/api/v1/directory', query_string={"q": q}).get_json()["users"]]
+  assert found('carol@example.com') == [] and found('typed') == ['typed']
+  # confirmed
+  User.query.filter_by(user_name='typed').one().verified_email = 'carol@example.com'
+  db_session.commit()
+  assert found('Carol@example.com') == ['typed']
+  # verified by the sign-in provider, also when the account shows another email
+  github.sign_in(make_client())
+  assert found('mona@example.com') == ['octocat']
+  User.query.filter_by(user_name='octocat').one().email = 'other@example.com'
+  db_session.commit()
+  assert found('mona@example.com') == ['octocat'] and found('other@example.com') == []
+
+
+def test_unverified_emails_of_public_providers_arent_saved(github, make_client):
+  from backend.models import User
+  github.emails = []
+  github.sign_in(make_client())
+  assert User.query.filter_by(user_name='octocat').one().email is None

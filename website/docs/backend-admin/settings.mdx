@@ -129,7 +129,7 @@ older servers keep off so that upgrades change nothing. Whatever access defaults
 - `projects.hide_from_outsiders: true`: people who can't see a project don't learn whether it exists, nor who owns
   it. They can still ask for access: the request reaches its owners if it exists.
 - `users.directory: shared`: the member pickers find the people and groups who share a project, namespace or group
-  with you, and others by their exact user name or email. A team whose members should find each other by name
+  with you, and others by their exact user name or verified email. A team whose members should find each other by name
   chooses `everyone`.
 - `actions.ssh_sessions: false`: signed-in users don't start SSH sessions on the Celery workers. Sites that use WebCDE
   turn it on in **Admin → Settings → Server actions**.
@@ -223,7 +223,7 @@ write to. Runs that send their files to the server can't get around it.
 | `namespaces.reserved` | `QABOARD_RESERVED_NAMES` | none | Names only admins give to namespaces, and nobody gets as a user name by signing up or with a public sign-in method (GitHub, Google...), any case: e.g. your organizations' names, before you open sign-in. Names like admin, root, support or security are always reserved: [more](/docs/backend-admin/project-access#reserved-names). |
 | `projects.hide_from_outsiders` | `QABOARD_HIDE_FROM_OUTSIDERS` | `false`, `true` on [new servers](#new-servers) | People who can't see a project don't learn whether it exists, nor who owns it: refusals are the same for projects that exist and those that don't, and don't name their owners (access requests still reach them). Turn it on when users from different organizations share the server: [more](/docs/backend-admin/project-access#servers-shared-by-several-organizations). |
 | `api.hide_integer_ids` | `QABOARD_HIDE_INTEGER_IDS` | `false` | Answers, exports, emails and links name objects by their public id only, never by their integer id; requests still take both. It needs every object to have a public id (the `public_ids` job), and `qa` 2.0.0 or later: `qa` 1.2.0 and older fail on its answers. New servers keep it off, for older `qa`: [more](/docs/backend-admin/project-access#servers-shared-by-several-organizations). |
-| `users.directory` | `QABOARD_USERS_DIRECTORY` | `everyone`, `shared` on [new servers](#new-servers) | Whom signed-in users find in the member pickers: "everyone", or "shared": the people and groups who share a project, namespace or group with them, and anyone else only by their exact user name, email or group name. Admins find everyone. |
+| `users.directory` | `QABOARD_USERS_DIRECTORY` | `everyone`, `shared` on [new servers](#new-servers) | Whom signed-in users find in the member pickers: "everyone", or "shared": the people and groups who share a project, namespace or group with them, and anyone else only by their exact user name, verified email or group name. Admins find everyone. |
 | `storage.others_visible_to` | `QABOARD_STORAGE_OTHERS_VISIBLE_TO` | `members` | Who sees other people's storage usage (Storage usage > Everyone's, Users): "members" (the project's developers and owners, from a grant, a group or qaboard.yaml: not every signed-in user) or "signed_in" (everyone who can see the project). Admins see everything. |
 
 **API tokens and results**

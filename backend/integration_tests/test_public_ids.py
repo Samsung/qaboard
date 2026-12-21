@@ -106,8 +106,13 @@ def test_the_directory_can_show_only_people_one_works_with(team, setting):
   # alice shares a project with bob, dave shares nothing
   assert 'bob' in found(team['alice'], 'bo')
   assert 'bob' not in found(team['dave'], 'bo')
-  # whom one already knows: by their exact user name or email
+  # whom one already knows: by their exact user name or verified email
   assert 'bob' in found(team['dave'], 'bob')
+  assert 'bob' not in found(team['dave'], 'bob@example.com')
+  from backend.database import db_session
+  from backend.models import User
+  User.query.filter_by(user_name='bob').one().verified_email = 'bob@example.com'
+  db_session.commit()
   assert 'bob' in found(team['dave'], 'BOB@example.com')
   # admins find everyone
   assert 'dave' in found(team['root'], 'dav')

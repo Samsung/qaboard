@@ -279,12 +279,13 @@ def directory():
   """
   Users and groups, for the member pickers. With users.directory "shared" (servers whose users come from several
   organizations), only those who share a project, namespace or group with the caller match what they type; anyone
-  else only by their exact user name, email or group name (backend/directory.py). Admins find everyone.
+  else only by their exact user name, verified email or group name (backend/directory.py). Admins find everyone.
   """
   from ..models import User, Group
   from ..search import escape_like
   from ..settings import setting
   from .. import directory as directory_lib
+  from ..sign_in.identities import users_with_verified_email
   from sqlalchemy import or_, func
   q = (request.args.get('q') or '').strip()[:100]
   if not q:
@@ -295,7 +296,9 @@ def directory():
   if setting('users.directory') == 'shared' and not (g.actor.user is not None and directory_lib.sees_everyone(g.actor.user)):
     shared = directory_lib.shared_with(g.actor.user)
     exact = q.lower()
-    matches_user = (matches_user & User.id.in_(sorted(shared.user_ids))) | (func.lower(User.user_name) == exact) | (func.lower(User.email) == exact)
+    # emails that nobody verified are only what someone typed: people would add them for the address' owner
+    by_email = [user.id for user in users_with_verified_email(exact)]
+    matches_user = (matches_user & User.id.in_(sorted(shared.user_ids))) | (func.lower(User.user_name) == exact) | User.id.in_(by_email)
     matches_group = (matches_group & Group.id.in_(sorted(shared.group_ids))) | (func.lower(Group.name) == exact)
   users = (User.query
            .filter(User.status == 'active')

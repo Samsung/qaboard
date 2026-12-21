@@ -558,7 +558,7 @@ DEFINITIONS = {
     default_text="Off, but the setup of new servers turns it on",
   ),
   'users.directory': Definition(
-    "Whom signed-in users find in the member pickers (users and groups): \"everyone\", or \"shared\": the people and groups who share a project, namespace or group with them, and anyone else only by their exact user name, email or group name. Admins find everyone.",
+    "Whom signed-in users find in the member pickers (users and groups): \"everyone\", or \"shared\": the people and groups who share a project, namespace or group with them, and anyone else only by their exact user name, verified email or group name. Admins find everyone.",
     'everyone', str, env='QABOARD_USERS_DIRECTORY', choices=('everyone', 'shared'),
     label="Who users find in the directory", group='access', docs="/docs/backend-admin/project-access#servers-shared-by-several-organizations",
     default_text="\"everyone\", but the setup of new servers chooses \"shared\"",
