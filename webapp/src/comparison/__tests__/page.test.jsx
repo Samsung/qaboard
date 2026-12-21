@@ -11,7 +11,6 @@ import { routes } from '../../routes';
 import { makeQueryClient } from '../../test-utils';
 import { ComparisonHeader } from '../../components/ComparisonHeader';
 import { TableKpi } from '../../components/tables';
-import { usePrefsStore } from '../../stores/prefs';
 import { RunComparison } from '../RunComparison';
 import { several_shown } from '../sides';
 
@@ -47,7 +46,6 @@ const header = () => within(screen.getByRole('region', { name: 'What we compare'
 const columns = () => [...document.querySelectorAll('thead th.side-header')].map(th => th.textContent);
 
 beforeEach(() => {
-  usePrefsStore.setState({ referencesTogether: true, comparisonDetails: 'line' });
   vi.stubGlobal('fetch', vi.fn(async url => {
     const { pathname } = new URL(url, 'http://localhost');
     if (pathname.startsWith('/api/v1/project')) return new Response(JSON.stringify({ git: {}, qatools_config: { project: { reference_branch: 'master' } } }));
@@ -56,8 +54,6 @@ beforeEach(() => {
   }));
 });
 afterEach(() => vi.unstubAllGlobals());
-// Blueprint's popovers don't clear their delays when they unmount
-afterAll(() => new Promise(resolve => setTimeout(resolve, 1000)));
 
 test('the header, the cards and the table show the same results, and agree on the runs that differ', async () => {
   act(() => history.replace(`/p/commit/${a}?reference=${b}&compare=${e}`));

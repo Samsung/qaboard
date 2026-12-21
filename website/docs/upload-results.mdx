@@ -45,7 +45,7 @@ scopes; [for CI](/docs/ci-integration#tokens)), or a job that
 3. **Open it.** The run's card shows the tests as a tree, against the reference run's: new failures, fixed, added
    and removed tests ([test reports](/docs/user-guide/other-viewers#test-reports)). Its metrics count the tests:
    `tests`, `passed`, `failed`, `errors`, `skipped`, `flaky` and `test_time`. Follow them on the **Trends** page
-   ([Track tests and benchmarks over time](/docs/tests-and-benchmarks-over-time)), and let the
+   ([below](#over-time)), and let the
    [quality gate](/docs/quality-gate) fail the CI when tests disappear.
 
 This works in any repository: it doesn't need a *qaboard.yaml*. In a CI job, `qa` reads the project (the
@@ -95,8 +95,9 @@ qa upload --input codec junit.xml pytest.benchmarks.json cpu.folded build/covera
   from the files. `--no-read` reads none.
 - **Allure's *allure-results/* folder** is saved as it is, with its results in one file next to it,
   *allure-results.json*: the card shows that file as a test report, and the run gets the tests' metrics.
-- **Several test reports add up** in the metrics, like the report per class that Maven and Gradle write. The card
-  shows the first four files of each kind; the others are in **Output files**.
+- **Several test reports add up** in the metrics, like the report per class that Maven and Gradle write. A test in two
+  reports of a run, e.g. in *junit.xml* and *rerun.junit.xml*, counts once, as flaky when it failed in one and passed in
+  the other. The card shows the first four files of each kind; the others are in **Output files**.
 - **Metrics come grouped**: the tests' counts in `Tests`, the benchmarks in `Benchmarks/<family>`, so that **Trends**
   shows them over time without configuration. With several benchmark files, each file's name is a level, and a prefix
   of its metrics' keys: `Benchmarks/pytest/codec`, `pytest_...` ([grouping metrics](/docs/computing-quantitative-metrics#grouping-metrics)).
@@ -114,7 +115,7 @@ input and configurations are compared from a commit to the next, and with the re
 
 | | Option | Default |
 |---|---|---|
-| What was tested: the input | `--input codec` | In a CI job: the job's name, then the file's name without its extension (`unit-tests/junit`), or the job's name alone with several paths. Elsewhere: the file's name without its extension. In a GitHub matrix, give each job its own, e.g. `--input unit-tests-${{ matrix.os }}`: jobs of a matrix have the same name |
+| What was tested: the input | `--input codec` | In a CI job: the job's name, then the file's name without its extension (`unit-tests/junit`), or the job's name alone with several paths. Elsewhere: the file's name without its extension. Jobs of a GitHub matrix have the same name: give each its own `--input`, or [a configuration](#over-time) when they run the same tests |
 | How: the configurations | `qa -c O3 -c '{"threads": 4}' upload ...` | None |
 | The batch, in the web app | `qa --label nightly upload ...` | `default`: the CI's results. Outside the CI, your own batch, like `qa run` |
 | The group of tests, on the run's card | `--batch unit-tests` | None |
@@ -128,51 +129,48 @@ input and configurations are compared from a commit to the next, and with the re
   fail the run: the run measured them.
 
 ## In your CI {/* #ci */}
+Upload the files after the tests, also when tests fail. `<your-qaboard>` is your server's address, like
+`qaboard.example.com`.
 
 <Tabs groupId="ci" queryString>
 <TabItem value="github-actions" label="GitHub Actions" default>
 
-```yaml title=".github/workflows/tests.yml"
-jobs:
-  unit-tests:
-    runs-on: ubuntu-latest
-    permissions:
-      id-token: write   # the job signs in to QA-Board as itself, without a stored secret
-      contents: read
-    env:
-      QABOARD_URL: https://qaboard.example.com
-      # until a service account trusts the repository, a token saved as a secret:
-      # QABOARD_TOKEN: ${{ secrets.QABOARD_TOKEN }}
-    steps:
-      - uses: actions/checkout@v4
-      - run: pip install qaboard pytest
-      - run: pytest --junitxml=junit.xml
-      - run: qa upload --input unit-tests junit.xml
-        if: always()   # also when tests failed
-```
+<RepoFile path="website/snippets/ci/github-actions-trends.yml" title=".github/workflows/tests.yml" highlight="27-30" untested />
 
 </TabItem>
 <TabItem value="gitlab-ci" label="GitLab CI">
 
-```yaml title=".gitlab-ci.yml"
-unit-tests:
-  variables:
-    QABOARD_URL: https://qaboard.example.com
-  id_tokens:
-    QABOARD_ID_TOKEN:
-      aud: https://qaboard.example.com
-  script:
-    - pip install qaboard pytest
-    # upload the report even when tests fail, and fail the job if it isn't sent (after_script can't)
-    - pytest --junitxml=junit.xml || status=$?
-    - qa upload --input unit-tests junit.xml
-    - exit ${status:-0}
-```
+<RepoFile path="website/snippets/ci/gitlab-ci-trends.yml" title=".gitlab-ci.yml" highlight="16-17" untested />
 
 </TabItem>
 </Tabs>
 
 How jobs sign in, as themselves or with a token: [CI integration](/docs/ci-integration#ci-without-secrets).
+
+## Follow tests and benchmarks over time {/* #over-time */}
+With that job, there is nothing else to set up. Each commit shows its
+[tests](/docs/user-guide/other-viewers#test-reports) and [benchmarks](/docs/user-guide/other-viewers#benchmarks) against
+the reference's. After a few commits, **Trends** shows what broke and since when, which tests are flaky, and what got slower
+at which commit: see [Trends](/docs/user-guide/trends#tests-and-benchmarks). `qa` prints the link to the branch's Trends page.
+
+<Shot id="history/trends-tests" />
+
+- **In a matrix that runs the same tests**, like a job per Python version, give each upload a configuration rather than
+  another `--input`: `qa --configuration py3.13 upload ...`. Trends then knows they ran the same tests, and counts each
+  once per configuration.
+- **To fail the pull request when tests fail or disappear**, add rules to a [*qaboard.yaml*](/docs/project-init) and run
+  [`qa gate`](/docs/quality-gate) (experimental), which can also
+  [comment on the pull request](/docs/quality-gate-pull-requests):
+
+  ```yaml title="qaboard.yaml"
+  gate:
+    rules:
+      - {metric: failed, max: 0, aggregate: max}       # no failing test, in any run
+      - {metric: tests, per_test_max_regression: 0%}   # no run loses tests
+  ```
+
+- **To get benchmark numbers you can compare**, count instructions or measure on a quiet machine, because shared CI
+  runners are noisy: see [Stable benchmarks in CI](/docs/benchmarking-in-ci).
 
 ## From Python {/* #python */}
 `qa upload` is [`qaboard.start_run()`](/docs/log-from-code) from the shell. In a script, do the same and more:
@@ -196,7 +194,7 @@ with qb.start_run(input="codec", label="nightly", batch="unit-tests") as run:
 
 ## Where next
 <Cards>
-  <Card title="Track tests and benchmarks over time" to="/docs/tests-and-benchmarks-over-time">From the CI's files to each test and benchmark over a branch's commits.</Card>
+  <Card title="Trends" to="/docs/user-guide/trends" eyebrow="User guide">Each test and benchmark over a branch's commits, and the commit that changed them.</Card>
   <Card title="Tests and coverage over time" to="/docs/use-cases/software-quality" eyebrow="Use case">What a team sees once its test reports are runs.</Card>
   <Card title="Without a shared storage" to="/docs/storage/uploads">How files reach the server from any machine.</Card>
   <Card title="The quality gate" to="/docs/quality-gate">Fail the CI when tests disappear or benchmarks slow down.</Card>

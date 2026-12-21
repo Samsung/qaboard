@@ -58,11 +58,12 @@ describe('events', () => {
   });
 
   it('guess the labels of older servers, without a registry', async () => {
+    vi.useFakeTimers();
     const fetch = mockApi({ '/api/v1/audit/actions': () => [{ error: 'Not found' }, 404] });
     renderAt('/', <AuditEvents events={[event({ action: 'token.create' })]}/>);
-    await waitFor(() => expect(calls(fetch, '/api/v1/audit/actions').length).toBeGreaterThan(0));
-    // once the request failed, not only while it loads
-    await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+    // once the request failed, and its retry too, not only while it loads
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(calls(fetch, '/api/v1/audit/actions')).toHaveLength(2);
     expect(screen.getByText('Token: create')).toBeInTheDocument();
   });
 

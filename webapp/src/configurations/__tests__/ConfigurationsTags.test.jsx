@@ -15,8 +15,6 @@ const runs = {
 const shared = shared_configuration(Object.values(runs));
 const withShared = (ui, value = shared) => render(<SharedConfigurationContext value={value}>{ui}</SharedConfigurationContext>);
 
-beforeEach(() => act(() => usePrefsStore.setState({ hide_shared_settings: true, shorten_long_settings: true })));
-
 describe('ConfigurationsTags', () => {
   it('shows all the settings of a run shown alone, with its tuning parameters', () => {
     render(<ConfigurationsTags configurations={runs[1].configurations} tuning={{ nr: 2 }} />);
@@ -110,9 +108,11 @@ describe('ConfigurationDiff', () => {
   it('opens from the "Config" mismatch tag on click or with the keyboard, not on hover', async () => {
     render(<MismatchTags configurations={['a', { gain: 4 }]} mismatch={{ configurations: ['a', { gain: 3 }] }} />);
     const tag = screen.getByRole('button', { name: /Config/ });
+    vi.useFakeTimers();
     fireEvent.mouseEnter(tag);
-    await act(() => new Promise(resolve => setTimeout(resolve, 400)));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(screen.queryByText('Settings compared to the reference run')).not.toBeInTheDocument();
+    vi.useRealTimers();
     fireEvent.keyDown(tag, { key: 'Enter' });
     fireEvent.keyUp(tag, { key: 'Enter' });
     expect(await screen.findByText('Settings compared to the reference run')).toBeInTheDocument();
@@ -205,10 +205,12 @@ describe('long settings', () => {
   it("shows what's hidden from a menu that opens on click, not on hover", async () => {
     withShared(<ConfigurationsTags configurations={runs[1].configurations} />);
     const trigger = screen.getByRole('button', { name: /^What's hidden: 3 settings shared by all 2 runs/ });
+    vi.useFakeTimers();
     fireEvent.mouseEnter(screen.getByText('3 shared'));
     fireEvent.mouseEnter(trigger);
-    await act(() => new Promise(resolve => setTimeout(resolve, 400)));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(screen.queryByText(/Hidden to show/)).not.toBeInTheDocument();
+    vi.useRealTimers();
     fireEvent.click(trigger);
     expect(await screen.findByText(/Hidden to show/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show them' }));

@@ -18,10 +18,12 @@ test('a tooltip is created when users point at its target for a moment', async (
   expect(document.querySelector('.bp6-overlay')).toBeNull();
 
   // passing by doesn't create it
+  vi.useFakeTimers();
   fireEvent.mouseEnter(target);
   fireEvent.mouseLeave(target);
-  await act(() => new Promise(resolve => setTimeout(resolve, 150)));
+  await act(() => vi.advanceTimersByTimeAsync(1000));
   expect(screen.queryByText('Waiting for a runner')).not.toBeInTheDocument();
+  vi.useRealTimers();
 
   fireEvent.mouseEnter(screen.getByText('2 pending').closest('.bp6-popover-target'));
   expect(await screen.findByText('Waiting for a runner')).toBeInTheDocument();
@@ -29,13 +31,14 @@ test('a tooltip is created when users point at its target for a moment', async (
 });
 
 test('clicking a target leaves it as it is', async () => {
+  vi.useFakeTimers();
   const onClick = vi.fn();
   render(<LazyTooltip content="Copy the commit hash"><Button aria-label="Copy" onClick={onClick}/></LazyTooltip>);
   const button = screen.getByLabelText('Copy');
   fireEvent.mouseEnter(button);
   fireEvent.pointerDown(button, { pointerType: 'mouse' });
   fireEvent.mouseDown(button);
-  await act(() => new Promise(resolve => setTimeout(resolve, 150)));
+  await act(() => vi.advanceTimersByTimeAsync(1000));
   fireEvent.click(button);
   expect(onClick).toHaveBeenCalled();
   expect(screen.getByLabelText('Copy')).toBe(button);

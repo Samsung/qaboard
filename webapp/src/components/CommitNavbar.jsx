@@ -104,10 +104,11 @@ const confirmations = {
 // references: for the reference, all those users selected (see useComparison), we show one at a time
 // side: what we compare, from useComparison().compared: its label, color, milestone...
 // slot: what's before the name (the swap button, the radio of the reference compared), context: what we say about
-// the commit instead of its message, extra: more actions at the end of the row (on new's: the page's link and refresh),
+// the commit instead of its message, who: its author and date, extra: more actions at the end of the row (on new's: the
+// page's link and refresh),
 // handle: to drag the row by its name,
 // badge: after the name (e.g. "base"), match: after the batch (how the new runs found their run in this one)
-const CommitNavbar = ({ update, commit, batch, filter, project, project_data, selected, type, same_as_new = false, references, side, slot, context, extra, handle, badge, match }) => {
+const CommitNavbar = ({ update, commit, batch, filter, project, project_data, selected, type, same_as_new = false, references, side, slot, context, who, extra, handle, badge, match }) => {
   const queryClient = useQueryClient();
   const refreshCommit = useRefreshCommit();
   const [waiting, setWaiting] = useState(false);
@@ -603,7 +604,6 @@ const CommitNavbar = ({ update, commit, batch, filter, project, project_data, se
       />
       {badge}
     </span>
-    <CommitId id={commit?.id}/>
     <span className="qa-row-context">
       {/* another project: its name is cut from the left, its end is what usually differs */}
       {other_project && <Tag minimal icon="git-repo" className="qa-project" title={`Results from the project ${selected[project_attr]}`}>
@@ -627,6 +627,8 @@ const CommitNavbar = ({ update, commit, batch, filter, project, project_data, se
         <Tag minimal intent={Intent.DANGER} icon="error" style={{ marginLeft: '8px' }}>Error</Tag>
       </Tooltip>}
     </span>
+    <span className="qa-row-who">{who}</span>
+    <CommitId id={commit?.id}/>
     <span className="qa-row-batch">
       <SelectBatchesNav
         commit={commit}

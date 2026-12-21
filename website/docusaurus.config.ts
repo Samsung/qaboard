@@ -67,6 +67,10 @@ const redirects = [
   {from: 'creating-and-viewing-outputs-files', to: 'visualizations#output-files'},
   // History was renamed Trends in the web app (the anchors are kept)
   {from: 'user-guide/history-and-dashboards', to: 'user-guide/trends'},
+  // Merged into the page about qa upload
+  {from: 'tests-and-benchmarks-over-time', to: 'upload-results#over-time'},
+  // How release notes reach people became an answer of the FAQ
+  {from: 'user-guide/whats-new', to: 'user-guide/tips-and-faq#whats-new'},
 ].map(({from, to}) => ({from: docsPath(from), to: docsPath(to)}))
 
 // The mark: a new run (solid) laid over its reference (outlined). The favicons in img/favicon/ and webapp/public/ are

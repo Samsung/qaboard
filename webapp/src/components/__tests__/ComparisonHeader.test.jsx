@@ -10,7 +10,6 @@ import { makeQueryClient } from '../../test-utils';
 import { milestonesQuery, index_milestones } from '../../milestones/api';
 import { ComparisonHeader } from '../ComparisonHeader';
 import { commit_header_height } from '../layout';
-import { usePrefsStore } from '../../stores/prefs';
 import { toaster } from '../../toaster';
 
 const a = 'a'.repeat(40), b = 'b'.repeat(40), c = 'c'.repeat(40), d = 'd'.repeat(40), e = 'e'.repeat(40), f = 'f'.repeat(40);
@@ -54,7 +53,6 @@ const compared_commits = () => {
 const header = () => within(screen.getByRole('region', { name: 'What we compare' }));
 
 beforeEach(() => {
-  usePrefsStore.setState({ referencesTogether: true });
   vi.spyOn(toaster, 'show').mockImplementation(() => {});
   vi.stubGlobal('fetch', vi.fn(async url => {
     const { pathname } = new URL(url, 'http://localhost');
@@ -70,8 +68,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-// Blueprint's popovers don't clear their delays when they unmount
-afterAll(() => new Promise(resolve => setTimeout(resolve, 1000)));
 
 test('says why the reference is there, and calls it so: the latest commit of the reference branch', async () => {
   show(`/p/commit/${a}`);
@@ -175,6 +171,18 @@ test('the swap button swaps the new results and the reference compared', async (
   fireEvent.click(header().getByRole('button', { name: /^Swap new and / }));
   await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${e}`));
   expect(query().get('reference')).toBe(a);
+});
+
+test('the swap button stays at the start of the first row with several references', async () => {
+  show(`/p/commit/${a}?reference=${b}&compare=${e}`);
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('master, eeeeeee'));
+  const swap = header().getByRole('button', { name: 'Swap new and master' });
+  expect(swap.closest('.qa-row-slot')).toBe(swap.closest('.qa-row').firstElementChild);
+});
+
+test('the author is read once: the avatar next to the name is decorative', async () => {
+  show(`/p/commit/${a}?reference=${b}`);
+  await waitFor(() => expect(header().getAllByRole('button', { name: /^Ada, .* ago ?: recent batches$/ })).toHaveLength(2));
 });
 
 test('past 4 references, they scroll, the footer says how many are out of sight, and all can show', async () => {

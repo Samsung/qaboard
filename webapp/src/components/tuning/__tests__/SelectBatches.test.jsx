@@ -87,6 +87,25 @@ describe('SelectBatchesNav', () => {
     expect(screen.getByTitle('1 failed')).toHaveTextContent('1');
   });
 
+  it('compact: says how the runs did in words, with a ✓ only when all ended well', () => {
+    const run = {output_type: 'slam', is_pending: false, is_failed: false};
+    const commit = outputs => ({id: 'abc123', batches: {ci: {label: 'ci', outputs}}});
+    const { rerenderNav } = renderNav({compact: true, batch: {label: 'ci'}, commit: commit({1: run, 2: run})});
+    const button = screen.getByRole('button');
+    expect(button).toHaveTextContent('ci2/2');
+    expect(button.querySelector('[data-icon="tick-circle"]')).toBeInTheDocument();
+    rerenderNav({commit: commit({1: run, 2: {...run, is_failed: true}})});
+    expect(button).toHaveTextContent('ci1 failed of 2');
+    expect(button.querySelector('[data-icon="tick-circle"]')).toBeNull();
+    // not done yet: no ✓ either
+    rerenderNav({commit: commit({1: run, 2: {...run, is_pending: true, is_running: true}, 3: {...run, is_pending: true}})});
+    expect(button).toHaveTextContent('ci1/31 running');
+    expect(screen.getByTitle('1 running, 1 waiting')).toBeInTheDocument();
+    expect(button.querySelector('[data-icon="tick-circle"]')).toBeNull();
+    rerenderNav({commit: commit({1: run, 2: {...run, is_pending: true}})});
+    expect(button).toHaveTextContent('ci1/21 waiting');
+  });
+
   it('re-opens on the selected batch', async () => {
     renderNav();
     open();

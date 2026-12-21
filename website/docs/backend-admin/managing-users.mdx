@@ -2,7 +2,7 @@
 id: user-management
 sidebar_label: User Management
 title: User Management
-description: "Manage QA-Board's users, admins, API tokens and settings, require signing in, authenticate the results qa sends, and restrict who can read files."
+description: "Manage QA-Board's users, admins, API tokens and service accounts, require signing in, and authenticate the results qa sends."
 ---
 QA-Board has users, admins, API tokens and an audit log. You can require signing in, and restrict who can use the
 server or read some projects (see [Project access and roles](/docs/backend-admin/project-access)). Users sign in with single sign-on (OpenID Connect), LDAP, SAML or local accounts (see
@@ -49,7 +49,7 @@ docker compose exec backend qaboard-admin setup-token
 ```
 
 Until the setup is done, nobody can sign up for a local account: the first account is the admin's. Once it's done,
-the admin adds people in **Admin → Users** (see [Local accounts](#local-accounts)), connects
+the admin adds people in **Admin → Users** (see [Local accounts](/docs/backend-admin/sign-in#local-accounts)), connects
 [single sign-on or LDAP](/docs/backend-admin/sign-in), and the **Overview** says what to look at next. The setup page
 closes as soon as the server has an account: from then on, admins come from the ways below. Creating the first admin
 also saves [safer settings for new servers](/docs/backend-admin/settings#new-servers): among them, people who can't
@@ -99,94 +99,11 @@ Settings are changed in **Admin → Settings**, and an environment variable, whe
 The settings about users: `auth.require_sign_in`, `auth.local_signup`, `auth.access_policy`, `ingest.auth`, the
 lifetime of tokens (`tokens.*`) and sessions (`sessions.*`), `projects.default_visibility` and `projects.signed_in_role`.
 
-## Authentication Providers
-`QABOARD_LOGIN_TYPE` chooses the password accounts, or SAML:
-- `LOCAL` (the default): accounts stored in QA-Board's database.
-- `LDAP`: your directory's accounts, with the settings [below](#environment-variables).
-- `SAML`: single sign-on with SAML.
-
-Single sign-on with OpenID Connect comes on top of any of them: see [Sign-in and single sign-on](/docs/backend-admin/sign-in).
-Local accounts always work, for admins created with `qaboard-admin create-admin --password`.
-
-Users sign in from the **Sign in** button at the top right of the web app: it shows the single sign-on buttons, then a
-user name and password form for `LOCAL` and `LDAP`.
-
-<Shot
-  id="auth/login"
-  caption="With local or LDAP accounts, users sign in with their user name and password."
-/>
-
-### Local accounts {/* #local-accounts */}
-**Local accounts** have a password that QA-Board keeps (hashed). They're created:
-- by admins, in **Admin → Users → New user**: a user name, an optional name and email, and whether they're an admin.
-  QA-Board generates the password (you copy it once, and give it to them), or you choose one. They change it in
-  **Settings → Sign-in methods**. To create accounts only this way, turn `auth.local_signup` off.
-- by users, with **Create one** on the sign-in page, when `auth.local_signup` is on (the default with `LOCAL`). They
-  can be asked to confirm their email and answer a captcha (see [local sign-up](/docs/backend-admin/sign-in#local-sign-up)),
-- from the server, with `qaboard-admin create-admin <user_name> --password` in the backend's container (it also makes them
-  admins),
-- by scripts, with the sign-up endpoint, when `auth.local_signup` is on:
-
-  ```bash
-  curl -d "user_name=<user_name>&password=<password>&email=<user_email>&full_name=<user_full_name>" -X POST '<qaboard_url>/api/v1/user/signup/'
-  ```
-
-**Forgotten passwords**: when QA-Board sends emails, people reset their own with **Forgot your password?** on the
-sign-in page (see [forgotten passwords](/docs/backend-admin/sign-in#forgotten-passwords)). Otherwise, or for accounts
-without an email, open the user in **Admin → Users** and **Reset password**. QA-Board generates a new one for
-you to give them, and signs them out of every browser; their tokens keep working (revoke them apart if the account
-leaked). Accounts from LDAP, SAML or single sign-on have no password in QA-Board: they change it where your company
-manages it.
-
-### Environment variables
-:::note
-With docker compose, set them in `services.backend.environment` in your site overlay (see `deployments/example/example.yml`),
-and the passwords in `.env`, which the backend reads. `QABOARD_LOGIN_TYPE`, `QABOARD_LOGIN_REQUIRED`,
-`QABOARD_LOGIN_RESTRICTED`, `QABOARD_LOGIN_RESTRICTED_YAML`, `QABOARD_ADMINS` and `QABOARD_INGEST_AUTH` don't work
-in `.env` with `deploy.py`: *docker-compose.yml* sets them from your env file (see
-[where each setting goes](/docs/deploy#4-write-the-env-file-and-the-secrets)). To apply changes, deploy again:
-`deploy.py <env file> up` recreates the backend, without downtime.
-:::
-
-The sign-in policy is set via environment variables such as `QABOARD_LOGIN_*`, `QABOARD_LDAP_*`, `QABOARD_SAML_*`, as described below:
-
-| ENV Variable           | Default | Usage                                                |
--------------------------|-------- |------------------------------------------------------|
-| `QABOARD_LOGIN_TYPE`   | _LOCAL_  | Set to `LOCAL/LDAP/SAML`                   |
-| `QABOARD_ADMINS`   | _empty_  | User names of admins, verified emails (LDAP/SAML accounts, single sign-on with `email_verified`), or single sign-on identities as `<provider id>:<subject>`, comma-separated |
-| `QABOARD_LOGIN_REQUIRED`   | _empty_  | `true` blocks anonymous users, `false` allows them. Empty: as set in the admin panel (`auth.require_sign_in`) |
-| `QABOARD_DISABLE_SIGNUP`   | _empty_  | `true` disables the signup of `LOCAL` users, `false` enables it. Empty: as set in the admin panel (`auth.local_signup`) |
-| `QABOARD_COOKIE_SECURE`   | _empty_  | `true` sends session cookies only over HTTPS. It's automatic when `QABOARD_URL` starts with `https://` |
-| `QABOARD_TRUSTED_PROXY_HOPS`   | _0_  | How many proxies in front of QA-Board's nginx add the client to `X-Forwarded-For`, e.g. `1` behind a Kubernetes ingress or a load balancer. The audit log uses it to find users' IPs: with `0`, it's the address nginx sees. Set it for the proxy too: its [limits per client](/docs/backend-admin/deployment#limits-per-client) count the same addresses. |
-| `QABOARD_LOGIN_RESTRICTED`   | _empty_  | `true` uses a configuration file to allow only specific users (empty, `false` or `0` turn it off) |
-| `QABOARD_LOGIN_RESTRICTED_YAML`   | _none_  | The path to the users configuration file                     |
-| `QABOARD_LDAP_HOST`   | _none_  | Server hostname (including port), or a URL: `ldaps://ldap.example.com:636` for LDAP over TLS |
-| `QABOARD_LDAP_PORT`   | _389_  | Server port, usually 389 (636 with `ldaps://`) |
-| `QABOARD_LDAP_START_TLS`   | _false_  | `true` upgrades the connection to TLS (StartTLS) |
-| `QABOARD_LDAP_USER_BASE`   | _none_  | Search base for users. |
-| `QABOARD_LDAP_BIND_DN`     | _none_  | The Distinguished Name to bind as, this user will be used to lookup information about other users. |
-| `QABOARD_LDAP_PASSWORD`    | _none_  | The password to bind with for the lookup user. |
-| `QABOARD_LDAP_USER_FILTER` | _none_  | User lookup filter, the placeholder `{login}` will be replaced by the user supplied login. (e.g. `(&(objectClass=inetOrgPerson)(\|(uid={login})(mail={login})))`, or `(&(objectClass=user)(\|(sAMAccountName={login})))`) |
-| `QABOARD_LDAP_ATTRIBUTE_EMAIL`         | _mail_  |                                            |
-| `QABOARD_LDAP_ATTRIBUTE_COMMON_NAME`   | _cn_    |                                            |
-| `QABOARD_LDAP_GROUP_ATTRIBUTES`   | _memberOf_    | The attributes [group rules](/docs/backend-admin/project-access#groups) can read, separated by commas, e.g. `memberOf,department` |
-| `QABOARD_LDAP_NESTED_GROUPS`   | _false_    | Active Directory: `true` adds the groups of users' groups to `memberOf` (`LDAP_MATCHING_RULE_IN_CHAIN`) |
-| `QABOARD_LDAP_GROUP_BASE`   | `QABOARD_LDAP_USER_BASE`    | Where to search the nested groups |
-| `QABOARD_LDAP_ATTRIBUTE_PICTURE`   | _thumbnailPhoto,jpegPhoto_ | Users' pictures (see [Pictures and profiles](/docs/backend-admin/sign-in#pictures-and-profiles)) |
-| `QABOARD_LDAP_ATTRIBUTE_TITLE`, `_DEPARTMENT`, `_ORGANIZATION` | _title_, _department_, _company,o_ | Shown in users' profiles |
-| `QABOARD_SAML_DIR`   | _none_  | The path to the directory with the SAML configuration files, as in the [python-saml](https://github.com/SAML-Toolkits/python-saml) docs |
-| `QABOARD_SAML_ATTRIBUTE_EMAIL`         | _none_  |                                            |
-| `QABOARD_SAML_ATTRIBUTE_COMMON_NAME`         | _none_  |                                            |
-| `QABOARD_SAML_ATTRIBUTE_USER_NAME`   | _none_    |                                            |
-| `QABOARD_SAML_ATTRIBUTE_ID`   | _none_    |                                            |
-| `QABOARD_SAML_ATTRIBUTE_PICTURE`   | _picture,thumbnailPhoto_ | Users' pictures: an URL, a `data:` URI or base64 |
-| `QABOARD_SAML_ATTRIBUTE_TITLE`, `_DEPARTMENT`, `_ORGANIZATION` | _title,jobtitle_, _department_, _organization,company_ | Shown in users' profiles |
-
 ## Blocking anonymous users
 To block anonymous users, who are not signed in, from accessing any content on QA-Board, turn on `auth.require_sign_in`
 in **Admin → Settings** (or set `QABOARD_LOGIN_REQUIRED=true`). The API then answers 401 to anonymous requests, except
 to sign in and for the results sent by `qa` (unless `ingest.auth` is `token`). Files under `/s/` too, when nginx checks
-who can read them (see [Restricting who can read files](#restricting-who-can-read-files)).
+who can read them (see [Restricting who can read files](/docs/backend-admin/project-access#restricting-who-can-read-files)).
 
 Anonymous users who open the web app are sent to the sign-in page, and come back to the page they opened once signed
 in.
@@ -248,21 +165,6 @@ The API: `GET/POST /api/v1/service-accounts` (`?project=group/repo` for a projec
 (`{provider: github|gitlab|other, issuer?, repository, ref?, environment?, conditions?}`), `DELETE
 /api/v1/service-accounts/<id>/ci-trust/<policy id>`.
 
-## Limits per person {/* #limits-per-person */}
-The server's [limits](/docs/backend-admin/project-access#limits) on new runs per person and month and on requests
-per person and minute apply to everyone. To change them for one person, e.g. a team's heavy user, open
-**Admin → Users → the user → Limits**. For each limit, choose the server's setting, **No limit**, or **Another number**.
-You can also limit one person while the server has no limit. The page shows their new runs this month against their limit.
-
-- A project's service account counts for the person who created it; set it a limit of its own here and it counts
-  apart. The instance's service accounts aren't limited unless you set them one.
-- Admins aren't limited, whatever is set.
-- Changes apply at once and are audited (*Changed a person's limits*, `user.limits`).
-
-The API: `GET` and `PUT /api/v1/admin/users/<id>/limits` with
-`{"limits": {"runs_per_person_month": 5000, "requests_per_minute": null}}` (`null`: no limit; a limit left out: the
-server's). People read theirs with `GET /api/v1/limits/me`.
-
 ## Results sent by qa
 `ingest.auth` (or `QABOARD_INGEST_AUTH`) decides who can send results:
 - `token` (the default): results must be sent with a token with the `ingest` scope, for the project. People run
@@ -300,186 +202,13 @@ and the admin checklist reminds you to empty it. It has no effect when `ingest.a
 - Signing in, signing out, failed sign-ins, tokens, admin changes, and what people run, delete or change are in the
   [audit log](/docs/backend-admin/audit-log). It never contains passwords or tokens.
 
-## Restricting sign-in
-To allow only specific users to sign-in, set the environment variables:
-- `QABOARD_LOGIN_RESTRICTED=true`
-- `QABOARD_LOGIN_RESTRICTED_YAML=path/to/users_restrict.yml`
+## On other pages {/* #on-other-pages */}
+<Anchor id="authentication-providers" /><Anchor id="local-accounts" /><Anchor id="environment-variables" /><Anchor id="restricting-sign-in" />
+<Anchor id="managing-projects" /><Anchor id="restricting-who-can-read-files" /><Anchor id="restricted-projects" /><Anchor id="unix-permissions" />
+<Anchor id="users-accounts" /><Anchor id="limits-per-person" />
 
-The YAML file specifies multiple cases where users will be accepted. It can be based on the user name, email, or any parameter from the authentication provider (or `users` table in the database).\
-Example:
-
-
-```yml title="users_restrict.yml"
-login:
-  # only users with one of those emails will be able to login
-  email:
-  - mr.nobody@example.com
-  - user3@example.com
-
-  # those users will also be allowed to login
-  user_name:
-  - john.doe
-  - jane.doe
-
-  # here we can use SAML/LDAP attributes to restrict based on the rank, job position... 
-  data:
-    http://sso.company.com/2023/11/CompId:
-    - C123
-    - C777
-    http://sso.company.com/2023/11/GrdName:
-    - Staff
-    - Team Leader
-```
-
-## Managing Projects
-:::tip
-Owners now manage who can access their projects from the web app: see [Project access and roles](/docs/backend-admin/project-access).
-The file below keeps working: its projects are private, and the users its rules match are their developers.
-:::
-
-If you need to restrict a project so that only specific users have access, you can configure this in the configuration file.\
-Example:
-```yml title="users_restrict.yml"
-projects:
-  # restricting a namespace
-  my_namespace:
-    # only users with one of those emails will be able to access projects that are under the namespace "my_namespace", but not to "my_namespace/proj1"
-    email:
-    - mr.nobody@example.com
-    - user3@example.com
-
-    # those users will also be allowed to access projects that are under the namespace "my_namespace", but not to "my_namespace/proj1"
-    user_name:
-    - john.doe
-    - jane.doe
-
-    # here we can use SAML/LDAP attributes to restrict based on the rank, job position... 
-    data:
-      http://sso.company.com/2023/11/CompId:
-      - C123
-      - C777
-      http://sso.company.com/2023/11/GrdName:
-      - Staff
-      - Team Leader
-
-  # restricting a project
-  my_namespace/proj1:
-    # only users with one of those emails will be able to access proj1
-    email:
-    - mr.nobody@example.com
-
-    # those users will also be allowed to access proj1
-    user_name:
-    - john.doe
-```
-If both a 'namespace' and a 'project' are set, the project will take priority.
-For example for the following "namespace/project", you can restrict the specific project to a certain group and restrict the namespace to a larger group.
-
-A full configuration file that has both 'login' and 'project' restrictions will look like this:
-```yml title="users_restrict.yml"
-login:
-  # only users with one of those emails will be able to login
-  email:
-  - mr.nobody@example.com
-  - user3@example.com
-
-  # those users will also be allowed to login
-  user_name:
-  - john.doe
-  - jane.doe
-
-  # here we can use SAML/LDAP attributes to restrict based on the rank, job position... 
-  data:
-    http://sso.company.com/2023/11/CompId:
-    - C123
-    - C777
-    http://sso.company.com/2023/11/GrdName:
-    - Staff
-    - Team Leader
-
-projects:
-  # restricting a namespace
-  my_namespace:
-    # only users with one of those emails will be able to access projects that are under the namespace "my_namespace", but not to "my_namespace/proj1"
-    email:
-    - mr.nobody@example.com
-    - user3@example.com
-
-    # those users will also be allowed to access projects that are under the namespace "my_namespace", but not to "my_namespace/proj1"
-    user_name:
-    - john.doe
-    - jane.doe
-
-    # here we can use SAML/LDAP attributes to restrict based on the rank, job position... 
-    data:
-      http://sso.company.com/2023/11/CompId:
-      - C123
-      - C777
-      http://sso.company.com/2023/11/GrdName:
-      - Staff
-      - Team Leader
-
-  # restricting a project
-  my_namespace/proj1:
-    # only users with one of those emails will be able to access proj1
-    email:
-    - mr.nobody@example.com
-
-    # those users will also be allowed to access proj1
-    user_name:
-    - john.doe
-```
-
-## Restricting who can read files
-nginx serves the output and artifacts files under `/s/`, and by default anyone who can reach the server can read them. You can restrict them in two ways, and combine them:
-- **Restricted projects**: with `QABOARD_LOGIN_RESTRICTED`, only the users allowed to see a project read its files.
-- **Unix permissions**: in some folders, like `/home`, users only read what their own Unix account can read.
-
-In both cases, nginx must ask the backend before sending files. The default configuration does (and the helm chart, `proxy.restrictFiles: true`); in your own, add `include snippets/qaboard-files-auth.conf;` to **all** the `/s/` locations, `include snippets/qaboard-iiif-auth.conf;` to the image server's (`/iiif/`), and `include snippets/qaboard-files-server.conf;` to its `server` block. Without the latter, nginx refuses to serve those files rather than serve them unchecked. Files can be reached from several locations through symlinks: the backend checks where links lead, but only for the locations that ask it.
-
-In the [file browser](../user-guide/files.mdx), users who are not signed in see **Sign in to see these files**, others **You don't have access**. With `projects.hide_from_outsiders`, the files of projects they can't see answer like files that don't exist ([servers shared by several organizations](/docs/backend-admin/project-access#servers-shared-by-several-organizations)). Scripts can authenticate with an API token: `curl -H "Authorization: Bearer <token>" https://qaboard/s/...`
-
-### Restricted projects
-The `projects` restricted in `users_restrict.yml` also restrict their files: the outputs and artifacts folders from the projects' `storage` in *qaboard.yaml*. If needed, you can also restrict other folders under `paths`, with the same rules as projects:
-```yml title="users_restrict.yml"
-paths:
-  /mnt/qaboard/confidential:
-    user_name:
-    - john.doe
-  # The most specific folder wins. With no rules, anyone can read it
-  /mnt/qaboard/confidential/public: {}
-```
-
-### Unix permissions
-Set `QABOARD_FILES_UNIX_PERMISSIONS` to the folders where it applies, separated by `:` (e.g. `/home:/mnt/users`). There, users read a file only if their Unix account could: it must be allowed to read the file, and to traverse the folders above it. Users who are not signed in only read what everyone can read.
-
-- The backend finds users' accounts by their QA-Board user name: see [Users' accounts](#users-accounts). Users without an account get the permissions of "others".
-- ACLs are ignored.
-
-### Users' accounts
-The file browser, storage scans, exports and jobs show who owns each file, Unix permissions need users' groups, and exports of copies, like deletions of others' files, are made as the files' users. The backend reads the accounts in its own `/etc/passwd` and `/etc/group`. If you have complete files, mount them.
-
-With a directory service (LDAP, SSSD, NIS...), you usually don't: the backend can instead **run a command that prints the accounts**, in the `/etc/passwd` format, and another one for the groups (`/etc/group` format). For instance, through ssh to a host that sees your users:
-
-```bash
-QABOARD_ACCOUNTS_COMMAND=ssh qaboard@some-host getent passwd
-QABOARD_GROUPS_COMMAND=ssh qaboard@some-host getent group
-```
-
-- The backend runs them in the background when their last output is older than `QABOARD_ACCOUNTS_REFRESH` seconds (default: a day), and keeps it in `$QABOARD_DATA_SHARED_DIR/accounts`: one run serves all the backend's workers and replicas. To refresh now, delete that folder's `passwd`.
-- If a command fails, or prints less than half of the accounts it printed last time, the backend keeps the previous accounts, and tries again 10 minutes later. Errors show in its logs (`[accounts]`).
-- Only lines in the right format count: ssh banners (sent to stderr) and messages printed by shell startup files are ignored.
-- Accounts the commands don't know are looked up in `/etc/passwd` and `/etc/group`. Owners that neither knows show as `uid 2041`.
-- Users whose groups neither knows only have their primary group when the backend acts as them: export copies of files they read through another group fail. The export preview says so.
-- Storage scans wait for the accounts before they start. Owners that earlier scans saved as `uid 2041` get their names once the accounts know them.
-- With SSSD, `getent passwd` alone only lists all users if enumeration is enabled (`enumerate = true`), which is often not the case. Check the number of lines, or use a command that queries the directory itself, e.g. `ldapsearch`, formatted as `name:x:uid:gid:gecos:home:shell`.
-- The command runs with the backend's environment, e.g. the ssh key used for the LSF bridge, and its own user's permissions.
-
-:::caution[Limits]
-- nginx asks the backend before sending each file. It answers quickly, without database queries for public files, but **if the backend is down, nginx doesn't serve files**.
-- Sub-projects share the storage of their git repository: restricting a sub-project restricts the files of the whole repository.
-- With a folder per user in the storage (e.g. `outputs: /mnt/qaboard/outputs/{user}`), the project's folder is restricted in every user's folder.
-- Results of restricted projects saved outside of their storage (e.g. with `QA_STORAGE` set to another folder) are not restricted, unless you list their folders under `paths`. The backend reads `users_restrict.yml` when it starts, and the projects' folders every 5 minutes.
-- The image server (IIIF) and the API endpoints that read images don't check permissions. Their paths are hard to guess (they contain commit hashes), but whoever knows one can see its images.
-- WebDAV (*services/nginx/webdav.conf*) doesn't check them either: it's not enabled by default.
-:::
+- [Sign-in and SSO](/docs/backend-admin/sign-in): local accounts, LDAP, SAML and single sign-on, their variables, and
+  who may sign in.
+- [Project access](/docs/backend-admin/project-access): who can see projects and
+  [read their files](/docs/backend-admin/project-access#restricting-who-can-read-files), and the
+  [limits](/docs/backend-admin/project-access#limits) per project and per person.

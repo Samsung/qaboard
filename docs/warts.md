@@ -267,18 +267,14 @@ vary by page: a refactor for coherence is open (breaking: the web app and `qa` m
   jobs), silent caps elsewhere (access requests 200, grants 1000, scans 50, storage lists 500/100/20/10), none for
   groups and schedules. Exports: usage's `format=json` is NDJSON (default CSV), the audit's is `format=jsonl`. [S, API]
 - **Small inconsistencies**: users are a name in some answers (buckets' `created_by`, quotas' `decided_by`, the
-  gate's `by`, jobs' `created_by` label) and an object elsewhere; quota timestamps have no `Z`; the project is a
+  gate's `by`, jobs' `created_by` label) and an object elsewhere; the project is a
   query parameter for reads and a body field for writes, comma-separated in storage.py, `filters.project` in its
   preview; `/admin/audit/actions` (strings) vs `/audit/actions` (labels); two ways to order sign-in methods
   (`/admin/sign-in/order`, `auth.provider_order`). [S, API]
-- **Silent answers**: `/admin/access-requests?status=<unknown>` answers `[]`; `/storage/rules` answers no rules for
-  a project you can't read (not 403); `/admin/usage/users/<unknown>` isn't 404. [S, API]
 - **Grants**: `POST /admin/grants` only gives roles on all projects, but `DELETE /admin/grants/{id}` deletes any
-  grant, a project's last owner's included; `expires_at` is ignored on creation. [S, behaviour]
-- **Audit gaps**: `group.update` and `group_member.add` are recorded when nothing changed; revoking all of a user's
-  tokens records one `token.revoke` each but no event of its own; disabling a user ends their sessions without a
-  `session.revoke_all`; changing a service account's role only records `grant.*`; re-testing a bucket rewrites its
-  status unaudited. [S, audit]
+  grant, a project's last owner's included (as admins may on the project's Access page). [S, behaviour]
+- **Audit gaps**: revoking all of a user's tokens records one `token.revoke` each but no event of its own; changing a
+  service account's role only records `grant.*`; re-testing a bucket rewrites its status unaudited. [S, audit]
 - **Credentials stay in the web app**: access tokens, service accounts and the CI jobs they trust are
   `session_required`, so an agent setting up a project's CI still needs a person in the web app for those. Opening
   them to admin-scoped tokens (audited) is a decision, not a fix. [S, decision]
@@ -347,8 +343,6 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
   followed, and clients without `origin/HEAD` (a fresh `git init`, some CI checkouts) say `main`, while the server may
   know another. Runs outside git all go to one placeholder commit per user, `<local:user>`, which compares with
   nothing. [S, behaviour]
-- What `start_run()` chose (`active_run.defaults_chosen`) is said once per process: a Jupyter kernel that changes
-  project or directory isn't told again. [S, no change]
 - Distributed trainings that start the script once per GPU must call `start_run()` in one process only: each call is
   a new attempt, that removes the previous one's files. Forked workers that log are ignored, with a warning: their
   values never reach the run. [M, behaviour]
@@ -362,7 +356,6 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
   run (a live refresh). [S, behaviour]
 - Hiding **Logged series** in the View options stops the cards' series plots, not the series behind the **Logged
   media** timeline: a card that shows its media still fetches (and, while the run goes on, polls) its series file. [S, behaviour]
-- Python's and the web app's series parsers round times differently on exact halves of a millisecond. [S, no change]
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
   checkpoints. [S, behaviour]
 - `qa sync <folder>` (qaboard/unsent.py) re-creates an upload run that the server knew but didn't hear end as running
@@ -608,10 +601,6 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
 - *media.jsonl* has the times things were logged: bit-accuracy checks see differences, like with *series.jsonl*. [S, behaviour]
 - While a run goes on, the uploader lists and stats all of *media/* every 10 seconds (only for runs with a
   *media.jsonl*): with 10^5 files on NFS, send the files the new lines of *media.jsonl* list instead. [S, behaviour]
-- A run that isn't resumed starts a new *media.jsonl* but leaves old *media/* files there when it was given its folder
-  (`start_run(output_dir=...)`; QA-Board's own folders are emptied): not listed, but uploaded. [S, behaviour]
-- Keys are made safe for paths (`media.safe_key`), but not for Windows' reserved names: a key `aux` or `con/x` can't be
-  saved there (not tried: nothing was run on Windows). [S, behaviour]
 - MLflow: in mirror mode, `mlflow/run_id` and `mlflow/url` differ in every run, so the card and the "vs. reference"
   callout show them as changed settings: params that describe a run rather than configure it need a place of their
   own (run metadata, or a prefix the params diff skips). `log_metric()` without a step is a one-point series at step
@@ -764,10 +753,10 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   e.g. a read-only folder: tried again only if the run continues; clear `files_moved` to try again by hand). Runs
   whose folder isn't an uploads run folder (`_snapshot` returns None) are still asked about at each pass, with a
   backoff. Not tried on real S3, R2 or MinIO.
-- **`system.series.json` and named series** (`<name>.series.jsonl`, `qaboard/series.py`) aren't sent while uploaded
-  runs go on: only `series.jsonl`, `media.jsonl`, `log.txt`, `series.json`, `run.json` and `media/` are
-  (`qaboard/upload.py` `APPENDED_FILES`, `LIVE_FILES`). The machine's metrics plot of an uploaded run is empty until
-  it ends, unless `outputs.live` lists the file. At the end they go to the bucket like any file.
+- **Named series** (`<name>.series.jsonl` and `.series.json`, `qaboard/series.py`) aren't sent while uploaded runs go
+  on, but for `system.series.json`: only `series.jsonl`, `media.jsonl`, `log.txt`, `series.json`, `run.json` and
+  `media/` are (`qaboard/upload.py` `APPENDED_FILES`, `LIVE_FILES`), and what `outputs.live` lists. At the end they go
+  to the bucket like any file. QA-Board writes no other named series; projects may.
 - **Hard deletes before December 2026 left bucket files**: soft deletes with `ignore` kept some objects, and
   `hard_delete` never deleted in buckets. It does now (`jobs/hard_delete.py`), for the runs it deletes from then on.
 - **Exports download bucket files in the web request**: at most `QABOARD_EXPORT_DOWNLOAD_MAX_MB` (2 GB) per export,
@@ -947,8 +936,6 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
 - **Emails when a quota fills** (`backend/quota_alerts.py`) are sent after the storage usage job only (not when a
   running run fills it), for the 500 biggest projects and people, not for members' quotas, and to the users who
   own a project (groups with the owner role aren't expanded). No Prometheus metric. [S]
-- **The admin page lists the 500 biggest projects and people**, without search or paging. [S]
-- **Requests aren't in Admin → Access requests' badge**: admins see them in Admin → Storage only. [S]
 - **Cost estimates are one price times bytes**: storage classes, lifecycle and egress are ignored; list prices in the
   bucket form's hint (S3, R2) are typed in the code and will age.
 
@@ -1099,9 +1086,9 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - Not tried on real clusters: LSF and Slurm cgroups, Kubernetes pods, NVML and nvidia-smi only through fakes in
   `tests/test_system_metrics.py`. Check a GPU job and an LSF job with cgroups, and a cgroup v1 node. [S, no change]
 - `CUDA_VISIBLE_DEVICES` indexes are matched to NVML's indexes: CUDA counts the fastest GPU first unless
-  `CUDA_DEVICE_ORDER=PCI_BUS_ID`, so on machines with different GPU models the run can be shown another GPU.
-  Prefer the GPUs its processes use when they're known, and read `SLURM_STEP_GPUS`. [S, behaviour]
-- `start_run(resume=True)` starts *system.series.json* over: its writer keeps no history to resume from. [S, behaviour]
+  `CUDA_DEVICE_ORDER=PCI_BUS_ID`. On machines with several GPU models we show the GPUs the run's processes use, but in
+  a container we don't see their pids: the run can still be shown another GPU there. [S, behaviour]
+- `qa run --keep-previous` starts *system.series.json* over, unlike `start_run(resume=True)`. [S, behaviour]
 - The process tree is found again at each sample (`psutil` `children(recursive=True)`, which reads every process of
   the machine): on hosts with thousands of processes, measure its cost. [S, no change]
 - Older `qa` don't ignore *system.series.json* in bit-accuracy checks: mixed versions see differences. [S, no change]
@@ -1116,24 +1103,10 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   `metrics-table`, `metrics-diff`) shows an empty page under the header, without saying why. `normalize_view` in
   `webapp/src/views.js` could map unknown ids to the default views, or the page could say the view doesn't exist.
 - Tests' order and load (November 2026, with shuffled runs: `npm test -- --run --sequence.shuffle --sequence.seed=N`,
-  and busy processes alongside). Fixed: `findBy*`/`waitFor` wait 5 s for the whole suite and tests 20 s
-  (`src/setupTests.js`, `vite.config.js`) instead of per-call timeouts; module-level state, behind every order bug
-  found, is reset after each test (`src/testState.js`: every zustand store, the region providers), and CI shuffles the
-  tests (`docs/ci.md`). Left:
-  - The persisted preferences (`src/stores/prefs.js`) aren't reset: tests set and reset the keys they use. [S, no change]
-  - Sleeps on real timers that check something did *not* happen (500 ms in `ReferenceTabs.test.jsx`, 700 ms in
-    `forms.test.jsx`, 400 ms in `tokens.test.jsx`, `LazyPopover.test.jsx`...): they don't fail under load, but check
-    less, and add up. Fake timers would make them exact. `ReferenceTabs.test.jsx`'s `afterAll` waits 1 s for
-    Blueprint's popover delays, which aren't cleared when popovers unmount. [S, no change]
-  - `ParallelCoordinates.test.jsx` ("offers a menu per axis") failed once with 12 busy processes on 4 cores: "Hide",
-    clicked in a menu that was closing, did nothing. The test now opens the menu again for each step, but the failure
-    didn't reproduce in 12 runs before or after the change: the cause is likely, not proven. Other tests click in
-    Blueprint menus while they close. [S, no change]
-  - `SelectBatches.test.jsx` ("keeps the scroll position when the parent re-renders") failed under load: Blueprint's
-    first scroll to the selected batch came after the test's own re-render, and looked like the jump it tests. The test
-    now waits for that first scroll. But it doesn't fail with the bug put back (`items` with a new identity on each
-    render, in a way the React Compiler can't memoize): before or after this change, it guards nothing. It needs a
-    scroll that the re-render would undo, checked against the bug. [S, no change]
+  and busy processes alongside). `ParallelCoordinates.test.jsx` ("offers a menu per axis") failed once with 12 busy
+  processes on 4 cores: "Hide", clicked in a menu that was closing, did nothing. The test now opens the menu again for
+  each step, but the failure didn't reproduce in 12 runs before or after the change: the cause is likely, not proven.
+  Other tests click in Blueprint menus while they close. [S, no change]
 
 - Found by an agent integrating a new project from the docs only (November 2026):
   - Metrics without a noise level: sub-millisecond timings of unchanged code are colored as 20-40% regressions in the

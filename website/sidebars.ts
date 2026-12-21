@@ -129,7 +129,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Help',
       collapsed: false,
-      items: ['user-guide/tips-and-faq', 'user-guide/whats-new'],
+      items: ['user-guide/tips-and-faq'],
     },
   ],
 
@@ -177,10 +177,8 @@ const sidebars: SidebarsConfig = {
             {type: 'link', label: 'The Runs page (user guide)', href: '/docs/user-guide/runs'},
           ],
         },
-        // Results other tools already wrote: test reports, benchmarks, profiles
+        // Results other tools already wrote: test reports, benchmarks, profiles, then following them on Trends
         'upload-results',
-        // The whole flow for a CI's tests and benchmarks: upload them, compare a commit, follow them on Trends
-        'tests-and-benchmarks-over-time',
       ],
     },
     {

@@ -166,6 +166,16 @@ describe('AdminPage', () => {
     }
   });
 
+  it('counts the requests that wait for admins next to their sections', async () => {
+    mockApi({ 'GET /api/v1/admin/access-requests': { requests: [{ id: 5, user: { id: 7, user_name: 'carol' } }], storage_requests: 2 } });
+    renderPage('/admin/storage', admin);
+    const nav = await screen.findByRole('navigation', { name: 'Admin' });
+    expect(await within(nav).findByRole('link', { name: /Access requests.*1 pending/ })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: /Storage.*2 pending/ })).toBeInTheDocument();
+    // and where they are decided
+    expect(screen.getByRole('tab', { name: /Quotas.*2/ })).toBeInTheDocument();
+  });
+
   it('is only for admins', async () => {
     mockApi({});
     renderPage('/admin', { ...admin, is_admin: false });

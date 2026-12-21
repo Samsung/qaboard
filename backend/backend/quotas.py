@@ -123,7 +123,7 @@ def _engine():
 
 def of_row(row) -> Quota:
   return Quota(row.id, row.subject, row.scope, row.user_name, row.place, row.limit_bytes, row.note or '', row.updated_by,
-               row.updated_at.isoformat() if getattr(row, 'updated_at', None) else None, getattr(row, 'public_id', None))
+               row.updated_at.isoformat() + 'Z' if getattr(row, 'updated_at', None) else None, getattr(row, 'public_id', None))
 
 
 def quotas() -> Tuple[Quota, ...]:

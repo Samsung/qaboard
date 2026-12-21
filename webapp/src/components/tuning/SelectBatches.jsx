@@ -99,6 +99,21 @@ const BatchStatus = ({ status }) => {
   </>
 }
 
+// In the comparison header, in words: what's wrong first, then what's left to run. A ✓ only when all ended well
+const RunsStatus = ({ status }) => {
+  const { total, success, failed, running, iteration } = status
+  if (total === 0)
+    return <BatchStatus status={status}/>
+  const left = total - success - failed
+  return <>
+    {failed > 0
+      ? <Count title={`${failed} of ${total} runs failed`}><span style={{ color: 'var(--qa-text-danger)', fontWeight: 600 }}>{failed} failed</span><span className="qa-runs-total"> of {total}</span></Count>
+      : <Count title={`${success} of ${total} run${total === 1 ? '' : 's'} finished`}>{success}/{total}{left === 0 && <StatusIcon icon="tick-circle" intent={Intent.SUCCESS}/>}</Count>}
+    {left > 0 && <Count className="qa-runs-left" title={`${running} running, ${Math.max(0, left - running)} waiting`}>{running > 0 ? `${running} running` : `${left} waiting`}</Count>}
+    {iteration !== null && <Count title="Evaluations of this automated tuning so far">{iteration}<StatusIcon icon="repeat"/></Count>}
+  </>
+}
+
 const BatchLabel = ({ item }) => <>
   <div style={{ fontWeight: 500 }}>
     {item.is_milestone && <Icon icon="star" size={12} color={Colors.GOLD5} title="Milestone" style={{ marginRight: '4px', verticalAlign: '-1px' }}/>}
@@ -114,9 +129,10 @@ const Username = ({ item, style }) => item.username
 
 // One line, for the rows of the comparison header: the batch, then how its runs are doing
 // (the row says it's a milestone, its batch doesn't need a star)
-export const BatchLine = ({ item }) => <span style={{ display: 'flex', alignItems: 'baseline', gap: '6px', minWidth: 0, whiteSpace: 'nowrap' }}>
-  <span style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', flex: '0 1 auto' }}>{item.title}</span>
-  <span className={Classes.TEXT_MUTED} style={{ fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', flex: '0 1 auto' }}><BatchStatus status={item.status}/></span>
+// in_words: how the runs did in words, never cut: a long name is instead
+export const BatchLine = ({ item, in_words = false }) => <span style={{ display: 'flex', alignItems: 'baseline', gap: '6px', minWidth: 0, whiteSpace: 'nowrap' }}>
+  <span className="qa-batch-name" title={item.title} style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', flex: '0 1 auto' }}>{item.title}</span>
+  <span className={Classes.TEXT_MUTED} style={{ fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', flex: in_words ? 'none' : '0 1 auto' }}>{in_words ? <RunsStatus status={item.status}/> : <BatchStatus status={item.status}/>}</span>
 </span>
 
 // The same, from a batch's counts, e.g. of commits loaded without their runs
@@ -215,7 +231,7 @@ const SelectBatchesNav = ({ commit, onChange, batch, milestone_batches, compact 
       >
         {/* named by what it shows (WCAG 2.5.3), after what it picks */}
         <span className="qa-sr-only">Batch: </span>
-        {selectedBatch ? <BatchLine item={selectedBatch}/>
+        {selectedBatch ? <BatchLine item={selectedBatch} in_words/>
           : <span className={loading ? Classes.SKELETON : Classes.TEXT_MUTED}>{pretty_label(batch)}{loading ? '' : ' (no results)'}</span>}
       </Button> : <Button
         endIcon="double-caret-vertical"

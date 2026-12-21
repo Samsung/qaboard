@@ -282,10 +282,10 @@ and are kept to send with `qa sync`. Code written for W&B does the same with `mo
 
 ## Without a *qaboard.yaml* {/* #defaults */}
 `start_run()` works without a *qaboard.yaml*, in a notebook or a script of any repository. When the first run of the
-process starts, it says what it chose for you, once (`QA_QUIET=1` hides it):
+process starts, it says what it chose for you, and again if you log to another project (`QA_QUIET=1` hides it):
 
 ```
-qaboard: what QA-Board chose for you (said once; QA_QUIET=1 hides it, ...):
+qaboard: what QA-Board chose for you (said once per project; QA_QUIET=1 hides it, ...):
   - not in a git repository: the run has no commit. It joins your other runs from this machine (<local:alice>), ...
   - outside the CI, your runs go to your own batch, '@alice| lr-sweep', so that they don't mix with the CI's
 ```

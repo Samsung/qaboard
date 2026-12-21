@@ -3520,7 +3520,7 @@ paths:
       parameters:
         - name: status
           in: query
-          description: "`all` for every request. Another value matches nothing."
+          description: "`all` for every request."
           schema: {type: string, enum: [pending, approved, denied, all], default: pending}
       responses:
         "200":
@@ -3530,7 +3530,9 @@ paths:
               schema:
                 type: object
                 properties:
+                  storage_requests: {type: integer, description: "How many requests for more storage wait for an admin, whatever `status` (`GET /admin/storage/quotas` lists them)."}
                   requests: {type: array, items: {$ref: "#/components/schemas/AccessRequest"}}
+        "400": {description: "An unknown `status`."}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
@@ -3821,8 +3823,8 @@ paths:
       operationId: grantInstanceRole
       summary: Give a user or a group a role on all projects
       description: >-
-        Changes the role if they have one already. Recorded in the audit log (`grant.create`, or `grant.update`).
-        Roles on one project are granted by its owners, in its **Access** page.
+        Changes the role if they have one already, and when it expires. Recorded in the audit log (`grant.create`, or
+        `grant.update`). Roles on one project are granted by its owners, in its **Access** page.
       requestBody:
         required: true
         content:
@@ -3838,6 +3840,7 @@ paths:
                     type: {type: string, enum: [user, group]}
                     id: {type: integer}
                 role: {type: string, enum: [viewer, developer, owner]}
+                expires_at: {type: string, description: "When they lose the role, a date (`2027-01-31`) or a time, UTC without an offset. Default: never.", example: "2027-01-31"}
             example: {subject: {type: group, id: 3}, role: viewer}
       responses:
         "200":
@@ -3850,7 +3853,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/RoleGrant"}
-        "400": {description: "An unknown role, or no `subject`."}
+        "400": {description: "An unknown role, no `subject`, or an `expires_at` that isn't a date in the future."}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "The user or group doesn't exist."}
@@ -4103,13 +4106,14 @@ paths:
         - {name: until, in: query, description: "Default and at most: now.", schema: {type: string}}
       responses:
         "200":
-          description: Their usage. Zeros for an unknown user.
+          description: Their usage. Also of a deleted account, if it did something.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/UserUsage"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
 
   /admin/usage/groups:
     get:
@@ -6441,6 +6445,8 @@ paths:
       description: >-
         The defaults, every limit with its usage, the server's total, the 500 biggest projects and users, and the
         pending requests (at most 200). In the web app, **Admin → Storage**. Admins only (`not_admin`).
+      parameters:
+        - {name: q, in: query, description: "Only the `projects` and `users` with this text in their name (any case), e.g. those that aren't among the 500 biggest. The rest of the answer doesn't change.", schema: {type: string, maxLength: 100}}
       responses:
         "200":
           description: The quotas.
@@ -6602,7 +6608,7 @@ paths:
       description: >-
         The enabled schedules admins set up that delete results (`hard_delete`, `garbage_collect`, `delete_artifacts`
         jobs), the soonest first, and with `project` only those that apply to it, with what its qaboard.yaml says
-        (`storage.garbage`). A project you can't read gives no rules.
+        (`storage.garbage`). A project you can't read is refused, as everywhere.
       parameters:
         - {name: project, in: query, schema: {type: string}}
       responses:

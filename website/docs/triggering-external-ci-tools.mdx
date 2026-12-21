@@ -46,7 +46,7 @@ with a `method` if needed.
 
 The server only checks links, and sends [webhooks](#using-webhooks), to the hosts of the integrations of the project's,
 the commit's or the batch's *qaboard.yaml*, the git hosts, the Jenkins servers admins added, and
-[`QABOARD_PROXY_HOSTS`](/docs/deploy#optional-environment-variables), also when they redirect. A template in a host,
+[`QABOARD_PROXY_HOSTS`](/docs/backend-admin/settings#every-setting), also when they redirect. A template in a host,
 like `https://ci-${project_name}.example.com`, allows the hosts that end with its last part (`.example.com`). A host
 that is only a template, like `${server}/x`, isn't known: put such hosts in `QABOARD_PROXY_HOSTS`. When a link
 redirects to another host, for instance to a sign-in page, the server doesn't follow it, and the link still works.
@@ -114,7 +114,7 @@ Badges that fail to load, for private projects or projects without CI for instan
 :::note
 Images from GitHub, Bitbucket, Codeberg and your git hosts other than GitLab load directly. The others load through
 QA-Board's server, which only fetches them from your git hosts and Gravatar: to show images from other hosts, ask
-your admins to add them to [`QABOARD_PROXY_HOSTS`](/docs/deploy#optional-environment-variables).
+your admins to add them to [`QABOARD_PROXY_HOSTS`](/docs/backend-admin/settings#every-setting).
 :::
 
 ## Start CI jobs
@@ -205,8 +205,7 @@ created in their Jenkins settings. The token is encrypted in the database
 `<crumb>` is only needed by Jenkins servers that require a CSRF crumb with API tokens: the answer of
 `<jenkins>/crumbIssuer/api/xml?xpath=concat(//crumbRequestField,":",//crumb)`
 ([Jenkins' CSRF protection](https://www.jenkins.io/doc/book/security/csrf-protection/)). The variable wins over the
-settings page, where **Save it here** copies it to the database. See the
-[server's environment variables](/docs/deploy#optional-environment-variables).
+settings page, where **Save it here** copies it to the database.
 
 </details>
 

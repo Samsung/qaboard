@@ -35,6 +35,9 @@ Items have no dates. If one matters to your team, [tell us](#how-to-weigh-in).
 Most of what the 2026 roadmap listed under comparisons, cloud-native and enterprise has shipped. The highlights, by
 theme; every month's details are in the [release notes](/release-notes).
 
+<details>
+<summary>The highlights of 2026</summary>
+
 - **Compare more than two.** Stack references (commits, branches, milestones, or another batch of the same commit)
   and the commit page shows them all: [a column per result](/docs/user-guide/metrics#metrics-table) in the Metrics
   table, one line per run with matrices of metrics and settings, and the image viewer's tiles with synced zoom,
@@ -43,7 +46,7 @@ theme; every month's details are in the [release notes](/release-notes).
   like its input or ground truth, and run a [blind test](/docs/user-guide/image-viewer#blind-test).
 - **See what parameters do.** After a tuning, **By parameters** shows a card per test with a slider per parameter:
   move one and the output changes in place, at the same zoom
-  ([see what a parameter does](/docs/user-guide/running-from-the-webapp#by-parameters)). **Tuning analysis** says
+  ([see what a parameter does](/docs/user-guide/tuning#by-parameters)). **Tuning analysis** says
   which parameters matter, and `qa optimize` [searches for the best ones](/docs/user-guide/automated-tuning).
 - **More viewers.** Videos, point clouds and trajectories, benchmarks, differential flame graphs, test reports, LLM
   conversations, logged series and media ([other viewers](/docs/user-guide/other-viewers)).
@@ -69,6 +72,8 @@ theme; every month's details are in the [release notes](/release-notes).
   an OpenAPI description of the HTTP API, and `qa gate` in CI ([agents](/docs/agents)).
 - **Polish.** Dark mode, the `Ctrl+K` command palette, a commit page header with a row per result, the Summary as a
   table of metrics, shell completion for `qa`, and commit pages that stay fast with 1000 runs.
+
+</details>
 
 ## Interactive tuning {/* #interactive-tuning */}
 Tuning from the web app is where most of our users' tuning already happens: pick tests, give values, start, then
