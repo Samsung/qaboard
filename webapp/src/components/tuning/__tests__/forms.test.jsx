@@ -35,7 +35,6 @@ const metrics = { default_metric: 'loss', main_metrics: ['loss'], available_metr
 const commit = { id: 'abcdef12', branch: 'master' };
 
 describe('TuningForm', () => {
-  beforeEach(() => usePrefsStore.setState({ tuning: {} }));
   afterEach(() => vi.restoreAllMocks());
 
   it('lets people send a batch to an agent where the server runs batches too', async () => {
@@ -651,10 +650,10 @@ describe('TuningForm', () => {
 
 
 describe('TuningForm checks', () => {
-  beforeEach(() => usePrefsStore.setState({ tuning: {} }));
   afterEach(() => vi.restoreAllMocks());
 
   it('asks logged-out users to log in, without requests that need a login', async () => {
+    vi.useFakeTimers();
     usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'nightly' });
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({}));
     renderWithProviders(
@@ -663,7 +662,8 @@ describe('TuningForm checks', () => {
     );
     expect(screen.getByTestId('tuning-login')).toBeInTheDocument();
     expect(screen.getByTestId('tuning-start')).toBeDisabled();
-    await new Promise(resolve => setTimeout(resolve, 700));
+    // the checks wait for users to stop typing
+    await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(fetch.mock.calls.filter(([url]) => url.includes('/tests/group') || url.includes('/batch/check'))).toEqual([]);
   });
 

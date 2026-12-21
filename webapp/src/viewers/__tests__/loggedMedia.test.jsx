@@ -3,7 +3,7 @@
  * at the same step. Run with: cd webapp && npm test -- loggedMedia
  */
 import { createPortal } from 'react-dom';
-import { fireEvent, render as renderPlain, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render as renderPlain, screen, waitFor, within } from '@testing-library/react';
 
 import LoggedMedia, { defaultSeries } from '../media/LoggedMedia';
 import SeriesViewer from '../series';
@@ -76,7 +76,6 @@ const key = name => screen.getAllByTestId('media-key').find(section => section.g
 const lines = (dir, items) => { files[`/s/${dir}/media.jsonl`] = index(items); };
 const text = (step, key, extra = {}) => ({ _step: step, key, kind: 'text', path: `media/${key}/${step}_0.txt`, ...extra });
 const renderDirs = (dir_new, dir_ref, props = {}) => renderWithProviders(wrap(<LoggedMedia path="media.jsonl" output_new={{ id: 11, output_dir_url: `/s/${dir_new}` }} output_ref={dir_ref ? { id: 12, output_dir_url: `/s/${dir_ref}` } : undefined} project="p" {...props}/>));
-beforeEach(() => usePrefsStore.setState({ mediaPins: {}, mediaGroupsCollapsed: {} }));
 
 vi.mock('../../components/Plot', () => ({
   default: ({ layout }) => <div data-testid="plot" data-cursor={layout.shapes?.[0]?.x0}/>,
@@ -524,12 +523,14 @@ describe('LoggedMedia: keyboard', () => {
     });
 
     it('opens the sample where it is when the browser has no full screen', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
       delete document.fullscreenEnabled;
       renderWith(ImageViewer);
       await screen.findByTestId('logged-media');
       fireEvent.keyDown(within(key('val/samples')).getAllByRole('button', { name: /Open dog/ })[0], { key: 'f' });
       expect(await within(key('val/samples')).findByTestId('viewer')).toBeInTheDocument();
-      await new Promise(resolve => setTimeout(resolve, 200));
+      // longer than it waits for a viewer to show up
+      await act(() => vi.advanceTimersByTimeAsync(5000));
       expect(requested).toEqual([]);
     });
   });
@@ -563,7 +564,6 @@ describe('LoggedMedia: keyboard', () => {
 
 describe('LoggedMedia: contents', () => {
   it('diffs texts against the previous step, and pins keys for the project', async () => {
-    usePrefsStore.setState({ mediaPins: {}, mediaGroupsCollapsed: {} });
     render();
     await screen.findByTestId('logged-media');
     fireEvent.click(within(key('answer')).getByRole('button', { name: 'vs step 10' }));

@@ -1103,24 +1103,10 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   `metrics-table`, `metrics-diff`) shows an empty page under the header, without saying why. `normalize_view` in
   `webapp/src/views.js` could map unknown ids to the default views, or the page could say the view doesn't exist.
 - Tests' order and load (November 2026, with shuffled runs: `npm test -- --run --sequence.shuffle --sequence.seed=N`,
-  and busy processes alongside). Fixed: `findBy*`/`waitFor` wait 5 s for the whole suite and tests 20 s
-  (`src/setupTests.js`, `vite.config.js`) instead of per-call timeouts; module-level state, behind every order bug
-  found, is reset after each test (`src/testState.js`: every zustand store, the region providers), and CI shuffles the
-  tests (`docs/ci.md`). Left:
-  - The persisted preferences (`src/stores/prefs.js`) aren't reset: tests set and reset the keys they use. [S, no change]
-  - Sleeps on real timers that check something did *not* happen (500 ms in `ReferenceTabs.test.jsx`, 700 ms in
-    `forms.test.jsx`, 400 ms in `tokens.test.jsx`, `LazyPopover.test.jsx`...): they don't fail under load, but check
-    less, and add up. Fake timers would make them exact. `ReferenceTabs.test.jsx`'s `afterAll` waits 1 s for
-    Blueprint's popover delays, which aren't cleared when popovers unmount. [S, no change]
-  - `ParallelCoordinates.test.jsx` ("offers a menu per axis") failed once with 12 busy processes on 4 cores: "Hide",
-    clicked in a menu that was closing, did nothing. The test now opens the menu again for each step, but the failure
-    didn't reproduce in 12 runs before or after the change: the cause is likely, not proven. Other tests click in
-    Blueprint menus while they close. [S, no change]
-  - `SelectBatches.test.jsx` ("keeps the scroll position when the parent re-renders") failed under load: Blueprint's
-    first scroll to the selected batch came after the test's own re-render, and looked like the jump it tests. The test
-    now waits for that first scroll. But it doesn't fail with the bug put back (`items` with a new identity on each
-    render, in a way the React Compiler can't memoize): before or after this change, it guards nothing. It needs a
-    scroll that the re-render would undo, checked against the bug. [S, no change]
+  and busy processes alongside). `ParallelCoordinates.test.jsx` ("offers a menu per axis") failed once with 12 busy
+  processes on 4 cores: "Hide", clicked in a menu that was closing, did nothing. The test now opens the menu again for
+  each step, but the failure didn't reproduce in 12 runs before or after the change: the cause is likely, not proven.
+  Other tests click in Blueprint menus while they close. [S, no change]
 
 - Found by an agent integrating a new project from the docs only (November 2026):
   - Metrics without a noise level: sub-millisecond timings of unchanged code are colored as 20-40% regressions in the

@@ -115,10 +115,12 @@ describe('BitAccuracyViewer', () => {
     const { container, unmount } = render(<BitAccuracyViewer manifests={manifests} output_new={output_new} output_ref={output_ref} show_all_files />);
     const size = screen.getByRole('button', { name: 'Download same.txt (1 B)' });
     // pointing at the size opens nothing
+    vi.useFakeTimers();
     fireEvent.mouseEnter(size);
     fireEvent.mouseOver(size);
-    await act(() => new Promise(resolve => setTimeout(resolve, 400)));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(screen.queryByText('Download (new)')).not.toBeInTheDocument();
+    vi.useRealTimers();
     fireEvent.click(size);
     expect(await screen.findByText('Download (new)')).toBeInTheDocument();
     expect(screen.getByText('Download (reference)')).toBeInTheDocument();
