@@ -185,7 +185,7 @@ To show the avatars of commit authors quickly, the server learns about them from
 3. If a push event from the repository's host gave their username, their avatar there: `https://github.com/<login>.png` on github.com, `<url>/<login>.png` on GitHub Enterprise, `<url>/user/avatar/<username>/-1` on Gitea/Forgejo, or the host's `user_avatar_url`.
 4. Otherwise the [Gravatar](https://gravatar.com) of their email.
 
-The web app loads images from github.com, Bitbucket, Codeberg and the configured hosts that aren't GitLab directly. The others (GitLab avatars and badges, Gravatars, other hosts) go through the server's `/api/v1/git/proxy`. It only fetches images from the configured git hosts (and their `user_avatar_url`), the host of `QABOARD_AVATAR_URL`, Gravatar, GitHub avatars and [`QABOARD_PROXY_HOSTS`](/docs/deploy#optional-environment-variables).
+The web app loads images from github.com, Bitbucket, Codeberg and the configured hosts that aren't GitLab directly. The others (GitLab avatars and badges, Gravatars, other hosts) go through the server's `/api/v1/git/proxy`. It only fetches images from the configured git hosts (and their `user_avatar_url`), the host of `QABOARD_AVATAR_URL`, Gravatar, GitHub avatars and [`QABOARD_PROXY_HOSTS`](/docs/backend-admin/settings#every-setting).
 
 This proxy can reach hosts users can't. It can also log into GitLab to see private avatars and badges, with `GITLAB_AUTH` (`{"hostname": {"user": "...", "password": "...", "type": "ldap_user"}}`). It signs in the first time it needs to, and keeps the session cookie in `$QABOARD_DATA_DIR/gitlab_cookies.json`.
 

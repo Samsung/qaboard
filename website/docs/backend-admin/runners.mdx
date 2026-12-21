@@ -107,7 +107,7 @@ template, run it from the backend's container with `bjobs -w` in place of `{bsub
 With `QABOARD_TUNING_RUNNER=kubernetes`, the server starts `qa batch` in a *driver* pod: a Job of one pod, named
 `qa-<first 8 characters of the command id>-driver-<random>`. It runs in the namespace of the commit's
 `runners.kubernetes` settings (else the first allowed namespace), with their image and mounts, as the signed-in
-user's UID and GID, from the server's [users' accounts](/docs/backend-admin/user-management#users-accounts). Its
+user's UID and GID, from the server's [users' accounts](/docs/backend-admin/project-access#users-accounts). Its
 `qa batch --no-wait` creates the runs' Jobs with the namespace's *runs* ServiceAccount, then ends.
 
 With the Helm chart:
@@ -338,7 +338,7 @@ user who started it, away from the server.
 | `QABOARD_DASK_SCHEDULERS` | Comma-separated addresses of the Dask schedulers the server may connect to, to stop batches |
 | `CELERY_BROKER_URL` | The broker, given to `qa batch` with `celery` |
 | `QABOARD_HOST`, `QABOARD_PROTOCOL` | The server's address, given to `qa batch` with `celery` |
-| `QABOARD_ACCOUNTS_COMMAND` | Where the server finds users' UIDs, for `kubernetes`. See [users' accounts](/docs/backend-admin/user-management#users-accounts) |
+| `QABOARD_ACCOUNTS_COMMAND` | Where the server finds users' UIDs, for `kubernetes`. See [users' accounts](/docs/backend-admin/project-access#users-accounts) |
 | `QABOARD_KUBERNETES_*` | The namespaces, accounts and mounts the server may use on Kubernetes: see [One namespace per team](#kubernetes-trust) |
 
 All the server's variables are in [Environment variables](/docs/deploy#optional-environment-variables).

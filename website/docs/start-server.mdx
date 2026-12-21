@@ -25,7 +25,7 @@ projects to look at.
   of memory per replica, and `services/db/qaboard.conf` has PostgreSQL settings for an 8-core, 32 GB host.
 - **Disk on the host**, in Docker's volumes and images (`/var/lib/docker` by default), for QA-Board's images
   (`deploy.py` keeps those of the last 3 versions), the database, the clones of your git repositories, and two caches:
-  decoded images, up to 10 GB (`QABOARD_IMAGE_CACHE_GB`), and the image server's tiles, kept 5 days.
+  decoded images, up to 20 GB (`QABOARD_IMAGE_CACHE_GB`), and the image server's tiles, kept 5 days.
 - **The results storage**: a folder that the server and every machine that runs `qa` (CI runners, workstations,
   cluster nodes) mount **at the same path**, e.g. an NFS share at `/mnt/qaboard`. `qa` writes the output files there
   itself, and only sends their path to the server, which reads them there. Machines that can't mount it send their
@@ -239,7 +239,7 @@ from the sign-in page (**Create one**) until you turn `auth.local_signup` off. I
 - **Single sign-on** with OpenID Connect (Keycloak, Entra ID, Okta, Google...): see
   [Sign-in and single sign-on](/docs/backend-admin/sign-in).
 - **LDAP** or **SAML**: set `QABOARD_LOGIN_TYPE` and their settings in the overlay, see
-  [authentication providers](/docs/backend-admin/user-management#authentication-providers).
+  [authentication providers](/docs/backend-admin/sign-in#authentication-providers).
 
 Then decide [who gets an account](/docs/backend-admin/sign-in#decide-who-gets-an-account), and whether
 [anonymous users](/docs/backend-admin/user-management#blocking-anonymous-users) see anything.
@@ -456,10 +456,10 @@ Set them in `services.backend.environment` in your site overlay, and the secrets
 [where each setting goes](#4-write-the-env-file-and-the-secrets). With the Helm chart, in `config` and the secret
 ([Kubernetes](/docs/backend-admin/kubernetes#on-a-real-cluster)).
 
-Most settings that aren't about deploying the server are easier in **Admin → Settings**, without a deploy: git hosts
-and their tokens, Jenkins servers, email, the web app's links and texts... Their secrets are encrypted in the database.
-When a variable is set, it wins, and the page shows it read-only: see [settings and secrets](/docs/backend-admin/settings).
-
+The table has the variables that only the environment sets. Everything else is easier in **Admin → Settings**, without a
+deploy: git hosts and their tokens, Jenkins servers, email, sign-in and access, the web app's links and texts... These
+settings have variables too, listed with [every setting](/docs/backend-admin/settings#every-setting). When a variable is
+set, it wins, and the page shows it read-only.
 
 | ENV Variable           | Default | Usage                                                |
 -------------------------|-------- |------------------------------------------------------|
@@ -467,14 +467,11 @@ When a variable is set, it wins, and the page shows it read-only: see [settings 
 | `SECRET_KEY`           | _generated_ | Signs the sessions. If unset, a key is generated once and saved in the backend's data volume. With several hosts/kubernetes, set the same value everywhere. |
 | `QABOARD_ENCRYPTION_KEY` | _generated_ | Encrypts the secrets saved in Admin → Settings (any long random text, e.g. `openssl rand -base64 32`). Or `QABOARD_ENCRYPTION_KEY_FILE`, a file holding it. If unset, a key is generated once in the backend's data volume: back it up apart from the database. `QABOARD_ENCRYPTION_KEY_PREVIOUS` when you [change it](/docs/backend-admin/settings#change-the-key) |
 | `QABOARD_ADMINS` | _none_ | User names of admins, emails of directory and single sign-on accounts, or single sign-on identities as `<provider id>:<subject>`, comma-separated. See [user management](/docs/backend-admin/user-management) |
-| `QABOARD_GIT_HOSTS`    | _none_  | Or **Admin → Settings → Git hosts**. Your git hosts (GitHub, GitLab, Gitea/Forgejo, Bitbucket...) with their tokens and webhook secrets: a JSON list, or the path to a JSON/YAML file. See [Git hosts](/docs/backend-admin/git-hosts) |
 | `GITLAB_HOST`          | *https://gitlab.com*, if `QABOARD_GIT_HOSTS` isn't set either | Your GitLab, e.g. *https://gitlab.example.com*. It's the default git host: for projects that don't say where they are hosted, and for pushes to `/webhook/gitlab` from hostnames the server doesn't know. **Keep it set when you upgrade**, see [Git hosts](/docs/backend-admin/git-hosts#upgrading-from-older-versions) |
 | `GITLAB_ACCESS_TOKEN`  | _none_  | Token for `GITLAB_HOST`: `read_repository` scope to clone private repositories, `read_api` to show GitLab CI job statuses and committers' avatars, `api` to play manual jobs, and to retry the jobs that [recreate deleted artifacts](/docs/storage/deleting-old-data#recreating-artifacts) |
 | `GITHUB_ACCESS_TOKEN`  | _none_  | Token for github.com (always known, even without a token) and the hosts of `QABOARD_GITHUB_HOSTS`: to clone private repositories, look up committers' avatars and use GitHub Actions (see [GitHub integration](/docs/project-init#github)) |
 | `QABOARD_GITLAB_HOSTS` | _none_  | Comma-separated. Hostnames (e.g. `gitlab-alias`) are other names of `GITLAB_HOST`. URLs (e.g. `https://gitlab2.example.com`) are other GitLab servers, that get `GITLAB_ACCESS_TOKEN`. `QABOARD_GIT_HOSTS` lets you give each its own token |
 | `QABOARD_GITHUB_HOSTS` | _none_  | Comma-separated hostnames of GitHub Enterprise servers, that get `GITHUB_ACCESS_TOKEN`. `QABOARD_GIT_HOSTS` lets you give each its own token |
-| `QABOARD_PROXY_HOSTS` | _none_  | Comma-separated hostnames the web app may load avatars and badges from through the backend, besides your git hosts (`QABOARD_GIT_HOSTS`, `GITLAB_HOST`...), the host of `QABOARD_AVATAR_URL`, and gravatar. Add the hosts of your projects' `project.avatar_url` and `integrations[].src` images |
-| `QABOARD_PROXY_VERIFY_TLS` | `false`, `true` on [new servers](/docs/backend-admin/settings#new-servers) | Check the TLS certificates of the hosts the backend calls for the web app: images through its proxy and qaboard.yaml's webhooks. Off on servers set up before it existed: internal hosts often have certificates the server doesn't trust. Turn it on once the backend's image trusts your CA (`CA_CERT_URL`) |
 | `QABOARD_STORAGE_ROOTS` | */mnt/qaboard* | Folders where your projects store outputs and artifacts, separated by `:` (e.g. `/mnt/qaboard:/algo/results`). The backend refuses results stored elsewhere, and never writes, deletes or runs code outside these folders. Datasets QA-Board only reads go in the [data folders](/docs/backend-admin/storage#data-folders) instead |
 | `QABOARD_DATA_ROOTS` | _none_ | Folders, separated by `:` (e.g. `/mnt/nas:/data`), where admins can add [data folders](/docs/backend-admin/storage#data-folders), the datasets QA-Board reads. Not set: none on [new servers](/docs/backend-admin/settings#new-servers), else anywhere but the system's and the server's own folders |
 | `QABOARD_DATA_ROOTS_REQUIRED` | `false`, `true` on [new servers](/docs/backend-admin/settings#new-servers) | Data folders need `QABOARD_DATA_ROOTS`: without it, none can be added, and those added before read nothing. `false` lets them be anywhere but the system's and the server's own folders |
@@ -482,24 +479,18 @@ When a variable is set, it wins, and the page shows it read-only: see [settings 
 | `QABOARD_UPLOAD_ROOT` | */mnt/qaboard*, without `QABOARD_STORAGE_ROOTS` | Where the server saves the files runs send over HTTP; `off` refuses them ([accept results over HTTP](/docs/backend-admin/uploads#enable)) |
 | `QABOARD_SANDBOX_HTML` | `true` | The runs' HTML, SVG and XML files can't act as whoever opens them, their scripts run sandboxed. `false` turns it off: set it for the backend and the proxy. See [HTML reports](/docs/viewers#html-reports) |
 | `QABOARD_FRAME_HTML` | `true` | For the proxy: users' HTML, SVG and XML files opened in a tab show in QA-Board's file page, in a frame that says who uploaded them, never as a page of their own on your server's address. Only with `QABOARD_SANDBOX_HTML`. `false` turns it off. See [users' files](/docs/backend-admin/security#users-files) |
-| `QABOARD_FILES_UNIX_PERMISSIONS` | _none_ | Folders, separated by `:` (e.g. `/home`), where users only read the files under `/s/` that their Unix account can read. See [user management](/docs/backend-admin/user-management#unix-permissions) |
-| `QABOARD_ACCOUNTS_COMMAND` | _none_ | Command printing the users' accounts like `/etc/passwd` (e.g. `ssh host getent passwd`), for file owners and Unix permissions, when you can't mount a complete `/etc/passwd`. See [users' accounts](/docs/backend-admin/user-management#users-accounts) |
+| `QABOARD_FILES_UNIX_PERMISSIONS` | _none_ | Folders, separated by `:` (e.g. `/home`), where users only read the files under `/s/` that their Unix account can read. See [Unix permissions](/docs/backend-admin/project-access#unix-permissions) |
+| `QABOARD_ACCOUNTS_COMMAND` | _none_ | Command printing the users' accounts like `/etc/passwd` (e.g. `ssh host getent passwd`), for file owners and Unix permissions, when you can't mount a complete `/etc/passwd`. See [users' accounts](/docs/backend-admin/project-access#users-accounts) |
 | `QABOARD_GROUPS_COMMAND` | _none_ | Same for the groups, like `/etc/group` |
 | `QABOARD_ACCOUNTS_REFRESH` | 86400 | How often (seconds) the backend runs these commands |
-| `QABOARD_WEBHOOK_SECRET` | _none_ | Secret that push webhooks must send (GitLab's *Secret token*, GitHub's *Secret*...), unless their host has its own `webhook_secret` in `QABOARD_GIT_HOSTS`. Recommended: without it anyone who can reach the server can send fake push events |
 | `QABOARD_PORT_HTTP`    | 5151    | Port mapped to the app on the host. Read by docker compose: set it in the env file |
 | `QABOARD_DB_HOST`      | db      | Connect the backend to another database host, e.g. a database managed by your IT. Read by docker compose: set it in the env file |
 | `QABOARD_DB_PORT`      | 5432    | Connect to a non-default database port. Read by docker compose: set it in the env file |
 | `QABOARD_DB_USER` / `QABOARD_DB_PASSWORD` / `QABOARD_DB_NAME` | qaboard / password / qaboard | The database's credentials and name. Keep the password in `.env` |
 | `QABOARD_DB_POOL_SIZE` / `QABOARD_DB_MAX_OVERFLOW` | 4 / 1 | Database connections kept open by each uwsgi process for its requests (it runs 4 threads), and extra ones it may open. Each process also has one more, for reading the settings. With more threads than these, requests wait for a connection. PostgreSQL's `max_connections` must cover them, see [Database settings](/docs/backend-admin/deployment#database-settings) |
 | `QABOARD_METADATA_STORE_MAX_ROWS` | 5000000 | The Inputs page counts the metadata of a project's inputs in memory, up to this many values (inputs × keys: 67k inputs with 30 keys are 2M). Bigger projects are counted in the database, several times slower. Each process keeps ~20 MB per million values, and needs ~170 MB per million while it builds them. `QABOARD_METADATA_STORE=0` always counts in the database |
-| `JENKINS_AUTH`         | _none_  | Or **Admin → Settings → Jenkins**. Credentials used to [trigger jenkins jobs](/docs/triggering-third-party-tools) on 1 or many jenkins servers. The format is a JSON string looking like `{"hostname_1": {"user": "jenkinsuser", "token": "xxxxx", "crumb": "yyy"}}` (see [Jenkins builds](/docs/triggering-third-party-tools#trigger-jenkins-builds) for the token and crumb)               |
-| `JENKINS_BUILD_TOKEN`  | _none_  | The authentication token of **Trigger builds remotely** sent to the Jenkins jobs whose integration has no `token`. Without it, they get none. Older versions sent `qaboard`: if your jobs expect it, set `JENKINS_BUILD_TOKEN=qaboard` |
-| `QABOARD_LOGIN_TYPE`   | _LOCAL_  | `LOCAL`, `LDAP` or `SAML`. Single sign-on (`QABOARD_OIDC_*`) comes on top of any of them. See [user management](/docs/backend-admin/user-management#authentication-providers) |
-| `QABOARD_LOGIN_REQUIRED`   | _empty_  | `true` blocks anonymous users, `false` allows them. Empty: as set in **Admin → Settings** (`auth.require_sign_in`) |
-| `QABOARD_DISABLE_SIGNUP`   | _empty_  | `true` disables the sign-up of local accounts, `false` enables it. Empty: as set in **Admin → Settings** (`auth.local_signup`, on with `LOCAL`, off with LDAP or SAML) |
-| `QABOARD_LDAP_*`, `QABOARD_SAML_*`, `QABOARD_OIDC_*`, `QABOARD_LOGIN_RESTRICTED*`... | | Sign-in: see the [sign-in variables](/docs/backend-admin/user-management#environment-variables) and [single sign-on](/docs/backend-admin/sign-in) |
-| `QABOARD_INGEST_AUTH`, `QABOARD_ACCESS_POLICY`... | | Settings you can also change in **Admin → Settings**: see [every setting](/docs/backend-admin/settings#every-setting) |
+| `QABOARD_LOGIN_TYPE`   | _LOCAL_  | `LOCAL`, `LDAP` or `SAML`. Single sign-on (`QABOARD_OIDC_*`) comes on top of any of them. See [sign-in](/docs/backend-admin/sign-in#authentication-providers) |
+| `QABOARD_LDAP_*`, `QABOARD_SAML_*`, `QABOARD_OIDC_*`, `QABOARD_LOGIN_RESTRICTED*`... | | Sign-in: see the [sign-in variables](/docs/backend-admin/sign-in#environment-variables) and [single sign-on](/docs/backend-admin/sign-in) |
 | `QABOARD_TUNING_RUNNER` | _none_: the server starts no batches, and redoes runs only through the LSF bridge, if set | Where the server runs `qa batch` for the batches, tuning and redo started from the web app, and `qa batch --commit`: `kubernetes`, `lsf`, or in its own container with `local` or `celery` (anyone who can start a batch then runs code as the backend). See [Let users run batches from the web app](#start-batches-from-the-web-app) |
 | `QA_RUNNERS_LSF_BRIDGE` | _none_ | The command template that runs LSF commands as `{user}` on a host with LSF, to start, redo and stop batches: see [On LSF](/docs/backend-admin/runners#lsf) |
 | `QABOARD_LOCAL_START_WAIT` | 3 | With `QABOARD_TUNING_RUNNER=local` or `celery`, how many seconds the server waits for `qa batch` before it answers, so users see right away when it fails to start |
@@ -509,28 +500,10 @@ When a variable is set, it wins, and the page shows it read-only: see [settings 
 | `QABOARD_IMAGE_SERVERS` | `{"default": "/iiif/2/"}` | JSON map of file extensions to IIIF image servers, e.g. `{"default": "/iiif/2/", "raw,dng": "https://iip.example.com/fcgi-bin/iipsrv.fcgi?IIIF=/"}`. Each URL is followed directly by the image's path |
 | `QABOARD_IMAGE_SERVER_SECRET` | _none_ | In `.env`, at least 16 characters: lets the image server read the images runs keep in projects' buckets. See [the image server and buckets](/docs/backend-admin/uploads#buckets-images) |
 | `QABOARD_IMAGE_CACHE_DIR` | `$QABOARD_DATA_DIR/cache/images` | Where the images whose pixel values users read in the image viewer, or that they compare with "Where they differ", are kept, decoded (16-bit, float, raw...), so that reading them again is fast, and in `regions/` the regions found (removed after a month unused). In `videos/`: what's in the videos, and where two videos differ (removed after a month). Shared by the backend's workers: use local disk |
-| `QABOARD_IMAGE_CACHE_GB` | `20` | The disk space they can use: the least recently used are removed. Decoded images are large (a 12 MP 16-bit RGB image takes 72 MB) |
 | `QABOARD_PATH_MAPPINGS` | `[]` | JSON list of `["windows_prefix", "linux_prefix"]` pairs, used to show Windows paths to results (`qa` reads it too, from the environment or a site package, to convert Windows paths), e.g. `[["\\\\server\\share", "/mnt/share"]]` |
 | `QABOARD_PATH_REWRITES` | `[]` | JSON list of `["regex", "replacement"]` pairs (Python's `re.sub`), applied once to the Windows paths that `QABOARD_PATH_MAPPINGS` gives, e.g. when a share has a preferred alias for some folders. The first that matches is used. `qa` reads it too |
 | `QABOARD_DEFAULT_USER` | qaboard | The user CI runs are saved under (with `{user}` in `storage`). Runs started from the web app replace it with the logged-in user in output paths |
-| `QABOARD_SKIP_METRICS_AGGREGATION` | _none_ | Comma-separated project ids, or their start (e.g. `group/` for all the projects of a group), whose commit lists don't show the batches' aggregated metrics (their median and average): for projects with so many runs per batch that computing them slows the lists down. Commit pages still show them |
-| `QABOARD_DOCS_ROOT`    | */* | Where the web app's links to the docs point. By default, the docs served by this server at `/docs/`, which match its version |
-| `QABOARD_AVATAR_URL`   | _none_  | Avatar URL template with a `{user_name}` placeholder, e.g. from a company directory: for the logged-in user's menu, and for GitLab committers who didn't upload an avatar. For the user's menu it's only read from the environment, not from a site package |
-| `QABOARD_ANALYTICS_ENABLED` | `true` | Records how people use the web app and `qa`, for Admin → Usage. See [Usage analytics](/docs/backend-admin/usage-analytics) |
-| `POSTHOG_API_KEY` / `POSTHOG_HOST` | _none_ | Also sends the web app's events to [PostHog](https://posthog.com/) |
 | `REDIS_HOST` / `REDIS_PORT` | redis / 6379 (set in *docker-compose.yml*) | Redis cache shared by the backend replicas. The backend still works if it's unreachable |
-| `QABOARD_SUPPORT_URL` | GitHub issues | Where users report bugs and send feedback, can be a `mailto:` |
-| `QABOARD_CLI_REQUIREMENTS` | _none_ | What scripts install besides `qaboard` to use `qa` here, comma-separated pip requirements, e.g. your [site package](/docs/project-init#site-defaults). The web app's **Script** snippets list them ([results in scripts](/docs/apis#runs-in-scripts)). |
-| `QABOARD_LOGIN_HINT` | _none_ | Advice for users whose username or password is wrong, shown in the login dialog, e.g. `Use your Windows credentials.` |
-| `QABOARD_SMTP_HOST` | _none_ | Or **Admin → Settings → Email**, like the other `QABOARD_SMTP_*` and `QABOARD_EMAIL_*`. SMTP server QA-Board sends emails with, e.g. when batches users started end. Without it, users can't ask for emails. See [Emails](#emails) |
-| `QABOARD_SMTP_PORT` | 25, or 587 with `starttls`, 465 with `ssl` | SMTP port |
-| `QABOARD_SMTP_SECURITY` | none | `none`, `starttls` or `ssl` |
-| `QABOARD_SMTP_USER` / `QABOARD_SMTP_PASSWORD` | _none_ | If the SMTP server needs a login. Keep the password in `.env`, not in `environment` |
-| `QABOARD_EMAIL_FROM` | `QA-Board <qaboard@$QABOARD_EMAIL_DOMAIN>` | Sender of the emails, e.g. `QA-Board <qaboard-noreply@example.com>` |
-| `QABOARD_EMAIL_REPLY_TO` | _none_ | Where replies go, e.g. the team that supports QA-Board |
-| `QABOARD_EMAIL_DOMAIN` | _none_ | Users whose account has no email address get emails at `<username>@<domain>`, e.g. `example.com` with LDAP usernames |
-| `QABOARD_EMAIL_TIMEZONE` | UTC | Time zone of the times in emails, e.g. `Asia/Jerusalem` |
-| `QABOARD_WEBCDE_INSTALLER` | _none_ | Runs whose outputs include a `cde.sh` get a button to open them in WebCDE, a desktop app. When WebCDE isn't running, users are told to install it from this location |
 | `CANTALOUPE_MEM_START` | 1g      | Starting memory for the image server (set in `services.cantaloupe.environment`) |
 | `CANTALOUPE_MEM_MAX`   | 2g      | Max memory for the image server (set in `services.cantaloupe.environment`) |
 | `QABOARD_BACKEND_REPLICAS` | 1 (2 in `deployments/production.env`) | Backend replicas, see [Deployments](/docs/backend-admin/deployment#settings) |

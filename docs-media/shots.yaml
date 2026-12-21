@@ -216,7 +216,7 @@ shots:
     kind: still
     project: software-quality
     shows: 'The same card opened (a preference set in the API''s answer only): the tiles Tests (1,218: the 609 tests in two modes, up from 262), Tests failing (0, in 3 commits of 20), Test time, and Benchmarks (how many got better since the CRC lookup table), each with a sparkline.'
-    pages: [user-guide/trends, tests-and-benchmarks-over-time]
+    pages: [user-guide/trends]
     features: [trends]
     needs: crc-table, and the benchmarks run with the codec and client suites
     phase: 3
@@ -849,7 +849,7 @@ shots:
     kind: still
     project: software-quality
     shows: "The test viewer on the missions suite of the coding agent's change against main, filtered on the removed tests: 0 failed, none fixed, 12 removed, 2 newly skipped."
-    pages: [viewers, user-guide/other-viewers, use-cases/overview, use-cases/software-quality, tests-and-benchmarks-over-time]
+    pages: [viewers, user-guide/other-viewers, use-cases/overview, use-cases/software-quality]
     features: [junit-viewer]
     needs: green-ci vs closest-robot
     phase: 3
@@ -858,7 +858,7 @@ shots:
     kind: still
     project: software-quality
     shows: "The benchmark viewer on the codec suite's pytest-benchmark file (its 23 benchmarks, run with the suite in default mode), the commit that gives the CRC a lookup table against the one before: the CRC and frame benchmarks several times faster."
-    pages: [user-guide/other-viewers, benchmarks, tests-and-benchmarks-over-time]
+    pages: [user-guide/other-viewers, benchmarks]
     features: [benchmarks]
     needs: "crc-table vs isolate-registry (story check: the CRC table makes decoding frames much faster)"
     phase: 3
@@ -967,7 +967,7 @@ shots:
     kind: still
     project: software-quality
     shows: 'Trends of the fleet SDK''s main, filtered on the default mode, six weeks to the day before T0 (the last commit''s batch is still running): Tests per commit, passed and skipped stacked, 131 to 609 in steps; below, on their own scale, failed (the varint fast path, the closest robot) and flaky (the registry test, for weeks); then the test time, which drops with the CRC lookup table.'
-    pages: [user-guide/trends, tests-and-benchmarks-over-time]
+    pages: [user-guide/trends, upload-results]
     features: [trends]
     needs: sdk-tests to assign-docs
     phase: 3
@@ -976,7 +976,7 @@ shots:
     kind: still
     project: software-quality
     shows: 'Each test over the commits after Read the test reports, main up to closest-robot (-17d), default mode: Failing now selected, the missions tests of the battery reserve, failing since closest-robot, with their status strips; the chips count the flaky registry test and the varint tests fixed.'
-    pages: [user-guide/trends, tests-and-benchmarks-over-time]
+    pages: [user-guide/trends]
     features: [trends]
     needs: closest-robot
     phase: 3
@@ -985,7 +985,7 @@ shots:
     kind: still
     project: software-quality
     shows: 'The Benchmarks section of Trends, main over six weeks, latest vs. the first commit: the geometric mean of the benchmarks in every commit drops at crc-table, a small chart per group (client, crc, frames, varint), and the benchmarks that moved, crc-table named where they did.'
-    pages: [user-guide/trends, tests-and-benchmarks-over-time]
+    pages: [user-guide/trends]
     features: [trends]
     needs: "crc-table (story check: the CRC table makes decoding frames much faster)"
     phase: 3
@@ -1078,7 +1078,7 @@ shots:
     kind: still
     project: detection-eval
     shows: 'The tune-int8 Tuning analysis: done, 20 of 20 evaluations, the best objective and its metrics against the first evaluation, "What this tells you", the best parameters within the ranges searched with their impact, and the convergence of the objective.'
-    pages: [auto-optimization, use-cases/detection-eval, user-guide/automated-tuning, user-guide/running-from-the-webapp, tutorials/tuning, user-guide/tuning]
+    pages: [auto-optimization, use-cases/detection-eval, user-guide/automated-tuning, user-guide/tuning, tutorials/tuning]
     features: [tuning-analysis]
     needs: int8-percentile (tune-int8)
     phase: 2
@@ -1087,7 +1087,7 @@ shots:
     kind: still
     project: serving-latency
     shows: 'Tuning analysis''s trade-offs of the tune-batching sweep: CPU per request against p99, 12 configurations with the best trade-offs highlighted, the chosen one (16, 250 µs) hovered on it, next to (64, 250 µs): within the noise between identical configurations.'
-    pages: [tuning-from-the-webapp, use-cases/serving-latency, user-guide/running-from-the-webapp, landing, tutorials/tuning, tutorials/perf-regression]
+    pages: [tuning-from-the-webapp, use-cases/serving-latency, user-guide/tuning, landing, tutorials/tuning, tutorials/perf-regression]
     features: [tuning-analysis]
     needs: cache-sharded (tune-batching)
     phase: 2
@@ -1098,7 +1098,7 @@ shots:
     kind: clip
     project: image-quality
     shows: "The tune-denoise sweep By parameters: the facade's card zoomed on the window frame, as its difference with the pinned run of detail_boost 1.0. Sliding detail_boost from 1.25 to 1.5 lights up the frame's edges (the halos); then denoise_strength 2.0 speckles the whole image (the noise)."
-    pages: [user-guide/running-from-the-webapp, use-cases/image-quality]
+    pages: [user-guide/tuning, use-cases/image-quality]
     features: [by-parameters, image-diff]
     needs: bilateral-denoise (tune-denoise)
     phase: 3
@@ -1107,7 +1107,7 @@ shots:
     kind: still
     project: image-quality
     shows: "Tuning analysis of tune-denoise compared by edge overshoot, its Every parameter set at a glance (about 16:10): 12 lines colored by overshoot across PSNR, MTF50, Overshoot (moved next to the parameters; SSIM and the runtimes hidden), denoise_strength and detail_boost. The most overshoot at denoise_strength 1.0 and detail_boost 1.5, the least (Best) at 2.0 and 1.0."
-    pages: [user-guide/running-from-the-webapp, use-cases/image-quality, landing]
+    pages: [user-guide/tuning, use-cases/image-quality, landing]
     features: [tuning-analysis]
     needs: bilateral-denoise (tune-denoise)
     phase: 3
@@ -1150,7 +1150,7 @@ shots:
     kind: still
     project: null
     shows: The What's new dialog with the latest highlights and their audience tags.
-    pages: [user-guide/whats-new]
+    pages: []   # the page became an answer of Tips & FAQ
     features: [whats-new]
     phase: 2
     status: captured
@@ -1158,7 +1158,7 @@ shots:
     kind: still
     project: null
     shows: The What's new panel with New and In progress notes, and the search box.
-    pages: [user-guide/whats-new]
+    pages: []   # the page became an answer of Tips & FAQ
     features: [whats-new]
     phase: 2
     status: captured

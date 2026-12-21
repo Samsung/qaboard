@@ -472,7 +472,7 @@ DEFINITIONS = {
   'auth.captcha': Definition(
     "A captcha on the sign-up form: \"off\", \"turnstile\" (Cloudflare), \"hcaptcha\" or \"recaptcha\" (Google's v2 checkbox). Needs the site's keys below, from the provider.",
     'off', str, env='QABOARD_CAPTCHA', choices=('off', 'turnstile', 'hcaptcha', 'recaptcha'),
-    label="Captcha on sign-up", group='sign_in', docs="/docs/backend-admin/sign-in#captcha",
+    label="Captcha on sign-up", group='sign_in', docs="/docs/backend-admin/sign-in#local-sign-up",
   ),
   'auth.captcha_site_key': Definition(
     "The captcha's site key (public: the sign-up page shows it).",
@@ -1190,11 +1190,11 @@ SERVER_VARIABLES = [
   ServerVariable('QABOARD_VERSION', "Version", 'server', "The deployed version.", "Set by the deployment.", _env('QABOARD_VERSION')),
 
   ServerVariable('QABOARD_LOGIN_TYPE', "Sign-in method", 'sign_in', "LOCAL, LDAP or SAML. Single sign-on providers (Admin → Sign-in) come on top of any of them.",
-                 BOOTSTRAP, lambda: login_type(), docs="/docs/backend-admin/user-management#authentication-providers"),
+                 BOOTSTRAP, lambda: login_type(), docs="/docs/backend-admin/sign-in#authentication-providers"),
   ServerVariable('QABOARD_ADMINS', "Admins from the environment", 'sign_in', "User names, verified emails or single sign-on identities (<provider id>:<subject>) that are admins whatever the database says: the way back in if no admin can sign in.",
                  BOUNDARY, _env('QABOARD_ADMINS'), docs="/docs/backend-admin/user-management#admins-and-the-admin-panel"),
   ServerVariable('QABOARD_LDAP_HOST', "LDAP", 'sign_in', "The LDAP server and its service account (QABOARD_LDAP_*), with QABOARD_LOGIN_TYPE=LDAP.",
-                 BOOTSTRAP, _env('QABOARD_LDAP_HOST'), docs="/docs/backend-admin/user-management#environment-variables"),
+                 BOOTSTRAP, _env('QABOARD_LDAP_HOST'), docs="/docs/backend-admin/sign-in#environment-variables"),
   ServerVariable('QABOARD_OIDC_ISSUER', "Single sign-on from the environment", 'sign_in', "An OpenID Connect provider configured with QABOARD_OIDC_*. Providers added in Admin → Sign-in need none of it.",
                  BOOTSTRAP, _env('QABOARD_OIDC_ISSUER'), docs="/docs/backend-admin/sign-in"),
 
@@ -1222,9 +1222,9 @@ SERVER_VARIABLES = [
   ServerVariable('QABOARD_SILENT_RUN_TIMEOUT_MINUTES', "Silent runs fail after", 'storage', "Runs that say they report every few minutes are failed when they stay silent this long, e.g. their machine was killed. 0: never.",
                  BOUNDARY, _env('QABOARD_SILENT_RUN_TIMEOUT_MINUTES'), default_text="15 minutes", docs="/docs/backend-admin/storage#silent-runs"),
   ServerVariable('QABOARD_FILES_UNIX_PERMISSIONS', "Folders with Unix permissions", 'storage', "Folders where users only read the files their Unix account can read.",
-                 BOUNDARY, _env('QABOARD_FILES_UNIX_PERMISSIONS'), docs="/docs/backend-admin/user-management#unix-permissions"),
+                 BOUNDARY, _env('QABOARD_FILES_UNIX_PERMISSIONS'), docs="/docs/backend-admin/project-access#unix-permissions"),
   ServerVariable('QABOARD_ACCOUNTS_COMMAND', "Accounts command", 'storage', "Prints the users' Unix accounts, like /etc/passwd (and QABOARD_GROUPS_COMMAND the groups), for file owners and Unix permissions.",
-                 RUNS_COMMANDS, _env('QABOARD_ACCOUNTS_COMMAND'), docs="/docs/backend-admin/user-management#users-accounts"),
+                 RUNS_COMMANDS, _env('QABOARD_ACCOUNTS_COMMAND'), docs="/docs/backend-admin/project-access#users-accounts"),
   ServerVariable('QABOARD_DATA_DIR', "Data folder", 'storage', "Where the server keeps its own files: clones of the repositories, caches, generated keys.",
                  BOOTSTRAP, _env('QABOARD_DATA_DIR'), default_text="/var/qaboard"),
   ServerVariable('QABOARD_IMAGE_SERVERS', "Image servers", 'storage', "The IIIF image servers of each file extension.",

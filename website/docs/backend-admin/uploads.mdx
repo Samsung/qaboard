@@ -90,7 +90,7 @@ those folders, is in the database: [storage locations](#storage-locations), chan
   artifacts sent to earlier versions stay in their folders (16 characters of the commit, 8 of hash): a run done
   again goes to the new layout.
 - `-` separates a project from its runs, so a file's path says its project. Where you
-  [restrict who reads files](/docs/backend-admin/user-management#restricting-who-can-read-files), who can read an
+  [restrict who reads files](/docs/backend-admin/project-access#restricting-who-can-read-files), who can read an
   uploaded file is who can [see its project](/docs/backend-admin/project-access). Projects with a folder named `-`
   in their name can't upload.
 - The folder can be a storage root that runs also write to directly: uploaded runs are under `<project>/-/`, the

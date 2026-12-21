@@ -447,7 +447,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
         <span><Icon icon="media" size={12}/>{plural(analysis.tests.length, 'test')}</span>
         <span><Icon icon="play" size={12}/>{plural(analysis.runs.total, 'run')}</span>
         {analysis.runs.failed > 0 && <span><Icon icon="error" size={12}/>{analysis.runs.failed} failed</span>}
-        <a href={`${docs_root}docs/user-guide/running-from-the-webapp#tuning-analysis`} target="_blank" rel="noopener noreferrer"><Icon icon="manual" size={12}/>How to read this page</a>
+        <a href={`${docs_root}docs/user-guide/tuning#read`} target="_blank" rel="noopener noreferrer"><Icon icon="manual" size={12}/>How to read this page</a>
       </div>
     </div>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
