@@ -2660,7 +2660,8 @@ paths:
                 subject_token_type:
                   type: string
                   enum: ["urn:ietf:params:oauth:token-type:id_token", "urn:ietf:params:oauth:token-type:jwt"]
-                service_account: {type: string, description: "Which service account, when several trust the job ($QABOARD_SERVICE_ACCOUNT)."}
+                service_account: {type: string, description: "Which service account, when several of the project trust the job ($QABOARD_SERVICE_ACCOUNT)."}
+                project: {type: string, description: "The job's project: it acts as a service account of this project, of a parent, or of the server. `qa` sends it."}
           application/x-www-form-urlencoded:
             schema: *tokenExchange
       responses:

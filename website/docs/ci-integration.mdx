@@ -142,8 +142,8 @@ qa:
 
 - `qa` prints why the server refused the job's ID token, e.g. no service account trusts this repository or branch,
   and sends results without a token. When `QABOARD_TOKEN` is set, `qa` uses it and doesn't exchange anything.
-- When several service accounts trust the same job, choose one with `QABOARD_SERVICE_ACCOUNT`, e.g.
-  `group/repo/ci[bot]`.
+- `qa` acts as a service account of its project, of a parent project, or of the whole server, in this order. When
+  several of the project's trust the same job, choose one with `QABOARD_SERVICE_ACCOUNT`, e.g. `group/repo/ci[bot]`.
 - The ID token's audience must be your server's URL as the web app shows it. On GitHub, `qa` asks for the URL it
   sends results to: if it reaches the server at another address, set `QABOARD_ID_TOKEN_AUDIENCE` to the URL shown
   in the web app.

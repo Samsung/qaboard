@@ -24,6 +24,7 @@ processes it starts (backend/ci_trust.py on the server).
 """
 import os
 import re
+import sys
 import datetime
 from pathlib import Path
 from typing import Any
@@ -426,6 +427,11 @@ def exchange_ci_token(server_url: str) -> str | None:
   hint = os.environ.get('QABOARD_SERVICE_ACCOUNT', '').strip()
   if hint:
     body['service_account'] = hint
+  # the server chooses the project's service account: others' may trust the job too
+  config = sys.modules.get('qaboard.config')
+  project = getattr(config, 'project', None)
+  if project:
+    body['project'] = Path(project).as_posix()
   try:
     r = requests.request('POST', url, json=body, headers={'Accept': 'application/json'}, timeout=30, hooks=LOG_HOOKS,
                          verify=as_requests_verify(site_config('QABOARD_API_VERIFY')))

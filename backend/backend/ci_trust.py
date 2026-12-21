@@ -12,6 +12,8 @@ Security:
 - Policies must pin the repository (or for other issuers, the subject), and no pattern is only wildcards.
 - We only fetch the discovery documents and keys of issuers that some policy names, never the unverified token's `iss`.
 - Signatures are checked with the issuer's JWKS, asymmetric algorithms only; then iss, aud, exp, nbf, iat.
+- Anyone who has a project makes service accounts that trust any repository. Those must not get in the way of the jobs
+  of that repository: see `choose`. Refusals don't name accounts, they may be of projects the caller doesn't see.
 """
 import re
 import json
@@ -188,6 +190,9 @@ def add_policy(actor, user, body: dict, default_audience: str) -> dict:
   if len(policies) >= MAX_POLICIES:
     raise CiTrustError(f"A service account trusts at most {MAX_POLICIES} kinds of CI jobs: remove some first.")
   policy = make_policy(body, default_audience, actor.user.user_name if actor.user else None)
+  if policy['provider'] == 'other' and policy['issuer'] in known_issuers():
+    # `sub` patterns can match many repositories' jobs, the providers' conditions pin the repository
+    raise CiTrustError(f"For the jobs of {policy['issuer']}, choose GitHub or GitLab (`provider`: github or gitlab), and their repository.")
   # the server fetches the issuers' keys: only admins send it to other servers
   if policy['issuer'] not in known_issuers() and not actor.is_admin:
     raise CiTrustError(f"QA-Board doesn't know {policy['issuer']} as one of its git hosts: ask a QA-Board admin to add "
@@ -361,10 +366,30 @@ def is_named(user, hint: str) -> bool:
   return hint in (user.user_name, user.full_name, f"{user.full_name}[bot]")
 
 
-def match(id_token: str, hint: Optional[str] = None):
+def choose(accounts: list, project: Optional[str], repository: Optional[str]) -> list:
+  """
+  Which of the accounts that trust a job it acts as: one, unless it's ambiguous (several) or none is for `project`.
+  - The job says its project (`qa` does): the project's accounts, else its closest parent's, else the server's. Not
+    other projects' accounts, whose tokens don't reach that project.
+  - It doesn't (older `qa`): the accounts of the projects named like its repository, or under it.
+  """
+  from .service_accounts import project_of, allows_project
+  server_wide = [user for user in accounts if not project_of(user)]
+  if project:
+    own = [user for user in accounts if project_of(user) and allows_project(user, project)]
+    closest = max((len(project_of(user)) for user in own), default=0)
+    return [user for user in own if len(project_of(user)) == closest] or server_wide
+  if len(accounts) > 1 and repository:
+    root = repository.lower()
+    own = [user for user in accounts if f"{project_of(user) or ''}/".lower().startswith(f"{root}/")]
+    return own or accounts
+  return accounts
+
+
+def match(id_token: str, hint: Optional[str] = None, project: Optional[str] = None):
   """
   The service account a CI job may act as: (account, policy, claims, job). Raises CiTrustError.
-  `hint`: the account's name, needed when several trust the job.
+  `hint`: the account's name, needed when several of the project trust the job. `project`: the job's project.
   """
   if not isinstance(id_token, str) or not id_token.strip():
     raise CiTrustError("Missing subject_token: send the CI job's OIDC ID token.")
@@ -394,26 +419,32 @@ def match(id_token: str, hint: Optional[str] = None):
                        "check the repository, branch and environment its trusted CI jobs list.", 403, 'invalid_grant')
   accounts = list({user.id: user for user, _ in matched}.values())
   if hint:
-    named = [user for user in accounts if is_named(user, hint)]
+    # user names are unique, projects' accounts often have the same short name
+    named = [user for user in accounts if user.user_name == hint.strip()] or [user for user in accounts if is_named(user, hint)]
     if not named:
-      raise CiTrustError(f"{hint[:100]} doesn't trust this job. {'These do' if len(accounts) > 1 else 'This one does'}: "
-                         f"{', '.join(u.user_name for u in accounts)}.", 403, 'invalid_grant')
+      raise CiTrustError(f"{hint[:100]} doesn't trust this job: check QABOARD_SERVICE_ACCOUNT, and the CI jobs this service account trusts, "
+                         "in the project's Access tab.", 403, 'invalid_grant')
     accounts = named
+  if len(accounts) > 1 or not hint:
+    accounts = choose(accounts, project, job.get('repository'))
+  if not accounts:
+    raise CiTrustError(f"No service account of {project[:200]} trusts this job ({job_label(job)}): its owners add the job in the project's Access tab, "
+                       "under Service accounts.", 403, 'invalid_grant')
   if len(accounts) > 1:
-    raise CiTrustError(f"Several service accounts trust this job: {', '.join(u.user_name for u in accounts)}. "
-                       "Choose one with QABOARD_SERVICE_ACCOUNT (service_account in the request).", 400, 'invalid_request')
+    raise CiTrustError("Several service accounts trust this job: choose one with QABOARD_SERVICE_ACCOUNT (service_account in the request), "
+                       "by its full name, e.g. group/project/ci[bot].", 400, 'invalid_request')
   account = accounts[0]
   policy = next(policy for user, policy in matched if user.id == account.id)
   return account, policy, claims, describe_job(policy.get('provider') or 'other', claims)
 
 
-def exchange(id_token: str, hint: Optional[str] = None):
+def exchange(id_token: str, hint: Optional[str] = None, project: Optional[str] = None):
   """Mints the job's token (added to the session: the caller commits): (account, token, secret)"""
   from .settings import setting
   from .actor import Actor
   from . import tokens as tokens_lib
   from . import service_accounts
-  account, policy, claims, job = match(id_token, hint)
+  account, policy, claims, job = match(id_token, hint, project)
   project_id = service_accounts.project_of(account)
   minutes = setting('tokens.ci_lifetime_minutes')
   token, secret = tokens_lib.mint(

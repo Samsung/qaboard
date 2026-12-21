@@ -219,13 +219,14 @@ class TestCiIdToken(AuthTestCase):
 
   def test_gitlab(self):
     server = FakeServer({('POST', '/api/v1/auth/token-exchange'): [response(200, EXCHANGED)]})
-    with mock.patch.dict(os.environ, {'QABOARD_ID_TOKEN': 'the.id.token', 'QABOARD_SERVICE_ACCOUNT': 'ci'}):
+    with mock.patch.dict(os.environ, {'QABOARD_ID_TOKEN': 'the.id.token', 'QABOARD_SERVICE_ACCOUNT': 'ci'}), \
+         mock.patch('qaboard.config.project', Path('group/repo')):
       found, stderr = self.resolve(server)
       self.assertEqual(found, ('qab_tmp_ci', 'ci-id-token'))
       self.assertEqual(stderr, '')
       method, path, headers, body = server.calls[0]
       self.assertEqual(body, {'grant_type': 'urn:ietf:params:oauth:grant-type:token-exchange', 'subject_token': 'the.id.token',
-                              'subject_token_type': 'urn:ietf:params:oauth:token-type:id_token', 'service_account': 'ci'})
+                              'subject_token_type': 'urn:ietf:params:oauth:token-type:id_token', 'service_account': 'ci', 'project': 'group/repo'})
       # once per process, and for the processes it starts
       self.assertEqual(self.resolve(server)[0], ('qab_tmp_ci', 'ci-id-token'))
       self.assertEqual(len(server.calls), 1)
