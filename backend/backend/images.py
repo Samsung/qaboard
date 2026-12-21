@@ -118,8 +118,8 @@ _FFMPEG_FORMATS = {
 
 def _read_with_ffmpeg(image_path):
   """16-bit PNGs in color, with all their bits: FFmpeg reads them (PyAV bundles it)"""
-  import av
-  with av.open(str(image_path)) as container:
+  from .ffmpeg import open_media, IMAGE_FORMATS
+  with open_media(image_path, IMAGE_FORMATS) as container:
     frame = next(container.decode(video=0))
     target = _FFMPEG_FORMATS.get(frame.format.name)
     if target is None:

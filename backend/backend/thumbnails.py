@@ -121,10 +121,11 @@ def with_av(path: str, size: int):
   if extension(path) not in VIDEO_EXTENSIONS:
     return None
   try:
-    import av
+    import av  # noqa: F401
   except ImportError:
     return None  # not installed: no decoder reads videos
-  with av.open(path) as container:
+  from .ffmpeg import open_media
+  with open_media(path) as container:
     for frame in container.decode(video=0):
       return frame.to_image()
   return None

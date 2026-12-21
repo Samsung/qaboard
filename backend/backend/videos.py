@@ -15,6 +15,7 @@ from collections import OrderedDict
 import numpy as np
 
 from .api.image_diff import find_regions
+from .ffmpeg import open_media
 
 try:
   import av
@@ -77,7 +78,7 @@ def channel_names(pix_fmt):
 def probe(path):
   """What's in a video file, and the timestamp, size and kind of each of its frames (in presentation order)"""
   require_av()
-  with av.open(str(path)) as container:
+  with open_media(path) as container:
     stream = container.streams.video[0]
     codec = stream.codec_context
     pix_fmt = codec.format.name if codec.format else None
@@ -180,7 +181,7 @@ class FrameReader:
 
   def __init__(self, path):
     require_av()
-    self.container = av.open(str(path))
+    self.container = open_media(path)
     self.stream = self.container.streams.video[0]
     self.stream.thread_type = 'AUTO'
     self.time_base = self.stream.time_base
@@ -310,7 +311,7 @@ def _decoded(path, stop):
 
   def decode():
     try:
-      with av.open(str(path)) as container:
+      with open_media(path) as container:
         stream = container.streams.video[0]
         stream.thread_type = 'AUTO'
         first = None
