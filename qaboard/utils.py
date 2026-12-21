@@ -257,20 +257,41 @@ def tee_std_streams(file, on_error=None):
 def interrupted_by_sigterm():
   """
   In the block, SIGTERM raises KeyboardInterrupt like SIGINT does, so that `except KeyboardInterrupt` clauses run.
+  Once SIGTERM or SIGINT interrupted the block, later SIGTERMs are ignored until it ends: they come in twos, and the
+  second would interrupt the `except` clause that saves that the run failed, before it ignores signals itself
+  (mark_aborted). LSF sends SIGINT then SIGTERM; in Kubernetes pods, `qa run` gets SIGTERM from the pod's script
+  and from `timeout` (runners/kubernetes.py run_script). A second SIGINT (Ctrl+C) still interrupts.
   Does nothing outside of the main thread, where Python can't handle signals.
   """
   import signal
+  interrupted = False
   def raise_interrupt(_signo, _stackframe):
+    nonlocal interrupted
+    if interrupted:
+      return
+    interrupted = True
     raise KeyboardInterrupt
   try:
     previous = signal.signal(signal.SIGTERM, raise_interrupt)
   except ValueError:
     previous = None
+  previous_sigint = None
+  if previous is not None:
+    # SIGINT keeps its handler (usually Python's, which raises KeyboardInterrupt): we only note that it came
+    current_sigint = signal.getsignal(signal.SIGINT)
+    if callable(current_sigint):
+      def note_interrupt(signo, stackframe):
+        nonlocal interrupted
+        interrupted = True
+        return current_sigint(signo, stackframe)
+      previous_sigint = signal.signal(signal.SIGINT, note_interrupt)
   try:
     yield
   finally:
     if previous is not None:
       signal.signal(signal.SIGTERM, previous)
+    if previous_sigint is not None:
+      signal.signal(signal.SIGINT, previous_sigint)
 
 
 @contextmanager

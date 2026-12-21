@@ -124,6 +124,67 @@ class TestTeeFileDescriptors(unittest.TestCase):
       subprocess.run(['pkill', '-f', r'^sleep 30\.0125$'])
 
 
+@unittest.skipIf(os.name == 'nt', "no SIGTERM")
+class TestInterruptedBySigterm(unittest.TestCase):
+  """qa run saves that a run failed when it's stopped, even when the signals that stop it come in twos"""
+  def setUp(self):
+    import signal
+    import threading
+    if threading.current_thread() is not threading.main_thread():
+      self.skipTest("signals are handled in the main thread")
+    handlers = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
+    self.addCleanup(lambda: [signal.signal(s, h) for s, h in handlers.items()])
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+  def stopped_twice(self, first):
+    """What happens when a second SIGTERM comes while we handle the interrupt `first` caused"""
+    import signal
+    from qaboard.utils import interrupted_by_sigterm
+    saved = []
+    with self.assertRaises(KeyboardInterrupt):
+      with interrupted_by_sigterm():
+        try:
+          signal.raise_signal(first)
+          self.fail("not interrupted")
+        except KeyboardInterrupt:
+          # in Kubernetes pods, timeout forwards the SIGTERM the pod's script sent to every process
+          signal.raise_signal(signal.SIGTERM)
+          saved.append('run failed') # mark_aborted
+          raise
+    return saved
+
+  def test_sigterm_twice(self):
+    import signal
+    self.assertEqual(self.stopped_twice(signal.SIGTERM), ['run failed'])
+    self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
+
+  def test_sigint_then_sigterm(self):
+    """Like LSF's bkill"""
+    import signal
+    self.assertEqual(self.stopped_twice(signal.SIGINT), ['run failed'])
+    self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler)
+
+  def test_second_sigint_still_interrupts(self):
+    import signal
+    from qaboard.utils import interrupted_by_sigterm
+    with self.assertRaises(KeyboardInterrupt):
+      with interrupted_by_sigterm():
+        try:
+          signal.raise_signal(signal.SIGTERM)
+        except KeyboardInterrupt:
+          signal.raise_signal(signal.SIGINT)
+          self.fail("Ctrl+C didn't interrupt")
+
+  def test_a_new_block_is_interrupted_again(self):
+    import signal
+    from qaboard.utils import interrupted_by_sigterm
+    for _ in range(2):
+      with self.assertRaises(KeyboardInterrupt):
+        with interrupted_by_sigterm():
+          signal.raise_signal(signal.SIGTERM)
+
+
 class TestFileInfo(unittest.TestCase):
   def test_windows_line_endings(self):
     """Text files are hashed with unix line endings on every platform (normalization is always on), via a temporary file we must delete"""
