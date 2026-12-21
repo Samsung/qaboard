@@ -447,14 +447,23 @@ def runs(filters: Filters, limit=50, offset=0, sort='status') -> dict:
   `sort='oldest'`: the runs pending the longest first, e.g. to find stuck runs.
   """
   sql, params = filters.runs_sql()
-  query = f"""
-    WITH r AS ({sql})
-    SELECT r.*, count(*) OVER () AS total, t.path AS input_path, t.database AS input_database, o.configurations, o.extra_parameters,
-           o.data->'job_options' AS job_options, o.data->>'failed_reason' AS failed_reason
-    FROM r JOIN outputs o ON o.id = r.id LEFT JOIN test_inputs t ON t.id = r.test_input_id"""
   order = (f"r.status IN ('waiting', 'running') DESC, CASE WHEN r.status IN ('waiting', 'running') THEN {SINCE} END ASC, " if sort == 'oldest' else f"{STATUS_ORDER}, ")
-  rows = db_session.execute(text(f"{query} ORDER BY {order}coalesce(r.finished_at, r.started_at, r.queued_at, r.created_date) DESC, r.id DESC LIMIT :limit OFFSET :offset"),
-                            {**params, "limit": limit, "offset": offset}).mappings().all()
+  order = f"{order}coalesce(r.finished_at, r.started_at, r.queued_at, r.created_date) DESC, r.id DESC"
+  # Each value read from the runs' JSON data parses it again: we sort and count all the runs with the columns the
+  # order needs (postgres doesn't compute the others), and read the rest for the page's runs only, by their ids.
+  query = f"""
+    WITH page AS MATERIALIZED (
+      SELECT r.id, count(*) OVER () AS total, row_number() OVER (ORDER BY {order}) AS position
+      FROM ({sql}) r ORDER BY position LIMIT :limit OFFSET :offset
+    )
+    SELECT r.*, page.total, t.path AS input_path, t.database AS input_database, o.configurations, o.extra_parameters,
+           o.data->'job_options' AS job_options, o.data->>'failed_reason' AS failed_reason
+    FROM ({sql}) r
+    JOIN page ON page.id = r.id
+    JOIN outputs o ON o.id = r.id LEFT JOIN test_inputs t ON t.id = r.test_input_id
+    WHERE r.id = ANY(ARRAY(SELECT id FROM page))
+    ORDER BY page.position"""
+  rows = db_session.execute(text(query), {**params, "limit": limit, "offset": offset}).mappings().all()
   total = rows[0]['total'] if rows else (db_session.execute(text(f"WITH r AS ({sql}) SELECT count(*) FROM r"), params).scalar() if offset else 0)
   dirs = output_dir_urls([r['id'] for r in rows])
   answer = []
