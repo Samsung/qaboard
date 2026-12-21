@@ -12,6 +12,16 @@ describe("same data", () => {
     expect(is_same_data("a.png", image("1"), image("2", "p"))).toBe(false);
   });
 
+  it("never calls files without a hash the same", () => {
+    // runs kept in a project's bucket: their manifests have sizes only
+    expect(is_same_data("a.png", { st_size: 1 }, { st_size: 1 })).toBe(false);
+    expect(is_same_data("a.mp4", { st_size: 1 }, { st_size: 2 })).toBe(false);
+    expect(is_same_data("a.mp4", { md5: "1", st_size: 1 }, { st_size: 1 })).toBe(false);
+    expect(is_same_data("a.hex", { width: 2, height: 2 }, { width: 2, height: 2 })).toBe(false);
+    expect(is_same_data("a.hex", { width: 2, md5_data: "p" }, { width: 2, md5_data: "p" })).toBe(true);
+    expect(is_same_data("a.hex", { width: 2, md5: "1" }, { width: 2, md5: "1" })).toBe(true);
+  });
+
   it("says when only the pixels are the same", () => {
     expect(same_pixels_only("a.png", image("1", "p"), image("2", "p"))).toBe(true);
     expect(same_pixels_only("a.png", image("1", "p"), image("1", "p"))).toBe(false);

@@ -485,14 +485,17 @@ const checked_cde_attrs = ["width", "height", "format", "imageType", "md5_data"]
 const is_same_data = (path, meta_1, meta_2) => {
   if (meta_1 === undefined || meta_1 === null || meta_2 === undefined || meta_2 === null)
     return false
+  // files without a hash are never "the same": e.g. runs kept in a project's bucket, whose manifests can list sizes only
   if (path.match(/\.(hex)$/)) {
-    return checked_cde_attrs.filter(attr => meta_1[attr] !== undefined && meta_2[attr] !== undefined)
-                            .every(attr => meta_1[attr] === meta_2[attr])
+    return meta_1.md5_data && meta_2.md5_data
+    ? checked_cde_attrs.filter(attr => meta_1[attr] !== undefined && meta_2[attr] !== undefined)
+                       .every(attr => meta_1[attr] === meta_2[attr])
+    : !!meta_1.md5 && meta_1.md5 === meta_2.md5;
   } else {
     // for images we ignore metadata, and only look at a hash of pixel values
     return meta_1.md5_data && meta_2.md5_data
     ? meta_1.md5_data === meta_2.md5_data
-    : meta_1.md5 === meta_2.md5;
+    : !!meta_1.md5 && meta_1.md5 === meta_2.md5;
   }
 }
 
