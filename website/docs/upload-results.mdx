@@ -73,10 +73,13 @@ These show on the run's card without anything in *qaboard.yaml*, and two give th
 | Images, videos, plots, HTML pages | *.png*, *.jpg*, *.tif*, *.exr*, *.mp4*, *.webp*, *\*.plotly.json*, *.html*... ([viewers](/docs/visualizations#available-file-viewers)) | Each next to the reference's, until [*qaboard.yaml* lists visualizations](/docs/visualizations) | |
 | Anything else | | In **Output files**; on the card if [*qaboard.yaml* lists it](/docs/visualizations) | |
 
-A folder of images shows on the card by itself: files that differ by a number (*frame_001.png*...) are one
-visualization with a slider, the same file in several folders one with a menu, and with more than 4 such groups, the
-images of a folder are one visualization with a menu of their names. The **View options** list them, to hide them or
-pick the file every card shows ([files to show](/docs/visualizations#try-in-the-web-app)).
+A folder of images shows on the card by itself:
+- files that differ by a number (*frame_001.png*...) are one visualization with a slider;
+- the same file in several folders is one visualization with a menu;
+- with more than 4 such groups, the images of a folder are one visualization with a menu of their names.
+
+The **View options** list them, to hide them or pick the file every card shows
+([files to show](/docs/visualizations#try-in-the-web-app)).
 
 ```bash
 pytest --junitxml=junit.xml --benchmark-json=pytest.benchmarks.json

@@ -142,10 +142,10 @@ integrations:
 The menu shows the status of the workflow's latest run for the commit, with a link to it. Clicking starts the
 workflow (users need to be logged in), and QA-Board follows the run it started.
 
-The server starts workflows with its own token, so it only shows and starts the workflows that the project's
-*qaboard.yaml* lists (the one of its reference branch), on the project's repository, and only for users who can
-access the project. To start one, the inputs must be those of the integration (the same names), and the `ref` too if
-you set one. `${...}` templates in `workflow`, `inputs` and `ref` match any value.
+The server starts workflows with its own token, so it limits what it shows and starts. The workflows must be listed in
+the project's *qaboard.yaml* (the one of its reference branch) and belong to the project's repository, and users must
+have access to the project. To start one, the inputs must be those of the integration (the same names), and the `ref` too
+if you set one. `${...}` templates in `workflow`, `inputs` and `ref` match any value.
 
 :::note
 GitHub runs workflows on the latest commit of a branch or tag, not on a given commit. If the branch moved on, use an
@@ -167,11 +167,13 @@ integrations:
       job_name: build-linux
 ```
 
-Clicking plays the job of that name in the commit's latest pipeline (users need to be logged in, and to be
-developers of the project). The server uses its own token, so it only shows and plays the jobs of the project's
-repository, for users who can access the project, and only plays the jobs a *qaboard.yaml* lists: the project's (from
-its reference branch), or the one of the commit the job is played for, so an integration added on a branch works on
-its commits. The QA-Board server needs a GitLab token with the `api` scope to
+Clicking plays the job of that name in the commit's latest pipeline. Users need to be logged in, and to be developers of
+the project.
+
+The server uses its own token, so it limits what it shows and plays. It only shows and plays the jobs of the project's
+repository, for users who can access the project. It only plays the jobs that a *qaboard.yaml* lists: the project's (from
+its reference branch), or the one of the commit the job is played for. An integration added on a branch therefore works
+on its commits. The QA-Board server needs a GitLab token with the `api` scope to
 play jobs (`read_api` is enough to show their status). See [Git hosts](/docs/backend-admin/git-hosts#tokens).
 
 ### Jenkins builds {/* #trigger-jenkins-builds */}
@@ -247,8 +249,8 @@ After a click, a tag next to the item shows the answer's status. If the answer i
 - with `open: true` too, the link opens right away.
 
 :::caution
-*qaboard.yaml* is in your repository: don't write credentials in webhooks, name the project's
-[secrets](#secrets): `Authorization: Bearer ${secrets.BENCH_TOKEN}`.
+*qaboard.yaml* is in your repository, so don't write credentials in webhooks. Name the project's
+[secrets](#secrets) instead: `Authorization: Bearer ${secrets.BENCH_TOKEN}`.
 :::
 
 ## Secrets {/* #secrets */}

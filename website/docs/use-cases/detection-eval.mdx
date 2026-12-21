@@ -112,10 +112,10 @@ size and per class, model size and latency.
    small objects as well as the last fp32 release.
 4. The tuned model ships as a milestone, the next reference.
 
-The photos are public domain, and no detection dataset is: their labels come from a much larger model (Faster R-CNN),
-not from people. The int8 model is scored with its reference arithmetic (quantization in float, as its graph says)
-rather than with ONNX Runtime's int8 kernels, which round differently from one CPU to another, so its metrics don't
-move from one CI runner to the next.
+The photos are public domain. No detection dataset is, so their labels come from a much larger model (Faster R-CNN),
+not from people. The int8 model is scored with its reference arithmetic (quantization in float, as its graph says),
+because ONNX Runtime's int8 kernels round differently from one CPU to another. This way, its metrics don't move from one
+CI runner to the next.
 
 The trainings on the Runs page are the exception: they are simulated. Training the detector takes hours of GPU per run,
 so their curves come from a model of how a training goes, not from training it. They are real `start_run()` runs

@@ -152,7 +152,7 @@ Counters are per replica, and each replica computes the gauges that come from th
 ### How it works with uWSGI's processes
 uWSGI answers requests from several worker processes, and Prometheus only talks to one of them at a time. Each worker writes its counters in memory-mapped files in `QABOARD_METRICS_DIR`, and the one that answers `/metrics` adds them up, with the jobs worker's. Files are named after uWSGI's worker ids, not the processes' ids: workers are recycled every hour, a new one carries on with its predecessor's counters, and scrapes stay as fast after a month. The folder is emptied when the server starts, so counters restart from 0 with each deploy, as Prometheus expects.
 
-The metrics that need a query are computed in the background at most once a minute per container, and scrapes get the last values: scraping every 15 seconds doesn't load the database, and a storage that hangs doesn't hang the scrape (`QABoardMetricsStale` tells you).
+The metrics that need a query are computed in the background, at most once a minute per container, and scrapes get the last values. Scraping every 15 seconds therefore doesn't load the database, and a storage that hangs doesn't hang the scrape (`QABoardMetricsStale` tells you).
 
 ## Where a request's time went
 Every answer of the API says how long the server took in its `Server-Timing` header (`total`), which browsers show in their developer tools: **Network**, a request, **Timing**. Compare it with the time the browser waited: the rest is the network, or the request waiting for a connection. The Inputs page's requests also say what took the time: `page` (the inputs shown), `matches` (finding what the filters match), `store` and `count` (counting their metadata), and whether the counts were `cached`, `computed`, or `stale` while the server counts again in the background.
@@ -169,7 +169,7 @@ QA-Board can report errors and performance data to [Sentry](https://sentry.io), 
 Nothing is sent unless you set a DSN. Users are only identified by their username: no emails, IP addresses or cookies. Tokens and secrets in URLs (e.g. `?token=`), `Authorization` headers and webhook secrets are filtered out before anything is sent.
 
 ## Settings
-Create a project for the backend and one for the web app in Sentry, and set their DSNs, like other secrets, in the `.env` file next to *docker-compose.yml* (with the Helm chart: in `secret.values` or your `existingSecret`, the other settings in `config`).
+Create a project for the backend and one for the web app in Sentry. Their DSNs are secrets: set them in the `.env` file next to *docker-compose.yml*. With the Helm chart, set them in `secret.values` or your `existingSecret`, and the other settings in `config`.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -211,7 +211,7 @@ The web app is loaded by your users' browsers: they need to trust your Sentry se
 ## Jobs worker
 The [jobs worker](/docs/backend-admin/storage#schedule-jobs) (`qaboard-admin jobs worker`) uses the backend's settings. Jobs record most errors and carry on, so Sentry gets:
 - an issue for each job that crashes, grouped by where it crashed,
-- an issue per kind of job for the jobs that end with errors (e.g. files they could not delete) or are given up because their worker kept dying: each occurrence is a job, tagged `job.kind`, `job.status` and `job.scheduled`, with its parameters and counters,
+- an issue per kind of job, for the jobs that end with errors (e.g. files they could not delete) or are given up because their worker kept dying. Each occurrence is a job, tagged `job.kind`, `job.status` and `job.scheduled`, with its parameters and counters,
 - the worker's own errors (e.g. the database restarts), at most once every 15 minutes each.
 
 Scheduled jobs that go wrong are also [emailed to admins](/docs/backend-admin/storage#schedule-jobs).

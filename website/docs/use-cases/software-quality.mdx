@@ -68,9 +68,9 @@ loosened compared with the reference's *qaboard.yaml* (see
 [comment on pull requests](/docs/quality-gate-pull-requests)).
 
 ### Rules a commit can't loosen
-An agent asked to get CI green can also edit *qaboard.yaml*. A project's owners can set rules in the web app
-(experimental, like the gate), under **Admin → Quality gate**: `qa gate` checks them on every commit, whatever the
-commit says, and can fail a commit that loosens its own rules (see
+An agent asked to get CI green can also edit *qaboard.yaml*. To guard against that, a project's owners can set rules in
+the web app (experimental, like the gate), under **Admin → Quality gate**. `qa gate` checks them on every commit,
+whatever the commit says, and can fail a commit that loosens its own rules (see
 [set a project's gate rules](/docs/user-guide/project-gate)). The gate runs in your CI, which a commit can change too:
 project rules make loosening the gate a visible act, not an impossible one.
 

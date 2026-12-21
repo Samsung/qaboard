@@ -79,10 +79,10 @@ runners:
 - qa batch ci --runner kubernetes
 ```
 
-- `qa batch` replaces `{commit}` with the commit it runs on, then asks the image's registry whether it has it: if
-  it doesn't, it starts no pod and says *No image for this commit*, rather than leaving pods in `ImagePullBackOff`.
-  It reads the registry's credentials from `image_pull_secrets` (if you may read Secrets in the namespace) and from
-  `docker login`. When the registry doesn't tell, `qa batch` warns and starts the pods anyway.
+- `qa batch` replaces `{commit}` with the commit it runs on, then asks the image's registry whether it has it. If
+  it doesn't, `qa batch` says *No image for this commit* and starts no pod, rather than leaving pods in
+  `ImagePullBackOff`. It reads the registry's credentials from `image_pull_secrets` (if you may read Secrets in the
+  namespace) and from `docker login`. When the registry doesn't tell, `qa batch` warns and starts the pods anyway.
 - With `workdir`, the pods `cd` to the same folder of the repository in the image as where you started `qa batch`,
   and write their logs there. Without a shared storage, the runs send their results and files to the server
   ([sending results without a shared storage](/docs/upload-results)): leave `storage` out of *qaboard.yaml*. They
@@ -171,8 +171,8 @@ QA-Board never sets `fsGroup`: it would change the owner of the files on shared 
 pods' ServiceAccount, e.g. one that can read what your runs need from the cluster.
 
 When pods run as another user than `qa batch` (`image`, or a UID), they must be able to write in the output
-folders: `qa batch` doesn't create them for the pods, and writes why pods are pending in a file of its own,
-`log.pending.txt`. A pod that can't write its log fails at once, and says why in its pod's logs.
+folders, because `qa batch` doesn't create them for the pods. A pod that can't write its log fails at once, and says why
+in its pod's logs. `qa batch` writes why pods are pending in a file of its own, `log.pending.txt`.
 
 <details>
 <summary>Enforce it: only let pods run as their user</summary>
@@ -262,9 +262,9 @@ the Job controller creates: when it refuses them, `qa batch` reports the Job's `
 
 ### Batches started from the web app: one namespace per team {/* #namespace-trust */}
 When QA-Board starts `qa batch` for you from the web app, it runs in a pod of the namespace, with a ServiceAccount
-shared by everyone who starts batches there: the `qa batch` of one user could create pods as another. **Everyone who
-can start batches from the web app in a namespace can act as anyone else in it.** Use one namespace per team, where
-people trust each other with their files. See
+shared by everyone who starts batches there. The `qa batch` of one user could therefore create pods as another.
+**Everyone who can start batches from the web app in a namespace can act as anyone else in it.** Use one namespace per
+team, where people trust each other with their files. See
 [One namespace per team](/docs/backend-admin/runners#kubernetes-trust) for what QA-Board checks, and how admins can
 run all of a namespace's batches as a team account instead.
 
@@ -273,10 +273,10 @@ The pods run another image than your machine: they get your environment variable
 sense on your machine, and without secrets. The commands and the environment are stored in a ConfigMap, which others
 in the namespace may be able to read.
 
-- **Forwarded:** your environment variables, except secrets (names with `TOKEN`, `ACCESS`, `AUTH`, `SECRET`,
-  `PASSWORD`, `KEY`..., and URLs with a password), and those of your machine, like `PATH`, `HOME`, the locale,
-  `LD_LIBRARY_PATH`, `VIRTUAL_ENV`, `KUBECONFIG`, `CUDA_VISIBLE_DEVICES`, `TMPDIR`, and the `LC_*`, `XDG_*`, `SSH_*`,
-  `CONDA_*`, `KUBERNETES_*` and `LSB_*` variables.
+- **Forwarded:** your environment variables, except:
+  - secrets: names with `TOKEN`, `ACCESS`, `AUTH`, `SECRET`, `PASSWORD`, `KEY`..., and URLs with a password;
+  - those of your machine, like `PATH`, `HOME`, the locale, `LD_LIBRARY_PATH`, `VIRTUAL_ENV`, `KUBECONFIG`,
+    `CUDA_VISIBLE_DEVICES`, `TMPDIR`, and the `LC_*`, `XDG_*`, `SSH_*`, `CONDA_*`, `KUBERNETES_*` and `LSB_*` variables.
 - **Only if the pods see them**, under `mounts`: `PYTHONPATH` and CA bundles (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
   `NODE_EXTRA_CA_CERTS`...). Proxies on `localhost` are left out.
 - **Set for every pod:** `USER` and `LOGNAME` (yours: the pods' UID is rarely in the image's */etc/passwd*), `HOME`
@@ -399,10 +399,14 @@ common:
 | `FailedMount`, `FailedScheduling`: a claim not found or not bound | Create the claim in the namespace, or fix `mounts`. |
 | `CreateContainerConfigError` | A Secret or ConfigMap the pod uses is missing, or the image runs as root while the pod must not. |
 
-Errors that won't fix themselves fail the batch: an invalid image name, an image that can't be pulled for 5 minutes,
-a container that can't be configured, a pod that asks for more than the quota allows at all, and pods the cluster
-keeps refusing (Pod Security, admission policies). Then `qa batch` deletes **all** the batch's Jobs, also those whose
-pods run fine, and fails. Waiting, in a Kueue queue or for free nodes, is never fatal. To look by yourself:
+Errors that won't fix themselves fail the batch:
+- an invalid image name, or an image that can't be pulled for 5 minutes;
+- a container that can't be configured;
+- a pod that asks for more than the quota allows at all;
+- pods the cluster keeps refusing (Pod Security, admission policies).
+
+`qa batch` then deletes **all** the batch's Jobs, also those whose pods run fine, and fails. Waiting, in a Kueue queue or
+for free nodes, is never fatal. To look by yourself:
 
 ```bash
 kubectl get pods -n <namespace> -l qaboard.io/command-id=<command-id>

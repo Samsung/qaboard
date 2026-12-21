@@ -5,10 +5,10 @@ sidebar_label: Inputs in a bucket
 description: "Name your inputs s3://bucket/folder and connect the bucket to your project: qa downloads what each run needs, and QA-Board reads the inputs too, for thumbnails, the viewers and the list of tests. No credentials on the machines that run."
 ---
 
-When the QA-Board server can't see the disk your inputs are on (a hosted QA-Board, runs in CI or on laptops),
-it only knows their names: thumbnails are the small previews runs send, and the viewers can't compare an output with
-its input. Keep the inputs in an S3 bucket instead, and connect it to the project: everyone reads the same files,
-the machines that run and QA-Board alike.
+Sometimes the QA-Board server can't see the disk your inputs are on, e.g. with a hosted QA-Board, or runs in CI or on
+laptops. It then only knows their names: thumbnails are the small previews runs send, and the viewers can't compare an
+output with its input. To fix this, keep the inputs in an S3 bucket and connect it to the project. The machines that run
+and QA-Board then read the same files.
 
 - `qa batch` finds the inputs in the bucket, `qa run` downloads the one it runs on. Your code still gets a path.
 - QA-Board reads the files: thumbnails, the image and video viewers'
@@ -36,11 +36,11 @@ Inputs in buckets are new: names and limits may change. [What isn't there yet](#
 ## Set it up {/* #setup */}
 1. **Put the inputs in a bucket**, under a folder: `s3://team-datasets/camera/`. Amazon S3, Cloudflare R2, MinIO
    and other storages that speak S3's API work.
-2. **Connect the bucket**: in the project, **Admin → Storage → Connect a bucket**, tick **Inputs** (it unticks
-   the rest: a bucket of inputs is only read, never where runs' files go), name the bucket and the folder, and give
-   credentials that only read. The form shows the policy to give them (read the
-   folder's files, list them) and tests it by listing the folder and reading the start of a file: nothing is
-   written. The other steps are those of [your own bucket](/docs/storage/buckets#connect).
+2. **Connect the bucket**: in the project, open **Admin → Storage → Connect a bucket** and tick **Inputs**. This unticks
+   the rest, because a bucket of inputs is only read: runs' files never go there. Name the bucket and the folder, and
+   give credentials that only read. The form shows the policy to give them (read the folder's files, list them). It
+   tests it by listing the folder and reading the start of a file, and writes nothing. The other steps are those of
+   [your own bucket](/docs/storage/buckets#connect).
 3. **Name the inputs by their URL** in *qaboard.yaml*:
 
    ```yaml title="qaboard.yaml" {2}
@@ -107,10 +107,10 @@ downloads.
 jobs: your CI's cache step on `~/.cache/qaboard/inputs`, or `QABOARD_INPUTS_CACHE` on a volume that stays.
 
 ## Use files the machine already has {/* #mounts */}
-When the machines that run already have the bucket's files (the bucket is mounted with
-[Mountpoint for Amazon S3](https://github.com/awslabs/mountpoint-s3) or rclone, synced by a job, or the bucket is a
-copy of a disk they mount), tell `qa` where, and it downloads nothing. On those machines, in their environment
-(several are separated by commas):
+The machines that run may already have the bucket's files. The bucket can be mounted with
+[Mountpoint for Amazon S3](https://github.com/awslabs/mountpoint-s3) or rclone, synced by a job, or be a copy of a disk
+they mount. Tell `qa` where the files are, and it downloads nothing. On those machines, set in their environment (several
+are separated by commas):
 
 ```bash
 export QABOARD_INPUTS_MOUNTS="s3://team-datasets/camera=/mnt/datasets/camera"

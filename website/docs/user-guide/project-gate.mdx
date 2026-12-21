@@ -15,8 +15,8 @@ change it.
 <Shot id="project-admin/gate" />
 
 ## See what commits are checked against
-**Rules in qaboard.yaml** lists the rules of the project's reference branch: for each metric, what is checked (its
-median over the runs, or each test) and the limit, then how many runs may fail and whether outputs must be
+**Rules in qaboard.yaml** lists the rules of the project's reference branch. For each metric, it says what is checked
+(its median over the runs, or each test) and the limit. It then says how many runs may fail, and whether outputs must be
 bit-accurate. A commit is checked against the rules in its own *qaboard.yaml*, so a branch can differ: these are
 the rules it starts from.
 
@@ -32,14 +32,18 @@ of its own rules, and only owners change them, here.
 
 1. Click **Add a rule**.
 2. Type the **metric**'s name, as your runs return it, e.g. `latency_p99`.
-3. Choose what to check: the median (or the mean, the smallest, the largest value) *may get worse by at most* a
-   percentage of the reference's, *each test may get worse by at most* a percentage, or a value it must stay
-   *at least* or *at most*.
+3. Choose what to check:
+   - the median (or the mean, the smallest, the largest value) *may get worse by at most* a percentage of the
+     reference's;
+   - *each test may get worse by at most* a percentage;
+   - a value it must stay *at least* or *at most*.
 4. Type the **limit**: `5%` for the first two, a number in the metric's unit for the others.
-5. Optionally, click **Only for…** (the filter button) to check only some runs: type the **batches**, as named
-   after `qa batch` (`perf`, or `unit, integration`), or the **labels** of the results, as the batch selector shows
-   them (`nightly`; the CI's is `default`). Separate several with commas; patterns like `perf-*` work too. Click it
-   again to check every run.
+5. Optionally, click **Only for…** (the filter button) to check only some runs. Click it again to check every run. Type
+   either:
+   - the **batches**, as named after `qa batch` (`perf`, or `unit, integration`);
+   - the **labels** of the results, as the batch selector shows them (`nightly`; the CI's is `default`).
+
+   Separate several with commas. Patterns like `perf-*` work too.
 6. Optionally, set how many **failed runs** are allowed, and whether **outputs must be bit-accurate**. The stricter
    of your setting and the commit's applies.
 7. Optionally, in **Wait for runs from**, list the batches that must have runs before the gate decides, e.g.

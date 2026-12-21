@@ -33,12 +33,12 @@ docker compose --env-file ../qaboard-site/mysite/production.env ps
 deployments/deploy.py ../qaboard-site/mysite/production.env compose logs -f backend
 ```
 
-Keep secrets out of the env files: put them in `.env` on the host, next to the env file, which the backend reads. `deploy.py` gives docker
-compose your env file instead of `.env`, so the settings docker compose reads itself, and those that
-*docker-compose.yml* sets from them (`QABOARD_LOGIN_*`, `QABOARD_ADMINS`, `QABOARD_INGEST_AUTH`), go in the env file
-or the overlay: see [where each setting goes](/docs/deploy#4-write-the-env-file-and-the-secrets). The passwords the
-compose files use are the exception: `deploy.py` passes them from `.env` (`QABOARD_DB_PASSWORD`, RabbitMQ's, Flower's
-and pgAdmin's, see [Passwords and admin services](/docs/deploy#passwords-and-admin-services)).
+Keep secrets out of the env files: put them in `.env` on the host, next to the env file, which the backend reads.
+`deploy.py` gives docker compose your env file instead of `.env`. So two kinds of settings go in the env file or the
+overlay: those docker compose reads itself, and those that *docker-compose.yml* sets from them (`QABOARD_LOGIN_*`,
+`QABOARD_ADMINS`, `QABOARD_INGEST_AUTH`). See [where each setting goes](/docs/deploy#4-write-the-env-file-and-the-secrets).
+The passwords the compose files use are the exception: `deploy.py` passes them from `.env` (`QABOARD_DB_PASSWORD`,
+RabbitMQ's, Flower's and pgAdmin's, see [Passwords and admin services](/docs/deploy#passwords-and-admin-services)).
 
 ## Deploying
 ```bash
@@ -103,7 +103,7 @@ deployments/deploy.py ../qaboard-site/mysite/production.env rollback   # back to
 :::caution[Database migrations]
 Rolling back the code does not roll back database migrations. Write migrations that the previous version can live with (add columns, don't drop/rename them in the same release), since the old and the new backends also run side by side during a deploy.
 
-Since mid-October 2026, a version that finds migrations it doesn't know (made by a newer version) keeps them and starts. Older versions refuse to start instead: a rollback to them stops before changing anything, with *Can't locate revision*. To go back to such a version, first undo the newer migrations with the running version, down to the latest migration the older version knows (`alembic heads` in its image; `3b7e9c1d4a52` for the versions just before git hosts became configurable):
+Since mid-October 2026, a version that finds migrations it doesn't know (made by a newer version) keeps them and starts. Older versions refuse to start instead: a rollback to them stops before changing anything, with *Can't locate revision*. To go back to such a version, first undo the newer migrations with the running version, down to the latest migration the older version knows. `alembic heads` in its image gives it (`3b7e9c1d4a52` for the versions just before git hosts became configurable):
 ```bash
 deployments/deploy.py ../qaboard-site/mysite/production.env compose run --rm --no-deps backend \
   bash -c 'cd /qaboard/backend/backend && alembic downgrade 3b7e9c1d4a52'
@@ -143,7 +143,7 @@ services:
 After each successful daily backup (`YYYY-MM-DD.dump`), the daily backups older than `QABOARD_BACKUP_RETENTION_DAYS` days (default 14, `0` keeps them all) are deleted, but never the newest 3. Other dumps, like `before-upgrade.dump`, are never deleted: remove them yourself. Before upgrading from an older version, move the old daily backups you want to keep to another name or folder.
 
 The backups include the settings of **Admin → Settings**, but their secrets (tokens, passwords) are encrypted with a
-key that is never in the database: keep a copy of `QABOARD_ENCRYPTION_KEY` in your secret store, or of the key the
+key that is never in the database. Keep a copy of that key in your secret store: `QABOARD_ENCRYPTION_KEY`, or the key the
 server generated (`qaboard-admin encryption show-key`). A backup restored without it has everything but those
 secrets ([the encryption key](/docs/backend-admin/settings#secrets-and-the-encryption-key)).
 
@@ -205,7 +205,11 @@ services:
 At every start, `init.sh` copies the file into the database's folder and includes it at the end of `postgresql.conf`. For a new database, it does it right after creating it, and creates the `pg_stat_statements` extension (for an existing database, run `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` once). `QABOARD_DB_CONFIG=none` removes the include, to go back to the previous settings.
 - Settings like `shared_buffers` or `max_connections` need a restart of PostgreSQL: `docker compose restart db`, about a minute of errors. A deploy doesn't restart the database when only the file changed. Run `CHECKPOINT;` first, so that PostgreSQL stops faster.
 - Values set with `ALTER SYSTEM` (in `postgresql.auto.conf`) win over the file. Check where each value comes from with `SELECT name, setting, sourcefile FROM pg_settings WHERE source NOT IN ('default', 'override');`, and remove them with `ALTER SYSTEM RESET ALL;` (applied at the next restart).
-- `max_connections` must cover the backends' connection pools: each uwsgi process opens up to `QABOARD_DB_POOL_SIZE` + `QABOARD_DB_MAX_OVERFLOW` + 1 connections (default 4 + 1 + 1, the last one reads the settings), times `QABOARD_UWSGI_PROCESSES`; each replica's jobs worker up to 11 more (a connection per thread); times `QABOARD_BACKEND_REPLICAS`, and twice that during a deploy, when the old and new backends run side by side. Add a storage scan (17 with its default 8 threads, one at a time) and your other clients (backups, dashboards, admins). *services/db/qaboard.conf* has the arithmetic for 2 replicas of 8 processes: 320. The alert `QABoardDatabaseConnectionsHigh` ([monitoring](/docs/backend-admin/monitoring)) warns before it's reached.
+- `max_connections` must cover the backends' connection pools. Add up, for each replica (`QABOARD_BACKEND_REPLICAS`):
+  - its uwsgi processes (`QABOARD_UWSGI_PROCESSES`), each with up to `QABOARD_DB_POOL_SIZE` + `QABOARD_DB_MAX_OVERFLOW` + 1 connections: 4 + 1 + 1 by default, the last one to read the settings;
+  - its jobs worker, up to 11 more (a connection per thread).
+
+  Count twice that during a deploy, when the old and new backends run side by side. Then add a storage scan (17 with its default 8 threads, one at a time) and your other clients (backups, dashboards, admins). *services/db/qaboard.conf* has the arithmetic for 2 replicas of 8 processes: 320. The alert `QABoardDatabaseConnectionsHigh` ([monitoring](/docs/backend-admin/monitoring)) warns before it's reached.
 
 ## Database password
 The database is created with `QABOARD_DB_PASSWORD` from `.env` (default: `password`), and the backend and the backups connect with it. It's only used when the database is created: to change the password of an existing database,
@@ -254,14 +258,14 @@ With [the Helm chart](kubernetes.mdx#maintenance-page), set `maintenance.enabled
 
 ### When the backend doesn't answer
 When the proxy can't reach the backend (stopped, restarting, too slow to answer), clients get an answer from the
-proxy instead of nginx's *502 Bad Gateway* page, with the same status (`502`, or `504` for a timeout) and
+proxy instead of nginx's *502 Bad Gateway* page. It has the same status (`502`, or `504` for a timeout) and
 `Retry-After: 30`:
 - **Browsers** opening a page get one that says the server isn't answering, which reloads by itself when it's back.
   The web app itself keeps loading (nginx serves its files): its requests get the answer below.
 - **Programs** (`qa`, the web app's requests) get `{"error": "...", "reason": "unavailable", "retry_after": 30}`.
 
-The backend's own errors are passed on as they are: e.g. its `503` when the database is down says so. Why the proxy
-couldn't reach the backend is in their logs: `deployments/deploy.py <env file> compose logs backend proxy`
+The backend's own errors are passed on as they are, like its `503` when the database is down. To find why the proxy
+couldn't reach the backend, read their logs: `deployments/deploy.py <env file> compose logs backend proxy`
 (Kubernetes: `kubectl logs` of their pods).
 
 ## Host maintenance
@@ -283,7 +287,7 @@ Before upgrading the host (CPU, memory, storage, OS...):
    deployments/deploy.py ../qaboard-site/mysite/production.env up
    deployments/deploy.py ../qaboard-site/mysite/production.env status
    ```
-   If you turned on the [maintenance page](#maintenance-page), turn it off: `maintenance off`. Check that you can open the web application, that `status` shows all the containers running and the backends healthy, and that the logs look all right (see [Troubleshooting](troubleshooting.mdx)). Then resume the automatic deploys.
+   If you turned on the [maintenance page](#maintenance-page), turn it off: `maintenance off`. Check that you can open the web app, that `status` shows all the containers running and the backends healthy, and that the logs look all right (see [Troubleshooting](troubleshooting.mdx)). Then resume the automatic deploys.
 5. If something went wrong with the data, restore the backup: `restore-db before-upgrade.dump`.
 
 ## High availability: what you get, what you don't
@@ -336,13 +340,14 @@ the variables ([Ingress and TLS](/docs/backend-admin/kubernetes#ingress-and-tls)
   `QABOARD_FILES_SECRET`, else a key derived from the server's `SECRET_KEY`. It doesn't say the project's name, nor
   change with it. Files of no project have a host of their own too, as do the folders of
   `QABOARD_LOGIN_RESTRICTED_YAML`.
-- On the server's address, files opened in a tab (`Sec-Fetch-Dest: document`; for older browsers and crawlers, HTML,
-  SVG, XML and PDFs) get a 302 to their project's host, after the same access checks. Signed-in people go through its
-  `/_auth`, with a token valid a minute for them, their QA-Board session and that host: it sets the host's cookie
-  (`__Host-`, `HttpOnly`, `SameSite=Lax`, a week, renewed when past half of it, never past the session) and redirects
-  to the file, so that the token doesn't stay in the address bar. Each request checks that the session is still active:
-  signing out of QA-Board ends the cookies. Public files need no cookie. Frames, what pages fetch, images, `?download` and requests with a token
-  are served as before.
+- On the server's address, files opened in a tab get a 302 to their project's host, after the same access checks. The
+  proxy knows them by `Sec-Fetch-Dest: document`; for older browsers and crawlers, by their type: HTML, SVG, XML and PDFs.
+- Signed-in people go through that host's `/_auth`, with a token valid a minute for them, their QA-Board session and that
+  host. It sets the host's cookie and redirects to the file, so that the token doesn't stay in the address bar. The cookie
+  has the `__Host-` prefix, and is `HttpOnly` and `SameSite=Lax`. It lasts a week, is renewed when past half of it, and never outlives the
+  session.
+- Each request checks that the session is still active: signing out of QA-Board ends the cookies. Public files need no
+  cookie. Frames, what pages fetch, images, `?download` and requests with a token are served as before.
 - On a files host, nginx serves `/s/...` and `/_auth` only, adds `X-Robots-Tag: noindex`, `Referrer-Policy:
   no-referrer` and `Cross-Origin-Resource-Policy: same-origin`, and the backend reads the host's cookie, never
   QA-Board's cookies nor `Authorization`. Files without the cookie, files of another project, and folders redirect to
@@ -377,8 +382,8 @@ wildcard DNS record and a wildcard certificate from your internal CA. For script
 ([details](/docs/backend-admin/security#files-host-api)).
 
 ## Limits per client {/* #limits-per-client */}
-On a server open to people outside a trusted team, one client in a loop downloads runs' files and images as fast and
-as often as the server sends them: it runs up the bandwidth bill, and the server slows down for everyone. The proxy
+On a server open to people outside a trusted team, one client in a loop can download runs' files and images as fast and
+as often as the server sends them. That runs up the bandwidth bill and slows the server down for everyone. The proxy
 (nginx) can limit each client. **Every limit is off unless you set it**: without them, nothing changes.
 
 | Variable | For an internet-facing server | What it limits |
@@ -401,12 +406,13 @@ tiles at once. People behind one address (an office, a VPN) share its limits: ra
   [projects' buckets](/docs/backend-admin/uploads#buckets); the image server, which also computes the tiles. Behind
   a load balancer, an ingress or a CDN, set `QABOARD_TRUSTED_PROXY_HOPS`, else all your users are one client. The
   sign-in's own limit, 30 attempts per minute, counts by the same client.
-- **What they don't**: the API, which has its own limit per person ([limits](/docs/backend-admin/project-access#limits));
-  the web app's and the docs' files, small and cached by browsers; and
-  [downloads straight from a bucket](/docs/backend-admin/uploads#downloads-straight-from-the-bucket), whose bytes don't
-  go through the server: the request that gets the address is counted, the download isn't slowed down. Each address
-  is signed for one file, for 15 minutes. If the bucket's storage bills its traffic out, leave that off, or set
-  `storage.bucket_redirect_min_mb` to `0`, so that every byte goes through the proxy's limits.
+- **What they don't**:
+  - the API, which has its own limit per person ([limits](/docs/backend-admin/project-access#limits));
+  - the web app's and the docs' files, small and cached by browsers;
+  - [downloads straight from a bucket](/docs/backend-admin/uploads#downloads-straight-from-the-bucket), whose bytes don't
+    go through the server. The request that gets the address is counted, but the download isn't slowed down. Each address
+    is signed for one file, for 15 minutes. If the bucket's storage bills its traffic out, leave that off, or set
+    `storage.bucket_redirect_min_mb` to `0`, so that every byte goes through the proxy's limits.
 - **They are per address, not per account**, and per proxy: with several proxy replicas (the Helm chart's
   `proxy.replicas`), each counts on its own. nginx can't keep a budget of bytes per person or per day. Many
   addresses can still download a lot: watch your bandwidth, and put a CDN or your provider's limits in front of a

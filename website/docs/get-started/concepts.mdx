@@ -6,9 +6,9 @@ description: How QA-Board's pieces fit together in one picture (projects, inputs
 ---
 import HowItFits from '@site/static/img/concepts/how-it-fits.svg';
 
-QA-Board shows the results of your code, commit by commit, next to a reference's. This picture shows how its pieces
-fit together, from your project down to one run. Each word is then defined in a line or two, with a link to the page
-that tells more.
+QA-Board shows the results of your code, commit by commit, next to a reference's. This picture shows how the pieces
+fit together, from your project down to one run. Below it, each word is defined in a line or two, with a link to the
+page that says more.
 
 <figure className="qb-diagram">
   <HowItFits role="img" titleId="how-it-fits-title" />
@@ -22,8 +22,8 @@ that tells more.
 ## Your project {/* #your-project */}
 - **Project**: a git repository, or a folder of one, with *qaboard.yaml* at its root. `project.name` is its id, like
   `kitefin/camera-isp`. See [Project setup](/docs/project-init).
-- **Input**: what a run works on: an image, a video, a recording, a load profile, a folder. An input is a path in
-  the folder your inputs live in, like `photos/facade.png`. See [Inputs](/docs/inputs).
+- **Input**: what a run works on, such as an image, a video, a recording, a load profile or a folder. An input is
+  named by its path in the folder your inputs live in, like `photos/facade.png`. See [Inputs](/docs/inputs).
 - **`database`**: the key of *qaboard.yaml* that names the folder your inputs live in (`inputs.database`). Input
   paths start from it. It's a folder of files, not a database you query. See
   [Set where your inputs are](/docs/inputs#the-database).
@@ -31,9 +31,9 @@ that tells more.
   adds parameters on top, shown as `key: value`. See [Configurations](/docs/specifying-configurations).
 - **Test**: an input with a configuration, like `photos/facade.png` with `low-light`. The web app compares and charts
   results test by test.
-- **Test list**: tests listed under a name in a YAML file, like `ci` in *qa/batches.yaml*: `qa batch ci` runs them.
-  The web app's **Test lists** view shows which tests each one runs, and lets you write your own. See
-  [Batches of inputs](/docs/batches-running-on-multiple-inputs) and
+- **Test list**: tests listed under a name in a YAML file. `qa batch ci` runs the list named `ci` in
+  *qa/batches.yaml*. The web app's **Test lists** view shows which tests each one runs, and lets you write your own.
+  See [Batches of inputs](/docs/batches-running-on-multiple-inputs) and
   [Choosing the tests to run](/docs/user-guide/available-tests).
 
 ## Your results {/* #your-results */}
@@ -43,9 +43,8 @@ that tells more.
 - **Batch**: a commit's runs with the same label. The batch CI runs is **default**; tuning experiments and your own
   runs get their own label (`qa --label`), so their own batch. The runs of several `qa batch` commands with the same
   label are one batch. The web app's batch selector picks one.
-- **Run**: one test, run on one commit, on one platform: an instance of the test. A run writes output files, returns
-  metrics and has a log. Runs from your computer also save what you changed and didn't commit yet: see
-  [local changes](/docs/local-changes).
+- **Run**: one test, run on one commit and one platform. A run writes output files, returns metrics and has a log.
+  Runs from your computer also save the changes you haven't committed yet: see [local changes](/docs/local-changes).
 - **Platform**: where the code runs or what it targets, like `linux`, or `hw-model` for a chip's model. Runs are
   compared with reference runs on the same platform when there are some. See
   [Database and platform](/docs/batches-running-on-multiple-inputs#setting-a-custom-database).
@@ -59,8 +58,8 @@ that tells more.
 - **New and reference**: what you look at, and what it's compared with. Each new run is compared with the
   reference's run of the same test. By default, the reference is the latest
   commit with results on the reference branch. See [New and reference](/docs/user-guide/comparing-results).
-- **Milestone**: a commit's batch saved to use as a reference: a release, a benchmark, your best tuning. Shared with
-  the project, or only for you. See [Milestones](/docs/user-guide/milestones).
+- **Milestone**: a commit's batch, saved to use as a reference. It can be a release, a benchmark or your best tuning,
+  shared with the project or only for you. See [Milestones](/docs/user-guide/milestones).
 - **Trends**: tests, benchmarks and metrics across the commits of a branch, to find the commit that changed a
   metric. See [Trends](/docs/user-guide/trends).
 - **Tuning**: batches that try parameter values, started from the web app or with `qa optimize`, compared in

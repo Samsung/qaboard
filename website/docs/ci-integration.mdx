@@ -14,10 +14,12 @@ CI's environment variables, so the job only installs `qaboard` and runs `qa batc
   server only answers on the computer it runs on: for your team's CI, see
   [Starting a QA-Board server](/docs/deploy).
 - A batch of tests to run on every commit, like `ci` (see [Batches of inputs](/docs/batches-running-on-multiple-inputs)).
-- A CI runner that can write in the results storage, at the same path as the server (like */mnt/qaboard*, an NFS
-  share), the path of `storage` in *qaboard.yaml*: a self-hosted GitHub Actions runner, a GitLab runner or a Jenkins
-  agent on your network. Or, for runners that can't mount it, like GitHub-hosted ones, a server that
-  [accepts their files over HTTP](/docs/storage/uploads) (experimental): set `QA_STORAGE: upload` in the job.
+- A way for the CI runner to give its results to the server. Either:
+  - the runner can write in the results storage, the path of `storage` in *qaboard.yaml*, at the same path as the server
+    (like */mnt/qaboard*, an NFS share). This suits a self-hosted GitHub Actions runner, a GitLab runner or a Jenkins
+    agent on your network;
+  - or the server [accepts files over HTTP](/docs/storage/uploads) (experimental). This suits runners that can't mount
+    the storage, like GitHub-hosted ones. Set `QA_STORAGE: upload` in the job.
 
 To only bring in what a job already produced, like its test report, you don't need a batch: see
 [Upload results from any tool](/docs/upload-results).
@@ -80,8 +82,8 @@ get their own status, like `QA | nightly`, and in a [subproject](/docs/monorepo-
 Without a token, `qa batch` works the same and sets no status.
 
 ## Send verified results {/* #tokens */}
-Give your CI jobs a token, so that the results they send show who sent them, and so that they keep working once your
-server requires tokens to send results, or requires signing in (see
+Give your CI jobs a token. The results they send then show who sent them, and the jobs keep working once your server
+requires tokens to send results, or requires signing in (see
 [Results sent by qa](/docs/backend-admin/user-management#results-sent-by-qa)):
 1. In the web app, open your project's **Access** tab, create a **service account** (e.g. `ci`, as a developer),
    and create a token for it with the `read` and `ingest` scopes. Runs then say they were sent by

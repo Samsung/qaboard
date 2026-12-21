@@ -42,9 +42,9 @@ name, the labels use those names. They also give each image's size, e.g. *1224×
 The swap button next to the modes, or <kbd>t</kbd>, swaps the sides in every viewer of the page at once, so that they all
 show the same one first. When both runs saved the same file, you see one image, tagged *same as the reference*.
 
-An orange **may be stale** tag means the run, or its reference, was done again in the same folder: your browser and
-the image server keep images by their path, so you may be looking at the previous run's image. Reload the page without
-its cache (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd>) if the image doesn't match the metrics. Shared and CI runs
+An orange **may be stale** tag means the run, or its reference, was done again in the same folder. Your browser and
+the image server keep images by their path, so you may be looking at the previous run's image. If the image doesn't
+match the metrics, reload the page without its cache (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd>). Shared and CI runs
 don't have the problem: they're [saved in a new folder](/docs/storage/where-is-the-data#reruns) each time.
 
 ### Zoom and pan, in sync {/* #synced-zoom-and-pan */}
@@ -55,9 +55,9 @@ proportions match, whatever their resolution.
 On a phone or a tablet, one finger scrolls the page: pinch to zoom and move the images with two fingers, like a map in
 a web page. A tap shows the values of the pixel. In full screen, one finger moves the images.
 
-On the commit page, the toolbar's secondary tools (zoom, regions, adjustments, pixel values, copy, shortcuts) and the
-hints show when you point at the viewer or tab into it: the comparison modes, full screen and what's on, e.g. adjusted
-colors or a blind test, always show. They always show in full screen and on touch screens.
+On the commit page, the toolbar shows the comparison modes, full screen, and what's on, e.g. adjusted colors or a blind
+test. The other tools (zoom, regions, adjustments, pixel values, copy, shortcuts) and the hints appear when you point at
+the viewer or tab into it. In full screen and on touch screens, everything always shows.
 
 Scroll or pinch to zoom (or <kbd>+</kbd> <kbd>-</kbd>), drag to pan. The toolbar shows the zoom: **100%** is one image
 pixel per screen pixel, **1:1** goes there, and a click on the percentage (or <kbd>0</kbd>) fits the whole image again.
@@ -349,8 +349,8 @@ runs of the page. A run without the file compares with its reference, with a war
   button then says *the test's view*), see [each test's own view](/docs/visualizations#per-test-views). Your pick wins.
 
 ### Compare both with a target {/* #compare-both-with-a-target */}
-When what matters is how far each image is from a third one, like the input a codec compressed or a ground truth,
-keep the reference and make that image the **target**: in the **vs** menu, under **With reference**, pick **As the
+Sometimes what matters is how far each image is from a third one, like the input a codec compressed or a ground truth.
+Keep the reference and make that image the **target**: in the **vs** menu, under **With reference**, pick **As the
 target of both** (instead of **Instead of it**), then the image. The button reads *vs reference · target input*,
 and **Difference** shows:
 
@@ -368,7 +368,7 @@ you see new and the reference, as usual.
 <summary>Good to know</summary>
 
 - Like the file picked, the target is for the page, for all its runs or **This run**. Without a reference (or when
-  the files are identical), the image picked is simply compared with the image.
+  the files are identical), the image picked is compared with the image.
 - With a target, the differences are of the displayed colors, also for 16-bit or raw images: the server's comparison
   of the images' values is for the difference of two images.
 - With [several references](#several-references-at-once), a target set before shows each image's difference with it,
@@ -377,17 +377,19 @@ you see new and the reference, as usual.
 </details>
 
 ## Several references at once {/* #several-references-at-once */}
-To see new next to the last release and the latest `main` at once, stack those references (see
-[See several references together](/docs/user-guide/comparing-results#show-references-together)): the image viewer
-shows the new image and every reference, each in its own tile, all zoomed and panned together, named in its
-reference's color. The tiles follow the order of the references' rows in the page's header, new first.
+You can see new next to the last release and the latest `main` at once: stack those references (see
+[See several references together](/docs/user-guide/comparing-results#show-references-together)). The image viewer then
+shows the new image and every reference, each in its own tile, zoomed and panned together, and named in its reference's
+color. The tiles follow the order of the references' rows in the page's header, new first.
 
-The other images are compared with the **anchor**, marked with an anchor icon on its image: it's the page's
-anchor, the highlighted row of the header tagged **⚓ anchor**, which the metrics are compared to as well. It's the
-first reference at first: new and the other references are compared with it. Click a name on its image, new's
-included, or the ⚓ of its row in the page's header, to make it the anchor. <kbd>r</kbd> and <kbd>Shift</kbd> <kbd>r</kbd> move
-it to the next and previous reference; with new as the anchor, they only change the reference the rest of the page
-compares new with. The page's link keeps the anchor.
+The other images are compared with the **anchor**, marked with an anchor icon on its image. It's the anchor of the whole
+page: the highlighted row of the header, tagged **⚓ anchor**, which the metrics are compared to as well. It starts as the
+first reference. To change it:
+- Click a name on its image, new's included, or the ⚓ of its row in the page's header.
+- Press <kbd>r</kbd> or <kbd>Shift</kbd> <kbd>r</kbd> to move it to the next or previous reference. When new is the
+  anchor, these keys only change the reference the rest of the page compares new with.
+
+The page's link keeps the anchor.
 
 **Flip through the images** to see what changes: keep your eyes on one place, press <kbd>t</kbd> (or **Flip through**
 in the toolbar), and each image shows in turn, in place, where the anchor was. <kbd>Shift</kbd> <kbd>t</kbd> goes
@@ -506,12 +508,13 @@ count the displayed values, from 0 to 255. In the histogram's corner:
   pixels at a value, e.g. a blue sky. Their heights don't compare then.
 - The last button makes the histogram taller, without full screen; click it again to make it shorter.
 
-**Highlight a range of values** by dragging on the histogram: stripes mark the pixels in the range on the images, the
-rest is dimmed, and below the histogram you read the share of each image in the range. A pixel is highlighted when all
-the channels shown are in the range: click **R**, **G**, **B** or **Y** above the histogram to show that channel alone,
-e.g. to find the reds clipped at 255, and click it again to show them all (<kbd>Shift</kbd>+click shows or hides one
-channel). Drag the range's edges to resize it, or its middle to move it. Click the histogram, or press <kbd>Esc</kbd>,
-to clear it.
+**Highlight a range of values** by dragging on the histogram. On the images, stripes mark the pixels in the range and
+the rest is dimmed. Below the histogram, you read the share of each image in the range. Drag the range's edges to resize
+it, or its middle to move it. Click the histogram, or press <kbd>Esc</kbd>, to clear it.
+
+A pixel is highlighted when all the channels shown are in the range. To look at one channel alone, e.g. to find the reds
+clipped at 255, click **R**, **G**, **B** or **Y** above the histogram, and click it again to show them all
+(<kbd>Shift</kbd>+click shows or hides one channel).
 
 <Shot
   id="commit/roi-histograms"
@@ -536,10 +539,10 @@ pixels). Hover the images to see where the pointer is on the profiles. x and y a
 <Shot id="commit/image-profiles" />
 
 ### Statistics {/* #statistics */}
-**Statistics** gives, for each channel shown and each image: the mean, standard deviation, SNR (20·log10(mean / std
-dev), meaningful on a flat area such as a gray patch), min, 1st percentile, median, 99th percentile, max, and the shares
-of values clipped at 0 and saturated at 255. The Δ lines give new − reference. Hover a column's name for its
-definition. **Copy** copies the table as tab-separated values, to paste in a spreadsheet.
+**Statistics** gives, for each channel shown and each image, the mean, standard deviation, SNR, min, 1st percentile,
+median, 99th percentile and max, and the shares of values clipped at 0 and saturated at 255. The SNR is
+20·log10(mean / std dev), meaningful on a flat area such as a gray patch. The Δ lines give new − reference. Hover a
+column's name for its definition. **Copy** copies the table as tab-separated values, to paste in a spreadsheet.
 
 <Shot id="commit/image-stats" />
 
@@ -583,16 +586,19 @@ automatic** also goes back to the metadata.
 - **R G B**, **R Gr Gb B** or **Sub-pixels** groups the channels. Sub-pixels splits each cell, e.g. R1 to R4 in Tetra:
   their maps show how each differs from its cell. When some sub-pixels are brighter, e.g. long and short exposures,
   the card says which.
-- **Statistics** adds the mean without the black level, the SNR from it, the share of values at or under the black
-  level and at the white level, and the ratios R/G, B/G (the white balance) and Gr/Gb (the greens' imbalance).
+- **Statistics** adds the mean without the black level and the SNR computed from it, the share of values at or under the
+  black level and at the white level, and three ratios: R/G and B/G (the white balance), and Gr/Gb (the greens'
+  imbalance).
 - **Row / column** plots each channel, averaged over a period of the CFA, with the black and white levels.
-- **Histogram** shows each channel's values, from 0 to the white level or the highest value, whichever is higher:
-  nothing is cut at 255. **log x** and **log y**, in its corner, put the values and the counts on a log scale: the dark
-  values of HDR and linear images spread out (integers keep one bin each for the small values), rare values show.
-  Log x isn't offered when values go below 0. **fit each** and the button to make it taller work like on the displayed
-  values. Hovering it reads the share of each channel's values in a bin, and how many. Drag on it to highlight a range of values on the images, like on the
-  displayed values: the pixels of the channels shown within the range, one sensor pixel at a time, e.g. click **R** to
-  find the reds near the white level. Below the histogram, the share of each image in the range.
+- **Histogram** shows each channel's values, from 0 to the white level or the highest value, whichever is higher, so
+  nothing is cut at 255. Hover it to read the share of each channel's values in a bin, and how many. **fit each** and the
+  button to make it taller work like on the displayed values.
+  - **log x** and **log y**, in its corner, put the values and the counts on a log scale. The dark values of HDR and
+    linear images spread out (integers keep one bin each for the small values), and rare values show. Log x isn't
+    offered when values go below 0.
+  - Drag on it to highlight a range of values on the images, like on the displayed values. It marks the pixels of the
+    channels shown within the range, one sensor pixel at a time: click **R** to find the reds near the white level, for
+    example. The share of each image in the range is below the histogram.
 
 <details>
 <summary>What is read</summary>
@@ -611,9 +617,11 @@ automatic** also goes back to the metadata.
 ## Adjust the display {/* #adjust-the-display */}
 The adjustments button changes how the images look: **Exposure** (a gain, in stops), **Brightness**, **Contrast**,
 **Gamma**, **Sharpen**, one **Channel** (**R**, **G**, **B** or **Luma**) as gray levels, **False colors** (Turbo,
-Viridis or Inferno) and **Invert**. Raise the exposure of a 10-bit image stored in 16 bits, raise the gamma to look into
-the shadows of a night shot at ISO 3200, show one channel to see its noise alone, or spread small gray-level changes
-over a false-color palette.
+Viridis or Inferno) and **Invert**. For example:
+- raise the exposure of a 10-bit image stored in 16 bits;
+- raise the gamma to look into the shadows of a night shot at ISO 3200;
+- show one channel to see its noise alone;
+- spread small gray-level changes over a false-color palette.
 
 Images with more than 8 bits (16-bit, float, raw) show as 8 bits: stretched by a gain, their steps would show as
 bands. Signed in, QA-Board's server applies the exposure, gamma, brightness, contrast and channel to the images' own

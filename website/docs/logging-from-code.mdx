@@ -42,12 +42,15 @@ Leaving the `with` block ends the run; an exception ends it as failed, with the 
 
 <Shot id="runs/experiments" caption="The Runs page of a project that trains: its experiments as a tree, the curves its runs logged, and the table that picks the best." />
 
-You need what `qa run` needs to share results: the `qaboard` package, a server (`QABOARD_URL`, or your site's package), and to be
-signed in when the server asks for it, and always when files are sent to the server (`qa auth login`, or
-`QABOARD_TOKEN`). The run's files are saved in the shared
-storage (`storage` in *qaboard.yaml*), or [sent to the server](/docs/storage/uploads) without one.
-[`qa doctor`](/docs/doctor) checks them. Without a server, the run stays in the project's *output/* folder: see
-[where the files go](#files).
+You need what `qa run` needs to share results:
+- the `qaboard` package;
+- a server (`QABOARD_URL`, or your site's package);
+- to be signed in (`qa auth login`, or `QABOARD_TOKEN`), when the server asks for it, and always when files are sent to
+  the server.
+
+[`qa doctor`](/docs/doctor) checks them. The run's files are saved in the shared storage (`storage` in *qaboard.yaml*),
+or [sent to the server](/docs/storage/uploads) without one. Without a server, the run stays in the project's *output/*
+folder: see [where the files go](#files).
 
 ## What makes a run {/* #identity */}
 A run started from code is identified like any run: a project, a commit, a batch, an input and configurations. Runs
@@ -68,8 +71,8 @@ Two runs with other configurations are two runs, shown side by side in the batch
 new attempt of it: see [run again, or resume](#attempts).
 
 **There are no run ids to generate or keep track of.** Trackers that name runs with a random id can't tell that
-Tuesday's run and today's are the same training on two commits: QA-Board can, because the configuration names the
-run. To start several runs of one configuration, a few seeds or a repeated trial, put what differs in the
+Tuesday's run and today's are the same training on two commits. QA-Board can, because the configuration names the
+run. To start several runs of one configuration, like a few seeds or a repeated trial, put what differs in the
 configuration: `configs=[{"lr": 1e-3, "seed": seed}]`. The web app then groups them by `seed`, or draws their mean
 and range. To point someone to a run, copy its link in the web app; in code, `run.id` is its number on the server.
 
@@ -316,9 +319,9 @@ that sends it gives the project its settings; after that, runs on the reference 
 
 ## Run again, or resume {/* #attempts */}
 Starting a run with the same input and configurations, on the same commit and batch, is a new **attempt** of that
-run: it gets its own folder, the web app shows the latest attempt with an **attempt N** tag, and keeps the earlier
+run. It gets its own folder. The web app shows the latest attempt with an **attempt N** tag, and keeps the earlier
 attempts' logs and metrics ([When a run is done again](/docs/storage/where-is-the-data#reruns)). The earlier
-attempt's other files are removed. The run keeps its link: `run.public_id` (what `run.url` uses) is the one the run
+attempts' other files are removed. The run keeps its link: `run.public_id` (what `run.url` uses) is the one the run
 got first. `start_run()` chooses it for a new run, and takes the server's once it answers.
 
 To continue a run instead, after a preemption or to train longer, pass `resume=True`: the run keeps its folder,

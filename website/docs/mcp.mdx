@@ -15,9 +15,9 @@ import StatusBadge from '@site/src/components/StatusBadge';
 :::
 
 `qa mcp` serves QA-Board's results to coding agents (Claude Code, Codex, Cursor...) and chat clients (Claude Desktop,
-VS Code's chat, Open WebUI...) over the Model Context Protocol. Ask *"Is my commit better than main?"* or *"How did the nightly
-do this week?"*: the agent compares the runs with the reference's, looks at the outputs that changed most, and answers
-with the links to the pages that show it, so you can check.
+VS Code's chat, Open WebUI...) over the Model Context Protocol. Ask *"Is my commit better than main?"* or *"How did the
+nightly do this week?"*. The agent compares the runs with the reference's and looks at the outputs that changed most. It
+answers with links to the pages that show it, so you can check.
 
 It answers questions, it doesn't mirror the HTTP API: scripts keep using [`qaboard.runs(url)`](/docs/apis#runs-in-scripts)
 and the [HTTP API](/docs/http-api).

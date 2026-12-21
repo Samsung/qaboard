@@ -23,8 +23,8 @@ projects to look at.
   (`docker compose version`), `git` and `python3`. For its size: *deployments/production.env* runs 2 backend
   replicas of up to 8 uwsgi processes each, the [Helm chart](/docs/backend-admin/kubernetes) asks for 1 CPU and 4 GiB
   of memory per replica, and `services/db/qaboard.conf` has PostgreSQL settings for an 8-core, 32 GB host.
-- **Disk on the host**, in Docker's volumes and images (`/var/lib/docker` by default): QA-Board's images
-  (`deploy.py` keeps those of the last 3 versions), the database, the clones of your git repositories, and caches:
+- **Disk on the host**, in Docker's volumes and images (`/var/lib/docker` by default), for QA-Board's images
+  (`deploy.py` keeps those of the last 3 versions), the database, the clones of your git repositories, and two caches:
   decoded images, up to 10 GB (`QABOARD_IMAGE_CACHE_GB`), and the image server's tiles, kept 5 days.
 - **The results storage**: a folder that the server and every machine that runs `qa` (CI runners, workstations,
   cluster nodes) mount **at the same path**, e.g. an NFS share at `/mnt/qaboard`. `qa` writes the output files there
@@ -119,7 +119,7 @@ services:
 *docker-compose.yml* used to mount the host's whole filesystem in the image server. If the image viewers show no
 images after you upgrade, mount your storage in `cantaloupe` like above.
 :::
-- **`QABOARD_URL`**: use `https://` only once HTTPS works ([below](#using-ssl--hosting-behind-a-reverse-proxy)):
+- **`QABOARD_URL`**: use `https://` only once HTTPS works ([below](#using-ssl--hosting-behind-a-reverse-proxy)), because
   session cookies are then only sent over HTTPS.
 - **Other settings** go in `services.backend.environment` too: see [environment variables](#optional-environment-variables).
 
@@ -210,9 +210,9 @@ projects yet. If something is wrong, see [Troubleshooting](/docs/backend-admin/t
 ## 6. Make yourself an admin {/* #6-make-yourself-an-admin */}
 Admins see **Admin** in the user menu: users, sign-in, settings, and the jobs that clean the storage.
 
-- **The setup page**: open QA-Board, it shows **Set up QA-Board** on a new server. Paste the setup token from the
-  backend's logs, choose a user name and a password, and say who uses the server: one organization, or several
-  (or anyone on the internet), whose projects, inputs and files are then their own
+- **The setup page**: open QA-Board. A new server shows **Set up QA-Board**. Paste the setup token from the backend's
+  logs, and choose a user name and a password. Then say who uses the server: one organization, or several (or anyone on
+  the internet). With several, each organization's projects, inputs and files are its own
   ([new servers](/docs/backend-admin/settings#new-servers)). You're the first admin, signed in.
 
   ```bash
@@ -512,9 +512,9 @@ When a variable is set, it wins, and the page shows it read-only: see [settings 
 | `QABOARD_IMAGE_CACHE_GB` | `20` | The disk space they can use: the least recently used are removed. Decoded images are large (a 12 MP 16-bit RGB image takes 72 MB) |
 | `QABOARD_PATH_MAPPINGS` | `[]` | JSON list of `["windows_prefix", "linux_prefix"]` pairs, used to show Windows paths to results (`qa` reads it too, from the environment or a site package, to convert Windows paths), e.g. `[["\\\\server\\share", "/mnt/share"]]` |
 | `QABOARD_PATH_REWRITES` | `[]` | JSON list of `["regex", "replacement"]` pairs (Python's `re.sub`), applied once to the Windows paths that `QABOARD_PATH_MAPPINGS` gives, e.g. when a share has a preferred alias for some folders. The first that matches is used. `qa` reads it too |
-| `QABOARD_DEFAULT_USER` | qaboard | The user CI runs are saved under (with `{user}` in `storage`). Runs started from the webapp replace it with the logged-in user in output paths |
+| `QABOARD_DEFAULT_USER` | qaboard | The user CI runs are saved under (with `{user}` in `storage`). Runs started from the web app replace it with the logged-in user in output paths |
 | `QABOARD_SKIP_METRICS_AGGREGATION` | _none_ | Comma-separated project ids, or their start (e.g. `group/` for all the projects of a group), whose commit lists don't show the batches' aggregated metrics (their median and average): for projects with so many runs per batch that computing them slows the lists down. Commit pages still show them |
-| `QABOARD_DOCS_ROOT`    | */* | Where the webapp's links to the docs point. By default, the docs served by this server at `/docs/`, which match its version |
+| `QABOARD_DOCS_ROOT`    | */* | Where the web app's links to the docs point. By default, the docs served by this server at `/docs/`, which match its version |
 | `QABOARD_AVATAR_URL`   | _none_  | Avatar URL template with a `{user_name}` placeholder, e.g. from a company directory: for the logged-in user's menu, and for GitLab committers who didn't upload an avatar. For the user's menu it's only read from the environment, not from a site package |
 | `QABOARD_ANALYTICS_ENABLED` | `true` | Records how people use the web app and `qa`, for Admin → Usage. See [Usage analytics](/docs/backend-admin/usage-analytics) |
 | `POSTHOG_API_KEY` / `POSTHOG_HOST` | _none_ | Also sends the web app's events to [PostHog](https://posthog.com/) |

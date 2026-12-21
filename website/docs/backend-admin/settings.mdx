@@ -75,9 +75,9 @@ docker compose exec backend qaboard-admin encryption show-key
 ```
 
 ### When the key changes or is lost
-Every stored secret says which key encrypted it. When the server's key can't decrypt some of them (a restore on
-another server, a new key without the old one), QA-Board uses their defaults, and the page, the security checklist
-and `qaboard-admin encryption status` list them: restore the key, or enter them again.
+Every stored secret says which key encrypted it. The server's key may not decrypt some of them, e.g. after a restore on
+another server, or with a new key set without the old one. QA-Board then uses their defaults, and the page, the security
+checklist and `qaboard-admin encryption status` list them. Restore the key, or enter them again.
 
 A server that generated its own key never encrypts new secrets while the database holds secrets it can't decrypt:
 that's what happens when replicas don't share their data folder, and each would encrypt with its own key. It asks
@@ -109,10 +109,12 @@ qaboard-admin encryption status
 imported on a server with the same key.
 
 ## What only the environment sets
-Some settings are needed before the server reaches its database (the database itself, `QABOARD_URL`,
-`QABOARD_DATA_DIR`), or are security boundaries that someone who takes over an admin's session must not be able to
-move: the storage roots, the admins of `QABOARD_ADMINS`, the commands the server runs, `SECRET_KEY` and the
-encryption key. The page shows them read-only, in their group, with why: see the
+Two kinds of settings only come from the environment:
+- those needed before the server reaches its database: the database itself, `QABOARD_URL`, `QABOARD_DATA_DIR`;
+- security boundaries, which someone who takes over an admin's session must not be able to move: the storage roots, the
+  admins of `QABOARD_ADMINS`, the commands the server runs, `SECRET_KEY` and the encryption key.
+
+The page shows them read-only, in their group, with why. See the
 [environment variables](/docs/deploy#optional-environment-variables).
 
 ## New servers {/* #new-servers */}
@@ -154,11 +156,13 @@ settings with what we recommend for one open to sign-up or the internet ([securi
 
 Servers set up before these settings existed keep what they did. To get what a new server has:
 
-1. In **Admin → Settings**, turn on *Check the certificates of proxied hosts* (`web.proxy_verify_tls`) once the
-   backend trusts your internal CA, turn off *Webhooks reach private networks* (`actions.webhooks_private_networks`)
-   unless projects' webhooks call hosts on your network that you didn't configure, turn on *Hide projects from
-   outsiders* (`projects.hide_from_outsiders`), set *Who users find in the directory* to `shared`
-   (`users.directory`), and turn off SSH sessions (`actions.ssh_sessions`, in **Server actions**) unless you use WebCDE.
+1. In **Admin → Settings**:
+   - turn on *Check the certificates of proxied hosts* (`web.proxy_verify_tls`) once the backend trusts your internal CA;
+   - turn off *Webhooks reach private networks* (`actions.webhooks_private_networks`), unless projects' webhooks call
+     hosts on your network that you didn't configure;
+   - turn on *Hide projects from outsiders* (`projects.hide_from_outsiders`);
+   - set *Who users find in the directory* to `shared` (`users.directory`);
+   - turn off SSH sessions (`actions.ssh_sessions`, in **Server actions**), unless you use WebCDE.
 2. In the backend's environment, set `QABOARD_DATA_ROOTS` to your data's folders and
    `QABOARD_DATA_ROOTS_REQUIRED=true`.
 3. Open **Admin → Security** for the rest: it lists every setting that differs from what we recommend for a server

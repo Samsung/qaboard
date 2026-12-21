@@ -75,19 +75,23 @@ The server's administrators choose the most runs may record: a server that must 
 only the summary, and tells `qa` not to save patches ([the setting](/docs/backend-admin/settings#local-changes)).
 
 ## Secrets {/* #secrets */}
-New files that look like secrets are never in the patch, only listed by name: *.env*, *\*.pem*, *\*.key*, *id_rsa*,
-*\*.tfvars*, what's in folders like *.ssh/*, *.aws/* or *secrets/*, and files that aren't code with *secret*,
-*token*, *password* or *credential* in their name (*tokenizer.py* is code: it is saved). Add your own globs to
-`exclude`. Files you committed are in git already: their changes are in the patch like the others.
+New files that look like secrets are never in the patch, only listed by name:
+- *.env*, *\*.pem*, *\*.key*, *id_rsa*, *\*.tfvars*;
+- what's in folders like *.ssh/*, *.aws/* or *secrets/*;
+- files that aren't code with *secret*, *token*, *password* or *credential* in their name. *tokenizer.py* is code, so it
+  is saved.
+
+Add your own globs to `exclude`. Files you committed are in git already, so their changes are in the patch like the
+others.
 
 The patch is visible to whoever can see the run. `qa restore` applies a patch from the server to your repository:
 read it first (`--download`) when the run isn't yours.
 
 ## Big repositories {/* #performance */}
 Recording takes about as long as one `git status`: a few milliseconds in most repositories, seconds in huge ones,
-especially on network drives. It benefits from the same settings as your own `git status` (below), and `qa -v` shows
-how long each git command took. git runs what your own git configuration sets up, like git-lfs's filters or an fsmonitor hook, as with any
-git command; nothing the repository itself configures runs. `qa doctor`
+especially on network drives. `qa -v` shows how long each git command took, and the settings that speed up your own
+`git status` (below) help here too. As with any git command, git runs what your own git configuration sets up, like
+git-lfs's filters or an fsmonitor hook. Nothing the repository itself configures runs. `qa doctor`
 measures it and says how to make it faster when it's slow:
 
 ```bash

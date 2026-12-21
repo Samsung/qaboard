@@ -9,11 +9,11 @@ When users click **Start** in **Run tests / tuning**, **Redo** on a run, or **St
 `qa` for them. This page sets up where it does, so your users can run batches without a terminal, on your cluster,
 as themselves.
 
-**By default, the server starts no batches**: `QABOARD_TUNING_RUNNER` isn't set. Unless a project has
-[agents](/docs/backend-admin/agents), the web app grays out **Start** and **Redo** before users click, and says why,
-what they can do (start an agent, run `qa batch` from CI or a terminal, ask you) and how a server runs batches, with
-links to these pages; admins also get a link to the setting. `qa batch --commit` says the same. Redo still goes
-through the [LSF bridge](#lsf) if you set one. Setting `QABOARD_TUNING_RUNNER` is the opt-in.
+**By default, the server starts no batches**: `QABOARD_TUNING_RUNNER` isn't set, and setting it is the opt-in. Unless a
+project has [agents](/docs/backend-admin/agents), the web app grays out **Start** and **Redo** before users click. It says
+why, and what they can do: start an agent, run `qa batch` from CI or a terminal, or ask you. It links to these pages, and
+for admins to the setting. `qa batch --commit` says the same. Redo still goes through the [LSF bridge](#lsf) if you set
+one.
 
 <Shot id="tuning/manual-form" caption="What users see: they choose tests and parameters, and Start sends the batch to the runner this page sets up." />
 
@@ -98,9 +98,9 @@ What the server does with the bridge:
 - **Stop**: `bkill` on the batch's jobs, including the workers of Dask batches.
 
 :::caution[Test the template by hand]
-The commands QA-Board puts in `{bsub_command}` have quotes and here-documents: keep `{bsub_command}` in quotes in the
-template, as above, so that they reach the bridge host unchanged (`qa` escapes them for those quotes), and check it by
-running the template with `bjobs -w` in place of `{bsub_command}` from the backend's container.
+The commands QA-Board puts in `{bsub_command}` have quotes and here-documents. Keep `{bsub_command}` in quotes in the
+template, as above, so that they reach the bridge host unchanged (`qa` escapes them for those quotes). To check the
+template, run it from the backend's container with `bjobs -w` in place of `{bsub_command}`.
 :::
 
 ## On Kubernetes {/* #kubernetes */}
@@ -200,9 +200,13 @@ namespace where batches run:
   server first asks its registry whether it has it, with the credentials of `image_pull_secrets` only if its
   ServiceAccount may read Secrets in the namespace, never its own: *No image for this commit* fails the batch right
   away. The server's requests to the registry go to the host the project's *qaboard.yaml* names.
-- Not the commit's `job_template`, `workdir` (the driver runs in the commit's artifacts), `forward_env` (the pod doesn't get the server's environment), `resources` (it gets
-  `QABOARD_KUBERNETES_DRIVER_RESOURCES`), `timeout` and `pod_timeout` (none: `qa optimize` runs as long as its
-  experiment), nor `run_as` (`image` only if you allow it, with `QABOARD_KUBERNETES_ALLOW_RUN_AS_IMAGE`).
+- Not these settings of the commit:
+  - `job_template`;
+  - `workdir`: the driver runs in the commit's artifacts;
+  - `forward_env`: the pod doesn't get the server's environment;
+  - `resources`: it gets `QABOARD_KUBERNETES_DRIVER_RESOURCES`;
+  - `timeout` and `pod_timeout`: the pod has none, because `qa optimize` runs as long as its experiment;
+  - `run_as`: `image` only if you allow it, with `QABOARD_KUBERNETES_ALLOW_RUN_AS_IMAGE`.
 - No QA-Board token: if the server requires one to save results (`ingest.auth` set to `token`), the runs need one, see
   [give the runs a token](/docs/kubernetes-runner#token).
 - The server retries the Kubernetes API for about 15 seconds when it starts or stops a batch, so that users don't wait
@@ -307,10 +311,10 @@ The server only runs `qa batch` itself, in its container, when you set `QABOARD_
 It keeps what `qa` needs: `PATH`, `HOME`, the locale, `QABOARD_HOST` and `QABOARD_PROTOCOL`, proxies, CA bundles,
 `QA_RUNNERS_LSF_BRIDGE`.
 
-This is defense in depth. The projects' code still runs in the server's container, as its account: it can read the
+This is defense in depth. The projects' code still runs in the server's container, as its account. It can read the
 files the server can, like its SAML keys, the LSF bridge's ssh key or a Kubernetes ServiceAccount's token, and reach
 what the server can, like its database. Running the projects' code on the server means trusting every developer of
-every project with the server's container: when you don't, use `lsf` or `kubernetes`, where `qa batch` runs as the
+every project with the server's container. When you don't, use `lsf` or `kubernetes`, where `qa batch` runs as the
 user who started it, away from the server.
 
 ## Users and files {/* #users-and-files */}

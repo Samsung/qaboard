@@ -143,12 +143,14 @@ jobs with `wandb launch -j <job> -q <queue> -c config.json`.
 
 **What differs:** you don't need an agent. `qa batch` creates the Jobs with your kubeconfig, so users need
 [permissions in a namespace](/docs/kubernetes-runner#permissions): see [Run batches on Kubernetes](/docs/kubernetes-runner).
-People without them start batches from the web app: the QA-Board server starts `qa batch` in a pod of the namespace,
-as them, and that pod creates the Jobs with a ServiceAccount the admins set up, see
-[Run batches from the web app](/docs/backend-admin/runners#kubernetes). When the server can't reach your cluster, an
-[agent](/docs/backend-admin/agents) on a machine of yours asks QA-Board for the batches people start and runs them,
-like a launch agent: it only makes outbound requests. Like a launch queue, a namespace is shared by a team: its users
-trust each other. Launch builds images from your code; QA-Board uses one image and the commit's build.
+People without them start batches from the web app. The QA-Board server then starts `qa batch` in a pod of the namespace,
+as them, and that pod creates the Jobs with a ServiceAccount the admins set up: see
+[Run batches from the web app](/docs/backend-admin/runners#kubernetes).
+
+When the server can't reach your cluster, run an [agent](/docs/backend-admin/agents) on a machine of yours. Like a launch
+agent, it asks QA-Board for the batches people start and runs them, and it only makes outbound requests. Like a launch
+queue, a namespace is shared by a team whose users trust each other. Launch builds images from your code; QA-Board uses
+one image and the commit's build.
 
 ## ClearML Agent {/* #clearml-agent */}
 **You have** agents on your GPU machines (`clearml-agent daemon --queue default --docker --gpus 0`), or the ClearML

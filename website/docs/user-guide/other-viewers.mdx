@@ -168,8 +168,8 @@ card shows them under **Logged media**, with nothing to set up, each next to the
 <Shot id="runs/media-evolution" />
 
 Each kind has its view:
-- **Tables**: sort, filter, and **Diff** against the reference's table, rows joined by a key column you can change:
-  changed cells are tinted, with the old value on hover. Numeric columns show their distribution in their header.
+- **Tables**: sort, filter, and **Diff** against the reference's table. Rows are joined by a key column you can change,
+  and changed cells are tinted, with the old value on hover. Numeric columns show their distribution in their header.
 - **Histograms**: the distribution over all the steps as a heatmap, with its median and 5–95% band; below, the
   step's histogram with the reference's outlined.
 - **Sounds** open in the [audio viewer](#audio); several at a step are rows to play and switch A/B, expanded on
@@ -209,11 +209,13 @@ the same time axis.
 <details>
 <summary>What the numbers say, and every shortcut</summary>
 
-Each track shows its sample rate, channels, duration, peak and RMS levels (dBFS), its loudness (LUFS, measured like
-broadcast loudness meters do), and how many samples clip, drawn red on the waveform. <kbd>?</kbd> lists the
-shortcuts: <kbd>space</kbd> plays or pauses, <kbd>x</kbd> goes to the next track (A, B, difference), arrows move by a
-second (five with <kbd>shift</kbd>), <kbd>0</kbd> goes back to the start, <kbd>l</kbd> loops, <kbd>m</kbd> matches
-loudness. Files the browser can't decode play in its own player.
+Each track shows its sample rate, channels, duration, peak and RMS levels (dBFS), and its loudness (LUFS, measured like
+broadcast loudness meters do). It also says how many samples clip, drawn red on the waveform. Files the browser can't
+decode play in its own player.
+
+<kbd>?</kbd> lists the shortcuts: <kbd>space</kbd> plays or pauses, <kbd>x</kbd> goes to the next track (A, B,
+difference), arrows move by a second (five with <kbd>shift</kbd>), <kbd>0</kbd> goes back to the start, <kbd>l</kbd>
+loops, <kbd>m</kbd> matches loudness.
 
 </details>
 
@@ -493,9 +495,9 @@ new run's report, then the reference's below it, under headings with their names
 For robots and 3D sensors, QA-Board draws maps and trajectories in 3D: the new run's, the reference's, and the ground
 truth when the project has one.
 
-**Point clouds**, like the map a robot built, show on the same axes, in the colors of what you compare, like in the
-other viewers: the new run's in blue, the reference's in its color (purple for the first reference), and the ground
-truth in green. The checkboxes above the view name each cloud like the commit page does, e.g. with a milestone's name.
+**Point clouds**, like the map a robot built, show on the same axes, in the same colors as in the other viewers. The new
+run's is blue, the reference's has its color (purple for the first reference), and the ground truth is green. The
+checkboxes above the view name each cloud like the commit page does, e.g. with a milestone's name.
 
 <Shot
   id="commit/pointcloud"
@@ -508,9 +510,9 @@ truth in green. The checkboxes above the view name each cloud like the commit pa
 - The checkboxes show or hide each cloud, with its number of points. Hide the reference to compare the new map with
   the ground truth alone.
 - Where two clouds should overlap and don't, one of the maps is wrong. To see how far, choose **Color: Distance to the
-  ground truth**: each point of the new and reference maps gets its distance to the nearest point of the ground truth,
-  and the legend gives each map's median, 95th percentile, RMSE and largest distance. **Distance to** the reference
-  colors the new map by its distance to the reference's, with or without a ground truth.
+  ground truth**. Each point of the new and reference maps is colored by its distance to the nearest point of the ground
+  truth, and the legend gives each map's median, 95th percentile, RMSE and largest distance. **Distance to** the
+  reference colors the new map by its distance to the reference's, with or without a ground truth.
 - **Color** the points by height, or by what the files have: intensity, their colors (**RGB**), labels (a color per
   label, with a legend) or normals. Clouds without it keep their color.
 - The colorbar under the view gives the range of the colors, Viridis or Turbo: values beyond it take the end colors.
@@ -597,9 +599,9 @@ When the project saves **segmentations** (label maps), they are drawn over the s
 </details>
 
 ## Robotics recordings {/* #recordings */}
-When a run saves what the robot saw and did, as an MCAP or a Rerun *.rrd* file, its card replays it in the
-[Rerun](https://rerun.io) viewer, next to the reference run's: the 3D view, the cameras, the transforms and the plots
-on one timeline, at the same time in both.
+A run can save what the robot saw and did, as an MCAP or a Rerun *.rrd* file. Its card then replays the recording in the
+[Rerun](https://rerun.io) viewer, next to the reference run's. The 3D view, the cameras, the transforms and the plots
+share one timeline, at the same time in both.
 
 <Shot
   id="commit/recording"

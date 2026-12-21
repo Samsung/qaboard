@@ -12,10 +12,12 @@ client can read it.
 ## What is recorded
 Two things send events, both from where people act, never from the server's own automation:
 
-- **The web app**: the pages users open (page views), and the features they use: choosing a reference commit to
-  compare with, opening an output full screen, the image viewer's tools (comparing, pinning a pixel, regions, the
-  histogram and analysis panels, annotations, colormaps and adjustments), starting tuning, "Run tests" and redos,
-  stopping or deleting a batch, exporting, saving a milestone, the command palette and the release notes.
+- **The web app**: the pages users open (page views), and the features they use:
+  - choosing a reference commit to compare with, and opening an output full screen;
+  - the image viewer's tools: comparing, pinning a pixel, regions, the histogram and analysis panels, annotations,
+    colormaps and adjustments;
+  - starting tuning, "Run tests" and redos, stopping or deleting a batch;
+  - exporting, saving a milestone, the command palette and the release notes.
 - **The `qa` CLI**: one event per command people run (`qa run`, `qa batch`, `qa get`...), with the command, the
   `qaboard` version, Python and OS, the project, the runner, whether it was a dry run or a tuning, how long it took
   and its exit code. **Never from CI**: `qa` sends nothing when it runs in a pipeline, or in the runs QA-Board starts.
@@ -37,28 +39,33 @@ Users see their own numbers in **Settings → Activity**. Admins see everyone's.
 Pick a period (7 days, 30 days, 90 days, 12 months) and, optionally, a project or a product (the first part of the
 project ids, e.g. `group/repo`). The page has a tab for each question; the period and project stay when you switch:
 
-- **Summary**: the headline numbers, with the previous period's for comparison: people active in the web app and in
-  the CLI, new users; commits looked at, comparisons, outputs opened, image viewer uses; batches started (tuning,
-  automated tuning, "Run tests", redos, `qa batch` from terminals), `qa` commands, exports, milestones. "Outputs
-  opened" counts the outputs people open full screen, not every run card shown.
+- **Summary**: the headline numbers, with the previous period's for comparison:
+  - people active in the web app and in the CLI, and new users;
+  - commits looked at, comparisons, outputs opened, image viewer uses. "Outputs opened" counts the outputs people open
+    full screen, not every run card shown;
+  - batches started (tuning, automated tuning, "Run tests", redos, `qa batch` from terminals), `qa` commands, exports,
+    milestones.
+
   **Runs** counts the runs and batches themselves, not usage events: all the runs created in the period, those from
   the CI, those people started (from the web app or a terminal), and the batches that got runs, by where they come
   from. A run redone from the web app in a CI batch counts as people's. Runs from before origins were recorded count
   as *unknown*.
-  Below, the trends: active users and commits looked at per day or week, batches started and `qa` commands, and runs
+
+  Below are the trends: active users and commits looked at per day or week, batches started and `qa` commands, and runs
   from the CI and from people.
 - **People**: who did what. Pick an activity (started an automated tuning, a tuning, "Run tests", saved a
-  milestone, compared commits, used the image viewer, ran `qa batch`... or any other event recorded) and see the
-  people who did it in the period, the most recent first: how many times, their first and last time, their
-  projects, and their email. **Copy the emails**, or **Write to them** opens your mail client with them in Bcc, to
-  ask how it went. Without an activity, it lists everyone active, with their active days, commits looked at,
+  milestone, compared commits, used the image viewer, ran `qa batch`... or any other event recorded). You see the
+  people who did it in the period, the most recent first, with how many times, their first and last time, their
+  projects, and their email. To ask how it went, use **Copy the emails**, or **Write to them**, which opens your mail
+  client with them in Bcc. Without an activity, it lists everyone active, with their active days, commits looked at,
   batches started and `qa` commands.
 - **Groups** (from your directory or single sign-on, see [Groups](/docs/backend-admin/project-access#groups)) and
-  **Projects**: their active people, commits looked at, batches started and `qa` commands; projects also count
-  their runs from people and from the CI. Each project has an
-  adoption status: **active**, **CI only** (runs arrive but nobody opened them in the period: a project to
-  deprecate, or a team to show around), **quiet** (no runs and no looks, but some before), **new** (its first
-  event is in the period).
+  **Projects**: their active people, commits looked at, batches started and `qa` commands. Projects also count
+  their runs from people and from the CI, and have an adoption status:
+  - **active**;
+  - **CI only**: runs arrive but nobody opened them in the period. It's a project to deprecate, or a team to show around;
+  - **quiet**: no runs and no looks, but some before;
+  - **new**: its first event is in the period.
 
 Each table has a **CSV** button. The links are the filters: `/admin/usage/people?period=90d&activity=automated_tuning`
 is who started an automated tuning in the last 90 days.
@@ -69,11 +76,11 @@ them can take a few seconds.
 
 Each user's page in **Admin → Users** has a **Usage** card: their last 30 days by event and by project.
 
-**Admin → Overview** gets a **Get more from QA-Board** list next to the security checklist: what isn't configured
-yet (email notifications, single sign-on, git host webhooks, Sentry, annotation sources, a storage cleaning
-schedule, project owners), and what the last 90 days of usage say: projects with CI runs nobody looked at, users
-active in the web app who didn't use the CLI, and products in use where nobody started a tuning. Those three are
-computed at most every hour.
+**Admin → Overview** gets a **Get more from QA-Board** list next to the security checklist. It says:
+- what isn't configured yet: email notifications, single sign-on, git host webhooks, Sentry, annotation sources, a storage
+  cleaning schedule, project owners;
+- what the last 90 days of usage say: projects with CI runs nobody looked at, users active in the web app who didn't use
+  the CLI, and products in use where nobody started a tuning. These three are computed at most every hour.
 
 ## Settings
 

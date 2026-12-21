@@ -55,8 +55,8 @@ batch in both bars, the new one and the reference's, and look at the *clips/aisl
    [comparing two videos](#comparison-modes).
 5. Hover a pixel on a rim: the line above the videos shows its decoded Y′, Cb and Cr in both frames, and their
    difference. See [pixel values](#pixel-values).
-6. Open **What's in the files**: both are VP9, `yuv420p` (8-bit, chroma 4:2:0), lossy: part of every difference is
-   the encoder's. The new file's bit rate is higher, highlighted: 6.5 Mb/s against 5.1 Mb/s. See
+6. Open **What's in the files**. Both are VP9, `yuv420p` (8-bit, chroma 4:2:0), and lossy, so part of every difference
+   is the encoder's. The new file's bit rate is higher, highlighted: 6.5 Mb/s against 5.1 Mb/s. See
    [what's in the files](#video-properties).
 7. Open the camera button and pick **Copy the new frame**, then paste it in the review, next to the reference's. See
    [copy or save a frame](#copy-a-frame).
@@ -184,11 +184,11 @@ Hover a pixel: the line above the videos shows its coordinates, its values in ea
 measure picked for the difference (perceptual, ΔE...) is computed on the displayed colors. **dec** at the end of the line
 switches the values to hexadecimal.
 
-**Click a pixel to pin it**, like in the image viewer (in **Single**, where a click shows the other video,
-Shift+click): its values stay in the line while you move the mouse, e.g.
-to select and copy them, also while the video plays or you step through frames, and a framed crosshair marks it on the
-videos. A **Pinned** tag starts the line. To follow the pointer again, click the tag, press <kbd>Esc</kbd>, click
-the pixel again, or leave the viewer and come back: its toolbar, e.g. to switch modes, and the values don't count.
+**Click a pixel to pin it**, like in the image viewer. In **Single**, where a click shows the other video, use Shift+click.
+Its values stay in the line while you move the mouse, the video plays or you step through frames, so you can select and
+copy them. A framed crosshair marks it on the videos, and a **Pinned** tag starts the line. To follow the pointer again,
+click the tag, press <kbd>Esc</kbd>, click the pixel again, or leave the viewer and come back. Going to its toolbar, e.g.
+to switch modes, or to the values doesn't count as leaving.
 
 Zoom in on paused videos until a pixel is about 30 screen pixels wide, and the values are written on the pixels
 themselves; in **Difference** mode, it's new − reference. A badge says which ones you read: *Values: decoded (Y Cb Cr,
@@ -232,9 +232,9 @@ The regions menu also has the input's **Presets**, from its metadata or the conf
 - **The numbers**: **Δ** is the largest difference of any value, e.g. 99 on 8-bit values; the percentages of regions
   are of the largest possible value (255, 1023...). The PSNR is the luma's. The share of pixels counts those that
   changed at all (in 4:2:0 and 4:2:2 videos, their luma).
-- **Time**: the first time, the server decodes both videos: on a 4-core server, 0.7 s for the 72 frames of the aisle
-  video (640×360), 4 to 5 s for 10 seconds of Full HD at 30 fps (300 frames). Then the result is kept on the server
-  for a month, for everyone who compares the same files; a file that changes is compared again.
+- **Time**: the server decodes both videos the first time. On a 4-core server, that takes 0.7 s for the 72 frames of the
+  aisle video (640×360), and 4 to 5 s for 10 seconds of Full HD at 30 fps (300 frames). Then the result is kept on the
+  server for a month, for everyone who compares the same files. A file that changes is compared again.
 - **Limits**: the videos must have the same size. For long videos, the server stops after 2 minutes or 20,000 frames,
   and the summary says how far it went: *Compared the first … frames, in 120 s*.
 
@@ -259,11 +259,13 @@ e.g. *out.new.frame12.png*, and opens the original files. Frames are copied as y
 without the display adjustments.
 
 ## Full screen {/* #full-screen */}
-The full screen button at the right of the toolbar, <kbd>f</kbd>, or a double-click on the videos gives the whole
-screen to the videos, centered between the toolbar and the timeline: modes, the difference, regions, pixel values and
-the histogram all work there. Where it makes them larger, the videos show one above the other, e.g. side by side on a
-portrait screen, and the difference shows under the two videos. Side by side, two wide videos leave room above and
-under them on a wide screen: **Wipe** or **Single** fill it. <kbd>Esc</kbd> or <kbd>f</kbd> leaves.
+To give the whole screen to the videos, use the full screen button at the right of the toolbar, <kbd>f</kbd>, or a
+double-click on the videos. The modes, the difference, regions, pixel values and the histogram all work there.
+<kbd>Esc</kbd> or <kbd>f</kbd> leaves.
+
+Where it makes them larger, the videos show one above the other, e.g. side by side on a portrait screen, and the
+difference shows under the two videos. Side by side, two wide videos leave room above and under them on a wide screen:
+**Wipe** or **Single** fill it.
 
 ## Keyboard shortcuts {/* #keyboard-shortcuts */}
 They work on the viewer in full screen, else the one you clicked, else the one under your mouse. They're ignored

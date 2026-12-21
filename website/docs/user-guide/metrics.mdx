@@ -58,9 +58,12 @@ A table with a row per **summary metric**:
   (e.g. *3 of 8 miss ≥ 32 dB*), with the reference's count under it unless both sides meet it;
 - box plots of the new and reference values, a lane each in their colors, over the target's zone in green and red.
 
-Hover a metric's name for its full name, its description and which way is better, a median for its exact value and
-the number of runs, the target for the share of each side's runs that meet it, and a box plot for its quartiles, mean
-and whiskers. On the Trends page, `dashboard_breakdown_by_tag` draws a lane per tag of the inputs instead.
+Hover any part of the table for more:
+- a metric's name: its full name, its description and which way is better;
+- a median: its exact value and the number of runs;
+- the target: the share of each side's runs that meet it;
+- a box plot: its quartiles, mean and whiskers. On the Trends page, `dashboard_breakdown_by_tag` draws a lane per tag of
+  the inputs instead.
 
 Pick other metrics in the box at the top of the view. When the project doesn't choose its summary metrics, the
 Summary shows up to 8: those that changed the most vs the reference.
@@ -104,9 +107,9 @@ whoever opens it sees the same columns.
 
 ## Metrics table {/* #metrics-table */}
 One row per run, with its input, configuration and platform, and for each metric the **New** and **Ref** values side
-by side. Under each metric's name, the header gives its target, like `≥ 0.15`, else which way is better and its unit,
-and a summary of the column: the values' distribution, their median and, with a target, how many runs meet it, e.g.
-*18/20 met*. Click a metric's name to sort the runs by it.
+by side. Under each metric's name, the header gives its target, like `≥ 0.15`. Without a target, it says which way is
+better and the unit. Below, a summary of the column shows the values' distribution, their median and, with a target, how
+many runs meet it, e.g. *18/20 met*. Click a metric's name to sort the runs by it.
 
 <Shot
   id="commit/metrics-table"
@@ -176,9 +179,9 @@ better: without it, cells stay blue.
 
 ## Metrics added after the run {/* #added-metrics */}
 Scripts can add metrics to a run once it's done, for instance a score computed later from its outputs. On the run
-cards and in the Metrics diff and Metrics table, their values have a small pencil mark: hover it to see who added the
-metric, when, and with which script, and the run's own value if the script replaced it. Hovering a metric's name in
-the tables says how many runs have values added this way. To add metrics from your scripts, see
+cards and in the Metrics diff and Metrics table, a small pencil marks their values. Hover it to see who added the
+metric, when, and with which script. If the script replaced the run's own value, you see that value too. Hovering a
+metric's name in the tables says how many runs have values added this way. To add metrics from your scripts, see
 [Add metrics to runs](/docs/apis#log).
 
 ## Failed runs {/* #failed-runs */}

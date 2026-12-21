@@ -52,11 +52,14 @@ The page's link keeps the search, folder and metadata filters: copy it to share 
 ### Open an input {/* #open-an-input */}
 To open an input full screen, double-click it, press <kbd>Enter</kbd>, or use the button that shows on it under
 the pointer. Arrows (or <kbd>←</kbd> <kbd>→</kbd>) go to the previous and next inputs. The side panel says what uses
-the input: the **collections** that have it, the **batches that ran it** (with how many runs and when last; batches
-are the ones your batch files name), and its **recent runs**, the 50 latest, with links to them. **Files with it**
-lists the files that come with it, like `0001.metadata.yaml` next to `0001.raw`, and those your site configured
-([sidecar files](/docs/backend-admin/thumbnails#sidecars)); scripts get them as `item.sidecars`. When some of them
-are images, like the `.bmp` saved with a raw, buttons above the picture switch between the input and them.
+the input:
+- the **collections** that have it;
+- the **batches that ran it**, with how many runs and when last. Batches are the ones your batch files name;
+- its 50 latest **recent runs**, with links to them.
+
+**Files with it** lists the files that come with the input, like `0001.metadata.yaml` next to `0001.raw`, and those your
+site configured ([sidecar files](/docs/backend-admin/thumbnails#sidecars)). Scripts get them as `item.sidecars`. When
+some of them are images, like the `.bmp` saved with a raw, buttons above the picture switch between the input and them.
 
 ### Audio, text, folders: inputs that aren't images {/* #kinds-of-inputs */}
 Inputs open in the viewer of their kind:
@@ -75,10 +78,10 @@ server reads.
 
 ### Smart search {/* #smart-search */}
 When your administrators [set it up](/docs/backend-admin/smart-search), QA-Board also finds images by **what they
-show**: the main search box describes what you look for, *a pedestrian at night*, *wet road with reflections*,
-*lens flare*, and the box above the folders searches the paths. Type a path or a file's name in the main box and the
-page offers to search the paths instead. The inputs that match your other filters (folder, metadata...) are listed the most
-similar first. To find more like an input, open it and click **Find similar**.
+show**. Describe what you look for in the main search box: *a pedestrian at night*, *wet road with reflections*,
+*lens flare*. The inputs that match your other filters (folder, metadata...) are listed the most similar first. To find
+more like an input, open it and click **Find similar**. To search the paths instead, use the box above the folders. If
+you type a path or a file's name in the main box, the page offers to search the paths.
 
 - It ranks, it doesn't filter: every match is listed, the closest first. Look at the first rows, then select what
   you want and save it as a collection.
@@ -90,11 +93,13 @@ similar first. To find more like an input, open it and click **Find similar**.
   come last.
 
 Inputs show by their **full path**: their database's folder and their path in it, joined. Each tile says where the
-input is from the folder you're in (`./night/cam0`, `./` when it's right in it; its full folder when the inputs have no
-folder in common), so `frame_0001.jpg` in two folders can be told apart: hover it for the full path. **Copy path** copies full
-paths, one per line; a **Windows** button next to it copies them as Windows paths, on servers whose administrators
-set how Linux folders map to Windows shares (`path_mappings`). Batch files and scripts still name inputs by a database and a path in it; the
-web app only shows full paths.
+input is from the folder you're in (`./night/cam0`, or `./` when it's right in it), so that you can tell apart
+`frame_0001.jpg` in two folders. When the inputs have no folder in common, it says the full folder. Hover it for the full
+path.
+
+**Copy path** copies full paths, one per line. A **Windows** button next to it copies them as Windows paths, on servers
+whose administrators set how Linux folders map to Windows shares (`path_mappings`). Batch files and scripts still name
+inputs by a database and a path in it; the web app only shows full paths.
 
 ### Inputs in your repository {/* #inputs-in-the-repository */}
 Projects whose *qaboard.yaml* gives a relative `database` (e.g. `tests/data`) keep their inputs in their repository.
@@ -105,41 +110,43 @@ whose input wasn't committed as it was (not committed, ignored by git, changed) 
 commit doesn't have that input, so the run can't be reproduced from it ([inputs in qaboard.yaml](/docs/inputs)).
 
 ### Missing files {/* #missing-files */}
-When an input's file is deleted or moved, QA-Board notices it as you scroll past its thumbnail, or when you click
-**Check files** (developers and owners of the project): that checks every input that matches the page's filters and
-says what it found. The inputs whose file is gone are then hidden: the count above the grid says how many, e.g. **12 hidden: file
-missing**; click it to show them too, tagged *file missing*. **Show only the missing ones** lists just those, e.g. to
+When an input's file is deleted or moved, QA-Board notices it as you scroll past its thumbnail. Developers and owners of
+the project can also click **Check files**, which checks every input that matches the page's filters and says what it
+found. The inputs whose file is gone are then hidden. The count above the grid says how many, e.g. **12 hidden: file
+missing**: click it to show them too, tagged *file missing*. **Show only the missing ones** lists only those, e.g. to
 copy their paths or remove them from a collection.
 
 An input comes back by itself when its file does: when its thumbnail or a check finds it again, when a run uses it,
 or when you [add it](#add-inputs) again. Nothing is deleted: its runs and its place in collections stay.
 
-QA-Board doesn't mistake an unmounted folder for deleted files: a file counts as missing only if its folder is
-reachable, that is, its database's folder exists and isn't empty, and neither is the deepest folder left on the way
-to the file (an empty folder is likely a mount point), nor is a folder missing right under one of the server's
-folders (e.g. `/home/alice` under `/home`, when home folders are mounted on demand). Those are *not on the server*.
+QA-Board doesn't mistake an unmounted folder for deleted files. A file counts as missing only when its folder is
+reachable. Otherwise, it's *not on the server*. A folder isn't reachable when:
+- its database's folder doesn't exist or is empty;
+- the deepest folder left on the way to the file is empty, because an empty folder is likely a mount point;
+- the folder missing is right under one of the server's folders, e.g. `/home/alice` under `/home`, because home folders
+  may be mounted on demand.
 
 ### Inputs not on the server {/* #not-on-the-server */}
-The server can't show inputs in folders it doesn't see: folders not mounted in its container (often people's home
-folders), or that aren't one of its [data folders](/docs/backend-admin/storage#data-folders). They are hidden too,
-apart from the deleted ones: **8,000 hidden: not on the server** says how many, click it to show them. Your own home
-folder is always shown, even without thumbnails, so you still find the inputs of your runs.
+The server can't show inputs in folders it doesn't see. These folders aren't mounted in its container (often people's
+home folders), or aren't one of its [data folders](/docs/backend-admin/storage#data-folders). Their inputs are hidden
+too, and counted apart from the deleted ones, e.g. **8,000 hidden: not on the server**: click it to show them. Your own
+home folder is always shown, even without thumbnails, so you still find the inputs of your runs.
 
 QA-Board learns that a folder isn't there as thumbnails or **Check files** look for its files. Once the folder is
 mounted, its inputs show again by themselves, within a minute. Scripts (`qaboard.inputs.find()`) see every input:
 they may run where the files are.
 
-On a server whose storage you don't open from your computer, e.g. in the cloud, your inputs are on your team's
-storage, out of the server's reach, and that's expected: every input is shown, and there is no **Check files**.
-An input opened there says **not the file: a preview sent by a run** next to its image: what you see is the small
-preview, not the input. To open the files themselves and compare outputs with them, the project keeps its
-[inputs in a bucket](/docs/inputs-in-buckets); an input whose bucket isn't connected (or doesn't answer) says so
+When you can't open the server's storage from your computer, e.g. with a server in the cloud, your inputs are usually on
+your team's storage, out of the server's reach. That's expected: every input is shown, and there is no
+**Check files**. An input opened there says **not the file: a preview sent by a run** next to its image, because you see
+the small preview, not the input. To open the files themselves and compare outputs with them, the project keeps its
+[inputs in a bucket](/docs/inputs-in-buckets). An input whose bucket isn't connected (or doesn't answer) says so
 the same way.
 
 ### Previews sent by runs {/* #previews-sent-by-runs */}
-For inputs whose file the server doesn't read (in your repository, or in a storage that only the machines that run
-see), QA-Board asks the run for a small preview when it starts, and shows it as the input's thumbnail. `qa run`,
-`qa batch` and `qaboard.start_run()` send it by themselves, without slowing the run:
+The server can't read some inputs' files: those in your repository, or in a storage that only the machines that run
+see. For these, QA-Board asks the run for a small preview when it starts, and shows it as the input's thumbnail.
+`qa run`, `qa batch` and `qaboard.start_run()` send it by themselves, without slowing the run:
 
 - for image files, and for the formats your site's [thumbnail decoders](/docs/backend-admin/thumbnails) read, when
   your site's package is installed where runs run; for folders, of their first image;
@@ -175,12 +182,12 @@ it doesn't find), a message above the inputs says it once, with an example path 
   first frames and of folders' first images. Other formats, like raw sensor files, need a small plugin your
   administrators install ([thumbnail decoders](/docs/backend-admin/thumbnails)). Audio and text files say what they
   are instead: open them to listen or read.
-- **Folder not readable**: the server reads only its storage and its data folders: administrators add your data's
+- **Folder not readable**: the server reads only its storage and its data folders. Administrators add your data's
   folder in **Admin → Storage → Data folders** ([data folders](/docs/backend-admin/storage#data-folders)). On
-  servers that require `QABOARD_DATA_ROOTS`, they set it first, in the backend's environment: the message says when
+  servers that require `QABOARD_DATA_ROOTS`, they set it first, in the backend's environment. The message says when
   it's missing, or when the data folder is outside it.
 - **File not found**: the file moved, or its folder isn't mounted on the server.
-- **Not a file path**: the input is in the project's repository (see below): the server doesn't read it.
+- **Not a file path**: the input is in the project's repository (see below), which the server doesn't read.
 </details>
 
 ## Save a collection {/* #save-a-collection */}

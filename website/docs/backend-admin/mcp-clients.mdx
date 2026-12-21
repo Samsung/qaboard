@@ -5,15 +5,16 @@ sidebar_label: MCP clients (Open WebUI)
 description: Register Open WebUI, or another MCP client, in QA-Board, so that each of your users connects it to QA-Board's MCP server with their own read-only tokens.
 ---
 Chat clients like a self-hosted [Open WebUI](https://openwebui.com), Claude or ChatGPT can call QA-Board's
-[MCP server](/docs/mcp) at `https://<your-qaboard>/mcp`, as each of your users: users sign in to QA-Board once,
-allow the app, and it gets tokens of theirs that can only read. QA-Board is the OAuth 2.1 authorization server.
-Claude, ChatGPT and VS Code identify themselves by a URL: they need no registration
-([Apps known by their URL](#apps-known-by-their-url)). For the others, like Open WebUI, you register the app in
-QA-Board, then paste its client ID and secret in the app.
+[MCP server](/docs/mcp) at `https://<your-qaboard>/mcp`, as each of your users. Users sign in to QA-Board once and
+allow the app, which then gets tokens of theirs that can only read. QA-Board is the OAuth 2.1 authorization server.
+
+- **Claude, ChatGPT and VS Code** identify themselves by a URL, so they need no registration
+  ([Apps known by their URL](#apps-known-by-their-url)).
+- **For the others, like Open WebUI**, you register the app in QA-Board, then paste its client ID and secret in the app.
 
 ## Turn on QA-Board's MCP server {/* #enable */}
 The MCP server for remote clients is an optional service, from the backend's image (`qa mcp --http`). Set
-`QABOARD_URL` to the URL users reach QA-Board at, the same for the backend and the MCP server: the MCP server sends
+`QABOARD_URL` to the URL users reach QA-Board at, the same for the backend and the MCP server. The MCP server sends
 clients to the backend's OAuth metadata, and clients refuse it unless its issuer is the URL the MCP server names.
 - **Docker Compose**: add `COMPOSE_PROFILES=mcp` to your env file (or run `docker compose --profile mcp up -d`). nginx
   routes `/mcp` to it.
@@ -91,9 +92,9 @@ again replaces what they allowed it before.
    refreshes it.
 
 :::note[If the connection fails]
-"invalid_client" means the client ID or secret is wrong, or the app's registration was revoked. "redirect_uri" means
-the connection ID or Open WebUI's URL don't match the redirect URI you registered: compare them in
-**Admin → Connected apps**, the match is exact.
+- "invalid_client" means the client ID or secret is wrong, or the app's registration was revoked.
+- "redirect_uri" means the connection ID or Open WebUI's URL don't match the redirect URI you registered. Compare them in
+  **Admin → Connected apps**: they must match exactly.
 :::
 
 Other MCP clients that support OAuth with a client ID and secret work the same way: register their redirect URI.

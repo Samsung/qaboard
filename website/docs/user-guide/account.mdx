@@ -17,14 +17,14 @@ When something goes wrong, the message says what to do: a wrong password, a disa
 admins), or a sign-in to start again. Single sign-on errors come with a **reference**: give it to your admins, it
 tells them what happened.
 
-**Creating a QA-Board account** (**Create one**, when your server allows it): your user name also names your
-projects, like `your-name/my-project`, so it has no spaces. You may be asked to answer a captcha
-and to confirm your email: open the link we email you, in the same browser or on your phone. The page where you
-signed up then goes on by itself, signed in, to the page you wanted, e.g. the one `qa auth login` opened. If you
-lost the email, signing in tells you where it went and sends it again. When your server offers GitHub or Google,
-their buttons create your account too, without a password or an email to confirm: the first time, you choose your
-user name (never your email: others see it in your projects' names). If your email is already a confirmed one of
-your account, they sign in to it, and you get an email saying so.
+**Creating a QA-Board account** (**Create one**, when your server allows it):
+- **Your user name** also names your projects, like `your-name/my-project`, so it has no spaces.
+- **To confirm your email**, open the link we email you, in the same browser or on your phone. The page where you signed
+  up then goes on by itself, signed in, to the page you wanted, e.g. the one `qa auth login` opened. If you lost the
+  email, signing in tells you where it went and sends it again. You may also be asked to answer a captcha.
+- **With GitHub or Google**, when your server offers them, you need neither a password nor an email to confirm. The
+  first time, you choose your user name. It's never your email, because others see it in your projects' names. If your
+  email is already a confirmed one of your account, the buttons sign in to it, and you get an email saying so.
 
 **If your account waits for an admin**, you see a page saying so after you sign in. Say why you need QA-Board (your
 team, your projects): the admins are told, and you get an email when they decide.
@@ -58,8 +58,8 @@ Open **Settings** from your account menu, at the bottom of the sidebar (or the t
 - **Connected apps**: the apps you allowed to read QA-Board as you, e.g. an AI assistant (below). Revoke the ones you
   don't use anymore.
 - **Activity**: your usage of QA-Board in the last 30 days (the pages you opened, what you started, the `qa`
-  commands you ran: your admins see these numbers too), then your recent sign-ins, the tokens you created or revoked,
-  and the CLI logins you approved. If you see something you didn't do, revoke your tokens and tell your admins.
+  commands you ran), your recent sign-ins, the tokens you created or revoked, and the CLI logins you approved. Your
+  admins see the usage numbers too. If you see something you didn't do, revoke your tokens and tell your admins.
 
 <Shot id="account/preferences" />
 
@@ -88,10 +88,12 @@ may have leaked: it stops working at once.
 See [CI integration](/docs/ci-integration#tokens) and the [HTTP API](/docs/http-api#authentication) for how to use tokens.
 
 ## Signing in from the qa CLI
-Run `qa auth login` with your server's address (**Settings → CLI sign-ins** gives the command), open the link it prints in any browser (it also works when `qa` runs on a server you reach over
-SSH), check that the code is the one in your terminal, and approve. No account yet? Create one from the sign-in page
-it shows: you come back to approve. Codes work for 15 minutes: when one expires, `qa` prints a new one to type in the
-page. See [Signing in](/docs/installation#signing-in).
+1. Run `qa auth login` with your server's address. **Settings → CLI sign-ins** gives the command.
+2. Open the link it prints, in any browser. This also works when `qa` runs on a server you reach over SSH.
+3. Check that the code is the one in your terminal, and approve.
+
+No account yet? Create one from the sign-in page it shows: you come back to approve. Codes work for 15 minutes. When one
+expires, `qa` prints a new one to type in the page. See [Signing in](/docs/installation#signing-in).
 
 <Shot id="account/cli-sign-in" />
 

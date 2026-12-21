@@ -191,9 +191,9 @@ qa batch ci --list-output-dirs
 ```
 
 `--list` prints the runs as JSON, with what each one would run. It answers "what would this batch do", with the
-same `--action-on-existing`: a shared or CI run that would be done again is listed in the folder its new attempt
-would use ([reruns](/docs/storage/where-is-the-data#reruns)), and runs that would be skipped are listed where they
-are, with `"skipped": true`.
+same `--action-on-existing`. A shared or CI run that would be done again is listed in the folder its new attempt would
+use ([reruns](/docs/storage/where-is-the-data#reruns)). Runs that would be skipped are listed where they are, with
+`"skipped": true`.
 
 ```bash
 qa batch ci --list
@@ -216,9 +216,9 @@ qa batch ci --list
 ]
 ```
 
-To know where the runs of a batch were saved, e.g. for the next step of a pipeline, have the batch say it:
-`--save-runs runs.json` writes the same JSON as `--list` once the runs are done (or started, with `--no-wait`).
-Listing before running and reading after can disagree: someone can do a run again in between.
+To know where the runs of a batch were saved, e.g. for the next step of a pipeline, use `--save-runs runs.json`. It
+writes the same JSON as `--list` once the runs are done (or started, with `--no-wait`). Prefer it to calling `--list`
+before running: someone can do a run again in between, and the two would then disagree.
 
 ```bash
 qa batch ci --save-runs runs.json

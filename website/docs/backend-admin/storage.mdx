@@ -4,13 +4,16 @@ sidebar_label: Cleaning the storage
 title: Cleaning the storage
 description: "Free disk space and keep the database small from the admin panel: hard-delete deleted runs, delete artifacts and old results, scan the storage, and schedule these jobs."
 ---
-Free disk space and keep the database small from **Admin → Storage**: delete for good the runs users deleted, purge the
-runs whose files are gone, delete commits' artifacts, delete old results as each project's *qaboard.yaml* says, find
-and delete what QA-Board doesn't track, and schedule these jobs instead of keeping cron jobs on the server. Jobs run in
-the background: **Admin → Jobs** lists them all, with their schedules, and each job's page shows its progress, its log,
-and every error; **Admin → Storage** shows the latest, and its **Jobs** tab opens the storage's. The same page lists the
-[storage locations](/docs/backend-admin/uploads#storage-locations), where projects' uploaded runs go, and the
-[data folders](#data-folders), where your datasets are.
+Free disk space and keep the database small from **Admin → Storage**. You can:
+- delete for good the runs users deleted, and purge the runs whose files are gone;
+- delete commits' artifacts, and old results as each project's *qaboard.yaml* says;
+- find and delete what QA-Board doesn't track;
+- schedule these jobs, instead of keeping cron jobs on the server.
+
+Jobs run in the background. **Admin → Jobs** lists them all, with their schedules, and each job's page shows its
+progress, its log, and every error. **Admin → Storage** shows the latest, and its **Jobs** tab opens the storage's. The
+same page lists the [storage locations](/docs/backend-admin/uploads#storage-locations), where projects' uploaded runs go,
+and the [data folders](#data-folders), where your datasets are.
 
 <Shot id="admin/storage" />
 
@@ -42,12 +45,14 @@ requires it there too). Data folders added before you set it read nothing outsid
 <details>
 <summary>Folders you can't mount: users' home folders</summary>
 
-Inputs in folders the backend doesn't see (outside the storage and the data folders, or not mounted in its container,
-like home folders an automounter mounts on demand) are hidden from the Inputs page as *not on the server*: users
-don't scroll past thousands of tiles without previews. Each user still sees those in their own home folder:
-`QABOARD_HOME_FOLDERS` says where homes are, `{user}` standing for the QA-Board user name, several separated by `:`
-(default `/home/{user}`). The server remembers the folders it found missing and looks at them again every minute:
-once mounted, their inputs show again ([user guide](/docs/user-guide/inputs-and-collections#not-on-the-server)).
+Some folders aren't seen by the backend: those outside the storage and the data folders, or not mounted in its container,
+like home folders an automounter mounts on demand. Their inputs are hidden from the Inputs page as *not on the server*, so
+that users don't scroll past thousands of tiles without previews. The server remembers the folders it found missing and
+looks at them again every minute: once mounted, their inputs show again
+([user guide](/docs/user-guide/inputs-and-collections#not-on-the-server)).
+
+Each user still sees the inputs in their own home folder. `QABOARD_HOME_FOLDERS` says where homes are, `{user}` standing
+for the QA-Board user name, several separated by `:` (default `/home/{user}`).
 </details>
 
 Adding and removing data folders is recorded in the [audit log](/docs/backend-admin/audit-log). A data folder isn't
@@ -92,8 +97,8 @@ missing, instead of checking every run's.
 
 ## Purge runs whose files are gone
 Runs whose folder was deleted outside QA-Board (quota scripts, users cleaning their folders...) stay listed, without
-files. Click **Start…** in *Purge runs whose files are gone*: it's the same job, for **Which runs: Whose files are
-gone**. It deletes their metadata, never files: runs that still have their folder are kept. Choose **Both** to also
+files. Click **Start…** in *Purge runs whose files are gone*. It's the same job, with **Which runs** set to **Whose files
+are gone**. It deletes their metadata, never files: runs that still have their folder are kept. Choose **Both** to also
 hard-delete the runs users deleted.
 
 :::caution[Storage that isn't mounted looks empty]
@@ -128,20 +133,25 @@ Unlike *Delete old results*, this job doesn't need `storage.garbage.artifacts.de
 a hard delete removes them later.
 
 ## Follow jobs and fix their errors
-Every job, whatever it does (the storage's, users' groups, exports, indexing inputs), is in **Admin → Jobs**: filter
+Every job, whatever it does (the storage's, users' groups, exports, indexing inputs), is in **Admin → Jobs**. Filter
 them by kind (or **Storage jobs**) and status, or find them by any word they have: a project, a path, who started
-them, their number (`#12`), a word of their error. Jobs that delete files say how much they freed, first on their
-page and in their last log line: *Delete old results* counts the runs' sizes recorded when they ended (those of unknown
-size are counted apart), less what soft deletes keep; *Hard-delete runs* what soft deletes had left; *Delete
-artifacts* measures the files before deleting them. Errors don't stop a job: the run is kept, so that the next job tries again, and the error is listed on the job's page
-with the file that could not be deleted and its owner. Group them by kind, owner or project to see what to fix first,
-and **Download all (CSV)** to send them to the people concerned. Once fixed, **Run again**.
+them, their number (`#12`), a word of their error.
+
+**What a job freed** is first on its page and in its last log line, for the jobs that delete files:
+- *Delete old results* counts the runs' sizes recorded when they ended (those of unknown size are counted apart), less what
+  soft deletes keep;
+- *Hard-delete runs* counts what soft deletes had left;
+- *Delete artifacts* measures the files before deleting them.
+
+**Errors don't stop a job.** The run is kept, so that the next job tries again, and the error is listed on the job's page
+with the file that could not be deleted and its owner. Group errors by kind, owner or project to see what to fix first,
+and use **Download all (CSV)** to send them to the people concerned. Once fixed, **Run again**.
 
 - **Permissions**: the server could not delete files. The worker runs as root and deletes files as their owner
   (`setuid`): on NFS, check that root can change to the owner's user, or fix the files' permissions.
 - **Outside the storage**: the folder isn't in `QABOARD_STORAGE_ROOTS`, where QA-Board never deletes anything.
 - **Git**: the project's repository can't be read (see above).
-- **Storage not mounted?**: a folder is missing where the storage may just not be mounted (see above).
+- **Storage not mounted?**: a folder is missing where the storage may not be mounted (see above).
 
 Only one job of each kind runs at a time (but exports and people's deletions). A job you start while one of its
 kind runs waits in the queue, and starts when it's done; the same job twice is refused. Schedules don't wait: their
@@ -164,8 +174,8 @@ The numbers come from the `storage_usage` table, one row per batch and user who 
 A rebuild reads every run once, chunk by chunk: count about 5 minutes for 50 million runs.
 
 **Who sees other people's usage**: admins see everyone's. Other users see other people's runs, exports and the
-*Users* leaderboard only in the projects where they are developers or owners from a grant, a group or *qaboard.yaml*:
-not just because they're signed in, even when `projects.signed_in_role` makes every signed-in user a developer. To show
+*Users* leaderboard only in the projects where they are developers or owners from a grant, a group or *qaboard.yaml*.
+Being signed in isn't enough, even when `projects.signed_in_role` makes every signed-in user a developer. To show
 everyone's usage to everyone who can see the project, set `storage.others_visible_to` (`QABOARD_STORAGE_OTHERS_VISIBLE_TO`)
 to `signed_in` in **Admin → Settings**. Only signed-in users have Storage usage.
 
@@ -248,9 +258,9 @@ When files fail, users see what went wrong, and a reference to find the details 
 [monitoring exports](/docs/backend-admin/monitoring#exports).
 
 ### Zips QA-Board prepares {/* #export-links */}
-Zips over 200 MB aren't sent while people wait: QA-Board writes them on the server, in the `export` job, then emails
-the person who asked a link to download them (and lists them in their **Storage usage → Exports**, with a **Download**
-button). Smaller zips are downloaded at once, as before. The settings, in **Admin → Settings**:
+Zips over 200 MB aren't sent while people wait. QA-Board writes them on the server, in the `export` job, then emails
+the person who asked a link to download them. It also lists them in their **Storage usage → Exports**, with a **Download**
+button. Smaller zips are downloaded at once, as before. The settings, in **Admin → Settings**:
 
 - `storage.export_link_from_mb` (*Prepare zips bigger than*, `QABOARD_EXPORT_LINK_FROM_MB`, 200): zips over this size
   are prepared, and their owner gets a download link. `0`: every zip is.
@@ -268,12 +278,14 @@ at once, in a lane of their own: a long export doesn't hold back people's deleti
 Like other exports, they don't count in [storage quotas](/docs/backend-admin/storage-quotas).
 
 ### Exports to a project's bucket {/* #export-bucket */}
-When `storage.export_destinations` lists `bucket` and a project's owners connect a [bucket for
-exports](/docs/storage/buckets#what-goes-where) (or you do, for a group or every project, in **Admin → Storage**),
-people can export there: the same `export` job writes the files under
-`<the bucket's folder>/exports/<user>/<project>/<date>-<name>-<id>/`, without size limit, copying files inside the storage when
-the bucket's credentials can read the runs' files, else downloading and sending them through the server. It needs no
-disk on the server. QA-Board doesn't expire them: deleting one in **Storage usage → Exports** deletes its folder in the
+People can export to a bucket when `storage.export_destinations` lists `bucket` and a project's owners connect a
+[bucket for exports](/docs/storage/buckets#what-goes-where) (or you do, for a group or every project, in
+**Admin → Storage**). The same `export` job writes the files under
+`<the bucket's folder>/exports/<user>/<project>/<date>-<name>-<id>/`, without size limit. It copies files inside the
+storage when the bucket's credentials can read the runs' files, and otherwise downloads and sends them through the server.
+It needs no disk on the server.
+
+QA-Board doesn't expire these exports. Deleting one in **Storage usage → Exports** deletes its folder in the
 bucket (unless the bucket's owners turned off deletes), and the bucket's lifecycle rules apply.
 
 <details>

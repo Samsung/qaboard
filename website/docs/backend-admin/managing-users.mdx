@@ -11,7 +11,7 @@ server or read some projects (see [Project access and roles](/docs/backend-admin
 ## Admins and the admin panel
 Admins see **Admin** in the user menu, at `/admin`:
 - **Overview**: how many users and tokens, a **security checklist** of what to look at next, and **Get more from
-  QA-Board**: what isn't configured yet, and what the usage says.
+  QA-Board**, which lists what isn't configured yet and what the usage says.
 - **Usage**: who uses QA-Board and how, per user, group and project, with CSV exports (see
   [Usage analytics](/docs/backend-admin/usage-analytics)).
 - **Users**: search them, see when they last signed in and their tokens, disable accounts, make admins, approve
@@ -27,8 +27,8 @@ Admins see **Admin** in the user menu, at `/admin`:
 - **Service accounts**: bots for CI and scripts, with their own tokens (see [below](#service-accounts)).
 - **Storage**: the jobs that clean the storage, quotas, and where files go (see [Cleaning the storage](/docs/backend-admin/storage)).
 - **Jobs**: every background job the server runs, their schedules and the workers that run them (see [Follow jobs](/docs/backend-admin/storage#follow-jobs-and-fix-their-errors)).
-- **Audit**: who ran, deleted or changed what, and when: batches started from the web app, deleted and edited runs,
-  sign-ins, tokens, admin and setting changes, with who did it and from which IP (see [the audit log](/docs/backend-admin/audit-log)).
+- **Audit**: who ran, deleted or changed what, when, and from which IP. It covers batches started from the web app,
+  deleted and edited runs, sign-ins, tokens, admin and setting changes (see [the audit log](/docs/backend-admin/audit-log)).
 - **Security**: the security-relevant settings that differ from what we recommend for servers open to sign-up or on
   the internet, with why (see [Security review](/docs/backend-admin/security)).
 - **Settings**: change the settings below without restarting the server.
@@ -71,14 +71,19 @@ its own, and runs send their files ([what each answer saves](/docs/backend-admin
 
 </details>
 
-**Admins from the environment**: `QABOARD_ADMINS` lists user names (exactly, case included), or
-verified emails: those of LDAP/SAML accounts, or of single sign-on accounts whose identity provider says the email is
-verified (`email_verified`), or single sign-on identities as `<provider id>:<subject>` (e.g. `sso:0b6f…`),
-comma-separated. Local accounts' emails count only once their owner [confirmed them](/docs/backend-admin/sign-in#local-sign-up), and local sign-up refuses the user names listed. So does
-single sign-on, unless its provider shares the directory's user names (`match_users: username`, see
-[sign-in](/docs/backend-admin/sign-in)): identity providers often let users choose their user name. With docker compose, set it in your site overlay, not in `.env` (see [where each setting goes](/docs/deploy#4-write-the-env-file-and-the-secrets)). They're admins whatever the
-database says, and can't be disabled from the web app, so you can't lock yourself out. Admins then make other admins from the panel. From
-the server, `qaboard-admin` does the same:
+**Admins from the environment**: `QABOARD_ADMINS` is a comma-separated list. They're admins whatever the database says, and
+can't be disabled from the web app, so you can't lock yourself out. Each entry is one of:
+- a user name, exactly, case included. Local sign-up refuses the user names listed. So does single sign-on, because
+  identity providers often let users choose their user name, unless its provider shares the directory's user names
+  (`match_users: username`, see [sign-in](/docs/backend-admin/sign-in));
+- a verified email: that of an LDAP/SAML account, or of a single sign-on account whose identity provider says the email is
+  verified (`email_verified`). Local accounts' emails count only once their owner
+  [confirmed them](/docs/backend-admin/sign-in#local-sign-up);
+- a single sign-on identity as `<provider id>:<subject>` (e.g. `sso:0b6f…`).
+
+With docker compose, set it in your site overlay, not in `.env` (see
+[where each setting goes](/docs/deploy#4-write-the-env-file-and-the-secrets)). Admins then make other admins from the
+panel. From the server, `qaboard-admin` does the same:
 
 ```bash
 docker compose exec backend qaboard-admin create-admin alice
@@ -245,9 +250,9 @@ The API: `GET/POST /api/v1/service-accounts` (`?project=group/repo` for a projec
 
 ## Limits per person {/* #limits-per-person */}
 The server's [limits](/docs/backend-admin/project-access#limits) on new runs per person and month and on requests
-per person and minute apply to everyone. For one person, open **Admin → Users → the user → Limits** and choose, for
-each, the server's setting, **No limit**, or **Another number**: e.g. more runs for a team's heavy user, or a
-limit for one person while the server has none. The page shows their new runs this month against their limit.
+per person and minute apply to everyone. To change them for one person, e.g. a team's heavy user, open
+**Admin → Users → the user → Limits**. For each limit, choose the server's setting, **No limit**, or **Another number**.
+You can also limit one person while the server has no limit. The page shows their new runs this month against their limit.
 
 - A project's service account counts for the person who created it; set it a limit of its own here and it counts
   apart. The instance's service accounts aren't limited unless you set them one.
@@ -260,8 +265,8 @@ server's). People read theirs with `GET /api/v1/limits/me`.
 
 ## Results sent by qa
 `ingest.auth` (or `QABOARD_INGEST_AUTH`) decides who can send results:
-- `token` (the default): results must be sent with a token with the `ingest` scope, for the project: people run
-  `qa auth login`, CI jobs get a token (`QABOARD_TOKEN`, see [CI integration](/docs/ci-integration)) or
+- `token` (the default): results must be sent with a token with the `ingest` scope, for the project. People run
+  `qa auth login`. CI jobs get a token (`QABOARD_TOKEN`, see [CI integration](/docs/ci-integration)) or
   [sign in as themselves](/docs/ci-integration#ci-without-secrets).
 - `warn`: results without a token are accepted, and `qa` prints a warning asking users to run `qa auth login`.
   They're shown as unverified: the user name they carry (`$QA_USER` or the Unix login) is only what they claim.

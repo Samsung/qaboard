@@ -71,9 +71,9 @@ by their place on the bus: on machines with different GPU models, the run may be
 it, not how busy the GPU's cores were. GPU memory is what your framework reserved, e.g. PyTorch's cache, plus about
 half a gigabyte for CUDA, not what tensors use (`torch.cuda.max_memory_allocated()`).
 
-**What QA-Board keeps**: a summary, with each heartbeat of `qa run` (every 2 minutes), each progress report of
-`start_run()`, and when the run ends: the peaks, the averages and the last values, a few hundred bytes. The samples
-stay in the run's folder.
+**What QA-Board keeps**: a summary of a few hundred bytes, with the peaks, the averages and the last values. It's sent
+with each heartbeat of `qa run` (every 2 minutes), with each progress report of `start_run()`, and when the run ends. The
+samples stay in the run's folder.
 
 **What it costs**: a thread of `qa run` or `start_run()` reads `/proc` every 5 seconds, and runs `nvidia-smi` on
 machines without NVML. It writes *system.series.json* every 30 seconds.

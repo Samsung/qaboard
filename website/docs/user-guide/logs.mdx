@@ -73,14 +73,15 @@ input path when its name doesn't say it. **Configuration** shows all its setting
 What a run used of its machine reads like *6.8 GiB peak memory · 1.0 core · GPU 0: 87% · 21 GiB / 40 GiB*.
 Hover it for the details, and click **Plot** to see them over time ([memory, CPU and GPUs](/docs/system-metrics)).
 
-Each run's line only shows the settings that tell it apart from the batch's other runs (all of them when it's alone),
-and has buttons to copy the path of its output directory (its link, on a server
-whose storage you don't open from your computer, e.g. in the cloud), open it in the
-[file browser](/docs/user-guide/files), and a **⋯** menu: its input's **Trends**, its batch, input path and database
-(click to copy), who ran it, its compute time, date, storage, peak memory and GPUs, and the actions to redo, mark as failed or delete
-the run. Hover the run's name to see the same, without the actions, like on the
-[run cards](/docs/user-guide/commit-page#run-cards). When the runs come from several batches or databases, their names
-start with them.
+Each run's line shows only the settings that tell it apart from the batch's other runs (all of them when it's alone).
+When the runs come from several batches or databases, their names start with them. The buttons on the line:
+- **copy the path** of its output directory, or a link to it when you can't open the server's storage from your
+  computer, e.g. with a server in the cloud;
+- **open the directory** in the [file browser](/docs/user-guide/files);
+- **⋯** has its input's **Trends**, then what the run is: its batch, input path and database (click to copy), who ran
+  it, its compute time, date, storage, peak memory and GPUs. From there you can also redo, mark as failed or delete the
+  run. Hover the run's name to see the same, without the actions, like on the
+  [run cards](/docs/user-guide/commit-page#run-cards).
 
 <Shot
   id="logs/runs"
@@ -110,8 +111,8 @@ log. QA-Board reads LSF's job report, and tags the failed run with the reason, l
 it's on screen.
 
 Tobias made the camera ISP process each frame in one tile. On his commit, the run of the 113 MP test wall fails. Open
-it: a red summary says LSF killed the job at its memory limit (`TERM_MEMLIMIT`), compares the memory it used with
-the 3 GB it requested, and says what to change: ask for more memory in the batch's definition, with
+it: a red summary says that LSF killed the job at its memory limit (`TERM_MEMLIMIT`), and compares the memory it used
+with the 3 GB it requested. It also says what to change: ask for more memory in the batch's definition, with
 `lsf: {max_memory: 8000}` (in MB).
 
 <Shot
@@ -163,24 +164,30 @@ Celery, or on the server. Until its runs show up, a message on every view of the
 They are listed with the other [commands that started the batch](#batch-commands).
 
 ## The commands that started a batch {/* #batch-commands */}
-At the top of the Logs view, **Commands** lists the `qa batch` (and `qa optimize`) commands that started the batch,
-the latest, wherever it ran (**Show N older commands** lists the others, latest first). Each one says where it comes from:
-*from QA-Board* (with its status: **Queued**, **Running**, **Failed**, **Done**, **Stopped**), **Terminal**
-(`qa batch`) or **CI**, who started it and when, on which host or where it runs (e.g. an LSF job, a
-Kubernetes job, or the QA-Board server itself), and the batch files its batches come from. The buttons next to
-**Commands** copy the path of the batch's directory (its link, on a server whose storage you don't open from your
-computer, e.g. in the cloud), or open it.
+At the top of the Logs view, **Commands** shows the latest `qa batch` (or `qa optimize`) command that started the batch,
+wherever it ran. **Show N older commands** lists the others, latest first. Each one says:
+- where it comes from: *from QA-Board* (with its status: **Queued**, **Running**, **Failed**, **Done**, **Stopped**),
+  **Terminal** (`qa batch`) or **CI**;
+- who started it and when;
+- on which host or where it runs, e.g. an LSF job, a Kubernetes job, or the QA-Board server itself;
+- the batch files its batches come from.
+
+The buttons next to **Commands** open the batch's directory, or copy its path. When you can't open the server's storage
+from your computer, e.g. with a server in the cloud, they copy its link.
 
 <Shot
   id="logs/batch-commands"
   caption="A tuning sweep started from QA-Board: its qa batch command, with its own logs, then its runs."
 />
 
-Commands from a terminal or the CI show what was typed, with a button to copy it. Click a command to open it: the batches it ran, the
-aliases that reached them and the files they come from, and its log when QA-Board has it. Commands started from
-QA-Board also show where their batches are defined, linked to your git server at the commit or to
-**Test lists**, the command QA-Board ran and its log, live while it runs; their folder buttons open the folder
-with the script QA-Board ran and its logs. On the right, where the logs of a command are:
+Commands from a terminal or the CI show what was typed, with a button to copy it. Click a command to open it: you see the
+batches it ran, the aliases that reached them, the files they come from, and its log when QA-Board has it. Commands
+started from QA-Board also show:
+- where their batches are defined, linked to your git server at the commit or to **Test lists**;
+- the command QA-Board ran and its log, live while it runs;
+- folder buttons that open the folder with the script QA-Board ran and its logs.
+
+On the right, where the logs of a command are:
 
 - **Logs in the CI job**: a link to the CI job that ran it.
 - **Show its logs**: QA-Board has them. The command was started from a terminal with `qa batch` (or

@@ -194,9 +194,11 @@ them by their names, and their format by what's in them:
 
 They all read into the same tests: a test's id is its package, class or suites, then its name
 (`example.com/kitefin/codec::TestVarint/large`, `auth > login::user can log in`), matched with the reference's.
-- **Flaky**: a JUnit test that failed then passed when run again (Surefire's `<flakyFailure>`), a CTRF test that passed
-  after a failed attempt, a Go test that failed then passed in the same file (`gotestsum --rerun-fails`), an Allure test
-  with a failed and a passed result.
+- **Flaky**:
+  - a JUnit test that failed then passed when run again (Surefire's `<flakyFailure>`);
+  - a CTRF test that passed after a failed attempt;
+  - a Go test that failed then passed in the same file (`gotestsum --rerun-fails`);
+  - an Allure test with a failed and a passed result.
 - **Skipped**: also TRX's `NotExecuted` and `Inconclusive`, CTRF's `pending` and `other`, TAP's `# SKIP` and failed
   `# TODO`, Allure's `unknown`.
 - **Go**: subtests are tests (`TestVarint/large`), and so is a package that didn't build or crashed before its tests
@@ -407,19 +409,19 @@ it loaded, up to the window's height: taller reports scroll in their frame. Chan
 :::caution[Scripts in HTML files]
 Anyone who can save a run can write an HTML, SVG or XML file with scripts. So that they can't act as whoever opens
 them, QA-Board sandboxes them (`QABOARD_SANDBOX_HTML`, on by default since November 2026):
-- In the run cards, reports with scripts, and figures saved as HTML, run sandboxed, in an origin of their own: their
+- In the run cards, reports with scripts, and figures saved as HTML, run sandboxed, in an origin of their own. Their
   scripts run (e.g. to draw charts) but can't read QA-Board's pages, cookies or local storage, or call its API as the
-  user. What they load is requested without the user's session: if your server restricts who can read files, they
+  user. What they load is requested without the user's session, so if your server restricts who can read files, they
   can't load files of restricted projects. Reports without scripts load them as usual.
-- Opened in a tab, HTML, SVG and XML files show in QA-Board's file page, in a frame under a header that says which
-  project and run they belong to and who sent them: reports run their scripts there too, sandboxed like in the run
+- Opened in a tab, HTML, SVG and XML files show in QA-Board's file page, in a frame. A header says which project and run
+  they belong to and who sent them. Reports run their scripts there too, sandboxed like in the run
   cards (`QABOARD_FRAME_HTML`, on by default). Scripts and `qa` still get the file itself, and **Download** (or
   `?download` in the link) saves it ([open files](/docs/user-guide/files#html-files)). Browsers that don't send
   `Sec-Fetch-Dest` (before 2023) show the file on its own, without its scripts.
 
-Server admins who trust everyone who saves runs can turn it off, `QABOARD_SANDBOX_HTML=false` for the backend and the
-proxy (with Docker Compose, in your env file or `.env`; with the helm chart, `config.QABOARD_SANDBOX_HTML`): HTML and
-SVG files then run their scripts **as whoever opens them**, with their access, opened in a tab or as figures in the
+Server admins who trust everyone who saves runs can turn it off, with `QABOARD_SANDBOX_HTML=false` for the backend and the
+proxy. With Docker Compose, set it in your env file or `.env`; with the Helm chart, in `config.QABOARD_SANDBOX_HTML`. HTML
+and SVG files then run their scripts **as whoever opens them**, with their access, opened in a tab or as figures in the
 run cards. The HTML viewer then shows reports without their scripts.
 :::
 
@@ -458,10 +460,14 @@ outputs:
 | PLY (Open3D, PCL, CloudCompare) | `ascii`, `binary_little_endian` and `binary_big_endian`: the vertices. Faces and other elements are skipped, so meshes show as their vertices. |
 | LAS 1.0 to 1.4 | Point formats 0 to 10, not compressed: convert LAZ files with `laszip` or PDAL first |
 
-- Besides `x y z`, the viewer reads colors (PCD's packed `rgb` or `rgba`; `red green blue` in 8 or 16 bits, or as
-  floats from 0 to 1), intensity (`intensity`, `reflectance`, `reflectivity`), labels (`label`, `class`,
-  `classification`, `semantic`, `instance`...) and normals (`normal_x normal_y normal_z` or `nx ny nz`), also with
-  CloudCompare's `scalar_` prefix. LAS files give their intensity, classification and colors. Other fields are ignored.
+- Besides `x y z`, the viewer reads:
+  - colors: PCD's packed `rgb` or `rgba`, or `red green blue` in 8 or 16 bits, or as floats from 0 to 1;
+  - intensity: `intensity`, `reflectance`, `reflectivity`;
+  - labels: `label`, `class`, `classification`, `semantic`, `instance`...;
+  - normals: `normal_x normal_y normal_z` or `nx ny nz`.
+
+  It also reads them with CloudCompare's `scalar_` prefix. LAS files give their intensity, classification and colors.
+  Other fields are ignored.
 - Points with a coordinate that isn't a number, like the NaN points of a depth camera's organized clouds, are skipped
   and counted next to the cloud's points.
 - Clouds of more than 5 million points show every Nth point, N the smallest that keeps them at 5 million or less, and say

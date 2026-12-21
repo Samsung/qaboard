@@ -29,61 +29,67 @@ For a guided tour on the demo data, follow [Your first review](/docs/user-guide/
 ## What you compare {/* #the-top-bars */}
 The header of the page has a row for the **new** results you look at, then a row for the **reference** you compare them
 with (and one for each [other reference](/docs/user-guide/comparing-results#several-references)). The rows work the
-same way. Each shows:
+same way. Each has:
 
-- its name: click it to rename what you compare, e.g. `ISP v2` and `ISP v1`. See
-  [Name what you compare](/docs/user-guide/comparing-results#naming-what-you-compare). References are called by why
-  they're there, like **main** for the latest commit of the reference branch;
-- the short **commit hash**: click it to copy the full hash;
-- for a reference, why it's there (**Latest on main**, a milestone and its notes...), then the commit message, author
-  and date. The message and the author are buttons, with a **▾**: the message opens the branch's other commits, the
-  author and date your recent batches. See [Go to another commit or batch](#another-commit-or-batch) below. Results
-  from another project show its name first; a long name is cut at its start (*…/team/image-pipeline-v2*), hover it
-  for the full name;
-- the **batch selector**, with how its runs did: the CI batch, your local runs, tuning experiments... See
+- **its name**, like **main** for the latest commit of the reference branch. Click it to rename what you compare, e.g.
+  `ISP v2` and `ISP v1`: see [Name what you compare](/docs/user-guide/comparing-results#naming-what-you-compare);
+- **the short commit hash**. Click it to copy the full hash;
+- for a reference, **why it's there**: **Latest on main**, a milestone and its notes...;
+- **the commit's message, author and date**. They are buttons, with a **▾**, that take you to
+  [another commit or batch](#another-commit-or-batch). Results from another project show its name first. A long name is
+  cut at its start (*…/team/image-pipeline-v2*): hover it for the full name;
+- **the batch selector**, with how the batch's runs did: the CI batch, your local runs, tuning experiments... See
   [Batches](/docs/user-guide/finding-results#batches);
-- a **filter** box, to keep only some runs: it says how many match. See the
-  [filter syntax](/docs/user-guide/finding-results#filter-syntax). In a narrow window it is a filter icon: click it to
-  type, so the commits' messages keep their room;
-- a **star**, to save the results you see (this batch, with its filter) as a
+- **a filter box**, to keep only some runs. It says how many match. See the
+  [filter syntax](/docs/user-guide/finding-results#filter-syntax). In a narrow window it's a filter icon: click it to
+  type;
+- **a star**, to save the results you see (this batch, with its filter) as a
   [milestone](/docs/user-guide/milestones#saving-a-milestone);
 - **Change ▾**, to pick a branch, a milestone or another project. See
   [choose another reference](/docs/user-guide/comparing-results#picking-a-reference);
-- a menu (**⋯**): **Copy the commit id**, **Commits by** its author, then **Files ›**, **Manage the batch ›** and
+- **a menu (⋯)**, with **Copy the commit id**, **Commits by** its author, **Files ›**, **Manage the batch ›** and
   **Delete ›** (see below).
 
-At the end of the first row, two buttons are for the whole page: the **link** copies a link to the page that pastes as
-its name in chats (see [Sharing](/docs/user-guide/sharing#links-are-shareable)), and **refresh** reloads the results
-of every row.
+A few buttons are for the whole page:
+- **⇅**, at the start of the new results' row, swaps new and the reference.
+- **The link**, at the end of the first row, copies a link to the page that pastes as its name in chats. See
+  [Sharing](/docs/user-guide/sharing#links-are-shareable).
+- **Refresh**, next to it, reloads the results of every row. While runs are pending, the page refreshes by itself every
+  15 seconds.
+- **+**, at the end of the last row, adds a reference. With several, checkboxes say which ones are shown. The highlighted
+  row is the anchor ⚓, which the images and the metrics are compared with, and <kbd>r</kbd> moves it to the next
+  reference. See [Compare with several references](/docs/user-guide/comparing-results#several-references).
 
-**⇅**, at the start of the new results' row, swaps new and the reference. **+**, at the end of the last row, adds a
-reference: with several, checkboxes say which are shown, the highlighted row is the anchor ⚓ the images and the
-metrics are compared with, and <kbd>r</kbd> moves it to the next reference. See
-[Compare with several references](/docs/user-guide/comparing-results#several-references).
+The **Logs**, **Test lists** and **Run tests / tuning** views only concern the new commit, so they show only its row.
 
-<Anchor id="another-commit-or-batch" />
+### Go to another commit or batch {/* #another-commit-or-batch */}
+Start from the row you want to change. You stay on the page:
+- **For the branch's other commits**, click the commit's message (or **Latest on main**). The list has the branch's latest
+  commits that have runs, with their message, author, date, batches and how their runs did. **Latest on _branch_** is at
+  the top. The box takes a commit hash (or its start), a link to a commit page, or a branch name. The server checks it as
+  you type, and <kbd>Enter</kbd> goes there.
+- **For your recent batches**, click the author and date (e.g. *Lin Okafor, 2 hours ago*). The list has your batches in the
+  row's project, with their label, branch, commit, when they ran and how their runs did. Those already on the page are
+  tagged **new** or **reference**. CI batches are hidden until you switch **CI batches** on, and **Everyone's** lists
+  everyone's in the project. Type to filter them.
 
-**Go to another commit or batch** from the row you want to change, without leaving the page (or from its **Change ▾**
-menu: **Other commits on _branch_…** and **Recent batches…**):
-- Click the commit's message (or **Latest on main**) for its branch's latest commits that have runs: their message,
-  author, date, batches and how their runs did. **Latest on _branch_** is at the top. When new and the reference are
-  on different branches, **Branch** at the top switches to the other row's: e.g. pick an earlier commit of your
-  feature branch as the reference. The box at the top takes a commit hash (or its start), a link to a commit page, or
-  a branch name: the server checks it as you type, and <kbd>Enter</kbd> goes there.
-- Click the author and date (e.g. *Lin Okafor, 2 hours ago*) for your recent batches in the row's project: their
-  label, branch, commit, when they ran and how their runs did, and **new** or **reference** when they're already on
-  the page. CI batches are hidden until you switch **CI batches** on; **Everyone's** lists everyone's in the project.
-  Type to filter them.
+The row's **Change ▾** menu opens the same lists, with **Other commits on _branch_…** and **Recent batches…**.
 
-Both lists work with the keyboard: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> puts the commit or batch in the
-row they opened from, <kbd>Esc</kbd> closes. Their footer says where each key puts it:
-- <kbd>Shift</kbd> <kbd>Enter</kbd> (or Shift-click, or the highlighted line's **as ref** / **as new** button) puts it
-  in the other row: from new, the reference compared; from a reference, new.
-- From new, <kbd>Alt</kbd> <kbd>Enter</kbd> (<kbd>⌥</kbd> <kbd>Enter</kbd> on macOS, or Alt-click) shows it as new,
-  and keeps what new showed as the reference: to compare your latest batch with what you were looking at.
+When new and the reference are on different branches, **Branch**, at the top of the commits' list, switches to the other
+row's branch. Use it, for example, to pick an earlier commit of your feature branch as the reference.
 
-The **Logs**, **Test lists** and **Run tests / tuning** views only concern the new commit: they show only its
-row. While runs are pending, the page refreshes by itself every 15 seconds.
+<details>
+<summary>Use these lists with the keyboard</summary>
+
+<kbd>↑</kbd> <kbd>↓</kbd> move, and <kbd>Esc</kbd> closes the list. Its footer says where each key puts the commit or
+batch:
+- <kbd>Enter</kbd> puts it in the row the list opened from.
+- <kbd>Shift</kbd> <kbd>Enter</kbd> puts it in the other row: from new, it becomes the reference compared; from a
+  reference, it becomes new. Shift-click and the highlighted line's **as ref** / **as new** button do the same.
+- From new, <kbd>Alt</kbd> <kbd>Enter</kbd> (<kbd>⌥</kbd> <kbd>Enter</kbd> on macOS, or Alt-click) shows it as new, and
+  keeps what new showed as the reference. Use it to compare your latest batch with what you were looking at.
+
+</details>
 
 <details>
 <summary>Every item of a row's ⋯ menu</summary>
@@ -91,7 +97,7 @@ row. While runs are pending, the page refreshes by itself every 15 seconds.
 | Item | What's in it |
 |---|---|
 | **Copy the commit id**, **Commits by** _author_ | The full commit hash; the author's commits. |
-| **Files ›** | The commit's artifacts and the batch's outputs: **Copy the directory** (Linux path, and Windows path when your server has path mappings), **View in browser**. On a server whose storage you don't open from your computer, e.g. in the cloud, **Copy link** replaces the paths. |
+| **Files ›** | The commit's artifacts and the batch's outputs: **Copy the directory** (Linux path, and Windows path when your server has path mappings), **View in browser**. **Copy link** replaces the paths when you can't open the server's storage from your computer, e.g. with a server in the cloud. |
 | **Manage the batch ›** | **Rename the batch…**, **Move runs to another batch…**; **Redo deleted runs**, **Redo failed runs**, **Redo all runs…** (with a filter, only the runs that match it; when nothing can redo them, **Why runs can't be redone…** says what to do; see [Running from the web app](/docs/user-guide/running-from-the-webapp#redo-stop-and-clean-up-runs)); **Audit log of this batch**. |
 | **Delete ›** | **Delete failed runs…**, **Delete all runs…**, **Delete multiple batches…**. Their dialog asks whether to **Delete files, keep metadata**: only the files are deleted, optionally only those matching patterns like `*.png`, and the runs stay with their metrics. |
 
@@ -103,11 +109,10 @@ Batches that are milestones are protected: see [What a milestone keeps](/docs/us
 <summary>The messages above the views</summary>
 
 - **N running** / **N pending**: hover to list the runs. **Stop runs** cancels them.
-- **N failed**: up to 5 failed runs are listed: each name opens its log, and the target button next to it adds
-  `id:<run id>` to the filter, to show only this run. When more failed, often for a
-  common reason, the list is collapsed: **List the N runs** opens it. **Show only the failed runs** adds
-  `status:failed` to the filter, **Show all the runs** removes it, and **Open the logs** shows the
-  [Logs](/docs/user-guide/logs) view.
+- **N failed** lists up to 5 failed runs. Click a name to open its log, or the target button next to it to show only
+  this run: it adds `id:<run id>` to the filter. When more failed, often for a common reason, the list is collapsed, and
+  **List the N runs** opens it. **Show only the failed runs** adds `status:failed` to the filter, **Show all the runs**
+  removes it, and **Open the logs** shows the [Logs](/docs/user-guide/logs) view.
 - **N of the runs below were deleted**: **Redo deleted runs** runs them again.
 - **Be careful, those are local runs**: they were started from someone's workspace, and may not match the committed
   code.
@@ -124,30 +129,31 @@ Batches that are milestones are protected: see [What a milestone keeps](/docs/us
 <Anchor id="the-controls-panel" />
 
 ## View options {/* #view-options */}
-The **View options** panel, on the right (4 in the picture above), changes what the views show, and in which order.
-Press <kbd>o</kbd> to show or hide it. On a phone, tap **Options** at the bottom of the screen: the panel opens from
-the bottom, and a tap outside it closes it. It lists only what applies to the view you're on:
+The **View options** panel, on the right, changes what the views show, and in which order.
+Press <kbd>o</kbd> to show or hide it. On a phone, tap **Options** at the bottom of the screen to open it, and tap
+outside it to close it. It lists only what applies to the view you're on:
 
-- **Visualizations**: a switch per visualization, including the ones hidden by default. In some projects, tests say
-  what to show for them: a card can open on other visualizations than its neighbors, with its images in another mode
-  or with their profiles. A tag like **3 runs** marks the visualizations runs ask for. Your switches apply to all
-  runs, and **Each test's own view** turns off what runs ask for. **Add a visualization** shows more of the runs'
-  files: type a path like `:frame/output.jpg` (it says how many files it matches), or add one suggested from the runs'
-  files. What you add is in the page's link; **Copy for qaboard.yaml** gives it to everyone
-  ([try a visualization](/docs/visualizations#try-in-the-web-app)). A card that shows nothing says why, with
-  buttons to show its hidden visualizations or to add one for its files.
-- **Files to show**: when runs have several files for a visualization, like the stages of a pipeline or the frames of
-  a sequence, which one every card shows. See
+- **Visualizations**: a switch per visualization, including the ones hidden by default. Your switches apply to all runs.
+  - In some projects, tests say what to show for them, so a card can open on other visualizations than its neighbors, or
+    with its images in another mode or with their profiles. A tag like **3 runs** marks the visualizations runs ask for.
+    **Each test's own view** turns off what runs ask for.
+  - **Add a visualization** shows more of the runs' files. Type a path like `:frame/output.jpg` (it says how many files
+    it matches), or add one suggested from the runs' files. What you add is in the page's link. To give it to everyone,
+    use **Copy for qaboard.yaml** ([try a visualization](/docs/visualizations#try-in-the-web-app)).
+  - A card that shows nothing says why, with buttons to show its hidden visualizations or to add one for its files.
+- **Files to show**: which file every card shows, when runs have several for a visualization, like the stages of a
+  pipeline or the frames of a sequence. See
   [Pipeline stages and frames](/docs/user-guide/other-viewers#pipeline-stages-and-frames).
 - **Viewers**: **Images as a contact sheet** shows each run's images in one row, without their toolbar, to scan down
-  the page ([contact sheet](/docs/user-guide/image-viewer#contact-sheet)). Then the project's own switches, if it has
-  some. How images are compared (side by side, wipe, single, difference) is picked above any image, for all of them:
-  see [comparison modes](/docs/user-guide/image-viewer#comparison-modes).
+  the page ([contact sheet](/docs/user-guide/image-viewer#contact-sheet)). The project's own switches come next, if it has
+  some. To choose how images are compared (side by side, wipe, single, difference), use the buttons above any image: they
+  apply to all of them. See [comparison modes](/docs/user-guide/image-viewer#comparison-modes).
 - **Configuration**: the settings all the runs shown share, **Hide them in each run**, and **Shorten long settings
   with …**.
 - **Sort runs**: by name, batch, database, status, configuration, run id, storage, a tuning parameter, a metric, or how
-  much a metric changed vs the reference (**Change vs reference**), for the tables, the run cards and the logs. Until you choose, runs are sorted by the project's default metric, else by
-  batch when they come from several, else by name, marked *(default)*.
+  much a metric changed vs the reference (**Change vs reference**). It applies to the tables, the run cards and the
+  logs. Until you choose, runs are sorted by the project's default metric. Without one, they're sorted by batch when they
+  come from several, else by name. The current default is marked *(default)*.
 
 **Reset** goes back to the project's defaults, except for the sorting.
 
@@ -166,12 +172,13 @@ the bottom, and a tap outside it closes it. It lists only what applies to the vi
   numbers, like its last frame, else its first). The value you pick applies to all runs; a run without it shows the
   closest one, with a note on its card. **Per run** lets you choose in each card instead. Changing an option keeps the
   image viewers' zoom and region.
-- **Sort runs**: the order reads like the values: *Highest first*, *A to Z*, *Newest first*, *Failed first*... Each
-  starts in its natural order: names A to Z, failed runs first, metrics highest first. Names are sorted "naturally"
-  (`frame2` before `frame10`), runs without a value come last, and ties are sorted by name. **Batch** and **Database**
-  are listed when the runs come from several. It sorts by the new runs' values, except **Change of …**: the size of
-  the relative change vs each run's reference run, better or worse, *Largest change first*. Runs without a reference
-  run come last. The Summary doesn't use it.
+- **Sort runs**: orders are named after the values: *Highest first*, *A to Z*, *Newest first*, *Failed first*...
+  - Each sort starts in its natural order: names A to Z, failed runs first, metrics highest first. Names are sorted
+    "naturally" (`frame2` before `frame10`), runs without a value come last, and ties are sorted by name.
+  - **Batch** and **Database** are listed when the runs come from several.
+  - Runs are sorted by the new runs' values, except with **Change of …**, which sorts by the size of the relative change
+    vs each run's reference run, better or worse, *Largest change first*. Runs without a reference run come last.
+  - The Summary doesn't use the sorting.
 
 </details>
 
@@ -215,17 +222,17 @@ metrics, the page says how to add them.
 The **Visualizations** view has one card per run. A card starts with:
 
 - **the run's name**, usually its input. Hover it for its batch, input path and database (click to copy), metadata,
-  compute time, date and storage, and **Trends**: this input's results over time, in
-  [Trends](/docs/user-guide/trends). The logs and the tables show the same when you hover a run's
-  name. When the runs shown come from several batches or databases, e.g. a batch that runs the same images with
-  different settings, names start with them: *night › kitti › scenes/0001.png* (see below).
+  compute time, date and storage. **Trends**, there too, opens this input's results over time in
+  [Trends](/docs/user-guide/trends). Hovering a run's name shows the same in the logs and the tables. When the runs shown
+  come from several batches or databases, e.g. a batch that runs the same images with different settings, names start with
+  them: *night › kitti › scenes/0001.png* (see below).
 - **tags** for its platform and configuration, and how they differ from the reference run's: see
   [Reading configurations](/docs/user-guide/comparing-results#reading-configurations). Orange **Input**, **Config** or
   **Platform** tags (with a `≠`) mean the reference run is not exactly the same: see
   [How runs are matched](/docs/user-guide/comparing-results#how-runs-are-matched).
 - **attempt 2**, **attempt 3**... when the run was done again, e.g. after a machine failed or someone retried a CI
   job. The card shows the latest attempt's results. Hover the tag to see when the earlier attempts ran, who ran them,
-  how they ended and what they measured: it's orange when one of them failed. Their logs are in the
+  how they ended and what they measured. The tag is orange when one of them failed. Their logs are in the
   [Logs view](/docs/user-guide/logs#reading-a-log). Runs done again in the same folder, like those of older versions
   of `qa`, are tagged **done again**.
 - **a line of facts**: how long it took to compute, the storage of its files and when it was created, e.g.
@@ -238,25 +245,26 @@ The **Visualizations** view has one card per run. A card starts with:
 Then come the visualizations the project configured, new next to reference. A file identical to the reference's is
 tagged **Identical to the reference**. Cards load their files as you scroll to them.
 
-Cards take the page's whole width, unless the project sets theirs in qaboard.yaml (`outputs.style.width`, to see
-cards side by side). Then the button at the right of the view's title, *Cards as wide as the page*, shows them all as
-wide as the page, with their images and plots; click it again to go back. Your choice is remembered for the project,
-in this browser.
+Cards take the page's whole width, unless the project sets a narrower one in *qaboard.yaml* (`outputs.style.width`) to
+show cards side by side. In that case, the button at the right of the view's title, *Cards as wide as the page*, widens
+them all, with their images and plots. Click it again to go back. Your choice is remembered for the project, in this
+browser.
 
 <Shot
   id="commit/visualizations"
   caption="The facade's card: its PSNR, in red, still misses its 30 dB target, but its change, +5%, is green: better than the release. Then the regions saved for this photo, and both images, zoomed in together."
 />
 
-At the card's top right, three buttons; hover them for what they do:
+At the card's top right are three buttons:
 
-- the folder icon opens the run's output directory (or the reference's) in the [file browser](/docs/user-guide/files);
-- the copy icon copies its path, as a Linux or a Windows path. On a server whose storage you don't open from your
-  computer, e.g. in the cloud, the link icon copies the folder's link instead;
-- the **⋯** menu has the same as hovering the run's name, plus who sent it and its peak memory, then redoes the run, or
-  deletes it or only its output files, once you're signed in: see
-  [Redo, stop and clean up runs](/docs/user-guide/running-from-the-webapp#redo-stop-and-clean-up-runs). It's the same
-  menu in the logs.
+- **the folder icon** opens the run's output directory (or the reference's) in the
+  [file browser](/docs/user-guide/files);
+- **the copy icon** copies its path, as a Linux or a Windows path. When you can't open the server's storage from your
+  computer, e.g. with a server in the cloud, a link icon replaces it, and copies a link to the folder;
+- **the ⋯ menu** shows what you get by hovering the run's name, plus who sent the run and its peak memory. Once you're
+  signed in, you can also redo the run, delete it, or delete only its output files: see
+  [Redo, stop and clean up runs](/docs/user-guide/running-from-the-webapp#redo-stop-and-clean-up-runs). The logs have
+  the same menu.
 
 <Shot
   id="commit/run-name-menu"
@@ -282,20 +290,20 @@ tables.
 </details>
 
 ## Output files {/* #output-files */}
-Every file each run created, as a tree, compared with the reference run's files. Next to the view's title, the storage
-the runs shown use. The files QA-Board writes itself, the runs' logs and what they used of their machine
-(*system.series.json*), are listed only with **All files**: they are in [Logs](/docs/user-guide/logs).
+This view lists every file each run created, as a tree, compared with the reference run's files. The storage the runs
+use is next to the view's title.
 
 <Shot
   id="commit/output-files"
   caption="Only the files that differ from the reference are listed: here, the pipeline stages that a rounding change touched. Click Help for what the icons mean."
 />
 
-- By default, only the files that are **different, added or removed** are listed: **Changed files**, above the files.
-  Choose **All files** for every file of the runs, identical ones too, and those QA-Board writes, like the logs and
-  *metrics.json*: they're never checked for bit-accuracy. A line above the files says what
-  their colors mean. Filter them by path above the files, e.g. `out.png`: add `diff:` to keep only the files that
-  differ from the reference (`diff:png`), `match:` for the others, and `-word` to hide paths with *word*.
+- **Changed files**, the default, lists only the files that are **different, added or removed**. **All files** lists
+  every file of the runs: identical ones, and those QA-Board writes itself, like the [logs](/docs/user-guide/logs),
+  *metrics.json*, or what runs used of their machine (*system.series.json*). QA-Board's own files are never checked for
+  bit accuracy. A line above the files says what their colors mean.
+- **Filter the files by path** above the list, e.g. `out.png`. Add `diff:` to keep only the files that differ from the
+  reference (`diff:png`), `match:` for the others, and `-word` to hide paths with *word*.
 - **File options**, next to the filter, opens their options in the [View options](#view-options): **Show all files** (the same as **All files**),
   **Hide runs without files**, **Expand all folders**, **Collapse runs** and **Color-blind friendly**. The button says which are on.
 - Runs with many differences list their first ones, folders first, then a row like **40 more files
@@ -313,8 +321,9 @@ the runs shown use. The files QA-Board writes itself, the runs' logs and what th
 />
 
 When all the files your project checks are identical to the reference's, the run is tagged **Bit-accurate**. Files the
-project doesn't check are grayed and tagged **not checked**, like *metrics.json*, which has the run time: hover the
-tag for why (QA-Board writes the file at every run, or *qaboard.yaml*'s `bit_accuracy` settings skip it). This is the view for [bit-accuracy tests](/docs/bit-accuracy).
+project doesn't check are grayed and tagged **not checked**. Hover the tag for why: either QA-Board writes the file at
+every run, like *metrics.json*, which has the run time, or *qaboard.yaml*'s `bit_accuracy` settings skip it. This is the
+view for [bit-accuracy tests](/docs/bit-accuracy).
 
 <Anchor id="artifacts--configs" />
 
@@ -328,8 +337,8 @@ at the top.
   caption="Between two quantization commits, only build/flags.json changed: its diff shows which flags."
 />
 
-It works like Output files: only the differences are listed, click a file to diff it. The buttons at the bottom copy the
-artifacts' path or open their folder. When the view can't show the artifacts, it says only why, and what to do:
+It works like Output files: only the differences are listed, and you click a file to diff it. The buttons at the bottom
+copy the artifacts' path or open their folder. When the view can't show the artifacts, it says why, and what to do:
 - **No configurations were saved for this commit**: run `qa save-artifacts`, usually in your CI.
 - **QA-Board can't read this commit's configurations**: the server refused to send the files. You may not have access
   to the project's files, or the server doesn't serve the storage they are in: ask its administrators. **Details**

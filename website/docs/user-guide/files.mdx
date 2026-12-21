@@ -24,8 +24,9 @@ Results live on a shared storage, and QA-Board serves its files under `/s/`: the
 ## Find and copy files {/* #what-you-can-do */}
 - **Navigate**: click a folder, or a part of the path at the top. The browser's back and forward buttons work, and links open in new tabs as usual.
 - **Go to a path**: click next to the path at the top, or press <kbd>g</kbd>, and type or paste a **Linux path**, a **Windows path** (`\\server\share\...`) or a **QA-Board link**.
-- **Copy paths**: **Copy path** and **Windows** at the top copy the folder's path. Hover a file to copy its path, or download it.
-  On a server whose storage you don't open from your computer, e.g. in the cloud, you copy and paste links instead: **Copy link**, and <kbd>c</kbd> copies the selection's link.
+- **Copy paths**: **Copy path** and **Windows** at the top copy the folder's path. Hover a file to copy its path, or
+  download it. When you can't open the server's storage from your computer, e.g. with a server in the cloud, you copy
+  and paste links instead, with **Copy link** or <kbd>c</kbd> for the selection's link.
 - **Filter**: type part of a name, or a glob like `*.png` or `frame_??.raw`. Hidden files (starting with `.`) are not shown, unless they match the filter or you click the eye icon.
 - **Sort**: click a column's name. Folders always come first, and names are sorted "naturally": `frame2` comes before `frame10`.
 - **See more**: hover a size for the exact number of bytes, a date for the exact time, and a name for its permissions (and where a link points to).
@@ -33,11 +34,13 @@ Results live on a shared storage, and QA-Board serves its files under `/s/`: the
 Files open in the browser as usual. Large files and logs open fast.
 
 ## HTML reports and other pages {/* #html-files */}
-HTML, SVG and XML files open in QA-Board's file page: the file shows in a frame, under a header that says it's a
-file a run uploaded, to which project, and who sent it, with links to the run's **Results**, its folder,
-**Download**, and **Report** when your admins set where to report files. A report's scripts run in the frame,
-sandboxed: they can't act as you in QA-Board. The link in your browser's address bar stays the file's, to share as
-before. Scripts and `qa` still get the file itself; add `?download` to a link to save the file instead.
+HTML, SVG and XML files open in QA-Board's file page, which shows the file in a frame. A header says that a run uploaded
+this file, to which project, and who sent it. It has links to the run's **Results**, its folder and **Download**, and
+to **Report** when your admins set where to report files. A report's scripts run in the frame, sandboxed: they can't act
+as you in QA-Board.
+
+The link in your browser's address bar stays the file's, to share as before. Scripts and `qa` still get the file itself.
+To save the file instead of opening it, add `?download` to its link.
 
 Some servers serve runs' files from hosts of their own, one per project on another domain (your admins set it up):
 files you open in a tab, HTML reports included, open there as they are, without QA-Board's header. The first time you

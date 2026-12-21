@@ -4,10 +4,10 @@ title: How a project integrates QA-Board
 sidebar_label: Start here
 description: How QA-Board runs your code and where its results go, then the steps to add it to a project, from qa init to CI, with what you get after each.
 ---
-This guide is for whoever sends a project's results to QA-Board: you wrap your code with `qa`, and the web app shows
-every commit's outputs and metrics next to a reference's. The integration decides what the web app shows for your
-project, so it fits the way your team reviews. This page shows what you can get, how the pieces fit, then the steps, in
-order. Looking at results that someone else set up? Read the [user guide](/docs/user-guide/overview).
+This guide is for whoever sends a project's results to QA-Board. You wrap your code with `qa`, and the web app shows
+every commit's outputs and metrics next to a reference's. This page shows what you can get, how the pieces fit
+together, and the steps in order. Looking at results that someone else set up? Read the
+[user guide](/docs/user-guide/overview).
 
 <Cards>
   <Card title="Let a coding agent do it" to="/docs/agents" eyebrow="Coding agents">
@@ -23,23 +23,23 @@ order. Looking at results that someone else set up? Read the [user guide](/docs/
   </Card>
 </Cards>
 
-QA-Board was born at Samsung in 2018, where it is the central quality platform for ~50 projects in production, with
-more than 40 million runs.
+QA-Board was born at Samsung in 2018. It is the central quality platform there, for about 50 projects in production,
+with more than 40 million runs.
 
 ## What you get {/* #what-you-get */}
-For each commit, the web app compares your runs with the reference's: metrics first, then the files your code wrote,
-like images with synced zoom and their difference.
+For each commit, the web app compares your runs with the reference's. Metrics come first, then the files your code
+wrote, such as images with synced zoom and their difference.
 
 <Clip
   id="landing/hero"
   caption="A new denoiser: PSNR goes up, and so does the edge overshoot. The images show why: halos around the window frame."
 />
 
-What your integration decides, and the page that shows how:
+Your integration decides what the web app shows. Each row links to the page that explains how:
 
 | Make the web app show | With | See |
 |---|---|---|
-| Your metrics, with their label, unit, target and which way is better, in the tables and History | what `run()` returns, *qa/metrics.yaml* | [Metrics](/docs/computing-quantitative-metrics) |
+| Your metrics, with their label, unit, target and which way is better, in the tables and **Trends** | what `run()` returns, *qa/metrics.yaml* | [Metrics](/docs/computing-quantitative-metrics) |
 | Your output files next to the reference's, in the viewer each needs: images, videos, plots, point clouds, text and HTML reports | `outputs.visualizations` | [Visualizations](/docs/visualizations), [Viewers and formats](/docs/viewers) |
 | Test reports, benchmark suites and profiles, against the reference's | the files your tools write | [Upload results](/docs/upload-results), [Benchmarks](/docs/benchmarks), [Flame graphs](/docs/flame-graphs) |
 | Batches on your computer, a cluster or Kubernetes, and every commit in CI | runners, a CI job | [Where runs execute](/docs/runners), [CI integration](/docs/ci-integration) |
@@ -76,9 +76,9 @@ What your integration decides, and the page that shows how:
   the server's API.
 - **The web app compares.** It shows a commit's runs next to the reference's: by default, the latest results of your
   reference branch.
-- **Scripts and agents read the same results.** The web app reads them from the server's HTTP API, and so can your
-  scripts, CI jobs and agents: from Python with `qaboard.runs(url)` ([results in scripts](/docs/apis)), or from any
-  language ([HTTP API](/docs/http-api)).
+- **Scripts and agents read the same results.** Everything the web app shows comes from the server's HTTP API. Your
+  scripts, CI jobs and agents can use it too, from Python with `qaboard.runs(url)`
+  ([results in scripts](/docs/apis)) or from any language ([HTTP API](/docs/http-api)).
 - ***qaboard.yaml***, at the root of your repository, tells `qa` how to run your code, where your inputs are, and how
   to show your metrics and files.
 
@@ -95,8 +95,8 @@ project whose code already runs from a script.
    **You get:** `qa --help` works. See [Installation](/docs/installation). No server yet? The
    [quickstart](/docs/get-started/quickstart) starts one on your computer; for your team, see
    [Starting a server](/docs/deploy).
-2. **Create *qaboard.yaml***, about 5 minutes: run `qa init` at the root of your repository, then check the
-   project's name, its reference branch, and `storage`: the results folder your server reads.
+2. **Create *qaboard.yaml***, about 5 minutes: run `qa init` at the root of your repository. Then check the project's
+   name, its reference branch, and `storage`, the results folder your server reads.
    **You get:** *qaboard.yaml* and a `qa/` folder with *main.py*, *batches.yaml* and *metrics.yaml*. See
    [Project setup](/docs/project-init).
 3. **Point to your inputs**, about 10 minutes: set the folder they're in, `inputs.database`.
@@ -122,11 +122,11 @@ project whose code already runs from a script.
      caption="qa batch prints the link to the results, then runs the code on each input and configuration."
    />
 
-8. **Pick a runner**, from 15 minutes to an hour: by default, `qa batch` does the runs on the machine where you
-   start it, one per CPU with the *qaboard.yaml* of `qa init` (the [local](/docs/local-multiprocessing) runner).
-   Other runners send them to an LSF, Slurm, PBS or SGE cluster, to Kubernetes, or to Celery workers: see
-   [Choose where runs execute](/docs/runners), and [Coming from another tool](/docs/coming-from-other-tools) if you
-   run evaluations with MLflow, W&B Launch, ClearML or job arrays today. `qa doctor` checks the setup.
+8. **Pick a runner**, from 15 minutes to an hour. By default, `qa batch` does the runs on the machine where you start
+   it. With the *qaboard.yaml* of `qa init`, that's one run per CPU, with the [local](/docs/local-multiprocessing)
+   runner. Other runners send them to an LSF, Slurm, PBS or SGE cluster, to Kubernetes, or to Celery workers: see
+   [Choose where runs execute](/docs/runners). If you run evaluations with MLflow, W&B Launch, ClearML or job arrays
+   today, see [Coming from another tool](/docs/coming-from-other-tools). `qa doctor` checks the setup.
    **You get:** a batch's runs on many machines at once.
 9. **Run in CI**, about 30 minutes: run `qa batch ci` on every push, on CI runners that mount the storage or
    [send their files](/docs/storage/uploads), and connect

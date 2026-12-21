@@ -177,10 +177,13 @@ was committed. On the right, how its batch went (the CI's, called `default`):
 - **N other batches**: hover it to list the commit's tuning experiments and local runs, and open one;
 - **N runs**, which opens the commit page.
 
-**Waiting for results** means the CI may still be running. **No results** means no run was uploaded for the commit's
-`default` batch: check its CI pipeline, or open one of its other batches. **Batches deleted: run tests** means the commit had
-runs and all its batches were deleted: click it to [run tests](/docs/user-guide/running-from-the-webapp) on it again.
-The list keeps those commits until the [cleanup of old data](/docs/storage/deleting-old-data) removes them.
+Instead of results, a row can say:
+- **Waiting for results**: the CI may still be running.
+- **No results**: no run was uploaded for the commit's `default` batch. Check its CI pipeline, or open one of its other
+  batches.
+- **Batches deleted: run tests**: the commit had runs, and all its batches were deleted. Click it to
+  [run tests](/docs/user-guide/running-from-the-webapp) on it again. The list keeps those commits until the
+  [cleanup of old data](/docs/storage/deleting-old-data) removes them.
 
 The list refreshes every minute. The 50 latest commits show up first, more come as you scroll down (or click
 **More commits**). To see more commits at once, pick **Compact** above the list: one line per commit (see below).
@@ -195,7 +198,7 @@ The list refreshes every minute. The 50 latest commits show up first, more come 
 | Short hash | The commit | open the commit's diff on your git server |
 | Copy icon, next to the hash | | copy the full hash |
 | Star icon | The commit has [milestones](/docs/user-guide/milestones): hover it for their names | |
-| Menu icon (☰) | | copy the commit's directory (Windows or Linux path, or its link on a server whose storage you don't open from your computer, e.g. in the cloud), view its files in the browser, delete its runs |
+| Menu icon (☰) | | copy the commit's directory (Windows or Linux path, or its link when you can't open the server's storage from your computer, e.g. with a server in the cloud), view its files in the browser, delete its runs |
 | Branch name | The commit's branch | see the branch's commits |
 | "2 hours ago by ..." | Commit date and committer | see the committer's commits |
 | **N failed** | Runs of the batch that failed | open the commit page |
@@ -208,9 +211,9 @@ The list refreshes every minute. The 50 latest commits show up first, more come 
 <summary>The compact list: one line per commit</summary>
 
 To see more commits at once, pick **Compact** above the list (**Comfortable** brings back the rows above). Each
-commit then takes one line, in columns that line up like a table: an icon for the batch's status (finished, failed,
-running, waiting), the short hash, the message, the branch, the committer, the date, then the batch's results and the
-☰ menu. The web app remembers your choice: signed in, on every computer. **Settings → Preferences** sets it too.
+commit then takes one line, in aligned columns: an icon for the batch's status (finished, failed, running, waiting), the
+short hash, the message, the branch, the committer, the date, the batch's results and the ☰ menu. The web app remembers
+your choice, on every computer when you're signed in. **Settings → Preferences** sets it too.
 
 <Shot
   id="commits/compact"
@@ -332,9 +335,9 @@ another commit.
 <details>
 <summary>Reading and searching the batch selector</summary>
 
-- Each entry shows how many of its runs finished out of the total (`18/18` and a check mark), then those that failed
-  (red cross) and are running (walking figure), the iteration of an automated tuning, a star for milestones, and who
-  started it.
+- Each entry shows how many of its runs finished out of the total (`18/18` and a check mark), and how many failed
+  (red cross) or are running (walking figure). It also has the iteration of an automated tuning, a star for milestones,
+  and who started it.
 - The list is searchable: type a label, a user name, or words like `failed`, `running`, `local`, `ci`, `tuning`.
 - The list opens on the selected batch, which has a check mark. Use ↑ ↓ and <kbd>Enter</kbd> to pick another one.
 

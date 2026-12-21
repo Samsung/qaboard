@@ -50,7 +50,7 @@ Commits whose branch QA-Board doesn't know are deleted like the others. A commit
 The server reads the project's git repository to know which commits `project.milestones` protects: projects that list some and that it can't clone are skipped, with a warning (see [connecting your git host](/docs/project-init#optional-connect-your-git-host)). Without `project.milestones`, it keeps the latest commit it knows on the reference branch, and doesn't need git.
 :::
 
-## Deleting results from the web application
+## Deleting results from the web app {/* #deleting-results-from-the-web-application */}
 Logged-in users can also delete results from a commit's page, in the **⋯** menu of its row, under **Delete** (see the [user guide](/docs/user-guide/commit-page)):
 - **Delete failed runs** or **Delete all runs** of a batch.
 - With the *Delete files, keep metadata* switch, in their dialog, only the files are deleted, and the runs stay listed (they can be redone later). You can then also give a file pattern, like `*.png` or `**/*.py`, to delete only the matching files.

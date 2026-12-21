@@ -8,9 +8,9 @@ QA-Board shows your results next to a **reference**: the results you compare the
 that reference, and read what each run is compared with.
 
 A number alone says little: is a PSNR of 29.6 dB good? Next to the reference's, it says what your change did: +5%.
-The header of a commit page says what you compare: a row for the **new** results you look at, then a row for each
-**reference** they're compared with: a commit, one of its batches, maybe with a filter. Each run is shown against the
-reference's run of the same input.
+The header of a commit page shows what you compare. The first row has the **new** results you look at. Below it, each
+**reference** they're compared with has its own row: a commit, one of its batches, maybe with a filter. Each run is
+shown against the reference's run of the same input.
 
 <Shot
   id="commit/named-comparison"
@@ -101,10 +101,9 @@ notes: write in them what makes it worth comparing with. See [Milestones](/docs/
 
 ## Name what you compare {/* #naming-what-you-compare */}
 Click a row's name to rename it, for example `ISP v2` and `ISP v1` (or press <kbd>F2</kbd> on the row). The whole
-page then uses these names: the labels of images and videos, the legends of plots, the headers of text diffs and HTML
-outputs, the flame graphs' choices, the **Summary**, and the columns of the **Metrics table** and **Metrics diff**
-(`ISP v2 − ISP v1`). The names are saved in the link, so people you share it with see them too. Erase a name to go
-back to the one QA-Board gives.
+page then uses these names, from the labels of images and videos to the legends of plots, the headers of text diffs, the
+**Summary**, and the columns of the **Metrics table** and **Metrics diff** (`ISP v2 − ISP v1`). The names are saved in
+the link, so people you share it with see them too. Erase a name to go back to the one QA-Board gives.
 
 References you don't name are called by why they're there: **main** for the latest commit of the reference branch,
 their milestone's name, their batch for the same commit as new (**nightly**), else their short commit id
@@ -212,11 +211,12 @@ Comparing with another reference keeps as many references shown: it takes the pl
 choice, the anchor and the hidden rows are saved in the page's link.
 
 #### One line per run, and the matrices {/* #comparison-details */}
-With three results or more (new and two references), a run's card replaces its metric tags with one line: each
-result in its color, with its value of the first metric and its change vs the anchor (marked ⚓), and a warning
-when its run isn't the same as the new run:
-**≠ config** (or **≠ input**, **≠ platform**, **≠ parameters**, **≠ settings** for several) when it ran something
-else, **no run** when the reference has none for this input.
+With three results or more (new and two references), a run's card replaces its metric tags with one line. It shows each
+result in its color, with its value of the first metric and its change vs the anchor (marked ⚓). A warning says when a
+result's run isn't the same as the new run:
+- **≠ config**, **≠ input**, **≠ platform** or **≠ parameters** when it ran something else, and **≠ settings** when
+  several of these differ;
+- **no run** when the reference has none for this input.
 
 Click **Details** on a card for its two matrices, or choose **Comparison details: Matrices** in the
 [View options](/docs/user-guide/commit-page#view-options)' **Display** section to open them on every card:
@@ -235,9 +235,9 @@ What every run of the page shares is said once, in the View options' **Configura
 <details>
 <summary>Limits</summary>
 
-- The views that compare two results (the wipe, text and file diffs, plots, flame graphs, the blind test, the
-  Summary and the Metrics diff) compare new with one reference: the anchor, or with new as the anchor the
-  reference <kbd>r</kbd> picks. The metrics' tabs name them: **Diff (new − develop)**.
+- Some views only compare two results: the wipe, text and file diffs, plots, flame graphs, the blind test, the
+  Summary and the Metrics diff. They compare new with the anchor. When new is the anchor, they compare it with the
+  reference that <kbd>r</kbd> picks. The metrics' tabs name the two results: **Diff (new − develop)**.
 - You pick another reference run for the reference compared only: the others use the page's rules.
 - The page lists the new results' runs: a reference's run that no new run matches doesn't appear.
 - Each reference shown loads all its runs, which is slow for commits with thousands of runs, and adds images to each
@@ -338,9 +338,9 @@ Hover any tag to see what it means; click the caret next to it to copy it.
 - A list of values is one setting. Long ones show their first values and their size:
   `tone_lut: [0, 0.016, 0.032, …] 64 values`, `ccm: [[1.6, -0.4, -0.2], …] 3×3`.
 - A list of objects has a setting per value (`layers[1].stride: 2`), so that you see which one changed.
-- To copy settings, click the caret next to a tag: copy a setting as text or JSON, or the run's settings as `qa` options
-  (`-c base -c '{"gain": 4}' --tuning '{"nr": 2}'`), as JSON, or as a tuning search space. The **Config** tag's diff
-  copies the changes, or the reference's `qa` options.
+- To copy settings, click the caret next to a tag. You can copy a setting as text or JSON, or all the run's settings as
+  `qa` options (`-c base -c '{"gain": 4}' --tuning '{"nr": 2}'`), as JSON, or as a tuning search space. The **Config**
+  tag's diff copies the changes, or the reference's `qa` options.
 - Short configurations (one or two short settings) are never hidden, and the **Logs** view always shows full
   configurations.
 

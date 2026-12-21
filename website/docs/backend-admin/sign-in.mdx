@@ -136,21 +136,25 @@ GitLab are OpenID Connect providers: everything above applies to them. GitHub is
 from GitHub's API during the sign-in, and keeps no token.
 
 - **User names**: on github.com, gitlab.com, Google and Microsoft's `organizations` and `common` tenants, people
-  choose theirs at their first sign-in, on a page that suggests one: their GitHub or GitLab login, else the part of
-  their email before `@`, without dots (`jane.doe@gmail.com` → `jane-doe`), with `-2`, `-3`... when it's taken. They
-  name projects (`jane-doe/my-project`), which others see: user names never have `@`, so never an email. The same
-  rules as sign-up: not taken (in any case), not reserved, not in `$QABOARD_ADMINS`, not a group's namespace, not an LDAP
-  name. Nothing is created before they choose: the sign-in waits 15 minutes in their browser's cookie, then they sign
-  in again. The day's limits on new accounts apply before the page and when they choose. With your company's IdP,
-  self-hosted GitHub and GitLab, and Microsoft with your tenant, the account is named from `preferred_username`
-  (before its `@`) as before; when an account already has the name, or LDAP does, the sign-in is refused: the user
-  signs in the usual way and links the provider from their account.
-- **Existing accounts**: with `_MATCH_USERS=email` (the default on public services), a first sign-in whose email the
-  provider verified signs in to the account with that email, if the account's email is verified too: a directory's,
-  another provider's verified email, or a local account that [confirmed it](#local-sign-up). The account gets an email,
-  "GitHub was linked to your QA-Board account", that says how to unlink it (**Settings → Sign-in methods**) and what to
-  do if it wasn't them; the same when people link a provider from their settings. With `none`, they get a new account,
-  without the email (another account has it).
+  choose theirs at their first sign-in.
+  - The page suggests one: their GitHub or GitLab login, else the part of their email before `@`, without dots
+    (`jane.doe@gmail.com` → `jane-doe`), with `-2`, `-3`... when it's taken.
+  - User names are part of projects' names (`jane-doe/my-project`), which others see. That's why they never have `@`: a
+    user name is never an email.
+  - The same rules as sign-up apply: not taken (in any case), not reserved, not in `$QABOARD_ADMINS`, not a group's
+    namespace, not an LDAP name.
+  - Nothing is created before they choose. The sign-in waits 15 minutes in their browser's cookie, then they sign in
+    again. The day's limits on new accounts apply before the page and when they choose.
+
+  With your company's IdP, self-hosted GitHub and GitLab, and Microsoft with your tenant, the account is named from
+  `preferred_username` (before its `@`) as before. When an account already has the name, or LDAP does, the sign-in is
+  refused: the user signs in the usual way and links the provider from their account.
+- **Existing accounts**: with `_MATCH_USERS=email` (the default on public services), a first sign-in can use the account
+  that has the same email. The provider must have verified the email, and the account's email must be verified too: a
+  directory's, another provider's verified email, or a local account that [confirmed it](#local-sign-up). The account gets
+  an email, "GitHub was linked to your QA-Board account", that says how to unlink it (**Settings → Sign-in methods**) and
+  what to do if it wasn't them. People who link a provider from their settings get the same email. With `none`, they get a
+  new account, without the email (another account has it).
 - **Accounts they create stay theirs**: on github.com, gitlab.com, Google and Microsoft's `organizations` and `common`
   tenants, anyone picks their user name. So their accounts are never matched by user name, and SAML or a provider
   matching by user name never signs in to an account they created. Their `qa` usage before signing in isn't counted
@@ -282,8 +286,8 @@ Servers open to sign-up, e.g. internet-facing ones with local sign-up or GitHub 
 accounts people create. These settings are in **Admin → Settings → Sign-in**, all off by default:
 
 - **New accounts per day** (`auth.signups_per_day`, `QABOARD_SIGNUPS_PER_DAY`): beyond this many new accounts in a day
-  (UTC), the next ones wait for an admin, as with [the `approval` policy](#decide-who-gets-an-account): people aren't
-  turned away, and approve them in **Admin → Users**. It counts local sign-ups and first sign-ins with
+  (UTC), the next ones wait for an admin, as with [the `approval` policy](#decide-who-gets-an-account). People aren't
+  turned away, and you approve them in **Admin → Users**. It counts local sign-ups and first sign-ins with
   every method (single sign-on, GitHub, SAML, LDAP). Not counted: accounts that wait for an admin anyway, those admins
   create, and sign-ups that must [confirm their email](#local-sign-up) until they do.
   - Admins get **one notification a day** about the accounts held this way (the first, which says more wait), not

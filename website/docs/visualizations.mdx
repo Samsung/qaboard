@@ -305,8 +305,8 @@ With `qa run`, give the mapping as JSON: `qa --config base --config '{"roi": [{"
 | `color` | Optional: the color of its outline, as in CSS (`orange`, `#f5498b`). |
 | `image_width`, `image_height` | Optional: the size of the image the region was drawn on, when it's not the image shown. |
 
-Regions are in the pixels of the image shown. When that image is smaller than the one the regions were drawn on,
-e.g. a downscaled output, the viewer scales them if it knows the original size: give `image_width` and
+Regions are in the pixels of the image shown. That image can be smaller than the one the regions were drawn on, e.g. a
+downscaled output. The viewer then scales them if it knows the original size: give `image_width` and
 `image_height` on a region, or `width` and `height` in the input's metadata, for all the input's regions.
 
 ```yaml title="An input's metadata, for outputs smaller than the input"

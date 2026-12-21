@@ -82,7 +82,7 @@ The server reads tokens and webhook secrets (including the variables named by `t
 
 The `/api/v1/config` endpoint tells the web app the type, URL and name of each host, never their tokens or their other hostnames: the web app needs them to build links to the code. Only signed-in users get them ([what visitors who aren't signed in see](/docs/backend-admin/project-access#what-visitors-who-arent-signed-in-see)): for them, links to the code of projects that don't say where they are hosted (no push webhook, no `project.url` in qaboard.yaml) can be wrong.
 
-If a setting is invalid (e.g. `QABOARD_GIT_HOSTS` is not valid JSON, its file can't be read, or an entry has an unknown key), the server still starts and migrations still run: it logs the error, ignores what's invalid, and **refuses all webhooks** (`503`) until it's fixed, since it can't know which webhook secrets you meant.
+A setting can be invalid, e.g. when `QABOARD_GIT_HOSTS` is not valid JSON, its file can't be read, or an entry has an unknown key. The server still starts and migrations still run. It logs the error, ignores what's invalid, and **refuses all webhooks** (`503`) until it's fixed, since it can't know which webhook secrets you meant.
 
 ### Tokens
 | Host | To clone private repositories | For CI integrations and avatars |
@@ -185,7 +185,9 @@ To show the avatars of commit authors quickly, the server learns about them from
 3. If a push event from the repository's host gave their username, their avatar there: `https://github.com/<login>.png` on github.com, `<url>/<login>.png` on GitHub Enterprise, `<url>/user/avatar/<username>/-1` on Gitea/Forgejo, or the host's `user_avatar_url`.
 4. Otherwise the [Gravatar](https://gravatar.com) of their email.
 
-The web app loads images from github.com, Bitbucket, Codeberg and the configured hosts that aren't GitLab directly. The others (GitLab avatars and badges, Gravatars, other hosts) go through the server's `/api/v1/git/proxy`. It only fetches images from the configured git hosts (and their `user_avatar_url`), the host of `QABOARD_AVATAR_URL`, Gravatar, GitHub avatars and [`QABOARD_PROXY_HOSTS`](/docs/deploy#optional-environment-variables). It can reach hosts users can't, and can log into GitLab with `GITLAB_AUTH` (`{"hostname": {"user": "...", "password": "...", "type": "ldap_user"}}`) to see private avatars and badges: it signs in the first time it needs to, and keeps the session cookie in `$QABOARD_DATA_DIR/gitlab_cookies.json`.
+The web app loads images from github.com, Bitbucket, Codeberg and the configured hosts that aren't GitLab directly. The others (GitLab avatars and badges, Gravatars, other hosts) go through the server's `/api/v1/git/proxy`. It only fetches images from the configured git hosts (and their `user_avatar_url`), the host of `QABOARD_AVATAR_URL`, Gravatar, GitHub avatars and [`QABOARD_PROXY_HOSTS`](/docs/deploy#optional-environment-variables).
+
+This proxy can reach hosts users can't. It can also log into GitLab to see private avatars and badges, with `GITLAB_AUTH` (`{"hostname": {"user": "...", "password": "...", "type": "ldap_user"}}`). It signs in the first time it needs to, and keeps the session cookie in `$QABOARD_DATA_DIR/gitlab_cookies.json`.
 
 ## The CLI
 `qa` also reads `QABOARD_GIT_HOSTS`, to set commit statuses and wait for the CI of reference commits (see [CI integration](/docs/ci-integration)). Like its other settings, it reads it, and the variables named by `token_env`, from its environment, the secrets files (`QA_SECRETS`, `~/.qaboard/secrets.yaml`) or your site package. It only uses `type` (`github` or `gitlab`: it doesn't talk to the API of other hosts), `url`, `api_url`, `token` or `token_env`, and `hostnames` (a list of lowercase hostnames).

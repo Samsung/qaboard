@@ -34,10 +34,11 @@ commit list, it holds the search and the dates; on the Trends page, the filter, 
 Options left at their default are left out, to keep links short: e.g. the `default` batch, an empty filter, the
 project's default metrics and view, or visualizations shown by default. Links follow the project's defaults.
 
-Some things are yours, not the link's: your pinned projects, the groups of milestones you collapsed and the pixel
-values you show follow your account when you're signed in; whether the view options are open and how wide, and the
-statuses of the CI jobs you started, stay in your browser. The viewers' zoom, the regions you picked and the display
-adjustments are not saved at all.
+Some things are yours, and not in the link:
+- **With your account**, when you're signed in: your pinned projects, the groups of milestones you collapsed and the
+  pixel values you show.
+- **In your browser**: whether the view options are open and how wide, and the statuses of the CI jobs you started.
+- **Not saved at all**: the viewers' zoom, the regions you picked and the display adjustments.
 
 <details>
 <summary>Every parameter of the URL</summary>
@@ -82,8 +83,8 @@ Results live on a shared storage, so you often want a path rather than a link (f
 ## Export files for a report {/* #exporting-files */}
 To put the outputs of many runs in a slide deck, a diff tool or a script, gather them in one folder. In the
 **Visualizations** and **Output files** views, **Export** collects the files matching a pattern from all the (filtered)
-runs, new and reference, into a new folder (or a zip, on servers whose storage you don't open: see
-[Where exports go](#export-where)), and shows you every file's name before it exports:
+runs, new and reference, into a new folder. When you can't open the server's storage from your computer, you get a zip
+instead: see [Where exports go](#export-where). QA-Board shows you every file's name before it exports:
 
 1. Filter the runs you want, e.g. `low-light` (see [Filter the runs](/docs/user-guide/finding-results#filter-syntax)).
 2. Click **Export** at the right of the view's title.
@@ -111,8 +112,8 @@ needed:
 - **new or reference**: what the page calls the new and reference results, e.g. `new` and `v1.2`, or their milestones'
   names. Without a reference, you export one version, and names don't say it.
 
-To export one side only, pick **Only new** or **Only** the reference under the pattern: names don't say new or
-reference then, unless you click **Name them**, e.g. to end names with the tuning batch's name in one click:
+To export one side only, pick **Only new** or **Only** the reference under the pattern. Names then don't say new or
+reference, unless you click **Name them**, e.g. to end names with the tuning batch's name in one click:
 `night_street__tuning-gain.png`. The same works for a batch without a reference. If the page compares with several
 references, the export takes the one shown.
 
@@ -155,60 +156,76 @@ fail, the dialog says why, once per kind of problem, with what to do. To ask you
 them to what went wrong.
 
 ### Download a zip {/* #export-zip */}
-On servers whose storage you don't open from your computer, e.g. in the cloud, exports are zips (where your admins
-offer zips next to folders, pick **A zip to download** under **Where**): your browser downloads `<project>-<commit>-<name>.zip`, with the same files, names, crops, `0.export.csv`,
-`0.export.json` and link to the page as a folder. Everything in it is a copy. The preview shows the zip's size; a zip
-over the most QA-Board sends in one download (2 GB unless your QA-Board admins changed it) is refused: export fewer
-runs or files, or use a narrower pattern. A zip is sent as it's made and stops after about 3 minutes: files it didn't
-have time for, or couldn't read, are left out and listed in `0.export-errors.txt` inside it. If the download doesn't
-start, **Download it again** asks for the same zip. These zips aren't kept on the server: only in your browser's downloads.
+When you can't open the server's storage from your computer, e.g. with a server in the cloud, exports are zips. Where
+your admins offer zips next to folders, pick **A zip to download** under **Where**. Your browser downloads
+`<project>-<commit>-<name>.zip`, with the same files, names, crops, `0.export.csv`, `0.export.json` and link to the page
+as a folder. Everything in it is a copy.
+
+- **Size limit**: the preview shows the zip's size. QA-Board refuses a zip over the most it sends in one download (2 GB
+  unless your QA-Board admins changed it): export fewer runs or files, or use a narrower pattern.
+- **Time limit**: a zip is sent as it's made and stops after about 3 minutes. Files it didn't have time for, or couldn't
+  read, are left out and listed in `0.export-errors.txt` inside it.
+- **If the download doesn't start**, **Download it again** asks for the same zip. These zips aren't kept on the server,
+  only in your browser's downloads.
 
 ### Big zips, prepared {/* #export-links */}
-A zip over 200 MB (your QA-Board admins can change it) isn't downloaded while you wait: the preview says QA-Board
-prepares it, and the button says **Prepare the zip and email me a link**. Click it: QA-Board writes the zip on the
-server, with no time limit, and the dialog shows how far it got. You can close it: QA-Board emails you a download link
-when the zip is ready, or if it failed. Without emails, the button says **Prepare the zip**. Either way, while
-QA-Board is open in your browser, a message pops up when the zip is ready, with its **Download** button, and the zip
-is in [Storage usage → Exports](/docs/user-guide/storage-usage#exports). Only you, and your QA-Board admins, can
-download it: the link asks you to sign in. QA-Board keeps it 7 days (unless your admins changed it), then deletes it;
-delete it sooner in **Storage usage → Exports**. A download link opened once the zip expired, failed or isn't ready
-yet leads there too, and says why. It has the same files and report as a zip downloaded at once, and the same limit on
-its size: when a zip is too big, the preview offers the project's bucket or a team machine when your admins offer
-them, which have no limit. If
-an export fails, **Export again** in the dialog asks for the same export again.
+A zip over 200 MB (your QA-Board admins can change it) isn't downloaded while you wait. The preview says QA-Board
+prepares it, and the button says **Prepare the zip and email me a link** (or **Prepare the zip**, when it
+can't email you). Click it: QA-Board writes the zip on the server, with no time limit, and the dialog shows how far it got.
+You can close it.
+
+- **When it's ready, or if it failed**, QA-Board emails you, with a download link when it's ready. While QA-Board is
+  open in your browser, a message also pops up when the zip is ready, with its **Download** button. The zip is in
+  [Storage usage → Exports](/docs/user-guide/storage-usage#exports) too.
+- **Only you, and your QA-Board admins, can download it**: the link asks you to sign in.
+- **QA-Board keeps it 7 days** (unless your admins changed it), then deletes it. You can delete it sooner in
+  **Storage usage → Exports**. A download link opened once the zip expired, failed or isn't ready yet leads there too,
+  and says why.
+- **It has the same files, report and size limit** as a zip downloaded at once. When a zip is too big, the preview offers
+  the project's bucket or a team machine, which have no limit, when your admins offer them.
+- **If an export fails**, **Export again** in the dialog asks for the same export again.
 
 ### To the project's bucket {/* #export-bucket */}
-When your QA-Board admins offer buckets ([Export destinations](/docs/backend-admin/storage#export-destinations)) and
-the project's owners connected a [bucket for exports](/docs/storage/buckets#what-goes-where), **Where** also offers
-**The project's bucket**. You need read access to the bucket to get the files: QA-Board writes them there, you
-download them with your own credentials (ask the project's owners), and the preview says so. It shows the folder, e.g.
-`s3://team-results/qaboard/exports/<you>/<project>/`, and the button says **Export N files to the bucket**. QA-Board
-writes the export there in the background, in a new folder `<date>-<name>-<id>/`, with the same files, names, crops
-and `0.export.csv` as a folder, and no size limit. The dialog shows how far it got; you can close it. When it's done,
-QA-Board emails you (if it sends emails), a message pops up while QA-Board is open, and the dialog and [Storage usage → Exports](/docs/user-guide/storage-usage#exports)
-show its `s3://` URL to copy, the command that downloads it (`aws s3 sync s3://... <folder>`) and, for Amazon S3, a
-link to the folder in the AWS console. QA-Board keeps it until you delete it in **Storage usage → Exports**, which
-deletes the folder in the bucket (unless the bucket's owners don't let QA-Board delete there), or until the bucket's
-lifecycle rules do.
+**Where** also offers **The project's bucket** when your QA-Board admins offer buckets
+([Export destinations](/docs/backend-admin/storage#export-destinations)) and the project's owners connected a
+[bucket for exports](/docs/storage/buckets#what-goes-where). QA-Board writes the files there, and you download them with
+your own credentials, so you need read access to the bucket: ask the project's owners.
+
+1. Check the preview. It says that you need access, and shows the folder, e.g.
+   `s3://team-results/qaboard/exports/<you>/<project>/`.
+2. Click **Export N files to the bucket**. QA-Board writes the export in the background, in a new folder
+   `<date>-<name>-<id>/`, with the same files, names, crops and `0.export.csv` as a folder, and no size limit. The dialog
+   shows how far it got; you can close it.
+3. When it's done, QA-Board emails you (if it sends emails), and a message pops up while QA-Board is open. The dialog and
+   [Storage usage → Exports](/docs/user-guide/storage-usage#exports) show its `s3://` URL to copy, the command that
+   downloads it (`aws s3 sync s3://... <folder>`) and, for Amazon S3, a link to the folder in the AWS console.
+
+QA-Board keeps the export until you delete it in **Storage usage → Exports**, or until the bucket's lifecycle rules do.
+Deleting it there deletes the folder in the bucket, unless the bucket's owners don't let QA-Board delete.
 
 ### To a team machine {/* #export-agent */}
-When your QA-Board admins offer team machines ([Export destinations](/docs/backend-admin/storage#export-destinations))
-and your team set up a machine to write exports (an [agent](/docs/backend-admin/agents#exports) with export folders),
-**Where** offers **A team machine**: pick its **Folder**, e.g. *results on lab*. The machine copies the files
-into a new folder there, `<folder>/<you>/<project>/<date>-<name>-<id>`, with the same names, crops and report as a zip,
-and no size limit. The preview says where, e.g. *copied by lab into a new folder in results: alice/proj/2026-12-10-night-ab12cd34*;
-the button says **Export N files to lab**. The dialog then follows the export: *Waiting for lab* (and why: *lab is
-running batches: it takes the export when one ends*), then how far it got, and the folder's path on the machine once
-done. You can close it: the export is in [Storage usage → Exports](/docs/user-guide/storage-usage#exports), a message
-pops up when it's done while QA-Board is open, and QA-Board emails you, if it sends emails. A machine that isn't
-running can't take exports: the dialog says so, with a link to the project's agents, to see who runs it. An export the
-machine can't take within 15 minutes (it isn't running, or no longer has that folder), or that it stops writing,
-fails. Deleting it in **Storage usage → Exports** forgets it, and its files stay on the machine; deleting one that's
-still being written stops it: the machine removes what it wrote.
+**Where** offers **A team machine** when your QA-Board admins offer team machines
+([Export destinations](/docs/backend-admin/storage#export-destinations)) and your team set up a machine to write exports
+(an [agent](/docs/backend-admin/agents#exports) with export folders). The machine copies the files into a new folder,
+with the same names, crops and report as a zip, and no size limit.
 
-On a server whose storage you don't open from your computer, e.g. in the cloud, exports are downloaded as zips (or go
-to the project's bucket or a team machine, when your admins offer them): the dialog doesn't offer folders, links or
-paths, and **Export (legacy)** isn't shown.
+1. Pick its **Folder**, e.g. *results on lab*. The export goes in `<folder>/<you>/<project>/<date>-<name>-<id>`, and
+   the preview says where, e.g. *copied by lab into a new folder in results: alice/proj/2026-12-10-night-ab12cd34*.
+2. Click **Export N files to lab**. The dialog follows the export: *Waiting for lab* (and why: *lab is running batches:
+   it takes the export when one ends*), then how far it got, and the folder's path on the machine once done.
+3. You can close the dialog. The export is in [Storage usage → Exports](/docs/user-guide/storage-usage#exports). When
+   it's done, a message pops up while QA-Board is open, and QA-Board emails you, if it sends emails.
+
+**When it doesn't work:** a machine that isn't running can't take exports. The dialog says so, with a link to the
+project's agents, to see who runs it. An export fails when the machine can't take it within 15 minutes (it isn't
+running, or no longer has that folder), or stops writing it.
+
+**To delete it**, use **Storage usage → Exports**. QA-Board forgets the export, and its files stay on the machine. If it's
+still being written, the machine stops and removes what it wrote.
+
+When you can't open the server's storage from your computer, e.g. with a server in the cloud, exports are downloaded as
+zips, or go to the project's bucket or a team machine when your admins offer them. The dialog doesn't offer folders,
+links or paths, and **Export (legacy)** isn't shown.
 
 :::note[The previous export]
 **Export (legacy)**, next to **Export**, is the previous export, unchanged, with the same names and folders as before:
@@ -240,21 +257,24 @@ where each crop is, in the image's pixels: `x,y,w,h`.
 
 ### Choose how files are named {/* #export-names */}
 - **One folder**: all files side by side, a run's new and reference files next to each other.
-- **A folder for new, one for reference**: `new/` and `v1.2/` have the same file names: open them in a diff tool, or
-  flip between them in an image viewer. Only with a reference.
+- **A folder for new, one for reference** (only with a reference): `new/` and `v1.2/` have the same file names. Open
+  them in a diff tool, or flip between them in an image viewer.
 - **Folders like the inputs**: the inputs' folders, then the runs' files.
 - **Custom**: in **More options**, edit the template, e.g. `{side}/{input_name}__{file}`. Click a field under it to
   add it.
 
-**Settings**, `{settings}`: click **Change** to see what differs between the runs shown: their batches of
-`qaboard.yaml` and databases when they come from several, their tuning parameters and the parameters of their
-configurations (`gain`, `isp.awb.mode`), their configurations' files (`night.yaml`), and their platform. Check the
-ones names should say. By default, it checks the fewest settings that tell runs on the same input apart, e.g. only
-their batch when runs of several batches also differ by configuration and platform: without them, their files would get
-the same name. A run's name says a setting only if another run on the same input has another value for it, and a
-parameter only if the run sets it. For scripts that expect the same fields in every name, uncheck **Only in the names
-that need them**: every name then says every setting checked, and `default` for the runs that don't set it:
-`street__gain=4,iso=default__new.png`. You choose:
+**Settings**, `{settings}`: click **Change** to see what differs between the runs shown, and check what names should
+say. Runs can differ by their batches of `qaboard.yaml` and databases when they come from several, their tuning parameters, the
+parameters of their configurations (`gain`, `isp.awb.mode`), their configurations' files (`night.yaml`), and their
+platform.
+
+By default, QA-Board checks the fewest settings that tell runs on the same input apart; without them, their files would
+get the same name. For example, it checks only the batch when runs of several batches also differ by configuration and
+platform. A run's name says a setting only if another run on the same input has another value for it, and a parameter
+only if the run sets it.
+
+For scripts that expect the same fields in every name, uncheck **Only in the names that need them**. Every name then says
+every setting checked, and `default` for the runs that don't set it: `street__gain=4,iso=default__new.png`. You choose:
 - how a parameter and its value are written: `gain=4`, `gain-4`, `gain_4`, or only `4`,
 - what goes between settings: `,`, `_`, `+` or `-`,
 - or a **short id** of the values (the same in every export) or a **number**, when names get too long: `0.export.csv`
@@ -269,12 +289,17 @@ If two files would get the same name, the preview says which, and offers fixes, 
 QA-Board doesn't export until names are unique.
 
 ### Names Windows can open {/* #windows-names */}
-By default, names are **Windows-compatible**: characters Windows doesn't allow (`\ / : * ? " < > |`) become `-`,
-names don't end with a dot or a space, reserved names like `CON` or `NUL` get a `_` first, and names that differ only by
-case are the same name. Full paths, as you'd open them from Windows, must be under 260 characters: Windows Explorer and
-many apps can't open longer ones. When paths are too long, the preview offers fixes: a short id for the settings
-(usually enough), the inputs' names rather than their paths, or turning Windows-compatible names off. If nobody opens
-the files on Windows, turn it off: paths can then be long, and names can use any character but `/`.
+By default, names are **Windows-compatible**:
+- characters Windows doesn't allow (`\ / : * ? " < > |`) become `-`;
+- names don't end with a dot or a space;
+- reserved names like `CON` or `NUL` get a `_` first;
+- names that differ only by case are the same name;
+- full paths, as you'd open them from Windows, must be under 260 characters, because Windows Explorer and many apps
+  can't open longer ones.
+
+When paths are too long, the preview offers fixes: a short id for the settings (usually enough), the inputs' names rather
+than their paths, or turning Windows-compatible names off. If nobody opens the files on Windows, turn it off: paths can
+then be long, and names can use any character but `/`.
 
 ### Save your export settings {/* #export-presets */}
 Your last export's settings come back the next time you export from the project: the files, how they're named, links
@@ -318,11 +343,10 @@ already there, the mapping is written as `0.export-<id>.csv`.
 
 ## Use the runs in a script {/* #runs-in-scripts */}
 To post-process the runs you see, e.g. compute a metric the CI didn't, align outputs, or redo a measurement, click
-**Script** next to **Export**: it shows a Python snippet (or shell command) that lists those runs, with their metrics
-and folders, from the page's address. Copy it and write what to do with each run: your script can read the runs'
-metrics and files, add metrics to them (they show with a pencil mark saying who added them) and add files to them.
-The filter applies, so the script sees exactly the runs shown. See [Results in scripts](/docs/apis#runs-in-scripts)
-for everything a script can do.
+**Script** next to **Export**. It shows a Python snippet (or shell command) that lists exactly those runs, filter
+included, with their metrics and folders. Copy it and write what to do with each run. Your script can read the runs'
+metrics and files, and add metrics and files to them. Metrics added this way show with a pencil mark that says who added
+them. See [Results in scripts](/docs/apis#runs-in-scripts) for everything a script can do.
 
 ## Report a bug or ask for help {/* #bug-reports-and-support */}
 - **Feedback**, the button at the bottom right of the pages, sends a message to your server's admins: a problem, an

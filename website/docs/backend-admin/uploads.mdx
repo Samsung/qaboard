@@ -16,10 +16,11 @@ Uploads are new. Start with a few projects.
 :::
 
 ## Turn uploads on {/* #enable */}
-**They are on by default** where the server has the default storage: *docker-compose.yml* mounts a volume at
-`/mnt/qaboard` (your site overlay can mount your storage there instead), and the Helm chart saves them in its
-results volume once you turn it on (`results.enabled: true`: without it, the chart takes no files). Check it in **Admin → Settings**, under *Uploads folder*, or with `qa doctor` in a project without
-`storage`: it says whether the server takes its files, and why not.
+**They are on by default** where the server has the default storage. *docker-compose.yml* mounts a volume at
+`/mnt/qaboard` (your site overlay can mount your storage there instead). The Helm chart saves them in its results volume
+once you turn it on with `results.enabled: true`; without it, the chart takes no files. To check, look in
+**Admin → Settings**, under *Uploads folder*, or run `qa doctor` in a project without `storage`: it says whether the
+server takes its files, and why not.
 
 **Choose another folder** when you set your own storage roots (`QABOARD_STORAGE_ROOTS`): the server then takes no
 files until you set `QABOARD_UPLOAD_ROOT`. Pick a disk with room for the results, a storage root you already have or
@@ -114,43 +115,48 @@ Whoever can send files can put any file on your server, which serves it to every
   (`snippets/qaboard-files-auth.conf` and `qaboard-iiif-auth.conf` in your own nginx configuration, `proxy.restrictFiles`
   with the chart): without them, anyone who can reach the server reads every project's files, at paths they can
   guess from a commit id. Image servers you run elsewhere (`QABOARD_IMAGE_SERVERS`) don't get the check.
-- **Turn off "Runs save files in a storage shared with the server"** (`QABOARD_STORAGE_SHARED_FOLDERS=false`,
-  [servers without a shared storage](#no-shared-storage)) when your users don't trust each other: with it, whoever
+- **When your users don't trust each other, turn off "Runs save files in a storage shared with the server"**
+  (`QABOARD_STORAGE_SHARED_FOLDERS=false`, [servers without a shared storage](#no-shared-storage)). With it on, whoever
   sends a project's results says in which folder of the storage they are, and the server lists, serves and deletes
   that folder as the run's.
-- **Batches started from the web app** for these projects get a token of the person who started them, limited to
-  reading the project and sending the results of that batch only (its commit and label, and the batches of each
-  `qa optimize` evaluation): it can't write other batches' runs, other commits, or any commit's artifacts. It is revoked when the batch is stopped, expires 10 minutes after the
-  batch's last run ends (time for the driver to send the end of its log), and a day after the runs stop reporting
-  otherwise. Redone runs and `qa optimize`, which starts batch after batch, keep it until they are stopped or idle.
-  On Kubernetes it is in the driver pod's environment, so whoever can read the namespace's ConfigMaps can use it
-  meanwhile: one namespace per team. The driver pod also sends its log with it, since it can't write in the batch's
-  folder. These batches download the artifacts from QA-Board, through the proxy: the server's own `qa` reaches it
-  at `QABOARD_HOST`, set to the proxy by *docker-compose.yml* and the Helm chart.
+- **Batches started from the web app** for these projects get a token of the person who started them.
+  - *What it allows:* reading the project and sending the results of that batch only (its commit and label, and the
+    batches of each `qa optimize` evaluation). It can't write other batches' runs, other commits, or any commit's
+    artifacts.
+  - *When it ends:* it is revoked when the batch is stopped, and expires 10 minutes after the batch's last run ends (time
+    for the driver to send the end of its log), or else a day after the runs stop reporting. Redone runs and
+    `qa optimize`, which starts batch after batch, keep it until they are stopped or idle.
+  - *On Kubernetes*, it is in the driver pod's environment, so whoever can read the namespace's ConfigMaps can use it
+    meanwhile: use one namespace per team. The driver pod also sends its log with it, since it can't write in the batch's
+    folder.
+
+  These batches download the artifacts from QA-Board, through the proxy: the server's own `qa` reaches it at
+  `QABOARD_HOST`, set to the proxy by *docker-compose.yml* and the Helm chart.
 - **Batches started from the web app run the commit's code**: its `qaboard.yaml` and code, and with uploaded
   artifacts anyone with a token that can send the project's results can change them. By default
   (`QABOARD_TUNING_RUNNER` unset) the server starts none (redo still goes through the LSF bridge, if set). With `local` or `celery`, that code runs in the backend's
   container, as its account, with what it can read: keep them for your laptop. On a server that people you don't
   trust can send results to, use the Kubernetes runner, in a namespace per team
   ([runners](/docs/backend-admin/runners#security)).
-- **The proxy checks the token before it receives a file**: requests without one that can send results are refused
-  before their body is read, so they can't fill its disk. Its configuration has it for the files' and the batch logs'
-  paths (`snippets/qaboard-uploads-auth.conf`): keep it if you write your own, for runs named by their integer or
-  their public id (`/api/v1/output/<id>/files/`, `/api/v1/commit/<sha>/artifacts/files/`), with
-  `include snippets/qaboard-files-server.conf;` in the `server` block, which defines the check it calls: without it,
-  nginx refuses these requests (500, saying which snippet is missing), and the backend refuses files that nginx
-  didn't check. With the Helm chart, the chart turns ingress-nginx's
-  request buffering off, so the proxy checks first; other ingress controllers may receive bodies first (up to
-  1100m): limit who can reach the ingress, or the size, if that matters ([limits](#limits)).
+- **The proxy checks the token before it receives a file.** Requests without one that can send results are refused
+  before their body is read, so they can't fill its disk.
+  - *If you write your own proxy configuration*, keep `snippets/qaboard-uploads-auth.conf` for the files' and the batch
+    logs' paths, for runs named by their integer or their public id (`/api/v1/output/<id>/files/`,
+    `/api/v1/commit/<sha>/artifacts/files/`). Also put `include snippets/qaboard-files-server.conf;` in the `server`
+    block, which defines the check it calls. Without it, nginx refuses these requests (500, saying which snippet is
+    missing), and the backend refuses files that nginx didn't check.
+  - *With the Helm chart*, ingress-nginx's request buffering is turned off, so the proxy checks first. Other ingress
+    controllers may receive bodies first (up to 1100m): limit who can reach the ingress, or the size, if that matters
+    ([limits](#limits)).
 - **Inside a Kubernetes cluster**, the Helm chart's NetworkPolicy (`backend.networkPolicy.enabled`, on by default)
-  lets only the proxy reach the backend's uWSGI port, where the proxy says it checked a file's token and who the
-  client is: other pods, e.g. runs, would say it themselves. It takes effect when the cluster's network plugin
-  enforces NetworkPolicies; otherwise keep pods that run projects' code in other clusters, or add your own policy.
-  The backend's HTTP port stays open for health checks: it refuses files.
-- **Who can read a batch's token** (the driver pod's ConfigMap) can read the project's results, files and inputs, and
-  change that batch's results (a redo's: the runs it does again) while the token is valid, nothing else: not what the
-  person who started the batch reads elsewhere, nor the project's settings or members. Refusals say it's a batch's
-  token (reason `batch_token_limited`). If you
+  lets only the proxy reach the backend's uWSGI port. On that port, the proxy says it checked a file's token and who the
+  client is, and other pods, e.g. runs, could otherwise claim the same. The policy takes effect when the cluster's
+  network plugin enforces NetworkPolicies; otherwise keep pods that run projects' code in other clusters, or add your own
+  policy. The backend's HTTP port stays open for health checks: it refuses files.
+- **Who can read a batch's token** (the driver pod's ConfigMap) can, while the token is valid, read the project's results,
+  files and inputs, and change that batch's results (for a redo, the runs it does again). They can do nothing else: not
+  read what the person who started the batch reads elsewhere, nor the project's settings or members. Refusals say it's a
+  batch's token (reason `batch_token_limited`). If you
   write your own proxy configuration, include `snippets/qaboard-uploads-auth.conf` in the files' locations: it sets
   the path the upload check gets (`QABOARD_ORIGINAL_URI`, as nginx routes it). Without it, the proxy refuses every
   file sent with a batch's token.
@@ -181,7 +187,7 @@ run `qaboard-admin data-folders add /mnt/qaboard/kitefin` in the backend (or use
 Like any data folder, whoever can open QA-Board reads them, whatever the demo projects' visibility.
 </details>
 
-What changes for people: the user guide calls this "a server whose storage you don't open from your computer".
+What changes for people (the user guide says "when you can't open the server's storage from your computer"):
 
 - Links replace the server's paths: the web app's buttons copy folders' links (run cards show a link icon instead of
   a copy icon), and there is no WebCDE button: the server's paths mean nothing on their machines.
@@ -207,9 +213,9 @@ What changes for people: the user guide calls this "a server whose storage you d
 - **Logs and other files runs add to** are limited like any file, to `QABOARD_UPLOAD_MAX_FILE_MB` in all.
 - **In front of the proxy**, a load balancer or an ingress has its own limits on bodies and on how long a request
   may last: raise them to the proxy's (1100 MB, 300 s). The chart sets them for ingress-nginx, and turns off its
-  buffering so that the proxy checks tokens first; other ingresses and cloud load balancers need the same by their
-  own settings (e.g. an AWS ALB's idle timeout is 60 s by default, a GCP backend service's timeout 30 s, and some
-  CDNs cap bodies at 100 MB).
+  buffering so that the proxy checks tokens first. Other ingresses and cloud load balancers need the same, with their
+  own settings. For example, an AWS ALB's idle timeout is 60 s by default, a GCP backend service's timeout 30 s, and some
+  CDNs cap bodies at 100 MB.
 - **Disk usage** shows in [Storage usage](/docs/user-guide/storage-usage) like other results, and projects'
   [retention rules](/docs/storage/deleting-old-data) delete old runs. There are no quotas per project yet, nor
   limits on the number of files: whoever can send results can fill the disk, or its inodes. Give the folder its
@@ -217,11 +223,12 @@ What changes for people: the user guide calls this "a server whose storage you d
 - **Back the folder up** with your results. The database only has the runs' metrics.
 
 ## Let projects connect their own bucket {/* #buckets */}
-A project's owners can connect an S3 bucket they own to their project, from its **Admin → Storage** page: its runs
+A project's owners can connect an S3 bucket they own to their project, from its **Admin → Storage** page. Its runs
 then send their files straight to that bucket, and your server keeps each run's log, metrics, series and manifest
-(the list of its files). What owners do: [Keep a project's files in your own bucket](/docs/storage/buckets). It is on by default, for
-Amazon S3; nothing changes for a project until an owner connects a bucket. **After upgrading, project owners can
-connect Amazon S3 buckets** unless you set `QABOARD_PROJECT_BUCKETS` to `admins` or `off`.
+(the list of its files). What owners do is in [Keep a project's files in your own bucket](/docs/storage/buckets).
+
+It is on by default, for Amazon S3, and nothing changes for a project until an owner connects a bucket. **After
+upgrading, project owners can connect Amazon S3 buckets** unless you set `QABOARD_PROJECT_BUCKETS` to `admins` or `off`.
 
 What you decide, in the server's environment (the `.env` file, or the chart's `config`):
 
@@ -256,17 +263,19 @@ What you decide, in the server's environment (the `.env` file, or the chart's `c
   out). People's browsers don't: files are read through the proxy. The machines that run `qa` do.
 
 :::note[Upgrading a server with its own nginx configuration]
-**A file missing under `/s/` now asks the backend**: `snippets/qaboard-files.conf` sends the files it doesn't find to
+**A file missing under `/s/` now asks the backend.** `snippets/qaboard-files.conf` sends the files it doesn't find to
 a location of `snippets/qaboard-files-server.conf`, which asks whether they are in a bucket (a 404 otherwise, also
-when the backend is down). Every `server` that includes the first must include the second: without it, nginx starts
-but answers 500 for every missing file. The default configuration and the Helm chart include both. The bucket's
-host is looked up when a request comes: `configure.sh` writes the container's DNS servers in
-`snippets/qaboard-resolver.conf`, used by that location only (`NGINX_RESOLVER` overrides them). On servers without
-buckets, the backend answers these requests at once. For buckets on endpoints `*` allows, the backend gives the proxy
-an address it checked rather than a host, with the host to send in `Host` and TLS (`proxy_set_header Host` and
-`proxy_ssl_name` in that location): update both snippets together with the backend. That location verifies the
-bucket's certificate with `snippets/qaboard-bucket-tls.conf`, which `configure.sh` writes (`bucket-cas.sh`: the
-CAs [below](#buckets-tls)): a server that doesn't run it keeps the repository's, which reads no bucket (502).
+when the backend is down). On servers without buckets, the backend answers these requests at once.
+
+- **Include both snippets.** Every `server` that includes the first must include the second: without it, nginx starts
+  but answers 500 for every missing file. The default configuration and the Helm chart include both.
+- **Update both together with the backend.** For buckets on endpoints `*` allows, the backend gives the proxy
+  an address it checked rather than a host, with the host to send in `Host` and TLS (`proxy_set_header Host` and
+  `proxy_ssl_name` in that location).
+- **Run `configure.sh`.** It writes two snippets that location uses. `snippets/qaboard-resolver.conf` has the container's
+  DNS servers, to look up the bucket's host when a request comes (`NGINX_RESOLVER` overrides them).
+  `snippets/qaboard-bucket-tls.conf` verifies the bucket's certificate (`bucket-cas.sh`: the CAs
+  [below](#buckets-tls)). A server that doesn't run it keeps the repository's, which reads no bucket (502).
 :::
 
 <details>
@@ -282,14 +291,15 @@ CAs [below](#buckets-tls)): a server that doesn't run it keeps the repository's,
   see the project, then gives nginx an address signed for that file for 15 minutes. nginx reads the bucket and
   answers, without the person's cookies or token, and without showing them the address. Large downloads of buckets
   whose owners allow it are the exception: [below](#downloads-straight-from-the-bucket).
-- When a run ends, the jobs worker sends the run's log and series to the bucket, checks each file there (its size,
-  and the storage checks a SHA-256 of what it received), and only then removes it from your disk: the file is
+- When a run ends, the jobs worker sends the run's log and series to the bucket and checks each file there (its size,
+  and the storage checks a SHA-256 of what it received). Only then does it remove the file from your disk, so the file is
   readable at its address all along. Then it lists what the bucket has for the run, and records the size: storage
   usage counts what is there, not what clients say. A run that goes on again keeps its files until it ends again.
-  Runs whose files can't move are left as they are, said once in the worker's log and in the run's data
-  (`files_moved.skipped`): `no_bucket` (its bucket was removed: tried again when a bucket is connected again for it)
-  or `cant_remove` (the server can't remove a file from its disk, e.g. a read-only folder: tried again if the run
-  goes on).
+- Runs whose files can't move are left as they are. The worker's log says it once, and the run's data says why
+  (`files_moved.skipped`):
+  - `no_bucket`: its bucket was removed. It's tried again when a bucket is connected again for it;
+  - `cant_remove`: the server can't remove a file from its disk, e.g. in a read-only folder. It's tried again if the run
+    goes on.
 - Deleting a run deletes its files in the bucket, unless the owners turned that off, and cancels the uploads in
   parts it left unfinished; so does a run that starts again.
 - With a bucket **for commits' artifacts**, `qa save-artifacts` asks the same way and sends there everything but
@@ -350,9 +360,9 @@ own: for [images](#buckets-images) on such a storage, build it with the CA (`CA_
 
 ### Downloads straight from the bucket {/* #downloads-straight-from-the-bucket */}
 Every byte read from a bucket goes through your server by default: the bucket's network out to the server, then
-the server's out to the browser. For big files that people download, the bucket can send them itself: owners turn
-on **Large downloads come straight from the bucket** in the bucket's settings (off by default: only they know whether
-their users reach the storage), and the backend answers those requests with a redirect to an address signed for
+the server's out to the browser. For big files that people download, the bucket can send them itself. Owners turn
+on **Large downloads come straight from the bucket** in the bucket's settings. It's off by default, because only they know
+whether their users reach the storage. The backend then answers those requests with a redirect to an address signed for
 that file, for 15 minutes, that sets the file's type and `Content-Disposition`. Who may read is checked first, as
 for any file. It applies only to:
 - files from [`storage.bucket_redirect_min_mb`](/docs/backend-admin/settings) (`QABOARD_BUCKET_REDIRECT_MIN_MB`,
@@ -414,11 +424,11 @@ copy the `delegate_script`, `source.delegate` and `HttpSource` keys from ours. C
 an error when the script it is told to load is missing.
 :::
 
-**Batches you start fetch the commit's artifacts** into a temporary folder their runs write in. Set
-`QABOARD_ARTIFACTS_CACHE` to a lasting folder where they run (the server's container with the local runner; a folder
-of the node, mounted in the pods, on Kubernetes): the files are then kept there by SHA-256, and the next batches of
-the commit on that machine copy them instead of downloading them again. Nothing is removed from it: clean it with
-your own rules, e.g. files not read for a month.
+**Batches you start fetch the commit's artifacts** into a temporary folder their runs write in. To avoid downloading them
+again, set `QABOARD_ARTIFACTS_CACHE` to a lasting folder where they run: the server's container with the local runner, or a
+folder of the node, mounted in the pods, on Kubernetes. The files are then kept there by SHA-256, and the next batches of
+the commit on that machine copy them. Nothing is removed from it: clean it with your own rules, e.g. files not read for a
+month.
 
 ## Mount object storage on the server: S3, GCS, Azure Blob {/* #object-storage */}
 The server's own storage is a file system: it writes each file under a temporary name and renames it, appends to
@@ -481,7 +491,7 @@ storage roots* until you do. For folders QA-Board should only read, like dataset
 <details>
 <summary>Why runs store a URL, not the location's name</summary>
 
-A run's location is all it needs to be found: changing how the server reaches a bucket (where it's mounted, later
+A run's location is all it needs to be found. Changing how the server reaches a bucket (where it's mounted, later
 its credentials) never makes runs point to nothing, and a location removed by mistake strands nothing once added
 back. Only data that moves needs its runs' locations rewritten, like with any path. The server still reads and
 writes plain folders there; [buckets](#buckets) are how it talks to object storage itself.

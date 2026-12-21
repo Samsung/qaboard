@@ -140,17 +140,16 @@ up, but every number and image comes from running the projects in
 
 - **Follow a review step by step**: [Your first review](/docs/user-guide/first-review) checks one commit of
   **kitefin/camera-isp**, the camera team's image pipeline, from its metrics down to the halos its new denoiser adds.
-- **Sign in** (top right) as any person of the demo world, e.g. `ines`, with the password `kitefin-demo`: some
-  tools, like finding where images differ or saving a milestone, need it. Signed in, `/` becomes your home page:
-  your projects and the batches you ran.
-- **No commit in the list?** The commit list starts with the last 3 days. The demo history ends when QA-Board first
-  started, with commits from a few hours before: if that was days ago, search for a word, like `bilateral`, or widen
-  the date range at the top.
+- **Sign in** (top right) as any person of the demo world, e.g. `ines`, with the password `kitefin-demo`. Some
+  tools need it, like finding where images differ or saving a milestone. Once you're signed in, `/` becomes your home
+  page, with your projects and the batches you ran.
+- **No commit in the list?** The commit list starts with the last 3 days, and the demo history ends when QA-Board
+  first started. If that was days ago, search for a word, like `bilateral`, or widen the date range at the top.
 
 ## Save results from your computer
 The `qa` command line runs your code where you start it. It saves the outputs in a folder that the server reads at
-the same path, then sends the metrics to the server. Try it on the camera ISP example: it simulates a robot's camera
-and runs its image pipeline on test charts and photos.
+the same path, then sends the metrics to the server. Try it on the camera ISP example, which simulates a robot's
+camera and runs its image pipeline on test charts and photos.
 
 1. **Get the example.** With Kubernetes, you already cloned the repository: stay in its `qaboard` folder. With Docker
    Compose, clone it:
@@ -169,15 +168,15 @@ and runs its image pipeline on test charts and photos.
    pip install qaboard -r requirements.txt
    ```
 
-3. **Point `qa` to your server and to the results folder.** With both quickstarts, it's `/tmp/qaboard`:
+3. **Point `qa` to your server and to the results folder**, which is `/tmp/qaboard` with both quickstarts:
 
    ```bash
    export QABOARD_URL=http://localhost:5151
    export QA_STORAGE=/tmp/qaboard
    ```
 
-   `QA_STORAGE` replaces `storage` in the example's *qaboard.yaml*, `/mnt/qaboard`: the quickstart's server only
-   reads your results in `/tmp/qaboard`.
+   `QA_STORAGE` replaces the `storage` of the example's *qaboard.yaml*, `/mnt/qaboard`, because the quickstart's
+   server only reads your results in `/tmp/qaboard`.
 
    **Sign in**: QA-Board only saves results sent with a token. `qa auth login` prints a link: open it, sign in as
    `ines` with the password `kitefin-demo`, and approve.
@@ -197,14 +196,14 @@ and runs its image pipeline on test charts and photos.
    ```
 
 5. **Open the link** that `qa` prints after `Results:`. It's the commit page of the `kitefin/camera-isp` project, with
-   your 18 runs: their metrics, then their output images, which you can zoom into, all in sync. Your commit joins
-   the demo commits of the project.
+   your 18 runs: their metrics, then their output images. Zoom into one, and the others follow. Your commit joins the
+   demo commits of the project.
 
-With `--offline`, `qa` saves the results in `output/` and doesn't tell the server.
-
-Change the code without committing, and run again: `qa` prints `Local changes: 1 file, +2 -1`, and saves the patch
-with each run. The web app tags the runs with it, and `qa restore <run id>` gets that code back
-([local changes](/docs/local-changes)).
+Two things to try next:
+- **Work without the server:** with `--offline`, `qa` saves the results in `output/` and sends nothing.
+- **Change the code without committing, and run again.** `qa` prints `Local changes: 1 file, +2 -1` and saves the patch
+  with each run. The web app tags the runs with it, and `qa restore <run id>` gets that code back
+  ([local changes](/docs/local-changes)).
 
 :::tip[Clean up]
 Docker Compose: `docker compose down --volumes`, in the folder of `compose.yml`, deletes QA-Board and its data.

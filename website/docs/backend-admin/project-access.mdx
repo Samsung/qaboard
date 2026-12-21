@@ -71,8 +71,8 @@ projects as on `camera-algo`, or in **Admin → Groups**.
 | `namespace-members` | developers and owners of `camera-algo`; in their own namespace (`alice/...`), its owner |
 | `admins` | admins only |
 
-`namespaces.create` says who claims a namespace that doesn't exist yet, e.g. a new team's: `anyone` signed in (the
-default: they become its owner), or `admins`. Archived projects are hidden from the lists and refuse new results:
+`namespaces.create` says who claims a namespace that doesn't exist yet, e.g. a new team's. It's `anyone` signed in by
+default, and they become its owner, or `admins`. Archived projects are hidden from the lists and refuse new results:
 owners archive and unarchive them in their **Access** tab, or with `qa project archive`.
 
 People create projects with **New project** (home page, Explore), `qa project create`, or their first `qa run`. When
@@ -127,17 +127,19 @@ single sign-on the groups the identity provider sent.
 
 <Shot id="admin/group-rules" />
 
-**When rules apply**: when users sign in, when you add or delete a rule (for everyone, in a minute), and every day,
-with the *Users' groups* schedule the jobs worker creates (**Admin → Jobs → Schedules**, `QABOARD_GROUPS_SYNC_AUTO=0`
-to manage it yourself). **Update now** in **Admin → Groups** runs it at once.
-**Users just added to a directory group don't have to sign out and in again**: when QA-Board refuses them a project,
-or its files, it reads their groups again first (only theirs: one LDAP query, or one refresh of their single sign-on
-claims) and lets them in if a group now allows it. It does that at most every 5 minutes per user, so a page of
+**When rules apply**: when users sign in, when you add or delete a rule (for everyone, in a minute), and every day. The
+daily update is the *Users' groups* schedule, which the jobs worker creates (**Admin → Jobs → Schedules**,
+`QABOARD_GROUPS_SYNC_AUTO=0` to manage it yourself). **Update now** in **Admin → Groups** runs it at once.
+
+**Users just added to a directory group don't have to sign out and in again.** When QA-Board refuses them a project,
+or its files, it first reads their groups again, and lets them in if a group now allows it. It only reads theirs, with one
+LDAP query, or one refresh of their single sign-on claims. It does that at most every 5 minutes per user, so a page of
 refused images is one query. Users can also ask from **Settings → Profile** (**Read my groups again**), and refusals
 say which groups they're in and when they were read. Local and SAML accounts have nothing to read again: SAML sends
 groups only at sign-in.
-A rule for one sign-in method reads what it last said, a rule for any reads them all: users who sign in with LDAP
-one day and single sign-on the next keep the groups both give.
+
+A rule for one sign-in method reads what it last said, and a rule for any method reads them all. Users who sign in with
+LDAP one day and single sign-on the next keep the groups both give.
 
 <details>
 <summary>Groups from LDAP</summary>
@@ -203,8 +205,8 @@ save the first and the last when their first admin is created; older servers kee
 | `users.directory: shared` (`QABOARD_USERS_DIRECTORY=shared`) | The member pickers find only the people and groups who share a project, namespace or group with you. Others are found by their exact user name, email or group name. Admins still find everyone. |
 
 Whatever these settings, runs, batches, milestones and collections that someone can't see answer like ones that
-don't exist, and runs, batches, milestones, collections, inputs, users, groups, tokens, jobs and the other objects
-are named by a random public id in links and API answers, rather than by numbers that tell how many there are.
+don't exist. In links and API answers, objects (these, and inputs, users, groups, tokens, jobs...) are named by a random
+public id, not by numbers that tell how many there are.
 
 <details>
 <summary>What outsiders can still tell</summary>
@@ -224,14 +226,17 @@ are named by a random public id in links and API answers, rather than by numbers
 
 ### What visitors who aren't signed in see {/* #what-visitors-who-arent-signed-in-see */}
 Whatever the settings, the web app's configuration (`/api/v1/config`) tells people who aren't signed in only what the
-sign-in page, public projects and `qa doctor` need: the server's name, logo, footer, welcome text and featured
-projects they can read, how to sign in, whether results need a token and runs may send their files, the image
-servers (not where sign-in is required). It leaves out how your organization is set up: path mappings
-(`QABOARD_PATH_MAPPINGS`), git hosts, annotation sources, the packages scripts install (`web.cli_requirements`),
-`web.avatar_url`, `web.webcde_installer`, and which [server actions](/docs/backend-admin/server-actions) you turned
-off. So on public projects, visitors who aren't signed in don't get Windows paths, annotations or avatars from your
-directory. The web app fetches the configuration again when people sign in or out. The Sentry DSN and PostHog's key
-are meant for browsers: the web app reports from the sign-in page too.
+sign-in page, public projects and `qa doctor` need:
+- the server's name, logo, footer, welcome text and featured projects they can read;
+- how to sign in, whether results need a token and whether runs may send their files;
+- the image servers (not where sign-in is required).
+
+It leaves out how your organization is set up: path mappings (`QABOARD_PATH_MAPPINGS`), git hosts, annotation sources, the
+packages scripts install (`web.cli_requirements`), `web.avatar_url`, `web.webcde_installer`, and which
+[server actions](/docs/backend-admin/server-actions) you turned off. So on public projects, visitors who aren't signed in
+don't get Windows paths, annotations or avatars from your directory. The web app fetches the configuration again when
+people sign in or out. The Sentry DSN and PostHog's key are meant for browsers: the web app reports from the sign-in page
+too.
 
 ## Limits {/* #limits */}
 Servers open to many teams can cap what each does, in **Admin → Settings → Projects and access**. All are off by

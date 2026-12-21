@@ -191,11 +191,15 @@ In Python, use `Metric` or `define_metric` instead: `qa` writes this file at the
 <Anchor id="how-it-works" />
 
 At the end of each run, after `run()` and `postprocess()`, `qa` gathers the definitions of the metrics the run
-returned, and only those, field by field: from the *metrics_definitions.json* your program wrote, then
-`define_metric`, then `Metric`, the last one winning, like the values `run()` returns win over those of
-*metrics.json*. Fields with a wrong type are left out, with a warning. `qa` saves them in the run's
-*metrics_definitions.json*, next to *metrics.json*, and sends both to QA-Board. `qa sync` and `qa postprocess`, which
-doesn't call `run()`, read them from there.
+returned, and only those. It combines them field by field, from three places. When several define a field, the last one
+wins:
+1. the *metrics_definitions.json* your program wrote;
+2. `define_metric`;
+3. `Metric`.
+
+Values work the same way: those `run()` returns win over those of *metrics.json*. Fields with a wrong type are left out,
+with a warning. `qa` saves the definitions in the run's *metrics_definitions.json*, next to *metrics.json*, and sends both
+to QA-Board. `qa sync` and `qa postprocess`, which doesn't call `run()`, read them from there.
 
 QA-Board keeps them with the commit: commit pages show the metrics as they were defined at the time. Lists of commits
 use the definitions from the latest runs on the reference branch, and the Trends page those of its latest commit.
@@ -256,9 +260,9 @@ available_metrics:
     description: Mean error on the validation set
 ```
 
-It works with the definitions from your code: for a metric declared in both, the fields from your code win, in the
-web app, in [quality gates](/docs/quality-gate) and in [automated tuning](/docs/auto-optimization#objective), whose
-configuration can also say which way is better (`psnr: max`). The
+It works with the definitions from your code. For a metric declared in both, the fields from your code win, in the
+web app, in [quality gates](/docs/quality-gate) and in [automated tuning](/docs/auto-optimization#objective). The
+configuration of an automated tuning can also say which way is better (`psnr: max`). The
 [camera ISP example's metrics file](https://github.com/Samsung/qaboard/blob/master/examples/image-quality/qa/metrics.yaml)
 declares all its metrics.
 

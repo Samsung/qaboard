@@ -35,7 +35,7 @@ On the detector's `quant/int8` branch, the commit that calibrates int8 with perc
 
 A message confirms that `int8-nms` started, with **Show its logs**. Its runs show up in the new batch, and when the last one ends, QA-Board [emails you](#emails-when-batches-end) if your server sends emails. Next: [look at the results](#tuning-analysis).
 
-QA-Board checks the form as you fill it: under step 3, **Fix this to start** lists what would make the batch fail, like an unknown batch, and **Before you start** warns about the rest, like artifacts it must restore first, or a project whose runs start on the QA-Board server. The form remembers what you entered, per project, on every browser where you sign in. If the batch doesn't start, the commit page says why: see [If runs don't start](#if-runs-dont-start).
+QA-Board checks the form as you fill it. Under step 3, **Fix this to start** lists what would make the batch fail, like an unknown batch. **Before you start** warns about the rest, like artifacts it must restore first, or a project whose runs start on the QA-Board server. The form remembers what you entered, per project, on every browser where you sign in. If the batch doesn't start, the commit page says why: see [If runs don't start](#if-runs-dont-start).
 
 ### Start from a previous batch {/* #start-from-a-previous-batch */}
 You rarely start from nothing: you run last week's sweep on a new commit, or a colleague's with one more value. Click **Start from a previous batch**, at the top of the form. It lists what was started from QA-Board in the project, on any commit, the most recent first: yours, or **Everyone's**. Each line says which tests it ran and which parameters it tried. Pick one: the form fills with its tests, parameters and label. Nothing starts until you click **Start**, and **Undo** in the message brings back what you had.
@@ -59,12 +59,12 @@ Add `selected_views=tuning&prefill=` to the commit's URL, followed by a URL-enco
 For example, `/my/project/commit/1a2b3c4d?selected_views=tuning&prefill=%7B%22label%22%3A%22nms-sweep%22%2C%22batches%22%3A%5B%22ci%22%5D%7D` fills the label and the tests. The page reads it once, then takes it out of the address: reloading doesn't fill the form again.
 </details>
 
-When the label is already a batch of the commit, the form says so, with how many runs it has and what happens to them: they run again and replace their results, or, with **Keep its runs, only start what's missing**, only the missing runs start. One click takes a new name instead, like `int8-nms-2`.
+When the label is already a batch of the commit, the form says how many runs it has and what happens to them. By default, they run again and replace their results. With **Keep its runs, only start what's missing**, only the missing runs start. One click takes a new name instead, like `int8-nms-2`.
 
 ### Change the tests before you run {/* #edit-the-tests */}
 - **Change for this run**, under the list, opens the chosen batches' definitions: remove inputs, change configurations, then **Use for this run**. Only this run uses them: the batch files, and what others run, stay as they are. The batch you start keeps them, so **Run again** from its logs runs it the same way. **Discard the changes** goes back to the batch files. Choose other batches and open it again: it keeps your changes to the batches still chosen, drops the others, adds the new ones as the batch files define them, and says so; **Cancel** keeps what you had.
 - **Edit batch files**, under the list, opens the [batch files](/docs/user-guide/available-tests) in a panel over the form. Save, close the panel, and the list and the tests update.
-- The pencil next to a shared batch or one of yours opens it there. Batches from the code can't be edited from QA-Board: the copy button next to them **copies the batch to your batches**, picks the copy instead, and opens it, so that you can remove inputs or change configurations for your runs only.
+- The pencil next to a shared batch or one of yours opens it there. Batches from the code can't be edited from QA-Board. The copy button next to them **copies the batch to your batches**, picks the copy instead, and opens it, so that you can remove inputs or change configurations for your runs only.
 - For a pattern like `night-*`, or a name the list doesn't have, type it in the search box and press Enter.
 
 :::tip[Start from a run's parameters, or from registers]
@@ -137,7 +137,10 @@ Tuning analysis compares the batch's **parameter sets**: the runs that share the
 
 The **?** buttons explain each idea, like an impact or a best trade-off, with links to learn more.
 
-From there, **Run the best parameters…** opens the form with them, to check them on a larger batch, **See each test with sliders** shows their outputs [by parameters](#by-parameters), and **Search automatically…** sets up an [automated tuning](#automated-tuning) over the ranges this batch tried. The form gets the parameters without what describes the test a set ran on, like its crop or its annotation (see below): those would apply to every test.
+From there:
+- **Run the best parameters…** opens the form with them, to check them on a larger batch. The form leaves out what describes the test a set ran on, like its crop or its annotation (see below), because it would apply to every test.
+- **See each test with sliders** shows their outputs [by parameters](#by-parameters).
+- **Search automatically…** sets up an [automated tuning](#automated-tuning) over the ranges this batch tried.
 
 For the camera ISP, a sweep tried 4 denoise strengths by 3 detail boosts in low light. Compared by **Edge overshoot (halos)**, **Every parameter set at a glance** colors each line by it. The line with the most overshoot comes from the highest boost with the weakest denoise; the one marked **Best**, from the lowest boost with the strongest denoise. An axis's menu moves it (**Move right** put **Overshoot** next to the parameters) or hides it, like SSIM here.
 
@@ -179,18 +182,22 @@ for a choice between words.
   test only.
 - Under each slider, a small curve shows the project's main metric along that parameter, the others as chosen. It's
   hidden when the parameter doesn't change the metric.
-- **Compare with**: the reference, as usual, or **the values chosen now**: they're pinned, and each card compares the
-  run you choose with that test's pinned run, with all the image viewer's comparison modes.
+- **Compare with**: the reference, as usual, or **the values chosen now**. These are then pinned, and each card compares
+  the run you choose with that test's pinned run, with all the image viewer's comparison modes.
 - When a test didn't run with the values chosen, for instance after a sampling or failed runs, its card shows the
   closest run and says which values differ.
 - **By parameters** is offered only when some test ran with several values of a parameter. On other batches, or when
   a filter leaves nothing to choose, the page shows each run as usual.
-- What says which input runs isn't a parameter, even when it changes: settings named like a region of the input
-  (`roi`, `crop`, `bbox`, `region`, and their coordinates like `roi.x` or `crop_x`), the annotation a run is about (a
-  configuration `{"annotation": {...}}`), and settings other than numbers whose values are each used by a single test,
-  like a command line written for each image with its crop. They're part of the test, in Tuning analysis too:
-  each crop gets its own card. If nothing else changes, there are no sliders, no blue message, and Tuning analysis says
-  the runs differ only by what they run on.
+- What says which input runs isn't a parameter, even when it changes. It's part of the test, in Tuning analysis too: each
+  crop gets its own card. This covers:
+  - settings named like a region of the input: `roi`, `crop`, `bbox`, `region`, and their coordinates like `roi.x` or
+    `crop_x`;
+  - the annotation a run is about (a configuration `{"annotation": {...}}`);
+  - settings other than numbers whose values are each used by a single test, like a command line written for each image
+    with its crop.
+
+  If nothing else changes, there are no sliders, no blue message, and Tuning analysis says the runs differ only by what
+  they run on.
 - Long values, like command lines or paths, show what tells them apart (`…--crop 0,0,640,480 …`, `…/scene_0001/…`),
   in full in their tooltip. Tuning analysis shows them the same way, in its tables, plots and parallel coordinates.
 - In Tuning analysis, click a cell of **Test by test** to open that test's card with that parameter set.
@@ -265,7 +272,7 @@ Deleting runs can't be undone: their output files and metrics are gone. QA-Board
 </details>
 
 ## Get an email when a batch ends {/* #emails-when-batches-end */}
-Runs can take hours, or wait for a busy cluster. When you start a batch from the form, QA-Board emails you once, when its last run ends: how many runs failed, the main metrics against their targets, the best combinations when you tuned parameters, and links to the failed runs' logs. Under the **Start** button, the form says when it will email you.
+Runs can take hours, or wait for a busy cluster. When you start a batch from the form, QA-Board emails you once, when its last run ends. The email says how many runs failed, and gives the main metrics against their targets, the best combinations when you tuned parameters, and links to the failed runs' logs. Under the **Start** button, the form says when it will email you.
 
 <details>
 <summary>What the email says, and when you get one</summary>
@@ -288,7 +295,12 @@ Good to know:
 </details>
 
 ## Start CI jobs and open your tools {/* #integrations */}
-The sidebar's **Integrations** menu (click it to open it) has what your project added: links to reports, docs and dashboards, badges like the pipeline status, CI jobs (GitHub Actions workflows, GitLab CI manual jobs, Jenkins builds) and webhooks that call other tools. Click a job or a webhook to start it for this commit: a tag then shows whether it's pending, running, successful or failed. Click the tag to open the job's page and its logs.
+The sidebar's **Integrations** menu (click it to open it) has what your project added:
+- links to reports, docs and dashboards, and badges like the pipeline status;
+- CI jobs: GitHub Actions workflows, GitLab CI manual jobs, Jenkins builds;
+- webhooks that call other tools.
+
+Click a job or a webhook to start it for this commit. A tag then shows whether it's pending, running, successful or failed. Click the tag to open the job's page and its logs.
 
 <Shot
   id="integrations/menu"

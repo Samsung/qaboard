@@ -185,17 +185,18 @@ in **Tuning analysis** fills the form to continue one.
 <details>
 <summary>What qa optimize saves, for scripts and integrations</summary>
 
-- **One run per evaluation** in the experiment's batch, with the output type `optim_iteration`: its parameters as
-  tuning parameters, and as metrics its `iteration`, its `objective` (missing if the evaluation failed) and the
-  objective's metrics, averaged over the evaluation's runs. The web app leaves them out of the tables.
+- **One run per evaluation** in the experiment's batch, with the output type `optim_iteration`. Its tuning parameters are
+  the evaluation's parameters. Its metrics are its `iteration`, its `objective` (missing if the evaluation failed) and
+  the objective's metrics, averaged over the evaluation's runs. The web app leaves these runs out of the tables.
 - **The runs of the best iteration**, moved into the experiment's batch. Those of the other iterations are deleted:
   their parameters and metrics stay in the evaluation's run. Failed iterations' runs are kept, with their logs.
-- **The batch's data**: `optimization: true`, `iterations` (the budget), `iteration` (the latest reported),
-  `best_iter`, `best_params`, `best_metrics`, `optimization_status` (`running`, `done`, `stopped_early`, `failed` or
-  `interrupted`), `optimization_config` (the search space, the objective, the sampler and the whole configuration),
-  `importances` (how much each parameter explains the objective, from 0 to 1, once 8 evaluations succeeded, with 2
-  parameters or more), `pareto_front`,
-  `evaluations_completed` and `evaluations_failed`.
+- **The batch's data**:
+  - `optimization: true`, and `optimization_status`: `running`, `done`, `stopped_early`, `failed` or `interrupted`;
+  - `optimization_config`: the search space, the objective, the sampler and the whole configuration;
+  - `iterations` (the budget), `iteration` (the latest reported), `evaluations_completed` and `evaluations_failed`;
+  - `best_iter`, `best_params`, `best_metrics` and `pareto_front`;
+  - `importances`: how much each parameter explains the objective, from 0 to 1, once 8 evaluations succeeded, with 2
+    parameters or more.
 - During the search, `qa` sets `QA_OPTIM_DIR` to the experiment's batch directory, for files that concern the whole
   search.
 

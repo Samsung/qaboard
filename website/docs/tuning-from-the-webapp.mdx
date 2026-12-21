@@ -187,8 +187,8 @@ One agent per site is usually enough: it only starts batches, and your scheduler
   starts, and of the agent's environment only `PATH`, `HOME`, the locale and the variables you list with
   `--pass-env`. Start the agent in your runs' Python environment.
 
-**No machine to keep running?** Your CI can be the agent: when no agent is online, QA-Board starts a GitHub Actions
-workflow or a GitLab pipeline of your repository, whose job runs `qa agent run --once`, runs the batch and ends. See
+**No machine to keep running?** Your CI can be the agent. When no agent is online, QA-Board starts a GitHub Actions
+workflow or a GitLab pipeline of your repository. Its job runs `qa agent run --once`, which runs the batch and ends. See
 [Run batches in your CI](/docs/backend-admin/agents#ci).
 
 Tokens, branches, security, every option, and agents on servers that also start batches themselves (the form's
@@ -203,9 +203,9 @@ For each request, the server writes a script in the batch's directory and runs i
 - runs `qa --label <label> batch --batches-file <the batches> --batch <the batch> --tuning-search ...`, or
   `qa optimize` for [automated tuning](/docs/auto-optimization).
 
-`<the batches>` is *batches.yaml*, next to the script: the batches that run, as they are defined when you start,
-with only them and the aliases that reach them, from the commit's `inputs.batches`, the shared and private batches
-and the files you send. It is what ran, even after the files change, and how to
+`<the batches>` is *batches.yaml*, next to the script. It has the batches that run, as they are defined when you start,
+with only them and the aliases that reach them. They come from the commit's `inputs.batches`, the shared and private
+batches and the files you send. The file says what ran, even after the files change, and lets you
 [run it again](/docs/user-guide/logs#run-again).
 
 When the batch doesn't start, the **Logs** view says why, with the end of that script's log: a

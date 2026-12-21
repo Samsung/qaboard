@@ -149,10 +149,10 @@ to compare with runs you shared, use `--reference-label "@<your-user>| <label>"`
   only one of the runs are errors too.
 - `--reference-label`: compare with the reference's runs that used another [label](/docs/using-the-qa-cli#qa---label-my-label),
   e.g. `qa --label new check-bit-accuracy --batch all --reference-label old`.
-- `--reference-match closest`: compare each run with the reference's closest run on the same input, like the web
-  app: the one with the fewest different configurations, then tuning parameters, on the same platform if possible.
-  Use it when the reference didn't run the same configurations, e.g. you're testing a new one. `qa` says which runs
-  were compared with a different one, and how they differ. By default (`exact`) runs without an identical reference
+- `--reference-match closest` compares each run with the reference's closest run on the same input, like the web app.
+  The closest is the one with the fewest different configurations, then tuning parameters, on the same platform if
+  possible. Use it when the reference didn't run the same configurations, e.g. you're testing a new one. `qa` says which
+  runs were compared with a different one, and how they differ. By default (`exact`), runs without an identical reference
   run fail.
 - `--reference-platform`: compare with the reference's runs on another platform, e.g.
   `qa --platform hw-model check-bit-accuracy --batch <batch> --reference-platform linux`.

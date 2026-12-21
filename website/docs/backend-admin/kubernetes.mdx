@@ -266,7 +266,7 @@ without access, set `embeddings.env.HF_ENDPOINT` to a mirror. Models, GPUs, what
 
 ### Differences with docker compose
 - **Old frontend bundles are not kept**: with compose, the bundles of previous versions stay in a volume, so clients that didn't reload keep working. On Kubernetes each proxy pod only has the current bundle, so a client with an old tab gets errors when it lazy-loads a page, until it reloads.
-- **The backend runs as root**: it can use `sudo` to delete outputs as their owner, and uwsgi drops privileges (`UWSGI_UID`), keeping the `SETUID` and `SETGID` capabilities to copy files as users in exports: a container without them doesn't start. Namespaces with the *restricted* Pod Security Standard won't accept it: use *baseline*.
+- **The backend runs as root.** It can use `sudo` to delete outputs as their owner, and uwsgi drops privileges (`UWSGI_UID`) but keeps the `SETUID` and `SETGID` capabilities, to copy files as users in exports. A container without them doesn't start. Namespaces with the *restricted* Pod Security Standard won't accept it: use *baseline*.
 
 ### Troubleshooting
 ```bash

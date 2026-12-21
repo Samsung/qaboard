@@ -63,24 +63,27 @@ Then ask: *"Integrate this project with QA-Board; the inputs are in `data/slices
 slices"*, or *"Did my change improve the detector? Check with QA-Board."*
 
 ## Tell agents how your project uses QA-Board {/* #agents-md */}
-The integration skill ends by adding a section to your project's `AGENTS.md` or `CLAUDE.md`: how to run the batch,
-the metrics that matter and their direction, and that results must be compared with the reference before a change is
-called better. Start from
+The integration skill ends by adding a section to your project's `AGENTS.md` or `CLAUDE.md`. It says how to run the
+batch, which metrics matter and in which direction, and that agents must compare results with the reference before they
+call a change better. Start from
 [`templates/AGENTS.md`](https://github.com/Samsung/qaboard/blob/master/skills/qaboard-integration/templates/AGENTS.md).
 
 ## What agents can read and start {/* #what-agents-read */}
-To test a change, an agent pushes it, then has QA-Board run the batch on that commit, as from the web app:
-`qa --label <name> batch --commit <sha> <batch>` prints the batch's page and returns, and results can't come from
-uncommitted files. See [start batches from a terminal](/docs/tuning-from-the-webapp#from-the-command-line).
+To test a change, an agent pushes it, then has QA-Board run the batch on that commit, as from the web app.
+`qa --label <name> batch --commit <sha> <batch>` prints the batch's page and returns. Results can't come from uncommitted
+files. See [start batches from a terminal](/docs/tuning-from-the-webapp#from-the-command-line).
 
-To read results, connect the [MCP server](/docs/mcp), `qa mcp` (experimental): it compares a commit with its
+To read results, connect the [MCP server](/docs/mcp), `qa mcp` (experimental). It compares a commit with its
 reference, explains failures, shows outputs next to the reference's and follows metrics over commits, with links to
-the web app for the people who review. Agents can also read results with the same APIs as scripts:
-[`qaboard.runs(url)`](/docs/apis#runs-in-scripts) for the runs a web app page shows, the
-[compare API](/docs/http-api#compare) and `qa gate --json` for a verdict against the reference, and the
-[HTTP API](/docs/http-api) for everything else, from any language. Point agents at your server's OpenAPI document,
-`<your-qaboard>/api/v1/openapi.json`: it describes each endpoint's parameters and answers. JSON output from every
-`qa` command is on the [roadmap](/docs/roadmap#agents).
+the web app for the people who review.
+
+Agents can also read results with the same APIs as scripts:
+- [`qaboard.runs(url)`](/docs/apis#runs-in-scripts) for the runs a web app page shows;
+- the [compare API](/docs/http-api#compare) and `qa gate --json` for a verdict against the reference;
+- the [HTTP API](/docs/http-api) for everything else, from any language. Point agents at your server's OpenAPI document,
+  `<your-qaboard>/api/v1/openapi.json`, which describes each endpoint's parameters and answers.
+
+JSON output from every `qa` command is on the [roadmap](/docs/roadmap#agents).
 
 <Clip id="cli/gate" caption="The verdict an agent checks before it calls a change better: qa gate fails the commit whose p99 latency regressed, and passes the one that fixed it." />
 

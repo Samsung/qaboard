@@ -65,8 +65,8 @@ each request. It checks the server with backoff, and once it answers, the banner
 missed. A single failed request isn't an outage: the banner shows once the health check fails too.
 
 ### What `qa` does {/* #what-qa-does */}
-Every request `qa` and the SDK send is tried again a few times when the server is busy or restarting. The ones whose
-failure would lose results (a run's end, its last files, `qa save-artifacts`) keep trying **for up to 10 minutes**
+Every request `qa` and the SDK send is tried again a few times when the server is busy or restarting. Some failures would
+lose results: a run's end, its last files, `qa save-artifacts`. These requests keep trying **for up to 10 minutes**
 when the server answers `maintenance`, `read_only` or `unavailable` with a `Retry-After` of at most a minute, and say
 it once:
 

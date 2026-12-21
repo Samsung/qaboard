@@ -61,9 +61,9 @@ shared storage isn't on your computer, results stay in your project's `output/`,
 [batch commands](/docs/user-guide/logs#batch-commands)). In CI, they aren't saved: the CI keeps the logs. `qa optimize`
 saves the output of its iterations in its own log.
 
-`qa batch` also sends QA-Board its batches as they are defined when it starts, with only
-what it runs (the batches and the aliases that reach them): after you edit your batch files, the **Logs** view still
-says what ran, and can [run it again](/docs/user-guide/logs#run-again).
+When it starts, `qa batch` also sends QA-Board the definitions of what it runs: the batches, and the aliases that reach
+them. After you edit your batch files, the **Logs** view still says what ran, and can
+[run it again](/docs/user-guide/logs#run-again).
 
 ## Name experiments: `--label` {/* #qa---label-my-label */}
 Each `qa run` replaces the previous results of the same input and configuration. To keep several versions, e.g.
@@ -161,7 +161,7 @@ run ends.
   `QA_NOTIFY=email`.
 - Not with `--offline`: QA-Board only knows about the runs it saves.
 - It's never sent in CI, nor for `qa batch` commands started by other ones, like the steps of a pipeline or the
-  iterations of `qa optimize`: their runs count as the first command's runs, and its email comes when they are all
+  iterations of `qa optimize`. Their runs count as the first command's runs, whose email comes when they are all
   done. Nested `qa batch` commands know the first one from the `QA_BATCH_ROOT_COMMAND_ID` environment variable, which
   all runners forward to the runs (local, LSF, Dask and Celery).
 

@@ -77,8 +77,9 @@ With one metric, the search looks for its best value. With several, choose how t
   (the *Pareto front*). For 2 or 3 metrics.
 
 ### How many evaluations {/* #budget */}
-- **Evaluations**: about 10 per parameter, a few more for choices with many values, and at least 20: the form
-  recommends a number. The first ones try random parameters, to explore (10 by default). After that, each evaluation uses what the previous ones learned.
+- **Evaluations**: count about 10 per parameter, a few more for choices with many values, and at least 20. The form
+  recommends a number. The first ones (10 by default) try random parameters, to explore. After that, each evaluation
+  uses what the previous ones learned.
 - Each evaluation runs the whole batch: 40 evaluations of a batch with 4 tests is up to 160 runs. The form counts
   them, under **Evaluations** and next to **Start**.
 - **At the same time**: several evaluations at once finish sooner, and the search learns a little less from each.
@@ -103,10 +104,10 @@ The page answers, from the top:
   first evaluation. The objective combines the metrics into one number where **lower is better**: metrics where
   higher is better count negatively.
 - **What does it mean?** **What this tells you** says whether more evaluations would help, which best values are at
-  the edge of their range, which parameters barely matter and which evaluations failed, and what to do about each:
-  see [What to do next](#next).
-- **Which parameters?** **Best parameters**: each one's best value, the range searched with every value tried, and
-  its **Impact**: how much it changes the objective.
+  the edge of their range, which parameters barely matter and which evaluations failed. It also says what to do about
+  each: see [What to do next](#next).
+- **Which parameters?** **Best parameters** gives each one's best value, the range searched with every value tried, and
+  its **Impact**, which is how much it changes the objective.
 - **Why?** **Convergence**: each evaluation's objective, and the best so far. The shaded part is the random
   exploration. **How each parameter affects the objective**: one plot per parameter, darker dots came later. A clear
   valley shows a good value, a flat cloud a parameter that doesn't matter much.

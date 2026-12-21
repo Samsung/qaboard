@@ -19,9 +19,9 @@ sidebar) and sign in as `ines`, password `kitefin-demo`. Every person of the dem
 :::
 
 ## 1. Open the project {/* #step-1-open-the-project */}
-On Explore (**Explore** in the top bar, or the home page when you are signed out), click **camera-isp** in the **kitefin** group. You get its commits with results, on every branch, newest first,
-grouped by day. Signed in, the page starts with your own batches: click **Everyone** above the list to see every
-commit.
+On Explore (**Explore** in the top bar, or the home page when you are signed out), click **camera-isp** in the
+**kitefin** group. You get its commits with results, on every branch, newest first, grouped by day. When you're signed
+in, the page starts with your own batches: click **Everyone** above the list to see every commit.
 
 <Shot
   id="projects/explore"
@@ -43,14 +43,14 @@ The commit page opens. More in [Searching commits](/docs/user-guide/finding-resu
 ## 3. Compare it with the release {/* #step-3-compare-with-the-release */}
 The page has two bars at the top: the commit you opened, tagged **new**, and below it the reference it's compared
 with, tagged **ref**. By default, the reference is the latest commit with results on the project's reference branch,
-`main`. For a commit in the past, that's a later one. To judge the denoiser, compare it with the release before it,
-which the team saved as a milestone:
+`main`. Here, that commit is more recent than the denoiser. To judge the denoiser, compare it with the release that came
+before it, which the team saved as a milestone:
 
 1. In the reference's row, the second of the page's header, click **Change ▾**.
 2. Under **Shared with the project**, click **isp-4.1**.
 
-The reference's row is now called **isp-4.1**, with a star and the milestone's notes: it's the release, *isp: release
-4.1, gaussian denoise and detail boost 1.2*, a milestone shared with the project. Tables and viewers now call it **isp-4.1**.
+The reference's row, the tables and the viewers now call it **isp-4.1**. The star and the notes in the row (*isp:
+release 4.1, gaussian denoise and detail boost 1.2*) tell you it's a milestone shared with the project.
 
 More in [Picking a reference](/docs/user-guide/comparing-results#picking-a-reference).
 
@@ -201,8 +201,8 @@ Each demo project has a story of its own. Its use case page says what to look fo
   reference's row. See [Several references](/docs/user-guide/comparing-results#several-references).
 - **Run more tests, or tune parameters**, from the web app, on any commit: see
   [Running from the web app](/docs/user-guide/running-from-the-webapp#running-tests-and-tuning).
-- **Find why a run failed**: on the camera project, search `one tile`, open *isp: process frames in one tile*, then
-  its **Logs**: the 113 MP test wall's run was killed at its 3 GB memory limit. See
+- **Find why a run failed.** On the camera project, search `one tile`, open *isp: process frames in one tile*, then
+  its **Logs**. The run of the 113 MP test wall was killed at its 3 GB memory limit. See
   [Logs and failed runs](/docs/user-guide/logs#why-did-my-run-fail).
 - **Compare videos frame by frame**: on the merge commit, against isp-4.1, pick the **video** batch in both bars. See
   [The video viewer](/docs/user-guide/video-viewer).

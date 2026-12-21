@@ -113,9 +113,9 @@ form, and send its link around: it has your domain in it. People may trust it fo
 What QA-Board does today:
 - **Scripts can't act as whoever opens the file**: HTML, SVG and XML files are sandboxed
   (`QABOARD_SANDBOX_HTML`, on by default, [HTML reports](/docs/viewers#html-reports)).
-- **Never a page of their own**: opened in a tab, HTML, SVG and XML files show in QA-Board's file page, in a frame
-  under a header that says it's a file a user uploaded, to which project and by whom, with a link to report it
-  (`QABOARD_FRAME_HTML`, on by default with `QABOARD_SANDBOX_HTML`; set it for the proxy). Scripts, `qa` and
+- **Never a page of their own**: opened in a tab, HTML, SVG and XML files show in QA-Board's file page, in a frame. A
+  header says it's a file a user uploaded, to which project and by whom, with a link to report it. This is
+  `QABOARD_FRAME_HTML`, on by default with `QABOARD_SANDBOX_HTML`; set it for the proxy. Scripts, `qa` and
   `?download` links still get the file itself.
 - **Report it** links to your **Support link** (`web.support_url`, in **Admin → Settings**) once you set it: a page
   or an email address where your admins take files down. Without it, the header has no link: the default support
@@ -131,12 +131,15 @@ What we recommend on servers open beyond a trusted team:
   reports early.
 
 ### Hosts of their own for users' files {/* #files-host */}
-Like GitHub serves what users upload from other domains than github.com, QA-Board can serve users' files from a domain
-you choose, with a host per project: for a server at `https://qaboard.example.com` and `https://files.example.net`,
-a project's files are at `https://<label>.files.example.net/s/...`. What users upload never opens on your server's
-address, a blocklist that flags one of their files flags that other domain only, and a page of one project can't
-read another project's files with the browser of whoever opens it. [Set it up](/docs/backend-admin/deployment#files-host)
-with a wildcard DNS record, a wildcard TLS certificate and `QABOARD_FILES_URL`.
+GitHub serves what users upload from other domains than github.com. QA-Board can do the same, and serve users' files from
+a domain you choose, with a host per project. For a server at `https://qaboard.example.com` and
+`https://files.example.net`, a project's files are at `https://<label>.files.example.net/s/...`. This way:
+- what users upload never opens on your server's address;
+- a blocklist that flags one of their files flags that other domain only;
+- a page of one project can't read another project's files with the browser of whoever opens it.
+
+[Set it up](/docs/backend-admin/deployment#files-host) with a wildcard DNS record, a wildcard TLS certificate and
+`QABOARD_FILES_URL`.
 
 Pick **another registrable domain**, not a subdomain of your server's: `files.qaboard.example.com` shares the
 reputation of `example.com` on blocklists, and its pages could set cookies for your server. **Admin → Security** warns
@@ -146,9 +149,9 @@ What changes for people:
 - **Files opened in a tab open on their project's host**: reports, PDFs, images, logs. Their pages run as they are,
   scripts included, in an origin of that project only. The web app's frames, what its viewers fetch, `qa`, scripts
   with a token and `?download` links read from your server's address as before.
-- **Links don't expire, and QA-Board's stay the ones to share**: links to the server's own URLs (`/s/...`) redirect to
+- **Links don't expire, and QA-Board's stay the ones to share.** Links to the server's own URLs (`/s/...`) redirect to
   the file's host. The first time someone opens a private file of a project there, their browser goes through
-  QA-Board, which asks them to sign in if needed and checks they can read the file; the project's host then keeps
+  QA-Board, which asks them to sign in if needed and checks they can read the file. The project's host then keeps
   them signed in with a cookie of its own, for a week at most, renewed while they use it. Links copied from a
   project's host work too: whoever opens them goes through QA-Board the same way.
 - **Signing out of QA-Board signs out of the files hosts**: their cookie belongs to the person's QA-Board session.

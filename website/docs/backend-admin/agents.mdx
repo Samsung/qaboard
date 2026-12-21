@@ -62,11 +62,13 @@ curl -X POST $QABOARD_URL/api/v1/service-accounts/12/tokens -b cookies.txt \
 ```
 
 An agent's token is refused everywhere else: it reads no project, no run, no file. It gets the batches of the projects
-its token covers where its service account is a developer (or an owner): make it a viewer, or remove its role, to
-stop it. Agents set up as viewers before December 2026 were made developers on the projects their tokens cover; one
-that gets no batches, and isn't listed under the project's agents, needs the role. Like every token it expires (90
-days by default, a year at most: choose it when you create it): the Access page shows when, and an agent whose token
-expired stops with *QA-Board refused this agent*. Create a new token for the same service account and restart it.
+its token covers where its service account is a developer (or an owner). To stop it, make it a viewer, or remove its role.
+Agents set up as viewers before December 2026 were made developers on the projects their tokens cover. An agent that gets
+no batches, and isn't listed under the project's agents, needs the role.
+
+Like every token, it expires: after 90 days by default, a year at most. You choose when you create it, and the Access page
+shows when. An agent whose token expired stops with *QA-Board refused this agent*. Create a new token for the same service
+account and restart it.
 
 (These calls need your browser's session: sign in, and copy its cookies into *cookies.txt*. A token can't create
 tokens.)
@@ -97,7 +99,7 @@ qa agent run --repos 'github.com/acme/*'
 The project's **Access** page lists its agents under **Agents**: whether each is running, which repositories and
 branches it runs, and the latest batches asked of them.
 
-Until an agent runs, people see why before they click: on a server that starts no batches itself, **Start** in
+Until an agent runs, people see why before they click. On a server that starts no batches itself, **Start** in
 **Run tests / tuning** and the **Redo** items are grayed out, with the command that starts an agent for the project
 and links to this page. Once an agent asks for work, they work within a minute. When the commit's branch isn't one
 the agents run, the form says so too.
@@ -175,9 +177,9 @@ runs need before it (a toolchain, data), and `--refs`/`--all-branches` like for 
 **2. Give it an agent's token**: create one ([above](#1-create-the-agents-token)) and save it as the repository's
 secret `QABOARD_AGENT_TOKEN`.
 
-**3. Tell QA-Board which workflow to start**: on the project's **Access** page, as one of its owners, under
+**3. Tell QA-Board which workflow to start.** As one of the project's owners, open its **Access** page. Under
 **Agents** → **Run batches in your CI**, click **Set a workflow**. Give the repository, the workflow's file name, and
-a GitHub token that can start it: a fine-grained token for that repository alone, with the *Actions: read and write*
+a GitHub token that can start it. Use a fine-grained token for that repository alone, with the *Actions: read and write*
 permission.
 
 <details>
@@ -236,14 +238,14 @@ to its git hosts.
 <details>
 <summary>Without a token of your own, on a server your organization runs</summary>
 
-For GitHub: when the server's administrators gave it a token for your GitHub host and let it
-[start CI jobs](/docs/backend-admin/server-actions), leave `token` out: QA-Board uses the server's. GitHub
+For GitHub, leave `token` out when the server's administrators gave it a token for your GitHub host and let it
+[start CI jobs](/docs/backend-admin/server-actions): QA-Board uses the server's. GitHub
 Enterprise hosts work when the administrators added them to the server's git hosts (`"host": "https://github.acme.com"`).
 </details>
 
 ## On a server that runs batches itself {/* #other-sites */}
 Where QA-Board starts batches with its own runner (`QABOARD_TUNING_RUNNER`), nothing changes by default: it runs
-them. An agent then runs the batches that ask for it, which is how a team sends work **to another site's cluster**
+them. An agent then only runs the batches that ask for it. This is how a team sends work **to another site's cluster**
 from the usual pages: an agent runs there, next to that site's scheduler and data, and submits runs to it with the
 runner of the commit's *qaboard.yaml*.
 
@@ -279,9 +281,9 @@ qa agent run --repos 'github.com/acme/*' --run-as-command 'sudo -n -E -u {user}'
   `qa save-artifacts`, source code included. An agent checks out the commit instead: the source doesn't have to be
   saved, and the code is the commit's. It keeps one working copy per commit, shared by the batches on that commit
   (the last 5 commits by default: `--keep-builds`). Runs shouldn't write in it, outside of their output folders.
-- **What your CI built, if runs need it** (binaries, models): the agent adds the commit's
-  [saved artifacts](/docs/storage/artifacts) to its working copy, once per commit, downloaded from QA-Board, also
-  when the server keeps them in a storage the agent's site doesn't see. Files git tracks are never replaced: the
+- **What your CI built, if runs need it** (binaries, models). The agent downloads the commit's
+  [saved artifacts](/docs/storage/artifacts) from QA-Board and adds them to its working copy, once per commit. This works
+  even when the server keeps them in a storage the agent's site doesn't see. Files git tracks are never replaced: the
   source stays the commit's. A commit without artifacts runs from its checkout, and the batch's log says so.
   `--artifacts trusted` only takes those sent by the project's CI or one of its owners; `--artifacts none` never
   fetches them.
@@ -340,7 +342,7 @@ An agent runs your project's code with whatever its machine reaches. Treat it li
 - **What batch code can read**: batches get `PATH`, `HOME` and the locale of the agent's environment, the variables
   you list with `--pass-env`, and a token of who started the batch, limited to that batch. The agent's token isn't
   in their environment, **but code that runs as the agent's account can still read it** (its token file, the agent's
-  process), like the credentials git clones with, and the tokens of the other batches the agent runs at that
+  process). It can also read the credentials git clones with, and the tokens of the other batches the agent runs at that
   time. What an agent's token allows is small (taking batches of its projects), and the branches the agent runs
   are your protection: only people who may push to them choose that code. Where that isn't enough, run batches as
   [who started them](#run-as), or one agent per team in its own container.

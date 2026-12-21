@@ -42,9 +42,12 @@ of the job. Change its pace in the schedule's parameters: `per_minute`, `minutes
 service).
 
 ## See how it's going
-**Admin → Settings → Smart search** shows where the index stands: the inputs **indexed**, **waiting** for the next runs
-of the job, and **skipped** because they have no image, with why, their file extensions and a few examples, per
-project too, and the job's last run. Each run of the job (**Admin → Jobs**) counts what it indexed, from the inputs'
+**Admin → Settings → Smart search** shows where the index stands, in total and per project:
+- the inputs **indexed**;
+- those **waiting** for the next runs of the job;
+- those **skipped** because they have no image, with why, their file extensions and a few examples.
+
+It also shows the job's last run. Each run of the job (**Admin → Jobs**) counts what it indexed, from the inputs'
 files or from previews, what it skipped and why, and what's left; its log says the same in a sentence.
 
 Inputs are skipped when:
@@ -160,8 +163,8 @@ pixels wide and high, up to 16 per call.
   ms for 30,000 inputs, plus the query that finds them. Each process keeps the vectors of the [projects chosen](#projects)
   (~550 bytes per input: 55 MB for 100,000, per uWSGI process), loaded on its first smart search (a few seconds for a
   million inputs).
-- Indexing goes at the job's pace: 120 images a minute for 10 minutes every 15 minutes, ~4,800 an hour at most
-  (thumbnails to make slow it down), so a first index of 30,000 inputs takes 6 hours or more, a million about a week.
+- Indexing goes at the job's pace: 120 images a minute for 10 minutes every 15 minutes, ~4,800 an hour at most. Making
+  thumbnails slows it down. A first index of 30,000 inputs takes 6 hours or more, and a million about a week.
   Raise `per_minute` and `minutes` in its schedule if the service keeps up.
 - An input's file that changes after it was indexed keeps its old vector. Its modification time is kept with it, to
   index changed files again in a later version.
