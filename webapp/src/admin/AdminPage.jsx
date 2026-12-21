@@ -29,7 +29,7 @@ import { Storage, storage_tabs } from "./Storage";
 import { Jobs } from "./Jobs";
 import { JobDetail } from "./JobDetail";
 import { ScanExplorer } from "./ScanExplorer";
-import { accessRequestsQuery } from "./api";
+import { pendingRequestsQuery } from "./api";
 import { AdminSearchInput, AdminSearchResults } from "./AdminSearch";
 
 
@@ -160,13 +160,13 @@ const Nav = styled.nav`
   }
 `;
 
-// Users waiting for an admin are counted next to their section
+// Requests waiting for an admin are counted next to their section: {section id: count}
 const Pending = ({ count }) => count > 0
   ? <Tag intent={Intent.WARNING} round><span aria-hidden>{count}</span><span className="qa-sr-only">{count} pending</span></Tag>
   : null;
 
 // A link that navigates within the app, without reloading it; ctrl/cmd+click still opens a new tab
-const SectionLink = ({ section, active, nb_pending }) => {
+const SectionLink = ({ section, active, count }) => {
   const to = `/admin/${section.id}`;
   const onClick = useLinkClickHandler(to);
   return <li>
@@ -176,13 +176,13 @@ const SectionLink = ({ section, active, nb_pending }) => {
       icon={section.icon}
       text={section.title}
       active={active}
-      labelElement={section.id === 'requests' ? <Pending count={nb_pending}/> : undefined}
+      labelElement={count ? <Pending count={count}/> : undefined}
     />
   </li>;
 };
 
 // The sections under their group's heading. It's navigation, not a menu: links, the current one aria-current="page"
-const SectionLists = ({ selected, nb_pending }) => {
+const SectionLists = ({ selected, pending }) => {
   const id = useId();
   return section_groups.map(group => {
     const heading = group.title ? `${id}-${group.id}` : undefined;
@@ -193,7 +193,7 @@ const SectionLists = ({ selected, nb_pending }) => {
           key={section.id}
           section={section}
           active={section.id === selected.id}
-          nb_pending={nb_pending}
+          count={pending[section.id]}
         />)}
       </NavList>
     </Fragment>;
@@ -202,13 +202,14 @@ const SectionLists = ({ selected, nb_pending }) => {
 
 // Wide screens: the sections on the left. Narrow ones: like the app's sidebar on phones, it takes little room: a button
 // with the current section shows them all under it, and closes once another section is open (`key`).
-const AdminNav = ({ selected, nb_pending }) => {
+const AdminNav = ({ selected, pending }) => {
   const narrow = useIsNarrow();
   const [query, setQuery] = useState('');
   const search = <AdminSearchInput query={query} setQuery={setQuery} sections={sections}/>;
   if (query.trim())
     return <Nav aria-label="Admin">{search}<AdminSearchResults query={query} setQuery={setQuery} sections={sections}/></Nav>;
-  const lists = <SectionLists selected={selected} nb_pending={nb_pending}/>;
+  const lists = <SectionLists selected={selected} pending={pending}/>;
+  const elsewhere = Object.entries(pending).reduce((sum, [id, count]) => id === selected.id ? sum : sum + count, 0);
   if (!narrow)
     return <Nav aria-label="Admin">{search}{lists}</Nav>;
   return <Nav aria-label="Admin">
@@ -220,8 +221,8 @@ const AdminNav = ({ selected, nb_pending }) => {
         icon={selected.icon}
         text={selected.title}
         aria-label={`Admin sections: ${selected.title}`}
-        // the pending users stay counted while another section shows
-        labelElement={selected.id === 'requests' ? undefined : <Pending count={nb_pending}/>}
+        // what waits in the other sections stays counted
+        labelElement={<Pending count={elsewhere}/>}
         content={lists}
       />
     </NavList>
@@ -229,11 +230,11 @@ const AdminNav = ({ selected, nb_pending }) => {
 };
 
 const AdminSections = ({ me, selected, user_id, group_id, job_id, scan_id }) => {
-  const { data: requests } = useQuery(accessRequestsQuery('pending', { background: true }));
-  const nb_pending = requests?.length ?? 0;
+  const { data } = useQuery(pendingRequestsQuery);
+  const pending = { requests: data?.access ?? 0, storage: data?.storage ?? 0 };
   const { Panel } = selected;
   return <Layout>
-    <AdminNav selected={selected} nb_pending={nb_pending}/>
+    <AdminNav selected={selected} pending={pending}/>
     <div style={{ minWidth: 0 }}>
       {user_id ? <UserDetail id={user_id} me={me}/> : group_id ? <GroupDetail id={group_id}/> : job_id ? <JobDetail id={job_id}/> : scan_id ? <ScanExplorer id={scan_id}/> : <Panel me={me}/>}
     </div>

@@ -2,7 +2,7 @@
  * Tests for batches started from QA-Board.
  * Run with: cd webapp && npm test -- submissions
  */
-import { render, screen, renderHook, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, renderHook, waitFor, fireEvent } from '@testing-library/react';
 
 import { batchSubmissions, isStarting, is_final, lastErrorLine, parseExitMarker, submissionState, useSubmissionStatus, whereItRuns } from '../submissions';
 import { waitingHint } from '../BatchSubmissions';
@@ -111,6 +111,7 @@ describe('useSubmissionStatus', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('polls until qa batch is done', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
     const files = {}
     vi.stubGlobal('fetch', vi.fn(async url => {
       const name = url.split('/').pop()
@@ -125,7 +126,7 @@ describe('useSubmissionStatus', () => {
     files['log.lsf.txt'] = 'Sender: LSF System <a>\nSuccessfully completed.\n'
     await waitFor(() => expect(result.current.state).toBe('done'))
     const calls = fetch.mock.calls.length
-    await new Promise(resolve => setTimeout(resolve, 50))
+    await act(() => vi.advanceTimersByTimeAsync(1000))
     expect(fetch.mock.calls.length).toBe(calls)
   })
 })

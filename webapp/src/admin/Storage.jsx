@@ -9,7 +9,7 @@ import { toaster } from "../toaster";
 import { history, Link } from "../router";
 import { Time } from "../settings/format";
 import { AdminError } from "./states";
-import { jobsQuery, scansQuery, deleteScan } from "./api";
+import { jobsQuery, scansQuery, deleteScan, pendingRequestsQuery } from "./api";
 import { JobStatus, number, formatBytes, kindsOf } from "./jobs";
 import { KindsBar } from "./ScanExplorer";
 import { JobCards, JobsTable, ShowButton, Workers } from "./Jobs";
@@ -162,8 +162,10 @@ export const storage_tabs = [
 
 export const Storage = () => {
   const tab = useAdminTab(storage_tabs);
+  const { data: pending } = useQuery(pendingRequestsQuery);
+  const tabs = storage_tabs.map(t => t.id === 'quotas' && pending?.storage ? { ...t, count: pending.storage, intent: Intent.WARNING } : t);
   return <>
-    <AdminTabs section="storage" tabs={storage_tabs} selected={tab} label="Storage"/>
+    <AdminTabs section="storage" tabs={tabs} selected={tab} label="Storage"/>
     {tab.id === 'clean-up' && <CleanUp/>}
     {tab.id === 'quotas' && <AdminQuotas/>}
     {tab.id === 'locations' && <>

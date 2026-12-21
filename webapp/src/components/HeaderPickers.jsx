@@ -775,8 +775,8 @@ export const CommitsPanel = ({ row, close, initial_text = '' }) => {
 const places_of_commit = (commit, project, rows) => rows.filter(row => row.project === project && !!row.commit_id && commit.id.startsWith(row.commit_id));
 
 
-// A part of a row that opens a picker: its text, with a faint outline and a caret that say it's a button
-const Picker = ({ kind, children, label, className = '' }) => {
+// A part of a row that opens a picker: its text, with a caret that says it's a button. about: said first in its tooltip
+const Picker = ({ kind, children, label, about, className = '' }) => {
   const row = useContext(PickerRowContext);
   const open = usePickerStore(state => state.open);
   const setOpen = usePickerStore(state => state.setOpen);
@@ -799,7 +799,7 @@ const Picker = ({ kind, children, label, className = '' }) => {
       {...props}
       className={`qa-pick ${className} ${isOpen ? 'is-open' : ''}`}
       aria-haspopup="dialog"
-      title={kind === 'commits' ? (row.branch ? `Other commits on ${row.branch}` : 'Other commits') : 'Recent batches in this project: yours, or everyone\'s'}
+      title={`${about ? `${about}\n` : ''}${kind === 'commits' ? (row.branch ? `Other commits on ${row.branch}` : 'Other commits') : 'Recent batches in this project: yours, or everyone\'s'}`}
     >
       {children}
       <Icon icon="caret-down" size={12} className="qa-pick-caret"/>
@@ -811,4 +811,4 @@ const Picker = ({ kind, children, label, className = '' }) => {
 // The commit part of a row: what the row says about its commit
 export const CommitPick = ({ children }) => <Picker kind="commits" label=": other commits" className="qa-pick-commit">{children}</Picker>;
 // The person part: who and when
-export const BatchesPick = ({ children }) => <Picker kind="batches" label=": recent batches" className="qa-pick-batches">{children}</Picker>;
+export const BatchesPick = ({ children, about }) => <Picker kind="batches" label=": recent batches" about={about} className="qa-pick-batches">{children}</Picker>;

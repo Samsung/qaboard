@@ -19,7 +19,7 @@ Everything is in **Admin → Storage → Storage quotas**. A good first setup, i
    - **Each person, in each project**: what one person stores in one project. Owners can change it for their project.
    - **Each person, all projects together**: a ceiling per person.
 3. Look at the **Projects** and **People** tabs: usage next to the limit each would get. **Change** the ones that need
-   more, or **No limit** to exempt them.
+   more, or **No limit** to exempt them. The tabs list the 500 biggest: search to find the others by name.
 4. When the limits look right, tell people where to look (**Storage usage → Quotas**), then set **Storage quotas**
    to `enforce` in **Admin → Settings** (or `QABOARD_STORAGE_QUOTA_MODE=enforce`).
 
@@ -34,7 +34,8 @@ No limit is set until you set one, and a server without limits checks nothing.
 | A person's limit in a project, the project's default | set | set, and decide requests | ask the owners |
 | The limit of a bucket the project connected | set | set | |
 
-Requests for you are under **Requests for more storage**, and you get an email for each if the server
+Requests for you are under **Requests for more storage**: they are counted next to **Storage** in the admin pages, and
+next to your name in the app. You also get an email for each if the server
 [sends emails](/docs/backend-admin/settings). Approve what was asked or another size.
 
 ## Every kind of limit
@@ -127,14 +128,14 @@ curl -X POST "$QABOARD_URL/api/v1/storage/quotas" -H "Authorization: Bearer $TOK
 ```
 
 `subject` is `project`, `group`, `user` or `member`; `scope` a project, a group (`team-a/`) or `*`; `user_name` a
-user or `*` for a default. `GET /api/v1/admin/storage/quotas` lists everything.
+user or `*` for a default. `GET /api/v1/admin/storage/quotas` lists everything, and with `?q=camera` only the
+projects and people with `camera` in their name.
 
 </details>
 
 <details>
 <summary>What isn't there yet</summary>
 
-- No email when a quota gets nearly full: people, owners and you see it in the web app.
 - Commits' artifacts are refused when a limit is full, but their size isn't counted. Exports and inputs aren't either.
 - No limits per group of people, and no limits that end at a date.
 

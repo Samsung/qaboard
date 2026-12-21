@@ -11,7 +11,6 @@ import { routes } from '../../routes';
 import { makeQueryClient } from '../../test-utils';
 import { milestonesQuery, index_milestones } from '../../milestones/api';
 import { ComparisonHeader } from '../ComparisonHeader';
-import { usePrefsStore } from '../../stores/prefs';
 import { toaster } from '../../toaster';
 
 const a = 'a'.repeat(40), b = 'b'.repeat(40), c = 'c'.repeat(40), d = 'd'.repeat(40);
@@ -73,15 +72,12 @@ const header = () => within(screen.getByRole('region', { name: 'What we compare'
 const listbox = () => screen.getByRole('listbox');
 
 beforeEach(() => {
-  usePrefsStore.setState({ referencesTogether: true });
   vi.spyOn(toaster, 'show').mockImplementation(() => {});
 });
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-// Blueprint's popovers don't clear their delays when they unmount
-afterAll(() => new Promise(resolve => setTimeout(resolve, 1000)));
 
 test("the commit part lists the branch's commits with runs, latest first, and picks one for its row", async () => {
   show(`/p/commit/${a}?reference=${b}`);

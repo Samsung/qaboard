@@ -13,7 +13,7 @@ highlights:                # 0 to 4 (up to 8 for a big release), the changes wor
     icon: notifications    # a Blueprint icon name: https://blueprintjs.com/docs/#icons/icons-list
     description: >-
       What it is and why it matters, in 1-3 plain-text sentences. No markdown here, except `code`.
-    link: /docs/user-guide/whats-new   # optional: /docs/..., /release-notes/... or https://...
+    link: /docs/user-guide/tips-and-faq   # optional: /docs/..., /release-notes/... or https://...
 ---
 <!-- truncate -->
 

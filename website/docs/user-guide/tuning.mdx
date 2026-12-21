@@ -27,8 +27,7 @@ one, because "better" has to be measurable.
 - If your runs already have metrics (the **Summary** and the **Metrics table** show them), go to step 2.
 - If they don't, or not the one you care about, you don't have to change the project's code first. Tuning analysis
   gives you a short Python script: write the function that computes your number from a run's files, run the script,
-  and every run of the batch gets the metric. See
-  [Score the runs with a script](/docs/user-guide/running-from-the-webapp#score-runs).
+  and every run of the batch gets the metric. Then reload the page. See [Add metrics to runs](/docs/apis#log).
 
 :::tip[Choose the metric before the parameters]
 Tuning finds what you ask for. If the metric rewards something you don't want, like sharpness that also rewards
@@ -65,24 +64,113 @@ Whichever you choose:
 
 ## 3. Read the results {/* #read */}
 Pick the new batch in the batch selector at the top of the commit page. A message above the results says how many
-parameter sets it tried: click **See which is best**. Read the page from the top:
+parameter sets it tried: click **See which is best**, or open **Tuning analysis** in the sidebar.
+
+A **parameter set** is the runs that share the same values of the parameters that change. The page combines each set's
+metric over its tests, with their average or their median. Read it from the top:
 
 1. **Which metric decides.** Choose it under **Compare parameter sets by**. If the project doesn't say whether
    higher or lower is better, the page asks.
-2. **The best**, and how much it gains over your defaults, or over the worst set. A small gain means these
-   parameters don't matter much for this metric.
+2. **The best**, how much it gains over your defaults, or over the worst set, and on how many tests it wins. A small gain
+   means these parameters don't matter much for this metric.
 3. **What this tells you**: what to check and what to do next, in plain words.
 4. **Impact**: which parameters change the metric, and which you can stop tuning.
-5. **Test by test**: where the best set loses. A best on average can be the worst on the test you care most about.
-   Click a cell to look at its images, with [a slider per parameter](/docs/user-guide/running-from-the-webapp#by-parameters).
+5. **Every parameter set at a glance**: one line per set across its metrics and parameters. Follow the best-colored lines
+   to see which values they share, and drag along an axis to keep a range.
 6. **Trade-offs with another metric**: what the best costs. When two metrics pull apart, the highlighted sets are
    the only ones worth choosing from.
+7. **Test by test**: where the best set loses. A best on average can be the worst on the test you care most about.
+   Click a cell to look at its images, with [a slider per parameter](#by-parameters).
+8. **All parameter sets**, each with **Outputs**, to look at its runs, and **Run…**, to run it on other tests.
 
 <Shot id="tuning/analysis" caption="A finished search: the best parameters and what they gain, what to do next in plain words, and each parameter's impact." />
 
-The **?** buttons explain each idea in a few sentences. Every part is described in
-[Look at the results](/docs/user-guide/running-from-the-webapp#tuning-analysis), and for a search in
-[Read the results](/docs/user-guide/automated-tuning#results).
+The **?** buttons explain each idea in a few sentences. For a search, the page also shows its progress and what it found:
+see [Read the results](/docs/user-guide/automated-tuning#results).
+
+<details>
+<summary>Two examples: a denoiser's halos, and a server's batching</summary>
+
+For the camera ISP, a sweep tried 4 denoise strengths by 3 detail boosts in low light. Compared by **Edge overshoot (halos)**, **Every parameter set at a glance** colors each line by it. The line with the most overshoot comes from the highest boost with the weakest denoise; the one marked **Best**, from the lowest boost with the strongest denoise. An axis's menu moves it (**Move right** put **Overshoot** next to the parameters) or hides it, like SSIM here.
+
+<Shot
+  id="tuning/parallel-coordinates"
+  caption="Twelve parameter sets colored by edge overshoot: the most overshoot comes with the highest detail boost and the weakest denoise."
+/>
+
+For the inference gateway, a sweep tried the batching settings of the sharded cache: max batch 1, 16 and 64, by max delay 0, 250, 1000 and 4000 µs, on the steady-high and heavy-tail-high load profiles. Comparing by **CPU per request**, with p99 as the other metric, **Trade-offs with another metric** shows which settings are worth it:
+
+<Shot
+  id="tuning/frontier"
+  caption="Each configuration's CPU per request against its p99: the defaults picked, max batch 16 and 250 µs of delay, are on the frontier."
+/>
+
+</details>
+
+<details>
+<summary>Every part of Tuning analysis</summary>
+
+| Part | What it shows |
+|---|---|
+| Parameter sets | The runs are grouped by the values of the parameters that change in the batch, from their configurations and tuning parameters. Runs that set none of them are **the defaults**. A test is an input with its other settings. |
+| **Compare parameter sets by** | Any metric that changes between the sets, the tables' metrics first. **Average** or **Median** combines each set's tests. |
+| Sets that miss tests | A set with results on fewer tests than the others isn't ranked: its average wouldn't be comparable. The table marks it. |
+| **Impact** | How much of the metric's variation between the sets a parameter explains on its own. It needs 2 parameters or more, and is a hint: with few sets it is noisy. |
+| **Every parameter set at a glance** | Parallel coordinates: an axis per metric and per parameter, a line per set, colored by the metric compared. Lines that share a value are spread around it, so you can follow them. Drag along an axis to filter, click a category to keep it; the table follows. From an axis's menu: color by it, flip it, use a log scale, hide it. Drag a title to reorder. |
+| **How each parameter affects** | A dot per set, and the average at each value. The star is the best set. |
+| Long values | Command lines, paths or JSON show what tells them apart (`…/scene_0001/…`), the same everywhere on the page and in **By parameters**. Hover one to read it in full. |
+| **Trade-offs with another metric** | The metric compared against another one. The highlighted sets are the best trade-offs, the Pareto front: nothing else is better on both. |
+
+- In **Test by test**, you see the 8 best sets. A cell is darker the further it is from that test's best, and the tests
+  where the best set loses the most come first.
+- The view uses the runs that match the filter, and leaves out failed and pending runs.
+- The metric, the aggregation and which way is better are in the link: share it, and others see the same page.
+
+</details>
+
+### See what a parameter does to the outputs {/* #by-parameters */}
+Metrics don't show everything. To look at the images themselves, click **See each test with sliders**, in the message
+above the results or at the top of Tuning analysis. Or open **Visualizations** on the tuning batch, and switch its
+title's **Each run** to **By parameters**. The page then shows one card per test instead of one per run, with a slider for
+each parameter that changes, or a picker for a choice between words.
+
+<Clip
+  id="tuning/by-parameters"
+  caption="The camera ISP's denoise sweep, against the run with a detail boost of 1.0, pinned: raising the boost lights up the window frame's edges, a stronger denoise changes the noise everywhere."
+/>
+
+- **Move a slider**: the card shows the run with that value, in place. The image viewer keeps its zoom and position,
+  so you see what the parameter does where you were looking. Arrow keys move a slider one value at a time.
+- The values are the same for every test. Click the unlink button at the top right of a card to choose values for that
+  test only.
+- Under each slider, a small curve shows the project's main metric along that parameter, the others as chosen. It's
+  hidden when the parameter doesn't change the metric.
+- **Compare with**: the reference, as usual, or **the values chosen now**. These are then pinned, and each card compares
+  the run you choose with that test's pinned run, with all the image viewer's comparison modes.
+
+<details>
+<summary>More about By parameters</summary>
+
+- When a test didn't run with the values chosen, for instance after a sampling or failed runs, its card shows the
+  closest run and says which values differ.
+- **By parameters** is offered only when some test ran with several values of a parameter. On other batches, or when
+  a filter leaves nothing to choose, the page shows each run as usual.
+- What says which input runs isn't a parameter, even when it changes. It's part of the test, in Tuning analysis too: each
+  crop gets its own card. This covers:
+  - settings named like a region of the input: `roi`, `crop`, `bbox`, `region`, and their coordinates like `roi.x` or
+    `crop_x`;
+  - the annotation a run is about (a configuration `{"annotation": {...}}`);
+  - settings other than numbers whose values are each used by a single test, like a command line written for each image
+    with its crop.
+
+  If nothing else changes, there are no sliders, no blue message, and Tuning analysis says the runs differ only by what
+  they run on.
+- Long values, like command lines or paths, show what tells them apart (`…--crop 0,0,640,480 …`, `…/scene_0001/…`),
+  in full in their tooltip. Tuning analysis shows them the same way, in its tables, plots and parallel coordinates.
+- In Tuning analysis, click a cell of **Test by test** to open that test's card with that parameter set.
+- The values and the pinned ones are in the link: share it, and others see the same runs.
+
+</details>
 
 ## 4. Refine {/* #refine */}
 | The page says | What to do |
@@ -98,7 +186,8 @@ The **?** buttons explain each idea in a few sentences. Every part is described 
 ## 5. Check before you adopt {/* #check */}
 Parameters tuned on a few tests can fit those tests only. Before you change the defaults:
 
-1. Click **Run the best parameters…**, and run them on a larger batch that the tuning didn't use.
+1. Click **Run the best parameters…**, and run them on a larger batch that the tuning didn't use. The form leaves out what
+   describes the test a set ran on, like its crop, because it would apply to every test.
 2. Compare that batch with your reference, like any change: the
    [Summary and the tables](/docs/user-guide/comparing-results), then the outputs themselves.
 3. If they hold up, copy them (**Copy**) where your project keeps its settings.
@@ -107,6 +196,6 @@ If the gain disappears on the larger batch, the tuning fitted its tests: tune ag
 parameters.
 
 <Cards>
-  <Card title="Running from the web app" to="/docs/user-guide/running-from-the-webapp">Start a grid, and every part of Tuning analysis.</Card>
+  <Card title="Running from the web app" to="/docs/user-guide/running-from-the-webapp">Every option of the form, redo runs, and what to do if they don't start.</Card>
   <Card title="Find the best parameters automatically" to="/docs/user-guide/automated-tuning">Set up a search, read what it found, continue it.</Card>
 </Cards>

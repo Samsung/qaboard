@@ -2,12 +2,26 @@
 id: sign-in
 sidebar_label: Sign-in and SSO
 title: Sign-in and single sign-on
-description: "Let users sign in with single sign-on (OpenID Connect) next to LDAP or local accounts, decide who gets an account, and fix sign-in problems."
+description: "Let users sign in with single sign-on (OpenID Connect), LDAP, SAML or local accounts, decide who gets an account, and fix sign-in problems."
 ---
 
 Let users sign in with your company's single sign-on (OpenID Connect: Keycloak, Entra ID, Okta, Google...), next to
-LDAP or local accounts, and decide who gets an account. Accounts, admins and tokens are in
+LDAP or local accounts, and decide who gets an account. Admins and tokens are in
 [User Management](/docs/backend-admin/user-management).
+
+## Choose how users sign in {/* #authentication-providers */}
+`QABOARD_LOGIN_TYPE` chooses the password accounts, or SAML:
+- `LOCAL` (the default): [accounts stored in QA-Board's database](#local-accounts).
+- `LDAP`: your directory's accounts.
+- `SAML`: single sign-on with SAML.
+
+LDAP and SAML have [their own variables](#environment-variables). Single sign-on with OpenID Connect, below, comes on
+top of any of them. Local accounts always work, for admins created with `qaboard-admin create-admin --password`.
+
+<Shot
+  id="auth/login"
+  caption="With local or LDAP accounts, users sign in with their user name and password."
+/>
 
 ## Set up single sign-on
 QA-Board is an OpenID Connect **confidential client**, using the **Authorization Code** flow with **PKCE**: the
@@ -224,6 +238,46 @@ rule: change it there to tell a Slack, Teams or Mattermost channel, or Telegram.
 
 The policy applies to new accounts. To stop someone who already has one, disable them in **Admin → Users**.
 
+## Restrict who can sign in {/* #restricting-sign-in */}
+To only let some users sign in, list them in a YAML file, and set `QABOARD_LOGIN_RESTRICTED=true` and
+`QABOARD_LOGIN_RESTRICTED_YAML` to its path. Users who match any of the rules can sign in:
+
+```yml title="users_restrict.yml"
+login:
+  email:
+  - user3@example.com
+  user_name:
+  - john.doe
+  # what LDAP or SAML says of the user, e.g. their company or position
+  data:
+    http://sso.company.com/2023/11/CompId:
+    - C123
+    http://sso.company.com/2023/11/GrdName:
+    - Staff
+    - Team Leader
+```
+
+The same file can restrict [projects](/docs/backend-admin/project-access#the-yaml-file) and
+[folders](/docs/backend-admin/project-access#restricted-projects).
+
+## Local accounts {/* #local-accounts */}
+Local accounts have a password that QA-Board keeps, hashed. They're created:
+- by admins, in **Admin → Users → New user**. QA-Board generates the password, which you copy once and give them, or you
+  choose one. They change it in **Settings → Sign-in methods**;
+- by users, with **Create one** on the sign-in page, when [local sign-up](#local-sign-up) is on (the default with `LOCAL`);
+- from the server, with `qaboard-admin create-admin <user_name> --password` in the backend's container, which also makes
+  them admins;
+- by scripts, with the sign-up endpoint, when local sign-up is on:
+
+  ```bash
+  curl -d "user_name=<user_name>&password=<password>&email=<user_email>&full_name=<user_full_name>" -X POST '<qaboard_url>/api/v1/user/signup/'
+  ```
+
+**To reset a password**, open the user in **Admin → Users** and click **Reset password**. QA-Board generates a new one
+for you to give them, and signs them out of every browser. Their tokens keep working: revoke them apart if the account
+leaked. When QA-Board sends emails, people [reset their own](#forgotten-passwords). Accounts from LDAP, SAML or single
+sign-on have no password in QA-Board: they change it where your company manages it.
+
 ## Local sign-up
 With `auth.local_signup` on, anyone can create an account with **Create one** on the sign-in page. Two settings, in
 **Admin → Sign-in**, keep it for people:
@@ -264,7 +318,7 @@ they type their user name or email, and get a link by email. `auth.password_rese
 **Admin → Sign-in**) is on by default when `QABOARD_LOGIN_TYPE` is `LOCAL`, QA-Board [sends emails](/docs/deploy#emails)
 and `QABOARD_URL` is set: links use it, never the address of the request. Turn it on yourself for the local accounts
 of a server with LDAP or single sign-on. Without emails, the sign-in page tells people to ask an admin, who
-[resets the password](/docs/backend-admin/user-management) in **Admin → Users**.
+[resets the password](#local-accounts) in **Admin → Users**.
 
 - The page answers the same whether or not an account matches: nobody learns which accounts exist.
 - Local accounts with an email get the link, also those waiting for an admin. Accounts from LDAP, SAML or single
@@ -334,6 +388,44 @@ connection. If your directory's certificate comes from an internal CA, give it t
 `LDAPTLS_CACERT=/path/to/ca.pem` in the backend's environment. `qaboard-admin check-sign-in --provider ldap --user alice`
 checks the service account, and looks a user up. Empty passwords are refused before they reach the directory: LDAP
 servers often accept them as anonymous binds.
+
+## LDAP and SAML variables {/* #environment-variables */}
+With docker compose, set them in `services.backend.environment` in your site overlay, and the passwords in `.env`. With
+`deploy.py`, `QABOARD_LOGIN_TYPE` and `QABOARD_LOGIN_RESTRICTED*` don't work in `.env`: see
+[where each setting goes](/docs/deploy#4-write-the-env-file-and-the-secrets). Then deploy again.
+
+<details>
+<summary>Every variable</summary>
+
+| Variable | Default | What it does |
+|---|---|---|
+| `QABOARD_LOGIN_TYPE` | _LOCAL_ | Set to `LOCAL/LDAP/SAML` |
+| `QABOARD_COOKIE_SECURE` | _empty_ | `true` sends session cookies only over HTTPS. It's automatic when `QABOARD_URL` starts with `https://` |
+| `QABOARD_LOGIN_RESTRICTED` | _empty_ | `true` uses a configuration file to allow only specific users (empty, `false` or `0` turn it off) |
+| `QABOARD_LOGIN_RESTRICTED_YAML` | _none_ | The path to the users configuration file |
+| `QABOARD_LDAP_HOST` | _none_ | Server hostname (including port), or a URL: `ldaps://ldap.example.com:636` for LDAP over TLS |
+| `QABOARD_LDAP_PORT` | _389_ | Server port, usually 389 (636 with `ldaps://`) |
+| `QABOARD_LDAP_START_TLS` | _false_ | `true` upgrades the connection to TLS (StartTLS) |
+| `QABOARD_LDAP_USER_BASE` | _none_ | Search base for users. |
+| `QABOARD_LDAP_BIND_DN` | _none_ | The Distinguished Name to bind as, this user will be used to lookup information about other users. |
+| `QABOARD_LDAP_PASSWORD` | _none_ | The password to bind with for the lookup user. |
+| `QABOARD_LDAP_USER_FILTER` | _none_ | User lookup filter, the placeholder `{login}` will be replaced by the user supplied login. (e.g. `(&(objectClass=inetOrgPerson)(\|(uid={login})(mail={login})))`, or `(&(objectClass=user)(\|(sAMAccountName={login})))`) |
+| `QABOARD_LDAP_ATTRIBUTE_EMAIL` | _mail_ | |
+| `QABOARD_LDAP_ATTRIBUTE_COMMON_NAME` | _cn_ | |
+| `QABOARD_LDAP_GROUP_ATTRIBUTES` | _memberOf_ | The attributes [group rules](/docs/backend-admin/project-access#groups) can read, separated by commas, e.g. `memberOf,department` |
+| `QABOARD_LDAP_NESTED_GROUPS` | _false_ | Active Directory: `true` adds the groups of users' groups to `memberOf` (`LDAP_MATCHING_RULE_IN_CHAIN`) |
+| `QABOARD_LDAP_GROUP_BASE` | `QABOARD_LDAP_USER_BASE` | Where to search the nested groups |
+| `QABOARD_LDAP_ATTRIBUTE_PICTURE` | _thumbnailPhoto,jpegPhoto_ | Users' pictures (see [Pictures and profiles](#pictures-and-profiles)) |
+| `QABOARD_LDAP_ATTRIBUTE_TITLE`, `_DEPARTMENT`, `_ORGANIZATION` | _title_, _department_, _company,o_ | Shown in users' profiles |
+| `QABOARD_SAML_DIR` | _none_ | The path to the directory with the SAML configuration files, as in the [python-saml](https://github.com/SAML-Toolkits/python-saml) docs |
+| `QABOARD_SAML_ATTRIBUTE_EMAIL` | _none_ | |
+| `QABOARD_SAML_ATTRIBUTE_COMMON_NAME` | _none_ | |
+| `QABOARD_SAML_ATTRIBUTE_USER_NAME` | _none_ | |
+| `QABOARD_SAML_ATTRIBUTE_ID` | _none_ | |
+| `QABOARD_SAML_ATTRIBUTE_PICTURE` | _picture,thumbnailPhoto_ | Users' pictures: an URL, a `data:` URI or base64 |
+| `QABOARD_SAML_ATTRIBUTE_TITLE`, `_DEPARTMENT`, `_ORGANIZATION` | _title,jobtitle_, _department_, _organization,company_ | Shown in users' profiles |
+
+</details>
 
 ## Rate limits and proxies
 QA-Board's nginx allows 30 sign-in attempts per minute per client, with bursts: sign-in, sign-up, `qa auth login`

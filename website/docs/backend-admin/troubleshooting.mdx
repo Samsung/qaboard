@@ -84,7 +84,7 @@ deployments/deploy.py deployments/production.env compose exec cantaloupe sh -c '
 ```
 
 Remove the decoded images that the pixel values are read from (they're decoded again when needed), or lower
-[`QABOARD_IMAGE_CACHE_GB`](../start-server.mdx):
+[`QABOARD_IMAGE_CACHE_GB`](/docs/backend-admin/settings#every-setting):
 ```bash
 deployments/deploy.py deployments/production.env compose exec backend sh -c 'rm -rf "${QABOARD_IMAGE_CACHE_DIR:-${QABOARD_DATA_DIR:-/var/qaboard}/cache/images}"/*'
 ```

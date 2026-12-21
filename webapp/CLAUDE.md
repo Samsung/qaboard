@@ -26,8 +26,10 @@ what's selected (`src/selection.js`), Blueprint 6, React Router 8, D3, Plotly.js
   any expression or map), so they're drawn on the first paint. Name icons in code; a name built at runtime
   (`` `${x}-sign` ``) or read from data loads a moment later. There are no icon fonts.
 - A full `npm test -- --run` takes ~3 min on 4 idle cores. `findBy*`/`waitFor` wait up to 5 s (`src/setupTests.js`):
-  don't add per-call timeouts. Module-level state outlives a test: zustand stores are reset after each test, but the
-  persisted prefs, which a test resets itself; register a new registry with `resetAfterEachTest` (`src/testState.js`).
+  don't add per-call timeouts. Module-level state outlives a test: zustand stores (the prefs too) are reset
+  after each test, and fake timers removed; register a new registry with `resetAfterEachTest` (`src/testState.js`).
+  To check that something doesn't happen, don't sleep: `vi.useFakeTimers()` before it, then
+  `await act(() => vi.advanceTimersByTimeAsync(1000))`. With `findBy*`/`waitFor`: `{ shouldAdvanceTime: true }`.
   CI runs the tests in a random order: `--sequence.shuffle --sequence.seed=N` reproduces one (`docs/ci.md`).
 
 ## Standalone viewers

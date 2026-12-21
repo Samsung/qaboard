@@ -208,8 +208,10 @@ export function useListScope(selected) {
   const { route, branch } = selected;
   const has_scope = route.is_commits && !branch;
   const hide_ci_info = useHideCi(selected, has_scope);
-  const info = { has_scope, ready: !user_pending && hide_ci_info.ready, user_id: user.user_id ?? null, hide_ci: hide_ci_info.hide_ci };
+  const info = { has_scope, ready: !user_pending && hide_ci_info.ready, user_id: user.user_id ?? null, hide_ci: hide_ci_info.hide_ci, user: null };
   if (!has_scope) return { ...info, scope: 'all', is_default: true };
+  // ?user=alice: alice's work, as "mine" is the user's (links from people's pages). Signed-in users only, like the pages.
+  if (selected.user && user.is_logged && selected.user !== user.user_name) return { ...info, scope: 'mine', user: selected.user, is_default: false };
   if (selected.scope) return { ...info, scope: !user.is_logged ? 'all' : selected.scope, is_default: false };
   if (!user.is_logged) return { ...info, scope: 'all', is_default: true };
   const scope = remembered ?? 'mine';
@@ -267,7 +269,7 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   const addFallback = useFallbacks(state => state.add);
   // Searches look at all the commits, whoever ran them and wherever from: e.g. a commit found by its id, whose
   // batches were deleted
-  const { scope, hide_ci } = scope_info;
+  const { scope, hide_ci, user: someone } = scope_info;
   const query_scope = search ? 'all' : scope;
   const query_hide_ci = !search && hide_ci;
   // which commits the list has, whatever their dates (e.g. to look for older ones)
@@ -278,8 +280,10 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
     scope: query_scope === 'mine' ? 'mine' : undefined,
     // lists of mine are the user's: not shared between accounts in the cache
     viewer: query_scope === 'mine' ? scope_info.user_id : undefined,
+    // someone else's "mine"
+    user: query_scope === 'mine' && someone ? someone : undefined,
     origin: query_hide_ci ? 'webapp,local' : undefined,
-  }), [project, branch, committer, query_scope, scope_info.user_id, query_hide_ci]);
+  }), [project, branch, committer, query_scope, scope_info.user_id, someone, query_hide_ci]);
   const params = {
     ...filters,
     // searches look at all the commits
@@ -344,9 +348,9 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   // whose and whether the CI is hidden are known: lists that depend on them wait for it, rather than show another list first
   const ready = scope_info.ready;
   return useMemo(() => ({
-    data, ...derived, latest_commit, date_range, project, search, paginated, qatools_metrics, scope, has_scope, fell_back, hide_ci, filters, ready,
+    data, ...derived, latest_commit, date_range, project, search, paginated, qatools_metrics, scope, has_scope, fell_back, hide_ci, filters, ready, user: someone,
     error, refetch, isPending, isSuccess, isFetching, isPlaceholderData, hasNextPage, fetchNextPage, isFetchingNextPage,
-  }), [data, derived, latest_commit, date_range, project, search, paginated, qatools_metrics, scope, has_scope, fell_back, hide_ci, filters, ready,
+  }), [data, derived, latest_commit, date_range, project, search, paginated, qatools_metrics, scope, has_scope, fell_back, hide_ci, filters, ready, someone,
     error, refetch, isPending, isSuccess, isFetching, isPlaceholderData, hasNextPage, fetchNextPage, isFetchingNextPage]);
 }
 

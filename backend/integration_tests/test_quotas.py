@@ -214,14 +214,47 @@ def test_owners_ask_admins_for_their_project(team, s3):
   assert team['alice'].post(f'/api/v1/storage/quotas/requests/{request_id}', json={"decision": "approve"}).status_code == 403
   everything = team['root'].get('/api/v1/admin/storage/quotas').get_json()
   assert sorted(r["subject"] for r in everything["requests"]) == ['project', 'user']
+  assert all(row["updated_at"].endswith('Z') for row in everything["rows"])
+  # counted next to the access requests, in the admin pages' navigation
+  waiting = lambda: team['root'].get('/api/v1/admin/access-requests').get_json()["storage_requests"]
+  assert waiting() == 2
   assert everything["defaults"] == {"project": None, "user": {"limit": 10 * KB}, "member": None}
   assert team['alice'].get('/api/v1/admin/storage/quotas').status_code == 403
   assert team['root'].post(f'/api/v1/storage/quotas/requests/{request_id}', json={"decision": "approve"}).status_code == 200
   assert project_quotas(team['alice'])["limits"]["server"]["limit"] == 50 * KB
   # who asked can withdraw
   assert team['bob'].post(f'/api/v1/storage/quotas/requests/{mine["id"]}', json={"decision": "cancel"}).get_json()["status"] == 'cancelled'
+  assert waiting() == 0
+  # members' requests are their project's owners'
+  assert set_quota(team['alice'], 'member', KB, user_name='*').status_code == 200
+  assert ask(team['bob'], subject='member').status_code == 201
+  assert waiting() == 0
   rows = team['root'].get('/api/v1/admin/storage/quotas').get_json()["rows"]
-  assert [(r["subject"], r["scope"], r["default"]) for r in rows] == [('project', 'group/', True), ('project', PROJECT, False), ('user', '', True)]
+  assert [(r["subject"], r["scope"], r["default"]) for r in rows] == [('member', PROJECT, True), ('project', 'group/', True), ('project', PROJECT, False), ('user', '', True)]
+
+
+def test_admins_search_projects_and_people(team, s3):
+  """The lists have the biggest ones: `q` finds the others"""
+  from backend.database import db_session
+  from sqlalchemy import text
+  # 10, 5 and 1 bytes: the lists are sorted by size. The team's own project stores nothing
+  for project, user, size in [('team_a/camera', 'alice', 10), ('teamXa/lidar', 'bob', 5), ('other', '', 1)]:
+    assert ingest(team['root'], project=project).status_code == 200
+    db_session.execute(text("""
+      INSERT INTO storage_admissions (output_id, project_id, user_name, server_bytes, bucket_bytes, updated_at)
+      SELECT max(id), :project, :user, :size, 0, now() FROM outputs"""), {"project": project, "user": user, "size": size})
+  db_session.commit()
+  def found(q=None):
+    answer = team['root'].get('/api/v1/admin/storage/quotas', query_string={"q": q} if q is not None else {}).get_json()
+    assert answer["server"]["used"] == 16, "the totals don't follow the search"
+    return [p["project"] for p in answer["projects"]], [u["user_name"] for u in answer["users"]]
+  everything = (['team_a/camera', 'teamXa/lidar', 'other'], ['alice', 'bob'])
+  assert found() == found('') == found(' ') == everything
+  assert found('CAMERA') == (['team_a/camera'], [])
+  # text, not a pattern
+  assert found('team_a') == (['team_a/camera'], [])
+  assert found('%') == ([], [])
+  assert found('ali') == ([], ['alice'])
 
 
 def test_servers_only_report_until_admins_enforce(team, s3, monkeypatch):

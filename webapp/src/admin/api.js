@@ -265,8 +265,18 @@ export const revokeUserSessions = async (queryClient, id) => {
 // `status`: "pending" or "all". Approving and denying are status changes of the user (updateUser).
 export const accessRequestsQuery = (status = 'pending', { background = false } = {}) => queryOptions({
   queryKey: ['admin', 'access-requests', status],
-  queryFn: async ({ signal }) => (await http.get('/api/v1/admin/access-requests', { params: { status }, signal, background })).data?.requests ?? [],
+  queryFn: async ({ signal }) => {
+    const { data } = await http.get('/api/v1/admin/access-requests', { params: { status }, signal, background });
+    return { requests: data?.requests ?? [], storage_requests: data?.storage_requests ?? 0 };
+  },
+  select: ({ requests }) => requests,
   staleTime: 60 * 1000,
+});
+
+// How many requests wait for an admin, for the navigation: {access, storage}. `storage`: for more storage (Admin → Storage → Quotas)
+export const pendingRequestsQuery = queryOptions({
+  ...accessRequestsQuery('pending', { background: true }),
+  select: ({ requests, storage_requests }) => ({ access: requests.length, storage: storage_requests }),
 });
 
 

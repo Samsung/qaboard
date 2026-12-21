@@ -73,8 +73,6 @@ describe('references shown together with the one compared', () => {
     render(<QueryClientProvider client={makeQueryClient()}><HistoryRouter history={history}><Page/></HistoryRouter></QueryClientProvider>);
   };
   const requests = () => fetch.mock.calls.map(([url]) => new URL(url, 'http://localhost')).filter(url => url.pathname.startsWith('/api/v1/commit/'));
-  // the preference is persisted: each test starts with the default
-  beforeEach(() => usePrefsStore.setState({ referencesTogether: true }));
 
   test('by default they all are: they come with their runs, and find the run that matches a new run', async () => {
     open('compare[0]=ccc111&compare[1][commit]=ddd222&compare[1][together]=0');

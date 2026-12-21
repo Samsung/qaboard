@@ -523,8 +523,10 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
 
 
 DOCS = 'https://samsung.github.io/qaboard/docs/log-from-code'
+# in the run.json of the runs start_run() starts
+STARTED_WITH = 'qaboard.start_run'
 # process-wide: reset for tests by qaboard/_testing.py reset_process_state()
-_explained = False
+_explained: set[tuple[Any, ...]] = set()
 
 
 def defaults_chosen(plan: RunPlan) -> list[str]:
@@ -558,16 +560,19 @@ def defaults_chosen(plan: RunPlan) -> list[str]:
 
 
 def _explain_defaults(plan: RunPlan) -> None:
-  """Says what defaults_chosen() says, once per process: a notebook that starts 50 runs isn't told 50 times"""
-  global _explained
-  if _explained or os.environ.get('QA_QUIET', '').lower() in OFFLINE_VALUES:
+  """
+  Says what defaults_chosen() says, once per process: a notebook that starts 50 runs isn't told 50 times. Again when
+  the project, having a commit, or why the run stays here change, not for another batch (a sweep's).
+  """
+  chosen = (plan.project, re.fullmatch(r'[0-9a-f]{40}', plan.commit) is not None, plan.share, plan.local_because)
+  if chosen in _explained or os.environ.get('QA_QUIET', '').lower() in OFFLINE_VALUES:
     return
   lines = defaults_chosen(plan)
   if not lines:
     return
-  _explained = True
+  _explained.add(chosen)
   # (each `qa upload` is a process of its own: it says it each time)
-  once = '' if plan.setup is not None and plan.setup.from_upload else 'said once; '
+  once = '' if plan.setup is not None and plan.setup.from_upload else 'said once per project; '
   _say(f"what QA-Board chose for you ({once}QA_QUIET=1 hides it, details: {DOCS}#defaults):")
   for line in lines:
     print(f"  - {line}", file=sys.stderr)
@@ -604,7 +609,8 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
     when there is none (no `storage` in qaboard.yaml, or `storage: upload`). Default: in the CI, and when a server is
     configured. `share=False`, or `QA_OFFLINE=1`, keeps everything in `output/`. `share="later"`, e.g. on a machine
     without network: the server isn't told now, and `qa sync <run folder>` sends the run once it ended.
-  - `output_dir`: your own folder for the run's files, instead of the one QA-Board's conventions give.
+  - `output_dir`: your own folder for the run's files, instead of the one QA-Board's conventions give. A run started
+    again there removes what the previous one logged (series, media), not your files.
   - `resume=True`: continue the previous run of the same identity: its files, metrics and parameters are kept, and
     steps go on from its last. Without a previous run, it starts one.
     Otherwise, starting a run again is a new attempt: the web app shows the latest, and remembers the earlier ones.
@@ -1170,13 +1176,16 @@ class ActiveRun:
   def _start(self) -> None:
     global _hooks_installed
     setup = self._setup
+    if not self._resume and self._started_here_before():
+      # QA-Board empties its own folders, not the one start_run(output_dir=) gave: its old media would be uploaded
+      media_module.remove_logged(self.output_dir)
     with self._lock:
       self._series = SeriesWriter(self.output_dir, resume=self._resume, axes=self._axes)
       self._media = media_module.MediaLog(self.output_dir, resume=self._resume, save=self._save_file)
     from . import system_metrics
     if system_metrics.enabled(setup.config):
       try:
-        self._system_metrics = system_metrics.SystemMetrics(self.output_dir, interval=system_metrics.interval()).start()
+        self._system_metrics = system_metrics.SystemMetrics(self.output_dir, interval=system_metrics.interval(), resume=self._resume).start()
       except Exception as e:
         self._warn_once('system_metrics', f"WARNING: can't measure what the run uses of its machine: {e!r}")
     if setup.repo_root is not None and setup.is_default_commit:
@@ -1254,7 +1263,7 @@ class ActiveRun:
         'project': self.project,
         'commit': self.commit,
         'batch': self.batch,
-        'started_with': 'qaboard.start_run',
+        'started_with': STARTED_WITH,
         'logged': {'metrics': _jsonable(self._metrics), 'params': _jsonable(self._params), 'compute_time': round(self._elapsed(), 3)},
       }
       self._saved_logged = (dict(self._metrics), json.dumps(_jsonable(self._params), sort_keys=True))
@@ -1269,6 +1278,13 @@ class ActiveRun:
       except OSError:
         pass
       raise
+
+  def _started_here_before(self) -> bool:
+    """Whether the folder has an earlier run of start_run(), not only files other programs wrote"""
+    try:
+      return json.loads((self.output_dir / 'run.json').read_text()).get('started_with') == STARTED_WITH
+    except (OSError, ValueError, AttributeError):
+      return False
 
   def _restore(self) -> None:
     """resume=True: the metrics and parameters the run logged before, and how long it ran"""

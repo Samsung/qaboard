@@ -355,7 +355,11 @@ def admin_usage_user(user_id):
   period, error = period_from_args()
   if error:
     return error
-  return jsonify({"user_id": user_id, **usage_lib.user_usage(user_id, period)})
+  usage = usage_lib.user_usage(user_id, period)
+  # what deleted accounts did is still there
+  if usage["first_seen_at"] is None and db_session.get(User, user_id) is None:
+    return jsonify({"error": "This user doesn't exist."}), 404
+  return jsonify({"user_id": user_id, **usage})
 
 
 @app.route('/api/v1/user/usage', methods=['GET'])

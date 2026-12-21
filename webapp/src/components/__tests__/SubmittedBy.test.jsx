@@ -3,13 +3,14 @@
  * Run with: cd webapp && npm test -- SubmittedBy
  */
 import { screen, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 
 import { SubmittedBy, submittedByText } from '../SubmittedBy';
 import { renderWithProviders } from '../../test-utils';
 
 
 test('verified runs say who sent them, and with which token', async () => {
-  renderWithProviders(<SubmittedBy data={{ user: 'alice', submitted_by: { user_name: 'alice', token_name: 'ci-bot', via: 'token' } }}/>, { siteConfig: { ingest_auth: 'warn' } });
+  renderWithProviders(<MemoryRouter><SubmittedBy data={{ user: 'alice', submitted_by: { user_name: 'alice', token_name: 'ci-bot', via: 'token' } }}/></MemoryRouter>, { siteConfig: { ingest_auth: 'warn' } });
   expect(screen.getByText('alice')).toBeInTheDocument();
   expect(screen.getByRole('img', { name: 'verified' })).toBeInTheDocument();
   expect(screen.queryByText('unverified')).not.toBeInTheDocument();
@@ -18,15 +19,16 @@ test('verified runs say who sent them, and with which token', async () => {
 });
 
 test('when the claimed user is someone else, we say who really sent it', () => {
-  renderWithProviders(<SubmittedBy data={{ user: 'alice', submitted_by: { user_name: 'ci-bot', via: 'token' } }}/>);
-  expect(screen.getByText('via ci-bot')).toBeInTheDocument();
+  renderWithProviders(<MemoryRouter><SubmittedBy data={{ user: 'alice', submitted_by: { user_name: 'ci-bot', via: 'token' } }}/></MemoryRouter>);
+  expect(screen.getByTestId('submitted-by')).toHaveTextContent('alicevia ci-bot');
+  expect(screen.getByRole('link', { name: 'ci-bot' })).toHaveAttribute('href', '/~ci-bot');
 });
 
 test('runs without a verified sender are unverified, unless the server accepts anonymous runs', () => {
-  const { unmount } = renderWithProviders(<SubmittedBy data={{ user: 'alice' }}/>, { siteConfig: { ingest_auth: 'warn' } });
+  const { unmount } = renderWithProviders(<MemoryRouter><SubmittedBy data={{ user: 'alice' }}/></MemoryRouter>, { siteConfig: { ingest_auth: 'warn' } });
   expect(screen.getByText('unverified')).toBeInTheDocument();
   unmount();
-  renderWithProviders(<SubmittedBy data={{ user: 'alice' }}/>, { siteConfig: { ingest_auth: 'off' } });
+  renderWithProviders(<MemoryRouter><SubmittedBy data={{ user: 'alice' }}/></MemoryRouter>, { siteConfig: { ingest_auth: 'off' } });
   expect(screen.getByText('alice')).toBeInTheDocument();
   expect(screen.queryByText('unverified')).not.toBeInTheDocument();
 });
@@ -34,4 +36,10 @@ test('runs without a verified sender are unverified, unless the server accepts a
 test('sentences', () => {
   expect(submittedByText({ user_name: 'alice', via: 'session' })).toBe('Sent by alice, signed in');
   expect(submittedByText({ user_name: 'alice' })).toBe('Sent by alice');
+});
+
+
+test("names link to the people's pages", () => {
+  renderWithProviders(<MemoryRouter><SubmittedBy data={{ user: 'alice', submitted_by: { user_name: 'alice', via: 'session' } }}/></MemoryRouter>);
+  expect(screen.getByRole('link', { name: 'alice' })).toHaveAttribute('href', '/~alice');
 });

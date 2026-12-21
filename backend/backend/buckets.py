@@ -86,10 +86,11 @@ def too_large_message(path: str, size: int, limit: int) -> str:
 # How many files one request plans
 MAX_PLANNED_FILES = 1000
 # Files the server keeps while runs go on, at the root of a run's folder: what it reads to show runs, compare them and
-# check bit accuracy, and the files runs append to (S3 objects can't grow). qaboard/upload.py APPENDED_FILES,
-# LIVE_FILES. When runs end, all but bucket_moves.KEPT_FILES move to the bucket
-INDEX_FILES = frozenset({'log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'run.json', 'metrics.json',
-                         'manifest.outputs.json', 'manifest.inputs.json'})
+# check bit accuracy, and the files runs append to or rewrite (S3 objects can't grow, and a bucket with versions keeps
+# each one). qaboard/upload.py APPENDED_FILES, LIVE_FILES, SYSTEM_SERIES. When runs end, all but
+# bucket_moves.KEPT_FILES move to the bucket
+INDEX_FILES = frozenset({'log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'system.series.json', 'run.json',
+                         'metrics.json', 'manifest.outputs.json', 'manifest.inputs.json'})
 PROVIDERS = ('aws', 'r2', 's3')
 # What a bucket takes: runs' files, commits' artifacts, exports (export_destinations/bucket.py). One enabled bucket per scope and purpose.
 # And what QA-Board reads from one: the project's inputs (bucket_inputs.py), in as many buckets as the scope connects

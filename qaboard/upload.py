@@ -16,8 +16,8 @@ Like the rest of what runs tell the server (qaboard/active_run.py), it sends the
 next `sync()` sends what is missing, and the last one sends everything.
 
 While the run goes on, only what people look at then is sent: the files that grow (log.txt, series.jsonl,
-media.jsonl) by what was added, the small files the run rewrites (series.json, run.json), the media the run logged
-(media/, qaboard/media.py: before the lines of media.jsonl that list them), and the files matching the project's
+media.jsonl) by what was added, the small files the run rewrites (series.json, system.series.json, run.json), the
+media it logged (media/, qaboard/media.py: before the lines of media.jsonl that list them), and the files matching the project's
 `outputs.live` patterns. The rest goes at the end.
 
 When the project connected a bucket (its Admin → Storage page, backend/buckets.py), the server keeps the run's log,
@@ -54,6 +54,9 @@ MEDIA_FOLDER = 'media'
 MEDIA_INDEX = 'media.jsonl'
 # Small files runs rewrite as they go, at the root of their folder
 LIVE_FILES = ('series.json', 'run.json')
+# What the run uses of its machine (qaboard/system_metrics.py), rewritten every 30 seconds: sent as it goes too. The
+# server keeps it until the run ends; older servers want it in the project's bucket, so we ask where it goes (_plan)
+SYSTEM_SERIES = 'system.series.json'
 # What we read and send of a growing file per request
 APPEND_CHUNK = 4 * 1024 * 1024
 # How many files are sent at once when the run ends
@@ -313,7 +316,7 @@ class Uploader:
     """The whole files to send now, with their size and date: (path in the folder, with "/", stat)"""
     if not final and not self.live:
       # the usual case, every few seconds: no need to list a folder that may have thousands of files
-      for name in LIVE_FILES:
+      for name in (*LIVE_FILES, SYSTEM_SERIES):
         stat = self._stat(self.directory / name)
         if stat is not None:
           yield name, stat
@@ -327,7 +330,7 @@ class Uploader:
         # what `qa sync` sends later (qaboard/unsent.py): not one of the run's files
         if path in APPENDED_FILES or path == UNSENT_FILE or is_temporary(name):
           continue
-        if not final and path not in LIVE_FILES and not (path.startswith(f"{MEDIA_FOLDER}/") and media) and not any(fnmatchcase(path, pattern) for pattern in self.live):
+        if not final and path not in (*LIVE_FILES, SYSTEM_SERIES) and not (path.startswith(f"{MEDIA_FOLDER}/") and media) and not any(fnmatchcase(path, pattern) for pattern in self.live):
           continue
         stat = self._stat(file)
         if stat is not None:

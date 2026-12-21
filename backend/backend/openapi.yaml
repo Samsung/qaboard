@@ -3520,7 +3520,7 @@ paths:
       parameters:
         - name: status
           in: query
-          description: "`all` for every request. Another value matches nothing."
+          description: "`all` for every request."
           schema: {type: string, enum: [pending, approved, denied, all], default: pending}
       responses:
         "200":
@@ -3530,7 +3530,9 @@ paths:
               schema:
                 type: object
                 properties:
+                  storage_requests: {type: integer, description: "How many requests for more storage wait for an admin, whatever `status` (`GET /admin/storage/quotas` lists them)."}
                   requests: {type: array, items: {$ref: "#/components/schemas/AccessRequest"}}
+        "400": {description: "An unknown `status`."}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
@@ -3821,8 +3823,8 @@ paths:
       operationId: grantInstanceRole
       summary: Give a user or a group a role on all projects
       description: >-
-        Changes the role if they have one already. Recorded in the audit log (`grant.create`, or `grant.update`).
-        Roles on one project are granted by its owners, in its **Access** page.
+        Changes the role if they have one already, and when it expires. Recorded in the audit log (`grant.create`, or
+        `grant.update`). Roles on one project are granted by its owners, in its **Access** page.
       requestBody:
         required: true
         content:
@@ -3838,6 +3840,7 @@ paths:
                     type: {type: string, enum: [user, group]}
                     id: {type: integer}
                 role: {type: string, enum: [viewer, developer, owner]}
+                expires_at: {type: string, description: "When they lose the role, a date (`2027-01-31`) or a time, UTC without an offset. Default: never.", example: "2027-01-31"}
             example: {subject: {type: group, id: 3}, role: viewer}
       responses:
         "200":
@@ -3850,7 +3853,7 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/RoleGrant"}
-        "400": {description: "An unknown role, or no `subject`."}
+        "400": {description: "An unknown role, no `subject`, or an `expires_at` that isn't a date in the future."}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {description: "The user or group doesn't exist."}
@@ -4103,13 +4106,14 @@ paths:
         - {name: until, in: query, description: "Default and at most: now.", schema: {type: string}}
       responses:
         "200":
-          description: Their usage. Zeros for an unknown user.
+          description: Their usage. Also of a deleted account, if it did something.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/UserUsage"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
 
   /admin/usage/groups:
     get:
@@ -6067,6 +6071,89 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {description: "The user already has this role or a higher one: deny the request.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
 
+  /people/{name}:
+    get:
+      tags: [Account]
+      operationId: getPerson
+      summary: Someone's card, for their page
+      description: >-
+        The page at `/~<user name>` in the web app. `name` is a user name (case doesn't matter), an account's public id,
+        or the name runs were sent as by someone without an account (`QA_USER`, `$USER`), found only when they sent runs
+        to a project you can read. Never their email. Unconfirmed sign-ups, and projects' service accounts in projects you
+        can't read, are not found. Any signed-in user; their work is listed by `GET /batches?scope=mine&user=<name>`.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}, example: alice}
+      responses:
+        "200":
+          description: Who they are, and the pages about them you may open.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user_name: {type: string}
+                  full_name: {type: [string, "null"]}
+                  public_id: {type: [string, "null"]}
+                  kind: {type: string, description: "`human` or `service`."}
+                  status: {type: [string, "null"], description: "e.g. `disabled`; null without an account."}
+                  profile:
+                    type: object
+                    description: What the sign-in methods say of their job.
+                    properties:
+                      title: {type: string}
+                      department: {type: string}
+                      organization: {type: string}
+                  avatar_url: {type: [string, "null"]}
+                  has_account: {type: boolean}
+                  is_me: {type: boolean}
+                  owner:
+                    type: [object, "null"]
+                    description: "Service accounts: `{type: project, project}` or `{type: instance}`."
+                  links:
+                    type: object
+                    properties:
+                      storage: {type: boolean, description: Whether you see their storage usage (in some projects at least).}
+                      activity: {type: boolean}
+                      admin: {type: boolean, description: Whether you can manage their account (admins).}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /people/{name}/projects:
+    get:
+      tags: [Account]
+      operationId: getPersonProjects
+      summary: The projects someone works on
+      description: >-
+        Among the projects you can read, those where they started batches or wrote commits in the last `days`, the most
+        recent first. Commits match their account's email, and the git emails they added that no other account has.
+        Any signed-in user.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}, example: alice}
+        - {name: days, in: query, required: false, schema: {type: integer, default: 365, minimum: 1, maximum: 3650}}
+      responses:
+        "200":
+          description: Their projects.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user_name: {type: string}
+                  days: {type: integer}
+                  projects:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        project: {type: string}
+                        batches: {type: integer, description: Batches they started outside the CI.}
+                        ci_batches: {type: integer, description: "Theirs from the CI (with their token, or `origin=ci`)."}
+                        commits: {type: integer, description: Commits they wrote.}
+                        last_activity: {type: [string, "null"], format: date-time}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
   /directory:
     get:
       tags: [Project settings]
@@ -6358,6 +6445,8 @@ paths:
       description: >-
         The defaults, every limit with its usage, the server's total, the 500 biggest projects and users, and the
         pending requests (at most 200). In the web app, **Admin → Storage**. Admins only (`not_admin`).
+      parameters:
+        - {name: q, in: query, description: "Only the `projects` and `users` with this text in their name (any case), e.g. those that aren't among the 500 biggest. The rest of the answer doesn't change.", schema: {type: string, maxLength: 100}}
       responses:
         "200":
           description: The quotas.
@@ -6519,7 +6608,7 @@ paths:
       description: >-
         The enabled schedules admins set up that delete results (`hard_delete`, `garbage_collect`, `delete_artifacts`
         jobs), the soonest first, and with `project` only those that apply to it, with what its qaboard.yaml says
-        (`storage.garbage`). A project you can't read gives no rules.
+        (`storage.garbage`). A project you can't read is refused, as everywhere.
       parameters:
         - {name: project, in: query, schema: {type: string}}
       responses:

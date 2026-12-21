@@ -90,7 +90,7 @@ those folders, is in the database: [storage locations](#storage-locations), chan
   artifacts sent to earlier versions stay in their folders (16 characters of the commit, 8 of hash): a run done
   again goes to the new layout.
 - `-` separates a project from its runs, so a file's path says its project. Where you
-  [restrict who reads files](/docs/backend-admin/user-management#restricting-who-can-read-files), who can read an
+  [restrict who reads files](/docs/backend-admin/project-access#restricting-who-can-read-files), who can read an
   uploaded file is who can [see its project](/docs/backend-admin/project-access). Projects with a folder named `-`
   in their name can't upload.
 - The folder can be a storage root that runs also write to directly: uploaded runs are under `<project>/-/`, the
@@ -313,7 +313,7 @@ when the backend is down). On servers without buckets, the backend answers these
 
 | | While a run goes on | Once it ended |
 |---|---|---|
-| Its log, logged series and list of media (`log.txt`, `series.jsonl`, `series.json`, `media.jsonl`): they grow, and a bucket's files can't | Your uploads folder | The project's bucket, moved by the jobs worker within a minute |
+| Its log, logged series and list of media (`log.txt`, `series.jsonl`, `series.json`, `system.series.json`, `media.jsonl`): they grow, and a bucket's files can't | Your uploads folder | The project's bucket, moved by the jobs worker within a minute |
 | Its manifest, metrics and parameters (`manifest.*.json`, `metrics.json`, `run.json`): what the server reads to list, compare, gate, check bit accuracy and delete runs | Your uploads folder | Your uploads folder, a few KB |
 | Its other files | The bucket | The bucket |
 | Commits' artifacts (`qa save-artifacts`) | Your uploads folder, unless a bucket is connected for them (a bucket says what it is for: runs' files, artifacts, or both; buckets connected before are for runs) | |

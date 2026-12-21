@@ -32,6 +32,11 @@ html[data-theme='dark'] {
   --ifm-hero-text-color: white;
 }
 
+/* Docusaurus' default is made for dark code blocks: the highlighted lines couldn't be read in the light theme */
+html[data-theme='light'] {
+  --docusaurus-highlighted-code-line-bg: rgba(12, 77, 162, 0.12);
+}
+
 blockquote {
   /* samsung blue with lots of transparency */
   background-color: #0c4da224;

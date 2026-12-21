@@ -59,7 +59,7 @@ Adding and removing data folders is recorded in the [audit log](/docs/backend-ad
 a project's storage, so projects' visibility doesn't apply: whoever can open QA-Board (signed in, with
 `auth.require_sign_in`) can read what the backend's account reads there, unless you restrict the folder with
 `QABOARD_LOGIN_RESTRICTED_YAML`'s `paths` or `QABOARD_FILES_UNIX_PERMISSIONS`
-([restricting who can read files](/docs/backend-admin/user-management#restricting-who-can-read-files)).
+([restricting who can read files](/docs/backend-admin/project-access#restricting-who-can-read-files)).
 
 <details>
 <summary>Before data folders: datasets in QABOARD_STORAGE_ROOTS</summary>
@@ -250,7 +250,7 @@ under `QABOARD_STORAGE_ROOTS`.
 Exports of **copies** are made as the user who exports, so that they own the copies, and the folders they go in (e.g. `new/`
 and `reference/` with a folder per side): the backend needs to run as root (or with
 the `SETUID`/`SETGID` capabilities), and to know the user's account and groups (`QABOARD_GROUPS_COMMAND`, or the server's
-`/etc/group`), see [users' accounts](/docs/backend-admin/user-management#users-accounts). Without their groups, copies
+`/etc/group`), see [users' accounts](/docs/backend-admin/project-access#users-accounts). Without their groups, copies
 only have the user's primary group, and fail for files they read through other groups.
 Users it doesn't know can only export links. Before copying, the preview checks, as the user, that they can write in
 the folder and read the runs' files, and says what they can't, and when QA-Board only knows their primary group.

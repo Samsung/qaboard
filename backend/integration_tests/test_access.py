@@ -414,6 +414,59 @@ def test_roles_on_all_projects(team):
   assert team['dave'].get(f'/api/v1/commits?project={PROJECT}').status_code == 403
 
 
+def test_roles_on_all_projects_expire(team):
+  """`expires_at` was ignored: scripts asking for a temporary role gave a permanent one"""
+  from backend.models import AuditEvent, RoleGrant
+  root, subject = team['root'], {"type": "user", "id": team['ids']['dave']}
+  give = lambda **body: root.post('/api/v1/admin/grants', json={"subject": subject, "role": "viewer", **body})
+  for wrong in ('soon', '2020-01-01'):
+    response = give(expires_at=wrong)
+    assert response.status_code == 400 and 'expires_at' in response.get_json()["error"]
+  assert RoleGrant.query.filter(RoleGrant.resource_type == 'instance').count() == 0
+  in_a_month = (clock.utcnow() + datetime.timedelta(days=30)).replace(microsecond=0)
+  expected = in_a_month.isoformat() + '+00:00'
+  response = give(expires_at=in_a_month.isoformat() + 'Z')
+  assert response.status_code == 201 and response.get_json()["expires_at"] == expected
+  assert AuditEvent.query.filter(AuditEvent.action == 'grant.create', AuditEvent.target_type == 'instance').one().meta["expires_at"] == expected
+  assert team['dave'].get(f'/api/v1/commits?project={PROJECT}').status_code == 200
+  RoleGrant.query.filter(RoleGrant.resource_type == 'instance').update({"expires_at": clock.utcnow() - datetime.timedelta(minutes=1)})
+  from backend.database import db_session
+  db_session.commit()
+  assert team['dave'].get(f'/api/v1/commits?project={PROJECT}').status_code == 403
+  # without it, forever, as on a project
+  assert give().get_json()["expires_at"] is None
+
+
+def test_group_changes_are_audited_once(team):
+  """Saving a group as it is, or adding someone who is in it already, records nothing"""
+  from backend.models import AuditEvent, GroupMember
+  root, carol_id = team['root'], team['ids']['carol']
+  group = root.post('/api/v1/admin/groups', json={"name": "qa", "description": "Testers"}).get_json()
+  url = f'/api/v1/admin/groups/{group["id"]}'
+  events = lambda action: AuditEvent.query.filter(AuditEvent.action == action).count()
+  assert root.post(url, json={"name": "qa", "description": "Testers "}).status_code == 200
+  assert events('group.update') == 0
+  assert root.post(url, json={"name": "qa-team"}).get_json()["name"] == "qa-team"
+  assert events('group.update') == 1
+  for _ in range(2):
+    assert root.post(f'{url}/members', json={"user_id": carol_id}).status_code == 201
+  assert events('group_member.add') == 1
+  # a member a rule added: an admin's choice from now on, which is a change
+  GroupMember.query.update({"source": "rule"})
+  from backend.database import db_session
+  db_session.commit()
+  assert root.post(f'{url}/members', json={"user_id": carol_id}).status_code == 201
+  assert events('group_member.add') == 2 and GroupMember.query.one().source == 'manual'
+
+
+def test_access_requests_by_status(team):
+  root = team['root']
+  for status in ('pending', 'approved', 'denied', 'all'):
+    assert root.get(f'/api/v1/admin/access-requests?status={status}').get_json()["requests"] == []
+  response = root.get('/api/v1/admin/access-requests?status=open')
+  assert response.status_code == 400 and "pending, approved, denied, all" in response.get_json()["error"]
+
+
 def test_the_directory(team):
   found = team['dave'].get('/api/v1/directory?q=car').get_json()
   assert [u["user_name"] for u in found["users"]] == ["carol"]

@@ -41,6 +41,7 @@ def endpoints(project):
     "branches": ("GET", f'/api/v1/project/branches?project={project}', None),
     "milestones": ("GET", f'/api/v1/milestones?project={project}', None),
     "groups": ("GET", f'/api/v1/tests/groups?project={project}&name=extra-batches', None),
+    "storage rules": ("GET", f'/api/v1/storage/rules?project={project}', None),
     "access": ("GET", f'/api/v1/project/access?project={project}', None),
     "save groups": ("POST", f'/api/v1/tests/groups?project={project}&name=extra-batches', {"groups": {}}),
     "milestone": ("POST", '/api/v1/milestones', {"project": project, "label": "m", "commit_hexsha": SHA, "commit_project_id": project, "batch": "default"}),

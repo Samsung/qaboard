@@ -38,7 +38,7 @@ database moves to a new server until 10:00 UTC."). Then:
   batch's checks).
 - The jobs worker pauses: no job starts, the running ones stop at their next check and are queued again, and
   housekeeping waits. Runs can't send their heartbeats meanwhile: none is failed for being silent until they've had
-  their usual time ([`QABOARD_SILENT_RUN_TIMEOUT_MINUTES`](/docs/deploy#optional-environment-variables)) after it ends.
+  their usual time ([`QABOARD_SILENT_RUN_TIMEOUT_MINUTES`](/docs/backend-admin/storage#silent-runs)) after it ends.
 - Git hosts' push webhooks are refused too: send the missed ones again from the git host if you need them.
 
 Turning it on and off from the page is in the [audit log](/docs/backend-admin/audit-log) (*Changed a setting*).

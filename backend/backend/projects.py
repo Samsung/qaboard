@@ -173,7 +173,7 @@ def check_create(actor, project_id: str, root: Optional[str] = None) -> CreateCh
   from .models import Project
   check = CreateCheck(allowed=False, project_id=project_id)
   if not is_valid_project_id(project_id, new=True):
-    check.reason, check.error = 'invalid_project', "This isn't a valid project: name it like namespace/name, without . or .. or empty parts."
+    check.reason, check.error = 'invalid_project', "This isn't a valid project: name it like namespace/name, without . or .. or empty parts, not starting with ~."
     return check
   from backend import db_session
   if db_session.get(Project, project_id) is not None:

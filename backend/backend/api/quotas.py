@@ -14,6 +14,7 @@ from ..audit import audit
 from .. import buckets, quotas
 from ..access import authorize, can, denied
 from ..quotas import QuotaError, ANYONE, EVERYTHING, is_group
+from ..search import escape_like
 from ..sign_in.access import notify
 from ..settings import app_name
 from ..tokens import utcnow
@@ -194,7 +195,10 @@ def project_storage_quotas():
 @app.route('/api/v1/admin/storage/quotas/', methods=['GET'])
 @login_required
 def admin_storage_quotas():
-  """Everything about quotas, for admins: defaults, every limit with its usage, the biggest projects and users"""
+  """
+  Everything about quotas, for admins: defaults, every limit with its usage, the biggest projects and users.
+  `q`: only the projects and users with this text in their name, to find those that aren't among the biggest
+  """
   if not is_admin():
     return jsonify({"error": "Only administrators see all the storage quotas.", "reason": "not_admin"}), 403
   quotas.invalidate()
@@ -204,8 +208,10 @@ def admin_storage_quotas():
   server_row = next((r for r in rows if r.subject == 'group' and r.scope == EVERYTHING), None)
   server = quotas.meter('group', EVERYTHING, 'server', quotas.used('group', EVERYTHING).server, server_row)
   price = quotas.price_of(None)
-  by_project = quotas.usage_by('project_id', "TRUE", {}, limit=MAX_ROWS)
-  by_user = quotas.usage_by('user_name', "TRUE", {}, limit=MAX_ROWS)
+  search = (request.args.get('q') or '').strip()[:100]
+  named = lambda column: quotas.usage_by(column, f"{column} ILIKE :q ESCAPE '\\'" if search else "TRUE",
+                                         {"q": f"%{escape_like(search)}%"} if search else {}, limit=MAX_ROWS)
+  by_project, by_user = named('project_id'), named('user_name')
   listed = lambda row: {
     "id": row.id, "public_id": row.public_id, "subject": row.subject, "scope": row.scope, "user_name": row.user_name, "place": row.place, "limit": row.limit,
     "default": row.is_default, "about": quotas.describe(row.subject, row.scope, row.user_name, row.place),

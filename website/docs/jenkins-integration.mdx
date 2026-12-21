@@ -18,7 +18,7 @@ Each build runs a PowerShell script that runs the run's command: its values, lik
 
 ## Set up the Jenkins job {/* #creating-a-build-job-that-qa-will-use */}
 1. Start the QA-Board server with Jenkins credentials in its `JENKINS_AUTH` environment variable, so that it can start
-   and follow builds: see the [server's environment variables](/docs/deploy#optional-environment-variables).
+   and follow builds: see [Jenkins builds](/docs/triggering-third-party-tools#trigger-jenkins-builds).
 2. Create a Jenkins job:
    - enable **Trigger builds remotely**, and note its token;
    - make it parameterized, with a String parameter named **task**: the command to run;

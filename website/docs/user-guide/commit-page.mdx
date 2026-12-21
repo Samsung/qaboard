@@ -33,12 +33,13 @@ same way. Each has:
 
 - **its name**, like **main** for the latest commit of the reference branch. Click it to rename what you compare, e.g.
   `ISP v2` and `ISP v1`: see [Name what you compare](/docs/user-guide/comparing-results#naming-what-you-compare);
-- **the short commit hash**. Click it to copy the full hash;
 - for a reference, **why it's there**: **Latest on main**, a milestone and its notes...;
 - **the commit's message, author and date**. They are buttons, with a **▾**, that take you to
-  [another commit or batch](#another-commit-or-batch). Results from another project show its name first. A long name is
+  [another commit or batch](#another-commit-or-batch). In a narrow window only the author's picture shows: hover it for
+  their name and the date. Results from another project show its name first. A long name is
   cut at its start (*…/team/image-pipeline-v2*): hover it for the full name;
-- **the batch selector**, with how the batch's runs did: the CI batch, your local runs, tuning experiments... See
+- **the short commit hash**. Click it to copy the full hash;
+- **the batch selector**, with how the batch's runs did, like **8/8 ✓** or **2 failed of 8**: the CI batch, your local runs, tuning experiments... See
   [Batches](/docs/user-guide/finding-results#batches);
 - **a filter box**, to keep only some runs. It says how many match. See the
   [filter syntax](/docs/user-guide/finding-results#filter-syntax). In a narrow window it's a filter icon: click it to
@@ -56,7 +57,7 @@ A few buttons are for the whole page:
   [Sharing](/docs/user-guide/sharing#links-are-shareable).
 - **Refresh**, next to it, reloads the results of every row. While runs are pending, the page refreshes by itself every
   15 seconds.
-- **+**, at the end of the last row, adds a reference. With several, checkboxes say which ones are shown. The highlighted
+- **+ Reference**, at the end of the last row, adds one (only **+** in a narrow window). With several, checkboxes say which ones are shown. The highlighted
   row is the anchor ⚓, which the images and the metrics are compared with, and <kbd>r</kbd> moves it to the next
   reference. See [Compare with several references](/docs/user-guide/comparing-results#several-references).
 
@@ -68,7 +69,7 @@ Start from the row you want to change. You stay on the page:
   commits that have runs, with their message, author, date, batches and how their runs did. **Latest on _branch_** is at
   the top. The box takes a commit hash (or its start), a link to a commit page, or a branch name. The server checks it as
   you type, and <kbd>Enter</kbd> goes there.
-- **For your recent batches**, click the author and date (e.g. *Lin Okafor, 2 hours ago*). The list has your batches in the
+- **For your recent batches**, click the author and date (e.g. *Lin Okafor, 2 hr. ago*). The list has your batches in the
   row's project, with their label, branch, commit, when they ran and how their runs did. Those already on the page are
   tagged **new** or **reference**. CI batches are hidden until you switch **CI batches** on, and **Everyone's** lists
   everyone's in the project. Type to filter them.
@@ -201,7 +202,7 @@ activity...), which the sidebar of a commit page doesn't list.
 | **Code** | Open the commit on your git server | [Code](#code) |
 | <Anchor id="available-tests" /><Anchor id="test-lists" />**Test lists** | See, check and edit the batches of tests you can run | [Choosing the tests to run](/docs/user-guide/available-tests) |
 | <Anchor id="run-tests--tuning" />**Run tests / tuning** | Run this commit's code on more tests, or with other parameters | [Running from the web app](/docs/user-guide/running-from-the-webapp#running-tests-and-tuning) |
-| <Anchor id="tuning-analysis" />**Tuning analysis** | See which parameters are best, which ones matter and what to try next, when a batch tried several. Highlighted when it has something to show | [Running from the web app](/docs/user-guide/running-from-the-webapp#tuning-analysis) |
+| <Anchor id="tuning-analysis" />**Tuning analysis** | See which parameters are best, which ones matter and what to try next, when a batch tried several. Highlighted when it has something to show | [Tuning, step by step](/docs/user-guide/tuning#read) |
 
 The sidebar also has the project's **Integrations** (see
 [Running from the web app](/docs/user-guide/running-from-the-webapp#integrations)) and its

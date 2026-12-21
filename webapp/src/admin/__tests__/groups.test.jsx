@@ -202,6 +202,7 @@ describe('Roles on all projects', () => {
     renderAt('/admin', <InstanceRoles/>);
     const row = within(await screen.findByTestId('instance-grant-4'));
     expect(row.getByText('qa')).toBeInTheDocument();
+    expect(row.getByText('Never')).toBeInTheDocument();
     expect(calls(fetch, 'GET', '/api/v1/admin/grants')[0][0]).toBe('/api/v1/admin/grants?resource_type=instance');
 
     await pick(screen.getByLabelText('User or group'), 'car', 'Carol');

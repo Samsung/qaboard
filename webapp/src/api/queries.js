@@ -208,11 +208,12 @@ export const commits_page_size = 50;
 const commits_url = ({ branch, committer }) => committer ? '/api/v1/commits/' : `/api/v1/commits/${branch ?? ''}`;
 // `scope`: "mine" for the commits users wrote or have batches in, `origin`: e.g. "webapp,local" to leave out the CI's
 // `viewer`: whose lists of "mine" they are, only for the cache.
-export const commitsPagesQuery = ({ project, branch, committer, from, to, metrics, q, scope, origin, viewer, page_size = commits_page_size }) => infiniteQueryOptions({
-  queryKey: ['commits', project, { branch, committer, from, to, metrics, q, scope, origin, viewer, page_size, pages: true }],
+// `user`: with scope "mine", someone else's (their user name).
+export const commitsPagesQuery = ({ project, branch, committer, from, to, metrics, q, scope, origin, viewer, user, page_size = commits_page_size }) => infiniteQueryOptions({
+  queryKey: ['commits', project, { branch, committer, from, to, metrics, q, scope, origin, viewer, user, page_size, pages: true }],
   queryFn: async ({ signal, pageParam }) => {
     const { data, headers } = await http.get(commits_url({ branch, committer }), {
-      params: { project, committer, from, to, q, scope, origin, metrics: JSON.stringify(metrics ?? {}), limit: page_size, offset: pageParam },
+      params: { project, committer, from, to, q, scope, origin, user, metrics: JSON.stringify(metrics ?? {}), limit: page_size, offset: pageParam },
       signal,
     });
     // servers that predate pagination answer with everything at once, without the header
@@ -226,11 +227,11 @@ export const commitsPagesQuery = ({ project, branch, committer, from, to, metric
   staleTime: 30 * 1000,
 });
 
-// How many commits the lists would show: {all, mine, without_ci}. `mine` is null for anonymous users.
-export const commitCountsQuery = ({ project, branch, committer, from, to }) => queryOptions({
-  queryKey: ['commits', project, { branch, committer, from, to, counts: true }],
+// How many commits the lists would show: {all, mine, without_ci}. `mine` is null for anonymous users, `user`'s with `user`.
+export const commitCountsQuery = ({ project, branch, committer, from, to, user }) => queryOptions({
+  queryKey: ['commits', project, { branch, committer, from, to, user, counts: true }],
   queryFn: async ({ signal }) => {
-    const { data } = await http.get('/api/v1/commit-counts', { params: { project, branch, committer, from, to }, signal });
+    const { data } = await http.get('/api/v1/commit-counts', { params: { project, branch, committer, from, to, user }, signal });
     return data;
   },
   enabled: !!project,
@@ -256,11 +257,12 @@ const is_pending = batch => batch.pending_outputs > 0 || isStarting(batch);
 // Pages are {batches, has_more}. Refreshed while some of their runs wait or run.
 export const batches_page_size = 50;
 // `with_deleted`: also the batches that had runs and were deleted, with `deleted: {at, by, runs}` (one project only)
-export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, viewer, page_size = batches_page_size, with_deleted }) => infiniteQueryOptions({
-  queryKey: ['batches', project ?? null, { branch, scope, origin, metrics, viewer, page_size, with_deleted }],
+// `user`: with scope "mine", someone else's (their user name). `status`: "pending" for those whose runs wait or run.
+export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, viewer, user, status, page_size = batches_page_size, with_deleted }) => infiniteQueryOptions({
+  queryKey: ['batches', project ?? null, { branch, scope, origin, metrics, viewer, user, status, page_size, with_deleted }],
   queryFn: async ({ signal, pageParam }) => {
     const { data, headers } = await http.get('/api/v1/batches', {
-      params: { project, branch, scope, origin, metrics: metrics ? JSON.stringify(metrics) : undefined, limit: page_size, offset: pageParam, with_deleted: with_deleted ? 'true' : undefined },
+      params: { project, branch, scope, origin, user, status, metrics: metrics ? JSON.stringify(metrics) : undefined, limit: page_size, offset: pageParam, with_deleted: with_deleted ? 'true' : undefined },
       signal,
     });
     // servers that don't know this endpoint answer with something else: no batches

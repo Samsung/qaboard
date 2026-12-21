@@ -17,8 +17,8 @@ shown against the reference's run of the same input.
   caption="The camera ISP's bilateral denoiser, in the first row and in blue, against the release before it, isp-4.1, in purple: each image says which one it is. Here the new results were named “bilateral” (see Name what you compare)."
 />
 
-Each row has the same columns: the name, the short commit id (click it to copy the full id), what the results are,
-the batch with how its runs did, the filter, and actions. For a reference, the row first says why it's there:
+Each row has the same columns: the name, what the results are, who made the commit and when, its short id (click it to
+copy the full id), the batch with how its runs did, the filter, and actions. For a reference, the row first says why it's there:
 
 | The row says | The reference is |
 |---|---|
@@ -28,7 +28,7 @@ the batch with how its runs did, the filter, and actions. For a reference, the r
 | ★ and its notes | A [milestone](#milestones): its notes (else its commit's message), and what tells it apart from the other milestones you compare: its group, who saved it and when. |
 | **Same commit as new** | The same commit, with another batch or filter. |
 
-Then comes the commit's message, its branch, who made it and when. The message and the author are buttons (with a
+Then comes the commit's message, its branch when there's room, who made it and when. The message and the author are buttons (with a
 **▾**): the message lists the branch's other commits and takes a commit id, the author lists your recent batches. See
 [Go to another commit or batch](/docs/user-guide/commit-page#another-commit-or-batch). When a row shows results from
 another project, its name comes first, cut at its start when it's long (*…/team/image-pipeline-v2*): hover it for the
@@ -96,7 +96,7 @@ Each run of the experiment is now shown against the CI run of the same input.
 <Anchor id="managing-milestones" />
 <Anchor id="links-to-milestones" />
 A milestone keeps results worth comparing with, like a release or your best tuning so far. Save one with the star of
-a row, then pick it in the reference's **Change** menu, or add it with **+**. Its row is named after it and shows its
+a row, then pick it in the reference's **Change** menu, or add it with **+ Reference**. Its row is named after it and shows its
 notes: write in them what makes it worth comparing with. See [Milestones](/docs/user-guide/milestones).
 
 ## Name what you compare {/* #naming-what-you-compare */}
@@ -130,7 +130,7 @@ viewers and the metrics [show them all together](#show-references-together), com
   like-for-like.
 :::
 
-1. Click **+**, at the end of the last reference's row.
+1. Click **+ Reference**, at the end of the last reference's row (only **+** in a narrow window).
 2. Add a commit, a branch (its latest commit), a milestone, or a copy of anything on the page, new included, to
    compare it with another batch or filter. Picking a milestone that's already on the page adds a copy of it. It's
    compared with right away, and the reference you were looking at keeps its row.

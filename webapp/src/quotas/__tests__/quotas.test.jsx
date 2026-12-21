@@ -206,6 +206,29 @@ describe('Admin → Storage quotas', () => {
     await waitFor(() => expect(bodies(fetch, '/api/v1/storage/quotas').at(-1)).toEqual({ subject: 'project', scope: 'team/a', user_name: '', place: 'server', limit: null, note: '' }));
   });
 
+  it('searches projects and people on the server: the lists have the biggest ones', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      const q = new URL(url, 'http://localhost').searchParams.get('q');
+      return json(q === null ? admin : { ...admin, projects: q === 'cam' ? [{ project: 'small/camera', bucket_used: 0, server: meter(GB, null) }] : [], users: [] });
+    });
+    render(<AdminQuotas/>);
+    const input = await screen.findByRole('textbox', { name: 'Search projects' });
+    expect(screen.getByTestId('quota-project-row')).toHaveTextContent('team/a');
+    fireEvent.change(input, { target: { value: 'c' } });
+    fireEvent.change(input, { target: { value: ' cam' } });
+    await waitFor(() => expect(screen.getByTestId('quota-project-row')).toHaveTextContent('small/camera'));
+    // once admins stopped typing
+    const asked = fetch.mock.calls.map(([url]) => new URL(url, 'http://localhost')).filter(url => url.pathname === '/api/v1/admin/storage/quotas');
+    expect(asked.map(url => url.searchParams.get('q'))).toEqual([null, 'cam']);
+    fireEvent.click(screen.getByRole('tab', { name: 'People' }));
+    expect(screen.getByText('Nobody who stores something matches "cam".')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the search' }));
+    expect(await screen.findByTestId('quota-user-row')).toHaveTextContent('alice');
+    // every limit is listed: nothing to search there
+    fireEvent.click(screen.getByRole('tab', { name: /Every limit/ }));
+    expect(screen.queryByRole('textbox', { name: /Search/ })).not.toBeInTheDocument();
+  });
+
   it('adds a limit for a group of projects', async () => {
     const fetch = mockApi({ 'GET /api/v1/admin/storage/quotas': admin, 'POST /api/v1/storage/quotas': {} });
     render(<AdminQuotas/>);

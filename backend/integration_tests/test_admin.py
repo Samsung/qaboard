@@ -301,6 +301,8 @@ def test_disable_a_user(people, make_client):
   event = AuditEvent.query.filter(AuditEvent.action == 'user.update').one()
   assert event.target_id == str(bob_id) and event.target_label == "bob" and event.actor_label == "root"
   assert event.changes == {"status": {"from": "active", "to": "disabled"}}
+  # their sessions ended with it (from signing up, and in): said as for password resets
+  assert event.meta["sessions_revoked"] == 2
   # and back
   response = people.post(f'/api/v1/admin/users/{bob_id}', json={"status": "active"})
   assert response.get_json()["status"] == "active"
@@ -795,6 +797,12 @@ def test_usage_events_and_dashboard(people, make_client, logged_in):
   buckets = admin.get('/api/v1/admin/usage/timeseries?bucket=day').get_json()["buckets"]
   assert sum(b["web_users"] for b in buckets) == 1
   assert admin.get('/api/v1/admin/usage/summary?since=2026-02-01&until=2026-01-01').status_code == 400
+  one = admin.get(f'/api/v1/admin/usage/users/{user_id("alice")}')
+  assert one.status_code == 200 and one.get_json()["total"] == 3
+  # an account without usage has zeros, an unknown one doesn't exist
+  assert admin.get(f'/api/v1/admin/usage/users/{user_id("carol")}').get_json()["total"] == 0
+  for unknown in ('999999', 'a' * 26):
+    assert admin.get(f'/api/v1/admin/usage/users/{unknown}').status_code == 404, unknown
   # users see their own usage, nobody else's
   mine = alice.get('/api/v1/user/usage').get_json()
   assert mine["total"] == 3 and mine["by_project"] == [{"project_id": "group/repo", "count": 3}]
