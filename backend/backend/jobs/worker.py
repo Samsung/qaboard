@@ -50,6 +50,13 @@ READ_ONLY_EVERY = 5.0
 # exports made later that run at once, in each worker
 EXPORT_SLOTS = 3
 USAGE_LOCK = 802_517  # pg_advisory_lock key: one worker at a time updates the storage usage
+# Threads that use the database at once (loop()): the maintenance lane (the main thread), the interactive lane, the
+# EXPORT_SLOTS export lanes, housekeeping, the file moves and the heartbeats
+DB_THREADS = 5 + EXPORT_SLOTS
+# `engine`'s pool in `qaboard-admin jobs worker` (scripts/admin.py): a connection per thread, + the one refresh_usage holds for its lock while
+# housekeeping works through db_session. uwsgi's 4 + 1 would make threads wait for a connection (pool_timeout), then fail.
+# The overflow (QABOARD_DB_MAX_OVERFLOW) still covers the metrics' thread. Count it in max_connections (services/db/qaboard.conf).
+DB_POOL_SIZE = DB_THREADS + 1
 # The worker schedules a nightly rebuild of the storage usage, and runs one if there was none. QABOARD_STORAGE_USAGE_AUTO=0 to manage it yourself.
 USAGE_SCHEDULE = {"name": "Storage usage", "kind": "storage_usage", "cron": "17 3 * * *", "timezone": "UTC", "params": {}}
 # And a daily update of users' groups, from LDAP and single sign-on (jobs/groups.py). QABOARD_GROUPS_SYNC_AUTO=0 to manage it yourself.

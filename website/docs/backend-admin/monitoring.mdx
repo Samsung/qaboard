@@ -91,7 +91,8 @@ Without the Prometheus Operator, scrape the Service `<release>-qaboard-backend`,
 | `QABoardErrors` | More than 5% of the requests get a 5xx answer for 10 minutes |
 | `QABoardSlowRequests` | The p95 of API requests is over 2.5 s for 15 minutes (not uploads and exports) |
 | `QABoardWorkersSaturated` | Scrapes mostly find no idle uWSGI worker: requests wait |
-| `QABoardDatabasePoolExhausted` | Over 90% of the database connections the backend may open are in use |
+| `QABoardDatabasePoolExhausted` | Over 90% of the database connections the backend's processes may open are in use, for 10 minutes |
+| `QABoardDatabaseConnectionsHigh` | PostgreSQL has over 85% of its `max_connections`, from all its clients, for 5 minutes ([sizing it](/docs/backend-admin/deployment)) |
 | `QABoardStorageAlmostFull` | A storage root or the data folder has less than 10% free |
 | `QABoardJobsWorkerDown` | No [jobs worker](/docs/backend-admin/storage#schedule-jobs) reported for 15 minutes |
 | `QABoardJobFailed` | The last job of a kind crashed, and none succeeded since |
@@ -136,6 +137,7 @@ Labels are bounded: `route` is the route's template (`/api/v1/output/<int:output
 | `qaboard_storage_used_bytes`, `qaboard_storage_runs` | `project` | The runs' files, as [Admin → Storage](/docs/backend-admin/storage) knows them |
 | `qaboard_projects` | | Projects |
 | `qaboard_database_up` | | Whether the backend reached its database when it last looked |
+| `qaboard_database_connections`, `qaboard_database_max_connections` | | Connections to PostgreSQL from all its clients (`pg_stat_activity`), and its `max_connections` |
 | `qaboard_stats_last_refresh_timestamp_seconds`, `qaboard_stats_refresh_duration_seconds` | | When the metrics that need the database or the storage were computed, and how long it took |
 | `qaboard_build_info` | `version` | The version of the backend's image |
 

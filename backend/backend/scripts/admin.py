@@ -193,8 +193,12 @@ def jobs():
 @click.option('--poll', type=float, default=5, help="Seconds between checks for new jobs.")
 def jobs_worker(once, poll):
   """Runs the jobs: keep one running next to the backend (the `jobs` service). Stops gracefully on SIGTERM."""
-  from backend.jobs.worker import Worker
+  from backend.jobs.worker import Worker, DB_POOL_SIZE
   from backend import monitoring
+  from backend.database import size_pool
+  # more threads than a uwsgi process: a connection for each, before they start
+  if not once:
+    size_pool(DB_POOL_SIZE)
   # its metrics, for Prometheus: with the web server's if it runs next to it (backend/monitoring.py)
   monitoring.start_jobs_worker()
   Worker(poll_seconds=poll).loop(once=once)

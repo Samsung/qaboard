@@ -29,8 +29,9 @@ import ujson
 
 # Connections per process. uwsgi runs 4 threads per process (uwsgi.ini), each with its own session: 4 is enough,
 # the overflow covers the occasional extra connection (the metrics' background thread). Plus SIDE_POOL_SIZE for
-# `side_engine`. The database's max_connections must cover (pool_size + max_overflow + SIDE_POOL_SIZE) * processes *
-# replicas, twice during rolling deploys: see services/db/qaboard.conf
+# `side_engine`. The jobs worker has more threads: it sizes its pool to them (size_pool, jobs/worker.py). The
+# database's max_connections must cover (pool_size + max_overflow + SIDE_POOL_SIZE) * processes * replicas, with the
+# jobs workers, twice during rolling deploys: see services/db/qaboard.conf
 db_pool_size = int(os.getenv('QABOARD_DB_POOL_SIZE', 4))
 db_max_overflow = int(os.getenv('QABOARD_DB_MAX_OVERFLOW', 1))
 SIDE_POOL_SIZE = 1
@@ -63,6 +64,33 @@ engine = make_engine()
 # until pool_timeout, again for each such read (with more threads than connections: werkzeug's, or uwsgi's raised).
 # Short reads: they wait their turn a little, then fail (their callers fall back).
 side_engine = make_engine(pool_size=SIDE_POOL_SIZE, max_overflow=0, pool_timeout=5)
+
+
+def size_pool(pool_size: int, max_overflow: int = db_max_overflow, of=None) -> None:
+  """
+  `engine`'s pool, for a process with more threads than uwsgi's (the jobs worker), before they connect: `engine` and
+  `db_session` are created when this module is imported, so we replace the pool as engine.dispose() does, keeping its
+  other settings and its listeners (backend/monitoring.py's): the arguments of QueuePool.recreate().
+  """
+  of = engine if of is None else of
+  pool = of.pool
+  of.pool = pool.__class__(
+    pool._creator,
+    pool_size=pool_size,
+    max_overflow=max_overflow,
+    pre_ping=pool._pre_ping,
+    use_lifo=pool._pool.use_lifo,
+    timeout=pool._timeout,
+    recycle=pool._recycle,
+    echo=pool.echo,
+    logging_name=pool._orig_logging_name,
+    reset_on_return=pool._reset_on_return,
+    _dispatch=pool.dispatch,
+    dialect=pool._dialect,
+  )
+  pool.dispose()
+
+
 try:
   if not database_exists(engine_url + "?connect_timeout=20"):
     create_database(engine.url)

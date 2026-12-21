@@ -546,14 +546,15 @@ def install_database(engine) -> None:
     from sqlalchemy.orm import Session
     if not event.contains(Session, 'after_flush', count_runs):
       event.listen(Session, 'after_flush', count_runs)
-    pool = engine.pool
-    limit = pool.size() + max(0, getattr(pool, '_max_overflow', 0))
+    # engine.pool when the event fires: uwsgi's workers replace the pool they inherit (engine.dispose() after the
+    # fork), the jobs worker sizes its own (database.size_pool)
     def checked_out(*args):
-      DB_POOL_LIMIT.set(limit)
+      pool = engine.pool
+      DB_POOL_LIMIT.set(pool.size() + max(0, getattr(pool, '_max_overflow', 0)))
       DB_POOL_CONNECTIONS.labels('checked_out').set(pool.checkedout())
     def checked_in(*args):
       # the connection is counted until the pool has it back, right after this event
-      DB_POOL_CONNECTIONS.labels('checked_out').set(max(0, pool.checkedout() - 1))
+      DB_POOL_CONNECTIONS.labels('checked_out').set(max(0, engine.pool.checkedout() - 1))
     event.listen(engine, 'checkout', checked_out)
     event.listen(engine, 'checkin', checked_in)
   except Exception as e:
@@ -590,6 +591,15 @@ def database_samples(execute: Callable) -> List[Sample]:
     running, pending = rows[0]
     add('qaboard_runs_active', "Runs that didn't end yet, by state (queued, running)", running or 0, state='running')
     add('qaboard_runs_active', "Runs that didn't end yet, by state (queued, running)", (pending or 0) - (running or 0), state='queued')
+
+  # every client of the database, not only this backend: other replicas, the jobs workers, dashboards, backups, admins.
+  # By the database they're connected to: a user that isn't a superuser doesn't see others' backend_type. Counts the
+  # autovacuum workers too, a few at most.
+  rows = query('connections', "SELECT count(*), current_setting('max_connections') FROM pg_stat_activity WHERE datid IS NOT NULL")
+  if rows:
+    connections, max_connections = rows[0]
+    add('qaboard_database_connections', "Connections to PostgreSQL, of all its clients (pg_stat_activity)", connections)
+    add('qaboard_database_max_connections', "PostgreSQL's max_connections: clients beyond it are refused", max_connections)
 
   rows = query('projects', "SELECT count(*) FROM projects")
   if rows:
