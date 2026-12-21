@@ -192,6 +192,10 @@ def save(args):
   cache.mkdir(parents=True, exist_ok=True)
   archive = cache / f"{key}.tar.zst"
   start = time.time()
+  # The jobs worker rebuilds the storage usage in full only on a database without storage_usage jobs (its "first
+  # start", backend/jobs/worker.py `defaults`): that was the empty database seeded, dated before the seeded runs.
+  # Without their rows, the restored stacks (and the quickstarts' demo-data) rebuild it when their worker starts.
+  stack.psql("DELETE FROM jobs WHERE kind = 'storage_usage'")
   log(f"Dumping the database...", 'blue')
   with tempfile.TemporaryDirectory() as tmp:
     dump = Path(tmp) / 'db.sql'

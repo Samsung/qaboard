@@ -49,7 +49,6 @@ volumes:
   # The default results storage, at /mnt/qaboard: runs that send their files over HTTP save them there (backend/config.py).
   # Sites mount their own storage at /mnt/qaboard instead, in their overlay (website/docs/start-server.mdx).
   results: {}
-  pgadmin: {}
   # all builds still available for smooth upgrades
   frontend_builds: {}
   website_builds: {}
@@ -394,8 +393,9 @@ services:
       PGPASS_FILE: /pgadmin4/passfile
       # if you want to host it under a subdirectory, add a location.proxy_pass to the nginx conf
       # SCRIPT_NAME: /pgadmin
+    # No volume: pgAdmin sets itself up again whenever its container is recreated, which is how it gets a new
+    # QABOARD_DB_PASSWORD (it loads servers.json and the passfile only when it creates its own database).
     volumes:
-      - pgadmin:/root/.pgadmin
       # https://www.pgadmin.org/docs/pgadmin4/development/import_export_servers.html
       - ./services/pgadmin/servers.json:/pgadmin4/servers.json
       - ./services/pgadmin/entrypoint.sh:/qaboard-entrypoint.sh:ro
