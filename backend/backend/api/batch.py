@@ -443,10 +443,11 @@ def move_batch():
     return forbidden
   if not isinstance(data.get('label'), str) or not data['label']:
     return jsonify({"error": "`label` is required"}), 400
+  # a copy: moving a run removes it from batch.outputs. Before we create the batch: the filter may be refused
+  outputs = list(filter_outputs(data.get('filter'), batch.outputs))
   dst_batch = batch.ci_commit.get_or_create_batch(data['label'])
   moved = 0
-  # a copy: moving a run removes it from batch.outputs
-  for o in list(filter_outputs(data.get('filter'), batch.outputs)):
+  for o in outputs:
     o.batch = dst_batch
     db_session.add(o)
     moved += 1

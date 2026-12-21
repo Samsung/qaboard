@@ -7,7 +7,9 @@ import datetime
 from backend import clock
 from typing import Optional, Tuple, Dict, Set, Iterable
 
-from qaboard.filters import match_query, searched_text
+from qaboard.filters import searched_text
+
+from .run_filters import match_query
 
 
 MAX_LABEL = 200

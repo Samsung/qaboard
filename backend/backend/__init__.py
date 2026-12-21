@@ -5,7 +5,7 @@ configure_logs()
 from .database import db_session
 
 # Configure the flask application
-from flask import Flask
+from flask import Flask, jsonify
 from flask_cors import CORS
 app = Flask(__name__)
 # <ref:output_id>: an integer id or a public id (backend/public_ids.py)
@@ -158,6 +158,12 @@ from backend import server_actions
 @app.errorhandler(server_actions.ServerActionDisabled)
 def server_action_disabled(e):
     return server_actions.response(e.action)
+
+# A filter of runs we don't match (backend/run_filters.py)
+from .run_filters import FilterError
+@app.errorhandler(FilterError)
+def filter_refused(e):
+    return jsonify({"error": str(e)}), 400
 
 # The database is down: 503 `unavailable` with Retry-After, not a 500 (backend/maintenance.py)
 from . import maintenance

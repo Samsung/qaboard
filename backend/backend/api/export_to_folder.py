@@ -25,7 +25,7 @@ from sqlalchemy.orm import joinedload
 
 from qaboard.conventions import serialize_config
 from qaboard.matching import run_distance
-from qaboard.filters import match_query, searched_text
+from qaboard.filters import searched_text
 from backend import app, db_session
 
 from backend.fs_utils import as_user, mkdir_shared
@@ -35,6 +35,7 @@ from ..config import qaboard_url
 from .auth import login_required, require_project_access
 from .export_files import list_bucket, fetch, download_max, no_shared_paths_refusal, chosen_folder, ExportError
 from ..export_destinations import refused_offer
+from ..run_filters import match_query
 from ..buckets import human_size
 from ..actor import is_same_origin, error as error_response
 
@@ -60,7 +61,7 @@ def load_commit(project_id, commit_id):
 
 
 def filter_outputs(query, outputs):
-  """The runs a filter of the web app's filter box keeps: the same matching as the web app and `qaboard.runs()` (qaboard/filters.py)"""
+  """The runs a filter of the web app's filter box keeps: the same matching as the web app and `qaboard.runs()` (backend/run_filters.py)"""
   if not query or not query.strip():
     return outputs
   matches = match_query(query)

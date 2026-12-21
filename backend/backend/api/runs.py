@@ -9,12 +9,13 @@ import ujson
 from flask import request, jsonify, make_response, g
 from sqlalchemy.orm import selectinload
 
-from qaboard.filters import match_query, searched_text_of
+from qaboard.filters import searched_text_of
 
 from backend import app, db_session
 from ..models import Output, Batch
 from ..mine import identity_of, parse_origins, BATCH_SCOPES
 from ..runs_list import RunsFilter, STATUSES, experiments, run_ids, experiment_of
+from ..run_filters import match_query
 from .auth import is_authorized_user, forbidden_project
 
 

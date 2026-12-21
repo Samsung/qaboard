@@ -372,6 +372,8 @@ Filters are case-insensitive and are saved in the page's link, so a shared link 
 
 :::tip
 Each word of the filter is a regular expression: `photos/(facade|foliage)` keeps the runs of those two photos.
+Lookarounds and backreferences, like `(?!…)` and `\1`, only work on the commit page: the Runs page, exports, milestones and
+moving runs to another batch refuse them.
 :::
 
 ## Where to go next

@@ -53,6 +53,8 @@ dependencies = [
     # /metrics for Prometheus (backend/monitoring.py)
     "prometheus-client>=0.21",
     "boto3>=1.36",
+    # the filters people type, in linear time (backend/run_filters.py)
+    "google-re2>=1.1",
 ]
 
 [tool.setuptools.packages.find]

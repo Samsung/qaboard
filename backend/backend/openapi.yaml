@@ -590,7 +590,7 @@ paths:
           description: >-
             The web app's filter on runs (inputs, configurations, parameters, `id:`...), that also matches the
             experiment, who ran it and the commit. It reads at most the 5000 latest runs: the `X-Scanned` header
-            says when it stopped there.
+            says when it stopped there. Words are RE2 regular expressions: others (lookarounds, backreferences) get a 400.
           schema: {type: string}
           example: lr=0.001
         - name: limit

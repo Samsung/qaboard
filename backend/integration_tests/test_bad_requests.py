@@ -42,3 +42,16 @@ def test_moving_runs_needs_a_label(logged_in, make_client):
   for body in [{}, {"label": ""}, {"label": 1}]:
     response = alice.post('/api/v1/batch/move/', json={"id": batch_id, **body})
     assert response.status_code == 400, response.get_json()
+
+
+def test_filters_the_server_doesnt_match(logged_in, make_client):
+  """backend/run_filters.py: a 400 that says why, and nothing moves"""
+  from backend.models import Batch
+  alice = logged_in('alice')
+  assert send(make_client(), 'batch').status_code == 200
+  batch_id, label, project = Batch.query.one().id, Batch.query.one().label, batch_payload()['project']
+  runs = alice.get('/api/v1/runs', query_string={'project': project, 'q': '(?!a)', 'ci': 'true'})
+  assert runs.status_code == 400 and "can't use" in runs.get_json()['error']
+  moved = alice.post('/api/v1/batch/move/', json={"id": batch_id, "label": "moved", "filter": "(?!a)"})
+  assert moved.status_code == 400 and "can't use" in moved.get_json()['error']
+  assert [b.label for b in Batch.query.all()] == [label]

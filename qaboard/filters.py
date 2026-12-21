@@ -10,6 +10,9 @@ none of those starting with "-". The description is the input's path, the config
 tuning parameters, the batch of qaboard.yaml it comes from, "fail crash status:failed" when it failed, "pending running"
 when it hasn't finished, "status:success" when it succeeded, the platform and "id:<run id>". Everything is lowercase,
 and "key=value" or "key: value" count as "key:value". "id:12" is run 12, not 123.
+
+Python's regular expressions can take exponential time: fine on one's own machine, with one's own filter. The server
+matches others' filters, so it compiles them with RE2 (`compile`, backend/backend/run_filters.py).
 """
 import re
 from typing import Any
@@ -18,22 +21,26 @@ from collections.abc import Callable, Iterable
 from .matching import js_stringify
 
 
-def _safe_regex(token: str) -> "re.Pattern[str]":
+# compiles a regular expression, or raises re.error
+Compile = Callable[[str], "re.Pattern[str]"]
+
+
+def _safe_regex(token: str, compile: Compile) -> "re.Pattern[str]":
   """Filters are typed by people: an invalid regular expression matches literally, like in the web app."""
   try:
-    return re.compile(token)
+    return compile(token)
   except re.error:
-    return re.compile(re.sub(r'\W', '.', token))
+    return compile(re.sub(r'\W', '.', token))
 
 
-def _token_regex(token: str) -> "re.Pattern[str]":
+def _token_regex(token: str, compile: Compile) -> "re.Pattern[str]":
   """A word of a filter as a regular expression: "id:12" is run 12, not 123."""
   if re.fullmatch(r'id:\d+', token):
-    return re.compile(rf'{token}(?!\d)')
-  return _safe_regex(token)
+    return compile(rf'{token}(?:\D|$)')
+  return _safe_regex(token, compile)
 
 
-def match_query(pattern: str | None) -> Callable[[str], bool]:
+def match_query(pattern: str | None, compile: Compile = re.compile) -> Callable[[str], bool]:
   """A predicate on a run's description (see `searched_text`) for a filter like the web app's filter box."""
   if pattern is None:
     return lambda searched: True
@@ -48,8 +55,8 @@ def match_query(pattern: str | None) -> Callable[[str], bool]:
   words = tokens.split(' ')
   negative = [t[1:] for t in words if t.startswith('-') and len(t) > 1]
   positive = [t for t in words if not t.startswith('-')]
-  positive_regexes = [_token_regex(t) for t in positive]
-  negative_ids = [_token_regex(t) for t in negative if re.fullmatch(r'id:\d+', t)]
+  positive_regexes = [_token_regex(t, compile) for t in positive]
+  negative_ids = [_token_regex(t, compile) for t in negative if re.fullmatch(r'id:\d+', t)]
   negative = [t for t in negative if not re.fullmatch(r'id:\d+', t)]
 
   def matches(searched: str) -> bool:
