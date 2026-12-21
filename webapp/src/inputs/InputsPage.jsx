@@ -61,8 +61,8 @@ export const WriteButton = ({ allowed, who, ...props }) => allowed
   : <Tooltip content={who} placement="top"><AnchorButton {...props} onClick={undefined} disabled/></Tooltip>;
 
 
-// Below the fixed navbar, like the project's other pages
-export const Page = styled.main`
+// Below the fixed navbar, like the project's other pages. Not a `main`: App.jsx has the project pages' only one
+export const Page = styled.div`
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -648,10 +648,10 @@ const InputsPage = () => {
   const tile_meta = input => [middle(folder_from(full_path(input), location), 36), default_input_meta(input, { folder: false })].filter(Boolean).join(' · ');
   const show_guide = !guide_hidden && !collections.isPending && collections.list.length === 0 && count > 0;
 
-  return <Page aria-labelledby="inputs-title">
+  return <Page>
     <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
       <div style={{ flex: '1 1 420px', minWidth: 0 }}>
-        <h1 id="inputs-title" className={Classes.HEADING}>Inputs</h1>
+        <h1 className={Classes.HEADING}>Inputs</h1>
         <p className={`qa-lede ${Classes.TEXT_MUTED}`}>
           Every input the runs of <strong>{project}</strong> and its subprojects used. Find the ones you need, save them as a collection, and run on it from a batch file or Python.
         </p>

@@ -629,7 +629,7 @@ describe('Settings', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     fireEvent.click(row.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(posted(fetch)).toEqual([{ 'auth.allowed_origins': ['https://a.example', 'https://b.example'] }]));
-    fireEvent.click(await row.findByRole('button', { name: 'Reset auth.allowed_origins to its default' }));
+    fireEvent.click(await row.findByRole('button', { name: 'Reset to default: auth.allowed_origins' }));
     await waitFor(() => expect(posted(fetch)).toHaveLength(2));
     expect(posted(fetch)[1]).toEqual({ 'auth.allowed_origins': null });
   });

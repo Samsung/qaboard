@@ -14,6 +14,8 @@ const RULES = [
   'label-content-name-mismatch',
   // structure, colors
   'list', 'listitem', 'link-in-text-block', 'color-contrast',
+  // tables: every column has a name, for screen readers when it isn't shown (.qa-sr-only)
+  'empty-table-header', 'aria-hidden-focus',
   // headings: one h1 per page, levels without skips (components/headings.jsx)
   'page-has-heading-one', 'heading-order', 'empty-heading',
   // roles: the sidebar's links, lists and disclosure buttons (they were menu items outside menus)

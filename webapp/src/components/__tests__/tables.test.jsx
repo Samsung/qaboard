@@ -134,8 +134,8 @@ describe('TableKpi', () => {
     const [, labels] = container.querySelectorAll('thead tr');
     const row = container.querySelector('tbody tr');
     expect(labels.children).toHaveLength(row.children.length);
-    // new and reference over PSNR and Runtime, an empty cell over the overshoot
-    expect([...labels.children].slice(1).map(th => th.textContent)).toEqual(['new', 'reference', '', 'new', 'reference']);
+    // new and reference over PSNR and Runtime, the new values alone over the overshoot (for screen readers only)
+    expect([...labels.children].slice(1).map(th => th.textContent)).toEqual(['new', 'reference', 'new', 'new', 'reference']);
     expect(labels.children[0].textContent).toBe('1 run');
   });
 

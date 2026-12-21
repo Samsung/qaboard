@@ -188,7 +188,7 @@ export const MetricsMatrix = ({ runs, metrics, layout = 'auto' }) => {
   if (matrix_rows(layout, runs.length, metrics.length) === 'results')
     return <table className="qa-metrics-matrix" data-rows="results">
       <thead><tr>
-        <th scope="col" aria-label="Result"/>
+        <th scope="col"><span className="qa-sr-only">Result</span></th>
         {metrics.map(metric => <th scope="col" key={metric.key} title={metric.description}>{metric_header(metric)}</th>)}
       </tr></thead>
       <tbody>
@@ -200,7 +200,7 @@ export const MetricsMatrix = ({ runs, metrics, layout = 'auto' }) => {
     </table>;
   return <table className="qa-metrics-matrix" data-rows="metrics">
     <thead><tr>
-      <th scope="col" aria-label="Metric"/>
+      <th scope="col"><span className="qa-sr-only">Metric</span></th>
       {runs.map(run => <th scope="col" key={run.key} className={run.is_base ? 'is-base' : undefined} style={side_style(run)}><Side side={run}/><AnchorMark side={run}/></th>)}
     </tr></thead>
     <tbody>
@@ -220,9 +220,9 @@ export const SettingsMatrix = ({ runs, onPick }) => {
     return <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>Every result ran the same input, with the same settings.</p>;
   return <table className="qa-settings-matrix">
     <thead><tr>
-      <th scope="col" aria-label="Result"/>
+      <th scope="col"><span className="qa-sr-only">Result</span></th>
       {columns.map(column => <th scope="col" key={column.key} style={{ textAlign: 'left' }}>{column.label}</th>)}
-      <th scope="col" aria-label="Run compared"/>
+      <th scope="col"><span className="qa-sr-only">Run compared</span></th>
     </tr></thead>
     <tbody>
       {rows.map(row => <tr key={row.key} className={row.is_base ? 'is-base' : undefined} style={side_style(row)}>

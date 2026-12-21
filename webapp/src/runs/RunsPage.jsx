@@ -9,10 +9,11 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
-  Breadcrumbs, Button, Card, Checkbox, Classes, Dialog, DialogBody, DialogFooter, HTMLSelect, Icon, InputGroup,
+  Button, Card, Checkbox, Classes, Dialog, DialogBody, DialogFooter, HTMLSelect, Icon, InputGroup,
   Intent, PopoverNext, SegmentedControl, Spinner, Switch, Tag, Tooltip,
 } from "@blueprintjs/core";
 
+import { Breadcrumbs } from "../components/Breadcrumbs";
 import { history, useRouter } from "../router";
 import { useProjectData, useSelected, useSiteConfig, useUser, useUrlText } from "../hooks";
 import { errorMessage } from "../api/http";

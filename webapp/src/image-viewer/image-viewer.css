@@ -515,13 +515,14 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
   cursor: pointer;
 }
-/* the images' own colors (their `color` and `textColor`), else blue for the first, purple for the second */
+/* the images' own colors (their `color` and `textColor`), else blue for the first, purple for the second. A bit
+   darker (like tiles.jsx's), for the contrast of their small text (4.5:1) */
 .qiv-label.qiv-primary {
-  background: var(--qiv-a, #2d72d2);
+  background: color-mix(in srgb, var(--qiv-a, #2d72d2) 93%, #000);
   color: var(--qiv-a-text, #fff);
 }
 .qiv-label.qiv-warning {
-  background: var(--qiv-b, var(--qiv-reference));
+  background: color-mix(in srgb, var(--qiv-b, var(--qiv-reference)) 93%, #000);
   color: var(--qiv-b-text, #fff);
 }
 /* during a blind test: nothing tells new from reference */
@@ -536,7 +537,6 @@
 }
 .qiv-label-detail {
   margin-left: 6px;
-  opacity: 0.85;
   font-variant-numeric: tabular-nums;
 }
 .qiv-crosshair {

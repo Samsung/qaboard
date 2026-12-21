@@ -288,7 +288,7 @@ const IterationsTable = ({ evaluations, space, metrics, available_metrics, best_
             <td className="qa-optim-num" style={{ whiteSpace: 'nowrap' }}>
               {e.iteration}
               {pareto && e.failed && <Tag minimal intent={Intent.DANGER} icon="error" style={{ marginLeft: 6 }}>failed</Tag>}
-              {!pareto && e.iteration === best_iteration && <Tooltip content="The best parameters" hoverOpenDelay={200}><Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/></Tooltip>}
+              {!pareto && e.iteration === best_iteration && <Tooltip content="The best parameters" hoverOpenDelay={200}><span role="img" aria-label="The best parameters"><Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/></span></Tooltip>}
               {front_ids.has(e.iteration) && <Tooltip content="On the Pareto front: a best trade-off" hoverOpenDelay={200}><Icon icon="star" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/></Tooltip>}
             </td>
             {!pareto && <td className="qa-optim-num">{e.failed ? <Tag minimal intent={Intent.DANGER} icon="error">failed</Tag> : num(e.objective)}</td>}
@@ -524,7 +524,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
           </p>
           <ParetoPlot evaluations={evaluations} space={space} data={data} available_metrics={available_metrics} dark={dark}/>
           <Scroll><HTMLTable compact style={{ width: '100%' }}>
-            <thead><tr><th>Iteration</th>{objective_metrics.map(m => <th key={m}>{metric_label(available_metrics, m)}</th>)}<th>Parameters</th><th aria-label="Actions"/></tr></thead>
+            <thead><tr><th>Iteration</th>{objective_metrics.map(m => <th key={m}>{metric_label(available_metrics, m)}</th>)}<th>Parameters</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
             <tbody>
               {evaluations.filter(e => front_ids.has(e.iteration)).map(e => <tr key={e.iteration}>
                 <td className="qa-optim-num">{e.iteration}</td>

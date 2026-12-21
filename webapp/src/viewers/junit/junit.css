@@ -2,6 +2,10 @@
 .qa-junit {
   --junit-failed: #cd4246;
   --junit-flaky: #c87619;
+  /* text: darker than the bars, readable on white and on the selected row */
+  --junit-failed-text: #ac2f33;
+  --junit-flaky-text: #935610;
+  --junit-muted-selected: #55606f;
   --junit-skipped: #8f99a8;
   --junit-passed: #238551;
   --junit-row-hover: var(--qa-hover);
@@ -17,14 +21,17 @@
 .bp6-dark .qa-junit {
   --junit-failed: #fa999c;
   --junit-flaky: #fbb360;
+  --junit-failed-text: #ffa1a4;
+  --junit-flaky-text: #fbb360;
+  --junit-muted-selected: #abb3bf;
   --junit-skipped: #abb3bf;
   --junit-passed: #72ca9b;
   --junit-row-selected: rgba(76, 144, 240, 0.25);
   --junit-mark: rgba(200, 118, 25, 0.6);
 }
 
-.qa-junit-failed { color: var(--junit-failed); }
-.qa-junit-flaky { color: var(--junit-flaky); }
+.qa-junit-failed { color: var(--junit-failed-text); }
+.qa-junit-flaky { color: var(--junit-flaky-text); }
 .qa-junit-skipped { color: var(--junit-skipped); }
 .qa-junit-passed { color: var(--junit-passed); }
 .qa-junit-muted { color: var(--qa-text-muted); }
@@ -54,7 +61,6 @@ button.qa-junit-tile { cursor: pointer; }
 button.qa-junit-tile:hover { background: var(--junit-row-hover); }
 button.qa-junit-tile:focus-visible { outline: 2px solid var(--qa-intent-primary); outline-offset: 1px; }
 .qa-junit-tile-pressed { box-shadow: inset 0 0 0 2px var(--qa-intent-primary); }
-.qa-junit-tile-zero { opacity: 0.55; }
 .qa-junit-tile-label {
   font-size: 11px;
   text-transform: uppercase;
@@ -67,7 +73,8 @@ button.qa-junit-tile:focus-visible { outline: 2px solid var(--qa-intent-primary)
 .qa-junit-tile-value { font-size: 18px; font-weight: 600; line-height: 1.3; }
 .qa-junit-tile-failed .qa-junit-tile-value, .qa-junit-tile-error .qa-junit-tile-value { color: var(--junit-failed); }
 .qa-junit-tile-flaky .qa-junit-tile-value { color: var(--junit-flaky); }
-.qa-junit-tile-zero .qa-junit-tile-value { color: inherit; }
+/* nothing to see: quieter than the others, but readable */
+.qa-junit-tile-zero .qa-junit-tile-value { color: var(--qa-text-muted); font-weight: 400; }
 .qa-junit-tile-delta { font-size: 11px; color: var(--qa-text-muted); }
 
 .qa-junit-bar {
@@ -148,7 +155,8 @@ button.qa-junit-tile:focus-visible { outline: 2px solid var(--qa-intent-primary)
   box-sizing: border-box;
 }
 .qa-junit-row:hover { background: var(--junit-row-hover); }
-.qa-junit-selected, .qa-junit-selected:hover { background: var(--junit-row-selected); }
+.qa-junit-selected, .qa-junit-selected:hover { background: var(--junit-row-selected); --qa-text-muted: var(--junit-muted-selected); }
+.bp6-dark .qa-junit-selected .qa-junit-change-new-failure.bp6-minimal.bp6-intent-danger { color: var(--junit-failed-text); }
 .qa-junit-group .qa-junit-name { font-weight: 600; }
 .qa-junit-caret { min-width: 20px !important; min-height: 20px !important; padding: 0 !important; }
 .qa-junit-caret-space { width: 20px; flex: none; }
@@ -159,10 +167,9 @@ button.qa-junit-tile:focus-visible { outline: 2px solid var(--qa-intent-primary)
   text-overflow: ellipsis;
   flex: 1 1 0;
   min-width: 0;
-  color: var(--junit-failed);
+  color: var(--junit-failed-text);
   font-family: var(--bp-typography-family-mono, monospace);
   font-size: 12px;
-  opacity: 0.85;
 }
 .qa-junit-removed .qa-junit-name { text-decoration: line-through; color: var(--qa-text-muted); }
 .qa-junit-trailing {

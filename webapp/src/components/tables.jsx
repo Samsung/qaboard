@@ -54,7 +54,7 @@ const EmptyCell = () => <td aria-label="No value"><span className="empty" aria-h
 
 const RowHeaderCell = ({ output }) => {
   if (output === undefined || output === null)
-    return <th scope="row" aria-label="No run"></th>
+    return <th scope="row"><span className="qa-sr-only">No run</span></th>
   return (
     <th scope="row">
       <RunName output={output}/>{' '}
@@ -582,7 +582,7 @@ const TableKpi = ({
                   {with_refs.has(m.key) ? <>
                     <th scope="col" className={sorted}>{label_new}</th>
                     <th scope="col" className={sorted}><span className={Classes.TEXT_MUTED}>{label_ref}</span></th>
-                  </> : <th scope="col" aria-label={label_new} className={sorted}/>}
+                  </> : <th scope="col" className={sorted}><span className="qa-sr-only">{label_new}</span></th>}
                 </Fragment>;
               })}
             </tr>

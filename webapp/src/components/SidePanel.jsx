@@ -32,9 +32,10 @@ const fab_room = 72;
 const contentArea = element => element?.closest('.qa-content-area');
 
 const clamp_width = width => Math.round(Math.min(max_width, Math.max(min_width, width)));
-// A rail button's name starts with the word it shows (WCAG 2.5.3: people say what they see to click it)
+// A rail button's name has the word it shows (WCAG 2.5.3: people say what they see to click it): the whole word,
+// "Config (Configuration)"
 const rail_name = ({ title, short }) =>
-  !short || title.toLowerCase().includes(short.toLowerCase()) ? title : `${short} (${title})`;
+  !short || title.toLowerCase().split(' ').includes(short.toLowerCase()) ? title : `${short} (${title})`;
 
 const read = (key, fallback) => {
   try {

@@ -1185,7 +1185,7 @@ export const ImageViewer = ({
           role="radio"
           aria-checked={index === shown_index}
           className={`qiv-label qiv-pick ${index === shown_index ? 'qiv-active' : ''}`}
-          style={{ background: tileColor(entry, index).color, color: tileColor(entry, index).textColor }}
+          style={{ background: `color-mix(in srgb, ${tileColor(entry, index).color} 93%, #000)`, color: tileColor(entry, index).textColor }}
           title={`Show ${tileName(entry, index)} (Shift+${index + 1}). t shows the next image, Shift+t the previous one`}
           disabled={!hasSource(entry)}
           onClick={() => setShown(index)}

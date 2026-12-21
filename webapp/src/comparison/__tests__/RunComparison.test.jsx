@@ -79,7 +79,7 @@ test('users flip the matrix, and it is remembered; the anchor is then a column',
   const matrix = document.querySelector('.qa-metrics-matrix');
   expect(matrix).toHaveAttribute('data-rows', 'metrics');
   const [header, psnr] = within(matrix).getAllByRole('row');
-  expect([...header.querySelectorAll('th')].map(th => th.textContent)).toEqual(['', 'new', 'develop', 'v2.3 release', 'best AWB']);
+  expect([...header.querySelectorAll('th')].map(th => th.textContent)).toEqual(['Metric', 'new', 'develop', 'v2.3 release', 'best AWB']);
   expect(header.querySelectorAll('th')[2]).toHaveClass('is-base');
   expect(psnr.querySelectorAll('td')[1]).toHaveClass('is-base');
   expect(psnr.querySelectorAll('td')[0]).toHaveClass('is-best');
@@ -106,7 +106,7 @@ test('the settings matrix: only what differs, marked when not like the anchor, a
   usePrefsStore.setState({ comparisonDetails: 'matrices' });
   show();
   const matrix = document.querySelector('.qa-settings-matrix');
-  expect(within(matrix).getAllByRole('columnheader').map(th => th.textContent).filter(Boolean)).toEqual(['configuration']);
+  expect(within(matrix).getAllByRole('columnheader').map(th => th.textContent)).toEqual(['Result', 'configuration', 'Run compared']);
   const [, , base_row, missing_row, awb_row] = within(matrix).getAllByRole('row');
   expect(base_row).toHaveClass('is-base');
   expect(base_row.querySelector('.differs')).toBeNull();

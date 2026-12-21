@@ -2,7 +2,7 @@
 .qa-bench {
   --bench-slower: #cd4246;
   --bench-faster: #238551;
-  --bench-noise: #8f99a8;
+  --bench-noise: #5f6b7c;
   --bench-added: #2d72d2;
   --bench-missing: #c87619;
   --bench-row-selected: rgba(45, 114, 210, 0.16);

@@ -346,7 +346,7 @@ export const ManageMilestones = ({ isOpen, onClose, project }) => {
                 <th>Runs</th>
                 <th>Results</th>
                 <th>{sort === 'created' ? 'Created' : 'Updated'}</th>
-                <th className="qa-actions" aria-label="Actions"/>
+                <th className="qa-actions"><span className="qa-sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>

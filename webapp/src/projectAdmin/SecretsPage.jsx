@@ -140,7 +140,7 @@ const SecretsTable = ({ data, project, onEdit, onDelete }) => {
   </p>;
   return <HTMLTable compact striped style={{ width: '100%' }} aria-label="Secrets">
     <thead>
-      <tr><th>Name</th><th>Sent to</th><th>Set for</th><th>Changed</th><th>Last used</th>{data.can_manage && <th aria-label="Actions"/>}</tr>
+      <tr><th>Name</th><th>Sent to</th><th>Set for</th><th>Changed</th><th>Last used</th>{data.can_manage && <th><span className="qa-sr-only">Actions</span></th>}</tr>
     </thead>
     <tbody>
       {data.secrets.map(secret => <tr key={`${secret.scope}:${secret.name}`} style={secret.overridden ? { opacity: 0.6 } : undefined}>

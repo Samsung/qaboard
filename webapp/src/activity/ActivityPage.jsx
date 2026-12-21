@@ -423,7 +423,7 @@ const RunsTable = ({ filters, setFilters, group, item_key, now, live, show_batch
   return <Rows style={{ opacity: isPlaceholderData ? 0.6 : 1 }}>
     <div style={{ overflowX: 'auto' }}>
       <HTMLTable compact style={{ width: '100%' }} aria-label="Runs">
-        <thead><tr><th>Status</th><th>Input</th>{show_batch && <th>Batch</th>}{show_users && <th>By</th>}<th>Job</th><th>When</th><th aria-label="Actions"/></tr></thead>
+        <thead><tr><th>Status</th><th>Input</th>{show_batch && <th>Batch</th>}{show_users && <th>By</th>}<th>Job</th><th>When</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
         <tbody>
           {data.runs.map(run => {
             const results = commitUrl(run, { filter: run.input_path ?? '' });
@@ -511,12 +511,12 @@ const GroupsTable = ({ group, filters, setFilters, now, live, onFail, onStop }) 
       <HTMLTable compact style={{ width: '100%' }} aria-label={groups.find(g => g.id === group)?.label ?? group}>
         <thead>
           <tr>
-            <th style={{ width: 30 }} aria-label="Expand"/>
+            <th style={{ width: 30 }}><span className="qa-sr-only">Expand</span></th>
             <th>{groups.find(g => g.id === group)?.label.replace('…', '')}</th>
             <th>Runs</th>
             <th>Since</th>
             {show_users && <th>Run by</th>}
-            <th aria-label="Actions"/>
+            <th><span className="qa-sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -606,7 +606,7 @@ const StartingSoon = ({ submissions, show_users }) => {
     </Heading>
     <div style={{ overflowX: 'auto' }}>
       <HTMLTable compact style={{ width: '100%' }} aria-label="Batches starting soon">
-        <thead><tr><th>Status</th><th>Batch</th>{show_users && <th>By</th>}<th>Job</th><th>Submitted</th><th aria-label="Logs"/></tr></thead>
+        <thead><tr><th>Status</th><th>Batch</th>{show_users && <th>By</th>}<th>Job</th><th>Submitted</th><th><span className="qa-sr-only">Logs</span></th></tr></thead>
         <tbody>{submissions.map(s => <SoonRow key={s.id} submission={s} show_users={show_users}/>)}</tbody>
       </HTMLTable>
     </div>

@@ -199,7 +199,7 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
             variant="minimal"
             className={Classes.TEXT_MUTED}
             endIcon={<Icon icon="import" size={12} style={{ opacity: 0.6 }} />}
-            aria-label={`Download ${node.id} (${size_human})`}
+            aria-label={`Download ${node.id}, ${size_human}`}
             title="Download the file"
             style={{ minHeight: 0, padding: '0 4px' }}
           >

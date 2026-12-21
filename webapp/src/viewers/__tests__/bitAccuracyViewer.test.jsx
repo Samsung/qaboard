@@ -113,7 +113,7 @@ describe('BitAccuracyViewer', () => {
   it('downloads the new or reference file, under their names, from a menu that opens on click', async () => {
     const labels = { new: 'ISP v2', reference: 'v1.4', colors: test_labels.colors };
     const { container, unmount } = render(<BitAccuracyViewer manifests={manifests} output_new={output_new} output_ref={output_ref} show_all_files />);
-    const size = screen.getByRole('button', { name: 'Download same.txt (1 B)' });
+    const size = screen.getByRole('button', { name: 'Download same.txt, 1 B' });
     // pointing at the size opens nothing
     vi.useFakeTimers();
     fireEvent.mouseEnter(size);
@@ -128,7 +128,7 @@ describe('BitAccuracyViewer', () => {
     expect(container.querySelector('.bp6-tree-node-selected')).toBeNull();
     unmount();
     render(<BitAccuracyViewer manifests={manifests} output_new={output_new} output_ref={output_ref} show_all_files labels={labels} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Download same.txt (1 B)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download same.txt, 1 B' }));
     expect(await screen.findByText('Download (ISP v2)')).toBeInTheDocument();
     expect(screen.getByText('Download (v1.4)')).toBeInTheDocument();
   });

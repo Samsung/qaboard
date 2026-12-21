@@ -47,7 +47,7 @@ export const UsersView = ({ me, filters, storageUrl, openUser }) => {
           <SortHeader column="batches" sort={sort} onSort={onSort} numeric>Batches</SortHeader>
           <SortHeader column="projects" sort={sort} onSort={onSort} first="desc" title="Sorts by how many projects">Biggest project</SortHeader>
           <SortHeader column="last_run_at" sort={sort} onSort={onSort} first="desc">Latest run</SortHeader>
-          <th aria-label="Actions"/>
+          <th><span className="qa-sr-only">Actions</span></th>
         </tr></thead>
         <tbody>
           {sortRows(shown, sort).map(user => {

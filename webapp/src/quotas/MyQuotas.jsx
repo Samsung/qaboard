@@ -57,7 +57,7 @@ const MyRequests = ({ requests }) => {
     <Heading look={5}>Your requests</Heading>
     <div style={{ overflowX: 'auto' }}>
       <HTMLTable compact style={{ width: '100%' }} aria-label="Your requests">
-        <thead><tr><th>For</th><th>Asked</th><th>Status</th><th>Answer</th><th>When</th><th aria-label="Actions"/></tr></thead>
+        <thead><tr><th>For</th><th>Asked</th><th>Status</th><th>Answer</th><th>When</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
         <tbody>
           {requests.map(request => <tr key={request.id}>
             <td style={{ overflowWrap: 'anywhere' }}>{request.about}</td>

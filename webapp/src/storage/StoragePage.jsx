@@ -3,12 +3,13 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Breadcrumbs, Button, Card, Checkbox, Classes, HTMLSelect, HTMLTable, Icon, InputGroup, Intent,
+  Button, Card, Checkbox, Classes, HTMLSelect, HTMLTable, Icon, InputGroup, Intent,
   ButtonGroup, Tab, Tabs, Tag, Tooltip,
 } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 import styled from "styled-components";
 
+import { Breadcrumbs } from "../components/Breadcrumbs";
 import { history, Link, useRouter } from "../router";
 import { PageShell, RequireLogin, ScrollingTabs } from "../components/PageShell";
 import { WhoseRuns } from "../components/WhoseRuns";

@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Breadcrumbs, Button, Card, Checkbox, Classes, Colors, HTMLSelect, HTMLTable, Icon, Intent, SegmentedControl, Tag, Tooltip,
+  Alert, Button, Card, Checkbox, Classes, Colors, HTMLSelect, HTMLTable, Icon, Intent, SegmentedControl, Tag, Tooltip,
 } from "@blueprintjs/core";
 import styled from "styled-components";
 
+import { Breadcrumbs } from "../components/Breadcrumbs";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { history, Link } from "../router";

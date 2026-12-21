@@ -93,7 +93,7 @@ export const InfoPanel = ({ infos, names, comparing, loading, error, elements })
     <div className="qiv-panel-title"><span>What's in the {comparing ? 'files' : 'file'}</span>{loading && <Spinner size={12} label="Reading the files" />}</div>
     {error && <div className="qiv-warning-text">{error}</div>}
     <table className="qiv-shortcuts video-info">
-      {comparing && <thead><tr><th aria-label="Property" /><th>{names.new}</th><th>{names.reference}</th></tr></thead>}
+      {comparing && <thead><tr><th><span className="qa-sr-only">Property</span></th><th>{names.new}</th><th>{names.reference}</th></tr></thead>}
       <tbody>
         {rows.map(([label, value, long, help]) => {
           const values = shown.map(which => infos[which] ? value(infos[which], which) : null);

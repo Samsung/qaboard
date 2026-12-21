@@ -210,7 +210,7 @@ const NodeList = ({ nodes, quiet_nodes, word }) => {
           onClick={() => setShowQuiet(shown => !shown)}
         />
       </Tooltip>
-      {show_quiet && <div style={{...children_style, marginTop: 6, opacity: 0.85}}>
+      {show_quiet && <div style={{...children_style, marginTop: 6}}>
         <PagedNodes nodes={quiet_nodes} render={node => <TreeNode key={node.id} node={node}/>}/>
       </div>}
     </div>}

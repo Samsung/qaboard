@@ -234,7 +234,7 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
     </div>}
     <Plot data={traces} layout={layout} config={plot_config} style={{ width: '100%' }} useResizeHandler/>
     {front.length > 1 && <Scroll><HTMLTable compact style={{ width: '100%' }}>
-      <thead><tr><th>Set</th><th>{info_of(mx).label}</th><th>{info_of(my).label}</th><th>Parameters</th><th aria-label="Actions"/></tr></thead>
+      <thead><tr><th>Set</th><th>{info_of(mx).label}</th><th>{info_of(my).label}</th><th>Parameters</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
       <tbody>
         {front.slice(0, 12).map(s => <tr key={s.id}>
           <td className="qa-optim-num">#{s.id}{s === comparison.best && <Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/>}</td>
@@ -330,7 +330,7 @@ const SetsTable = ({ analysis, comparison, metrics, info_of, value_of, selection
       <HTMLTable compact striped style={{ width: '100%' }} data-testid="sets-table">
         <thead><tr>
           <th>Set</th>
-          <th aria-label="Actions"/>
+          <th><span className="qa-sr-only">Actions</span></th>
           {metrics.map(m => <th key={m} style={{ whiteSpace: 'nowrap' }}>{info_of(m).label}{m === metric && comparison.goal && <Icon icon={comparison.goal === 'max' ? 'sort-desc' : 'sort-asc'} size={12} style={{ marginLeft: 4 }}/>}</th>)}
           {analysis.parameters.map(p => <th key={p.name}><Code>{p.name}</Code></th>)}
           <th>Tests</th>
@@ -339,7 +339,7 @@ const SetsTable = ({ analysis, comparison, metrics, info_of, value_of, selection
           {shown.map(s => <tr key={s.id} style={s === best ? { fontWeight: 600 } : undefined}>
             <td className="qa-optim-num" style={{ whiteSpace: 'nowrap' }}>
               #{s.id}
-              {s === best && <Tooltip content="The best parameter set" hoverOpenDelay={200}><Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/></Tooltip>}
+              {s === best && <Tooltip content="The best parameter set" hoverOpenDelay={200}><span role="img" aria-label="The best parameter set"><Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/></span></Tooltip>}
               {s.is_default && <Tag minimal style={{ marginLeft: 6 }}>defaults</Tag>}
             </td>
             <td style={{ whiteSpace: 'nowrap' }}>

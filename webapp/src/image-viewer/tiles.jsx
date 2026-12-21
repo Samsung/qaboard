@@ -176,7 +176,7 @@ export const Tile = ({
     {showLabel && <button
       type="button"
       className={`qiv-label ${mode === 'wipe' && compared && anchorFirst ? 'qiv-label-right' : 'qiv-label-left'} ${onAnchor ? '' : 'qiv-label-fixed'}`}
-      style={{ background: color, color: textColor }}
+      style={{ background: `color-mix(in srgb, ${color} 93%, #000)`, color: textColor }}
       title={available && onAnchor ? `Compare the other images with ${name}: make it the anchor. To flip through the images one at a time, in place: t (Shift+t: back).${own_size ? ` ${formatSize(own_size)}.` : ''}` : undefined}
       disabled={!available}
       onClick={onAnchor}

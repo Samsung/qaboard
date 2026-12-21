@@ -154,7 +154,7 @@ describe('LocalChangesDialog', () => {
     expect(list.getByLabelText('30 lines added')).toHaveTextContent('+30');
     expect(screen.getByText(/Not saved, they look like secrets or the project excludes them: secrets.env, .env/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Docs' })).toHaveAttribute('href', '/qa/docs/local-changes');
-    const download = screen.getByRole('button', { name: 'Download run-1-local-changes.patch' });
+    const download = screen.getByRole('button', { name: 'Download the patch: run-1-local-changes.patch' });
     expect(download).toHaveAttribute('href', '/s/1/.qaboard/local-changes.patch');
     expect(download).toHaveAttribute('download', 'run-1-local-changes.patch');
     expect(screen.getByText('qa restore 1')).toBeInTheDocument();
@@ -193,7 +193,7 @@ describe('LocalChangesDialog', () => {
   it('shows the unpushed commits', async () => {
     open(run(1, changes(unpushed)));
     expect(screen.getByText('git checkout bbbbbbbb && git apply run-1-unpushed.patch && git apply run-1-local-changes.patch')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Download run-1-unpushed.patch' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download the unpushed commits: run-1-unpushed.patch' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'Not pushed (2 commits)' }));
     expect(await screen.findByText(/\+unpushed/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'c.py' })).toBeInTheDocument();

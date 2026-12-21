@@ -142,7 +142,7 @@ export const AdminQuotas = () => {
         {search_input('Search projects')}
         <div style={{ overflowX: 'auto' }}>
         {data.projects.length === 0 ? <p className={Classes.TEXT_MUTED}>{search ? `No project that stores something matches "${search}".` : 'No project stores anything yet.'}</p> : <HTMLTable compact style={{ width: '100%' }} aria-label="Projects' quotas">
-          <thead><tr><th>Project</th><th style={{ width: '35%' }}>In QA-Board's storage</th><th>Limit</th><th>In its own bucket</th><th aria-label="Actions"/></tr></thead>
+          <thead><tr><th>Project</th><th style={{ width: '35%' }}>In QA-Board's storage</th><th>Limit</th><th>In its own bucket</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
           <tbody>
             {data.projects.map(({ project, server, bucket_used }) => <tr key={project} data-testid="quota-project-row">
               <td style={{ overflowWrap: 'anywhere' }}><Link to={`/${path_segment(project)}/admin/storage`}>{project}</Link></td>
@@ -161,7 +161,7 @@ export const AdminQuotas = () => {
         {search_input('Search user names')}
         <div style={{ overflowX: 'auto' }}>
         {data.users.length === 0 ? <p className={Classes.TEXT_MUTED}>{search ? `Nobody who stores something matches "${search}".` : 'Nobody stores anything yet.'}</p> : <HTMLTable compact style={{ width: '100%' }} aria-label="People's quotas">
-          <thead><tr><th>User</th><th style={{ width: '40%' }}>In QA-Board's storage, all projects together</th><th>Limit</th><th aria-label="Actions"/></tr></thead>
+          <thead><tr><th>User</th><th style={{ width: '40%' }}>In QA-Board's storage, all projects together</th><th>Limit</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
           <tbody>
             {data.users.map(user => <tr key={user.user_name} data-testid="quota-user-row">
               <td style={{ overflowWrap: 'anywhere' }}><Link to={`/storage/batches?scope=user&user=${encodeURIComponent(user.user_name)}`}>{user.user_name}</Link></td>
@@ -178,7 +178,7 @@ export const AdminQuotas = () => {
       <Tab id="limits" title={<>Every limit <Tag minimal round>{data.rows.length}</Tag></>} panel={<>
         <div style={{ overflowX: 'auto' }}>
           {data.rows.length === 0 ? <p className={Classes.TEXT_MUTED}>No limit is set: projects and people store what the storage takes.</p> : <HTMLTable compact style={{ width: '100%' }} aria-label="Every limit">
-            <thead><tr><th>For</th><th>Limit</th><th>Used</th><th>Note</th><th>Set by</th><th aria-label="Actions"/></tr></thead>
+            <thead><tr><th>For</th><th>Limit</th><th>Used</th><th>Note</th><th>Set by</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
             <tbody>
               {data.rows.map(row => <tr key={row.id} data-testid="quota-row">
                 <td style={{ overflowWrap: 'anywhere' }}>{row.about} {row.default && <Tag minimal>default</Tag>}</td>

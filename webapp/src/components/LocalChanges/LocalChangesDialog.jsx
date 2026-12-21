@@ -115,7 +115,7 @@ const GetThisCode = ({ output, changes, saved }) => {
       <strong>Get this code:</strong>
       {restore && <><code className={Classes.CODE}>{restore}</code><CopyButton text={restore} what="the command"/></>}
       {saved.map(({ which, url }) => <AnchorButton key={which} size="small" variant="minimal" icon="download" href={url} download={download_name(output, which)}
-        text={which === 'unpushed' ? 'Download the unpushed commits' : 'Download the patch'} aria-label={`Download ${download_name(output, which)}`}/>)}
+        text={which === 'unpushed' ? 'Download the unpushed commits' : 'Download the patch'} aria-label={`${which === 'unpushed' ? 'Download the unpushed commits' : 'Download the patch'}: ${download_name(output, which)}`}/>)}
     </div>
     {commands.length > 0 && <details>
       <summary style={{ cursor: 'pointer' }}>With git</summary>
