@@ -532,3 +532,76 @@ def test_highlight(mosaic, analysis_request):
   assert response.headers['X-Mask-Scale'] == '2'
   mask = np.frombuffer(response.data, dtype=np.uint8).reshape(2, 30, 40)
   assert mask[0, 20, 20] == round(255 / 4) and mask[1, 20, 20] == round(3 * 255 / 4)
+
+
+def test_too_many_decodes_at_once_answer_503(get_pixel, tmp_path, monkeypatch):
+  """Over all processes, a few images are decoded at a time: others wait, then the API says it's busy"""
+  import time
+  from backend import decode_slots
+  monkeypatch.setattr(decode_slots, 'slots_dir', lambda: tmp_path)
+  monkeypatch.setattr(decode_slots, 'SLOTS', {'image': 1, 'big': 1})
+  monkeypatch.setattr(decode_slots, 'WAIT_S', 0.1)
+  test_image = tmp_path / 'not decoded yet.png'
+  Image.new('RGB', (20, 20)).save(test_image)
+  with decode_slots.slot('image', time.monotonic()):
+    response, status, headers = get_pixel(1, 1, test_image)
+    assert status == 503 and headers['Retry-After'] and response.get_json()['reason'] == 'busy'
+    # big images have their own slots
+    with decode_slots.slot('big', time.monotonic()):
+      pass
+  assert get_pixel(1, 1, test_image).status_code == 200
+  # once decoded, images are read without a slot
+  with decode_slots.slot('image', time.monotonic()):
+    assert get_pixel(2, 2, test_image).status_code == 200
+
+
+def test_decode_slots_are_shared_by_processes(tmp_path, monkeypatch):
+  import subprocess
+  import sys
+  import time
+  from backend import decode_slots
+  monkeypatch.setattr(decode_slots, 'slots_dir', lambda: tmp_path)
+  monkeypatch.setattr(decode_slots, 'SLOTS', {'big': 2})
+  # another process holds one of the two
+  other = subprocess.Popen(
+    [sys.executable, '-c', "import fcntl, sys; f = open(sys.argv[1], 'a'); fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True); sys.stdin.read()",
+     str(tmp_path / 'big-0.lock')], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+  try:
+    assert other.stdout.readline().strip() == b'held'
+    with decode_slots.slot('big', time.monotonic()):
+      with pytest.raises(decode_slots.Busy):
+        with decode_slots.slot('big', time.monotonic()):
+          pass
+  finally:
+    other.communicate(b'')
+  # its slot is free once it ended
+  with decode_slots.slot('big', time.monotonic()), decode_slots.slot('big', time.monotonic()):
+    pass
+
+
+def test_images_too_big_once_decoded_are_refused(tmp_path, monkeypatch):
+  import numpy as np
+  import tifffile
+  from backend import images
+  path = tmp_path / 'float.tiff'
+  values = np.zeros((64, 48, 3), dtype=np.float32)
+  tifffile.imwrite(path, values, photometric='rgb', compression='zlib')
+  assert images.read_image(path)[0].shape == (64, 48, 3)
+  assert not images.is_big(path)
+  monkeypatch.setattr(images, 'BIG_PIXELS', 64 * 48)
+  assert images.is_big(path)
+  with monkeypatch.context() as patched:
+    patched.setattr(images, 'MAX_PIXELS', 64 * 48 - 1)
+    with pytest.raises(ValueError, match="too big"):
+      images._read_tiff(path)
+  monkeypatch.setattr(images, 'MAX_BYTES', values.nbytes - 1)
+  with pytest.raises(ValueError, match="too big"):
+    images.read_image(path)
+
+
+def test_flat_images_are_big_by_their_pixels(tmp_path, monkeypatch):
+  from backend import images
+  monkeypatch.setattr(images, 'BIG_PIXELS', 1_000_000)
+  path = tmp_path / 'flat.png'
+  Image.new('L', (1000, 1000)).save(path)
+  assert path.stat().st_size < 10_000 and images.is_big(path)

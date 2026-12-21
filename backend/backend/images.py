@@ -5,11 +5,11 @@ At SIRC we use the (internal) cde package, which also reads raw/hex formats.
 Without it, we read common image formats with Pillow, and the images Pillow would cut to 8 bits with others.
 With it too: cde reads PNGs and TIFFs with Pillow.
 """
+import logging
+import math
 from pathlib import Path
 
 import numpy as np
-
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +31,36 @@ def allow_big_images():
   from PIL import Image
   if (Image.MAX_IMAGE_PIXELS or 0) < MAX_PIXELS // 2:
     Image.MAX_IMAGE_PIXELS = MAX_PIXELS // 2
+
+
+# Decoded, an image can take that much memory: 400 megapixels of 16-bit RGB are 2.4 GB
+MAX_BYTES = 4 * 1024 ** 3
+# Images at least this big are decoded a few at a time (decode_slots.py)
+BIG_PIXELS = 50_000_000
+BIG_FILE_BYTES = 64 * 1024 ** 2
+
+
+def is_big(image_path) -> bool:
+  """Whether decoding the file takes a lot of memory, from its size and its header (a flat image compresses to little)"""
+  image_path = Path(image_path)
+  if image_path.stat().st_size >= BIG_FILE_BYTES:
+    return True
+  from PIL import Image
+  allow_big_images()
+  try:
+    with Image.open(image_path) as image:
+      width, height = image.size
+    return width * height >= BIG_PIXELS
+  except Exception:
+    # Not for Pillow: raws, as big as their file, or TIFFs only tifffile reads (or an image Pillow refuses as too big)
+    if image_path.suffix.lower() not in ('.tif', '.tiff'):
+      return False
+  import tifffile
+  try:
+    with tifffile.TiffFile(image_path) as tiff:
+      return _tiff_pixels(tiff.pages[0]) >= BIG_PIXELS
+  except Exception:
+    return False # it won't be read
 
 
 def read_common_image(image_path):
@@ -102,10 +132,20 @@ def _cut_by_pillow(image):
   return False
 
 
+def _tiff_pixels(page) -> int:
+  return page.imagewidth * page.imagelength * page.imagedepth
+
+
 def _read_tiff(image_path):
   """The first image of a TIFF, with all its bits (tifffile comes with scikit-image)"""
   import tifffile
-  return tifffile.imread(image_path, key=0)
+  # tifffile allocates what the header says: checked first, like Pillow does
+  with tifffile.TiffFile(image_path) as tiff:
+    page = tiff.pages[0]
+    size = math.prod(page.shape) * (page.dtype.itemsize if page.dtype is not None else 1)
+    if _tiff_pixels(page) > MAX_PIXELS or size > MAX_BYTES:
+      raise ValueError(f"The image is too big to be read: {page.imagewidth}x{page.imagelength}, {size / 1024 ** 3:.1f} GB decoded")
+    return page.asarray()
 
 
 # FFmpeg's pixel formats with more than 8 bits, as numpy arrays: (format to ask for, channels)

@@ -189,9 +189,9 @@ Beyond the settings, what to do around the server:
   (`PGADMIN_DEFAULT_PASSWORD`). With Helm: `database.embedded.password` and `celery.rabbitmq.password`, or the
   secret ([passwords and admin services](/docs/deploy#passwords-and-admin-services),
   [database password](/docs/backend-admin/deployment#database-password)).
-- **Turn off the image server's admin endpoint**: *services/cantaloupe/cantaloupe.properties* sets
-  `endpoint.admin.enabled = true`, with a default user and secret. nginx only passes `/iiif/` to the image server,
-  but anything on its network reaches the endpoint: set `endpoint.admin.enabled = false` in your copy of the file.
+- **Check your copy of the image server's configuration**, if you mount your own *cantaloupe.properties*: it should
+  have `endpoint.admin.enabled = false`, and limits for `max_pixels` and `processor.pdf.max_memory_bytes`, like ours
+  since May 2027. Before, the admin endpoint was on, with a default password, for anything on the image server's network.
 - **Keep the admin services off the internet**: pgAdmin, Flower, RabbitMQ and its management UI are only published
   on the host itself (`127.0.0.1`) by the compose files; nginx serves Flower at `/flower/` to QA-Board's admins only.
   Keep the backend's own port, which serves `/metrics`, inside your host or cluster. On Kubernetes, don't add

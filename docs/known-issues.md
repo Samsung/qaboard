@@ -35,7 +35,6 @@ Harmless for other sites (it only triggers on SIRC project names, paths or files
   (only mounted by `sirc.yml`); nginx runs with the `uucp` group.
 
 ## Ops
-- The cantaloupe admin endpoint is enabled with `qaboard`/`qaboard`. It is only reachable inside the compose network.
 - Base images (November 2026): Debian 13 trixie (backend, nginx), Alpine 3.24 (cantaloupe, vips, the web app's and
   website's rsync images), Node 24. The backend runs Python 3.14.
 - Cantaloupe 5.0.8 (Java 21) ships a `logback.xml` that logs nothing with its Logback 1.6:

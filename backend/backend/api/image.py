@@ -11,10 +11,12 @@ from flask import request, jsonify, Response
 
 from backend import app
 from .image_diff import METHODS, difference_map, find_regions
-from ..images import read_image, ImageType
+from .. import decode_slots
+from ..images import is_big, read_image, ImageType
 from ..sensor import sensor_info
 from .auth import login_required, reads_only
 from .files import readable_file
+from ..thumbnails import Busy
 
 import os
 import json
@@ -134,8 +136,34 @@ def _open_cached(hash, data_path, info_path):
 # 2: 16-bit color PNGs and TIFFs keep their 16 bits
 DECODER_VERSION = 2
 
+def _decode_to(hash, image_path, data_path, info_path):
+  """Decodes the image and writes its values in the cache"""
+  image, meta = read_image(image_path)
+  image = np.asarray(image)
+  # unique names: on shared storage, processes on other hosts may write it too
+  tmp = f"{hash}.{os.getpid()}.{threading.get_ident()}"
+  tmp_data = image_cache_dir / f"{tmp}.dat.tmp"
+  tmp_info = image_cache_dir / f"{tmp}.json.tmp"
+  try:
+    fp = np.memmap(tmp_data, dtype=image.dtype, mode='w+', shape=image.shape)
+    fp[:] = image[:]
+    fp.flush()
+    del fp
+    tmp_info.write_text(json.dumps({"meta": meta, "shape": image.shape, "dtype": str(image.dtype)}))
+    tmp_data.rename(data_path)
+    tmp_info.rename(info_path)
+  finally:
+    tmp_data.unlink(missing_ok=True)
+    tmp_info.unlink(missing_ok=True)
+
+
 def decoded_image(image_path):
-  """The image's pixel values as a (memory-mapped) numpy array, and what they are. Raises if it can't be read."""
+  """
+  The image's pixel values as a (memory-mapped) numpy array, and what they are. Raises if it can't be read, or Busy
+  when too many other images are being decoded (decode_slots.py).
+  """
+  # from now: requests that waited for another one to decode this image don't start waiting again
+  deadline = time.monotonic() + decode_slots.WAIT_S
   key = f"{DECODER_VERSION}-{image_path}-{image_path.stat().st_mtime}"
   hash = hashlib.sha1(key.encode()).hexdigest()
   data_path = image_cache_dir / f"{hash}.dat"
@@ -159,23 +187,9 @@ def decoded_image(image_path):
         data_path.unlink(missing_ok=True)
         info_path.unlink(missing_ok=True)
     logger.debug("Not cached: %s", image_path)
-    image, meta = read_image(image_path)
-    image = np.asarray(image)
-    # unique names: on shared storage, processes on other hosts may write it too
-    tmp = f"{hash}.{os.getpid()}.{threading.get_ident()}"
-    tmp_data = image_cache_dir / f"{tmp}.dat.tmp"
-    tmp_info = image_cache_dir / f"{tmp}.json.tmp"
-    try:
-      fp = np.memmap(tmp_data, dtype=image.dtype, mode='w+', shape=image.shape)
-      fp[:] = image[:]
-      fp.flush()
-      del fp
-      tmp_info.write_text(json.dumps({"meta": meta, "shape": image.shape, "dtype": str(image.dtype)}))
-      tmp_data.rename(data_path)
-      tmp_info.rename(info_path)
-    finally:
-      tmp_data.unlink(missing_ok=True)
-      tmp_info.unlink(missing_ok=True)
+    # held until the values are written: they're in memory until then
+    with decode_slots.slot('big' if is_big(image_path) else 'image', deadline):
+      _decode_to(hash, image_path, data_path, info_path)
     clear_memmapped_cache_dir(keep=hash)
     return _open_cached(hash, data_path, info_path)
 
@@ -187,6 +201,13 @@ def maybe_memmapped_read_image(image_path):
     return image, meta, None
   except Exception as e:
     return None, None, e
+
+
+def unreadable_image(error, message=None):
+  """The answer when maybe_memmapped_read_image gives an error"""
+  if isinstance(error, Busy):
+    return jsonify({"error": str(error), "reason": "busy"}), 503, {'Retry-After': '2', 'Cache-Control': 'no-store'}
+  return jsonify({"error": message or str(error)}), 400
 
 
 # Arrays computed from images (e.g. their reduced copies for the viewer's tiles: api/value_tiles.py), kept next to the
@@ -261,7 +282,7 @@ def get_pixel():
   # An in-memory LRU cache would use too much memory: images can be 300MB, and each worker would keep its own copies.
   image, meta, error = maybe_memmapped_read_image(image_path)
   if error:
-    return jsonify({"error": str(error)}), 400
+    return unreadable_image(error)
   # numpy would answer negative coordinates with pixels from the other edge
   if not (0 <= x < image.shape[1] and 0 <= y < image.shape[0]):
     return jsonify({"error": f"The pixel ({x}, {y}) is outside the image ({image.shape[1]}x{image.shape[0]})"}), 400
@@ -313,7 +334,7 @@ def get_pixels():
     return jsonify({"error": f"Cannot find {image_path.name}"}), 404
   image, meta, error = maybe_memmapped_read_image(image_path)
   if error:
-    return jsonify({"error": str(error)}), 400
+    return unreadable_image(error)
   height, width = image.shape[:2]
   if x >= width or y >= height:
     return jsonify({"error": f"The region starts outside the {width}x{height} image"}), 400
@@ -370,7 +391,7 @@ def _analysis_request(image_path):
     return None, (jsonify({"error": f"Cannot find {image_path.name}"}), 404)
   image, _, error = maybe_memmapped_read_image(image_path)
   if error:
-    return None, (jsonify({"error": str(error)}), 400)
+    return None, unreadable_image(error)
   height, width = image.shape[:2]
   if region[0] >= width or region[1] >= height or region[0] + region[2] <= 0 or region[1] + region[3] <= 0:
     return None, (jsonify({"error": f"The region is outside the {width}x{height} image"}), 400)
@@ -519,7 +540,7 @@ def get_rois():
   for label, path in (('new', path_new), ('reference', path_ref)):
     image, _, error = maybe_memmapped_read_image(path)
     if error:
-      return jsonify({"error": f"Can't read the {label} image: {error}"}), 400
+      return unreadable_image(error, f"Can't read the {label} image: {error}")
     images.append(image)
   image_new, image_ref = images
   if image_new.shape[:2] != image_ref.shape[:2]:
@@ -562,7 +583,7 @@ def _readable_image(url):
     return None, None, None, (jsonify({"error": f"Cannot find {image_path.name}"}), 404)
   image, meta, error = maybe_memmapped_read_image(image_path)
   if error:
-    return None, None, None, (jsonify({"error": str(error)}), 400)
+    return None, None, None, unreadable_image(error)
   # e.g. raws read by cde: 10-bit values in 64-bit integers
   return image, image_path, (sensor_info(meta) or {}).get('bit_depth'), None
 
