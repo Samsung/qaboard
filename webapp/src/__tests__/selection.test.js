@@ -80,6 +80,9 @@ describe('reading the selection from the URL', () => {
     expect(select('/p/commit/a?selected_views=local_changes').selected_views).toEqual(['local-changes']);
     expect(select('/p/commit/a?selected_views=tuning').selected_views).toEqual(['tuning']);
     expect(select('/p/commit/a').selected_views).toBeUndefined();
+    // names no view: like without any
+    expect(select('/p/commit/a?selected_views=nonsense').selected_views).toBeUndefined();
+    expect(select('/p/commit/a?selected_views=nonsense&selected_views=logs').selected_views).toEqual(['logs']);
   });
 
   test('routes', () => {

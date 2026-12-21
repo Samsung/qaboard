@@ -38,7 +38,5 @@ export const automatic_default_view = ({ has_visualizations, has_metrics, all_fa
 };
 
 // qaboard.yaml's choice, e.g. `default_tab_details: visualizations` (or an older id: output_list) or a list of views,
-// else the automatic one
-export const default_views_of = (configured, automatic_view) => configured
-  ? normalize_views(configured)
-  : [automatic_view];
+// else, or when it names no view, the automatic one
+export const default_views_of = (configured, automatic_view) => normalize_views(configured) ?? [automatic_view];

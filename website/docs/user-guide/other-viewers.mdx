@@ -109,6 +109,8 @@ Your choices apply to every card, and stay in the page's address when you share 
   the Summary, the tables and the **Trends** page.
 - **Long runs stay readable**: past a thousand points, each point is the average of several steps, and a band shows
   the range of their values, so a spike isn't lost.
+- **A value logged once isn't plotted**, like a final accuracy: the card says it under the plots. In a run that goes on, a
+  series shows from its second value.
 - **With many series**, the first 12 show; filter them by name, or show the others with the button under the plots.
 - **A gap in a curve** is a value that wasn't a number: a loss that became NaN.
 - **Hide the plots** with **Logged series**' switch in the [View options](/docs/user-guide/commit-page#view-options),
@@ -135,7 +137,8 @@ seeds.
   you send shows the same plots. Runs that join the batch after you clicked **only** stay hidden.
 - The plots follow the page's filter: filter the runs at the top of the page to compare some of them. Past 40 runs,
   the first 40 show.
-- A plot's title says when only some of the runs logged its series.
+- A plot's title says when only some of the runs logged its series. Series that no run logged more than once aren't
+  plotted: compare their values in the metrics above.
 - Past 12 runs, colors repeat with dotted lines.
 - **All the runs of …, across commits**, in the card's title, opens the batch's experiment on the
   [Runs page](/docs/user-guide/runs): the same plots for runs of every commit, with a table to pick the best.

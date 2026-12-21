@@ -1,6 +1,6 @@
 // The series of many runs on the same plots (SeriesComparison.jsx): which runs, how they are named and colored, and
 // the traces to draw. Pure functions, tested in __tests__/seriesComparison.test.js.
-import { plot_axis, smooth, x_values } from './series';
+import { is_curve, plot_axis, smooth, x_values } from './series';
 import { is_hidden } from "../../configurations/tokens";
 
 // One color per run, or per value of a parameter. Readable on the light and dark themes; runs past the last color
@@ -93,6 +93,14 @@ export const series_counts = models => {
   return counts;
 };
 
+// The series worth a plot, and those every run logged once (is_curve): { curves, singles }, lists of names
+// runs: [{ model, ref_model? }]
+export const split_series = (keys, runs) => {
+  const curves = keys.filter(key => runs.some(run => is_curve(run.model?.series[key]) || is_curve(run.ref_model?.series[key])));
+  return { curves, singles: keys.filter(key => !curves.includes(key)) };
+};
+export const logged_once_text = singles => ` (${singles.length} more logged once, not plotted)`;
+
 // The horizontal axis of the plot of `key`: the one chosen, else what the runs' series declare (series.js plot_axis)
 // runs: [{ model, ref_model? }]
 export const runs_axis = (key, runs, chosen) => plot_axis(runs.flatMap(run => [run.model, run.ref_model]), key, chosen);
@@ -143,6 +151,12 @@ export const highlight_update = (traces, highlighted) => {
     // bands have no line
     'line.width': traces.map(trace => trace.is_band ? 0 : trace.is_ref ? REF_WIDTH : (!none && trace.run === highlighted ? 3 : WIDTH)),
   };
+};
+
+// Whether a plot's traces are already drawn that way
+export const is_highlighted = (traces, highlighted) => {
+  const { opacity, 'line.width': width } = highlight_update(traces, highlighted);
+  return traces.every((trace, index) => trace.opacity === opacity[index] && trace.line.width === width[index]);
 };
 
 // Steps where we compute a group's mean: all the steps its runs logged, at most this many (evenly picked)
@@ -269,5 +283,6 @@ export const toggle_run = (choice, id) => {
   const toggled = list => list.some(same_id(id)) ? list.filter(other => !same_id(id)(other)) : [...list, id];
   if (only) return { ...rest, only: toggled(only) };
   const next = toggled(hidden);
-  return next.length > 0 ? { ...rest, hidden: next } : rest;
+  // undefined, not left out: the component applies it over the previous choice
+  return { ...rest, hidden: next.length > 0 ? next : undefined };
 };

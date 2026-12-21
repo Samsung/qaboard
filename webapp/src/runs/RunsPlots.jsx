@@ -6,7 +6,7 @@ import { useQueries } from "@tanstack/react-query";
 import { Button, Card, Classes, HTMLSelect, InputGroup, SegmentedControl, Spinner } from "@blueprintjs/core";
 
 import { SeriesOptions } from "../viewers/series/SeriesOptions";
-import { comparison_traces, group_traces, runs_axis, series_counts } from "../viewers/series/comparison";
+import { comparison_traces, group_traces, logged_once_text, runs_axis, series_counts, split_series } from "../viewers/series/comparison";
 import { axis_choices } from "../viewers/series/series";
 import { ComparisonPlot, series_query } from "../viewers/series/plots";
 import { by_interest } from "./table";
@@ -49,7 +49,7 @@ export const RunsPlots = ({ runs, plotted, total, groups, group_by, params, line
   const logged = runs.map((run, index) => ({ ...run, model: queries[index]?.data }))
     .filter(run => run.model && Object.keys(run.model.series).length > 0);
   const counts = series_counts(logged.map(run => run.model));
-  const keys = by_interest(Object.keys(counts), main_metrics);
+  const { curves: keys, singles } = split_series(by_interest(Object.keys(counts), main_metrics), logged);
   const needle = filter.trim().toLowerCase();
   const matching = needle ? keys.filter(key => key.toLowerCase().includes(needle)) : keys;
   const shown = show_all ? matching : matching.slice(0, SHOWN_AT_FIRST);
@@ -64,7 +64,8 @@ export const RunsPlots = ({ runs, plotted, total, groups, group_by, params, line
       <span className={Classes.TEXT_MUTED}>Every run is hidden from the plots.</span>
       <Button size="small" icon="eye-open" text="Show them" onClick={onShowAll}/>
     </Card>;
-  if (logged.length === 0)
+  // nothing logged, or only values logged once: the table's metrics say them
+  if (keys.length === 0)
     return loading
       ? <Card compact style={{ marginBottom: 12, minHeight: 80, display: 'flex', alignItems: 'center', gap: 8 }}><Spinner size={16}/><span className={Classes.TEXT_MUTED}>Loading what the runs logged…</span></Card>
       : null;
@@ -73,7 +74,7 @@ export const RunsPlots = ({ runs, plotted, total, groups, group_by, params, line
     <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginBottom: 6 }}>
       <Heading look={4} style={{ margin: 0 }}>Logged series</Heading>
       <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>
-        {logged.length} run{logged.length === 1 ? '' : 's'}{selected_count > 0 ? ' selected' : ''}, {keys.length} series
+        {logged.length} run{logged.length === 1 ? '' : 's'}{selected_count > 0 ? ' selected' : ''}, {keys.length} series{singles.length > 0 && <span title={singles.join(', ')}>{logged_once_text(singles)}</span>}
         {loading && <Spinner size={12} style={{ display: 'inline-block', marginLeft: 6, verticalAlign: 'middle' }} aria-label="Loading more runs"/>}
       </span>
       {selected_count > 0 && <Button size="small" variant="minimal" icon="cross" text="Plot every run shown" onClick={onClearSelection}/>}
