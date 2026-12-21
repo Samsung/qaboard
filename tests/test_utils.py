@@ -112,6 +112,26 @@ class TestTeeFileDescriptors(unittest.TestCase):
       if slave is not None:
         os.close(slave)
 
+  def test_plain_output(self):
+    """`qa batch 2> file`: the runs' output has no colors there, their logs keep them for QA-Board"""
+    import subprocess
+    from qaboard.terminal import PLAIN_OUTPUT
+    script = "import os, sys; from pathlib import Path; from qaboard.utils import redirect_std_streams\n" \
+             "with redirect_std_streams(Path(sys.argv[1])):\n" \
+             "  os.write(1, b'\\x1b[31mred\\x1b'); __import__('time').sleep(0.2); os.write(1, b'[0m, \\x1b[1;38;5;9mbold\\x1b[m \\x1b[2K\\x1b[3')\n" \
+             "  print(os.environ.get('" + PLAIN_OUTPUT + "'), file=sys.stderr)"
+    env = {k: v for k, v in os.environ.items() if k not in ('QA_NO_STREAM_REDIRECT', PLAIN_OUTPUT)}
+    env['PYTHONPATH'] = os.pathsep.join([str(Path(__file__).resolve().parent.parent), env.get('PYTHONPATH', '')])
+    colored = b'\x1b[31mred\x1b[0m, \x1b[1;38;5;9mbold\x1b[m \x1b[2K\x1b[3'
+    for plain, expected in (({PLAIN_OUTPUT: '1'}, b'red, bold \x1b[2K\x1b[3'), ({}, colored)):
+      with self.subTest(plain=plain), tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / 'log.txt'
+        result = subprocess.run([sys.executable, '-c', script, str(log)], capture_output=True, env={**env, **plain}, timeout=30, check=True)
+        self.assertEqual(result.stdout, expected)
+        self.assertIn(colored, log.read_bytes())
+        # not for the `qa` that the run may start
+        self.assertEqual(result.stderr, b'None\n')
+
   def test_background_processes_dont_block(self):
     """A process the run leaves running keeps the pipe open: we don't wait for it"""
     import subprocess

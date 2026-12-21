@@ -202,6 +202,36 @@ def test_agents_whose_token_expired_say_so(team, client, make_client):
   assert "expired" in check(team['bob'])["errors"][0] and "Access page" in check(team['bob'])["errors"][0]
 
 
+def test_an_agent_learns_which_projects_give_it_nothing(team, client, make_client, monkeypatch):
+  from backend import agents
+  from backend.database import db_session
+  from backend.models import Project, RoleGrant, Token, User
+  headers, account = agent_for(team['alice'], PROJECT, make_client, role='viewer')
+  def ask(**info):
+    return client.post('/api/v1/agents/claim', json={"version": "1.0", **info}, headers=headers).get_json()
+  assert ask(check_access=True) == {"request": None, "interval": 5, "not_allowed": {"account": account["user_name"], "projects": [PROJECT]}}
+  # only when asked, once: agents ask for work every few seconds
+  assert ask() == {"request": None, "interval": 5}
+  # an account of the whole server, viewer of the project and of public ones: no word of private projects it can't read,
+  # nor of those its token isn't for
+  db_session.add_all([Project(id=id, data={}) for id in ('acme/cam1', 'acme/cam2', 'other/open')])
+  db_session.commit()
+  assert team['root'].post('/api/v1/project/access/visibility', json={"project": 'acme/cam1', "visibility": "private"}).status_code == 200
+  monkeypatch.setenv('QABOARD_SIGNED_IN_ROLE', 'viewer')
+  token = Token.query.filter(Token.kind == 'service').one()
+  user = db_session.get(User, token.user_id)
+  user.owner_type, user.owner_id, token.projects = 'instance', None, ['acme/cam*', PROJECT, 'gone/project']
+  db_session.commit()
+  assert agents.not_allowed(token)["projects"] == ['acme/cam2', PROJECT]
+  # a developer in one of a pattern's projects: the pattern works
+  db_session.add(RoleGrant(subject_type='user', subject_id=user.id, role='developer', resource_type='project', resource_id='acme/cam1'))
+  db_session.commit()
+  assert ask(check_access=True)["not_allowed"]["projects"] == [PROJECT]
+  RoleGrant.query.filter(RoleGrant.subject_id == user.id, RoleGrant.resource_id == PROJECT).update({"role": "developer"})
+  db_session.commit()
+  assert ask(check_access=True)["not_allowed"] is None
+
+
 def test_runs_that_could_not_send_their_files_are_refused_before_they_start(team, client, make_client, monkeypatch):
   from backend import config
   headers, _ = agent_for(team['alice'], PROJECT, make_client)

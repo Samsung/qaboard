@@ -519,6 +519,22 @@ class TestLocalRunsUseThisQa(unittest.TestCase):
         self.assertIsNone(env_with_this_qa({'PATH': os.pathsep.join([str(bin_dir), '/usr/bin'])}))
 
 
+class TestLocalRunsColors(unittest.TestCase):
+  """Local runs write no colors where `qa batch` writes none (qaboard/terminal.py PLAIN_OUTPUT)"""
+  def test_follow_the_batch(self):
+    from qaboard.runners.local import runs_environment
+    from qaboard.terminal import PLAIN_OUTPUT
+    def plain(**environ):
+      return PLAIN_OUTPUT in (runs_environment({'PATH': '/usr/bin', **environ}) or {})
+    self.assertTrue(plain())
+    self.assertTrue(plain(NO_COLOR='1', FORCE_COLOR='1'))
+    self.assertTrue(plain(QA_COLOR='never'))
+    for name, value in (('FORCE_COLOR', '1'), ('QA_COLOR', 'always'), ('CI', 'true')):
+      self.assertFalse(plain(**{name: value}), name)
+    # the user's variables stay as they are
+    self.assertEqual((runs_environment({'PATH': '/usr/bin', 'NO_COLOR': '1'}) or {})['NO_COLOR'], '1')
+
+
 class TestSiteRunners(unittest.TestCase):
   """Site packages add runners with entry points of the qaboard.runners group (e.g. SIRC's windows runner)"""
   def site_runners(self, *entry_points, ignore_site=''):

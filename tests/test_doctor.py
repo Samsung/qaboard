@@ -600,6 +600,22 @@ class TestRunnerChecks(TempDirTestCase):
     self.assertEqual(runner_job_options('dask', config, Path('a/b'), 'alice', self.tmp, self.tmp)['lsf'], {'project': 'a/b', 'queue': 'q'})
     self.assertTrue(runner_job_options('local', {}, None, 'alice', self.tmp, self.tmp)['command_id'])
 
+  def test_job_options_from_the_environment(self):
+    """`qa batch` reads its options from $QA_BATCH_<OPTION>: the checks are about the same queue"""
+    import click
+    from qaboard.doctor import runner_job_options, RUNNER_OPTIONS
+    from qaboard.qa import batch
+    config = {'runners': {'lsf': {'queue': 'q', 'memory': 100}, 'local': {'concurrency': 2}}}
+    options = runner_job_options('lsf', config, None, 'alice', self.tmp, self.tmp, environ={
+      'QA_BATCH_LSF_QUEUE': 'short', 'QA_BATCH_LSF_MAX_MEMORY': '2000', 'QA_BATCH_LSF_PRIORITY': 'high', 'QA_BATCH_LSF_OPTIONS': ''})
+    self.assertEqual((options['queue'], options['max_memory'], options['priority']), ('short', 2000, 'high'))
+    self.assertNotIn('options', options)
+    local = runner_job_options('local', config, None, 'alice', self.tmp, self.tmp, environ={'QA_BATCH_CONCURRENCY': '3', 'QA_BATCH_LOCAL_CONCURRENCY': '4'})
+    self.assertEqual(local['concurrency'], 4)
+    # the options `qa batch` has, all of them
+    names = {f'{runner}_{name}' for runner, options in RUNNER_OPTIONS.items() for name in options}
+    self.assertEqual(names, {p.name for p in batch.params if isinstance(p, click.Option) and (p.name or '').startswith(('local_', 'lsf_', 'dask_'))})
+
   def test_unknown_runner(self):
     from qaboard.doctor import check_runner
     [check] = check_runner('lsff', {}, registry={'local': None, 'lsf': None})

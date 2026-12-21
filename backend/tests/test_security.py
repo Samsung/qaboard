@@ -1819,6 +1819,8 @@ UNCHECKED_PROJECT_ROUTES = {
   ("outputs.py", "authorize_upload"),
   # it reads no project: whether the user name is reserved (projects.is_reserved)
   ("auth.py", "signup"),
+  # agents.claim and agents.not_allowed check the token's account on each project (authorize)
+  ("agents.py", "agent_claim"),
   # login_required checks ?project=, the only project it reads
   ("tuning.py", "check_tuning"), ("integrations.py", "proxy_webook"),
 }

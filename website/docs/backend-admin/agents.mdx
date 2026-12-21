@@ -64,7 +64,8 @@ curl -X POST $QABOARD_URL/api/v1/service-accounts/12/tokens -b cookies.txt \
 An agent's token is refused everywhere else: it reads no project, no run, no file. It gets the batches of the projects
 its token covers where its service account is a developer (or an owner). To stop it, make it a viewer, or remove its role.
 Agents set up as viewers before December 2026 were made developers on the projects their tokens cover. An agent that gets
-no batches, and isn't listed under the project's agents, needs the role.
+no batches, and isn't listed under the project's agents, needs the role: when it starts, `qa agent run` warns about the
+projects of its token that its account can read but isn't a developer of.
 
 Like every token, it expires: after 90 days by default, a year at most. You choose when you create it, and the Access page
 shows when. An agent whose token expired stops with *QA-Board refused this agent*. Create a new token for the same service

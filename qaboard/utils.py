@@ -157,12 +157,15 @@ def redirect_std_streams(file, color=None):
   On POSIX, we tee the file descriptors (qaboard/fd_tee.py): the log also gets what subprocesses
   and native code write. Elsewhere, or when sys.stdout isn't the process's stdout, only what Python prints.
   """
+  from .terminal import PLAIN_OUTPUT
+  # for this process only, not for the `qa` that the run may start
+  plain = bool(os.environ.pop(PLAIN_OUTPUT, None))
   if os.environ.get('QA_NO_STREAM_REDIRECT'):
     yield sys.stdout, sys.stderr
     return
   from . import fd_tee
   if fd_tee.supported():
-    tee = fd_tee.FdTee(file)
+    tee = fd_tee.FdTee(file, plain=plain)
     try:
       tee.start()
     except OSError:

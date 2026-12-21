@@ -896,6 +896,27 @@ def runner_settings_key(runner: str, registry: dict[str, Any] | None = None) -> 
   return getattr(registry.get(runner), 'settings_key', None) or runner
 
 
+# The options of `qa batch` that set a runner's job options, also read from $QA_BATCH_<RUNNER>_<OPTION> like `qa batch` does
+RUNNER_OPTIONS: dict[str, dict[str, type]] = {
+  'local': {'concurrency': int, 'timeout': float},
+  'lsf': {'queue': str, 'priority': int, 'max_threads': int, 'max_memory': int, 'resources': str, 'options': str, 'concurrency': int},
+  'dask': {'concurrency': int},
+}
+
+
+def options_from_environment(runner: str, environ=os.environ) -> dict[str, Any]:
+  """The job options set with $QA_BATCH_LSF_QUEUE and the like. What isn't a number stays as it is, for the runner's checks."""
+  options: dict[str, Any] = {}
+  for name, convert in RUNNER_OPTIONS.get(runner, {}).items():
+    value = environ.get(f'QA_BATCH_{runner}_{name}'.upper())
+    if value:
+      try:
+        options[name] = convert(value)
+      except ValueError:
+        options[name] = value
+  return options
+
+
 def runner_job_options(runner: str, config: dict[str, Any], project: Path | None, user: str, batch_dir: Path, cwd: Path,
                        command_id: str | None = None, environ=os.environ) -> dict[str, Any]:
   """
@@ -933,6 +954,7 @@ def runner_job_options(runner: str, config: dict[str, Any], project: Path | None
       options['kubernetes'] = kubernetes_defaults(config)
   else:
     options.setdefault('project', default_project)
+  options.update(options_from_environment(runner, environ))
   return options
 
 

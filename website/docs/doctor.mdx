@@ -47,6 +47,10 @@ Runner: kubernetes
 With `qa --offline doctor`, it only checks what runs need when their results stay on your machine: no server, and a
 local `output/` folder instead of the results storage.
 
+`qa doctor` checks the runner with the settings `qa batch` would use: those of *qaboard.yaml*, and the
+[environment variables](/docs/using-the-qa-cli#options-as-environment-variables) for `qa batch`'s options. For example,
+`QA_BATCH_LSF_QUEUE=short qa doctor --runner lsf` checks the queue `short`.
+
 For scripts and coding agents, `qa doctor --json` prints the checks as JSON on stdout (each with its `status`,
 `message` and `fix`), and only its summary line on stderr: see [JSON for scripts and agents](/docs/using-the-qa-cli#json-output).
 

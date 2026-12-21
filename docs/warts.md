@@ -153,8 +153,8 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
     reads the run, which also tells the server's storage layout. [S, no change]
 - **Agents that aren't developers just stop** (agents.py `AGENT_PERMISSION`, `runs.ingest`): migration 9d1e4c7a2b35
   made developers the agents set up as viewers, from their own grants only. One that was a viewer through a group, the
-  project's visibility, or a token pattern like `acme/cam*` gets no batches and leaves the project's agents: the agent
-  isn't told why, and people see "no agent". [S, behaviour]
+  project's visibility, or a token pattern like `acme/cam*` gets no batches and leaves the project's agents: people see
+  "no agent". `qa agent run` says it when it starts (`agents.not_allowed`), not when the role changes later. [S, behaviour]
 - **Personal namespaces are named after user names**, first come, first served (like GitHub): reserved names
   (`projects.RESERVED_NAMES`, `namespaces.reserved`) and names that differ only in case from an existing namespace
   are admins' only, but any other name goes to the first to sign in with it. User names aren't de-duplicated across
@@ -306,9 +306,8 @@ vary by page: a refactor for coherence is open (breaking: the web app and `qa` m
   while the run's `submitted_by` is the signed-in user. Using the token's user needs a `/auth/me` call before every
   run and changes the folders runs are saved in (`{user}` in storage paths), so existing local batches would split.
   Found by an agent integrating a project from the docs only (November 2026). [M, behaviour]
-- `qa batch 2> file`: the runs' lines (`{'rmse': ...}`, "Sent 8 files to QA-Board") are still colored, while `qa`'s
-  own lines aren't: the runs' `qa run` subprocesses decide colors for themselves, not from the parent's stderr
-  (`terminal.py`). [S, behaviour]
+- `qa batch 2> file` on Windows: the local runs' lines are still colored, as in their logs: `utils.RedirectStream` doesn't
+  know `terminal.PLAIN_OUTPUT` like `fd_tee.py` does. [S, behaviour]
 - Logs (qaboard/log_setup.py): config resolution happens on import of qaboard/config.py, before `-v` is parsed and
   logs are set up: `qa -v` logs a summary of what it resolved, not each step, and the commit git can't read there is
   still a `print` under `QA_VERBOSE` (a log record would have no handler yet). [S]
@@ -1094,8 +1093,8 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - Older `qa` don't ignore *system.series.json* in bit-accuracy checks: mixed versions see differences. [S, no change]
 
 ### `qa doctor`
-- No server version compatibility check (the server doesn't expose its version). CLI overrides like `--lsf-queue`
-  and `QA_BATCH_LSF_*` aren't reflected in its checks. [S, behaviour]
+- No server version compatibility check (the server doesn't expose its version). It reads `QA_BATCH_LSF_QUEUE` and the
+  like, but has no options for them (`qa batch --lsf-queue`), and doesn't read the batches' own runner settings. [S, behaviour]
 
 ## Webapp
 

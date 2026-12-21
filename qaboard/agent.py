@@ -601,10 +601,19 @@ def read_journal(path: Path | None) -> str | None:
     return None
 
 
+def not_allowed_warning(value) -> str | None:
+  """The projects whose batches and exports the server doesn't give this agent because of its account's role (backend/agents.py not_allowed)"""
+  projects = value.get('projects') if isinstance(value, dict) else None
+  if not isinstance(projects, list) or not projects:
+    return None
+  return f"This agent gets nothing to do from {', '.join(map(str, projects))}: its account ({value.get('account')}) isn't a developer there."
+
+
 class Api:
   """The server, as the agent sees it (backend/api/agents.py)"""
   def __init__(self, settings: Settings):
     self.settings = settings
+    self.access_checked = False
 
   def _post(self, path: str, body: dict[str, Any], retries: Sequence[float] = ()) -> dict[str, Any]:
     from . import http_client
@@ -617,7 +626,14 @@ class Api:
                                          # what the server tells people: whether batches kept in QA-Board run here
                                          "server_batches": self.settings.server_batches,
                                          # exports it writes, in these folders (qaboard/export_agent.py), and whether it runs batches
-                                         "export_roots": list(self.settings.export_roots), "batches": bool(self.settings.repos)})
+                                         "export_roots": list(self.settings.export_roots), "batches": bool(self.settings.repos),
+                                         # once: why some projects give it nothing (older servers don't say)
+                                         **({} if self.access_checked else {"check_access": True})})
+    if not self.access_checked:
+      self.access_checked = True
+      if warning := not_allowed_warning(answer.get('not_allowed')):
+        from .ui import warning as warn
+        warn(warning, hint="Its account needs the developer role, given by the project's owners on its Access page.")
     request = answer.get('request')
     return request if isinstance(request, dict) else None
 

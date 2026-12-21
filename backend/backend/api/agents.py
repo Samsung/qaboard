@@ -47,14 +47,19 @@ def agent_claim():
   """
   {version, refs, repositories, busy, export_roots?, batches?} => {request}: the next batch to run, or export to write
   (`kind`: "export", backend/export_agents.py), or null. Asked every few seconds.
+  With `check_access: true` (once, when the agent starts), also `not_allowed`: {account, projects} the agent reads but
+  whose batches it doesn't get, as its account isn't a developer there, or null (agents.not_allowed).
   """
   token, refused = agent_token()
   if refused:
     return refused
   body = request.get_json(silent=True)
+  body = body if isinstance(body, dict) else {}
+  # before the claim, which can't be given again if this fails
+  access = {"not_allowed": agents.not_allowed(token)} if body.get('check_access') is True else {}
   # batches, then the exports to write in its folders
-  claimed = agents.claim(token, info_of(body if isinstance(body, dict) else {}), others=(export_agents.claim,))
-  return jsonify({"request": claimed, "interval": 5})
+  claimed = agents.claim(token, info_of(body), others=(export_agents.claim,))
+  return jsonify({"request": claimed, "interval": 5, **access})
 
 
 @app.route('/api/v1/agents/requests/<request_id>/report', methods=['POST'])

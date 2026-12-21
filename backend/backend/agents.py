@@ -80,6 +80,38 @@ def covers(token, project_id: str) -> bool:
           and authorize(Actor(token.user), AGENT_PERMISSION, project_id).allowed)
 
 
+# projects named to an agent whose account may not run their batches
+MAX_NOT_ALLOWED = 5
+
+
+def not_allowed(token) -> Optional[dict]:
+  """
+  What the agent's token was made for and its account can't do: {account, projects}, or None. Only projects its
+  account reads: the others look like they don't exist. Per pattern of the token (e.g. `acme/cam*`), and nothing for
+  a pattern with a project whose batches it runs: people may give a wide pattern, and a role in some projects only.
+  """
+  from . import tokens as tokens_lib
+  from .access import authorize
+  from .actor import Actor
+  from .models import Project
+  from .service_accounts import allows_project
+  actor = Actor(token.user)
+  ids = [id for (id,) in Project.query.with_entities(Project.id).order_by(Project.id).all() if allows_project(token.user, id)]
+  found: List[str] = []
+  for patterns in [[pattern] for pattern in token.projects or []] or [[]]:
+    refused = []
+    for project_id in ids:
+      if not tokens_lib.matches_project(patterns, project_id):
+        continue
+      if authorize(actor, AGENT_PERMISSION, project_id).allowed:
+        refused = []
+        break
+      if len(refused) < MAX_NOT_ALLOWED and authorize(actor, 'project.read', project_id).allowed:
+        refused.append(project_id)
+    found += [project_id for project_id in refused if project_id not in found]
+  return {"account": token.user.user_name, "projects": found[:MAX_NOT_ALLOWED]} if found else None
+
+
 def agent_tokens(project_id: Optional[str] = None) -> list:
   """The tokens of agents that still work, those that cover the project if given"""
   from .models import Token

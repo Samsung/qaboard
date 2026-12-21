@@ -29,6 +29,16 @@ def env_with_this_qa(environ=os.environ) -> dict[str, str] | None:
   return {**environ, 'PATH': os.pathsep.join([str(here), *([path] if path else [])])}
 
 
+def runs_environment(environ=os.environ) -> dict[str, str] | None:
+  """The runs' environment: this qa's, and no colors where `qa batch` writes none (terminal.PLAIN_OUTPUT). None when nothing changes."""
+  from ..terminal import PLAIN_OUTPUT, colors
+  env = env_with_this_qa(environ)
+  # wherever the output goes: with $FORCE_COLOR, in CI... The runs check which of their streams are terminals
+  if colors(None, environ):
+    return env
+  return {**(environ if env is None else env), PLAIN_OUTPUT: '1'}
+
+
 class LocalRunner(BaseRunner):
   type = "local"
   # Batches with their own run one after the other (BaseRunner.start_groups)
@@ -49,7 +59,7 @@ class LocalRunner(BaseRunner):
       errors='surrogateescape',
       cwd=cwd if cwd else self.run_context.job_options['cwd'],
       start_new_session=own_group,
-      env=env_with_this_qa(),
+      env=runs_environment(),
     )
     try:
       return process.wait(timeout=timeout or None)

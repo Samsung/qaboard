@@ -2250,7 +2250,11 @@ def doctor(ctx, runner, test_job, as_json):
     qa doctor
     qa doctor --runner lsf --test-job
   """
+  from click.core import ParameterSource
   from .doctor import run_doctor, Report
+  if ctx.get_parameter_source('runner') is ParameterSource.DEFAULT:
+    # like `qa batch --runner`
+    runner = os.environ.get('QA_BATCH_RUNNER') or runner
   if not as_json:
     sys.exit(run_doctor(ctx.obj, runner=runner, test_job=test_job))
   from .json_output import stdout_to_stderr, print_json
