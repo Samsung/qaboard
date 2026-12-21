@@ -813,7 +813,7 @@ class TestIngestMessages(AuthTestCase):
   def notify(self, r, object_type='output'):
     from qaboard.api import notify_qa_database
     stderr = io.StringIO()
-    with mock.patch('requests.post', **({'side_effect': r} if isinstance(r, Exception) else {'return_value': r})) as post, redirect_stderr(stderr):
+    with mock.patch('requests.Session.post', **({'side_effect': r} if isinstance(r, Exception) else {'return_value': r})) as post, redirect_stderr(stderr):
       result = notify_qa_database(object_type=object_type, share=True, batch_label='default', user='alice')
     self.assertIsNotNone(post.call_args.kwargs.get('timeout'))
     return result, stderr.getvalue()

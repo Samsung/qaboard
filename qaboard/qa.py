@@ -47,6 +47,7 @@ from .payloads import serialize_paths
 print_url = lazy_function('.api', 'print_url')
 get_outputs = lazy_function('.api', 'get_outputs')
 notify_qa_database = lazy_function('.api', 'notify_qa_database')
+notify_runs = lazy_function('.api', 'notify_runs')
 exit_if_results_refused = lazy_function('.api', 'exit_if_results_refused')
 print_auth_error = lazy_function('.api', 'print_auth_error')
 from .iterators import iter_inputs, iter_parameters, load_runs_file, iter_runs, rerun_job_options, local_job_options
@@ -1673,6 +1674,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
     jobs = JobGroup(job_options=rerun_job_options(runs_job_options, default_runner_options, explicit_runner_overrides), split_by_job_options=False)
 
   total_runs = 0
+  to_notify: list = []
   # What --list and --save-runs print, in order: the jobs we start, and the runs we skip (as --list prints them)
   listed: list = []
   for run_context in inputs_iter:
@@ -1836,9 +1838,9 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
         if total_runs > 1_000 and not os.environ.get("QA_BATCH_ALLOW_MANY_RUNS"):
           raise ValueError("Sorry you are sending too many runs at once. Consider using --offline or get an approval.")
           sys.exit(1)
-        # TODO: accumulate and send all at once to avoid 100s of requests?
-        from .public_ids import new_public_id, is_public_id
-        db_output = notify_qa_database(**{
+        # sent after the loop, several at a time (notify_runs)
+        from .public_ids import new_public_id
+        to_notify.append((job, {
           **ctx.obj,
           **run_context.obj, # for now we don't want to worry about backward compatibility, and input_path being abs vs relative...
           "is_pending": True,
@@ -1848,11 +1850,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
             "job_options": run_context.job_options,
             "root_command_id": root_command_id,
           }
-        })
-        if db_output: # Note: the ID is already in the matching job above
-          job.id = db_output["id"]
-          # the one QA-Board answered: none from servers older than public ids
-          job.run_context.public_id = db_output.get('public_id') if is_public_id(db_output.get('public_id')) else None
+        }))
       if is_pending and matching_existing_output:
         wait_command = f"qa wait --output-id {matching_existing_output['id']}"
         # we find the run's results by its id: if it has to run again, it will be in another directory
@@ -1867,6 +1865,14 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
           assert action_on_pending=="run"
       jobs.append(job)
       listed.append(job)
+
+  # QA-Board knows the runs before they start
+  from .public_ids import is_public_id
+  for (job, _), db_output in zip(to_notify, notify_runs([run for _, run in to_notify], notify=notify_qa_database)):
+    if db_output: # Note: the ID is already in the matching job above
+      job.id = db_output["id"]
+      # the one QA-Board answered: none from servers older than public ids
+      job.run_context.public_id = db_output.get('public_id') if is_public_id(db_output.get('public_id')) else None
 
   if list_contexts:
     print(json.dumps(listed_runs(listed), indent=2))

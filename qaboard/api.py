@@ -286,7 +286,7 @@ def _post_results(url: str, payload: str, ends: bool):
   import time
   import requests
   from .http_client import FINAL_RETRY_DELAYS, RETRY_DELAYS, TRANSIENT_STATUSES, MAX_RETRY_AFTER, _retry_after, error_for, is_maintenance, \
-    _wait_for_maintenance, _maintenance_over
+    _wait_for_maintenance, _maintenance_over, _session
   delays = [*(FINAL_RETRY_DELAYS if ends else ()), None]
   tried = 0
   while True:
@@ -294,7 +294,8 @@ def _post_results(url: str, payload: str, ends: bool):
     tried += 1
     try:
       check_destination(url)
-      r = requests.post(url, data=payload, headers=headers, verify=api_verify, timeout=api_timeout, hooks=LOG_HOOKS)
+      # the thread's session reuses connections, e.g. for `qa batch`'s runs (no cookies: each request has the token)
+      r = _session(keep_cookies=False).post(url, data=payload, headers=headers, verify=api_verify, timeout=api_timeout, hooks=LOG_HOOKS)
     except (requests.ConnectionError, requests.Timeout) as e:
       # nothing that answers there, e.g. no server: we don't wait long
       unreachable = isinstance(e, requests.ConnectionError) and not isinstance(e, requests.Timeout) and tried > len(RETRY_DELAYS)
@@ -405,6 +406,32 @@ def notify_qa_database(object_type='output', **kwargs):
         click.secho(str(request_headers), fg='yellow', dim=True, err=True)
       except Exception:
         pass
+
+
+# How many runs `qa batch` tells QA-Board about at the same time
+NOTIFY_THREADS = 4
+
+
+def notify_runs(runs: list[dict[str, Any]], notify=None) -> list[Any]:
+  """
+  `notify_qa_database(**run)` for each run, several at a time: `qa batch` tells QA-Board about its runs before they
+  start, and one request after the other was most of its time. Returns what each returned, in order.
+  The first is sent alone: when QA-Board refuses it or can't be reached, the others are sent one after the other, as
+  before, and the warnings are said once.
+  """
+  notify = notify or notify_qa_database
+  if not runs:
+    return []
+  first = notify(**runs[0])
+  if not first or len(runs) == 1:
+    return [first, *(notify(**run) for run in runs[1:])]
+  from concurrent.futures import ThreadPoolExecutor
+  executor = ThreadPoolExecutor(max_workers=min(NOTIFY_THREADS, len(runs) - 1), thread_name_prefix='qa-notify')
+  try:
+    return [first, *executor.map(lambda run: notify(**run), runs[1:])]
+  finally:
+    # on Ctrl-C, the runs not sent yet aren't
+    executor.shutdown(wait=True, cancel_futures=True)
 
 
 def get_output(output_id):

@@ -33,7 +33,7 @@ class TestNotifyQaDatabase(unittest.TestCase):
     response.request.headers = {"Content-Type": "application/json", "Authorization": "Bearer secret-token"}
     stderr = io.StringIO()
     # the request's headers are shown with --verbose
-    with mock.patch("requests.post", return_value=response), redirect_stderr(stderr), mock.patch.dict("os.environ", {"QA_VERBOSE": "1"}):
+    with mock.patch("requests.Session.post", return_value=response), redirect_stderr(stderr), mock.patch.dict("os.environ", {"QA_VERBOSE": "1"}):
       notify_qa_database(object_type="batch", share=True, batch_label="default")
     self.assertIn("Failed to update QA-Board", stderr.getvalue())
     self.assertIn("You need to be logged-in to do this.", stderr.getvalue())
@@ -47,16 +47,16 @@ class TestNotifyQaDatabase(unittest.TestCase):
     from qaboard.api import notify_qa_database
     busy, ok = mock.Mock(status_code=522, text='origin timed out'), mock.Mock(status_code=200)
     ok.json.return_value = {'id': 1}
-    with mock.patch("requests.post", side_effect=[busy, requests.ConnectionError('reset'), ok]) as post, \
+    with mock.patch("requests.Session.post", side_effect=[busy, requests.ConnectionError('reset'), ok]) as post, \
          mock.patch("time.sleep") as sleep, redirect_stderr(io.StringIO()):
       self.assertEqual(notify_qa_database(share=True, batch_label="default", is_pending=False, is_running=False), {'id': 1})
     self.assertEqual((post.call_count, sleep.call_count), (3, 2))
     # not when it starts: `qa run` decides what to do
-    with mock.patch("requests.post", return_value=busy) as post, mock.patch("time.sleep"), redirect_stderr(io.StringIO()):
+    with mock.patch("requests.Session.post", return_value=busy) as post, mock.patch("time.sleep"), redirect_stderr(io.StringIO()):
       notify_qa_database(share=True, batch_label="default", is_pending=True, is_running=True)
     self.assertEqual(post.call_count, 1)
     # no server there: we don't wait long
-    with mock.patch("requests.post", side_effect=requests.ConnectionError('refused')) as post, mock.patch("time.sleep"), redirect_stderr(io.StringIO()):
+    with mock.patch("requests.Session.post", side_effect=requests.ConnectionError('refused')) as post, mock.patch("time.sleep"), redirect_stderr(io.StringIO()):
       self.assertIsNone(notify_qa_database(share=True, batch_label="default", is_pending=False, is_running=False))
     self.assertEqual(post.call_count, 3)
 
@@ -70,7 +70,7 @@ class TestNotifyQaDatabase(unittest.TestCase):
     refused.json.return_value = {'error': "public_id must be...", 'reason': 'invalid_public_id'}
     ok = mock.Mock(status_code=200, text='{}')
     ok.json.return_value = {'id': 1, 'public_id': 'serverspublicidq'}
-    with mock.patch("requests.post", side_effect=[refused, ok]) as post, redirect_stderr(io.StringIO()) as stderr:
+    with mock.patch("requests.Session.post", side_effect=[refused, ok]) as post, redirect_stderr(io.StringIO()) as stderr:
       answer = notify_qa_database(share=True, batch_label="default", is_pending=True, is_running=True, public_id='abcdefghijklmnop')
     self.assertEqual(answer, ok.json.return_value)
     sent = [json.loads(call.kwargs['data']) for call in post.call_args_list]
@@ -83,7 +83,7 @@ class TestNotifyQaDatabase(unittest.TestCase):
     self.assertGreaterEqual(api_timeout[1], 300) # uwsgi's harakiri: saving big manifests can take that long
     response = mock.Mock()
     response.json.return_value = {"batches": {"default": {"outputs": {}}}}
-    with mock.patch("requests.post", return_value=response) as post, mock.patch("requests.get", return_value=response) as get:
+    with mock.patch("requests.Session.post", return_value=response) as post, mock.patch("requests.get", return_value=response) as get:
       notify_qa_database(object_type="batch", share=True, batch_label="default")
       get_output(1)
       batch_info("0123456789", "default", project="group/repo", metrics=["none"])
@@ -95,7 +95,7 @@ class TestNotifyQaDatabase(unittest.TestCase):
     from contextlib import redirect_stderr
     from qaboard.api import notify_qa_database
     stderr = io.StringIO()
-    with mock.patch("requests.post") as post, redirect_stderr(stderr):
+    with mock.patch("requests.Session.post") as post, redirect_stderr(stderr):
       notify_qa_database(object_type="batch", share=True, batch_label="default", data={"not-json": object()})
     post.assert_not_called()
     self.assertIn("Failed to update QA-Board", stderr.getvalue())
@@ -103,7 +103,7 @@ class TestNotifyQaDatabase(unittest.TestCase):
     self.assertIn("`qa --verbose` shows what was sent", stderr.getvalue())
     # what was sent, with --verbose
     stderr = io.StringIO()
-    with mock.patch("requests.post") as post, redirect_stderr(stderr), mock.patch.dict("os.environ", {"QA_VERBOSE": "1"}):
+    with mock.patch("requests.Session.post") as post, redirect_stderr(stderr), mock.patch.dict("os.environ", {"QA_VERBOSE": "1"}):
       notify_qa_database(object_type="batch", share=True, batch_label="default", data={"not-json": object()})
     self.assertIn("not-json", stderr.getvalue())
 
@@ -114,7 +114,7 @@ class TestNotifyQaDatabase(unittest.TestCase):
     from qaboard.api import notify_qa_database
     Point = namedtuple("Point", "x y")
     data = {"nan": float("nan"), "inf": [float("-inf"), 1.5], "point": Point(1, float("nan")), "decimal": Decimal("0.5"), "pair": (1, 2)}
-    with mock.patch("requests.post") as post:
+    with mock.patch("requests.Session.post") as post:
       post.return_value.status_code = 200
       notify_qa_database(object_type="batch", share=True, batch_label="default", data=data)
     sent = json.loads(post.call_args.kwargs["data"])["data"]
@@ -130,6 +130,46 @@ class TestNotifyQaDatabase(unittest.TestCase):
     data = {"array": np.array([1.5, np.nan]), "int": np.int64(3), "float": np.float32(np.inf)}
     self.assertEqual(json.dumps(json_ready(data)), '{"array": [1.5, null], "int": 3, "float": null}')
     self.assertEqual(json.dumps({"a": np.arange(2)}, cls=makeNumpyEncoder()), '{"a": [0, 1]}')
+
+
+class TestNotifyRuns(unittest.TestCase):
+  """`qa batch` tells QA-Board about its runs several at a time"""
+  def test_in_order_the_first_alone(self):
+    import threading
+    from qaboard.api import notify_runs, NOTIFY_THREADS
+    calls, lock = [], threading.Lock()
+    def notify(**run):
+      with lock:
+        calls.append((run['n'], threading.current_thread().name))
+      return {'id': run['n'] * 10}
+    runs = [{'n': n} for n in range(20)]
+    self.assertEqual(notify_runs(runs, notify=notify), [{'id': n * 10} for n in range(20)])
+    # the first one before the others, from the batch's thread
+    self.assertEqual(calls[0], (0, threading.current_thread().name))
+    threads = {name for n, name in calls[1:]}
+    self.assertTrue(all(name.startswith('qa-notify') for name in threads), threads)
+    self.assertLessEqual(len(threads), NOTIFY_THREADS)
+    self.assertEqual(notify_runs([], notify=notify), [])
+
+  def test_one_after_the_other_when_the_first_failed(self):
+    import threading
+    from qaboard.api import notify_runs
+    names = []
+    def notify(**run):
+      names.append(threading.current_thread().name)
+      return None # e.g. refused, or no server: notify_qa_database said it
+    self.assertEqual(notify_runs([{}, {}, {}], notify=notify), [None, None, None])
+    self.assertEqual(names, [threading.current_thread().name] * 3)
+
+  def test_sent_with_a_session_that_reuses_connections(self):
+    from qaboard.api import notify_qa_database
+    ok = mock.Mock(status_code=200)
+    ok.json.return_value = {'id': 1}
+    with mock.patch("requests.Session.post", return_value=ok) as post, mock.patch("requests.post") as plain:
+      for _ in range(2):
+        notify_qa_database(share=True, batch_label="default", is_pending=True, is_running=False)
+    plain.assert_not_called()
+    self.assertEqual(post.call_count, 2)
 
 
 class TestServerUrl(unittest.TestCase):

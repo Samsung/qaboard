@@ -393,7 +393,7 @@ class TestQaCli(unittest.TestCase):
     expired = response(401, {"error": "This token expired on 2026-09-01.", "reason": "token_expired"})
     env = {k: v for k, v in os.environ.items() if k not in ('QA_OFFLINE', 'QABOARD_TOKEN', 'QA_TOKEN')}
     with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(config, 'is_ci', True), \
-         mock.patch('requests.post', return_value=expired) as post:
+         mock.patch('requests.Session.post', return_value=expired) as post:
       result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"', reload_modules=False)
     self.assertEqual(result.exit_code, 1)
     # the results would be lost: it doesn't run
@@ -433,7 +433,7 @@ class TestQaCli(unittest.TestCase):
     # qa.py binds is_ci when it's imported
     with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(config, 'is_ci', True), mock.patch.object(import_module('qaboard.qa'), 'is_ci', True), \
          mock.patch('requests.get', return_value=response(404, {"error": "Not found"})), \
-         mock.patch('requests.post', return_value=refused) as post:
+         mock.patch('requests.Session.post', return_value=refused) as post:
       result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local', 'echo "{input_path} => {output_dir}"', reload_modules=False)
     self.assertEqual(result.exit_code, 1, result.output)
     # only the batch was sent, no run started
@@ -443,6 +443,29 @@ class TestQaCli(unittest.TestCase):
     self.assertEqual(output.count('This server only accepts results sent with a token.'), 1)
     self.assertEqual(output.strip().splitlines()[-2:], ['error: QA-Board refused the results (ingest_token_required): they were not saved.',
                      f'hint: Set QABOARD_TOKEN to a valid token with the ingest scope for {Path(config.project).as_posix()}.'])
+
+  def test_batch_tells_qaboard_about_its_runs_before_they_start(self):
+    """The runs are sent several at a time (api.notify_runs): each job gets the id QA-Board gave its run"""
+    from unittest import mock
+    self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--list') # loads the modules
+    qa_module = import_module('qaboard.qa')
+    from qaboard.runners import JobGroup
+    env = {k: v for k, v in os.environ.items() if k not in ('QA_OFFLINE',)}
+    def notify(object_type='output', **kwargs):
+      return {} if object_type == 'batch' else {'id': f"id-of-{kwargs['rel_input_path']}"}
+    started = []
+    def start(jobs, **kwargs):
+      started.extend(jobs)
+      return False
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(qa_module, 'is_ci', True), mock.patch.object(qa_module, 'get_outputs', return_value={}), \
+         mock.patch.object(qa_module, 'notify_qa_database', side_effect=notify) as notified, mock.patch.object(JobGroup, 'start', start):
+      result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local', 'echo "{input_path} => {output_dir}"', reload_modules=False)
+    self.assertEqual(result.exit_code, 0, result.output)
+    sent = [c.kwargs for c in notified.call_args_list if c.kwargs.get('object_type', 'output') == 'output']
+    self.assertEqual(len(sent), 3)
+    self.assertTrue(all(run['is_pending'] for run in sent))
+    self.assertEqual({job.id for job in started}, {f"id-of-{job.run_context.rel_input_path}" for job in started})
+    self.assertEqual(len(started), 3)
 
   def test_batch_sends_a_snapshot_of_its_batches(self):
     """QA-Board keeps the batches as they ran, filtered to what ran, and how to run them again"""
@@ -1249,7 +1272,7 @@ class TestQaCli(unittest.TestCase):
     # other tests may have imported qaboard.config from another directory
     reload(import_module('qaboard.config'))
     with mock.patch.dict(os.environ, env, clear=True), \
-         mock.patch('requests.post', side_effect=no_server), mock.patch('requests.get', side_effect=no_server):
+         mock.patch('requests.Session.post', side_effect=no_server), mock.patch('requests.get', side_effect=no_server):
       result = self.qa('--share', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local', 'echo "{input_path} => {output_dir}"')
       qa_batch = os.environ.get('QA_BATCH')
     assert result.exit_code == 0
