@@ -164,16 +164,37 @@ def test_qa_notify_requests_an_email(batch_api, monkeypatch):
   requests = []
   def request(session, command_id, ci_commit, batch, user_name, data=None):
     requests.append((command_id, user_name, data))
-    return MagicMock(recipient=f'{user_name}@example.com'), None
+    return MagicMock(recipient=f'{user_name}@example.com', user_name=user_name), None
   monkeypatch.setattr(batch_api, 'request_batch_notification', request)
   data = {'job_type': 'local', 'batch_label': '@jdoe| test', 'platform': 'linux'}
   assert batch_api.cli_notification(data, None, None, None) is None
   assert batch_api.cli_notification(data, {'c1': {'user': 'jdoe'}}, None, None) is None
   command = {'c1': {'user': 'jdoe', 'notify': {'channel': 'email', 'batches': ['low-light']}}}
-  assert batch_api.cli_notification(data, command, None, None) == {'channel': 'email', 'recipient': 'jdoe@example.com'}
+  assert batch_api.cli_notification(data, command, None, None) == {'channel': 'email', 'recipient': 'jdoe'}
   assert requests == [('c1', 'jdoe', {'source': 'cli', 'label': '@jdoe| test', 'selected_group': 'low-light', 'platform': 'linux'})]
   assert 'CI' in batch_api.cli_notification({**data, 'job_type': 'ci'}, command, None, None)['error']
   assert len(requests) == 1
+
+
+def test_qa_batch_emails_who_sent_it(batch_api, monkeypatch):
+  """Someone signed in can't have QA-Board email others, and addresses are only told to their owners"""
+  asked = []
+  def request(session, command_id, ci_commit, batch, user_name, *args, data=None):
+    asked.append(user_name)
+    # c2: its email was already asked for, by someone else
+    owner = 'someone' if command_id == 'c2' else user_name
+    return MagicMock(recipient=f'{owner}@example.com', user_name=owner), None
+  monkeypatch.setattr(batch_api, 'request_batch_notification', request)
+  monkeypatch.setattr(batch_api, 'notify_failure', request)
+  data = {'job_type': 'local', 'batch_label': 'sweep', 'user': 'victim'}
+  sender = {'user_id': 1, 'user_name': 'jdoe', 'via': 'token'}
+  end = {'user': 'victim', 'notify': {'channel': 'email'}}
+  failure = {**end, 'failed': {'reason': 'disk_full'}}
+  batch = MagicMock(data={'commands': {'c1': {}, 'c2': {}}})
+  for notify, command in ((batch_api.cli_notification, end), (batch_api.failure_notification, failure)):
+    assert notify(data, {'c1': dict(command)}, None, batch, sender) == {'channel': 'email', 'recipient': 'jdoe@example.com'}
+    assert notify(data, {'c2': dict(command)}, None, batch, sender) == {'channel': 'email', 'recipient': 'jdoe'}
+  assert asked == ['jdoe'] * 4
 
 
 def test_commands_are_merged(batch_api):
@@ -201,14 +222,14 @@ def test_qa_batch_out_of_disk_space(batch_api, monkeypatch):
   calls = []
   def notify_failure(session, command_id, ci_commit, batch, user_name, failure, data=None):
     calls.append((command_id, user_name, failure, data))
-    return MagicMock(recipient=f'{user_name}@example.com'), None
+    return MagicMock(recipient=f'{user_name}@example.com', user_name=user_name), None
   monkeypatch.setattr(batch_api, 'notify_failure', notify_failure)
   monkeypatch.setattr(batch_api, 'request_batch_notification', MagicMock(side_effect=AssertionError('not when the runs end')))
   failed = {'reason': 'disk_full', 'errno': 'ENOSPC', 'error': 'No space left on device', 'path': '/storage/log.txt'}
   batch = MagicMock(data={'commands': {'c1': {'argv': ['qa', 'batch'], 'failed': failed}}})
   data = {'job_type': 'local', 'batch_label': 'sweep', 'platform': 'linux'}
   command = {'c1': {'failed': failed, 'user': 'jdoe', 'notify': {'channel': 'email'}}}
-  assert batch_api.failure_notification(data, command, None, batch) == {'channel': 'email', 'recipient': 'jdoe@example.com'}
+  assert batch_api.failure_notification(data, command, None, batch) == {'channel': 'email', 'recipient': 'jdoe'}
   assert calls == [('c1', 'jdoe', failed, {'source': 'cli', 'label': 'sweep', 'platform': 'linux'})]
   # the CLI asked for an email of the failure, not of the batch's end
   assert batch_api.cli_notification(data, command, None, batch) is None

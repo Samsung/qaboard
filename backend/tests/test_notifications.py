@@ -225,6 +225,8 @@ def test_recipients():
   assert recipient_for('jdoe', 'john.doe@corp.com', settings) == 'john.doe@corp.com'
   models.User.query.filter.return_value.one_or_none.return_value = MagicMock(email='jd@corp.com')
   assert recipient_for('jdoe', None, settings) == 'jd@corp.com'
+  models.User.query.filter.return_value.one_or_none.return_value = MagicMock(email=None, kind='service')
+  assert recipient_for('ci-bot', None, settings) is None
   models.User.query.filter.return_value.one_or_none.return_value = None
   assert recipient_for('jdoe', '', settings) == 'jdoe@example.com'
   assert recipient_for('jdoe', None, email_settings({'QABOARD_SMTP_HOST': 'smtp'})) is None

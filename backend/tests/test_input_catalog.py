@@ -1057,7 +1057,9 @@ def test_stores_kept_are_bounded(db, inputs, monkeypatch):
   assert list(metadata_store._stores) == ([('k2',)] if metadata_store.ENABLED else [])
 
 
-def test_facets_version_follows_what_the_facets_count(db, inputs):
+def test_facets_version_follows_what_the_facets_count(db, inputs, monkeypatch):
+  # the generations of the tests running at the same time, in the server's Redis, change it too
+  monkeypatch.setattr(catalog, "redis_client", FakeRedis())
   # The facets stay cached while it's the same (input_catalog.FACETS_TTL is long): it must change with what they count
   catalog.refresh_hidden('a')
   version = catalog.facets_version(['a'])
@@ -1094,6 +1096,8 @@ class FakeRedis:
       return None
     self.data[key] = value if isinstance(value, bytes) else str(value).encode()
     return True
+  def incr(self, key):
+    self.data[key] = str(int(self.data.get(key, 0)) + 1).encode()
   def delete(self, *keys):
     for k in keys:
       self.data.pop(k, None)

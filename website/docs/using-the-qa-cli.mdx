@@ -156,6 +156,8 @@ run ends.
 - When `qa batch` runs out of disk space (or over your quota) and isn't in a terminal, e.g. in a cluster job, the
   email comes right away: where it couldn't write, and the error. Its log may stop there, since the log is what fails
   first. `qa batch` doesn't stop for it: its runs go on if they have the space.
+- Signed in (`qa auth login`, or a token), the email goes to your account's address. Else it goes to the account with
+  your user name on the machine, and `qa batch` only shows that name.
 - To stop them, `export QA_NOTIFY=none`.
 - When the server can't send emails, or doesn't know your address, `qa batch` says so only if you set
   `QA_NOTIFY=email`.

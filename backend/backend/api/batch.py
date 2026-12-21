@@ -210,7 +210,7 @@ def update_batch():
   db_session.add(batch)
   db_session.commit()
   response = {"status": "OK", "id": batch.id, "public_id": batch.public_id}
-  notification = failure_notification(data, command, ci_commit, batch) or cli_notification(data, command, ci_commit, batch)
+  notification = failure_notification(data, command, ci_commit, batch, submitted_by) or cli_notification(data, command, ci_commit, batch, submitted_by)
   if notification:
     response["notification"] = notification
   return jsonify(response)
@@ -243,7 +243,21 @@ def clean_failure(failed):
   }
 
 
-def failure_notification(data, command, ci_commit, batch):
+def notified_user(data, command_data, submitted_by):
+  """The user name `qa batch`'s emails are for: who sent the request, when we know it. Else who it says it is, or None"""
+  if submitted_by:
+    return submitted_by.get('user_name')
+  user_name = command_data.get('user') or data.get('user')
+  return user_name if isinstance(user_name, str) and user_name else None
+
+
+def notified(notification, user_name, submitted_by):
+  """What `qa batch` tells users: their address, or only the user name they gave when we don't know who asks"""
+  own = submitted_by and notification.user_name == user_name
+  return {"channel": "email", "recipient": notification.recipient if own else user_name}
+
+
+def failure_notification(data, command, ci_commit, batch, submitted_by=None):
   """
   `qa batch` says it can't go on, e.g. it ran out of disk space where nobody watched it: who started it gets an email
   now (notifications/batches.py notify_failure), once. Returns what the CLI is told, like cli_notification, or None.
@@ -264,9 +278,9 @@ def failure_notification(data, command, ci_commit, batch):
       return None
     if data.get('job_type') == 'ci':
       return {"error": "QA-Board doesn't send emails for CI runs."}
-    # Like all ingest, unauthenticated: we only ever email the user's own address, or the one the batch had asked for
-    user_name = command_data.get('user') or data.get('user')
-    if not isinstance(user_name, str) or not user_name:
+    # We only ever email the user's own address, or the one the batch had asked for
+    user_name = notified_user(data, command_data, submitted_by)
+    if not user_name:
       return {"error": "qa batch didn't say who you are."}
     try:
       notification, error = notify_failure(db_session, str(command_id), ci_commit, batch, user_name, failure, data={
@@ -281,11 +295,11 @@ def failure_notification(data, command, ci_commit, batch):
       return {"error": "QA-Board could not send the email."}
     if error:
       return {"error": error}
-    return {"channel": "email", "recipient": notification.recipient}
+    return notified(notification, user_name, submitted_by)
   return None
 
 
-def cli_notification(data, command, ci_commit, batch):
+def cli_notification(data, command, ci_commit, batch, submitted_by=None):
   """
   `qa batch` asks for an email when its runs end, unless users turned it off with QA_NOTIFY=none.
   Returns what the CLI tells users: {"channel", "recipient"} or {"error"}, or None if nothing was asked.
@@ -298,9 +312,9 @@ def cli_notification(data, command, ci_commit, batch):
     # `qa batch` doesn't ask in CI, we double-check (runs started from QA-Board are notified by QA-Board itself)
     if data.get('job_type') == 'ci':
       return {"error": "QA-Board doesn't send emails for CI runs."}
-    # Like all ingest, unauthenticated: we only ever email the user's own address (their account's, or user@domain)
-    user_name = command_data.get('user') or data.get('user')
-    if not isinstance(user_name, str) or not user_name:
+    # We only ever email the user's own address (their account's, or user@domain)
+    user_name = notified_user(data, command_data, submitted_by)
+    if not user_name:
       return {"error": "qa batch didn't say who you are."}
     notification, error = request_batch_notification(db_session, str(command_id), ci_commit, batch, user_name, data={
       "source": "cli",
@@ -310,7 +324,7 @@ def cli_notification(data, command, ci_commit, batch):
     })
     if error:
       return {"error": error}
-    return {"channel": "email", "recipient": notification.recipient}
+    return notified(notification, user_name, submitted_by)
   return None
 
 
