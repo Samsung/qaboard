@@ -119,11 +119,9 @@ const ProviderCard = ({ provider, onEdit, onDelete, onMove, is_first, is_last, f
       <Tag minimal>{provider.preset === 'github' ? 'OAuth' : type_labels[provider.type] ?? provider.type}</Tag>
       {provider.enabled === false ? <Tag minimal intent={Intent.DANGER}>Disabled</Tag> : <Tag minimal intent={Intent.SUCCESS}>Enabled</Tag>}
       {provider.recommended && <Tag minimal intent={Intent.PRIMARY} icon="star">Recommended</Tag>}
-      {from_env
-        ? <Tooltip content="Set in the server's environment: change it there." hoverOpenDelay={300}>
-          <Tag minimal intent={Intent.WARNING} icon="lock">environment</Tag>
-        </Tooltip>
-        : <Tag minimal intent={Intent.PRIMARY}>database</Tag>}
+      {from_env && <Tooltip content="Set in the server's environment: change it there." hoverOpenDelay={300}>
+        <Tag minimal intent={Intent.WARNING} icon="lock">environment</Tag>
+      </Tooltip>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginLeft: 'auto' }}>
         <ButtonGroup>
           <Button ref={up} size="small" icon="arrow-up" aria-label={`Move ${provider.name} up`} title="Move up" disabled={is_first} onClick={() => onMove(provider, -1)}/>
@@ -221,9 +219,8 @@ export const SignIn = () => {
     {tab.id === 'methods' && <>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
         <p className={Classes.TEXT_MUTED} style={{ margin: 0, maxWidth: 680 }}>
-          The ways users sign in, in the order of the sign-in page: move them up or down to change it. Methods from the
-          server's environment can only be changed there. Add Google, Microsoft, GitHub or GitLab here, or any OpenID
-          Connect provider, e.g. Keycloak or Okta.
+          The ways users sign in, in the order of the sign-in page: move them up or down to change it. Add Google,
+          Microsoft, GitHub, GitLab, or any OpenID Connect provider, e.g. Keycloak or Okta.
         </p>
         <Button intent={Intent.PRIMARY} icon="plus" text="Add a provider" onClick={() => setEditing('new')}/>
       </div>
@@ -247,7 +244,7 @@ export const SignIn = () => {
     {tab.id === 'accounts' && <>
       <p className={Classes.TEXT_MUTED} style={{ marginTop: 0, maxWidth: 720 }}>
         Who gets an account the first time they sign in, who hears about users waiting for approval, and how long
-        users stay signed in. Also in Settings.
+        users stay signed in.
       </p>
       {!settings ? <Loading label="Loading the settings"/> : shown_settings.length > 0 && <SettingsTable settings={shown_settings} label="Sign-in settings"/>}
     </>}

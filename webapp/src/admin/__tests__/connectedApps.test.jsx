@@ -83,14 +83,14 @@ describe('ConnectedApps', () => {
   });
 
   it('changes the redirect URIs', async () => {
-    const fetch = mockApi({ 'GET /api/v1/admin/oauth/clients': { clients: [open_webui] }, 'PATCH /api/v1/admin/oauth/clients/1': open_webui });
+    const fetch = mockApi({ 'GET /api/v1/admin/oauth/clients': { clients: [open_webui] }, 'POST /api/v1/admin/oauth/clients/1': open_webui });
     renderWithProviders(<ConnectedApps/>, { user: admin });
     fireEvent.click(await screen.findByRole('button', { name: 'Change Open WebUI' }));
     expect(await screen.findByLabelText('Redirect URIs')).toHaveValue(REDIRECT_URI);
     fireEvent.change(screen.getByLabelText('Redirect URIs'), { target: { value: `${REDIRECT_URI}\nhttp://localhost:8080/cb` } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(calls(fetch, 'PATCH', '/api/v1/admin/oauth/clients/1')).toHaveLength(1));
-    const [[, init]] = calls(fetch, 'PATCH', '/api/v1/admin/oauth/clients/1');
+    await waitFor(() => expect(calls(fetch, 'POST', '/api/v1/admin/oauth/clients/1')).toHaveLength(1));
+    const [[, init]] = calls(fetch, 'POST', '/api/v1/admin/oauth/clients/1');
     expect(JSON.parse(init.body)).toEqual({ name: 'Open WebUI', redirect_uris: [REDIRECT_URI, 'http://localhost:8080/cb'] });
   });
 

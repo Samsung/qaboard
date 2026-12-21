@@ -72,10 +72,10 @@ def default_dir(user_name: str, project_id: str, key: str, name: str = '') -> Op
 
 
 def is_theirs(export: Export, actor) -> bool:
-  """Who sees, downloads, deletes an export: admins, who made it, and who owns its files"""
+  """Who sees, downloads, deletes an export: admins (sessions, or tokens with the admin scope), who made it, and who owns its files"""
   if actor is None or actor.user is None:
     return False
-  return bool(actor.is_admin) or actor.user.user_name in (export.created_by, accounts.resolve(export.owner))
+  return bool(actor.acts_as_admin) or actor.user.user_name in (export.created_by, accounts.resolve(export.owner))
 
 
 def owner_name(uid: int) -> str:

@@ -456,7 +456,7 @@ def favorite_collection(collection_id):
 def is_instance_admin() -> bool:
   actor = g.get('actor') if has_request_context() else None
   try:
-    return bool(actor is not None and actor.is_admin)
+    return bool(actor is not None and actor.acts_as_admin)
   except Exception:
     return False
 

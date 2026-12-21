@@ -282,8 +282,7 @@ export const ParameterCards = ({ explored, ref_batch, metrics, card_props }) => 
       </span>
     </Toolbar>
     {coverage < 0.6 && <Callout compact icon="grid" intent={Intent.WARNING} style={{ marginBottom: 12 }}>
-      The tests didn't run with every parameter set ({Math.round(coverage * 100)}% of them): when a test has no run with the values chosen, its card
-      shows the closest and says so.
+      The tests ran with {Math.round(coverage * 100)}% of the parameter sets: a card without a run for the values chosen shows the closest.
     </Callout>}
     {tests.map(test => <ParameterCard
       key={test.test}

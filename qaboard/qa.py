@@ -2131,6 +2131,8 @@ qa.add_command(agent)
 
 from .mcp_server import mcp_command
 qa.add_command(mcp_command)
+from .api_command import api as api_command
+qa.add_command(api_command)
 
 
 @qa.command(name='runs')

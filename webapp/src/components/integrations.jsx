@@ -311,7 +311,7 @@ const IntegrationsMenus = props => {
                 // on a few lines: on one, the panel is wider than small windows
                 multiline
                 text={<span style={{display: 'inline-block', maxWidth: 280}}>
-                  Click to learn how to link to docs/artifacts, or trigger webhooks, GitLab CI jobs, GitHub Actions workflows and Jenkins builds...
+                  No integrations yet. Learn how to add links, and buttons that trigger webhooks, CI jobs or Jenkins builds
                 </span>}
             />
         </>}

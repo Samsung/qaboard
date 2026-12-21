@@ -389,7 +389,7 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
               options={[...new Set([...listed, ...(form.endpoint ? [form.endpoint] : [])])]}/>}
         </FormGroup>}
         <div className="qa-columns">
-          <FormGroup label="Bucket name" labelFor="bucket-name" helperText={editing ? "Runs say where their files are: it can't change. Connect another bucket instead." : "Just the name, without s3://"}>
+          <FormGroup label="Bucket name" labelFor="bucket-name" helperText={editing ? "Runs say where their files are: it can't change. Connect another bucket instead." : "The name, without s3://"}>
             <InputGroup id="bucket-name" value={form.bucket} onChange={e => update({ bucket: e.target.value })} disabled={editing} placeholder="my-team-results" className={Classes.MONOSPACE_TEXT} spellCheck={false} autoFocus={!scopeEditable && !editing}/>
           </FormGroup>
           <FormGroup label="Folder in the bucket" labelInfo="(optional)" labelFor="bucket-prefix" helperText={editing ? null : read_only(form) ? "QA-Board only reads the files under it, and everyone who can open the project can see them." : "QA-Board only touches the files under it."}>
@@ -461,12 +461,12 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
           </p>}
       </Step>
 
-      <Button variant="minimal" size="small" icon={advanced ? 'chevron-down' : 'chevron-right'} text="Advanced" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)} style={{ marginBottom: 8 }}/>
       {!read_only(form) && <FormGroup label="Largest file a run can keep" labelFor="bucket-max-file-size" helperText={<>Bigger files are refused, and the run says which: most are there by mistake, like core dumps. Files from 100 MiB are sent in parts; above {binary_size(standard)}, runs need a recent <code>qa</code>. You can change it at any time.</>}>
         <HTMLSelect id="bucket-max-file-size" value={form.max_file_size ?? standard} onChange={e => update({ max_file_size: Number(e.target.value) })}>
           {size_choices.map(size => <option key={size} value={size}>{binary_size(size)}{size === standard ? ' (default)' : ''}</option>)}
         </HTMLSelect>
       </FormGroup>}
+      <Button variant="minimal" size="small" icon={advanced ? 'chevron-down' : 'chevron-right'} text="Advanced" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)} style={{ marginBottom: 8 }}/>
       <Collapse isOpen={advanced}>
         <Step aria-label="Advanced">
           {!read_only(form) && <>

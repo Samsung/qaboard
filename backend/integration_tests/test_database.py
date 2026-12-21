@@ -102,3 +102,37 @@ def test_settings_are_the_defaults_when_never_read(app, monkeypatch):
   monkeypatch.setattr(database, 'side_engine', Down())
   settings.invalidate_cache()
   assert settings._database_rows() == {}
+
+
+def test_size_pool_keeps_the_settings_and_the_metrics():
+  # the jobs worker has more threads than a uwsgi process: it sizes `engine`'s pool to them (jobs/worker.py)
+  from backend import monitoring
+  module = load_database_module()
+  engine, before = module.engine, module.engine.pool
+  module.size_pool(9, max_overflow=2)
+  pool = engine.pool
+  assert pool is not before
+  assert (pool.size(), pool._max_overflow) == (9, 2)
+  assert (pool._pre_ping, pool._recycle, pool._timeout) == (before._pre_ping, before._recycle, before._timeout)
+  # the metrics' listeners count the new pool's connections
+  with engine.connect(), engine.connect():
+    assert monitoring.DB_POOL_LIMIT._value.get() == 11
+    assert monitoring.DB_POOL_CONNECTIONS.labels('checked_out')._value.get() == 2
+  assert monitoring.DB_POOL_CONNECTIONS.labels('checked_out')._value.get() == 0
+  engine.dispose()
+
+
+def test_pool_metrics_after_a_fork():
+  # uwsgi's workers replace the pool they inherit from the master (engine.dispose in backend/__init__.py): the
+  # metrics count the connections of the pool in use, not of the one replaced
+  from backend import monitoring
+  module = load_database_module()
+  engine = module.engine
+  with engine.connect():
+    pass
+  engine.dispose(close=False)
+  with engine.connect():
+    assert monitoring.DB_POOL_CONNECTIONS.labels('checked_out')._value.get() == 1
+    assert monitoring.DB_POOL_LIMIT._value.get() == module.db_pool_size + module.db_max_overflow
+  engine.dispose()
+

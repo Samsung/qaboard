@@ -497,8 +497,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
             <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
               {pareto
                 ? <>Each metric is optimized on its own, averaged over the batch's runs: the search looks for the best trade-offs between them.</>
-                : <>The objective combines these metrics, averaged over the batch's runs. Metrics where bigger is better count negatively,
-                  so the search always looks for the lowest objective.</>}
+                : <>The objective combines these metrics, averaged over the batch's runs. Lower is better.</>}
             </p>
             <HTMLTable compact style={{ width: '100%' }} data-testid="objective-metrics">
               <thead><tr><th>Metric</th><th>Better</th>{!pareto && <th>Weight</th>}<th>{pareto ? 'Best' : 'At the best'}</th></tr></thead>
@@ -520,8 +519,8 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
         {summary.pareto && <section className="qa-optim-section" aria-labelledby="optim-pareto" data-testid="pareto">
           <header><h4 id="optim-pareto"><Icon icon="scatter-plot" className={Classes.TEXT_MUTED}/>Best trade-offs (Pareto front) <Learn topic="pareto"/></h4></header>
           <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
-            Each metric is optimized on its own. The highlighted evaluations are the best trade-offs: none of them can get better
-            on one metric without getting worse on another. Pick the one that suits you.
+            The highlighted evaluations are the best trade-offs: none of them can get better on one metric without getting worse
+            on another. Pick the one that suits you.
           </p>
           <ParetoPlot evaluations={evaluations} space={space} data={data} available_metrics={available_metrics} dark={dark}/>
           <Scroll><HTMLTable compact style={{ width: '100%' }}>

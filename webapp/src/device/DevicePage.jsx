@@ -32,7 +32,7 @@ const scope_sentences = {
   read: 'see projects and runs',
   ingest: 'save runs',
   act: 'redo, delete and tune runs',
-  admin: 'use the admin API',
+  admin: "change the server's settings, users and storage (the admin API)",
 };
 
 // The form, the request and its answer are cards of the same width, aligned with the page's title
@@ -144,6 +144,9 @@ const Approve = ({ code, user }) => {
   };
 
   const client = device?.client_name || 'qa CLI';
+  // `qa auth login --scope admin`: for scripts and coding agents that set up the server. The server refuses it to others
+  const asks_admin = (device?.scopes ?? []).includes('admin');
+  const can_approve = !asks_admin || !!user.is_admin;
   return <Card style={card_style}>
     <Heading look={4}>Authorize {client}{device?.hostname && !client.includes(device.hostname) ? ` on ${device.hostname}` : ''}?</Heading>
     <p>
@@ -161,13 +164,21 @@ const Approve = ({ code, user }) => {
         {device?.expires_at && <tr><td>Expires</td><td><Time iso={device.expires_at}/></td></tr>}
       </tbody>
     </table>
+    {asks_admin && <Callout intent={Intent.DANGER} icon="key" style={{ marginBottom: 12 }} title="Admin access">
+      {can_approve
+        ? <>This sign-in asks for the <strong>admin</strong> scope: whoever runs it, a script or a coding agent, can do
+          everything you can in the admin pages, until it expires (after a day by default). Approve it only for a
+          setup you are running now.</>
+        : <>This sign-in asks for the <strong>admin</strong> scope: only QA-Board admins can approve it. Run{' '}
+          <code>qa auth login</code> without <code>--scope admin</code>, or ask an admin.</>}
+    </Callout>}
     <Callout intent={Intent.WARNING} icon="warning-sign" style={{ marginBottom: 16 }}>
       Only approve if you just ran <code>qa auth login</code> yourself and the code matches your terminal.
       Never approve a code someone sent you.
     </Callout>
     {answer_error && <Callout intent={Intent.DANGER} style={{ marginBottom: 12 }} role="alert">{answer_error}</Callout>}
     <div style={{ display: 'flex', gap: 8 }}>
-      <Button intent={Intent.PRIMARY} icon="tick" text="Approve" loading={busy === 'approve'} disabled={!!busy} onClick={() => answer(true)}/>
+      <Button intent={Intent.PRIMARY} icon="tick" text="Approve" loading={busy === 'approve'} disabled={!!busy || !can_approve} onClick={() => answer(true)}/>
       <Button icon="cross" text="Deny" loading={busy === 'deny'} disabled={!!busy} onClick={() => answer(false)}/>
     </div>
   </Card>;
@@ -177,7 +188,7 @@ const Approve = ({ code, user }) => {
 // Pending accounts can't approve sign-ins yet: what to do once they can
 const PendingNote = ({ code }) => <p className={Classes.TEXT_MUTED} style={{ maxWidth: 560, marginTop: 16 }}>
   Once your account is approved, come back here to approve the sign-in of <code>qa</code>{code && <> (code <code>{code}</code>)</>}.
-  Codes expire after a few minutes: if it did, run <code>qa auth login</code> again.
+  Codes expire after 15 minutes: if it did, run <code>qa auth login</code> again.
 </p>;
 
 export const DevicePage = () => {

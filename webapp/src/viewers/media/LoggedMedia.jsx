@@ -285,7 +285,7 @@ const LoggedMedia = ({ output_new, output_ref, path = 'media.jsonl', path_ref, l
         <table className={`${Classes.HTML_TABLE} ${Classes.COMPACT}`} style={{ width: '100%' }}>
           <tbody>{MEDIA_SHORTCUTS.map(([keys, what]) => <tr key={keys}><td><kbd className={Classes.KEY}>{keys}</kbd></td><td>{what}</td></tr>)}</tbody>
         </table>
-        <p className={Classes.TEXT_MUTED} style={{ marginTop: 8, fontSize: 12 }}>Click in the section, then use the keys. The step is the same for every run of the page, and the address shares it, with the sample you're on.</p>
+        <p className={Classes.TEXT_MUTED} style={{ marginTop: 8, fontSize: 12 }}>Click in the section, then use the keys. Every run on the page shows the same step, and the page's link keeps it, with the sample you're on.</p>
       </DialogBody>
     </Dialog>
   </div>;

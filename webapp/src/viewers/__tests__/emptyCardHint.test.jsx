@@ -19,7 +19,7 @@ test('nothing when a visualization with files is shown', () => {
 
 test('says nothing is declared', () => {
   render(<EmptyCardHint views={[]} is_shown={hidden} has_files={() => true}/>);
-  expect(screen.getByText(/declares no visualizations/)).toBeInTheDocument();
+  expect(screen.getByText(/has no visualizations set up/)).toBeInTheDocument();
 });
 
 test('offers to show the hidden visualizations that have files', () => {

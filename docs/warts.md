@@ -218,9 +218,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   browser: until then, *Delete old results* doesn't know them. Deleting a user leaves their personal milestones without
   owner (`user_id` `SET NULL`): they are still protected, but nobody sees them in the lists anymore. Re-running a
   milestone's batch with `--action-on-existing run` replaces its runs. [M, behaviour]
-- The HW_ALG cleanup scripts in backend/clean.py (`clean_untracked_hwalg_*`) reuse `cache.milestones.json` with
-  `--use-cache` however old it is: milestones saved since it was written aren't protected. Use the jobs instead, or
-  drop the flag. [S, behaviour]
 - The ci_commits `deleted` column was renamed `artifacts_deleted` (c4e6a8b0d2f3): the API sends both. Drop
   `deleted` from `CiCommit.to_dict` and openapi.yaml once clients older than January 2027 are gone. [S, API]
 - Projects' lifecycle (backend/projects.py, user-management.md Appendix G): archiving is per project id, sub-projects
@@ -228,7 +225,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   New project (old webhooks created many commitless sub-projects); namespaces have no page of their own: members are
   given on the prefix from a project's Access tab. A failed ingest after the creation check rolls the project back
   with it, but endpoints that commit something before failing would keep an empty project. [M, behaviour]
-
 - Notifications (`backend/notifications/events.py`, `notifications.rules`): sent in a thread after the commit, no
   delivery state and no retries: a failed one is only logged, and one in flight when a process stops (deploy) is
   lost. A thread per commit that recorded audit events, even with no rules (the rules are read in it: no SQL in
@@ -244,6 +240,41 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   (image, region, layout). Floats' percentiles come from 65536 bins (exact for 8/16-bit integers). Without the site's
   reader, 16-bit color PNGs are read by FFmpeg (PyAV) and color TIFFs by tifffile (`backend/images.py`); whether the
   site's reader keeps 16-bit color PNGs/TIFFs wasn't checked. [M, performance]
+
+## The settings API (`qa api`, `backend/openapi.yaml`, December 2026)
+Found while documenting every admin and settings endpoint for scripts and agents. The API works, but its shapes
+vary by page: a refactor for coherence is open (breaking: the web app and `qa` must change with it).
+- **Errors rarely carry a `reason`**: most 400/404/409 in admin.py, admin_access.py (`access_error` drops it),
+  admin_settings.py, admin_sign_in.py, admin_jobs.py, project_settings.py, quotas.py, tokens.py (`token_request`),
+  service_accounts.py, sign_in.py only say `error`. Some add `field` instead, `approve_device`'s 409 says `status`.
+  Agents read the text fine, scripts can't branch on it. [M, API]
+- **What writes answer**: deletes answer `{"status": "OK"}`, `{"deleted": id}`, `{"status": "OK", "runs": n}` or
+  the revoked object; creating a user answers `{user, password}`, updating it the bare user; adding a group member
+  `{"status": "OK"}` with 201; jobs come bare or as `{"job": ...}` (scans' delete and import-runs); CI trust changes
+  answer the whole service account; saving a bucket answers 200 even when it creates one. [M, API]
+- **Verbs**: updates are POST on the item (PATCH also accepted for OAuth clients and collections); some deletions
+  are `POST .../delete` (storage.py, scans' files) next to DELETE elsewhere; quotas are removed with `remove: true`;
+  a bucket is changed through `POST /project/storage` with `id` or `POST /project/storage/{id}` (which also
+  toggles and re-tests). Server-wide and group buckets live under `/project/storage?scope=`. [S, API]
+- **Pagination**: `limit`/`offset` with `total` (users, tokens, storage items), `before_id`/`next_before_id` (audit,
+  jobs), silent caps elsewhere (access requests 200, grants 1000, scans 50, storage lists 500/100/20/10), none for
+  groups and schedules. Exports: usage's `format=json` is NDJSON (default CSV), the audit's is `format=jsonl`. [S, API]
+- **Small inconsistencies**: users are a name in some answers (buckets' `created_by`, quotas' `decided_by`, the
+  gate's `by`, jobs' `created_by` label) and an object elsewhere; quota timestamps have no `Z`; the project is a
+  query parameter for reads and a body field for writes, comma-separated in storage.py, `filters.project` in its
+  preview; `/admin/audit/actions` (strings) vs `/audit/actions` (labels); two ways to order sign-in methods
+  (`/admin/sign-in/order`, `auth.provider_order`). [S, API]
+- **Silent answers**: `/admin/access-requests?status=<unknown>` answers `[]`; `/storage/rules` answers no rules for
+  a project you can't read (not 403); `/admin/usage/users/<unknown>` isn't 404. [S, API]
+- **Grants**: `POST /admin/grants` only gives roles on all projects, but `DELETE /admin/grants/{id}` deletes any
+  grant, a project's last owner's included; `expires_at` is ignored on creation. [S, behaviour]
+- **Audit gaps**: `group.update` and `group_member.add` are recorded when nothing changed; revoking all of a user's
+  tokens records one `token.revoke` each but no event of its own; disabling a user ends their sessions without a
+  `session.revoke_all`; changing a service account's role only records `grant.*`; re-testing a bucket rewrites its
+  status unaudited. [S, audit]
+- **Credentials stay in the web app**: access tokens, service accounts and the CI jobs they trust are
+  `session_required`, so an agent setting up a project's CI still needs a person in the web app for those. Opening
+  them to admin-scoped tokens (audited) is a decision, not a fix. [S, decision]
 
 ## CLI
 - Tests and `qa`'s process-wide state: what a run keeps for the process is reset by `qaboard/_testing.py`
@@ -1184,17 +1215,6 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - **Cantaloupe**: drop `services/cantaloupe/logback.xml` with 5.0.9. 5.0.6 fixed TurboJpegProcessor's 415 on
   non-JPEG output: check whether `ManualSelectionStrategy` in `cantaloupe.properties` is still needed (keep Java2d
   for JPEG: the pixel tooltip and diffs need exact values). [S, no change]
-- The `pgadmin` volume is mounted at `/root/.pgadmin`, but the image keeps its data in `/var/lib/pgadmin`: nothing
-  persists (pgAdmin sets itself up again when its container is recreated). Mounting it at `/var/lib/pgadmin` keeps
-  admins' pgAdmin settings, but the entrypoint only loads servers.json and the passfile when it creates its database:
-  a new `QABOARD_DB_PASSWORD` would then need the passfile copied again (website/docs/backend-admin/deployment.mdx). [S, behaviour]
-- **The demo data's storage usage is partial** (docs-media snapshots, the quickstarts' demo-data image): seed.py
-  starts the stack on an empty database, where the jobs worker runs its one "first start" rebuild of the storage
-  usage (backend/jobs/worker.py `defaults`); afterwards it only updates the commits with runs from the last hour, and
-  seeded runs are dated in the past. The snapshot keeps that job's row, so neither a restore nor the quickstart
-  rebuilds it: Storage usage shows a fraction of the demo's runs until the nightly rebuild. The storage/* shots start
-  a rebuild (`storageUsageReady` in docs-media/shots/demoState.ts). Fix: `snapshot.py save` rebuilds it, or leaves
-  out the storage_usage jobs' rows, before dumping the database (then reseed). [S, behaviour]
 - **Limits per client on files** (`services/nginx/limits.sh`, `QABOARD_FILES_*`, December 2026): per address, in one
   nginx's memory (several proxy replicas each count their own: the limits multiply by the replicas). No budget of
   bytes per account or per day: nginx can't keep one, and many addresses still download a lot. Downloads that

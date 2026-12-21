@@ -143,7 +143,7 @@ export const registerOAuthClient = async (queryClient, body) => {
 
 // {name?, redirect_uris?}
 export const updateOAuthClient = async (queryClient, id, changes) => {
-  const { data } = await http.patch(`/api/v1/admin/oauth/clients/${id}`, changes);
+  const { data } = await http.post(`/api/v1/admin/oauth/clients/${id}`, changes);
   queryClient.invalidateQueries({ queryKey: ['admin', 'oauth-clients'] });
   return data;
 };

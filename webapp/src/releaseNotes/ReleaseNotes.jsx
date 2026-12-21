@@ -183,7 +183,7 @@ const UnreadDot = styled.span`
 // An icon button, for the sidebar header
 export const WhatsNewButton = ({ via = "button", ...props }) => {
   const { hasUnread, open } = useReleaseNotes();
-  return <Tooltip content={hasUnread ? "What's new: new release notes!" : "What's new"}>
+  return <Tooltip content={hasUnread ? "What's new: unread release notes" : "What's new"}>
     <span style={{ position: "relative", display: "inline-block" }}>
       <Button
         variant="minimal"

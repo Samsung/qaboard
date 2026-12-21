@@ -40,7 +40,6 @@ Notes:
 """
 import logging
 import re
-import json
 import glob
 import datetime
 from backend import clock
@@ -99,19 +98,14 @@ def _untracked_cleanup_options(roots_help):
       click.option('--exclude', 'excluded', multiple=True, help="Projects under --project whose milestones are not protected (prefixes, e.g. group/repo/legacy)"),
       click.option('--root', 'roots', multiple=True, required=True, help=roots_help),
       click.option('--older-than', default='3weeks', show_default=True, help="Only delete the folders of commits older than this"),
-      click.option('--use-cache', is_flag=True, help="Reuse the milestones' commits saved in cache.milestones.json by an earlier run"),
     ]):
       f = option(f)
     return f
   return decorate
 
 
-def _milestone_commits(project_id, excluded, use_cache):
+def _milestone_commits(project_id, excluded):
     """The commits protected by the milestones of a project and its subprojects (they share a clone)"""
-    cache_path = Path('cache.milestones.json')
-    if cache_path.exists() and use_cache:
-        secho("WARNING: Using CACHED MILESTONES commits", fg='yellow')
-        return set(json.loads(cache_path.read_text()))
     milestone_commits = set()
     projects = db_session.query(Project).filter(Project.id.startswith(project_id))
     for prefix in excluded:
@@ -120,18 +114,16 @@ def _milestone_commits(project_id, excluded, use_cache):
         for project in projects:
             logger.info("Milestones of %s", project.id)
             milestone_commits.update(set(project.milestone_commits))
-    with cache_path.open('w') as f:
-        json.dump(list(milestone_commits), f)
     return milestone_commits
 
 
-def _clean_untracked(kind, project_id, excluded, roots, older_than, use_cache, by):
+def _clean_untracked(kind, project_id, excluded, roots, older_than, by):
     """
     Deletes the old commit folders (<root>/<2 first characters of the commit>/<the rest>) the database may not know,
     unless a milestone protects their commit. kind: "artifacts" or "outputs".
     """
     from .git_utils import git_pull
-    milestone_commits = _milestone_commits(project_id, excluded, use_cache)
+    milestone_commits = _milestone_commits(project_id, excluded)
     secho(f"Protecting {len(milestone_commits)} commits", fg='blue')
     project = db_session.query(Project).filter(Project.id == project_id).one()
     git_pull(project.repo)
@@ -185,22 +177,22 @@ def _clean_untracked(kind, project_id, excluded, roots, older_than, use_cache, b
 
 @click.command()
 @_untracked_cleanup_options("Where to look for artifacts: folders of commits, e.g. /mnt/artifacts/group/repo")
-def clean_untracked_artifacts(project_id, excluded, roots, older_than, use_cache):
+def clean_untracked_artifacts(project_id, excluded, roots, older_than):
     """
     Deletes old commits' artifacts in folders the database may not know about, except the milestones'.
     WARNING: don't run this unless you know what you are doing
     """
-    _clean_untracked('artifacts', project_id, excluded, roots, older_than, use_cache, by="clean_untracked_artifacts")
+    _clean_untracked('artifacts', project_id, excluded, roots, older_than, by="clean_untracked_artifacts")
 
 
 @click.command()
 @_untracked_cleanup_options("Where to look for outputs: folders of commits, e.g. /mnt/outputs/alice/group/repo (globs allowed)")
-def clean_untracked_outputs(project_id, excluded, roots, older_than, use_cache):
+def clean_untracked_outputs(project_id, excluded, roots, older_than):
     """
     Deletes old commits' outputs in folders the database may not know about, except the milestones'.
     WARNING: don't run this unless you know what you are doing
     """
-    _clean_untracked('outputs', project_id, excluded, roots, older_than, use_cache, by="clean_untracked_outputs")
+    _clean_untracked('outputs', project_id, excluded, roots, older_than, by="clean_untracked_outputs")
 
 
 

@@ -195,6 +195,17 @@ def test_runs(alice, world):
   assert alice.get('/api/v1/activity/runs?group=batch&key=nope').status_code == 400
 
 
+def test_runs_pages(alice, world):
+  """The page's runs are read after sorting all of them: pages follow each other, in both orders"""
+  setup_runs(world)
+  for sort in ('status', 'oldest'):
+    everything = alice.get(f'/api/v1/activity/runs?scope=all&sort={sort}').get_json()
+    assert everything["total"] == len(everything["runs"]) > 3
+    pages = [alice.get(f'/api/v1/activity/runs?scope=all&sort={sort}&limit=2&offset={offset}').get_json() for offset in range(0, everything["total"], 2)]
+    assert all(page["total"] == everything["total"] for page in pages)
+    assert [run for page in pages for run in page["runs"]] == everything["runs"]
+
+
 def test_private_projects_are_hidden(alice, logged_in, world):
   from backend.models import ProjectVisibility
   setup_runs(world)

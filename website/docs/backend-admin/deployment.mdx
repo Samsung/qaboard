@@ -205,13 +205,13 @@ services:
 At every start, `init.sh` copies the file into the database's folder and includes it at the end of `postgresql.conf`. For a new database, it does it right after creating it, and creates the `pg_stat_statements` extension (for an existing database, run `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` once). `QABOARD_DB_CONFIG=none` removes the include, to go back to the previous settings.
 - Settings like `shared_buffers` or `max_connections` need a restart of PostgreSQL: `docker compose restart db`, about a minute of errors. A deploy doesn't restart the database when only the file changed. Run `CHECKPOINT;` first, so that PostgreSQL stops faster.
 - Values set with `ALTER SYSTEM` (in `postgresql.auto.conf`) win over the file. Check where each value comes from with `SELECT name, setting, sourcefile FROM pg_settings WHERE source NOT IN ('default', 'override');`, and remove them with `ALTER SYSTEM RESET ALL;` (applied at the next restart).
-- `max_connections` must cover the backends' connection pools: each uwsgi process opens up to `QABOARD_DB_POOL_SIZE` + `QABOARD_DB_MAX_OVERFLOW` + 1 connections (default 4 + 1 + 1, the last one reads the settings), times `QABOARD_UWSGI_PROCESSES`, times `QABOARD_BACKEND_REPLICAS`, and twice that during a deploy, when the old and new backends run side by side. Add your other clients (backups, dashboards, admins).
+- `max_connections` must cover the backends' connection pools: each uwsgi process opens up to `QABOARD_DB_POOL_SIZE` + `QABOARD_DB_MAX_OVERFLOW` + 1 connections (default 4 + 1 + 1, the last one reads the settings), times `QABOARD_UWSGI_PROCESSES`; each replica's jobs worker up to 11 more (a connection per thread); times `QABOARD_BACKEND_REPLICAS`, and twice that during a deploy, when the old and new backends run side by side. Add a storage scan (17 with its default 8 threads, one at a time) and your other clients (backups, dashboards, admins). *services/db/qaboard.conf* has the arithmetic for 2 replicas of 8 processes: 320. The alert `QABoardDatabaseConnectionsHigh` ([monitoring](/docs/backend-admin/monitoring)) warns before it's reached.
 
 ## Database password
 The database is created with `QABOARD_DB_PASSWORD` from `.env` (default: `password`), and the backend and the backups connect with it. It's only used when the database is created: to change the password of an existing database,
 1. Change it in PostgreSQL: `deployments/deploy.py <env file> compose exec db psql -U qaboard -c "ALTER USER qaboard PASSWORD '<new password>'"` (connections from inside the container don't need the password).
 2. Set `QABOARD_DB_PASSWORD=<new password>` in `.env`, and deploy: `deployments/deploy.py <env file> up`. The backend replicas connect with the new password; the backups too.
-3. Update the other clients: dashboards (e.g. Metabase) and `QABOARD_SEED_SOURCE` of a staging environment. The bundled pgAdmin gets the new password when its container is recreated: `deployments/deploy.py <env file> compose up -d --force-recreate pgadmin`.
+3. Update the other clients: dashboards (e.g. Metabase) and `QABOARD_SEED_SOURCE` of a staging environment. The bundled pgAdmin keeps nothing between containers and gets the new password when its container is recreated: `deployments/deploy.py <env file> compose up -d --force-recreate pgadmin`.
 
 ## Maintenance page {/* #maintenance-page */}
 While you work on the server (the database, the host...), turn on the maintenance page: every request gets it, users
@@ -434,7 +434,7 @@ In the env file, or the shell's environment (which takes precedence):
 | `QABOARD_IMAGE` | `ghcr.io/samsung/qaboard` | Where the images are pulled from: a mirror, a fork's `ghcr.io/<owner>/qaboard`, your CI's registry |
 | `QABOARD_PORT_HTTP` | 5151 | The host's port of the web app (nginx) |
 | `QABOARD_BACKEND_REPLICAS` | 1 | Backend replicas. 2+ for zero-downtime deploys. |
-| `QABOARD_UWSGI_PROCESSES`, `QABOARD_UWSGI_CHEAPER`, `QABOARD_UWSGI_CHEAPER_INITIAL` | 16, 8, 16 | uwsgi processes *per replica* (max, min, initial) |
+| `QABOARD_UWSGI_PROCESSES`, `QABOARD_UWSGI_CHEAPER`, `QABOARD_UWSGI_CHEAPER_INITIAL` | 8, 4, 8 | uwsgi processes *per replica* (max, min, initial). More processes need a larger `max_connections` |
 | `QABOARD_DEPLOY_PRE_HOOK` | _none_ | A command run before deploying, e.g. to mount network volumes |
 | `QABOARD_RUN_MIGRATIONS` | 1 | Set to 0 to not run migrations when the backend starts |
 | `QABOARD_SEED_SOURCE` | _none_ | `seed-db`: the database to copy recent data from, `postgresql://user:password@host:port/db` |

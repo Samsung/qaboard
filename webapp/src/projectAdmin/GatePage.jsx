@@ -419,11 +419,9 @@ export const GatePage = () => {
   return <Page>
     <ProjectAdminTabs project={project} current="gate"/>
     <Heading look={2} level={1} style={{ marginBottom: 4 }}>Quality gate</Heading>
-    <p className={`${Classes.TEXT_MUTED} qa-muted-line`} style={{ overflowWrap: 'anywhere' }}>
-      The rules every commit of <strong>{project}</strong> is held to.
-    </p>
-    <p style={{ margin: '0 0 20px', maxWidth: 720 }}>
-      The gate (<code>qa gate</code>, in your CI) fails a commit whose results regress against the reference.{' '}
+    <p style={{ margin: '0 0 20px', maxWidth: 720, overflowWrap: 'anywhere' }}>
+      The gate (<code>qa gate</code>, in your CI) fails a commit of <strong>{project}</strong> whose results regress
+      against the reference.{' '}
       <a href={`${docs_root}docs/quality-gate`} target="_blank" rel="noopener noreferrer">Quality gate docs</a>
     </p>
     <ProjectGate project={project}/>

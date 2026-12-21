@@ -29,7 +29,7 @@ MAX_ROWS = 500
 
 def is_admin() -> bool:
   actor = g.get('actor')
-  return bool(actor is not None and actor.is_admin and actor.has_scope('admin'))
+  return bool(actor is not None and actor.acts_as_admin)
 
 
 def refused(e: QuotaError):

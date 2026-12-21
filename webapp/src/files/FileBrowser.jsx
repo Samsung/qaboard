@@ -409,7 +409,7 @@ export default function FileBrowser() {
           {listing.status === 'error' && <ErrorState error={listing.error} path={path} user={user} navigate={navigate} onSignIn={requestSignIn} retry={refresh} support_url={config.support_url}/>}
           {listing.status === 'ok' && <>
             {listing.data.truncated && <Callout intent={Intent.WARNING} icon={<WarningSignIcon/>} className="fb-callout" compact>
-              This folder is huge: we only show its first {listing.data.entries.length.toLocaleString('en')} entries. Filter them{sharedPaths && ', or use a shell'}.
+              Showing the first {listing.data.entries.length.toLocaleString('en')} entries of this large folder. Filter them{sharedPaths && ', or use a shell'}.
             </Callout>}
             <FileTable
               path={path}
@@ -593,7 +593,7 @@ function PathInput({ path, close, navigate, sharedPaths }) {
     const target = parseLocation(value)
     if (!target) {
       setError(!sharedPaths ? "Paste the link to a folder or a file."
-        : value.includes('\\') ? "We don't know where this Windows path is on Linux." : 'Enter a path like /mnt/data/project, a Windows path, or a QA-Board URL.')
+        : value.includes('\\') ? "This Windows path isn't a folder the server knows." : 'Enter a path like /mnt/data/project, a Windows path, or a QA-Board URL.')
       return
     }
     // Files probably have an extension. If we're wrong about a folder, nginx adds the trailing slash
@@ -839,7 +839,7 @@ function ErrorState({ error, path, user, navigate, onSignIn, retry, support_url 
     return <NonIdealState className="fb-error" icon={<SearchIcon size={48}/>} title={`Could not find ${what}`}
       description={<>
         <p>{error.message ?? "It may have been deleted, or the link is wrong."}</p>
-        {signedOut && <p className={Classes.TEXT_MUTED}>If it is a private project's, sign in to see it.</p>}
+        {signedOut && <p className={Classes.TEXT_MUTED}>If it belongs to a private project, sign in to see it.</p>}
       </>}
       action={<>{up}{signedOut && <Button icon={<LogInIcon/>} text="Sign in" onClick={onSignIn}/>}</>}/>
   }
@@ -868,7 +868,7 @@ function FileAccess({ path, user, navigate, onSignIn, support_url }) {
   if (access.error)
     return <ErrorState error={access.error} path={path} user={user} navigate={navigate} onSignIn={onSignIn} retry={() => window.location.reload()} support_url={support_url}/>
   return <NonIdealState className="fb-error" icon={<ErrorIcon size={48}/>} title={`Could not load ${baseName(path)}`}
-    description="QA-Board allows you to see this file, but the server could not read it. Check its permissions."
+    description="The server could not read this file. Check its permissions."
     action={<ButtonGroup>
       <Button intent={Intent.PRIMARY} icon={<RefreshIcon/>} text="Retry" onClick={() => window.location.reload()}/>
       {parent && <Button icon={<ArrowUpIcon/>} text="Parent folder" onClick={() => navigate(parent, { focus: baseName(path) })}/>}

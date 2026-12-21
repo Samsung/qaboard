@@ -81,7 +81,7 @@ export const AddReferencePanel = ({ actions }) => {
     before={<>
       <MenuDivider title="Compare with another reference too"/>
       <li className={Classes.TEXT_MUTED} style={{ fontSize: 12, padding: '0 7px 6px', lineHeight: 1.4 }}>
-        Compare with several references: the image viewers and the metrics show those checked together. One row is the anchor, what the others are compared to: <kbd className={Classes.KEY}>r</kbd> picks the next reference.
+        The image viewers and the metrics show the checked rows together, compared to the anchor. <kbd className={Classes.KEY}>r</kbd> picks the next reference.
       </li>
       <li style={{ padding: '2px 0 6px' }}>
         <InputGroup
@@ -97,9 +97,6 @@ export const AddReferencePanel = ({ actions }) => {
       <MenuItem text={reference_branch} label="reference branch" icon="git-branch" onClick={() => actions.addBranch(reference_branch)}/>
       {/* to compare the same results with another batch or filter: copies keep everything else */}
       <MenuDivider title="Duplicate a row (to change its batch or filter)"/>
-      <li className={Classes.TEXT_MUTED} style={{ fontSize: 12, padding: '0 7px 6px', lineHeight: 1.4 }}>
-        Then change its batch or filter. Milestones already on the page are copied too.
-      </li>
       {!!new_commit?.id && <MenuItem
         text={<SideDot color={compared[0].color.css} label={compared[0].label}/>}
         label="new"

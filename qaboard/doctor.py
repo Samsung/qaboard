@@ -105,17 +105,18 @@ def human_size(size: float) -> str:
 ###############################################################################
 
 def latest_version() -> str | None:
-  """The latest qaboard version, from the cache `qa` keeps (see check_for_updates.py), else asked quickly."""
-  from .site_config import user_config_dir
-  try:
-    with (user_config_dir() / 'latest-version').open() as f:
-      return json.load(f)['version']
-  except Exception:
-    pass
+  """
+  The latest qaboard version, from the cache `qa` keeps (see check_for_updates.py). When its last check failed, or
+  there was none, asked now (1 s at most), and else the version an earlier check found.
+  """
+  from .check_for_updates import cache_path, read_cache, latest_qaboard_version
+  cached = read_cache(cache_path()) or {}
+  known = cached.get('version') if isinstance(cached.get('version'), str) else None
+  if known and not cached.get('failed'):
+    return known
   if 'QA_NO_CHECK_FOR_UPDATES' in os.environ:
-    return None
-  from .check_for_updates import latest_qaboard_version
-  return latest_qaboard_version(quiet=True)
+    return known
+  return latest_qaboard_version(quiet=True) or known
 
 
 def check_version(current: str, latest: str | None, python: tuple[int, ...] = tuple(sys.version_info[:3])) -> Check:

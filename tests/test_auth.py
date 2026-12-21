@@ -455,6 +455,104 @@ class TestLogin(AuthTestCase):
     self.assertIn('$QABOARD_TOKEN is set: qa uses it instead of this sign-in', result.output)
 
 
+class TestAdminLogin(AuthTestCase):
+  """`qa auth login --scope admin`: a short-lived token for `qa api`, next to the sign-in"""
+  APPROVED_ADMIN = {**APPROVED, "access_token": "qab_pat_admin", "token_id": 40, "scopes": ["read", "ingest", "act", "admin"],
+                    "expires_at": "2099-01-02T03:04:05Z"}
+  ME_ADMIN = {**ME, "token": {**ME["token"], "id": 40, "scopes": ["read", "ingest", "act", "admin"], "expires_at": "2099-01-02T03:04:05Z"}}
+
+  def server(self, approved=None, me=None):
+    return FakeServer({
+      ('POST', '/api/v1/auth/device/code'): [response(200, DEVICE_CODE)],
+      ('POST', '/api/v1/auth/device/token'): [response(200, approved or self.APPROVED_ADMIN)],
+      ('GET', '/api/v1/user/me/'): [response(200, me or self.ME_ADMIN)],
+      ('DELETE', '/api/v1/user/tokens/40'): [response(200, {"id": 40, "status": "revoked"})],
+      ('DELETE', '/api/v1/user/tokens/12'): [response(200, {"id": 12, "status": "revoked"})],
+    })
+
+  def test_login_keeps_the_sign_in(self):
+    self.save({'user': 'alice', 'token': 'qab_pat_saved', 'token_id': 12, 'minted_by': 'device'})
+    server = self.server()
+    result = self.qa_auth('login', '--server', SERVER, '--no-browser', '--scope', 'admin', server=server)
+    self.assertEqual(result.exit_code, 0, result.output)
+    self.assertIn('an admin of the server must approve it', result.output)
+    self.assertIn('with the "admin" scope, until', result.output)
+    self.assertEqual(server.calls[0][3]["scopes"], ["read", "ingest", "act", "admin"])
+    login = self.hosts()[SERVER]
+    # the sign-in is kept, not revoked
+    self.assertEqual(login['token'], 'qab_pat_saved')
+    self.assertNotIn('DELETE', [c[0] for c in server.calls])
+    self.assertEqual((login['admin']['token'], login['admin']['token_id'], login['admin']['expires_at']), ('qab_pat_admin', 40, '2099-01-02T03:04:05Z'))
+    from qaboard.auth import api_token
+    from qaboard.credentials import resolve_token
+    self.assertEqual(api_token(SERVER), ('qab_pat_admin', 'hosts.yaml (admin)'))
+    self.assertEqual(resolve_token(SERVER), ('qab_pat_saved', 'hosts.yaml'))
+
+  def test_a_new_sign_in_keeps_the_admin_one(self):
+    # else its token, still valid, would be lost without being revoked
+    admin = {'user': 'alice', 'token': 'qab_pat_admin', 'token_id': 40, 'minted_by': 'device', 'expires_at': '2099-01-02T03:04:05Z'}
+    self.save({'user': 'alice', 'token': 'qab_pat_saved', 'token_id': 12, 'admin': admin})
+    from qaboard.credentials import save_login
+    save_login(SERVER, user='alice', token='qab_pat_new', token_id=13, minted_by='device')
+    login = self.hosts()[SERVER]
+    self.assertEqual((login['token'], login['admin']), ('qab_pat_new', admin))
+
+  def test_expired_admin_sign_ins_are_not_used(self):
+    self.save({'user': 'alice', 'token': 'qab_pat_saved', 'token_id': 12,
+               'admin': {'user': 'alice', 'token': 'qab_pat_admin', 'token_id': 40, 'expires_at': '2020-01-01T00:00:00Z'}})
+    from qaboard.auth import api_token
+    self.assertEqual(api_token(SERVER), ('qab_pat_saved', 'hosts.yaml'))
+
+  def test_env_tokens_win(self):
+    self.save({'admin': {'user': 'alice', 'token': 'qab_pat_admin', 'token_id': 40}})
+    from qaboard.auth import api_token
+    with mock.patch.dict(os.environ, {'QABOARD_TOKEN': 'qab_pat_env'}):
+      self.assertEqual(api_token(SERVER), ('qab_pat_env', 'QABOARD_TOKEN'))
+
+  def test_old_servers_ignore_the_scope(self):
+    server = self.server(approved=APPROVED, me=ME)
+    result = self.qa_auth('login', '--server', SERVER, '--no-browser', '--scope', 'admin', server=server)
+    self.assertNotEqual(result.exit_code, 0)
+    self.assertIn("doesn't give the \"admin\" scope", result.output)
+    self.assertIn('--with-token --scope admin', result.output)
+    self.assertEqual(self.hosts(), {})
+
+  def test_with_a_token_without_the_scope(self):
+    result = self.qa_auth('login', '--server', SERVER, '--with-token', '--scope', 'admin', input='qab_pat_x\n', server=self.server(me=ME))
+    self.assertNotEqual(result.exit_code, 0)
+    self.assertIn("doesn't have the \"admin\" scope", result.output)
+
+  def test_logout_admin_only(self):
+    self.save({'user': 'alice', 'token': 'qab_pat_saved', 'token_id': 12, 'minted_by': 'device',
+               'admin': {'user': 'alice', 'token': 'qab_pat_admin', 'token_id': 40, 'minted_by': 'device'}})
+    server = self.server()
+    result = self.qa_auth('logout', '--server', SERVER, '--admin', server=server)
+    self.assertEqual(result.exit_code, 0, result.output)
+    self.assertEqual([(c[0], c[1], c[2]['Authorization']) for c in server.calls], [('DELETE', '/api/v1/user/tokens/40', 'Bearer qab_pat_admin')])
+    self.assertEqual(self.hosts()[SERVER]['token'], 'qab_pat_saved')
+    self.assertNotIn('admin', self.hosts()[SERVER])
+
+  def test_logout_revokes_both(self):
+    self.save({'user': 'alice', 'token': 'qab_pat_saved', 'token_id': 12, 'minted_by': 'device',
+               'admin': {'user': 'alice', 'token': 'qab_pat_admin', 'token_id': 40, 'minted_by': 'device'}})
+    server = self.server()
+    result = self.qa_auth('logout', '--server', SERVER, server=server)
+    self.assertEqual(result.exit_code, 0, result.output)
+    self.assertEqual(sorted(c[1] for c in server.calls), ['/api/v1/user/tokens/12', '/api/v1/user/tokens/40'])
+    self.assertEqual(self.hosts(), {})
+
+  def test_status(self):
+    self.save({'user': 'alice', 'token': 'qab_pat_saved', 'token_id': 12,
+               'admin': {'user': 'alice', 'token': 'qab_pat_admin', 'token_id': 40, 'expires_at': '2099-01-02T03:04:05Z'}})
+    server = FakeServer({('GET', '/api/v1/user/me/'): [response(200, ME)]})
+    result = self.qa_auth('status', '--server', SERVER, server=server)
+    self.assertIn('Admin sign-in (`qa api`): alice, until', result.output)
+    result = self.qa_auth('status', '--server', SERVER, '--json', server=server)
+    self.assertEqual(json.loads(result.stdout)["admin"], {"user": "alice", "expires_at": "2099-01-02T03:04:05Z", "expired": False})
+    result = self.qa_auth('token', '--server', SERVER, '--admin')
+    self.assertEqual(result.stdout.strip(), 'qab_pat_admin')
+
+
 class TestStatusLogoutToken(AuthTestCase):
   def test_status(self):
     self.save({'user': 'alice', 'token': 'qab_pat_saved', 'token_id': 12})
@@ -562,7 +660,7 @@ class TestStatusLogoutToken(AuthTestCase):
       "user": {"user_name": "alice", "full_name": "Alice Doe"},
       "token": {"name": "qa CLI on host-12", "prefix": "qab_pat_Xk3f", "scopes": ["read", "ingest", "act"], "projects": [],
                 "expires_at": None, "idle_expiry_days": None, "last_used_at": None},
-      "error": None, "reason": None, "fix": None, "other_logins": [],
+      "error": None, "reason": None, "fix": None, "other_logins": [], "admin": None,
     })
 
   def test_status_json_not_signed_in(self):

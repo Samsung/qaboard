@@ -16,9 +16,12 @@ spec:
   postgresql:
     parameters:
       # Each uwsgi process has up to 6 connections (QABOARD_DB_POOL_SIZE 4 + QABOARD_DB_MAX_OVERFLOW 1, + 1 for the
-      # settings), + 2 per pod for the uwsgi master: (8 processes * 6 + 2) = 50 per backend pod. 400 covers the default
-      # 2 replicas (100), and autoscaling up to 6 replicas + 1 surging during a rollout (350), with backups and admins.
-      max_connections: "400"
+      # settings), + 2 per pod for the uwsgi master: (8 processes * 6 + 2) = 50. The jobs worker, in every backend pod:
+      # 8 threads + 1 for a lock + 1 overflow + 1 for the settings = 11 (backend/backend/jobs/worker.py). 61 per pod.
+      # Autoscaling up to 6 replicas + 1 surging during a rollout: 7 * 61 = 427, + a storage scan (17, one at a time),
+      # backups (4), admins (10), superuser_reserved_connections (3) = 461: 500. The default 2 replicas need 183.
+      # services/db/qaboard.conf has the details. CloudNativePG restarts the instances to apply a change.
+      max_connections: "500"
       shared_buffers: 1GB
   storage:
     size: {{ .Values.database.cnpg.storage.size }}

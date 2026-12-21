@@ -78,8 +78,8 @@ export async function setProjectGate(manager: APIRequestContext, project: string
  * Rebuilds the storage usage of every batch (the "storage_usage" job, Admin → Jobs) and waits until it's done.
  * The jobs worker only computes it in full when it first starts on a database, and that's on the empty database seed.py
  * starts from: then it only updates the commits that got runs in the last hour (backend/jobs/worker.py), and seeded
- * runs are dated in the past. The snapshot keeps that partial usage, and the same job row, so a restore doesn't
- * rebuild it either.
+ * runs are dated in the past. Snapshots leave out the storage_usage jobs, so a restored stack's worker rebuilds it
+ * when it starts (snapshot.py save): this waits for that rebuild, or rebuilds it on the seeded stack.
  */
 export async function storageUsageReady(admin: APIRequestContext, timeoutMs = 300_000) {
   const deadline = Date.now() + timeoutMs;

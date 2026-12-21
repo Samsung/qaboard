@@ -500,6 +500,8 @@ def test_database_samples(metrics, monkeypatch):
       return [(1,)]
     if 'FROM outputs' in sql:
       return [(3, 10)]
+    if 'FROM pg_stat_activity' in sql:
+      return [(120, '320')]
     if 'FROM projects' in sql:
       return [(42,)]
     if "status IN ('queued', 'running')" in sql:
@@ -518,6 +520,9 @@ def test_database_samples(metrics, monkeypatch):
   assert found[('qaboard_runs_active', (('state', 'running'),))] == 3
   assert found[('qaboard_runs_active', (('state', 'queued'),))] == 7
   assert found[('qaboard_projects', ())] == 42
+  # PostgreSQL's connections, from all its clients, and its limit
+  assert found[('qaboard_database_connections', ())] == 120
+  assert found[('qaboard_database_max_connections', ())] == 320
   assert found[('qaboard_jobs_active', (('status', 'queued'),))] == 2
   assert found[('qaboard_jobs_active', (('status', 'running'),))] == 0
   assert found[('qaboard_jobs_oldest_queued_timestamp_seconds', ())] == 1700000000.0
