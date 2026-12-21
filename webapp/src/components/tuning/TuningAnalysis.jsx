@@ -133,8 +133,8 @@ const GetStarted = ({ batch, commit, project, commit_id, available_metrics, filt
         <Card compact>
           <h4><span className="qa-tuning-step-number" aria-hidden="true">3</span>Read the results here</h4>
           <p>
-            Pick the new batch at the top of the page, and come back: this view shows the best parameters, how much each one matters,
-            where they lose, and what to try next.
+            Pick the new batch at the top of the page: this view then shows the best parameters, which ones matter, and what
+            to try next.
           </p>
           <div className="qa-tuning-step-actions">
             <a href={`${docs_root}docs/user-guide/tuning`} target="_blank" rel="noopener noreferrer">Tuning, step by step</a>

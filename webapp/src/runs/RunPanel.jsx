@@ -168,7 +168,7 @@ export const RunPanel = ({ project, project_data, run, compare, runs, labels, on
         </div>}/>
         <Tab id="files" title={<span>Files{files?.checkpoints.length > 0 && <Tag minimal round icon="cube" style={{ marginLeft: 6 }}>{files.checkpoints.length}</Tag>}</span>} panel={<RunFiles run={run} page_url={link}/>}/>
         <Tab id="configuration" title="Configuration" panel={<RunConfiguration run={run}/>}/>
-        <Tab id="links" title={<span>Links{links.count > 0 && <Tag minimal round style={{ marginLeft: 6 }}>{links.count}</Tag>}</span>} panel={<RunLinks run={run} commit={commit} links={links}/>}/>
+        <Tab id="links" title={<span>Links{links.count > 0 && <Tag minimal round style={{ marginLeft: 6 }}>{links.count}</Tag>}</span>} panel={<RunLinks commit={commit} links={links}/>}/>
       </Tabs>
       <p className={Classes.TEXT_MUTED} style={{ marginTop: 12, fontSize: 12 }}>
         <Icon icon="info-sign" size={12}/> <kbd className={Classes.KEY}>Esc</kbd> closes the run, Back too. Its logs and attempts are on <Link to={commit_page_url(project, run)}>its commit's page</Link>.

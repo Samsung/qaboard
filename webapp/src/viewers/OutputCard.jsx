@@ -262,7 +262,7 @@ export const EmptyCardHint = ({ views, is_shown, has_files, onShow, manifest, on
   if (views.length === 0)
     return <>
       <p className={Classes.TEXT_MUTED} style={style}>
-        Nothing to show here: the project declares no visualizations, and this run logged no series.
+        Nothing to show: the project has no visualizations set up, and this run logged no series.
         {' '}{files_or_logs}
       </p>
       {suggested}
@@ -696,6 +696,19 @@ const OutputCard = memo(function OutputCard(props) {
         minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing ? "400px" : undefined,
       }}
     >
+      {/* the run's name first, then what went wrong with its files */}
+      {!no_header && <OutputHeader
+        key="header"
+        project={project}
+        commit={commit}
+        output={output_new}
+        output_ref={output_ref}
+        viewable={viewable}
+        manifests={manifests}
+        type={type}
+        style={condensed_header_style}
+        prefix={is_running(output_new) && <StatusTag output={output_new} style={{ marginRight: '5px' }}/>}
+      />}
       {error.new && <span key="error-new">
         <Tooltip content={<span>{errorMessage(error.new)}</span>}>
           <Tag style={{ margin: '5px' }} intent={Intent.DANGER}>Could not list the run's files</Tag>
@@ -717,19 +730,6 @@ const OutputCard = memo(function OutputCard(props) {
       {error.registration && <Tooltip key="error-registration" content={<span>{error.registration}</span>}>
         <Tag style={{ margin: '5px' }} intent={Intent.WARNING}>Could not read the visualization options</Tag>
       </Tooltip>}
-
-      {!no_header && <OutputHeader
-        key="header"
-        project={project}
-        commit={commit}
-        output={output_new}
-        output_ref={output_ref}
-        viewable={viewable}
-        manifests={manifests}
-        type={type}
-        style={condensed_header_style}
-        prefix={is_running(output_new) && <StatusTag output={output_new} style={{ marginRight: '5px' }}/>}
-      />}
       {/* History shows cards as hover previews, without a logs view */}
       {output_new.is_failed && (no_header
         ? <Tag key="new-failed" intent={Intent.DANGER}>Failed</Tag>

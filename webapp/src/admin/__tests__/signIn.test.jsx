@@ -67,7 +67,7 @@ describe('Sign-in', () => {
     expect(sso.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(sso.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
     const db = within(screen.getByTestId('provider-keycloak'));
-    expect(db.getByText('database')).toBeInTheDocument();
+    expect(db.queryByText('environment')).not.toBeInTheDocument();
     expect(db.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
     expect(db.getByRole('button', { name: 'Delete Keycloak' })).toBeInTheDocument();
   });

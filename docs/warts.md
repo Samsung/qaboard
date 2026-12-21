@@ -218,9 +218,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   browser: until then, *Delete old results* doesn't know them. Deleting a user leaves their personal milestones without
   owner (`user_id` `SET NULL`): they are still protected, but nobody sees them in the lists anymore. Re-running a
   milestone's batch with `--action-on-existing run` replaces its runs. [M, behaviour]
-- The HW_ALG cleanup scripts in backend/clean.py (`clean_untracked_hwalg_*`) reuse `cache.milestones.json` with
-  `--use-cache` however old it is: milestones saved since it was written aren't protected. Use the jobs instead, or
-  drop the flag. [S, behaviour]
 - The ci_commits `deleted` column was renamed `artifacts_deleted` (c4e6a8b0d2f3): the API sends both. Drop
   `deleted` from `CiCommit.to_dict` and openapi.yaml once clients older than January 2027 are gone. [S, API]
 - Projects' lifecycle (backend/projects.py, user-management.md Appendix G): archiving is per project id, sub-projects
@@ -1218,17 +1215,6 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - **Cantaloupe**: drop `services/cantaloupe/logback.xml` with 5.0.9. 5.0.6 fixed TurboJpegProcessor's 415 on
   non-JPEG output: check whether `ManualSelectionStrategy` in `cantaloupe.properties` is still needed (keep Java2d
   for JPEG: the pixel tooltip and diffs need exact values). [S, no change]
-- The `pgadmin` volume is mounted at `/root/.pgadmin`, but the image keeps its data in `/var/lib/pgadmin`: nothing
-  persists (pgAdmin sets itself up again when its container is recreated). Mounting it at `/var/lib/pgadmin` keeps
-  admins' pgAdmin settings, but the entrypoint only loads servers.json and the passfile when it creates its database:
-  a new `QABOARD_DB_PASSWORD` would then need the passfile copied again (website/docs/backend-admin/deployment.mdx). [S, behaviour]
-- **The demo data's storage usage is partial** (docs-media snapshots, the quickstarts' demo-data image): seed.py
-  starts the stack on an empty database, where the jobs worker runs its one "first start" rebuild of the storage
-  usage (backend/jobs/worker.py `defaults`); afterwards it only updates the commits with runs from the last hour, and
-  seeded runs are dated in the past. The snapshot keeps that job's row, so neither a restore nor the quickstart
-  rebuilds it: Storage usage shows a fraction of the demo's runs until the nightly rebuild. The storage/* shots start
-  a rebuild (`storageUsageReady` in docs-media/shots/demoState.ts). Fix: `snapshot.py save` rebuilds it, or leaves
-  out the storage_usage jobs' rows, before dumping the database (then reseed). [S, behaviour]
 - **Limits per client on files** (`services/nginx/limits.sh`, `QABOARD_FILES_*`, December 2026): per address, in one
   nginx's memory (several proxy replicas each count their own: the limits multiply by the replicas). No budget of
   bytes per account or per day: nginx can't keep one, and many addresses still download a lot. Downloads that

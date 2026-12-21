@@ -10,6 +10,7 @@ import { path_segment } from "../selection";
 import { blocked_summary, remedies, useAgentCommand } from "../batchSituation";
 import { CodeBlock } from "./CodeBlock";
 import { Callout } from "./headings";
+import { Details } from "./states";
 
 
 // A link to a page of the web app, without reloading it
@@ -24,11 +25,11 @@ const DocsLink = ({ path, children }) => {
   return <a href={`${docs_root}${path}`} target="_blank" rel="noopener noreferrer">{children}</a>;
 };
 
-const server_reasons = ['no_runner', 'unknown_runner', 'no_lsf_bridge'];
 
 // The steps, for everyone: what applies to them is said, the rest is linked
 const WhatYouCanDo = ({ situation, project }) => {
   const command = useAgentCommand(project);
+  const user = useUser();
   const { reason, redo } = situation;
   const access = <AppLink to={`/${path_segment(project)}/access`}>Access page</AppLink>;
   const items = remedies(situation).map(remedy => {
@@ -57,6 +58,12 @@ const WhatYouCanDo = ({ situation, project }) => {
         {redo ? <>Run the batch again with <code>qa batch</code></> : <>Run the batch with <code>qa batch</code></>} from
         your CI or a terminal, in a checkout of the commit: it works as usual. <DocsLink path="docs/batches-running-on-multiple-inputs">Batches</DocsLink>
       </li>;
+    // admins aren't told to ask themselves: they get their setting
+    if (remedy === 'admins' && user.is_admin)
+      return <li key={remedy}>
+        {reason === 'no_lsf_bridge' ? 'Set up the LSF bridge, or choose' : 'Choose'} where the server runs batches:{' '}
+        <AppLink to="/admin/settings?q=QABOARD_TUNING_RUNNER">QABOARD_TUNING_RUNNER in Admin → Settings</AppLink>.
+      </li>;
     if (remedy === 'admins')
       return <li key={remedy}>
         {reason === 'no_lsf_bridge'
@@ -70,18 +77,15 @@ const WhatYouCanDo = ({ situation, project }) => {
   return <ul className={Classes.LIST} style={{ margin: '4px 0 8px' }}>{items}</ul>;
 };
 
-// How a server runs batches, for everyone: admins also get their setting
+// How a server runs batches, for everyone, folded (admins get their setting in what they can do)
 const HowServersRunBatches = ({ situation }) => {
-  const user = useUser();
-  return <p className={Classes.TEXT_MUTED} style={{ margin: 0 }} data-testid="batches-setup">
-    A QA-Board server runs the batches people start here in one of two ways: its administrators choose a runner
-    (Kubernetes, LSF, Celery workers or the server's own container), or each team runs agents on its own machines, or
-    in its CI. <DocsLink path={`docs/backend-admin/runners${situation.reason === 'no_lsf_bridge' ? '#lsf' : ''}`}>Runners</DocsLink>
-    {' · '}<DocsLink path="docs/backend-admin/agents">Agents</DocsLink>
-    {user.is_admin && server_reasons.includes(situation.reason) && <>
-      {' · '}<AppLink to="/admin/settings?q=QABOARD_TUNING_RUNNER">QABOARD_TUNING_RUNNER in Admin → Settings</AppLink>
-    </>}
-  </p>;
+  return <div className={Classes.TEXT_MUTED} data-testid="batches-setup">
+    <Details summary="How servers run batches">
+      Its administrators choose a runner (Kubernetes, LSF, Celery workers or the server's own container), or each team
+      runs agents on its own machines, or in its CI. <DocsLink path={`docs/backend-admin/runners${situation.reason === 'no_lsf_bridge' ? '#lsf' : ''}`}>Runners</DocsLink>
+      {' · '}<DocsLink path="docs/backend-admin/agents">Agents</DocsLink>
+    </Details>
+  </div>;
 };
 
 const title_of = situation => situation.redo ? "Runs can't be redone from here" : "Batches can't start from here";

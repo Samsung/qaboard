@@ -289,7 +289,7 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
           <Button icon="add" text="Add a parameter" onClick={() => onChange(addParameter(value, { kind: 'Real', name: '', low: 0, high: 1 }))} style={{ marginTop: 8 }} data-testid="add-parameter"/>
         </Step>
 
-        <Step number="b" title="What “better” means" done={done.objective} how={<>The metrics to improve, any your runs return, averaged over the batch's runs. Say which way is better for each: the search looks for the parameters with the best ones.</>}>
+        <Step number="b" title="What “better” means" done={done.objective} how={<>The metrics to improve, averaged over the batch's runs, and which way is better for each.</>}>
           {available.length === 0 && <Callout icon="timeline-line-chart" intent={Intent.WARNING} style={{ marginBottom: 10 }} data-testid="optimize-no-metrics">
             <strong>This commit's runs return no metrics yet.</strong> The search needs one, computed by each run: have your code's <Code>run()</Code> or{' '}
             <Code>postprocess()</Code> return it, like <Code>{'{"sharpness": 0.4}'}</Code>.{' '}

@@ -84,11 +84,11 @@ export const CheckFilesStatus = ({ check, onShowMissing }) => {
   }
   if (!result) return null;
   return <Callout intent={result.unknown ? Intent.WARNING : Intent.SUCCESS} icon={result.unknown ? 'warning-sign' : 'tick'} role="status" title={result.done ? 'Files checked' : 'Stopped'}>
-    <p style={{ margin: '0 0 4px' }}>{check_summary(result)}.{result.missing > 0 && ' They are hidden from the list, until their file is back or a run uses them.'}</p>
+    <p style={{ margin: '0 0 4px' }}>{check_summary(result)}.{result.missing > 0 && ' Those are hidden until their file is back.'}</p>
     {result.unknown > 0 && <p style={{ margin: '0 0 4px' }}>
-      {plural(result.unknown, 'input')} not checked: {result.unreachable.length > 0 ? 'their folder looks unmounted (it is empty or gone), or you can’t read them, e.g. ' : 'you can’t read them.'}
+      {plural(result.unknown, 'input')} not checked: {result.unreachable.length > 0 ? 'their folder looks unmounted, or you can’t read them: ' : 'you can’t read them.'}
       {result.unreachable.map((u, i) => <span key={u.folder}>{i > 0 && ', '}<code style={{ wordBreak: 'break-all' }}>{u.folder}</code> ({u.count.toLocaleString('en')})</span>)}
-      {result.unreachable.length > 0 && '. They are hidden (“not on the server”), but in your own home folder, until the folder is mounted: they show again by themselves.'}
+      {result.unreachable.length > 0 && '. They are hidden as “not on the server” until the folder is back.'}
     </p>}
     <div style={{ display: 'flex', gap: 4 }}>
       {result.missing > 0 && <Button variant="minimal" size="small" text="Show only the missing ones" onClick={() => { onShowMissing?.(); dismiss(); }}/>}

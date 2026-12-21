@@ -1320,16 +1320,23 @@ def in_collections_of(input_id: int, collection_projects: Sequence[str], user_id
 
 def input_runs(input_id: int, projects: Sequence[str], limit: int = MAX_RUNS) -> List[dict]:
   """The latest runs of the projects on the input, deleted or not"""
+  # the runs' data is json: each value read from it parses it, so only for the runs we keep
   return rows_of("""
-    SELECT o.id, o.public_id, b.label AS batch, c.hexsha AS commit, c.branch, c.project_id AS project,
-           o.data->>'user' AS "user", coalesce(o.data->>'origin', b.origin) AS origin, o.created_date,
-           coalesce(o.deleted, false) AS deleted, coalesce(o.is_failed, false) AS is_failed,
-           coalesce(o.is_pending, false) AS is_pending, coalesce(o.is_running, false) AS is_running,
-           o.platform, o.configurations, o.output_dir_override, o.data->>'input_git' AS input_git
-    FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
-    WHERE o.test_input_id = :id AND c.project_id = ANY(:projects)
-    ORDER BY o.created_date DESC NULLS LAST, o.id DESC
-    LIMIT :limit
+    SELECT r.id, r.public_id, r.batch, r.commit, r.branch, r.project,
+           r.data->>'user' AS "user", coalesce(r.data->>'origin', r.batch_origin) AS origin, r.created_date,
+           r.deleted, r.is_failed, r.is_pending, r.is_running, r.platform, r.configurations, r.output_dir_override,
+           r.data->>'input_git' AS input_git
+    FROM (
+      SELECT o.id, o.public_id, b.label AS batch, c.hexsha AS commit, c.branch, c.project_id AS project, o.data,
+             b.origin AS batch_origin, o.created_date, coalesce(o.deleted, false) AS deleted,
+             coalesce(o.is_failed, false) AS is_failed, coalesce(o.is_pending, false) AS is_pending,
+             coalesce(o.is_running, false) AS is_running, o.platform, o.configurations, o.output_dir_override
+      FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
+      WHERE o.test_input_id = :id AND c.project_id = ANY(:projects)
+      ORDER BY o.created_date DESC NULLS LAST, o.id DESC
+      LIMIT :limit
+    ) r
+    ORDER BY r.created_date DESC NULLS LAST, r.id DESC
   """, {"id": input_id, "projects": list(projects), "limit": limit})
 
 
