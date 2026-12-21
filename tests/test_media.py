@@ -257,6 +257,14 @@ class TestHardValues(MediaTestCase):
     [b2] = resumed.add('a_b', 8, media.Text('again'))
     self.assertEqual(b2['path'].rsplit('/', 1)[0], b['path'].rsplit('/', 1)[0])
 
+  def test_keys_windows_reserves(self):
+    for key, path in (('aux', 'aux_'), ('con/x', 'con_/x'), ('val/NUL.txt', 'val/NUL_.txt'), ('com1', 'com1_'),
+                      # not reserved: as before
+                      ('auxiliary/loss', 'auxiliary/loss'), ('val/console', 'val/console'), ('com10', 'com10'), ('x.aux', 'x.aux'), ('a b/c', 'a_b/c')):
+      self.assertEqual(media.safe_key(key), path)
+    [a], [b] = self.log.add('aux', 0, media.Text('first')), self.log.add('aux_', 0, media.Text('second'))
+    self.assertEqual((a['path'], self.file(a), self.file(b)), ('media/aux_/0_0.txt', b'first', b'second'))
+
   def test_threads_logging_together(self):
     import threading
     errors = []
@@ -349,6 +357,37 @@ class TestIndex(MediaTestCase):
     self.assertEqual([i['_step'] for i in read_media(self.run_dir, 'a')], [0, 1])
     MediaLog(self.run_dir)
     self.assertEqual(read_media(self.run_dir), [])
+
+
+  def test_removes_only_what_a_previous_attempt_logged(self):
+    self.log.add('val/a', 0, [media.Text('a'), media.Text('b')])
+    self.log.add('val/a', 0, media.Html('<p>again'))  # the item is a .html now: its .txt stayed
+    self.log.add('table', 3, media.Table(columns=['x'], data=[[media.Text('cell')]]))
+    outside = self.run_dir / 'outside'
+    ours = [p for p in (self.run_dir / 'media').rglob('*') if p.is_file()]
+    self.assertEqual(len(ours), 5)
+    theirs = [self.run_dir / name for name in ('media/logo.png', 'media/val/a/notes.txt', 'media/val/a/9_0.txt', 'plots/0_0.png', 'outside/0_0.txt', 'media/0_0.txt')]
+    for file in theirs:
+      file.parent.mkdir(parents=True, exist_ok=True)
+      file.write_text('mine')
+    (self.run_dir / 'media/link').symlink_to(outside)
+    with open(self.run_dir / INDEX, 'a') as f:
+      # what a program could have written there: not names of ours, or not in media/
+      for path in ('media/val/a/notes.txt', 'plots/0_0.png', 'media/../outside/0_0.txt', 'media/link/0_0.txt', str(outside / '0_0.txt'), 'media/0_0.txt', 'media', '', None, 3):
+        f.write(json.dumps({'_step': 0, 'key': 'x', 'kind': 'text', 'index': 0, 'path': path}) + '\n')
+      f.write('[]\n{"_step": null}\ncut')
+    media.remove_logged(self.run_dir)
+    self.assertEqual([p for p in ours if p.exists()], [])
+    self.assertEqual([p for p in theirs if not p.exists()], [])
+    self.assertFalse((self.run_dir / 'media/table').exists())  # left empty
+    # media/ is a link: not followed
+    with tempfile.TemporaryDirectory() as d:
+      MediaLog(self.run_dir / 'real').add('a', 0, media.Text('a'))
+      (Path(d) / 'media').symlink_to(self.run_dir / 'real/media')
+      shutil.copy(self.run_dir / 'real' / INDEX, d)
+      media.remove_logged(d)
+      self.assertTrue((self.run_dir / 'real/media/a/0_0.txt').exists())
+    media.remove_logged(self.run_dir / 'missing')
 
 
 class TestUploads(UploaderTestCase):

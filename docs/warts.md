@@ -347,8 +347,6 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
   followed, and clients without `origin/HEAD` (a fresh `git init`, some CI checkouts) say `main`, while the server may
   know another. Runs outside git all go to one placeholder commit per user, `<local:user>`, which compares with
   nothing. [S, behaviour]
-- What `start_run()` chose (`active_run.defaults_chosen`) is said once per process: a Jupyter kernel that changes
-  project or directory isn't told again. [S, no change]
 - Distributed trainings that start the script once per GPU must call `start_run()` in one process only: each call is
   a new attempt, that removes the previous one's files. Forked workers that log are ignored, with a warning: their
   values never reach the run. [M, behaviour]
@@ -362,7 +360,6 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
   run (a live refresh). [S, behaviour]
 - Hiding **Logged series** in the View options stops the cards' series plots, not the series behind the **Logged
   media** timeline: a card that shows its media still fetches (and, while the run goes on, polls) its series file. [S, behaviour]
-- Python's and the web app's series parsers round times differently on exact halves of a millisecond. [S, no change]
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
   checkpoints. [S, behaviour]
 - `qa sync <folder>` (qaboard/unsent.py) re-creates an upload run that the server knew but didn't hear end as running
@@ -608,10 +605,6 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
 - *media.jsonl* has the times things were logged: bit-accuracy checks see differences, like with *series.jsonl*. [S, behaviour]
 - While a run goes on, the uploader lists and stats all of *media/* every 10 seconds (only for runs with a
   *media.jsonl*): with 10^5 files on NFS, send the files the new lines of *media.jsonl* list instead. [S, behaviour]
-- A run that isn't resumed starts a new *media.jsonl* but leaves old *media/* files there when it was given its folder
-  (`start_run(output_dir=...)`; QA-Board's own folders are emptied): not listed, but uploaded. [S, behaviour]
-- Keys are made safe for paths (`media.safe_key`), but not for Windows' reserved names: a key `aux` or `con/x` can't be
-  saved there (not tried: nothing was run on Windows). [S, behaviour]
 - MLflow: in mirror mode, `mlflow/run_id` and `mlflow/url` differ in every run, so the card and the "vs. reference"
   callout show them as changed settings: params that describe a run rather than configure it need a place of their
   own (run metadata, or a prefix the params diff skips). `log_metric()` without a step is a one-point series at step

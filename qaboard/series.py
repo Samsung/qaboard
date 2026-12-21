@@ -130,6 +130,15 @@ def _round(value: float) -> float:
   return float(f"{value:.6g}")
 
 
+def _round_time(seconds: float) -> float:
+  """To the millisecond, halves up like Math.round() in the web app: round() takes them to the even one"""
+  milliseconds = seconds * 1000
+  if not math.isfinite(milliseconds):
+    return seconds
+  below = math.floor(milliseconds)
+  return (below + (milliseconds - below >= 0.5)) / 1000
+
+
 def _round_x(value: float) -> float:
   """Values of an axis: whole numbers as they are (step 1234567 is not 1234570), others like values"""
   if isinstance(value, int) or value == int(value):
@@ -183,7 +192,7 @@ class Downsampled:
     series: dict[str, Any] = {
       'points': self.points,
       'step': [b[0] for b in self.buckets],
-      'time': [round(b[1] - started_at, 3) for b in self.buckets],
+      'time': [_round_time(b[1] - started_at) for b in self.buckets],
       # buckets without a finite value (NaN, infinities) are null: a gap in the plot
       'value': [_round(b[2] / b[3]) if b[3] else None for b in self.buckets],
     }
@@ -274,7 +283,7 @@ def parse_series(text: str, max_points: int = MAX_POINTS) -> dict[str, Any]:
   # e.g. another program's series.json: an object, but not lines of values
   if not series:
     raise ValueError('no line has a number')
-  return {'started_at': round(started_at or 0.0, 3), 'series': {key: s.to_dict(started_at or 0.0) for key, s in series.items()}}
+  return {'started_at': _round_time(started_at or 0.0), 'series': {key: s.to_dict(started_at or 0.0) for key, s in series.items()}}
 
 
 def _is_finite(value: Any) -> bool:
@@ -467,7 +476,7 @@ class SeriesWriter:
     return {
       'format': FORMAT,
       'version': VERSION,
-      'started_at': round(started_at, 3),
+      'started_at': _round_time(started_at),
       'updated_at': round(time_module.time(), 3),
       **({'axes': dict(self.axes)} if self.axes else {}),
       'series': {key: series.to_dict(started_at) for key, series in self.series.items()},
