@@ -17,7 +17,7 @@ import { userQuery, logged_out_user, setUser } from "../../api/queries";
 import { useSiteConfig } from "../../hooks";
 import { loginUrl } from "../../login/api";
 import { requestLogin } from "./login";
-import { accessRequestsQuery } from "../../admin/api";
+import { pendingRequestsQuery } from "../../admin/api";
 import { history } from "../../router";
 import { toaster } from "./../../toaster"
 import { Avatar, userAvatarUrl } from '../avatars';
@@ -214,10 +214,13 @@ const navigate = path => event => {
 const UserMenu = ({ user, logout, avatar_url_template, appSider = false }) => {
   const display_name = user.full_name || user.user_name;
   const avatarUrl = userAvatarUrl(user, avatar_url_template);
-  // admins see how many users wait for them
-  const { data: requests } = useQuery({ ...accessRequestsQuery('pending', { background: true }), enabled: !!user.is_admin });
-  const nb_pending = user.is_admin ? requests?.length ?? 0 : 0;
-  const pending_tag = nb_pending > 0 && <Tag round intent={Intent.WARNING} className="user-pending-count" title={`${nb_pending} access request${nb_pending === 1 ? '' : 's'} to review`}>{nb_pending}</Tag>;
+  // admins see how many requests wait for them
+  const { data } = useQuery({ ...pendingRequestsQuery, enabled: !!user.is_admin });
+  const pending = user.is_admin && data ? data : { access: 0, storage: 0 };
+  const nb_pending = pending.access + pending.storage;
+  const what = [pending.access > 0 && 'access', pending.storage > 0 && 'storage'].filter(Boolean).join(' and ');
+  const pending_tag = nb_pending > 0 && <Tag round intent={Intent.WARNING} className="user-pending-count" title={`${nb_pending} ${what} request${nb_pending === 1 ? '' : 's'} to review`}>{nb_pending}</Tag>;
+  const admin_href = pending.access > 0 ? "/admin/requests" : pending.storage > 0 ? "/admin/storage/quotas" : "/admin";
   const trigger = <UserMenuTrigger>
     <Avatar src={avatarUrl} name={display_name} size="28px" alt=""/>
     <span className="user-display">{display_name}</span>
@@ -229,7 +232,7 @@ const UserMenu = ({ user, logout, avatar_url_template, appSider = false }) => {
     { text: "Settings", icon: "cog", href: "/settings" },
     { text: "Runs activity", icon: "pulse", href: "/activity" },
     { text: "Storage usage", icon: "database", href: "/storage" },
-    user.is_admin && { text: "Admin", icon: "shield", href: nb_pending > 0 ? "/admin/requests" : "/admin", labelElement: pending_tag || undefined },
+    user.is_admin && { text: "Admin", icon: "shield", href: admin_href, labelElement: pending_tag || undefined },
   ].filter(Boolean);
   const Item = appSider ? NavItem : MenuItem;
   const items = <>

@@ -267,7 +267,7 @@ vary by page: a refactor for coherence is open (breaking: the web app and `qa` m
   jobs), silent caps elsewhere (access requests 200, grants 1000, scans 50, storage lists 500/100/20/10), none for
   groups and schedules. Exports: usage's `format=json` is NDJSON (default CSV), the audit's is `format=jsonl`. [S, API]
 - **Small inconsistencies**: users are a name in some answers (buckets' `created_by`, quotas' `decided_by`, the
-  gate's `by`, jobs' `created_by` label) and an object elsewhere; quota timestamps have no `Z`; the project is a
+  gate's `by`, jobs' `created_by` label) and an object elsewhere; the project is a
   query parameter for reads and a body field for writes, comma-separated in storage.py, `filters.project` in its
   preview; `/admin/audit/actions` (strings) vs `/audit/actions` (labels); two ways to order sign-in methods
   (`/admin/sign-in/order`, `auth.provider_order`). [S, API]
@@ -936,8 +936,6 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
 - **Emails when a quota fills** (`backend/quota_alerts.py`) are sent after the storage usage job only (not when a
   running run fills it), for the 500 biggest projects and people, not for members' quotas, and to the users who
   own a project (groups with the owner role aren't expanded). No Prometheus metric. [S]
-- **The admin page lists the 500 biggest projects and people**, without search or paging. [S]
-- **Requests aren't in Admin → Access requests' badge**: admins see them in Admin → Storage only. [S]
 - **Cost estimates are one price times bytes**: storage classes, lifecycle and egress are ignored; list prices in the
   bucket form's hint (S3, R2) are typed in the code and will age.
 

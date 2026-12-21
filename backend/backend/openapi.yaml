@@ -3530,6 +3530,7 @@ paths:
               schema:
                 type: object
                 properties:
+                  storage_requests: {type: integer, description: "How many requests for more storage wait for an admin, whatever `status` (`GET /admin/storage/quotas` lists them)."}
                   requests: {type: array, items: {$ref: "#/components/schemas/AccessRequest"}}
         "400": {description: "An unknown `status`."}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -6444,6 +6445,8 @@ paths:
       description: >-
         The defaults, every limit with its usage, the server's total, the 500 biggest projects and users, and the
         pending requests (at most 200). In the web app, **Admin → Storage**. Admins only (`not_admin`).
+      parameters:
+        - {name: q, in: query, description: "Only the `projects` and `users` with this text in their name (any case), e.g. those that aren't among the 500 biggest. The rest of the answer doesn't change.", schema: {type: string, maxLength: 100}}
       responses:
         "200":
           description: The quotas.
