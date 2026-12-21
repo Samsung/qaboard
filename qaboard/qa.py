@@ -284,9 +284,10 @@ def _run_on_option(f):
 @qa.command()
 @click.option('-i', '--input', 'input_path', type=PathType(), shell_complete=complete_inputs, help='Path of the input/recording/test we should work on, relative to the database directory.')
 @click.option('-o', '--output', 'output_path', type=PathType(), default=None, help='Custom output directory path.')
+@click.option('--json', 'as_json', is_flag=True, help="Print the value as JSON, e.g. a string in quotes or a list (paths as strings).")
 @click.argument('variable')
 @click.pass_context
-def get(ctx, input_path, output_path, variable):
+def get(ctx, input_path, output_path, as_json, variable):
   """Print the value of a variable, e.g. commit_id or output_dir. Mostly for debugging."""
   # backward compatibility
   if variable == "branch_ci_dir":
@@ -302,7 +303,11 @@ def get(ctx, input_path, output_path, variable):
     pass
 
   if variable in variables:
-    print(variables[variable])
+    if as_json:
+      from .json_output import print_json
+      print_json(variables[variable])
+    else:
+      print(variables[variable])
   else:
     ui.fail(f"Unknown variable: {variable}", hint="e.g. `qa get commit_id`, `qa get outputs_commit`, `qa get --input <input> output_dir`.")
 
@@ -331,7 +336,8 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
       qa -c fast --tuning '{"threshold": 0.5}' run -i images/a.jpg
       qa --offline run -i images/a.jpg          # results stay in output/
 
-    It calls the run() function of the entrypoint in qaboard.yaml (project.entrypoint). Exits with 1 if the run failed.
+    It calls the run() function of the entrypoint in qaboard.yaml (project.entrypoint). The last line it prints on
+    stdout is the run's metrics, as JSON. Exits with 1 if the run failed.
     """
     ctx.params["forwarded_args"] = [
       *ctx.params["forwarded_args"],
@@ -820,6 +826,17 @@ def metric_value(value):
   return _jsonable(value)
 
 
+def print_metrics(metrics: dict) -> None:
+  """
+  The run's metrics, as JSON on one line of stdout, uncolored: the last line `qa run`, `qa postprocess` and
+  `qa sync --input` print there, for scripts and agents. Whether the run failed is said on stderr.
+  """
+  if metrics.get('is_failed'):
+    ui.error('The run has failed.')
+  # NaN and infinities as null, as they're sent: strict JSON, that `jq` and `JSON.parse` read
+  ui.echo(json.dumps(metric_value(metrics), sort_keys=True), err=False)
+
+
 def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_database=False, print_summary=False):
   """
   Computes computes various success metrics and outputs.
@@ -935,12 +952,7 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
       copy(run_context.output_dir / 'manifest.outputs.json', run_context.input_path / 'manifest.outputs.json')
 
   if print_summary:
-    # the metrics, on stdout as before: some scripts read them
-    if metrics['is_failed']:
-      ui.error('The run has failed.')
-      click.secho(str(metrics), fg='red', bold=True)
-    else:
-      click.secho(str(metrics), fg='green')
+    print_metrics(metrics)
 
   global _run_end_lost
   _run_end_lost = False
@@ -1010,7 +1022,11 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
 @click.option('-o', '--output', 'output_path', type=PathType(), default=None, help='Custom output directory path.')
 @click.argument('forwarded_args', nargs=-1, type=click.UNPROCESSED)
 def postprocess(ctx, input_path, output_path, forwarded_args):
-  """Run only the post-processing, assuming results already exist."""
+  """
+  Run only the post-processing, assuming results already exist.
+
+  Prints the metrics as JSON on the last line of stdout. Exits with 1 if the run failed.
+  """
   ctx.params["forwarded_args"] = [
     *ctx.params["forwarded_args"],
     *ctx.obj.get("forwarded_args", []),
@@ -1019,12 +1035,9 @@ def postprocess(ctx, input_path, output_path, forwarded_args):
   with redirect_std_streams(run_context.output_dir / 'log.txt', color=ctx.obj['color']):
     click.echo(click.style("Outputs: ", fg='cyan') + click.style(str(run_context.output_dir), fg='cyan', bold=True), err=True)
     print_url(ctx)
-    metrics = postprocess_({}, run_context)
-    if metrics['is_failed']:
-      ui.error('The run has failed.')
-      click.secho(str(metrics), fg='red')
-    else:
-      click.secho(str(metrics), fg='green')      
+    metrics = postprocess_({}, run_context, print_summary=True)
+  if metrics['is_failed']:
+    sys.exit(1)
 
 
 
@@ -1097,7 +1110,7 @@ def sync(ctx, input_path, output_path, server, folders):
     entrypoint_module(config)
     metrics_definitions = with_default_direction(resolve_definitions(metrics, {}, run_context.output_dir), available_metrics)
     notify_qa_database(**ctx.obj, metrics=metrics, metrics_definitions=metrics_definitions, is_pending=False, is_running=False)
-    click.secho(str(metrics), fg='green')      
+    print_metrics(metrics)
 
 
 

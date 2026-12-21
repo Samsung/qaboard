@@ -111,11 +111,46 @@ class TestQaCli(unittest.TestCase):
     result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"')
     assert result.exit_code == 0
     assert 'a.jpg =>' in result.output
-    assert "'is_failed': False" in result.output
+    # the metrics, as JSON on the last line of stdout
+    metrics = json.loads(result.stdout.splitlines()[-1])
+    self.assertIs(metrics['is_failed'], False)
+    self.assertIn('compute_time', metrics)
     result = self.qa('run', '-i', '/dev/null', 'echo "{input_path} => {output_dir}"')
     assert result.exit_code == 0
     assert '/dev/null =>' in result.output
-    assert "'is_failed': False" in result.output
+    self.assertIs(json.loads(result.stdout.splitlines()[-1])['is_failed'], False)
+
+  def test_get(self):
+    result = self.qa('get', '-i', 'cli_tests/a.jpg', 'output_dir')
+    assert result.exit_code == 0, result.output
+    output_dir = result.stdout.splitlines()[-1]
+    result = self.qa('get', '-i', 'cli_tests/a.jpg', '--json', 'output_dir')
+    assert result.exit_code == 0, result.output
+    self.assertEqual(json.loads(result.stdout), output_dir)
+    result = self.qa('get', '--json', 'configurations')
+    assert result.exit_code == 0, result.output
+    self.assertIsInstance(json.loads(result.stdout), list)
+    result = self.qa('get', '--json', 'not_a_variable')
+    self.assertEqual(result.exit_code, 1)
+    self.assertEqual(result.stdout, '')
+
+  def test_postprocess_exit_code_and_metrics(self):
+    """qa postprocess prints the metrics as JSON, and exits with 1 when the run failed, like qa run"""
+    import tempfile
+    from types import SimpleNamespace
+    from unittest import mock
+    self.qa('--help') # loads the modules
+    qa_module = import_module('qaboard.qa') # qaboard.qa is the click command
+    for is_failed, exit_code in ((False, 0), (True, 1)):
+      entrypoint = SimpleNamespace(postprocess=lambda metrics, context, is_failed=is_failed: {"score": 0.5, "nan": float('nan'), "is_failed": is_failed})
+      with tempfile.TemporaryDirectory() as tmp, \
+           mock.patch.object(qa_module, 'entrypoint_module', return_value=entrypoint), \
+           mock.patch.object(qa_module, 'notify_qa_database'):
+        result = self.qa('postprocess', '-i', 'cli_tests/a.jpg', '-o', tmp, reload_modules=False)
+        self.assertEqual(result.exit_code, exit_code, result.output)
+        # strict JSON: NaN is null, as sent to the server
+        self.assertEqual(json.loads(result.stdout.splitlines()[-1], parse_constant=self.fail), {"score": 0.5, "nan": None, "is_failed": is_failed})
+        self.assertEqual('The run has failed.' in result.stderr, is_failed)
 
   def shared_output_dir(self, *qa_args):
     result = self.qa('--share', *qa_args, 'get', '-i', 'cli_tests/a.jpg', 'output_dir')
@@ -272,7 +307,7 @@ class TestQaCli(unittest.TestCase):
       # still printed, once
       self.assertEqual(process.stdout.count('stdout-42'), 1, process.stdout)
       self.assertIn('stdout-42\nstderr-42\n', log)
-      self.assertIn("'is_failed': False", log)
+      self.assertIn('{"compute_time": ', log)
 
   def test_aborted_run_is_failed(self):
     """LSF sends SIGINT then SIGTERM when users bkill the job or it uses too much memory: the run says it failed"""

@@ -1,0 +1,3380 @@
+{
+  "deprecated_renamings": {
+    "--batch-label": "--label",
+    "--ci": "--share",
+    "--dry-run": "--dryrun",
+    "--group": "--batch",
+    "--groups-file": "--batches-file",
+    "--input-path": "--input",
+    "--inputs-database": "--database",
+    "--inputs-globs": "REMOVED: Use \"inputs.types\" in qaboard.yaml",
+    "--lsf-memory": "--lsf-max-memory",
+    "--no-qa-database": "--offline",
+    "--output-path": "--output",
+    "--reference-branch": "--reference",
+    "--return-prefix-outputs-path": "--list-output-dirs",
+    "--save-manifests": "--save-manifests-in-database",
+    "check_bit_accuracy": "check-bit-accuracy",
+    "save_artifacts": "save-artifacts"
+  },
+  "qa": {
+    "commands": {
+      "agent": {
+        "commands": {
+          "run": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {
+              "all_branches": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_ALL_BRANCHES",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--all-branches"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "artifacts": {
+                "choices": [
+                  "any",
+                  "trusted",
+                  "none"
+                ],
+                "count": false,
+                "envvar": "QA_AGENT_RUN_ARTIFACTS",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--artifacts"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "clone_url": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_CLONE_URL",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--clone-url"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "databases": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_DATABASES",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": true,
+                "nargs": 1,
+                "opts": [
+                  "--databases"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "export_to": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_EXPORT_TO",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": true,
+                "nargs": 1,
+                "opts": [
+                  "--export-to"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "interval": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_INTERVAL",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--interval"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "jobs": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_JOBS",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--jobs"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "keep_builds": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_KEEP_BUILDS",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--keep-builds"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "keep_days": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_KEEP_DAYS",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--keep-days"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "once": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_ONCE",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--once"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "pass_env": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_PASS_ENV",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": true,
+                "nargs": 1,
+                "opts": [
+                  "--pass-env"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "projects": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_PROJECTS",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": true,
+                "nargs": 1,
+                "opts": [
+                  "--projects"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "refs": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_REFS",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": true,
+                "nargs": 1,
+                "opts": [
+                  "--refs"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "repos": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_REPOS",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": true,
+                "nargs": 1,
+                "opts": [
+                  "--repos"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "run_as_command": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_RUN_AS_COMMAND",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--run-as-command"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "run_as_users": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_RUN_AS_USERS",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": true,
+                "nargs": 1,
+                "opts": [
+                  "--run-as-users"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "server_batches": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_SERVER_BATCHES",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--server-batches"
+                ],
+                "required": false,
+                "secondary_opts": [
+                  "--commit-batches-only"
+                ]
+              },
+              "timeout": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_TIMEOUT",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--timeout"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "token_file": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_TOKEN_FILE",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--token-file"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "workdir": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AGENT_RUN_WORKDIR",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--workdir"
+                ],
+                "required": false,
+                "secondary_opts": []
+              }
+            }
+          }
+        },
+        "context_settings": {},
+        "hidden": false,
+        "params": {}
+      },
+      "api": {
+        "context_settings": {},
+        "hidden": false,
+        "params": {
+          "compact": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_COMPACT",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--compact"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "describe": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_DESCRIBE",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--describe"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "headers": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_HEADERS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--header",
+              "-H"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "include": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_INCLUDE",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--include",
+              "-i"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "input_file": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_INPUT_FILE",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--input"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "list_": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_LIST_",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--list"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "method": {
+            "choices": [
+              "GET",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE"
+            ],
+            "count": false,
+            "envvar": "QA_API_METHOD",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--method",
+              "-X"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "path": {
+            "choices": null,
+            "count": false,
+            "envvar": null,
+            "hidden": false,
+            "is_flag": false,
+            "kind": "argument",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "path"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "raw_fields": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_RAW_FIELDS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--field",
+              "-f"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "server": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_SERVER",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--server"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "typed_fields": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_API_TYPED_FIELDS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--typed-field",
+              "-F"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "words": {
+            "choices": null,
+            "count": false,
+            "envvar": null,
+            "hidden": false,
+            "is_flag": false,
+            "kind": "argument",
+            "multiple": false,
+            "nargs": -1,
+            "opts": [
+              "words"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "auth": {
+        "commands": {
+          "login": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {
+              "no_browser": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AUTH_LOGIN_NO_BROWSER",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--no-browser"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "scopes": {
+                "choices": [
+                  "admin"
+                ],
+                "count": false,
+                "envvar": "QA_AUTH_LOGIN_SCOPES",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": true,
+                "nargs": 1,
+                "opts": [
+                  "--scope"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "server": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AUTH_LOGIN_SERVER",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--server"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "server_url": {
+                "choices": null,
+                "count": false,
+                "envvar": null,
+                "hidden": false,
+                "is_flag": false,
+                "kind": "argument",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "server_url"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "with_token": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AUTH_LOGIN_WITH_TOKEN",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--with-token"
+                ],
+                "required": false,
+                "secondary_opts": []
+              }
+            }
+          },
+          "logout": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {
+              "force_revoke": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AUTH_LOGOUT_FORCE_REVOKE",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--revoke"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "only_admin": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AUTH_LOGOUT_ONLY_ADMIN",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--admin"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "server": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AUTH_LOGOUT_SERVER",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--server"
+                ],
+                "required": false,
+                "secondary_opts": []
+              }
+            }
+          },
+          "status": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {
+              "as_json": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AUTH_STATUS_AS_JSON",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--json"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "server": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AUTH_STATUS_SERVER",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--server"
+                ],
+                "required": false,
+                "secondary_opts": []
+              }
+            }
+          },
+          "token": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {
+              "server": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AUTH_TOKEN_SERVER",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--server"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "use_admin": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_AUTH_TOKEN_USE_ADMIN",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--admin"
+                ],
+                "required": false,
+                "secondary_opts": []
+              }
+            }
+          }
+        },
+        "context_settings": {},
+        "hidden": false,
+        "params": {}
+      },
+      "batch": {
+        "context_settings": {
+          "allow_interspersed_args": true,
+          "ignore_unknown_options": true
+        },
+        "hidden": false,
+        "params": {
+          "action_on_existing": {
+            "choices": [
+              "run",
+              "postprocess",
+              "sync",
+              "skip",
+              "assert-exists"
+            ],
+            "count": false,
+            "envvar": "QA_BATCH_ACTION_ON_EXISTING",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--action-on-existing"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "action_on_pending": {
+            "choices": [
+              "wait",
+              "sync",
+              "skip",
+              "run"
+            ],
+            "count": false,
+            "envvar": "QA_BATCH_ACTION_ON_PENDING",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--action-on-pending"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "as_json": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_AS_JSON",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--json"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "batch_names": {
+            "choices": null,
+            "count": false,
+            "envvar": null,
+            "hidden": false,
+            "is_flag": false,
+            "kind": "argument",
+            "multiple": false,
+            "nargs": -1,
+            "opts": [
+              "batch_names"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "batches": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_BATCHES",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--batch",
+              "-b"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "batches_files": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_BATCHES_FILES",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--batches-file"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "dask_concurrency": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_DASK_CONCURRENCY",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--dask-concurrency"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "list_batches": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_LIST_BATCHES",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--list-batches"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "list_contexts": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_LIST_CONTEXTS",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--list"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "list_inputs": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_LIST_INPUTS",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--list-inputs"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "list_output_dirs": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_LIST_OUTPUT_DIRS",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--list-output-dirs"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "local_concurrency": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_LOCAL_CONCURRENCY",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--local-concurrency"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "local_timeout": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_LOCAL_TIMEOUT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--local-timeout"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "lsf_concurrency": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_LSF_CONCURRENCY",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--lsf-concurrency"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "lsf_max_memory": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_LSF_MAX_MEMORY",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--lsf-max-memory"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "lsf_max_threads": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_LSF_MAX_THREADS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--lsf-max-threads"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "lsf_options": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_LSF_OPTIONS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--lsf-options"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "lsf_priority": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_LSF_PRIORITY",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--lsf-priority"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "lsf_queue": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_LSF_QUEUE",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--lsf-queue"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "lsf_resources": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_LSF_RESOURCES",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--lsf-resources"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "no_wait": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_NO_WAIT",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--no-wait"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "on_commit": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_ON_COMMIT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--commit"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "prefix_outputs_path": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_PREFIX_OUTPUTS_PATH",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--prefix-outputs-path"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "run_on": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_RUN_ON",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--run-on"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "runner": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_RUNNER",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--runner"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "runs_file": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_RUNS_FILE",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--runs-file"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "save_runs": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_SAVE_RUNS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--save-runs"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "tuning_search_dict": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_TUNING_SEARCH_DICT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--tuning-search"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "tuning_search_file": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_TUNING_SEARCH_FILE",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--tuning-search-file"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "check-bit-accuracy": {
+        "context_settings": {},
+        "hidden": false,
+        "params": {
+          "batches": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_CHECK_BIT_ACCURACY_BATCHES",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--batch",
+              "-b"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "batches_files": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_CHECK_BIT_ACCURACY_BATCHES_FILES",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--batches-file"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "reference": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_CHECK_BIT_ACCURACY_REFERENCE",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--reference"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "reference_label": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_CHECK_BIT_ACCURACY_REFERENCE_LABEL",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--reference-label"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "reference_match": {
+            "choices": [
+              "exact",
+              "closest"
+            ],
+            "count": false,
+            "envvar": "QA_CHECK_BIT_ACCURACY_REFERENCE_MATCH",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--reference-match"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "reference_platform": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_CHECK_BIT_ACCURACY_REFERENCE_PLATFORM",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--reference-platform"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "strict": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_CHECK_BIT_ACCURACY_STRICT",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--strict"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "check-bit-accuracy-manifest": {
+        "context_settings": {},
+        "hidden": false,
+        "params": {
+          "batches": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_CHECK_BIT_ACCURACY_MANIFEST_BATCHES",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--batch",
+              "-b"
+            ],
+            "required": true,
+            "secondary_opts": []
+          },
+          "batches_files": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_CHECK_BIT_ACCURACY_MANIFEST_BATCHES_FILES",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--batches-file"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "strict": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_CHECK_BIT_ACCURACY_MANIFEST_STRICT",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--strict"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "collections": {
+        "commands": {
+          "show": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {
+              "as_json": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_COLLECTIONS_SHOW_AS_JSON",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--json"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "project": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_COLLECTIONS_SHOW_PROJECT",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--project"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "ref": {
+                "choices": null,
+                "count": false,
+                "envvar": null,
+                "hidden": false,
+                "is_flag": false,
+                "kind": "argument",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "ref"
+                ],
+                "required": true,
+                "secondary_opts": []
+              }
+            }
+          }
+        },
+        "context_settings": {},
+        "hidden": false,
+        "params": {}
+      },
+      "completion": {
+        "commands": {
+          "bash": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {}
+          },
+          "fish": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {}
+          },
+          "install": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {
+              "as_json": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_COMPLETION_INSTALL_AS_JSON",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--json"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "shell": {
+                "choices": [
+                  "bash",
+                  "zsh",
+                  "fish",
+                  "powershell"
+                ],
+                "count": false,
+                "envvar": null,
+                "hidden": false,
+                "is_flag": false,
+                "kind": "argument",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "shell"
+                ],
+                "required": false,
+                "secondary_opts": []
+              }
+            }
+          },
+          "powershell": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {}
+          },
+          "zsh": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {}
+          }
+        },
+        "context_settings": {},
+        "hidden": false,
+        "params": {}
+      },
+      "doctor": {
+        "context_settings": {},
+        "hidden": false,
+        "params": {
+          "as_json": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_DOCTOR_AS_JSON",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--json"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "runner": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_DOCTOR_RUNNER",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--runner"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "test_job": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_DOCTOR_TEST_JOB",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--test-job"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "fetch-artifacts": {
+        "context_settings": {},
+        "hidden": false,
+        "params": {
+          "commit": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_FETCH_ARTIFACTS_COMMIT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--commit"
+            ],
+            "required": true,
+            "secondary_opts": []
+          },
+          "project": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_FETCH_ARTIFACTS_PROJECT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--project"
+            ],
+            "required": true,
+            "secondary_opts": []
+          },
+          "repository_root": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_FETCH_ARTIFACTS_REPOSITORY_ROOT",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--root"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "gate": {
+        "context_settings": {},
+        "hidden": false,
+        "params": {
+          "as_json": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GATE_AS_JSON",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--json"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "batches": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GATE_BATCHES",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--batch",
+              "-b"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "comment_on": {
+            "choices": [
+              "github",
+              "gitlab"
+            ],
+            "count": false,
+            "envvar": "QA_GATE_COMMENT_ON",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--post-comment"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "commit": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GATE_COMMIT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--commit"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "interval": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GATE_INTERVAL",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--interval"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "labels": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GATE_LABELS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--label"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "output_format": {
+            "choices": [
+              "text",
+              "markdown",
+              "json"
+            ],
+            "count": false,
+            "envvar": "QA_GATE_OUTPUT_FORMAT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--format"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "post_status": {
+            "choices": [
+              "github",
+              "gitlab"
+            ],
+            "count": false,
+            "envvar": "QA_GATE_POST_STATUS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--post-status"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "reference": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GATE_REFERENCE",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--reference"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "reference_label": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GATE_REFERENCE_LABEL",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--reference-label"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "server": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GATE_SERVER",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--server"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "timeout": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GATE_TIMEOUT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--timeout"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "wait": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GATE_WAIT",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--wait"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "get": {
+        "context_settings": {},
+        "hidden": false,
+        "params": {
+          "as_json": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GET_AS_JSON",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--json"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "input_path": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GET_INPUT_PATH",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--input",
+              "-i"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "output_path": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_GET_OUTPUT_PATH",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--output",
+              "-o"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "variable": {
+            "choices": null,
+            "count": false,
+            "envvar": null,
+            "hidden": false,
+            "is_flag": false,
+            "kind": "argument",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "variable"
+            ],
+            "required": true,
+            "secondary_opts": []
+          }
+        }
+      },
+      "init": {
+        "context_settings": {},
+        "hidden": false,
+        "params": {}
+      },
+      "inputs": {
+        "commands": {
+          "add": {
+            "context_settings": {
+              "ignore_unknown_options": true
+            },
+            "hidden": false,
+            "params": {
+              "batch_names": {
+                "choices": null,
+                "count": false,
+                "envvar": null,
+                "hidden": false,
+                "is_flag": false,
+                "kind": "argument",
+                "multiple": false,
+                "nargs": -1,
+                "opts": [
+                  "batch_names"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "batches": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_INPUTS_ADD_BATCHES",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": true,
+                "nargs": 1,
+                "opts": [
+                  "--batch",
+                  "-b"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "batches_files": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_INPUTS_ADD_BATCHES_FILES",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": true,
+                "nargs": 1,
+                "opts": [
+                  "--batches-file"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "project": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_INPUTS_ADD_PROJECT",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--project"
+                ],
+                "required": false,
+                "secondary_opts": []
+              }
+            }
+          }
+        },
+        "context_settings": {},
+        "hidden": false,
+        "params": {}
+      },
+      "mcp": {
+        "context_settings": {},
+        "hidden": false,
+        "params": {
+          "host": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_MCP_HOST",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--host"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "http": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_MCP_HTTP",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--http"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "port": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_MCP_PORT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--port"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "public_url": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_MCP_PUBLIC_URL",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--public-url"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "server": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_MCP_SERVER",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--server"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "optimize": {
+        "context_settings": {
+          "ignore_unknown_options": true
+        },
+        "hidden": false,
+        "params": {
+          "batches": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_OPTIMIZE_BATCHES",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--batch",
+              "-b"
+            ],
+            "required": true,
+            "secondary_opts": []
+          },
+          "batches_files": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_OPTIMIZE_BATCHES_FILES",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--batches-file"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "checkpoint": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_OPTIMIZE_CHECKPOINT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--checkpoint"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "config_file": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_OPTIMIZE_CONFIG_FILE",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--config-file"
+            ],
+            "required": true,
+            "secondary_opts": []
+          },
+          "forwarded_args": {
+            "choices": null,
+            "count": false,
+            "envvar": null,
+            "hidden": false,
+            "is_flag": false,
+            "kind": "argument",
+            "multiple": false,
+            "nargs": -1,
+            "opts": [
+              "forwarded_args"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "on_commit": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_OPTIMIZE_ON_COMMIT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--commit"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "parallel_param_sampling": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_OPTIMIZE_PARALLEL_PARAM_SAMPLING",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--parallel-param-sampling"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "run_on": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_OPTIMIZE_RUN_ON",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--run-on"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "postprocess": {
+        "context_settings": {
+          "ignore_unknown_options": true
+        },
+        "hidden": false,
+        "params": {
+          "forwarded_args": {
+            "choices": null,
+            "count": false,
+            "envvar": null,
+            "hidden": false,
+            "is_flag": false,
+            "kind": "argument",
+            "multiple": false,
+            "nargs": -1,
+            "opts": [
+              "forwarded_args"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "input_path": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_POSTPROCESS_INPUT_PATH",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--input",
+              "-i"
+            ],
+            "required": true,
+            "secondary_opts": []
+          },
+          "output_path": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_POSTPROCESS_OUTPUT_PATH",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--output",
+              "-o"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "project": {
+        "commands": {
+          "archive": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {
+              "project_id": {
+                "choices": null,
+                "count": false,
+                "envvar": null,
+                "hidden": false,
+                "is_flag": false,
+                "kind": "argument",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "project_id"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "server": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_PROJECT_ARCHIVE_SERVER",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--server"
+                ],
+                "required": false,
+                "secondary_opts": []
+              }
+            }
+          },
+          "check": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {
+              "project_id": {
+                "choices": null,
+                "count": false,
+                "envvar": null,
+                "hidden": false,
+                "is_flag": false,
+                "kind": "argument",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "project_id"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "server": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_PROJECT_CHECK_SERVER",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--server"
+                ],
+                "required": false,
+                "secondary_opts": []
+              }
+            }
+          },
+          "create": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {
+              "as_json": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_PROJECT_CREATE_AS_JSON",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--json"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "display_name": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_PROJECT_CREATE_DISPLAY_NAME",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--display-name"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "project_id": {
+                "choices": null,
+                "count": false,
+                "envvar": null,
+                "hidden": false,
+                "is_flag": false,
+                "kind": "argument",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "project_id"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "repository": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_PROJECT_CREATE_REPOSITORY",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--repository"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "server": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_PROJECT_CREATE_SERVER",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--server"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "visibility": {
+                "choices": [
+                  "public",
+                  "internal",
+                  "private"
+                ],
+                "count": false,
+                "envvar": "QA_PROJECT_CREATE_VISIBILITY",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--visibility"
+                ],
+                "required": false,
+                "secondary_opts": []
+              }
+            }
+          },
+          "unarchive": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {
+              "project_id": {
+                "choices": null,
+                "count": false,
+                "envvar": null,
+                "hidden": false,
+                "is_flag": false,
+                "kind": "argument",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "project_id"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "server": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_PROJECT_UNARCHIVE_SERVER",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--server"
+                ],
+                "required": false,
+                "secondary_opts": []
+              }
+            }
+          }
+        },
+        "context_settings": {},
+        "hidden": false,
+        "params": {}
+      },
+      "restore": {
+        "context_settings": {},
+        "hidden": false,
+        "params": {
+          "branch": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RESTORE_BRANCH",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--branch"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "download": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RESTORE_DOWNLOAD",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--download"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "run": {
+            "choices": null,
+            "count": false,
+            "envvar": null,
+            "hidden": false,
+            "is_flag": false,
+            "kind": "argument",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "run"
+            ],
+            "required": true,
+            "secondary_opts": []
+          },
+          "server": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RESTORE_SERVER",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--server"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "run": {
+        "context_settings": {
+          "allow_interspersed_args": false,
+          "ignore_unknown_options": true
+        },
+        "hidden": false,
+        "params": {
+          "forwarded_args": {
+            "choices": null,
+            "count": false,
+            "envvar": null,
+            "hidden": false,
+            "is_flag": false,
+            "kind": "argument",
+            "multiple": false,
+            "nargs": -1,
+            "opts": [
+              "forwarded_args"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "input_path": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUN_INPUT_PATH",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--input",
+              "-i"
+            ],
+            "required": true,
+            "secondary_opts": []
+          },
+          "keep_previous": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUN_KEEP_PREVIOUS",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--keep-previous"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "no_postprocess": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUN_NO_POSTPROCESS",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--no-postprocess"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "output_path": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUN_OUTPUT_PATH",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--output",
+              "-o"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "save_manifests_in_database": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUN_SAVE_MANIFESTS_IN_DATABASE",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--save-manifests-in-database"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "runs": {
+        "context_settings": {},
+        "hidden": false,
+        "params": {
+          "as_json": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUNS_AS_JSON",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--json"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "batch": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUNS_BATCH",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--batch"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "commit": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUNS_COMMIT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--commit"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "experiment": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUNS_EXPERIMENT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--experiment"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "filter_": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUNS_FILTER_",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--filter"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "include_deleted": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUNS_INCLUDE_DELETED",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--include-deleted"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "include_hidden": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUNS_INCLUDE_HIDDEN",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--include-hidden"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "mine": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUNS_MINE",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--mine"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "project": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUNS_PROJECT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--project"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "server": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUNS_SERVER",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--server"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "side": {
+            "choices": [
+              "new",
+              "reference"
+            ],
+            "count": false,
+            "envvar": "QA_RUNS_SIDE",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--side"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "since": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_RUNS_SINCE",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--since"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "url": {
+            "choices": null,
+            "count": false,
+            "envvar": null,
+            "hidden": false,
+            "is_flag": false,
+            "kind": "argument",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "url"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "save-artifacts": {
+        "context_settings": {},
+        "hidden": false,
+        "params": {
+          "artifacts_path": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_SAVE_ARTIFACTS_ARTIFACTS_PATH",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--out",
+              "-o"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "excluded_groups": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_SAVE_ARTIFACTS_EXCLUDED_GROUPS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--exclude"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "files": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_SAVE_ARTIFACTS_FILES",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--file",
+              "-f"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "groups": {
+            "choices": null,
+            "count": false,
+            "envvar": null,
+            "hidden": false,
+            "is_flag": false,
+            "kind": "argument",
+            "multiple": false,
+            "nargs": -1,
+            "opts": [
+              "groups"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "send-batch-log": {
+        "context_settings": {},
+        "hidden": true,
+        "params": {
+          "command_id": {
+            "choices": null,
+            "count": false,
+            "envvar": null,
+            "hidden": false,
+            "is_flag": false,
+            "kind": "argument",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "command_id"
+            ],
+            "required": true,
+            "secondary_opts": []
+          }
+        }
+      },
+      "sync": {
+        "context_settings": {
+          "ignore_unknown_options": true
+        },
+        "hidden": false,
+        "params": {
+          "folders": {
+            "choices": null,
+            "count": false,
+            "envvar": null,
+            "hidden": false,
+            "is_flag": false,
+            "kind": "argument",
+            "multiple": false,
+            "nargs": -1,
+            "opts": [
+              "folders"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "input_path": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_SYNC_INPUT_PATH",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--input",
+              "-i"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "output_path": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_SYNC_OUTPUT_PATH",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--output",
+              "-o"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "server": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_SYNC_SERVER",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--server"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "upload": {
+        "context_settings": {},
+        "hidden": false,
+        "params": {
+          "batch_name": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_BATCH_NAME",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--batch"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "commit": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_COMMIT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--commit"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "each": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_EACH",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--each"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "failed": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_FAILED",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--failed"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "input_name": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_INPUT_NAME",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--input",
+              "-i"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "metric_pairs": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_METRIC_PAIRS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--metric",
+              "-m"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "metrics_file": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_METRICS_FILE",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--metrics"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "no_read": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_NO_READ",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--no-read"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "paths": {
+            "choices": null,
+            "count": false,
+            "envvar": null,
+            "hidden": false,
+            "is_flag": false,
+            "kind": "argument",
+            "multiple": false,
+            "nargs": -1,
+            "opts": [
+              "paths"
+            ],
+            "required": true,
+            "secondary_opts": []
+          },
+          "project": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_PROJECT",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--project"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
+          "rename": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_UPLOAD_RENAME",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--as"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "version": {
+        "context_settings": {},
+        "hidden": false,
+        "params": {
+          "as_json": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_VERSION_AS_JSON",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--json"
+            ],
+            "required": false,
+            "secondary_opts": []
+          }
+        }
+      },
+      "wait": {
+        "context_settings": {
+          "ignore_unknown_options": true
+        },
+        "hidden": false,
+        "params": {
+          "output_id": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_WAIT_OUTPUT_ID",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--output-id"
+            ],
+            "required": true,
+            "secondary_opts": []
+          }
+        }
+      }
+    },
+    "context_settings": {},
+    "hidden": false,
+    "params": {
+      "configurations": {
+        "choices": null,
+        "count": false,
+        "envvar": "QA_CONFIGURATIONS",
+        "hidden": false,
+        "is_flag": false,
+        "kind": "option",
+        "multiple": true,
+        "nargs": 1,
+        "opts": [
+          "--config",
+          "--configuration",
+          "-c"
+        ],
+        "required": false,
+        "secondary_opts": []
+      },
+      "database": {
+        "choices": null,
+        "count": false,
+        "envvar": "QA_DATABASE",
+        "hidden": false,
+        "is_flag": false,
+        "kind": "option",
+        "multiple": false,
+        "nargs": 1,
+        "opts": [
+          "--database"
+        ],
+        "required": false,
+        "secondary_opts": []
+      },
+      "dryrun": {
+        "choices": null,
+        "count": false,
+        "envvar": "QA_DRYRUN",
+        "hidden": false,
+        "is_flag": true,
+        "kind": "option",
+        "multiple": false,
+        "nargs": 1,
+        "opts": [
+          "--dryrun"
+        ],
+        "required": false,
+        "secondary_opts": []
+      },
+      "input_type": {
+        "choices": null,
+        "count": false,
+        "envvar": "QA_INPUT_TYPE",
+        "hidden": false,
+        "is_flag": false,
+        "kind": "option",
+        "multiple": false,
+        "nargs": 1,
+        "opts": [
+          "--type"
+        ],
+        "required": false,
+        "secondary_opts": []
+      },
+      "label": {
+        "choices": null,
+        "count": false,
+        "envvar": "QA_LABEL",
+        "hidden": false,
+        "is_flag": false,
+        "kind": "option",
+        "multiple": false,
+        "nargs": 1,
+        "opts": [
+          "--label",
+          "-l"
+        ],
+        "required": false,
+        "secondary_opts": []
+      },
+      "log_file": {
+        "choices": null,
+        "count": false,
+        "envvar": "QA_LOG_FILE",
+        "hidden": false,
+        "is_flag": false,
+        "kind": "option",
+        "multiple": false,
+        "nargs": 1,
+        "opts": [
+          "--log-file"
+        ],
+        "required": false,
+        "secondary_opts": []
+      },
+      "offline": {
+        "choices": null,
+        "count": false,
+        "envvar": "QA_OFFLINE",
+        "hidden": false,
+        "is_flag": true,
+        "kind": "option",
+        "multiple": false,
+        "nargs": 1,
+        "opts": [
+          "--offline"
+        ],
+        "required": false,
+        "secondary_opts": []
+      },
+      "platform": {
+        "choices": null,
+        "count": false,
+        "envvar": "QA_PLATFORM",
+        "hidden": false,
+        "is_flag": false,
+        "kind": "option",
+        "multiple": false,
+        "nargs": 1,
+        "opts": [
+          "--platform"
+        ],
+        "required": false,
+        "secondary_opts": []
+      },
+      "share_flag": {
+        "choices": null,
+        "count": false,
+        "envvar": "QA_SHARE_FLAG",
+        "hidden": true,
+        "is_flag": true,
+        "kind": "option",
+        "multiple": false,
+        "nargs": 1,
+        "opts": [
+          "--share"
+        ],
+        "required": false,
+        "secondary_opts": []
+      },
+      "tuning": {
+        "choices": null,
+        "count": false,
+        "envvar": "QA_TUNING",
+        "hidden": false,
+        "is_flag": false,
+        "kind": "option",
+        "multiple": true,
+        "nargs": 1,
+        "opts": [
+          "--tuning"
+        ],
+        "required": false,
+        "secondary_opts": []
+      },
+      "tuning_filepath": {
+        "choices": null,
+        "count": false,
+        "envvar": "QA_TUNING_FILEPATH",
+        "hidden": false,
+        "is_flag": false,
+        "kind": "option",
+        "multiple": true,
+        "nargs": 1,
+        "opts": [
+          "--tuning-filepath"
+        ],
+        "required": false,
+        "secondary_opts": []
+      },
+      "verbose": {
+        "choices": null,
+        "count": true,
+        "envvar": null,
+        "hidden": false,
+        "is_flag": false,
+        "kind": "option",
+        "multiple": false,
+        "nargs": 1,
+        "opts": [
+          "--verbose",
+          "-v"
+        ],
+        "required": false,
+        "secondary_opts": []
+      }
+    }
+  }
+}

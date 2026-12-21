@@ -3,6 +3,7 @@ Tests for qaboard.config
 https://docs.python.org/3/library/unittest.html
 """
 import io
+import json
 import os
 import sys
 import subprocess
@@ -149,7 +150,8 @@ class TestMissingStorage(unittest.TestCase):
   def test_local_run_warns_once(self):
     out = self.qa('run', '--input', str(self.input), 'echo hi')
     self.assertEqual(out.returncode, 0, out.stderr)
-    self.assertIn("'is_failed': False", out.stdout)
+    # in a real process too, the last line of stdout is the metrics, as JSON
+    self.assertIs(json.loads(out.stdout.splitlines()[-1])['is_failed'], False, out.stdout)
     self.assertTrue((self.project / 'output').is_dir())
     # the outputs and artifacts are both saved in the storage: one warning for both
     self.assertEqual(out.stderr.count('storage path does not exist'), 1, out.stderr)

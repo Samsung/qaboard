@@ -525,7 +525,7 @@ class TestQaRunWithoutASharedStorage(QaTestCase):
     result = self.qa_in_project('--share', 'run', '-i', 'inputs/a.txt', server=server)
     self.assertEqual(result.returncode, 1)
     self.assertIn(b'The run has failed', server.files['log.txt'])
-    self.assertIn(b"'length': 1", server.files['log.txt'])
+    self.assertIn(b'"length": 1', server.files['log.txt'])
 
   def test_a_run_that_exits_still_sends_what_it_did(self):
     server = self.server()

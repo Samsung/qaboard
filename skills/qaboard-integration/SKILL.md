@@ -204,7 +204,7 @@ change is "better" only after comparing its runs with the reference's in the Met
 `qaboard-results` skill.
 
 ## Checklist before saying it's done
-- [ ] `qa run --input <one input>` works from a clean checkout, prints the metrics, exits 0; `output/...` has the files.
+- [ ] `qa run --input <one input>` works from a clean checkout, prints the metrics (as JSON, on its last line of stdout), exits 0; `output/...` has the files.
 - [ ] `qa --dryrun batch ci` lists the expected runs; `qa batch ci` passes (`--json`: `"ok": true`); a failing input returns `is_failed: True`.
 - [ ] `qa doctor` reports no error. If the user wants it, `qa completion install` completes batch names and options in their shell.
 - [ ] Metrics are declared (`Metric`/`define_metric`/metrics file) with `smaller_is_better`, units and targets where

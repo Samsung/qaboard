@@ -23,14 +23,14 @@ in your shell ([Shell completion](#shell-completion)), and `--json` prints resul
 | Command | What it does | Read more |
 |---|---|---|
 | `qa init` | Adds *qaboard.yaml* and `qa/` to your project. | [Project setup](/docs/project-init) |
-| `qa run --input <input>` | Runs your code on one input. | [Running your code](/docs/running-your-code) |
+| `qa run --input <input>` | Runs your code on one input. Prints its metrics as JSON on the last line of stdout, and exits with 1 if the run failed. | [Running your code](/docs/running-your-code) |
 | `qa batch <batch>` | Runs the inputs and configurations of a batch. | [Batches](/docs/batches-running-on-multiple-inputs) |
 | `qa upload <files>` | Saves files other tools wrote as a run: test reports, benchmark files, profiles. | [Upload results](/docs/upload-results) |
 | `qa doctor` | Checks *qaboard.yaml*, the server, the storage and the runner, and says how to fix problems. | [Check your setup](/docs/doctor) |
 | `qa completion install` | Completes `qa`'s commands, options and batch names in your shell. | [Shell completion](#shell-completion) |
-| `qa postprocess --input <input>` | Redoes only your `postprocess()` function, on a run's files. | [Postprocessing](/docs/running-your-code#postprocess) |
+| `qa postprocess --input <input>` | Redoes only your `postprocess()` function, on a run's files. Prints the metrics and exits like `qa run`. | [Postprocessing](/docs/running-your-code#postprocess) |
 | `qa sync [folders]` | Sends the runs from code that QA-Board didn't get: their server was away, or refused them. With `--input <input>`: sends a run's *metrics.json* again. | [Send a run later](/docs/log-from-code#send-later) |
-| `qa get <setting>` | Prints a setting, e.g. `qa get config`, `qa get --input A.jpg output_dir`. | [API](/docs/apis) |
+| `qa get <setting>` | Prints a setting, e.g. `qa get config`, `qa get --input A.jpg output_dir`; as JSON with `--json`. | [API](/docs/apis) |
 | `qa runs <url>` | Lists the runs a web app page shows: their folders, or everything with `--json`. | [Runs in scripts](/docs/apis#runs-in-scripts) |
 | `qa api <path>` | Calls QA-Board's HTTP API with your sign-in, e.g. to set up the server or a project's bucket. `--list` and `--describe` show the endpoints. | [HTTP API](/docs/http-api#administration) |
 | `qa auth login` | Signs in to the server. `--scope admin` adds a short-lived admin token for `qa api`. | [HTTP API](/docs/http-api#administration) |
@@ -193,6 +193,7 @@ what your runs print, on stderr. The exit code is the same as without `--json`.
 ```bash
 qa batch ci --json > batch.json          # the runs, once they're done, and whether some failed
 qa runs "$URL" --json | jq '.[].metrics' # a page's runs with their metrics
+qa run -i a.jpg | tail -n 1 | jq .loss    # qa run and qa postprocess end with the metrics, as JSON on one line
 ```
 
 | Command | Prints |
@@ -204,6 +205,8 @@ qa runs "$URL" --json | jq '.[].metrics' # a page's runs with their metrics
 | `qa gate --json` | The verdict and each check ([Quality gate](/docs/quality-gate)). |
 | `qa doctor --json` | `ok`, `exit_code`, `errors`, `warnings`, `next_step`, `runner`, `offline`, and `checks`: `section`, `name`, `status` (`ok`, `warning`, `error`, `skipped`), `message`, `fix`. |
 | `qa auth status --json` | `server`, `server_from`, `signed_in`, `token_from`, `user` (`user_name`, `full_name`), `token` (`name`, `prefix`, `scopes`, `projects`, `expires_at`...), `error`, `reason`, `fix`, `other_logins`, `admin` (the sign-in of `qa auth login --scope admin`: `user`, `expires_at`, `expired`). |
+| `qa get <setting> --json` | The setting's value: a string, a list, an object... (paths as strings). |
+| `qa run`, `qa postprocess`, `qa sync --input` | Without `--json`, the last line of stdout is the run's metrics as JSON, e.g. `{"compute_time": 1.2, "is_failed": false, "loss": 0.1}`. What your run prints comes before, on stdout too. |
 | `qa version --json` | `qaboard`, `python`, `click`, `platform`, `executable`, `package`. `qa --version` prints the version. |
 
 Keys are only added, never renamed or removed. Errors in how a command is used (exit code 2) print no JSON.

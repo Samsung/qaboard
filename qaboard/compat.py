@@ -11,28 +11,31 @@ from qaboard import ui
 from qaboard.site_config import site_config, site_entry_points
 
 
+# Deprecated names of options and commands `qa` still accepts (tests/cli_surface.json keeps them)
+DEPRECATED_RENAMINGS = (
+    ('--input-path', '--input'),
+    ('--output-path', '--output'),
+    ('save_artifacts', 'save-artifacts'),
+    ('check_bit_accuracy', 'check-bit-accuracy'),
+    ('--reference-branch', '--reference'),
+    ('--batch-label', '--label'),
+    ('--inputs-database', '--database'),
+    ('--inputs-globs', 'REMOVED: Use "inputs.types" in qaboard.yaml'),
+    ('--save-manifests', '--save-manifests-in-database'),
+    ('--return-prefix-outputs-path', '--list-output-dirs'),
+    ('--ci', '--share'),
+    ('--dry-run', '--dryrun'),
+    ('--lsf-memory', '--lsf-max-memory'),
+    ('--group', '--batch'),
+    ('--groups-file', '--batches-file'),
+    ('--no-qa-database', '--offline'),
+)
+
+
 def ensure_cli_backward_compatibility():
     """Handle deprecate flag names here"""
-    renamings = (
-        ('--input-path', '--input'),
-        ('--output-path', '--output'),
-        ('save_artifacts', 'save-artifacts'),
-        ('check_bit_accuracy', 'check-bit-accuracy'),
-        ('--reference-branch', '--reference'),
-        ('--batch-label', '--label'),
-        ('--inputs-database', '--database'),
-        ('--inputs-globs', 'REMOVED: Use "inputs.types" in qaboard.yaml'),
-        ('--save-manifests', '--save-manifests-in-database'),
-        ('--return-prefix-outputs-path', '--list-output-dirs'),
-        ('--ci', '--share'),
-        ('--dry-run', '--dryrun'),
-        ('--lsf-memory', '--lsf-max-memory'),
-        ('--group', '--batch'),
-        ('--groups-file', '--batches-file'),
-        ('--no-qa-database', '--offline'),
-    )
     def renamed_deprecated(arg):
-        for before, after in renamings:
+        for before, after in DEPRECATED_RENAMINGS:
             if arg == before:
                 ui.warning(f"{before} is deprecated, and will be removed in a future release.", hint=after.removeprefix('REMOVED: ') if after.startswith('REMOVED') else f"Use {after}")
                 return after
