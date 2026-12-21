@@ -143,7 +143,8 @@ export const Settings = ({ me }) => {
   return <section aria-label="Settings">
     <p className={Classes.TEXT_MUTED} style={{ marginTop: 0, maxWidth: 820 }}>
       Changes apply within a few seconds, without a deploy. A variable set in the server's environment wins, and is
-      read-only here. Click a setting's badge to see where its value comes from.
+      read-only here. Secrets are encrypted, and never shown again. Click a setting's badge to see where its value
+      comes from.
     </p>
 
     <Toolbar>
