@@ -99,6 +99,7 @@ Errors are JSON, with what went wrong in `error` and a stable code in `reason`:
 | 401 | `token_in_url` | Send the token in the `Authorization` header: `?token=` is only accepted to read. |
 | 403 | `missing_scope` | The token needs the scope in `required`. |
 | 403 | `token_project` | The token is restricted to other projects. |
+| 403 | `limited_token` | Tokens restricted to some projects can't change who has access to them (roles, visibility, access requests), nor read their user's activity: use one that isn't, like `qa auth login`'s, or the web app. |
 | 403 | `missing_role`, `forbidden_project` | You can't see or change this project. With `missing_role`, `owners` lists whom to ask. |
 | 403 | `cross_site_write` | A browser sent a change from another website, with your session: use a token. |
 

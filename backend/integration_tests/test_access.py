@@ -349,6 +349,30 @@ def test_tokens_restricted_to_other_projects(team, make_client):
   assert response.status_code == 403 and response.get_json()["reason"] == "token_project"
 
 
+def test_tokens_limited_to_projects_do_not_change_access(team, make_client):
+  """What a CI's token can do ends with it: it can't give anyone a role, nor open the project"""
+  client = make_client()
+  grants = '/api/v1/project/access/grants'
+  dave = {"project": PROJECT, "subject": {"type": "user", "id": team['ids']['dave']}, "role": "owner"}
+  own = team['root'].post(grants, json={**dave, "subject": {"type": "user", "id": team['ids']['bob']}}).get_json()
+  assert own["role"] == "owner"
+  limited = bearer(new_token(team['bob'], scopes=["read", "act"], projects=[PROJECT])["token"])
+  # it reads who has access, and does the rest of what an owner does
+  assert client.get(f'/api/v1/project/access?project={PROJECT}', headers=limited).get_json()["grants"]
+  asked = team['dave'].post('/api/v1/project/access/requests', json={"project": PROJECT, "role": "viewer"}).get_json()
+  for method, url, body in (
+    ('POST', grants, dave),
+    ('DELETE', f'{grants}/{own["id"]}', None),
+    ('POST', '/api/v1/project/access/visibility', {"project": PROJECT, "visibility": "public"}),
+    ('POST', f'/api/v1/project/access/requests/{asked["id"]}', {"decision": "approve"}),
+  ):
+    response = client.open(url, method=method, json=body, headers=limited)
+    assert response.status_code == 403 and response.get_json()["reason"] == "limited_token", url
+  # their own token does
+  unlimited = bearer(new_token(team['bob'], scopes=["read", "act"])["token"])
+  assert client.post(grants, json={**dave, "role": "viewer"}, headers=unlimited).status_code == 201
+
+
 def test_files_of_private_projects(team, client):
   from backend.database import db_session
   from backend.models import Project

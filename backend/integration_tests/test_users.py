@@ -187,6 +187,15 @@ def test_my_audit_pagination(logged_in):
   assert [e["action"] for e in page["events"]] == ["token.create", "auth.login"] and page["next_before_id"] is None
 
 
+def test_my_audit_with_tokens(logged_in, make_client):
+  alice = logged_in('alice')
+  def status(**token):
+    return make_client().get('/api/v1/user/audit', headers={"Authorization": f'Bearer {new_token(alice, **token)["token"]}'}).status_code
+  assert status(scopes=["read"]) == 200
+  # what they did in other projects isn't for a token limited to one
+  assert status(scopes=["read"], projects=["group/repo"]) == 403
+
+
 def test_my_audit_anonymous(client):
   response = client.get('/api/v1/user/audit')
   assert response.status_code == 401 and response.get_json()["reason"] == "sign_in_required"

@@ -5942,8 +5942,8 @@ paths:
       description: >-
         Gives a role on the project (or a group of projects, e.g. `team-a`), or changes the role and expiry of the same
         user or group there. Find users' and groups' ids with `GET /directory`. Owners can't demote the last owner
-        (admins can). Owners (the `project.access` permission) and admins. Recorded in the audit log (`grant.create`,
-        `grant.update`).
+        (admins can). Owners (the `project.access` permission) and admins, not with tokens restricted to projects
+        (403 `limited_token`). Recorded in the audit log (`grant.create`, `grant.update`).
       requestBody:
         required: true
         content:
@@ -5985,8 +5985,8 @@ paths:
       summary: Remove a role on a project
       description: >-
         Removes a grant on a project or a group of projects (`id` of a grant in `GET /project/access`). Owners can't
-        remove the last owner (admins can). Owners of the grant's project (the `project.access` permission) and admins.
-        Recorded in the audit log (`grant.delete`).
+        remove the last owner (admins can). Owners of the grant's project (the `project.access` permission) and admins,
+        not with tokens restricted to projects (403 `limited_token`). Recorded in the audit log (`grant.delete`).
       parameters:
         - {name: grant_id, in: path, required: true, schema: {type: integer}}
       responses:
@@ -7774,7 +7774,8 @@ paths:
       summary: List your security events
       description: >-
         Audit events you did, or about your account (sign-ins, tokens, CLI sign-ins...), newest first. Page with
-        `before_id`. With a token: the `read` scope. In the web app, **Settings → Activity**.
+        `before_id`. With a token: the `read` scope, not restricted to projects (else 403 `limited_token`). In the web
+        app, **Settings → Activity**.
       parameters:
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 50}}
         - {name: before_id, in: query, description: "The previous page's `next_before_id`.", schema: {type: integer}}

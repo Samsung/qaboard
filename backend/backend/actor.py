@@ -152,6 +152,11 @@ class Actor:
       return True
     return scope in tokens_lib.scopes_of(self.token)
 
+  @property
+  def limited_to_projects(self) -> bool:
+    """Whether the request's token is restricted to some projects: it's not for what outlives it, or goes beyond them"""
+    return self.token is not None and bool(self.token.projects)
+
   def allows_project(self, project_id: Optional[str]) -> bool:
     """Tokens can be restricted to some projects. A project's service accounts never reach outside of it."""
     if self.token is None:

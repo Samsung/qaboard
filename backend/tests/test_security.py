@@ -1763,7 +1763,7 @@ def test_auth_module_defines_each_name_once():
 
 # Routes that mention projects without calling one of PROJECT_CHECKS, and why
 PROJECT_CHECKS = {
-  "is_authorized_user", "require_project_access", "forbidden_project", "ingest_access", "can", "authorize", "may_manage",
+  "is_authorized_user", "require_project_access", "forbidden_project", "ingest_access", "can", "authorize", "may_manage", "may_change_access",
   # api/outputs.py: hidden_refusal on the run's project (objects found by their id: 404 for who can't see it)
   "manifest_output", "readable_output", "hidden_refusal",
   # who creates projects (backend/projects.py)
@@ -1809,6 +1809,8 @@ UNCHECKED_PROJECT_ROUTES = {
   ("access.py", "request_project_access"),
   # "project" is a word in their answers, not a project they read
   ("auth.py", "get_current_user"), ("sign_in.py", "my_access_request"), ("tokens.py", "new_token"),
+  # the user's own activity: refused to tokens limited to some projects
+  ("users.py", "my_audit_events"),
   # whether actions show in projects' history: it reads no project
   ("audit_log.py", "audit_actions"),
   # featured_projects() lists only the featured projects the user can read

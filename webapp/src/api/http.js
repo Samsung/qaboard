@@ -148,6 +148,7 @@ export const reason_messages = {
   user_pending: "Your account is waiting for an admin's approval.",
   missing_scope: "The access token doesn't allow this.",
   token_project: "The access token can't be used for this project.",
+  limited_token: "Access tokens limited to some projects can't do this: use the web app, or a token without this limit.",
   forbidden_project: "You don't have access to this project.",
   missing_role: "You don't have the role this needs on the project. Ask an owner, or request access.",
   session_required: "Do this from the web app, signed in: access tokens can't.",
