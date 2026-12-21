@@ -59,10 +59,27 @@ describe('SeriesViewer', () => {
   it('plots each series, the reference dashed on the same axes', async () => {
     renderWithProviders(<SeriesViewer path="series.json" output_new={output_new} output_ref={output_ref}/>);
     expect(await traces('train/loss')).toBe('reference #9752fe dash x=0 10 y=5 3,new #2d72d2 solid x=0 10 20 y=4 2 1');
-    // the reference didn't log it: the new run's alone
-    expect(await traces('lr')).toBe('new #2d72d2 solid x=0 y=0.001');
-    expect(screen.getAllByTestId('plot').map(plot => plot.dataset.title)).toEqual(['lr', 'train/loss']);
+    // logged once: its value, not a plot of one point
+    expect(screen.getAllByTestId('plot').map(plot => plot.dataset.title)).toEqual(['train/loss']);
+    expect(screen.getByTestId('logged-once')).toHaveTextContent('Logged once, not plotted: lr 0.001');
     expect(screen.getByText(/2 series, logged over 2m 00s/)).toBeInTheDocument();
+  });
+
+  it('plots a series alone when the reference did not log it, and from its first point when the reference has a curve', async () => {
+    files['/s/start/series.json'] = summary({ 'train/loss': { points: 1, step: [0], time: [0], value: [4] }, extra: { points: 2, step: [0, 1], time: [0, 1], value: [1, 2] } });
+    renderWithProviders(<SeriesViewer path="series.json" output_new={{ id: 4, output_dir_url: '/s/start' }} output_ref={output_ref}/>);
+    expect(await traces('extra')).toBe('new #2d72d2 solid x=0 1 y=1 2');
+    expect(await traces('train/loss')).toBe('reference #9752fe dash x=0 10 y=5 3,new #2d72d2 solid x=0 y=4');
+    expect(screen.queryByTestId('logged-once')).toBeNull();
+  });
+
+  it('says the values of a run whose series were all logged once, without the options of plots', async () => {
+    files['/s/once/series.json'] = summary({ acc: { points: 1, step: [0], time: [0], value: [0.93] }, diverged: { points: 1, step: [0], time: [0], value: [null] } });
+    files['/s/once-ref/series.json'] = summary({ acc: { points: 1, step: [0], time: [0], value: [0.91] } });
+    renderWithProviders(<SeriesViewer path="series.json" output_new={{ id: 5, output_dir_url: '/s/once' }} output_ref={{ id: 6, output_dir_url: '/s/once-ref' }}/>);
+    expect(await screen.findByTestId('logged-once')).toHaveTextContent('acc 0.93 (reference: 0.91), diverged NaN');
+    expect(screen.queryByTestId('plot')).toBeNull();
+    expect(screen.queryByLabelText('Log scale')).toBeNull();
   });
 
   it("uses the names and colors of what the page compares", async () => {

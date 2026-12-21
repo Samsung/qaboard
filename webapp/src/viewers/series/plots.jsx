@@ -5,7 +5,7 @@ import { useRef } from "react";
 import Plot, { restylePlot } from "../../components/Plot";
 import { fileQuery } from "../../api/queries";
 import { REFRESH_INTERVAL, parse_file, plot_config, plot_layout } from "./SeriesOptions";
-import { highlight_update } from "./comparison";
+import { highlight_update, is_highlighted } from "./comparison";
 
 export const SERIES_FILE = 'series.json';
 export const PLOT_WIDTH = 460;
@@ -24,22 +24,36 @@ export const series_query = output => ({
 });
 
 // with many runs, a label with every run's value hides the plot: only the closest
-// register: tells the comparison the plot's element once Plotly drew it, null when it is removed
+// register: tells the comparison the plot's element once Plotly drew it, or drew it again, null when it is removed
 // axis: the horizontal axis of the traces (comparison.js runs_axis)
 export const ComparisonPlot = ({ name, traces, options, axis, many, register, width = PLOT_WIDTH, height = PLOT_HEIGHT }) => <Plot
   data={traces}
   layout={plot_layout(name, options, { width, height, hovermode: many ? 'closest' : 'x unified', axis })}
   config={plot_config}
   onInitialized={(_, element) => register(element)}
+  onUpdate={(_, element) => register(element)}
   onPurge={() => register(null)}
 />;
 
 // The run under the pointer, e.g. in a list: its lines come forward in every plot. Not React state: Plotly restyles
 // the plots that are drawn, instead of React drawing them all again each time the pointer moves.
+// Plots drawn again meanwhile, e.g. as a run logs more, come back as if nothing was highlighted: they're restyled again.
 // [highlight(id or null), register(key) => element => ...]
 export const useHighlight = () => {
   const plots = useRef(new Map());
-  const highlight = id => plots.current.forEach(element => restylePlot(element, highlight_update(element.data, id)));
-  const register = key => element => element ? plots.current.set(key, element) : plots.current.delete(key);
+  const highlighted = useRef(null);
+  // a run that isn't plotted, e.g. people clicked it to hide it: the others don't stay faded
+  const shown = () => [...plots.current.values()].some(({ data }) => data.some(trace => trace.run === highlighted.current)) ? highlighted.current : null;
+  const restyle = (element, id) => restylePlot(element, highlight_update(element.data, id));
+  const highlight = id => {
+    highlighted.current = id;
+    plots.current.forEach(element => restyle(element, shown()));
+  };
+  const register = key => element => {
+    if (!element) return void plots.current.delete(key);
+    plots.current.set(key, element);
+    // Plotly tells us when it applied our own changes too: nothing is left to do then
+    plots.current.forEach(element => is_highlighted(element.data, shown()) || restyle(element, shown()));
+  };
   return [highlight, register];
 };

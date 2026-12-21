@@ -358,8 +358,6 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 - `capture_output` saves what Python prints, not what C libraries write to the file descriptors, unlike `qa run`. [S, behaviour]
 - `ActiveRun.run` is a `Run`, whose `log_metrics()` is the script route, refused for running runs: two
   `log_metrics` that look alike. [S, behaviour]
-- In the Summary's comparison of series, a highlight is lost when the plots are drawn again while the pointer is on a
-  run (a live refresh). [S, behaviour]
 - Hiding **Logged series** in the View options stops the cards' series plots, not the series behind the **Logged
   media** timeline: a card that shows its media still fetches (and, while the run goes on, polls) its series file. [S, behaviour]
 - Python's and the web app's series parsers round times differently on exact halves of a millisecond. [S, no change]
@@ -614,8 +612,7 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
   saved there (not tried: nothing was run on Windows). [S, behaviour]
 - MLflow: in mirror mode, `mlflow/run_id` and `mlflow/url` differ in every run, so the card and the "vs. reference"
   callout show them as changed settings: params that describe a run rather than configure it need a place of their
-  own (run metadata, or a prefix the params diff skips). `log_metric()` without a step is a one-point series at step
-  0, plotted full size next to the curves: don't plot series of fewer than 2 points. [S, behaviour]
+  own (run metadata, or a prefix the params diff skips). [S, behaviour]
 - Every series is a metric (its last value), the learning rate too: a cosine schedule's run shows `lr 0` in its
   metric chips. Default `summary="none"` for names like `lr`, or let shims mark them. [S, behaviour]
 - The demo stack's runs log every key at the same steps as their reference: the "from step N" chips, reference-only
@@ -1112,9 +1109,9 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 
 ## Webapp
 
-- A commit page with a view id it doesn't know (e.g. `?selected_views=metrics`, which isn't one: `summary`,
-  `metrics-table`, `metrics-diff`) shows an empty page under the header, without saying why. `normalize_view` in
-  `webapp/src/views.js` could map unknown ids to the default views, or the page could say the view doesn't exist.
+- The views' current ids (`visualizations`, `metrics-table`, `output-files`...) aren't in the `tab` enum of
+  `qaboard/schemas/qaboard.schema.json`, only the older ones: editors and checks that use the schema refuse the
+  `outputs.default_tab_details` the docs show. The web app reads both (`webapp/src/views.js`). [S, behaviour]
 - Tests' order and load (November 2026, with shuffled runs: `npm test -- --run --sequence.shuffle --sequence.seed=N`,
   and busy processes alongside). Fixed: `findBy*`/`waitFor` wait 5 s for the whole suite and tests 20 s
   (`src/setupTests.js`, `vite.config.js`) instead of per-call timeouts; module-level state, behind every order bug

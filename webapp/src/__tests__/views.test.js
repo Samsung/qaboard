@@ -16,9 +16,17 @@ describe('views', () => {
     expect(normalize_view('parameters')).toBe('artifacts');
     expect(normalize_view('local_changes')).toBe('local-changes');
     expect(normalize_view('summary')).toBe('summary');
+    expect(normalize_view('metrics')).toBe('metrics-table');
     expect(normalize_view('unknown-view')).toBe('unknown-view');
     expect(normalize_views(undefined)).toBeUndefined();
     expect(normalize_views('output_list')).toEqual(['visualizations']);
+  });
+
+  it('leaves out ids that name no view: without any other, the page opens on its default view', () => {
+    expect(normalize_views(['unknown-view', 'logs'])).toEqual(['logs']);
+    expect(normalize_views('unknown-view')).toBeUndefined();
+    expect(normalize_views(['constructor', 3, null, ''])).toBeUndefined();
+    expect(normalize_views([])).toBeUndefined();
   });
 
   it('every alias names a view, and every view has a name, an icon and a hint', () => {

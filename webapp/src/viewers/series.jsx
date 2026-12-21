@@ -11,7 +11,7 @@ import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { STEP_CURSOR_COLOR, plot_colors } from "../sideColors";
 import { useIsDark } from "../theme";
 import { useLabels } from "../hooks";
-import { axis_choices, format_duration, plot_axis, smooth, sorted_keys, x_values } from "./series/series";
+import { axis_choices, format_duration, is_curve, plot_axis, smooth, sorted_keys, x_values } from "./series/series";
 import { mediaStepFor } from "./media/media";
 import { useMediaModel } from "./media/useMediaModel";
 import { useWidth } from "./audio/hooks";
@@ -74,6 +74,17 @@ const SeriesPlot = ({ name, traces, options, axis, media_step, onStep }) => {
   } : undefined;
   return <div ref={cell} style={{ minWidth: 0 }}><Plot data={traces} layout={layout} config={plot_config} onClick={onClick}/></div>;
 };
+
+// The series logged once: their values, one line for all
+const shown_value = value => value === null || value === undefined ? 'NaN' : `${Number(value.toPrecision(5))}`;
+const LoggedOnce = ({ keys, model_new, model_ref, reference_name }) => <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, margin: '6px 0 0', overflowWrap: 'anywhere' }} data-testid="logged-once">
+  Logged once, not plotted:{' '}
+  {keys.slice(0, SHOWN_AT_FIRST).map((key, index) => <span key={key}>
+    {index > 0 && ', '}{key} <strong>{shown_value(model_new.series[key].value[0])}</strong>
+    {model_ref?.series[key]?.value.length > 0 && ` (${reference_name}: ${shown_value(model_ref.series[key].value[0])})`}
+  </span>)}
+  {keys.length > SHOWN_AT_FIRST && ` and ${keys.length - SHOWN_AT_FIRST} more`}
+</p>;
 
 const toolbar_style = { display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', margin: '6px 0' };
 // contain: its width is the card's, not the plots' (they're drawn to the width of their column)
@@ -140,7 +151,9 @@ const SeriesViewer = ({ output_new, output_ref, path, path_ref, labels: labels_,
   const cursor = media_new?.steps.length ? mediaStepFor(media_new, media_ref, media_step) : media_step;
   const needle = filter.trim().toLowerCase();
   const matching = needle ? keys.filter(key => key.toLowerCase().includes(needle)) : keys;
-  const shown = show_all ? matching : matching.slice(0, SHOWN_AT_FIRST);
+  const curves = matching.filter(key => is_curve(model_new.series[key]) || is_curve(model_ref?.series[key]));
+  const singles = matching.filter(key => !curves.includes(key));
+  const shown = show_all ? curves : curves.slice(0, SHOWN_AT_FIRST);
   const names = { new: labels?.new ?? 'new', ref: labels?.reference ?? 'reference' };
   const { new: color_new, reference: color_ref } = plot_colors(labels, is_dark);
   const colors = { new: color_new, ref: color_ref };
@@ -157,7 +170,7 @@ const SeriesViewer = ({ output_new, output_ref, path, path_ref, labels: labels_,
         <span style={{ color: colors.new, fontWeight: 600 }}>— {names.new}</span>{' '}
         <span style={{ color: colors.ref, fontWeight: 600 }}>- - {names.ref}</span>
       </span>}
-      <SeriesOptions options={options} setOptions={setOptions} preview={preview} axes={axes}/>
+      {keys.length > singles.length && <SeriesOptions options={options} setOptions={setOptions} preview={preview} axes={axes}/>}
       {keys.length > 6 && <InputGroup size="small" leftIcon="search" placeholder="Filter series" value={filter} onChange={e => setFilter(e.target.value)} style={{ width: 160 }}/>}
     </div>
     <div style={grid_style}>
@@ -175,9 +188,10 @@ const SeriesViewer = ({ output_new, output_ref, path, path_ref, labels: labels_,
         />;
       })}
     </div>
-    {matching.length > shown.length && <Button size="small" variant="minimal" icon="chevron-down" onClick={() => setShowAll(true)}>
-      Show the {matching.length - shown.length} other series
+    {curves.length > shown.length && <Button size="small" variant="minimal" icon="chevron-down" onClick={() => setShowAll(true)}>
+      Show the {curves.length - shown.length} other series
     </Button>}
+    {singles.length > 0 && <LoggedOnce keys={singles} model_new={model_new} model_ref={model_ref} reference_name={names.ref}/>}
     {needle && matching.length === 0 && <span className={Classes.TEXT_MUTED}>No series matches "{filter}".</span>}
   </div>;
 };

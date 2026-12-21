@@ -534,7 +534,7 @@ export const selection_from_url = (match, search) => {
   else
     new_commit_id = query.commit ?? null;
 
-  // older ids (?selected_views=bit-accuracy) read as the views' ids now
+  // older ids (?selected_views=bit-accuracy) read as the views' ids now. undefined: the default views
   const selected_views = normalize_views(as_list(query.selected_views));
 
   const ref_side = {

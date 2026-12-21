@@ -41,6 +41,8 @@ describe('the default view', () => {
     expect(default_views_of('visualizations', 'summary')).toEqual(['visualizations']);
     expect(default_views_of(['summary', 'bit_accuracy'], 'logs')).toEqual(['summary', 'output-files']);
     expect(default_views_of(undefined, 'output-files')).toEqual(['output-files']);
+    expect(default_views_of('nonsense', 'output-files')).toEqual(['output-files']);
+    expect(default_views_of(['nonsense', 'logs'], 'output-files')).toEqual(['logs']);
   });
 
   it('tells result metrics from those every run has', () => {

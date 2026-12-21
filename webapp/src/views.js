@@ -57,8 +57,9 @@ export const VIEWS = {
   },
 };
 
-// The ids views had before they were named like the views
+// The ids views had before they were named like the views, and other names people write by hand
 export const VIEW_ALIASES = {
+  'metrics': 'metrics-table',
   'table-kpi': 'metrics-table',
   'table-compare': 'metrics-diff',
   'output-list': 'visualizations',
@@ -74,7 +75,13 @@ export const normalize_view = view => {
   const id = view.trim().replace(/_/g, '-');
   return VIEW_ALIASES[id] ?? id;
 };
-export const normalize_views = views => views == null ? views : [].concat(views).map(normalize_view);
+
+// The views to show, from what a link or qaboard.yaml lists: ids that name no view are left out. undefined when none is
+// left, so that the page opens on its default view, not on an empty page.
+export const normalize_views = views => {
+  const known = [].concat(views ?? []).map(normalize_view).filter(view => Object.hasOwn(VIEWS, view));
+  return known.length > 0 ? known : undefined;
+};
 
 export const view_label = view => VIEWS[normalize_view(view)]?.label ?? view;
 

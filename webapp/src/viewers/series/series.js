@@ -186,6 +186,10 @@ export const format_duration = seconds => {
   return `${Math.floor(seconds / 3600)}h ${String(Math.floor((seconds % 3600) / 60)).padStart(2, '0')}m`;
 };
 
+// One value isn't a curve, e.g. a final accuracy: views don't plot it, it's a metric already. A live run's series is
+// plotted from its second point.
+export const is_curve = series => (series?.step.length ?? 0) > 1;
+
 // The options of plots of series: smoothing (0 to 0.99), log scale, and `x`, the horizontal axis (SeriesOptions.jsx):
 // "step", "time", or a series, e.g. "epoch". Undefined: each series by its own axis, else by step.
 export const default_options = { smoothing: 0, log: false };

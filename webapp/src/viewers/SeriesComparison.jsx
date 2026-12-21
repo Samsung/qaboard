@@ -7,7 +7,7 @@ import { Button, Card, Classes, HTMLSelect, InputGroup, Spinner, Switch, Tag } f
 
 import { axis_choices, sorted_keys } from "./series/series";
 import { SeriesOptions, useSeriesOptions } from "./series/SeriesOptions";
-import { clean_comparison_choice, comparison_traces, hidden_runs, run_labels, run_styles, runs_axis, series_counts, toggle_run, varying_params } from "./series/comparison";
+import { clean_comparison_choice, comparison_traces, hidden_runs, logged_once_text, run_labels, run_styles, runs_axis, series_counts, split_series, toggle_run, varying_params } from "./series/comparison";
 import { ComparisonPlot, series_query, useHighlight } from "./series/plots";
 import { started_from_code } from "./runView";
 import { Callout, Heading } from "../components/headings";
@@ -83,7 +83,9 @@ const SeriesComparison = ({ project, new_batch, ref_batch, controls, onControlsC
   const runs = logged.map(({ output, model, ref_model }) => ({ id: output.id, label: names[output.id], style: styles[output.id], model, ref_model, output }));
 
   const counts = series_counts(runs.map(run => run.model));
-  const keys = sorted_keys(Object.keys(counts));
+  const { curves: keys, singles } = split_series(sorted_keys(Object.keys(counts)), runs);
+  // only values logged once: the metrics above say them
+  if (keys.length === 0) return null;
   const needle = filter.trim().toLowerCase();
   const matching = needle ? keys.filter(key => key.toLowerCase().includes(needle)) : keys;
   const shown = show_all ? matching : matching.slice(0, SHOWN_AT_FIRST);
@@ -125,7 +127,7 @@ const SeriesComparison = ({ project, new_batch, ref_batch, controls, onControlsC
     <Heading look={4} style={{ marginBottom: 10 }}>
       Logged series
       <span className={Classes.TEXT_MUTED} style={{ fontSize: 12, fontWeight: 'normal', marginLeft: 10 }}>
-        {visible.length === runs.length ? `${runs.length} run${runs.length === 1 ? '' : 's'}` : `${visible.length} of ${runs.length} runs`}, {keys.length} series
+        {visible.length === runs.length ? `${runs.length} run${runs.length === 1 ? '' : 's'}` : `${visible.length} of ${runs.length} runs`}, {keys.length} series{singles.length > 0 && <span title={singles.join(', ')}>{logged_once_text(singles)}</span>}
       </span>
       {loading && <Spinner size={14} style={{ display: 'inline-block', marginLeft: 8 }} aria-label="Loading more runs"/>}
       {project && new_batch?.label && <Link to={`${runs_path(project, experiment_of(new_batch.label))}${new_batch.origin === 'ci' || !new_batch.origin ? '?ci=1' : ''}`} style={{ fontSize: 12, fontWeight: 'normal', marginLeft: 12 }} title="Every run of this experiment, whatever its commit, on the Runs page">

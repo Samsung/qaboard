@@ -9,12 +9,13 @@ import { useLayoutEffect, useRef, useState } from "react";
 import styled from "styled-components";
 
 
+// As wide as where it is, whatever the width of the table and of its rail: they scroll here instead of widening the page
+const Box = styled.div`
+  contain: inline-size;
+`;
+
 const Frame = styled.div`
   position: relative;
-  /* phones: as wide as where it is, whatever the table's width, which scrolls here instead of widening the page */
-  @media (max-width: 640px) {
-    contain: inline-size;
-  }
   /* "there are more columns": a fade on the right edge */
   &::after {
     content: "";
@@ -141,7 +142,7 @@ export const TableScroller = ({ stickyTop, label, children }) => {
     frame.current.toggleAttribute('data-more-right', overflow !== null && scroll.current.scrollLeft + scroll.current.clientWidth < overflow - 1);
   }, [overflow]);
 
-  return <div>
+  return <Box>
     <Frame ref={frame}>
       <Scroll
         ref={scroll}
@@ -164,5 +165,5 @@ export const TableScroller = ({ stickyTop, label, children }) => {
     >
       <div style={{ width: overflow }}/>
     </Rail>}
-  </div>;
+  </Box>;
 };
