@@ -89,7 +89,7 @@ class TestIterators(unittest.TestCase):
     )
 
   def test_match(self):
-    from qaboard.iterators import match
+    from qaboard.iterators import BatchError, match
     metadata = {"Sensor": "HM4"}
     # exact match
     self.assertEqual(match(metadata, {"Sensor": "HM4"}), True)
@@ -112,6 +112,17 @@ class TestIterators(unittest.TestCase):
     self.assertEqual(match(metadata, {"Distance": 3}), False)
     self.assertEqual(match(metadata, {"Distance": 5}), True)
     self.assertEqual(match(metadata, {"Distance": ">=5"}), True)
+    # comparisons read numbers written as text, like the server (backend/integration_tests/test_input_filters.py)
+    self.assertEqual(match({"Distance": "5"}, {"Distance": ">=5"}), True)
+    self.assertEqual(match({"Distance": " 5e0 "}, {"Distance": "==5"}), True)
+    self.assertEqual(match({"Distance": "5"}, {"Distance": "<5"}), False)
+    for text in ("", "far", "1,000", "0x10", "inf", "nan", "1_000", "\u0665"):
+      self.assertEqual(match({"Distance": text}, {"Distance": ">=0"}), False, text)
+    self.assertEqual(match({"Distance": "5"}, {"Distance": 5}), False)
+    # comparisons with something else
+    for value in (5, "5"):
+      with self.assertRaisesRegex(BatchError, '">=abc" compares with something that isn\'t a number'):
+        match({"Distance": value}, {"Distance": ">=abc"})
     # exclude 
     metadata = {"_filter": 'tv_HP7_A40_8SUM_12M_DCG_DSG_RSS'}
     self.assertEqual(match(metadata, {"_filter": '*8SUM*'}), True)

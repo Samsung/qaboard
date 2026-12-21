@@ -14,6 +14,7 @@ from urllib.parse import quote, urlencode
 import yaml
 
 from .access.policy import prefixes, is_valid_project_id
+from .metadata_sync import numeric_sql
 
 
 MAX_NAME = 200
@@ -395,8 +396,9 @@ def wildcard_regex(pattern: str) -> str:
 def match_sql(filters: dict, prefix: str, name: str = 'only') -> Tuple[str, dict]:
   """
   (SQL, its parameters): true for the inputs whose metadata matches all of `filters`, like qaboard.iterators.match:
-  a list matches any of its filters; text is a comparison of numbers (">=800", "<3", "==1") or a wildcard pattern
-  in any case ("*night*"); a mapping filters the keys of a nested mapping; other values (numbers, true, false) are equal.
+  a list matches any of its filters; text is a comparison (">=800", "<3", "==1": of numbers, and text that reads as
+  one) or a wildcard pattern in any case ("*night*"); a mapping filters the keys of a nested mapping; other values
+  (numbers, true, false) are equal.
   A key the input doesn't have is "" for patterns. `input_path` and `rel_input_path` are the input's full path and
   its path in its database. The SQL names the metadata @META@ (jsonb), and the paths @FULL_PATH@ and @PATH@.
   Never NULL: `NOT (sql)` is what `exclude` needs.
@@ -444,9 +446,8 @@ def match_sql(filters: dict, prefix: str, name: str = 'only') -> Tuple[str, dict
         if number != number or number in (float('inf'), float('-inf')):
           raise CollectionError(f"`{name}`: {wanted!r} isn't a number to compare with")
         operator = '=' if operator == '==' else operator
-        # only jsonb numbers are cast: CASE evaluates the cast after the test
-        return (f"coalesce((CASE WHEN jsonb_typeof({value}) = 'number' THEN ({value} #>> '{{}}')::numeric END) "
-                f"{operator} CAST({param(number)} AS numeric), FALSE)")
+        text_value = f"({value} #>> '{{}}')"
+        return f"coalesce({numeric_sql(value, text_value)} {operator} CAST({param(number)} AS numeric), FALSE)"
       return f"(coalesce({value} #>> '{{}}', '') ~* {param(wildcard_regex(wanted))})"
     try:
       return f"coalesce({value} = CAST({param(json.dumps(wanted))} AS jsonb), FALSE)"

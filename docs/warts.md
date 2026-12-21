@@ -426,8 +426,8 @@ Design: `docs/design/inputs-and-collections.md`.
   be skipped while scrolling. Jumping to the end of 30k inputs loads every page before it (the grid now asks for the
   pages up to the rows in view, one after the other). Keyset cursors, and pages fetched by the rows in view. [M, perf]
 - `input_runs` and `input_batches` (the viewer's "Recent runs" and "Batches that ran it") each read every run of the
-  input in every project, by `outputs.test_input_id`, joining batches and commits for each: seconds for an input with
-  millions of runs elsewhere. Hash the scope's batches once, like `HIDDEN_SQL` (`input_catalog.py`). [S, perf]
+  project on the input: ~0.4 and ~0.6 s for 600k runs. Runs in other projects cost little (measured with 1M):
+  PostgreSQL starts from the project's batches; hashing them like `HIDDEN_SQL` was slower. [S, perf]
 - "Batches that ran it" tells which batches *ran* on an input, not which batch files *list* it: a batch that never ran,
   or shared batch files of another repository, don't show. Saying "used in `qa/batches.yaml`, batch `night`" needs the
   server to read each commit's batch files (it has them for commits with artifacts) and resolve their inputs. [M, feature]
@@ -448,6 +448,9 @@ Design: `docs/design/inputs-and-collections.md`.
   values longer than 200 characters aren't kept (the facets never listed such values; filters still compare
   `test_inputs.meta`). Log histograms compute ln() with Python's libm in memory and PostgreSQL's in SQL: a value
   exactly on a bin's edge could land in the next bin. [S, behaviour]
+- Metadata text that starts or ends with a Unicode space around a number (U+2003 then `800`) can't be saved where the
+  database's locale counts it in `\s`: the triggers' `NUMERIC_TEXT` matches, then `::numeric` refuses it, and the run or
+  `POST /inputs` fails. `[ \t\n\r\f\v]` instead of `\s`, in a migration that replaces `input_metadata_add`. [S, bug]
 - The triggers make inserting inputs with metadata ~5 times slower (10k inputs, `POST /inputs`' maximum: ~1-1.6 s);
   new keys and values are inserted in order, but two bulk inserts of the same new values still wait for each other.
   [S, perf]
@@ -488,11 +491,8 @@ Design: `docs/design/inputs-and-collections.md`.
   by the live filter (`input_projects.hidden_runs`): every query still reads their rows (500k hidden: ~35 ms more),
   and a full refresh (after runs are restored) looks them all up (~1.5 s). Prune `input_projects` rows whose runs are all gone (not those of
   collections). [M, perf]
-- Metadata facets and the web app's ranges read text that looks like a number (`"800"`, `input_catalog.NUMERIC_TEXT`)
-  as one, but batch files' `only: {iso: '>=800'}` (`match_sql`, like `qa batch`'s `iterators.match`) compare JSON
-  numbers only: the same comparison gives two answers. Keys with a few other values (`"n/a"` among numbers) stay
-  values to tick, without histogram (a range in the URL still filters their numbers): a histogram of a mixed key's
-  numbers. [S, behaviour]
+- Metadata keys with a few other values (`"n/a"` among numbers) stay values to tick in the facets, without histogram (a
+  range in the URL still filters their numbers): a histogram of a mixed key's numbers. [S, behaviour]
 - Windows runs that send `a\b.png`, and UNC databases (`//server/share`), aren't normalized like `qa inputs add`
   does: the same file can be two inputs, and its folders are one name. [M, data]
 - Missing files (`file_missing_since`, `backend/input_files.py`): only the thumbnails of inputs people scroll past and

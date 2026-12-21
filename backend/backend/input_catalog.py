@@ -21,8 +21,8 @@ from .hybrid_cache import hybrid_cache, redis_client, redis_available, redis_fai
 from .server_timing import timed, recorded
 from .input_collections import like_escape, MAX_RUNS
 from .public_ids import new_public_id
-# NUMERIC_TEXT: text the facets and the web app's ranges read as a number; METADATA_TYPES: input_metadata.type
-from .metadata_sync import NUMERIC_TEXT, METADATA_TYPES, MAX_VALUE_LENGTH
+# numeric_sql: a value as a number, text that reads as one too; METADATA_TYPES: input_metadata.type
+from .metadata_sync import numeric_sql, METADATA_TYPES, MAX_VALUE_LENGTH
 
 
 logger = logging.getLogger(__name__)
@@ -605,12 +605,6 @@ class InputFilters:
     """The same filters, with some changed (e.g. `missing='show'`)"""
     import json
     return InputFilters(**{**json.loads(self.key()), **changes})
-
-
-def numeric_sql(json_value: str, text_value: str) -> str:
-  """The value as a numeric when it's a JSON number or text that reads as one, else NULL"""
-  return (f"(CASE WHEN jsonb_typeof({json_value}) = 'number' "
-          f"OR (jsonb_typeof({json_value}) = 'string' AND {text_value} ~ '{NUMERIC_TEXT}') THEN {text_value}::numeric END)")
 
 
 def where(clauses: List[str]) -> str:
@@ -1348,17 +1342,23 @@ def input_batches(input_id: int, projects: Sequence[str], limit: int = MAX_INPUT
   """
   The batches of the projects that ran on the input, the latest first: [{batch, project, runs, last_run_at, commit
   (of its latest run), branch}]. Batches are named in batch files: it says which of them use the input, for the
-  commits that ran. Runs that were deleted count: like `input_runs`, it reads every run of the input.
+  commits that ran. Runs that were deleted count: like `input_runs`, it reads every run of the projects on the input.
   """
+  # `latest`: [when in microseconds, id] of the latest run, whose commit is read once per batch listed. Sorting the runs
+  # to find it (array_agg(hexsha ORDER BY created_date)) took most of the time: 1.7 s for 600k runs, 0.6 s this way.
   return rows_of("""
-    SELECT b.label AS batch, c.project_id AS project, count(*)::int AS runs, max(o.created_date) AS last_run_at,
-           (array_agg(c.hexsha ORDER BY o.created_date DESC NULLS LAST, o.id DESC))[1] AS commit,
-           (array_agg(c.branch ORDER BY o.created_date DESC NULLS LAST, o.id DESC))[1] AS branch
-    FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
-    WHERE o.test_input_id = :id AND c.project_id = ANY(:projects)
-    GROUP BY b.label, c.project_id
-    ORDER BY max(o.created_date) DESC NULLS LAST, b.label
-    LIMIT :limit
+    SELECT l.batch, l.project, l.runs, l.last_run_at, c.hexsha AS commit, c.branch
+    FROM (
+      SELECT b.label AS batch, c.project_id AS project, count(*)::int AS runs, max(o.created_date) AS last_run_at,
+             max(ARRAY[coalesce(extract(epoch FROM o.created_date) * 1000000, -1)::bigint, o.id]) AS latest
+      FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
+      WHERE o.test_input_id = :id AND c.project_id = ANY(:projects)
+      GROUP BY b.label, c.project_id
+      ORDER BY max(o.created_date) DESC NULLS LAST, b.label
+      LIMIT :limit
+    ) l
+    JOIN outputs o ON o.id = l.latest[2] JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
+    ORDER BY l.last_run_at DESC NULLS LAST, l.batch
   """, {"id": input_id, "projects": list(projects), "limit": limit})
 
 

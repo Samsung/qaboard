@@ -12,6 +12,14 @@ from . import bucket_inputs
 from .git import git_show
 
 
+# Text of an input's metadata that filters read as a number ("800", " 1e-3 ", "-0.5"), as YAML and CSVs often give them:
+# batch files' comparisons (iterators.match), the server's (input_collections.match_sql), its facets and ranges.
+# A regular expression for Python (re.ASCII) and PostgreSQL. Exponents of 1-3 digits: PostgreSQL's numeric can't hold
+# "1e999999". Not NaN, Infinity, "1,000" or hex. The database's triggers have a copy: changing it needs a migration
+# (backend/backend/metadata_sync.py).
+NUMERIC_TEXT = r"^\s*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]{1,3})?\s*$"
+
+
 # Which $VARIABLES of the environment paths in qaboard.yaml get: True for all of them, else the names allowed. The
 # server allows only those its admins list (backend/backend/config.py): there, qaboard.yaml is whatever its senders
 # wrote, and the environment is the server's own, with its secrets. Set once when the backend is imported, never by `qa`.

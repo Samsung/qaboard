@@ -144,6 +144,10 @@ night-not-outdoor:
     location: outdoor
 ```
 
+Comparisons also read numbers written as text, as a CSV or a database often gives them: `iso: '>=800'` selects an
+input whose `iso` is `"800"`, like the ranges of the **Inputs** page do. Without an operator, a filter compares the
+value as it is: `iso: 800` doesn't select `"800"`.
+
 Filters apply to the inputs that [`inputs.globs`](/docs/inputs#identifying-inputs) finds in the batch's folders.
 
 ## Several batch files {/* #several-batch-files */}

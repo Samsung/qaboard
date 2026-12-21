@@ -131,7 +131,8 @@ def find(only: Optional[Dict[str, Any]] = None, exclude: Optional[Dict[str, Any]
 
   `only`, `exclude`: filters on the inputs' metadata, written like a batch's `only` and `exclude` and matched the
   same way: inputs that match all of `only`, minus those that match all of `exclude`. A value is a comparison for
-  numbers (">=800", "<3", "==1"), a wildcard pattern for text ("*night*", any case), or a list (any of them).
+  numbers, also written as text (">=800", "<3", "==1"), a wildcard pattern for text ("*night*", any case), or a list
+  (any of them).
   Like in batches, `input_path` (the full path) and `rel_input_path` are there to filter on.
   `search`: words that the input's full path must all have. `folder`: a folder the inputs are under.
   `database`: only inputs of this database. `deleted_runs`: also the inputs whose runs were all deleted.

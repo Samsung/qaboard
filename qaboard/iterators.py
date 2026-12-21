@@ -21,7 +21,7 @@ import yaml
 import click
 
 from . import bucket_inputs
-from .conventions import pretty_hash, get_settings, location_from_spec
+from .conventions import NUMERIC_TEXT, pretty_hash, get_settings, location_from_spec
 from .utils import input_metadata, entrypoint_module
 from .compat import cased_path
 from .run import RunContext
@@ -212,6 +212,16 @@ def resolve_aliases(names : str | list[str] | tuple[str, ...], aliases: dict[str
 
 
 
+def _as_number(value) -> Any:
+  """The number that comparisons (">=800") read in a metadata's value: a number, or text that is one ("800", from a CSV). None: not a number"""
+  if isinstance(value, numbers.Real):
+    return value
+  # ASCII: PostgreSQL's numbers and spaces, for the server's SQL (input_collections.match_sql)
+  if isinstance(value, str) and re.search(NUMERIC_TEXT, value, re.ASCII):
+    return float(value)
+  return None
+
+
 def match(value, value_filter) -> bool:
   # print('match:', value, 'vs', value_filter)
   if isinstance(value_filter, list):
@@ -219,10 +229,15 @@ def match(value, value_filter) -> bool:
   elif isinstance(value_filter, str):
     number_spec = re.match(r'(==?|<=?|>=?)(.*)', value_filter)
     if number_spec:
-      if not isinstance(value, numbers.Real):
+      value = _as_number(value)
+      if value is None:
         return False
-      operator, value_filter = number_spec.groups()
-      value_filter = float(value_filter)
+      operator, number = number_spec.groups()
+      try:
+        number = float(number)
+      except ValueError:
+        raise BatchError(f'The filter "{value_filter}" compares with something that isn\'t a number. Write e.g. ">=800", or a pattern that doesn\'t start with =, < or >.') from None
+      value_filter = number
       if operator in ['=', '==']: return value == value_filter
       if operator == '>=': return float(value) >= value_filter
       if operator == '<=': return float(value) <= value_filter

@@ -14,10 +14,16 @@ INPUTS = [
   ('night/d[1].raw', {"iso": "800", "sensor": "IMX-B", "note": "a+b (c)", "location": None}),
   ('night/e.raw', {}),
   ('night/f.raw', None),
+  ('text/a.raw', {"iso": " 1e3\n", "gain": "-.5", "wb": {"r": "2."}}),
+  ('text/b.raw', {"iso": "1,000", "gain": "0x10", "wb": {"r": "nan"}}),
+  ('text/c.raw', {"iso": "", "gain": "Infinity", "wb": {"r": ["2"]}}),
+  ('text/d.raw', {"iso": "1_000", "gain": "+1.5", "wb": {"r": "1e9999"}}),
+  ('text/e.raw', {"iso": "٨٠٠", "gain": "1e400", "wb": {"r": "2 1"}}),
 ]
 # every form batch files take, and what could go wrong in SQL: text among numbers, missing keys, nulls, regex characters
 FILTERS = [
   {"iso": ">=800"}, {"iso": ">800"}, {"iso": "<800"}, {"iso": "<=800"}, {"iso": "==800"}, {"iso": "=100"}, {"gain": ">1"},
+  {"iso": ">= 1000"}, {"iso": "==1000"}, {"gain": "<0"}, {"gain": "=1.5"}, {"gain": ">1000"}, {"wb": {"r": "=2"}}, {"rel_input_path": ">0"},
   {"iso": 800}, {"iso": 800.0}, {"hdr": True}, {"hdr": False}, {"gain": 1.5},
   {"sensor": "imx-a"}, {"sensor": "IMX-*"}, {"sensor": "imx-?"}, {"sensor": ["imx-a", "imx-x"]}, {"sensor": []},
   {"sensor": "imx-[ab]"}, {"sensor": "imx-[!a]"}, {"note": "a+b (c)"}, {"note": "*(c)"}, {"note": "a.b*"},
@@ -75,6 +81,12 @@ def test_sql_matches_like_batches(inputs):
   assert not different, '\n'.join(different)
 
 
+def test_comparisons_read_numbers_written_as_text(inputs):
+  assert sql_matches(inputs, only={"iso": ">=800"}) == ['night/b.raw', 'night/c.raw', 'night/d[1].raw', 'text/a.raw']
+  # the other filters don't: "800" isn't 800
+  assert sql_matches(inputs, only={"iso": 800}) == ['night/b.raw']
+
+
 def test_only_minus_exclude(inputs):
   only, exclude = {"rel_input_path": "night/*"}, {"location": "outdoor"}
   assert sql_matches(inputs, only=only, exclude=exclude) == python_matches(only=only, exclude=exclude) == ['night/b.raw', 'night/d[1].raw', 'night/e.raw', 'night/f.raw']
@@ -84,7 +96,7 @@ def test_the_api(inputs, client):
   def get(**params):
     return client.get('/api/v1/inputs', query_string={"project": PROJECT, "live": "0", "sort": "path", **params})
   response = get(only=json.dumps({"iso": ">=800"}), exclude=json.dumps({"sensor": "imx-b"}))
-  assert [i['path'] for i in response.get_json()['inputs']] == ['night/b.raw']
+  assert [i['path'] for i in response.get_json()['inputs']] == ['night/b.raw', 'text/a.raw']
   assert response.get_json()['matched'] == ['only', 'exclude']
   assert get().get_json()['matched'] == []
   # with the page's own filters, and its facets
