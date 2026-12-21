@@ -229,12 +229,18 @@ def admin_test_provider(provider_id):
   return jsonify({"checks": checks, "ok": all(c["ok"] for c in checks)})
 
 
+# AccessRequest.status, or every request
+REQUEST_STATUSES = ('pending', 'approved', 'denied', 'all')
+
+
 @app.route('/api/v1/admin/access-requests', methods=['GET'])
 @app.route('/api/v1/admin/access-requests/', methods=['GET'])
 @admin_required
 def admin_access_requests():
   from ..models import AccessRequest
   status = request.args.get('status', 'pending')
+  if status not in REQUEST_STATUSES:
+    return jsonify({"error": f"status must be one of {', '.join(REQUEST_STATUSES)}"}), 400
   query = AccessRequest.query
   if status != 'all':
     query = query.filter(AccessRequest.status == status)

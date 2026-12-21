@@ -4,8 +4,8 @@ The admin panel's groups (members and the sign-in rules that fill them) and role
 from flask import request, jsonify, g
 
 from backend import app, db_session
-from ..audit import audit
-from ..access.grants import AccessError, set_grant, serialize as serialize_grant, changed
+from ..audit import audit, diff
+from ..access.grants import AccessError, parse_expiry, set_grant, serialize as serialize_grant, changed
 from ..tokens import iso, utcnow
 from ..sign_in.profiles import avatar_url
 from .auth import admin_required
@@ -124,7 +124,8 @@ def admin_group(group_id):
       group.name = name
     if 'description' in body:
       group.description = (body.get('description') or '').strip()[:1000]
-    audit('group.update', 'group', group.id, group.name, changes={k: {"from": v, "to": getattr(group, k)} for k, v in before.items() if getattr(group, k) != v})
+    if changes := diff(before, {"name": group.name, "description": group.description}):
+      audit('group.update', 'group', group.id, group.name, changes=changes)
     db_session.commit()
   members = GroupMember.query.filter(GroupMember.group_id == group.id).order_by(GroupMember.added_at).all()
   rules = GroupRule.query.filter(GroupRule.group_id == group.id).order_by(GroupRule.id).all()
@@ -150,9 +151,11 @@ def admin_add_group_member(group_id):
   if member is None:
     member = GroupMember(group_id=group.id, user_id=user.id, added_at=utcnow())
     db_session.add(member)
-  # an admin's choice: the next sign-in won't remove them
-  member.source, member.added_by_id = 'manual', g.actor.user.id
-  audit('group_member.add', 'group', group.id, group.name, meta={"user": user.user_name})
+  # adding again who an admin added changes nothing
+  if member.source != 'manual':
+    # an admin's choice: the next sign-in won't remove them
+    member.source, member.added_by_id = 'manual', g.actor.user.id
+    audit('group_member.add', 'group', group.id, group.name, meta={"user": user.user_name})
   db_session.commit()
   changed()
   return jsonify({"status": "OK"}), 201
@@ -243,13 +246,15 @@ def admin_grants():
     return jsonify({"grants": [serialize_grant(grant) for grant in rows]})
   body = request.get_json(silent=True) or {}
   try:
-    grant, created = set_grant(g.actor, body.get('subject'), body.get('role'), 'instance', '')
+    expires_at = parse_expiry(body.get('expires_at'))
+    grant, created = set_grant(g.actor, body.get('subject'), body.get('role'), 'instance', '', expires_at)
   except AccessError as e:
     db_session.rollback()
     return access_error(e)
   db_session.flush()
   serialized = serialize_grant(grant)
-  audit('grant.create' if created else 'grant.update', 'instance', None, "all projects", meta={"subject": serialized["subject"], "role": grant.role})
+  audit('grant.create' if created else 'grant.update', 'instance', None, "all projects",
+        meta={"subject": serialized["subject"], "role": grant.role, "expires_at": serialized["expires_at"]})
   db_session.commit()
   changed()
   return jsonify(serialized), 201 if created else 200

@@ -671,15 +671,16 @@ def admin_update_user(user_id):
     if not identities.set_unlinked(user, body['allow_sign_in'], False):
       return jsonify({"error": f"{user.user_name} didn't unlink {body['allow_sign_in']}: they can sign in with it already."}), 400
   changes = diff(before, state())
+  meta = {}
+  if 'status' in changes and user.status == 'disabled':
+    from ..sign_in.sessions import revoke_all
+    meta["sessions_revoked"] = revoke_all(user.id)
   if changes:
-    audit('user.update', 'user', user.id, user.user_name, changes=changes)
+    audit('user.update', 'user', user.id, user.user_name, changes=changes, meta=meta)
   if 'status' in body and user.status != 'pending':
     from ..sign_in.access import decide
     # also when the status didn't change: an active user's stale request is decided, not left pending
     decide(user, user.status, by=me)
-  if 'status' in changes and user.status == 'disabled':
-    from ..sign_in.sessions import revoke_all
-    revoke_all(user.id)
   db_session.commit()
   counts = active_token_counts([user.id])
   return jsonify(serialize_user(user, counts.get(user.id, 0)))
