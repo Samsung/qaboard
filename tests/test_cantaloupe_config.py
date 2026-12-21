@@ -103,6 +103,10 @@ class TestCantaloupeConfig(unittest.TestCase):
       if path.is_file():
         self.assertNotIn("IMAGE_SERVER_SECRET", path.read_text(errors="ignore"), path)
 
+  def test_shared_caches_do_not_keep_images(self):
+    values = properties()
+    self.assertEqual((values["cache.client.public"], values["cache.client.private"], values["cache.client.shared_max_age"]), ("false", "true", ""))
+
   @unittest.skipUnless(shutil.which("ruby"), "ruby isn't installed")
   def test_the_delegate_script(self):
     image_server = backend_image_server()

@@ -183,7 +183,8 @@ Beyond the settings, what to do around the server:
   ([HTTPS and reverse proxies](/docs/deploy#using-ssl--hosting-behind-a-reverse-proxy)).
 - **Limit what each client downloads**: requests per second, downloads at once and their speed, at the proxy
   ([limits per client](/docs/backend-admin/deployment#limits-per-client)). They are per address: nginx keeps no
-  budget per account or per day, so also watch your bandwidth and use your CDN's or provider's limits.
+  budget per account or per day, so also watch your bandwidth and use your CDN's or provider's limits. Don't have a
+  CDN keep `/s/` nor `/iiif/`: it wouldn't check who asks. Images are sent as `Cache-Control: private`.
 - **Change the default passwords** before the first deploy: the database (`QABOARD_DB_PASSWORD`, `password` by
   default), RabbitMQ (`QABOARD_RABBITMQ_USER` and `QABOARD_RABBITMQ_PASSWORD`, `guest:guest`), pgAdmin
   (`PGADMIN_DEFAULT_PASSWORD`). With Helm: `database.embedded.password` and `celery.rabbitmq.password`, or the

@@ -40,6 +40,8 @@ class Bucket(BaseHTTPRequestHandler):
     body = b"BUCKET-BYTES"
     self.send_response(200)
     self.send_header("Content-Length", str(len(body)))
+    for name, value in self.server.headers.items():
+      self.send_header(name, value)
     self.end_headers()
     self.wfile.write(body)
 
@@ -74,7 +76,7 @@ class TestBucketsCertificatesInNginx(unittest.TestCase):
 
     cls.bucket = ThreadingHTTPServer(("127.0.0.1", 0), Bucket)
     cls.bucket.daemon_threads = True
-    cls.bucket.asked, cls.server_names = [], []
+    cls.bucket.asked, cls.server_names, cls.bucket.headers = [], [], {}
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cls.tmp / "bucket.pem", cls.tmp / "bucket.key")
     context.sni_callback = lambda sock, name, ctx: cls.server_names.append(name)
@@ -137,6 +139,7 @@ class TestBucketsCertificatesInNginx(unittest.TestCase):
       while chunk := connection.recv(65536):
         response += chunk
     head, _, body = response.partition(b"\r\n\r\n")
+    self.headers = [tuple(line.split(": ", 1)) for line in head.decode().split("\r\n")[1:] if ": " in line]
     return int(head.split(b" ")[1]), body.decode(errors="replace")
 
   def test_a_certificate_no_ca_trusted_signed_is_refused(self):
@@ -161,6 +164,20 @@ class TestBucketsCertificatesInNginx(unittest.TestCase):
     self.assertEqual(status, 502)
     self.assertNotIn("BUCKET-BYTES", body)
     self.assertEqual(self.bucket.asked, [])
+
+  def test_headers_browsers_act_on_do_not_come_from_the_bucket(self):
+    port, _ = self.start_nginx("headers", ca_file=self.tmp / "private.pem")
+    steering = ("NEL", "Report-To", "Reporting-Endpoints", "Strict-Transport-Security", "Alt-Svc", "Service-Worker-Allowed",
+                "Clear-Site-Data", "Set-Cookie", "Content-Security-Policy", "Content-Security-Policy-Report-Only", "Permissions-Policy",
+                "Refresh", "Link", "SourceMap", "WWW-Authenticate", "Access-Control-Allow-Origin", "Access-Control-Allow-Credentials",
+                "Cross-Origin-Resource-Policy", "Speculation-Rules", "Cache-Control", "Expires", "Vary", "X-Accel-Redirect")
+    self.bucket.headers = {**{name: "from-the-bucket" for name in steering}, "ETag": '"v1"', "Content-Encoding": "identity"}
+    self.addCleanup(setattr, self.bucket, "headers", {})
+    self.assertEqual(self.get(port, f"{HOST}:{self.bucket.server_address[1]}"), (200, "BUCKET-BYTES"))
+    self.assertEqual([name for name, value in self.headers if "from-the-bucket" in value], [])
+    # what describes the file does
+    names = {name.lower() for name, _ in self.headers}
+    self.assertLessEqual({"etag", "content-encoding", "content-length"}, names)
 
   def test_without_bucket_cas_no_bucket_is_read(self):
     """The repository's snippet, for servers that don't run configure.sh: never unverified"""
