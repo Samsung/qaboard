@@ -45,6 +45,12 @@ class TestFixtures(unittest.TestCase):
     self.assertEqual(parse_series(history, max_points=2)['series'], json.loads((FIXTURES / 'training.downsampled.expected.json').read_text())['series'])
     self.assertEqual(parse_series(json.dumps(expected))['series'], expected['series'])
 
+  def test_times_round_like_the_web_app(self):
+    text = (FIXTURES / 'half-milliseconds.series.jsonl').read_text()
+    self.assertEqual(parse_series(text), json.loads((FIXTURES / 'half-milliseconds.expected.json').read_text()))
+    # not a time: shown as it is, not an error
+    self.assertEqual(parse_series('{"_time": 1e999, "a": 1}')['started_at'], math.inf)
+
   def test_axes(self):
     # val/loss by epoch, logged with it; train/loss too, with the last epoch logged before (null before the first)
     for max_points, name in ((500, 'epochs.expected.json'), (2, 'epochs.downsampled.expected.json')):

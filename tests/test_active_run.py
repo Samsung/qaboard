@@ -1002,6 +1002,18 @@ with qb.start_run(input="train/coco-mini", resume=sys.argv[1] == 'resume') as ru
     self.assertTrue((second / 'checkpoint-second.pt').exists() and (second / 'checkpoint-resume.pt').exists())
     self.assertEqual([json.loads(line)['_step'] for line in (second / 'series.jsonl').read_text().splitlines()], [0, 1])
 
+  def test_a_run_again_in_its_own_folder_drops_the_media_it_logged(self):
+    code = "import qaboard as qb, sys\nwith qb.start_run(output_dir='my-run', resume={resume}) as run:\n  run.log_media('{key}', qb.Text('x'), step=0)"
+    run_dir = self.project / 'my-run'
+    # not a run yet: files another program wrote, in the same format
+    (run_dir / 'media/theirs').mkdir(parents=True)
+    (run_dir / 'media/theirs/0_0.txt').write_text('x')
+    (run_dir / 'media.jsonl').write_text('{"_step": 0, "key": "theirs", "kind": "text", "index": 0, "path": "media/theirs/0_0.txt"}\n')
+    for key, resume, expected in (('first', False, ['first', 'theirs']), ('second', True, ['first', 'second', 'theirs']), ('third', False, ['theirs', 'third'])):
+      result = self.python(code=code.format(key=key, resume=resume), QA_OFFLINE='1')
+      self.assertEqual(result.returncode, 0, result.stderr)
+      self.assertEqual(sorted(p.name for p in (run_dir / 'media').iterdir()), expected)
+
   def test_what_logging_accepts(self):
     result = self.python(QA_OFFLINE='1', code="""
 import math
@@ -1504,6 +1516,16 @@ class TestWithoutAProject(ActiveRunTestCase):
     self.assertEqual(result.stderr.count('what QA-Board chose for you'), 1, result.stderr)
     for said in ("project 'kitefin/planner', from $QA_PROJECT", "the run has no commit. It joins your other runs from this machine (<local:alice>)", "Pass commit= to attach it", "your own batch, '@alice| default'", "without a qaboard.yaml"):
       self.assertIn(said, result.stderr)
+    # another project, e.g. in a notebook: said again, once, not for each run or batch
+    code = """
+import qaboard as qb
+for project in ('kitefin/detector', 'kitefin/planner', 'kitefin/detector'):
+  for batch in ('a', 'b'):
+    qb.start_run(project=project, batch=batch).finish()
+"""
+    result = self.python(cwd=self.notebooks, server=server, code=code)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(result.stderr.count('what QA-Board chose for you'), 2, result.stderr)
     # no server: it says why the run isn't in the web app
     result = self.python(cwd=self.notebooks, code="import qaboard as qb\nqb.start_run(project='kitefin/detector').finish()")
     self.assertIn("no QA-Board server is set", result.stderr)

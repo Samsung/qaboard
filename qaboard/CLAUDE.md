@@ -29,7 +29,7 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
 ## Runs from code (SDK)
 - `qaboard.start_run()` creates runs from code that starts by itself (training loops, notebooks), without `qa run`:
   `active_run.py`. `plan_run()` says which run it would start (`qa --dryrun upload`). Without a qaboard.yaml it says
-  once what it chose (`active_run.defaults_chosen`).
+  once per project what it chose (`active_run.defaults_chosen`).
 - Series it logs: `series.py`; media per step: `media.py` (*media.jsonl* and *media/*).
 - `qaboard.runs(project=, experiment=, since=...)` and `qaboard.runs(<Runs page URL>)` read runs across commits
   (`results.py` `_project_runs`, `_runs_page`: the web app's `src/runs/state.js` writes the same URL keys).

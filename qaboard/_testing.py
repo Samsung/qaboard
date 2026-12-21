@@ -77,7 +77,7 @@ def reset_process_state() -> None:
 
   active_run = _module('qaboard.active_run')
   if active_run is not None:
-    active_run._explained = False
+    active_run._explained.clear()
     active_run._uncaught = None
 
   analytics = _module('qaboard.analytics')
