@@ -21,8 +21,8 @@ from .hybrid_cache import hybrid_cache, redis_client, redis_available, redis_fai
 from .server_timing import timed, recorded
 from .input_collections import like_escape, MAX_RUNS
 from .public_ids import new_public_id
-# NUMERIC_TEXT: text the facets and the web app's ranges read as a number; METADATA_TYPES: input_metadata.type
-from .metadata_sync import NUMERIC_TEXT, METADATA_TYPES, MAX_VALUE_LENGTH
+# numeric_sql: a value as a number, text that reads as one too; METADATA_TYPES: input_metadata.type
+from .metadata_sync import numeric_sql, METADATA_TYPES, MAX_VALUE_LENGTH
 
 
 logger = logging.getLogger(__name__)
@@ -605,12 +605,6 @@ class InputFilters:
     """The same filters, with some changed (e.g. `missing='show'`)"""
     import json
     return InputFilters(**{**json.loads(self.key()), **changes})
-
-
-def numeric_sql(json_value: str, text_value: str) -> str:
-  """The value as a numeric when it's a JSON number or text that reads as one, else NULL"""
-  return (f"(CASE WHEN jsonb_typeof({json_value}) = 'number' "
-          f"OR (jsonb_typeof({json_value}) = 'string' AND {text_value} ~ '{NUMERIC_TEXT}') THEN {text_value}::numeric END)")
 
 
 def where(clauses: List[str]) -> str:
