@@ -84,6 +84,47 @@ describe('useLogTail', () => {
     expect(server.requests.length).toBe(count)
   })
 
+  // The answers wait: what the server read from the file is from before, when it was asked
+  const holdAnswers = server => {
+    const held = []
+    vi.stubGlobal('fetch', async (...args) => {
+      const answer = await server.fetch(...args)
+      return new Promise(resolve => held.push(() => resolve(answer)))
+    })
+    return {
+      waiting: () => waitFor(() => expect(held).toHaveLength(1)),
+      release: () => {
+        vi.stubGlobal('fetch', server.fetch)
+        return act(async () => held.splice(0).forEach(answer => answer()))
+      },
+    }
+  }
+
+  it('reads the last lines when the run ends during a poll', async () => {
+    const server = fakeServer()
+    server.content = 'start\n'
+    const { result, rerender } = renderHook(({ live }) => useLogTail('/s/log.txt', { live, interval: 10 }), { initialProps: { live: true } })
+    await waitFor(() => expect(result.current.text).toBe('start\n'))
+    const poll = holdAnswers(server)
+    await poll.waiting()
+    server.content += 'done\n'
+    rerender({ live: false })
+    await poll.release()
+    await waitFor(() => expect(result.current.text).toBe('start\ndone\n'))
+  })
+
+  it('reads the last lines when the run ends during the first read', async () => {
+    const server = fakeServer()
+    server.content = 'start\n'
+    const first = holdAnswers(server)
+    const { result, rerender } = renderHook(({ live }) => useLogTail('/s/log.txt', { live, interval: 10 }), { initialProps: { live: true } })
+    await first.waiting()
+    server.content += 'done\n'
+    rerender({ live: false })
+    await first.release()
+    await waitFor(() => expect(result.current.text).toBe('start\ndone\n'))
+  })
+
   it('starts over when the file is replaced', async () => {
     const server = fakeServer()
     server.content = 'old run, long logs\n'
