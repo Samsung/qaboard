@@ -24,7 +24,7 @@ from qaboard.api import dir_to_url
 from backend.models import Base, Batch, Output, batches_stats, no_stats, outputs_of_batches
 from ..git_hosts import committer_avatar_url, committers
 from ..fs_utils import rm_empty_parents, rmtree, freed_by_deleting
-from ..storage import check_storage_path, check_inside, UnsafePathError
+from ..storage import check_storage_path, check_inside, shared_folders, UnsafePathError
 from ..git_utils import find_branch
 from ..reference_branch import reference_branch_of
 from ..artifacts import UPLOADED_ARTIFACTS, MAX_CHECKED_FILES, artifacts_status, protected_by_siblings, is_kept, read_manifest, rmtree_except, ArtifactsUnavailable
@@ -164,19 +164,42 @@ class CiCommit(Base):
     return directory if uploads.is_commit_artifacts_dir(directory, self.project_id) else None
 
   @property
+  def commit_dir(self) -> Path:
+    """The commit's folder, in its project's. Clients say its id, which may not be git's (e.g. "<local:alice>")"""
+    if not shared_folders():
+      return Path(uploads.RUNS_FOLDER) / uploads.any_commit_folder(self.hexsha)
+    directory = get_commit_dirs(self)
+    # an id with "/" or ".." must not lead out of the project's folder
+    if directory.is_absolute() or '..' in directory.parts:
+      return Path('local') / uploads.folder_name(self.hexsha)
+    return directory
+
+  @property
   def repo_artifacts_dir(self) -> Path:
     uploaded = self.uploaded_artifacts_dir
     if uploaded is not None:
       return uploaded
+    if not shared_folders():
+      # Without a storage shared with runs, only the folder the server would have chosen: what qaboard.yaml's
+      # `storage` or older clients (commit_dir_override) said could be another project's
+      return self.repo_outputs_dir / uploads.ARTIFACTS_FOLDER
     if self.commit_dir_override:
       if self.project.id_relative:
-        repo_artifacts_dir = re.sub(f'{self.project.id_relative}$', '', self.commit_dir_override)
-        return Path(repo_artifacts_dir)
+        return Path(str(self.commit_dir_override).removesuffix(self.project.id_relative))
       else:
         return Path(self.commit_dir_override)
     config = self.data.get('qatools_config', {})
     config_storage = self.project.storage_roots(config)
-    return config_storage['artifacts'] / get_commit_dirs(self) / config_storage["subproject"]
+    return config_storage['artifacts'] / self.commit_dir / config_storage["subproject"]
+
+  def check_artifacts_dir(self) -> None:
+    """Raises UnsafePathError unless the server may write, delete or run code in the commit's artifacts, as its project"""
+    from backend.models import Project
+    def project_ids():
+      return [project_id for project_id, in orm.object_session(self).query(Project.id)] if orm.object_session(self) else []
+    for directory in {self.repo_artifacts_dir, self.artifacts_dir}:
+      check_storage_path(directory)
+      uploads.check_owner(directory, self.project_id, project_ids)
 
   @property
   def artifacts_url(self) -> str:
@@ -190,7 +213,7 @@ class CiCommit(Base):
   @property
   def repo_outputs_dir(self):
     config = self.data.get('qatools_config', {})
-    return self.project.storage_roots(config)['outputs'] / get_commit_dirs(self)
+    return self.project.storage_roots(config)['outputs'] / self.commit_dir
 
   @property
   def outputs_url(self) -> str:
@@ -206,7 +229,8 @@ class CiCommit(Base):
       # (backend/uploads.py). The batches started from QA-Board keep their scripts and logs there, inside the storage
       # roots, even when the server's default storage root isn't one of them.
       return uploaded.parent
-    if self.project.id_relative:
+    # (without a shared storage, the project's own folder: its id already has its path in the repository)
+    if self.project.id_relative and shared_folders():
       return self.repo_outputs_dir / self.project.id_relative
     else:
       return self.repo_outputs_dir
@@ -246,7 +270,7 @@ class CiCommit(Base):
     # hexsha comes from unauthenticated API calls, make sure git won't parse it as an option
     if not re.match(r'^[0-9a-fA-F]{4,64}$', self.hexsha):
       raise ValueError(f"Invalid commit id: {self.hexsha!r}")
-    check_storage_path(self.repo_artifacts_dir)
+    self.check_artifacts_dir()
     if not self.project.repo:
       raise ValueError(f"The server can't read the git repository of {self.project.id}, so it can't restore the artifacts from the source code.")
 
@@ -385,8 +409,7 @@ class CiCommit(Base):
     """
     summary = {"nb_deleted": 0, "errors": [], "kept": 0, "bytes": 0}
     try:
-      check_storage_path(self.repo_artifacts_dir)
-      check_storage_path(self.artifacts_dir)
+      self.check_artifacts_dir()
     except UnsafePathError as e:
       logger.warning("Not deleting the artifacts of %s: %s", self, e)
       summary["errors"].append(str(e))

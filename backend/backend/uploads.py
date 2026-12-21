@@ -111,6 +111,19 @@ def overlaps_uploads(path, project_ids) -> bool:
   return False
 
 
+def check_owner(path, project_id: str, project_ids) -> None:
+  """
+  Raises UnsafePathError when `path` has uploaded runs of other projects: it's in theirs, or above them (see
+  `overlaps_uploads`). The storage roots hold every project's files: being inside them (storage.check_storage_path)
+  doesn't say whose a folder is, and qaboard.yaml's `storage`, which clients write, can name any.
+  """
+  owned = [project_of(str(candidate)) for candidate in {os.path.normpath(path), os.path.realpath(path)}]
+  if all(owner and owner[1] == project_id.strip('/') for owner in owned):
+    return
+  if any(owned) or overlaps_uploads(path, project_ids):
+    raise UnsafePathError(f"{path} has files that other projects' runs sent to the server: it isn't {project_id}'s")
+
+
 def new_runs_base(project_id: str) -> Optional[Path]:
   """Where the project's new uploaded runs go, None if the server doesn't take them"""
   routed = locations.for_project(project_id.strip('/'))
@@ -191,6 +204,11 @@ def commit_folder(hexsha: str) -> Path:
   return Path(hexsha[:2]) / hexsha[2:]
 
 
+def any_commit_folder(hexsha: str) -> Path:
+  """A commit's folder in the project's uploaded runs, whatever clients call it: runs outside git are attached to placeholder commits, like "<local:alice>\""""
+  return commit_folder(hexsha) if FULL_COMMIT_ID.fullmatch(hexsha) else Path('local') / folder_name(hexsha)
+
+
 def project_runs_dir(project_id: str, base: Optional[Path] = None) -> Path:
   """The folder of a project's uploaded runs, where its new runs go (or in `base`, one of its `bases`)"""
   if base is None:
@@ -204,8 +222,7 @@ def run_dir(project_id: str, hexsha: str, batch_label: str, platform: str, confi
   Where the files of a run are saved, from what identifies it. Not the shared storage's layout to the letter: an
   input keeps its extension (code names runs "v1.2" and "v1.3"), and each level is one folder.
   """
-  # runs outside git are attached to placeholder commits, like "<local:alice>"
-  commit_dir = commit_folder(hexsha) if FULL_COMMIT_ID.fullmatch(hexsha) else Path('local') / folder_name(hexsha)
+  commit_dir = any_commit_folder(hexsha)
   batch_dir = Path('output') if batch_label == 'default' else Path('output') / folder_name(batch_label, maxlength=32)
   # every run of the database has its own folder: all that tells runs apart is in the names
   # (the input's database too: runs on the same input path in two databases are two runs)

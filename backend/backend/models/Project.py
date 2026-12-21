@@ -29,6 +29,7 @@ from backend.models import Base, CiCommit
 from backend import repos
 from .. import uploads
 from ..git_utils import git_pull
+from ..storage import shared_folders
 
 from ..reference_branch import reference_branch_of
 from ..git_hosts.base import branch_from_ref
@@ -83,7 +84,13 @@ class Project(Base):
     """
     The locations where we save outputs and artifacts for this project.
     `user_name` replaces {user} in the storage settings, by default the server's user.
+    Without a storage shared with runs (storage.shared_folders), it's the folder the server chose for the project's
+    uploaded runs (backend/uploads.py), whatever qaboard.yaml says: clients write it.
     """
+    if not shared_folders():
+      base = uploads.new_runs_base(self.id) or uploads.upload_root() or default_outputs_root
+      directory = base / self.id.strip('/')
+      return {"outputs": directory, "artifacts": directory, "subproject": Path()}
     qaboard_config = self.data.get('qatools_config', {})
     if not qaboard_config.get('storage'):
       qaboard_config = default_qaboard_config
@@ -120,10 +127,9 @@ class Project(Base):
     The `id_relative` is the project's directory, relative to the repository root.
     """
     # FIXME: this could really by computed when the project is updated, or cached...
-    if self.id == self.id_git:
-      return ''
-    else:
-      return self.id.replace(self.id_git, '')[1:]
+    # (clients say the repository's name: only a parent of the project's id gives a folder, never an absolute path)
+    prefix = f"{self.id_git.rstrip('/')}/"
+    return self.id[len(prefix):] if self.id.startswith(prefix) else ''
 
 
   @property
@@ -250,6 +256,12 @@ class Project(Base):
 
 
 
+def is_inside(path) -> bool:
+  """Whether a path that clients name stays inside the folder we add it to: relative, without .."""
+  path = Path(path)
+  return not path.is_absolute() and '..' not in path.parts
+
+
 @lru_cache(maxsize=1024)
 def _storage_roots(project_id, id_git, id_relative, storage_config_json, qa_storage, user_name=None):
   # qa_storage: $QA_STORAGE overrides the storage config, it's part of the cache key
@@ -270,11 +282,18 @@ def _storage_roots(project_id, id_git, id_relative, storage_config_json, qa_stor
       # the folders' URLs need absolute paths
       if not outputs_root.is_absolute() or not artifacts_root.is_absolute():
         raise ValueError(f"the storage isn't an absolute path: {outputs_root}, {artifacts_root}")
+      # it's a folder under the commit's: an absolute path would replace it, for every commit
+      if not is_inside(subproject_for_artifacts):
+        raise ValueError(f"storage.artifacts.subproject isn't a relative path: {subproject_for_artifacts}")
   except Exception as e:
     logger.warning("Invalid storage settings for %s, we use the server's: %s: %s", project_id, type(e).__name__, e)
     outputs_root = default_outputs_root
     artifacts_root = default_artifacts_root
     subproject_for_artifacts = Path()
+  # clients say the repository's name: it must stay a folder of the storage
+  if not is_inside(id_git):
+    logger.warning("Invalid repository name for %s, we use the project's: %s", project_id, id_git)
+    id_git = project_id
   # immutable, since we cache it
   return (
     ("outputs", outputs_root / id_git),

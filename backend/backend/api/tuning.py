@@ -558,7 +558,7 @@ def get_group():
         cwd = ci_commit.artifacts_dir
         # We run code from this folder, which comes from unauthenticated API calls
         try:
-            check_storage_path(cwd)
+            ci_commit.check_artifacts_dir()
         except UnsafePathError as e:
             return jsonify({"error": str(e)}), 400
         parent_including_cwd = [*list(reversed(list(cwd.parents))), cwd]
@@ -1362,7 +1362,7 @@ def start_tuning(hexsha):
     # We write scripts in the batch's folder, and run code from the artifacts folder
     try:
         check_storage_path(batch_dir)
-        check_storage_path(ci_commit.artifacts_dir)
+        ci_commit.check_artifacts_dir()
     except UnsafePathError as e:
         return jsonify({"error": str(e)}), 400
     if not batch.batch_dir_override:

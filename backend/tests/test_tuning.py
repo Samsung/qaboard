@@ -126,6 +126,7 @@ def make_commit(tmp_path, config, batches=None):
     return SimpleNamespace(
         hexsha="abcdef",
         uploaded_artifacts_dir=None,
+        check_artifacts_dir=lambda: None,
         deleted=False,
         data={"qatools_config": config},
         project=SimpleNamespace(id="repo/sub", id_relative="sub", id_git="repo", data={}),
@@ -337,6 +338,7 @@ def batches_setup(tmp_path, monkeypatch):
     commit = SimpleNamespace(
         hexsha="94d909ca8934d5f214bd2280ff9ec7a4093f6ea2",
         uploaded_artifacts_dir=None,
+        check_artifacts_dir=lambda: None,
         project=project,
         data={"qatools_config": config},
         repo_artifacts_dir=artifacts,

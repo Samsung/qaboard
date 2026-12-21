@@ -123,6 +123,10 @@ def _clean_untracked(kind, project_id, excluded, roots, older_than, by):
     unless a milestone protects their commit. kind: "artifacts" or "outputs".
     """
     from .git_utils import git_pull
+    from .storage import shared_folders
+    if not shared_folders():
+        # commits' folders are the ones the server chose (CiCommit.repo_artifacts_dir), not those found here
+        raise click.ClickException("This server has no storage shared with runs (storage.shared_folders): find what it doesn't track with a scan, in Admin > Storage.")
     milestone_commits = _milestone_commits(project_id, excluded)
     secho(f"Protecting {len(milestone_commits)} commits", fg='blue')
     project = db_session.query(Project).filter(Project.id == project_id).one()

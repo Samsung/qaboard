@@ -145,7 +145,7 @@ def redo_outputs(batch, outputs, user_info, actor=None, selection=None) -> dict:
   user = safe_user_name(user_info['user_name'])
   ci_commit = batch.ci_commit
   # We run code from there
-  check_storage_path(ci_commit.artifacts_dir)
+  ci_commit.check_artifacts_dir()
   # redo_response refuses first, with its reason
   if refused := refusal(redo=True):
     raise ValueError(refused)

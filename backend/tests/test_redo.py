@@ -94,7 +94,7 @@ def setup(tmp_path, monkeypatch):
   artifacts_dir.mkdir()
   (artifacts_dir / ".envrc").write_text(f'export PATH="{bin_dir}:$PATH"\n')
   outputs_dir = tmp_path / "outputs" / "ci" / "project" / "abcdef"
-  ci_commit = SimpleNamespace(project_id="project", hexsha="abcdef", uploaded_artifacts_dir=None, outputs_dir=outputs_dir, artifacts_dir=artifacts_dir, ensure_artifacts=MagicMock(return_value=None))
+  ci_commit = SimpleNamespace(project_id="project", hexsha="abcdef", check_artifacts_dir=lambda: None, uploaded_artifacts_dir=None, outputs_dir=outputs_dir, artifacts_dir=artifacts_dir, ensure_artifacts=MagicMock(return_value=None))
   batch = SimpleNamespace(id=1, events=events, label="my label", batch_dir=outputs_dir / "output" / "my-label", data={"commands": {"x": {}}}, ci_commit=ci_commit)
   calls = tmp_path / "calls.txt"
 
