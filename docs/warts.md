@@ -757,10 +757,10 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   e.g. a read-only folder: tried again only if the run continues; clear `files_moved` to try again by hand). Runs
   whose folder isn't an uploads run folder (`_snapshot` returns None) are still asked about at each pass, with a
   backoff. Not tried on real S3, R2 or MinIO.
-- **`system.series.json` and named series** (`<name>.series.jsonl`, `qaboard/series.py`) aren't sent while uploaded
-  runs go on: only `series.jsonl`, `media.jsonl`, `log.txt`, `series.json`, `run.json` and `media/` are
-  (`qaboard/upload.py` `APPENDED_FILES`, `LIVE_FILES`). The machine's metrics plot of an uploaded run is empty until
-  it ends, unless `outputs.live` lists the file. At the end they go to the bucket like any file.
+- **Named series** (`<name>.series.jsonl` and `.series.json`, `qaboard/series.py`) aren't sent while uploaded runs go
+  on, but for `system.series.json`: only `series.jsonl`, `media.jsonl`, `log.txt`, `series.json`, `run.json` and
+  `media/` are (`qaboard/upload.py` `APPENDED_FILES`, `LIVE_FILES`), and what `outputs.live` lists. At the end they go
+  to the bucket like any file. QA-Board writes no other named series; projects may.
 - **Hard deletes before December 2026 left bucket files**: soft deletes with `ignore` kept some objects, and
   `hard_delete` never deleted in buckets. It does now (`jobs/hard_delete.py`), for the runs it deletes from then on.
 - **Exports download bucket files in the web request**: at most `QABOARD_EXPORT_DOWNLOAD_MAX_MB` (2 GB) per export,
@@ -1092,9 +1092,9 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - Not tried on real clusters: LSF and Slurm cgroups, Kubernetes pods, NVML and nvidia-smi only through fakes in
   `tests/test_system_metrics.py`. Check a GPU job and an LSF job with cgroups, and a cgroup v1 node. [S, no change]
 - `CUDA_VISIBLE_DEVICES` indexes are matched to NVML's indexes: CUDA counts the fastest GPU first unless
-  `CUDA_DEVICE_ORDER=PCI_BUS_ID`, so on machines with different GPU models the run can be shown another GPU.
-  Prefer the GPUs its processes use when they're known, and read `SLURM_STEP_GPUS`. [S, behaviour]
-- `start_run(resume=True)` starts *system.series.json* over: its writer keeps no history to resume from. [S, behaviour]
+  `CUDA_DEVICE_ORDER=PCI_BUS_ID`. On machines with several GPU models we show the GPUs the run's processes use, but in
+  a container we don't see their pids: the run can still be shown another GPU there. [S, behaviour]
+- `qa run --keep-previous` starts *system.series.json* over, unlike `start_run(resume=True)`. [S, behaviour]
 - The process tree is found again at each sample (`psutil` `children(recursive=True)`, which reads every process of
   the machine): on hosts with thousands of processes, measure its cost. [S, no change]
 - Older `qa` don't ignore *system.series.json* in bit-accuracy checks: mixed versions see differences. [S, no change]

@@ -27,6 +27,10 @@ def maintenance(reason='maintenance', retry_after=1, message=None):
           {'Retry-After': str(retry_after)})
 
 
+# what the server keeps of runs in buckets: backend/buckets.py INDEX_FILES
+INDEX_FILES = ('log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'system.series.json', 'run.json', 'metrics.json', 'manifest.outputs.json', 'manifest.inputs.json')
+
+
 class FakeServer:
   """
   Answers POST /api/v1/output/, PATCH /api/v1/output/<id>/progress and PUT /api/v1/output/<id>/files/<path> like
@@ -61,11 +65,12 @@ class FakeServer:
     too), and it refuses clients that don't say they read them (409 client_outdated), like older `qa`
   - rate_limits: [body, ...]: the next requests that would create the run are refused like backend/limits.py does,
     429 rate_limited with the body ({error, limit, per, retry_after}) and its Retry-After
+  - index_files: what the server keeps when the project has a bucket, fewer for older servers
   """
   def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, shared_folders=True, file_errors=None, end_errors=None,
                local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None, bucket_max_size=None,
                part_min_size=None, part_size=4, part_page=2, parts_errors=None, input_preview=None, public_id='runpublicidqqqqq',
-               client_ids=True, known=False, refuse_public_id=False, hide_integer_ids=False, rate_limits=None):
+               client_ids=True, known=False, refuse_public_id=False, hide_integer_ids=False, rate_limits=None, index_files=INDEX_FILES):
     self.public_id = public_id
     self.rate_limits = list(rate_limits or [])
     # the run's, once it created it
@@ -154,10 +159,9 @@ class FakeServer:
           if bucket_min_size is False:
             return self.answer(200, {'direct': False})
           server.plans += 1
-          index = ('log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'run.json', 'metrics.json', 'manifest.outputs.json', 'manifest.inputs.json')
           files = {f['path']: {'url': f"{server.url}/bucket/{quote(f['path'])}?X-Amz-Signature={server.plans}&size={f['size']}",
                                'headers': {'Content-Type': 'application/octet-stream', 'x-amz-checksum-sha256': base64.b64encode(bytes.fromhex(f['sha256'])).decode()}}
-                   for f in body.get('files', []) if f['size'] >= bucket_min_size and f['path'] not in index}
+                   for f in body.get('files', []) if f['size'] >= bucket_min_size and f['path'] not in index_files}
           refused = {path: {'error': f"{path} is too big: the project's bucket takes files up to {bucket_max_size} bytes, so it wasn't kept.", 'reason': 'too_large'}
                      for path in files if bucket_max_size is not None and int(parse_qs(urlsplit(files[path]['url']).query)['size'][0]) > bucket_max_size}
           files = {path: plan for path, plan in files.items() if path not in refused}

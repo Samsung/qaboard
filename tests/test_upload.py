@@ -73,6 +73,22 @@ class TestWhileTheRunGoesOn(UploaderTestCase):
     self.assertTrue(uploader.sync())
     self.assertEqual(server.files, {'series.json': b'{"v": 2}'})
 
+  def test_sends_what_the_run_uses_of_its_machine(self):
+    for options in ({}, {'live': ['*.png']}, {'bucket_min_size': 0}):
+      with self.subTest(options):
+        live = {k: v for k, v in options.items() if k == 'live'}
+        server = self.server(**{k: v for k, v in options.items() if k != 'live'})
+        self.write('system.series.json', b'{"v": 1}')
+        self.assertTrue(self.uploader(server, **live).sync())
+        self.assertEqual((server.files, server.bucket), ({'system.series.json': b'{"v": 1}'}, {}))
+    # servers from before they kept it send it to the project's bucket, like at the end
+    server = self.server(bucket_min_size=0, index_files=('log.txt', 'series.json'))
+    uploader = self.uploader(server)
+    self.assertTrue(uploader.sync())
+    self.write('system.series.json', b'{"v": 22}')
+    self.assertTrue(uploader.sync())
+    self.assertEqual((server.files, server.bucket), ({}, {'system.series.json': b'{"v": 22}'}))
+
   def test_live_patterns_send_more(self):
     server = self.server()
     uploader = self.uploader(server, live=['plots/*.png', '*.html'])

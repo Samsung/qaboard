@@ -313,7 +313,7 @@ when the backend is down). On servers without buckets, the backend answers these
 
 | | While a run goes on | Once it ended |
 |---|---|---|
-| Its log, logged series and list of media (`log.txt`, `series.jsonl`, `series.json`, `media.jsonl`): they grow, and a bucket's files can't | Your uploads folder | The project's bucket, moved by the jobs worker within a minute |
+| Its log, logged series and list of media (`log.txt`, `series.jsonl`, `series.json`, `system.series.json`, `media.jsonl`): they grow, and a bucket's files can't | Your uploads folder | The project's bucket, moved by the jobs worker within a minute |
 | Its manifest, metrics and parameters (`manifest.*.json`, `metrics.json`, `run.json`): what the server reads to list, compare, gate, check bit accuracy and delete runs | Your uploads folder | Your uploads folder, a few KB |
 | Its other files | The bucket | The bucket |
 | Commits' artifacts (`qa save-artifacts`) | Your uploads folder, unless a bucket is connected for them (a bucket says what it is for: runs' files, artifacts, or both; buckets connected before are for runs) | |

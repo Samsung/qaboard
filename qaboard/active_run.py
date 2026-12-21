@@ -1185,7 +1185,7 @@ class ActiveRun:
     from . import system_metrics
     if system_metrics.enabled(setup.config):
       try:
-        self._system_metrics = system_metrics.SystemMetrics(self.output_dir, interval=system_metrics.interval()).start()
+        self._system_metrics = system_metrics.SystemMetrics(self.output_dir, interval=system_metrics.interval(), resume=self._resume).start()
       except Exception as e:
         self._warn_once('system_metrics', f"WARNING: can't measure what the run uses of its machine: {e!r}")
     if setup.repo_root is not None and setup.is_default_commit:

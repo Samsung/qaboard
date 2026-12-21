@@ -225,6 +225,31 @@ class TestWriter(unittest.TestCase):
     self.assertEqual((val['axis'], val['x']), ('epoch', list(range(1, 11))))
     self.assertNotIn('axis', series['epoch'])
 
+  def test_a_plot_without_history_resumes_from_its_buckets(self):
+    # like system.series.json: the .json is all there is, whether its points were already merged or not
+    for points in (1, 3, 5, 9, 21):
+      with self.subTest(points=points), tempfile.TemporaryDirectory() as d:
+        whole = SeriesWriter(Path(d) / 'whole', max_points=2, name='system', history=False)
+        first = SeriesWriter(d, max_points=2, name='system', history=False)
+        for i in range(points):
+          for writer in (whole, first):
+            writer.append({'memory_mb': i % 4, **({'late': math.nan} if i == 2 else {})}, time=1000.0 + i)
+        first.close()
+        resumed = SeriesWriter(d, resume=True, max_points=2, name='system', history=False)
+        self.assertEqual((resumed.started_at, resumed.last_step), (1000.0, points - 1))
+        for i in range(points, points + 6):
+          for writer in (whole, resumed):
+            writer.append({'memory_mb': i % 4}, time=2000.0 + i)
+        self.assertEqual(resumed.summary()['series'], whole.summary()['series'])
+    # what can't be read starts over
+    for content in ('', '{"format": "qaboard-series", "started_at": 1', '[]', '{"format": "other", "series": {}}',
+                    '{"format": "qaboard-series", "started_at": 1, "series": {"a": {"step": ["x"], "value": [1]}, "b": {"step": [], "value": []}}}'):
+      with self.subTest(content=content), tempfile.TemporaryDirectory() as d:
+        (Path(d) / f'system.{SUMMARY}').write_text(content)
+        resumed = SeriesWriter(d, resume=True, name='system', history=False)
+        self.assertEqual((resumed.series, resumed.last_step, resumed.started_at), ({}, -1, None))
+        self.assertEqual(resumed.append({'a': 1}), 0)
+
   def test_axes_declared_later_and_resumed(self):
     writer = SeriesWriter(self.output_dir)
     writer.append({'loss': 3.0, 'epoch': 0})

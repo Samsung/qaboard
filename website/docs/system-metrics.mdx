@@ -34,7 +34,8 @@ outputs:
 ```
 
 The plots work like [logged series](/docs/user-guide/other-viewers#logged-series): compared with the reference
-run's, smoothed, by step or by time. The file stays small, about 1000 points per series whatever the length of the
+run's, smoothed, by step or by time. They update while the run goes on, also for runs that [send their files to the
+server](/docs/storage/uploads). A run that `start_run(resume=True)` continues keeps its earlier samples. The file stays small, about 1000 points per series whatever the length of the
 run, and [bit-accuracy checks](/docs/bit-accuracy) ignore it.
 
 ## Turn it off {/* #off */}
@@ -65,7 +66,8 @@ container (Kubernetes, Docker), all those it sees; else, and for MIG instances, 
 may share a GPU: its utilization and memory are everyone's. The run's own memory on it shows when QA-Board sees its
 processes, which it doesn't in a container: then the GPU's memory is shown.
 `CUDA_VISIBLE_DEVICES` counts GPUs the fastest first unless `CUDA_DEVICE_ORDER=PCI_BUS_ID`, while drivers count them
-by their place on the bus: on machines with different GPU models, the run may be shown another GPU than its own.
+by their place on the bus. On machines with different GPU models, QA-Board waits to see which GPUs the run's processes
+use. It can't in a container, where the run may be shown another GPU than its own: set `CUDA_DEVICE_ORDER=PCI_BUS_ID`.
 
 **What GPU utilization means**: the share of the time a kernel ran, like `nvidia-smi` and Weights & Biases report
 it, not how busy the GPU's cores were. GPU memory is what your framework reserved, e.g. PyTorch's cache, plus about
