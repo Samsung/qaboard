@@ -161,6 +161,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   sign-in methods: whoever takes `acme` first (local sign-up, GitHub) stops another provider's `acme` from signing in
   (`account_exists`) until an admin links or renames. A scheme apart for personal namespaces (e.g. `~alice`) would end
   the collisions, at the cost of existing ids and links. [S, behaviour]
+- **Sign-up says when an email has an account** ("This user name or email is already used", `api/auth.py` `signup`), one
+  guess per request, within the sign-up limits. Answering like for a new account, and telling the email's owner
+  instead, only works where sign-up verifies emails. [S, behaviour]
+- **Personal milestones are unlisted, not private**: whoever reads the project opens them from their link, by design
+  (people share these links), and their numbers are counted per project, so easy to guess. A link with the public id
+  instead of the number would make them hard to find. [S, behaviour]
 - **Sign-up floods**, past `auth.signups_per_day` (`backend/sign_in/signup_limits.py`): the cap (twice the limit) counts
   in Redis, per process without it; the admins' "digest" is the day's first held request, not a list sent later; and
   accounts that wait because of the access policy (`approval`, `domains`) are neither capped nor quiet: one
@@ -203,6 +209,11 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   outputs were serialized from SQL rows, `outputs_of_batches` in models/Output.py). What's left: aggregating 6 metrics
   (~0.7 s, see "Aggregated metrics" below), serializing (~0.4 s) and `ujson.dumps` (~0.15 s). Trimming what's sent, or
   paginating outputs, needs the web app's history to change. [M, API]
+- **A worker's restart can drop a request** (seen once in CI's rolling deploy test: one 502 in 44,419 requests, while
+  nothing was deployed; nginx logs "upstream prematurely closed connection"). Workers restart every ~1000 requests
+  (`max-requests` in `backend/uwsgi.ini`) and have several threads: likely another thread accepted a request as the
+  worker exited. nginx sends GETs to another replica, not POSTs. Restarting less often, or on memory only
+  (`reload-on-rss`), would make it rarer: check first that memory stays flat. [S, needs measuring]
 - `trigger_jenkins_build` holds a uwsgi worker for 5-30 s (sleeps, then polls Jenkins' queue). The status check
   (`jenkins_build`) follows queue items since December 2026, so the trigger could answer with the queue item right away. [M]
 - Commit search uses `ILIKE` over the project's commits (~40 ms for 5k commits). For projects with 100k+ commits, add
@@ -1033,6 +1044,9 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   Real fix: distributed's TLS security (a certificate per batch, in a Secret the pods mount). [M, behaviour]
 
 ### Celery and runs on the server
+- Tasks and their results are pickles (`qaboard/runners/celeryconfig.py`). Whoever writes to the broker starts commands
+  on the workers anyway, but `qa batch` also unpickles the results it reads: JSON would do for them, once old workers
+  are gone. Keep the broker on a trusted network, with a password. [S, compatibility]
 - From the server, stopping Celery batches only reaches the server's broker (`CELERY_BROKER_URL`): batches sent to a
   team's own broker or vhost keep running (broker URLs from batch data can't be trusted). [M, behaviour]
 - Workers remember revoked tasks in memory: a worker started after a stop may still run the batch's queued tasks,

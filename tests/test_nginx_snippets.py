@@ -707,6 +707,14 @@ class TestNginxBucketsTLS(unittest.TestCase):
     self.assertIn('"QABOARD_BUCKET_CA_FILE"', (self.root / "charts" / "qaboard" / "templates" / "proxy.yaml").read_text())
     self.assertIn("environ.get('QABOARD_BUCKET_CA_FILE')", (self.root / "backend" / "backend" / "buckets.py").read_text())
 
+  def test_clients_use_tls_1_2_or_later(self):
+    text = (SNIPPETS.parent / "nginx.conf.template").read_text()
+    self.assertEqual(re.findall(r'^\s*ssl_protocols\s+([^;]+);', text, re.M), ["TLSv1.2 TLSv1.3"])
+    ciphers = re.search(r'^\s*ssl_ciphers\s+([^;]+);', text, re.M).group(1)
+    # forward secrecy, no CBC nor 3DES
+    self.assertTrue(all(cipher.startswith("EECDH+") for cipher in ciphers.split(":")), ciphers)
+    self.assertNotIn("3DES", ciphers)
+
   def test_no_https_upstream_goes_unverified(self):
     """Every proxy_pass of the repository's configurations, the chart's and the sites': plain HTTP to services next to
     nginx, or the buckets' location, which verifies them"""

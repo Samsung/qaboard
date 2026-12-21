@@ -32,9 +32,9 @@ http {
 	# SSL Settings
 	ssl_session_cache shared:SSL:10m;
 	ssl_session_timeout 1h;
-	ssl_protocols TLSv1 TLSv1.1 TLSv1.2; # Dropping SSLv3, ref: POODLE
+	ssl_protocols TLSv1.2 TLSv1.3; # browsers dropped TLS 1.0 and 1.1 in 2020 (RFC 8996)
 	ssl_prefer_server_ciphers on;
-	ssl_ciphers EECDH+CHACHA20:EECDH+AES128:RSA+AES128:EECDH+AES256:RSA+AES256:EECDH+3DES:RSA+3DES:!MD5;
+	ssl_ciphers EECDH+CHACHA20:EECDH+AESGCM; # TLS 1.2's: forward secrecy and authenticated encryption. TLS 1.3 has its own
 
 
 	# https://github.com/docker-library/docs/tree/master/nginx#running-nginx-as-a-non-root-user

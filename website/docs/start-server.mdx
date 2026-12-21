@@ -345,6 +345,8 @@ server {
 }
 ```
 
+Clients need TLS 1.2 or later (*services/nginx/nginx.conf.template*): browsers and Python have had it for years.
+
 Mount it, and the key and certificate:
 
 ```yaml title="../qaboard-site/mysite/mysite.yml"
