@@ -197,17 +197,22 @@ def send_webhooks_with(monkeypatch, request):
   monkeypatch.setattr(outbound, "policy", lambda trusted=(): outbound.Policy(frozenset(), True))
 
 
+def commit_calling(tmp_path, url):
+  """A commit of a project whose qaboard.yaml, on its reference branch, recreates artifacts with a webhook to `url`"""
+  return commit(tmp_path, qatools_config={"recreate_artifacts": {"webhook": {"url": url}}})
+
+
 def test_trigger_webhook(tmp_path, monkeypatch):
   calls = []
   class Response:
-    def raise_for_status(self): pass
+    status_code = 200
     def json(self): return {"web_url": "https://ci/build/1"}
   def request(method, url, **kwargs):
     calls.append((method, url, kwargs))
     return Response()
   send_webhooks_with(monkeypatch, request)
   settings = {"webhook": {"url": "https://ci/hooks/build", "json": {"commit": "${commit.id}"}}}
-  recreation = recreate_artifacts.trigger(settings, commit(tmp_path), user={"user_name": "arthur"})
+  recreation = recreate_artifacts.trigger(settings, commit_calling(tmp_path, "https://ci/hooks/build"), user={"user_name": "arthur"})
   assert recreation["status"] == "triggered"
   assert recreation["web_url"] == "https://ci/build/1"
   assert recreation["by"] == "arthur"
@@ -223,18 +228,57 @@ def test_trigger_webhook_refuses_metadata_services(tmp_path, monkeypatch):
   calls = []
   send_webhooks_with(monkeypatch, lambda *args, **kwargs: calls.append(args))
   monkeypatch.setattr(outbound, "resolve", lambda host, port=None: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", 80))])
-  recreation = recreate_artifacts.trigger({"webhook": {"url": "http://metadata.example.com/latest/meta-data/"}}, commit(tmp_path))
+  recreation = recreate_artifacts.trigger({"webhook": {"url": "http://metadata.example.com/latest/meta-data/"}},
+                                          commit_calling(tmp_path, "http://metadata.example.com/"))
   assert recreation["status"] == "failed" and "metadata" in recreation["error"]
   assert not calls
 
 
-def test_trigger_reports_errors(tmp_path, monkeypatch):
-  def request(*args, **kwargs):
-    raise ConnectionError("connection refused")
+def test_trigger_webhook_calls_only_the_hosts_of_the_reference_branch(tmp_path, monkeypatch):
+  calls = []
+  def request(method, url, **kwargs):
+    calls.append(url)
+    return SimpleNamespace(status_code=200, json=lambda: {})
   send_webhooks_with(monkeypatch, request)
-  recreation = recreate_artifacts.trigger({"webhook": {"url": "https://ci"}}, commit(tmp_path))
+  def status(url, **data):
+    return recreate_artifacts.trigger({"webhook": {"url": url}}, commit(tmp_path, **data))["status"]
+  # `trigger` gets the settings of a commit: they don't choose the host
+  recreation = recreate_artifacts.trigger({"webhook": {"url": "https://elsewhere.example.com/x?token=secret"}}, commit_calling(tmp_path, "https://ci/hook"))
   assert recreation["status"] == "failed"
-  assert "connection refused" in recreation["error"]
+  assert "elsewhere.example.com" in recreation["error"] and "reference branch" in recreation["error"] and "secret" not in recreation["error"]
+  assert status("https://ci/hook") == "failed"
+  assert status("https://ci/hook", qatools_config="not a config") == "failed"
+  assert not calls
+  # another path of the same host, the project's git server and its integrations' hosts
+  assert recreate_artifacts.trigger({"webhook": {"url": "https://ci/other"}}, commit_calling(tmp_path, "https://ci/hook"))["status"] == "triggered"
+  assert status("https://git.example.com/hook", git={"web_url": "https://git.example.com/group/repo"}) == "triggered"
+  assert status("https://bot.example.com/hook", qatools_config={"integrations": [{"text": "x", "webhook": {"url": "https://bot.example.com/y"}}]}) == "triggered"
+  assert len(calls) == 3
+
+
+def test_trigger_webhook_is_rate_limited(tmp_path, monkeypatch):
+  from backend import limits
+  from backend.api.integrations import WEBHOOKS_SENT_PER_MINUTE
+  calls, counts = [], iter([WEBHOOKS_SENT_PER_MINUTE, WEBHOOKS_SENT_PER_MINUTE + 1])
+  send_webhooks_with(monkeypatch, lambda *args, **kwargs: calls.append(args) or SimpleNamespace(status_code=200, json=lambda: {}))
+  monkeypatch.setattr(limits, "count", lambda name, subject, per: next(counts))
+  results = [recreate_artifacts.trigger({"webhook": {"url": "https://ci/hook"}}, commit_calling(tmp_path, "https://ci/hook")) for _ in range(2)]
+  assert [r["status"] for r in results] == ["triggered", "failed"]
+  assert "per minute" in results[1]["error"] and len(calls) == 1
+
+
+def test_trigger_reports_errors(tmp_path, monkeypatch):
+  import requests
+  def refused(method, url, **kwargs):
+    raise requests.ConnectionError(f"connection refused: {url}")
+  def error_of(request):
+    send_webhooks_with(monkeypatch, request)
+    recreation = recreate_artifacts.trigger({"webhook": {"url": "https://ci/hook?token=secret"}}, commit_calling(tmp_path, "https://ci/hook"))
+    assert recreation["status"] == "failed"
+    return recreation["error"]
+  # the errors name the host, not the URL
+  assert error_of(refused) == "Could not reach ci: ConnectionError"
+  assert error_of(lambda *args, **kwargs: SimpleNamespace(status_code=403)) == "ci answered 403"
   # invalid settings fail before any request
   assert recreate_artifacts.trigger({"webhook": {}}, commit(tmp_path))["status"] == "failed"
 
@@ -275,13 +319,13 @@ def test_values_are_quoted_in_urls(tmp_path):
 def test_webhook_does_not_follow_redirects_nor_echo_other_hosts(tmp_path, monkeypatch):
   seen = {}
   class Response:
-    def raise_for_status(self): pass
+    status_code = 200
     def json(self): return {"url": "http://internal-service/secret"}
   def request(method, url, **kwargs):
     seen.update(kwargs)
     return Response()
   send_webhooks_with(monkeypatch, request)
-  recreation = recreate_artifacts.trigger({"webhook": {"url": "https://ci/hook", "verify": False}}, commit(tmp_path))
+  recreation = recreate_artifacts.trigger({"webhook": {"url": "https://ci/hook", "verify": False}}, commit_calling(tmp_path, "https://ci/hook"))
   assert recreation["status"] == "triggered" and recreation["web_url"] is None
   assert seen["allow_redirects"] is False and "verify" not in seen
 

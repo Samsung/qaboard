@@ -371,24 +371,44 @@ def admin_webhook_hosts() -> set:
   return hosts
 
 
-def webhook_allowed_hosts(project_id=None, commit_id=None):
-  """(hostnames, hostname templates) the webhook proxy can call"""
+def hosts_of_configs(configs, urls_of):
+  """(hostnames, hostname templates): the admins', the projects' git hosts and those of the URLs of (project data, qaboard.yaml)"""
   hosts = admin_webhook_hosts()
   templates = set()
-  if project_id:
-    for project_data, config in configs_of(project_id, commit_id):
-      git = (project_data or {}).get('git') or {}
-      if isinstance(git, dict) and isinstance(git.get('web_url'), str):
-        hostname = urlparse(git['web_url']).hostname
-        if hostname:
-          hosts.add(hostname.lower())
-      if not isinstance(config, dict):
-        continue
-      for url in integration_urls(config.get('integrations')):
-        host = url_host_template(url)
-        if host:
-          (templates if '${' in host else hosts).add(host)
+  for project_data, config in configs:
+    git = (project_data or {}).get('git') or {}
+    if isinstance(git, dict) and isinstance(git.get('web_url'), str):
+      hostname = urlparse(git['web_url']).hostname
+      if hostname:
+        hosts.add(hostname.lower())
+    if not isinstance(config, dict):
+      continue
+    for url in urls_of(config):
+      host = url_host_template(url)
+      if host:
+        (templates if '${' in host else hosts).add(host)
   return hosts, templates
+
+
+def webhook_allowed_hosts(project_id=None, commit_id=None):
+  """(hostnames, hostname templates) the webhook proxy can call"""
+  configs = configs_of(project_id, commit_id) if project_id else []
+  return hosts_of_configs(configs, lambda config: integration_urls(config.get('integrations')))
+
+
+def recreation_allowed_hosts(project):
+  """
+  (hostnames, hostname templates) `recreate_artifacts.webhook` can call: those of the project's qaboard.yaml, from its
+  reference branch. Never a commit's own: whoever pushes a branch would choose where the server sends requests.
+  """
+  def urls_of(config):
+    yield from integration_urls(config.get('integrations'))
+    recreate = config.get('recreate_artifacts')
+    webhook = recreate.get('webhook') if isinstance(recreate, dict) else None
+    if isinstance(webhook, dict) and isinstance(webhook.get('url'), str):
+      yield webhook['url']
+  data = project.data or {}
+  return hosts_of_configs([(data, data.get('qatools_config'))], urls_of)
 
 
 def is_webhook_allowed(url, allowed):

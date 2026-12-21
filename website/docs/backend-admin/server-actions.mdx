@@ -15,7 +15,7 @@ actions**, and `QABOARD_TUNING_RUNNER` for batches, shown under **Server** on th
 | Start batches and redo runs | `QABOARD_TUNING_RUNNER` (environment only) | Off | Users start, redo and stop batches from the web app, and with `qa batch --commit`. See [batches from the web app](/docs/backend-admin/runners) | Users run `qa batch` from CI or a terminal |
 | Restore artifacts from the source code | `actions.restore_artifacts` | On | When a commit's artifacts are missing, the server checks the commit out and runs `qa save-artifacts` | Users send them again with `qa save-artifacts`, or the project sets `recreate_artifacts` in its *qaboard.yaml* |
 | Start CI jobs | `actions.ci_jobs` | On | The server starts GitLab jobs, GitHub workflows and Jenkins builds with its credentials: for the projects' [integrations](/docs/triggering-third-party-tools), `recreate_artifacts`, and `qa`'s Jenkins runner | It still shows their statuses. Users start jobs from the CI's pages |
-| Send projects' webhooks | `actions.webhooks` | On | The server sends the HTTP requests of the projects' webhook integrations, checks their links, and calls `recreate_artifacts`' webhook. Only to the hosts of the project's integrations, your git hosts and `web.proxy_hosts`, and not to link-local addresses or, if you choose, private networks ([below](#private-networks)) | Webhook buttons answer that the server doesn't send them |
+| Send projects' webhooks | `actions.webhooks` | On | The server sends the HTTP requests of the projects' webhook integrations, checks their links, and calls `recreate_artifacts`' webhook. Only to the hosts of the project's integrations, your git hosts and `web.proxy_hosts` (`recreate_artifacts`: also its own hosts on the reference branch), and not to link-local addresses or, if you choose, private networks ([below](#private-networks)) | Webhook buttons answer that the server doesn't send them |
 | Start SSH sessions on Celery workers | `actions.ssh_sessions` | On (new servers: off) | Signed-in users start tasks on the Celery workers that wait for an SSH connection | The request is refused |
 
 Each `actions.*` setting also has an environment variable (`QABOARD_ACTIONS_RESTORE_ARTIFACTS=false`,
@@ -69,7 +69,8 @@ Requests that go through a proxy (`HTTPS_PROXY`) are checked before they're sent
 
 **Who can make the server send them**: the web app sends a project's webhooks, and checks its links, through the
 server. Checking a link (a `GET` or `HEAD` without a body) is for anyone who sees the project; sending anything else
-is for its developers and owners, like starting its CI jobs. Each person can send 30 webhooks and check 300 links a
+is for its developers and owners, like starting its CI jobs. `recreate_artifacts`' webhook goes to the hosts of the
+*qaboard.yaml* of the project's reference branch, at most 30 times a minute per project. Each person can send 30 webhooks and check 300 links a
 minute; beyond, the server answers `429` until the next minute. On servers open to sign-up, anyone can create a
 project and write its *qaboard.yaml*: turn **Private networks** off, or turn webhooks off.
 

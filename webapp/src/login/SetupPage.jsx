@@ -45,7 +45,7 @@ export const WhereIsTheToken = () => <details>
 const PROFILES = [
   { value: 'one-organization', label: 'One organization', help: "People share projects, inputs and folders the server reads." },
   { value: 'several-organizations', label: 'Several organizations, or anyone on the internet',
-    help: "Projects are private, a namespace's inputs are its own, and runs send their files: the server reads no folder they name." },
+    help: "Projects are private, a namespace's inputs are its own, and runs send their files: the server reads no folder they name. It doesn't call webhooks or CIs for projects." },
 ];
 
 const SetupForm = ({ status }) => {

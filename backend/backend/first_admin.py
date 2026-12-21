@@ -197,6 +197,11 @@ PROFILES = {
     'inputs.shared_by': 'namespace',
     # only the people owners give a role see a project
     'projects.default_visibility': 'private',
+    # whoever creates a project would choose what the server calls, builds or runs, with its own network and credentials
+    # (backend/server_actions.py)
+    'actions.webhooks': False,
+    'actions.ci_jobs': False,
+    'actions.restore_artifacts': False,
   },
 }
 DEFAULT_PROFILE = 'one-organization'

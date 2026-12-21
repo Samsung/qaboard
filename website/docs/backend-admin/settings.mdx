@@ -144,6 +144,9 @@ chooses the answer the page shows first):
   - `inputs.shared_by: namespace`: each namespace's inputs are its own, and results need a token
     ([who shares inputs](/docs/backend-admin/project-access#who-shares-inputs)). It can't change once the server has inputs.
   - `projects.default_visibility: private`: only the people owners give a role see a project.
+  - `actions.webhooks`, `actions.ci_jobs` and `actions.restore_artifacts`: `false`. The server doesn't send projects'
+    webhooks, start CI jobs with its credentials, nor check out their code
+    ([server actions](/docs/backend-admin/server-actions)).
 
 A value of `QABOARD_SETUP_PROFILE` that isn't one of these stops `QABOARD_ADMIN_PASSWORD` from creating the admin,
 and says why in the logs. The answer is saved once: changing your mind later is changing these settings.

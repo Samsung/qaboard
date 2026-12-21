@@ -113,6 +113,7 @@ def test_setup_for_several_organizations(setup_on, client, defaults):
   settings.invalidate_cache()
   assert settings.setting('storage.shared_folders') is False
   assert settings.setting('inputs.shared_by') == 'namespace'
+  assert [settings.setting(f'actions.{action}') for action in ('webhooks', 'ci_jobs', 'restore_artifacts')] == [False] * 3
   # it wins over the recommended defaults' "internal"
   assert settings.setting('projects.default_visibility') == 'private'
   assert {key: settings.setting(key) for key in NEW_SERVER_SETTINGS} == NEW_SERVER_SETTINGS
@@ -120,7 +121,8 @@ def test_setup_for_several_organizations(setup_on, client, defaults):
   saved = {e.target_id for e in events('setting.update')}
   assert len(events('setting.update')) == len(saved)
   assert saved == {*NEW_SERVER_SETTINGS, *(RECOMMENDED_SETTINGS if defaults == 'recommended' else {}),
-                   'storage.shared_folders', 'inputs.shared_by', 'projects.default_visibility'}
+                   'storage.shared_folders', 'inputs.shared_by', 'projects.default_visibility',
+                   'actions.webhooks', 'actions.ci_jobs', 'actions.restore_artifacts'}
   assert all(e.meta == {"from": "setup", "profile": "several-organizations"} for e in events('setting.update'))
   [event] = events('setup.first_admin')
   assert event.meta["profile"] == 'several-organizations'
