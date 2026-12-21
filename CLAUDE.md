@@ -118,11 +118,14 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
   builds too (`input_file_path` in `webapp/src/utils/paths.js`) and the dev file server relays
   (`docs-media/demo/local-stack/fileserver.py`); `qaboard/bucket_inputs.py` asks `backend/backend/api/input_buckets.py`
   for listings and signed URLs. Design: `docs/design/bucket-inputs.md`.
+- **People's pages** (`/~alice`): the route in `webapp/src/route_paths.js` and `is_valid_project_id(new=True)` in
+  `backend/backend/access/policy.py`, which keeps new project ids from starting with `~`. Whose work `?user=` lists:
+  `mine.strict_identity_of` (`backend/backend/mine.py`). Design: `docs/design/user-pages.md`.
 - **Links that open Run tests / tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
   `prepare_tuning` in `qaboard/evidence_work.py`, read by `webapp/src/components/tuning/prefill_link.js`.
 
 ## Design docs, known warts, TODO
-- Design: `docs/design/` (ingest/upload/SDK, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files, smart search of inputs, inputs in buckets...), `docs/rfcs/`
+- Design: `docs/design/` (ingest/upload/SDK, people's pages, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files, smart search of inputs, inputs in buckets...), `docs/rfcs/`
   (SDK runs, local changes, ...). Read the relevant one before changing a subsystem.
 - Plans: `docs/quality-ledger-plan.md` (noise, the gate, the decision record), `docs/evals-and-reviews-plan.md`
   (LLM evals, trials, blind reviews by several people), `docs/data-plan.md` (inputs, collections, annotations,

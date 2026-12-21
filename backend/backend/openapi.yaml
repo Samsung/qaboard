@@ -6067,6 +6067,89 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {description: "The user already has this role or a higher one: deny the request.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
 
+  /people/{name}:
+    get:
+      tags: [Account]
+      operationId: getPerson
+      summary: Someone's card, for their page
+      description: >-
+        The page at `/~<user name>` in the web app. `name` is a user name (case doesn't matter), an account's public id,
+        or the name runs were sent as by someone without an account (`QA_USER`, `$USER`), found only when they sent runs
+        to a project you can read. Never their email. Unconfirmed sign-ups, and projects' service accounts in projects you
+        can't read, are not found. Any signed-in user; their work is listed by `GET /batches?scope=mine&user=<name>`.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}, example: alice}
+      responses:
+        "200":
+          description: Who they are, and the pages about them you may open.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user_name: {type: string}
+                  full_name: {type: [string, "null"]}
+                  public_id: {type: [string, "null"]}
+                  kind: {type: string, description: "`human` or `service`."}
+                  status: {type: [string, "null"], description: "e.g. `disabled`; null without an account."}
+                  profile:
+                    type: object
+                    description: What the sign-in methods say of their job.
+                    properties:
+                      title: {type: string}
+                      department: {type: string}
+                      organization: {type: string}
+                  avatar_url: {type: [string, "null"]}
+                  has_account: {type: boolean}
+                  is_me: {type: boolean}
+                  owner:
+                    type: [object, "null"]
+                    description: "Service accounts: `{type: project, project}` or `{type: instance}`."
+                  links:
+                    type: object
+                    properties:
+                      storage: {type: boolean, description: Whether you see their storage usage (in some projects at least).}
+                      activity: {type: boolean}
+                      admin: {type: boolean, description: Whether you can manage their account (admins).}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /people/{name}/projects:
+    get:
+      tags: [Account]
+      operationId: getPersonProjects
+      summary: The projects someone works on
+      description: >-
+        Among the projects you can read, those where they started batches or wrote commits in the last `days`, the most
+        recent first. Commits match their account's email, and the git emails they added that no other account has.
+        Any signed-in user.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}, example: alice}
+        - {name: days, in: query, required: false, schema: {type: integer, default: 365, minimum: 1, maximum: 3650}}
+      responses:
+        "200":
+          description: Their projects.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user_name: {type: string}
+                  days: {type: integer}
+                  projects:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        project: {type: string}
+                        batches: {type: integer, description: Batches they started outside the CI.}
+                        ci_batches: {type: integer, description: "Theirs from the CI (with their token, or `origin=ci`)."}
+                        commits: {type: integer, description: Commits they wrote.}
+                        last_activity: {type: [string, "null"], format: date-time}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
   /directory:
     get:
       tags: [Project settings]

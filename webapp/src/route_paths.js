@@ -76,6 +76,9 @@ export const app_paths = {
   oauth_consent: "/oauth/consent",
   // every project, as a tree (also at / for signed-out visitors, signed-in users get their home page there)
   explore: "/projects",
+  // a person's page: who they are, what they ran, their projects (src/people/, docs/design/user-pages.md). New
+  // projects can't start with ~ (backend/access/policy.py). Some tools write ~ as %7E: App.jsx redirects them here.
+  person: "/~:user_name",
 };
 
 

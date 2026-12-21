@@ -5,9 +5,13 @@
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { setupIntersectionMocking, resetIntersectionMocking } from 'react-intersection-observer/test-utils';
 
-import { renderWithProviders } from '../../test-utils';
+import { MemoryRouter } from 'react-router';
+import { renderWithProviders as renderBase } from '../../test-utils';
 import { BatchLogs, commandLogs } from '../BatchLogs';
 
+
+// who sent the runs links to their page
+const renderWithProviders = (ui, options) => renderBase(<MemoryRouter>{ui}</MemoryRouter>, options)
 
 const created_at = '2026-10-10T10:00:00'
 const commands = {

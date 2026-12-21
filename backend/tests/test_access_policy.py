@@ -30,6 +30,8 @@ def test_project_ids_have_no_dot_segments():
   assert is_valid_project_id('a') and is_valid_project_id('a/b/c-d.e') and is_valid_project_id('a/..b')
   # tolerated when reading, like in prefixes, not for new projects
   assert is_valid_project_id('/a/b/') and not is_valid_project_id('/a/b/', new=True) and is_valid_project_id('a/b', new=True)
+  # /~alice is alice's page
+  assert is_valid_project_id('~a/b') and not is_valid_project_id('~a/b', new=True) and is_valid_project_id('a/~b', new=True)
   for project_id in ['', '/', 'a/../b', '..', 'a/.', './a', 'a//b', 'a/\0', None, ['a'], 1]:
     assert not is_valid_project_id(project_id), project_id
 

@@ -123,7 +123,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Account and projects',
       collapsed: false,
-      items: ['user-guide/account', 'user-guide/project-access', 'user-guide/project-gate', 'user-guide/project-audit-log'],
+      items: ['user-guide/account', 'user-guide/people', 'user-guide/project-access', 'user-guide/project-gate', 'user-guide/project-audit-log'],
     },
     {
       type: 'category',

@@ -23,6 +23,7 @@ import { toaster } from "./../../toaster"
 import { Avatar, userAvatarUrl } from '../avatars';
 import { colors, spacing, typography, borders, shadows, transitions } from '../../design/tokens';
 import { NavDisclosure, NavItem, NavPanelList } from '../SiderNav';
+import { person_url } from "../../people/api";
 
 // Modern styled components for user menu  
 const UserMenuTrigger = styled.div`
@@ -224,6 +225,7 @@ const UserMenu = ({ user, logout, avatar_url_template, appSider = false }) => {
     <Icon icon="chevron-down" className="chevron-icon" size={10} />
   </UserMenuTrigger>;
   const entries = [
+    { text: "Your page", icon: "person", href: person_url(user.user_name) },
     { text: "Settings", icon: "cog", href: "/settings" },
     { text: "Runs activity", icon: "pulse", href: "/activity" },
     { text: "Storage usage", icon: "database", href: "/storage" },
