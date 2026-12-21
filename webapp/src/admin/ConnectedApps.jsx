@@ -131,12 +131,16 @@ const ClientsTable = ({ clients, onEdit, onRevoke }) => <div style={{ overflowX:
         <td>
           <Time iso={client.created_at}/>
           {client.created_by && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>by {client.created_by.user_name}</div>}
+          {client.kind === 'metadata_document' && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>known by its URL, on {client.host}</div>}
         </td>
         <td>{client.status === 'revoked' ? <Tag minimal>Revoked</Tag> : <Tag minimal intent={Intent.SUCCESS}>Active</Tag>}</td>
         <td style={{ whiteSpace: 'nowrap' }}>
           {client.status === 'active' && <>
-            <Button size="small" variant="outlined" icon="edit" text="Change" aria-label={`Change ${client.name}`} onClick={() => onEdit(client)}/>
-            {' '}
+            {/* the name and redirect URIs of apps known by their URL come from their metadata document */}
+            {client.kind !== 'metadata_document' && <>
+              <Button size="small" variant="outlined" icon="edit" text="Change" aria-label={`Change ${client.name}`} onClick={() => onEdit(client)}/>
+              {' '}
+            </>}
             <Button size="small" variant="outlined" intent={Intent.DANGER} text="Revoke" aria-label={`Revoke ${client.name}`} onClick={() => onRevoke(client)}/>
           </>}
         </td>
@@ -178,7 +182,9 @@ export const ConnectedApps = () => {
     <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 12px', maxWidth: 760 }}>
       Apps users can allow to read QA-Board as them, e.g. Open WebUI connected to QA-Board's MCP server
       at <code>{window.location.origin}/mcp</code>. They get tokens that can only read, users see and revoke them
-      in Settings → Connected apps.
+      in Settings → Connected apps. Apps that identify themselves by a URL on the hosts of the setting
+      {' '}<em>Apps that connect without registration</em> (Claude, ChatGPT, VS Code by default) need no registration:
+      they're listed once a user allows them.
     </p>
     {isPending && <Loading label="Loading the apps"/>}
     {error && <AdminError error={error} refetch={refetch} what="the apps"/>}

@@ -21,7 +21,7 @@ CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(b"v" * 43).digest()).rstrip(
 
 @pytest.fixture
 def client(monkeypatch):
-  registered = SimpleNamespace(id=1, client_id="qab_app_x", name="Open WebUI", redirect_uris=[REDIRECT_URI])
+  registered = SimpleNamespace(id=1, client_id="qab_app_x", name="Open WebUI", redirect_uris=[REDIRECT_URI], kind="registered", secret_hash="x")
   monkeypatch.setattr(oauth, 'find_client', lambda client_id: registered if client_id == registered.client_id else None)
   return registered
 
@@ -32,12 +32,37 @@ def params(**changes):
   return MultiDict([(k, v) for k, v in values.items() if v is not None])
 
 
-def test_metadata():
+def test_metadata(monkeypatch):
+  from backend import oauth_client_metadata
+  monkeypatch.setattr(oauth_client_metadata, 'allowed_hosts', lambda: [])
   metadata = oauth.metadata("https://qa.example.com")
   assert metadata["issuer"] == "https://qa.example.com"
   assert metadata["token_endpoint"] == "https://qa.example.com/api/v1/oauth/token"
   assert metadata["code_challenge_methods_supported"] == ["S256"]
   assert metadata["authorization_response_iss_parameter_supported"] is True
+  assert "client_id_metadata_document_supported" not in metadata and "none" not in metadata["token_endpoint_auth_methods_supported"]
+  # Claude uses metadata documents only with both
+  monkeypatch.setattr(oauth_client_metadata, 'allowed_hosts', lambda: ["claude.ai"])
+  metadata = oauth.metadata("https://qa.example.com")
+  assert metadata["client_id_metadata_document_supported"] is True and "none" in metadata["token_endpoint_auth_methods_supported"]
+
+
+@pytest.mark.parametrize("uri, ok", [
+  (REDIRECT_URI, True),
+  ("https://openwebui.example.com/oauth/clients/mcp:qaboard/callback/", False),
+  ("https://openwebui.example.com:8443/oauth/clients/mcp:qaboard/callback", False),
+  # apps on the user's computer pick their port (RFC 8252 §7.3)
+  ("http://localhost:53682/callback", True),
+  ("http://localhost/callback", True),
+  ("http://127.0.0.1:4000/callback", True),
+  ("http://127.0.0.1:4000/other", False),
+  ("http://localhost:4000/callback?x=1", False),
+  ("http://127.0.0.2:4000/callback", False),
+  ("https://localhost:4000/callback", False),
+  ("http://localhost:99999/callback", False),
+])
+def test_redirect_uri_allowed(uri, ok):
+  assert oauth.redirect_uri_allowed(uri, [REDIRECT_URI, "http://localhost/callback", "http://127.0.0.1/callback"]) == ok
 
 
 def test_pkce():

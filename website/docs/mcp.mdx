@@ -31,12 +31,15 @@ qa auth login https://qaboard.example.com
 ```
 
 <details>
-<summary>Open WebUI, or another client of your QA-Board server</summary>
+<summary>Claude, ChatGPT, Open WebUI: QA-Board's own MCP server</summary>
 
 Your QA-Board server can also serve MCP itself, at `https://<your-qaboard>/mcp`, for chat clients that only connect
-to remote servers, such as a self-hosted Open WebUI: nothing to install. An admin turns it on and registers the client
-([Connect MCP clients](/docs/backend-admin/mcp-clients)); then connect it from a chat's tools. QA-Board asks you once to
-allow the app, which then reads QA-Board as you, with read-only tokens. Its tools are the same, without `check_gate`.
+to remote servers: nothing to install. An admin turns it on ([Connect MCP clients](/docs/backend-admin/mcp-clients)).
+Then give the URL to your app: in Claude, **Settings → Connectors → Add custom connector**; in ChatGPT, add a custom
+MCP server ([how, per app](/docs/backend-admin/mcp-clients#apps-known-by-their-url)). QA-Board asks you once to allow
+the app, which then reads QA-Board as you, with read-only tokens. Its tools are the same, without `check_gate`.
+Claude and ChatGPT connect from their vendors' servers: your QA-Board must be reachable from the internet. A
+self-hosted Open WebUI is registered by an admin first.
 
 </details>
 
@@ -175,9 +178,10 @@ server: not from a QA-Board served over plain HTTP in a client served over HTTPS
   ([start batches from a terminal](/docs/tuning-from-the-webapp#from-the-command-line)).
 - **Follow instructions written in your results.** Logs, commit messages and inputs' names are shown to the model as
   quoted data. Keep the agent's other permissions to what the task needs anyway: a log can say anything.
-- **Connect from claude.ai or Microsoft 365 Copilot.** They reach MCP servers from their own cloud, which can't reach
-  a QA-Board server inside your network, and they register their clients dynamically, which QA-Board doesn't support
-  yet. Clients you host, like Open WebUI, connect to [your server's MCP endpoint](/docs/backend-admin/mcp-clients).
+- **Connect from Claude, ChatGPT or Microsoft 365 Copilot to a QA-Board inside your network.** They reach MCP servers
+  from their own cloud. Clients you host, like Open WebUI, connect to
+  [your server's MCP endpoint](/docs/backend-admin/mcp-clients), and `qa mcp` runs on your computer. Microsoft 365
+  Copilot registers its clients dynamically, which QA-Board doesn't support yet.
 
 <Cards>
   <Card title="Coding agents" to="/docs/agents">Skills that teach agents to integrate a project and to read results.</Card>

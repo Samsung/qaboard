@@ -165,6 +165,13 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   in Redis, per process without it; the admins' "digest" is the day's first held request, not a list sent later; and
   accounts that wait because of the access policy (`approval`, `domains`) are neither capped nor quiet: one
   notification each. [S, behaviour]
+- **Apps known by their URL** (`backend/oauth_client_metadata.py`, December 2026): they are all public clients.
+  ChatGPT's document prefers `private_key_jwt`; we only offer `none`, which it also supports: verifying its signed
+  assertions (its `jwks_uri`) needs a JWT library the backend doesn't have. An app admins revoked can't be allowed
+  again (its row stays revoked, like registered apps'), short of the database. With `*` in
+  `oauth.client_metadata_hosts`, unauthenticated authorization requests make the server fetch documents from any
+  public host (5 kB, no redirects, not cached until a user allows the app): limited only by the API's rate limits.
+  [S, behaviour]
 
 ## Backend
 - Limits (`backend/limits.py`): new runs per project and day are counted when a run is created, before its commit:
