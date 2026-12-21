@@ -1617,7 +1617,8 @@ paths:
       operationId: updateMilestone
       summary: Change a milestone
       description: >-
-        Only what the body has changes, e.g. point a "best so far" milestone to a better batch. Its owner can change it;
+        Only what the body has changes, e.g. point a "best so far" milestone to a better batch. Its owner can change it,
+        while they have the `milestones.write` permission;
         a shared milestone without an owner, whoever can save milestones in the project (they become its owner).
         `refresh_runs: true` looks at its runs again. Recorded in the audit log (`milestone.update`).
       requestBody:

@@ -5,8 +5,8 @@ GET    /api/v1/milestones?project=     the milestones the user sees: shared ones
 POST   /api/v1/milestones              save a milestone
 GET    /api/v1/milestones/<id>?project=  one milestone, e.g. to open its link. <id>: with `project`, its number in
                                        the project (backend/milestone_numbers.py); its public id; else its integer id
-POST   /api/v1/milestones/<id>         edit it (its owner)
-DELETE /api/v1/milestones/<id>         delete it (its owner)
+POST   /api/v1/milestones/<id>         edit it (its owner, while they can save milestones in the project)
+DELETE /api/v1/milestones/<id>         delete it (the same)
 PUT    /api/v1/milestones/<id>/favorite, DELETE: add to / remove from the user's favorites
 POST   /api/v1/milestones/groups/favorite  the same for a group: {project, section: mine|shared, group, is_favorite}
 POST   /api/v1/milestones/import       move the milestones older versions saved in browsers to the user's account
@@ -216,8 +216,8 @@ def edit_milestone(milestone_id):
   if not can_edit(milestone.user_id, user_id, milestone.data, user_info.get('user_name')):
     owner = milestone.user.full_name or milestone.user.user_name if milestone.user else None
     return jsonify({"error": f"Only {owner or 'its owner'} can edit or delete this milestone. Add it to your favorites, or save your own."}), 403
-  # shared milestones without an owner: whoever can save milestones in the project
-  if milestone.user_id != user_id and (forbidden := require_project_access(user_info, milestone.project_id, 'milestones.write')):
+  # owners too: they may have lost the role that let them save it. Without an owner: whoever can save milestones
+  if forbidden := require_project_access(user_info, milestone.project_id, 'milestones.write'):
     return forbidden
 
   if request.method == 'DELETE':

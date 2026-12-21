@@ -210,6 +210,23 @@ def test_project_ids_with_dots_dont_get_around_access(team, client):
   assert team['dave'].get(f'/api/v1/commits?project=/{PROJECT}/').status_code == 403
 
 
+def test_owners_edit_their_milestones_while_they_can_save_some(team):
+  """Milestones keep results from being deleted, and are what others compare with: a role that was removed counts"""
+  bob = team['bob']
+  saved = {"project": PROJECT, "label": "m", "commit": SHA, "batch": "default", "shared": True}
+  url = f"/api/v1/milestones/{bob.post('/api/v1/milestones', json=saved).get_json()['id']}"
+  assert bob.post(url, json={"label": "best"}).status_code == 200
+  def make(role):
+    body = {"project": PROJECT, "subject": {"type": "user", "id": team['ids']['bob']}, "role": role}
+    assert team['alice'].post('/api/v1/project/access/grants', json=body).status_code == 200
+  make('viewer')
+  for response in (bob.post(url, json={"commit": "f" * 40}), bob.delete(url)):
+    assert response.status_code == 403 and response.get_json()["reason"] == "missing_role"
+  assert bob.get(url).get_json()["label"] == "best"
+  make('developer')
+  assert bob.delete(url).status_code == 200
+
+
 def test_imported_milestones_need_access_to_their_results(team, client):
   """Milestones protect their results from deletion, and describe their runs: like when saving one"""
   from backend.database import db_session
