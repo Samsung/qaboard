@@ -69,7 +69,8 @@ MAINTENANCE_DIR = "/etc/qaboard/maintenance"
 # Secrets that the compose files read with ${...}, kept in .env. `docker compose` reads .env by itself, but not when it's
 # given --env-file: we pass them on, unless the shell or ENV_FILE sets them.
 DOTENV_SECRETS = ["QABOARD_DB_PASSWORD", "QABOARD_RABBITMQ_USER", "QABOARD_RABBITMQ_PASSWORD", "FLOWER_BASIC_AUTH",
-                  "PGADMIN_DEFAULT_EMAIL", "PGADMIN_DEFAULT_PASSWORD", "QABOARD_IMAGE_SERVER_SECRET"]
+                  "PGADMIN_DEFAULT_EMAIL", "PGADMIN_DEFAULT_PASSWORD", "QABOARD_IMAGE_SERVER_SECRET",
+                  "QABOARD_REDIS_PASSWORD"]
 # Not secrets, but often in .env with the backend's other settings: the proxy reads them too (services/nginx/limits.sh,
 # files-host.sh)
 DOTENV_PROXY = ["QABOARD_TRUSTED_PROXY_HOPS", "QABOARD_FILES_REQUESTS_PER_SECOND", "QABOARD_FILES_REQUESTS_BURST",

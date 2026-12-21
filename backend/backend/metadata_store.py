@@ -33,6 +33,8 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from . import cache_values
+
 
 logger = logging.getLogger(__name__)
 
@@ -315,8 +317,8 @@ def store_of(projects: Sequence[str], version: tuple) -> Optional[Store]:
           if shared:
             try:
               redis_client.pipeline(transaction=True) \
-                .set(key, pickle.dumps(store, protocol=pickle.HIGHEST_PROTOCOL), ex=SHARED_TTL) \
-                .set(key + VERSION_SUFFIX, pickle.dumps(version), ex=SHARED_TTL).execute()
+                .set(key, cache_values.dumps(key, store), ex=SHARED_TTL) \
+                .set(key + VERSION_SUFFIX, cache_values.dumps(key + VERSION_SUFFIX, version), ex=SHARED_TTL).execute()
             except Exception:
               redis_failed()
         finally:
@@ -336,8 +338,9 @@ def ready(projects: Sequence[str], version: tuple) -> bool:
     return True
   if SHARED and redis_available():
     try:
-      shared_version = redis_client.get(REDIS_KEY.format(pickle.dumps(scope).hex()) + VERSION_SUFFIX)
-      return shared_version is not None and pickle.loads(shared_version) == version
+      version_key = REDIS_KEY.format(pickle.dumps(scope).hex()) + VERSION_SUFFIX
+      found, shared_version = cache_values.loads(version_key, redis_client.get(version_key))
+      return found and shared_version == version
     except Exception:
       redis_failed()
   return False
@@ -368,10 +371,11 @@ def shared_store(key: str, version: Optional[tuple] = None) -> Tuple[bool, Optio
   from .hybrid_cache import redis_client, redis_failed
   try:
     shared, shared_version = redis_client.mget([key, key + VERSION_SUFFIX])
-    if shared is not None and shared_version is not None:
-      found_version = pickle.loads(shared_version)
-      if version is None or found_version == version:
-        return True, found_version, pickle.loads(shared)
+    found, found_version = cache_values.loads(key + VERSION_SUFFIX, shared_version)
+    if found and (version is None or found_version == version):
+      found, store = cache_values.loads(key, shared)
+      if found:
+        return True, found_version, store
   except Exception:
     redis_failed()
   return False, None, None

@@ -40,6 +40,9 @@ def pytest_configure():
     backend_mod.__path__ = [inner_backend_dir]
     backend_mod.__package__ = 'backend'  # Critical for relative imports
     backend_mod.app = MagicMock()
+    # a real one: it signs what's cached when Redis runs (backend/cache_values.py), and a mock's attribute doesn't
+    # survive being patched
+    backend_mod.app.secret_key = 'a-secret-key-for-the-tests'
     backend_mod.db_session = MagicMock()
     # Keep backend app routes to test them (@app.route)
     backend_mod.app.route = lambda *args, **kwargs: lambda f: f

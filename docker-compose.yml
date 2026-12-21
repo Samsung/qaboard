@@ -57,6 +57,11 @@ volumes:
   # the models of the embeddings service, downloaded on its first start
   embedding_models: {}
 
+networks:
+  default: {}
+  # The services that decode users' images: they reach the backend and the proxy, not the database, redis nor rabbitmq
+  images: {}
+
 configs:
   # pgAdmin's password for the database (services/pgadmin/servers.json): the database's, from .env.
   # In a .pgpass, escape ':' and '\' as '\:' and '\\' (QABOARD_DB_PASSWORD without them is simpler)
@@ -106,6 +111,7 @@ services:
     depends_on:
       - db
       - redis
+    networks: [default, images]
     expose:
     - "3000"
     volumes:
@@ -124,6 +130,8 @@ services:
     - QABOARD_DB_PORT
     - REDIS_HOST=redis
     - REDIS_PORT=6379
+    # QABOARD_REDIS_PASSWORD in .env, URL-safe characters. Empty: redis takes connections without a password
+    - REDIS_PASSWORD=${QABOARD_REDIS_PASSWORD:-}
     - QABOARD_LOGIN_TYPE=${QABOARD_LOGIN_TYPE:-LOCAL} # LOCAL/LDAP/SAML
     # Where the `qa batch` it starts (tuning, redo) reaches QA-Board: through the proxy, which serves the files they fetch
     - QABOARD_HOST=${QABOARD_HOST:-proxy}
@@ -267,6 +275,7 @@ services:
     build:
       context: services/embeddings
     profiles: [embeddings]
+    networks: [images]
     environment:
     - QABOARD_CLIP_MODEL=${QABOARD_CLIP_MODEL:-ViT-B-32/laion2b_s34b_b79k}
     expose:
@@ -301,6 +310,7 @@ services:
     image: "${QABOARD_IMAGE:-ghcr.io/samsung/qaboard}:proxy${QABOARD_VERSION:+-$QABOARD_VERSION}"
     build:
       context: services/nginx
+    networks: [default, images]
     # # https://github.com/docker-library/docs/tree/master/nginx#using-environment-variables-in-nginx-configuration
     command: >-
       /bin/bash -c "
@@ -354,6 +364,7 @@ services:
     image: "${QABOARD_IMAGE:-ghcr.io/samsung/qaboard}:cantaloupe${QABOARD_VERSION:+-$QABOARD_VERSION}"
     build:
       context: ./services/cantaloupe
+    networks: [images]
     expose:
     - "8182"
     volumes:
@@ -411,6 +422,7 @@ services:
   redis:
     image: redis:7
     restart: always
-    command: redis-server --save 60 1 --loglevel warning
+    # Without QABOARD_REDIS_PASSWORD: no password. It's only reachable on the `default` network
+    command: ["redis-server", "--save", "60 1", "--loglevel", "warning", "--requirepass", "${QABOARD_REDIS_PASSWORD:-}"]
     volumes:
       - redis_data:/data

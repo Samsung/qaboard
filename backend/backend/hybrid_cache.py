@@ -1,15 +1,17 @@
 import os
 import functools
 import time
-import pickle
 import threading
 from collections import OrderedDict
 
 import redis
 
+from . import cache_values
+
 redis_client = redis.Redis(
     host=os.environ.get("REDIS_HOST", "localhost"),
     port=int(os.environ.get("REDIS_PORT", "6379")),
+    password=os.environ.get("REDIS_PASSWORD") or None,
     db=0,
     # Don't block requests for long if redis is unreachable
     socket_connect_timeout=2,
@@ -94,10 +96,11 @@ def hybrid_cache(ttl=60, maxsize=128):
                     redis_failed()
             if result is not None:
                 try:
-                    result = pickle.loads(result)
-                    # what's left of its TTL in redis would be better, it's another round-trip
-                    cache.set(cache_key, result)
-                    return result
+                    found, result = cache_values.loads(cache_key, result)
+                    if found:
+                        # what's left of its TTL in redis would be better, it's another round-trip
+                        cache.set(cache_key, result)
+                        return result
                 except Exception:
                     pass
 
@@ -107,7 +110,7 @@ def hybrid_cache(ttl=60, maxsize=128):
             cache.set(cache_key, result)
             if redis_available():
                 try:
-                    redis_client.set(cache_key, pickle.dumps(result), ex=ttl)  # Store in Redis
+                    redis_client.set(cache_key, cache_values.dumps(cache_key, result), ex=ttl)  # Store in Redis
                 except redis.RedisError:
                     redis_failed()
 

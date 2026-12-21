@@ -1131,23 +1131,25 @@ def shared_stores(monkeypatch):
   built = []
   monkeypatch.setattr(metadata_store, "build_safely", lambda projects: built.append(projects) or f"built by {os.getpid()}")
   key = metadata_store.REDIS_KEY.format(pickle.dumps(('p',)).hex())
-  return SimpleNamespace(redis=redis, built=built, key=key, pickle=pickle)
+  return SimpleNamespace(redis=redis, built=built, key=key)
 
 
 def test_one_process_builds_a_store_the_others_wait_for_it(shared_stores):
   import threading
+  from backend import cache_values
   s = shared_stores
+  version_key = s.key + metadata_store.VERSION_SUFFIX
   # another process holds the lock: we wait for its copy, and don't build
   s.redis.set(s.key + metadata_store.LOCK_SUFFIX, 1)
   def other_process_done():
-    s.redis.set(s.key, s.pickle.dumps("built elsewhere"))
-    s.redis.set(s.key + metadata_store.VERSION_SUFFIX, s.pickle.dumps((1,)))
+    s.redis.set(s.key, cache_values.dumps(s.key, "built elsewhere"))
+    s.redis.set(version_key, cache_values.dumps(version_key, (1,)))
     s.redis.delete(s.key + metadata_store.LOCK_SUFFIX)
   threading.Timer(0.3, other_process_done).start()
   assert metadata_store.store_of(['p'], (1,)) == "built elsewhere" and s.built == []
   # another version: we build it (holding the lock meanwhile), and share it
   assert metadata_store.store_of(['p'], (2,)).startswith("built by") and s.built == [['p']]
-  assert s.pickle.loads(s.redis.get(s.key + metadata_store.VERSION_SUFFIX)) == (2,)
+  assert cache_values.loads(version_key, s.redis.get(version_key)) == (True, (2,))
   assert not s.redis.exists(s.key + metadata_store.LOCK_SUFFIX)
 
 

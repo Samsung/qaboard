@@ -1170,7 +1170,7 @@ SERVER_VARIABLES = [
                  BOOTSTRAP, _env('QABOARD_URL'), default_text="http://qaboard"),
   ServerVariable('QABOARD_DB_*', "Database", 'server', "The PostgreSQL database: QABOARD_DB_HOST, QABOARD_DB_PORT, QABOARD_DB_NAME, QABOARD_DB_USER and QABOARD_DB_PASSWORD.",
                  BOOTSTRAP, _database),
-  ServerVariable('REDIS_HOST', "Cache", 'server', "The Redis cache shared by the replicas (REDIS_HOST, REDIS_PORT). The server still works without it, slower.",
+  ServerVariable('REDIS_HOST', "Cache", 'server', "The Redis cache shared by the replicas (REDIS_HOST, REDIS_PORT, REDIS_PASSWORD). The server still works without it, slower.",
                  BOOTSTRAP, lambda: f"{os.environ.get('REDIS_HOST') or 'localhost'}:{os.environ.get('REDIS_PORT') or '6379'}"),
   ServerVariable('CELERY_BROKER_URL', "Task queue", 'server', "The RabbitMQ broker of the Celery workers that run batches.",
                  BOOTSTRAP, lambda: _redact_url(os.environ.get('CELERY_BROKER_URL'))),

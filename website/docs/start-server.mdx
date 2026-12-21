@@ -154,6 +154,8 @@ PGADMIN_DEFAULT_PASSWORD=...
 # Only if Celery workers connect to RabbitMQ (QABOARD_TUNING_RUNNER=celery). URL-safe characters
 # QABOARD_RABBITMQ_USER=qaboard
 # QABOARD_RABBITMQ_PASSWORD=...
+# The cache's password. URL-safe characters
+# QABOARD_REDIS_PASSWORD=...
 # Optional: Flower (the task queue's UI) also asks for this login. At /flower/, only QA-Board's admins get it
 # FLOWER_BASIC_AUTH=admin:...
 ```
@@ -178,6 +180,9 @@ PGADMIN_DEFAULT_PASSWORD=...
   `set_permissions`, or change the password with `rabbitmqctl change_password`. For workers on other hosts, publish
   it with `QABOARD_RABBITMQ_HOST_IP=0.0.0.0` in the env file, and give each team its own account
   ([sharing the broker](/docs/celery-integration#sharing-the-servers-broker-between-teams)).
+- **Redis**, the cache, has the password `QABOARD_REDIS_PASSWORD` (default: none). It isn't published on the host. The
+  services that decode users' images (`cantaloupe`, `embeddings`) are on a Docker network of their own, `images`:
+  they reach neither Redis, nor RabbitMQ, nor the database.
 - **The admin services are only published on the host itself** (`127.0.0.1`): RabbitMQ (`QABOARD_PORT_RABBITMQ`,
   5672, and its management UI on `QABOARD_PORT_RABBITMQ_MNGT`, 15672), Flower (`QABOARD_PORT_FLOWER`, 8888) and
   pgAdmin (`PGADMIN_PORT`, 5050). nginx serves Flower at `/flower/` to QA-Board's admins only.
@@ -503,7 +508,7 @@ set, it wins, and the page shows it read-only.
 | `QABOARD_PATH_MAPPINGS` | `[]` | JSON list of `["windows_prefix", "linux_prefix"]` pairs, used to show Windows paths to results (`qa` reads it too, from the environment or a site package, to convert Windows paths), e.g. `[["\\\\server\\share", "/mnt/share"]]` |
 | `QABOARD_PATH_REWRITES` | `[]` | JSON list of `["regex", "replacement"]` pairs (Python's `re.sub`), applied once to the Windows paths that `QABOARD_PATH_MAPPINGS` gives, e.g. when a share has a preferred alias for some folders. The first that matches is used. `qa` reads it too |
 | `QABOARD_DEFAULT_USER` | qaboard | The user CI runs are saved under (with `{user}` in `storage`). Runs started from the web app replace it with the logged-in user in output paths |
-| `REDIS_HOST` / `REDIS_PORT` | redis / 6379 (set in *docker-compose.yml*) | Redis cache shared by the backend replicas. The backend still works if it's unreachable |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | redis / 6379 / `QABOARD_REDIS_PASSWORD` (set in *docker-compose.yml*) | Redis cache shared by the backend replicas. The backend still works if it's unreachable |
 | `CANTALOUPE_MEM_START` | 1g      | Starting memory for the image server (set in `services.cantaloupe.environment`) |
 | `CANTALOUPE_MEM_MAX`   | 2g      | Max memory for the image server (set in `services.cantaloupe.environment`) |
 | `QABOARD_BACKEND_REPLICAS` | 1 (2 in `deployments/production.env`) | Backend replicas, see [Deployments](/docs/backend-admin/deployment#settings) |

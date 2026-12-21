@@ -30,6 +30,10 @@ volumes:
   frontend: {}        # the web app, copied by the frontend image
   cantaloupe-cache: {}
 
+networks:
+  default: {}
+  images: {}          # the image server decodes users' files: it doesn't reach the database nor redis
+
 services:
   db:
     # A database only starts with the PostgreSQL that created it: quickstarts from before December 2026 have 16, run
@@ -93,6 +97,7 @@ services:
         # nginx's configuration has a /flower/ location (the task queue's UI), and nginx only starts if its host
         # resolves. There's no task queue here: /flower/ answers 502.
         aliases: [flower]
+      images: {}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:3001/api/v1/health', timeout=5)"]
       interval: 10s
@@ -111,6 +116,7 @@ services:
   cantaloupe:
     image: "${QABOARD_IMAGE:-ghcr.io/samsung/qaboard}:cantaloupe${QABOARD_VERSION:+-$QABOARD_VERSION}"
     command: sh -c 'java -Dcantaloupe.config=/etc/cantaloupe.properties -Dcom.sun.media.jai.disableMediaLib=true -Xms256m -Xmx1g -jar /usr/local/cantaloupe/cantaloupe-$${VERSION}.jar'
+    networks: [images]
     volumes:
       - cantaloupe-cache:/var/cache/cantaloupe
       - demo-results:/repository/mnt/qaboard:ro
@@ -121,6 +127,7 @@ services:
   proxy:
     image: "${QABOARD_IMAGE:-ghcr.io/samsung/qaboard}:proxy${QABOARD_VERSION:+-$QABOARD_VERSION}"
     command: ["/bin/bash", "-c", "sh /tmp/etc/nginx/configure.sh && exec nginx -g 'daemon off;'"]
+    networks: [default, images]
     environment:
       NGINX_USER: nginx
     depends_on:
