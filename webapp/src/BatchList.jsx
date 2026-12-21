@@ -11,6 +11,7 @@ import {
 } from "@blueprintjs/core";
 
 import { Link, history } from "./router";
+import { person_url } from "./people/api";
 import { path_segment } from "./selection";
 import { batchesPagesQuery } from "./api/queries";
 import { aggregation_metrics, useUser } from "./hooks";
@@ -152,7 +153,7 @@ const BatchRow = ({ project, batch, qatools_metrics, checked, onCheck, show_user
         <Link to={row_url(project, batch)} className="qa-batch-message" title={placeholder ? placeholder_hint : commit.message}>{message || shortId(project, commit.id)}</Link>
         {name && <Tag minimal round title={batch.label}>{name}</Tag>}
         <OriginTag origin={batch.origin}/>
-        {show_user && batch.user_name && batch.origin !== 'ci' && <span className={Classes.TEXT_MUTED}><Icon icon="person" size={12}/> {batch.user_name}</span>}
+        {show_user && batch.user_name && batch.origin !== 'ci' && <span className={Classes.TEXT_MUTED}><Icon icon="person" size={12}/> <Link to={person_url(batch.user_name)} className={Classes.TEXT_MUTED}>{batch.user_name}</Link></span>}
       </div>
       <div className={`qa-batch-meta ${Classes.TEXT_MUTED}`}>
         {!placeholder && <span><code>{shortId(project, commit.id)}</code>{branch && <> · <Icon icon="git-branch" size={12}/> {branch}</>}</span>}
@@ -256,7 +257,7 @@ const BatchesCard = styled(Card)`
 `;
 
 // The project's batches, shared by the list and the page that decides whether to show it
-export const useBatchesList = ({ project, project_data, branch, scope, hide_ci, with_deleted = true, enabled = true }) => {
+export const useBatchesList = ({ project, project_data, branch, scope, hide_ci, user, with_deleted = true, enabled = true }) => {
   const viewer = useUser().user_id ?? null;
   const qatools_metrics = project_data?.data?.qatools_metrics;
   const metrics = useMemo(() => aggregation_metrics(qatools_metrics), [qatools_metrics]);
@@ -268,6 +269,8 @@ export const useBatchesList = ({ project, project_data, branch, scope, hide_ci, 
       origin: hide_ci ? 'webapp,local' : undefined,
       metrics,
       viewer: scope === 'mine' ? viewer : undefined,
+      // someone else's (?user=)
+      user: scope === 'mine' && user ? user : undefined,
       with_deleted,
     }),
     enabled: enabled && !!project,
@@ -285,8 +288,8 @@ const PlainList = styled.ul`
 
 const BatchListRow = ({ density, ...props }) => density === 'compact' ? <CompactBatchRow {...props}/> : <BatchRow {...props}/>;
 
-export const BatchList = ({ project, project_data, branch, scope, hide_ci, density = 'comfortable', onShowEveryone, onShowCi }) => {
-  const { query, batches, qatools_metrics } = useBatchesList({ project, project_data, branch, scope, hide_ci });
+export const BatchList = ({ project, project_data, branch, scope, hide_ci, user, density = 'comfortable', onShowEveryone, onShowCi }) => {
+  const { query, batches, qatools_metrics } = useBatchesList({ project, project_data, branch, scope, hide_ci, user });
   // ids of the batches users picked to compare, in the order they picked them
   const [picked, setPicked] = useState([]);
   const toggle = id => setPicked(ids => ids.includes(id) ? ids.filter(i => i !== id) : [...ids, id].slice(-2));
@@ -301,9 +304,9 @@ export const BatchList = ({ project, project_data, branch, scope, hide_ci, densi
     return <NonIdealState
       icon="search"
       title={scope === 'mine'
-        ? `You haven't run anything here yet${hide_ci ? ' outside the CI' : ''}`
+        ? `${user ? `${user} hasn't` : "You haven't"} run anything here yet${hide_ci ? ' outside the CI' : ''}`
         : hide_ci ? 'Nobody ran anything here outside the CI' : 'No batches yet'}
-      description={scope === 'mine' ? 'Start a batch from a commit\'s "Run tests / tuning" page, or with qa batch.' : undefined}
+      description={scope === 'mine' && !user ? 'Start a batch from a commit\'s "Run tests / tuning" page, or with qa batch.' : undefined}
       action={(scope === 'mine' && onShowEveryone) || (hide_ci && onShowCi) ? <span style={{ display: 'flex', gap: 8 }}>
         {scope === 'mine' && onShowEveryone && <Button icon="people" text="Show everyone's" onClick={onShowEveryone}/>}
         {hide_ci && onShowCi && <Button icon="build" text="Show the CI's" onClick={onShowCi}/>}

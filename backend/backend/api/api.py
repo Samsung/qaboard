@@ -435,7 +435,7 @@ def get_commits_counts():
   """
   How many commits the lists would show, for each scope: {"all", "mine", "without_ci", "mine_without_ci"}.
   `mine` and `mine_without_ci` are null for anonymous users. Same parameters as /api/v1/commits: project, branch, committer, from, to
-  (by default the last 30 days: counts are never over the whole history).
+  (by default the last 30 days: counts are never over the whole history), and ?user=: "mine" is that person's.
   """
   project_id = request.args['project']
   if not is_authorized_user(None, project_id):
@@ -453,7 +453,8 @@ def get_commits_counts():
   if request.args.get('committer'):
     query = query.filter(CiCommit.committer_name == request.args['committer'])
   query = query.filter(CiCommit.authored_datetime >= from_date, CiCommit.authored_datetime <= to_date)
-  identity = identity_of(g.actor.user)
+  someone = (request.args.get('user') or '').strip()
+  identity = (identity_named(someone) if someone else identity_of(g.actor.user)) if g.actor.user is not None else None
   return jsonify({
     "all": query.count(),
     "mine": query.filter(commit_is_mine(identity)).count() if identity else None,

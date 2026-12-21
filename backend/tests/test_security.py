@@ -1768,6 +1768,8 @@ PROJECT_CHECKS = {
   "check_create",
   # a project's buckets (api/project_storage.py): project.access for a project's, admins for groups' and everyone's
   "scope_param",
+  # people's pages (api/people.py): can('project.read') on each project of what they list, memoized
+  "readable",
   # the CI workflow that runs a project's batches (api/agents.py): project.access on the project or folder
   "dispatch_owner",
   # a project's or folder's secrets (api/project_secrets.py): authorize on the project or folder, with the permission given

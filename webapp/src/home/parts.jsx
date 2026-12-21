@@ -8,6 +8,7 @@ import { batch_own_name, batch_url, OriginTag } from "../BatchList";
 import { commit_branch, commit_message, shortId } from "../utils";
 import { Time } from "../settings/format";
 import { QueryError } from "../components/states";
+import { person_url } from "../people/api";
 
 
 const SectionCard = styled.section`
@@ -121,7 +122,7 @@ export const BatchRow = ({ batch, icon, show_user = false, link = batch_url(batc
         <span className="qa-home-cut qa-home-project"><ProjectLink project={batch.project}/></span>
         {branch && <span className="qa-home-cut" title={branch}><Icon icon="git-branch" size={12}/> {branch}</span>}
         {batch.latest_output_datetime && <Time iso={batch.latest_output_datetime}/>}
-        {show_user && batch.user_name && <span><Icon icon="person" size={12}/> {batch.user_name}</span>}
+        {show_user && batch.user_name && <span><Icon icon="person" size={12}/> <Link to={person_url(batch.user_name)} className={Classes.TEXT_MUTED}>{batch.user_name}</Link></span>}
       </div>
     </div>
     <div className="qa-home-side">{children}</div>

@@ -151,7 +151,7 @@ const CiCommitList = () => {
   const project_data = useProjectData(project);
   const { docs_root } = useSiteConfig();
   const list = useCommitsList();
-  const { commits, error, refetch, isPending, isPlaceholderData, isSuccess, date_range, search, hasNextPage, fetchNextPage, isFetchingNextPage, scope, has_scope, fell_back, hide_ci, latest_commit, filters } = list;
+  const { commits, error, refetch, isPending, isPlaceholderData, isSuccess, date_range, search, hasNextPage, fetchNextPage, isFetchingNextPage, scope, has_scope, fell_back, hide_ci, latest_commit, filters, user: someone } = list;
   // The project's page lists batches or commits: the URL says, else what users last picked, else batches for those
   // who ran something in the project (deleted batches count), commits for the others. That doesn't depend on whose
   // or on hiding the CI: picking those never changes the view. Searches list commits.
@@ -204,7 +204,7 @@ const CiCommitList = () => {
     return { ...commits[0], data: { ...commits[0].data, git: project_data.data?.git } };
   }, [is_branch, some_commits_loaded, commits, project_data]);
 
-  const show_everyone = () => updateSelected({ scope: 'all' });
+  const show_everyone = () => updateSelected({ scope: 'all', user: null });
   const show_ci = () => updateSelected({ hide_ci: false }, { replace: true });
 
   // Nothing to show on a branch: does it have results at all? The branches whose name contains its name tell us,
@@ -232,7 +232,7 @@ const CiCommitList = () => {
       {!view_known && <ViewLoading label="Loading"/>}
       {view_known && <>
       {show_batches && !list.ready && <ViewLoading label="Loading the batches"/>}
-      {show_batches && list.ready && <BatchList key={`${scope}|${hide_ci}`} project={project} project_data={project_data} branch={branch} scope={scope} hide_ci={hide_ci} density={density} onShowEveryone={show_everyone} onShowCi={show_ci}/>}
+      {show_batches && list.ready && <BatchList key={`${scope}|${someone}|${hide_ci}`} project={project} project_data={project_data} branch={branch} scope={scope} hide_ci={hide_ci} user={someone} density={density} onShowEveryone={show_everyone} onShowCi={show_ci}/>}
       {!show_batches && <>
       {/* the branch's trends, in a card closed by default: tests and benchmarks' numbers, else a metric's chart */}
       {show_metrics_over_time && <BranchTrends
@@ -272,7 +272,7 @@ const CiCommitList = () => {
       />}
       {nothing_shown && !unknown_branch && !(is_branch && similar_branches.isPending) &&
         <NonIdealState
-          title={(scope === 'mine' ? no_commits_title(date_range, now).replace('No commits', 'None of your commits') : no_commits_title(date_range, now)) + (hide_ci ? ' outside the CI' : '')}
+          title={(scope === 'mine' ? no_commits_title(date_range, now).replace('No commits', someone ? `None of ${someone}'s commits` : 'None of your commits') : no_commits_title(date_range, now)) + (hide_ci ? ' outside the CI' : '')}
           description={hide_ci
             ? <span>The CI's batches are hidden: only what people ran from QA-Board or their terminal is listed.</span>
             : <span>
@@ -293,7 +293,7 @@ const CiCommitList = () => {
               ? `${capitalize(toRelativeCalendar(DateTime.fromISO(day, { zone: 'utc' }), {unit: "days"}))} \u2014 ${count_commits(commits_by_day[day].length)}`
               : capitalize(count_commits(commits_by_day[day].length))}
           </Heading>
-          <CommitRows project={project} project_data={project_data} commits={commits_by_day[day]} density={density} mine_of={scope === 'mine' ? user.user_name : null}/>
+          <CommitRows project={project} project_data={project_data} commits={commits_by_day[day]} density={density} mine_of={scope === 'mine' ? someone ?? user.user_name : null}/>
         </DayCard>
       ))}</Days></CompactListContainer>
       {hasNextPage && some_commits_loaded && !error &&

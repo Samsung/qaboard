@@ -584,6 +584,8 @@ export const selection_from_url = (match, search) => {
     search: text_param(query.search),
     // lists of commits: only mine ("mine") or everyone's ("all"), null for the default (see useListScope in hooks.js)
     scope: ['mine', 'all'].includes(query.scope) ? query.scope : null,
+    // lists of commits: someone else's work, by user name (links from their page, /~alice), instead of "mine"
+    user: text_param(query.user).trim() || null,
     // lists of commits leave out the CI's batches: true, false, or null for the default (see useListScope in hooks.js)
     hide_ci: query.hide_ci === '1' || query.hide_ci === 'true' ? true : query.hide_ci === '0' || query.hide_ci === 'false' ? false : null,
     // the project page lists batches or commits, null for the default

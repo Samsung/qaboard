@@ -157,6 +157,11 @@ const SetupRedirect = () => {
   return <EmptyLoading/>;
 }
 
+const TildeRedirect = ({ pathname }) => {
+  useEffect(() => { history.replace(`/~${pathname.slice(4)}${window.location.search}`); }, [pathname]);
+  return <EmptyLoading/>;
+}
+
 const Routes = () => {
   const { pathname } = useLocation();
   const { data: config } = useQuery(siteConfigQuery);
@@ -164,6 +169,9 @@ const Routes = () => {
     return <SetupRedirect/>
   if (pathname === "/")
     return <RootPage/>
+  // people's pages, as some tools write them: /%7Ealice
+  if (/^\/%7e/i.test(pathname))
+    return <TildeRedirect pathname={pathname}/>
   // settings, admin...: they check by themselves who users are
   const app_page = matchAppRoute(pathname);
   if (app_page) {

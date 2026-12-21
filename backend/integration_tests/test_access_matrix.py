@@ -105,6 +105,7 @@ SELF = {
   'audit_actions': "the labels of audit events: no data", 'storage_delete_exports': "the caller's own", 'storage_delete': "deletes the caller's own runs",
   'storage_delete_untracked': "deletes files only their owners may, from the latest scan",
   'authorize_upload': "nginx's check before a file's body: a token that can send results. The file's endpoint checks the project",
+  'get_person': "people's pages: who someone is, never their email", 'get_person_projects': "someone's work in the projects the caller can read",
 }
 # POSTs that don't change what the project holds, and what viewers and read-only tokens may call
 READS = {
@@ -227,7 +228,7 @@ def world(team, setting, make_client):
     "request_id": request_.get_json()["id"], "token_id": alice_token["id"], "session_id": alice_session.id if alice_session else 1,
     "commit_id": SHA, "hexsha": SHA, "project_id": PROJECT, "path": 'output/secret-image.png', "branch": 'master', "user_id": team['ids']['alice'],
     "policy_id": 1, "bucket_id": 1, "job_id": 1, "export_id": 1, "identity_id": 1, "command_id": 1, "source_id": 'x',
-    "provider_id": 'x', "group_id": 1, "id": 'x', "url_path": str(STORAGE / PROJECT / 'output').lstrip('/') + '/', "filename": 'x', "issuer_path": 'x',
+    "provider_id": 'x', "group_id": 1, "id": 'x', "name": 'alice', "url_path": str(STORAGE / PROJECT / 'output').lstrip('/') + '/', "filename": 'x', "issuer_path": 'x',
   }
   db_session.remove()
   # the way `qa` sends results: with a token (ingest.auth's default), not anonymously
