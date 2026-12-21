@@ -436,8 +436,8 @@ Design: `docs/design/inputs-and-collections.md`.
   be skipped while scrolling. Jumping to the end of 30k inputs loads every page before it (the grid now asks for the
   pages up to the rows in view, one after the other). Keyset cursors, and pages fetched by the rows in view. [M, perf]
 - `input_runs` and `input_batches` (the viewer's "Recent runs" and "Batches that ran it") each read every run of the
-  input in every project, by `outputs.test_input_id`, joining batches and commits for each: seconds for an input with
-  millions of runs elsewhere. Hash the scope's batches once, like `HIDDEN_SQL` (`input_catalog.py`). [S, perf]
+  project on the input: ~0.4 and ~0.6 s for 600k runs. Runs in other projects cost little (measured with 1M):
+  PostgreSQL starts from the project's batches; hashing them like `HIDDEN_SQL` was slower. [S, perf]
 - "Batches that ran it" tells which batches *ran* on an input, not which batch files *list* it: a batch that never ran,
   or shared batch files of another repository, don't show. Saying "used in `qa/batches.yaml`, batch `night`" needs the
   server to read each commit's batch files (it has them for commits with artifacts) and resolve their inputs. [M, feature]

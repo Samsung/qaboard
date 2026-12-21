@@ -669,6 +669,26 @@ def test_what_uses_an_input(db, inputs):
   assert catalog.input_collections(inputs.street, ['other'], user_id=1) == []
 
 
+def test_batches_of_an_input_name_the_commit_of_their_latest_run(db, inputs):
+  c = db.cursor
+  def add(sha, days_ago):
+    run = add_run(c, 'a', inputs.sun, days_ago=days_ago or 1, label='tune')
+    c.execute("UPDATE ci_commits SET hexsha = %s, branch = %s WHERE id = (SELECT b.ci_commit_id FROM batches b JOIN outputs o ON o.batch_id = b.id WHERE o.id = %s)", (sha, f"on-{sha}", run))
+    if days_ago is None:
+      c.execute("UPDATE outputs SET created_date = NULL WHERE id = %s", (run,))
+  def tune():
+    return next((b['commit'], b['branch'], b['runs']) for b in catalog.input_batches(inputs.sun, ['a']) if b['batch'] == 'tune')
+  add('no-date', None)
+  assert tune() == ('no-date', 'on-no-date', 1)
+  add('latest', 2)
+  add('older', 3)
+  add('no-date-2', None)
+  assert tune() == ('latest', 'on-latest', 4)
+  # at the same time: the last one recorded
+  add('same-time', 2)
+  assert tune() == ('same-time', 'on-same-time', 5)
+
+
 def test_databases_ignore_their_own_filter(db, inputs):
   found = catalog.list_inputs(['a'], InputFilters(database='/other'))
   assert paths(found) == [('/other', 'night/street.png')] and found['total'] == 1
