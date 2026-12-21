@@ -45,7 +45,7 @@ export const VIEWS = {
   },
   'test-lists': {
     label: 'Test lists', icon: 'layout-group-by', reference_bar: false, destination: true,
-    hint: 'The lists of tests you can run (`qa batch <name>`): see and edit their definitions.',
+    hint: 'The lists of tests you can run with qa batch: see and edit their definitions.',
   },
   'tuning': {
     label: 'Run tests / tuning', icon: 'play', reference_bar: false, destination: true,
@@ -53,7 +53,7 @@ export const VIEWS = {
   },
   'tuning-analysis': {
     label: 'Tuning analysis', icon: 'predictive-analysis', results: true, destination: true,
-    hint: 'Compares runs that tried different parameters: the best values, the parameters that matter. Says how to start when there are none.',
+    hint: 'Compares runs that tried different parameters: the best values, the parameters that matter.',
   },
 };
 

@@ -264,7 +264,7 @@ const NoPreview = ({ input, url }) => {
     icon={about_format || not_read_here(problem, { shared_paths }) ? 'media' : 'lock'}
     title={about_format ? 'No preview' : title}
     description={about_format
-      ? <>The server has no decoder for this file{input.path?.includes('.') ? ` (.${input.path.split('.').pop()})` : ''}. Sites add decoders for their formats: see <em>Thumbnails</em> in the admin docs.</>
+      ? <>The server has no decoder for this file{input.path?.includes('.') ? ` (.${input.path.split('.').pop()})` : ''}. Admins can add one for this format.</>
       : why}
   />;
 };
@@ -594,9 +594,9 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
             <dl>
               <dt>Path</dt><dd>
                 <code>{full_path(input).split(/(?<=[/\\])/).map((part, i) => <span key={i} className="qa-path-part">{part}</span>)}</code>
-                {in_repository(input) && <p className={Classes.TEXT_MUTED} style={{ margin: '4px 0 0', fontSize: 12 }}>
-                  <Tag minimal icon="git-repo">in the repository</Tag> Relative to the folder of the project's <code>qaboard.yaml</code>, as it
-                  was at each run's commit. QA-Board doesn't keep these files: runs whose input wasn't committed can't be reproduced.
+                {/* the why in a tooltip: the details stay a list */}
+                {in_repository(input) && <p style={{ margin: '4px 0 0' }}>
+                  <Tag minimal icon="git-repo" title="Relative to the folder of the project's qaboard.yaml, as it was at each run's commit. QA-Board doesn't keep these files: runs whose input wasn't committed can't be reproduced.">in the repository</Tag>
                 </p>}
               </dd>
               {runs_count(input) !== null && <><dt>Runs</dt><dd>{runs_count(input).toLocaleString('en')}</dd></>}

@@ -77,7 +77,7 @@ it('says the defaults suit trusted teams, and who can help', async () => {
   mockApi();
   renderPage();
   expect(await screen.findByText(/defaults suit trusted teams/)).toBeInTheDocument();
-  const write = screen.getByRole('link', { name: 'write to them' });
+  const write = screen.getByRole('link', { name: "Ask QA-Board's maintainers for help" });
   expect(write.getAttribute('href')).toBe('mailto:maintainers@example.com?subject=Hello&body=Hi');
   expect(screen.getByText('4 to review')).toBeInTheDocument();
   // by severity, in tabs that count them

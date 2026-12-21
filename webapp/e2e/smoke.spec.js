@@ -294,7 +294,7 @@ test('sidebar panels open in view', async ({ page }) => {
   };
   // links to the commit on the git host
   await expect_submenu_in_view(nav.getByRole('button', { name: 'More links to the code' }), 'Repository');
-  await expect_submenu_in_view(nav.getByRole('button', { name: 'Integrations' }), /learn how to link/);
+  await expect_submenu_in_view(nav.getByRole('button', { name: 'Integrations' }), /Learn how to add links/);
   // collapsed to icons, the items keep their names
   await nav.getByRole('button', { name: 'Collapse the sidebar' }).click();
   await expect(nav.getByRole('button', { name: 'Expand the sidebar' })).toBeVisible();

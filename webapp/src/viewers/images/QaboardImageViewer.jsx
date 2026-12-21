@@ -584,7 +584,7 @@ const ImageViewerForRuns = ({
       {label && <span className="qaboard-image-viewer-label">{label}</span>}
       {/* no tooltips: they wouldn't show in full screen */}
       {same_data && !other && !together && (pixels_only
-        ? <Tag minimal icon="duplicate" title="The new and reference images have the same pixels, but their files differ (e.g. their metadata): qa check-bit-accuracy sees a difference">same pixels as the reference</Tag>
+        ? <Tag minimal icon="duplicate" title="Same pixels as the reference, but the files differ (e.g. their metadata): bit-accuracy checks report a difference">same pixels as the reference</Tag>
         : <Tag minimal icon="duplicate" title="The new and reference files have the same hash">same as the reference</Tag>)}
       {same_as_other && <Tag minimal icon="duplicate" title={`${path} and ${other} have the same hash`}>same data as {other.split('/').pop()}</Tag>}
       {/* runs done again in place keep their paths: the browser, the viewer and the image server cache images by path */}

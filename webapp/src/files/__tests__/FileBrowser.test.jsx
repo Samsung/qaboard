@@ -252,7 +252,7 @@ describe('FileBrowser', () => {
     renderAt('/s/algo/missing/')
     expect(await screen.findByText('Could not find this folder')).toBeInTheDocument()
     // servers that hide private projects answer the same for their folders: signed out, it may be one
-    expect(screen.getByText("If it is a private project's, sign in to see it.")).toBeInTheDocument()
+    expect(screen.getByText("If it belongs to a private project, sign in to see it.")).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' }).at(-1))
     expect(navigateTo).toHaveBeenLastCalledWith('/login?next=%2Fs%2Falgo%2Fmissing%2F')
     // the toolbar has the same button
@@ -264,7 +264,7 @@ describe('FileBrowser', () => {
     server.user = { is_authenticated: true, user_name: 'alice' }
     renderAt('/s/algo/missing/')
     expect(await screen.findByText('Could not find this folder')).toBeInTheDocument()
-    expect(screen.queryByText("If it is a private project's, sign in to see it.")).not.toBeInTheDocument()
+    expect(screen.queryByText("If it belongs to a private project, sign in to see it.")).not.toBeInTheDocument()
   })
 
   it('asks users to log in for restricted folders', async () => {

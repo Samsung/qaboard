@@ -40,9 +40,8 @@ export const Maintainers = ({ maintainers }) => {
   return <Card id="maintainers" aria-label="Help from QA-Board's maintainers" style={{ maxWidth: 820, marginTop: 28 }}>
     <Heading look={4}>Help from QA-Board's maintainers</Heading>
     <p>
-      QA-Board's maintainers would love to help you make it work for your teams: setting up the server, integrating
-      your projects, choosing runners, getting the most out of the viewers. If you have more advanced needs,
-      they're happy to talk about them too.
+      QA-Board's maintainers can help you make it work for your teams: setting up the server, integrating your
+      projects, choosing runners, getting the most out of the viewers.
     </p>
     <p style={{ marginBottom: asking ? 16 : 0 }}>
       Write to <a href={`mailto:${maintainers.email}`}>{maintainers.email}</a>, or <a href={`${repository_url}/issues`} target="_blank" rel="noopener noreferrer">open an issue on GitHub</a>.

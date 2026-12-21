@@ -526,7 +526,7 @@ const ViewOptionsPanel = ({
             <Explained
               className="option-label"
               label="Comparison details"
-              explanation="With several references shown, each run compares the results on one line: their main metric, and a warning when a result's run differs or is missing. Matrices show every metric of every result, and the settings that differ between their runs. Each run's Details button does it for one run."
+              explanation="One line: each result's main metric, and a warning when a result's run differs or is missing. Matrices: every metric of every result, and the settings that differ. A run's Details button shows them for that run."
             />
             <div className="option-actions">
               <SegmentedControl
@@ -551,7 +551,7 @@ const ViewOptionsPanel = ({
             <Explained
               className="option-label"
               label="Batch & database in names"
-              explanation="Runs' names can start with the batch and the database of their input, e.g. when one batch runs several batches of qaboard.yaml on the same images. Hover a run's name to see them."
+              explanation="Runs' names can start with their batch and the database of their input. Hover a run's name to see them."
             />
           </OptionHeader>
           <HTMLSelect

@@ -273,7 +273,7 @@ const TestByTest = ({ analysis, comparison, value, better, onSee }) => {
     <header><h4 id="tuning-tests"><Icon icon="th" className={Classes.TEXT_MUTED}/>Test by test</h4></header>
     <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
       The {columns.length === comparison.ranked.length ? '' : `${columns.length} best `}parameter sets on each test, the best on average first. A cell is darker the further it is from
-      that test's best. The tests where the best set loses the most come first: if it is dark there, look at those runs before adopting it{onSee ? ': click a cell to see its outputs, with sliders to change the parameters' : ''}.
+      that test's best, and the tests where the best set loses the most come first{onSee ? '. Click a cell to see its outputs' : ''}.
     </p>
     <Scroll><TestTable compact striped>
       <thead><tr>

@@ -607,9 +607,8 @@ const CiCommitResults = () => {
                     icon="heatmap"
                     title="No visualizations for these runs"
                     description={<p>
-                      Cards show the files that <em>qaboard.yaml</em> declares in <code>outputs.visualizations</code>, and the series that runs
-                      started from code logged. These runs have neither. {docs_link} to declare visualizations.
-                      Or add one here: the View options suggest some from the runs' files.
+                      These runs have no files declared as visualizations and logged no series.
+                      Add one from the runs' files, or declare them in <em>qaboard.yaml</em>. {docs_link}
                     </p>}
                     action={<ButtonGroup>
                       <Button icon="add" intent={Intent.PRIMARY} text="Add a visualization" onClick={() => { setViewOptionsExpanded(true); setRevealSection({ id: 'visualizations' }); }}/>

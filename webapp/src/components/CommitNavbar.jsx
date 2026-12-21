@@ -441,9 +441,9 @@ const CommitNavbar = ({ update, commit, batch, filter, project, project_data, se
     soft: soft_delete,
   }
   const filter_help = <ul>
-    <li>You can use negative filters: <code>-2X5</code></li>
-    <li>You can use regular expressions: <code>2X5|GW1</code>, <code>.*</code></li>
-    <li>You can filter runs by all their properties: path, batch, parameters (key:value), metadata, platform...</li>
+    <li>Exclude: <code>-2X5</code></li>
+    <li>Regular expressions: <code>2X5|GW1</code>, <code>.*</code></li>
+    <li>Any property of the runs: path, batch, parameters (<code>key:value</code>), metadata, platform…</li>
     <li>Local runs: <code>changes:local</code> (with uncommitted changes), <code>changes:none</code> (without), <code>changes:unknown</code></li>
     <li>Redo and Move apply to the runs that match. Delete applies to the whole batch.</li>
   </ul>

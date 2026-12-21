@@ -60,7 +60,7 @@ export const GetStarted = () => {
 
   return <Section id="get-started" title="Get started" icon="flag">
     <p className={Classes.TEXT_MUTED} style={{ margin: '4px 0 8px' }}>
-      Send your first results to {name}, from your computer or your CI. They show here, as yours: what runs, what failed, what ended.
+      Send your first results to {name}, from your computer or your CI. Then this page shows what runs, what failed and what ended.
     </p>
     <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
       <Step icon="download" number={1} title="Install qa" first>

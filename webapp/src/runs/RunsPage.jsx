@@ -133,7 +133,7 @@ const Empty = ({ state, experiment, docs_root, user, has_runs }) => {
   const wider = WINDOWS.find(days => days > state.days && (!state.ci || days <= MAX_DAYS_WITH_CI));
   return <NonIdealState
     icon="lab-test"
-    title={`No runs${state.scope === 'mine' ? ' of yours' : ''}${experiment ? ` in ${experiment}` : ''} ${when}`}
+    title={`No runs${state.scope === 'mine' ? ' of yours' : ''}${experiment ? ` in ${experiment}` : ''}${state.ci ? '' : ' outside the CI'} ${when}`}
     description={<div style={{ textAlign: 'left', maxWidth: 560 }}>
       {!has_runs && <p>Runs show here when your code creates them, e.g. a training loop. Each <code>run.log()</code> becomes a curve, next to the other runs of the experiment:</p>}
       {!has_runs && <Snippet code={start_snippet(experiment)} what="the code"/>}
@@ -145,7 +145,7 @@ const Empty = ({ state, experiment, docs_root, user, has_runs }) => {
     action={<span style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
       {wider && <Button icon="history" text={window_label(wider)} onClick={() => updateRuns({ days: wider })}/>}
       {state.scope === 'mine' && user.is_logged && <Button icon="people" text="Everyone's" onClick={() => updateRuns({ scope: 'all' })}/>}
-      {!state.ci && <Button icon="build" text="With the CI's runs" onClick={() => updateRuns({ ci: true, days: Math.min(state.days, MAX_DAYS_WITH_CI) })}/>}
+      {!state.ci && <Button icon="build" intent={has_runs ? Intent.PRIMARY : undefined} text="With the CI's runs" onClick={() => updateRuns({ ci: true, days: Math.min(state.days, MAX_DAYS_WITH_CI) })}/>}
     </span>}
   />;
 };

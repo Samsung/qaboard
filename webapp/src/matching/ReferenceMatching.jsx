@@ -141,7 +141,7 @@ export const ReferenceMatchingActions = ({ status }) => {
       variant="minimal"
       icon="reset"
       text="Reset to default matching"
-      title={`Removes ${removed}. Each run is then compared with the reference run on the same input, else with the same metadata.id, like the checks from the CLI and the API.`}
+      title={`Removes ${removed}. Each run is then compared with the reference run on the same input, else with the same metadata.id.`}
       onClick={() => save_rules(rules, no_rules, `Back to the default matching: removed ${removed}`)}
     />}
     <AnchorButton

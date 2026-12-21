@@ -108,10 +108,9 @@ const CommitParameters = ({ new_commit, ref_commit, config }) => {
     </div>;
 
   const help_text = <>
-    <p>
-      Configurations are defined in your <strong>qaboard.yaml</strong>, eg as <code>artifacts.configurations</code>.
-      {artifacts.length === 0 && <><br/>Declare other <code>artifacts</code> in <em>qaboard.yaml</em> to explore them here. {artifacts_docs}.</>}
-    </p>
+    {artifacts.length === 0 && <p className={Classes.TEXT_MUTED}>
+      Declare <code>artifacts</code> in <em>qaboard.yaml</em> to compare the commits' builds here. {artifacts_docs}.
+    </p>}
     {artifact_picker}
   </>
 
@@ -135,7 +134,7 @@ const CommitParameters = ({ new_commit, ref_commit, config }) => {
   const forms = <Callout style={{marginBottom: '20px', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr)) auto', columnGap: '24px', alignItems: 'start'}}>
       <FormGroup
         labelFor="show-all-files"
-        helperText="By default the only files shown are those that are different/added/removed."
+        helperText="Otherwise only added, removed or changed files"
         style={{ marginBottom: 0 }}
       >
         <Switch
@@ -163,13 +162,13 @@ const CommitParameters = ({ new_commit, ref_commit, config }) => {
       </FormGroup>
       <FormGroup
         labelFor="files-filter"
-        helperText="Only show files matching"
         style={{ marginBottom: 0 }}
       >
         <InputGroup
           id="files-filter"
           value={files_filter_text}
           placeholder="Filter by path"
+          aria-label="Only show files matching"
           onChange={onFilesFilterChange}
           type="text"
           leftIcon="filter"

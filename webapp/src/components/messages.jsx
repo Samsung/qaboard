@@ -22,7 +22,7 @@ import { LocalChangesCallout } from "./LocalChanges/LocalChangesCallout"
 import { group_local_changes } from "./LocalChanges/localChanges"
 import { ref } from '../publicIds';
 import { Callout } from "./headings";
-import { NonIdealState } from "./states";
+import { Details, NonIdealState } from "./states";
 
 
 const CommitWarningMessages = ({ project, commit }) => {
@@ -55,7 +55,7 @@ const CommitWarningMessages = ({ project, commit }) => {
   if (commit?.id === null) {
     return <NonIdealState
       title="No commit selected"
-      description="Please first select a commit."
+      description="Select a commit to see its results."
       icon="folder-open"
     />;
   }
@@ -202,8 +202,10 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
     ? <LocalChangesCallout groups={local_changes} find_reference={find_reference}/>
     : batch.data?.type === 'local' && !is_placeholder_commit(commit?.id) && (
     <Callout icon="desktop" title="Local runs">
-      They ran on a computer, not in the CI, and don't say whether their code differed from the commit (older versions
-      of qa, or outputs.local_changes: off).
+      They ran on a computer, not in the CI: their code may differ from the commit.
+      <Details summary="Why it isn't known">
+        They were run by an older version of <code>qa</code>, or with <code>outputs.local_changes: off</code> in <em>qaboard.yaml</em>.
+      </Details>
     </Callout>
   )
 
