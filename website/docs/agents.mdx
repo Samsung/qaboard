@@ -38,7 +38,9 @@ Compose or a kind cluster, and it ends with demo projects in the web app. Ask yo
 > https://samsung.github.io/qaboard/docs/get-started/quickstart, and tell me when the demo projects open.*
 
 For a server your team shares, point the agent at [Start a server](/docs/deploy) and say where it runs. Sign-in with
-your directory, project roles, backups and monitoring are separate steps: add them when you need them. Review what
+your directory, project roles, backups and monitoring are separate steps: add them when you need them. Once it
+answers, the [`qaboard-server-setup`](#install) skill configures it with `qa api`: what the admin pages do, from the
+shell, after you approve its admin sign-in. Review what
 the agent changes, and never give it more access to your machines than the task needs.
 
 ## Install the skills {/* #install */}
@@ -55,6 +57,7 @@ cp -r /tmp/qaboard/skills/qaboard-integration /tmp/qaboard/skills/qaboard-result
 |---|---|
 | [`qaboard-integration`](https://github.com/Samsung/qaboard/tree/master/skills/qaboard-integration) | To wrap a project: the shape to pick (wrap, import, evaluate a model), *qaboard.yaml*, `run()` and `postprocess()`, metrics with `Metric`/`define_metric`, visualizations, batches, the CI job and the gate, and a checklist before saying it's done. |
 | [`qaboard-results`](https://github.com/Samsung/qaboard/tree/master/skills/qaboard-results) | To read results: `qaboard.runs(url)` and `qa runs` for the runs a page shows, the compare API and `qa gate --json` to check a change against the reference, and what not to touch on the storage. |
+| [`qaboard-server-setup`](https://github.com/Samsung/qaboard/tree/master/skills/qaboard-server-setup) | To configure a running server and its projects with [`qa api`](/docs/http-api#administration): settings, sign-in, users and groups, storage locations, buckets, quotas, a project's access and gate. It asks you to approve a short-lived admin sign-in, tests buckets before saving them, and keeps secrets off the command line. |
 
 Then ask: *"Integrate this project with QA-Board; the inputs are in `data/slices`, the CI should run the 4 small
 slices"*, or *"Did my change improve the detector? Check with QA-Board."*

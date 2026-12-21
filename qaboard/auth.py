@@ -22,6 +22,7 @@ from .credentials import ENV_TOKENS, WARNING_SHOWN_ENV, ACCESS_TOKENS_PAGE  # no
 from .credentials import normalize_url, hosts_path, read_hosts, find_login, saved_logins, write_hosts, save_login, forget_login  # noqa: F401
 from .credentials import resolve_token, describe_source, json_body, refusal, fix_for, auth_error_hint  # noqa: F401
 from .credentials import describe_body, is_json, describe_network_error, SIGNED_IN_SOURCE
+from .credentials import save_admin_login, admin_login, forget_admin_login, ADMIN_TOKEN_SOURCE, CI_TOKEN_SOURCE
 
 # (connect, read) timeouts for the requests `qa auth` sends
 timeout = (30, 60)
@@ -124,11 +125,11 @@ def server_api(server: str | None) -> Server:
   return Server(normalize_url(server), f"{server}/api/v1", '--server')
 
 
-def request(method: str, url: str, token: str | None = None, **kwargs):
+def request(method: str, url: str, token: str | None = None, headers: dict[str, str] | None = None, **kwargs):
   import requests
   from .api import api_verify
   from .http_client import LOG_HOOKS
-  headers = {'Accept': 'application/json'}
+  headers = {'Accept': 'application/json', **(headers or {})}
   if token:
     headers['Authorization'] = f"Bearer {token}"
   r = requests.request(method, url, headers=headers, verify=api_verify, timeout=timeout, hooks=LOG_HOOKS, **kwargs)
@@ -198,30 +199,37 @@ def can_open_browser() -> bool:
   return bool(os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'))
 
 
+# what `qa auth login` asks for, and what --scope adds
+DEFAULT_SCOPES = ('read', 'ingest', 'act')
+EXTRA_SCOPES = ('admin',)
 # Codes expire after 15 minutes: signing up and confirming an email can take longer. qa waits with new codes, up to an hour.
 DEVICE_CODES = 4
 
 
-def device_flow(server: Server, open_browser: bool) -> dict[str, Any]:
+def device_flow(server: Server, open_browser: bool, scopes: tuple[str, ...] = ()) -> dict[str, Any]:
   """
   The OAuth 2.0 device authorization flow (RFC 8628): returns the server's
   {access_token, token_id, user_name, scopes, expires_at...} once the user approved the sign-in in a browser.
+  `scopes`: more than the default ones, e.g. ("admin",).
   When a code expires, qa shows a new one (DEVICE_CODES in all): the browser's page says to type it.
   """
   for attempt in range(DEVICE_CODES):
-    approved = wait_for_approval(server, open_browser=open_browser and attempt == 0, renewed=attempt > 0)
+    approved = wait_for_approval(server, open_browser=open_browser and attempt == 0, renewed=attempt > 0, scopes=scopes)
     if approved is not None:
       return approved
-  fail("The code expired before the sign-in was approved. Run `qa auth login` again.")
+  fail(f"The code expired before the sign-in was approved. Run `qa auth login{' --scope admin' if 'admin' in scopes else ''}` again.")
 
 
-def wait_for_approval(server: Server, open_browser: bool, renewed: bool = False) -> dict[str, Any] | None:
+def wait_for_approval(server: Server, open_browser: bool, renewed: bool = False, scopes: tuple[str, ...] = ()) -> dict[str, Any] | None:
   """One code: the approved sign-in, or None if the code expired"""
   import requests
   hostname = socket.gethostname()
   url = f"{server.api_prefix}/auth/device/code"
+  body: dict[str, Any] = {"client_name": f"qa CLI on {hostname}", "hostname": hostname}
+  if scopes:
+    body["scopes"] = [*DEFAULT_SCOPES, *scopes]
   try:
-    r = request('POST', url, json={"client_name": f"qa CLI on {hostname}", "hostname": hostname})
+    r = request('POST', url, json=body)
   except requests.RequestException as e:
     fail(f"Could not reach QA-Board at {server.url} ({describe_network_error(e)}). {server.check_url()}")
   if r.status_code in (404, 405):
@@ -237,6 +245,8 @@ def wait_for_approval(server: Server, open_browser: bool, renewed: bool = False)
   click.echo(err=True)
   if renewed:
     click.secho("The code expired before the sign-in was approved. Here is a new one: type it in the browser's page.", err=True)
+  if 'admin' in scopes:
+    click.secho("This sign-in asks for the \"admin\" scope: an admin of the server must approve it.", fg='yellow', err=True)
   click.secho(f"Your one-time code: {code['user_code']}", bold=True, err=True)
   click.echo(f"To sign in, open {code['verification_uri']} and enter the code", err=True)
   if complete_uri:
@@ -279,6 +289,20 @@ def wait_for_approval(server: Server, open_browser: bool, renewed: bool = False)
     if error == 'expired_token':
       return None
     fail(f"The sign-in failed: {url} answered {describe_failure(r)}")
+
+
+def api_token(server_url: str) -> tuple[str | None, str | None]:
+  """
+  The token of `qa api`: $QABOARD_TOKEN (or the CI job's) when set, else the admin sign-in when there is one, else
+  the sign-in. (token, where it comes from)
+  """
+  token, source = resolve_token(server_url)
+  if source in (*ENV_TOKENS, CI_TOKEN_SOURCE):
+    return token, source
+  admin = admin_login(server_url)
+  if admin:
+    return str(admin['token']).strip(), ADMIN_TOKEN_SOURCE
+  return token, source
 
 
 def read_token_from_stdin() -> str:
@@ -342,6 +366,7 @@ def auth():
   Examples:
     qa auth login
     qa auth login --server https://qaboard.example.com
+    qa auth login --scope admin    # for `qa api` on the admin API, for a day
     echo "$TOKEN" | qa auth login --with-token
     qa auth status
     curl -H "Authorization: Bearer $(qa auth token)" ...
@@ -356,7 +381,10 @@ def auth():
 @server_option
 @click.option('--with-token', is_flag=True, help="Read a token from stdin instead of signing in with a browser, e.g. `echo \"$TOKEN\" | qa auth login --with-token`.")
 @click.option('--no-browser', is_flag=True, help="Don't try to open a browser, only print where to sign in.")
-def login(server_url, server, with_token, no_browser):
+@click.option('--scope', 'scopes', multiple=True, type=click.Choice(EXTRA_SCOPES),
+              help="Also ask for this scope. `admin`: the admin API, for `qa api` (admins approve it). Saved next to your "
+                   "sign-in, not instead of it, and it expires after a day (the server's tokens.cli_admin_lifetime_hours).")
+def login(server_url, server, with_token, no_browser, scopes):
   """
   Sign in with a browser (it can be on another computer), and save a token for the server: SERVER (like --server),
   e.g. `qa auth login https://qa.example`, else the server qa sends results to.
@@ -364,8 +392,11 @@ def login(server_url, server, with_token, no_browser):
   if server_url and server and server_url.strip().rstrip('/') != server.strip().rstrip('/'):
     raise click.UsageError(f"Two servers: {server_url} and --server {server}. Give one.")
   srv = server_api(server_url or server)
+  scopes = tuple(dict.fromkeys(scopes))
   if not with_token and is_ci():
     fail("qa auth login needs a browser.", hint=f"In CI, set QABOARD_TOKEN ({ACCESS_TOKENS_PAGE}).")
+  if 'admin' in scopes:
+    return login_admin(srv, with_token, no_browser)
   _, previous = find_login(read_hosts(), srv.url)
   try:
     token_id, token_public_id = None, None
@@ -404,6 +435,46 @@ def login(server_url, server, with_token, no_browser):
     if revoke(srv, previous, quiet=True):
       click.secho("Revoked the token of your previous sign-in.", dim=True, err=True)
   warn_env_token("qa uses it instead of this sign-in. Unset it to use this sign-in.")
+
+
+def login_admin(srv: Server, with_token: bool, no_browser: bool):
+  """`qa auth login --scope admin`: a token for `qa api`, kept next to the sign-in (save_admin_login)."""
+  previous = admin_login(srv.url)
+  try:
+    if with_token:
+      token, token_id, expires_at, token_public_id = read_token_from_stdin(), None, None, None
+    else:
+      approved = device_flow(srv, open_browser=not no_browser, scopes=('admin',))
+      token, token_id, expires_at = approved['access_token'], approved.get('token_id'), approved.get('expires_at')
+      token_public_id = approved.get('token_public_id')
+      if 'admin' not in (approved.get('scopes') or []):
+        # servers from before scoped sign-ins ignore what we ask
+        revoke(srv, {"token": token, "token_id": token_id, "token_public_id": token_public_id}, quiet=True)
+        fail("This server doesn't give the \"admin\" scope to `qa auth login` (it needs to be upgraded).",
+             hint=f"Create a token with the \"admin\" scope in {ACCESS_TOKENS_PAGE}, then: echo \"$TOKEN\" | qa auth login --with-token --scope admin")
+    try:
+      me = fetch_me(srv, token)
+    except AuthError as e:
+      fail(f"The token was not accepted: {e}", hint=fix_for(e.refused) if e.refused else None)
+  except KeyboardInterrupt:
+    click.echo("\nThe sign-in was cancelled.", err=True)
+    raise click.exceptions.Exit(130)
+  token_info: dict[str, Any] = me['token'] if isinstance(me.get('token'), dict) else {}
+  if with_token and 'admin' not in (token_info.get('scopes') or []):
+    fail("This token doesn't have the \"admin\" scope.", hint=f"Create one with it in {ACCESS_TOKENS_PAGE} (admins only).")
+  try:
+    save_admin_login(srv.url, user=me['user_name'], token=token, token_id=token_info.get('id', token_id),
+                     token_public_id=token_info.get('public_id') or token_public_id,
+                     expires_at=token_info.get('expires_at', expires_at), minted_by='with-token' if with_token else 'device')
+  except OSError as e:
+    fail(f"Could not save the sign-in in {hosts_path()}: {e}")
+  from .ui import success
+  until = f", until {format_time(token_info.get('expires_at') or expires_at)}" if (token_info.get('expires_at') or expires_at) else ''
+  success(f"Signed in to {srv.url} as {me['user_name']}, with the \"admin\" scope{until}.")
+  click.secho(f"`qa api` uses it; other commands keep using your sign-in. `qa auth logout --admin` revokes it. Saved in {hosts_path()}", dim=True, err=True)
+  if previous and previous.get('minted_by') == 'device' and previous.get('token') != token:
+    revoke(srv, previous, quiet=True)
+  warn_env_token("qa uses it instead, `qa api` too. Unset it to use this sign-in.")
 
 
 def parse_time(value: Any) -> datetime.datetime | None:
@@ -452,6 +523,15 @@ def describe_expiry(token_info: dict[str, Any]) -> str:
 TOKEN_FIELDS = ('name', 'prefix', 'scopes', 'projects', 'expires_at', 'idle_expiry_days', 'last_used_at')
 
 
+def admin_status(srv: Server) -> dict[str, Any] | None:
+  """The saved sign-in of `qa auth login --scope admin`, if any: {user, expires_at, expired}"""
+  _, login_ = find_login(read_hosts(), srv.url)
+  saved = (login_ or {}).get('admin')
+  if not isinstance(saved, dict) or not saved.get('token'):
+    return None
+  return {"user": saved.get('user'), "expires_at": saved.get('expires_at'), "expired": admin_login(srv.url) is None}
+
+
 def status_json(srv: Server, token: str | None, source: str | None) -> dict[str, Any]:
   """`qa auth status --json`, documented in website/docs/using-the-qa-cli.mdx"""
   data: dict[str, Any] = {
@@ -465,6 +545,7 @@ def status_json(srv: Server, token: str | None, source: str | None) -> dict[str,
     "reason": None,
     "fix": None,
     "other_logins": [{"server": url, "user": login_.get('user')} for url, login_ in saved_logins() if url != srv.url],
+    "admin": admin_status(srv),
   }
   if not token:
     data.update(error=f"Not signed in to {srv.url}.", fix=f"Run `{srv.login_command()}`.")
@@ -487,7 +568,7 @@ def status_json(srv: Server, token: str | None, source: str | None) -> dict[str,
 
 @auth.command()
 @server_option
-@click.option('--json', 'as_json', is_flag=True, help="Print as JSON: server, server_from, signed_in, token_from, user, token, error, reason, fix, other_logins. Exits with 1 if you are not signed in.")
+@click.option('--json', 'as_json', is_flag=True, help="Print as JSON: server, server_from, signed_in, token_from, user, token, error, reason, fix, other_logins, admin. Exits with 1 if you are not signed in.")
 def status(server, as_json):
   """Show who you are signed in as, and the token qa uses. Exits with 1 if you are not signed in."""
   srv = server_api(server)
@@ -504,6 +585,9 @@ def status(server, as_json):
     click.echo("  qa sends nothing to it: you didn't configure it (QABOARD_URL) or sign in to it.")
   if not token:
     hints = [f"Run `{srv.login_command()}`."]
+    admin = admin_status(srv)
+    if admin and not admin['expired']:
+      hints.append(f"You have an \"admin\" sign-in, that only `qa api` uses ({admin.get('user') or '?'}, until {format_time(admin['expires_at'])}).")
     others = [(url, login_) for url, login_ in saved_logins() if url != srv.url]
     if others:
       hints.append('\n'.join([
@@ -531,8 +615,12 @@ def status(server, as_json):
     click.echo(f"  Expires: {describe_expiry(token_info)}")
   else:
     click.echo("  Token details: not available from this server (it may be an older version)")
+  admin = admin_status(srv)
+  if admin:
+    state = "expired" if admin['expired'] else f"until {format_time(admin['expires_at'])}" if admin.get('expires_at') else "no expiry date"
+    click.echo(f"  Admin sign-in (`qa api`): {admin.get('user') or '?'}, {state}")
   _, login_ = find_login(read_hosts(), srv.url)
-  if login_ and source != 'hosts.yaml':
+  if login_ and login_.get('token') and source != 'hosts.yaml':
     click.secho(f"  Your sign-in in {hosts_path()} is not used, since a token comes from {describe_source(source)}.", fg='yellow')
   if source == 'secrets.yaml':
     click.secho(f"  Older way: run `qa auth login`, then remove QA_TOKEN from {user_secrets_path}.", fg='yellow')
@@ -541,10 +629,26 @@ def status(server, as_json):
 @auth.command()
 @server_option
 @click.option('--revoke', 'force_revoke', is_flag=True, help="Also revoke a token you gave with --with-token. By default, qa only revokes the tokens `qa auth login` created.")
-def logout(server, force_revoke):
+@click.option('--admin', 'only_admin', is_flag=True, help="Only forget (and revoke) the token of `qa auth login --scope admin`, keep your sign-in.")
+def logout(server, force_revoke, only_admin):
   """Forget the token saved for the server, and revoke it if `qa auth login` created it."""
   srv = server_api(server)
   _, saved = find_login(read_hosts(), srv.url)
+  admin = (saved or {}).get('admin')
+  if isinstance(admin, dict) and admin.get('token'):
+    if admin.get('minted_by') == 'device' or force_revoke:
+      revoke(srv, admin, quiet=only_admin is False)
+    try:
+      forget_admin_login(srv.url)
+    except OSError as e:
+      fail(f"Could not remove the sign-in from {hosts_path()}: {e}")
+    if only_admin:
+      from .ui import success
+      success(f"Forgot the \"admin\" sign-in for {srv.url}.")
+      return
+    _, saved = find_login(read_hosts(), srv.url)
+  elif only_admin:
+    fail(f"No \"admin\" sign-in for {srv.url}.")
   if not saved:
     token, source = resolve_token(srv.url)
     if source in ENV_TOKENS:
@@ -570,14 +674,15 @@ def logout(server, force_revoke):
 
 @auth.command()
 @server_option
-def token(server):
+@click.option('--admin', 'use_admin', is_flag=True, help="The token `qa api` uses: of `qa auth login --scope admin`, if any.")
+def token(server, use_admin):
   """
   Print the token qa uses for the server, for scripts.
 
   For instance: curl -H "Authorization: Bearer $(qa auth token)" ...
   """
   srv = server_api(server)
-  token, _ = resolve_token(srv.url)
+  token, _ = api_token(srv.url) if use_admin else resolve_token(srv.url)
   if not token:
     fail(f"Not signed in to {srv.url}.", hint=f"Run `{srv.login_command()}`.")
   click.echo(token)

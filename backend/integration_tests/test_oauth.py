@@ -483,7 +483,7 @@ def test_admins_register_apps(logged_in):
   created = admin.post('/api/v1/admin/oauth/clients', json={"name": "Open WebUI", "redirect_uris": [REDIRECT_URI]}).get_json()
   # the secret is only shown once
   assert "client_secret" not in admin.get('/api/v1/admin/oauth/clients').get_json()["clients"][0]
-  updated = admin.patch(f'/api/v1/admin/oauth/clients/{created["id"]}', json={"redirect_uris": [REDIRECT_URI, "http://localhost:8080/cb"]}).get_json()
+  updated = admin.post(f'/api/v1/admin/oauth/clients/{created["id"]}', json={"redirect_uris": [REDIRECT_URI, "http://localhost:8080/cb"]}).get_json()
   assert updated["redirect_uris"] == [REDIRECT_URI, "http://localhost:8080/cb"]
   response = admin.patch(f'/api/v1/admin/oauth/clients/{created["id"]}', json={"redirect_uris": ["http://openwebui.example.com/cb"]})
   assert response.status_code == 400 and "must use https" in response.get_json()["error"]

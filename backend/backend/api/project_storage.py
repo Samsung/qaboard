@@ -14,7 +14,7 @@ from .. import bucket_files, buckets, uploads
 from ..access import authorize, can, denied
 from ..buckets import BucketError
 from .access import project_param
-from .auth import login_required
+from .auth import login_required, reads_only
 from ..public_ids import resolves
 from ..models import Bucket
 
@@ -25,7 +25,7 @@ def refused(e: BucketError):
 
 def is_admin() -> bool:
   actor = g.get('actor')
-  return bool(actor is not None and actor.is_admin and actor.has_scope('admin'))
+  return bool(actor is not None and actor.acts_as_admin)
 
 
 def scope_param(value, write=True):
@@ -145,6 +145,7 @@ def project_storage_destination():
 @app.route('/api/v1/project/storage/preview', methods=['POST'])
 @app.route('/api/v1/project/storage/preview/', methods=['POST'])
 @login_required
+@reads_only
 def preview_project_bucket():
   """
   For the form, before anything is tested or saved: the settings as the server understands them, and the policies to

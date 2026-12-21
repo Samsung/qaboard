@@ -79,7 +79,7 @@ if any:
 | `read` | Read projects, commits, runs and files. |
 | `ingest` | Send results (`qa run`, `qa batch`), and [add metrics to runs](#add-metrics). |
 | `act` | Redo runs, start or delete batches, save milestones. |
-| `admin` | Use the admin API (admins only). |
+| `admin` | Use the admin API: the server's settings, users, storage (admins only). [Set up the server](#administration). |
 
 <details>
 <summary>When a token is refused: the reasons</summary>
@@ -499,6 +499,70 @@ curl -X POST -H "Authorization: Bearer $QABOARD_TOKEN" -H "Content-Type: applica
 
 Without a token, QA-Board only starts the jobs listed in the project's *qaboard.yaml*.
 
+## Set up the server and projects {/* #administration */}
+What admins change in the web app's admin pages, and owners in their [projects' settings](#project-settings),
+scripts and agents can do through the API too: settings, sign-in providers, users and groups, storage locations, data
+folders, buckets, quotas, project access, the gate, milestones, background jobs. Every one of these endpoints is in
+the [reference](#reference).
+
+`qa api` calls them with your sign-in, like `gh api` for GitHub. Projects' settings only need you to be an owner of
+the project; the server's admin endpoints need a token with the `admin` scope:
+
+```bash
+qa auth login --scope admin            # an admin approves it in the browser; it expires after a day
+qa api --list admin                    # the endpoints whose path, summary or tag has these words
+qa api --describe /admin/settings      # one endpoint: its parameters, body and answers, as JSON
+qa api admin/settings                  # every setting, its value and where it comes from
+qa api admin/settings -F tokens.cli_idle_expiry_days=90 -F 'auth.allowed_email_domains=["example.com"]'
+```
+
+- The admin token is saved next to your sign-in, not instead of it: `qa api` uses it, your other `qa` commands
+  keep using your sign-in. `qa auth logout --admin` revokes it when the setup is done. It lasts
+  `tokens.cli_admin_lifetime_hours` ([settings](/docs/backend-admin/settings)), a day by default.
+- `-f key=value` sends text, `-F key=value` JSON (numbers, `true`, `null`, lists, objects; `@file` reads a file),
+  `--input file.json` a whole body. Fields go in the query string of `GET` and `DELETE` requests, else in a JSON body.
+  The answer goes to stdout; `qa api` exits with 1 when the server answers an error.
+- `$QABOARD_TOKEN`, when set, is used instead, e.g. a token with the `admin` scope you created in
+  **Settings → Access tokens**.
+
+For example, connect a project's bucket ([bring your own bucket](/docs/storage/buckets)): test it first with
+`dry_run`, then save it:
+
+```bash
+cat > bucket.json <<'JSON'
+{"scope": "kitefin/detector", "provider": "aws", "bucket": "team-results", "region": "eu-west-1",
+ "credentials": "keys", "access_key_id": "AKIA...", "secret_access_key": "..."}
+JSON
+qa api project/storage --input bucket.json -F dry_run=true   # 422 with the step that failed, else 200
+qa api project/storage --input bucket.json
+```
+
+### A project's settings {/* #project-settings */}
+A project's owners change its settings with their usual sign-in, `qa auth login`: no admin scope. Each tab of the
+project's admin pages is a few endpoints (`qa api --describe <path>` for their fields):
+
+| Tab | Endpoints |
+|---|---|
+| **Access** | `GET project/access`, `POST project/access/visibility`, `POST project/access/grants`, `DELETE project/access/grants/<id>`, `POST project/access/requests/<id>` (approve or deny) |
+| **Quality gate** | `GET project/settings`, `POST project/settings/gate` (`null` removes it) |
+| **Storage** | `GET project/storage?scope=<project>`, `POST project/storage` (connect a bucket, `dry_run` first), `GET storage/quotas/project`, `POST storage/quotas/requests` |
+| **Audit log** | `GET project/audit` |
+| Milestones (saved references) | `GET milestones`, `POST milestones`, `POST milestones/<id>`, `DELETE milestones/<id>` |
+
+```bash
+qa api project/access/visibility -f project=kitefin/detector -f visibility=internal
+qa api project/settings/gate -f project=kitefin/detector -F 'gate={"rules": [{"metric": "loss", "max_regression": "5%"}]}'
+```
+
+The rest of a project's configuration is in its *qaboard.yaml*, in its repository: its reference branch, batches,
+metrics, runners ([project setup](/docs/project-init)).
+
+What stays out of the API, on purpose:
+- Creating credentials: access tokens, [service accounts](/docs/user-guide/project-access#service-accounts) and the
+  CI jobs they trust. Do it in the web app: tokens can't create tokens.
+- Settings set by environment variables: `qa api admin/settings` says which (`source: env`). Change them where the
+  server is deployed.
+
 ## API reference {/* #reference */}
 Your server describes its API at:
 
@@ -510,14 +574,18 @@ Your server describes its API at:
 
 Both are public, also when the server requires signing in: they describe the API, not your data.
 
-The reference covers the endpoints on this page: those to read results, to add metrics to runs, and to start batches
-on a commit. The others serve the web app and may change without notice. The document is written by hand for now; generating it from the backend's
+The reference covers the endpoints on this page: those to read results, to add metrics to runs, to start batches
+on a commit, and every setting of the admin pages, projects and accounts. The others serve the web app and may change
+without notice. The document is written by hand for now; generating it from the backend's
 code is on the [roadmap](/docs/roadmap#generated-api-reference).
 
 ## For coding agents {/* #agents */}
 Agents use the same API. What helps them get it right:
 
-- Fetch `<your-qaboard>/api/v1/openapi.json` first: it has every parameter and field, with descriptions.
+- Fetch `<your-qaboard>/api/v1/openapi.json` first: it has every parameter and field, with descriptions. From the
+  shell, `qa api --list <words>` and `qa api --describe <path>` read it for you.
+- To set up the server or a project, use [`qa api`](#administration), with `qa auth login --scope admin` for the admin
+  endpoints. Ask the person to approve the sign-in, and test buckets with `dry_run` before saving them.
 - To judge a change, use [`/commit/<sha>/compare`](#compare): check `status`, then read `smaller_is_better` before
   calling a change better. Report the tests that regressed, not only medians.
 - To get results for a commit without the local changes of a checkout, have QA-Board start the batch on the pushed

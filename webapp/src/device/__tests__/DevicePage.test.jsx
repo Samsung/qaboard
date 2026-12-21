@@ -49,6 +49,20 @@ describe('DevicePage', () => {
     expect(JSON.parse(init.body)).toEqual({ code: 'WDJB-MJHT', approve: true });
   });
 
+  it('says what the admin scope allows, and only admins approve it', async () => {
+    const admin_request = { ...request, scopes: ['read', 'ingest', 'act', 'admin'] };
+    mockApi({ device: admin_request });
+    const { unmount } = renderAt('/device?code=WDJB-MJHT', { ...alice, is_admin: true });
+    expect(await screen.findByText('Admin access')).toBeInTheDocument();
+    expect(screen.getByText(/change the server's settings, users and storage/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
+    unmount();
+    renderAt('/device?code=WDJB-MJHT', alice);
+    expect(await screen.findByText(/only QA-Board admins can approve it/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeEnabled();
+  });
+
   it('denies', async () => {
     const fetch = mockApi();
     renderAt('/device?code=WDJB-MJHT', alice);

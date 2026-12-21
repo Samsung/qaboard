@@ -15,7 +15,7 @@ from ..audit import audit
 from .. import storage_usage as usage
 from ..jobs import queue
 from ..jobs.params import ParamsError
-from .auth import login_required
+from .auth import login_required, reads_only
 from ..access import can, visibility_rules, yaml_key, role_of
 from ..access.policy import allows
 from ..settings import setting
@@ -38,7 +38,7 @@ def me() -> str:
 
 def is_admin() -> bool:
   actor = g.get('actor')
-  return bool(actor is not None and actor.is_admin)
+  return bool(actor is not None and actor.acts_as_admin)
 
 
 def allowed_projects():
@@ -551,6 +551,7 @@ def preview(body: dict) -> dict:
 @app.route('/api/v1/storage/preview', methods=['POST'])
 @app.route('/api/v1/storage/preview/', methods=['POST'])
 @login_required
+@reads_only
 def storage_preview():
   answer = preview(request.get_json(silent=True) or {})
   answer.pop('_batch_ids')

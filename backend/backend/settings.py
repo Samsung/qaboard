@@ -622,6 +622,10 @@ DEFINITIONS = {
     "Tokens created by `qa auth login` expire after this many days without being used.",
     180, int, minimum=1, label="Unused CLI tokens expire after", group='tokens', unit='days',
   ),
+  'tokens.cli_admin_lifetime_hours': Definition(
+    "Tokens created by `qa auth login --scope admin` (for scripts and coding agents that set up the server) expire this many hours after they're created.",
+    24, int, minimum=1, maximum=720, label="CLI admin tokens last", group='tokens', unit='hours',
+  ),
   'tokens.ci_lifetime_minutes': Definition(
     "How long the tokens that CI jobs get without a stored secret (trusted CI jobs of service accounts) work.",
     360, int, minimum=5, maximum=1440, label="CI jobs' tokens last", group='tokens', unit='minutes',

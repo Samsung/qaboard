@@ -200,7 +200,7 @@ def admin_register_oauth_client():
   return jsonify({**oauth.serialize_client(client), "client_secret": secret}), 201
 
 
-@app.route('/api/v1/admin/oauth/clients/<int:client_id>', methods=['PATCH'])
+@app.route('/api/v1/admin/oauth/clients/<int:client_id>', methods=['POST', 'PATCH'])
 @admin_required
 def admin_update_oauth_client(client_id):
   """{name?, redirect_uris?}"""

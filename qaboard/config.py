@@ -56,7 +56,7 @@ ignore_config_errors = ignore_config_errors or is_doctor_command
 # `qa upload` saves files as a run, also outside a project: it says itself what it misses (qaboard/upload_command.py)
 # `qa fetch-artifacts` and `qa send-batch-log` only talk to the server
 # `qa completion` and `qa version` don't need one either, nor `qa project` (it uses the project's name when there is one)
-COMMANDS_WITHOUT_PROJECT = ('upload', 'fetch-artifacts', 'send-batch-log', 'restore', 'completion', 'version', 'project', 'agent')
+COMMANDS_WITHOUT_PROJECT = ('upload', 'fetch-artifacts', 'send-batch-log', 'restore', 'completion', 'version', 'project', 'agent', 'api')
 
 
 def sends_unsent_runs(argv: list[str]) -> bool:

@@ -199,7 +199,9 @@ Users create tokens in **Settings → Access tokens**, or with `qa auth login` (
   save milestones), `admin` (the admin API, for admins).
   A token can also be restricted to some projects (`group/repo`, `group/*`). It never has more rights than its user has.
 - Tokens expire after `tokens.default_lifetime_days` unless users choose otherwise, and `tokens.max_lifetime_days`
-  caps it. Tokens of `qa auth login` expire after `tokens.cli_idle_expiry_days` without use.
+  caps it. Tokens of `qa auth login` expire after `tokens.cli_idle_expiry_days` without use. Admins who sign in with
+  `qa auth login --scope admin` (to set up the server with [`qa api`](/docs/http-api#administration)) get a token
+  with the `admin` scope that expires after `tokens.cli_admin_lifetime_hours`; only admins can approve such a sign-in.
 - Requests with a token that can't be used get a 401 saying why (unknown, revoked, expired...). Tokens in `?token=`
   URLs are only accepted to read: URLs end up in access logs.
 - Tokens created before October 2026 keep working, as **legacy** tokens: `read`, `ingest` and `act`, no expiry. The security

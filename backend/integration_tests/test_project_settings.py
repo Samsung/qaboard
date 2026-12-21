@@ -102,3 +102,42 @@ def test_changes_are_audited(team):
   assert len(events) == 2
   latest = max(events, key=lambda e: e["id"])
   assert latest["changes"] == {"on_looser_rules": {"from": "fail", "to": "warn"}}
+
+
+def test_owners_script_their_projects_settings_with_their_cli_token(team, make_client):
+  """
+  `qa api` with an owner's everyday token (`qa auth login`: read, ingest, act; no admin scope): the project's
+  settings are theirs to change, the server's aren't.
+  """
+  from .conftest import new_token, bearer
+  token = bearer(new_token(team['alice'], scopes=["read", "ingest", "act"])["token"])
+  cli = make_client()
+  def call(method, path, body=None):
+    return cli.open(path, method=method, json=body, headers=token)
+  # Access
+  assert call('GET', f'/api/v1/project/access?project={PROJECT}').get_json()["can_manage"] is True
+  assert call('POST', '/api/v1/project/access/visibility', {"project": PROJECT, "visibility": "internal"}).status_code == 200
+  dave = team['ids']['dave']
+  response = call('POST', '/api/v1/project/access/grants', {"project": PROJECT, "subject": {"type": "user", "id": dave}, "role": "viewer"})
+  assert response.status_code == 201, response.get_json()
+  # Quality gate
+  assert call('POST', '/api/v1/project/settings/gate', {"project": PROJECT, "gate": GATE}).status_code == 200
+  assert settings(team['carol'])["gate"] == GATE
+  # Storage: where its files go, its quotas
+  assert call('GET', f'/api/v1/project/storage?scope={PROJECT}').status_code == 200
+  assert call('GET', f'/api/v1/storage/quotas/project?project={PROJECT}').status_code == 200
+  # Milestones, the project's saved references
+  response = call('POST', '/api/v1/milestones', {"project": PROJECT, "commit": SHA, "label": "v1", "shared": True})
+  assert response.status_code == 201, response.get_json()
+  milestone = response.get_json()["id"]
+  assert call('POST', f'/api/v1/milestones/{milestone}', {"label": "v1.0"}).get_json()["label"] == "v1.0"
+  # Audit log: what was just done, as alice
+  actions = [e["action"] for e in call('GET', f'/api/v1/project/audit?project={PROJECT}').get_json()["events"]]
+  assert {"visibility.update", "grant.create", "milestone.create"} <= set(actions), actions
+  # the server's settings need the admin scope, and to be an admin
+  assert call('GET', '/api/v1/admin/settings').get_json()["reason"] == "not_admin"
+  # a read-only token reads the settings, doesn't change them
+  read_only = bearer(new_token(team['alice'], scopes=["read"])["token"])
+  assert cli.get(f'/api/v1/project/settings?project={PROJECT}', headers=read_only).status_code == 200
+  response = cli.post('/api/v1/project/settings/gate', json={"project": PROJECT, "gate": None}, headers=read_only)
+  assert response.status_code == 403 and response.get_json()["reason"] == "missing_scope"

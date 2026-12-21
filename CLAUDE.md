@@ -92,6 +92,9 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
 - **File names the viewers recognize** (`webapp/src/viewers/fileTypes.js`) are the ones `qaboard/test_reports.py` and
   `qaboard/benchmarks.py` read metrics from (`tests/fixtures/file-types.json`).
 - **The tests' fake server** (`tests/test_active_run.py`) answers like the real backend endpoints.
+- **`qa api`** (`qaboard/api_command.py`) lists and describes endpoints from the server's `backend/backend/openapi.yaml`:
+  a new setting or admin endpoint is documented there (test: `backend/tests/test_openapi.py`), and when it changes
+  how a server is set up, in `skills/qaboard-server-setup/`.
 - **Refusal codes**: `Reason` in `qaboard/conventions.py`, shared with the backend.
 - **Exports agents write** (`qa agent run --export-to`): `qaboard/export_agent.py` (the agent: claim, plan, files,
   report) and `backend/backend/api/export_agents.py`, `backend/backend/export_agents.py` (the server). Their shared

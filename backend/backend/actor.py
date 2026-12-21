@@ -136,6 +136,14 @@ class Actor:
     from .admins import is_admin
     return self.user is not None and is_admin(self.user)
 
+  @property
+  def acts_as_admin(self) -> bool:
+    """
+    Whether to use admin powers beyond a project owner's (other users' things, the instance's settings): an admin's
+    session, or an admin's token with the "admin" scope. Their other tokens are their own, like anyone's.
+    """
+    return self.is_admin and self.has_scope('admin')
+
   def has_scope(self, scope: str) -> bool:
     """Sessions can do everything their user can, tokens only what their scopes say"""
     if self.user is None:

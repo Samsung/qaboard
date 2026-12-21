@@ -274,6 +274,15 @@ def test_only_admins_delete_other_users_runs(alice, admin, logged_in, world, sto
   assert preview["owner"] is None and preview["runs"] == 4
   preview = admin.post('/api/v1/storage/preview', json={"scope": "user", "user": "bob", "group": "batch", "keys": [ids["big"]]}).get_json()
   assert preview["owner"] == 'bob' and preview["runs"] == 1
+  # an admin's token without the "admin" scope is theirs, like anyone's
+  from .conftest import new_token, bearer
+  secret = new_token(admin)["token"]
+  as_token = admin.application.test_client()
+  assert as_token.get('/api/v1/storage/overview', headers=bearer(secret)).get_json()["can_delete_others"] is False
+  response = as_token.post('/api/v1/storage/preview', json={"scope": "user", "user": "bob", "group": "batch", "keys": [ids["big"]]}, headers=bearer(secret))
+  assert response.status_code != 200 or response.get_json()["owner"] != 'bob'
+  admin_secret = new_token(admin, scopes=["read", "act", "admin"])["token"]
+  assert as_token.get('/api/v1/storage/overview', headers=bearer(admin_secret)).get_json()["can_delete_others"] is True
   # alice's deletions are hers
   job = alice.post('/api/v1/storage/delete', json={"group": "batch", "keys": [ids["big"]]}).get_json()["job"]
   bob = logged_in('bob')

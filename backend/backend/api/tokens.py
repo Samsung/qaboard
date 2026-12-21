@@ -171,9 +171,28 @@ def oauth_error(error: str, description: str, status=400):
   return jsonify({"error": error, "error_description": description}), status
 
 
+def device_scopes(requested):
+  """(the scopes a device request asks for, None) or (None, an OAuth error): absent means `qa auth login`'s defaults"""
+  if requested is None:
+    return list(tokens_lib.CLI_SCOPES), None
+  if isinstance(requested, str):
+    # OAuth's form: space-separated
+    requested = requested.split()
+  if not isinstance(requested, list) or not requested or not all(isinstance(s, str) for s in requested):
+    return None, oauth_error('invalid_scope', f"`scopes`: a list among {', '.join(tokens_lib.SCOPES)}.")
+  unknown = [s for s in requested if s not in tokens_lib.SCOPES]
+  if unknown:
+    return None, oauth_error('invalid_scope', f"Unknown scopes: {', '.join(unknown)}. Choose among: {', '.join(tokens_lib.SCOPES)}.")
+  # in the registry's order, once each
+  return [s for s in tokens_lib.SCOPES if s in requested], None
+
+
 @app.route('/api/v1/auth/device/code', methods=['POST'])
 def device_code():
   body = request.get_json(silent=True) or {}
+  scopes, error = device_scopes(body.get('scopes'))
+  if error:
+    return error
   client_name = str(body.get('client_name') or 'qa CLI')[:MAX_NAME_LENGTH]
   hostname = body.get('hostname')
   hostname = str(hostname)[:200] if hostname else None
@@ -194,7 +213,7 @@ def device_code():
     client_name=client_name,
     hostname=hostname,
     ip=client_ip(),
-    scopes=list(tokens_lib.CLI_SCOPES),
+    scopes=scopes,
     status='pending',
     created_at=now,
     expires_at=now + DEVICE_CODE_LIFETIME,
@@ -244,10 +263,18 @@ def device_token():
   if user is None or user.status != 'active':
     db_session.rollback()
     return oauth_error('access_denied', "The account that approved this request can't use QA-Board.")
+  scopes = device.scopes or list(tokens_lib.CLI_SCOPES)
+  from ..admins import is_admin
+  if 'admin' in scopes and not is_admin(user):
+    # approved by an admin who isn't anymore
+    db_session.rollback()
+    return oauth_error('access_denied', "Only admins get tokens with the \"admin\" scope.")
   name = device.client_name + (f" ({device.hostname})" if device.hostname and device.hostname not in device.client_name else '')
   from ..actor import Actor
   token, token_secret = tokens_lib.mint(
-    user, name=name[:MAX_NAME_LENGTH], scopes=device.scopes or list(tokens_lib.CLI_SCOPES), kind='cli',
+    user, name=name[:MAX_NAME_LENGTH], scopes=scopes, kind='cli',
+    # admin tokens on a disk: short-lived, the time of a setup
+    expires_at=tokens_lib.utcnow() + datetime.timedelta(hours=setting('tokens.cli_admin_lifetime_hours')) if 'admin' in scopes else None,
     idle_expiry_days=setting('tokens.cli_idle_expiry_days'), created_by=user,
     data={"client": device.client_name, "hostname": device.hostname, "ip": device.ip},
     # the user approved it
@@ -322,6 +349,9 @@ def approve_device():
     return jsonify({"error": messages[status], "status": status}), 409
   user = g.actor.user
   approve = body.get('approve') is True
+  if approve and 'admin' in (device.scopes or []) and not g.actor.is_admin:
+    db_session.rollback()
+    return jsonify({"error": "Only admins can approve a sign-in with the \"admin\" scope.", "reason": "not_admin"}), 403
   device.status = 'approved' if approve else 'denied'
   device.user_id = user.id
   audit('device.approve' if approve else 'device.deny', 'device', device.id, device.client_name, meta={

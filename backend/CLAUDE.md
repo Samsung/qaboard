@@ -14,7 +14,13 @@ The Flask API (`backend/backend/`), served by uWSGI. Cross-directory rules ("Cha
   `integration_tests/` run the real app on a database they create (`BACKEND_TEST_MODE=no-mock`).
 - Migrations: Alembic (`backend/alembic/`). A merged migration is never changed: databases record which ran by id.
 - The HTTP API (e.g. the tuning endpoints) is documented in `backend/openapi.yaml`; `tests/test_openapi.py` checks
-  that it is valid and its routes exist.
+  that it is valid and its routes exist, and that every route of the admin pages, projects' settings, storage and
+  accounts is documented (`DOCUMENTED_PREFIXES`): a new one there gets its entry, or a reason in `NOT_DOCUMENTED`.
+  Scripts and agents configure servers with it (`qa api`, skill `skills/qaboard-server-setup/`). Known
+  inconsistencies of those endpoints: `docs/warts.md` ("The settings API").
+- **Admin powers**: `@admin_required` for admin endpoints; elsewhere, what admins do beyond a project owner (others'
+  runs, server-wide buckets, quotas) checks `g.actor.acts_as_admin`: a session, or a token with the `admin` scope.
+  `actor.is_admin` alone would let an admin's everyday `qa` token act as admin.
 
 ## Logging
 `logger = logging.getLogger(__name__)`, not `print()`: `backend/logs.py` configures the process once (text or JSON,
