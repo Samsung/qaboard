@@ -126,12 +126,16 @@ const SlamOutputCard = ({ output_new, output_ref, show_debug, select_debug = "",
     .map(label => traces_3d[label])
     .filter(trace => !!trace);
 
+  // people's zoom and 3D view survive redraws (the theme, the card's width...) as long as the files are the same
+  const uirevision = [output_new.output_dir_url, has_reference ? output_ref.output_dir_url : '', path].join(' ');
+
   return <div ref={setBox} style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
     <Plot
       data={traces}
       layout={{
         ...make_layout(show_debug, traces_debug.new, data_set),
         width: plot_width,
+        uirevision,
         ...layout
       }}
       config={config}
@@ -139,7 +143,7 @@ const SlamOutputCard = ({ output_new, output_ref, show_debug, select_debug = "",
     {show_3d &&
       <Plot
         data={data_3d}
-        layout={{ ...layout3d, scene: scene3d(data_3d), width: plot_width, height: Math.min(plot_width, 500) }}
+        layout={{ ...layout3d, scene: scene3d(data_3d), width: plot_width, height: Math.min(plot_width, 500), uirevision }}
         config={config}
       />
     }
@@ -335,6 +339,8 @@ const make_layout = (show_debug, debug_data, data_set) => {
     height: (show_debug ? 120 : 85) * n_yaxis,
     width: 350,
     // autosize: false,
+    // named, else Plotly forgets the zoom at each redraw, whatever the uirevision
+    xaxis: { autorange: true },
     margin: { l: 60, r: 0, b: 50, t: 50, pad: 10 },
     legend: {
       x: 0,

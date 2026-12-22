@@ -53,6 +53,8 @@ test("plots the new run's trajectory with the reference's and the ground truth, 
   expect(before[2]).toBeGreaterThan(50);
 
   // dragging turns the scene
+  const eye = () => scene.evaluate(gd => gd._fullLayout.scene._scene.getCamera().eye);
+  const start = await eye();
   const box = await canvas.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
@@ -60,4 +62,30 @@ test("plots the new run's trajectory with the reference's and the ground truth, 
   await page.mouse.up();
   await page.mouse.move(0, 0);
   await expect.poll(drawn, loading).not.toEqual(before);
+  // Plotly saves the view when the mouse is released; the scene then glides a little further
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  const saved = await scene.evaluate(gd => gd._fullLayout.scene.camera.eye);
+  expect(distance(saved, start)).toBeGreaterThan(0.3);
+
+  // and zooms on an axis
+  const range = () => axes.evaluate(gd => gd._fullLayout.xaxis.range);
+  const plot = await axes.locator('.nsewdrag').first().boundingBox();
+  await page.mouse.move(plot.x + 40, plot.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(plot.x + 140, plot.y + 22, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => (await range())[0]).toBeGreaterThan(0.5);
+  const zoomed = await range();
+
+  // redraws keep both: another theme, a narrower card
+  const text_color = () => scene.evaluate(gd => gd._fullLayout.font.color);
+  const light = await text_color();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(text_color).not.toBe(light);
+  const width = () => scene.evaluate(gd => gd._fullLayout.width);
+  const wide = await width();
+  await page.setViewportSize({ width: 700, height: 1300 });
+  await expect.poll(width).not.toBe(wide);
+  expect(await range()).toEqual(zoomed);
+  expect(distance(await eye(), saved)).toBeLessThan(0.01);
 });
