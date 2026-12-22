@@ -129,6 +129,8 @@ secret:
   # Or let the chart create it (a random SECRET_KEY, QABOARD_ENCRYPTION_KEY and QABOARD_IMAGE_SERVER_SECRET are
   # generated once and kept across upgrades). QABOARD_IMAGE_SERVER_SECRET lets cantaloupe show the images runs keep in
   # their project's bucket: add it to an existingSecret too (e.g. `openssl rand -hex 32`), else only the storage's show
+  # QABOARD_REDIS_PASSWORD is the cache's: made from SECRET_KEY unless set. In an existingSecret, add one: without it the
+  # cache has no password. Restart redis and the backend when you change it there
   values: {}
 
 database:
@@ -275,10 +277,13 @@ ingress:
   # - secretName: qaboard-files-tls  # for *.<filesHost>
   filesTls: []
 
-# Cache only, no persistence needed
+# Cache only, no persistence needed. Its password is the secret's QABOARD_REDIS_PASSWORD
 redis:
   enabled: true
   image: redis:7
+  # Only the backend and the migrations reach it. Takes effect when the cluster's network plugin enforces NetworkPolicies
+  networkPolicy:
+    enabled: true
 
 # IIIF image server, to serve images as tiles
 cantaloupe:

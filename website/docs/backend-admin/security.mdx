@@ -188,7 +188,7 @@ Beyond the settings, what to do around the server:
 - **Change the default passwords** before the first deploy: the database (`QABOARD_DB_PASSWORD`, `password` by
   default), RabbitMQ (`QABOARD_RABBITMQ_USER` and `QABOARD_RABBITMQ_PASSWORD`, `guest:guest`), pgAdmin
   (`PGADMIN_DEFAULT_PASSWORD`). Give Redis one too (`QABOARD_REDIS_PASSWORD`). With Helm: `database.embedded.password` and `celery.rabbitmq.password`, or the
-  secret ([passwords and admin services](/docs/deploy#passwords-and-admin-services),
+  secret; Redis has one unless you use `secret.existingSecret` without `QABOARD_REDIS_PASSWORD` ([passwords and admin services](/docs/deploy#passwords-and-admin-services),
   [database password](/docs/backend-admin/deployment#database-password)).
 - **Check your copy of the image server's configuration**, if you mount your own *cantaloupe.properties*: it should
   have `endpoint.admin.enabled = false`, and limits for `max_pixels` and `processor.pdf.max_memory_bytes`, like ours

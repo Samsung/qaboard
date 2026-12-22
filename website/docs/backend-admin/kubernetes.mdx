@@ -81,7 +81,7 @@ helm install qaboard oci://ghcr.io/samsung/charts/qaboard \
 | proxy (nginx) | Deployment, 2 replicas | Serves the web app, the docs and the results (`/s/`). Init containers copy the frontend and docs bundles. |
 | database | external, CloudNativePG, or a pod | See [the database](#database). |
 | migrations | Job | Before each upgrade, and after the first install. If they fail, the release fails and the running version is untouched. |
-| redis | Deployment | A cache, no persistence |
+| redis | Deployment | A cache, no persistence. Its password is the secret's `QABOARD_REDIS_PASSWORD`, which the chart makes from `SECRET_KEY`; with `secret.existingSecret`, add it there, else there's no password. A NetworkPolicy lets only the backend and the migrations reach it (`redis.networkPolicy.enabled`) |
 | cantaloupe | Deployment (`cantaloupe.enabled`) | IIIF image server: tiles for big images in the image viewer |
 | embeddings | Deployment (`embeddings.enabled`) | The model of [smart search](./smart-search.mdx): only the backend calls it. Its models are downloaded once, into a volume |
 | backups | CronJob (`backup.enabled`) | `pg_dump` to a volume |

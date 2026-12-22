@@ -162,6 +162,8 @@ app.kubernetes.io/component: {{ index . 1 }}
   value: {{ include "qaboard.fullname" . }}-redis
 - name: REDIS_PORT
   value: "6379"
+- name: REDIS_PASSWORD
+  valueFrom: {secretKeyRef: {name: {{ include "qaboard.secretName" . }}, key: QABOARD_REDIS_PASSWORD, optional: true}}
 {{- end }}
 {{- if .Values.celery.enabled }}
 {{ include "qaboard.rabbitmqCredentials" . }}
