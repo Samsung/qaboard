@@ -450,11 +450,13 @@ class TofOutputCard extends Component {
     this.camera = new THREE.PerspectiveCamera(75, aspect_ratio, 0.1, 1000);
     let {mesh_output} = this.state;
     if (mesh_output){
-      //this.scene.add( new THREE.HemisphereLight( 0x443333, 0x111122 ) );
+      // The colors are read against a scale: surfaces that face the sensor (-z) get theirs whole, others down to half
+      // of it. The lights add up to 1 at most, so nothing clips: 0.5 + |0.13 l1 + 0.43 l2|, the lights' directions,
+      // weighted so that their sum points to -z.
       // PI: three.js's lights are in physical units, a diffuse surface reflects 1/PI of them
-      this.scene.add( new THREE.HemisphereLight( 0xffffff, 0xffffff, 2.5 * Math.PI ) );
-      this.addShadowedLight( 1, -250, -200, 0xffffff, 0.25 * Math.PI );
-      this.addShadowedLight( 0.5, 100,  -400, 0xffffff, 0.25 * Math.PI );
+      this.scene.add( new THREE.HemisphereLight( 0xffffff, 0xffffff, 0.5 * Math.PI ) );
+      this.addShadowedLight( 1, -250, -200, 0xffffff, 0.13 * Math.PI );
+      this.addShadowedLight( 0.5, 100,  -400, 0xffffff, 0.43 * Math.PI );
     }
 
     this.renderer = createRenderer({
