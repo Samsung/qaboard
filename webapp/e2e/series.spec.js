@@ -127,7 +127,15 @@ test('clicking a series plot moves the logged media to that step, and the plots 
       const { xaxis, yaxis } = gd._fullLayout;
       return { x: xaxis.d2p(at), y: yaxis._length / 2 };
     }, at);
-    await plot.locator('.nsewdrag').first().click({ position });
+    // Plotly's clicks are on the point it last found under the mouse, which it looks for at most every 50 ms or so:
+    // a click right after a move would be on the previous one
+    const area = plot.locator('.nsewdrag').first();
+    await expect(async () => {
+      await page.mouse.move(0, 0);
+      await area.hover({ position });
+      await expect.poll(() => plot.evaluate(gd => gd._hoverdata?.[0]?.x), { timeout: 1000 }).toBe(at);
+    }).toPass();
+    await area.click({ position });
   };
   // the media's last step before the one clicked
   await click(1200);

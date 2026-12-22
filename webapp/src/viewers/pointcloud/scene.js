@@ -2,7 +2,7 @@
 // most once per frame, never in a loop. With two sides (new | reference), both halves share the camera.
 import * as THREE from 'three';
 
-import { OrbitControls } from '../tof/OrbitControls';
+import { createRenderer, OrbitControls } from '../threejs';
 import { nice_step } from './colors';
 
 // Where the camera looks from, towards the clouds' center
@@ -58,7 +58,7 @@ export const frame_of = clouds => {
 
 export class PointCloudScene {
   constructor(canvas) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+    this.renderer = createRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene = new THREE.Scene();
     // perspective for the 3D view, orthographic for top, front and side views: there, distances are to scale
