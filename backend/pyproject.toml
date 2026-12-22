@@ -44,6 +44,8 @@ dependencies = [
     # decodes videos: their metadata, pixel values and differences (the wheels bundle FFmpeg)
     "av>=14",
     "pytz>=2026.1.post1",
+    # zoneinfo's time zones (input_dates.py, jobs/cron.py): Debian's lack the old names browsers send, like Asia/Calcutta
+    "tzdata",
     # Celery's dashboard: deployments run it from this image
     "flower>=2.1.0",
     # checks OpenID Connect ID tokens and CI jobs' tokens (sign_in/oidc.py, ci_trust.py)
