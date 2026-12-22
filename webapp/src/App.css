@@ -41,7 +41,7 @@
   /* syntax highlighting of code snippets (components/CodeBlock.jsx) */
   --qa-code-keyword: #8250df;
   --qa-code-string: #0a7d3c;
-  --qa-code-comment: #6e7781;
+  --qa-code-comment: #69717a;
   --qa-code-number: #a04b00;
   --qa-code-function: #0550ae;
   --qa-code-key: #0550ae;
@@ -236,7 +236,7 @@ span.bp6-popover-target {
 
 /* Links in a sentence are underlined: their color alone doesn't tell them from the text around (WCAG 1.4.1).
    Not buttons, menu items, tags...: Blueprint gives those a class */
-p a:not([class]) {
+p a:not([class]), .bp6-callout li a:not([class]) {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -253,6 +253,10 @@ html:not(.bp6-dark) .bp6-compound-tag.bp6-minimal.bp6-intent-danger .bp6-compoun
 }
 .bp6-dark .bp6-compound-tag.bp6-minimal.bp6-intent-danger .bp6-compound-tag-left {
   color: var(--bp-palette-red-5);
+}
+/* and muted text on callouts' tints (4.36:1 on a warning's, e.g. "How servers run batches") */
+html:not(.bp6-dark) .bp6-callout .bp6-text-muted {
+  color: #55606f;
 }
 
 /* Highlighted code (components/CodeBlock.jsx) */

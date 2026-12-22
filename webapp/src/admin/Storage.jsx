@@ -165,14 +165,15 @@ export const Storage = () => {
   const { data: pending } = useQuery(pendingRequestsQuery);
   const tabs = storage_tabs.map(t => t.id === 'quotas' && pending?.storage ? { ...t, count: pending.storage, intent: Intent.WARNING } : t);
   return <>
-    <AdminTabs section="storage" tabs={tabs} selected={tab} label="Storage"/>
-    {tab.id === 'clean-up' && <CleanUp/>}
-    {tab.id === 'quotas' && <AdminQuotas/>}
-    {tab.id === 'locations' && <>
-      <StorageLocations/>
-      <Buckets/>
-      <DataFolders/>
-    </>}
+    <AdminTabs section="storage" tabs={tabs} selected={tab} label="Storage">
+      {tab.id === 'clean-up' && <CleanUp/>}
+      {tab.id === 'quotas' && <AdminQuotas/>}
+      {tab.id === 'locations' && <>
+        <StorageLocations/>
+        <Buckets/>
+        <DataFolders/>
+      </>}
+    </AdminTabs>
   </>;
 };
 

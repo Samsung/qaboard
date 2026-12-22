@@ -33,8 +33,15 @@ import { CodeBlock } from "../components/CodeBlock";
 import { CannotShow, ViewError, NonIdealState } from "../components/states";
 import { ref, parse_ref } from '../publicIds';
 import { Callout } from "../components/headings";
+import { TabPanels } from "../components/TabPanels";
 import { toRelative, formatDateTime } from '../utils/dates';
 
+
+const collection_tabs = [
+  { id: 'inputs', icon: 'media', title: 'Inputs' },
+  { id: 'python', icon: 'code', title: 'Python' },
+  { id: 'yaml', icon: 'document', title: 'Batch file' },
+];
 
 const Columns = styled.div`
   display: flex;
@@ -44,6 +51,8 @@ const Columns = styled.div`
   .qa-collection-main {
     flex: 999 1 560px;
     min-width: 0;
+  }
+  .qa-collection-main, .qa-collection-tab {
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -434,56 +443,56 @@ const CollectionPage = () => {
     <Columns>
       <div className="qa-collection-main">
         <Tabs id="collection-tabs" selectedTabId={tab} onChange={value => set({ tab: value }, { replace: true })} large={false}>
-          <Tab id="inputs" icon="media" title="Inputs"/>
-          <Tab id="python" icon="code" title="Python"/>
-          <Tab id="yaml" icon="document" title="Batch file"/>
+          {collection_tabs.map(({ id, icon, title }) => <Tab disabled={false} key={id} id={id} icon={icon} title={title}/>)}
         </Tabs>
 
-        {tab === 'python' && <PythonTab collection={collection} version={version} project={project}/>}
-        {tab === 'yaml' && <YamlTab collection={collection} version={version}/>}
-        {tab === 'inputs' && <>
-          <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-            <InputGroup
-              type="search"
-              leftIcon="search"
-              placeholder="Search its inputs"
-              aria-label="Search the collection's inputs"
-              value={search}
-              onChange={onSearch}
-              fill
-              style={{ minWidth: 0 }}
-              className="qa-collection-search"
-            />
-            <span className={Classes.TEXT_MUTED} style={{ fontSize: 13 }} aria-live="polite">
-              {paged.isPending ? '' : search ? `${plural(paged.count, 'input')} match` : plural(paged.count, 'input')}
-            </span>
-          </div>
-          {/* deleted files: batches on this version would fail on them (the server checks them: backend/input_files.py) */}
-          {paged.first?.missing > 0 && <Callout intent={Intent.WARNING} icon="search" role="status" title={`${plural(paged.first.missing, 'input')} of this version ${paged.first.missing === 1 ? 'has' : 'have'} a missing file`}>
-            Batches on it would fail on {paged.first.missing === 1 ? 'it' : 'them'}: {can_write ? 'remove them in a new version, or bring their files back' : 'bring their files back, or ask its owners for a new version without them'}.
-            Their tiles say <em>file missing</em>.
-          </Callout>}
-          {paged.error ? <ViewError error={paged.error} refetch={paged.refetch} what="its inputs"/>
-            : !paged.isPending && paged.count === 0
-              ? <NonIdealState
-                  icon={search ? 'search' : 'folder-close'}
-                  title={search ? 'No inputs match' : 'This version has no inputs'}
-                  action={can_write && !search ? <Link to={inputs_path(project, { add_to: ref(collection) })}><Button icon="add" text="Add inputs"/></Link> : undefined}
-                />
-              : <InputGrid
-                  project={project}
-                  label={`Inputs of ${name}@${version}`}
-                  count={paged.isPending ? 12 : paged.count}
-                  item_at={paged.item_at}
-                  loadMore={paged.loadMore}
-                  selectable={!!editing}
-                  selection={selection}
-                  onSelectionChange={setSelection}
-                  onOpen={openViewer}
-                  removed={removed}
-                  badge={missing_badge}
-                />}
-        </>}
+        <TabPanels parentId="collection-tabs" tabs={collection_tabs} selected={tab} className="qa-collection-tab">
+          {tab === 'python' && <PythonTab collection={collection} version={version} project={project}/>}
+          {tab === 'yaml' && <YamlTab collection={collection} version={version}/>}
+          {tab === 'inputs' && <>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+              <InputGroup
+                type="search"
+                leftIcon="search"
+                placeholder="Search its inputs"
+                aria-label="Search the collection's inputs"
+                value={search}
+                onChange={onSearch}
+                fill
+                style={{ minWidth: 0 }}
+                className="qa-collection-search"
+              />
+              <span className={Classes.TEXT_MUTED} style={{ fontSize: 13 }} aria-live="polite">
+                {paged.isPending ? '' : search ? `${plural(paged.count, 'input')} match` : plural(paged.count, 'input')}
+              </span>
+            </div>
+            {/* deleted files: batches on this version would fail on them (the server checks them: backend/input_files.py) */}
+            {paged.first?.missing > 0 && <Callout intent={Intent.WARNING} icon="search" role="status" title={`${plural(paged.first.missing, 'input')} of this version ${paged.first.missing === 1 ? 'has' : 'have'} a missing file`}>
+              Batches on it would fail on {paged.first.missing === 1 ? 'it' : 'them'}: {can_write ? 'remove them in a new version, or bring their files back' : 'bring their files back, or ask its owners for a new version without them'}.
+              Their tiles say <em>file missing</em>.
+            </Callout>}
+            {paged.error ? <ViewError error={paged.error} refetch={paged.refetch} what="its inputs"/>
+              : !paged.isPending && paged.count === 0
+                ? <NonIdealState
+                    icon={search ? 'search' : 'folder-close'}
+                    title={search ? 'No inputs match' : 'This version has no inputs'}
+                    action={can_write && !search ? <Link to={inputs_path(project, { add_to: ref(collection) })}><Button icon="add" text="Add inputs"/></Link> : undefined}
+                  />
+                : <InputGrid
+                    project={project}
+                    label={`Inputs of ${name}@${version}`}
+                    count={paged.isPending ? 12 : paged.count}
+                    item_at={paged.item_at}
+                    loadMore={paged.loadMore}
+                    selectable={!!editing}
+                    selection={selection}
+                    onSelectionChange={setSelection}
+                    onOpen={openViewer}
+                    removed={removed}
+                    badge={missing_badge}
+                  />}
+          </>}
+        </TabPanels>
 
         {editing && <EditBar role="region" aria-label="Editing" className={Classes.DARK}>
           <strong>Editing</strong>

@@ -58,7 +58,8 @@ const dark_theme = "qa-dark";
 monaco.editor.defineTheme(dark_theme, {
   base: "vs-dark",
   inherit: true,
-  rules: diff_rules(true),
+  // vs-dark's comments, a bit lighter: 4.5:1 on our background
+  rules: [{ token: "comment", foreground: "6f9d5c" }, ...diff_rules(true)],
   colors: { "editor.background": "#252a31" },
 });
 const light_theme = "qa-light";

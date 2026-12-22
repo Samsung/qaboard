@@ -1091,11 +1091,11 @@ describe('a collection', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /Python/ }));
     await waitFor(() => expect(query_of().tab).toBe('python'));
-    expect(screen.getByLabelText('Python')).toHaveTextContent('collections.get("night/hard-cases@2")');
-    expect(screen.getByLabelText('Python')).toHaveTextContent('for item in collection:');
-    expect(screen.getByLabelText('Python')).toHaveTextContent('item.absolute_path');
+    expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('collections.get("night/hard-cases@2")');
+    expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('for item in collection:');
+    expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('item.absolute_path');
     fireEvent.click(screen.getByRole('radio', { name: /The latest/ }));
-    expect(screen.getByLabelText('Python')).toHaveTextContent('collections.get("night/hard-cases")');
+    expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('collections.get("night/hard-cases")');
 
     fireEvent.click(screen.getByRole('tab', { name: /Batch file/ }));
     expect(screen.getByLabelText('qa/batches.yaml')).toHaveTextContent('collections: - night/hard-cases@2');

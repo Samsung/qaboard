@@ -215,39 +215,40 @@ export const SignIn = () => {
   };
 
   return <section aria-label="Sign-in">
-    <AdminTabs section="sign-in" tabs={sign_in_tabs} selected={tab} label="Sign-in"/>
-    {tab.id === 'methods' && <>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
-        <p className={Classes.TEXT_MUTED} style={{ margin: 0, maxWidth: 680 }}>
-          The ways users sign in, in the order of the sign-in page: move them up or down to change it. Add Google,
-          Microsoft, GitHub, GitLab, or any OpenID Connect provider, e.g. Keycloak or Okta.
+    <AdminTabs section="sign-in" tabs={sign_in_tabs} selected={tab} label="Sign-in">
+      {tab.id === 'methods' && <>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
+          <p className={Classes.TEXT_MUTED} style={{ margin: 0, maxWidth: 680 }}>
+            The ways users sign in, in the order of the sign-in page: move them up or down to change it. Add Google,
+            Microsoft, GitHub, GitLab, or any OpenID Connect provider, e.g. Keycloak or Okta.
+          </p>
+          <Button intent={Intent.PRIMARY} icon="plus" text="Add a provider" onClick={() => setEditing('new')}/>
+        </div>
+
+        {providers.length === 0
+          ? <NonIdealState icon="log-in" title="No sign-in methods" description="Add a provider: Google, Microsoft, GitHub, GitLab or OpenID Connect."/>
+          : <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {providers.map((provider, index) => <ProviderCard
+              key={provider.id}
+              provider={provider}
+              onEdit={setEditing}
+              onDelete={setDeleting}
+              onMove={move}
+              is_first={index === 0}
+              is_last={index === providers.length - 1}
+              focus_move={moved?.id === provider.id ? moved : null}
+            />)}
+          </div>}
+      </>}
+
+      {tab.id === 'accounts' && <>
+        <p className={Classes.TEXT_MUTED} style={{ marginTop: 0, maxWidth: 720 }}>
+          Who gets an account the first time they sign in, who hears about users waiting for approval, and how long
+          users stay signed in.
         </p>
-        <Button intent={Intent.PRIMARY} icon="plus" text="Add a provider" onClick={() => setEditing('new')}/>
-      </div>
-
-      {providers.length === 0
-        ? <NonIdealState icon="log-in" title="No sign-in methods" description="Add a provider: Google, Microsoft, GitHub, GitLab or OpenID Connect."/>
-        : <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {providers.map((provider, index) => <ProviderCard
-            key={provider.id}
-            provider={provider}
-            onEdit={setEditing}
-            onDelete={setDeleting}
-            onMove={move}
-            is_first={index === 0}
-            is_last={index === providers.length - 1}
-            focus_move={moved?.id === provider.id ? moved : null}
-          />)}
-        </div>}
-    </>}
-
-    {tab.id === 'accounts' && <>
-      <p className={Classes.TEXT_MUTED} style={{ marginTop: 0, maxWidth: 720 }}>
-        Who gets an account the first time they sign in, who hears about users waiting for approval, and how long
-        users stay signed in.
-      </p>
-      {!settings ? <Loading label="Loading the settings"/> : shown_settings.length > 0 && <SettingsTable settings={shown_settings} label="Sign-in settings"/>}
-    </>}
+        {!settings ? <Loading label="Loading the settings"/> : shown_settings.length > 0 && <SettingsTable settings={shown_settings} label="Sign-in settings"/>}
+      </>}
+    </AdminTabs>
 
     <ProviderDialog
       isOpen={!!editing}

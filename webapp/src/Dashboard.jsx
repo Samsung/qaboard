@@ -8,7 +8,6 @@ import {
   Card,
   Spinner,
   Tabs,
-  TabsExpander,
   Tab,
   HTMLSelect,
 } from "@blueprintjs/core";
@@ -26,6 +25,7 @@ import { order_labels, run_sort_keys } from "./selectors/sorting";
 import { metric_info, with_undeclared_metrics } from "./utils";
 import { usePageTitle, history_title, history_heading } from "./pageTitle";
 import { ViewError, ViewLoading, NonIdealState } from "./components/states";
+import { TabPanels } from "./components/TabPanels";
 
 
 // Like the views of the commit pages: the title on a row above the card
@@ -53,6 +53,16 @@ const ViewHeader = styled.div`
   }
   p {
     margin: 0;
+  }
+`;
+
+// The tables' tabs, their sort at the right: not in the Tabs, a tablist has only tabs
+const TabsBar = styled.div`
+  display: flex;
+  align-items: flex-end;
+  column-gap: 20px;
+  > .${Classes.TABS} {
+    flex: 1 0 auto;
   }
 `;
 
@@ -122,7 +132,7 @@ const Dashboard = () => {
   const configured_metrics = chosen_metrics ?? (has_trends ? listMetricKeys(available_metrics) : [dashboard_metrics, main_metrics].find(Array.isArray) ?? []);
   const selected_metrics_keys = user_selected_metrics ?? configured_metrics;
   const selected_metrics = (user_selected_metrics || configured_metrics.length > 0) ? selected_metrics_keys.map(k => metric_info(available_metrics, k)) : undefined;
-  const [selected_tab, setSelectedTab] = useState(undefined);
+  const [selected_tab, setSelectedTab] = useState('table-kpi');
 
   if (!!error && commits.length === 0) return <Container style={{paddingTop: '50px'}}>
     {title}
@@ -147,6 +157,12 @@ const Dashboard = () => {
   </Container>
 
   const has_reference = Object.keys(ref_batch?.filtered?.outputs ?? {}).length > 0
+  // Named like the views of the commit pages
+  const tabs = [
+    { id: 'table-kpi', title: 'Metrics table', Table: TableKpi },
+    ...(has_reference ? [{ id: 'table-compare', title: 'Metrics diff', Table: TableCompare }] : []),
+  ];
+  const shown_tab = tabs.find(({ id }) => id === selected_tab) ?? tabs[0];
 
   const metricTableSelect = <MetricSelect
     available_metrics={available_metrics}
@@ -224,44 +240,10 @@ const Dashboard = () => {
           </p>}
         </ViewHeader>
         <Card>
-          {/* Named like the views of the commit pages */}
-          <Tabs
-            renderActiveTabPanelOnly
-            id="tabs-outputs"
-            onChange={setSelectedTab}
-            selectedTabId={selected_tab}
-          >
-            <Tab
-              id="table-kpi"
-              title="Metrics table"
-              panel={
-                <TableKpi
-                  new_batch={new_batch}
-                  ref_batch={ref_batch}
-                  metrics={selected_metrics_keys}
-                  available_metrics={available_metrics}
-                  input={metricTableSelect}
-                  labels={table_labels}
-                />
-              }
-            />
-            {has_reference && (
-              <Tab
-                id="table-compare"
-                title="Metrics diff"
-                panel={
-                  <TableCompare
-                    new_batch={new_batch}
-                    ref_batch={ref_batch}
-                    metrics={selected_metrics_keys}
-                    available_metrics={available_metrics}
-                    input={metricTableSelect}
-                    labels={table_labels}
-                  />
-                }
-              />
-            )}
-            <TabsExpander />
+          <TabsBar>
+            <Tabs id="tabs-outputs" onChange={setSelectedTab} selectedTabId={shown_tab.id}>
+              {tabs.map(({ id, title }) => <Tab disabled={false} key={id} id={id} title={title}/>)}
+            </Tabs>
             <HTMLSelect
               aria-label="Sort by"
               value={sorting?.by ?? selected.sort_by ?? metrics.default_metric ?? 'test_input_path'}
@@ -278,7 +260,19 @@ const Dashboard = () => {
               <option value={-1}>{order_labels(sorting?.by)[1].toLowerCase()}</option>
               <option value={1}>{order_labels(sorting?.by)[0].toLowerCase()}</option>
             </HTMLSelect>
-          </Tabs>
+          </TabsBar>
+          <TabPanels parentId="tabs-outputs" tabs={tabs} selected={shown_tab.id}>
+            <div style={{ marginTop: 20 }}>
+              <shown_tab.Table
+                new_batch={new_batch}
+                ref_batch={ref_batch}
+                metrics={selected_metrics_keys}
+                available_metrics={available_metrics}
+                input={metricTableSelect}
+                labels={table_labels}
+              />
+            </div>
+          </TabPanels>
         </Card>
       </ViewSection>
     </Container>

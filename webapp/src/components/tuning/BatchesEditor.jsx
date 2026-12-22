@@ -39,6 +39,7 @@ import { InlineErrorFallback } from "../ErrorFallback";
 import { BatchDefinitions, BatchFiles, BatchWarnings } from "./BatchReport";
 import { clearAvailableTestsRequest, openInAvailableTests, useAvailableTestsRequest } from "./availableTests";
 import { Callout, SectionTitle } from "../headings";
+import { TabPanels } from "../TabPanels";
 import { toRelative } from '../../utils/dates';
 
 
@@ -688,6 +689,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
           const d = docs[f.name];
           const f_dirty = d?.status === "ready" && d.draft !== d.base;
           return <Tab
+            disabled={false}
             key={f.id}
             id={f.id}
             icon={f.icon}
@@ -724,146 +726,148 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
       </Tooltip>
     </Toolbar>
 
-    <Layout>
-      <div>
-        {doc?.restoredAt && dirty && <Callout intent={doc.serverChanged ? Intent.WARNING : Intent.PRIMARY} icon="history" style={{ marginBottom: 8 }}>
-          Restored the changes you didn't save, from {relative(doc.restoredAt)}.
-          {doc.serverChanged && " Someone saved this file since: review the changes before saving."}{" "}
-          <ButtonGroup variant="minimal" style={{ marginLeft: 4 }}>
-            <Button size="small" intent={Intent.PRIMARY} icon="changes" text="Review" onClick={() => setReviewing(true)} />
-            <Button size="small" intent={Intent.PRIMARY} icon="undo" text="Discard" onClick={() => setConfirmDiscard(true)} />
-          </ButtonGroup>
-        </Callout>}
-        {doc?.saveError && <Callout intent={Intent.DANGER} title={`Could not save ${file.name}.yml`} icon="error" style={{ marginBottom: 8 }}>
-          <pre style={{ whiteSpace: "pre-wrap", margin: 0 }}>{doc.saveError}</pre>
-        </Callout>}
-        {doc?.status === "error"
-          ? <ViewError error={doc.loadError} refetch={() => load(file.name)} what={`${file.name}.yml`}/>
-          : <EditorFrame>
-              {/* Each file has its own model (path): switching tabs keeps the undo history and the cursor */}
-              <div style={{ display: reviewing ? "none" : undefined }}>
-                {ready
-                  ? <MonacoEditor
-                      height={editor_height}
-                      language="yaml"
-                      path={`${file.name}.yml`}
-                      options={editor_options}
-                      value={doc.draft}
-                      onChange={onChange}
-                      editorDidMount={(editor, monaco) => {
-                        if (editorRef.current !== editor) setEditorMounts(n => n + 1);
-                        editorRef.current = editor;
-                        monacoRef.current = monaco;
-                      }}
-                    />
-                  : <div style={{ height: editor_height, display: "flex", alignItems: "center", justifyContent: "center" }}><Spinner /></div>}
-              </div>
-              {reviewing && ready && <MonacoDiffEditor
-                height={editor_height}
-                language="yaml"
-                original={doc.base}
-                value={doc.draft}
-                options={diff_options}
-              />}
-              {ready && analysis.problems.length > 0 && !reviewing && <Problems aria-label="Problems">
-                {analysis.problems.slice(0, 20).map((p, idx) => <li key={idx}><ProblemButton type="button" onClick={() => goToLine(p.line, p.column)}>
-                  <Icon icon={p.severity === "error" ? "error" : "warning-sign"} intent={p.severity === "error" ? Intent.DANGER : Intent.WARNING} size={12} />
-                  <span className={Classes.TEXT_MUTED}>Line {p.line}</span>
-                  <span>{p.message}</span>
-                </ProblemButton></li>)}
-              </Problems>}
-            </EditorFrame>}
-      </div>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <Section
-          compact
-          icon="properties"
-          title="Batches"
-          titleRenderer={SectionTitle}
-          subtitle={ready ? `${nb_batches} in ${file.name}.yml` : undefined}
-          rightElement={<Tooltip content="Add a batch from an example" placement="top">
-            <Button size="small" variant="minimal" icon="add" text="New" aria-label="New batch" disabled={!ready} onClick={addBatch} />
-          </Tooltip>}
-        >
-          <SectionCard padded={false}>
-            {analysis.items.length > 8 && <div style={{ padding: "8px 8px 4px" }}>
-              <InputGroup size="small" leftIcon="filter" placeholder="Filter batches" value={outlineFilter} onValueChange={setOutlineFilter} />
-            </div>}
-            {ready && analysis.items.length === 0
-              ? <div style={{ padding: 12 }} className={Classes.TEXT_MUTED}>
-                  No batches yet. Click <strong>New</strong> to start from an example.
+    <TabPanels parentId="batches-files" tabs={files} selected={file.id}>
+      <Layout>
+        <div>
+          {doc?.restoredAt && dirty && <Callout intent={doc.serverChanged ? Intent.WARNING : Intent.PRIMARY} icon="history" style={{ marginBottom: 8 }}>
+            Restored the changes you didn't save, from {relative(doc.restoredAt)}.
+            {doc.serverChanged && " Someone saved this file since: review the changes before saving."}{" "}
+            <ButtonGroup variant="minimal" style={{ marginLeft: 4 }}>
+              <Button size="small" intent={Intent.PRIMARY} icon="changes" text="Review" onClick={() => setReviewing(true)} />
+              <Button size="small" intent={Intent.PRIMARY} icon="undo" text="Discard" onClick={() => setConfirmDiscard(true)} />
+            </ButtonGroup>
+          </Callout>}
+          {doc?.saveError && <Callout intent={Intent.DANGER} title={`Could not save ${file.name}.yml`} icon="error" style={{ marginBottom: 8 }}>
+            <pre style={{ whiteSpace: "pre-wrap", margin: 0 }}>{doc.saveError}</pre>
+          </Callout>}
+          {doc?.status === "error"
+            ? <ViewError error={doc.loadError} refetch={() => load(file.name)} what={`${file.name}.yml`}/>
+            : <EditorFrame>
+                {/* Each file has its own model (path): switching tabs keeps the undo history and the cursor */}
+                <div style={{ display: reviewing ? "none" : undefined }}>
+                  {ready
+                    ? <MonacoEditor
+                        height={editor_height}
+                        language="yaml"
+                        path={`${file.name}.yml`}
+                        options={editor_options}
+                        value={doc.draft}
+                        onChange={onChange}
+                        editorDidMount={(editor, monaco) => {
+                          if (editorRef.current !== editor) setEditorMounts(n => n + 1);
+                          editorRef.current = editor;
+                          monacoRef.current = monaco;
+                        }}
+                      />
+                    : <div style={{ height: editor_height, display: "flex", alignItems: "center", justifyContent: "center" }}><Spinner /></div>}
                 </div>
-              : <OutlineList aria-label="Batches">
-                {outline.map((item, idx) => <OutlineRow key={`${item.kind}-${item.name}-${idx}`}>
-                  <button
-                    type="button"
-                    className={`goto ${item.overridden_by ? `overridden ${Classes.TEXT_MUTED}` : ""}`}
-                    onClick={() => goToLine(item.line)}
-                    title={`${item.name}: ${item_meta(item) || item.kind}. Go to line ${item.line}`}
-                  >
-                    <Icon
-                      icon={item.kind === "alias" ? "link" : item.kind === "setting" ? "cog" : item.kind === "reused" ? "duplicate" : item.kind === "pipeline" ? "flow-linear" : "th-list"}
-                      size={12}
-                      className={Classes.TEXT_MUTED}
-                    />
-                    <span className={`name ${item.kind === "setting" || item.kind === "reused" ? Classes.TEXT_MUTED : ""}`}>{item.name}</span>
-                    <span className={`meta ${Classes.TEXT_MUTED}`}>{item_meta(item)}</span>
-                  </button>
-                  {item.kind !== "setting" && item.kind !== "reused" && <span className="actions">
-                    <Tooltip content="List its tests" placement="top">
-                      <Button size="small" variant="minimal" icon="eye-open" aria-label={`List the tests in ${item.name}`} onClick={() => openPreview(item.name)} />
-                    </Tooltip>
-                    <Tooltip content="Run it on this commit…" placement="top">
-                      <Button size="small" variant="minimal" icon="play" aria-label={`Run ${item.name}`} onClick={() => run(item.name)} />
-                    </Tooltip>
-                  </span>}
-                </OutlineRow>)}
-              </OutlineList>}
-          </SectionCard>
-          <SectionCard>
-            <Button fill size="small" alignText="left" icon="search" text="Check any batch or pattern…" onClick={() => openPreview("")} />
-          </SectionCard>
-        </Section>
+                {reviewing && ready && <MonacoDiffEditor
+                  height={editor_height}
+                  language="yaml"
+                  original={doc.base}
+                  value={doc.draft}
+                  options={diff_options}
+                />}
+                {ready && analysis.problems.length > 0 && !reviewing && <Problems aria-label="Problems">
+                  {analysis.problems.slice(0, 20).map((p, idx) => <li key={idx}><ProblemButton type="button" onClick={() => goToLine(p.line, p.column)}>
+                    <Icon icon={p.severity === "error" ? "error" : "warning-sign"} intent={p.severity === "error" ? Intent.DANGER : Intent.WARNING} size={12} />
+                    <span className={Classes.TEXT_MUTED}>Line {p.line}</span>
+                    <span>{p.message}</span>
+                  </ProblemButton></li>)}
+                </Problems>}
+              </EditorFrame>}
+        </div>
 
-        <Section compact icon="layers" title="Where batches come from" titleRenderer={SectionTitle} collapsible collapseProps={{ defaultIsOpen: true }}>
-          <SectionCard>
-            <ol className={Classes.LIST} style={{ marginTop: 0, paddingLeft: 20 }}>
-              {files.map(f => <li key={f.id}>
-                <Icon icon={f.icon} size={12} /> <strong>{f.label}</strong>{" "}
-                <code>{f.name}.yml</code>. <span className={Classes.TEXT_MUTED}>{f.help}</span>
-              </li>)}
-              <li>
-                <strong>This commit</strong>{commit_files.length === 0 && <span className={Classes.TEXT_MUTED}>: no <code>inputs.batches</code> in qaboard.yaml</span>}
-                {commit_files.length > 0 && <ul style={{ paddingLeft: 16 }}>
-                  {commit_files.map(f => <li key={f}>
-                    {web_url && commit?.id
-                      ? <a href={blob_url({ data: { git: { ...git, web_url } } }, commit.id, f)} target="_blank" rel="noopener noreferrer">{f}</a>
-                      : <code>{f}</code>}
-                  </li>)}
-                </ul>}
-              </li>
-            </ol>
-            <p className={Classes.TEXT_MUTED} style={{ marginBottom: 0 }}>
-              When a batch is defined in several places, the first one in this list wins.
-              Among the commit's files, the last one wins, like for <code>qa batch</code>.
-            </p>
-          </SectionCard>
-          {database_path && <SectionCard>
-            <div className={Classes.TEXT_MUTED} style={{ marginBottom: 4 }}>Relative input paths start from</div>
-            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-              <code style={{ wordBreak: "break-all" }}>{database_path}</code>
-              <Button size="small" variant="minimal" icon="duplicate" aria-label="Copy the path" onClick={() => copyWithToast(database_path, { what: 'the path' })} />
-            </div>
-          </SectionCard>}
-          <SectionCard>
-            <a href={`${docs_root ?? ""}docs/batches-running-on-multiple-inputs`} target="_blank" rel="noopener noreferrer">
-              <Icon icon="manual" size={12} /> Syntax of batch files
-            </a>
-          </SectionCard>
-        </Section>
-      </div>
-    </Layout>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <Section
+            compact
+            icon="properties"
+            title="Batches"
+            titleRenderer={SectionTitle}
+            subtitle={ready ? `${nb_batches} in ${file.name}.yml` : undefined}
+            rightElement={<Tooltip content="Add a batch from an example" placement="top">
+              <Button size="small" variant="minimal" icon="add" text="New" aria-label="New batch" disabled={!ready} onClick={addBatch} />
+            </Tooltip>}
+          >
+            <SectionCard padded={false}>
+              {analysis.items.length > 8 && <div style={{ padding: "8px 8px 4px" }}>
+                <InputGroup size="small" leftIcon="filter" placeholder="Filter batches" value={outlineFilter} onValueChange={setOutlineFilter} />
+              </div>}
+              {ready && analysis.items.length === 0
+                ? <div style={{ padding: 12 }} className={Classes.TEXT_MUTED}>
+                    No batches yet. Click <strong>New</strong> to start from an example.
+                  </div>
+                : <OutlineList aria-label="Batches">
+                  {outline.map((item, idx) => <OutlineRow key={`${item.kind}-${item.name}-${idx}`}>
+                    <button
+                      type="button"
+                      className={`goto ${item.overridden_by ? `overridden ${Classes.TEXT_MUTED}` : ""}`}
+                      onClick={() => goToLine(item.line)}
+                      title={`${item.name}: ${item_meta(item) || item.kind}. Go to line ${item.line}`}
+                    >
+                      <Icon
+                        icon={item.kind === "alias" ? "link" : item.kind === "setting" ? "cog" : item.kind === "reused" ? "duplicate" : item.kind === "pipeline" ? "flow-linear" : "th-list"}
+                        size={12}
+                        className={Classes.TEXT_MUTED}
+                      />
+                      <span className={`name ${item.kind === "setting" || item.kind === "reused" ? Classes.TEXT_MUTED : ""}`}>{item.name}</span>
+                      <span className={`meta ${Classes.TEXT_MUTED}`}>{item_meta(item)}</span>
+                    </button>
+                    {item.kind !== "setting" && item.kind !== "reused" && <span className="actions">
+                      <Tooltip content="List its tests" placement="top">
+                        <Button size="small" variant="minimal" icon="eye-open" aria-label={`List the tests in ${item.name}`} onClick={() => openPreview(item.name)} />
+                      </Tooltip>
+                      <Tooltip content="Run it on this commit…" placement="top">
+                        <Button size="small" variant="minimal" icon="play" aria-label={`Run ${item.name}`} onClick={() => run(item.name)} />
+                      </Tooltip>
+                    </span>}
+                  </OutlineRow>)}
+                </OutlineList>}
+            </SectionCard>
+            <SectionCard>
+              <Button fill size="small" alignText="left" icon="search" text="Check any batch or pattern…" onClick={() => openPreview("")} />
+            </SectionCard>
+          </Section>
+
+          <Section compact icon="layers" title="Where batches come from" titleRenderer={SectionTitle} collapsible collapseProps={{ defaultIsOpen: true }}>
+            <SectionCard>
+              <ol className={Classes.LIST} style={{ marginTop: 0, paddingLeft: 20 }}>
+                {files.map(f => <li key={f.id}>
+                  <Icon icon={f.icon} size={12} /> <strong>{f.label}</strong>{" "}
+                  <code>{f.name}.yml</code>. <span className={Classes.TEXT_MUTED}>{f.help}</span>
+                </li>)}
+                <li>
+                  <strong>This commit</strong>{commit_files.length === 0 && <span className={Classes.TEXT_MUTED}>: no <code>inputs.batches</code> in qaboard.yaml</span>}
+                  {commit_files.length > 0 && <ul style={{ paddingLeft: 16 }}>
+                    {commit_files.map(f => <li key={f}>
+                      {web_url && commit?.id
+                        ? <a href={blob_url({ data: { git: { ...git, web_url } } }, commit.id, f)} target="_blank" rel="noopener noreferrer">{f}</a>
+                        : <code>{f}</code>}
+                    </li>)}
+                  </ul>}
+                </li>
+              </ol>
+              <p className={Classes.TEXT_MUTED} style={{ marginBottom: 0 }}>
+                When a batch is defined in several places, the first one in this list wins.
+                Among the commit's files, the last one wins, like for <code>qa batch</code>.
+              </p>
+            </SectionCard>
+            {database_path && <SectionCard>
+              <div className={Classes.TEXT_MUTED} style={{ marginBottom: 4 }}>Relative input paths start from</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <code style={{ wordBreak: "break-all" }}>{database_path}</code>
+                <Button size="small" variant="minimal" icon="duplicate" aria-label="Copy the path" onClick={() => copyWithToast(database_path, { what: 'the path' })} />
+              </div>
+            </SectionCard>}
+            <SectionCard>
+              <a href={`${docs_root ?? ""}docs/batches-running-on-multiple-inputs`} target="_blank" rel="noopener noreferrer">
+                <Icon icon="manual" size={12} /> Syntax of batch files
+              </a>
+            </SectionCard>
+          </Section>
+        </div>
+      </Layout>
+    </TabPanels>
 
     <Drawer
       isOpen={preview.isOpen}

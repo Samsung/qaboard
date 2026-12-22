@@ -142,19 +142,20 @@ export const Overview = () => {
         return <Card key={key} compact>{to ? <Link to={to} style={{ color: 'inherit', textDecoration: 'none' }}>{content}</Link> : content}</Card>;
       })}
     </Counts>
-    <AdminTabs section="overview" tabs={tabs} selected={tab} label="Overview"/>
-    {tab.id === 'security' && data && <Checklist checklist={data.checklist ?? []}/>}
-    {tab.id === 'more' && data && <>
-      <Checklist
-        checklist={value_checklist}
-        title="Get more from QA-Board"
-        todo_label="to look at"
-        pending={usage.isPending ? 'Looking at the last 90 days of usage…' : undefined}
-      />
-      {usage.error && <AdminError error={usage.error} refetch={usage.refetch} what="what the usage says"/>}
-      <Maintainers maintainers={data.maintainers}/>
-    </>}
-    {tab.id === 'roles' && <InstanceRoles/>}
+    <AdminTabs section="overview" tabs={tabs} selected={tab} label="Overview">
+      {tab.id === 'security' && data && <Checklist checklist={data.checklist ?? []}/>}
+      {tab.id === 'more' && data && <>
+        <Checklist
+          checklist={value_checklist}
+          title="Get more from QA-Board"
+          todo_label="to look at"
+          pending={usage.isPending ? 'Looking at the last 90 days of usage…' : undefined}
+        />
+        {usage.error && <AdminError error={usage.error} refetch={usage.refetch} what="what the usage says"/>}
+        <Maintainers maintainers={data.maintainers}/>
+      </>}
+      {tab.id === 'roles' && <InstanceRoles/>}
+    </AdminTabs>
   </>;
 };
 

@@ -20,6 +20,8 @@ const RULES = [
   'page-has-heading-one', 'heading-order', 'empty-heading',
   // roles: the sidebar's links, lists and disclosure buttons (they were menu items outside menus)
   'aria-required-parent', 'aria-allowed-role', 'presentation-role-conflict',
+  // tabs: each names its panel (components/TabPanels.jsx)
+  'aria-valid-attr-value',
 ];
 
 const project = 'group/repo';
@@ -55,7 +57,8 @@ const commits = {
 
 // Longest matching prefix wins
 const api = {
-  '/api/v1/config': {},
+  // no runner: Run tests says how to get one
+  '/api/v1/config': { server_actions: { batches: false } },
   '/api/v1/user/me/': { is_authenticated: true, user_id: 1, user_name: 'alice', full_name: 'Alice', email: 'alice@example.com', login_type: 'local', is_admin: true, status: 'active' },
   '/api/v1/projects': { [project]: { id: project, data: { qatools_config, qatools_metrics }, latest_commit_datetime: '2026-09-01T10:00:00Z', total_commits: 2 } },
   '/api/v1/project': { qatools_config, qatools_metrics },
@@ -63,9 +66,12 @@ const api = {
   '/api/v1/commits': Object.values(commits),
   '/api/v1/commit-counts': { all: 2, mine: 2, without_ci: 0 },
   '/api/v1/batches': [],
+  // the text of the files of Test lists. A short comment first: on a longer one, axe can't tell the background
+  '/api/v1/tests/groups': '# Docs:\n# https://example.com/docs/batches\nnight:\n  inputs:\n    - images/A.png\n',
   '/api/v1/commit/new': commits.new,
   '/api/v1/commit/ref': commits.ref,
   '/api/v1/commit': commits.new,
+  '/api/v1/storage/overview': { updated_at: '2026-09-01T10:00:00Z', totals: { bytes: 2e9, runs: 2, batches: 2, commits: 2, projects: 1 }, projects: [{ project_id: project, bytes: 2e9, runs: 2 }] },
   '/api/v1/admin/storage-locations': {
     storage_roots: ['/mnt/qaboard'],
     default: { path: '/mnt/qaboard/default', reachable: true },
@@ -86,7 +92,8 @@ test.beforeEach(async ({ page }, testInfo) => {
   await page.route('**/api/**', route => {
     const { pathname } = new URL(route.request().url());
     const key = Object.keys(api).sort((a, b) => b.length - a.length).find(k => pathname.startsWith(k));
-    return route.fulfill({ json: key ? api[key] : {} });
+    const answer = key ? api[key] : {};
+    return route.fulfill(typeof answer === 'string' ? { body: answer, contentType: 'text/plain' } : { json: answer });
   });
   // the runs' files
   await page.route('**/s/mnt/**', route => route.fulfill({ body: 'Denoising images/A.png\nDone.\n', contentType: 'text/plain' }));
@@ -104,6 +111,15 @@ const pages = [
   { name: 'commit page', path: `/${project}/commit/new?reference=ref`, ready: page => page.getByText('Release 1.0').first() },
   // the runs' cards, with their metrics' tags
   { name: 'commit page, visualizations', path: `/${project}/commit/new?reference=ref&selected_views=output-list`, ready: page => page.getByText('images/A.png').first() },
+  // tabs whose panel we render. Here next to pickers, which can't be in the tab list (a rule left open elsewhere: an
+  // empty list in the header's pickers)
+  { name: 'trends', rules: ['aria-required-children'], path: `/${project}/trends`, ready: page => page.getByRole('tabpanel', { name: 'Metrics table' }).getByRole('table').first() },
+  { name: 'settings', path: '/settings/preferences', ready: page => page.getByRole('tabpanel', { name: 'Preferences' }) },
+  { name: 'storage usage', path: '/storage/quotas', ready: page => page.getByRole('tabpanel', { name: 'Quotas' }) },
+  // comments in the code editor, once colored: .mtk1 is the text's color
+  { name: 'commit page, test lists', path: `/${project}/commit/new?reference=ref&selected_views=test-lists`, ready: page => page.locator('.view-line span[class^="mtk"]:not(.mtk1)').filter({ hasText: 'Docs:' }) },
+  // a code snippet's comment, links in a list and muted text on a callout
+  { name: 'commit page, tuning', path: `/${project}/commit/new?reference=ref&selected_views=tuning`, ready: page => page.getByText('How servers run batches') },
   { name: 'admin, storage', path: '/admin/storage/locations', ready: page => page.getByRole('table', { name: 'Storage locations' }) },
   // the header's pickers: a row's commit part opens its branch's commits, its person part recent batches
   { name: 'commit page, commit picker', path: `/${project}/commit/new?reference=ref`, open: page => page.locator('.qa-pick-commit').first().click(), ready: page => page.getByRole('option', { name: /Release 1.0/ }) },
@@ -111,7 +127,7 @@ const pages = [
 ];
 
 for (const theme of ['light', 'dark']) {
-  for (const { name, path, ready, open } of pages) {
+  for (const { name, path, ready, open, rules = [] } of pages) {
     test(`${name} (${theme})`, async ({ page }) => {
       // the theme follows the system's by default
       await page.emulateMedia({ colorScheme: theme });
@@ -123,10 +139,23 @@ for (const theme of ['light', 'dark']) {
       await expect(ready(page)).toBeVisible();
       await page.waitForLoadState('networkidle');
       const builder = new AxeBuilder({ page });
-      const { violations } = await (process.env.AXE_ALL ? builder : builder.withRules(RULES)).analyze();
+      const { violations } = await (process.env.AXE_ALL ? builder : builder.withRules([...RULES, ...rules])).analyze();
       const found = violations.map(v => ({ rule: v.id, nodes: v.nodes.map(n => `${n.target.join(' ')}: ${n.failureSummary.split('\n').slice(1).join(' ').trim()}`) }));
       if (process.env.AXE_ALL) console.log(name, theme, JSON.stringify(found, null, 1));
       else expect(found).toEqual([]);
     });
   }
 }
+
+test('the arrows move between tabs, Enter opens one', async ({ page }) => {
+  await page.goto('/settings/preferences');
+  const tab = page.getByRole('tab', { name: 'Preferences' });
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  await tab.focus();
+  await page.keyboard.press('ArrowLeft');
+  const previous = page.getByRole('tab').and(page.locator(':focus'));
+  await expect(previous).not.toHaveText('Preferences');
+  await page.keyboard.press('Enter');
+  await expect(previous).toHaveAttribute('aria-selected', 'true');
+  await expect(tab).toHaveAttribute('aria-selected', 'false');
+});

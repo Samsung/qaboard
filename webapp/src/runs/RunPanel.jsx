@@ -147,7 +147,7 @@ export const RunPanel = ({ project, project_data, run, compare, runs, labels, on
         Compared with <strong>{labels?.[compare.id]}</strong> ({compare.batch?.experiment}, {compare.commit?.id?.slice(0, 7)}): its series are dashed, its images next to this run's.
       </Callout>}
       <Tabs id="run-panel-tabs" selectedTabId={tab} onChange={setTab} renderActiveTabPanelOnly>
-        <Tab id="results" title="Metrics and visualizations" panel={<div>
+        <Tab disabled={false} id="results" title="Metrics and visualizations" panel={<div>
           {error && <NonIdealState icon="error" title="Could not load the run's commit" description="Its visualizations need the commit's configuration. Open it on the commit page."/>}
           {!error && isPending && <NonIdealState icon={<Spinner size={24}/>} title="Loading the run…"/>}
           {!error && !isPending && <SectionErrorBoundary>
@@ -166,9 +166,9 @@ export const RunPanel = ({ project, project_data, run, compare, runs, labels, on
             />
           </SectionErrorBoundary>}
         </div>}/>
-        <Tab id="files" title={<span>Files{files?.checkpoints.length > 0 && <Tag minimal round icon="cube" style={{ marginLeft: 6 }}>{files.checkpoints.length}</Tag>}</span>} panel={<RunFiles run={run} page_url={link}/>}/>
-        <Tab id="configuration" title="Configuration" panel={<RunConfiguration run={run}/>}/>
-        <Tab id="links" title={<span>Links{links.count > 0 && <Tag minimal round style={{ marginLeft: 6 }}>{links.count}</Tag>}</span>} panel={<RunLinks commit={commit} links={links}/>}/>
+        <Tab disabled={false} id="files" title={<span>Files{files?.checkpoints.length > 0 && <Tag minimal round icon="cube" style={{ marginLeft: 6 }}>{files.checkpoints.length}</Tag>}</span>} panel={<RunFiles run={run} page_url={link}/>}/>
+        <Tab disabled={false} id="configuration" title="Configuration" panel={<RunConfiguration run={run}/>}/>
+        <Tab disabled={false} id="links" title={<span>Links{links.count > 0 && <Tag minimal round style={{ marginLeft: 6 }}>{links.count}</Tag>}</span>} panel={<RunLinks commit={commit} links={links}/>}/>
       </Tabs>
       <p className={Classes.TEXT_MUTED} style={{ marginTop: 12, fontSize: 12 }}>
         <Icon icon="info-sign" size={12}/> <kbd className={Classes.KEY}>Esc</kbd> closes the run, Back too. Its logs and attempts are on <Link to={commit_page_url(project, run)}>its commit's page</Link>.

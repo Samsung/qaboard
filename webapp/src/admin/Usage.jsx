@@ -487,11 +487,12 @@ export const Usage = () => {
       The CSV links export each table; the <code>usage_events_v</code> and <code>usage_daily_v</code> SQL views are for dashboards.
     </p>
     <Filters filters={filters} setFilters={setFilters}/>
-    <AdminTabs section="usage" tabs={usage_tabs} selected={tab} keep={['period', 'project']} label="Usage"/>
-    {tab.id === 'summary' && <SummaryTab params={params}/>}
-    {tab.id === 'people' && <UsagePeople params={params} activity={filters.activity} onSelect={activity => setFilters({ activity })}/>}
-    {tab.id === 'groups' && <Groups params={params}/>}
-    {tab.id === 'projects' && <Projects params={params}/>}
+    <AdminTabs section="usage" tabs={usage_tabs} selected={tab} keep={['period', 'project']} label="Usage">
+      {tab.id === 'summary' && <SummaryTab params={params}/>}
+      {tab.id === 'people' && <UsagePeople params={params} activity={filters.activity} onSelect={activity => setFilters({ activity })}/>}
+      {tab.id === 'groups' && <Groups params={params}/>}
+      {tab.id === 'projects' && <Projects params={params}/>}
+    </AdminTabs>
   </section>;
 };
 
