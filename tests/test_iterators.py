@@ -119,6 +119,9 @@ class TestIterators(unittest.TestCase):
     for text in ("", "far", "1,000", "0x10", "inf", "nan", "1_000", "\u0665"):
       self.assertEqual(match({"Distance": text}, {"Distance": ">=0"}), False, text)
     self.assertEqual(match({"Distance": "5"}, {"Distance": 5}), False)
+    # true and false aren't 1 and 0
+    for value, comparison in ((True, ">=1"), (True, "==1"), (False, "<1")):
+      self.assertEqual(match({"Binning": value}, {"Binning": comparison}), False)
     # comparisons with something else
     for value in (5, "5"):
       with self.assertRaisesRegex(BatchError, '">=abc" compares with something that isn\'t a number'):
@@ -332,6 +335,23 @@ class TestIterators(unittest.TestCase):
         os.environ['QA_BATCH_ALWAYS_GET_METADATA'] = '1'
         self.assertEqual(len(list(iter_inputs_at_path('*.txt', database, ['*.txt'], False, config))), 2)
         self.assertEqual(calls.read_text().split(), ['a.txt', 'b.txt'])
+
+  def test_the_database_itself(self):
+    """`inputs: ["."]`: the database is the input, or where the globs look"""
+    import tempfile
+    from qaboard.iterators import iter_inputs
+    with tempfile.TemporaryDirectory() as tmp:
+      database = Path(tmp).resolve() / 'images'
+      (database / 'day').mkdir(parents=True)
+      for name in ['a.txt', 'day/b.txt']:
+        (database / name).write_text('')
+      batches_file = Path(tmp) / 'batches.yaml'
+      for path in ['.', './']:
+        batches_file.write_text(f'my-batch:\n  inputs: ["{path}"]\n')
+        for settings, expected in [({"type": "default"}, ['.']), ({"type": "default", "globs": "*.txt"}, ['a.txt', 'day/b.txt'])]:
+          with self.subTest(path=path, settings=settings):
+            runs = iter_inputs(['my-batch'], [batches_file], database, [], 'linux', {"type": "local"}, {}, settings)
+            self.assertEqual([run.rel_input_path.as_posix() for run in runs], expected)
 
   def test_batch_only_filters_batches_without_only(self):
     """QA_BATCH_ONLY filters the batches that have no only filter"""

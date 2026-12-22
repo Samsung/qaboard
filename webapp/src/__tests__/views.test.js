@@ -3,8 +3,15 @@
  */
 import { VIEWS, VIEW_ALIASES, normalize_view, normalize_views, shows_reference_bar, metrics_views, view_label } from '../views';
 import { batch_name, pretty_label } from '../utils';
+import schema from 'qaboard-schemas/qaboard.schema.json';
 
 describe('views', () => {
+  it('are the ones qaboard.yaml may name (outputs.default_tab_details, in its schema)', () => {
+    const allowed = schema.$defs.tab.enum;
+    expect(allowed).toEqual(expect.arrayContaining([...Object.keys(VIEWS), ...Object.keys(VIEW_ALIASES)]));
+    expect(allowed.filter(id => !Object.hasOwn(VIEWS, normalize_view(id)))).toEqual([]);
+  });
+
   it('reads older ids, and underscores, as the views\' ids', () => {
     expect(normalize_view('bit-accuracy')).toBe('output-files');
     expect(normalize_view('bit_accuracy')).toBe('output-files');

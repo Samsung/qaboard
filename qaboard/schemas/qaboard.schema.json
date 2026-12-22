@@ -190,7 +190,8 @@
       "additionalProperties": false
     },
     "tab": {
-      "enum": ["summary", "bit-accuracy", "bit_accuracy", "groups", "logs", "optimization", "output-list", "output_list", "parameters", "table-compare", "table_compare", "table-kpi", "table_kpi", "tuning"]
+      "description": "Views of the commit page. The older ids (bit-accuracy, groups, metrics, optimization, output-list, parameters, table-compare, table-kpi) still work.",
+      "enum": ["summary", "metrics-table", "metrics-diff", "visualizations", "output-files", "logs", "artifacts", "local-changes", "test-lists", "tuning", "tuning-analysis", "bit-accuracy", "bit_accuracy", "groups", "metrics", "optimization", "output-list", "output_list", "parameters", "table-compare", "table_compare", "table-kpi", "table_kpi"]
     },
     "visualizations": {
       "type": ["array", "null"],

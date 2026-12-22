@@ -420,6 +420,9 @@ Design: `docs/design/inputs-and-collections.md`.
   tick, ranges), tied to the facets' counts. The web app could send `only` once facets count like it matches (any
   case, wildcards). Values that are lists or mappings match patterns by their JSON text, written differently by
   Python and PostgreSQL. [S, API]
+- A filter that is a value, not text, compares like Python in batches (`iterators.match`: `hdr: 1` matches `true`, and
+  `changed: true` matches `1`), like JSON on the server (it doesn't). Making batches strict would silently empty those
+  of projects whose `metadata()` returns 0 and 1: warn first. [S, behaviour]
 - Batches filter on what the entrypoint's `metadata()` returns now, `qaboard.inputs.find()` on what the server
   stored from earlier runs and registrations: they differ until runs send the new metadata. [S, behaviour]
 - Sidecar rules are per site (`QABOARD_INPUT_SIDECARS`), not per project: a project with its own conventions needs
@@ -1109,9 +1112,6 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 
 ## Webapp
 
-- The views' current ids (`visualizations`, `metrics-table`, `output-files`...) aren't in the `tab` enum of
-  `qaboard/schemas/qaboard.schema.json`, only the older ones: editors and checks that use the schema refuse the
-  `outputs.default_tab_details` the docs show. The web app reads both (`webapp/src/views.js`). [S, behaviour]
 - Tests' order and load (November 2026, with shuffled runs: `npm test -- --run --sequence.shuffle --sequence.seed=N`,
   and busy processes alongside). `ParallelCoordinates.test.jsx` ("offers a menu per axis") failed once with 12 busy
   processes on 4 cores: "Hide", clicked in a menu that was closing, did nothing. The test now opens the menu again for

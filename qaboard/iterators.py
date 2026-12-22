@@ -213,8 +213,8 @@ def resolve_aliases(names : str | list[str] | tuple[str, ...], aliases: dict[str
 
 
 def _as_number(value) -> Any:
-  """The number that comparisons (">=800") read in a metadata's value: a number, or text that is one ("800", from a CSV). None: not a number"""
-  if isinstance(value, numbers.Real):
+  """The number that comparisons (">=800") read in a metadata's value: a number, or text that is one ("800", from a CSV). None: not a number, like true and false"""
+  if isinstance(value, numbers.Real) and not isinstance(value, bool):
     return value
   # ASCII: PostgreSQL's numbers and spaces, for the server's SQL (input_collections.match_sql)
   if isinstance(value, str) and re.search(NUMERIC_TEXT, value, re.ASCII):
@@ -283,7 +283,10 @@ def iter_inputs_at_path(path, database, globs, use_parent_folder, qatools_config
     raise BatchError(str(e))
   glob_database = listed.glob if listed is not None else database.glob
   rglob_under = (lambda folder, pattern: listed.rglob(folder, pattern)) if listed is not None else (lambda folder, pattern: folder.rglob(pattern))
-  if path and path != "*":
+  if path and Path(path) == Path('.'):
+    # the database itself: glob() refuses "."
+    input_paths = [database]
+  elif path and path != "*":
     # sorted: glob lists in filesystem order, which differs between machines, and so would the runs of a batch
     input_paths = sorted(glob_database(str(path))) # to support wildcards
   else:

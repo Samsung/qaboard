@@ -24,7 +24,7 @@ INPUTS = [
 FILTERS = [
   {"iso": ">=800"}, {"iso": ">800"}, {"iso": "<800"}, {"iso": "<=800"}, {"iso": "==800"}, {"iso": "=100"}, {"gain": ">1"},
   {"iso": ">= 1000"}, {"iso": "==1000"}, {"gain": "<0"}, {"gain": "=1.5"}, {"gain": ">1000"}, {"wb": {"r": "=2"}}, {"rel_input_path": ">0"},
-  {"iso": 800}, {"iso": 800.0}, {"hdr": True}, {"hdr": False}, {"gain": 1.5},
+  {"iso": 800}, {"iso": 800.0}, {"hdr": True}, {"hdr": False}, {"gain": 1.5}, {"hdr": ">=1"}, {"hdr": "==1"}, {"hdr": "<1"},
   {"sensor": "imx-a"}, {"sensor": "IMX-*"}, {"sensor": "imx-?"}, {"sensor": ["imx-a", "imx-x"]}, {"sensor": []},
   {"sensor": "imx-[ab]"}, {"sensor": "imx-[!a]"}, {"note": "a+b (c)"}, {"note": "*(c)"}, {"note": "a.b*"},
   {"location": "in*"}, {"location": "*"}, {"missing": "*"}, {"missing": ""}, {"missing": "?*"},
