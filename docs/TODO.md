@@ -6,26 +6,16 @@ where to start. When you finish one, delete it. Code warts are in [warts.md](war
 
 ## Shots
 The shot list is `docs-media/shots.yaml`, how to capture is `docs-media/README.md`.
-- **Capture `commit/flame-diff` again, and `commit/flame-top-functions`** (no reseed: the Docs media workflow on the
-  current snapshot, with a web app that has the new flame graph viewer). The published `commit/flame-diff` shows the
-  viewer before November 2026, so the pages use `commit/flame-top-functions`, which is a stand-in from the playground.
-  Once both are published: delete the stand-in, and give `commit/flame-diff` its pages back where the table isn't
-  the point (`pages:` in `shots.yaml`).
-- **`commit/benchmarks` is a stand-in**, made by `docs-media/standins/make.py` (so is `commit/flame-top-functions`).
-  `examples/software-quality`'s default runs now save *pytest.benchmarks.json*, its qaboard.yaml shows it, and
-  `commit.spec.ts` has the spec: it waits for the reseed below. Then delete the stand-in and update its `status:` in
-  `shots.yaml`.
-- **The other stand-ins** wait for a story or a spec: `ci/pr-comment`, `commit/attempt-tag` and `logs/attempts`
-  (seed.py has no reruns), `project-admin/gate`. See their `needs:` in `shots.yaml`.
-- **Reseed the snapshot**: the robotics and agent shots were captured from local seeds of their stories, and
-  `commit/regions-all-runs` from snapshot `b6f6c4b8af6d9fbe`: no snapshot has this checkout's stories yet. Run the Docs
-  media workflow with `reseed` (seeding all five stories takes over an hour); its captures replace these when they
-  differ beyond the dedupe tolerance. Do it once, after the story changes above.
-
+- **Stand-ins of shots published since** (they're in `website/media.json`): `commit/flame-top-functions`,
+  `commit/benchmarks`, `ci/pr-comment` and `project-admin/gate`. Delete their files in `docs-media/standins/` and their
+  `standin:`, and update their `status:` in `shots.yaml`. `commit/flame-diff` was captured again with the new flame
+  graph viewer: give it its pages back where the table isn't the point (`pages:` in `shots.yaml`).
+- **The other stand-ins**, `commit/attempt-tag` and `logs/attempts`, wait for a story with reruns (seed.py has none).
+  See their `needs:` in `shots.yaml`.
 - **A shot of the transcript viewer** (`commit/transcript`), for `user-guide/other-viewers#transcripts`,
   `docs/viewers#transcripts` and the agent use case: needs `examples/agent-evals` to write *transcript.json*
-  (`docs/evals-and-reviews-plan.md`, step 1) and the reseed above. Until then the playground shows it:
-  `/transcript-viewer.html`.
+  (`docs/evals-and-reviews-plan.md`, step 1) and a reseed of the snapshot (the Docs media workflow with
+  `reseed`: over an hour for the five stories). Until then the playground shows it: `/transcript-viewer.html`.
 
 ## Shots to improve
 - **Clips are 1x**: the CDP screencast of headless Chromium sends frames at CSS size (1440x900), not at the device

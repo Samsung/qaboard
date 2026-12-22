@@ -10,35 +10,25 @@ repositories, cloned next to this one and mounted by compose with `QABOARD_SITE_
 project) deploy from the qaboard commit they pin, and run the site package's tests against it. What's still
 site-specific in the shared code is tracked below.
 
-## cde-python (was a git submodule)
-`third_party/cde-python` was unused: images and the SIRC site package install `cde` with pip
-(`CDE_PACKAGE` build arg, `qaboard-site-sirc` dependency). To hack on it locally:
-```bash
-git clone git@gitlab-srv:cde/cde-python.git ../cde-python
-uv pip install -e ../cde-python
-```
-
 ## SIRC-specific logic still in shared code
 Harmless for other sites (it only triggers on SIRC project names, paths or files), but could become settings:
-- webapp, tuning form (`components/tuning/forms.jsx`): pasted text with `=` rewritten as CDE registers (documented as
-  a generic `key=value` paste). HW_ALG, the only active SIRC project relying on project-specific logic, sets its branch
+- webapp, tuning form (`components/tuning/registers.js`): pasted text with `=` rewritten as CDE registers (documented
+  as a generic `key=value` paste). HW_ALG, the only active SIRC project relying on project-specific logic, sets its branch
   rule in its own qaboard.yaml: `tuning.branches: [develop, '*/*{subproject.name}*']`.
 - webapp: the WebCDE button when outputs contain a `cde.sh` (`components/tags.jsx`), with `QABOARD_WEBCDE_INSTALLER`.
-- webapp: projects with `legacy` (`migrate_legacy_commits.py`) are hidden from the projects lists (`is_listed` in
-  `explore/tree.js`).
-- CLI: `\\netapp\vol23_algo` → `vol24_algo` rewrite (`compat.py`), `CDE-Users/HW_ALG` manifest rules (`utils.py`),
-  `WEBCDE_CONNECTION_ID` in the celery runner, `idb.py`.
-- backend: DSK's SAML settings are in `backend/backend/api/saml/settings.json` (DSK must set `QABOARD_SAML_DIR`),
-  HW_ALG cleanup commands (`clean.py`), one-off SIRC scripts in `backend/backend/scripts/`,
-  `PYTHONWARNINGS` hides TLS warnings for everyone (`backend/Dockerfile`).
-- services: `services/backend/passwd`, `services/nginx/passwd` and `services/backend/ldap/` are SIRC data
-  (only mounted by `sirc.yml`); nginx runs with the `uucp` group.
+- webapp: projects with `data.legacy` (set by a one-off migration script) are hidden from the projects
+  lists (`is_listed` in `explore/tree.js`).
+- CLI: `CDE-Users/HW_ALG` manifest rules (`utils.py`), `WEBCDE_CONNECTION_ID` (`runners/celery_app.py`), `idb.py`.
+- backend: `PYTHONWARNINGS` hides TLS warnings for everyone (`backend/Dockerfile`).
+- services: nginx runs with the `uucp` group.
 
 ## Ops
 - Base images (November 2026): Debian 13 trixie (backend, nginx), Alpine 3.24 (cantaloupe, vips, the web app's and
   website's rsync images), Node 24. The backend runs Python 3.14.
 - Cantaloupe 5.0.8 (Java 21) ships a `logback.xml` that logs nothing with its Logback 1.6:
-  `services/cantaloupe/logback.xml` is upstream's fix, put in the jar by the Dockerfile. Drop it with the next release.
+  `services/cantaloupe/logback.xml` is upstream's fix, put in the jar by the Dockerfile. Drop it with the next release
+  (5.0.9). 5.0.6 fixed TurboJpegProcessor's 415 on non-JPEG output: check whether `ManualSelectionStrategy` in
+  `cantaloupe.properties` is still needed (keep Java2d for JPEG: the pixel tooltip and diffs need exact values).
 - RabbitMQ (`rabbitmq:3-management`, compose and chart) is EOL. 4.x needs `rabbitmqctl enable_feature_flag all` on
   3.13 first, and has no classic mirrored queues.
 - The baseline migration is empty: a new database can't be built by `alembic upgrade head`. The app creates the
@@ -46,6 +36,8 @@ Harmless for other sites (it only triggers on SIRC project names, paths or files
   at the head. A database with data but no version makes `migrate.sh` fail: stamp it by hand at the migration it has.
 - PostgreSQL 12 is EOL (Nov 2024). docker-compose.yml defaults to 19 since December 2026; SIRC's production and staging,
   and DSK, pin 12 (`QABOARD_POSTGRES_VERSION`) until their dump/restore upgrade (a site's runbooks: SIRC's `sirc/runbooks/database.md`).
+  CI's docker job tests on 12 too until then. The chart still defaults to 16 (CloudNativePG, the embedded pod, backups):
+  moving it changes existing releases' databases.
 - Deploys need docker compose ≥ 2.24 on the hosts and on the GitLab runner (`${VAR:+...}` interpolation,
   `pull --policy`). SIRC's hosts run Docker Engine 24 (API 1.43): fine, but not healthcheck `start_interval`.
 - With docker compose, nginx is restarted (~1s of refused connections) when the *proxy image* changes.

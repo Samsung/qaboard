@@ -89,7 +89,9 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
 - **`json_typeof(jsonb)` in the `public` schema** (migration `d3f5b7c9e1a4`), for older versions' queries during a
   rolling deploy or after a rollback. It doesn't shadow the built-in (other argument type), but on PostgreSQL < 15
   every role can create functions in `public`: databases shared with other roles (e.g. a BI tool's) should
-  `REVOKE CREATE ON SCHEMA public FROM PUBLIC`. Drop the shim in a later migration once no older version runs. [S]
+  `REVOKE CREATE ON SCHEMA public FROM PUBLIC`. models/Output.py adds the shim to new databases too: drop both, in a
+  later migration, once versions from before November 2026 are no longer supported. Metabase questions written with
+  `json_*` functions on `outputs.metrics` need `jsonb_*` now. [S]
 - **Connected apps (OAuth, `backend/oauth.py`)**: no dynamic client registration (RFC 7591) yet: MCP clients that
   require it can't connect. The audience of a token is decided by its resource's path (`/mcp` or not), not its host:
   an app that asks for another server's URL gets a token for our API, which it could ask for anyway (no other server
@@ -125,14 +127,13 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   - **Names that are taken**: where outsiders may create projects in a namespace (`projects.create: anywhere`), the
     New project dialog and ingest must say that a name is taken, even with `projects.hide_from_outsiders`: an inherent
     oracle. Namespaces are visible, with their owners when people ask to create there. [S, no change]
-  - **Integer ids are still in answers** unless `api.hide_integer_ids` is on (`docs/design/public-ids.md`), next to
-    the public ids of runs, batches, users, milestones and the other objects: who can read an object learns its
-    sequential id. Off on new servers too: released `qa` (1.2.0, November 2026, and older) send no `qaboard/`
-    User-Agent, so the server can't tell them from scripts and doesn't refuse them (`integer_ids.outdated_client`):
-    they get public ids where they expect integers, and fail. Only `qa` from master sends it, with `X-QABoard-Ids`.
-    Save the setting on new servers once a `qa` that sends them is released and older ones are rare (or refuse
-    requests without the header on the endpoints only `qa` calls). Bodies sent by older clients (a collection's
-    `inputs`, exports' `ids`) carry integers too. [M, API]
+  - **Integer ids are still in answers** unless `api.hide_integer_ids` is on (`docs/design/public-ids.md`), next to the
+    public ids of runs, batches, users, milestones and the other objects: who can read an object learns its sequential
+    id. Off on new servers too: `qa` before 2.0.0 (December 2026) sends no `qaboard/` User-Agent, so the server can't
+    tell it from scripts and doesn't refuse it (`integer_ids.outdated_client`): it gets public ids where it expects
+    integers, and fails. `qa` 2.0.0 sends it, with `X-QABoard-Ids`. Save the setting on new servers once older ones are
+    rare (or refuse requests without the header on the endpoints only `qa` calls). Bodies sent by older clients (a
+    collection's `inputs`, exports' `ids`) carry integers too. [M, API]
   - **Rows from before public ids** keep their integer id in links and answers until an admin runs the `public_ids`
     job; rows created by older servers while it runs need it again (it says how many are left, per table, and
     Admin → Overview warns with `api.hide_integer_ids` on). [S]
@@ -175,22 +176,22 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   notification each. [S, behaviour]
 - **Apps known by their URL** (`backend/oauth_client_metadata.py`, December 2026): they are all public clients.
   ChatGPT's document prefers `private_key_jwt`; we only offer `none`, which it also supports: verifying its signed
-  assertions (its `jwks_uri`) needs a JWT library the backend doesn't have. An app admins revoked can't be allowed
-  again (its row stays revoked, like registered apps'), short of the database. With `*` in
-  `oauth.client_metadata_hosts`, unauthenticated authorization requests make the server fetch documents from any
-  public host (5 kB, no redirects, not cached until a user allows the app): limited only by the API's rate limits.
+  assertions (its `jwks_uri`) isn't done (joserfc, which ci_trust.py and oidc.py use, can). An app admins revoked can't
+  be allowed again (its row stays revoked, like registered apps'), short of the database. With `*` in
+  `oauth.client_metadata_hosts`, unauthenticated authorization requests make the server fetch documents from any public
+  host (5 kB, no redirects, not cached until a user allows the app): limited only by the API's rate limits.
   [S, behaviour]
 
 ## Backend
-- Limits (`backend/limits.py`): new runs per project and day are counted when a run is created, before its commit:
-  a request that fails afterwards still counts. Without Redis each process counts on its own (the limit is looser).
-  Requests are counted per person in fixed minutes (twice the limit can pass across two minutes), anonymous
-  clients per address (people behind one address share it; `QABOARD_TRUSTED_PROXY_HOPS` must be right behind an
-  ingress), and a run's file uploads count like any request: a batch of many small files waits. Nothing limits
-  accounts per client. The web app shows no usage of the limits per day and minute (runs per person and month: Storage
-  usage → Quotas). Runs per person and month: results sent without a token (`ingest.auth` off/warn) count for no
-  one; people are counted from when a limit applies to them; no email at 80% (only `qa`'s warning); `run_counters`
-  keeps a row per counted person and month, never cleaned (small). [M, behaviour]
+- Limits (`backend/limits.py`): new runs per project and day are counted when a run is created, before its commit: a
+  request that fails afterwards still counts. Without Redis each process counts on its own (the limit is looser).
+  Requests are counted per person in fixed minutes (twice the limit can pass across two minutes), anonymous clients per
+  address (people behind one address share it; `QABOARD_TRUSTED_PROXY_HOPS` must be right behind an ingress), and a
+  run's file uploads count like any request: a batch of many small files waits. The web app shows no usage of the limits
+  per day and minute (runs per person and month: Storage usage → Quotas). Runs per person and month: results sent
+  without a token (`ingest.auth` off/warn) count for no one; people are counted from when a limit applies to them; no
+  email at 80% (only `qa`'s warning); `run_counters` keeps a row per counted person and month, never cleaned (small).
+  [M, behaviour]
 - Maintenance (`backend/maintenance.py`, December 2026): read-only mode refuses by method (POST, PUT, PATCH,
   DELETE, with a list of exemptions): GETs that write still do (sign-ins' callbacks, caches), a `POST` that only reads
   and isn't in `ALLOWED_WHILE_READ_ONLY` or marked `@reads_only` is refused. Heartbeats and progress are refused too:
@@ -225,10 +226,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   `outputs.metrics` was JSON text, before d3f5b7c9e1a4). ~0.9 s are `batches_stats`'s query: reading the 4 keys from
   the JSONB (~0.3 s), converting them to numbers (~0.25 s), the medians (~0.15 s). Aggregates computed once when a
   batch's runs end, kept in the batch, would remove it. [L]
-- The JSONB migration (d3f5b7c9e1a4) adds a `json_typeof(jsonb)` function, so that older versions' queries keep
-  working on the converted column (rollbacks, rolling deploys); models/Output.py adds it to new databases. Drop both
-  once versions from before November 2026 are no longer supported. Metabase questions written with `json_*`
-  functions on `outputs.metrics` need `jsonb_*` now. [S]
 - Project ids and clones are not qualified by host: two hosts with the same `group/repo` share a project. Tokens are
   shared by all users (no per-user OAuth). See docs/git-hosts-roadmap.md. [L, behaviour]
 - **Namespaces aren't tied to the git host's groups**: whoever first creates `group/repo` in QA-Board has the server clone
@@ -384,7 +381,8 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 - No screenshot shows plotting by epoch (`start_run(x=)`): the demo trainings (`docs-media/demo/training_runs.py`)
   don't log with an axis. `runs/by-epoch` is planned in `docs-media/shots.yaml` once they do. [S, docs]
 - Every logged series is a metric by default (its last value), the learning rate too: projects with hundreds of
-  series get hundreds of metrics (`summary="none"`, or per series). [S, behaviour]
+  series get hundreds of metrics (`summary="none"`, or per series), and a cosine schedule's run shows `lr 0` in its
+  metric chips. Default `summary="none"` for names like `lr`, or let shims mark them. [S, behaviour]
 - The web app shows cards in **Visualizations** for projects without visualizations only when a run of the batch
   was started from code (`data.sdk`): a `series.jsonl` written by another program needs an `outputs.visualizations`
   entry. [S, behaviour]
@@ -501,9 +499,10 @@ Design: `docs/design/inputs-and-collections.md`.
   server. Fine when everyone shares one storage; a server whose namespaces mount different storages needs them per
   namespace or project, set by their admins, with the server's as the default
   (`docs/design/input-identity.md`). [M, behaviour]
-- QA-Board expects inputs to exist where runs start: it doesn't know where a dataset comes from, and fetches
-  nothing. Teams that download datasets before runs (into the checkout, a cache on the runner) script it around
-  `qa`. A product gap more than a bug: decide with `docs/data-plan.md` what QA-Board should manage. [L, product]
+- QA-Board expects inputs to exist where runs start, but those in connected buckets ("Inputs in buckets", below): it
+  doesn't know where a dataset comes from, and fetches nothing else. Teams that download datasets before runs (into the
+  checkout, a cache on the runner) script it around `qa`. A product gap more than a bug: decide with `docs/data-plan.md`
+  what QA-Board should manage. [L, product]
 - Inputs are never removed: `test_inputs` and `input_projects` rows stay when their runs are deleted, hard deletes
   too. Projects that generate inputs (a new file, a unique name per run) pile up inputs nobody can run again, hidden
   by the live filter (`input_projects.hidden_runs`): every query still reads their rows (500k hidden: ~35 ms more),
@@ -618,8 +617,6 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
 - MLflow: in mirror mode, `mlflow/run_id` and `mlflow/url` differ in every run, so the card and the "vs. reference"
   callout show them as changed settings: params that describe a run rather than configure it need a place of their
   own (run metadata, or a prefix the params diff skips). [S, behaviour]
-- Every series is a metric (its last value), the learning rate too: a cosine schedule's run shows `lr 0` in its
-  metric chips. Default `summary="none"` for names like `lr`, or let shims mark them. [S, behaviour]
 - The demo stack's runs log every key at the same steps as their reference: the "from step N" chips, reference-only
   keys and the timeline's separate rows never show in its screenshots. Seed one pair whose reference logs at other
   steps and one key only the reference has (`docs-media/demo/local-stack/project/train.py`). [S, no change]
@@ -664,8 +661,7 @@ object storage mount.
   - with `QABOARD_TUNING_RUNNER=local` or `celery` (opt-in, warned about in Admin → Settings), anyone who can send a
     project's artifacts or start its batches runs code as the backend's account and reads its files (only the
     environment is scrubbed) [M, behaviour];
-  - no limit on the number of files or a project's bytes (inodes, quotas), and the free-space check isn't atomic
-    with concurrent uploads [M];
+  - no limit on the number of files (inodes), and the free-space check isn't atomic with concurrent uploads [M];
   - the tokens of batches started before their limits (`tokens.run_allowed`, `output_dir_allowed`, December 2026)
     still change any run of their batch, saved anywhere under the storage roots, until they expire (a day unused, 30
     days at most) [S];
@@ -683,12 +679,11 @@ object storage mount.
     attempt's late files (`ingest-upload-sdk.md` §3 item 6) [S-M];
   - uploads share uWSGI's threads with the web app, with no limit per token (§3 item 4) [M].
 - Files a run removed after they were sent (`outputs.live`) stay on the server. [S, behaviour]
-- A run killed without a chance to say so (SIGKILL, a lost machine) is failed after
-  `QABOARD_SILENT_RUN_TIMEOUT_MINUTES` (`backend/backend/heartbeats.py`), with the files it sent: only runs from
-  clients that send heartbeats, and only when the jobs worker runs. Its files are not cleaned. A run the server
-  never heard of isn't sent later. [S, behaviour]
-- No quotas per project, no deduplication (a bit-accurate rerun sends everything again), no resume inside a file:
-  files over `QABOARD_UPLOAD_MAX_FILE_MB` are refused. [L]
+- A run killed without a chance to say so (SIGKILL, a lost machine) is failed after `QABOARD_SILENT_RUN_TIMEOUT_MINUTES`
+  (`backend/backend/heartbeats.py`), with the files it sent: only runs from clients that send heartbeats, and only when
+  the jobs worker runs. Its files are not cleaned. [S, behaviour]
+- No deduplication (a bit-accurate rerun sends everything again), no resume inside a file: files over
+  `QABOARD_UPLOAD_MAX_FILE_MB` are refused. [L]
 - `qa batch` with cluster runners only works when the nodes share the working directory with the machine that
   starts the batch, or on Kubernetes with an image per commit. Runs started from the web app (tuning, redo) run from
   the artifacts `qa save-artifacts` sent, with a token per batch, on Kubernetes or, when admins opt in, the server's machine only: not
@@ -983,7 +978,7 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   shows as "waiting" until the request expires (`agents.wait_minutes`); the project's GitHub token isn't checked again after it is
   saved (expired tokens are found at the next batch). Tried against a fake GitHub and a fake GitLab only. [M]
 
-Design and follow-ups: [docs/design/kubernetes-runner.md](docs/design/kubernetes-runner.md). Security boundaries are
+Design and follow-ups: [docs/design/kubernetes-runner.md](design/kubernetes-runner.md). Security boundaries are
 documented for admins in `website/docs/backend-admin/runners.mdx`: we rely on the cluster's own tools (namespaces,
 Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementing them.
 
@@ -1132,8 +1127,8 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
     Metrics diff. Benchmarks have "within the reported spread"; a per-metric tolerance (`Metric(..., tolerance=)`,
     metrics.yaml) would cover the rest, in the gate too. [M, API]
 - Several references together (the image viewer's default once two references are stacked, "One at a time | Together"
-  after the reference tabs, November 2026): only the image viewer shows them; every other viewer (videos, plots, text,
-  benchmarks, flame graphs...) and the metrics still compare with the selected reference only. [L, behaviour]
+  after the reference tabs, November 2026): only the image viewer and the metrics show them; every other viewer (videos,
+  plots, text, benchmarks, flame graphs...) still compares with the selected reference only. [L, behaviour]
 - Since Together is the default, each stacked reference that stays ticked loads all its runs (slow for commits with
   thousands of runs), and adds one or two tiled image viewers per run card: past a handful of references, the page gets
   slow. Loading only the runs matched to the cards shown would help. [M, no change]
@@ -1216,13 +1211,6 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - **The docs site's build hangs silently** (`yarn build`, idle after the media plugin's "remote mode" line, no child
   process, no socket) with a `.docusaurus` cache from an earlier build of other docs; `rm -rf website/.docusaurus`
   fixed it (December 2026). Not reproduced on purpose; CI builds from a clean checkout. [S, behaviour]
-- **PostgreSQL 12 is EOL**: compose defaults to 19, but SIRC and DSK pin 12 until they upgrade with dump/restore
-  (known-issues.md); CI's docker job tests on 12 too until then. The chart still defaults to 16 (CloudNativePG, the
-  embedded pod, backups): moving it changes existing releases' databases. [M, behaviour]
-- **RabbitMQ 3 is EOL**: move to 4.x after `rabbitmqctl enable_feature_flag all` (known-issues.md). [S, behaviour]
-- **Cantaloupe**: drop `services/cantaloupe/logback.xml` with 5.0.9. 5.0.6 fixed TurboJpegProcessor's 415 on
-  non-JPEG output: check whether `ManualSelectionStrategy` in `cantaloupe.properties` is still needed (keep Java2d
-  for JPEG: the pixel tooltip and diffs need exact values). [S, no change]
 - **Limits per client on files** (`services/nginx/limits.sh`, `QABOARD_FILES_*`, December 2026): per address, in one
   nginx's memory (several proxy replicas each count their own: the limits multiply by the replicas). No budget of
   bytes per account or per day: nginx can't keep one, and many addresses still download a lot. Downloads that
