@@ -299,7 +299,7 @@ jobs:
           backend python -m pytest -q -p no:cacheprovider -n 4 integration_tests
       - name: Backend tests on PostgreSQL 12
         # The server above runs docker-compose.yml's default PostgreSQL; SIRC and DSK still run 12, pinned by
-        # QABOARD_POSTGRES_VERSION until they upgrade (docs/known-issues.md): the queries and migrations must work there too.
+        # QABOARD_POSTGRES_VERSION until they upgrade (docs/todo/deployments.md): the queries and migrations must work there too.
         # Remove this step once they upgraded.
         run: |
           docker run -d --name pg12 --network qaboard_default -e POSTGRES_USER=qaboard -e POSTGRES_PASSWORD=password \

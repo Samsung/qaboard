@@ -10,10 +10,10 @@ results arrive): a review against the code cut it, see "What was cut".
 An input is a row `(database, path)`, unique on the server, with one `data.metadata`.
 
 1. **Shared by everyone.** Two teams that name the same path share a row and its metadata. `POST /inputs` with a path
-   someone else uses links their row to your project and merges your metadata into it (`docs/warts.md`, Inputs). Fine
+   someone else uses links their row to your project and merges your metadata into it (`docs/todo/inputs.md`). Fine
    when all projects are one company's, wrong when namespaces belong to different people.
 2. **Ambiguous for relative databases.** `database: tests/data` is relative to a repository: two repositories'
-   `tests/data/a.png` are one input, with one metadata and one list of runs (`docs/warts.md`).
+   `tests/data/a.png` are one input, with one metadata and one list of runs (`docs/todo/inputs.md`).
 
 Not problems this proposal solves (and why, below): the same file named through two databases is two inputs; a
 dataset that moves changes identity.
@@ -111,13 +111,13 @@ Two releases, each safe to stop at, old and new code running side by side during
   ships 12), and old replicas read `full_path`.
 - **Path rules applied when results arrive.** Rules edited after data exists split inputs until a rewrite job
   runs; today's mappings are also regular expressions and case-insensitive on Windows. `path_mappings` stay what
-  they are: display and mounts on clients. Moving a dataset stays a known limit (`docs/warts.md`).
+  they are: display and mounts on clients. Moving a dataset stays a known limit (`docs/todo/inputs.md`).
 
 ## Related gaps (not this proposal)
 - **Path mappings per namespace or project.** The Linux/Windows mappings (`QABOARD_PATH_MAPPINGS`) are one list for
   the server: right when one storage is shared, wrong when each organization mounts its own. Keep the server's as
   the default, let a namespace's or a project's admins override them (the web app and `qa` already get them from
-  `/api/v1/config`: answer the project's). Listed in `docs/warts.md`.
+  `/api/v1/config`: answer the project's). Listed in `docs/todo/inputs.md`.
 - **Inputs QA-Board doesn't fetch.** Runs expect inputs to exist where they run. With relative inputs per
   repository, a flow where datasets are downloaded into the checkout (`./data`) before runs becomes workable, but
   nothing describes where an input comes from or fetches it. How teams store datasets decides the design: a

@@ -3,7 +3,7 @@
 Status (2026-11-19): implemented and experimental; this page is the map for the next features (§3). §1 says what
 exists and where, §2 the decisions that constrain what comes next, §3 what is left, in order. `docs/design/http-upload.md`
 is the full protocol this implements a small part of (parts, content store); `docs/rfcs/python-sdk-runs.md` the SDK.
-Known limits: `docs/warts.md` ("Results sent over HTTP"). User docs: `website/docs/upload-results.mdx`,
+Known limits: `docs/todo/storage.md`. User docs: `website/docs/upload-results.mdx`,
 `storage/uploads.mdx`, `storage/artifacts.mdx`; admins: `backend-admin/uploads.mdx`, `backend-admin/runners.mdx`.
 
 ## 1. What is built

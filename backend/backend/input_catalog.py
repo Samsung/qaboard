@@ -1315,7 +1315,7 @@ ADD_TEST_INPUTS = """
 """
 # metadata given when adding is merged into data.metadata, where runs write theirs (qaboard.yaml inputs.metadata; a
 # run that sends its own replaces it, api/outputs.py). Inputs are shared by the projects of their scope
-# (input_scopes.py): every project of the server by default, see docs/warts.md.
+# (input_scopes.py): every project of the server by default, see docs/todo/inputs.md.
 MERGE_METADATA = """
   UPDATE test_inputs ti SET data = (
     coalesce(ti.data::jsonb, '{}'::jsonb)

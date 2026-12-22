@@ -12,7 +12,7 @@ milestones: taken from the commits of its reference branch). For those, a develo
 - requests without an identity (servers that accept results from anyone on their network, `ingest.auth`) are as
   before: there is nobody to tell apart.
 
-Design: docs/warts.md (Security) said what this closes.
+Design: docs/todo/security.md said what this closes.
 """
 import logging
 from typing import Optional

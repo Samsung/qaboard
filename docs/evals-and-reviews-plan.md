@@ -101,7 +101,7 @@ Each step is useful without the next, and small steps are one pull request.
 - **Metrics from an Inspect log** in Python (`qaboard/transcripts.py`, like `junit_metrics` and
   `benchmark_metrics`): each scorer's metric, tokens, time, turns, tool errors. Then `qa upload` reads them.
 - **`examples/agent-evals` writes `transcript.json`** next to `transcript.txt`, and the use case page shows the
-  viewer (needs a reseed of the demo, `docs/TODO.md`).
+  viewer (needs a reseed of the demo, `docs/todo/docs.md`).
 - **Prompt and tool definitions next to the conversation**: the system prompt's diff against the reference's is in
   the viewer already when it's a message; tool definitions come with Inspect's events (`events[].tools`).
 - **A `qb.Transcript` kind for logged media**: sampled conversations at each step of a training or an RL run,

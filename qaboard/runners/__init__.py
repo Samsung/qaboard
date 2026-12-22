@@ -48,7 +48,7 @@ def __getattr__(name: str):
     """
     `from qaboard.runners import JenkinsWindowsRunner`, as before the windows runner moved to SIRC's site package:
     it comes from there (jenkins_windows.py), or an ImportError says where it went. Imported only when asked for: the site
-    package imports qaboard.runners, and most installs don't have it. To remove with jenkins_windows.py (docs/warts.md).
+    package imports qaboard.runners, and most installs don't have it. To remove with jenkins_windows.py (docs/todo/runners.md).
     """
     if name == 'JenkinsWindowsRunner':
         # by name, like jenkins_windows.py: type checkers don't see what that module becomes

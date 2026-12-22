@@ -7,7 +7,7 @@ Code of phase 1: `services/nginx/conf.d/qaboard-files.conf`, `snippets/qaboard-f
 `services/nginx/files-host.sh`, `conf.d/qaboard-files-host.conf`, `snippets/qaboard-files-host.conf`, the chart's
 `ingress.filesHost`; tests in `tests/test_nginx_files.py` (real nginx) and `backend/tests/test_files.py`. Docs:
 `website/docs/backend-admin/security.mdx` ("Users' files"), `deployment.mdx` ("Hosts for users' files"),
-`website/docs/user-guide/files.mdx`. Left: `docs/warts.md` (Security).
+`website/docs/user-guide/files.mdx`. Left: `docs/todo/security.md`.
 
 ## 1. The problem
 People send runs' outputs, reports and artifacts to QA-Board, and QA-Board serves them back from its own host, under

@@ -83,5 +83,5 @@ characters), give Cantaloupe `QABOARD_IMAGE_SERVER_BACKEND_URL=http://127.0.0.1:
 ## Limits
 - No IIIF image server (`/iiif/` 404s, which only matters for images too large for the browser), no access checks
   on `/s/` files.
-- Without network access to gravatar.com, avatars' requests fail with 500 (harmless; `docs/warts.md`).
+- Without network access to gravatar.com, avatars' requests fail with 500 (harmless).
 - `docker compose -f docker-compose.yml -f development.yml up -d` remains the full stack (nginx, cantaloupe...).

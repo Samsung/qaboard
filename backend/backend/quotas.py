@@ -18,7 +18,7 @@ data.storage is the client's to write.
 - PUT /api/v1/output/<id>/files/<path>: the server's own storage (Content-Length, checked by save_file)
 - POST /api/v1/output/<id>/upload-plan: the project's bucket (the size is signed in the URL: the storage refuses another)
 - a commit's artifacts, the same two ways (api/commit_artifacts.py): refused over quota, but not counted (no size is
-  kept for artifacts: docs/warts.md)
+  kept for artifacts: docs/todo/storage.md)
 Clients show refusals as they are and stop sending the run's files (qaboard.conventions.Reason.QUOTA_EXCEEDED).
 Shared-storage runs write without asking the server: quotas only show them over (the storage's own quotas stop them).
 """

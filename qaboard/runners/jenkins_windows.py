@@ -1,7 +1,7 @@
 """
 The `windows` runner (Jenkins builds on Windows hosts) moved to a site package, with the `qaboard.runners` entry point
 that registers it (qaboard/runners/__init__.py). Code that imports it from here gets that module, while it moves its
-imports to `qaboard_site_sirc.jenkins_windows`. To remove in a later release (docs/warts.md, Runners).
+imports to `qaboard_site_sirc.jenkins_windows`. To remove in a later release (docs/todo/runners.md).
 """
 import importlib
 import sys

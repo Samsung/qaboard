@@ -12,7 +12,7 @@ Line references are to this branch's tree.
 | § | Proposed | Status |
 |---|---|---|
 | 1.3.1 | Authenticated ingest | **Built**: `ingest.auth` `off`/`warn`/`token` (`api/auth.py` `ingest_access`), `token` by default. Files always need a token. Anonymous results can't replace a run that sent its files (`outputs.py`), but can replace shared-storage runs |
-| 1.3.2 | No stored XSS | **Built**: the HTML viewer is a sandboxed iframe; `/s/` sandboxes HTML, SVG and XML (`QABOARD_SANDBOX_HTML`, on by default), and sends `nosniff`. Files are still in the app's origin (`docs/warts.md`) |
+| 1.3.2 | No stored XSS | **Built**: the HTML viewer is a sandboxed iframe; `/s/` sandboxes HTML, SVG and XML (`QABOARD_SANDBOX_HTML`, on by default), and sends `nosniff`. Files are still in the app's origin (`docs/todo/storage.md`) |
 | 1.3.3 | `/iiif/` checks access | **Built**: `snippets/qaboard-iiif-auth.conf`, the answer cached a minute per image and credentials |
 | 1.3.4 | Image APIs read storage only | **Built** (`readable_file`) |
 | 1.3.5 | Tokens | **Built**: hashed, named, scopes (`read`, `ingest`, `act`, `admin`), projects, expiry (90 days by default, no maximum unless `tokens.max_lifetime_days`), a page, `?token=` read-only, `qab_bat_` batch tokens. The `ingest:` YAML became the project's developer role. CI OIDC (phase 4) is built: `ci_trust.py` |

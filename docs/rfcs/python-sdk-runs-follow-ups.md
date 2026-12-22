@@ -241,7 +241,7 @@ against their current documentation: check it before publishing any of it in `we
 | A workspace of panels: any metrics, any runs, saved per user and shared | One plot per series, on a card or in the Summary; options in the URL | No custom panels (two series on one plot, pinned plots). Done: any logged series as the x axis, e.g. epoch (`start_run(x=)`, `run.set_axis()`, W&B's `step_metric`; *series.json* keeps each point's x) | Put several series on one plot, in the comparison. M |
 | Hundreds of runs on one plot, grouped with mean and spread over seeds | **Shipped (December 2026)**: the Runs page plots 40 runs of any commits and batches, grouped by a parameter as each value's mean and min/max band | More than 40 runs on a plot | Decide with users' feedback |
 | Two lines to start, anywhere, hosted | `start_run()` without a *qaboard.yaml* (`project=`), its files sent over HTTP when no storage is shared (experimental) | A server to run | A hosted service is out of scope |
-| Rich media per step: images, tables, audio, with a step slider | **Shipped, experimental (November 2026)**: `run.log({...: qaboard.Image(...)})` and `run.log_image/audio/video/table/histogram/text()`, `qaboard/media.py` (*media.jsonl* and *media/&lt;key&gt;/&lt;step&gt;_&lt;index&gt;.&lt;ext&gt;*); the card's **Logged media** with one step slider, each item next to the reference run's at the same step; an audio viewer, a table viewer, histograms over steps | Masks, a media panel across runs (with A), downsampling of long runs' media: `docs/warts.md` (Logged media) | — |
+| Rich media per step: images, tables, audio, with a step slider | **Shipped, experimental (November 2026)**: `run.log({...: qaboard.Image(...)})` and `run.log_image/audio/video/table/histogram/text()`, `qaboard/media.py` (*media.jsonl* and *media/&lt;key&gt;/&lt;step&gt;_&lt;index&gt;.&lt;ext&gt;*); the card's **Logged media** with one step slider, each item next to the reference run's at the same step; an audio viewer, a table viewer, histograms over steps | Masks, a media panel across runs (with A), downsampling of long runs' media: `docs/todo/cli-sdk.md` | — |
 | System metrics: GPU, memory, CPU, logged by default | **Shipped**: `qaboard/system_metrics.py`, in `qa run` and `start_run()`, *system.series.json* plotted on cards | — | — |
 | Sweeps with early stopping (Hyperband), launched from the UI | `qa optimize` (Optuna) for `qa run`-shaped code | No sweeps for code that calls `start_run()`; no pruning | Document the loop; then an Optuna pruner fed by `run.log()`. Decide if it is worth it. M |
 | Artifacts: versioned datasets and models, lineage, a registry with aliases | Output files; checkpoints listed first on the Runs page with the code that loads them; `run.log_link()` to a registry; `run.local_path()` downloads a run's file anywhere | No versions, no lineage | Decide. A registry is a product of its own, likely no |
@@ -249,7 +249,7 @@ against their current documentation: check it before publishing any of it in `we
 | Alerts (a metric crossed a line, a run crashed), Slack and email | Emails when a `qa batch` ends; the quality gate in the CI | Nothing for runs started from code | A notification when such a run ends or fails, through the existing channel. S. Rules on logged values: later |
 | Reports: text with live panels, shared by link | Milestones with notes; every page's address restores its state | No report editor | Decide. Probably no: link from your own documents |
 | Integrations: Lightning, Hugging Face, Keras callbacks | Code written for W&B or MLflow logs as it is (part D), which covers their callbacks | No callbacks of our own | A `qaboard.integrations.lightning` logger and a Transformers callback: thin, S each, once the API has settled |
-| Notebook experience: a run's panel inline | Works from notebooks, untested; prints a link | No inline view | Test in Jupyter first (docs/warts.md). An `_repr_html_` with the link and last metrics. S |
+| Notebook experience: a run's panel inline | Works from notebooks, untested; prints a link | No inline view | Test in Jupyter first (docs/todo/cli-sdk.md). An `_repr_html_` with the link and last metrics. S |
 | Runs that crashed are marked as such | **Shipped**: runs report every two minutes, the server fails those silent for 15 minutes (`QABOARD_SILENT_RUN_TIMEOUT_MINUTES`) | — | — |
 | Compare a run with any other in two clicks | **Shipped, experimental**: **Compare with…** on the Runs page, any two runs whatever their commits | — | — |
 
@@ -268,7 +268,7 @@ page (`website/docs/deep-learning.mdx`) carries the feature, and the comparison 
 what is experimental.
 
 ### Suggested order across the three parts
-1. Verify what shipped against a real server, in Jupyter and on Windows; fix what that finds (`docs/warts.md`).
+1. Verify what shipped against a real server, in Jupyter and on Windows; fix what that finds (`docs/todo/cli-sdk.md`).
 2. Small gaps that make daily use safe: ~~stale runs' heartbeat, `qa sync` for a run folder~~, the end-of-run
    notification, ~~mean and band per group~~ (shipped).
 3. ~~The demo trainer and the screenshots (B)~~: the Runs page's are done, the run card's logged series are left.
@@ -285,7 +285,7 @@ what is experimental.
 - **MLflow**: a tracking store plugin, `qaboard/integrations/mlflow/`: `MLFLOW_TRACKING_URI=qaboard:` (QA-Board only)
   or `qaboard+<uri>` (the real MLflow store first, a copy to QA-Board). Docs and matrix: `website/docs/from-mlflow.mdx`.
 - Both start the QA-Board run lazily, so that the config (wandb) or the params logged before the first metric
-  (MLflow) are its configurations, and say once what they can't keep (`_common.Unsupported`). Limits: `docs/warts.md`.
+  (MLflow) are its configurations, and say once what they can't keep (`_common.Unsupported`). Limits: `docs/todo/cli-sdk.md`.
 
 What QA-Board lacks as a product, by how often trackers' code hits it (both shims warn about these):
 1. ~~Media per step~~: shipped, through `run.log_media()`. Left: masks, wandb.plot.* drawn as charts (their tables are logged), MLflow's several images per key and step.

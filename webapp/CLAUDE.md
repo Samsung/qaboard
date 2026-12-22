@@ -1,6 +1,6 @@
 # webapp/CLAUDE.md
 The React web app. Setup, env variables (`REACT_APP_QABOARD_HOST`, default `http://localhost:5151`): `README.md`.
-Follow-ups: `TODO.md`. Cross-directory rules ("Change together"): root `CLAUDE.md`.
+Follow-ups: `docs/todo/webapp.md`. Cross-directory rules ("Change together"): root `CLAUDE.md`.
 
 ## Commands
 ```bash

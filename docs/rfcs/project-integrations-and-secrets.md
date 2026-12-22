@@ -34,7 +34,7 @@ docs of this version, its artifacts), and wrong for what is about the team's too
 - When the Jenkins job moves, every past commit keeps the old URL: its button breaks forever.
 - Changing a webhook needs a commit, a review and a merge, for something no reviewer of the code cares about.
 - Anyone who pushes a branch, or sends results with a batch's configuration, adds items that start jobs and call hosts
-  (`docs/warts.md`, Security: "The GitLab play job endpoint plays the jobs listed in ...").
+  (`docs/todo/security.md`: "The GitLab play job endpoint plays the jobs listed in ...").
 
 ### Templates ran code (fixed)
 Templates were JavaScript template literals, evaluated with `new Function` in the page: a branch's *qaboard.yaml* (or a

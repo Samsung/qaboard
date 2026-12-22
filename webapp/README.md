@@ -76,6 +76,6 @@ Basically it's `project > commit > batch > output`, with lots of metadata. **TOD
 
 
 ## Contributing
-Known follow-ups are tracked in [TODO.md](TODO.md).
+Known follow-ups are tracked in [docs/todo/webapp.md](../docs/todo/webapp.md).
 
 Help is welcome!

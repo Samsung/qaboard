@@ -66,7 +66,7 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
   `Path(url)`, and send `name_of(database)`. `qa batch` globs the server's listing, `qa run` fetches its input.
   Server side: `backend/backend/bucket_inputs.py`; design: `docs/design/bucket-inputs.md`.
 - `tests/test_active_run.py` has a fake server that answers like the real endpoints: change them together.
-- Design and decisions: `docs/design/ingest-upload-sdk.md` (what's left: §3); limits: `docs/warts.md`.
+- Design and decisions: `docs/design/ingest-upload-sdk.md` (what's left: §3); limits: `docs/todo/storage.md`.
 
 ## MCP server
 `qa mcp` (`mcp_server.py`, the `mcp` extra) serves read-only MCP tools shaped for tasks, not one per
@@ -114,4 +114,4 @@ fingerprint. `qa restore` (`restore.py`) gets the code back. Design: `docs/rfcs/
   straight to and from the bucket, and `$QABOARD_ARTIFACTS_FILES` caches files by SHA-256.
 - End-to-end: `.github/scripts/kubernetes_runner_e2e.py` (on kind); server-started batches on the Helm chart without a
   shared storage: `.github/scripts/helm_e2e.py --kubernetes` (CI's `helm-e2e` job).
-- Design and trust model: `docs/design/kubernetes-runner.md`; limits: `docs/warts.md` (Runners).
+- Design and trust model: `docs/design/kubernetes-runner.md`; limits: `docs/todo/runners.md`.

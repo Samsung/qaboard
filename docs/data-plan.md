@@ -3,7 +3,7 @@
 Status: working notes, November 2026, for whoever works on this area, people and agents. It records what was
 decided and why, what is deliberately left open, and the design problems we already know about, so that nobody
 starts from zero. Decisions are marked **Decided**; the rest are directions to challenge.
-What shipped first is in `docs/design/inputs-and-collections.md`; its known problems in `docs/warts.md`
+What shipped first is in `docs/design/inputs-and-collections.md`; its known problems in `docs/todo/inputs.md`
 ("Inputs and collections").
 
 ## Words
@@ -153,7 +153,7 @@ different readers.
    them, and then a collection version can pin one.
 4. **Filters and facets over a view.** Today's facets parse one JSON per input. A view is several sets with
    precedence: either the SQL does it (a `DISTINCT ON` by key over the view's sets) or we keep an effective copy
-   per project. Measure before choosing; `docs/warts.md` already has the facets' cost.
+   per project. Measure before choosing; `docs/todo/inputs.md` already has the facets' cost.
 5. **Big annotations.** Masks and polygons for 50,000 images don't belong in PostgreSQL rows. Same answer as for
    inputs: the file a tool exported stays where it is, QA-Board records where, and indexes what filters and the
    viewer need (labels, counts, boxes).

@@ -7,7 +7,7 @@ Design: docs/design/input-identity.md.
   belong to different organizations: an input, its metadata and its runs are a namespace's own.
 - 'repo/<root project>': inputs in the repository (a relative database), with `inputs.shared_by: namespace`.
   Subprojects share their root project's: their paths are relative to the repository's root.
-  On servers that share inputs, relative databases are still shared too (docs/warts.md): splitting their rows per
+  On servers that share inputs, relative databases are still shared too (docs/todo/inputs.md): splitting their rows per
   repository is the design's second release.
 
 Inputs are unique per (scope, database, path). Databases migrated from before scopes also have the unique constraint

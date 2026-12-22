@@ -1,7 +1,7 @@
 # deployments/CLAUDE.md
 Deploying the server: compose env files, `deploy.py`, and the Helm chart in
 `charts/qaboard/` (`charts/CLAUDE.md`). Generic server docs: `website/docs/backend-admin/`; what's still
-site-specific: `docs/known-issues.md`; limits: `docs/warts.md` (Deployments, services, charts).
+site-specific, and limits: `docs/todo/deployments.md`.
 The sites' overlays, runbooks and site packages live in their site repositories, cloned next to this one
 (SIRC: `qaboard-site-sirc`, DSK: `qaboard-site-dsk`): their pipelines deploy from the qaboard commit they pin.
 `sirc/cli/` is only a stub, for old requirements of the SIRC site package: it builds the package from its site

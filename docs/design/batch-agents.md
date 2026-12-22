@@ -1,7 +1,7 @@
 # Batches on the project's own machines: `qa agent`
 
 Status: accepted (2026-12). Steps 1, Stop (of 2), `qa optimize` (of 3) and 4 on GitHub are built (`backend/backend/agents.py`, `qaboard/agent.py`; what it leaves out:
-`docs/warts.md`, Runners); the next steps are not. A first draft was reviewed against the code and narrowed ("What the first
+`docs/todo/runners.md`); the next steps are not. A first draft was reviewed against the code and narrowed ("What the first
 draft got wrong"); the review's decisions are in: agents serve a prefix of projects, protected branches by default.
 Related: `kubernetes-runner.md` (batches the server starts, its trust model), `ingest-upload-sdk.md` (runs that send
 their files), `bring-your-own-bucket.md`.
@@ -114,7 +114,7 @@ had), plus a small table to claim them (`command_id`, project, status, agent, le
   Reports are accepted from that agent, for that claim.
 - **The batch's token is minted at the claim**, for the requester (`tokens.mint_for_batch`, always for agents), after
   checking again that they still have the role and that the token they asked with still works. It should read only
-  its commit, not the whole project, as it does today (`docs/warts.md`).
+  its commit, not the whole project, as it does today (`docs/todo/runners.md`).
 - **Files**: runs send theirs (`QA_STORAGE=upload`, or the project's bucket): the agent's disk isn't the server's.
 - **Stop**: the agent learns it when it asks or reports, and stops the batch's jobs with its command id (the
   runners' `JobGroup`), since `qa batch` returns once runs are submitted.
@@ -162,7 +162,7 @@ Checked against the code:
 
 Two of these were holes of the other flows too: replaceable artifacts, and the project's configuration replaced by
 any commit that claims the reference branch. Both are narrowed since (`backend/sender_trust.py`; what is left:
-`docs/warts.md`, Security).
+`docs/todo/security.md`).
 
 ## Alternatives considered
 - **The server starts a CI job** (`workflow_dispatch`, a GitLab pipeline with variables) that runs `qa batch`. No
@@ -189,7 +189,7 @@ any commit that claims the reference branch. Both are narrowed since (`backend/s
    repositories. Sweeps from the web app on a project with nothing but its CI.
    Done for GitHub Actions and GitLab CI (a pipeline trigger token, one variable `QABOARD_AGENT=1`) (`backend/agent_dispatch.py`): the workflow is set on the server by the project's (or a
    folder's) owners, not read from qaboard.yaml (the project's configuration follows whoever claims the reference
-   branch: `docs/warts.md`), with a token of theirs (encrypted) or the server's own (`actions.ci_jobs`). It is
+   branch: `docs/todo/runners.md`), with a token of theirs (encrypted) or the server's own (`actions.ci_jobs`). It is
    started only when no agent is online, without inputs: the job claims like any agent, so the CI learns nothing
    from us and the agent's rules (repositories, refs) still decide what runs. Requests only go to github.com or a
    GitHub host the admins configured.

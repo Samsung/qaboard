@@ -73,7 +73,7 @@ cd webapp && npm test -- --run --sequence.shuffle --sequence.seed=N --shard=K/2 
 ```
 
 A test that fails in some orders only usually reads state an earlier test left: in Python a module global of `qa`
-(`docs/warts.md`, CLI), in the web app a module-level store or registry (reset after each test by
+(`docs/todo/cli-sdk.md`), in the web app a module-level store or registry (reset after each test by
 `webapp/src/setupTests.js`: register new ones with `resetAfterEachTest`, `webapp/src/testState.js`).
 - **helm**: `helm lint charts/qaboard -f charts/qaboard/quickstart.yaml`, and `helm template` piped to `kubeconform`, as in the job
 - **docker**: `QABOARD_VERSION=dev docker compose build`, `./deployments/deploy.py deployments/production.env up --no-pull --init`,

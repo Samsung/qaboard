@@ -18,7 +18,7 @@ The `qa` CLI / SDK runs user code and sends results; the backend stores them in 
 | `tests/` | Python tests of `qaboard/`; `tests/fixtures/` are shared with the web app's tests | |
 | `skills/` | Skills for agents working in *users'* projects (`skills/README.md`) | |
 | `examples/`, `docs-media/` | Demo projects whose history feeds the demo server; the pipeline that captures the docs' screenshots | `README.md` in each |
-| `docs/` | Design docs, RFCs, warts, TODO (see below) | |
+| `docs/` | Design docs, RFCs, to-do lists (see below) | |
 | `qatools/` | Backward-compatibility alias (`import qatools`) | |
 
 ## Setup
@@ -124,13 +124,15 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
 - **Links that open Run tests / tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
   `prepare_tuning` in `qaboard/evidence_work.py`, read by `webapp/src/components/tuning/prefill_link.js`.
 
-## Design docs, known warts, TODO
+## Design docs, to-do lists
 - Design: `docs/design/` (ingest/upload/SDK, people's pages, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files, smart search of inputs, inputs in buckets...), `docs/rfcs/`
   (SDK runs, local changes, ...). Read the relevant one before changing a subsystem.
 - Plans: `docs/quality-ledger-plan.md` (noise, the gate, the decision record), `docs/evals-and-reviews-plan.md`
   (LLM evals, trials, blind reviews by several people), `docs/data-plan.md` (inputs, collections, annotations,
   lineage: what belongs in QA-Board).
   `docs/no-shared-storage-audit.md` (what still assumes a shared storage, for a cloud instance; exports without one).
-- **Known warts**: `docs/warts.md`, by area (Security, Backend, CLI, SDK runs, Local changes, Logged media, Uploads,
-  Runners, Webapp, Deployments). Add what you find but don't fix there, under its area.
-- Site-specific leftovers: `docs/known-issues.md`. Docs to-dos: `docs/TODO.md`; web app follow-ups: `webapp/TODO.md`.
+- **To-do lists**: `docs/todo/`, a file per area (security, backend, cli-sdk, inputs, storage, runners, webapp, deployments,
+  docs), each with the same sections: **To fix** (anyone can take it), **To decide** (the owner's call: ask, don't pick),
+  **To check** (never tried on the real thing), **Waiting** (blocked outside), **Known limits** (accepted: read them before
+  you change the code around). Add what you find but don't fix; delete what you fix in the same PR. Rules:
+  `docs/todo/README.md`.

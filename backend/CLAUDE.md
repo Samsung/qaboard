@@ -17,7 +17,7 @@ The Flask API (`backend/backend/`), served by uWSGI. Cross-directory rules ("Cha
   that it is valid and its routes exist, and that every route of the admin pages, projects' settings, storage and
   accounts is documented (`DOCUMENTED_PREFIXES`): a new one there gets its entry, or a reason in `NOT_DOCUMENTED`.
   Scripts and agents configure servers with it (`qa api`, skill `skills/qaboard-server-setup/`). Known
-  inconsistencies of those endpoints: `docs/warts.md` ("The settings API").
+  inconsistencies of those endpoints: `docs/todo/backend.md`.
 - **Admin powers**: `@admin_required` for admin endpoints; elsewhere, what admins do beyond a project owner (others'
   runs, server-wide buckets, quotas) checks `g.actor.acts_as_admin`: a session, or a token with the `admin` scope.
   `actor.is_admin` alone would let an admin's everyday `qa` token act as admin.
@@ -99,7 +99,7 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
   A new export destination is a module of `export_destinations/`: nothing else branches on its name.
 - Refusal codes are `qaboard/conventions.py` `Reason`, shared with `qa`. `tests/test_active_run.py` (repo root) fakes
   these endpoints: change it with them.
-- Design and decisions: `docs/design/ingest-upload-sdk.md`; limits: `docs/warts.md` (Backend, Uploads).
+- Design and decisions: `docs/design/ingest-upload-sdk.md`; limits: `docs/todo/backend.md`, `docs/todo/storage.md`.
 
 ## Batches the server starts
 - `QABOARD_TUNING_RUNNER`, decided in `backend/server_runner.py`: unset, the server starts no batches; `local` and
@@ -118,7 +118,7 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
   own checkout. When none is online, a CI workflow the project's owners set is started to be the agent
   (`agent_dispatch.py`: GitHub `workflow_dispatch`, no inputs, the project's token encrypted or the server's with
   `actions.ci_jobs`; or a GitLab pipeline, with the project's trigger token). Design: `docs/design/batch-agents.md`.
-- Design and trust model: `docs/design/kubernetes-runner.md`; limits: `docs/warts.md` (Runners).
+- Design and trust model: `docs/design/kubernetes-runner.md`; limits: `docs/todo/runners.md`.
 
 ## What the server does for projects
 `backend/server_actions.py`: starting batches, restoring artifacts from the source code, starting CI jobs, sending
