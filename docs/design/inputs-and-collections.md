@@ -180,7 +180,8 @@ without their database.
 - The web app shows numbers with more than 3 values as a histogram over a range slider, with min/max inputs (a bar
   sets the range to its bin); numbers with 3 values or fewer, text and true/false as values to tick (0/1 flags or two
   exposures are faster ticked than dragged); a filter in the URL decides (a link may tick numbers). The whole extent
-  is no filter. Keys with more values than listed have a search box.
+  is no filter. Keys with more values than listed have a search box, and only that when each input has its own value
+  (capture ids: `distinct` = `count`).
 - Cost, measured on 20k inputs with 15 metadata keys in a project, 200k inputs and 2.3M runs in others (PostgreSQL 16):
   - `test_inputs` stores `meta` (data.metadata as jsonb) and `full_path`, generated columns: `data` is `json`, and
     `data::jsonb` parsed every input again in every pass (~300 ms per pass), the full path rebuilt per row ~150 ms.

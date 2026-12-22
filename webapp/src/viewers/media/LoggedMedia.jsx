@@ -20,6 +20,7 @@ import { parse_series, sorted_keys } from "../series/series";
 import { useWidth } from "../audio/hooks";
 import { useMediaContext } from "./context";
 import { slotSize } from "./ImageGrid";
+import { SERIES_VIEW_NAME } from "../runView";
 import Timeline from "./Timeline";
 import Contents, { FILTER_FROM, KeysFilter } from "./Contents";
 import { MediaKey } from "./keys";
@@ -36,9 +37,9 @@ const no_pins = {};
 const SERIES_FILES = ['series.json', 'series.jsonl'];
 const selector = (name, value) => `[data-${name}="${globalThis.CSS?.escape ? CSS.escape(value) : String(value).replace(/["\\]/g, '\\$&')}"]`;
 
-// The run's series, to draw one behind the timeline: the loss by default
-const useRunSeries = (output, manifest) => {
-  const path = manifest ? SERIES_FILES.find(file => manifest[file]) : undefined;
+// The run's series, to draw one behind the timeline: the loss by default. Not asked for when people hid them (`hidden`)
+const useRunSeries = (output, manifest, hidden) => {
+  const path = manifest && !hidden ? SERIES_FILES.find(file => manifest[file]) : undefined;
   const query = useRunText(path ? output : undefined, path);
   return useMemo(() => {
     if (typeof query.data !== 'string') return null;
@@ -91,8 +92,9 @@ const estimated_height = (entry, ref) => {
 // media_step: the step chosen for all the runs' cards (controls.media_step), media_focus: the key, sample and evolution
 // strip of one card (controls.media_focus, with its run's id). onControlsChange tells the page; without it, e.g. in a
 // preview, the card keeps its own. By default: the last step, also while the run goes on.
+// show: the views people showed or hid in the View options (controls.show): without the logged series, none on the timeline.
 // The other props are the card's, for the viewers of the items: the visual controls, config, fullscreen...
-const LoggedMedia = ({ output_new, output_ref, path = 'media.jsonl', path_ref, labels: labels_, media_step, media_focus, onControlsChange, style, manifests, project, name: _name, automatic: _automatic, id: _id, ...props }) => {
+const LoggedMedia = ({ output_new, output_ref, path = 'media.jsonl', path_ref, labels: labels_, media_step, media_focus, show, onControlsChange, style, manifests, project, name: _name, automatic: _automatic, id: _id, ...props }) => {
   const { fileUrl } = useMediaContext();
   const labels = useLabels(labels_);
   const is_dark = useIsDark();
@@ -116,7 +118,8 @@ const LoggedMedia = ({ output_new, output_ref, path = 'media.jsonl', path_ref, l
   const { model: model_new, query: query_new } = useMediaModel(output_new, undefined, path);
   // without the reference's media (or an error), we show the new run's alone
   const { model: model_ref, query: query_ref } = useMediaModel(compared ? output_ref : undefined, undefined, path_ref ?? path);
-  const series = useRunSeries(output_new, manifests?.new);
+  // like the card's plots of them: OutputCard.jsx is_shown
+  const series = useRunSeries(output_new, manifests?.new, show?.[SERIES_VIEW_NAME] === false);
 
   const steps = model_new?.steps;
   // the steps either run logged at: each key shows its own nearest earlier step, in each run

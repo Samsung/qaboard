@@ -363,8 +363,6 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 - `capture_output` saves what Python prints, not what C libraries write to the file descriptors, unlike `qa run`. [S, behaviour]
 - `ActiveRun.run` is a `Run`, whose `log_metrics()` is the script route, refused for running runs: two
   `log_metrics` that look alike. [S, behaviour]
-- Hiding **Logged series** in the View options stops the cards' series plots, not the series behind the **Logged
-  media** timeline: a card that shows its media still fetches (and, while the run goes on, polls) its series file. [S, behaviour]
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
   checkpoints. [S, behaviour]
 - `qa sync <folder>` only sends runs of `start_run()` (and `qa upload`, the W&B and MLflow shims): a `qa run` whose
@@ -468,8 +466,6 @@ Design: `docs/design/inputs-and-collections.md`.
 - The triggers make inserting inputs with metadata ~5 times slower (10k inputs, `POST /inputs`' maximum: ~1-1.6 s);
   new keys and values are inserted in order, but two bulk inserts of the same new values still wait for each other.
   [S, perf]
-- Keys whose values are all different (capture ids) are listed like others: 20 values of 1 input each. Mark them
-  (`distinct` = `count`) and offer only the search. [S, UX]
 - Cached facets don't see what SQL run by hand changes (metadata, missing files) for a day (`FACETS_TTL`), nor, without
   Redis, what other processes change for 5 minutes. The live filter (`input_projects.hidden_runs`) is refreshed when runs
   are deleted, restored or removed through the ORM (`watch_live_runs`); SQL that sets `outputs.deleted` or deletes
@@ -1057,11 +1053,10 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - `qa batch` started by the server with `QABOARD_TUNING_RUNNER=local`/`celery` (opt-in since November 2026) runs as a
   detached process of the backend container: another replica can't stop it, and redeploying the backend kills it.
   Tuning with `lsf` and no bridge still runs `bsub` from the server's container. The web app says before people
-  click when nothing would run a batch or a redo (`webapp/src/batchSituation.js`), except: the file browser's
-  **Redo** (`files/`, its own page) still learns it from the refusal; on servers that run batches with LSF and no
-  bridge, redo is grayed out even for runs an agent ran, which an agent would redo (the web app doesn't know who ran
-  them); and a batch of a project whose agents are all offline is refused rather than queued for when one starts,
-  even when the project lets its batches wait for days (`agents.wait_minutes`). [M, behaviour]
+  click when nothing would run a batch or a redo (`webapp/src/batchSituation.js`), except: on servers that run
+  batches with LSF and no bridge, redo is grayed out even for runs an agent ran, which an agent would redo (the web
+  app doesn't know who ran them); and a batch of a project whose agents are all offline is refused rather than queued
+  for when one starts, even when the project lets its batches wait for days (`agents.wait_minutes`). [M, behaviour]
 - Listing a batch's tests in the form (`POST /api/v1/tests/group`) runs `qa batch --list` with the project's code
   when its entrypoint defines `iter_inputs`: only with `local`/`celery`, in the scrubbed environment, synchronously in
   the request (240 s at most). With other runners the form can't count the runs (`unlisted`): it could ask the runner

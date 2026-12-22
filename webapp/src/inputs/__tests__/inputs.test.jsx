@@ -750,6 +750,43 @@ describe('the Inputs page', () => {
     await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ iso: { min: 200, max: null }, scene: ['tunnel-015'] }));
   });
 
+  test('metadata: a value per input (capture ids) is only searched, the values ticked stay to be removed', async () => {
+    const ids = n => Array.from({ length: Math.min(n, 20) }, (_, i) => ({ value: `cap-${i}`, count: 1 }));
+    const metadata = [
+      { key: 'capture', count: 240, distinct: 240, type: 'string', values: ids(240) },
+      // all their values are listed: ticked like others
+      { key: 'station', count: 4, distinct: 4, type: 'string', values: ids(4) },
+      // most are different, not all
+      { key: 'scene', count: 241, distinct: 240, type: 'string', values: ids(240).map((v, i) => i ? v : { ...v, count: 2 }) },
+    ];
+    stubApi({
+      'GET /api/v1/inputs/metadata-values': { key: 'capture', count: 1, distinct: 1, type: 'string', values: [{ value: 'cap-137', count: 1 }] },
+      'GET /api/v1/inputs?': inputs_answer(inputs, { metadata }),
+      'GET /api/v1/collections': { collections: [] },
+    });
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    const region = () => screen.findByRole('region', { name: 'Metadata' });
+    const key = async name => within((await within(await region()).findByRole('button', { name })).closest('.qa-meta-key'));
+    fireEvent.click(await within(await region()).findByRole('button', { name: /^capture/ }));
+    expect((await key(/^capture/)).getByText('Each input has its own value: search them above')).toBeInTheDocument();
+    expect((await key(/^capture/)).queryByRole('checkbox')).not.toBeInTheDocument();
+    expect((await key(/^capture/)).queryByRole('button', { name: /more$/ })).not.toBeInTheDocument();
+    expect((await key(/^station/)).getAllByRole('checkbox')).toHaveLength(4);
+    fireEvent.click((await key(/^scene/)).getByRole('button', { name: /^scene/ }));
+    expect((await key(/^scene/)).getAllByRole('checkbox')).toHaveLength(5);
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search the values of capture' }), { target: { value: '137' } });
+    fireEvent.click(await screen.findByRole('checkbox', { name: /cap-137/ }));
+    await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ capture: ['cap-137'] }));
+    // not among the 20 the server lists: shown without the search, to remove it. Its name has no count then: until the
+    // typing pauses, the search's answer still shows, "cap-137 1"
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Search the values of capture' }), { target: { value: '' } });
+    await waitFor(async () => expect((await key(/^capture/)).getByRole('checkbox', { name: 'cap-137' })).toBeChecked());
+    expect((await key(/^capture/)).getAllByRole('checkbox')).toHaveLength(1);
+    fireEvent.click((await key(/^capture/)).getByRole('checkbox', { name: 'cap-137' }));
+    await waitFor(() => expect(query_of().meta).toBeUndefined());
+  });
+
   test('metadata: numbers written as text get a range, on a log scale when they span decades', async () => {
     usePrefsStore.setState({ metadataScales: {} });
     const log_histogram = Array.from({ length: 20 }, (_, i) => ({ start: 100 * 2 ** (i / 20 * 6), end: 100 * 2 ** ((i + 1) / 20 * 6), count: i % 4 ? 0 : 2 }));

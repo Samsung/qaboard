@@ -29,7 +29,8 @@ import { ThemeButton } from "../components/ThemeButton";
 import { toaster } from "../toaster";
 import { copyText } from "../utils/clipboard";
 import { absolute_link, setPathMappings, sharesPaths } from "../utils/paths";
-import { fetchAccess, fetchAppName, fetchJson, fetchListing, fetchRun, runAction, signOut, signInUrl, navigateTo } from "./api";
+import { blocked_summary, server_problem, situation_of } from "../batchRules";
+import { agents_unknown, fetchAccess, fetchAgents, fetchAppName, fetchJson, fetchListing, fetchRun, runAction, signOut, signInUrl, navigateTo } from "./api";
 import {
   baseName, breadcrumbs, filterEntries, formatAbsoluteTime, formatRelativeTime, formatSize, formatSummary, iconName,
   joinPath, linuxPath, parentPath, parseLocation, pathFromUrl, sortEntries, summarize, urlFromPath, windowsPath,
@@ -365,9 +366,12 @@ export default function FileBrowser() {
     {isFolder
       ? <main className="fb-main">
           {currentRun && <RunBar
+            key={currentRun.project} // its agents aren't another project's
             run={currentRun}
             path={path}
             user={user}
+            config={config}
+            reloads={reloads}
             navigate={navigate}
             onSignIn={requestSignIn}
             onDone={action => {
@@ -468,7 +472,7 @@ const RUN_ACTIONS = {
 
 // The run whose output folder we're in: its status, a link to its results, and what users can do with it.
 // Like in the web app, we act on whole runs, never on single files.
-function RunBar({ run, path, user, navigate, onSignIn, onDone }) {
+function RunBar({ run, path, user, config, reloads, navigate, onSignIn, onDone }) {
   const [confirming, setConfirming] = useState(null)
   const [onlyFiles, setOnlyFiles] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -479,6 +483,18 @@ function RunBar({ run, path, user, navigate, onSignIn, onDone }) {
     : run.is_pending ? ['Pending', Intent.WARNING]
     : ['Done', Intent.SUCCESS]
   const actions = run.is_pending ? ['mark-failed', 'delete'] : run.deleted ? ['redo'] : ['redo', 'delete']
+
+  // Whether anything can redo it, said before people click, like in the web app (batchSituation.js)
+  const { project } = run
+  const [agents, setAgents] = useState(agents_unknown)
+  const needsAgents = signedIn && actions.includes('redo') && server_problem(config) === 'no_runner'
+  useEffect(() => {
+    if (!needsAgents) return
+    let current = true
+    fetchAgents(project).then(agents => { if (current) setAgents(agents) })
+    return () => { current = false }
+  }, [needsAgents, project, reloads])
+  const cannotRedo = signedIn ? blocked_summary(situation_of({ config, agents: needsAgents ? agents : null, redo: true })) : null
 
   const execute = async name => {
     const action = name === 'delete' && onlyFiles ? 'delete-files' : name
@@ -519,10 +535,15 @@ function RunBar({ run, path, user, navigate, onSignIn, onDone }) {
     <span className="fb-run-actions">
       <AnchorButton size="small" variant="minimal" icon={<ShareIcon/>} text="Results" href={run.url} target="_blank" rel="noopener noreferrer"
         title="Open the run's results and logs in QA-Board"/>
-      {actions.map(name => <Tooltip key={name} content={signedIn ? RUN_ACTIONS[name].title : 'Sign in to change runs'} disabled={signedIn && !RUN_ACTIONS[name].title} placement="bottom">
-        <Button size="small" variant="minimal" icon={RUN_ACTIONS[name].icon} text={RUN_ACTIONS[name].text}
-          intent={RUN_ACTIONS[name].intent} disabled={busy} onClick={() => request(name)}/>
-      </Tooltip>)}
+      {actions.map(name => name === 'redo' && cannotRedo
+        // AnchorButton: disabled Buttons don't show tooltips
+        ? <Tooltip key={name} content={cannotRedo} placement="bottom">
+            <AnchorButton size="small" variant="minimal" icon={RUN_ACTIONS[name].icon} text={RUN_ACTIONS[name].text} disabled/>
+          </Tooltip>
+        : <Tooltip key={name} content={signedIn ? RUN_ACTIONS[name].title : 'Sign in to change runs'} disabled={signedIn && !RUN_ACTIONS[name].title} placement="bottom">
+            <Button size="small" variant="minimal" icon={RUN_ACTIONS[name].icon} text={RUN_ACTIONS[name].text}
+              intent={RUN_ACTIONS[name].intent} disabled={busy} onClick={() => request(name)}/>
+          </Tooltip>)}
     </span>
     <Alert
       isOpen={confirming !== null}

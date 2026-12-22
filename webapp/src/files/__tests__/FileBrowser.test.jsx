@@ -49,6 +49,7 @@ const makeServer = () => {
   state.fetch = vi.fn(async (url, options = {}) => {
     if (url === '/api/v1/config') return json(state.config)
     if (url === '/api/v1/user/me/') return json(state.user)
+    if (url.startsWith('/api/v1/agents')) return state.agents ? json(state.agents) : json({ error: 'no' }, 500)
     if (url === '/api/v1/user/auth/') {
       state.user = { is_authenticated: true, user_name: 'alice', full_name: 'Alice' }
       return json({ login_success: true })
@@ -337,6 +338,55 @@ describe('runs', () => {
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Redo' }))
     await waitFor(() => expect(server.actions).toEqual(['POST /api/v1/output/redo/42/']))
     await waitFor(() => expect(within(bar).getByText('Pending')).toBeTruthy())
+  })
+
+  describe('when the server starts no batches', () => {
+    const no_runner = { start: 'no_runner', redo: 'no_runner' }
+    const agent = { name: 'bench', online: true }
+    const redo = async () => within(await screen.findByRole('region', { name: 'Run' })).getByRole('button', { name: /Redo/ })
+    const asked = () => server.fetch.mock.calls.map(([url]) => url).filter(url => url.startsWith('/api/v1/agents'))
+    beforeEach(() => {
+      server.run = RUN
+      server.config = { ...server.config, batches: no_runner }
+      signedIn()
+    })
+
+    it("grays out Redo and says why, without agents of the project", async () => {
+      server.agents = { enabled: true, exclusive: true, agents: [] }
+      renderAt('/s/algo/project/outputs/')
+      await waitFor(async () => expect(await redo()).toHaveAttribute('aria-disabled', 'true'))
+      fireEvent.mouseEnter((await redo()).parentElement)
+      expect(await screen.findByText("This QA-Board server doesn't redo runs itself, and no agent runs this project's.")).toBeInTheDocument()
+      fireEvent.click(await redo())
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(asked()).toEqual(['/api/v1/agents?project=group%2Fproject'])
+      // what else people do with the run stays
+      expect(screen.getByRole('button', { name: /Delete/ })).toBeEnabled()
+    })
+
+    it("follows the project's agents when people refresh", async () => {
+      server.agents = { enabled: true, exclusive: true, agents: [{ ...agent, online: false }] }
+      renderAt('/s/algo/project/outputs/')
+      await waitFor(async () => expect(await redo()).toHaveAttribute('aria-disabled', 'true'))
+      server.agents = { enabled: true, exclusive: true, agents: [agent] }
+      fireEvent.click(screen.getByRole('button', { name: /Refresh/ }))
+      await waitFor(async () => expect(await redo()).not.toHaveAttribute('aria-disabled', 'true'))
+    })
+
+    it("leaves it to the server when the agents aren't known", async () => {
+      server.agents = null
+      renderAt('/s/algo/project/outputs/')
+      await waitFor(() => expect(asked()).toHaveLength(1))
+      expect(await redo()).toBeEnabled()
+      expect(await redo()).not.toHaveAttribute('aria-disabled', 'true')
+    })
+
+    it("grays it out for LSF without its bridge, without asking for agents", async () => {
+      server.config = { ...server.config, batches: { start: null, redo: 'no_lsf_bridge' } }
+      renderAt('/s/algo/project/outputs/')
+      await waitFor(async () => expect(await redo()).toHaveAttribute('aria-disabled', 'true'))
+      expect(asked()).toEqual([])
+    })
   })
 
   it('deletes only the files if asked', async () => {
