@@ -573,7 +573,7 @@ shots:
     kind: still
     project: image-quality
     shows: 'The facade run''s image viewer in full screen (the whole 1440x900 window): its toolbar with the exit button, the presets, the leaves over a window side by side, new and isp-4.1, as wide as the screen, and the analysis panel''s Row / column profiles (the average of each column and row, ±1 std dev) under them.'
-    pages: [user-guide/image-viewer]
+    pages: []   # the page says it in a line
     features: [image-fullscreen, image-analysis]
     needs: merge-bilateral vs isp-4-1
     phase: 3
