@@ -19,6 +19,7 @@ from functools import lru_cache
 from urllib.parse import quote, urlparse
 
 from . import ui
+from .http_client import credentials_stay_on_host
 from .site_config import site_config
 from .config import config, root_qatools_config, subproject, commit_branch, commit_id
 
@@ -52,24 +53,6 @@ class GitHostClient:
   def statuses(self, commit_id: str, ref: str | None = None) -> list[dict]:
     """The CI jobs of a commit, as [{name, status, allow_failure}] with GitLab's statuses: success, failed, canceled, running..."""
     raise NotImplementedError
-
-
-def credentials_stay_on_host(url, headers):
-  """
-  A requests session that follows redirects, but doesn't send our token to another host.
-  requests only removes the Authorization header, not e.g. GitLab's Private-Token.
-  """
-  import requests
-  class Session(requests.Session):
-    def rebuild_auth(self, prepared_request, response):
-      super().rebuild_auth(prepared_request, response)
-      if self.should_strip_auth(url, prepared_request.url):
-        for header in {'Authorization', 'Private-Token', 'Cookie', *headers}:
-          prepared_request.headers.pop(header, None)
-  from .http_client import LOG_HOOKS
-  session = Session()
-  session.hooks['response'].append(LOG_HOOKS['response'])
-  return session
 
 
 class GitLab(GitHostClient):

@@ -23,7 +23,7 @@ from urllib.parse import quote, urlencode
 
 import click
 
-from .http_client import LOG_HOOKS
+from .http_client import LOG_HOOKS, credentials_stay_on_host
 
 
 EXIT_CODES = {'pass': 0, 'fail': 1, 'undecidable': 2}
@@ -897,7 +897,10 @@ def post_commit_status(forge: str, result: dict[str, Any], context: str, project
         payload['pipeline_id'] = os.environ['CI_PIPELINE_ID']
       if os.environ.get('CI_COMMIT_REF_NAME'):
         payload['ref'] = os.environ['CI_COMMIT_REF_NAME']
-      r = with_retry(lambda: requests.post(f"{api}/projects/{project_id}/statuses/{sha}", json=payload, headers={'PRIVATE-TOKEN': token}, timeout=60, hooks=LOG_HOOKS))
+      headers = {'PRIVATE-TOKEN': token}
+      # requests would send this header to the hosts it's redirected to
+      with credentials_stay_on_host(api, headers) as session:
+        r = with_retry(lambda: session.post(f"{api}/projects/{project_id}/statuses/{sha}", json=payload, headers=headers, timeout=60))
     r.raise_for_status()
   except Exception as e:
     response = getattr(e, 'response', None)
@@ -1116,8 +1119,8 @@ def make_forge(forge: str, project_root: str) -> tuple[Forge | None, str | None]
   """The forge's API, with the token from the environment. Or why we can't talk to it."""
   import requests
   from .site_config import site_config
-  session = requests.Session()
   if forge == 'github':
+    session = requests.Session()
     token, repository = forge_token('github'), os.environ.get('GITHUB_REPOSITORY')
     if not token or not repository:
       return None, "--post-comment github needs GITHUB_TOKEN and GITHUB_REPOSITORY (set by GitHub Actions)"
@@ -1133,6 +1136,8 @@ def make_forge(forge: str, project_root: str) -> tuple[Forge | None, str | None]
   # A merge request's number is its target project's: a merge request from a fork can run its pipeline in the fork
   merge_request_project = os.environ.get('CI_MERGE_REQUEST_PROJECT_ID') if os.environ.get('CI_MERGE_REQUEST_IID') else None
   project_id = merge_request_project or os.environ.get('CI_PROJECT_ID') or quote(project_root, safe='')
+  # requests would send this header to the hosts it's redirected to
+  session = credentials_stay_on_host(api, ('PRIVATE-TOKEN',))
   session.headers.update({'PRIVATE-TOKEN': token})
   return Forge('gitlab', session, api, project_id), None
 

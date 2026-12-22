@@ -132,8 +132,7 @@ Found by the reviews of the gate, the server and the viewers; none blocks the st
 - **Gate, numbers**: unscoped medians are the Summary's (every reference run on the same inputs, the reference's
   tuning iterations included); scoped rules and means, min, max use paired runs only. Pick one, in `compare.py` and
   `webapp/src/utils/compare.js` together.
-- **Gate, forges**: GitLab's `PRIVATE-TOKEN` header follows redirects to other hosts (use `Authorization: Bearer`
-  or refuse redirects); GitLab's status for undecidable is `failed`. Neither forge was tried live: mocked in tests.
+- **Gate, forges**: GitLab's status for undecidable is `failed`. Neither forge was tried live: mocked in tests.
 - **Project settings**: two owners saving at once, the last wins silently (send `gate_updated.at`, answer 409). The
   endpoints aren't in `openapi.yaml`. Earlier attempts keep up to 300 metrics each: 50 would do.
 - **Attempts on NFS**: after a stale read `reserve()` can skip a directory `qa batch` reserved; a requeued LSF or
