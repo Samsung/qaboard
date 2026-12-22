@@ -184,25 +184,32 @@ def signup():
   from ..projects import is_reserved
   if user_name.casefold() in {a.casefold() for a in env_admins()} or is_reserved(user_name):
     return jsonify({"error": "This user name is reserved: choose another one, or sign in with your usual account.", "reason": "user_name_reserved", "field": "user_name"}), 409
+  # An email that has an account: the same answer as for a new one, and we tell its owner (email_verification.send).
+  # Without confirmed emails there's no one to tell: the account isn't created, and the answer says why.
+  taken = verify_email and email_verification.account_with_email(email) is not None
   # Never log or return the form or the exception: they contain the password, its hash, or the SQL query
   try:
     user = create_user({
-      "email": email,
+      "email": None if taken else email,
       "user_name": user_name,
       "full_name": request.form.get('full_name'),
       "password": request.form.get('password'),
       "login_type": "LOCAL",
-      "data": {},
+      "data": {email_verification.TYPED_EMAIL: email} if taken else {},
       **({"status": UNVERIFIED} if verify_email else {}),
     })
   except Exception as e:
     db_session.rollback()
     logger.warning("Could not create the user %s: %s", user_name, type(e).__name__)
     if type(e).__name__ == "IntegrityError": # sqlalchemy.exc, e.g. the email is already used
+      if verify_email:
+        # someone took the name or the email since we looked: say nothing about which
+        return jsonify({"error": "Could not create the account: try again."}), 409
       return jsonify({"error": "This user name or email is already used"}), 409
     return jsonify({"error": "Could not create the user"}), 500
   signup_limits.count_address(address)
-  audit('auth.signup', 'user', user.id, user.user_name, user=user, meta={"verify_email": True} if verify_email else None)
+  audit('auth.signup', 'user', user.id, user.user_name, user=user,
+        meta={"verify_email": True, **({"email_taken": True} if taken else {})} if verify_email else None)
   if verify_email:
     # the link brings them back to the page they were signing in to, e.g. `qa auth login`'s
     email_verification.send(user, request.form.get('next'))
@@ -211,7 +218,7 @@ def signup():
   db_session.commit()
   return jsonify({
     "id": user.id, "public_id": user.public_id,
-    "email": user.email,
+    "email": email_verification.email_of(user),
     "user_name": user.user_name,
     "full_name": user.full_name,
     "login_type": user.login_type,
@@ -292,7 +299,7 @@ def resend_verification_email():
   email_verification.send(user, body.get('next'))
   audit('auth.email_verify_resend', 'user', user.id, user.user_name, user=user)
   db_session.commit()
-  return jsonify({"email": user.email})
+  return jsonify({"email": email_verification.email_of(user)})
 
 
 def password_reset_refusal():
@@ -417,7 +424,7 @@ def auth_post():
     else:
       reason = "not_allowed"
     return jsonify({"error": LOGIN_ERRORS.get(error) or error or LOGIN_ERRORS["invalid-password"], "reason": reason,
-                    **({"email": user.email} if error == UNVERIFIED and user is not None else {})}), 403
+                    **({"email": email_verification.email_of(user)} if error == UNVERIFIED and user is not None else {})}), 403
 
   finish_sign_in(user, sign_in_provider(user))
   logger.info("Signed in: %s", username)

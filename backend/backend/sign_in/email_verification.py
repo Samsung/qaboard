@@ -20,6 +20,10 @@ $QABOARD_ADMINS and groups' email rules. Only while the account's email is still
   Another browser opening the link only confirms the email: it doesn't know the password.
 - Users who lost the email sign in: with the right password, they're told to confirm their email and can ask for
   the link again (`resend`), at most every RESEND_EVERY.
+- Signing up with an email that has an account answers like any other sign-up, so nobody learns who has an account.
+  The email's owner is told instead (`send_taken`). The new account is saved without the email (it's in
+  `data.signup_email`, TYPED_EMAIL): it takes the user name, signing in to it says to confirm the email, and nothing
+  confirms it, unless the email got free when they ask for the link again.
 - Accounts never confirmed don't keep their user name and email forever: a sign-up that wants them deletes them once
   their link expired (`release_stale`). They never signed in: nothing else refers to them.
 """
@@ -47,6 +51,11 @@ LINK_MAX_AGE = datetime.timedelta(days=2)
 RESEND_EVERY = datetime.timedelta(minutes=2)
 SALT = 'qaboard-email-verification'
 MAX_NEXT_LENGTH = 2000
+# users.data: the email they typed, when it had an account
+TYPED_EMAIL = 'signup_email'
+# emails to one account per day (UTC), saying that someone signed up with its email
+TAKEN_PER_DAY = 3
+COUNT_TAKEN = 'signups_with_a_taken_email'
 # in the session cookie: the account this browser signed up
 SESSION_KEY = 'signup'
 
@@ -105,10 +114,33 @@ def link(user, next_url: Optional[str] = None) -> str:
   return f"{url}&{urlencode({'next': page})}" if page else url
 
 
+def account_with_email(email: Optional[str]):
+  """An account that has this email, confirmed or not. Emails that only differ by their case are the same mailbox."""
+  from sqlalchemy import func
+  from ..models import User
+  return User.query.filter(func.lower(User.email) == email.lower()).order_by(User.id).first() if email else None
+
+
+def email_of(user) -> Optional[str]:
+  """The email an unconfirmed account signed up with, also when it had an account: answers must not tell"""
+  return user.email or (user.data or {}).get(TYPED_EMAIL)
+
+
 def send(user, next_url: Optional[str] = None):
-  """Emails the link, in the background. Saves when: the caller commits. `next_url`: where to sign in to, after"""
+  """
+  Emails the link, in the background, or tells the owner of the email when it has another account. Saves when: the
+  caller commits. `next_url`: where to sign in to, after
+  """
   from ..settings import app_name
   user.email_verification_sent_at = utcnow()
+  if not user.email:
+    email = email_of(user)
+    owner = account_with_email(email)
+    if owner is not None:
+      return send_taken(owner)
+    # it got free since, e.g. an older sign-up nobody confirmed
+    user.email = email
+    user.data = {k: v for k, v in (user.data or {}).items() if k != TYPED_EMAIL}
   url = link(user, next_url)
   name = app_name()
   hours = int(LINK_MAX_AGE.total_seconds() // 3600)
@@ -121,6 +153,39 @@ def send(user, next_url: Optional[str] = None):
           f"<p>Or open this link: {escape(url)}</p>"
           f"<p>The link works for {hours} hours. If you didn't create this account, ignore this email.</p>")
   deliver(user.email, f"{name}: confirm your email", html, text)
+
+
+def send_taken(owner):
+  """
+  Tells the owner of an email that someone signed up with it, at most TAKEN_PER_DAY times a day. Nothing that was typed in
+  the form is in the email: it would be a way to write to people.
+  """
+  from .. import limits
+  from ..settings import app_name
+  if owner.kind != 'human' or limits.count(COUNT_TAKEN, str(owner.id)) > TAKEN_PER_DAY:
+    return
+  name, url = app_name(), f"{public_url()}/login"
+  if owner.status == UNVERIFIED:
+    subject = f"{name}: confirm your email"
+    what = (f"An account is already waiting for this email to be confirmed: {owner.user_name}. If it's yours, open the link we "
+            "sent you then, or sign in with its password to get a new one.")
+    otherwise = f"If it isn't, don't open that link: after {LINK_MAX_AGE.days} days you can sign up again."
+  else:
+    from . import password_reset
+    subject = f"{name}: you already have an account"
+    what = f"You already have an account with this email: {owner.user_name}. "
+    if owner.status == 'disabled':
+      what += "It's disabled: ask an admin if you need it back."
+    else:
+      what += "Sign in with it."
+      if password_reset.offered():
+        what += " If you don't remember your password, the sign-in page has \"Forgot your password?\"."
+    otherwise = "If it wasn't you, ignore this email: nothing changed."
+  intro = f"Someone, maybe you, just signed up to {name} with this email."
+  text = f"Hi {owner.user_name},\n\n{intro} {what}\n\n{url}\n\n{otherwise}"
+  html = (f"<p>Hi {escape(owner.user_name)},</p><p>{escape(intro)} {escape(what)}</p>"
+          f"<p><a href=\"{escape(url)}\">Sign in</a>: {escape(url)}</p><p>{escape(otherwise)}</p>")
+  deliver(owner.email, subject, html, text)
 
 
 def deliver(to, subject, html, text):

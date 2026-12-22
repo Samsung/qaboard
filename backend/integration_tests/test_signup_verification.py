@@ -22,6 +22,19 @@ def emails(monkeypatch):
   return sent
 
 
+@pytest.fixture
+def counters(monkeypatch):
+  """The limits' counters start from 0, whatever other tests counted"""
+  import collections
+  from backend import limits
+  counts = collections.Counter()
+
+  def count(counter, subject, *args, **kwargs):
+    counts[counter, subject] += 1
+    return counts[counter, subject]
+  monkeypatch.setattr(limits, 'count', count)
+
+
 def token_in(email: dict) -> str:
   url = next(word for word in email["text"].split() if word.startswith('https://'))
   assert urlparse(url)._replace(query='').geturl() == 'https://qaboard.example.com/verify-email'
@@ -150,7 +163,6 @@ def test_unconfirmed_accounts_give_their_name_back(client, emails):
   signup(client)
   # taken while the link works
   assert signup(client, email='alice2@example.com').status_code == 409
-  assert signup(client, 'alice2', 'alice@example.com').status_code == 409
   from backend.database import db_session
   user().email_verification_sent_at -= datetime.timedelta(days=3)
   db_session.commit()
@@ -160,6 +172,70 @@ def test_unconfirmed_accounts_give_their_name_back(client, emails):
   assert [u.user_name for u in User.query.all()] == ["ALICE"]
   # the old link doesn't confirm the new account
   assert client.post('/api/v1/user/verify-email', json={"token": token_in(emails[0])}).get_json()["reason"] == "link_invalid"
+
+
+def shape(answer) -> tuple:
+  """What an answer tells: all but the account's ids and the names that were typed"""
+  body = answer.get_json()
+  return answer.status_code, {k: v for k, v in body.items() if k not in ('id', 'public_id', 'user_name', 'email')}, sorted(body)
+
+
+@pytest.mark.parametrize("confirmed", [True, False])
+def test_nobody_learns_which_emails_have_an_account(client, make_client, emails, counters, confirmed):
+  signup(client)
+  if confirmed:
+    client.post('/api/v1/user/verify-email', json={"token": token_in(emails[0])})
+  emails.clear()
+
+  def everything(name, email):
+    """All that someone can try with an email"""
+    browser = make_client()
+    yield signup(browser, name, email)
+    yield signup(make_client(), name, email)  # is the name taken?
+    yield browser.post('/api/v1/user/auth/', data={"username": name, "password": 'pw-secret'})
+    yield browser.post('/api/v1/user/signup/continue')
+    credentials = {"username": name, "password": 'pw-secret'}
+    yield browser.post('/api/v1/user/verify-email/resend', json=credentials)
+    from backend.database import db_session
+    user(name).email_verification_sent_at -= datetime.timedelta(minutes=5)
+    db_session.commit()
+    yield browser.post('/api/v1/user/verify-email/resend', json=credentials)
+    yield browser.post('/api/v1/user/auth/password-reset', json={"login": name})
+
+  new = [shape(answer) for answer in everything('bob', 'bob@example.com')]
+  assert [status for status, _, _ in new] == [200, 409, 403, 200, 429, 200, 200]
+  emails.clear()
+  answers = list(everything('mallory', 'Alice@Example.com'))
+  assert [shape(answer) for answer in answers] == new
+  assert answers[0].get_json()["email"] == answers[2].get_json()["email"] == answers[5].get_json()["email"] == 'Alice@Example.com'
+
+  # alice is told, with nothing of what was typed, and no link that confirms anything
+  assert [email["to"] for email in emails] == ['alice@example.com'] * 2
+  assert all('alice' in email["text"] and 'mallory' not in email["text"] and 'token=' not in email["text"] for email in emails)
+  assert ("already have an account" in emails[0]["text"]) == confirmed
+  assert user().email == 'alice@example.com' and user('mallory').email is None
+  # not for each sign-up
+  for i in range(5):
+    assert signup(make_client(), f'mallory{i}', 'alice@example.com').status_code == 200
+  assert len(emails) == 3
+
+
+def test_a_taken_email_that_gets_free(client, emails, counters):
+  """They signed up twice, and lost the first name: the second gets the email once the first is gone"""
+  from backend.database import db_session
+  signup(client)
+  signup(client, 'alice2')
+  db_session.delete(user())
+  user('alice2').email_verification_sent_at -= datetime.timedelta(minutes=5)
+  db_session.commit()
+  assert client.post('/api/v1/user/verify-email/resend', json={"username": 'alice2', "password": 'pw-secret'}).status_code == 200
+  assert client.post('/api/v1/user/verify-email', json={"token": token_in(emails[-1])}).status_code == 200
+  assert (user('alice2').email, user('alice2').verified_email, user('alice2').data) == ('alice@example.com', 'alice@example.com', {})
+
+
+def test_without_confirmed_emails_sign_up_says_the_email_is_taken(client):
+  assert signup(client).status_code == 200
+  assert signup(client, 'alice2').status_code == 409
 
 
 def test_sign_ins_by_user_name_take_unconfirmed_names(client, emails):

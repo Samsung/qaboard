@@ -161,9 +161,11 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   sign-in methods: whoever takes `acme` first (local sign-up, GitHub) stops another provider's `acme` from signing in
   (`account_exists`) until an admin links or renames. A scheme apart for personal namespaces (e.g. `~alice`) would end
   the collisions, at the cost of existing ids and links. [S, behaviour]
-- **Sign-up says when an email has an account** ("This user name or email is already used", `api/auth.py` `signup`), one
-  guess per request, within the sign-up limits. Answering like for a new account, and telling the email's owner
-  instead, only works where sign-up verifies emails. [S, behaviour]
+- **Sign-up says when an email has an account** where it doesn't confirm emails (`auth.signup_verify_email` off: "This
+  user name or email is already used", `api/auth.py` `signup`), one guess per request, within the sign-up limits.
+  Where it does, it answers like for a new account and tells the email's owner (`email_verification.send_taken`): the
+  account saved without its email keeps the user name until its link would have expired. User names are public
+  (projects' namespaces), so sign-up always says when one is taken. [S, behaviour]
 - **Personal milestones are unlisted, not private**: whoever reads the project opens them from their link, by design
   (people share these links), and their numbers are counted per project, so easy to guess. A link with the public id
   instead of the number would make them hard to find. [S, behaviour]

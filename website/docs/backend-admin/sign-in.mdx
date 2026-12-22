@@ -293,6 +293,10 @@ With `auth.local_signup` on, anyone can create an account with **Create one** on
   their user name and email back to the next sign-up once their link expired, and LDAP, SAML or single sign-on
   matching by user name takes the name from them. Admins see them in **Admin → Users** (*Email not confirmed*), and
   can activate them.
+  Signing up with an email that already has an account looks the same, so nobody learns who has one: the email's
+  owner gets an email that says so, and how to sign in, at most 3 a day. Admins see that sign-up without an email, and
+  its *Signed up* event in the [audit log](/docs/backend-admin/audit-log) has `email_taken`. Without confirmed emails, sign-up
+  says that the email is already used.
 - **A captcha** (`auth.captcha`): `turnstile` (Cloudflare), `hcaptcha` or `recaptcha` (v2 checkbox), with the site key
   and secret key the provider gives you. With Cloudflare Turnstile, add a widget for your server's hostname in the
   Cloudflare dashboard, then:

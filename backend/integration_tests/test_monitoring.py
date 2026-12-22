@@ -48,7 +48,8 @@ def test_requests_sign_ins_and_tokens_are_counted(client, make_user):
   assert added('qaboard_token_authentications_total', result='failure') == 1
   # the route's template: no commit id, no query string
   assert added('qaboard_http_requests_total', method='GET', route='/api/v1/commit/<path:commit_id>', status='4xx') == 1
-  assert not any('0123456789abcdef' in str(key) or 'alice' in str(key) for key in after)
+  # (the counters are the process's: other tests' runs are counted by project, like alice/isp)
+  assert not any('0123456789abcdef' in str(key) or 'alice' in str(key) for key in after if key not in before)
   assert after[('qaboard_db_pool_limit', ())] > 0
 
 
