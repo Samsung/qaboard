@@ -1047,9 +1047,13 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   Real fix: distributed's TLS security (a certificate per batch, in a Secret the pods mount). [M, behaviour]
 
 ### Celery and runs on the server
-- Tasks and their results are pickles (`qaboard/runners/celeryconfig.py`). Whoever writes to the broker starts commands
-  on the workers anyway, but `qa batch` also unpickles the results it reads: JSON would do for them, once old workers
-  are gone. Keep the broker on a trusted network, with a password. [S, compatibility]
+- Tasks and their results are pickles (`qaboard/runners/celeryconfig.py`). For workers it changes nothing: a task is a
+  command to run, so whoever writes to the broker runs code there anyway. But `qa batch` also unpickles the results it
+  reads, on the machine that started it. Keep the broker on a trusted network, with a password (it's opt-in, and not
+  published outside the host by default). JSON would need new messages (tasks carry a `Job`), and a release where
+  workers read both before clients send the new ones, then one that refuses pickles: `qa`, the server and the workers
+  aren't upgraded together, and other apps send tasks to the same workers. `ssh_task` (`api/tasks.py`) is JSON
+  already. [M, compatibility]
 - From the server, stopping Celery batches only reaches the server's broker (`CELERY_BROKER_URL`): batches sent to a
   team's own broker or vhost keep running (broker URLs from batch data can't be trusted). [M, behaviour]
 - Workers remember revoked tasks in memory: a worker started after a stop may still run the batch's queued tasks,
@@ -1195,6 +1199,15 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 
 ## Deployments, services, charts
 
+- **The backend's container runs as root** (`backend/Dockerfile` has no `USER`): code that escapes the server's checks
+  has all of the container, and the storage mounted in it. The server also needs it where it deletes or writes files as
+  their owners on a shared storage (`fs_utils.as_user`: root, or `CAP_SETUID` and `CAP_SETGID`). A user of its own
+  would mean changing who owns the files of existing servers' volumes. Possible steps: a `USER` for servers without a
+  shared storage (`storage.shared_folders` off), dropping the capabilities it doesn't use in compose and the chart.
+  [M, behaviour]
+- **The headers of buckets' answers are hidden one by one** (`proxy_hide_header`, `services/nginx/snippets/qaboard-files-server.conf`):
+  nginx can't keep only the ones we want without a module. A header browsers start to act on later would pass until it's
+  added to the list. Only who writes to a bucket connected to a project could send one. [S, no change]
 - **The docs site's build hangs silently** (`yarn build`, idle after the media plugin's "remote mode" line, no child
   process, no socket) with a `.docusaurus` cache from an earlier build of other docs; `rm -rf website/.docusaurus`
   fixed it (December 2026). Not reproduced on purpose; CI builds from a clean checkout. [S, behaviour]
