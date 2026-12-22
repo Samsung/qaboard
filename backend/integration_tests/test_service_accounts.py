@@ -123,6 +123,11 @@ def test_instance_service_accounts(team, make_client):
   assert response.status_code == 201
   assert bot.post('/api/v1/batch/rename/', json={"id": batch_id, "label": "x"}, headers=bearer(secret)).status_code == 200
   assert root.post(f'/api/v1/service-accounts/{account["id"]}', json={"role": None}).get_json()["role"] is None
+  # each change is in the account's own history, with what it was. Not creating it, nor saving the same role
+  assert root.post(f'/api/v1/service-accounts/{account["id"]}', json={"role": None}).status_code == 200
+  from backend.models import AuditEvent
+  events = AuditEvent.query.filter(AuditEvent.action == 'service_account.update').order_by(AuditEvent.id).all()
+  assert [(e.target_label, e.changes["role"]) for e in events] == [("nightly[bot]", {"from": None, "to": "viewer"}), ("nightly[bot]", {"from": "viewer", "to": None})]
   assert [a["name"] for a in root.get('/api/v1/service-accounts').get_json()["service_accounts"]] == ["nightly"]
   # never the admin API
   response = root.post(f'/api/v1/service-accounts/{account["id"]}/tokens', json={"name": "x", "scopes": ["admin"]})

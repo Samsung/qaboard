@@ -76,12 +76,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
 - SIRC's `metabase.yml` (its site repository, qaboard-site-sirc) has default passwords (`metabase`, its database and backups) and publishes Metabase's
   database on 5434 of docker-prod-srv-1. Read the password from `.env` (`MB_DB_PASS`, `POSTGRES_PASSWORD`) after an
   `ALTER USER metabase PASSWORD ...`, and drop the port (or bind it to 127.0.0.1) once nobody connects from elsewhere. [S, behaviour]
-- **pgAdmin** (`dpage/pgadmin4:9`, unpinned): since 9.18 it only signs `X-Pgadmin-User` in to a *webserver* account,
+- **pgAdmin** (`dpage/pgadmin4:9.20`): since 9.18 it only signs `X-Pgadmin-User` in to a *webserver* account,
   from `WEBSERVER_TRUSTED_PROXIES`. `services/pgadmin/entrypoint.sh` makes that account (named like the default one,
   so it shares its storage folder and `.pgpass`) once pgAdmin is up, in the background: for the first ~30 s after
   a container starts, admins get pgAdmin's sign-in loop. A later pgAdmin that changes `setup.py add-external-user`
-  or `load-servers --auth-source` breaks it again: pin the version, and set `WEBSERVER_SHARED_SECRET` (nginx sends it
-  in `X-Pgadmin-Webserver-Secret`, services/nginx/snippets/pgadmin.conf). [S, no change]
+  or `load-servers --auth-source` breaks it again: try the sign-in at `/pgadmin4/` before changing the version. Next:
+  `WEBSERVER_SHARED_SECRET` (nginx sends it in `X-Pgadmin-Webserver-Secret`, services/nginx/snippets/pgadmin.conf). [S, no change]
 - **`scripts/dev.py` servers can be signed in to by others**: they listen on loopback only, but with fixed credentials
   (admin `admin`/`qaboard-dev`, PostgreSQL `qaboard`/`password`): other users of a shared machine can sign in as
   admin. Fine on a laptop or a container. Next: a random admin password saved in `.dev/` (0600) and shown by
@@ -292,7 +292,6 @@ vary by page: a refactor for coherence is open (breaking: the web app and `qa` m
   (`/admin/sign-in/order`, `auth.provider_order`). [S, API]
 - **Grants**: `POST /admin/grants` only gives roles on all projects, but `DELETE /admin/grants/{id}` deletes any
   grant, a project's last owner's included (as admins may on the project's Access page). [S, behaviour]
-- **Audit gap**: changing a service account's role only records `grant.*`. [S, audit]
 - **Credentials stay in the web app**: access tokens, service accounts and the CI jobs they trust are
   `session_required`, so an agent setting up a project's CI still needs a person in the web app for those. Opening
   them to admin-scoped tokens (audited) is a decision, not a fix. [S, decision]
@@ -478,8 +477,8 @@ Design: `docs/design/inputs-and-collections.md`.
   [S, perf]
 - Keys whose values are all different (capture ids) are listed like others: 20 values of 1 input each. Mark them
   (`distinct` = `count`) and offer only the search. [S, UX]
-- Cached facets (5 minutes) don't see a new run that shows an input the live filter hid (its counts), nor metadata
-  changed by another project on a shared input. The live filter (`input_projects.hidden_runs`) is refreshed when runs
+- Cached facets don't see what SQL run by hand changes (metadata, missing files) for a day (`FACETS_TTL`), nor, without
+  Redis, what other processes change for 5 minutes. The live filter (`input_projects.hidden_runs`) is refreshed when runs
   are deleted, restored or removed through the ORM (`watch_live_runs`); SQL that sets `outputs.deleted` or deletes
   outputs without the ORM is seen within a minute (restores within an hour), and so are deletes in a process that
   doesn't reach Redis. Each process refreshes a project once per change: N processes, N refreshes. [S, behaviour]

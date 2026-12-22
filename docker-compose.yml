@@ -394,7 +394,8 @@ services:
   # More configuration options, e.g. reverse proxying with nginx:
   # https://www.pgadmin.org/docs/pgadmin4/development/container_deployment.html
   pgadmin:
-    image: dpage/pgadmin4:9
+    # An exact version: services/pgadmin/entrypoint.sh uses its setup.py, which changes between minor versions
+    image: dpage/pgadmin4:9.20
     # The image's entrypoint, and the account nginx signs QA-Board's admins in as, where pgAdmin trusts it (sirc.yml)
     entrypoint: ["/bin/sh", "/qaboard-entrypoint.sh"]
     environment:

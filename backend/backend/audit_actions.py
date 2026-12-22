@@ -106,6 +106,7 @@ ACTIONS = {
   'groups.sync': Action("Synced groups from the directory", 'users'),
   'groups.refresh': Action("Read their groups again from the directory", 'users'),
   'service_account.create': Action("Created a service account", 'users'),
+  'service_account.update': Action("Changed a service account's role", 'users'),
   'service_account.delete': Action("Deleted a service account", 'users'),
   'service_account.ci_trust.create': Action("Trusted CI jobs for a service account", 'users'),
   'service_account.ci_trust.delete': Action("Stopped trusting CI jobs for a service account", 'users'),
