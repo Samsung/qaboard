@@ -263,7 +263,7 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
 - **A file shows as missing in the web app**: it was never sent (the run's log says so), the bucket's rules
   deleted it, or the key no longer reads it. Run **Test**.
 - **TIFF or very large images don't open in the image viewer** (PNG and JPEG do): the server's image server can't
-  read the bucket. Ask your QA-Board admin to [set its secret](/docs/backend-admin/uploads#buckets-images); it also
+  read the bucket. Ask your QA-Board admin to [set its secret](/docs/backend-admin/uploads-reference#buckets-images); it also
   needs to reach the bucket's address, as `qa` does. Images your site sends to another image server (e.g. raw
   formats) are [not read from buckets yet](#limits).
 - ***... is 7.2 GB: the project's bucket takes files up to ...***: see [the largest file](#largest-file).
@@ -280,7 +280,7 @@ server, with a link signed for each file (copies are written as you).
 - ***QA-Board couldn't reach the project's bucket***: the server can't connect to it, or the bucket was too busy. Try
   again; if it lasts, run **Test**, or ask your QA-Board admins about the server's network.
 - ***This export would download 5 GB***: an export downloads at most 2 GB, unless your QA-Board admins
-  [changed it](/docs/backend-admin/uploads#buckets). Export fewer runs or files.
+  [changed it](/docs/backend-admin/uploads-reference#buckets). Export fewer runs or files.
 - ***...which couldn't be listed***, ***...which isn't connected to their project anymore***: the export has what the
   server keeps (logs, metrics), not the bucket's files. Run **Test**, or connect the bucket again.
 

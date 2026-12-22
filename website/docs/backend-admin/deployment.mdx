@@ -409,7 +409,7 @@ tiles at once. People behind one address (an office, a VPN) share its limits: ra
 - **What they don't**:
   - the API, which has its own limit per person ([limits](/docs/backend-admin/project-access#limits));
   - the web app's and the docs' files, small and cached by browsers;
-  - [downloads straight from a bucket](/docs/backend-admin/uploads#downloads-straight-from-the-bucket), whose bytes don't
+  - [downloads straight from a bucket](/docs/backend-admin/uploads-reference#downloads-straight-from-the-bucket), whose bytes don't
     go through the server. The request that gets the address is counted, but the download isn't slowed down. Each address
     is signed for one file, for 15 minutes. If the bucket's storage bills its traffic out, leave that off, or set
     `storage.bucket_redirect_min_mb` to `0`, so that every byte goes through the proxy's limits.

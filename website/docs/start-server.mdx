@@ -77,7 +77,7 @@ or [**Samba**](https://www.digitalocean.com/community/tutorials/how-to-set-up-a-
 and the [options for NFS volumes](https://docs.docker.com/compose/compose-file/#volume-configuration-reference) in
 compose files. In the cloud, use a file storage like [AWS EFS](https://aws.amazon.com/en/efs/) or
 [GCP Filestore](https://cloud.google.com/filestore). For object storage, like S3, and for machines that can't mount
-anything, see [Accept results over HTTP](/docs/backend-admin/uploads#object-storage).
+anything, see [Accept results over HTTP](/docs/backend-admin/uploads-reference#object-storage).
 :::
 
 ## 3. Describe your site {/* #3-describe-your-site */}
@@ -505,7 +505,7 @@ set, it wins, and the page shows it read-only.
 | `QABOARD_DASK_SCHEDULERS` | _none_ | Comma-separated Dask scheduler addresses the backend trusts, to stop Dask batches from the web app |
 | `CELERY_BROKER_URL` | The deployment's RabbitMQ (set in *docker-compose.yml*) | With `QABOARD_TUNING_RUNNER=celery`: the broker given to the `qa batch` the server runs, and where **Stop runs** revokes Celery tasks |
 | `QABOARD_IMAGE_SERVERS` | `{"default": "/iiif/2/"}` | JSON map of file extensions to IIIF image servers, e.g. `{"default": "/iiif/2/", "raw,dng": "https://iip.example.com/fcgi-bin/iipsrv.fcgi?IIIF=/"}`. Each URL is followed directly by the image's path |
-| `QABOARD_IMAGE_SERVER_SECRET` | _none_ | In `.env`, at least 16 characters: lets the image server read the images runs keep in projects' buckets. See [the image server and buckets](/docs/backend-admin/uploads#buckets-images) |
+| `QABOARD_IMAGE_SERVER_SECRET` | _none_ | In `.env`, at least 16 characters: lets the image server read the images runs keep in projects' buckets. See [the image server and buckets](/docs/backend-admin/uploads-reference#buckets-images) |
 | `QABOARD_IMAGE_CACHE_DIR` | `$QABOARD_DATA_DIR/cache/images` | Where the images whose pixel values users read in the image viewer, or that they compare with "Where they differ", are kept, decoded (16-bit, float, raw...), so that reading them again is fast, and in `regions/` the regions found (removed after a month unused). In `videos/`: what's in the videos, and where two videos differ (removed after a month). Shared by the backend's workers: use local disk |
 | `QABOARD_PATH_MAPPINGS` | `[]` | JSON list of `["windows_prefix", "linux_prefix"]` pairs, used to show Windows paths to results (`qa` reads it too, from the environment or a site package, to convert Windows paths), e.g. `[["\\\\server\\share", "/mnt/share"]]` |
 | `QABOARD_PATH_REWRITES` | `[]` | JSON list of `["regex", "replacement"]` pairs (Python's `re.sub`), applied once to the Windows paths that `QABOARD_PATH_MAPPINGS` gives, e.g. when a share has a preferred alias for some folders. The first that matches is used. `qa` reads it too |
