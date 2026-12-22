@@ -14,7 +14,7 @@ import pytest
 from backend import input_catalog as catalog
 from backend import metadata_store
 from backend.input_catalog import InputFilters
-from backend.metadata_sync import sync_sql
+from backend.metadata_sync import NUMERIC_TEXT, numeric_sql, sync_sql
 
 
 NOW = datetime.datetime(2026, 11, 20, 12, 0, 0)
@@ -997,6 +997,22 @@ def test_input_metadata_follows_test_inputs(db):
   c.execute("DELETE FROM input_projects WHERE test_input_id = %s", (found[1]['id'],))
   c.execute("DELETE FROM test_inputs WHERE id = %s", (found[1]['id'],))
   assert metadata_rows(c, found[1]['id']) == []
+
+
+def test_metadata_with_unicode_spaces_is_saved(db):
+  """PostgreSQL's \\s matches U+2003 in most locales, but its numeric doesn't read it: saving the input failed"""
+  from decimal import Decimal
+  c = db.cursor
+  metadata = {"em": "\u2003800", "ideographic": "800\u3000", "ascii": " \t\n\r\f\v800 "}
+  i = one(c, "INSERT INTO test_inputs (database, path, data) VALUES ('/d', 'spaces.png', %s) RETURNING id", json.dumps({"metadata": metadata}))['id']
+  assert [(key, value, number) for key, value, number, _ in metadata_rows(c, i)] == [
+    ('ascii', metadata["ascii"], Decimal(800)), ('em', metadata["em"], None), ('ideographic', metadata["ideographic"], None)]
+  # filters cast the same text, from rows (PostgreSQL casts constants before CASE looks at them)
+  number = numeric_sql("m.value", "(m.value #>> '{}')")
+  c.execute(f"SELECT m.key, {number} AS number FROM test_inputs t, jsonb_each(t.meta) m WHERE t.id = %s ORDER BY 1", (i,))
+  assert [(r['key'], r['number']) for r in c.fetchall()] == [('ascii', Decimal(800)), ('em', None), ('ideographic', None)]
+  # `qa batch` reads them the same
+  assert re.search(NUMERIC_TEXT, metadata["ascii"], re.ASCII) and not re.search(NUMERIC_TEXT, metadata["em"], re.ASCII)
 
 
 def random_metadata(rng, n):

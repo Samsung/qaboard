@@ -469,9 +469,6 @@ Design: `docs/design/inputs-and-collections.md`.
   values longer than 200 characters aren't kept (the facets never listed such values; filters still compare
   `test_inputs.meta`). Log histograms compute ln() with Python's libm in memory and PostgreSQL's in SQL: a value
   exactly on a bin's edge could land in the next bin. [S, behaviour]
-- Metadata text that starts or ends with a Unicode space around a number (U+2003 then `800`) can't be saved where the
-  database's locale counts it in `\s`: the triggers' `NUMERIC_TEXT` matches, then `::numeric` refuses it, and the run or
-  `POST /inputs` fails. `[ \t\n\r\f\v]` instead of `\s`, in a migration that replaces `input_metadata_add`. [S, bug]
 - The triggers make inserting inputs with metadata ~5 times slower (10k inputs, `POST /inputs`' maximum: ~1-1.6 s);
   new keys and values are inserted in order, but two bulk inserts of the same new values still wait for each other.
   [S, perf]

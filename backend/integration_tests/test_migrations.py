@@ -340,6 +340,9 @@ def test_input_metadata_is_backfilled_and_kept(alembic):
          ('/d', 'b.png', '{"metadata": {"iso": "n/a", "x": null}}'), ('/d', 'c.png', '{}')""")
   alembic('upgrade', 'head')
   assert rows() == [('a.png', 'iso', '800', 1), ('a.png', 'mode', '800', 2), ('b.png', 'iso', 'n/a', 2)]
+  # b7d9f1a3c5e8: with a Unicode space next to a number too
+  sql("""UPDATE test_inputs SET data = json_build_object('metadata', json_build_object('iso', U&'\\2003800')) WHERE path = 'c.png'""")
+  assert rows()[-1] == ('c.png', 'iso', '\u2003800', 2)
   sql("""UPDATE test_inputs SET data = '{"metadata": {"iso": 100}}' WHERE path = 'c.png'""")
   assert rows()[-1] == ('c.png', 'iso', '100', 1)
   # the app created the tables (and the triggers) before the migration ran: inputs written since are kept, the others filled

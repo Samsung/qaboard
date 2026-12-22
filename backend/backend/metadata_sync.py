@@ -16,7 +16,7 @@ inputs whose metadata (test_inputs.meta) changed, whoever writes it: runs (api/o
 SQL. New keys and values are inserted in order, so that concurrent writers wait for each other rather than deadlock.
 
 The same SQL creates them in new databases (models/InputMetadata.py, when the app creates the table) and in the
-migration c4e6a8b0d2f4 (a copy: migrations never change). Metadata per project ("sets", docs/data-plan.md) would add
+migrations c4e6a8b0d2f4 and b7d9f1a3c5e8 (copies: migrations never change). Metadata per project ("sets", docs/data-plan.md) would add
 a column to input_metadata; the dictionaries stay shared.
 """
 
