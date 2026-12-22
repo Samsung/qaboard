@@ -491,6 +491,7 @@ describe('the Inputs page', () => {
     await waitFor(() => expect(query_of().missing).toBe('show'));
     const tile = await screen.findByRole('gridcell', { name: 'IMG_0007.raw' });
     expect(within(tile).getByText('file missing')).toBeInTheDocument();
+    expect(tile).toHaveAccessibleDescription(/^\.\/street · 3 runs file missing$/);
 
     fireEvent.click(screen.getByRole('button', { name: 'Check files' }));
     const status = await screen.findByText(/Checked 7 inputs: 2 files are missing \(2 newly hidden\)/);

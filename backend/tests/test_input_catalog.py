@@ -126,6 +126,14 @@ def db(request, monkeypatch):
     monkeypatch.setattr(background, "INLINE", True)
     # which process refreshed the live filter isn't shared through Redis either: tests' projects and generations repeat
     monkeypatch.setattr(catalog, "claim_refresh", lambda project_id, full, generation: True)
+    # nor the metadata's generation and the cached facets: tests running at the same time change it, and versions repeat
+    from backend import hybrid_cache
+    fake_redis = FakeRedis()
+    monkeypatch.setattr(hybrid_cache, "redis_client", fake_redis)
+    monkeypatch.setattr(hybrid_cache, "redis_available", lambda: True)
+    monkeypatch.setattr(catalog, "redis_client", fake_redis)
+    monkeypatch.setattr(catalog, "redis_available", lambda: True)
+    catalog.cached_facets.cache_clear()
     yield SimpleNamespace(cursor=cursor, connection=connection)
   finally:
     connection.rollback()
@@ -1057,9 +1065,7 @@ def test_stores_kept_are_bounded(db, inputs, monkeypatch):
   assert list(metadata_store._stores) == ([('k2',)] if metadata_store.ENABLED else [])
 
 
-def test_facets_version_follows_what_the_facets_count(db, inputs, monkeypatch):
-  # the generations of the tests running at the same time, in the server's Redis, change it too
-  monkeypatch.setattr(catalog, "redis_client", FakeRedis())
+def test_facets_version_follows_what_the_facets_count(db, inputs):
   # The facets stay cached while it's the same (input_catalog.FACETS_TTL is long): it must change with what they count
   catalog.refresh_hidden('a')
   version = catalog.facets_version(['a'])
@@ -1084,7 +1090,7 @@ def test_facets_version_follows_what_the_facets_count(db, inputs, monkeypatch):
 
 
 class FakeRedis:
-  """What metadata_store asks of Redis"""
+  """What metadata_store, input_catalog and hybrid_cache ask of Redis"""
   def __init__(self):
     self.data = {}
   def get(self, key):
@@ -1103,6 +1109,8 @@ class FakeRedis:
       self.data.pop(k, None)
   def exists(self, key):
     return int(key in self.data)
+  def scan_iter(self, match):
+    return [k for k in self.data if k.startswith(match.removesuffix('*'))]
   def pipeline(self, transaction=True):
     redis = self
     class Pipeline:

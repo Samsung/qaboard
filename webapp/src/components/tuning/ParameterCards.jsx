@@ -107,7 +107,8 @@ const ParameterControl = ({ parameter, value, shown, onChange, points, metric_la
       value={index}
       onChange={i => onChange(choices[i])}
       labelRenderer={(i, opts) => opts?.isHandleTooltip ? choice_text(choices[i], parameter) : <span className={Classes.TEXT_SMALL}>{choice_text(choices[i], parameter)}</span>}
-      aria-label={parameter.name}
+      // its value is the choice's position
+      handleHtmlProps={{ 'aria-label': parameter.name, 'aria-valuetext': choice_text(choices[index], parameter) }}
     />;
   else if (choices.length <= 5 && fits_segments(choices.map(c => choice_text(c, parameter))))
     control = <SegmentedControl

@@ -5,7 +5,7 @@
 // button that shows on each tile under the pointer opens.
 // Thumbnails the server can't make say why on their tile, and above the grid when it's the server's setup (a folder
 // it doesn't read, files it doesn't find...): ThumbnailNotice, with what to do.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import styled from "styled-components";
 import { Button, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@blueprintjs/core";
@@ -386,6 +386,7 @@ export const InputGrid = ({
   // TanStack Virtual's API isn't compatible with the React Compiler's memoization
   "use no memo";
   const container = useRef(null);
+  const grid_id = useId();
   const [width, setWidth] = useState(0);
   const [scroll_margin, setScrollMargin] = useState(0);
   const [focused, setFocused] = useState(0);
@@ -528,6 +529,8 @@ export const InputGrid = ({
           const name = input_name(input);
           const is_selected = selection.selected.has(input.id);
           const is_removed = removed?.has(input.id);
+          const tile_badge = is_removed ? <Tag intent="danger">removed</Tag> : badge?.(input);
+          const tile_id = `${grid_id}-${input.id}`;
           // the grid handles the keys (arrows, space, Enter): clicks are the pointer's way to do the same
           // oxlint-disable-next-line jsx-a11y/click-events-have-key-events
           return <div
@@ -537,6 +540,8 @@ export const InputGrid = ({
             aria-colindex={column + 1}
             aria-selected={selectable ? is_selected : undefined}
             aria-label={`${name}${is_removed ? ', removed' : ''}`}
+            // the rest of what it shows: its runs and folder, and e.g. that its file is missing
+            aria-describedby={`${tile_id}-meta${tile_badge && !is_removed ? ` ${tile_id}-badge` : ''}`}
             tabIndex={index === focus_index ? 0 : -1}
             className={`qa-input-tile${is_removed ? ' qa-removed' : ''}`}
             title={input.path}
@@ -566,13 +571,11 @@ export const InputGrid = ({
               onClick={event => { event.stopPropagation(); setFocused(index); onOpen(index); }}
               onDoubleClick={event => event.stopPropagation()}
             />}
-            {(is_removed || badge?.(input)) && <span className="qa-input-badge">
-                {is_removed ? <Tag intent="danger">removed</Tag> : badge(input)}
-              </span>}
+            {tile_badge && <span className="qa-input-badge" id={`${tile_id}-badge`}>{tile_badge}</span>}
             </div>
             <div className="qa-input-caption">
               <span className="qa-input-name">{name}</span>
-              <span className={`qa-input-meta ${Classes.TEXT_MUTED}`} title={full_path(input)}>{meta(input)}</span>
+              <span id={`${tile_id}-meta`} className={`qa-input-meta ${Classes.TEXT_MUTED}`} title={full_path(input)}>{meta(input)}</span>
             </div>
           </div>;
         })}
