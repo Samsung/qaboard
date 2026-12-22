@@ -38,50 +38,26 @@ A run is missing from the list? The Logs view only shows the runs left by the ne
 :::
 
 ## Is it still running? {/* #is-it-still-running */}
-While runs are pending or running, the **Logs** item says how many (for instance **1 running**), and so do the counters
-under the filter box and a message above the views. Hover **N running** or **N pending** in the message to list the
-runs; **Stop runs** cancels them. The page refreshes by itself every 15 seconds.
-
-In the Logs view, **Running** keeps the runs that are not finished (and **Successful** the ones that succeeded).
-Open one: its log has a **Live** tag and updates as the run writes it, following the end like a terminal. Scroll up to read in peace, **Follow** goes back to the end.
-New errors add to the count as they arrive.
+The sidebar's **Logs** item says how many runs are left, and the page refreshes by itself. In the Logs view, click **Running**, and
+open a run: its log updates as the run writes it. Scroll up to read in peace, **Follow** goes back to the end.
 
 <Clip
   id="logs/live-tail"
   caption="A run still running: its log follows the end as lines arrive, the error count grows, and a click on it jumps to the first missed deadline."
 />
 
-A run stuck as pending or running whose job is gone never reports: its **⋯** menu's **Mark as failed** marks it as
-failed, so that you can redo it.
+**Stuck as pending or running?** When its job is gone, a run never reports. Use **Mark as failed** in its **⋯** menu, then redo it.
+To cancel runs, use **Stop runs** in the message above the views.
 
 ## Reading a log {/* #reading-a-log */}
-Click a run to open it. Above its log, one line says how long it ran and what it used of its machine (below), with its
-input path when its name doesn't say it. **Configuration** shows all its settings: hover one to copy it. In the log:
+Click a run to open its log. **N errors** jumps from one error to the next, and **Search…** finds the rest.
 
-- colors, line numbers and progress bars show as in a terminal; error lines are red, warnings orange;
-- **N errors** jumps to the next error;
-- **Search…** highlights the matches, with the previous and next ones (<kbd>Enter</kbd>, <kbd>Shift</kbd>
-  <kbd>Enter</kbd>). With the log focused, <kbd>Ctrl</kbd> <kbd>F</kbd> (<kbd>⌘</kbd> <kbd>F</kbd> on a Mac) goes to
-  the search box;
-- the buttons on the right wrap lines, make the log taller, copy it, download it, or open the raw file;
-- when a run has several logs, switch between them at the top left: *log.txt*, and *log.lsf.txt* or *log.dask.txt*
-  when the run used LSF or Dask. When the run was [done again](/docs/user-guide/commit-page#run-cards), the logs of
-  its earlier attempts are there too, *log.attempt2.txt*, *log.attempt1.txt*, with their runners' logs,
-  *log.attempt1.lsf.txt*: often the only place that says why an attempt failed, e.g. LSF's report of a job it
-  killed because it used too much memory.
-
-What a run used of its machine reads like *6.8 GiB peak memory · 1.0 core · GPU 0: 87% · 21 GiB / 40 GiB*.
-Hover it for the details, and click **Plot** to see them over time ([memory, CPU and GPUs](/docs/system-metrics)).
-
-Each run's line shows only the settings that tell it apart from the batch's other runs (all of them when it's alone).
-When the runs come from several batches or databases, their names start with them. The buttons on the line:
-- **copy the path** of its output directory, or a link to it when you can't open the server's storage from your
-  computer, e.g. with a server in the cloud;
-- **open the directory** in the [file browser](/docs/user-guide/files);
-- **⋯** has its input's **Trends**, then what the run is: its batch, input path and database (click to copy), who ran
-  it, its compute time, date, storage, peak memory and GPUs. From there you can also redo, mark as failed or delete the
-  run. Hover the run's name to see the same, without the actions, like on the
-  [run cards](/docs/user-guide/commit-page#run-cards).
+- **The settings on each line** are only those that tell the run apart from the others. **Configuration** has them all.
+- **What it used of its machine** is above the log, like *6.8 GiB peak memory · 1.0 core · GPU 0: 87%*. Click **Plot** to see it
+  over time ([memory, CPU and GPUs](/docs/system-metrics)).
+- **Several logs?** Switch at the top left: *log.lsf.txt* or *log.dask.txt* have what the runner says. When the run was
+  [done again](/docs/user-guide/commit-page#run-cards), *log.attempt1.txt* and its runner's log are often the only place that says why
+  the first attempt failed.
 
 <Shot
   id="logs/runs"
@@ -89,44 +65,31 @@ When the runs come from several batches or databases, their names start with the
 />
 
 <details>
-<summary>Long logs, missing logs and other details</summary>
+<summary>Long logs and missing logs</summary>
 
-- **Very long logs** show their last 50,000 lines, to keep the page fast: **Show 50,000 more** (or **Show them**)
-  shows the rest. If the hidden lines have errors, or matches for your search, the notice says how many.
-- **Large files**: the web app first reads the last 512 KB of the file. **Load everything** reads the whole file.
-  Until then, the lines have no numbers.
-- **Live logs** check for new lines every 2 seconds, and only download what was added.
-- **No log yet**: while a run is starting, the log says it will show as soon as the run writes it. A finished run
-  without a log may have failed before it started, or had its files deleted.
-- *log.lsf.txt* shows up in the list once the LSF job has started.
-- Searches count up to 5,000 matches. Whether lines wrap is remembered for next time.
-- Big batches list their runs 100 at a time: **Show 100 more** below the list. **Open failed runs** opens the first 20.
-- The **N failed** message above the views links each failed run's name to its raw log, in a new tab.
+- **Very long logs** show their last 50,000 lines, and large files their last 512 KB: the log says so, with a button to load the
+  rest. Until a large file is loaded whole, its lines have no numbers.
+- **No log**: a finished run without a log may have failed before it started, or had its files deleted.
+- **Open failed runs** opens the first 20.
 
 </details>
 
 ## When the cluster stopped the run: LSF reports {/* #lsf-reports */}
 On LSF, a job that goes over its memory or run time limit is killed by the cluster, often without a word in your own
-log. QA-Board reads LSF's job report, and tags the failed run with the reason, like **LSF: out of memory**, as soon as
-it's on screen.
+log. QA-Board reads LSF's job report, and tags the failed run with the reason, like **LSF: out of memory**.
 
 Tobias made the camera ISP process each frame in one tile. On his commit, the run of the 113 MP test wall fails. Open
-it: a red summary says that LSF killed the job at its memory limit (`TERM_MEMLIMIT`), and compares the memory it used
-with the 3 GB it requested. It also says what to change: ask for more memory in the batch's definition, with
-`lsf: {max_memory: 8000}` (in MB).
+it: a red summary says that LSF killed the job at its memory limit, compares the memory it used with the 3 GB it requested, and
+says what to change: `lsf: {max_memory: 8000}` (in MB) in the batch's definition.
 
 <Shot
   id="logs/lsf-hints"
   caption="LSF killed this 113 MP run at its memory limit: the summary compares what it used with what it asked for, and says what to change."
 />
 
-The summary also gives the job id, host, queue, run time, CPU time, threads, and when the job started and ended. The
-memory is orange when the run used 90% of what it asked for, or more. Click the tag to open *log.lsf.txt*: everything
-the job printed, including what doesn't go through Python, like subprocesses, native code and crashes, then LSF's
-report.
-
-Tobias went back to 512×512 tiles: in one tile, the 113 MP wall needs more than the job's 3 GB. To change the memory,
-time or queue of a batch's jobs, see [LSF options per batch](/docs/lsf-integration#lsf-options-per-batch).
+Click the tag to open *log.lsf.txt*: everything the job printed, including what doesn't go through Python, like subprocesses,
+native code and crashes. To change the memory, time or queue of a batch's jobs, see
+[LSF options per batch](/docs/lsf-integration#lsf-options-per-batch).
 
 <details>
 <summary>What each reason means</summary>
@@ -149,81 +112,44 @@ When a job exits with an error by itself, there is no summary: its log says more
 </details>
 
 ## Batches started from QA-Board {/* #started-from-qa-board */}
-When you redo runs or start tests and tuning from the web app, QA-Board runs `qa batch` for you: on a cluster, with
-Celery, or on the server. Until its runs show up, a message on every view of the commit page says how it's doing, with
-**Show the logs**:
+When you redo runs or start tests from the web app, QA-Board runs `qa batch` for you. Until its runs show up, a message says how
+it's doing, with **Show the logs**:
 
 - **Your batch is waiting for LSF**: the job is queued, the cluster may be busy.
-- **Starting your batch…**: `qa batch` is running, its runs will show up.
-- **The batch you started from QA-Board failed**: why, e.g. `qa batch` exited with an error, or the cluster killed it,
-  with the last error of its log.
+- **The batch you started from QA-Board failed**: with the last error of its log.
 - **qa batch didn't start any run**: maybe there were no inputs, or all the runs already existed. To run them again,
-  reuse the batch's label in the [form](/docs/user-guide/running-from-the-webapp#running-tests-and-tuning) and keep
-  its runs running again (**Run them again too**).
-
-They are listed with the other [commands that started the batch](#batch-commands).
+  reuse the batch's label in the [form](/docs/user-guide/running-from-the-webapp#running-tests-and-tuning) and pick
+  **Run them again too**.
 
 ## The commands that started a batch {/* #batch-commands */}
-At the top of the Logs view, **Commands** shows the latest `qa batch` (or `qa optimize`) command that started the batch,
-wherever it ran. **Show N older commands** lists the others, latest first. Each one says:
-- where it comes from: *from QA-Board* (with its status: **Queued**, **Running**, **Failed**, **Done**, **Stopped**),
-  **Terminal** (`qa batch`) or **CI**;
-- who started it and when;
-- on which host or where it runs, e.g. an LSF job, a Kubernetes job, or the QA-Board server itself;
-- the batch files its batches come from.
-
-The buttons next to **Commands** open the batch's directory, or copy its path. When you can't open the server's storage
-from your computer, e.g. with a server in the cloud, they copy its link.
+At the top of the Logs view, **Commands** says who started the batch, when, where and how: from QA-Board, a terminal or the CI.
+Click a command to see the batches it ran, the files that define them, and its log.
 
 <Shot
   id="logs/batch-commands"
   caption="A tuning sweep started from QA-Board: its qa batch command, with its own logs, then its runs."
 />
 
-Commands from a terminal or the CI show what was typed, with a button to copy it. Click a command to open it: you see the
-batches it ran, the aliases that reached them, the files they come from, and its log when QA-Board has it. Commands
-started from QA-Board also show:
-- where their batches are defined, linked to your git server at the commit or to **Test lists**;
-- the command QA-Board ran and its log, live while it runs;
-- folder buttons that open the folder with the script QA-Board ran and its logs.
-
-On the right, where the logs of a command are:
-
-- **Logs in the CI job**: a link to the CI job that ran it.
-- **Show its logs**: QA-Board has them. The command was started from a terminal with `qa batch` (or
-  `qa optimize`), which saves what it prints; or from QA-Board; or it's an older batch that logged in its directory's
-  *log.txt*, shown as **Batch logs**.
-- **Logs not saved**: for instance, it was started from a terminal by an older version of `qaboard`, which only
-  printed its logs there.
-
-Whatever started the batch, each run's own logs are saved, in **Runs** below. With the Dask runner, **Dask workers'
-logs** opens the logs of the workers. For CI jobs you started from the **Integrations** menu, click their status tag to
-open the job's page and its logs: see [Integrations](/docs/user-guide/running-from-the-webapp#integrations).
+Commands from the CI link to their job instead. **Logs not saved** means that QA-Board only has the logs of each run: for
+instance, an older version of `qaboard` started the batch from a terminal. For CI jobs started from the **Integrations** menu, see
+[Integrations](/docs/user-guide/running-from-the-webapp#integrations).
 
 ## Did the batches change? {/* #compare-batches */}
 Results differ from the reference, and you wonder whether the batch itself changed: an input added, a configuration
-edited. When QA-Board saved the batches of two commands, it compares them: the latest of this batch with the latest of the
-[reference batch](/docs/user-guide/comparing-results), else with the previous command of this batch. When they
-differ, **Batches that ran**, above the commands, says what changed, like *low-light changed, smoke added*; when they
-are the same, it says nothing. Pick other commands in its menus, from either batch. **Show the changes** shows the two
-files side by side (or **Inline**). The comments at their top, like when each command started, are left out: they
-always differ. Batches and aliases compare by their content, whatever the order of their keys.
+edited. When it did, **Batches that ran**, above the commands, says what, like *low-light changed, smoke added*. **Show the
+changes** compares the two files.
+
+It compares with the latest command of the [reference batch](/docs/user-guide/comparing-results), else with the previous command of
+this batch. Pick others in its menus.
 
 ## Run a batch again {/* #run-again */}
-Batch files change: someone edits a batch, and the inputs or configurations a batch ran last week are gone. When a
-batch starts, `qa batch` and QA-Board save its batches as they were defined then, with only what it ran: the
-batches, chosen by name, pattern or alias (aliases of aliases too), and the aliases that reached them.
+Batch files change: someone edits a batch, and what it ran last week is gone. QA-Board keeps the batches as they were defined when
+they ran. Click **Run again…** next to a command:
 
-Click **Run again…** next to a command:
-
-- **Open in Run tests / tuning** fills in the [form](/docs/user-guide/running-from-the-webapp#running-tests-and-tuning)
-  for this commit: the batch, the same tuning parameters and platform, and a new name (*label-again*). A message
-  above the batch says it runs the batches as they ran; **Use the batches as defined now** goes back to the current
-  definitions. Change what you want, then start.
-- **From a terminal**: download the batches as a YAML file, then copy the command that runs them, like it was started,
-  or have QA-Board run it on the commit from its artifacts with
-  [`qa batch --commit`](/docs/tuning-from-the-webapp#from-the-command-line).
-- The file itself is at the bottom, to read what ran.
+- **Open in Run tests / tuning** fills in the [form](/docs/user-guide/running-from-the-webapp#running-tests-and-tuning) for this
+  commit, with the batches as they ran. **Use the batches as defined now** goes back to the current ones.
+- **From a terminal**: download the batches as a YAML file, and copy the command that runs them. Or have QA-Board run it on the
+  commit with [`qa batch --commit`](/docs/tuning-from-the-webapp#from-the-command-line).
 
 <details>
 <summary>What is saved, and what isn't</summary>

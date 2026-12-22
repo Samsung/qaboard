@@ -23,48 +23,38 @@ case of your reports, like `test_decode_empty`, not an input of your project. A 
 its runs are done: until then it has only some of its reports.
 
 ### What broke, and when {/* #tests */}
-**Tests** has a column per commit: the tests it passed or skipped. Below, on its own scale so that a few failures
-among thousands still show, the tests that didn't pass: failed, errors, and *flaky* ones, which the test runner says
-passed only when run again. Then the time the tests took. Hover a commit to read its numbers, click it to open it.
+**Tests** has a column per commit: the tests that passed, then, on its own scale so that a few failures among thousands still show,
+those that didn't: failed, errors, and *flaky* ones, which passed only when run again. Then the time the tests took.
 
 <Shot
   id="history/trends-tests"
   caption="Steps where tests are written, a jump with the fuzz cases; below, the commits that broke tests, and the weeks a flaky test stayed."
 />
 
-:::note[Tests run in several configurations]
-The counts add up over a commit's runs, so a failure in any configuration shows. When your CI runs the same tests in
-several configurations (debug and release, two Python versions), each test counts once per configuration. Trends says so,
-"1,218 in the latest commit (609 × 2 configurations: default, strict)", with the failures of each. To chart
-one configuration alone, type it in the filter box, like `default` here.
-:::
+**Tests run in several configurations count once in each.** A failure in any configuration shows, and Trends says how the total
+adds up: "1,218 in the latest commit (609 × 2 configurations: default, strict)". To chart one configuration, type it in the filter
+box.
 
 ### Each test over the commits {/* #each-test */}
-Click **Read the test reports of N commits** to read the commits' reports (at most 100 commits, spread over the dates
-you picked, and the first 20 runs of each). Then pick what to list:
-- **Failing now** says since which commit, the tests that just broke first.
-- **Flaky** lists the tests that failed, passed, then failed again, or passed only when run again.
-- **Slower** lists the tests that take over 1.5 times the time they took at the start, and **Slowest** the slowest now.
-- **Fixed** lists those that failed in these commits and pass now, and **Added** and **Removed** those that came or went.
+Click **Read the test reports of N commits**, then pick what to list:
+- **Failing now**: since which commit, the tests that just broke first.
+- **Flaky**: the tests that failed, passed, then failed again, or passed only when run again.
+- **Slower**: the tests that take over 1.5 times what they took at the start.
+- **Slowest**, **Fixed**, **Added** and **Removed**.
 
-Each test has a strip with its status in each commit. Click a package to look only at its tests, or type in **Filter
-tests**. With several runs, tests are listed per run, by input and configuration (`codec (strict)`). A run's
-reports are one set of tests: a test also in a second report, like the failed tests run again into
-*rerun.junit.xml*, is listed once, as flaky if it passed there.
+Each test has a strip with its status in each commit.
 
 <Shot
   id="history/trends-each-test"
   caption="The missions tests that check the battery reserve fail since one commit: the strips show where they turned red."
 />
 
+It reads at most 100 commits, spread over the dates you picked, and the first 20 runs of each.
+
 ### Benchmarks {/* #benchmarks */}
-The **Benchmarks** section answers "what got slower, and at which commit?":
-- the headline says how many benchmarks got worse and how many better;
-- the chart is the geometric mean of the benchmarks against the first commit, and there is a small chart per group:
-  click one to open the group;
-- the table lists the benchmarks that moved, worst first. **Where** names the commit when one move stands out.
-  **Worse**, **Better**, **Added** and **Removed** show only those, and **Latest vs. the commit before** compares the
-  last two commits instead of the whole period.
+**Benchmarks** answers "what got slower, and at which commit?". The chart is the geometric mean of the benchmarks against the first
+commit, with a small one per group. The table lists the benchmarks that moved, worst first, and **Where** names the commit when one
+move stands out. **Latest vs. the commit before** compares the last two commits instead of the whole period.
 
 <Shot
   id="history/trends-benchmarks"
@@ -93,20 +83,16 @@ Your own metrics show the same way when their definitions say how they group:
 [grouping metrics](/docs/computing-quantitative-metrics#grouping-metrics).
 
 ## Above a branch's commits: the Trends card {/* #trends-card */}
-A branch's commit list has a **Trends** card above its commits. It's closed at first, so the commits come first.
+A branch's commit list has a **Trends** card above its commits. It's closed at first: click it to open it, and it stays so.
 
 <Shot
   id="commits/trends-closed"
   caption="Closed, the card is one line above the commits."
 />
 
-1. Click the card's header to open it. It stays open, or closed, as you leave it: signed in, QA-Board remembers it in
-   your account, for every browser.
-2. Read the headline numbers: **Tests**, **Tests failing** and **Test time**, and for benchmarks how many got worse
-   (or better), each with a small chart over the commits. When the runs' metrics don't say how they group, the card shows the
-   [chart of a metric](/docs/user-guide/finding-results#branches-and-committers) instead.
-3. Click a number to open its section on the Trends page, or **Trends page** for the whole page, on the same dates as
-   the list.
+It has the branch's headline numbers: tests, failures, test time, and how many benchmarks got worse. Click one to open its section
+on the Trends page. When the runs' metrics don't say how they group, the card shows the
+[chart of a metric](/docs/user-guide/finding-results#branches-and-committers) instead.
 
 <Shot
   id="commits/trends-open"
@@ -146,75 +132,48 @@ Keep **Breakdown per test** on: a regression on one test can hide in the median 
 :::
 
 ## Follow one input over time {/* #follow-one-input */}
-On a commit page, hover the **name of a run** on its card and click **Trends** (*this input over time*). It's also in
-the card's ☰ menu, and in the run's **⋯** menu in the Logs view. Trends opens on the commit's branch, already filtered on
-that input, from 3 days before the commit to today. Hover its points to compare each commit's outputs with the commit
-before.
+On a commit page, hover the **name of a run** and click **Trends** (*this input over time*). Trends opens on the commit's branch,
+filtered on that input. Hover its points to compare each commit's outputs with the commit before.
 
 <Shot
   id="history/image-diff"
   caption="Hover a point to compare its outputs with the commit before: the PSNR jumps when the bilateral denoiser is merged, and the leaves get halos."
 />
 
-You can also go to `/<project>/trends/<branch>`. From the Trends page, the sidebar has the project's navigation:
-the branch's commits, **Code**, **Integrations** and **Milestones**.
-
 ## Choose what the chart shows {/* #performance-over-time */}
-After the tests and benchmarks, **Performance over time** has one point per commit, for the selected **metric** (pick another at the top left; the
-project's configuration chooses which ones are offered, else all the metrics of the runs). Counts, like a test
-report's, add up over a commit's runs by default; other metrics show their median. When the project chooses no
-metrics and its runs' metrics are tests and benchmarks (from `qa upload`, say), the chart and the tables below leave
-them to **Tests and benchmarks over time**.
+**Performance over time** has one point per commit, for the metric you pick at its top left. The bar at the top of the page picks
+the dates, the batch (**CI** at first) and the [filter](/docs/user-guide/finding-results#filter-syntax), for the tests and benchmarks
+too.
 
 <Shot
   id="history/performance-over-time"
   caption="p99 per test over the last two weeks of main, with its 12 ms target dashed: hover the jump to see which test it is, and the commit below."
 />
 
-The commits are evenly spaced, oldest on the left, whatever time passed between them. Under the chart, a commit is
-labeled with its day, or with its short hash after another commit of the same day; hover a point for its hash, date
-and message.
+- **Breakdown per test** draws a line per test (input and configuration).
+- **Without it, you get one line**: the median, average or sum over all the runs. Beware: commits may not have been evaluated on the
+  same tests. Use the **sum** for counts, like the tests of each test suite, and filter on one configuration first, else a test run
+  in two configurations counts twice. See [tracking tests](/docs/use-cases/software-quality).
+- **Relative to start (@100)** makes each line start at 100, to compare tests with very different values.
+- **Show output files** shows the files a run created, below the chart, instead of its visualizations.
 
-- **Breakdown per test**: one line per test (input and configuration), named below the chart, the highest first
-  (**N more** lists the others). Hover a name to bring its line forward. Turn it off for a single line, the **median**,
-  **average** or **sum** over all runs, but beware: commits may not have been evaluated on the same tests. Use the
-  **sum** for counts that add up, like the tests of each test suite: filter on one configuration first, else a test
-  run in two configurations counts twice. See [tracking tests](/docs/use-cases/software-quality).
-- **Relative to start (@100)**: rescales each line so that its first value is 100, to compare tests with very
-  different values.
-- **Show output files**: below the chart, show the files a run created instead of its visualizations.
-
-The last two show when **Breakdown per test** is on.
+Commits are evenly spaced, whatever time passed between them.
 
 <Shot
   id="history/relative"
   caption="Relative to start, every line begins at 100: tests with very different latencies share one scale."
 />
 
-The bar at the top of the page picks which runs the page follows, its tests and benchmarks too:
-- the **date range** and the refresh button, like on the commit list. By default, the last 3 days;
-- the **batch selector**: which batch to follow, **CI** by default;
-- the **filter** box, with the [same syntax](/docs/user-guide/finding-results#filter-syntax) as on the commit page:
-  input path, configuration, platform, tag, tuning parameters (`key:value`)...
-
-The [Trends card](#trends-card) of a branch's commit list shows the same chart, aggregated over the runs, when the
-runs have no tests or benchmarks (see [Follow a branch](/docs/user-guide/finding-results#branches-and-committers)).
-
 ## Compare all the metrics of two commits {/* #metrics-distribution-and-per-test-tables */}
-Below the chart, for the commit hovered (or clicked) last compared with the one before it, else the latest commit (the
-title says which):
-- **Metrics per input tag**, if the project
-  [turns it on](/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default): the summary for each tag
-  of the inputs, to see which kinds of inputs drive a metric.
-- **Metrics per test**: the [Metrics table](/docs/user-guide/metrics#metrics-table) and
-  [Metrics diff](/docs/user-guide/metrics#metrics-diff) tabs, with options to sort runs by name, batch, status, configuration, id or metric.
+Below the chart, **Metrics per test** has the [Metrics table](/docs/user-guide/metrics#metrics-table) and the
+[Metrics diff](/docs/user-guide/metrics#metrics-diff) of the commit you last hovered, against the one before it. Its title says
+which.
 
-Pick which metrics to show with the metrics selector in the tables. For the distribution of each metric, with box
-plots, open the commit: its [Summary](/docs/user-guide/metrics#summary) has it.
+To see which kinds of inputs drive a metric, the project can also turn on **Metrics per input tag**
+([how](/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default)).
 
 ## Share a view of Trends {/* #sharing-a-history */}
-The dates, the batch, the chart options (metric, aggregation, breakdown, relative scale, output files) and the filter
-are saved in the page's link: copy it to share the same view.
+Copy the page's link: it keeps the dates, the batch, the filter and the chart's options.
 
 ## Where to go next
 
