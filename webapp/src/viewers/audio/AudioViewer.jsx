@@ -126,7 +126,8 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
     setZoom(length >= duration ? null : { start: from, end: from + length });
   };
   // around `center`, by default the playhead when it's in view
-  const zoomBy = (factor, center = time >= shown.start && time <= shown.end ? time : shown.start + span / 2) =>
+  const default_center = time >= shown.start && time <= shown.end ? time : shown.start + span / 2;
+  const zoomBy = (factor, center = default_center) =>
     setWindow(center - (center - shown.start) * factor, center + (shown.end - center) * factor);
   const timeAt = client_x => {
     const rect = lanes_element?.getBoundingClientRect();

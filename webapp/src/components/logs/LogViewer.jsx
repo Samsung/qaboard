@@ -47,15 +47,17 @@ export const formatBytes = bytes => {
 }
 
 
+const storedState = (key, initial) => {
+  try {
+    const stored = window.localStorage.getItem(key)
+    return stored === null ? initial : JSON.parse(stored)
+  } catch {
+    return initial
+  }
+}
+
 const usePersistentState = (key, initial) => {
-  const [value, setValue] = useState(() => {
-    try {
-      const stored = window.localStorage.getItem(key)
-      return stored === null ? initial : JSON.parse(stored)
-    } catch {
-      return initial
-    }
-  })
+  const [value, setValue] = useState(() => storedState(key, initial))
   const set = useCallback(next => {
     setValue(next)
     try {

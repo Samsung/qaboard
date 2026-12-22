@@ -21,6 +21,8 @@ export const useMilestones = project => {
 };
 
 
+const saved_message = (saved, existing) => existing ? `Saved “${milestone_name(saved)}”` : `Saved the milestone “${milestone_name(saved)}”${saved.shared ? ', shared with the project' : ''}`;
+
 // Saving, deleting, favorites. They toast what happened, and throw on errors.
 export const useMilestoneActions = project => {
   const queryClient = useQueryClient();
@@ -34,13 +36,14 @@ export const useMilestoneActions = project => {
   };
 
   const save = async (fields, existing) => {
+    const send = () => existing ? updateMilestone(ref(existing), fields) : createMilestone({ project, ...fields });
     try {
-      const saved = existing ? await updateMilestone(ref(existing), fields) : await createMilestone({ project, ...fields });
+      const saved = await send();
       track('milestone_save', { existing: !!existing }, { project_id: project });
       update(list => existing ? list.map(m => m.id === saved.id ? saved : m) : [saved, ...list]);
       queryClient.setQueryData(milestone_key(saved), saved);
       toaster.show({
-        message: existing ? `Saved “${milestone_name(saved)}”` : `Saved the milestone “${milestone_name(saved)}”${saved.shared ? ', shared with the project' : ''}`,
+        message: saved_message(saved, existing),
         intent: Intent.SUCCESS, icon: 'star', timeout: 4000,
       });
       refresh();

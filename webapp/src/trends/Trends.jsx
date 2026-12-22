@@ -203,7 +203,8 @@ function useReports(points, loadTests) {
     let done = 0, next = 0;
     const worker = async () => {
       while (!cancelled && next < points.length) {
-        const i = next++;
+        const i = next;
+        next += 1;
         try {
           reports[i] = await loadTests(points[i]);
         } catch {

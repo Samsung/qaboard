@@ -682,7 +682,8 @@ export const CommitsPanel = ({ row, close, initial_text = '' }) => {
   const by_author = useQuery(commitsByAuthorQuery(row.project, person?.name ?? ''));
 
   const put = placer(row, close);
-  const pickCommit = (commit_id, project = row.project, mode) => put({ project, commit_id }, mode);
+  const row_project = row.project;
+  const pickCommit = (commit_id, project = row_project, mode) => put({ project, commit_id }, mode);
   // the branch's latest commit, as when clicking a branch elsewhere in the header
   const pickBranch = async (name, mode) => {
     close();
@@ -695,7 +696,7 @@ export const CommitsPanel = ({ row, close, initial_text = '' }) => {
     }
   };
 
-  const commit_option = (commit, project = row.project) => {
+  const commit_option = (commit, project = row_project) => {
     const counts = commit_counts(commit);
     const places = places_of_commit(commit, project, row.rows);
     const n_batches = Object.keys(commit.batches ?? {}).length;

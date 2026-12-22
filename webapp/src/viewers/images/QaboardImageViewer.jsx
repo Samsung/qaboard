@@ -448,7 +448,9 @@ const ImageViewerForRuns = ({
     for (const tab of tabs) {
       let side_image, meta;
       if (!tab.primary) {
-        ({ image: side_image, meta } = otherReferenceImage({ other: tab.other, path, image_servers, shown: shown_sides }));
+        const of_other = otherReferenceImage({ other: tab.other, path, image_servers, shown: shown_sides });
+        side_image = of_other.image;
+        meta = of_other.meta;
       } else if (reference_image) {
         meta = manifests?.reference?.[path_ref];
         const same = shown_sides.find(side => is_same_data(path, side.meta, meta));
@@ -564,7 +566,8 @@ const ImageViewerForRuns = ({
     onClick: () => {
       // the dialog shows over the page
       if (document.fullscreenElement) document.exitFullscreen?.();
-      setTriage(region_set?.startsWith?.('auto-') ? region_set : comparing.id);
+      const is_automatic = region_set?.startsWith?.('auto-');
+      setTriage(is_automatic ? region_set : comparing.id);
     },
   }] : [];
   const showRun = id => {
@@ -608,7 +611,7 @@ const ImageViewerForRuns = ({
     diff={diff_settings}
     onDiffChange={value => onControlsChange ? onControlsChange({ image_diff: value }) : setLocalDiff(value)}
     adjustments={adjustments}
-    onAdjustmentsChange={value => { use(value?.falseColor !== adjustments?.falseColor ? 'colormap' : 'adjustments'); setAdjustments(path, value); }}
+    onAdjustmentsChange={value => { const is_colormap = value?.falseColor !== adjustments?.falseColor; use(is_colormap ? 'colormap' : 'adjustments'); setAdjustments(path, value); }}
     pixelValues={pixel_values}
     onPixelValuesChange={setPixelValues}
     analysis={own_analysis ?? analysis}

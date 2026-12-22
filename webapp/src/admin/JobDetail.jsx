@@ -46,8 +46,9 @@ const Log = styled.pre`
 const level_classes = { error: Classes.INTENT_DANGER, warning: Classes.INTENT_WARNING, success: Classes.INTENT_SUCCESS, debug: Classes.TEXT_MUTED };
 
 
+const value_or_unknown = value => value ?? 'Unknown';
 // Counts of errors by kind, owner or project: clicking one shows only its errors
-const ErrorGroup = ({ title, rows, field, label = value => value ?? 'Unknown', filters, filter }) => rows.length > 0 && <Card compact style={{ minWidth: 0 }}>
+const ErrorGroup = ({ title, rows, field, label = value_or_unknown, filters, filter }) => rows.length > 0 && <Card compact style={{ minWidth: 0 }}>
   <Heading look={6} level={4}>{title}</Heading>
   <HTMLTable compact style={{ width: '100%' }}>
     <tbody>

@@ -191,22 +191,25 @@ const MilestoneForm = ({ project, milestone: existing, target: new_target, runs,
     event?.preventDefault();
     if (read_only || !label.trim()) return;
     setSaving(true);
-    try {
-      const fields = { label, group, notes, shared: visibility === 'shared' };
-      const saved = milestone
-        ? await save(fields, milestone)
-        : await save({
-            ...fields,
-            commit: target.commit.id,
-            batch: target.batch || 'default',
-            filter: target.filter || '',
-            commit_project: target.commit_project && target.commit_project !== project ? target.commit_project : null,
-            branch: target.commit.branch ?? undefined,
-            committer_name: target.commit.committer_name ?? undefined,
-            message: target.commit.message?.split('\n')[0] ?? undefined,
-          });
+    const fields = { label, group, notes, shared: visibility === 'shared' };
+    const send = () => milestone
+      ? save(fields, milestone)
+      : save({
+          ...fields,
+          commit: target.commit.id,
+          batch: target.batch || 'default',
+          filter: target.filter || '',
+          commit_project: target.commit_project && target.commit_project !== project ? target.commit_project : null,
+          branch: target.commit.branch ?? undefined,
+          committer_name: target.commit.committer_name ?? undefined,
+          message: target.commit.message?.split('\n')[0] ?? undefined,
+        });
+    const done = saved => {
       onSaved?.(saved);
       onClose();
+    };
+    try {
+      done(await send());
     } catch {
       setSaving(false);
     }

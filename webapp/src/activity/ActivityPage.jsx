@@ -651,7 +651,8 @@ const BusiestRows = styled.div`
   .number { text-align: right; white-space: nowrap; }
   .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 `;
-const Busiest = ({ title, rows, onSelect, label = key => key || '(none)' }) => {
+const key_or_none = key => key || '(none)';
+const Busiest = ({ title, rows, onSelect, label = key_or_none }) => {
   const busy = (rows ?? []).filter(r => r.waiting + r.running > 0);
   if (!busy.length) return null;
   return <Card compact style={{ minWidth: 0 }}>

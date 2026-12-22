@@ -49,7 +49,8 @@ export const Snippet = ({ title, code, what, language = 'shell' }) => <div style
   </div>
 </div>;
 
-export const TokenSecret = ({ token, label = `Your new token, “${token.name}”` }) => {
+export const TokenSecret = ({ token, label: label_ }) => {
+  const label = label_ === undefined ? `Your new token, “${token.name}”` : label_;
   const origin = window.location.origin;
   const { docs_root } = useSiteConfig();
   return <>

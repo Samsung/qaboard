@@ -93,13 +93,15 @@ export const useCollectionActions = project => {
   // group: {id, name}, or null for everyone on the project
   const togglePin = async (collection, group) => {
     const pinned = !is_pinned_for(collection, group);
+    const pin_for = pin_key(group) === 'everyone' ? null : ref(group) ?? group;
+    const message = pinned ? `Pinned ${pretty_name(collection.name)} for ${pin_label(group)}` : `Unpinned ${pretty_name(collection.name)} for ${pin_label(group)}`;
     const set = value => patch(collection, c => ({
       pinned_for: value ? [...(c.pinned_for ?? []), group ?? everyone] : (c.pinned_for ?? []).filter(g => pin_key(g) !== pin_key(group)),
     }));
     set(pinned);
     try {
-      await setPin(ref(collection), pin_key(group) === 'everyone' ? null : ref(group) ?? group, pinned);
-      toaster.show({ message: pinned ? `Pinned ${pretty_name(collection.name)} for ${pin_label(group)}` : `Unpinned ${pretty_name(collection.name)} for ${pin_label(group)}`, intent: Intent.SUCCESS, icon: 'pin', timeout: 3000 });
+      await setPin(ref(collection), pin_for, pinned);
+      toaster.show({ message, intent: Intent.SUCCESS, icon: 'pin', timeout: 3000 });
       refresh(collection);
     } catch (error) {
       set(!pinned);
@@ -108,13 +110,12 @@ export const useCollectionActions = project => {
   };
 
   const setArchived = async (collection, archived) => {
+    const message = archived ? `Archived ${pretty_name(collection.name)}: hidden from lists, it still works in code and batch files` : `Unarchived ${pretty_name(collection.name)}`;
+    const icon = archived ? 'archive' : 'unarchive';
     try {
       await updateCollection(ref(collection), { archived });
       patch(collection, () => ({ archived }));
-      toaster.show({
-        message: archived ? `Archived ${pretty_name(collection.name)}: hidden from lists, it still works in code and batch files` : `Unarchived ${pretty_name(collection.name)}`,
-        intent: Intent.SUCCESS, icon: archived ? 'archive' : 'unarchive', timeout: 5000,
-      });
+      toaster.show({ message, intent: Intent.SUCCESS, icon, timeout: 5000 });
       refresh(collection);
     } catch (error) {
       return fail(archived ? 'archive the collection' : 'unarchive the collection', error);
@@ -134,13 +135,12 @@ export const useCollectionActions = project => {
 
   // shared: with the project, or personal again (its creator only)
   const setShared = async (collection, shared) => {
+    const message = shared ? `Shared ${pretty_name(collection.name)} with the project` : `${pretty_name(collection.name)} is personal again: only you see it`;
+    const icon = shared ? 'people' : 'person';
     try {
       await updateCollection(ref(collection), { shared });
       patch(collection, () => ({ shared }));
-      toaster.show({
-        message: shared ? `Shared ${pretty_name(collection.name)} with the project` : `${pretty_name(collection.name)} is personal again: only you see it`,
-        intent: Intent.SUCCESS, icon: shared ? 'people' : 'person', timeout: 5000,
-      });
+      toaster.show({ message, intent: Intent.SUCCESS, icon, timeout: 5000 });
       refresh(collection);
     } catch (error) {
       return fail(shared ? 'share the collection' : 'make the collection personal', error);

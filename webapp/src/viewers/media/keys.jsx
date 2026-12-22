@@ -169,7 +169,8 @@ export const MediaKey = ({ name, model_new, model_ref, step, output_new, output_
   const items_new = orderedItems(entry, shown.at.step);
   const items_ref = shown.at_ref ? orderedItems(shown.model_ref.keys[name], shown.at_ref.step) : null;
   // items in viewers don't take the section's keys
-  const viewer = (item, ref, ref_output = shown.output_ref, extra = {}) => <div className="qa-media-viewer" key={sampleKey(item, items_new)}>
+  const shown_output_ref = shown.output_ref;
+  const viewer = (item, ref, ref_output = shown_output_ref, extra = {}) => <div className="qa-media-viewer" key={sampleKey(item, items_new)}>
     <Viewer
       {...viewer_props}
       {...extra}

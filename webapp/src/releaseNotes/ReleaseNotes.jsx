@@ -59,8 +59,10 @@ const loadHtml = () => import("virtual:release-notes-html")
   .then(m => m.default || m);
 
 
-// autoPopup: false in development, see vite.config.js
-export const ReleaseNotesProvider = ({ children, load = loadNotes, popupDelay = 1000, autoPopup = import.meta.env.QABOARD_RELEASE_NOTES_POPUP }) => {
+// false in development, see vite.config.js
+const AUTO_POPUP = import.meta.env.QABOARD_RELEASE_NOTES_POPUP;
+
+export const ReleaseNotesProvider = ({ children, load = loadNotes, popupDelay = 1000, autoPopup = AUTO_POPUP }) => {
   const { docs_root } = useSiteConfig();
   const [notes, setNotes] = useState([]);
   // Notes not seen before this page load: they keep their "New" tag until the next one

@@ -35,9 +35,9 @@ export const SettingValue = ({ setting, value }) => {
 };
 
 // A read-only value, e.g. set by the environment
-export const ReadOnlyValue = ({ setting, value = setting.value }) => <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+export const ReadOnlyValue = ({ setting, value }) => <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
   <Icon icon="lock" size={12} className={Classes.TEXT_MUTED} aria-hidden/>
-  <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}><SettingValue setting={setting} value={value}/></span>
+  <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}><SettingValue setting={setting} value={value === undefined ? setting.value : value}/></span>
 </span>;
 
 

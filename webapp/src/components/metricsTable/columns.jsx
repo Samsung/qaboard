@@ -59,7 +59,8 @@ export const SortButton = ({ sort_key, sorting, onSort, children, className, ...
 // hint: how the table shows it, e.g. that cells are shaded by rank
 // sort_key: what clicking it sorts by, e.g. change_key(m.key) in the Metrics diff. By default the metric's values.
 // note: after the details, e.g. what the column's changes are relative to
-export const MetricColumnHeader = ({ metric: m, sort_key = m.key, sorting, onSort, colSpan, hint, sorts_by, target_hint, note }) => {
+export const MetricColumnHeader = ({ metric: m, sort_key: sort_key_, sorting, onSort, colSpan, hint, sorts_by, target_hint, note }) => {
+  const sort_key = sort_key_ === undefined ? m.key : sort_key_;
   const order = onSort ? sort_state(sorting, sort_key) : null;
   const details = has_target(m)
     ? (is_direction_unknown(m) ? `? target ${with_unit(m.target, m)}` : target_text(m))

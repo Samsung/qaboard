@@ -326,7 +326,11 @@ const PaletteContent = ({ onClose, typing }) => {
             {section.title}
             {section.id === 'branches' && <span> in {project}</span>}
           </SectionTitle>
-          {section.items.map(item => renderItem(item, index++))}
+          {section.items.map(item => {
+            const item_index = index;
+            index += 1;
+            return renderItem(item, item_index);
+          })}
         </div>)}
       </List>{status}</>;
     }}

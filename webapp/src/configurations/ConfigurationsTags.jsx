@@ -523,11 +523,11 @@ const Gap = ({ tokens, changes, shared, configurations, tuning, onShow }) => {
  *   and the changes from the reference they all have. They're behind "··· N shared" tags, where they are
  *   when they're at the start or the end, else in one tag, first. Tuning parameters are never hidden or shortened.
  */
-export const ConfigurationsTags = ({ configurations, tuning = null, mismatch = null, inverted, intent = Intent.NONE, toplevel = true, collapse = true }) => {
+export const ConfigurationsTags = ({ configurations: configurations_, tuning = null, mismatch = null, inverted, intent = Intent.NONE, toplevel = true, collapse = true }) => {
   const shared = useSharedConfiguration();
   const hide_shared = useHideSharedSettings();
   const [show_shared, setShowShared] = useState(false);
-  configurations = configurations ?? [];
+  const configurations = configurations_ ?? [];
   const tokens = run_tokens(configurations, tuning);
   const reference = mismatch ? reference_tokens({ configurations, extra_parameters: tuning, reference_mismatch: mismatch }) : null;
   const ops = reference ? diff_tokens(tokens, reference) : tokens.map(token => ({ op: 'same', token }));
@@ -662,7 +662,7 @@ export const ConfigurationDiff = ({ configurations, tuning = null, mismatch, con
   };
   ops.forEach((d, i) => {
     if (!show_all && !near_change(i)) {
-      hidden++;
+      hidden += 1;
       return;
     }
     flush();

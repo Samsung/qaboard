@@ -105,7 +105,8 @@ export const ProjectLink = ({ project }) => <Link to={`/${path_segment(project)}
 
 // A batch: its commit's message, the batch's name when it isn't the CI's `default`, then the project, branch and when
 // it last ran. `icon` says how it went, `children` go on the right.
-export const BatchRow = ({ batch, icon, show_user = false, link = batch_url(batch.project, batch), children }) => {
+export const BatchRow = ({ batch, icon, show_user = false, link: link_, children }) => {
+  const link = link_ === undefined ? batch_url(batch.project, batch) : link_;
   const { commit } = batch;
   const message = commit_message(commit).split('\n')[0];
   const branch = commit_branch(commit);
