@@ -72,6 +72,14 @@ class TestInput(Base):
   # page hides these inputs. NULL: found, or never checked. Cleared when the file is found again or a run records it.
   file_missing_since = Column(DateTime(), nullable=True)
 
+  # Its dates, for the Inputs page's filters (backend/input_dates.py): when it was recorded, as the clock said there (no
+  # time zone); when its file was created, at the latest (UTC), and last modified (UTC). NULL: unknown. Read by the input_dates job, at dates_checked_at:
+  # set to NULL to have them read again (its metadata, which may say when it was recorded, changed).
+  recorded_at = Column(DateTime(), nullable=True)
+  file_created_at = Column(DateTime(), nullable=True)
+  file_modified_at = Column(DateTime(), nullable=True)
+  dates_checked_at = Column(DateTime(), nullable=True)
+
   @property
   def abs_path(self):
     return (self.database + "/" + self.path).replace("//", "/")

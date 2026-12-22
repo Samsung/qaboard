@@ -54,6 +54,7 @@ else:
     # tests of the jobs worker don't want its default jobs (test_storage_usage.py does)
     'QABOARD_STORAGE_USAGE_AUTO': '0',
     'QABOARD_GROUPS_SYNC_AUTO': '0',
+    'QABOARD_INPUT_DATES_AUTO': '0',
     # audit() refuses actions missing from backend/audit_actions.py
     'QABOARD_AUDIT_STRICT': '1',
     # every test also runs the hooks that count requests for Prometheus (test_monitoring.py)

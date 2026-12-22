@@ -424,6 +424,9 @@ Design: `docs/design/inputs-and-collections.md`.
   of projects whose `metadata()` returns 0 and 1: warn first. [S, behaviour]
 - Batches filter on what the entrypoint's `metadata()` returns now, `qaboard.inputs.find()` on what the server
   stored from earlier runs and registrations: they differ until runs send the new metadata. [S, behaviour]
+- Inputs' dates (`backend/input_dates.py`): raw formats' headers, videos' creation time and the EXIF of objects in
+  buckets aren't read (Recorded is then the file's date, unless the metadata has one); site decoders could give a date with the thumbnail. PNGs whose
+  EXIF is after the pixels are skipped: Pillow decodes them to read it. `qaboard.inputs.find()` can't filter by date. [S, behaviour]
 - Sidecar rules are per site (`QABOARD_INPUT_SIDECARS`), not per project: a project with its own conventions needs
   them in qaboard.yaml, which the server would read from the commit's artifacts. [M, API]
 - Thumbnail decodes: the semaphore is per process and uWSGI has as many threads as `QABOARD_THUMBNAIL_DECODES`, so

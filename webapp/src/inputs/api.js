@@ -8,6 +8,7 @@ import { http } from "../api/http";
 import { path_segment, stringify_query } from "../selection";
 import { ref, is_ref } from '../publicIds';
 import { is_audio } from "../viewers/fileTypes";
+import { clean_days, date_kinds, describe_days, time_zone } from "./dates";
 
 
 // -- Inputs
@@ -16,7 +17,8 @@ import { is_audio } from "../viewers/fileTypes";
 // `folder`: a folder of the inputs' full paths (/data/night), `meta`: filters on their metadata (JSON in the URL), each
 // key {key: [values]} (any of them, compared as text), {key: {not: [values]}} (none of them: the inputs without the key
 // stay) or {key: {min, max}} (numbers in the range, inclusive; a bound can be null)
-export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, live: true, missing: 'hide', unreachable: 'hide', sort: 'last_run' };
+// `recorded`, `modified`: when, as ranges of days, 2025-03-01..2025-03-31 (dates.js)
+export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, recorded: '', modified: '', live: true, missing: 'hide', unreachable: 'hide', sort: 'last_run' };
 // what to do with the inputs whose file the server found missing (Input.file_missing_since): hide them, show them, only them
 export const missing_filters = ['hide', 'show', 'only'];
 // ...and with those "not on the server": in a folder it doesn't see (not mounted in its container, not a data folder).
@@ -25,6 +27,8 @@ export const unreachable_filters = missing_filters;
 export const inputs_sorts = [
   { value: 'last_run', label: 'Last used', title: 'The inputs runs used most recently first' },
   { value: 'first_run', label: 'Newest', title: 'The inputs first used, or added, most recently first' },
+  { value: 'recorded', label: 'Recorded last', title: 'The inputs recorded most recently first: by the date of their file or first run when they don’t say' },
+  { value: 'modified', label: 'Modified last', title: 'The inputs whose file was modified most recently first, those without the date last' },
   { value: 'runs', label: 'Most runs', title: 'The inputs with the most runs first' },
   { value: 'path', label: 'Path, A to Z', title: 'In alphabetical order of their full path' },
   { value: 'path_desc', label: 'Path, Z to A', title: 'In reverse alphabetical order of their full path' },
@@ -119,6 +123,8 @@ export const inputs_filters_from_query = (query, { shared_paths = true } = {}) =
   folder: normalize_folder(text(query.folder)),
   database: text(query.database),
   meta: parse_meta(query.meta),
+  recorded: clean_days(query.recorded),
+  modified: clean_days(query.modified),
   live: query.live !== '0' && query.live !== 'false',
   missing: missing_filters.includes(query.missing) ? query.missing : inputs_defaults.missing,
   unreachable: shared_paths && unreachable_filters.includes(query.unreachable) ? query.unreachable : inputs_defaults_of({ shared_paths }).unreachable,
@@ -143,12 +149,16 @@ export const looks_like_path = text => {
 export const inputs_page_size = 200;
 
 // The parameters of GET /inputs: only those that aren't the defaults, so that equal filters share their cache
-export const inputs_params = (project, { q, folder, database, meta, live, missing, unreachable, sort, ask, similar } = {}) => ({
+export const inputs_params = (project, { q, folder, database, meta, recorded, modified, live, missing, unreachable, sort, ask, similar } = {}) => ({
   project,
   q: q?.trim() || undefined,
   folder: folder || undefined,
   database: database || undefined,
   meta: stringify_meta(meta) || undefined,
+  recorded: recorded || undefined,
+  modified: modified || undefined,
+  // the days of the files' and runs' dates are the viewer's
+  tz: recorded || modified ? time_zone() : undefined,
   live: live === false ? 0 : 1,
   missing: missing && missing !== 'hide' ? missing : undefined,
   // the server's default is to show them: hidden unless said
@@ -204,7 +214,8 @@ export const inputsQuery = (project, filters) => {
   });
 };
 
-// The metadata of what the filters match: {metadata: [facets], total} (`inputs` is empty), the slowest to count.
+// The metadata of what the filters match: {metadata: [facets], dates: {recorded, modified}, total} (`inputs` is empty),
+// the slowest to count. A date: {count, unknown, days: [[day, count]], estimated?: {file, run}}, counted without its own filter.
 // The count and the folders are asked for apart (foldersQuery), and come sooner. The previous filters' stay shown
 // while it loads.
 // `stale`: the server counted with what it had while it counts the project's inputs again (they changed since: seconds
@@ -215,7 +226,7 @@ export const refetch_while_stale = query =>
   query.state.data?.stale && query.state.dataUpdateCount <= max_stale_refetches ? stale_refetch_ms : false;
 export const facetsQuery = (project, filters) => {
   // of every match: not ranked by smart search
-  const params = { ...inputs_params(project, filters), sort: undefined, ask: undefined, similar: undefined, facets: 'metadata', limit: 1 };
+  const params = { ...inputs_params(project, filters), sort: undefined, ask: undefined, similar: undefined, facets: 'metadata', tz: time_zone(), limit: 1 };
   return queryOptions({
     queryKey: ['inputs', project, 'facets', { ...params, project: undefined }],
     queryFn: async ({ signal }) => (await http.get('/api/v1/inputs', { params, signal })).data,
@@ -280,13 +291,14 @@ export const fetchMatchingIds = async (project, filters, { signal } = {}) => {
 export const filters_key = filters => JSON.stringify({ ...inputs_params('', filters), project: undefined, sort: undefined });
 
 // The filters in words: ['search "night"', 'folder /data/night/street', 'weather rain or snow', 'hiding inputs whose runs were deleted']
-export const describe_filters = ({ q, folder, database, meta, live, missing, unreachable, ask, similar } = {}) => [
+export const describe_filters = ({ q, folder, database, meta, recorded, modified, live, missing, unreachable, ask, similar } = {}) => [
   ask?.trim() && `smart search "${ask.trim()}"`,
   !ask?.trim() && similar && `looking like input ${similar}`,
   q?.trim() && `search "${q.trim()}"`,
   folder && `folder ${folder}`,
   database && `database ${database}`,
   ...Object.entries(clean_meta(meta)).map(([key, filter]) => describe_meta(key, filter)),
+  ...date_kinds.map(({ kind, words }) => describe_days({ recorded, modified }[kind]) && `${words} ${describe_days({ recorded, modified }[kind])}`),
   live !== false && 'hiding inputs whose runs were deleted',
   missing === 'only' && 'only inputs whose file is missing',
   unreachable === 'only' && 'only inputs not on the server',

@@ -2,7 +2,7 @@
 What jobs can do. Each kind validates its parameters, describes them, and runs, reporting to a Reporter.
 To add a kind: a module with validate(params) -> params, describe(params) -> str, run(params, report), listed here.
 """
-from . import hard_delete, garbage_collect, artifacts, usage, delete_runs, groups, measure_deleted, scan, storage_actions, fail_stuck_runs, public_ids, export, index_inputs
+from . import hard_delete, garbage_collect, artifacts, usage, delete_runs, groups, measure_deleted, scan, storage_actions, fail_stuck_runs, public_ids, export, index_inputs, input_dates
 
 
 KINDS = {
@@ -21,6 +21,7 @@ KINDS = {
   'public_ids': public_ids,
   'export': export,
   'index_inputs': index_inputs,
+  'input_dates': input_dates,
 }
 
 LABELS = {
@@ -39,6 +40,7 @@ LABELS = {
   'public_ids': 'Give old runs, batches, users... public ids',
   'export': 'Export files',
   'index_inputs': 'Index inputs for smart search',
+  'input_dates': 'Read the dates of inputs',
 }
 
 # Kinds run in a lane of their own (jobs/worker.py LANES), not the maintenance lane: `LANE` in their module.

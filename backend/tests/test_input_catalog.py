@@ -44,7 +44,7 @@ def db(request, monkeypatch):
         UNIQUE (scope, database, path),
         meta jsonb GENERATED ALWAYS AS (CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END) STORED,
         full_path text GENERATED ALWAYS AS (CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END) STORED,
-        file_missing_since timestamp
+        file_missing_since timestamp, recorded_at timestamp, file_created_at timestamp, file_modified_at timestamp, dates_checked_at timestamp
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE ci_commits (id serial PRIMARY KEY, hexsha text, project_id text REFERENCES projects (id), branch text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, public_id varchar(32) UNIQUE, ci_commit_id integer, label text, origin text) ON COMMIT DROP;
@@ -407,6 +407,71 @@ def test_the_folders_start_where_the_inputs_are(db, inputs):
     add_run(c, 'siblings', add_input(c, path, '/a'))
   found = catalog.list_inputs(['siblings'], InputFilters())
   assert (found['root'], [f['name'] for f in found['folders']]) == ('/a', ['bc', 'bd'])
+
+
+def test_date_filters_sorts_and_facets(db, inputs):
+  c = db.cursor
+  def dated(path, recorded, modified, metadata=None, created=None):
+    i = add_input(c, path)
+    c.execute("UPDATE test_inputs SET recorded_at = %s, file_created_at = %s, file_modified_at = %s, data = %s WHERE id = %s",
+              (recorded, created, modified, json.dumps({"metadata": metadata or {}}), i))
+    add_run(c, 'dates', i)
+  dated('1.jpg', '2024-12-20 23:30', '2025-03-01 23:30', {"iso": 100})
+  dated('2.jpg', '2024-12-21 00:10', '2025-03-01 10:00', {"iso": 800})
+  dated('3.jpg', '2025-12-20 12:00', '2025-12-20 12:00', {"iso": 800})
+  # doesn't say when it was recorded: when its file was created
+  dated('4.raw', None, '2025-03-02 08:00', {"iso": 100}, created='2024-12-20 23:30')
+  def found(**filters):
+    answer = catalog.list_inputs(['dates'], InputFilters(**filters), sort='path')
+    listed = [i['path'] for i in answer['inputs']]
+    # the page, the count and "Select all matching" agree
+    assert answer['total'] == len(listed) == catalog.list_input_ids(['dates'], InputFilters(**filters))['total']
+    return listed, answer
+  listed, answer = found(dates={"recorded": ['2024-12-20', '2024-12-20']})
+  assert listed == ['1.jpg', '4.raw']
+  # counted without its own filter: users see where else there are some
+  assert answer['dates']['recorded'] == {"count": 4, "unknown": 0, "days": [['2024-12-20', 2], ['2024-12-21', 1], ['2025-12-20', 1]], "estimated": {"file": 1, "run": 0}}
+  assert answer['dates']['modified'] == {"count": 2, "unknown": 0, "days": [['2025-03-01', 1], ['2025-03-02', 1]]}
+  # a file's date is an instant: its day is the time zone's. A camera's isn't
+  listed, answer = found(dates={"recorded": ['2024-12-20', '2024-12-20']}, tz='Asia/Jerusalem')
+  assert listed == ['1.jpg']
+  assert answer['dates']['recorded']['days'] == [['2024-12-20', 1], ['2024-12-21', 2], ['2025-12-20', 1]]
+  # the other facets are those of the matches
+  assert [(f['key'], f['count']) for f in answer['metadata']] == [('iso', 1)]
+  assert found(dates={"recorded": ['2024-12-21', None]})[0] == ['2.jpg', '3.jpg']
+  assert found(dates={"recorded": [None, '2024-12-21']})[0] == ['1.jpg', '2.jpg', '4.raw']
+  # modification times: the days of the time zone, in the filter and in the counts
+  assert found(dates={"modified": ['2025-03-01', '2025-03-01']})[0] == ['1.jpg', '2.jpg']
+  listed, answer = found(dates={"modified": ['2025-03-01', '2025-03-01']}, tz='Asia/Jerusalem')
+  assert listed == ['2.jpg']
+  assert answer['dates']['modified']['days'] == [['2025-03-01', 1], ['2025-03-02', 2], ['2025-12-20', 1]]
+  # with the other filters; a key's facet is counted with the dates
+  listed, answer = found(dates={"recorded": ['2024-01-01', '2024-12-31'], "modified": ['2025-01-01', None]}, metadata={"iso": ["800"]})
+  assert listed == ['2.jpg']
+  assert [(v['value'], v['count']) for v in answer['metadata'][0]['values']] == [('100', 2), ('800', 1)]
+  assert catalog.metadata_values(['dates'], InputFilters(dates={"recorded": ['2025-01-01', None]}), 'iso')['count'] == 1
+  filters = InputFilters(dates={"recorded": ['2025-01-01', None]}, tz='Europe/Paris')
+  assert InputFilters.from_key(filters.key()).key() == filters.key()
+  assert [i['path'] for i in catalog.list_inputs(['dates'], InputFilters(), sort='recorded')['inputs']] == ['3.jpg', '2.jpg', '4.raw', '1.jpg']
+  assert [i['path'] for i in catalog.list_inputs(['dates'], InputFilters(), sort='modified')['inputs']] == ['3.jpg', '4.raw', '1.jpg', '2.jpg']
+
+  # nothing else is known: its first run in the project
+  c.execute("UPDATE test_inputs SET recorded_at = NULL WHERE path = '2.jpg'")
+  c.execute("UPDATE input_projects SET first_run_at = '2023-05-05 12:00' WHERE project_id = 'dates' AND test_input_id = (SELECT id FROM test_inputs WHERE path = '2.jpg')")
+  listed, answer = found(dates={"recorded": ['2023-05-05', '2023-05-05']})
+  assert listed == ['2.jpg'] and answer['dates']['recorded']['estimated'] == {"file": 1, "run": 1}
+  assert [i['path'] for i in catalog.list_inputs(['dates'], InputFilters(), sort='recorded')['inputs']][-1] == '2.jpg'
+
+
+def test_new_dates_reach_the_cached_facets(db, inputs):
+  assert catalog.list_inputs(['a'], InputFilters(), cached=True)['dates']['recorded']['estimated']['run'] > 0
+  db.cursor.execute("UPDATE test_inputs SET recorded_at = '2025-03-01', dates_checked_at = now() WHERE id = %s", (inputs.street,))
+  assert ['2025-03-01', 1] not in catalog.list_inputs(['a'], InputFilters(), cached=True)['dates']['recorded']['days']
+  catalog.dates_changed()
+  assert ['2025-03-01', 1] in catalog.list_inputs(['a'], InputFilters(), cached=True)['dates']['recorded']['days']
+  # new metadata may say another date: read again by the job
+  catalog.add_inputs('a', [{"database": "/data", "path": "night/street.png", "metadata": {"date": "2024-01-01"}}])
+  assert one(db.cursor, "SELECT dates_checked_at FROM test_inputs WHERE id = %s", inputs.street)['dates_checked_at'] is None
 
 
 def test_metadata_filters_and_facets(db, inputs):

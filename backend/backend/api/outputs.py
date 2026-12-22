@@ -1008,6 +1008,8 @@ def save_output(data):
   if input_metadata_changed:
     test_input.data['metadata'] = data['input_metadata']
     flag_modified(test_input, "data")
+    # it may say when the input was recorded (backend/input_dates.py)
+    test_input.dates_checked_at = None
 
   # We save the basic information about our result
   batch = ci_commit.get_or_create_batch(data['batch_label'])

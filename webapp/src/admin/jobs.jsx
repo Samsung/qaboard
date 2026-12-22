@@ -26,6 +26,7 @@ export const kind_labels = {
   measure_deleted: 'Measure what deleted runs left',
   fail_stuck_runs: 'Fail stuck runs',
   index_inputs: 'Index inputs for smart search',
+  input_dates: 'Read the dates of inputs',
 };
 
 // A job's page. Older links, /admin/storage/jobs/<id> (in emails...), open it too
@@ -98,6 +99,10 @@ export const progressSummary = job => {
     parts.push(`${plural(progress.inputs_indexed ?? 0, 'input')} indexed`);
     if (progress.inputs_without_image) parts.push(`${number(progress.inputs_without_image)} without an image`);
     if (progress.inputs_left !== undefined) parts.push(progress.inputs_left ? `${number(progress.inputs_left)} left` : 'none left');
+  } else if (job.kind === 'input_dates') {
+    parts.push(`${plural(progress.inputs_checked ?? 0, 'input')} checked`);
+    if (progress.inputs_changed) parts.push(`${number(progress.inputs_changed)} with new dates`);
+    if (progress.inputs_left) parts.push(`${number(progress.inputs_left)} left`);
   } else if (job.kind === 'sync_groups' && progress.users !== undefined) {
     parts.push(`${plural(progress.users_changed ?? 0, 'user')} changed groups`);
   }
@@ -187,6 +192,12 @@ export const counters = {
     { key: 'skipped_missing_file', label: 'missing files' },
     { key: 'inputs_left', label: 'Left to index', main: true, hint: "When the run ended: the next runs go on." },
     { key: 'inputs_indexed_total', label: 'Indexed in all', main: true },
+  ],
+  input_dates: [
+    { key: 'inputs_checked', label: 'Inputs checked', main: true, hint: "When they were recorded (metadata, EXIF) and when their file was modified: people find inputs by date." },
+    { key: 'inputs_changed', label: 'With new dates', main: true },
+    { key: 'inputs_not_read', label: 'Not read', hint: "The server doesn't see their file: without a date in their metadata, they have their first run's." },
+    { key: 'inputs_left', label: 'Left to check', main: true, hint: "When the run ended: the next runs go on." },
   ],
   garbage_collect: [
     { key: 'bytes_deleted', measured: true, label: 'Freed', dry: 'To free, at most', main: true, format: 'bytes', hint: "The runs' sizes, as recorded when they ended, less what soft deletes keep (manifests...), and the artifacts' files measured before deleting them." },

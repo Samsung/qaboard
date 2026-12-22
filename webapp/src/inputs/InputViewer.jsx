@@ -12,6 +12,7 @@ import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
 import { path_segment, stringify_query } from "../selection";
 import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, file_kind, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
+import { recorded_of } from "./dates";
 import { CopyPathButtons } from "./CopyPaths";
 import { thumbnail_retry, no_preview_words, not_read_here } from "./InputGrid";
 import { ref } from '../publicIds';
@@ -599,6 +600,10 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
                   <Tag minimal icon="git-repo" title="Relative to the folder of the project's qaboard.yaml, as it was at each run's commit. QA-Board doesn't keep these files: runs whose input wasn't committed can't be reproduced.">in the repository</Tag>
                 </p>}
               </dd>
+              {/* what the clock said where it was recorded: no time zone, so no "2 hours ago" */}
+              {recorded_of(input)?.from === 'recorded' && <><dt>Recorded</dt><dd title="From its metadata, or what the camera wrote in the image (EXIF)">{full_date(input.recorded_at)}</dd></>}
+              {recorded_of(input)?.from === 'file' && <><dt>Recorded</dt><dd title="It doesn't say when it was recorded: this is when its file was created">{full_date(input.file_created_at)} <span className={Classes.TEXT_MUTED}>(its file)</span></dd></>}
+              {!!input.file_modified_at && <><dt>Modified</dt><dd title="When its file was last modified">{full_date(input.file_modified_at)}</dd></>}
               {runs_count(input) !== null && <><dt>Runs</dt><dd>{runs_count(input).toLocaleString('en')}</dd></>}
               {/* added before any run (`qa inputs add`): its dates are when it was added */}
               {runs_count(input) === 0

@@ -312,13 +312,14 @@ def signed(project_id: str, database: str, path: str, limit: int = MAX_SIGNED) -
 
 
 def stat(path) -> Optional[dict]:
-  """{"size", "is_folder", "etag"?} of a virtual path, None when nothing is there. Raises BucketError when the bucket refuses"""
+  """{"size", "is_folder", "etag"?, "modified"? (a datetime)} of a virtual path, None when nothing is there. Raises BucketError when the bucket refuses"""
   found = find(path)
   if found is None or not found.key:
     return None
   try:
     head = buckets.client(found.bucket).head_object(Bucket=found.bucket.name, Key=found.key)
-    return {"size": int(head.get('ContentLength') or 0), "is_folder": False, "etag": str(head.get('ETag') or '').strip('"')}
+    return {"size": int(head.get('ContentLength') or 0), "is_folder": False, "etag": str(head.get('ETag') or '').strip('"'),
+            "modified": head.get('LastModified')}
   except Exception as e:
     if buckets.error_code(e) not in ('404', 'NoSuchKey', 'NotFound'):
       raise buckets.BucketError(f"The bucket of inputs ({found.bucket.url}) didn't answer: {buckets.describe(e)}", 'bucket_refused', 502)

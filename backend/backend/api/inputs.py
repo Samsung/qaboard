@@ -2,7 +2,7 @@
 The inputs of a project, that runs used or that were added before any run, for a project's Inputs tab (docs/design/inputs-and-collections.md).
 The rules are in backend/input_collections.py, the SQL in backend/input_catalog.py, thumbnails in backend/thumbnails.py.
 
-GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&missing=hide|show|only&unreachable=show|hide|only&sort=last_run|first_run|runs|path|path_desc|name|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
+GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&missing=hide|show|only&unreachable=show|hide|only&recorded=<first day>..<last day>&modified=<..>&tz=&sort=last_run|first_run|runs|path|path_desc|name|recorded|modified|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
 GET /api/v1/inputs?...&ask=<text>|similar=<input id>   smart search (backend/embeddings.py): the inputs that match the
                                          filters, by what they show or by how much they look like an input, the most similar
                                          first, with their `score`; `smart: {model, ranked, matches}`
@@ -40,7 +40,7 @@ from ..access import can
 from ..access.policy import prefixes
 from .. import locations, projects, storage
 from ..audit import audit
-from .. import bucket_inputs, buckets, input_files, input_previews
+from .. import bucket_inputs, buckets, input_dates, input_files, input_previews
 from .auth import get_current_user, require_project_access, login_required, ingest_access
 from .files import readable_file, check_read_access
 from ..public_ids import resolves, ref_of
@@ -93,8 +93,8 @@ def readable_folders() -> List[str]:
 
 def filters_from_args() -> catalog.InputFilters:
   """
-  The Inputs tab's filters, from the query string: q, folder, database, live, meta, missing, unreachable, and scripts'
-  only, exclude. `unreachable`: the inputs out of the server's reach (InputFilters' `reach`): shown by default, for
+  The Inputs tab's filters, from the query string: q, folder, database, live, meta, missing, unreachable, recorded, modified
+  (days: input_dates.clean_days; `tz`: whose days, but for recording dates the metadata or EXIF give), and scripts' only, exclude. `unreachable`: the inputs out of the server's reach (InputFilters' `reach`): shown by default, for
   scripts that run where the files are; the web app hides them.
   """
   database = request.args.get('database') or None
@@ -116,6 +116,8 @@ def filters_from_args() -> catalog.InputFilters:
     readable=readable_folders(),
     unreachable=input_files.unreachable_folders(),
     own=own_folders(),
+    dates={kind: days for kind in input_dates.KINDS if (days := input_dates.clean_days(request.args.get(kind), kind))},
+    tz=input_dates.clean_timezone(request.args.get('tz')),
   )
 
 
@@ -240,7 +242,7 @@ def smart_search(project_id: str, filters, ask: str, similar: Optional[int], lim
   page_ids = ids[offset:offset + limit].tolist()
   score_of = dict(zip(page_ids, scores[offset:offset + limit].tolist()))
   rows = catalog.inputs_by_ids(scope, page_ids)
-  facets = {"total": None, "databases": None, "folders": None, "root": None, "location": None, "here": None, "metadata": None}
+  facets = {"total": None, "databases": None, "folders": None, "root": None, "location": None, "here": None, "metadata": None, "dates": None}
   if with_facets:
     found = catalog.list_inputs(scope, filters, with_facets=True, with_page=False, cached=True)
     facets = {key: value for key, value in found.items() if key != 'inputs'}

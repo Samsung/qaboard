@@ -29,6 +29,9 @@ most recently used first, and the inputs you [added before any run](#add-inputs)
   without changing what's shown. Each folder says how many inputs match in it. The tree starts where your inputs
   are, e.g. `/mnt/data/projectX`, not at `/`; folders with a single subfolder are skipped (`2024/night` is one
   row). Its first row shows every folder again, and the buttons above it copy the folder's path, for Linux or Windows.
+- Filter by **Date**: when inputs were **Recorded**, or when their file was last **Modified**. Click a bar of the
+  timeline to keep its days, or pick a range in the calendar, which has shortcuts like **Past week** and **About a
+  year ago**. With only a first day, you get everything since. See [where dates come from](#dates).
 - Filter by **Metadata**, like a dataset browser: each key has an icon for its type (number, text, true/false).
   - Numbers show a histogram over a range slider: drag the handles, type the bounds, or click a bar to keep its
     inputs. Numbers with 3 values or fewer are values to tick. Numbers written as text (`"800"`) count as numbers.
@@ -44,10 +47,29 @@ most recently used first, and the inputs you [added before any run](#add-inputs)
 - **Hide inputs whose runs were deleted** is on by default. Inputs added before any run stay: see [add inputs before any run](#add-inputs). After you delete an input's last runs, it goes the next time the page loads.
 - Inputs whose file was deleted are hidden, once QA-Board noticed: see [missing files](#missing-files). So are inputs
   in folders the server doesn't see, but in your home folder: see [not on the server](#not-on-the-server).
-- **Sort** by last use, newest, number of runs, path or file name, or by a metadata key (lowest or highest first;
+- **Sort** by last use, newest, recording or modification date, number of runs, path or file name, or by a metadata key (lowest or highest first;
   inputs without the key come last).
 
-The page's link keeps the search, folder and metadata filters: copy it to share what you see.
+The page's link keeps the search, folder, date and metadata filters: copy it to share what you see.
+
+### Where dates come from {/* #dates */}
+- **Recorded** is the first of these that QA-Board knows:
+  1. the date in the input's metadata (`recorded_at`, `capture_date`, `date_taken`, `date`...);
+  2. the date the camera wrote in the image (EXIF): the time its clock showed, whatever your time zone. For a folder of
+     images, it's the first image's;
+  3. when the **file was created** on the server, or modified if that's earlier, as copying a file gives it a new
+     creation date but often keeps the other;
+  4. the input's **first run** in the project, or when it was added.
+
+  Under the timeline, a note says how many inputs have one of the last two, e.g. *26 dated by their file*.
+- **Modified** is when the file was last modified, in your time zone. For inputs in a
+  [bucket](/docs/inputs-in-buckets), both of the file's dates are when it was uploaded.
+
+Many raw formats have no EXIF. If their files were copied or edited since, send the date in their
+[metadata](#add-inputs), e.g. `recorded_at: 2025-03-12T14:03:00`.
+
+A background job reads the dates every 15 minutes (admins find it in **Admin → Jobs**, *Dates of inputs*): until then, a new input has the date of its first run. So do files
+the server can't read, like those in your repository, unless their metadata has a date.
 
 ### Open an input {/* #open-an-input */}
 To open an input full screen, double-click it, press <kbd>Enter</kbd>, or use the button that shows on it under

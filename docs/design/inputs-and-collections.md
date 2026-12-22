@@ -127,7 +127,7 @@ Project ids contain slashes, so they're passed as `?project=`.
 
 | Method | Path | What |
 |---|---|---|
-| GET | `/inputs?project=&q=&folder=&meta=&only=&exclude=&database=&live=1&missing=hide\|show\|only&sort=last_run\|first_run\|runs\|path\|path_desc\|name\|meta:<key>\|meta_desc:<key>&limit=100&offset=0&facets=` (`facets=folders`: the count and folders only; `facets=metadata`: without the folders. The web app asks for pages with `facets=0`, shown at once, and for these two apart) | `{inputs: [Input], total, root, location, here, folders: [{folder, name, count}], databases: [{database, count}], metadata: [{key, count, distinct, values}], missing}`, see "Full paths" below; `missing`: how many match but for their missing file (see "Missing files"). The facets are counted on the first page only (null after, unless `facets=1`) |
+| GET | `/inputs?project=&q=&folder=&meta=&only=&exclude=&database=&recorded=&modified=&tz=&live=1&missing=hide\|show\|only&sort=last_run\|first_run\|recorded\|modified\|runs\|path\|path_desc\|name\|meta:<key>\|meta_desc:<key>&limit=100&offset=0&facets=` (`facets=folders`: the count and folders only; `facets=metadata`: without the folders. The web app asks for pages with `facets=0`, shown at once, and for these two apart) | `{inputs: [Input], total, root, location, here, folders: [{folder, name, count}], databases: [{database, count}], metadata: [{key, count, distinct, values}], missing}`, see "Full paths" below; `missing`: how many match but for their missing file (see "Missing files"). The facets are counted on the first page only (null after, unless `facets=1`) |
 | GET | `/inputs?...&fields=id` | the same filters, `{ids, total, too_many, max}`: the ids of every match in the list's order, for "Select all matching" (no page, no facets). At most 50,000 (`max`, a version's limit): more, and `ids` is empty, `total` null, `too_many` true |
 | POST | `/inputs` `{project, inputs: [{database, path, metadata?}]}` | adds inputs before any run: `{inputs: [{id, database, path, new}], added, known}`. `path` relative to `database` like runs send them, `metadata` merged into `data.metadata` (where runs write theirs; inputs are shared by projects, see docs/warts.md). `database` normalized like runs send it (`/mnt//data/` is `/mnt/data`). 10,000 per request, `collections.write` |
 | POST | `/inputs/check-files?<GET /inputs' filters>` `{after}` | checks the files of the inputs that match (`missing` ignored), a chunk of 500 by id per request (at most 10 s): `{checked, found, missing, unknown, marked, cleared, after, done, unreachable: [{folder, count}]}`. Signed in, `project.read`; audited (`input.check_files`) when it marks or clears. See "Missing files" |
@@ -321,6 +321,28 @@ rules): we don't tell whether those exist.
   process). Other projects that have the input see it within `FACETS_TTL`.
 - Collections: `GET /collections/<id>/inputs` says how many of a version's inputs are missing (`missing`, first page):
   the page warns that batches on it would fail on them.
+
+### Dates
+
+"What did we record last week", "the images from about a year ago": `backend/backend/input_dates.py`, in four columns of
+`test_inputs` (migration f3a5c7d9e1b4: nullable, no rewrite).
+- `recorded_at`: from the metadata (the first of `METADATA_KEYS`), else EXIF. The clock's time where it was recorded:
+  no time zone, as cameras don't write one. For a folder input, its first image's.
+- Without it, the filter, its counts and the sort take `file_created_at`, else the first run in the project
+  (`recorded_sql`): a rough date finds more than none. The page says how many are such estimates (`estimated`), and
+  `recorded_at` stays what was read.
+- `file_created_at`: the earliest of the file's creation and modification times, now or at an earlier check. A copy
+  starts a new creation time and often keeps the modification time; saving a file does the reverse. The creation time is
+  from `statx` (Python's `os.stat` doesn't have it on Linux); many network shares don't give it.
+- `file_modified_at`: the file's mtime, an instant; its days are those of the viewer's time zone (`tz`). For a bucket's
+  object, its upload date.
+- `dates_checked_at`: null until the `input_dates` job read them, and again when the metadata changes. The job is
+  scheduled on every server, every 15 minutes (`jobs/worker.py` `defaults()`): never-checked inputs first, the newest
+  first, then those checked over 14 days ago. A file it can't read keeps the dates it had. A run doesn't wait for a file
+  to be read, and existing inputs get dates without a migration that reads files.
+- `GET /inputs?recorded=2025-03-01..2025-03-31&modified=...&tz=`, sorts `recorded` and `modified`, and `dates` next to
+  the metadata facets: the inputs of each day, each date counted without its own filter, like metadata keys. The web app
+  groups the days in bars (`webapp/src/inputs/dates.js`). ~0.2 s more per 100k inputs, cached with the facets.
 
 ### Not on the server (unreachable folders)
 

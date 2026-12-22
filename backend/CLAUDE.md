@@ -79,6 +79,9 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
   `os.path` on it, read through `readable_file`, `bucket_files.local_copy` or `bucket_inputs.stat`. Files are signed
   with a bucket whose scope the reader reads (`bucket_for`, `api/files.py` `reads_scope`). `qa` lists and fetches
   through `api/input_buckets.py`. Design and threat model: `docs/design/bucket-inputs.md` (root `CLAUDE.md`, "Change together").
+- **Dates of inputs** (recorded: metadata or EXIF, else the file's creation, else the first run; modified: the file's): `backend/input_dates.py`, read by the
+  `input_dates` job. Code that changes an input's metadata sets `dates_checked_at` to null. Design: "Dates" in
+  `docs/design/inputs-and-collections.md`.
 - **Previews of inputs** the server doesn't read: runs send them when the answer to their start asks
   (`backend/input_previews.py`, `PUT /inputs/<id>/preview`), kept per project in the thumbnails' folder, encoded again
   here. Client: `qaboard/input_previews.py`.

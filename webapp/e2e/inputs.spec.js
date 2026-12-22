@@ -32,6 +32,10 @@ const api = {
     inputs, total: inputs.length, databases: [{ database: '/data', count: 30 }], root: '/data', location: '/data', here: 0,
     folders: [{ folder: '/data/night', name: 'night', count: 30 }],
     metadata: [{ key: 'weather', count: 30, distinct: 2, values: [{ value: 'rain', count: 20 }, { value: 'snow', count: 10 }] }],
+    dates: {
+      recorded: { count: 30, unknown: 0, days: [['2025-03-12', 20], ['2026-08-30', 10]], estimated: { file: 8, run: 2 } },
+      modified: { count: 30, unknown: 0, days: [['2026-08-31', 30]] },
+    },
   },
   '/api/v1/inputs/2': { ...inputs[1], runs: [] },
   '/api/v1/collections': { collections: [collection] },
@@ -71,6 +75,21 @@ test('inputs: select, then open one', async ({ page }) => {
   await expect(page).toHaveURL(/input=2/);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('inputs: filter by date, in the timeline and the calendar', async ({ page }) => {
+  await page.goto(`/${project}/inputs`);
+  await page.getByRole('button', { name: 'March 2025: 20 inputs' }).click();
+  await expect(page).toHaveURL(/recorded=2025-03-01\.\.2025-03-31/);
+  await expect(page.getByText('recorded March 2025', { exact: true })).toBeVisible();
+  // only a first day, once the calendar closes, is "since"
+  await page.getByRole('button', { name: 'Clear the days recorded' }).click();
+  await page.getByLabel('First day recorded').click();
+  await expect(page.getByText('About a year ago')).toBeVisible();
+  await page.getByLabel('First day recorded').fill('2025-03-05');
+  await page.getByRole('heading', { name: 'Inputs' }).click();
+  await expect(page).toHaveURL(/recorded=2025-03-05\.\.(&|$)/);
+  await expect(page.getByText('recorded since Mar 5, 2025')).toBeVisible();
 });
 
 test('a collection', async ({ page }) => {
