@@ -926,7 +926,7 @@ export const SHORTCUTS = [
   ['Double-click', 'Zoom in'],
   ['p', 'Show / hide the pixel values when zoomed in'],
   ['a', 'Show / hide the analysis of the view: histogram, row and column profiles, statistics'],
-  ['c', 'Compare with the reference, or with the image picked last (from the vs menu)'],
+  ['c', 'Compare with the image picked last in the vs menu, or without it again'],
   ['h', 'Blind test: the images in a random order, called A and B. h again reveals them, then ends it'],
   ['[ ]', 'Previous / next region of interest'],
   ['o', 'Show / hide the outlines of the regions on the images'],

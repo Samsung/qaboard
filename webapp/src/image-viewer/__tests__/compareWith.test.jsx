@@ -108,9 +108,51 @@ describe('compare with', () => {
     expect(screen.queryByRole('radiogroup', { name: ROLE })).toBe(null);
   });
 
+  const NEW = { id: 'new', label: 'new', color: '#2d72d2' }, MAIN = { id: 'reference', label: 'main', color: '#9752fe' };
+  const of_two = [
+    { id: 'input', image: '/input.png', label: 'input', group: 'Suggested' },
+    { id: 'a.png', image: '/new/a.png', label: 'a.png', source: NEW, group: 'Other files of new' },
+    { id: 'only-new.png', image: '/new/only-new.png', label: 'only-new.png', source: NEW, group: 'Other files of new' },
+    { id: 'main/a.png', image: '/main/a.png', label: 'a.png', source: MAIN, group: 'Other files of main' },
+  ];
+  const texts = () => screen.getAllByRole('option').map(option => option.title);
+
+  it('lists the files of one run at a time, and finds those of all', () => {
+    const { onSelect } = menu({ candidates: of_two });
+    expect(texts()).toEqual(['Compare with the reference', 'input', 'new · a.png', 'new · only-new.png']);
+    fireEvent.click(screen.getByRole('radio', { name: 'main' }));
+    // the input is nobody's. Nothing was picked: nothing changes
+    expect(texts()).toEqual(['Compare with the reference', 'input', 'main · a.png']);
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'a.png' } });
+    expect(texts()).toEqual(['main · a.png', 'new · a.png']);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'new a.png' } });
+    expect(texts()).toEqual(['new · a.png']);
+  });
+
+  it('switches to the same file of the other run, when it has it', () => {
+    const { onSelect, close } = menu({ candidates: of_two, selected: 'a.png' });
+    fireEvent.click(screen.getByRole('radio', { name: 'main' }));
+    expect(onSelect).toHaveBeenCalledWith('main/a.png');
+    // the menu stays open, to go back and forth
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("only lists the other run's files when it doesn't have the file picked", () => {
+    const { onSelect } = menu({ candidates: of_two, selected: 'only-new.png' });
+    fireEvent.click(screen.getByRole('radio', { name: 'main' }));
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(texts()).toContain('main · a.png');
+  });
+
+  it("doesn't ask whose files with a single run", () => {
+    menu({ candidates: of_two.slice(0, 3) });
+    expect(screen.queryByText('Files of')).toBe(null);
+  });
+
   it('reads what the image picked is from anything', () => {
-    expect(COMPARED_AS.map(option => option.value)).toEqual(['image', 'target']);
-    expect(normalizeComparedAs('target')).toBe('target');
+    expect(COMPARED_AS.map(option => option.value)).toEqual(['image', 'beside', 'target']);
+    for (const value of ['beside', 'target']) expect(normalizeComparedAs(value)).toBe(value);
     for (const value of ['image', undefined, null, 'other']) expect(normalizeComparedAs(value)).toBe('image');
   });
 });

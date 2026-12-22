@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 
-import { closeness, comparedChoice, comparedFor, compareCandidates, inputChoice, inputNotRead, notReadCandidate, pickCompared, pickComparedAs, runInput, useComparedStore, INPUT_NOT_READ } from '../compareWith';
+import {
+  closeness, compareCandidates, comparedChoice, comparedFor, INPUT, INPUT_NOT_READ, inputChoice, inputNotRead,
+  notReadCandidate, parse_reference_file, pickCompared, pickComparedAs, REFERENCE, reference_file, resolve_reference_file, runInput, useComparedStore,
+} from '../compareWith';
 import { run_image_urls } from '../utils';
 
 const manifest = paths => Object.fromEntries(paths.map(path => [path, { st_size: 1 }]));
@@ -183,6 +186,24 @@ describe('what the runs compare with', () => {
     expect(comparedFor(entry, 1, 'page')).toEqual({ compared: null, alone: false });
     // on another page, the run's ask again
     expect(comparedChoice(pickCompared(undefined, 1, null, 'all', 'page'), 1, 'other page', asked)).toMatchObject({ compared: 'gt/a.png', from_run: true });
+  });
+
+  it("names a reference's files by the reference, not by its run", () => {
+    const id = reference_file('group/repo/abc/default/', 'stages/a.png');
+    expect(parse_reference_file(id)).toEqual({ side: 'group/repo/abc/default/', path: 'stages/a.png' });
+    for (const own of [null, INPUT, 'stages/a.png']) expect(parse_reference_file(own)).toBe(null);
+  });
+
+  it('keeps the file picked when users show one reference or several', () => {
+    const picked = reference_file(REFERENCE, 'a.png');
+    // several: the one that was compared
+    expect(resolve_reference_file(picked, ['v1', 'main'], 'main')).toBe(reference_file('main', 'a.png'));
+    expect(resolve_reference_file(reference_file('v1', 'a.png'), ['v1', 'main'], 'main')).toBe(reference_file('v1', 'a.png'));
+    // one at a time: the one shown
+    expect(resolve_reference_file(reference_file('v1', 'a.png'), [REFERENCE], REFERENCE)).toBe(picked);
+    // hidden since: the viewer doesn't show another one's
+    expect(resolve_reference_file(reference_file('v2', 'a.png'), ['v1', 'main'], 'main')).toBe(reference_file('v2', 'a.png'));
+    for (const own of [null, INPUT, 'a.png']) expect(resolve_reference_file(own, ['main'], 'main')).toBe(own);
   });
 
   it('is shared by the viewers of a path, through the store', () => {

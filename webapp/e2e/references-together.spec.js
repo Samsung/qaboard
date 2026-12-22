@@ -67,14 +67,18 @@ test.beforeEach(async ({ page }) => {
     const { pathname } = new URL(route.request().url());
     const hexsha = hexshaOf(pathname.split('/')[4]);
     if (pathname.endsWith('/manifest.outputs.json'))
-      return route.fulfill({ json: { 'image.png': { st_size: 1000, md5: hexsha, md5_data: data_hash[hexsha] } } });
+      return route.fulfill({ json: {
+        'image.png': { st_size: 1000, md5: hexsha, md5_data: data_hash[hexsha] },
+        'stages/denoise.png': { st_size: 1000, md5: `${hexsha}-denoise`, md5_data: `${hexsha}-denoise` },
+      } });
     return route.fulfill({ status: 404 });
   });
   await page.route('**/iiif/2/**', route => {
     const { pathname } = new URL(route.request().url());
     const [identifier, ...request] = pathname.replace(/^\/iiif\/2\//, '').split('/');
     const [, , folder] = decodeURIComponent(identifier).split('/');
-    const image = images[hexshaOf(folder)];
+    // the runs' inputs (test_input_database): any image
+    const image = images[hexshaOf(folder)] ?? images.new;
     if (request.join('/') === 'info.json') return route.fulfill({ json: info(identifier, image) });
     return route.fulfill({ body: tile(request.join('/'), image), contentType: 'image/png' });
   });
@@ -310,4 +314,25 @@ test('shows the images of each run in one row, as a contact sheet', async ({ pag
   await expect(viewer.locator('.qiv-tile')).toHaveCount(2);
   await expect(viewer.getByRole('radiogroup', { name: 'Compare' })).toBeHidden();
   await page.waitForLoadState('networkidle');
+});
+
+test('shows another file next to new and all the references: none leaves, and the anchor stays', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await page.goto(`/${project}/commit/new?reference=ref&compare=old&selected_views=output-list`);
+  const viewer = page.locator('.qiv').first();
+  const tags = () => viewer.locator('.qiv-stage .qiv-label').evaluateAll(labels => labels.map(label => label.textContent).sort());
+  await expect.poll(tags).toEqual(['new', 'old', 'ref']);
+  await viewer.hover();
+  await viewer.locator('.qiv-compare-button').click();
+  // the files of new, or of any reference shown
+  const whose = viewer.getByRole('radiogroup', { name: 'Whose images to list' });
+  await expect(whose.getByRole('radio')).toHaveText(['new', 'ref', 'old']);
+  await whose.getByRole('radio', { name: 'old' }).click();
+  await viewer.getByRole('option', { name: /denoise/ }).click();
+  await expect.poll(tags).toEqual(['new · image.png', 'old stages/denoise.png', 'old · image.png', 'ref · image.png']);
+  await expect(viewer.locator('.qiv-stage > .qiv-pane .qiv-label')).toHaveText('ref · image.png');
+  // r changes the anchor of the page: the file stays
+  await page.keyboard.press('r');
+  await expect(viewer.locator('.qiv-stage > .qiv-pane .qiv-label')).toHaveText('old · image.png');
+  await expect.poll(tags).toEqual(['new · image.png', 'old stages/denoise.png', 'old · image.png', 'ref · image.png']);
 });

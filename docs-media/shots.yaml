@@ -518,7 +518,7 @@ shots:
   - id: commit/image-vs-file
     kind: still
     project: image-quality
-    shows: 'The facade''s ISP stage 4 (sharpen, stages/4.jpg) compared with stages/3.jpg (denoise) of the same run instead of the reference: the toolbar''s button reads vs stages/3.jpg with the undo button next to it, the line above the images says new · stages/3.jpg, and its menu is open over the images: Find an image…, the reference isp-4.1 (The same file in the reference run), then This run''s other images with thumbnails (out.png, stages/1.jpg … stages/5.jpg), stages/3.jpg checked, Apply to: All runs | This run, and the keys.'
+    shows: 'The facade''s ISP stage 4 (sharpen, stages/4.jpg) compared with stages/3.jpg (denoise) of the same run instead of the reference: the toolbar''s button reads vs new · stages/3.jpg with the undo button next to it, the line above the images says new · stages/3.jpg, and its menu is open over the images: Find an image…, Files of: new | isp-4.1, the reference isp-4.1 (The same file in the reference run), then the Other files of new with thumbnails (out.png, stages/1.jpg … stages/5.jpg), stages/3.jpg checked, Apply to: All runs | This run, and the keys.'
     pages: [user-guide/image-viewer]
     features: [image-compare-with]
     needs: merge-bilateral vs isp-4-1

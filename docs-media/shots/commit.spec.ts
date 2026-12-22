@@ -841,8 +841,8 @@ shot('commit/image-vs-file', {
   // the ISP's sharpening stage: stages/4.jpg
   url: d => stages(d, 'photos/facade base linux', 4),
   alt: 'The sharpened stage of the facade, stages/4.jpg, compared with the denoised one of the same run, stages/3.jpg, on '
-    + 'a teal label; the vs stages/3.jpg menu open lists the reference, isp-4.1, then the run\'s other images with '
-    + 'thumbnails, stages/3.jpg checked, and Apply to: All runs or This run.',
+    + 'a teal label that says it\'s of new; the menu open, vs new · stages/3.jpg, asks whose files to list, new or '
+    + 'isp-4.1, then lists the reference, isp-4.1, and the run\'s other images with thumbnails, stages/3.jpg checked.',
   caption: 'vs ▾ compares an image with another file of the run, here the sharpened stage with the denoised one, '
     + 'instead of the reference.',
   actions: async ui => {

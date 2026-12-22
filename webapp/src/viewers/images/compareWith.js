@@ -40,14 +40,26 @@ export const isImageFile = (path, image_servers) => is_image({ path }) || Object
 // Videos the video viewer compares frame by frame. Not animated images (.gif, .webp): browsers play them on their own.
 export const isVideoFile = path => /\.(mp4|m4v|mov|webm|mkv|ogv)$/i.test(path);
 
+// The files `is` picks in a manifest, sorted: once per manifest, for all the viewers and renders. Runs can have
+// thousands of images, and the menu lists the files of each reference shown.
+const by_name = new Intl.Collator(undefined, { numeric: true });
+const listed = new WeakMap();
+const listFiles = (manifest, image_servers, is) => {
+  const cached = listed.get(manifest)?.find(entry => entry.is === is && entry.image_servers === image_servers);
+  if (cached) return cached.paths;
+  const paths = Object.keys(manifest)
+    .filter(path => is(path, image_servers))
+    // the TIFF the viewer shows for a PNG (build_image_name) isn't listed twice
+    .filter(path => !(/\.tiff$/i.test(path) && manifest[path.replace(/\.tiff$/i, '.png')] !== undefined))
+    .sort(by_name.compare);
+  listed.set(manifest, [...(listed.get(manifest) ?? []), { is, image_servers, paths }].slice(-4));
+  return paths;
+};
+
 // The run's images (or the files `is` picks, e.g. isVideoFile) but `path`: [{ path, suggested, reason? }], the suggested first
 export const compareCandidates = (path, manifest, image_servers, is = isImageFile) => {
   if (!manifest) return [];
-  const paths = Object.keys(manifest)
-    .filter(other => other !== path && is(other, image_servers))
-    // the TIFF the viewer shows for a PNG (build_image_name) isn't listed twice
-    .filter(other => !(/\.tiff$/i.test(other) && manifest[other.replace(/\.tiff$/i, '.png')] !== undefined))
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const paths = listFiles(manifest, image_servers, is).filter(other => other !== path);
   const suggested = paths
     .map(other => ({ path: other, ...closeness(path, other) }))
     .filter(({ score }) => score > 0)
@@ -104,6 +116,30 @@ export const inputChoice = (output, image_servers, is, { reads_folders = true, b
   const not_read = inputNotRead(output, image_servers, is, { reads_folders, buckets });
   return { input: not_read ? null : runInput(output, image_servers, is, { buckets }), not_read };
 };
+
+// The files of a reference's run: their ids say whose they are, not in which run, so that every run of the page
+// compares with the file of its own reference run. `side`: the reference's id (src/comparison/sides.js), or REFERENCE,
+// the one compared.
+export const REFERENCE = 'reference';
+const REFERENCE_FILE = 'qaboard:file-of:';
+export const reference_file = (side, path) => `${REFERENCE_FILE}${encodeURIComponent(side)}/${path}`;
+// { side, path }, or null for the run's own files and its input
+export const parse_reference_file = id => {
+  if (typeof id !== 'string' || !id.startsWith(REFERENCE_FILE)) return null;
+  const slash = id.indexOf('/');
+  return { side: decodeURIComponent(id.slice(REFERENCE_FILE.length, slash)), path: id.slice(slash + 1) };
+};
+// The id among the references shown now (`sides`: their ids, `primary`: the id of the one compared): what was picked in
+// the reference compared stays in it when users show several, and the other way around.
+export const resolve_reference_file = (id, sides, primary) => {
+  const file = parse_reference_file(id);
+  if (!file || sides.includes(file.side)) return id;
+  return file.side === REFERENCE || sides.length === 1 ? reference_file(primary, file.path) : id;
+};
+
+// The names of the menu's groups. They say whose files they are: searching lists everyone's.
+export const candidatesGroup = (suggested, label) => suggested ? `Suggested in ${label}` : `Other files of ${label}`;
+
 export const notReadCandidate = not_read => not_read ? [{ id: INPUT_NOT_READ, label: 'input', group: 'Suggested', unavailable: true, ...not_read }] : [];
 
 // What the viewers of a visualization compare with: { page, all?: path | null, runs: { [output id]: path | null } }.
@@ -112,7 +148,7 @@ export const notReadCandidate = not_read => not_read ? [{ id: INPUT_NOT_READ, la
 // null is a pick too: the reference. Nothing picked (no entry, or `all` undefined) leaves what the run asks for
 // (comparedChoice).
 export const COMPARE_SCOPES = [
-  { value: 'all', label: 'All runs', title: 'Every run compares with its own file of that name', phrase: 'in every run' },
+  { value: 'all', label: 'All runs', title: 'Every run, each with its own file of that name', phrase: 'in every run' },
   { value: 'run', label: 'This run', title: 'Only this run: the others keep what they compare with', phrase: 'in this run only' },
 ];
 
@@ -130,7 +166,7 @@ const picked = (entry, output_id, page, [all, runs]) => {
 };
 const FILE = ['all', 'runs'];
 // What the file picked is when there's a reference too: 'image' (in its place) or 'target' (the image and its
-// reference are both compared with it: image-viewer/compareWith.jsx). It goes with the pick: for the page, for all
+// reference are both compared with it: image-viewer/compareWith.jsx), or 'beside' (all three show). It goes with the pick: for the page, for all
 // the runs or for one. The video viewer has no target.
 const ROLE = ['as', 'as_runs'];
 
@@ -146,7 +182,7 @@ export const comparedFor = (entry, output_id, page) => {
 // ...when the run asks for something too (its `view.images`, askedView.js): `asked` is { file, as } or nothing.
 // People keep the last word: what they picked in the page wins, the reference included. The file and its role are
 // each what was picked, else what the run asks for: switching the role of the run's target keeps its file.
-// { compared, as: 'image' | 'target', alone, from_run: the file is the run's ask }
+// { compared, as: 'image' | 'beside' | 'target', alone, from_run: the file is the run's ask }
 export const comparedChoice = (entry, output_id, page, asked) => {
   const file = picked(entry, output_id, page, FILE);
   const role = picked(entry, output_id, page, ROLE);

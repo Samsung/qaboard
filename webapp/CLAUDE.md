@@ -93,7 +93,8 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
   `useComparison().sides` (`src/comparison/sides.js`): the header, the image viewer's tiles (`image-viewer/tiles.jsx`,
   `grid.js`, `comparePanel.jsx`), the run cards' line and matrices (`comparison/RunComparison.jsx`), the Metrics table's
   columns and the header's match counts read them; don't decide who is shown, the anchor or a reference's run anywhere
-  else. Summary, Diff and the two-sided viewers keep the compared reference. The UI and docs say "anchor", never "base".
+  else. A file picked in the image viewer's **vs** menu, of new or of a reference shown, is one more tile: it never
+  replaces a side. Summary, Diff and the two-sided viewers keep the compared reference. The UI and docs say "anchor", never "base".
 - **Flame graphs**: the formats read are in `viewers/flamegraph/formats.js`; `qaboard/flamegraphs.py` converts
   `perf script` and pprof.
 - **Tuning analysis**: `components/tuning/TuningAnalysis.jsx`: `OptimizationReport.jsx` for `qa optimize` batches,

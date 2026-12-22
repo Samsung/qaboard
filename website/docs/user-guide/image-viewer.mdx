@@ -244,15 +244,23 @@ After a swap, the difference is still of the image shown first minus the other.
 
 ## Compare with another file {/* #compare-with-another-file-of-the-run */}
 To compare an image with its ground truth, the run's input or another stage of the pipeline, click **vs reference ▾** next
-to the modes. The file takes the reference's place in every mode, in every run of the page, each with its own file of that
-name. <kbd>c</kbd> switches between the reference and the file. It also works for runs without a reference.
+to the modes, and pick a file. Every run of the page then compares with its own file of that name. <kbd>c</kbd> switches
+between the reference and the file. It also works for runs without a reference.
 
 <Shot id="commit/image-vs-file" />
+
+- **Whose file is it?** Each image's tag says its run and its file: **new · out.png** next to **new** **stages/denoise.png**.
+  When all the images are the same file, the tags only say the run.
+- **The reference's files too**: under **Files of**, click the reference's name to list its files. If you already picked a
+  file, it switches to the reference's version of it. Typing in the search box finds the files of all the runs shown.
+- **To keep the reference in view**, pick **Next to it** at the bottom of the menu: new, the reference and the file show
+  together. Click an image's name to compare the two others with it.
 
 - **The input isn't in the menu?** The server must be able to read it: in the storage, a
   [data folder](/docs/backend-admin/storage#data-folders) your admins added, or a
   [bucket connected for the project's inputs](/docs/inputs-in-buckets). Inputs in your project's repository aren't listed.
-- **A run without the file** compares with its reference, with a warning: *no 0001.png here*.
+- **A run without the file** compares with its reference, with a warning: *no 0001.png here*, or *no 0001.png in main* when
+  it's the reference's file.
 - **Your pick is for the page**: another commit or batch starts from the reference again. A project can choose what its
   tests compare with when the page opens, see [each test's own view](/docs/visualizations#per-test-views).
 
@@ -278,6 +286,8 @@ tile, all zoomed together.
 - **To flip through the images in place**, press <kbd>t</kbd>, and <kbd>Shift</kbd> <kbd>t</kbd> to go back.
   <kbd>1</kbd> shows them all again.
 - **Wipe** and **Difference** show each image against the anchor.
+- **[Another file](#compare-with-another-file-of-the-run)**, of new or of any reference shown, gets its own tile: no image
+  leaves, and the anchor stays. **As the target of all** shows how far each image is from it instead.
 
 ### Which images differ the most {/* #how-far-apart */}
 The panel above the images says **how far apart** each pair is: the mean difference of their colors, in levels from 0 to

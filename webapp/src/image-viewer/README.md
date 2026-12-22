@@ -128,7 +128,8 @@ The tiles are the same in every mode but single: switching modes moves nothing. 
 pixel under the pointer in every image with its difference from the anchor's, and **how far apart** the images are:
 the mean difference of the colors of their views, for every pair, so that it follows the zoom. Clicking a pair shows
 those two images alone, with everything the viewer does for two images (blind test, the regions, the difference's
-legend...); **All N images** goes back. With an image picked in the **vs** menu, it takes the anchor's place, or the reference's when the first image is the anchor. `details` / `onDetailsChange` hides the panel, e.g. to remember that users
+legend...); **All N images** goes back. An image picked in the **vs** menu gets its own tile, after the others: it
+replaces none of them, and the anchor stays. `details` / `onDetailsChange` hides the panel, e.g. to remember that users
 closed it (with two images, it hides the values under the pointer).
 
 What compares two images (the analysis panel, the values' difference in the readout of a pair) compares the anchor
@@ -160,6 +161,12 @@ to the image picked last.
 />
 ```
 
+Say whose image each item is with `source` (`{ id, label, color?, textColor? }`), e.g. the new run or the reference: its
+name on the image and in the toolbar starts with it ("new · gt/0001.png"). With items of several sources, the menu lists
+those of one at a time (**Files of**), and switching source with an image picked picks the item with the same `label`
+there. Searching finds everyone's. Give `image`, `reference` and `more` a `name`, e.g. "0001.png": it shows after their
+label while another file is shown with them.
+
 An item's `label` is its `id` by default; folders are muted in the menu. Without a reference, the menu reads
 **Compare with…**: the image shows alone until users pick one. Control what's compared (`compared`, `onComparedChange`:
 an id, or `null` for the reference) to pick the same in several viewers: QA-Board compares the image of every run of
@@ -175,12 +182,13 @@ The viewer doesn't know where the images come from: QA-Board lists the files of 
 name in another folder, names that start alike next to it).
 
 #### The target of both images
-With a reference, the menu asks what the image picked is: **Instead of it** (the default, above), or **As the target of
-both**, e.g. the input both images come from, or a ground truth. The images stay new and reference, and the toolbar
+With a reference, the menu asks what the image picked is: **Instead of it** (the default, above), **Next to it** (the
+three images show, as with [more than two images](#more-than-two-images)), or **As the target of both**, e.g. the input
+both images come from, or a ground truth. The images stay new and reference, and the toolbar
 reads **vs reference · target input.png**. Picking a target switches to **Difference**, where each image shows as its
 difference with the target (labelled "− input.png"), and the middle shows which is further from it: red where new is
 further, blue where it is closer, the faded target where they're as far. With more than two images, every tile, the
-anchor too, shows its difference with the target. Control it with `comparedAs` (`'image'` or `'target'`) and
+anchor too, shows its difference with the target. Control it with `comparedAs` (`'image'`, `'beside'` or `'target'`) and
 `onComparedAsChange`.
 
 ### Pixel values: the image's, or the displayed ones
@@ -399,9 +407,9 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `details`, `defaultDetails`, `onDetailsChange` | boolean | `true` | The values under the pointer; with `more`, of every image, and how far apart they are |
 | `compact` | boolean | `false` | With `more`: one row of images, the toolbar on demand |
 | `quietToolbar` | boolean | `false` | The secondary tools and the hints show only on hover or focus (not in full screen): e.g. for pages with many viewers |
-| `compareWith` | `[{ id, image, label?, group?, detail?, title? }]` | `[]` | [Other images](#comparing-with-other-images) users can compare with instead of the reference |
+| `compareWith` | `[{ id, image, label?, source?, group?, detail?, title?, unavailable?, loading? }]` | `[]` | [Other images](#comparing-with-other-images) users can compare with instead of the reference |
 | `compared`, `defaultCompared`, `onComparedChange` | `string \| null` | `null` | The id of the image of `compareWith` compared with, `null`: the reference |
-| `comparedAs`, `defaultComparedAs`, `onComparedAsChange` | `'image' \| 'target'` | `'image'` | With a reference, what the image picked is: in its place, or [the target of both](#the-target-of-both-images) |
+| `comparedAs`, `defaultComparedAs`, `onComparedAsChange` | `'image' \| 'beside' \| 'target'` | `'image'` | With a reference, what the image picked is: in its place, next to it, or [the target of both](#the-target-of-both-images) |
 | `compareScopes`, `compareScope`, `onCompareScopeChange` | `[{ value, label, title?, phrase? }]`, `string` | `[]` | Where a pick applies, e.g. `'all'` the runs or this `'run'` |
 | `comparedNote` | `string` | | Next to what's compared with, in the toolbar |
 | `mode`, `defaultMode`, `onModeChange` | `'side-by-side' \| 'wipe' \| 'single' \| 'difference'` | `'side-by-side'` | How they're compared |

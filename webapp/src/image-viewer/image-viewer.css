@@ -1746,7 +1746,7 @@
   --qiv-reference: var(--qiv-other);
 }
 .qiv-compare-button {
-  max-width: 280px;
+  max-width: 340px;
 }
 .qiv-compare-button > span {
   display: inline-flex;
@@ -1773,6 +1773,47 @@
 }
 .qiv-label-icon {
   margin-right: 4px;
+}
+/* whose image it is, in its run's color, on the tag of another file */
+.qiv-label-source {
+  flex: none;
+  max-width: 60%;
+  margin: 0 5px 0 -4px;
+  padding: 0 5px;
+  overflow: hidden;
+  border-radius: 2px;
+  text-overflow: ellipsis;
+}
+.qiv-label-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qiv-compare-sources {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 2px 4px;
+  padding-left: 6px;
+  font-size: 12px;
+}
+.qiv-compare-sources .qiv-segmented {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.qiv-compare-sources .qiv-segmented-label {
+  display: inline-flex;
+  align-items: center;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qiv-compare-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 50%;
 }
 .qiv-compare-menu {
   display: flex;
@@ -2073,8 +2114,14 @@
   gap: 4px;
   max-width: calc(100% - 12px);
 }
+.qiv-label.qiv-pick .qiv-label-icon,
+.qiv-label.qiv-pick .qiv-label-source {
+  margin-right: 0;
+  margin-left: 0;
+}
 .qiv-label.qiv-pick {
   position: static;
+  gap: 4px;
   max-width: none;
   opacity: 0.85;
   filter: saturate(0.6);

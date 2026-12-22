@@ -797,26 +797,58 @@ test('compares with another file of the runs, in every run or one', async ({ pag
   await page.keyboard.type('denoise');
   await page.keyboard.press('Enter');
   // every run compares with its own file
-  await expect.poll(() => labelsOf(first)).toEqual(['new', 'stages/denoise.png']);
-  await expect.poll(() => labelsOf(second)).toEqual(['new', 'stages/denoise.png']);
-  await expect(first.locator('.qiv-toast')).toHaveText('Comparing with stages/denoise.png in every run');
+  await expect.poll(() => labelsOf(first)).toEqual(['new · image.png', 'new stages/denoise.png']);
+  await expect.poll(() => labelsOf(second)).toEqual(['new · image.png', 'new stages/denoise.png']);
+  await expect(first.locator('.qiv-toast')).toHaveText('Comparing with new · stages/denoise.png in every run');
   // or only one, to spot-check it
-  await second.getByRole('button', { name: /vs stages\/denoise\.png/ }).click();
+  await second.getByRole('button', { name: /vs new · stages\/denoise\.png/ }).click();
   await second.getByRole('radio', { name: 'This run' }).click();
   await second.getByRole('option', { name: /ref/ }).click();
   await expect.poll(() => labelsOf(second)).toEqual(['new', 'ref']);
-  await expect.poll(() => labelsOf(first)).toEqual(['new', 'stages/denoise.png']);
+  await expect.poll(() => labelsOf(first)).toEqual(['new · image.png', 'new stages/denoise.png']);
   await expect(second.getByRole('button', { name: /vs ref.*this run/ })).toBeVisible();
   // c goes back to the file, in that run only
   await second.locator('.qiv-pane').first().hover({ position: { x: 50, y: 50 } });
   await page.keyboard.press('c');
-  await expect.poll(() => labelsOf(second)).toEqual(['new', 'stages/denoise.png']);
+  await expect.poll(() => labelsOf(second)).toEqual(['new · image.png', 'new stages/denoise.png']);
   // all the runs again, back to their reference
-  await first.getByRole('button', { name: /vs stages\/denoise\.png/ }).click();
+  await first.getByRole('button', { name: /vs new · stages\/denoise\.png/ }).click();
   await first.getByRole('radio', { name: 'All runs' }).click();
   await first.getByRole('option', { name: /ref/ }).click();
   await expect.poll(() => labelsOf(first)).toEqual(['new', 'ref']);
   await expect.poll(() => labelsOf(second)).toEqual(['new', 'ref']);
+});
+
+test("compares with the reference's other files, instead of the same file or next to it", async ({ page }) => {
+  const files = { 'image.png': { st_size: 1000, md5: 'a' }, 'stages/denoise.png': { st_size: 1000, md5: 'b' } };
+  const tiles = new Set();
+  page.on('request', request => {
+    const path = decodeURIComponent(new URL(request.url()).pathname);
+    if (path.endsWith('stages/denoise.png/info.json')) tiles.add(path.split('/')[5]);
+  });
+  await setup(page, { runs: ['A', 'B'], manifests: { new: files, ref: { ...files, 'image.png': { st_size: 1000, md5: 'd' } } } });
+  const [first, second] = [100, 101].map(id => page.locator(`.output-card[data-output-id="${id}"]`));
+  await expect.poll(() => labelsOf(second)).toEqual(['new', 'ref']);
+  await first.getByRole('button', { name: /vs ref/ }).click();
+  await first.getByRole('radio', { name: 'ref', exact: true }).click();
+  await first.getByRole('option', { name: /denoise/ }).click();
+  // every run, with the file of its own reference run
+  for (const card of [first, second]) await expect.poll(() => labelsOf(card)).toEqual(['new · image.png', 'ref stages/denoise.png']);
+  await expect.poll(() => [...tiles].sort()).toEqual(['ref-A', 'ref-B']);
+  // the same file of new, then all three images
+  await first.getByRole('button', { name: /vs ref · stages/ }).click();
+  await first.getByRole('radio', { name: 'new', exact: true }).click();
+  await expect.poll(() => labelsOf(second)).toEqual(['new · image.png', 'new stages/denoise.png']);
+  await first.getByRole('radio', { name: 'Next to it' }).click();
+  await page.keyboard.press('Escape');
+  for (const card of [first, second]) await expect.poll(async () => (await labelsOf(card)).sort()).toEqual(['new stages/denoise.png', 'new · image.png', 'ref · image.png']);
+  // clicking its name compares the two others with it
+  await first.getByRole('button', { name: /^new stages\/denoise\.png/ }).click();
+  await expect(first.locator('.qiv-tile-note')).toHaveText([/from new · stages\/denoise\.png$/, /from new · stages\/denoise\.png$/]);
+  // c: without it
+  await first.locator('.qiv-pane').first().hover({ position: { x: 50, y: 50 } });
+  await page.keyboard.press('c');
+  for (const card of [first, second]) await expect.poll(() => labelsOf(card)).toEqual(['new', 'ref']);
 });
 
 test("compares with each run's input", async ({ page }) => {
@@ -831,8 +863,8 @@ test("compares with each run's input", async ({ page }) => {
   await first.getByRole('button', { name: /vs ref/ }).click();
   await expect(first.getByRole('option', { name: /^input/ })).toContainText("The run's input: A.png");
   await first.getByRole('option', { name: /^input/ }).click();
-  await expect.poll(() => labelsOf(first)).toEqual(['new', 'input']);
-  await expect.poll(() => labelsOf(second)).toEqual(['new', 'input']);
+  await expect.poll(() => labelsOf(first)).toEqual(['new · image.png', 'input · A.png']);
+  await expect.poll(() => labelsOf(second)).toEqual(['new · image.png', 'input · B.png']);
   await expect(first.locator('.qiv-toast')).toHaveText('Comparing with input in every run');
   // each run's own input, read by the image server from the inputs' folder
   await expect.poll(() => [...inputs].sort()).toEqual(['A.png', 'B.png']);

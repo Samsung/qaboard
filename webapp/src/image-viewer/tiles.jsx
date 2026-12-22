@@ -3,6 +3,7 @@
 // compared with it. Tiles follow the anchor through its sync group (sync.js), like the viewers of a page do.
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import { ImageName } from './compareWith';
 import { Comparison } from './comparison';
 import { formatSize, hasSource, sizesDiffer } from './grid';
 import { Crosshair, DiffLayer, PixelValues, RegionOutlines } from './overlays';
@@ -40,6 +41,8 @@ export const Tile = ({
   wipe,
   onWipeChange,
   showLabel = true,
+  // the images aren't all the same file: its name says which it is
+  files = false,
   // under the image's name, e.g. how far it is from the anchor
   note,
   regions,
@@ -182,7 +185,7 @@ export const Tile = ({
       onClick={onAnchor}
       onPointerDown={event => event.stopPropagation()}
     >
-      {name}{sizesDiffer(own_size, anchorSize) && <span className="qiv-label-detail">{formatSize(own_size)}</span>}
+      <ImageName image={image} name={name} files={files} />{sizesDiffer(own_size, anchorSize) && <span className="qiv-label-detail">{formatSize(own_size)}</span>}
     </button>}
     {note && available && !error && <span className="qiv-tile-note">{note}</span>}
     {!available && <div className="qiv-message qiv-pane-message qiv-tile-placeholder">

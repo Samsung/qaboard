@@ -5,9 +5,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 
 import { Comparison, touchFirst } from './comparison';
 import { ComparePanel, useDistances } from './comparePanel';
-import { formatDistance, formatSize, gridLayout, hasSource, nextShown, sizesDiffer, tileColor, tileName } from './grid';
+import { formatDistance, formatSize, gridLayout, hasSource, nextShown, otherColor, sizesDiffer, tileColor, tileName } from './grid';
 import { Tile } from './tiles';
-import { candidateLabel, CompareWithMenu, normalizeComparedAs } from './compareWith';
+import { compareTag, CompareWithMenu, ImageName, normalizeComparedAs, pickedImage } from './compareWith';
 import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments, toneOf } from './adjustments';
 import { DEFAULT_DIFF, normalizeDiff } from './metrics';
 import { clipRegion, regionAsYaml } from './regions';
@@ -195,25 +195,31 @@ export const ImageViewer = ({
   // What the image is compared with: the reference, or one of the app's other images, e.g. another file of the same
   // run (compareWith.jsx). Controlled with onComparedChange, e.g. the same for several viewers, or not.
   const [compared_id, setCompared] = useControllable(compared_prop, defaultCompared, onComparedChange);
-  const alternative = compared_id != null ? compareWith.find(candidate => candidate.id === compared_id) ?? null : null;
+  const chosen = compared_id != null ? compareWith.find(candidate => candidate.id === compared_id) ?? null : null;
+  const alternative = chosen && !chosen.unavailable ? chosen : null;
+  const alternative_name = alternative ? compareTag(alternative) : null;
   // e.g. a file the other viewers' runs have, but not this one's: we show the reference and say it
-  const missing = compared_id != null && !alternative ? compared_id : null;
+  const missing = compared_id == null || alternative || chosen?.loading ? null : chosen ? compareTag(chosen) : compared_id;
   const reference_name = normalizeImage(reference)?.label ?? 'reference';
   // "the reference", or its own name, e.g. "ISP v1": as everywhere else
   const the_reference = reference_name === 'reference' ? 'the reference' : reference_name;
   // All the images compared, in order: the image, its reference, then `more`. With more than two, one is the anchor:
-  // the others are compared with it. The image users picked to compare with instead takes the reference's place, or
-  // with more than two images the anchor's: it's what the others are compared with.
+  // the others are compared with it. The image users picked to compare with instead takes the reference's place. Or it
+  // shows next to them (`beside`), always so with more than two images: it would hide one, maybe the anchor.
   const [anchor_setting, setAnchor] = useControllable(anchor_prop, defaultAnchor, onAnchorChange);
   const sources = [normalizeImage(image), normalizeImage(reference), ...more.map(normalizeImage)];
   // ...or, as the target, nobody's: the images are all compared with it, e.g. the input they come from. The
   // difference shows how far each is from it, and for two images which is further.
   const [compared_as_setting, setComparedAs] = useControllable(compared_as_prop, defaultComparedAs, onComparedAsChange);
   const compared_as = normalizeComparedAs(compared_as_setting);
-  const target = alternative && compared_as === 'target' && sources[1] ? { ...normalizeImage(alternative.image), label: candidateLabel(alternative) } : null;
-  const replaced = !alternative || target ? -1
-    : sources.filter(Boolean).length > 2 && Number.isInteger(anchor_setting) && anchor_setting > 0 && sources[anchor_setting] ? anchor_setting : 1;
-  const given = sources.map((entry, index) => index === replaced ? { ...normalizeImage(alternative.image), label: candidateLabel(alternative) } : entry).filter(Boolean);
+  const target = alternative && compared_as === 'target' && sources[1] ? pickedImage(alternative) : null;
+  const several = sources.filter(Boolean).length > 2;
+  const beside = !!alternative && !target && (several || (compared_as === 'beside' && !!sources[1]));
+  const given = (!alternative || target ? sources
+    : beside ? [...sources, otherColor(pickedImage(alternative))]
+    : [sources[0], pickedImage(alternative)]).filter(Boolean);
+  // the images aren't all the same file: each says which it is
+  const files = !!alternative && !target;
   // more than two: each has its name and its color, also when two of them show alone
   const everything = given.length > 2 ? given.map((entry, index) => ({ ...entry, label: tileName(entry, index), ...tileColor(entry, index) })) : given;
   // Users can look at two of them alone, e.g. from how far apart they are (pair: the images, by their key: they stay
@@ -574,8 +580,11 @@ export const ImageViewer = ({
     if (id !== null) last_other.current = id;
     setCompared(id);
     const candidate = id !== null ? compareWith.find(c => c.id === id) : null;
-    const what = candidate && compared_as === 'target' && reference ? `${candidateLabel(candidate)} is the target: the images are compared with it`
-      : candidate ? `Comparing with ${candidateLabel(candidate)}` : reference ? `Comparing with ${the_reference} again` : 'The image alone again';
+    const what = candidate && compared_as === 'target' && reference ? `${compareTag(candidate)} is the target: the images are compared with it`
+      : candidate && (several || (compared_as === 'beside' && reference)) ? `Showing ${compareTag(candidate)} too`
+      : candidate ? `Comparing with ${compareTag(candidate)}`
+      : several ? `Without ${alternative_name ?? 'the other image'} again`
+      : reference ? `Comparing with ${the_reference} again` : 'The image alone again';
     notify(scope_phrase ? `${what} ${scope_phrase}` : what);
     // the target shows in the difference
     if (candidate && compared_as === 'target' && reference && mode !== 'difference') setMode('difference');
@@ -585,13 +594,13 @@ export const ImageViewer = ({
     setComparedAs(value);
     if (!alternative || !reference) return;
     if (value === 'target') {
-      notify(`${candidateLabel(alternative)} is the target: the images are compared with it`);
+      notify(`${alternative_name} is the target: the images are compared with it`);
       if (mode !== 'difference') setMode('difference');
-    } else notify(`Comparing with ${candidateLabel(alternative)}`);
+    } else notify(value === 'beside' ? `Showing ${alternative_name} too` : `Comparing with ${alternative_name}`);
   };
   const toggleCompared = () => {
     if (compared_id != null) return pickCompared(null);
-    if (compareWith.some(c => c.id === last_other.current)) return pickCompared(last_other.current);
+    if (compareWith.some(c => c.id === last_other.current && !c.unavailable)) return pickCompared(last_other.current);
     setPickerOpen(true);
   };
 
@@ -790,8 +799,9 @@ export const ImageViewer = ({
     onClick={flip}
     onPointerDown={event => event.stopPropagation()}
   >
-    {name === 'b' && alternative && !target && !hidden && <Icon icon="document" size={12} className="qiv-label-icon" />}
-    {names[name]}{resolution(name)}
+    {name === 'b' && files && !images.b?.source && !hidden && <Icon icon="document" size={12} className="qiv-label-icon" />}
+    {/* revealed after a blind test, its letter goes with its name */}
+    {blind ? names[name] : <ImageName image={images[name]} name={names[name]} files={files} />}{resolution(name)}
   </button>;
 
   const pane_error = name => {
@@ -864,7 +874,7 @@ export const ImageViewer = ({
     <Crosshair controller={controller} pane={name} />
     {show_analysis && <GuideLine controller={controller} guide={guide} />}
     {n_way ? name === 'a' && !single && <span className="qiv-label qiv-label-left qiv-primary" title={`The anchor: the other images are compared with it. Click another image's name to make it the anchor. To flip through the images one at a time, in place: t (Shift+t: back), or Flip through.${sizeTitle('a')}`}>
-      <Icon icon="anchor" size={12} className="qiv-label-icon" />{names.a}{resolution('a')}
+      <Icon icon="anchor" size={12} className="qiv-label-icon" /><ImageName image={images.a} name={names.a} files={files} />{resolution('a')}
     </span> : apart && label(name, 'left')}
     {pane_error(name)}
   </div>;
@@ -945,16 +955,19 @@ export const ImageViewer = ({
           className={`qiv-compare-button ${alternative ? 'qiv-intent' : SECONDARY}`}
           disabled={hidden}
           title={hidden ? 'Pick what to compare with after the blind test'
-            : target ? `${labels.a} and ${labels.b} are both compared with ${target.label}, their target: Difference shows how far each is from it. Click to pick another image (c: back to ${the_reference} alone)`
-            : `Compare with ${alternative ? candidateLabel(alternative) : reference ? the_reference : 'another image'}. Click to compare with another image (c: ${alternative ? `back to ${the_reference}` : 'the image picked last'})`}
+            : target ? `${several ? 'The images are all' : `${labels.a} and ${labels.b} are both`} compared with ${target.label}, their target: Difference shows how far each is from it. Click to pick another image (c: ${several ? 'without it' : `back to ${the_reference} alone`})`
+            : beside ? `${alternative_name} shows next to ${several ? 'the others' : `${labels.a} and ${the_reference}`}. Click to pick another image (c: without it)`
+            : several ? 'Show another image too, e.g. another file of a run (c: the image picked last)'
+            : `Compare with ${alternative_name ?? (reference ? the_reference : 'another image')}. Click to compare with another image (c: ${alternative ? `back to ${the_reference}` : 'the image picked last'})`}
         >
-          {comparing ? <><span className="qiv-compare-vs">vs</span> <span className="qiv-compare-current">{target ? `${reference_name} · target ${target.label}` : alternative ? candidateLabel(alternative) : reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}</> : 'Compare with…'}
+          {comparing ? <><span className="qiv-compare-vs">{beside ? 'also' : 'vs'}</span> <span className="qiv-compare-current">{target ? `${several ? '' : `${reference_name} · `}target ${target.label}` : alternative_name ?? reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}</> : 'Compare with…'}
           <Icon icon="chevron-down" size={12} />
         </Button>}>
           {({ close }) => <CompareWithMenu
             reference={reference}
             referenceName={reference_name}
             theReference={the_reference}
+            several={several ? sources.filter(Boolean).map(tileName) : null}
             candidates={compareWith}
             selected={alternative?.id ?? null}
             onSelect={pickCompared}
@@ -963,13 +976,13 @@ export const ImageViewer = ({
             scope={compare_scope}
             onScopeChange={setCompareScope}
             as={compared_as}
-            onAsChange={n_way && !target ? undefined : pickComparedAs}
+            onAsChange={pickComparedAs}
           />}
         </Popover>
         {alternative && !hidden && <Button
           icon="undo"
-          title={reference ? `Back to ${the_reference} (c)` : 'Show the image alone (c)'}
-          label={reference ? `Back to ${the_reference}` : 'Show the image alone'}
+          title={beside ? `Without ${alternative_name} (c)` : reference ? `Back to ${the_reference} (c)` : 'Show the image alone (c)'}
+          label={beside ? `Without ${alternative_name}` : reference ? `Back to ${the_reference}` : 'Show the image alone'}
           onClick={() => pickCompared(null)}
         />}
       </span>}
@@ -1005,7 +1018,7 @@ export const ImageViewer = ({
         <Icon icon="warning-sign" size={12} /> {tile_errors} tile{tile_errors > 1 ? 's' : ''} failed
       </span>}
       {missing && <span className="qiv-warning-text" title={`${missing} isn't available here: ${reference ? `comparing with ${the_reference}` : 'the image shows alone'}`}>
-        <Icon icon="warning-sign" size={12} /> no {missing.split('/').pop()} here
+        <Icon icon="warning-sign" size={12} /> no {missing.split('/').pop()} {chosen?.source ? `in ${chosen.source.label}` : 'here'}
       </span>}
       {different_aspect && <span className="qiv-warning-text" title="The images are compared at the same width: their bottoms don't match.">
         <Icon icon="warning-sign" size={12} /> different aspect ratios
@@ -1137,6 +1150,7 @@ export const ImageViewer = ({
         wipe={wipe_all}
         onWipeChange={setWipeAll}
         showLabel={!single}
+        files={files}
         note={single ? null : versus ? `− ${target.label}` : tileNote(place)}
         regions={outlines ? active_set?.regions : null}
         activeRegion={index}
@@ -1190,7 +1204,7 @@ export const ImageViewer = ({
           disabled={!hasSource(entry)}
           onClick={() => setShown(index)}
           onPointerDown={event => event.stopPropagation()}
-        >{index === anchor_index && <Icon icon="anchor" size={12} className="qiv-label-icon" />}{index + 1} {tileName(entry, index)}</button>)}
+        >{index === anchor_index && <Icon icon="anchor" size={12} className="qiv-label-icon" />}{index + 1} <ImageName image={entry} name={tileName(entry, index)} files={files} /></button>)}
       </div>}
       {compact && !fullscreen && <button
         type="button"
@@ -1232,7 +1246,7 @@ export const ImageViewer = ({
         </>}
         {diff_error && <div className="qiv-message qiv-pane-message">{diff_error}</div>}
       </div>}
-      <div className="qiv-stage-notes" style={n_way ? { left: slot(anchor_index).left + 6, bottom: stage_height - slot(anchor_index).top - pane_height + 6, maxWidth: pane_width - 12 } : undefined}>
+      <div className="qiv-stage-notes" style={n_way ? { left: slot(anchor_index).left + 6, bottom: stage_height - slot(anchor_index).top - pane_height + (versus ? 30 : 6), maxWidth: pane_width - 12 } : undefined}>
         {mode === 'difference' && !diff_between && <DiffLegend diff={diff} names={n_way ? (versus ? ['each image', target.label] : ['the earlier image', 'the later one']) : [names[first], names[second]]} tiles={tiles} compared={versus ? [] : diff_compared} values={diff_values ? diff_values_state : null} versus={versus && !n_way ? target.label : null} />}
         <ValuesBadge drawn={pixel_source !== 'off' ? values_drawn : null} />
       </div>

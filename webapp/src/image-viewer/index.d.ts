@@ -19,6 +19,8 @@ export interface ImageDescriptor {
   headers?: Record<string, string> | (() => Record<string, string>);
   /** Shown on the image, e.g. "new" or "reference" */
   label?: string;
+  /** Which file it is, e.g. "out.png": shown after its label when users also look at another file (compareWith) */
+  name?: string;
   /** A link to the original file, offered in the copy menu */
   href?: string;
   /** With more than two images: false when users can't make it the anchor by clicking its name */
@@ -37,12 +39,21 @@ export interface CompareWithItem {
   image: ImageSource;
   /** Shown on the image and in the menu. Default: the image's label, else the id. Folders (before a /) are muted in the menu. */
   label?: string;
+  /**
+   * Whose image it is, e.g. the new run or the reference: shown before the label, in its color. With several sources,
+   * the menu asks whose images to list
+   */
+  source?: { id: string; label: string; color?: string; textColor?: string };
   /** The menu lists the items by group, in the order the groups first appear, e.g. "Suggested", "This run" */
   group?: string;
   /** Under the label in the menu, e.g. why it's suggested */
   detail?: string;
   /** On hover in the menu */
   title?: string;
+  /** Listed, but can't be picked: `detail` says why */
+  unavailable?: boolean;
+  /** Unavailable because the app is still looking for it */
+  loading?: boolean;
 }
 
 /** In `more`: an image that keeps its tile while the app looks for it, or when there is none */
@@ -63,8 +74,8 @@ export type DiffMethod = 'absolute' | 'signed' | 'perceptual' | 'deltaE' | 'exac
 /** What a cell of getDiffTile keeps of its pixels' differences: the largest, their root mean square, or their mean */
 export type DiffAggregation = 'max' | 'rms' | 'mean';
 
-/** With a reference, what the image picked in compareWith is: in its place, or what both are compared with */
-export type ComparedAs = 'image' | 'target';
+/** With a reference, what the image picked in compareWith is: in its place, next to it, or what both are compared with */
+export type ComparedAs = 'image' | 'beside' | 'target';
 
 export interface DiffSettings {
   method: DiffMethod;
@@ -354,7 +365,8 @@ export interface ImageViewerProps {
   defaultCompared?: string | null;
   onComparedChange?: (id: string | null) => void;
   /**
-   * With a reference, what the image picked is: 'image' (the default) shows it instead of the reference, 'target'
+   * With a reference, what the image picked is: 'image' (the default) shows it instead of the reference, 'beside'
+   * next to the image and its reference (with more than two images, 'image' does too), 'target'
    * compares both images with it, e.g. their input or a ground truth: in "difference", each shows as its difference
    * with it, and the middle shows which is further. Controlled with onComparedAsChange, or not
    */

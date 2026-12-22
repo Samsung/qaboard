@@ -16,7 +16,7 @@ import { PixelTiles } from '../../image-viewer/pixelTiles';
 import { regionAsYaml, scaleRegion } from '../../image-viewer/regions';
 import { imageColors } from '../../image-viewer/sources';
 import { formatSize, sizesDiffer } from '../../image-viewer/grid';
-import { candidateLabel, CompareWithMenu } from '../../image-viewer/compareWith';
+import { compareTag, CompareWithMenu, pickedImage } from '../../image-viewer/compareWith';
 import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner, useControllable } from '../../image-viewer/ui';
 import '../../image-viewer/image-viewer.css';
 
@@ -134,7 +134,7 @@ export const VideoCompare = ({
   const alternative = compared_id != null ? compareWith.find(candidate => candidate.id === compared_id) ?? null : null;
   // e.g. a file the other runs have, but not this one: we show the reference and say it
   const missing = compared_id != null && !alternative ? compared_id : null;
-  const reference = alternative ? { ...alternative.video, label: candidateLabel(alternative) } : reference_video;
+  const reference = alternative ? pickedImage(alternative, alternative.video) : reference_video;
   const reference_name = reference_video?.label ?? 'reference';
   const the_reference = reference_name === 'reference' ? 'the reference' : reference_name;
   const comparing = !!reference;
@@ -491,7 +491,7 @@ export const VideoCompare = ({
     if (id !== null) last_other.current = id;
     setCompared(id);
     const candidate = id !== null ? compareWith.find(c => c.id === id) : null;
-    const what = candidate ? `Comparing with ${candidateLabel(candidate)}` : reference_video ? `Comparing with ${the_reference} again` : 'The video alone again';
+    const what = candidate ? `Comparing with ${compareTag(candidate)}` : reference_video ? `Comparing with ${the_reference} again` : 'The video alone again';
     notify(scope_phrase ? `${what} ${scope_phrase}` : what);
   };
   const toggleCompared = () => {
@@ -856,9 +856,9 @@ export const VideoCompare = ({
             className={`qiv-compare-button ${alternative ? 'qiv-intent' : SECONDARY}`}
             disabled={hidden}
             title={hidden ? 'Pick what to compare with after the blind test'
-              : `Compare with ${alternative ? candidateLabel(alternative) : reference_video ? the_reference : 'another video'}. Click to compare with another video (c: ${alternative ? `back to ${the_reference}` : 'the video picked last'})`}
+              : `Compare with ${alternative ? compareTag(alternative) : reference_video ? the_reference : 'another video'}. Click to compare with another video (c: ${alternative ? `back to ${the_reference}` : 'the video picked last'})`}
           >
-            {comparing ? <><span className="qiv-compare-vs">vs</span> <span className="qiv-compare-current">{alternative ? candidateLabel(alternative) : reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}</> : 'Compare with…'}
+            {comparing ? <><span className="qiv-compare-vs">vs</span> <span className="qiv-compare-current">{alternative ? compareTag(alternative) : reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}</> : 'Compare with…'}
             <Icon icon="chevron-down" size={12} />
           </Button>}>
             {({ close }) => <CompareWithMenu

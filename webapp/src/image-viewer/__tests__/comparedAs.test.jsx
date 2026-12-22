@@ -25,13 +25,68 @@ const viewer = props => <ImageViewer image="/new.png" reference="/reference.png"
 const modeIs = name => screen.getByRole('radio', { name }).getAttribute('aria-checked') === 'true';
 const compareButton = () => screen.getByText(/^vs$|Compare with/).closest('button');
 
+beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(fakeContext);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('whose file the image picked is', () => {
+  const MAIN = { id: 'main', label: 'main', color: '#9752fe', textColor: '#fff' };
+  const named = props => <ImageViewer
+    image={{ url: '/new/out.png', label: 'new', name: 'out.png' }}
+    reference={{ url: '/main/out.png', label: 'main', name: 'out.png' }}
+    compareWith={[
+      { id: 'a', image: '/main/stages/a.png', label: 'stages/a.png', source: MAIN },
+      { id: 'b', image: '/main/b.png', label: 'stages/b.png', source: MAIN, unavailable: true },
+      { id: 'c', image: '/main/c.png', label: 'stages/c.png', source: MAIN, unavailable: true, loading: true },
+    ]}
+    {...props}
+  />;
+  const tags = container => [...container.querySelectorAll('.qiv-stage .qiv-label:not(.qiv-label-diff)')].map(tag => tag.textContent);
+
+  it('names the files only when they differ', async () => {
+    const { container, rerender } = render(named({ compared: null }));
+    await act(async () => {});
+    expect(tags(container)).toEqual(['new', 'main']);
+    rerender(named({ compared: 'a' }));
+    expect(tags(container)).toEqual(['new · out.png', 'main stages/a.png']);
+    expect(compareButton().querySelector('.qiv-compare-current').textContent).toBe('main · stages/a.png');
+  });
+
+  it('says nothing of the files during a blind test', async () => {
+    const { container } = render(named({ compared: 'a', blindTest: { a: 'A' } }));
+    await act(async () => {});
+    expect(tags(container)).toEqual(['A', 'B']);
+  });
+
+  it('shows it next to the image and its reference', async () => {
+    const { container } = render(named({ compared: 'a', comparedAs: 'beside' }));
+    await act(async () => {});
+    expect(tags(container)).toEqual(['new · out.png', 'main · out.png', 'main stages/a.png']);
+  });
+
+  it('hides none of the images when there are more than two', async () => {
+    const more = [{ url: '/v1/out.png', label: 'v1', name: 'out.png' }];
+    const { container } = render(named({ compared: 'a', more, anchor: 1 }));
+    await act(async () => {});
+    // the anchor's pane comes first in the page, whatever its place: main still is
+    expect(tags(container)).toEqual(['main · out.png', 'new · out.png', 'v1 · out.png', 'main stages/a.png']);
+    expect(container.querySelector('.qiv-pane .qiv-label [data-icon="anchor"], .qiv-pane .qiv-label .qiv-label-icon')).toBeTruthy();
+  });
+
+  it("says the run doesn't have it, once we know", async () => {
+    const { container, rerender } = render(named({ compared: 'c' }));
+    await act(async () => {});
+    expect(screen.queryByText(/^no /)).toBe(null);
+    rerender(named({ compared: 'b' }));
+    expect(container.querySelector('.qiv-warning-text').textContent).toContain('no b.png in main');
+    expect(tags(container)).toEqual(['new', 'main']);
+  });
+});
+
 describe('the target of both images', () => {
-  beforeEach(() => {
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(fakeContext);
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
 
   it('says it in the toolbar, and in the difference of each image', async () => {
     render(viewer({ defaultCompared: 'input.png', defaultComparedAs: 'target', defaultMode: 'difference', defaultDiff: { method: 'perceptual', layout: 'between' } }));

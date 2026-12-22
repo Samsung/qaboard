@@ -1,5 +1,5 @@
 // The image viewer in QA-Board: compares an image of a run with the same image of its reference run, or with another
-// image of the run (e.g. its ground truth).
+// image of the run (e.g. its ground truth) or of its reference run.
 // It maps runs, their files and the site's image servers to the viewer's props (src/image-viewer/README.md).
 import { useEffect, useRef, useState } from 'react';
 import { Tag } from '@blueprintjs/core';
@@ -8,6 +8,7 @@ import { useLocation } from 'react-router';
 import { create } from 'zustand';
 
 import { ImageViewer } from '../../image-viewer';
+import { compareTag } from '../../image-viewer/compareWith';
 import { run_view } from '../runView';
 import { errorMessage, http, isAbort } from '../../api/http';
 import { track } from '../../analytics';
@@ -18,7 +19,10 @@ import { at_most, is_same_data, same_pixels_only } from '../../utils';
 import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
 import { run_image_urls } from './utils';
 import { asked_file, asked_images } from './askedView';
-import { COMPARE_SCOPES, comparedChoice, compareCandidates, INPUT, inputChoice, notReadCandidate, useComparedStore, useNewPageKey } from './compareWith';
+import {
+  candidatesGroup, COMPARE_SCOPES, comparedChoice, compareCandidates, INPUT, inputChoice, notReadCandidate, parse_reference_file, REFERENCE,
+  reference_file, resolve_reference_file, useComparedStore, useNewPageKey,
+} from './compareWith';
 import { annotationProvider, isGroupShown, regionProviders } from './regionProviders';
 import { AnnotationGroups } from './AnnotationGroups';
 import { regionsQuery, sizeKey } from './regionSearch';
@@ -37,6 +41,8 @@ const runImage = (output, path, manifest, image_servers, label, color) => {
     // raws a site's own image server renders: no levels from their values, which show another image
     ...(levelsFromValues ? {} : { levelsFromValues }),
     label,
+    // which file it is: the viewer says it when it also shows another one
+    name: path,
     color: color?.hex,
     textColor: color?.text,
     href,
@@ -80,9 +86,12 @@ const reference_path = (path, manifest) => {
   return [path.replace(/\.png$/i, '.tiff'), path.replace(/\.png$/, '.bmp')].find(candidate => manifest?.[candidate] !== undefined) ?? null;
 };
 
-// ...or another image of the run, e.g. its ground truth, picked in the viewer's "vs" menu. Its input comes first.
-// When QA-Board can't read the input (`not_read`: on the machines that run only, a bucket that isn't connected), the menu says so.
-const otherImages = ({ output_new, path, manifests, image_servers, input, not_read }) => {
+// ...or another image, picked in the viewer's "vs" menu: of the run, e.g. its ground truth, or of the reference runs shown.
+// The run's input comes first. When QA-Board can't read it (`not_read`: on the machines that run only, a bucket that
+// isn't connected), the menu says so.
+// `references`: [{ id, label, color, output, path, manifest }], path: the file the viewer shows of theirs already
+// => candidates, with `output` and `path`: the run and the file they are
+export const otherImages = ({ output_new, path, manifests, image_servers, input, not_read, labels, references }) => {
   const own_input = !input ? notReadCandidate(not_read) : [{
     id: INPUT,
     image: runImage({ output_dir_url: input.dir_url }, input.name, null, image_servers, 'input'),
@@ -90,13 +99,40 @@ const otherImages = ({ output_new, path, manifests, image_servers, input, not_re
     detail: `The run's input: ${input.name}`,
     title: input.file,
   }];
-  if (output_new.deleted || !output_new.output_dir_url) return own_input;
-  return [...own_input, ...compareCandidates(path, manifests?.new, image_servers).map(({ path: other, suggested, reason }) => ({
-    id: other,
-    image: runImage(output_new, other, manifests.new, image_servers, other),
-    group: suggested ? 'Suggested' : 'This run',
-    detail: reason,
-  }))];
+  const files_of = ({ id, label, color, output, path: shown, manifest, is_new = false }) => !output || output.deleted || !output.output_dir_url ? []
+    : compareCandidates(shown, manifest, image_servers).map(({ path: other, suggested, reason }) => ({
+      id: is_new ? other : reference_file(id, other),
+      label: other,
+      source: { id, label, color: color?.hex, textColor: color?.text },
+      image: runImage(output, other, manifest, image_servers, other),
+      group: candidatesGroup(suggested, label),
+      detail: reason,
+      output,
+      path: other,
+    }));
+  return [
+    ...own_input,
+    ...files_of({ id: 'new', label: labels.new, color: labels.colors.new, output: output_new, path, manifest: manifests?.new, is_new: true }),
+    // a run compared with itself has the same files
+    ...references.filter(({ output }) => output?.id !== output_new.id).flatMap(files_of),
+  ];
+};
+// What was picked for every run, when this run's reference doesn't have it: the menu and the viewer say so
+export const missingFile = (compared, references) => {
+  const file = parse_reference_file(compared);
+  if (!file) return [];
+  const reference = references.find(({ id }) => id === file.side);
+  if (!reference) return [{ id: compared, label: file.path, group: 'Not shown', unavailable: true, loading: false, detail: "It's from a reference that isn't shown" }];
+  const { id, label, color, output, manifest, loading } = reference;
+  return [{
+    id: compared,
+    label: file.path,
+    source: { id, label, color: color?.hex, textColor: color?.text },
+    group: candidatesGroup(false, label),
+    unavailable: true,
+    loading: !!loading || (!!output && !output.deleted && !!output.output_dir_url && manifest === undefined),
+    detail: output ? `Not in this run of ${label}` : `No run of ${label} matches this one`,
+  }];
 };
 
 // The image's own values (e.g. 16-bit, raw...), read by the server, as binary: the viewer asks for tiles of 64x64, and
@@ -432,7 +468,8 @@ const ImageViewerForRuns = ({
   const side_ids = ['new', ...sides.map(side => side.id)];
   // clicking an image's name makes it the anchor, like its row's ⚓ in the header does
   const selectSide = index => {
-    if (!comparison?.sides) return;
+    // one reference: the anchor is this viewer's (an image next to them), not the page's
+    if (!together || !comparison?.sides) return;
     const key = index === 0 ? 'new' : sides[index - 1]?.index;
     if (key !== undefined) updateSelected(set_base(resolved_selection(comparison), key));
   };
@@ -444,32 +481,48 @@ const ImageViewerForRuns = ({
   const reads_folders = useServerReadsFolders();
   const input_buckets = useInputBuckets(project, output_new?.test_input_database);
   const { input, not_read } = inputChoice(output_new, image_servers, undefined, { reads_folders, buckets: input_buckets });
-  const compare_with = otherImages({ output_new, path, manifests, image_servers, input, not_read });
+  // the references shown, whose files can be picked too
+  const primary = { label: labels.reference, color: labels.colors.reference, output: output_ref, path: path_ref, manifest: manifests?.reference };
+  const references = together
+    ? sides.map(({ id, other }) => other ? { ...other, id, path: reference_path(path, other.manifest) ?? path } : { ...primary, id })
+    : [{ ...primary, id: REFERENCE }];
+  const candidates = otherImages({ output_new, path, manifests, image_servers, input, not_read, labels, references });
   const compared_entry = useComparedStore(state => state.by_path[path]);
   const compared_page = useNewPageKey();
   // what was picked in the page, else what the run asks for: a file, or its input
   const asked_compared = asked.file ? { file: asked_file(asked.file, path, !!input), as: asked.as } : null;
-  const { compared, as: compared_as, alone, from_run } = comparedChoice(compared_entry, output_new.id, compared_page, asked_compared);
+  const { compared: chosen_compared, as: compared_as, alone, from_run } = comparedChoice(compared_entry, output_new.id, compared_page, asked_compared);
+  const compared = resolve_reference_file(chosen_compared, references.map(({ id }) => id), together ? sides.find(side => side.primary)?.id : REFERENCE);
   const setCompared = useComparedStore(state => state.set);
   const setComparedAs = useComparedStore(state => state.setAs);
   const compare_scope = useComparedStore(state => state.scope);
   const setCompareScope = useComparedStore(state => state.setScope);
   // when the run has it: else the viewer says so, and shows the reference
-  const picked = compare_with.some(candidate => candidate.id === compared) ? compared : null;
+  const picked = candidates.find(candidate => candidate.id === compared && !candidate.unavailable) ?? null;
   // As the target, it replaces nothing: the image and its reference are both compared with it (the viewer's
   // comparedAs, which needs a reference). The pair compared stays the image and its reference, for all that follows.
   const is_target = !!picked && compared_as === 'target' && !!(together ? sides[0]?.image : reference);
   const other = is_target ? null : picked;
-  const same_as_other = !!other && is_same_data(path, manifests?.new?.[path], manifests?.new?.[other]);
+  // with the reference, or the references, it's one more image: not one users can make the page's anchor
+  const is_beside = !!other && (together || (compared_as === 'beside' && !!reference));
+  // ...and what compares two images (where they differ...) still compares new with the reference
+  const instead = is_beside ? null : other;
+  const compare_with = [
+    ...candidates.map(candidate => together && candidate.image ? { ...candidate, image: { ...candidate.image, canAnchor: false } } : candidate),
+    ...(compared !== null && !picked ? missingFile(compared, references) : []),
+  ];
+  if (is_beside) side_ids.push(...(together ? [] : [REFERENCE]), 'other');
+  const manifest_of_other = other?.output && (other.source.id === 'new' ? manifests?.new : references.find(({ id }) => id === other.source.id)?.manifest);
+  const same_as_other = !!manifest_of_other && is_same_data(path, manifests?.new?.[path], manifest_of_other[other.path]);
   const signed_in = useUser().is_logged;
   // the regions where the images differ: of the image and the other image of the run, or its reference
   const [diff_size, setDiffSize] = useDiffSize();
   const names = { new: labels?.new ?? 'new', reference: labels?.reference ?? 'reference' };
   // the input is in its own folder: the server compares the files of two folders
-  const region_context = other === INPUT
+  const region_context = instead?.id === INPUT
     ? { output_new, output_ref: { id: INPUT, output_dir_url: input.dir_url }, path, path_ref: input.name, diff_size, boxes, names }
-    : other
-    ? { output_new, output_ref: output_new, path, path_ref: other, diff_size, boxes, names }
+    : instead
+    ? { output_new, output_ref: instead.output, path, path_ref: instead.path, diff_size, boxes, names }
     : { output_new, output_ref: has_reference ? output_ref : null, path, path_ref, diff_size, boxes, boxes_ref: has_reference ? boxes_ref : undefined, names };
   const region_sets = useRegionSets(region_context, signed_in, setDiffSize);
   const page = usePageKey();
@@ -500,7 +553,7 @@ const ImageViewerForRuns = ({
   // Where the images differ, for all the runs of the page: from the viewers of the page's runs
   const pairs = usePagePairs();
   const [triage, setTriage] = useState(null);
-  const in_page = has_reference && !other && pairs.some(pair => pair.output_new.id === output_new.id);
+  const in_page = has_reference && !instead && pairs.some(pair => pair.output_new.id === output_new.id);
   const comparing = differenceProviders()[0];
   const region_actions = signed_in && in_page && comparing && pairs.length > 1 ? [{
     id: 'all-runs',
@@ -519,7 +572,8 @@ const ImageViewerForRuns = ({
     document.querySelector(`.output-card[data-output-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const stale_ref = !other && has_reference && doneAgainInPlace(output_ref);
+  const reference_shown = instead ? (instead.output?.id !== output_new.id ? instead.output : null) : has_reference ? output_ref : null;
+  const stale_ref = !!reference_shown && doneAgainInPlace(reference_shown);
   const maybe_stale = doneAgainInPlace(output_new) ? 'This run' : (stale_ref ? 'The reference run' : null);
 
   return <ImageViewer
@@ -528,7 +582,8 @@ const ImageViewerForRuns = ({
     image={image}
     reference={together ? sides[0].image : reference}
     more={sides.slice(1).map(side => side.image)}
-    anchor={anchor}
+    // the page's, else the viewer's own (an image next to new and the reference)
+    anchor={together ? anchor : undefined}
     onAnchorChange={value => { use('anchor'); selectSide(value); }}
     shown={side_ids.includes(page_shown) ? side_ids.indexOf(page_shown) : anchor}
     onShownChange={value => setPageShown(side_ids[value])}
@@ -586,7 +641,7 @@ const ImageViewerForRuns = ({
       {same_data && !other && !together && (pixels_only
         ? <Tag minimal icon="duplicate" title="Same pixels as the reference, but the files differ (e.g. their metadata): bit-accuracy checks report a difference">same pixels as the reference</Tag>
         : <Tag minimal icon="duplicate" title="The new and reference files have the same hash">same as the reference</Tag>)}
-      {same_as_other && <Tag minimal icon="duplicate" title={`${path} and ${other} have the same hash`}>same data as {other.split('/').pop()}</Tag>}
+      {same_as_other && <Tag minimal icon="duplicate" title={`${path} and ${compareTag(other)} have the same hash`}>same data as {other.source.id === 'new' ? '' : `${other.source.label}'s `}{other.path.split('/').pop()}</Tag>}
       {/* runs done again in place keep their paths: the browser, the viewer and the image server cache images by path */}
       {maybe_stale && <Tag minimal icon="warning-sign" intent="warning" title={`${maybe_stale} ${STALE_WARNING}`}>may be stale</Tag>}
       {triage && <RegionsTriage path={path} path_ref={path_ref} provider={triage} onProviderChange={setTriage} onShow={showRun} onClose={() => setTriage(null)} />}

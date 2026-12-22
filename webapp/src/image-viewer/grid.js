@@ -9,6 +9,10 @@ export const tileColor = (image, index) => ({
   textColor: image?.textColor ?? (image?.color ? '#fff' : TILE_TEXT[index] ?? '#fff'),
 });
 
+// Another file users picked to show with the images: teal, like when it's compared with one image, not the next color of
+// the list, which looks like one more reference
+export const otherColor = image => image.color ? image : { ...image, color: 'var(--qiv-other)', textColor: '#fff' };
+
 // What to call an image: its label, else "new", "reference", then "image 3"...
 export const tileName = (image, index) => image?.label ?? (index === 0 ? 'new' : index === 1 ? 'reference' : `image ${index + 1}`);
 
