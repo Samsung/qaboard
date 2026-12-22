@@ -381,16 +381,6 @@ def default_repo(project_id: str) -> Optional[dict]:
   return {"git_host": '', "repo_path": '/'.join(parts[:2]), "subdir": '/'.join(parts[2:])}
 
 
-def projects_for_repo(git_host: Optional[str], repo_path: str) -> list:
-  """The ids of the projects linked to a repository (any host when it's unknown, or the link doesn't say)"""
-  from sqlalchemy import or_
-  from .models import ProjectRepo
-  query = ProjectRepo.query.filter(ProjectRepo.repo_path == repo_path.strip('/'))
-  if git_host:
-    query = query.filter(or_(ProjectRepo.git_host == git_host.lower(), ProjectRepo.git_host == ''))
-  return sorted({link.project_id for link in query.all()})
-
-
 def create(actor, project_id: str, via: str, display_name: Optional[str] = None, visibility: Optional[str] = None,
            members=(), repository: Optional[dict] = None, check: Optional[CreateCheck] = None):
   """

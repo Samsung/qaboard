@@ -5,7 +5,7 @@ title: Connecting git hosts (GitHub, GitLab...)
 description: "Connect QA-Board to GitHub, GitLab, Gitea/Forgejo or Bitbucket: tokens, push webhooks and their secrets, avatars, and upgrading older settings."
 ---
 QA-Board works with repositories on **GitHub** (github.com and GitHub Enterprise Server), **GitLab** (gitlab.com and self-managed), **Gitea/Forgejo** and **Bitbucket Cloud**, and can clone from any other git server. The server:
-- receives the repositories' push events, clones them to read commits and `qaboard.yaml`,
+- receives the repositories' push events, and can [clone them](#clones),
 - links to the code, shows committers' avatars,
 - shows and starts CI jobs: GitHub Actions workflows, GitLab CI manual jobs (see [integrations](/docs/triggering-third-party-tools)).
 
@@ -110,13 +110,29 @@ done
 Then consider rotating the tokens that were saved there.
 :::
 
-### Without clones
-Servers whose results all come from `qa` (it sends each commit's message, author, branch and the project's
-*qaboard.yaml*) don't need to clone repositories. Turn off `git.clones` (`QABOARD_GIT_CLONES=false`, or **Admin → Settings → Git hosts**) and the server never clones or fetches one, nor reads the clones it already has (you can delete `$QABOARD_DATA_GIT_DIR`). What needs a clone then works without it:
-- Links with a branch or tag name in place of a commit find the branch's latest commit with results, and no tags.
-- Push webhooks update the projects' data, not their *qaboard.yaml*: projects get it from what `qa` sends.
-- Cleanups protect the latest commit of the reference branch, and skip projects whose *qaboard.yaml* sets `project.milestones`.
-- Commits `qa` didn't describe (older clients) are refused, and artifacts aren't restored from the source code: people send them with `qa save-artifacts`.
+### Clones
+The server doesn't need to clone your repositories: `qa` sends each commit's message, author, branch and the project's
+*qaboard.yaml* with the results. Clones are off unless you turn on `git.clones` (`QABOARD_GIT_CLONES=true`, or
+**Admin → Settings → Git hosts**). What they add:
+
+| | With clones | Without |
+|---|---|---|
+| Cleanups | Keep the commits of the branches and tags in *qaboard.yaml*'s `project.milestones` | Skip the projects that set `project.milestones`: their old results stay |
+| Artifacts restored from the source code | The server checks the commit out and runs `qa save-artifacts` | Send them with `qa save-artifacts`, or set [`recreate_artifacts`](/docs/storage/deleting-old-data) |
+| Links with a tag in place of a commit | Work | Only branches do: they find the latest commit with results |
+| A new *qaboard.yaml* on the reference branch | Read at each push | Read when `qa` next sends results from that branch |
+| Commits sent by clients that don't describe them | Read from the repository | Refused |
+
+A project's repository is the one it's named after: `group/repo` for the projects `group/repo` and `group/repo/libs/isp`. The
+server never clones another one, whatever results say, nor shows or starts its CI jobs.
+
+:::caution[Servers where anyone creates projects]
+The server clones with your git hosts' tokens, and namespaces in QA-Board aren't those of your git host: whoever creates the
+project `group/repo` first has the server read the repository `group/repo`. Leave clones off if your tokens can read repositories that people who
+create projects shouldn't see, and turn off [`actions.ci_jobs`](/docs/backend-admin/server-actions).
+:::
+
+When you turn clones off, the server doesn't read those it has: you can delete `$QABOARD_DATA_GIT_DIR`.
 
 ### Backward compatibility
 The variables we used before still work, and are merged with `QABOARD_GIT_HOSTS`:

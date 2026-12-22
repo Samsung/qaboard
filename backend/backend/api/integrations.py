@@ -589,7 +589,7 @@ def gitlab_project(data, permission):
   project_data = project.data or {}
   git = project_data.get('git') or {}
   config = project_data.get('qatools_config') or {}
-  repo = git.get('path_with_namespace') or project.id_git
+  repo = project.id_git
   # the web app sends the repository's path. GitLab's numeric ids work too.
   if data.get('project_id') is None or str(data['project_id']) not in {repo, *([str(git['id'])] if git.get('id') is not None else [])}:
     raise IntegrationError(f"The repository of {project_id} is {repo}", 403)
@@ -725,7 +725,7 @@ def github_workflow(data, dispatch=False):
   project_data = project.data or {}
   git = project_data.get('git') or {}
   config = project_data.get('qatools_config') or {}
-  repo = git.get('path_with_namespace') or project.id_git
+  repo = project.id_git
   if data.get('repo') != repo:
     raise IntegrationError(f"The repository of {project_id} is {repo}", 403)
   check_project_path(repo) # e.g. org/repo

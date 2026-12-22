@@ -716,8 +716,9 @@ class LocalHost:
 
 
 @pytest.fixture
-def local_repos(git_utils, tmp_path):
-  """Repos that clone from tmp_path/remote/<path> to tmp_path/git/<path>"""
+def local_repos(git_utils, tmp_path, monkeypatch):
+  """With git.clones, which is off by default: Repos that clone from tmp_path/remote/<path> to tmp_path/git/<path>"""
+  monkeypatch.setenv("QABOARD_GIT_CLONES", "true")
   for path in ("org/repo", "org/other", "org/broken"):
     git("init", "-q", str(tmp_path / "remote" / path))
     (tmp_path / "remote" / path / "src").mkdir()
@@ -1859,7 +1860,7 @@ def test_same_origin_is_not_an_opaque_origin(dummy_app, headers, same_origin):
 
 def test_repos_without_clones(git_utils, local_repos, tmp_path, monkeypatch):
   assert local_repos.get("org/repo").head.commit
-  monkeypatch.setenv("QABOARD_GIT_CLONES", "false")
+  monkeypatch.delenv("QABOARD_GIT_CLONES")
   # neither new clones nor the ones we have
   for path in ("org/repo", "org/other"):
     with pytest.raises(git_utils.ClonesDisabled):

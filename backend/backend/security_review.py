@@ -337,6 +337,10 @@ CHECKS = [
             "runs qa save-artifacts in it, with the server's account. Projects can send them with qa save-artifacts from "
             "CI, or set recreate_artifacts; agents run work on the projects' own machines.",
         docs="/docs/backend-admin/server-actions"),
+  Check('git_clones', 'medium', setting='git.clones', recommended=False,
+        why="The server reads the repository a project is named after with the git hosts' tokens: whoever names a project "
+            "like a repository these tokens can read learns about its commits. Off, it relies on what qa sends.",
+        docs="/docs/backend-admin/git-hosts#clones"),
   Check('webhooks', 'medium', setting='actions.webhooks', recommended=False,
         why="The server sends the HTTP requests of projects' integrations, to the hosts their qaboard.yaml list: "
             "whoever can create a project makes the server call the hosts they choose. Off, webhook buttons and link "

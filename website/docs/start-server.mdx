@@ -24,7 +24,7 @@ projects to look at.
   replicas of up to 8 uwsgi processes each, the [Helm chart](/docs/backend-admin/kubernetes) asks for 1 CPU and 4 GiB
   of memory per replica, and `services/db/qaboard.conf` has PostgreSQL settings for an 8-core, 32 GB host.
 - **Disk on the host**, in Docker's volumes and images (`/var/lib/docker` by default), for QA-Board's images
-  (`deploy.py` keeps those of the last 3 versions), the database, the clones of your git repositories, and two caches:
+  (`deploy.py` keeps those of the last 3 versions), the database, clones of your git repositories if you [turn them on](/docs/backend-admin/git-hosts#clones), and two caches:
   decoded images, up to 20 GB (`QABOARD_IMAGE_CACHE_GB`), and the image server's tiles, kept 5 days.
 - **The results storage**: a folder that the server and every machine that runs `qa` (CI runners, workstations,
   cluster nodes) mount **at the same path**, e.g. an NFS share at `/mnt/qaboard`. `qa` writes the output files there

@@ -75,6 +75,7 @@ What the server does for projects runs something or reaches another system ([ser
 |---|---|---|
 | `actions.restore_artifacts` | off | When a commit's artifacts are missing, the server checks out the project's repository at that commit and runs `qa save-artifacts` in it, with the server's account. Projects send their artifacts with `qa save-artifacts` from their CI, or set `recreate_artifacts` in *qaboard.yaml*. |
 | `actions.webhooks_private_networks` | off | Projects' *qaboard.yaml* choose where their webhooks go: on, whoever sends results makes the server call hosts on its own network ([private networks](/docs/backend-admin/server-actions#private-networks)). |
+| `git.clones` | off | The server clones the repository a project is named after with the git hosts' tokens: whoever names a project like a repository these tokens can read learns about its commits ([clones](/docs/backend-admin/git-hosts#clones)). |
 | `actions.webhooks` | off, unless projects need webhooks | The server sends the HTTP requests of projects' integrations, to the hosts their qaboard.yaml list: whoever can create a project makes the server call the hosts they choose. |
 | `actions.ssh_sessions` | off | Any signed-in user starts tasks on the Celery workers that wait for an SSH connection. |
 | `actions.ci_jobs` | off | The server starts GitLab jobs, GitHub workflows and Jenkins builds with its own credentials. Off, projects still start the workflow that runs their batches with their own token. |

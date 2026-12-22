@@ -28,7 +28,7 @@ from backend.models import Base, CiCommit
 # import backend.models as models
 from backend import repos
 from .. import uploads
-from ..git_utils import git_pull
+from ..git_utils import git_pull, named_after
 from ..storage import shared_folders
 
 from ..reference_branch import reference_branch_of
@@ -106,18 +106,15 @@ class Project(Base):
   def id_git(self) -> str:
     """
     QA-Board can handle sub-projects. They share a git repo, but are based at different paths.
-    The `id_git` is the name of the repository.
+    The `id_git` is the name of the repository, and of the folder with its projects' files: always this project's id, or
+    one of its parents'. Clients say it, others are ignored (git_utils.named_after).
     """
-    gitlab_id_git = self.data.get('git', {}).get('path_with_namespace', None)
-    if gitlab_id_git: # if the project is not linked to gitlab it will cause issues
-      return gitlab_id_git
-    else:
-      # we assume 2 hierarchical layer max.... FIXME: it should saved as a fixed property of the project!
-      try:
-        match = re.search('([^/]+/[^/]+).*', self.id)
-        return match.groups(0)[0]
-      except:
-        return self.id
+    repository = (self.data.get('git') or {}).get('path_with_namespace')
+    if named_after(self.id, repository):
+      return repository
+    # we assume 2 hierarchical layer max.... FIXME: it should saved as a fixed property of the project!
+    match = re.search('([^/]+/[^/]+).*', self.id)
+    return match.group(1) if match else self.id
 
 
   @property
@@ -127,7 +124,6 @@ class Project(Base):
     The `id_relative` is the project's directory, relative to the repository root.
     """
     # FIXME: this could really by computed when the project is updated, or cached...
-    # (clients say the repository's name: only a parent of the project's id gives a folder, never an absolute path)
     prefix = f"{self.id_git.rstrip('/')}/"
     return self.id[len(prefix):] if self.id.startswith(prefix) else ''
 
@@ -332,23 +328,12 @@ def update_project(data, db_session):
   if not commit_id:
     return
 
-  # The projects of this repository (backend/projects.py): those linked to it, else the one named like it
   from .. import projects as projects_lib
   from ..settings import setting
-  repository = data['project']['path_with_namespace'] # eg => dvs/psp_swip
-  linked = projects_lib.projects_for_repo(data['project'].get('host'), repository)
-  from .Namespace import ProjectRepo
-  root_ids = [p.project_id for p in ProjectRepo.query.filter(ProjectRepo.project_id.in_(linked), ProjectRepo.subdir == '').all()] if linked else []
-  if not root_ids:
-    root_ids = [repository]
+  # The repository's projects are the one named after it, and its sub-projects (git_utils.named_after)
+  repository = root_project_id = data['project']['path_with_namespace'] # eg => dvs/psp_swip
   # Without a policy that lets anyone create projects, pushes only update the projects that exist: there is no one to check
   create_new = setting('projects.create') == 'anywhere'
-  for root_project_id in root_ids:
-    update_root_project(data, db_session, branch, commit_id, repository, root_project_id, create_new)
-
-
-def update_root_project(data, db_session, branch, commit_id, repository, root_project_id, create_new):
-  from .. import projects as projects_lib
 
   def project_of(project_id):
     """The project, created if the policy allows it. None if not."""

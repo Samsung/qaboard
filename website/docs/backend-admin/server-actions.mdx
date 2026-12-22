@@ -77,7 +77,6 @@ project and write its *qaboard.yaml*: turn **Private networks** off, or turn web
 ## A server that only stores and shows results
 Leave `QABOARD_TUNING_RUNNER` unset and turn the four settings off. The server then starts no process and no job
 for a project: results come from CI and terminals, with `qa` and [tokens](/docs/backend-admin/user-management#api-tokens).
-It still clones the repositories of the [git hosts](/docs/backend-admin/git-hosts) you added, to read each
-project's *qaboard.yaml* and commits.
+It doesn't read their repositories either, unless you turn on [`git.clones`](/docs/backend-admin/git-hosts#clones).
 
 Changing these settings is recorded in the [audit log](/docs/backend-admin/audit-log), like any setting.

@@ -671,9 +671,9 @@ DEFINITIONS = {
     label="Webhook secret", group='git', docs="/docs/backend-admin/git-hosts",
   ),
   'git.clones': Definition(
-    "The server clones the projects' repositories from their git hosts, and fetches them on pushes: to read qaboard.yaml on the reference branch, the commits of branch and tag names in links, the commits that project.milestones protect from cleanups, and to restore artifacts from the source code. Off: it never reaches git hosts for repositories, and relies on what qa sends with results.",
-    True, bool, env='QABOARD_GIT_CLONES', parse_env=env_flag,
-    label="Clone repositories", group='git', docs="/docs/backend-admin/git-hosts#without-clones",
+    "The server clones the repositories projects are named after, with the git hosts' tokens, and fetches them on pushes: to read qaboard.yaml on the reference branch, the commits of tags in links, the commits that project.milestones protect from cleanups, and to restore artifacts from the source code. Off: it never reaches git hosts for repositories, and relies on what qa sends with results.",
+    False, bool, env='QABOARD_GIT_CLONES', parse_env=env_flag,
+    label="Clone repositories", group='git', docs="/docs/backend-admin/git-hosts#clones",
   ),
   'git.gitlab_web_logins': Definition(
     "Accounts QA-Board signs in to GitLab's web pages with, to show users the images of private repositories (projects' avatars and badges): GitLab's API can't serve them.",

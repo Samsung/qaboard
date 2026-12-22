@@ -231,6 +231,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   functions on `outputs.metrics` need `jsonb_*` now. [S]
 - Project ids and clones are not qualified by host: two hosts with the same `group/repo` share a project. Tokens are
   shared by all users (no per-user OAuth). See docs/git-hosts-roadmap.md. [L, behaviour]
+- **Namespaces aren't tied to the git host's groups**: whoever first creates `group/repo` in QA-Board has the server clone
+  the repository `group/repo` with its tokens (`git.clones`, off by default), and show or start its CI jobs
+  (`actions.ci_jobs`). Real fixes: prove the group is yours (signing in with the git host, a CI job's identity, a
+  GitHub App), or a git token per project in its secrets. [M, behaviour]
+- **Clones could go** (`git.clones`, `git_utils.Repos`): only cleanups need them to be right, for the commits of
+  `project.milestones`. `qa` could send these with results, from the user's own checkout. [M, behaviour]
 - Gitea's avatar URL, the Bitbucket signature header and the Gitea/Bitbucket payload fields were written from their docs
   and tested on sample payloads only: check them against real servers. [S]
 - **Milestones the cleanups can't see**: personal milestones that versions before the milestones table kept in

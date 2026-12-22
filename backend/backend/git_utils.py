@@ -26,6 +26,17 @@ def clones_enabled() -> bool:
   return bool(setting('git.clones'))
 
 
+def named_after(project_id, repository) -> bool:
+  """
+  Whether a project has the name of the repository, or is one of its sub-projects (group/repo/sub for group/repo).
+  Clients say where their project's code is, and we reach git hosts with our own tokens, which may read repositories that
+  the project's members can't: this is the only repository we read, or start CI jobs of, for a project.
+  """
+  if not isinstance(repository, str) or not repository.strip('/'):
+    return False
+  return project_id == repository or project_id.startswith(repository.rstrip('/') + '/')
+
+
 def check_project_path(project_path):
   if not safe_project_path.fullmatch(str(project_path)):
     raise ValueError(f"Invalid repository path: {project_path!r}")

@@ -211,7 +211,6 @@ def test_archive(client, logged_in):
 def test_webhooks_dont_create_projects_under_a_strict_policy(monkeypatch):
   from backend.database import db_session
   from backend.models.Project import update_project
-  from backend import projects
   import sys
   project_module = sys.modules['backend.models.Project']
   monkeypatch.setattr(project_module.repos, 'get', lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no clone in tests")))
@@ -222,7 +221,6 @@ def test_webhooks_dont_create_projects_under_a_strict_policy(monkeypatch):
   policy(monkeypatch, 'anywhere')
   update_project(push, db_session)
   assert project_row('camera/isp').created_via == 'webhook'
-  assert projects.projects_for_repo('gitlab.example.com', 'camera/isp') == ['camera/isp']
 
 
 ORIGIN = {"Origin": "http://localhost:5151"}
