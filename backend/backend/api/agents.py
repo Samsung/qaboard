@@ -107,7 +107,9 @@ def list_agents():
     return forbidden
   return jsonify({"enabled": True,
                   # false where the server starts batches too: agents then run the batches that ask for them (run_on)
-                  "exclusive": agents.exclusive(), "agents": agents.serving(project_id), "requests": agents.of_project(project_id),
+                  "exclusive": agents.exclusive(),
+                  # how long a batch waits when none can take it (0: until one comes)
+                  "wait_minutes": agents.wait_minutes(project_id), "agents": agents.serving(project_id), "requests": agents.of_project(project_id),
                   # the CI workflow that runs batches when no agent is online, if it can
                   "dispatch": agent_dispatch.available(project_id)})
 

@@ -186,6 +186,7 @@ The email says:
 Good to know:
 - You get **one email per batch**, when no run is left pending: not when the first run fails. If you stop the batch from QA-Board, or mark its last runs as failed, there is no email.
 - If the batch **runs out of disk space** (or over your quota), you get the email right away instead: where `qa batch` couldn't write, and the error. Its log then stops there, or is empty: on a full disk, the log is what fails first.
+- If the batch **waits for an agent** of the project and none comes in time, you get an email that says it never started: start it again once an agent runs.
 - For **pipelines**, whose steps start other batches, you get one email when the whole pipeline is done, not one per step.
 - QA-Board emails the address of your account, or the one your administrators configured for your username. The confirmation message after you start says where.
 - Your QA-Board server must be configured to send emails. There is no email for automated tuning yet.
@@ -278,7 +279,7 @@ Runs start from the commit's artifacts. When some are missing, a message above t
 
 Until the runs of a batch you started show up, a message at the top of the page says how it's going, e.g. **Your batch
 is waiting for LSF**, or **Your batch is waiting for an agent** until one of the project's agents takes it (when none
-asks for work for 15 minutes, it expires): see [Batches started from QA-Board](/docs/user-guide/logs#started-from-qa-board). On Kubernetes,
+asks for work for 15 minutes, or as long as your project chose, it expires and you get an email): see [Batches started from QA-Board](/docs/user-guide/logs#started-from-qa-board). On Kubernetes,
 the batch's logs say why its pod waits, e.g. no node with a free GPU, and the runs' logs why theirs wait.
 
 <details>

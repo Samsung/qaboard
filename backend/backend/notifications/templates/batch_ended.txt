@@ -1,7 +1,7 @@
 {{ headline }}
 {{ verdict }}{% if duration != '–' and not failure %} in {{ duration }}{% endif %}.
 {% if failure %}
-Its logs may stop there, and its runs may fail too. Free some space (or ask for a bigger quota), then start the batch again.
+{{ advice }}
 {% endif %}
 
 View results: {{ links.results }}
@@ -48,6 +48,6 @@ DETAILS
 {% endfor %}
 
 --
-{{ reason }} {{ app_name }} sends one email per batch, when its last run ends or when it runs out of disk space, and never for CI runs.
+{{ reason }} {{ app_name }} sends one email per batch, when its last run ends, when it runs out of disk space or when no agent starts it, and never for CI runs.
 {% if docs_url %}About these emails: {{ docs_url }}
 {% endif %}

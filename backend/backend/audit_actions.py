@@ -124,6 +124,7 @@ ACTIONS = {
   'batch.redo': Action("Re-ran runs", 'runs', project=True),
   'batch.stop': Action("Stopped a batch", 'runs', project=True),
   'batch.claim': Action("An agent took a batch to run", 'runs', project=True),
+  'batch.expire': Action("A batch expired: no agent took it", 'runs', project=True),
   'batch.dispatch': Action("Started the CI workflow that runs a batch", 'runs', project=True),
   'agent_dispatch.set': Action("Set the CI workflow that runs batches", 'runs', project=True),
   'agent_dispatch.delete': Action("Removed the CI workflow that runs batches", 'runs', project=True),

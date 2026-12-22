@@ -206,7 +206,7 @@ Then **Run tests / tuning** and `qa batch --commit` say that a CI job runs the b
 - QA-Board sends the workflow no input. The job asks for the batch with its agent's token, like any agent, and the
   same rules decide what it runs ([below](#security)).
 - If GitHub refuses to start the workflow, who started the batch is told at once. If the job never asks for the
-  batch (it failed before, the secret is missing), the batch expires after 15 minutes with a pointer to your CI.
+  batch (it failed before, the secret is missing), the batch [expires](#wait) with a pointer to your CI.
 - Each start is in the [audit log](/docs/backend-admin/audit-log) (*Started the CI workflow that runs a batch*).
 
 ### With GitLab CI {/* #gitlab */}
@@ -242,6 +242,30 @@ to its git hosts.
 For GitHub, leave `token` out when the server's administrators gave it a token for your GitHub host and let it
 [start CI jobs](/docs/backend-admin/server-actions): QA-Board uses the server's. GitHub
 Enterprise hosts work when the administrators added them to the server's git hosts (`"host": "https://github.acme.com"`).
+</details>
+
+## How long batches wait for an agent {/* #wait */}
+An agent can stop after a batch was sent to it. A batch waits 15 minutes when no agent that could take it is running,
+then it **expires**: an agent that comes back days later doesn't start it, and who started it gets an email, if your
+server [sends emails](/docs/deploy#emails). Behind a busy agent, batches wait as long as needed, and the wait starts
+over when the agent was last seen.
+
+- **For a project**, its owners choose any other duration, shorter or longer than the server's: on its **Access** page,
+  under **Agents**, **Change** next to *How long batches wait*. For instance a day, for an agent on a workstation that
+  is off at night, or *until an agent comes*.
+- **For the server**, administrators set *Batches wait for an agent* (`agents.wait_minutes`,
+  `QABOARD_AGENTS_WAIT_MINUTES`) in **Admin → Settings → Server actions**.
+
+A change also applies to the batches that wait already. Batches that expire are in the
+[audit log](/docs/backend-admin/audit-log) (*A batch expired: no agent took it*).
+
+<details>
+<summary>With the HTTP API</summary>
+
+```bash
+qa api project/settings/agents -f project=acme/app -F wait_minutes=720
+# 0: until an agent comes. null: the server's setting.
+```
 </details>
 
 ## On a server that runs batches itself {/* #other-sites */}
@@ -359,7 +383,7 @@ to who started it.
 - **Refused before it waits**: when no agent of the project asked for work in the last minutes, the form (and
   `qa batch --commit`) says so instead of queuing, with the agents' names. A person can have 5 batches waiting per
   project.
-- **Expired**: no agent that could take it showed up for 15 minutes.
+- **Expired**: no agent that could take it showed up for [as long as batches wait](#wait), 15 minutes by default.
 - **Given back**: an agent that isn't the one to run it (not one of its repositories or branches, a user it doesn't
   run as) gives it back, and the project's other agents are offered it. So two agents of a project, at two sites or
   for two repositories, don't fail each other's batches.

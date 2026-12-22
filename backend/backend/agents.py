@@ -34,11 +34,11 @@ DECLINED = 'declined'
 # what agents report
 REPORTED = (RUNNING, DONE, FAILED, STOPPED, DECLINED)
 # what we note in a request for ourselves: never sent to agents
-OURS = ('dispatched', 'agent', 'declined', 'run_ids')
+OURS = ('dispatched', 'agent', 'declined', 'run_ids', 'notify')
 
 # an agent asks every few seconds: seen within this, it is online
 ONLINE = datetime.timedelta(seconds=90)
-# a request nobody could take for this long expires
+# an export its agent couldn't take for this long fails (export_destinations/agent.py). Batches: wait_minutes()
 EXPIRE_AFTER = datetime.timedelta(minutes=15)
 # a claimed request whose agent says nothing for this long failed
 SILENT_AFTER = datetime.timedelta(minutes=5)
@@ -356,6 +356,8 @@ def create_request(ci_commit, batch, data: dict, user, command_id: str):
       **({"batches_files": files} if (files := batches_files_of(ci_commit.project_id, data)) else {}),
       # the agent asked for by name (`run_on: agent:<name>`): only it takes the request
       **({"agent": named(data.get('run_on'))} if named(data.get('run_on')) else {}),
+      # they don't want emails about it, e.g. a script (notifications/batches.py notify_expired)
+      **({"notify": False} if data.get('notify', 'email') not in ('email', True) else {}),
     },
   )
   db_session.add(request)
@@ -434,31 +436,91 @@ def log_of(request_id: str):
   return (request.project_id, request.log or '') if request is not None else None
 
 
-def expire_stale(now: Optional[datetime.datetime] = None) -> int:
-  """Requests nobody could take, and those whose agent went silent, end. Returns how many. The caller commits."""
+def wait_minutes(project_id: str) -> int:
+  """How long the project's batches wait while no agent can take them: what its owners set, else the server's. 0: forever"""
+  from backend import db_session
+  from .project_settings import agents_settings
+  from .settings import setting
+  own = (agents_settings(db_session, project_id) or {}).get('wait_minutes')
+  return own if own is not None else setting('agents.wait_minutes')
+
+
+def said(minutes: int) -> str:
+  """In the biggest unit that fits: 90 minutes, 2 hours, 1 day"""
+  for unit, size in (('day', 24 * 60), ('hour', 60), ('minute', 1)):
+    if minutes % size == 0:
+      return f"{minutes // size} {unit}{'' if minutes == size else 's'}"
+  raise AssertionError(minutes)
+
+
+def _end_if(request, still: Sequence, status: str, message: str) -> bool:
+  """Ends the request unless an agent or another process changed it meanwhile (`still`: what must be true): whether it did"""
+  from backend import db_session
+  from .models import BatchRequest
+  # the row is locked until end() commits: an agent that claims it then sees it ended
+  if not BatchRequest.query.filter(BatchRequest.id == request.id, *still).update({"status": status}, synchronize_session=False):
+    db_session.rollback()
+    return False
+  end(request, status, message)
+  return True
+
+
+def expire_stale(now: Optional[datetime.datetime] = None) -> List[str]:
+  """
+  Requests end when no agent that could take them was online for as long as their project lets them wait, and when
+  their agent went silent. Called by the jobs worker, since there may be no agent left to ask, and when agents ask.
+  Returns the ids of those that expired, for tell_expired. Commits.
+  """
+  from backend import db_session
+  from .audit import system_audit
   from .models import BatchRequest
   now = now or utcnow()
-  ended = 0
-  online: dict = {}
-  for request in BatchRequest.query.filter(BatchRequest.status == WAITING, BatchRequest.created_at < now - EXPIRE_AFTER).all():
-    if request.project_id not in online:
-      # (an agent that is busy is online: its queue isn't a reason to expire)
-      online[request.project_id] = online_names(request.project_id, now, batches=True)
-    asked_of = (request.request or {}).get('agent')
-    if not (asked_of in online[request.project_id] if asked_of else online[request.project_id]):
-      minutes = int(EXPIRE_AFTER.total_seconds() // 60)
-      if (request.request or {}).get('dispatched'):
-        workflow = request.request['dispatched']
-        end(request, EXPIRED, f"The CI job that should run it ({workflow}) didn't ask for work in {minutes} minutes: look at its run in your CI "
-                              "(did it start? does it have the agent's token and QA-Board's address?), and start the batch again.")
-      else:
-        end(request, EXPIRED, f"No agent of {request.project_id} asked for work in {minutes} minutes: start one (`qa agent run`) and start the batch again.")
-      ended += 1
-  silent = BatchRequest.query.filter(BatchRequest.status.in_((CLAIMED, RUNNING)), BatchRequest.reported_at < now - SILENT_AFTER).all()
-  for request in silent:
-    end(request, FAILED, f"The agent {request.agent} said nothing for {int(SILENT_AFTER.total_seconds() // 60)} minutes: its machine stopped, or lost the server.")
-    ended += 1
-  return ended
+  expired = []
+  waits: dict = {}
+  agents_of: dict = {}
+  for request in BatchRequest.query.filter(BatchRequest.status == WAITING).order_by(BatchRequest.created_at).all():
+    project_id, asked_of = request.project_id, (request.request or {}).get('agent')
+    if project_id not in waits:
+      waits[project_id] = wait_minutes(project_id)
+    minutes = waits[project_id]
+    if not minutes or request.created_at >= now - datetime.timedelta(minutes=minutes):
+      continue
+    if project_id not in agents_of:
+      agents_of[project_id] = [t for t in agent_tokens(project_id) if runs_batches(t)]
+    takers = [t for t in agents_of[project_id] if asked_of in (None, t.name)]
+    # an agent that is busy is online: its queue isn't a reason to expire. It just left: we wait for it from then on.
+    seen = max((s for s in map(seen_at, takers) if s is not None), default=request.created_at)
+    if any(is_online(t, now) for t in takers) or seen >= now - datetime.timedelta(minutes=minutes):
+      continue
+    if workflow := (request.request or {}).get('dispatched'):
+      message = (f"The CI job that should run it ({workflow}) didn't ask for work in {said(minutes)}: look at its run in your CI "
+                 "(did it start? does it have the agent's token and QA-Board's address?), and start the batch again.")
+    else:
+      message = f"No agent of {project_id} asked for work in {said(minutes)}: start one (`qa agent run`) and start the batch again."
+    system_audit('batch.expire', label='agents', target_type='batch', target_id=request.batch_id, target_label=(request.request or {}).get('batch_label'),
+                 project_id=project_id, meta={"commit": request.hexsha, "command_id": request.id, "waited_minutes": minutes})
+    if _end_if(request, [BatchRequest.status == WAITING], EXPIRED, message):
+      expired.append(request.id)
+  silent_since = now - SILENT_AFTER
+  claimed = (CLAIMED, RUNNING)
+  for request in BatchRequest.query.filter(BatchRequest.status.in_(claimed), BatchRequest.reported_at < silent_since).all():
+    _end_if(request, [BatchRequest.status.in_(claimed), BatchRequest.reported_at < silent_since], FAILED,
+            f"The agent {request.agent} said nothing for {said(int(SILENT_AFTER.total_seconds() // 60))}: its machine stopped, or lost the server.")
+  db_session.commit()
+  return expired
+
+
+def tell_expired(request_ids: Sequence[str]):
+  """Emails who started these batches that they never ran. It takes seconds: not in a request"""
+  from backend import db_session
+  from .notifications.batches import notify_expired
+  for request_id in request_ids:
+    try:
+      notify_expired(db_session, request_id)
+    except Exception as e:
+      # the batch says it too: the email is a bonus
+      db_session.rollback()
+      logger.warning("Could not email that the batch request %s expired: %s: %s", request_id, type(e).__name__, e)
 
 
 def requester_may_still(request) -> Optional[str]:
@@ -483,13 +545,16 @@ def claim(token, info: dict, others: Sequence[Callable] = ()) -> Optional[dict]:
   there is nothing to do. Commits.
   """
   from backend import db_session
+  from . import background
   global _expired_at
   now = utcnow()
-  mark_seen(token, info)
-  # (every agent asks every few seconds: once in a while is enough, in each process)
-  if _expired_at is None or now - _expired_at >= EXPIRE_EVERY:
+  # Before it counts as online: what waited too long for it to come back isn't started, days late. (Agents ask every
+  # few seconds: once in a while is enough for those that were online, in each process)
+  if _expired_at is None or now - _expired_at >= EXPIRE_EVERY or not is_online(token, now):
     _expired_at = now
-    expire_stale(now)
+    if expired := expire_stale(now):
+      background.submit(('batches-expired', *expired), lambda: tell_expired(expired))
+  mark_seen(token, info)
   db_session.commit()
   if info.get('busy'):
     return None

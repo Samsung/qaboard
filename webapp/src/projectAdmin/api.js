@@ -1,4 +1,5 @@
-// A project's settings, from its Admin pages (docs/rfcs/project-admin.md): the quality gate's project rules, its audit log.
+// A project's settings, from its Admin pages (docs/rfcs/project-admin.md): the quality gate's project rules, how long
+// batches wait for an agent, its audit log.
 // Everyone who sees the project reads them, its owners (and admins) change them.
 import { queryOptions, infiniteQueryOptions, keepPreviousData } from "@tanstack/react-query";
 
@@ -18,15 +19,18 @@ const asSettings = (data, project) => ({
   can_manage: !!data?.can_manage,
   gate: data?.gate ?? null,
   gate_updated: data?.gate_updated ?? null,
+  agents: data?.agents ?? null,
   reference: { ...no_reference, ...data?.reference, rules: data?.reference?.rules ?? [] },
 });
 
 const settingsKey = project => ['project-settings', project];
 
-// {project, can_manage, gate, gate_updated: {at, by}, reference}
+// {project, can_manage, gate, gate_updated: {at, by}, agents, reference}
 // - gate: the project rules, as qaboard.yaml writes them: {rules: [{metric, max_regression, per_test_max_regression,
 //   min, max, aggregate, batch, label}], max_failed_runs, require_bit_accuracy, on_looser_rules: warn | fail,
 //   expect_batches: [batches] or {label: [batches]}}, or null
+// - agents: {wait_minutes, server_wait_minutes}: how long a batch waits when no agent can take it, null for the
+//   server's, 0 until one comes. null from servers that don't say.
 // - reference: the gate: section of the reference branch's qaboard.yaml, as `qa gate` reads it:
 //   {exists, branch, has_config, has_gate, error, rules: [{metric, kind, limit, aggregate, batch, label}],
 //   max_failed_runs, require_bit_accuracy, labels, expect_batches: {label or '*' for all: [batches]}}
@@ -44,6 +48,14 @@ export const projectSettingsQuery = project => queryOptions({
 // It refuses rules `qa gate` couldn't read (400, with a sentence: "gate.rules[0]: give a limit for psnr...")
 export const saveGate = async (queryClient, project, gate) => {
   const { data } = await http.post('/api/v1/project/settings/gate', { project, gate });
+  const settings = asSettings(data, project);
+  queryClient.setQueryData(settingsKey(project), settings);
+  return settings;
+};
+
+// `wait_minutes`: null for the server's => the settings, as the server saved them
+export const saveAgentsWait = async (queryClient, project, wait_minutes) => {
+  const { data } = await http.post('/api/v1/project/settings/agents', { project, wait_minutes });
   const settings = asSettings(data, project);
   queryClient.setQueryData(settingsKey(project), settings);
   return settings;

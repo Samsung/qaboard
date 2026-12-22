@@ -5789,12 +5789,13 @@ paths:
     get:
       tags: [Project settings]
       operationId: getProjectSettings
-      summary: Get a project's gate settings
+      summary: Get a project's settings
       description: >-
         The quality gate rules the project's owners set (`gate`, `null` if none), who changed them last, and the `gate:`
         of the qaboard.yaml its reference branch last sent (`reference`), as `qa gate` reads them. `qa gate` checks the
         project's rules on top of each commit's own: a commit can't change them. In the web app, the project's
-        **Admin → Quality gate**. Anyone who can read the project.
+        **Admin → Quality gate**. `agents`: how long its batches wait for an agent (**Admin → Access**, Agents).
+        Anyone who can read the project.
       parameters:
         - $ref: "#/components/parameters/project"
       responses:
@@ -5846,6 +5847,41 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/ProjectSettings"}
         "400": {description: "`gate` is missing or invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/settings/agents:
+    post:
+      tags: [Project settings]
+      operationId: setProjectAgents
+      summary: Set how long a project's batches wait for an agent
+      description: >-
+        A batch that waits while none of the project's agents (`qa agent run`) is there to take it expires after this
+        long, and who started it gets an email. It replaces the server's `agents.wait_minutes` for this project, with a
+        shorter or a longer wait, and applies to the batches that wait already. Owners (the `project.access`
+        permission) and admins. Recorded in the audit log (`project_settings.update`, when something changed).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, wait_minutes]
+              properties:
+                project: {type: string}
+                wait_minutes:
+                  type: [integer, "null"]
+                  minimum: 0
+                  maximum: 525600
+                  description: "Minutes. 0: batches wait until an agent comes. `null`: the server's setting."
+            example: {project: kitefin/detector, wait_minutes: 720}
+      responses:
+        "200":
+          description: The project's settings.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectSettings"}
+        "400": {description: "`wait_minutes` is missing or invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
@@ -10294,6 +10330,16 @@ components:
             - {$ref: "#/components/schemas/GateSettings"}
             - {type: "null"}
         gate_updated:
+          type: [object, "null"]
+          properties:
+            at: {type: string, format: date-time}
+            by: {type: [string, "null"], description: A user name.}
+        agents:
+          type: object
+          properties:
+            wait_minutes: {type: [integer, "null"], description: "How long the project's batches wait when no agent can take them, `null` for the server's. 0: until one comes."}
+            server_wait_minutes: {type: integer, description: The server's `agents.wait_minutes`.}
+        agents_updated:
           type: [object, "null"]
           properties:
             at: {type: string, format: date-time}

@@ -257,6 +257,7 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
 
   return <Fragment>
     <SubmissionCallout
+      project={project}
       batch={batch}
       has_runs={Object.keys(batch.outputs ?? {}).length > 0}
       onFinished={refresh}

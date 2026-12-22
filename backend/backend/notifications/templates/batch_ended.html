@@ -66,14 +66,14 @@
       <table role="presentation" cellpadding="0" cellspacing="0" border="0">
         <tr>
           <td bgcolor="{{ color.background }}" style="background-color:{{ color.background }};padding:3px 8px;font-family:{{ font }};font-size:11px;line-height:16px;mso-line-height-rule:exactly;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:{{ color.text }};">
-            {% if failure %}Out of disk space{% elif status == 'success' %}Succeeded{% elif status == 'danger' %}Failed{% else %}{{ summary.failed }} failed{% endif %}
+            {% if badge %}{{ badge }}{% elif status == 'success' %}Succeeded{% elif status == 'danger' %}Failed{% else %}{{ summary.failed }} failed{% endif %}
           </td>
         </tr>
       </table>
       <h1 style="margin:14px 0 6px 0;font-family:{{ font }};font-size:22px;line-height:30px;mso-line-height-rule:exactly;font-weight:600;color:#1C2127;word-break:break-word;">{{ headline }}</h1>
       <p style="margin:0 0 {% if failure %}10px{% else %}22px{% endif %} 0;font-family:{{ font }};font-size:15px;line-height:22px;mso-line-height-rule:exactly;color:#404854;word-break:break-word;">{{ verdict }}{% if duration != '–' and not failure %} in {{ duration }}{% endif %}.</p>
       {% if failure %}
-      <p style="margin:0 0 22px 0;font-family:{{ font }};font-size:14px;line-height:22px;mso-line-height-rule:exactly;color:#404854;">Its logs may stop there, and its runs may fail too. Free some space (or ask for a bigger quota), then start the batch again.</p>
+      <p style="margin:0 0 22px 0;font-family:{{ font }};font-size:14px;line-height:22px;mso-line-height-rule:exactly;color:#404854;">{{ advice }}</p>
       {% endif %}
       <table role="presentation" cellpadding="0" cellspacing="0" border="0">
         <tr>
@@ -204,7 +204,7 @@
   {# Why this email #}
   <tr>
     <td class="px" style="padding:20px 32px 0 32px;font-family:{{ font }};font-size:12px;line-height:18px;mso-line-height-rule:exactly;color:#738091;">
-      <p style="margin:0 0 6px 0;">{{ reason }} {{ app_name }} sends one email per batch, when its last run ends or when it runs out of disk space, and never for CI runs.</p>
+      <p style="margin:0 0 6px 0;">{{ reason }} {{ app_name }} sends one email per batch, when its last run ends, when it runs out of disk space or when no agent starts it, and never for CI runs.</p>
       <p style="margin:0;"><a href="{{ links.results }}" style="color:#5F6B7C;text-decoration:underline;">Open in {{ app_name }}</a>{% if docs_url %} &nbsp;·&nbsp; <a href="{{ docs_url }}" style="color:#5F6B7C;text-decoration:underline;">About these emails</a>{% endif %}</p>
     </td>
   </tr>

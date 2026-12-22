@@ -21,7 +21,7 @@ from backend.config import qaboard_url
 from backend.models import BatchNotification, Output, Batch
 from .mail import email_settings, recipient_for, send_email
 from ..settings import app_name
-from .batch_email import render_batch_email, summarize, tuning_params
+from .batch_email import NO_AGENT, render_batch_email, summarize, tuning_params
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +135,31 @@ def notify_failure(session, command_id, ci_commit, batch, user_name, failure, da
   return notification, None
 
 
+def notify_expired(session, request_id: str):
+  """
+  No agent took the batch in time (agents.expire_stale): who started it gets an email, once, unless they said they
+  don't want any. Returns like notify_failure.
+  """
+  from backend.models import BatchRequest, CiCommit, User
+  request = session.get(BatchRequest, request_id)
+  if request is None or (request.request or {}).get('notify') is False:
+    return None, "Nobody asked for an email."
+  user = session.get(User, request.requested_by_id) if request.requested_by_id else None
+  if user is None or user.status != 'active':
+    return None, "Who started the batch doesn't have an account anymore."
+  ci_commit = session.query(CiCommit).filter(CiCommit.project_id == request.project_id, CiCommit.hexsha == request.hexsha).first()
+  if ci_commit is None:
+    return None, "The commit was deleted."
+  return notify_failure(session, request.id, ci_commit, session.get(Batch, request.batch_id), user.user_name, {"reason": NO_AGENT, "error": request.message}, data={
+    "source": "webapp",
+    "label": request.request.get('batch_label'),
+    "selected_group": " ".join(request.request.get('batches') or []) or None,
+    "platform": request.request.get('platform'),
+    # the notification is created when the batch expires, not when it's started
+    "started_at": request.created_at.isoformat(),
+  })
+
+
 # Sending an email takes seconds: a notification `sending` for longer lost the process that claimed it
 SENDING_TIMEOUT = datetime.timedelta(hours=1)
 
@@ -210,6 +235,7 @@ def send_batch_notification(session, notification):
     runs = command_runs(session, notification)
     summary = summarize(runs, metrics_config)
     finished_at = notification.finished_at or clock.utcnow()
+    started_at = datetime.datetime.fromisoformat(data['started_at']) if data.get('started_at') else notification.created_date
     message = (ci_commit.message or '').strip().splitlines() if ci_commit.message != '<NA>' else []
     subject, html, text_content = render_batch_email(summary, {
       'qaboard_url': qaboard_url,
@@ -223,17 +249,17 @@ def send_batch_notification(session, notification):
       'platform': data.get('platform'),
       'source': data.get('source'),
       'user_name': notification.user_name,
-      'duration_s': (finished_at - notification.created_date).total_seconds(),
-      'started_at': format_time(notification.created_date),
+      'duration_s': (finished_at - started_at).total_seconds(),
+      'started_at': format_time(started_at),
       'docs_url': docs_url('docs/user-guide/running-from-the-webapp#emails-when-batches-end'),
       'app_name': app_name(),
-      # `qa batch` ran out of disk space (notify_failure)
+      # `qa batch` ran out of disk space (notify_failure), or no agent took the batch (notify_expired)
       'failure': data.get('failure'),
     })
     send_email(notification.recipient, subject, html, text_content, headers={
       'X-QABoard-Project': ci_commit.project_id,
       'X-QABoard-Batch': label,
-      'X-QABoard-Status': 'disk_full' if data.get('failure') else 'failed' if summary['failed'] else 'succeeded',
+      'X-QABoard-Status': (data['failure'].get('reason') or 'disk_full') if data.get('failure') else 'failed' if summary['failed'] else 'succeeded',
     })
     notification.status = 'sent'
     notification.sent_at = clock.utcnow()

@@ -105,8 +105,28 @@ def gate_settings(session, project_id: str) -> Optional[Dict[str, Any]]:
   return gate if isinstance(gate, dict) else None
 
 
-def save_gate(session, project_id: str, gate: Optional[Dict[str, Any]], user=None, now=None) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
-  """Saves the cleaned gate settings (None removes them). Returns (before, after). The caller audits and commits."""
+def agents_settings(session, project_id: str) -> Optional[Dict[str, Any]]:
+  """What the project's owners set about its agents, {wait_minutes}, None if nothing"""
+  settings = get_settings(session, project_id)
+  agents = (settings.data or {}).get('agents') if settings is not None else None
+  return agents if isinstance(agents, dict) else None
+
+
+def clean_agents(wait_minutes: Any) -> Optional[Dict[str, Any]]:
+  """The agents' settings to save. None: the server's `agents.wait_minutes` applies. Raises SettingsError"""
+  from .settings import MAX_AGENTS_WAIT_MINUTES
+  if wait_minutes is None:
+    return None
+  if not isinstance(wait_minutes, int) or isinstance(wait_minutes, bool) or not 0 <= wait_minutes <= MAX_AGENTS_WAIT_MINUTES:
+    raise SettingsError(f"wait_minutes: expected a whole number of minutes from 0 (batches wait until an agent comes) to {MAX_AGENTS_WAIT_MINUTES}, or null for the server's")
+  return {'wait_minutes': wait_minutes}
+
+
+def save_section(session, project_id: str, section: str, value: Optional[Dict[str, Any]], user=None, now=None) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+  """
+  Saves the cleaned settings of a section, "gate" or "agents" (None removes them). Returns (before, after). The caller
+  audits and commits.
+  """
   from sqlalchemy.orm.attributes import flag_modified
   from .clock import utcnow
   from .models import ProjectSettings
@@ -115,19 +135,19 @@ def save_gate(session, project_id: str, gate: Optional[Dict[str, Any]], user=Non
   if settings is None:
     settings = ProjectSettings(project_id=project_id, data={}, updated={})
     session.add(settings)
-  before = (settings.data or {}).get('gate')
+  before = (settings.data or {}).get(section)
   data, updated = dict(settings.data or {}), dict(settings.updated or {})
-  if gate is None:
-    data.pop('gate', None)
+  if value is None:
+    data.pop(section, None)
   else:
-    data['gate'] = gate
-  updated['gate'] = {'at': now.isoformat() + 'Z', 'by': getattr(user, 'user_name', None), 'by_id': getattr(user, 'id', None)}
+    data[section] = value
+  updated[section] = {'at': now.isoformat() + 'Z', 'by': getattr(user, 'user_name', None), 'by_id': getattr(user, 'id', None)}
   settings.data, settings.updated = data, updated
   settings.updated_by_id = getattr(user, 'id', None)
   settings.updated_at = now
   flag_modified(settings, 'data')
   flag_modified(settings, 'updated')
-  return before, gate
+  return before, value
 
 
 def gate_changes(before: Optional[Dict[str, Any]], after: Optional[Dict[str, Any]]) -> Dict[str, Any]:

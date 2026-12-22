@@ -157,6 +157,16 @@ def test_render_out_of_disk_space():
   assert 'Runs: 2' in text and 'Out of disk space' in html
 
 
+def test_no_agent_email():
+  failure = {'reason': 'no_agent', 'error': "No agent of acme/app asked for work in 2 hours: start one (`qa agent run`) and start the batch again."}
+  subject, html, text = render_batch_email(summarize([], metrics_config), {**info, 'failure': failure, 'app_name': 'QA Marks'})
+  assert 'never started, no agent took it' in subject
+  assert 'Never started' in html and 'disk space (or' not in html + text
+  assert 'and start the batch again.\n' in text and 'again..' not in text
+  assert 'QA Marks stopped waiting' in text
+  assert 'Runs: 0' not in text and 'Error:' not in text
+
+
 def test_notify_failure(monkeypatch):
   import backend.notifications.batches as batches
   sent = []

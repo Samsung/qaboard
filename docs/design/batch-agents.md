@@ -119,8 +119,9 @@ had), plus a small table to claim them (`command_id`, project, status, agent, le
 - **Stop**: the agent learns it when it asks or reports, and stops the batch's jobs with its command id (the
   runners' `JobGroup`), since `qa batch` returns once runs are submitted.
 - **Silent agent**: after 5 minutes without a word, the request fails and its token is revoked.
-- **Expired**: when no agent that could take it was seen for 15 minutes, not after 15 minutes in the queue behind a
-  busy agent. Its notification email is cancelled.
+- **Expired**: when no agent that could take it was seen for `agents.wait_minutes` (15 by default; a project's owners
+  set theirs), not after that long in the queue behind a busy agent. The jobs worker looks, since no agent may be left to
+  ask, and an agent that comes back expires what waited too long before it takes anything. Who started it gets an email.
 - The CI's label (`default`) can't be used, so that an agent's runs don't replace the CI's on reference commits.
 - At most a few waiting requests per person and project (`backend/limits.py`).
 - Audited: the service account and its token, each claim (`batch.claim`, with the agent), on top of `batch.start`.

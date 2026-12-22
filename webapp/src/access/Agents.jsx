@@ -5,12 +5,14 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLTable, InputGroup, Intent, Radio, RadioGroup, Tag,
+  Alert, Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent, Radio, RadioGroup, Tag,
 } from "@blueprintjs/core";
 
 import { http, errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { useSiteConfig, useExportDestinations } from "../hooks";
+import { wait_units, waitParts, waitText } from "../agents";
+import { projectSettingsQuery, saveAgentsWait } from "../projectAdmin/api";
 import { Time } from "../settings/format";
 import { Loading, QueryError } from "../components/states";
 import { Callout, Heading } from "../components/headings";
@@ -175,6 +177,85 @@ const Workflow = ({ project, inherited }) => {
 };
 
 
+const WaitDialog = ({ project, wait, isOpen, onClose }) => {
+  const queryClient = useQueryClient();
+  const own = wait.wait_minutes;
+  const parts = waitParts(own || wait.server_wait_minutes || 15);
+  const [choice, setChoice] = useState(own === null ? 'server' : own === 0 ? 'forever' : 'own');
+  const [count, setCount] = useState(String(parts.count));
+  const [unit, setUnit] = useState(parts.unit);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const valid = choice !== 'own' || (/^\d+$/.test(count.trim()) && Number(count) > 0);
+  const save = () => {
+    setBusy(true);
+    setError(null);
+    const minutes = choice === 'server' ? null : choice === 'forever' ? 0 : Number(count) * Object.fromEntries(wait_units)[unit];
+    saveAgentsWait(queryClient, project, minutes)
+      .then(() => queryClient.invalidateQueries({ queryKey: ['agents', project] }))
+      .then(onClose)
+      .catch(e => setError(errorMessage(e)))
+      .finally(() => setBusy(false));
+  };
+  return <Dialog isOpen={isOpen} onClose={onClose} title="How long batches wait for an agent" icon="time" style={{ width: 480 }}>
+    <DialogBody>
+      <RadioGroup label="When none of the project's agents is running, a batch waits" selectedValue={choice} onChange={event => setChoice(event.currentTarget.value)}>
+        <Radio value="server" label={wait.server_wait_minutes === 0 ? "As the server says: until an agent comes" : `As long as the server says: ${waitText(wait.server_wait_minutes)}`}/>
+        <Radio value="own" label="This long:"/>
+        <div style={{ display: 'flex', gap: 8, margin: '0 0 10px 26px' }}>
+          <InputGroup
+            type="number" min={1} step={1} aria-label="How long" value={count} style={{ width: 100 }}
+            onChange={event => {
+              setChoice('own');
+              setCount(event.currentTarget.value);
+            }}
+          />
+          <HTMLSelect
+            aria-label="Unit" value={unit} options={wait_units.map(([name]) => name)}
+            onChange={event => {
+              setChoice('own');
+              setUnit(event.currentTarget.value);
+            }}
+          />
+        </div>
+        <Radio value="forever" label="Until an agent comes, even days later"/>
+      </RadioGroup>
+      <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>It also applies to the batches that wait now.</p>
+      {error && <Callout intent={Intent.DANGER} role="alert" style={{ marginTop: 12 }}>{error}</Callout>}
+    </DialogBody>
+    <DialogFooter actions={<>
+      <Button text="Cancel" onClick={onClose}/>
+      <Button intent={Intent.PRIMARY} text="Save" loading={busy} disabled={!valid} onClick={save}/>
+    </>}/>
+  </Dialog>;
+};
+
+
+// How long a batch waits when no agent can take it: the project's own setting, else the server's
+const Wait = ({ project }) => {
+  const { email_notifications } = useSiteConfig();
+  const { data: settings } = useQuery(projectSettingsQuery(project));
+  const [editing, setEditing] = useState(false);
+  const wait = settings?.agents;
+  if (!wait) return null;
+  const minutes = wait.wait_minutes ?? wait.server_wait_minutes;
+  return <div style={{ marginTop: 16 }}>
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px 12px', marginBottom: 4 }}>
+      <Heading look={5} level={3} style={{ margin: 0 }}>How long batches wait</Heading>
+      {settings.can_manage && <Button size="small" icon="edit" text="Change" aria-label="Change how long batches wait" onClick={() => setEditing(true)}/>}
+    </div>
+    <p style={{ margin: '4px 0', maxWidth: 720 }} data-testid="agents-wait">
+      {minutes === 0
+        ? <>When no agent is running, a batch waits <strong>until one comes</strong>, even days later</>
+        : <>When no agent is running, a batch waits <strong>{waitText(minutes)}</strong>, then it expires{email_notifications && ' and who started it gets an email'}</>}
+      {wait.wait_minutes === null ? " (the server's setting). " : '. '}
+      <span className={Classes.TEXT_MUTED}>Behind a busy agent, batches wait as long as needed.</span>
+    </p>
+    {editing && <WaitDialog project={project} wait={wait} isOpen onClose={() => setEditing(false)}/>}
+  </div>;
+};
+
+
 export const Agents = ({ project }) => {
   const { docs_root } = useSiteConfig();
   const { data, isPending, error, refetch } = useQuery(agentsQuery(project));
@@ -252,6 +333,7 @@ export const Agents = ({ project }) => {
           </HTMLTable>
         </div>
       </div>}
+      <Wait project={project}/>
       <Workflow project={project} inherited={data?.dispatch}/>
     </>}
   </section>;

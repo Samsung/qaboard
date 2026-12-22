@@ -187,6 +187,10 @@ def summarize(runs, metrics_config=None) -> dict:
   }
 
 
+# the `failure` of a batch no agent took in time (backend/agents.py expire_stale)
+NO_AGENT = 'no_agent'
+
+
 def commit_url(qaboard_url, project_id, hexsha, **params) -> str:
   url = f"{qaboard_url.rstrip('/')}/{quote(project_id, safe='/')}/commit/{quote(hexsha)}"
   # the default batch is shown without ?batch=
@@ -215,8 +219,19 @@ def email_content(summary, info) -> dict:
   total, failed = summary['total'], summary['failed']
   # `qa batch` ran out of disk space (qaboard/disk_full.py): said as soon as it happens, whatever its runs did so far
   failure = info.get('failure')
-  if failure:
+  badge, advice = None, None
+  if failure and failure.get('reason') == NO_AGENT:
     status = 'danger'
+    badge = "Never started"
+    headline = f"{label} never started"
+    # e.g. No agent of acme/app asked for work in 15 minutes: start one (`qa agent run`) and start the batch again
+    verdict = (failure.get('error') or "No agent took the batch").rstrip('.')
+    advice = "QA-Board stopped waiting: the batch doesn't start by itself if an agent comes back later.".replace('QA-Board', app_name)
+    subject = f"{label}: never started, no agent took it"
+  elif failure:
+    status = 'danger'
+    badge = "Out of disk space"
+    advice = "Its logs may stop there, and its runs may fail too. Free some space (or ask for a bigger quota), then start the batch again."
     headline = f"{label} ran out of disk space"
     where = f" in {failure['path']}" if failure.get('path') else ''
     verdict = f"qa batch could not write{where}: {failure.get('error') or 'no space left'}"
@@ -268,7 +283,7 @@ def email_content(summary, info) -> dict:
     details.append(('Tuning', f"{plural(summary['combinations'], 'combination')} of parameters", links['tuning']))
   details.append(('Started', ' · '.join(x for x in (info.get('started_at'), f"from {source}", f"as {info['user_name']}" if info.get('user_name') else None) if x), None))
 
-  if failure:
+  if failure and failure.get('reason') != NO_AGENT:
     details.append(('Error', ' · '.join(x for x in (failure.get('errno'), failure.get('error')) if x), None))
     if failure.get('path'):
       details.append(('Where', failure['path'], None))
@@ -279,6 +294,8 @@ def email_content(summary, info) -> dict:
   return {
     'status': status,
     'failure': failure,
+    'badge': badge,
+    'advice': advice,
     'color': colors[status],
     'subject': subject,
     'preheader': ' '.join(x for x in preheader if x),

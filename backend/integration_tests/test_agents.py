@@ -370,8 +370,7 @@ def test_requests_expire_and_silent_agents_fail_theirs(team, client, make_client
   now = agents.utcnow()
   # the agent is away for long: the request expires, with what to do
   monkeypatch.setattr(agents, 'utcnow', lambda: now + datetime.timedelta(minutes=20))
-  assert agents.expire_stale() == 1
-  db_session.commit()
+  assert len(agents.expire_stale()) == 1
   expired = BatchRequest.query.one()
   assert expired.status == 'expired' and "qa agent run" in expired.message
   # it is back: asking doesn't revive it
@@ -381,13 +380,145 @@ def test_requests_expire_and_silent_agents_fail_theirs(team, client, make_client
   assert request["batch_label"] == 'second'
   # it says nothing for 5 minutes: failed, and its token revoked
   monkeypatch.setattr(agents, 'utcnow', lambda: now + datetime.timedelta(minutes=30))
-  assert agents.expire_stale() == 1
-  db_session.commit()
+  # (it isn't a batch that never started)
+  assert agents.expire_stale() == []
   db_session.remove()
   assert BatchRequest.query.filter(BatchRequest.id == request["id"]).one().status == 'failed'
   assert ingest(client, headers=bearer(request["token"]), batch_label="second").status_code in (401, 403)
   late = client.post(f"/api/v1/agents/requests/{request['id']}/report", json={"claim_id": request["claim_id"], "status": "done"}, headers=headers)
   assert late.get_json() == {"status": "failed", "stop": True}
+
+
+def statuses():
+  from backend.models import BatchRequest
+  from backend.database import db_session
+  db_session.remove()
+  return {r.request['batch_label']: r.status for r in BatchRequest.query.all()}
+
+
+def test_a_batch_is_not_started_late_by_an_agent_that_comes_back(team, client, make_client, monkeypatch):
+  """Nobody asked meanwhile, not even the jobs worker: the agent's own question expires what waited too long"""
+  from backend import agents
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers)
+  assert start(team['bob'], label='old').status_code == 200
+  now = agents.utcnow()
+  monkeypatch.setattr(agents, 'utcnow', lambda: now + datetime.timedelta(days=2))
+  # even right after this process looked for others
+  monkeypatch.setattr(agents, '_expired_at', now + datetime.timedelta(days=2))
+  assert claim(client, headers) is None
+  assert statuses() == {'old': 'expired'}
+
+
+def test_behind_a_busy_agent_batches_wait_and_from_when_it_leaves(team, client, make_client, monkeypatch):
+  from backend import agents
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers)
+  assert start(team['bob'], label='queued').status_code == 200
+  now = agents.utcnow()
+  at = lambda **delta: monkeypatch.setattr(agents, 'utcnow', lambda: now + datetime.timedelta(**delta))
+  # busy for hours, then gone: the project's 15 minutes start when it was last seen
+  at(hours=3)
+  monkeypatch.setattr(agents, '_expired_at', now + datetime.timedelta(hours=3))
+  from backend.models import Token
+  from backend.database import db_session
+  token = next(t for t in Token.query.all() if agents.is_agent_token(t))
+  agents.mark_seen(token, {"version": "1.0", "refs": ["main"], "busy": True})
+  db_session.commit()
+  assert agents.expire_stale() == []
+  at(hours=3, minutes=10)
+  assert agents.expire_stale() == [] and statuses() == {'queued': 'waiting'}
+  at(hours=3, minutes=16)
+  assert len(agents.expire_stale()) == 1 and statuses() == {'queued': 'expired'}
+
+
+def test_owners_choose_how_long_batches_wait(team, client, make_client, monkeypatch):
+  from backend import agents
+  from backend.models import AuditEvent
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers)
+
+  def wait(minutes, by='alice'):
+    return team[by].post('/api/v1/project/settings/agents', json={"project": PROJECT, "wait_minutes": minutes})
+  listed = lambda: team['bob'].get(f'/api/v1/agents?project={PROJECT}').get_json()["wait_minutes"]
+  assert listed() == 15
+  # above the server's, and below
+  saved = wait(600).get_json()
+  assert saved["agents"] == {"wait_minutes": 600, "server_wait_minutes": 15} and saved["agents_updated"]["by"] == 'alice'
+  assert listed() == 600
+  assert start(team['bob'], label='patient').status_code == 200
+  now = agents.utcnow()
+  monkeypatch.setattr(agents, 'utcnow', lambda: now + datetime.timedelta(hours=9))
+  assert agents.expire_stale() == []
+  # it applies to batches that wait already. 0: forever
+  assert wait(0).status_code == 200
+  monkeypatch.setattr(agents, 'utcnow', lambda: now + datetime.timedelta(days=300))
+  assert agents.expire_stale() == []
+  assert wait(120).status_code == 200
+  assert len(agents.expire_stale()) == 1
+  request = team['bob'].get(f'/api/v1/agents?project={PROJECT}').get_json()["requests"][0]
+  assert request["status"] == 'expired' and "in 2 hours" in request["message"]
+  # the server's again
+  assert wait(None).get_json()["agents"]["wait_minutes"] is None and listed() == 15
+  events = AuditEvent.query.filter(AuditEvent.action == 'project_settings.update').order_by(AuditEvent.id).all()
+  assert events[0].changes == {"wait_minutes": {"from": None, "to": 600}} and events[0].meta["section"] == 'agents'
+  expired = AuditEvent.query.filter(AuditEvent.action == 'batch.expire').one()
+  assert expired.actor_kind == 'system' and expired.meta["waited_minutes"] == 120 and expired.project_id == PROJECT
+
+  assert wait(30, by='bob').status_code == 403
+  for bad in (-1, 1.5, "30", True, 10**9):
+    assert wait(bad).status_code == 400, bad
+  assert team['alice'].post('/api/v1/project/settings/agents', json={"project": PROJECT}).status_code == 400
+  # the gate's settings are another section
+  assert team['alice'].post('/api/v1/project/settings/gate', json={"project": PROJECT, "gate": {"rules": []}}).get_json()["agents"]["wait_minutes"] is None
+
+
+@pytest.fixture
+def mailbox(monkeypatch):
+  from backend.notifications import batches
+  sent = []
+  monkeypatch.setenv('QABOARD_SMTP_HOST', 'smtp.example.com')
+  monkeypatch.setenv('QABOARD_EMAIL_DOMAIN', 'example.com')
+  monkeypatch.setattr(batches, 'send_email', lambda to, subject, html, text, headers=None, **kwargs: sent.append((to, subject, text, headers)))
+  return sent
+
+
+def test_the_jobs_worker_expires_batches_and_emails_who_started_them(team, client, make_client, monkeypatch, mailbox):
+  """No agent is left to ask: only the worker looks"""
+  from backend import agents
+  from backend.jobs.worker import Worker
+  from backend.models import BatchNotification
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers)
+  assert start(team['bob'], label='tune').status_code == 200
+  # e.g. `qa batch --commit`: scripts don't want emails
+  assert start(team['bob'], label='script', notify=False).status_code == 200
+  now = agents.utcnow()
+  worker = Worker(echo=False)
+  worker.housekeeping()
+  assert statuses() == {'tune': 'waiting', 'script': 'waiting'} and mailbox == []
+  monkeypatch.setattr(agents, 'utcnow', lambda: now + datetime.timedelta(minutes=20))
+  worker.housekeeping()
+  worker.housekeeping()
+  assert statuses() == {'tune': 'expired', 'script': 'expired'}
+  [(to, subject, text, headers)] = mailbox
+  assert to.startswith('bob') and subject == f"tune: never started, no agent took it · {PROJECT}"
+  assert f"No agent of {PROJECT} asked for work in 15 minutes" in text and "doesn't start by itself" in text
+  assert "disk space (or" not in text and headers['X-QABoard-Status'] == 'no_agent'
+  assert BatchNotification.query.one().status == 'sent'
+
+
+def test_an_agent_that_claims_first_wins_over_the_expiry(team, client, make_client, monkeypatch):
+  from backend import agents
+  from backend.models import BatchRequest
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers)
+  assert start(team['bob']).status_code == 200
+  request = BatchRequest.query.one()
+  assert claim(client, headers)["id"] == request.id
+  # another process read it when it still waited
+  assert agents._end_if(request, [BatchRequest.status == 'waiting'], 'expired', "late") is False
+  assert statuses() == {'tune': 'claimed'}
 
 
 def test_on_servers_that_start_batches_agents_run_what_asks_for_them(team, client, make_client, monkeypatch):

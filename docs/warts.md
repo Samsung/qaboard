@@ -980,7 +980,7 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   a folder's workflow is set with the API (the Access page sets a project's); one job per batch, started only when no agent is online, even when the
   one online can't take the project's repository or is busy for hours; we don't follow the job (its run isn't
   linked from the batch: GitHub's dispatch doesn't say which run it started), so a job that fails before asking
-  shows as "waiting" until the request expires (15 min); the project's GitHub token isn't checked again after it is
+  shows as "waiting" until the request expires (`agents.wait_minutes`); the project's GitHub token isn't checked again after it is
   saved (expired tokens are found at the next batch). Tried against a fake GitHub and a fake GitLab only. [M]
 
 Design and follow-ups: [docs/design/kubernetes-runner.md](docs/design/kubernetes-runner.md). Security boundaries are
@@ -1071,9 +1071,8 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   click when nothing would run a batch or a redo (`webapp/src/batchSituation.js`), except: the file browser's
   **Redo** (`files/`, its own page) still learns it from the refusal; on servers that run batches with LSF and no
   bridge, redo is grayed out even for runs an agent ran, which an agent would redo (the web app doesn't know who ran
-  them); and a batch of a project whose agents are all offline is refused rather than queued for when one starts:
-  `agents.expire_stale` only runs when an agent claims, after it marked itself online, so such a request would never
-  expire and would run whenever an agent starts, days later. [M, behaviour]
+  them); and a batch of a project whose agents are all offline is refused rather than queued for when one starts,
+  even when the project lets its batches wait for days (`agents.wait_minutes`). [M, behaviour]
 - Listing a batch's tests in the form (`POST /api/v1/tests/group`) runs `qa batch --list` with the project's code
   when its entrypoint defines `iter_inputs`: only with `local`/`celery`, in the scrubbed environment, synchronously in
   the request (240 s at most). With other runners the form can't count the runs (`unlisted`): it could ask the runner

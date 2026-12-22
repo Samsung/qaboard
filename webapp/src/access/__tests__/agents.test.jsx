@@ -53,6 +53,42 @@ describe('Agents', () => {
     expect(await screen.findByText(/No machine to keep running/)).toBeInTheDocument();
   });
 
+  it('says how long batches wait, and owners change it', async () => {
+    const settings = wait_minutes => ({ project, can_manage: true, agents: { wait_minutes, server_wait_minutes: 15 } });
+    const fetch = mockApi({
+      'GET /api/v1/agents': agents,
+      'GET /api/v1/agents/dispatch': { dispatch: null },
+      'GET /api/v1/project/settings': settings(null),
+      'POST /api/v1/project/settings/agents': (url, init) => {
+        const { wait_minutes } = JSON.parse(init.body);
+        return wait_minutes > 525600 ? [{ error: "wait_minutes: too long" }, 400] : [settings(wait_minutes)];
+      },
+    });
+    renderWithProviders(<Agents project={project}/>, { user: alice, siteConfig: { email_notifications: true } });
+    expect(await screen.findByTestId('agents-wait')).toHaveTextContent("a batch waits 15 minutes, then it expires and who started it gets an email (the server's setting).");
+    const sent = () => calls(fetch, 'POST', '/api/v1/project/settings/agents').map(([, init]) => JSON.parse(init.body).wait_minutes);
+    const change = () => fireEvent.click(screen.getByRole('button', { name: 'Change how long batches wait' }));
+    change();
+    expect(screen.getByRole('radio', { name: 'As long as the server says: 15 minutes' })).toBeChecked();
+    fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'days' } });
+    // what the server refuses stays in the dialog
+    fireEvent.change(screen.getByLabelText('How long'), { target: { value: '900' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('too long');
+    fireEvent.change(screen.getByLabelText('How long'), { target: { value: '0' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('How long'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByTestId('agents-wait')).toHaveTextContent('a batch waits 2 days, then it expires and who started it gets an email.'));
+    await waitFor(() => expect(screen.queryByRole('radio', { name: 'This long:' })).not.toBeInTheDocument());
+    change();
+    expect(screen.getByLabelText('How long')).toHaveValue(2);
+    fireEvent.click(screen.getByRole('radio', { name: /^Until an agent comes/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByTestId('agents-wait')).toHaveTextContent('a batch waits until one comes, even days later.'));
+    expect(sent()).toEqual([900 * 1440, 2880, 0]);
+  });
+
   it('sets the CI workflow, and shows what GitHub answers', async () => {
     let saved = null;
     const fetch = mockApi({

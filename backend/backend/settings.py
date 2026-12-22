@@ -134,6 +134,9 @@ class Group(NamedTuple):
   docs: Optional[str] = None
 
 
+# a year: more is "forever", 0
+MAX_AGENTS_WAIT_MINUTES = 365 * 24 * 60
+
 GROUPS = [
   Group('sign_in', "Sign-in", "log-in", "Who can sign in, who gets an account, and how long sessions last.", "/docs/backend-admin/sign-in"),
   Group('access', "Projects and access", "people", "Who sees projects, and what signed-in users can do on them.", "/docs/backend-admin/project-access"),
@@ -733,6 +736,11 @@ DEFINITIONS = {
     "Projects' webhooks reach private networks: hosts on the server's own network, private addresses and loopback. Off: only addresses on the internet, except the hosts admins configured (web.proxy_hosts, git hosts, Jenkins servers, QA-Board's URL). Link-local addresses, e.g. cloud metadata services, are never reached. New servers save it off.",
     True, bool, env='QABOARD_WEBHOOKS_PRIVATE_NETWORKS', parse_env=env_flag,
     label="Webhooks reach private networks", group='actions', docs="/docs/backend-admin/server-actions#private-networks",
+  ),
+  'agents.wait_minutes': Definition(
+    "How long a batch waits when none of the project's agents (qa agent run) is there to take it, in minutes: then it expires, and who started it gets an email. Behind a busy agent, batches wait as long as needed. A project's owners set another value on its Access page. 0: batches wait until an agent comes.",
+    15, int, env='QABOARD_AGENTS_WAIT_MINUTES', minimum=0, maximum=MAX_AGENTS_WAIT_MINUTES,
+    label="Batches wait for an agent", group='actions', unit='minutes', docs="/docs/backend-admin/agents#wait",
   ),
   'actions.ssh_sessions': Definition(
     "Signed-in users start tasks on the Celery workers that wait for an SSH connection (WebCDE sessions).",

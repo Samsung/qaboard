@@ -32,7 +32,7 @@ from sqlalchemy import update, text
 from ..database import db_session, engine
 from ..models import Job, JobWorker, JobSchedule
 from . import queue, alerts
-from .. import bucket_moves, heartbeats, uploads, oauth, maintenance, tokens
+from .. import agents, bucket_moves, heartbeats, uploads, oauth, maintenance, tokens
 from .. import config as server_config
 from ..notifications import batches as batch_notifications
 from .report import utcnow
@@ -210,6 +210,12 @@ class Worker:
     except Exception as e:
       db_session.rollback()
       logger.warning("worker %s: could not fail the notifications left sending: %s", self.id, e)
+    try:
+      # no agent is left to ask for them: here rather than only when agents ask
+      agents.tell_expired(agents.expire_stale())
+    except Exception as e:
+      db_session.rollback()
+      logger.warning("worker %s: could not expire the batches that wait for an agent: %s", self.id, e)
     queue.run_due_schedules()
     now = utcnow()
     if not self.purged_at or (now - self.purged_at).total_seconds() > PURGE_EVERY:
