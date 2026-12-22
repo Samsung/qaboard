@@ -11,37 +11,79 @@ From a commit's page, you can run its code again without a terminal:
 - [Start a tuning experiment](#running-tests-and-tuning) and [see which values win](#tuning-analysis): try a grid of parameters, or let an optimizer search them. New to tuning? Start with [Tune parameters, step by step](/docs/user-guide/tuning).
 
 :::info[What you need]
-- **Sign in**, at the bottom of the sidebar. Signed out, the buttons that start runs are grayed out, next to a
-  **Sign in** button. You also need the developer role on the project: see
-  [Project access](/docs/user-guide/project-access).
-- The commit's **artifacts**: the build and configuration files your CI saved. If they were deleted, QA-Board can bring them back first (see [If runs don't start](#if-runs-dont-start)).
-- Something that starts the runs: your QA-Board server, on the runner its admins [chose](/docs/backend-admin/runners) (a compute cluster, Celery workers...), or an [agent](/docs/backend-admin/agents) your team runs on its own machines or in its CI. When neither can, the form and the **Redo** items say so before you click, with what you can do: see [If runs don't start](#if-runs-dont-start).
+- **To be signed in**, with the developer role on the project: see [Project access](/docs/user-guide/project-access).
+- **The commit's artifacts**: the build and configuration files your CI saved. If they were deleted, QA-Board can often bring
+  them back.
+- **Something that runs the batch**: your QA-Board server, or an [agent](/docs/backend-admin/agents) of your team.
+
+When something is missing, the page says what before you click: see [If runs don't start](#if-runs-dont-start).
 :::
 
 ## Run tests or a tuning experiment {/* #running-tests-and-tuning */}
-On the detector's `quant/int8` branch, the commit that calibrates int8 with percentiles still loses 7% of the AP on small objects. Can the post-processing win it back? Here is how to try 2 score thresholds and 2 NMS IoUs on `quant-search`, its outdoor and small-objects slices:
+On the detector's `quant/int8` branch, the commit that calibrates int8 with percentiles still loses 7% of the AP on small
+objects. Can the post-processing win it back? Here is how to try 2 score thresholds and 2 NMS IoUs on `quant-search`, its
+outdoor and small-objects slices:
 
-1. On the commit page, select **Run tests / tuning** in the sidebar, under **Run**.
-2. Under **1 Choose the tests**, click the field and type the batch to run, `quant-search`: the list narrows as you type, and Enter adds the best match. Below the field, the form says what it runs: **2 tests**. Click that line to list them, with their inputs and configurations. Add several batches to run them together.
-3. If the form lists **platforms** (like Linux and Android), pick the one to run on. If it has a **Run on** field, your project also has [agents](/docs/backend-admin/agents#other-sites) on other machines, e.g. another site's cluster: choose one to run the batch there, from that site's copy of the code and data.
-4. Under **2 Set the parameters**, keep **Choose the values**. Click **Add a parameter**, name it `score_threshold`, and type the values to try, `0.2, 0.3`, then Enter. Do the same for `nms_iou` with `0.5, 0.7`: the table says **4 combinations**. To run the tests with the commit's own settings, add no parameter.
-5. Check the total in the bar at the bottom of the screen, which stays in view as you scroll: **8 runs** (2 tests × 4 combinations). A step's number turns into a tick once it has what it needs, and the bar says what's still missing.
-6. Under **3 Name the results**, in **Batch label**, name the new batch, e.g. `int8-nms`, or take the name the form suggests. Its runs stay apart from the CI's. Click **Start 8 runs**.
+1. On the commit page, open **Run tests / tuning** in the sidebar.
+2. **Choose the tests**: type the batch to run, `quant-search`. The form says what that is: **2 tests**. You can add more batches.
+3. **Set the parameters**: add `score_threshold` with the values `0.2, 0.3`, and `nms_iou` with `0.5, 0.7`. That's
+   **4 combinations**. To run the tests as they are, add no parameter.
+4. **Name the results**, e.g. `int8-nms`. They stay apart from the CI's.
+5. Check the total, **8 runs** (2 tests × 4 combinations), and click **Start 8 runs**.
 
 <Shot
   id="tuning/manual-form"
   caption="Every combination of 2 score thresholds and 2 NMS IoUs on the 2 tests of quant-search: the form says 8 runs before you start them."
 />
 
-A message confirms that `int8-nms` started, with **Show its logs**. Its runs show up in the new batch, and when the last one ends, QA-Board [emails you](#emails-when-batches-end) if your server sends emails. Next: [look at the results](#tuning-analysis).
+Nothing starts before that click, and the form warns you about what would make the batch fail. QA-Board
+[emails you](#emails-when-batches-end) when the last run ends. Next: [look at the results](#tuning-analysis).
 
-QA-Board checks the form as you fill it. Under step 3, **Fix this to start** lists what would make the batch fail, like an unknown batch. **Before you start** warns about the rest, like artifacts it must restore first, or a project whose runs start on the QA-Board server. The form remembers what you entered, per project, on every browser where you sign in. If the batch doesn't start, the commit page says why: see [If runs don't start](#if-runs-dont-start).
+If the form has a **Run on** field, your project has [agents](/docs/backend-admin/agents#other-sites) on other machines, e.g.
+another site's cluster: the batch runs there, from that site's copy of the code and data.
 
-### Start from a previous batch {/* #start-from-a-previous-batch */}
-You rarely start from nothing: you run last week's sweep on a new commit, or a colleague's with one more value. Click **Start from a previous batch**, at the top of the form. It lists what was started from QA-Board in the project, on any commit, the most recent first: yours, or **Everyone's**. Each line says which tests it ran and which parameters it tried. Pick one: the form fills with its tests, parameters and label. Nothing starts until you click **Start**, and **Undo** in the message brings back what you had.
+### Save time filling the form {/* #start-from-a-previous-batch */}
+- **Run last week's sweep again**, or a colleague's, on a new commit: **Start from a previous batch**.
+- **Run a run's parameters on more tests**: in the menu of its tuning parameter tag, **Run these parameters on more tests…**.
+- **Paste registers**: lines like `block.threshold=10`, pasted in a parameter's name, each become a parameter.
+- **Try evenly spaced values**, on a linear or a log scale, with the range button of a parameter.
+- **Try values that only make sense together**, like a low and a high threshold: **Add a set of values that go together**.
+- **Run many batches** with a pattern, like `night-*`.
+- **Finish a batch that lost runs**: give its label, and pick **Keep its runs, only start what's missing**. By default, the
+  runs it has run again and replace their results.
+- **Too many combinations?** Pick **Run a random sample**, or [let QA-Board search](#automated-tuning). A batch has at most
+  5,000 runs.
+
+### Compute the values with JavaScript {/* #javascript */}
+Under **Text**, give the values as JSON, or as code that returns them: `return {gain: linspace(0, 1, 5)}`. There are
+helpers like numpy's: `range(start, stop, step)`, `linspace(start, stop, count)` and `geomspace(start, stop, count)`. The code
+runs for 2 seconds at most, apart from the page and without your session: code from someone else's batch can't act as you.
+
+### Change the tests before you run {/* #edit-the-tests */}
+<Anchor id="available-tests" />
+
+| To change them... | Use |
+|---|---|
+| For this run only | **Change for this run**: remove inputs, change configurations. The batch files stay as they are. |
+| For the batches you or the project wrote in QA-Board | **Edit batch files**, or the pencil next to a batch |
+| Starting from a batch defined in the code | The copy button next to it: you get a batch of your own to edit |
+
+To write batches and check them, see [Choosing the tests to run](/docs/user-guide/available-tests).
+
+### Let the optimizer search the parameters {/* #automated-tuning */}
+When a grid would be too big, or when you'd rather say what to improve than guess values, choose **Search automatically**.
+You give ranges, the metrics to improve and a budget. QA-Board first tries random parameters, then picks the next ones from the
+results: see [Find the best parameters automatically](/docs/user-guide/automated-tuning).
+
+<Shot
+  id="tuning/auto-form"
+  caption="The tune-int8 experiment in the guided form: the parameters to tune, the metrics to improve and the budget."
+/>
 
 ### Open a link that fills the form {/* #prefilled-links */}
-An assistant connected with [`qa mcp`](/docs/mcp) can prepare an experiment for you: it answers with a link to the commit's **Run tests / tuning**, filled with a batch label, the batches and the values to try. A box at the top of the form, **Filled in from a link**, lists what the link filled, and what it left out because it couldn't read it. A link fills only fields you could type in yourself: it doesn't start anything, and it can't choose the platform, runs that already exist, or an automated tuning. Check the form, change what you want, then click **Start**: that's the approval. **Undo** brings back what you had.
+An assistant connected with [`qa mcp`](/docs/mcp) can prepare an experiment for you: it answers with a link to the form,
+filled in. The form lists what the link filled, and what it couldn't. A link never starts anything: check the form, then
+click **Start**.
 
 <details>
 <summary>Make such a link</summary>
@@ -59,66 +101,13 @@ Add `selected_views=tuning&prefill=` to the commit's URL, followed by a URL-enco
 For example, `/my/project/commit/1a2b3c4d?selected_views=tuning&prefill=%7B%22label%22%3A%22nms-sweep%22%2C%22batches%22%3A%5B%22ci%22%5D%7D` fills the label and the tests. The page reads it once, then takes it out of the address: reloading doesn't fill the form again.
 </details>
 
-When the label is already a batch of the commit, the form says how many runs it has and what happens to them. By default, they run again and replace their results. With **Keep its runs, only start what's missing**, only the missing runs start. One click takes a new name instead, like `int8-nms-2`.
-
-### Change the tests before you run {/* #edit-the-tests */}
-- **Change for this run**, under the list, opens the chosen batches' definitions: remove inputs, change configurations, then **Use for this run**. Only this run uses them: the batch files, and what others run, stay as they are. The batch you start keeps them, so **Run again** from its logs runs it the same way. **Discard the changes** goes back to the batch files. Choose other batches and open it again: it keeps your changes to the batches still chosen, drops the others, adds the new ones as the batch files define them, and says so; **Cancel** keeps what you had.
-- **Edit batch files**, under the list, opens the [batch files](/docs/user-guide/available-tests) in a panel over the form. Save, close the panel, and the list and the tests update.
-- The pencil next to a shared batch or one of yours opens it there. Batches from the code can't be edited from QA-Board. The copy button next to them **copies the batch to your batches**, picks the copy instead, and opens it, so that you can remove inputs or change configurations for your runs only.
-- For a pattern like `night-*`, or a name the list doesn't have, type it in the search box and press Enter.
-
-:::tip[Start from a run's parameters, or from registers]
-Open the menu of a run's tuning parameter tag and choose **Run these parameters on more tests…**: the form opens with each of the run's parameters as a row, with its value. Choose the tests, add values around it, start. Lines like `block.threshold=10`, pasted in a parameter's name, become rows the same way.
-:::
-
 ### Go back to the previous form {/* #previous-form */}
-The form changed in November 2026. **Use the previous form**, at the bottom, brings back the one you knew, and **Use the new form** at the top of that one comes back: QA-Board remembers your choice. Both say what they would run the same way. When you go back, or anytime with **Feedback**, tell us what gets in your way: the team that runs QA-Board reads it, and the previous form goes away once the new one does everything you need.
-
-<details>
-<summary>Every option of the form</summary>
-
-| Option | What it does |
-|---|---|
-| **Start from a previous batch** | Fills the form like a batch started before, on any commit of the project: see [above](#start-from-a-previous-batch). |
-| **Choose the tests** | One field holds the batches to run. Click it, or type, to find them among those you can run on this commit: **Yours**, the project's **Shared** ones, those **From the code** (the commit's batch files) and **Groups of batches** (aliases), with how many inputs each lists. Typing finds a name by any part of it or by the starts of its words (`nin` finds `night-indoor`), best match first; ↑ ↓ move, Enter adds or removes, Backspace removes the last one, and a comma, or pasting `ci, night-*`, adds several. A pattern like `night-*` says which batches it matches before you add it, and a name the list doesn't have asks *Did you mean…?*. Click a chosen batch for what it is and what you can do with it: edit it, copy it to your batches, remove it. Below the field, one line says how many tests run, and the files that define them, e.g. *Defined in qa/batches.yaml*: click the count to list the tests and filter them; when a batch has no tests, the reason shows there. Click a file to open it on your git server at this commit, or, for the shared and private batches, in the editor at the batch. When several files define a batch, the last one wins, and the form says which. |
-| Platforms | Shown when the project has several. The runs use `qa --platform` with the one you pick. |
-| **Choose the values** or **Search automatically** | List the values to try yourself, or let an [automated tuning](#automated-tuning) search ranges for the best metrics. With a grid of 12 combinations or more that a search would cover with fewer runs, the form offers **Search these ranges automatically**: it fills the search with your parameters, their ranges, and the values you fixed. |
-| **Table** | One row per parameter: its name, as your code reads it (names the commit's runs were tuned with are suggested), and the values to try. Type a value and press Enter, or several: `1, 2, 3`. Numbers, `true` and `false` stay what they are, `"1"` in quotes is text, and a list like `[[0, 1], [1, 0]]` is one value, for a matrix; pasted, `[1 2` and `3 4]` on two lines is a 2×2 matrix. A value that looks like a broken list, like `[1, 2`, is kept as text, and the row says so. A parameter with one value is fixed for every run. |
-| The range button of a row | **Evenly spaced values**: from, to and how many, on a linear or a log scale, as whole numbers if you want. It replaces the row's values, or adds to them. |
-| **Add a set of values that go together** | Within a set, every combination runs. Add a set when values only make sense together, like a low and a high threshold: each set is its own grid, and their runs add up. |
-| **Text** | The same values as JSON, to copy, paste or edit: `{"score_threshold": [0.2, 0.3]}`, or a list of such sets. The table and the text show the same thing: switch whenever you want. **Examples** fill it. |
-| <Anchor id="javascript" />JavaScript in the **Text** | For values you'd rather compute: code that returns the parameters, e.g. `return {gain: linspace(0, 1, 5)}`, or a list of sets. Helpers like numpy's: `range(start, stop, step)`, `linspace(start, stop, count)` and `geomspace(start, stop, count)`. Under the code, what it returns and how many combinations, or why it fails and on which line. **Edit the result in the table** replaces the code with what it returned. Code that runs longer than 2 seconds is stopped, and **Start** waits for the code's result. The batch remembers the code, for **Start from a previous batch**. The code runs as soon as it's in the form, apart from the page and without your session: code from someone else's batch can't use QA-Board as you. |
-| **Run every combination** or **Run a random sample** | Every combination of the values (a grid), or a uniform sample of as many as you choose. |
-| Pasting `key=value` lines | In a parameter's name, or in the text (only lines that are all `key=value`, so pasted code stays as it is): `block.threshold=10` becomes the parameter `block.threshold` with the value 10, and space-separated matrices like `[1 2 3]` become lists. |
-| **Batch label** | The new batch's name: letters, digits and `_.@:=`, other characters become `-`. Empty, the form suggests one from what you tune or run. Reusing the label of an existing batch adds runs to it: the form says what happens to the runs it has. |
-| Runs the batch already has | When the label is an existing batch: by default, runs with the same input, configuration and parameters run again. **Keep its runs, only start what's missing** keeps them, and **Run them again too** goes back. |
-| **as** *user*, next to Start | With LSF, the user the runs start as, with their shell environment. It's you. |
-| Limits | At most 5,000 runs per batch. Over 1,000, the form asks you to check that the cluster has room. |
-
-</details>
-
-<Anchor id="available-tests" />
-To write your own batches, or to check a batch file, click **Edit batch files** in the form or open the **Test lists** view:
-see [Choosing the tests to run](/docs/user-guide/available-tests).
-
-### Let the optimizer search the parameters {/* #automated-tuning */}
-When a grid would be too big, or when you'd rather say what to improve than guess values, choose **Search automatically**
-under **Parameters**. It sets up a search in three steps: the
-**Parameters to tune** and their ranges, **What “better” means** with the metrics your runs return, and the
-**Budget**, the number of evaluations. Click **Start automated tuning**: each evaluation runs the batch, first with
-random parameters, then with parameters picked from the results of the previous ones. To choose the parameters and
-the budget, and read what the search found, see [Find the best parameters automatically](/docs/user-guide/automated-tuning).
-
-For the detector, `tune-int8` searched the calibration percentile, the layers to keep in fp32, the score threshold and the NMS IoU on `quant-search`, for the best AP on small objects and mAP with a small model. There is no email when an automated tuning ends yet. See [Automated tuning with qa optimize](/docs/auto-optimization) for every setting.
-
-<Shot
-  id="tuning/auto-form"
-  caption="The tune-int8 experiment in the guided form: the parameters to tune, the metrics to improve and the budget."
-/>
+The form changed in November 2026. **Use the previous form**, at the bottom, brings back the one you knew. Tell us what gets in
+your way when you do: it goes away once the new one does everything you need.
 
 ## Look at the results {/* #tuning-analysis */}
-1. In the **new** row's batch selector, pick the new batch, `int8-nms`. Its runs show up as they start, and the page refreshes by itself while some are pending.
-2. A blue message above the results says the batch tried 4 parameter sets: click **See which is best**. Or select **Tuning analysis** in the sidebar, under **Run**: it's highlighted when the batch has parameters to compare.
+Pick the new batch, `int8-nms`, in the **new** row's batch selector. Its runs show up as they start. When it tried several
+parameter sets, a message above the results says so: click **See which is best**.
 
 <Clip
   id="tuning/launch-to-analysis"
@@ -127,180 +116,100 @@ For the detector, `tune-int8` searched the calibration percentile, the layers to
 
 <Anchor id="by-parameters" /><Anchor id="score-runs" />
 
-[Tune parameters, step by step](/docs/user-guide/tuning) says how to [read Tuning analysis](/docs/user-guide/tuning#read), [see what a parameter does to the outputs](/docs/user-guide/tuning#by-parameters) with a slider per parameter, and [score runs that have no metric](/docs/user-guide/tuning#score).
+[Tune parameters, step by step](/docs/user-guide/tuning) says how to [read Tuning analysis](/docs/user-guide/tuning#read),
+[see what a parameter does to the outputs](/docs/user-guide/tuning#by-parameters) with a slider per parameter, and
+[score runs that have no metric](/docs/user-guide/tuning#score).
 
 ### Compare with the CI batch {/* #compare-with-the-ci-batch */}
 To see what the experiment changed against the commit's CI runs, show `int8-nms` in the new row and the same commit's
 **CI** batch in the reference's row: see
 [compare two batches of the same commit](/docs/user-guide/comparing-results#compare-two-batches-of-the-same-commit).
-To look at one combination, filter the new bar's runs, e.g. `nms_iou:0.7 score_threshold:0.3`: the Summary otherwise
-aggregates all of them.
+Then filter the new runs to one combination, e.g. `nms_iou:0.7 score_threshold:0.3`: the Summary otherwise aggregates all of
+them.
 
 ## Redo, stop and clean up runs {/* #redo-stop-and-clean-up-runs */}
 
 | To... | Where |
 |---|---|
-| Redo **one run** | On its card (Visualizations or Output files views), ☰ menu → **Redo**. In the Logs view, its **⋯** menu |
-| Redo the **failed** runs of a batch | Commit bar menu (☰) → **Redo failed runs** |
-| Redo **deleted** runs | Commit bar menu → **Redo deleted runs**, or the button in the "N of the runs below were deleted" message |
-| Redo **all** runs of a batch | The row's **⋯** menu → **Manage the batch** → **Redo all runs…** |
-| **Stop** pending runs | The **Stop runs** button above the views, shown while runs are pending |
-| Unblock a run stuck as pending | On its card, ☰ menu → **Mark as failed**, then **Redo** it |
-| Delete runs, or only their files | Card ☰ menu (**Delete…**, **Delete output files…**), or the **⋯** menu of the new results' row → **Delete**: failed runs, the whole batch, several batches |
+| Redo or delete **one run** | The **⋯** menu of its card, or of its line in the Logs view |
+| Redo the **failed**, the **deleted** or **all** the runs of a batch | The row's **⋯** menu → **Manage the batch** |
+| **Stop** pending runs | **Stop runs**, above the views while runs are pending |
+| Unblock a run stuck as pending | The run's menu → **Mark as failed**, then **Redo** |
+| Delete a batch, or its failed runs | The new results' row, **⋯** → **Delete** |
+| Free storage, and keep the metrics | **Delete files, keep metadata**, in the delete dialogs |
 
 <Shot
   id="commit/run-menu"
   caption="A run card's menu: redo it, delete it, or delete only its output files. While a run is pending or running, Mark as failed replaces Redo."
 />
 
-Redone runs use the commit's saved artifacts and the same input, configuration and parameters. They also use the runner they were started with, and the batch's runner settings, like how many runs can run at the same time: QA-Board starts them together, with a single `qa batch`. Follow them with the counters under the filter box, or in the [Logs](/docs/user-guide/logs#batch-commands) view, under **Commands**.
+Redone runs use the commit's saved artifacts, the same input, configuration and parameters, and the runner they were started
+with. Follow them in the [Logs](/docs/user-guide/logs#batch-commands) view, under **Commands**.
 
 :::danger
-Deleting runs can't be undone: their output files and metrics are gone. QA-Board asks you to confirm, and won't delete batches or commits saved as [milestones](/docs/user-guide/milestones).
+Deleting runs can't be undone: their output files and metrics are gone. QA-Board won't delete batches or commits saved as
+[milestones](/docs/user-guide/milestones).
+
+**The filter applies when you redo, not when you delete.** When you filter the batch's runs, the row's menu only redoes those
+that match. Deleting applies to the whole batch, and the confirmation says so.
 :::
 
-<details>
-<summary>Filters, stuck runs and other details</summary>
-
-- When you filter the batch's runs, the row's **⋯** menu only redoes the runs that match: **Redo the N runs that match the filter…**, **Redo filtered failed runs**, **Redo filtered deleted runs**. Moving runs follows the filter too: **Move the filtered runs to another batch**. Deleting doesn't: it applies to the whole batch, and the confirmation says so.
-- **Redo all runs…** asks you to confirm: the runs' current results are replaced when they start.
-- **Mark as failed** is for runs stuck as pending or running whose job is gone, e.g. killed by the cluster: they would never report.
-- **Delete files, keep metadata**, in the delete dialogs of the row's **⋯ → Delete**, frees storage only: the runs and their metrics stay. A box then limits it to files matching patterns like `*.png`.
-- A batch with pending runs can't be renamed.
-
-</details>
+**Mark as failed** is for runs whose job is gone, e.g. killed by the cluster: they would never report.
 
 ## Get an email when a batch ends {/* #emails-when-batches-end */}
-Runs can take hours, or wait for a busy cluster. When you start a batch from the form, QA-Board emails you once, when its last run ends. The email says how many runs failed, and gives the main metrics against their targets, the best combinations when you tuned parameters, and links to the failed runs' logs. Under the **Start** button, the form says when it will email you.
+Runs can take hours, or wait for a busy cluster. QA-Board emails you once, when the last run of a batch you started ends: how
+many runs failed, with links to their logs, the main metrics against their targets, and the best combinations when you tuned
+parameters.
 
-<details>
-<summary>What the email says, and when you get one</summary>
-
-The email says:
-- whether all runs succeeded, how many failed, and how long the batch took,
-- the median of the project's main metrics over the successful runs, and whether they meet their targets,
-- when you tuned parameters, the best combinations on the first main metric,
-- which runs failed, with links to their logs,
-- the commit, the batch and the inputs, with links to them in QA-Board.
-
-Good to know:
-- You get **one email per batch**, when no run is left pending: not when the first run fails. If you stop the batch from QA-Board, or mark its last runs as failed, there is no email.
-- If the batch **runs out of disk space** (or over your quota), you get the email right away instead: where `qa batch` couldn't write, and the error. Its log then stops there, or is empty: on a full disk, the log is what fails first.
-- If the batch **waits for an agent** of the project and none comes in time, you get an email that says it never started: start it again once an agent runs.
-- For **pipelines**, whose steps start other batches, you get one email when the whole pipeline is done, not one per step.
-- QA-Board emails the address of your account, or the one your administrators configured for your username. The confirmation message after you start says where.
-- Your QA-Board server must be configured to send emails. There is no email for automated tuning yet.
-- Batches you start from a terminal with `qa batch` email you too: see [`QA_NOTIFY`](/docs/using-the-qa-cli#email-when-the-runs-end) to turn it off.
-
-</details>
+- **No email?** There is none when you stop the batch or mark its last runs as failed, for automated tuning yet, or when your
+  server doesn't send emails. The message after you start says where the email goes, or why there is none.
+- **An early email** means that the batch ran out of disk space, or over your quota. Its log then stops there, or is empty: on a
+  full disk, the log is what fails first.
+- **Pipelines** send one email, when the whole pipeline is done.
+- **From a terminal**, `qa batch` emails you too: see [`QA_NOTIFY`](/docs/using-the-qa-cli#email-when-the-runs-end) to turn it
+  off.
 
 ## Start CI jobs and open your tools {/* #integrations */}
-The sidebar's **Integrations** menu (click it to open it) has what your project added:
-- links to reports, docs and dashboards, and badges like the pipeline status;
-- CI jobs: GitHub Actions workflows, GitLab CI manual jobs, Jenkins builds;
-- webhooks that call other tools.
-
-Click a job or a webhook to start it for this commit. A tag then shows whether it's pending, running, successful or failed. Click the tag to open the job's page and its logs.
+The sidebar's **Integrations** menu has what your project added: links to reports and dashboards, badges like the pipeline
+status, CI jobs (GitHub Actions, GitLab CI, Jenkins), and webhooks that call other tools. Click a job to start it for this commit,
+then its tag to open its page and its logs.
 
 <Shot
   id="integrations/menu"
   caption="Links to the project's reports and guides, and a webhook: after a click, its tag shows that the job is queued."
 />
 
-<details>
-<summary>Good to know about integrations</summary>
-
-- On the commit list, integrations act on the branch you're looking at. On a commit page, on the selected commit and batch.
-- You need to be signed in to start GitHub Actions workflows and GitLab CI jobs. Once a job started, its icon changes to *repeat*, to start it again.
-- GitHub runs workflows on the latest commit of the branch (or on the `ref` the project chose), not necessarily on the commit you're looking at; QA-Board then follows the run you started. Workflows show the status of their latest run for the commit. Only the workflows declared in the project's *qaboard.yaml* can be seen and started.
-- Statuses refresh every few seconds while the menu is open, and your browser remembers the jobs you started on each commit.
-- A link is disabled when its target doesn't answer. Badges that don't load are hidden.
-- With many entries, a search box appears at the top of the menu.
-- If the project configured nothing, the menu shows its git host's defaults on branch pages: GitLab's pipeline status, or a link to GitHub Actions.
-- Some projects show their most used integrations directly in the sidebar, outside the menu.
+- **On the commit list**, integrations act on the branch you're looking at. On a commit page, on the selected commit and batch.
+- **GitHub runs workflows on the latest commit of the branch** (or on the `ref` the project chose), not necessarily on the
+  commit you're looking at.
+- **A link is disabled** when its target doesn't answer.
 
 To configure them for a project, see [Integrations menu](/docs/triggering-third-party-tools).
 
-</details>
-
 ## If runs don't start {/* #if-runs-dont-start */}
-The commit page tells you why, in a message above the views or in the form.
+The page says why, in the form or above the views. What to do about it:
 
-<details>
-<summary>Batches can't start from here, Runs can't be redone from here</summary>
-
-Nothing would run the batch, so **Start** and the **Redo** items are grayed out, and a message says why and what you
-can do. You can still fill the form, to prepare the batch. A QA-Board server runs the batches you start in one of two
-ways: its admins choose a [runner](/docs/backend-admin/runners) for it, or your team runs [agents](/docs/backend-admin/agents)
-(`qa agent run`) on its own machines, or in its CI.
-
-- **This QA-Board server doesn't start batches itself, and no agent runs this project's**: your admins didn't choose
-  a runner. Your team can [run an agent](/docs/tuning-from-the-webapp#agents): the message gives the command, and the
-  project's owners create its token on the project's **Access** page. Or ask your admins to choose a runner. Admins
-  also get a link to the setting.
-- **The project's agents run its batches, and none is running now**: start the agent where it runs. Within a minute
-  of it asking for work, **Start** works again. The project's owners can also have QA-Board start a
-  [CI job](/docs/backend-admin/agents#ci) when no agent runs.
-- **The token of the project's agent expired**: the project's owners create a new one, and restart the agent with it.
-- **This QA-Board server redoes runs on LSF through its LSF bridge, which isn't set up**: ask your admins to set it up.
-
-Meanwhile, run `qa batch` from your CI or a terminal: it works as usual.
-
-</details>
-
-<details>
-<summary>The project's agents run commits of main only</summary>
-
-An agent runs the commits of some branches only: by default, the repository's default branch. The form says so
-when this commit's branch isn't one of them: unless the commit is also on one of those branches, the agent refuses
-it. Merge it first, or ask who runs the agent to add the branch (`--refs`).
-
-</details>
-
-<details>
-<summary>QA-Board can't list the tests of this project</summary>
-
-Your project lists its inputs with its own code (`iter_inputs`), and your QA-Board server doesn't run projects' code
-itself. You can still start the batch: `qa batch` lists the tests where it runs. To see them first, run
-`qa batch <batch> --list` in a terminal.
-
-</details>
-
-<details>
-<summary>The commit's artifacts are missing</summary>
-
-Runs start from the commit's artifacts. When some are missing, a message above the views says which ones, and when and by whom they were deleted:
-- **This commit's artifacts were deleted** (or, in one muted line, **are incomplete**: files went missing without QA-Board knowing, or were never saved with `qa save-artifacts`). If your project [configured it](/docs/storage/deleting-old-data#recreating-artifacts), **Recreate the artifacts** asks your CI to rebuild them, and redoing runs or starting a batch does it too. Otherwise, **Restore the artifacts** restores the files from the source code, but not build outputs like binaries.
-- **This commit's artifacts are being recreated**: QA-Board asked your CI, with a link to follow the build. It doesn't start anything until the build is done: try again then.
-- **Some of this commit's artifacts are missing**: you can still redo runs and start tuning, but the runs that need these files will fail.
-- **Running tests from the web app needs build artifacts**, instead of the form: the project doesn't declare any artifacts in its *qaboard.yaml*. Ask whoever integrated QA-Board in your project, and see [Tuning from QA-Board](/docs/tuning-from-the-webapp). When batches can't start from here at all (no runner, no agent), the page says that first, alone, and adds that runs the server starts need artifacts: an agent doesn't.
-
-</details>
-
-Until the runs of a batch you started show up, a message at the top of the page says how it's going, e.g. **Your batch
-is waiting for LSF**, or **Your batch is waiting for an agent** until one of the project's agents takes it (when none
-asks for work for 15 minutes, or as long as your project chose, it expires and you get an email): see [Batches started from QA-Board](/docs/user-guide/logs#started-from-qa-board). On Kubernetes,
-the batch's logs say why its pod waits, e.g. no node with a free GPU, and the runs' logs why theirs wait.
-
-<details>
-<summary>Every message of the Run tests / tuning form</summary>
-
-| Message | What it means |
+| The page says | What to do |
 |---|---|
-| **Sign in to start runs** | Runs you start run as you. Once you're signed in, the form also lists the batches and their tests, and checks your settings. |
-| **Batches can't start from here** | Neither the QA-Board server nor an agent of the project would run it: why, and what you can do. **Start** stays grayed out; you can still fill the form. See [If runs don't start](#if-runs-dont-start). |
-| **The project's agents run commits of …** | This commit's branch isn't one the agents run: they may refuse it. |
-| **Fix this to start** | What would make the batch fail, e.g. an unknown batch, an invalid automated tuning configuration, a platform the project doesn't have. |
-| **Before you start** | What to know first, e.g. missing artifacts QA-Board will restore. |
-| **Tuning may not work** | The project's CI only saves artifacts on some branches, and not on this commit's: the message gives the commands to save them yourself, with `qa save-artifacts`. |
-| **Runs will start on the QA-Board server** | The project has no runner for a cluster or task queue: runs execute on the QA-Board server, share its CPUs, and stop if it restarts. Ask whoever integrated QA-Board in your project to [choose a runner](/docs/runners). |
-| **Why the batch has no tests**, **Check the batch files** | Under the batch: see [every problem flagged](/docs/user-guide/available-tests#problems). |
-| Under the **Start** button | What's missing (tests to run, a batch label), values to try that are not valid JSON or code that fails (with why), or too many runs. |
-| **Started …**, after you click | It started, and where QA-Board will email you. **Show its logs** opens the Logs view. |
-| **… failed to start. Its logs say why.** | **Show its logs** opens them. |
-| **No email when it ends: …** | The batch started, but QA-Board can't email you, and says why. |
+| **This QA-Board server doesn't start batches itself, and no agent runs this project's** | Your team can [run an agent](/docs/tuning-from-the-webapp#agents): the message gives the command, and the project's owners create its token. Or ask your admins to choose a [runner](/docs/backend-admin/runners). |
+| **The project's agents run its batches, and none is running now** | Start the agent where it runs: **Start** works again within a minute. Owners can also have QA-Board start a [CI job](/docs/backend-admin/agents#ci) when no agent runs. |
+| **The token of the project's agent expired** | The project's owners create a new one, and restart the agent with it. |
+| **The project's agents run commits of main only** | The agent refuses this commit until it's merged. Or ask who runs the agent to add the branch (`--refs`). |
+| **This QA-Board server redoes runs on LSF through its LSF bridge, which isn't set up** | Ask your admins to set it up. |
+| **QA-Board can't list the tests of this project** | You can still start the batch: the tests are listed where it runs. To see them first, run `qa batch <batch> --list` in a terminal. |
+| **This commit's artifacts were deleted**, or **are incomplete** | **Recreate the artifacts** asks your CI to rebuild them, if your project [configured it](/docs/storage/deleting-old-data#recreating-artifacts). **Restore the artifacts** only restores files from the source code, not build outputs like binaries. |
+| **This commit's artifacts are being recreated** | Wait for your CI's build, then try again. |
+| **Some of this commit's artifacts are missing** | You can start, but the runs that need these files will fail. |
+| **Running tests from the web app needs build artifacts** | The project doesn't declare any. Ask whoever integrated it, and see [Tuning from QA-Board](/docs/tuning-from-the-webapp). |
+| **Tuning may not work** | The CI only saves artifacts on some branches, and not on this one: the message gives the commands to save them yourself. |
+| **Runs start on the QA-Board server** | They share its CPUs, and stop if it restarts. For more than a few, ask for [a runner](/docs/runners). |
 
-</details>
+Meanwhile, `qa batch` works as usual from your CI or a terminal.
+
+**The batch started, but no run shows up yet?** A message at the top of the page says what it waits for, e.g. **Your batch is
+waiting for LSF** or **for an agent**. When no agent asks for work for 15 minutes, or as long as your project chose, the batch
+expires and you get an email: see [Batches started from QA-Board](/docs/user-guide/logs#started-from-qa-board). On Kubernetes,
+the logs say why a pod waits, e.g. no node with a free GPU.
 
 ## Where to go next
 
