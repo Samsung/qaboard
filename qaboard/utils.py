@@ -9,6 +9,7 @@ import json
 import shutil
 import traceback
 import hashlib
+import threading
 from stat import S_ISREG
 from pathlib import Path
 from itertools import chain
@@ -596,6 +597,10 @@ def _file_info(path : Path, compute_hashes=True):
     return info
 
 
+# The manifest while it's written, before it replaces the previous one: never listed
+TEMPORARY_MANIFEST = '.manifest.outputs.json.'
+
+
 def outputs_manifest(output_directory: Path, config=None, compute_hashes=True) -> dict:
   def should_be_in_manifest(path):
     # backward-compat with manifests created by run_tv.py,
@@ -605,7 +610,7 @@ def outputs_manifest(output_directory: Path, config=None, compute_hashes=True) -
         return False
     # avoid logs with timestamps and temporary NFS files
     # nor which attempt of the run is the latest (qaboard/attempts.py): it's not an output
-    illegal_file = path.name in ('log.txt', 'latest_attempt.txt') or path.name.startswith('.nfs00000')
+    illegal_file = path.name in ('log.txt', 'latest_attempt.txt') or path.name.startswith(('.nfs00000', TEMPORARY_MANIFEST))
     # what qa saves about the run, e.g. its local changes (qaboard/local_changes.py): not outputs, not compared
     illegal_file = illegal_file or path.relative_to(output_directory).parts[0] == '.qaboard'
     # avoid source-controled files and logs in HW_ALG
@@ -622,13 +627,59 @@ def outputs_manifest(output_directory: Path, config=None, compute_hashes=True) -
     if should_be_in_manifest(path)
   }
 
+def _hashes_still_valid(output_directory: Path, manifest: dict, config=None) -> dict:
+  """
+  What the manifest saved earlier says about the files that have a hash there and didn't change since. Hashing them
+  again could take minutes, and dropping their hashes would make the run impossible to compare.
+  """
+  manifest_path = output_directory / 'manifest.outputs.json'
+  try:
+    saved_at = manifest_path.stat().st_mtime_ns
+    saved = json.loads(manifest_path.read_text())
+  except (OSError, ValueError):
+    return {}
+  if not isinstance(saved, dict):
+    return {}
+
+  def is_unchanged(name: str, info: dict) -> bool:
+    before = saved.get(name)
+    if not isinstance(before, dict) or not (before.get('md5') or before.get('md5_data')):
+      return False
+    path = output_directory / name
+    size, size_before = info['st_size'], before.get('st_size')
+    # the size saved for plain text is with normalized line endings: see file_info()
+    if size != size_before and not (isinstance(size_before, int) and size_before < size and is_plaintext(path, config=config)):
+      return False
+    try:
+      return path.stat().st_mtime_ns <= saved_at
+    except OSError:
+      return False
+  return {name: saved[name] for name, info in manifest.items() if is_unchanged(name, info)}
+
+
 def save_outputs_manifest(output_directory: Path, config=None, compute_hashes=True) -> dict:
-  """Save a manifest of all the files from the directory. It helps QA-Board list them quickly."""
+  """
+  Save a manifest of all the files from the directory. It helps QA-Board list them quickly.
+  Without `compute_hashes`, files keep the hash of the manifest saved earlier if they didn't change since.
+  """
   manifest = outputs_manifest(output_directory, config, compute_hashes)
+  if not compute_hashes:
+    manifest.update(_hashes_still_valid(output_directory, manifest, config))
   if not output_directory.exists():
      output_directory.mkdir(parents=True, exist_ok=True)
-  with (output_directory / 'manifest.outputs.json').open('w') as f:
-    json.dump(manifest, f, sort_keys=True, indent=2)
+  path = output_directory / 'manifest.outputs.json'
+  text = json.dumps(manifest, sort_keys=True, indent=2)
+  # whoever reads it meanwhile gets the previous manifest or this one, never half of it
+  temporary = output_directory / f'{TEMPORARY_MANIFEST}{os.getpid()}-{threading.get_ident()}'
+  try:
+    temporary.write_text(text)
+    if path.exists():
+      shutil.copymode(path, temporary)
+    os.replace(temporary, path)
+  except PermissionError: # we can write the file, but not add others to its folder, or not replace someone else's
+    path.write_text(text)
+  finally:
+    temporary.unlink(missing_ok=True)
   return manifest
 
 

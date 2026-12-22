@@ -8,7 +8,7 @@ import { useIsDark } from "../../theme"
 import { getNodeById, forEachNode, visitDepthFirst, copyNodeData, filterNodes, updateMissingFrom, humanFileSize, state_colors } from "./utils"
 import { bitAccuracyChecker, notCheckedReason, markChecked, bitAccuracySummary, withoutQaboardFiles } from "./checked"
 import { previewTree, countStates, countFiles } from "./preview"
-import { match_query, is_same_data } from "../../utils"
+import { match_query, compare_data, is_same_data } from "../../utils"
 import { useLabels } from "../../hooks"
 
 
@@ -60,8 +60,11 @@ const updateMatch = tree_reference => node => {
     const node_reference = getNodeById(tree_reference, node.id)
     if (node_reference === undefined)
       node.nodeData.match = true;
-    else
-      node.nodeData.match = is_same_data(node.id, node.nodeData, node_reference.nodeData)
+    else {
+      const comparison = compare_data(node.id, node.nodeData, node_reference.nodeData);
+      node.nodeData.match = comparison === 'same';
+      node.nodeData.unknown = comparison === 'unknown';
+    }
 }
 
 
@@ -80,9 +83,11 @@ const icon_style = {
   marginRight: '10px',
 }
 
+const no_hash_help = "The new or the reference run's list of files has no hash for this file, for example because the run was killed: it may be the same or not. Click the file to compare it.";
+
 // labels: what the commit page calls the new and reference runs
 const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref, colors, labels, why_not_checked) => node => {
-    const { match, missing_from_reference, missing_from_new, checked } = node.nodeData;
+    const { match, unknown, missing_from_reference, missing_from_new, checked } = node.nodeData;
     const is_folder = node.childNodes !== undefined;
     // files that bit_accuracy.patterns don't check (and folders with only those) are greyed
     if (!checked)
@@ -104,6 +109,8 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
           color = colors.removed;
         } else if (missing_from_reference) {
           color = colors.added;
+        } else if (unknown) {
+          color = colors.unknown;
         }
       }
       node.icon = <Icon icon='folder-close' style={{color, ...icon_style}}/>;
@@ -133,6 +140,8 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
         icon = 'plus'
       } else if (missing_from_new) {
         icon = 'minus'
+      } else if (unknown) {
+        icon = 'help'
       } else if (!match) {
         icon = 'cross'
       }
@@ -145,6 +154,8 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
         color = colors.added;
       } else if (missing_from_new) {
         color = colors.removed;
+      } else if (unknown) {
+        color = colors.unknown;
       } else if (!match) {
         color = colors.different;
       }
@@ -208,6 +219,15 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
         </LazyPopover>
       </span>
     ) : sizeLabel;
+    if (checked && unknown) {
+      node.secondaryLabel = <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <Tooltip content={<span style={{ display: 'block', maxWidth: 320 }}>{no_hash_help}</span>}>
+          <Tag minimal icon="help">no hash</Tag>
+        </Tooltip>
+        {size}
+      </span>;
+      return;
+    }
     node.secondaryLabel = checked ? size : <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
       <Tooltip content={<span style={{ display: 'block', maxWidth: 320 }}>
         Not checked for bit-accuracy: {why_not_checked(node.id) ?? "qaboard.yaml's bit_accuracy settings skip it"}.
@@ -249,7 +269,8 @@ const mergeTrees = (tree_new, tree_ref, { files_filter, show_all_files, output_n
   if (has_filter) {
     const matcher = match_query(files_filter)
     tree_compared = filterNodes(tree_compared, node => {
-      let state = node.nodeData.match ? 'match' : 'diff'
+      const { match, unknown } = node.nodeData;
+      const state = match ? 'match' : unknown ? 'unknown' : 'diff'
       return matcher(`${state}:${node.id}`) || (node.childNodes !== undefined && node.childNodes.length > 0)
     })
   }

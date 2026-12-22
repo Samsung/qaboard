@@ -1,4 +1,4 @@
-import { is_same_data, same_pixels_only } from "../utils";
+import { compare_data, is_same_data, same_pixels_only } from "../utils";
 
 // The viewers show one image when the pixels are the same: say when `qa check-bit-accuracy`, which compares the
 // files, wouldn't call them identical
@@ -20,6 +20,21 @@ describe("same data", () => {
     expect(is_same_data("a.hex", { width: 2, height: 2 }, { width: 2, height: 2 })).toBe(false);
     expect(is_same_data("a.hex", { width: 2, md5_data: "p" }, { width: 2, md5_data: "p" })).toBe(true);
     expect(is_same_data("a.hex", { width: 2, md5: "1" }, { width: 2, md5: "1" })).toBe(true);
+  });
+
+  it("says when it can't tell, instead of different or the same", () => {
+    const sizes = { st_size: 1 };
+    const hashed = { st_size: 1, md5: "1" };
+    for (const path of ["a.png", "a.hex", "a.raw", "a.txt"]) {
+      expect(compare_data(path, sizes, sizes)).toBe("unknown");
+      expect(compare_data(path, sizes, hashed)).toBe("unknown");
+      expect(compare_data(path, hashed, hashed)).toBe("same");
+      expect(compare_data(path, hashed, { ...hashed, md5: "2" })).toBe("different");
+    }
+    // another size: another content, but .hex files' footers can change
+    expect(compare_data("a.png", sizes, { st_size: 2 })).toBe("different");
+    expect(compare_data("a.hex", sizes, { st_size: 2 })).toBe("unknown");
+    expect(compare_data("a.hex", { width: 1 }, { width: 2 })).toBe("different");
   });
 
   it("says when only the pixels are the same", () => {

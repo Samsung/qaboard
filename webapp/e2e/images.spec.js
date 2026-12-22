@@ -535,7 +535,8 @@ test('keeps the zoom when the file shown changes', async ({ page }) => {
   expect(before).toBeGreaterThan(400);
   // the first stage, inverted
   await expect(page.locator('.qiv-readout')).toContainText('x 256 y 192 new image 508 636 508');
-  await page.getByLabel('Stage', { exact: true }).selectOption('sharpen');
+  // (the run's card has this option too)
+  await page.getByRole('region', { name: 'Files to show' }).getByLabel('Stage', { exact: true }).selectOption('sharpen');
   // the same pixel is under the pointer, of the other stage
   await page.mouse.move(box.x + box.width / 4 + 1, box.y + box.height / 2);
   await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2);

@@ -22,6 +22,22 @@ def labels(client, **params):
   return sorted((b['project'], b['label']) for b in response.get_json())
 
 
+def test_batches_of_a_person(client):
+  """?person=: who wrote the commit, or who started the batch, by a part of their name"""
+  run(client, commit_sha='a' * 40, commit_committer_name='Ada Lovelace', batch_label='nightly', user='qaboard', job_type='ci')
+  run(client, commit_sha='b' * 40, commit_committer_name='Bob_1', batch_label='@adal| sweep', user='adal')
+  run(client, commit_sha='b' * 40, commit_committer_name='Bob_1', batch_label='@bob| try', user='bob')
+  assert labels(client, project=PROJECT, person='LOVELACE') == [(PROJECT, 'nightly')]
+  assert labels(client, project=PROJECT, person=' ada ') == [(PROJECT, '@adal| sweep'), (PROJECT, 'nightly')]
+  assert labels(client, project=PROJECT, person='ada', origin='webapp,local') == [(PROJECT, '@adal| sweep')]
+  # % and _ are text
+  assert labels(client, project=PROJECT, person='b_1') == [(PROJECT, '@adal| sweep'), (PROJECT, '@bob| try')]
+  assert labels(client, project=PROJECT, person='a_a') == labels(client, project=PROJECT, person='%') == []
+  assert labels(client, project=PROJECT, person='') == labels(client, project=PROJECT)
+  # the deleted ones too
+  assert labels(client, project=PROJECT, person='ada', with_deleted='true') == labels(client, project=PROJECT, person='ada')
+
+
 def set_batch(label, **fields):
   from backend.database import db_session
   from backend.models import Batch

@@ -5,7 +5,7 @@
 // - unless its path starts with one of `bit_accuracy.ignore`, or with one of the files that change at each run.
 
 // files that change from run to run, always ignored
-export const IGNORED_FILES = ['manifest.inputs.json', 'run.json', 'log.txt', 'log.lsf.txt', 'log.attempt', 'metrics.json', 'metrics_definitions.json', 'latest_attempt.txt', 'system.series.json', '.system.series.json.', '.nfs000*'];
+export const IGNORED_FILES = ['manifest.inputs.json', 'manifest.outputs.json', 'run.json', 'log.txt', 'log.lsf.txt', 'log.attempt', 'metrics.json', 'metrics_definitions.json', 'latest_attempt.txt', 'system.series.json', '.system.series.json.', '.nfs000*'];
 
 // Files QA-Board writes in the run's folder that have their own page, Logs: the run's log, its runner's (LSF, Dask,
 // Kubernetes, why it was pending), those of its earlier attempts (LOG, RUNNER_LOGS, ATTEMPT_LOG in qaboard/attempts.py),
@@ -91,11 +91,12 @@ export const notCheckedReason = bit_accuracy => {
 
 
 // Our trees are in the format expected by https://blueprintjs.com/docs/#core/components/tree
-// Each file node's nodeData has: match, missing_from_new, missing_from_reference (from the comparison with the reference).
+// Each file node's nodeData has: match, unknown, missing_from_new, missing_from_reference (from the comparison with the
+// reference). unknown: a run's manifest has no hash for the file, it may be the same or not: it never counts as the same.
 // This sets on each node:
 // - checked: whether bit_accuracy.patterns check the file, for folders whether they have checked files
-// - differs: whether the file differs from the reference's (or is only in one run), for folders whether one of their files does
-// and makes folders' match/missing_from_new/missing_from_reference summarize only their checked files.
+// - differs: whether the file differs from the reference's, may differ (unknown), or is only in one run, for folders whether one of their files does
+// and makes folders' match (none of their files is known to differ)/unknown/missing_from_new/missing_from_reference summarize only their checked files.
 const is_different = ({ match, missing_from_new, missing_from_reference }) => !match || !!missing_from_new || !!missing_from_reference;
 
 export const markChecked = (nodes, isChecked) => {
@@ -110,7 +111,8 @@ export const markChecked = (nodes, isChecked) => {
     const checked = node.childNodes.filter(child => child.nodeData.checked);
     node.nodeData.checked = checked.length > 0;
     node.nodeData.differs = node.childNodes.some(child => child.nodeData.differs);
-    node.nodeData.match = checked.every(child => child.nodeData.match);
+    node.nodeData.match = checked.every(child => child.nodeData.match || child.nodeData.unknown);
+    node.nodeData.unknown = checked.some(child => child.nodeData.unknown);
     node.nodeData.missing_from_new = checked.some(child => child.nodeData.missing_from_new);
     node.nodeData.missing_from_reference = checked.some(child => child.nodeData.missing_from_reference);
   });

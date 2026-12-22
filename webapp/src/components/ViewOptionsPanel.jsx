@@ -134,7 +134,6 @@ const ViewOptionsPanel = ({
   expanded,
   setExpanded,
   // incremented to bring the Files to show into view, e.g. after users choose an option for all runs again from a run's card
-  revealFiles = 0,
   // { id }, a new object each time a section should open and come into view, e.g. the output files' options
   revealSection = null,
   // the output files' options, e.g. show_all_files, from the URL
@@ -157,13 +156,6 @@ const ViewOptionsPanel = ({
   const shared = useSharedConfiguration();
   const hide_shared = useHideSharedSettings();
   const shorten_long = useShortenLongSettings();
-
-  const [prev_reveal_files, setPrevRevealFiles] = useState(revealFiles);
-  if (revealFiles !== prev_reveal_files) {
-    setPrevRevealFiles(revealFiles);
-    setScrollTo({ id: 'dynamic_options' });
-    setExpandedSections(prev => ({ ...prev, dynamic_options: true }));
-  }
 
   const [prev_reveal_section, setPrevRevealSection] = useState(revealSection);
   if (revealSection !== prev_reveal_section) {
@@ -291,7 +283,7 @@ const ViewOptionsPanel = ({
       key="image_contact_sheet"
       checked={contact_sheet}
       onChange={event => setContactSheet(event.currentTarget.checked)}
-      labelElement={<Explained label="Images as a contact sheet" explanation="The images of each run in one row, without their toolbar: scan down the page to compare the runs. The ⋯ button on the images shows the toolbar. Remembered in this browser." />}
+      labelElement={<Explained label="Images as a contact sheet" explanation="The images of each run in one row, without their toolbar: scan down the page to compare the runs. The images' Regular view button turns it off, ⋯ shows their toolbar. Also above the runs. Remembered in this browser." />}
     />] : []),
     ...controls_extra.map(control => <Switch
       key={control.name}
@@ -304,7 +296,7 @@ const ViewOptionsPanel = ({
   const dynamic_options_help = <div style={{ maxWidth: 300, padding: 12 }}>
     <p>Some visualizations have several files per run, like one per frame: their <code>path</code> in <em>qaboard.yaml</em> has
       parts that vary, like <code>:frame</code> in <code>frames/:frame.png</code>.</p>
-    <p>Pick the file to show. It applies to all runs, unless you choose it per run.</p>
+    <p>Pick the file to show. It applies to all runs, unless you choose it per run. You can also change it from any run's card.</p>
     <a href={`${docs_root}docs/visualizations#dynamic-visualizations`} target="_blank" rel="noopener noreferrer">Learn more</a>
   </div>;
 

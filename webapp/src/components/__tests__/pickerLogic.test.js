@@ -1,6 +1,6 @@
 // What the commit page header's pickers list: recent batches, where they already are, what users paste
 import {
-  batch_counts, commit_counts, filter_batches, is_ci, next_index, own_label, parse_go, places_of,
+  batch_counts, commit_counts, filter_batches, is_batch_of, is_ci, is_user, next_index, own_label, parse_go, parse_person, places_of,
 } from '../pickerLogic';
 
 const sha = '7e3b91c0a1b2c3d4e5f60718293a4b5c6d7e8f90';
@@ -48,6 +48,24 @@ test('reads commit ids, links to commit pages and branch names', () => {
   expect(parse_go('two words')).toBe(null);
   expect(parse_go(`https://qa.example.com/group/my%20repo/commit/${sha}?reference=abc`)).toEqual({ sha, project: 'group/my repo' });
   expect(parse_go('/group/repo/commit/7e3b91c')).toEqual({ sha: '7e3b91c', project: 'group/repo' });
+});
+
+test('reads names of people, but not in links and ids', () => {
+  expect(parse_person('ada')).toEqual({ name: 'ada', is_explicit: false });
+  expect(parse_person(' Lin Okafor ')).toEqual({ name: 'Lin Okafor', is_explicit: false });
+  expect(parse_person('author: "Lin Okafor"')).toEqual({ name: 'Lin Okafor', is_explicit: true });
+  expect(parse_person('committer:ada')).toEqual({ name: 'ada', is_explicit: true });
+  for (const text of ['', undefined, 'a', '7e3b91c', '1234', 'author:', 'feature/denoise', `/p/commit/${sha}`]) expect(parse_person(text)).toBe(null);
+});
+
+test("someone's batches: of their commits, or that they started", () => {
+  const theirs = batch(1, 'default', 'ci', { commit: { id: sha, committer_name: 'Lin Okafor' } });
+  const started = batch(2, 'sweep', 'webapp', { user_name: 'lin' });
+  expect([theirs, started, batch(3, 'lin', 'webapp')].map(b => is_batch_of(b, 'LIN'))).toEqual([true, true, false]);
+  expect(filter_batches([theirs, started], { text: 'okafor', show_ci: true }).map(b => b.id)).toEqual([1]);
+  expect(is_user('Ada Lovelace', { user_name: 'ada', full_name: 'ada lovelace' })).toBe(true);
+  expect(is_user('Ada', { user_name: 'ada', full_name: null })).toBe(true);
+  expect(is_user(undefined, { user_name: null, full_name: null })).toBe(false);
 });
 
 test('moves in the list with the keys, wrapping around with the arrows', () => {

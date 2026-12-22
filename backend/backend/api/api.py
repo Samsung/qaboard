@@ -473,6 +473,8 @@ def get_batches():
   - ?scope=mine|others|all, ?origin=webapp,local,ci (backend/mine.py), ?branch=
   - ?user=<user name or email> with ?scope=mine: someone else's batches, e.g. a colleague's tunings, still only in the
     projects the caller can read
+  - ?person=ada: of commits whose author's name has it, or started by a user whose name has it. Unlike ?user=, for
+    people we only know from git
   - ?status=pending: with runs that wait or run, failed: with failed runs. ?since_days=7: with runs in the last days.
   - ?metrics={"name": target}: aggregate those metrics over each batch's runs, like /api/v1/commits.
     ?metrics=default: each project's default metric (qaboard.yaml), its name is the batch's `default_metric`,
@@ -533,6 +535,9 @@ def get_batches():
   branch = (request.args.get('branch') or '').replace('origin/', '')
   if branch:
     query = query.filter(CiCommit.branch.in_([branch, f'origin/{branch}']))
+  person = (request.args.get('person') or '').strip()
+  if person:
+    query = query.filter(batch_is_by(person))
   if since_days:
     # naive UTC, like the batches' dates
     query = query.filter(Batch.latest_output_datetime >= clock.utcnow() - datetime.timedelta(days=since_days))
@@ -545,7 +550,7 @@ def get_batches():
   with_deleted = request.args.get('with_deleted') == 'true' and bool(project_id) and not status
   if with_deleted:
     # the first pages of both lists, merged: the page is in them
-    deleted = deleted_batches_query(project_id, identity, origins, branch, since_days).limit(offset + limit + 1).all()
+    deleted = deleted_batches_query(project_id, identity, origins, branch, since_days, person).limit(offset + limit + 1).all()
     live = query.limit(offset + limit + 1).all()
     by_date = lambda b: (b.latest_output_datetime or datetime.datetime.min, b.id)  # noqa: E731
     batches = sorted([*live, *deleted], key=by_date, reverse=True)[offset:]
@@ -634,7 +639,13 @@ def serialize_commit(commit):
   }
 
 
-def deleted_batches_query(project_id, identity, origins, branch, since_days):
+def batch_is_by(person, model=Batch):
+  """A filter on batches (joined with their commit): the commit's author or who started it, by a part of their name"""
+  pattern = f'%{escape_like(person)}%'
+  return or_(CiCommit.committer_name.ilike(pattern, escape='\\'), model.user_name.ilike(pattern, escape='\\'))
+
+
+def deleted_batches_query(project_id, identity, origins, branch, since_days, person=''):
   """The batches of a project that had runs and were deleted, like the live ones get_batches lists"""
   from ..deleted_batches import not_replaced
   query = (db_session.query(DeletedBatch)
@@ -647,6 +658,8 @@ def deleted_batches_query(project_id, identity, origins, branch, since_days):
     query = query.filter(batch_origin_in(origins, DeletedBatch))
   if branch:
     query = query.filter(CiCommit.branch.in_([branch, f'origin/{branch}']))
+  if person:
+    query = query.filter(batch_is_by(person, DeletedBatch))
   if since_days:
     query = query.filter(DeletedBatch.latest_output_datetime >= clock.utcnow() - datetime.timedelta(days=since_days))
   return query.order_by(DeletedBatch.latest_output_datetime.desc().nulls_last(), DeletedBatch.id.desc())

@@ -858,6 +858,11 @@ def get_manifest(api, dummy_app, query="", actor=None, method="GET"):
   return response.get_json(), status
 
 
+def an_ended_run(output):
+  output.is_pending = output.is_running = False
+  (output.output_dir / "manifest.outputs.json").write_text('{"out.txt": {"st_size": 3, "md5": "abc"}}')
+
+
 def test_reading_a_manifest_writes_nothing(manifest_api, dummy_app):
   output = manifest_api.test_output
   manifest_path = output.output_dir / "manifest.outputs.json"
@@ -871,6 +876,10 @@ def test_reading_a_manifest_writes_nothing(manifest_api, dummy_app):
   # older qa refreshed with a GET: ignored
   user = SimpleNamespace(user="alice", token=None)
   assert get_manifest(manifest_api, dummy_app, "?refresh=1", actor=user) == ({"saved": {}}, 200)
+  # half written: its folder listed now, and the file stays as it is
+  manifest_path.write_text('{"saved": {')
+  assert set(get_manifest(manifest_api, dummy_app)[0]) == {"out.txt", "manifest.outputs.json"}
+  assert manifest_path.read_text() == '{"saved": {'
   output.update_manifest.assert_not_called()
 
 
@@ -878,9 +887,35 @@ def test_only_signed_in_users_refresh_manifests(manifest_api, dummy_app):
   user = SimpleNamespace(user="alice", token=None)
   assert get_manifest(manifest_api, dummy_app, method="POST")[1] == 401
   assert get_manifest(manifest_api, dummy_app, actor=SimpleNamespace(user=None, token=None), method="POST")[1] == 401
+  an_ended_run(manifest_api.test_output)
   manifest_api.test_output.update_manifest.assert_not_called()
   assert get_manifest(manifest_api, dummy_app, actor=user, method="POST") == ({"rewritten": {}}, 200)
   manifest_api.test_output.update_manifest.assert_called_once_with(compute_hashes=False)
+
+
+def test_refreshing_never_creates_a_manifest_without_hashes(manifest_api, dummy_app):
+  """
+  `qa batch` creates its runs as pending, and people open them. What asks for a refresh when the manifest is missing
+  must not replace the one `qa run` saves meanwhile, with hashes
+  """
+  output = manifest_api.test_output
+  manifest_path = output.output_dir / "manifest.outputs.json"
+  user = SimpleNamespace(user="alice", token=None)
+  listed = ({"out.txt": {"st_size": 3}}, 200)
+  # not started or running, as far as we know, then ended without a manifest we can see
+  for output.is_pending, output.is_running in ((True, False), (True, True), (False, False)):
+    assert get_manifest(manifest_api, dummy_app, actor=user, method="POST") == listed
+    assert not manifest_path.exists()
+  # the run saved it before we heard that it ended
+  output.is_pending = True
+  manifest_path.write_text('{"out.txt": {"st_size": 3, "md5": "abc"}}')
+  assert get_manifest(manifest_api, dummy_app, actor=user, method="POST")[0] == {"out.txt": {"st_size": 3, "md5": "abc"}}
+  # half written
+  output.is_pending = False
+  manifest_path.write_text('{"out.txt": {')
+  assert get_manifest(manifest_api, dummy_app, actor=user, method="POST")[1] == 200
+  assert manifest_path.read_text() == '{"out.txt": {'
+  output.update_manifest.assert_not_called()
 
 
 def test_viewers_and_read_only_tokens_dont_rewrite_manifests(manifest_api, dummy_app, monkeypatch):
@@ -902,6 +937,7 @@ def test_batch_tokens_refresh_their_batchs_manifests_only(manifest_api, dummy_ap
   output = manifest_api.test_output
   output.batch.label = "default"
   output.batch.ci_commit.project_id, output.batch.ci_commit.hexsha = "group/repo", COMMIT
+  an_ended_run(output)
   own = SimpleNamespace(user="alice", token=a_batch_token())
   assert get_manifest(manifest_api, dummy_app, actor=own, method="POST") == ({"rewritten": {}}, 200)
   other = SimpleNamespace(user="alice", token=a_batch_token("nightly"))
@@ -921,9 +957,10 @@ def test_manifests_of_uploaded_runs_that_ended_stay_as_sent(manifest_api, dummy_
   (output.output_dir / "manifest.outputs.json").write_text('{"out.txt": {"md5": "sent"}}')
   assert get_manifest(manifest_api, dummy_app, actor=user, method="POST")[0] == {"out.txt": {"md5": "sent"}}
   output.update_manifest.assert_not_called()
-  # while it runs: rewritten from its files
+  # while it runs: its files now, not saved
   output.is_running = True
-  assert get_manifest(manifest_api, dummy_app, actor=user, method="POST")[0] == {"rewritten": {}}
+  assert set(get_manifest(manifest_api, dummy_app, actor=user, method="POST")[0]) == {"out.txt", "manifest.outputs.json"}
+  output.update_manifest.assert_not_called()
 
 
 def test_manifests_of_runs_with_a_bucket_list_both_places_and_save_nothing(manifest_api, dummy_app, monkeypatch):

@@ -275,12 +275,12 @@ describe('the docked panel', () => {
     expect(screen.getByRole('button', { name: 'Show the view options' })).toBeInTheDocument();
   });
 
-  test('brings the files to show into view when asked, e.g. after a run card links its option again', () => {
+  test('brings a section into view when asked', () => {
     resize(1920);
     const { rerender } = panel({});
     fireEvent.click(screen.getByRole('button', { name: 'Files to show' }));
     expect(screen.getByRole('button', { name: 'Files to show' })).toHaveAttribute('aria-expanded', 'false');
-    rerender(<Panel {...panel_props({}, { revealFiles: 1 })} />);
+    rerender(<Panel {...panel_props({}, { revealSection: { id: 'dynamic_options' } })} />);
     const section = screen.getByRole('button', { name: 'Files to show' });
     expect(section).toHaveAttribute('aria-expanded', 'true');
     expect(section).toHaveFocus();

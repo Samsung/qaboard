@@ -706,15 +706,18 @@ def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, referen
         return 'only in this run'
       if meta.get('md5') and ref_meta.get('md5'):
         return 'identical' if meta['md5'] == ref_meta['md5'] else 'changed'
-      return 'same size' if meta.get('st_size') == ref_meta.get('st_size') else 'changed'
+      return 'same size, no hash to compare' if meta.get('st_size') == ref_meta.get('st_size') else 'changed'
     changes = {name: change(name, meta) for name, meta in files}
     lines = [f"## Files of run {run_id} ({code(run_name)}): {len(files)}" + (f", compared with reference run {reference_run_id}" if ref_run else '')]
     if ref_run:
       counts = {c: list(changes.values()).count(c) for c in ('changed', 'identical', 'only in this run')}
       gone = [n for n in ref_manifest if n not in manifest]
-      lines.append(f"{counts['changed']} changed, {counts['identical']} identical, {counts['only in this run']} only in this run, {len(gone)} only in the reference.")
-    # changed files first: those are the ones to look at
-    shown = sorted(files, key=lambda f: (changes[f[0]] != 'changed', f[0]))
+      unknown = list(changes.values()).count('same size, no hash to compare')
+      lines.append(f"{counts['changed']} changed, {counts['identical']} identical, {counts['only in this run']} only in this run, {len(gone)} only in the reference."
+                   + (f" {unknown} can't be compared: a run's manifest has no hash for them, so they may differ." if unknown else ''))
+    # changed files first: those are the ones to look at, then those that may have changed
+    order = {'changed': 0, 'same size, no hash to compare': 1}
+    shown = sorted(files, key=lambda f: (order.get(changes[f[0]], 2), f[0]))
     types = {name: evidence_outputs.output_type(name, visualizations) for name, _ in files}
     for name, meta in shown[:150]:
       details = ', '.join(d for d in (format_bytes(meta.get('st_size')), types[name].label, changes[name]) if d)

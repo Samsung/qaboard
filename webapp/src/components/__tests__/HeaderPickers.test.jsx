@@ -14,14 +14,15 @@ import { ComparisonHeader } from '../ComparisonHeader';
 import { toaster } from '../../toaster';
 
 const a = 'a'.repeat(40), b = 'b'.repeat(40), c = 'c'.repeat(40), d = 'd'.repeat(40);
+const authors = { [b]: 'Lin Okafor', [c]: 'Lin Okafor' };
 const branches = { [a]: 'feature/denoise', [b]: 'master', [c]: 'master', [d]: 'feature/denoise' };
 const commit = id => ({
-  id, branch: branches[id], message: `Commit ${id.slice(0, 3)}`, committer_name: 'Ada', authored_datetime: `2026-09-0${'abcd'.indexOf(id[0]) + 1}T10:00:00Z`, data: {},
+  id, branch: branches[id], message: `Commit ${id.slice(0, 3)}`, committer_name: authors[id] ?? 'Ada', authored_datetime: `2026-09-0${'abcd'.indexOf(id[0]) + 1}T10:00:00Z`, data: {},
   batches: { default: { id: 1, label: 'default', valid_outputs: 3, failed_outputs: 0, outputs: {} }, nightly: { id: 2, label: 'nightly', valid_outputs: 9, failed_outputs: 1, outputs: {} } },
 });
 const batch = (id, label, origin, commit_id, project = 'p') => ({
   id, label, origin, project, valid_outputs: 4, failed_outputs: 0, pending_outputs: 0, latest_output_datetime: '2026-09-05T10:00:00',
-  commit: { id: commit_id, branch: branches[commit_id], message: `Commit ${commit_id.slice(0, 3)}` },
+  commit: { id: commit_id, branch: branches[commit_id], message: `Commit ${commit_id.slice(0, 3)}`, committer_name: authors[commit_id] ?? 'Ada' },
 });
 const my_batches = [
   batch(11, '@ada| sweep', 'local', d),
@@ -29,6 +30,7 @@ const my_batches = [
   batch(13, 'tune', 'webapp', c, 'other/project'),
 ];
 const others_batches = [batch(14, 'denoise', 'webapp', c)];
+const lin_batches = [batch(15, 'default', 'ci', b), others_batches[0]];
 
 let requests;
 const show = (url, { logged = true } = {}) => {
@@ -43,10 +45,15 @@ const show = (url, { logged = true } = {}) => {
       // like the server: ?project= and ?scope=mine both filter
       const origin = searchParams.get('origin');
       const project = searchParams.get('project');
-      const listed = searchParams.get('scope') === 'mine' ? my_batches : [...my_batches, ...others_batches];
+      const person = searchParams.get('person')?.toLowerCase();
+      const listed = searchParams.get('scope') === 'mine' ? my_batches
+        : person ? ('lin okafor'.includes(person) ? lin_batches : [])
+        : [...my_batches, ...others_batches];
       return new Response(JSON.stringify(listed.filter(b => (!origin || origin.split(',').includes(b.origin)) && (!project || b.project === project))));
     }
     if (pathname === '/api/v1/commits') {
+      const author = searchParams.get('q')?.match(/^author:"(.*)"$/)?.[1].toLowerCase();
+      if (author) return new Response(JSON.stringify([d, c, b, a].map(commit).filter(({ committer_name }) => committer_name.toLowerCase().includes(author))));
       const prefix = (searchParams.get('q') ?? '').replace('id:', '');
       return new Response(JSON.stringify([a, b, c, d].filter(id => prefix && id.startsWith(prefix)).map(commit)));
     }
@@ -132,7 +139,7 @@ test('takes a commit id, checked by the server, or a branch name', async () => {
   await waitFor(() => expect(empty()).toHaveTextContent('No commit of p starts with 0123456 (nor a branch name).'));
   fireEvent.change(input, { target: { value: 'ccc' } });
   // too short to be an id: branches
-  await waitFor(() => expect(empty()).toHaveTextContent('No branch of p matches ccc.'));
+  await waitFor(() => expect(empty()).toHaveTextContent('No branch or author of p matches ccc.'));
   fireEvent.change(input, { target: { value: 'cccc' } });
   const found = await screen.findByRole('option', { name: /Commit ccc/ });
   expect(found).toHaveAttribute('aria-selected', 'true');
@@ -146,10 +153,48 @@ test('takes a commit id, checked by the server, or a branch name', async () => {
   await waitFor(() => expect(requests).toContain('/api/v1/commit/?project=p&branch=feature%2Fother'));
 });
 
+test("finds commits by their author's name, next to branches", async () => {
+  show(`/p/commit/${a}?reference=${b}`);
+  fireEvent.click(await header().findByRole('button', { name: /Commit aaa.*other commits/ }));
+  const input = await screen.findByRole('combobox', { name: /an author/ });
+  // with spaces too: no branch has some
+  fireEvent.change(input, { target: { value: 'lin ok' } });
+  const group = await screen.findByRole('group', { name: 'Commits by lin ok' });
+  expect(within(group).getAllByRole('option').map(o => o.textContent)).toEqual([expect.stringContaining('Commit ccc'), expect.stringContaining('Commit bbb')]);
+  fireEvent.change(input, { target: { value: 'author:nobody' } });
+  await waitFor(() => expect(document.querySelector('.qa-empty')).toHaveTextContent('No commit of p is by nobody.'));
+  expect(requests.some(r => r.startsWith('/api/v1/project/branches') && r.includes('author'))).toBe(false);
+  fireEvent.change(input, { target: { value: 'okafor' } });
+  fireEvent.click(await screen.findByRole('option', { name: /Commit ccc/ }));
+  await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${c}`));
+});
+
+test("the person part lists the batches of the commit's author, the CI's included", async () => {
+  show(`/p/commit/${a}?reference=${b}`);
+  fireEvent.click(await header().findByRole('button', { name: /Lin Okafor, .*recent batches/ }));
+  await screen.findByRole('option', { name: /sweep/ });
+  fireEvent.click(screen.getByRole('radio', { name: 'Lin Okafor’s' }));
+  await waitFor(() => expect(within(listbox()).getAllByRole('option').map(o => o.textContent)).toEqual([expect.stringContaining('Commit bbb'), expect.stringContaining('Commit ccc')]));
+  expect(requests).toContain('/api/v1/batches?project=p&person=Lin+Okafor&limit=30');
+  expect(screen.getByRole('checkbox', { name: 'CI batches' })).toBeChecked();
+});
+
+test("typing a name in the person part finds that person's batches", async () => {
+  show(`/p/commit/${a}?reference=${b}`);
+  fireEvent.click((await header().findAllByRole('button', { name: /Ada, .*recent batches/ }))[0]);
+  // your own commit: no scope for its author
+  await screen.findByRole('option', { name: /sweep/ });
+  expect(screen.getAllByRole('radio').map(radio => radio.textContent)).toEqual(['Yours', 'Everyone’s']);
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter the batches' }), { target: { value: 'lin' } });
+  const group = await screen.findByRole('group', { name: 'Batches of people named lin' });
+  expect(within(group).getAllByRole('option')).toHaveLength(2);
+  expect(within(group).getAllByText('Lin Okafor')).toHaveLength(2);
+});
+
 test('the person part lists your recent batches in the project, without the CI’s unless asked, and says where they are on the page', async () => {
   show(`/p/commit/${a}?reference=${b}`);
-  await waitFor(() => expect(header().getAllByRole('button', { name: /Ada, .*recent batches/ })).toHaveLength(2));
-  fireEvent.click(header().getAllByRole('button', { name: /Ada, .*recent batches/ })[1]);
+  await waitFor(() => expect(header().getAllByRole('button', { name: /(Ada|Lin Okafor), .*recent batches/ })).toHaveLength(2));
+  fireEvent.click(header().getAllByRole('button', { name: /(Ada|Lin Okafor), .*recent batches/ })[1]);
   const input = await screen.findByRole('combobox', { name: 'Filter the batches' });
   expect(input).toHaveFocus();
   let options = await within(listbox()).findAllByRole('option');
@@ -189,7 +234,8 @@ test('signed out, the person part lists the project’s batches', async () => {
   show(`/p/commit/${a}?reference=${b}`, { logged: false });
   fireEvent.click((await header().findAllByRole('button', { name: /Ada, .*recent batches/ }))[0]);
   await screen.findByRole('combobox', { name: 'Filter the batches' });
-  expect(screen.queryByRole('radiogroup', { name: 'Whose batches' })).toBeNull();
+  // no "Yours": the author's, or everyone's
+  expect((await screen.findAllByRole('radio')).map(radio => radio.textContent)).toEqual(['Ada’s', 'Everyone’s']);
   await waitFor(() => expect(requests).toContain('/api/v1/batches?project=p&origin=webapp%2Clocal&limit=30'));
 });
 

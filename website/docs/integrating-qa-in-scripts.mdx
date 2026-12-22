@@ -148,6 +148,8 @@ for run in qb.runs(url):
   their own (`sharpness/`), and leave what the run wrote alone: runs' folders are shared with everyone.
 - The file is written as you, in the shared storage, like `qa run` does: you need write access to the run's
   folder. The run's manifest is then refreshed on the server, so the file shows in the web app at once.
+  The run's other files keep their hash, but not the ones you add: bit-accuracy checks
+  [can't compare them](/docs/bit-accuracy#files-without-a-hash).
 - `dry_run=True` prints what would be written.
 - To show the file on run cards for every run, declare it in *qaboard.yaml*'s `outputs.visualizations`
   ([visualizations](/docs/visualizations)); otherwise it's in **Output files**.

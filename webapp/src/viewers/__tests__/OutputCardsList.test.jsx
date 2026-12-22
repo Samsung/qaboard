@@ -12,6 +12,7 @@ import { side_color } from '../../sideColors';
 
 import { OutputCardsList } from '../OutputCardsList';
 import { CardWidthButton } from '../../components/CardWidthButton';
+import { ImageLayoutSwitch } from '../../components/ImageLayoutSwitch';
 import { usePrefsStore } from '../../stores/prefs';
 
 
@@ -103,6 +104,15 @@ describe('OutputCardsList', () => {
     // back: jsdom ignores min(840px, 100%) and keeps the previous width, so we check the preference
     fireEvent.click(screen.getByRole('button', { name: 'Cards at most 840px wide' }));
     expect(usePrefsStore.getState().cardsFullWidth).toEqual({});
+  });
+
+  it('switches between the regular view of the images and their contact sheet from above the cards', () => {
+    renderWithProviders(<ImageLayoutSwitch/>);
+    expect(screen.getByRole('radio', { name: 'Regular view' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Contact sheet' }));
+    expect(usePrefsStore.getState().imageContactSheet).toBe(true);
+    fireEvent.click(screen.getByRole('radio', { name: 'Regular view' }));
+    expect(usePrefsStore.getState().imageContactSheet).toBe(false);
   });
 
   it('keeps cards light until they come into view', () => {
@@ -199,8 +209,6 @@ describe('OutputCardsList', () => {
     expect(output_id).toBe(0);
     expect(options.scene.values).toEqual(['a', 'b']);
     expect(await screen.findByText(/No viewer for the type/)).toHaveTextContent('unknown/type');
-    // linked: no control in the card
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.getByText('a/out.bin')).toBeInTheDocument();
   });
 
@@ -282,6 +290,27 @@ describe('OutputCardsList', () => {
     act(() => mockAllIsIntersecting(true));
     expect(await screen.findByText(/isn't in this run, showing/)).toHaveTextContent("Frame 8 isn't in this run, showing 10");
     expect(screen.getByText('10/out.bin')).toBeInTheDocument();
+  });
+
+  it('linked options can be changed from any card, for all of them, or unlinked', async () => {
+    two_scenes();
+    const controls = { ...props.controls, dynamic_options: { scene: ['b'], other: ['1'] } };
+    const onToggleDynamicOptionSync = vi.fn();
+    const onControlsChange = vi.fn();
+    renderWithProviders(<MemoryRouter><OutputCardsList {...props} {...batches(2)} config={scene_config} controls={controls} onControlsChange={onControlsChange} onRegisterOutputOptions={vi.fn()} onToggleDynamicOptionSync={onToggleDynamicOptionSync} /></MemoryRouter>);
+    act(() => mockAllIsIntersecting(true));
+    await waitFor(() => expect(screen.getAllByRole('combobox', { name: 'Scene' })).toHaveLength(2));
+    const [select] = screen.getAllByRole('combobox', { name: 'Scene' });
+    expect(select).toHaveValue('b');
+    expect(select).toBeEnabled();
+    fireEvent.change(select, { target: { value: 'a' } });
+    // the other options stay as they are, and it's still linked
+    expect(onControlsChange).toHaveBeenCalledWith({ dynamic_options: { scene: ['a'], other: ['1'] } });
+    expect(onToggleDynamicOptionSync).not.toHaveBeenCalled();
+    const [link] = screen.getAllByRole('button', { name: 'Same for all runs' });
+    expect(link).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(link);
+    expect(onToggleDynamicOptionSync).toHaveBeenCalledWith('scene');
   });
 
   it('unlinked options have a control in each card, starting from the linked value', async () => {

@@ -14,7 +14,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from backend.compare import compare_outputs, js_stringify, manifests_mismatch, run_counts, metrics_info
+from backend.compare import compare_outputs, js_stringify, compare_manifests, run_counts, metrics_info
 
 
 FIXTURE = json.loads((Path(__file__).resolve().parents[2] / 'tests' / 'fixtures' / 'metrics-compare.json').read_text())
@@ -138,15 +138,26 @@ def test_run_counts():
   assert run_counts(outputs) == {'total': 9, 'valid': 7, 'failed': 1, 'pending': 1, 'running': 1}
 
 
-def test_manifests_mismatch():
+def test_compare_manifests():
   new = {'out.png': {'md5': 'a'}, 'log.txt': {'md5': 'x'}, 'stages/1.png': {'md5': 'b'}, 'only-new.txt': {'md5': 'c'}, 'regs.txt': {'md5': 'd'}}
   ref = {'out.png': {'md5': 'a'}, 'log.txt': {'md5': 'y'}, 'stages/1.png': {'md5': 'B'}, 'regs.txt': {'md5': 'D'}}
   # logs are never compared, nor files in only one of the runs
-  assert manifests_mismatch(new, ref) == ['regs.txt', 'stages/1.png']
-  assert manifests_mismatch(new, ref, {'patterns': ['*.png']}) == ['stages/1.png']
-  assert manifests_mismatch(new, ref, {'patterns': '*.png', 'ignore': 'stages'}) == []
+  assert compare_manifests(new, ref) == (['regs.txt', 'stages/1.png'], [])
+  assert compare_manifests(new, ref, {'patterns': ['*.png']}) == (['stages/1.png'], [])
+  assert compare_manifests(new, ref, {'patterns': '*.png', 'ignore': 'stages'}) == ([], [])
   # how to show metrics changes, the outputs don't
-  assert manifests_mismatch({'metrics_definitions.json': {'md5': 'a'}}, {'metrics_definitions.json': {'md5': 'b'}}) == []
+  assert compare_manifests({'metrics_definitions.json': {'md5': 'a'}}, {'metrics_definitions.json': {'md5': 'b'}}) == ([], [])
+
+
+def test_files_without_hashes_are_never_the_same():
+  """e.g. the run was killed: its manifest lists the sizes only"""
+  sizes = {'out.png': {'st_size': 1}, 'a.hex': {'st_size': 1}, 'a.raw': {'st_size': 1}, 'run.json': {'st_size': 1}, 'manifest.outputs.json': {'st_size': 1}}
+  hashes = {name: {'st_size': 1, 'md5': 'a'} for name in sizes}
+  for new, ref in ((sizes, sizes), (sizes, hashes), (hashes, sizes)):
+    assert compare_manifests(new, ref) == ([], ['a.hex', 'a.raw', 'out.png'])
+  assert compare_manifests(hashes, hashes) == ([], [])
+  # another size: another content
+  assert compare_manifests({'out.png': {'st_size': 1}}, {'out.png': {'st_size': 2, 'md5': 'a'}}) == (['out.png'], [])
 
 
 # ==========================================
@@ -399,3 +410,10 @@ def test_bit_accuracy(compare_api, dummy_app, tmp_path, monkeypatch):
   tests = {t['id']: t for t in data['tests']}
   assert (tests[101]['bit_accurate'], tests[101]['bit_accuracy_mismatch']) == (False, ['out.png'])
   assert (tests[102]['bit_accurate'], tests[103]['bit_accurate'], tests[109]['bit_accurate']) == (None, True, None)
+
+  # without the hash of a file, we can't say the run is the same
+  (tmp_path / '103' / 'manifest.outputs.json').write_text(json.dumps({'out.png': {'st_size': 3}}))
+  data = call(compare_api, dummy_app, {HEXSHA: new}, 'project=p&bit_accuracy=true', branch_commit=ref).get_json()
+  assert data['bit_accuracy'] == {'checked': 4, 'mismatched': 1, 'unavailable': 2}
+  tests = {t['id']: t for t in data['tests']}
+  assert (tests[103]['bit_accurate'], tests[103]['bit_accuracy_unknown']) == (None, ['out.png'])

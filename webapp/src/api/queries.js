@@ -393,14 +393,9 @@ export const manifestQuery = output => {
         if (errorStatus(error) !== 404) throw error;
       });
       if (saved !== undefined && typeof saved !== 'string') return saved;
-      // Missing (runs that crashed before saving it) or corrupt (e.g. a running output updated it while it ended):
-      // the server lists the run's files again and saves them, for who sends results to the project. For the others
-      // (viewers, people not signed in), it lists them only.
-      const api_url = `/api/v1/output/${run_ref(output)}/manifest/`;
-      const { data } = await http.post(api_url, undefined, { signal, background: true }).catch(error => {
-        if (![401, 403].includes(errorStatus(error))) throw error;
-        return http.get(api_url, { signal });
-      });
+      // Missing (runs that crashed before saving it) or corrupt (e.g. read while the run writes it): the server lists
+      // the run's files. It saves nothing: looking at a run never replaces its manifest, the only one with hashes.
+      const { data } = await http.get(`/api/v1/output/${run_ref(output)}/manifest/`, { signal });
       if (typeof data === 'string') throw new Error('Corrupt output manifest.');
       return data;
     },

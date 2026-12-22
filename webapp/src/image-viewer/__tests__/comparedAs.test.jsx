@@ -99,6 +99,17 @@ describe('the target of both images', () => {
     expect(screen.getByText('red: new further · blue: closer')).toBeTruthy();
   });
 
+  it('has a way back from the contact sheet on the images, when the app wants one', async () => {
+    const onCompactChange = vi.fn();
+    const { rerender } = render(viewer({ compact: true }));
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: 'Regular view' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show the toolbar' })).toBeTruthy();
+    rerender(viewer({ compact: true, onCompactChange }));
+    fireEvent.click(screen.getByRole('button', { name: 'Regular view' }));
+    expect(onCompactChange).toHaveBeenCalledWith(false);
+  });
+
   it('shows the difference once a target is picked', async () => {
     const onComparedChange = vi.fn();
     render(viewer({ defaultComparedAs: 'target', onComparedChange }));

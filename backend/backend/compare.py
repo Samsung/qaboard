@@ -18,6 +18,7 @@ import statistics
 from typing import Any, Dict, List, Optional, Tuple
 
 from qaboard.matching import config_distance
+from qaboard.same_content import same_content
 
 
 # ---------------------------------------------------------------------------- matching runs, like the web app
@@ -275,30 +276,29 @@ def run_counts(outputs: List[Dict]) -> Dict[str, int]:
 # ---------------------------------------------------------------------------- bit accuracy, like `qa check-bit-accuracy`
 
 # files that change from run to run, always ignored (see `is_bit_accurate` in qaboard/bit_accuracy.py)
-IGNORED_FILES = ['manifest.inputs.json', 'run.json', 'log.txt', 'log.lsf.txt', 'log.attempt', 'metrics.json', 'metrics_definitions.json', 'latest_attempt.txt', 'system.series.json', '.system.series.json.', '.nfs000*']
-CHECKED_CDE_ATTRS = ["width", "height", "format", "imageType", "md5_data"]
+IGNORED_FILES = ['manifest.inputs.json', 'manifest.outputs.json', 'run.json', 'log.txt', 'log.lsf.txt', 'log.attempt', 'metrics.json', 'metrics_definitions.json', 'latest_attempt.txt', 'system.series.json', '.system.series.json.', '.nfs000*']
 
 
-def is_same_content(filename: str, meta_1: Dict, meta_2: Dict) -> bool:
-  if filename.endswith('.hex'):
-    return all(meta_1[a] == meta_2[a] for a in CHECKED_CDE_ATTRS if a in meta_1 and a in meta_2)
-  if filename.endswith('.raw'):
-    return meta_1.get('md5') == meta_2.get('md5') and all(meta_1[a] == meta_2[a] for a in CHECKED_CDE_ATTRS if a in meta_1 and a in meta_2)
-  return meta_1.get('md5') == meta_2.get('md5')
-
-
-def manifests_mismatch(manifest_new: Dict, manifest_ref: Dict, bit_accuracy_config: Optional[Dict] = None) -> List[str]:
-  """The files that differ between two output manifests. Files in only one of them are not compared."""
+def compare_manifests(manifest_new: Dict, manifest_ref: Dict, bit_accuracy_config: Optional[Dict] = None) -> Tuple[List[str], List[str]]:
+  """
+  The files that differ between two output manifests, and those they can't compare: a manifest lists them without a
+  hash (e.g. the run was killed). Files in only one of them are not compared.
+  """
   config = bit_accuracy_config or {}
   patterns = config.get('patterns') or ['*']
   patterns = patterns if isinstance(patterns, (list, tuple)) else [patterns]
   ignore = config.get('ignore') or []
   ignore = [*(ignore if isinstance(ignore, (list, tuple)) else [ignore]), *IGNORED_FILES]
-  mismatch = set()
+  mismatch, unknown = set(), set()
   for pattern in patterns:
     for filename, meta in manifest_new.items():
       if not fnmatch.fnmatch(filename, f'*{pattern}') or any(fnmatch.fnmatch(filename, f'{i}*') for i in ignore):
         continue
-      if filename in manifest_ref and not is_same_content(filename, meta, manifest_ref[filename]):
+      if filename not in manifest_ref:
+        continue
+      is_same = same_content(filename, meta, manifest_ref[filename])
+      if is_same is None:
+        unknown.add(filename)
+      elif not is_same:
         mismatch.add(filename)
-  return sorted(mismatch)
+  return sorted(mismatch), sorted(unknown)

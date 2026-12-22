@@ -156,23 +156,12 @@ describe("a finished run's manifest", () => {
     expect(await fetchManifest(new Response(files))).toEqual([{ 'out.png': { st_size: 3 } }, ['GET /s/run/manifest.outputs.json']]);
   });
 
-  test('when corrupt, or missing (runs that crashed), is listed again and saved with a POST', async () => {
+  test('when corrupt, or missing (runs that crashed), is listed by the server, which saves nothing', async () => {
     for (const saved of [new Response('{"out.png": {"st_si'), new Response('Not found', { status: 404 })]) {
       queryClient.clear();
       expect(await fetchManifest(saved, new Response(files))).toEqual([
         { 'out.png': { st_size: 3 } },
-        ['GET /s/run/manifest.outputs.json', 'POST /api/v1/output/7/manifest/'],
-      ]);
-    }
-  });
-
-  test("is listed without saving it for people who aren't signed in, and viewers", async () => {
-    for (const status of [401, 403]) {
-      queryClient.clear();
-      const refused = new Response('{"error": "Refused."}', { status });
-      expect(await fetchManifest(new Response('', { status: 404 }), refused, new Response(files))).toEqual([
-        { 'out.png': { st_size: 3 } },
-        ['GET /s/run/manifest.outputs.json', 'POST /api/v1/output/7/manifest/', 'GET /api/v1/output/7/manifest/'],
+        ['GET /s/run/manifest.outputs.json', 'GET /api/v1/output/7/manifest/'],
       ]);
     }
   });

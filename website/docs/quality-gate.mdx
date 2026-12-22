@@ -187,7 +187,7 @@ The other keys of the `gate:` section:
 | `labels` | `[default]` | The labels of the results to check, as `qa --label` sets them. The CI's label is `default`, and the web app shows it as **CI**: `ci` names it too. Each label is compared with the reference's results that have the same label. `batches` is its older name, still accepted (not both). |
 | `expect_batches` | none | The batches, as named after `qa batch`, that must have at least one run before the gate decides: e.g. `[ci, perf]`, when a job runs the gate between `qa batch ci` and `qa batch perf`. Until then the gate is undecidable, and `--wait` waits. Per label: `{default: [ci, perf], nightly: [all]}`. |
 | `max_failed_runs` | `0` | How many runs may fail in each label's results. `null` doesn't check. |
-| `require_bit_accuracy` | `false` | Fail when a run's output files differ from its reference run's, like [`qa check-bit-accuracy`](/docs/bit-accuracy): files that match `bit_accuracy.patterns`, ignoring the logs. Runs without a *manifest.outputs.json* make the gate undecidable. |
+| `require_bit_accuracy` | `false` | Fail when a run's output files differ from its reference run's, like [`qa check-bit-accuracy`](/docs/bit-accuracy): files that match `bit_accuracy.patterns`, ignoring the logs. Runs without a *manifest.outputs.json*, or whose manifest lists [files without a hash](/docs/bit-accuracy#files-without-a-hash), make the gate undecidable. |
 
 <details>
 <summary>Which numbers the gate compares</summary>
@@ -240,7 +240,7 @@ and the comment say why:
 | Some runs are still running: the numbers may change. | Wait for them: `--wait`. |
 | no runs from \`qa batch perf\` yet | A [rule with `batch`](#scopes), or `expect_batches`, needs `qa batch perf`'s runs: run it before the gate, or `--wait` when another job runs it. |
 | QA-Board's server doesn't say which batch each run comes from | Rules with `batch` and `expect_batches` need a server from November 2026: ask your admins to upgrade it. |
-| some runs have no manifest.outputs.json to compare | `require_bit_accuracy` compares the runs' *manifest.outputs.json*: some runs, new or reference, don't have one. Run them again. |
+| some runs have no manifest.outputs.json to compare, or it has no hashes for some files | `require_bit_accuracy` compares the hashes in the runs' *manifest.outputs.json*: some runs, new or reference, don't have one, or were killed before they saved the hashes. Run them again. |
 | QA-Board doesn't have the reference's qaboard.yaml to compare the rules with | The project [fails commits that loosen their rules](#project-rules), and the reference's results came without a *qaboard.yaml*, or with a `gate:` section `qa gate` can't read: run the reference's CI again. |
 | could not reach QA-Board, or a sign-in error | Check `QABOARD_URL` or `--server`, and the CI's token (see [CI integration](/docs/ci-integration#tokens)). |
 | QA-Board's server doesn't have the comparisons `qa gate` needs | The gate needs a server from October 2026: ask your admins to upgrade it. |

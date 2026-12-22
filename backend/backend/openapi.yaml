@@ -485,6 +485,13 @@ paths:
         - name: branch
           in: query
           schema: {type: string}
+        - name: person
+          in: query
+          description: >-
+            Only batches of commits whose author's name contains this text, or started by a user whose name does.
+            Case doesn't matter.
+          schema: {type: string}
+          example: lovelace
         - name: status
           in: query
           description: "`pending`: with runs that wait or run; `failed`: with failed runs."
@@ -762,7 +769,9 @@ paths:
       operationId: refreshRunFiles
       summary: List a run's files again
       description: >-
-        Lists the run's folder again and saves the list, without hashes, for example after adding a file to it.
+        Lists the run's folder again and updates the list the run saved, for example after adding a file to it. Files
+        that didn't change since the list was saved keep their hash, the others have none: they can't be compared for
+        bit-accuracy. For runs that didn't end, or that saved no list: their files now, not saved.
         Signed-in users only; the tokens of batches QA-Board started, for their batch's runs only. Runs that sent
         their files keep the list they sent, with hashes: this returns it. Runs that keep files in their project's
         bucket: their files now, in the folder and the bucket, not saved.
@@ -8987,11 +8996,18 @@ components:
                     ref: {type: [number, "null"]}
                     delta: {type: [number, "null"]}
                     delta_relative: {type: [number, "null"]}
-              bit_accurate: {type: [boolean, "null"], description: "With `bit_accuracy=true`: whether the files are the same."}
+              bit_accurate: {type: [boolean, "null"], description: "With `bit_accuracy=true`: whether the files are the same, `null` if they can't be compared."}
               bit_accuracy_mismatch: {type: array, items: {type: string}, description: The files that differ.}
+              bit_accuracy_unknown:
+                type: array
+                items: {type: string}
+                description: >-
+                  The files that can't be compared: a run's manifest has no hash for them, e.g. because it was killed.
         bit_accuracy:
           type: [object, "null"]
-          description: "With `bit_accuracy=true`: how many runs were checked, mismatched, or couldn't be checked."
+          description: >-
+            With `bit_accuracy=true`: how many runs were checked, mismatched, or couldn't be checked (`unavailable`: a
+            run has no manifest, or it lists files without their hash).
           properties:
             checked: {type: integer}
             mismatched: {type: integer}

@@ -14,14 +14,35 @@ const contains = (text, words) => {
 
 /**
  * The batches to list: without the CI's unless `show_ci`, those matching every word of `text` (in their label, project,
- * branch, commit id or message).
+ * branch, commit id, message or author, or who started them).
  */
 export const filter_batches = (batches, { text = '', show_ci = false } = {}) => {
   const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return (batches ?? []).filter(batch => (show_ci || !is_ci(batch)) && (!words.length || contains(
-    [batch.label, batch.project, batch.commit?.branch, batch.commit?.id, batch.commit?.message].filter(Boolean).join(' '),
+    [batch.label, batch.project, batch.commit?.branch, batch.commit?.id, batch.commit?.message, batch.commit?.committer_name, batch.user_name].filter(Boolean).join(' '),
     words,
   )));
+};
+
+const same_text = (a, b) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+// Whether it's the name of the signed-in user: their full name, or their user name
+export const is_user = (name, user) => !!name && (same_text(name, user?.full_name) || same_text(name, user?.user_name));
+
+// Whether the person wrote the batch's commit or started it, by a part of their name (like the server's ?person=)
+export const is_batch_of = (batch, person) => [batch.commit?.committer_name, batch.user_name]
+  .some(name => (name ?? '').toLowerCase().includes(person.trim().toLowerCase()));
+
+/**
+ * The person whose commits or batches people may look for with this text: at least 2 characters, "author:ada" or just
+ * "ada". Null when it can't be a name: links, and ids (names have no digits).
+ */
+export const parse_person = input => {
+  const text = (input ?? '').trim().replace(/"/g, '');
+  const name = text.replace(/^(author|committer|by):\s*/i, '').trim();
+  const is_explicit = name !== text;
+  if (name.length < 2 || name.includes('/')) return null;
+  if (!is_explicit && /^[0-9a-f]*\d[0-9a-f]*$/i.test(name)) return null;
+  return { name, is_explicit };
 };
 
 const same_commit = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));

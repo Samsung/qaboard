@@ -195,7 +195,7 @@ describe('BitAccuracyForm', () => {
     const legend = screen.getByTestId('files-legend');
     for (const state of ['different', 'added', 'removed', 'identical', 'not checked'])
       expect(legend).toHaveTextContent(state);
-    expect(screen.getByTestId('files-filter-hint')).toHaveTextContent('diff: only files that differ, match: only the others');
+    expect(screen.getByTestId('files-filter-hint')).toHaveTextContent('diff: only files that differ, match: only identical ones');
     expect(screen.getByPlaceholderText('Filter files by path, e.g. out.png')).toBeInTheDocument();
   });
 

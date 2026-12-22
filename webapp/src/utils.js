@@ -482,22 +482,28 @@ const at_most = width => width === undefined || width === null || width === ''
   : `min(${typeof width === 'number' ? `${width}px` : width}, 100%)`;
 
 const checked_cde_attrs = ["width", "height", "format", "imageType", "md5_data"]
-const is_same_data = (path, meta_1, meta_2) => {
-  if (meta_1 === undefined || meta_1 === null || meta_2 === undefined || meta_2 === null)
-    return false
-  // files without a hash are never "the same": e.g. runs kept in a project's bucket, whose manifests can list sizes only
+const same_attrs = (meta_1, meta_2) => checked_cde_attrs
+  .filter(attr => meta_1[attr] !== undefined && meta_2[attr] !== undefined)
+  .every(attr => meta_1[attr] === meta_2[attr]);
+
+// How two runs' files compare, from what their manifests say: 'same', 'different', or 'unknown' when a manifest lists
+// the file without its hash, e.g. the run was killed before it saved its manifest, or it keeps files in its project's
+// bucket. Never show 'unknown' as the same. qaboard/same_content.py has the same rule, except for images
+const compare_data = (path, meta_1, meta_2) => {
+  const both = key => !!meta_1[key] && !!meta_2[key];
+  const equal = key => meta_1[key] === meta_2[key] ? 'same' : 'different';
   if (path.match(/\.(hex)$/)) {
-    return meta_1.md5_data && meta_2.md5_data
-    ? checked_cde_attrs.filter(attr => meta_1[attr] !== undefined && meta_2[attr] !== undefined)
-                       .every(attr => meta_1[attr] === meta_2[attr])
-    : !!meta_1.md5 && meta_1.md5 === meta_2.md5;
-  } else {
-    // for images we ignore metadata, and only look at a hash of pixel values
-    return meta_1.md5_data && meta_2.md5_data
-    ? meta_1.md5_data === meta_2.md5_data
-    : !!meta_1.md5 && meta_1.md5 === meta_2.md5;
+    if (!same_attrs(meta_1, meta_2)) return 'different';
+    if (both('md5_data')) return 'same';
+    return both('md5') ? equal('md5') : 'unknown';
   }
+  // for images we ignore metadata, and only look at a hash of pixel values
+  if (both('md5_data')) return equal('md5_data');
+  if (both('md5')) return equal('md5');
+  return both('st_size') && meta_1.st_size !== meta_2.st_size ? 'different' : 'unknown';
 }
+
+const is_same_data = (path, meta_1, meta_2) => !!meta_1 && !!meta_2 && compare_data(path, meta_1, meta_2) === 'same';
 
 // Images with the same pixels (md5_data) whose files differ, e.g. their metadata: the viewers show one image, but
 // `qa check-bit-accuracy` compares the files' md5 and sees a difference (qaboard/bit_accuracy.py is_same_content)
@@ -540,6 +546,7 @@ export {
   merge_metrics_definitions,
   event_value,
   project_web_url,
+  compare_data,
   is_same_data,
   same_pixels_only,
   at_most,

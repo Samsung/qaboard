@@ -313,6 +313,12 @@ test('shows the images of each run in one row, as a contact sheet', async ({ pag
   await page.reload();
   await expect(viewer.locator('.qiv-tile')).toHaveCount(2);
   await expect(viewer.getByRole('radiogroup', { name: 'Compare' })).toBeHidden();
+  // and back, from the images or from above the runs
+  await viewer.hover();
+  await viewer.getByRole('button', { name: 'Regular view' }).click();
+  await expect(viewer.getByRole('radiogroup', { name: 'Compare' })).toBeVisible();
+  await page.getByRole('radiogroup', { name: 'How images show' }).getByText('Contact sheet').click();
+  await expect(viewer.getByRole('radiogroup', { name: 'Compare' })).toBeHidden();
   await page.waitForLoadState('networkidle');
 });
 

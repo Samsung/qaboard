@@ -134,7 +134,8 @@ closed it (with two images, it hides the values under the pointer).
 
 What compares two images (the analysis panel, the values' difference in the readout of a pair) compares the anchor
 with the first of the other images. `compact` shows the images in one row and hides the toolbar until users click
-**⋯**: QA-Board uses it for its contact sheet, where each run is a row. Images without a `color` get the viewer's:
+**⋯**: QA-Board uses it for its contact sheet, where each run is a row. With `onCompactChange`, the images also have a
+**Regular view** button, which calls it with `false`. Images without a `color` get the viewer's:
 blue, purple, magenta, teal, violet, then gray. Swapping and blind tests are for two images.
 
 Each tile has its own OpenSeadragon viewer, two in the wipe and difference modes (its image and the anchor): with 5
@@ -405,7 +406,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `anchor`, `defaultAnchor`, `onAnchorChange` | index | `0` | With `more`: the image the others are compared with |
 | `shown`, `defaultShown`, `onShownChange` | index | `0` | With `more`: the image shown in single mode |
 | `details`, `defaultDetails`, `onDetailsChange` | boolean | `true` | The values under the pointer; with `more`, of every image, and how far apart they are |
-| `compact` | boolean | `false` | With `more`: one row of images, the toolbar on demand |
+| `compact`, `onCompactChange` | boolean | `false` | With `more`: one row of images, the toolbar on demand, and with the callback a button to leave it |
 | `quietToolbar` | boolean | `false` | The secondary tools and the hints show only on hover or focus (not in full screen): e.g. for pages with many viewers |
 | `compareWith` | `[{ id, image, label?, source?, group?, detail?, title?, unavailable?, loading? }]` | `[]` | [Other images](#comparing-with-other-images) users can compare with instead of the reference |
 | `compared`, `defaultCompared`, `onComparedChange` | `string \| null` | `null` | The id of the image of `compareWith` compared with, `null`: the reference |

@@ -533,7 +533,7 @@ def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[s
       differ = [t for t in data.get('tests') or [] if t.get('bit_accurate') is False]
       check.update(status='fail', differing_tests=[{'test': name_of_test(t, data['tests']), 'files': t.get('bit_accuracy_mismatch')} for t in differ[:10]])
     elif counts.get('unavailable') or not counts:
-      check.update(status='unknown', message="some runs have no manifest.outputs.json to compare")
+      check.update(status='unknown', message="some runs have no manifest.outputs.json to compare, or it has no hashes for some files (e.g. the run was killed)")
     else:
       check['status'] = 'pass'
     checks.append(check)

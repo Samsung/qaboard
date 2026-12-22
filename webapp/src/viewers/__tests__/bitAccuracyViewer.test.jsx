@@ -65,6 +65,26 @@ describe('BitAccuracyViewer', () => {
     expect(screen.getAllByText('not checked')).toHaveLength(Object.keys(own).length);
   });
 
+  it("says it can't tell for files without a hash, never that they're the same", () => {
+    // e.g. the new run was killed before it saved its manifest: it lists the sizes only
+    const hashed = { 'same.txt': { md5: 'a', st_size: 1 }, 'dir/out.png': { md5: 'b', st_size: 2 } };
+    const props = {
+      manifests: { new: { ...hashed, 'dir/out.png': { st_size: 2 } }, reference: hashed },
+      output_new, output_ref, expand_all: true,
+    };
+    const { rerender } = render(<BitAccuracyViewer {...props}/>);
+    expect(screen.getByText('out.png')).toBeInTheDocument();
+    expect(screen.getByText('no hash')).toBeInTheDocument();
+    expect(screen.queryByText('Bit-accurate')).not.toBeInTheDocument();
+    expect(screen.queryByText('same.txt')).not.toBeInTheDocument();
+    rerender(<BitAccuracyViewer {...props} files_filter="diff:dir"/>);
+    expect(screen.queryByText('out.png')).not.toBeInTheDocument();
+    rerender(<BitAccuracyViewer {...props} files_filter="unknown:dir"/>);
+    expect(screen.getByText('out.png')).toBeInTheDocument();
+    rerender(<BitAccuracyViewer {...props} collapse_runs/>);
+    expect(screen.getByText("1 can't tell (no hash)")).toBeInTheDocument();
+  });
+
   it('expands folders', () => {
     const { container } = render(<BitAccuracyViewer manifests={manifests} output_new={output_new} output_ref={output_ref} />);
     fireEvent.click(container.querySelector('.bp6-tree-node-caret'));

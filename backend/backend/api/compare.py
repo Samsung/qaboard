@@ -24,7 +24,7 @@ from backend import app, db_session
 from .auth import is_authorized_user, forbidden_project
 from ..models import CiCommit, Batch, Milestone
 from ..reference_branch import reference_branch_of
-from ..compare import compare_outputs, run_counts, manifests_mismatch
+from ..compare import compare_outputs, run_counts, compare_manifests
 from ..metrics_definitions import available_metrics
 from ..storage import is_storage_path
 from ..milestone_numbers import find as find_by_ref
@@ -172,7 +172,10 @@ def read_manifest(output):
 
 
 def compare_bit_accuracy(tests, new_outputs, ref_outputs, config) -> dict:
-  """Fills each test's bit_accurate: whether its output files are the same as its reference run's"""
+  """
+  Fills each test's bit_accurate: whether its output files are the same as its reference run's, None if we can't tell
+  (no manifest, or files without a hash)
+  """
   by_id = {o.id: o for o in [*new_outputs, *ref_outputs]}
   counts = {'checked': 0, 'mismatched': 0, 'unavailable': 0}
   for test in tests:
@@ -183,7 +186,12 @@ def compare_bit_accuracy(tests, new_outputs, ref_outputs, config) -> dict:
     if manifest_new is None or manifest_ref is None:
       counts['unavailable'] += 1
       continue
-    mismatch = manifests_mismatch(manifest_new, manifest_ref, config.get('bit_accuracy'))
+    mismatch, unknown = compare_manifests(manifest_new, manifest_ref, config.get('bit_accuracy'))
+    if unknown:
+      test['bit_accuracy_unknown'] = unknown[:20]
+    if unknown and not mismatch:
+      counts['unavailable'] += 1
+      continue
     test['bit_accurate'] = not mismatch
     test['bit_accuracy_mismatch'] = mismatch[:20]
     counts['checked'] += 1

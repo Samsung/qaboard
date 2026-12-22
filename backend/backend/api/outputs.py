@@ -821,16 +821,28 @@ def manifest_output(output_id):
   return readable_output(output_id)
 
 
+def saved_manifest(output):
+  """The text of the run's manifest, None if it saved none, or if it's not one, e.g. half written"""
+  try:
+    text = (output.output_dir / "manifest.outputs.json").read_text()
+    return text if isinstance(json.loads(text), dict) else None
+  except (OSError, ValueError):
+    return None
+
+
 @app.route("/api/v1/output/<ref:output_id>/manifest", methods=['GET'])
 @app.route("/api/v1/output/<ref:output_id>/manifest/", methods=['GET'])
 def get_output_manifest(output_id):
-  """The run's files: its saved manifest, else (while it runs, or none was saved) its folder listed now, not saved"""
+  """
+  The run's files: its saved manifest, else (while it runs, or none we can read was saved) its folder listed now, not
+  saved
+  """
   output, error = manifest_output(output_id)
   if error:
     return error
   # older `qa` asked for ?refresh=1: ignored, POST refreshes
-  manifest_path = output.output_dir / "manifest.outputs.json"
-  if output.is_running or not manifest_path.exists():
+  saved = None if output.is_running else saved_manifest(output)
+  if saved is None:
     try:
       check_storage_path(output.output_dir)
     except UnsafePathError as e:
@@ -843,7 +855,7 @@ def get_output_manifest(output_id):
     return jsonify(outputs_manifest(output.output_dir, config, compute_hashes=False))
   # We return the manifest's content instead of redirecting to dir_to_url(manifest_path):
   # in dev, redirects pointed to http://backend/, which the frontend cannot reach.
-  response = make_response(manifest_path.read_text())
+  response = make_response(saved)
   response.headers['Content-Type'] = 'application/json'
   return response
 
@@ -851,12 +863,16 @@ def get_output_manifest(output_id):
 @app.route("/api/v1/output/<ref:output_id>/manifest", methods=['POST'])
 @app.route("/api/v1/output/<ref:output_id>/manifest/", methods=['POST'])
 def refresh_output_manifest(output_id):
-  """Lists the run's folder again and saves it as its manifest, without hashes: after run.log_artifact(), or when corrupt"""
+  """
+  Lists the run's folder again and updates its manifest: after run.log_artifact(). It hashes nothing: only the files
+  that didn't change since the last manifest keep their hash. Only `qa run` creates manifests, with hashes: for a run
+  that didn't end, or whose manifest we don't see, we list the folder and save nothing
+  """
   output, error = manifest_output(output_id)
   if error:
     return error
-  # it changes the run's files: signed-in users who send results to the project (run.log_artifact()). Viewers, and
-  # the web app for them, list the files with GET, which saves nothing
+  # it changes the run's files: signed-in users who send results to the project (run.log_artifact()). The web app
+  # lists the files with GET, which saves nothing
   if g.get('actor') is None or g.actor.user is None:
     return unauthenticated()
   if forbidden := require_project_access(None, output.batch.ci_commit.project_id, 'runs.ingest'):
@@ -864,8 +880,11 @@ def refresh_output_manifest(output_id):
   # run.log_artifact() in batches the server started: their own runs only
   if refused := output_batch_token_limits(output, what="list the files of this run again"):
     return refused
-  # uploaded runs that ended sent their manifest, with hashes: it stays as they sent it
-  if (output.data or {}).get('uploads_files') and not output.is_running:
+  # Uploaded runs sent their manifest, with hashes: it stays as they sent it.
+  # Pending runs save theirs when they end, maybe while we list their files. We may not see it yet, or not know yet
+  # that they ended (NFS caches, older web apps ask for this as soon as a manifest is missing): saving ours would
+  # replace it with one without hashes, and nothing in the run's log would say so
+  if (output.data or {}).get('uploads_files') or output.is_pending or output.is_running or saved_manifest(output) is None:
     return get_output_manifest(output_id)
   try:
     return jsonify(output.update_manifest(compute_hashes=False))

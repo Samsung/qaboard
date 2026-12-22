@@ -29,7 +29,8 @@ from .attempts import latest_dir
 from .iterators import iter_inputs
 from .matching import run_distance
 from .run import RunContext
-from .utils import PathType, checked_cde_attrs
+from .same_content import same_content
+from .utils import PathType, checked_cde_attrs, file_info
 from .config import project, default_batches_files
 
 
@@ -63,42 +64,31 @@ if custom_cmp:
       ui.show_hint("Run with `qa --verbose` to see the traceback")
 
 
-def is_same_content(filename, meta_1, meta_2):
-  # we allow changes in hex files' footers or raw imgprops, provided same critical attributes don't change
-  if filename.endswith('.hex'):
+def is_same_content(filename, meta_1, meta_2) -> bool | None:
+  """Whether the files are the same, None if the manifests can't tell: they have no hashes (see same_content.py)"""
+  # RAWs don't all have an .imgprops, and .hex files' attributes need packages some sites don't have: we only warn
+  if filename.endswith(('.hex', '.raw')):
     missing_attrs = [
       attr
       for attr in checked_cde_attrs
-      if attr not in meta_1 or attr not in meta_2
+      if (attr not in meta_1 or attr not in meta_2) and not (filename.endswith('.raw') and attr == 'md5_data')
     ]
     if missing_attrs:
       ui.warning(f"The manifest is missing image attributes of {filename}: {', '.join(missing_attrs)}")
-    return all(
-      meta_1[attr] == meta_2[attr]
-      for attr in checked_cde_attrs
-      if attr in meta_1 and attr in meta_2
-    )
-  elif filename.endswith('.raw'):
-    missing_attrs = [
-      attr
-      for attr in checked_cde_attrs
-      if attr != "md5_data" and (attr not in meta_1 or attr not in meta_2)
-    ]
-    # warn if the RAW is missing attributes, but don't fail since some RAWs don't have imgprops file.
-    if missing_attrs:
-      ui.warning(f"The manifest is missing image attributes of {filename}: {', '.join(missing_attrs)}")
+  return same_content(filename, meta_1, meta_2)
 
-    # we compare both data and metadata for raw files
-    return (
-      meta_1['md5'] == meta_2['md5'] and \
-      all(
-        meta_1[attr] == meta_2[attr]
-        for attr in checked_cde_attrs
-        if attr in meta_1 and attr in meta_2
-      )
-    )
-  else:
-    return meta_1['md5'] == meta_2['md5']
+
+def with_hashes(meta, path: Path, config=None):
+  """
+  What the manifest says about a file. Without its hash, what it would say if we saved it now, when the file is here:
+  e.g. runs that were killed have no hashes.
+  """
+  if meta.get('md5') or meta.get('md5_data') or not path.is_file():
+    return meta
+  try:
+    return file_info(path, config=config)
+  except OSError:
+    return meta
 
 
 def is_ignored(rel_path: str, ignore) -> bool:
@@ -163,9 +153,9 @@ def cmpfiles(dir_1=Path(), dir_2=Path(), patterns=None, ignore=None, cmp=default
 
 
 
-def cmpmanifests(manifest_path_1, manifest_path_2, patterns=None, ignore=None):
+def cmpmanifests(manifest_path_1, manifest_path_2, patterns=None, ignore=None, config=None):
   """Bit-accuracy test between two manifests.
-  Their format is {filepath: {md5, size_st}}"""
+  Their format is {filepath: {md5, st_size}}. The files listed without a hash are read, if they are next to the manifests."""
   def parse_json(path):
     with path.open() as f:
       data = f.read()
@@ -187,6 +177,7 @@ def cmpmanifests(manifest_path_1, manifest_path_2, patterns=None, ignore=None):
   only_in_1 = set() # exists in dir_1 but not in dir_1
   only_in_2 = set() # exists in dir_2 but not in dir_2
   errors = set()    # or errors accessing
+  unknown = set()   # no hash to compare, and the files aren't here
 
   for pattern in patterns:
     pattern = f'*{pattern}'
@@ -205,8 +196,16 @@ def cmpmanifests(manifest_path_1, manifest_path_2, patterns=None, ignore=None):
       if is_ignored(file_1_str, ignore):
         continue
       if file_1_str in manifest_2:
-        is_same = is_same_content(file_1_str, meta_1, manifest_2[file_1_str])
-        if not is_same:
+        if file_1 in match or file_1 in mismatch or file_1 in unknown:
+          continue # another pattern matched it
+        is_same = is_same_content(
+          file_1_str,
+          with_hashes(meta_1, manifest_path_1.parent / file_1, config),
+          with_hashes(manifest_2[file_1_str], manifest_path_2.parent / file_1, config),
+        )
+        if is_same is None:
+          unknown.add(file_1)
+        elif not is_same:
           mismatch.add(file_1)
         else:
           match.add(file_1)
@@ -219,6 +218,7 @@ def cmpmanifests(manifest_path_1, manifest_path_2, patterns=None, ignore=None):
     "only_in_1": only_in_1,
     "only_in_2": only_in_2,
     "errors": errors,
+    "unknown": unknown,
   }
 
 
@@ -486,6 +486,7 @@ def is_bit_accurate(dir_new, dir_ref, run_context: RunContext, strict=False, man
       ignore = [ignore]
     ignore = list(ignore) # we add to it, not to the configuration
     ignore.append('manifest.inputs.json') # compared when setting manifest_name
+    ignore.append('manifest.outputs.json') # listed when a run's files are listed again, it's what we compare
     ignore.append('run.json')             # qa-board data, not relevant
     ignore.append('log.txt')              # contains timestamps
     ignore.append('log.lsf.txt')          # contains timestamps
@@ -519,6 +520,7 @@ def is_bit_accurate(dir_new, dir_ref, run_context: RunContext, strict=False, man
         manifest_path_2 = dir_ref / manifest_name,
         patterns=patterns,
         ignore=ignore,
+        config=config,
       )
     elif manifest_name == "manifest.outputs.json":
       comparison = cmpfiles(
@@ -546,7 +548,8 @@ def is_bit_accurate(dir_new, dir_ref, run_context: RunContext, strict=False, man
           ui.echo(f'  + {p}', fg='red', dim=True)
         bit_accurate = False
 
-    nothing_was_compared = not (len(comparison['match']) + len(comparison['mismatch']) + len(comparison['errors']) )
+    unknown = comparison.get('unknown') or set()
+    nothing_was_compared = not (len(comparison['match']) + len(comparison['mismatch']) + len(comparison['errors']) + len(unknown))
     if nothing_was_compared and bit_accurate:
       ui.warning(f"{run_identifier}: 0 files compared")
 
@@ -555,6 +558,12 @@ def is_bit_accurate(dir_new, dir_ref, run_context: RunContext, strict=False, man
       ui.error(f"{run_identifier}: could not read those files\nin {dir_new}")
       for p in comparison['errors']:
         ui.echo(f"  ! {p}", fg='red')
+
+    if unknown:
+      bit_accurate = False
+      ui.error(f"{run_identifier}: can't compare {len(unknown)} file(s), their {manifest_name} has no hash for them\nin {dir_new}\nor {dir_ref}")
+      for p in sorted(unknown):
+        ui.echo(f'  ? {p}', fg='red', dim=True)
 
     if comparison['mismatch']:
       bit_accurate = False

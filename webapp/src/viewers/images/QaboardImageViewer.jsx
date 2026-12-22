@@ -476,6 +476,7 @@ const ImageViewerForRuns = ({
   const show_details = usePrefsStore(state => state.imageDetails);
   const setShowDetails = usePrefsStore(state => state.setImageDetails);
   const contact_sheet = usePrefsStore(state => state.imageContactSheet);
+  const setContactSheet = usePrefsStore(state => state.setImageContactSheet);
   const page_shown = usePageComparisonStore(state => state.shown);
   const setPageShown = usePageComparisonStore(state => state.setShown);
   const reads_folders = useServerReadsFolders();
@@ -590,6 +591,7 @@ const ImageViewerForRuns = ({
     details={show_details}
     onDetailsChange={setShowDetails}
     compact={contact_sheet && !fullscreen}
+    onCompactChange={setContactSheet}
     // many viewers on a page: their tools show on hover
     quietToolbar
     compareWith={compare_with}

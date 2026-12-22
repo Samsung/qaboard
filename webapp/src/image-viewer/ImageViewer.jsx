@@ -121,6 +121,7 @@ export const ImageViewer = ({
   defaultDetails = true,
   onDetailsChange,
   compact = false,
+  onCompactChange,
   quietToolbar = false,
   compareWith = [],
   compared: compared_prop,
@@ -1206,15 +1207,24 @@ export const ImageViewer = ({
           onPointerDown={event => event.stopPropagation()}
         >{index === anchor_index && <Icon icon="anchor" size={12} className="qiv-label-icon" />}{index + 1} <ImageName image={entry} name={tileName(entry, index)} files={files} /></button>)}
       </div>}
-      {compact && !fullscreen && <button
-        type="button"
-        className="qiv-chrome-toggle"
-        title={chrome ? 'Hide the toolbar' : 'Show the toolbar: modes, zoom, regions…'}
-        aria-label={chrome ? 'Hide the toolbar' : 'Show the toolbar'}
-        aria-pressed={chrome}
-        onClick={() => setChrome(!chrome)}
-        onPointerDown={event => event.stopPropagation()}
-      ><Icon icon="more" size={14} /></button>}
+      {compact && !fullscreen && <div className="qiv-chrome">
+        {onCompactChange && <button
+          type="button"
+          className="qiv-chrome-toggle qiv-chrome-regular"
+          title="Leave the contact sheet: larger images, with their toolbar"
+          onClick={() => onCompactChange(false)}
+          onPointerDown={event => event.stopPropagation()}
+        >Regular view</button>}
+        <button
+          type="button"
+          className="qiv-chrome-toggle"
+          title={chrome ? 'Hide the toolbar' : 'Show the toolbar: modes, zoom, regions…'}
+          aria-label={chrome ? 'Hide the toolbar' : 'Show the toolbar'}
+          aria-pressed={chrome}
+          onClick={() => setChrome(!chrome)}
+          onPointerDown={event => event.stopPropagation()}
+        ><Icon icon="more" size={14} /></button>
+      </div>}
       {mode === 'difference' && !n_way && <div
         ref={diff_pane}
         className={`qiv-pane qiv-diff-pane ${diff_between ? 'qiv-diff-between' : ''}`}

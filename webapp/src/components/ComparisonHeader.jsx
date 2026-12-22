@@ -1017,7 +1017,7 @@ export const ComparisonHeader = () => {
   const picker_rows = [
     {
       key: 'new', label: new_side.label, color: new_side.color.css,
-      project: selected.new_project ?? project, commit_id: new_commit?.id ?? selected.new_commit_id, branch: strip(new_commit?.branch),
+      project: selected.new_project ?? project, commit_id: new_commit?.id ?? selected.new_commit_id, branch: strip(new_commit?.branch), author: new_commit?.committer_name,
       batch: new_batch?.label ?? selected.selected_batch_new,
       other: ref_key,
       pick: side => updateSelected(new_changes(side)),
@@ -1037,7 +1037,7 @@ export const ComparisonHeader = () => {
       const commit = reference.is_shown ? ref_commit : reference.commit;
       return {
         key: index, label: reference.is_shown ? ref_side.label : reference.display_label, color: reference.is_shown ? ref_side.color.css : reference.color.css,
-        project: reference.project ?? project, commit_id: commit?.id ?? reference.commit_id, branch: strip(commit?.branch),
+        project: reference.project ?? project, commit_id: commit?.id ?? reference.commit_id, branch: strip(commit?.branch), author: commit?.committer_name,
         batch: reference.batch || 'default',
         other: 'new',
         pick: ({ project: commit_project, commit_id, batch }) => updateSelected(update_reference(resolved, index, { project: commit_project, commit_id, ...(batch ? { batch } : {}) })),

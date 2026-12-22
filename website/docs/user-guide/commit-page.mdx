@@ -67,12 +67,13 @@ The **Logs**, **Test lists** and **Run tests / tuning** views only concern the n
 Start from the row you want to change. You stay on the page:
 - **For the branch's other commits**, click the commit's message (or **Latest on main**). The list has the branch's latest
   commits that have runs, with their message, author, date, batches and how their runs did. **Latest on _branch_** is at
-  the top. The box takes a commit hash (or its start), a link to a commit page, or a branch name. The server checks it as
-  you type, and <kbd>Enter</kbd> goes there.
-- **For your recent batches**, click the author and date (e.g. *Lin Okafor, 2 hr. ago*). The list has your batches in the
+  the top. The box takes a commit hash (or its start), a link to a commit page, a branch name or an author's name (or
+  a part of it). `author:lin` only looks for authors. The server checks it as you type, and <kbd>Enter</kbd> goes there.
+- **For recent batches**, yours or someone's, click the author and date (e.g. *Lin Okafor, 2 hr. ago*). The list has your batches in the
   row's project, with their label, branch, commit, when they ran and how their runs did. Those already on the page are
-  tagged **new** or **reference**. CI batches are hidden until you switch **CI batches** on, and **Everyone's** lists
-  everyone's in the project. Type to filter them.
+  tagged **new** or **reference**. CI batches are hidden until you switch **CI batches** on. **Lin Okafor's** lists
+  those of the commit's author, the CI's included: the batches of their commits, and those they started. **Everyone's**
+  lists the whole project's. Type to filter them. A person's name also finds their batches.
 
 The row's **Change ▾** menu opens the same lists, with **Other commits on _branch_…** and **Recent batches…**.
 
@@ -146,7 +147,7 @@ outside it to close it. It lists only what applies to the view you're on:
   pipeline or the frames of a sequence. See
   [Pipeline stages and frames](/docs/user-guide/other-viewers#pipeline-stages-and-frames).
 - **Viewers**: **Images as a contact sheet** shows each run's images in one row, without their toolbar, to scan down
-  the page ([contact sheet](/docs/user-guide/image-viewer#contact-sheet)). The project's own switches come next, if it has
+  the page ([contact sheet](/docs/user-guide/image-viewer#contact-sheet)). It's also above the run cards. The project's own switches come next, if it has
   some. To choose how images are compared (side by side, wipe, single, difference), use the buttons above any image: they
   apply to all of them. See [comparison modes](/docs/user-guide/image-viewer#comparison-modes).
 - **Configuration**: the settings all the runs shown share, **Hide them in each run**, and **Shorten long settings
@@ -171,7 +172,8 @@ outside it to close it. It lists only what applies to the view you're on:
   apart. A search box appears when there are many.
 - **Files to show**: until you pick a value, each run shows its own default (its last value when the values are
   numbers, like its last frame, else its first). The value you pick applies to all runs; a run without it shows the
-  closest one, with a note on its card. **Per run** lets you choose in each card instead. Changing an option keeps the
+  closest one, with a note on its card. You can also change it from any card, for all runs. **Per run**, or **Same for all runs** on a card, lets you choose
+  in each card instead. Changing an option keeps the
   image viewers' zoom and region.
 - **Sort runs**: orders are named after the values: *Highest first*, *A to Z*, *Newest first*, *Failed first*...
   - Each sort starts in its natural order: names A to Z, failed runs first, metrics highest first. Names are sorted

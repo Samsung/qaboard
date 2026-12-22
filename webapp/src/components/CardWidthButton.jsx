@@ -55,4 +55,4 @@ const CardWidthButton = ({ project, width, top = 0 }) => {
   </Tooltip>;
 };
 
-export { CardWidthButton };
+export { CardWidthButton, card_in_view, keep_in_view };

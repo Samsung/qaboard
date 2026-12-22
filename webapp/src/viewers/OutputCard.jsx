@@ -10,13 +10,12 @@ import {
   Intent,
   Card,
   Tag,
-  Slider,
-  HTMLSelect,
   Tooltip,
   Button,
 } from "@blueprintjs/core";
 
 import { OutputViewer } from "./OutputViewer";
+import DynamicOptionControl from "../components/DynamicOptionControl";
 import { KeepHeight } from "../components/KeepHeight";
 import { config_visualizations } from "./controls";
 import { is_visualization_shown, run_shown, with_run_files } from "./runView";
@@ -184,31 +183,30 @@ const condensed_header_style = {
   lineHeight: 1.6,
 };
 
-const option_style = {
-  marginBottom: '8px',
-  padding: '8px',
-  backgroundColor: 'var(--qa-surface-alt)',
-  borderRadius: '3px',
-  border: '1px solid var(--qa-border)'
-};
+// one line: the option's name, its input, and whether it's the same for all runs
+const OptionRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 4px 8px;
+  background-color: var(--qa-surface-alt);
+  border-radius: 3px;
+  border: 1px solid var(--qa-border);
+  .qa-option-name {
+    flex: none;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .qa-option-input {
+    flex: 1 1 auto;
+    min-width: 80px;
+  }
+`;
 
 const fallback_style = {
   marginBottom: '4px',
   whiteSpace: 'normal',
-};
-
-const sync_button_style = {
-  minHeight: '16px',
-  minWidth: '16px',
-  padding: '2px',
-  opacity: 0.6,
-  transition: 'opacity 0.2s ease-out'
-};
-// PathHeader sets its opacity, higher on hover
-const unlink_button_style = {
-  minHeight: '16px',
-  minWidth: '16px',
-  padding: '2px',
 };
 
 const PathHeader = styled.div`
@@ -220,20 +218,6 @@ const PathHeader = styled.div`
   background-color: var(--qa-surface-alt);
   padding: 4px 8px;
   border-radius: 3px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  transition: background-color 0.2s ease-out;
-  &:hover {
-    background-color: var(--qa-hover);
-  }
-  .${Classes.BUTTON} {
-    opacity: 0.6;
-    transition: opacity 0.2s ease-out;
-  }
-  .${Classes.BUTTON}:hover, .${Classes.BUTTON}:focus-visible {
-    opacity: 1;
-  }
 `;
 
 
@@ -439,12 +423,10 @@ const OutputCard = memo(function OutputCard(props) {
     Object.entries(shown_options).filter(([, option]) => option.value !== undefined).map(([name, option]) => [name, [option.value]])
   ), [shown_options]);
 
-  const setSelectedOption = name => e => {
-    let selected = e?.target ? e.target.value : e;
-    if (shown_options[name]?.type === 'slider')
-      selected = shown_options[name].toRaw[selected];
-    setLocalSelected(local_selected => ({ ...local_selected, [name]: selected }));
-  }
+  // a synced option changes for all runs, else for this card only
+  const setOption = (name, value) => shown_options[name]?.synced
+    ? onControlsChange?.({ dynamic_options: { ...synced_values, [name]: [value] } })
+    : setLocalSelected(local_selected => ({ ...local_selected, [name]: value }));
 
 
   if (!output_new || (output_new.is_pending && !is_running(output_new)))
@@ -480,7 +462,7 @@ const OutputCard = memo(function OutputCard(props) {
       return null;
 
     const view_options = Object.entries(shown_options).filter(([, option]) => option.views?.includes(view.name));
-    // inputs for unsynced options, and why we don't show the selected value, come before the first visualization that uses the option
+    // options' inputs, and why we don't show the selected value, come before the first visualization that uses the option
     const new_options = view_options.filter(([name]) => !already_shown_options.has(name));
     new_options.forEach(([name]) => already_shown_options.add(name));
 
@@ -490,46 +472,31 @@ const OutputCard = memo(function OutputCard(props) {
       const not_found = !option.exact && option.value !== undefined && <Tag minimal intent={Intent.WARNING} icon="info-sign" style={fallback_style}>
         {option_label} <strong>{option.wanted}</strong> isn't in this run, showing <strong>{option.value}</strong>
       </Tag>;
-      if (option.synced || option.values.length === 0)
+      const can_change = option.synced ? option.values.length > 1 && !!onControlsChange : option.values.length > 0;
+      if (!can_change)
         return not_found ? <div key={option_key}>{not_found}</div> : <Fragment key={option_key} />;
 
-      return (
-        <div key={option_key} style={option_style}>
-          <div style={{ display: 'flex', alignItems: 'center', marginBottom: '4px' }}>
-            <span style={{ fontSize: '12px', fontWeight: '500', flex: 1 }}>{option_label}</span>
-            {onToggleDynamicOptionSync && (
-              <Tooltip content={`Use the ${option_label} chosen in the view options for all runs`}>
-                <Button icon="link" variant="minimal" size="small" onClick={() => onToggleDynamicOptionSync(name)} style={sync_button_style}>
-                  Same for all runs
-                </Button>
-              </Tooltip>
-            )}
+      return <Fragment key={option_key}>
+        <OptionRow>
+          <span className="qa-option-name" aria-hidden="true">{option_label}</span>
+          <div className="qa-option-input">
+            <DynamicOptionControl name={name} label={option_label} option={option} selectedValue={option.value} onChange={value => setOption(name, value)}/>
           </div>
-          {not_found}
-          {option.type === 'slider' ? (
-            <Slider
-              value={parseFloat(option.value)}
-              min={option.min}
-              max={option.max}
-              onChange={setSelectedOption(name)}
-              labelStepSize={Math.max(1, Math.pow(10, Math.floor(Math.log10(option.max - option.min))))}
-              showTrackFill
-            />
-          ) : (
-            <HTMLSelect
-              disabled={option.values.length === 1}
-              options={option.values}
-              value={option.value}
-              onChange={setSelectedOption(name)}
-              fill
-            />
+          {onToggleDynamicOptionSync && (
+            <Tooltip content={<span style={{ display: 'block', maxWidth: 300 }}>{option.synced
+              ? `Changing ${option_label} here changes it for all runs. Click to choose it for each run instead.`
+              : `Each run has its own ${option_label}. Click to use the one chosen for all runs, also in the View options.`}</span>}>
+              <Button icon={option.synced ? 'link' : 'unlink'} active={option.synced} aria-pressed={option.synced} variant="minimal" size="small" onClick={() => onToggleDynamicOptionSync(name)}>
+                Same for all runs
+              </Button>
+            </Tooltip>
           )}
-        </div>
-      );
+        </OptionRow>
+        {not_found}
+      </Fragment>;
     });
 
     const paths = generateViewPaths(view, selected_options, manifests);
-    const relevant_synced = view_options.filter(([, option]) => option.synced).map(([name]) => name);
 
     const show_ref_if_available = controls.show_reference === undefined || controls.show_reference || is_image(view);
     const viewers = paths.map((path, path_idx) => {
@@ -556,31 +523,7 @@ const OutputCard = memo(function OutputCard(props) {
       // Image viewers say it themselves. When a run is compared with itself it's obvious.
       const has_same_data = !is_image(view) && output_ref?.id !== output_new.id && is_same_data(path, manifest_new?.[path], manifest_ref?.[path_ref])
       return <div key={key} id={key}>
-        {(paths.length > 1 || relevant_synced.length > 0) && (
-          <PathHeader className="path-header">
-            <span style={{ flex: 1, marginRight: '8px' }}>{path}</span>
-            {relevant_synced.length > 0 && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                {relevant_synced.map(option_name => (
-                  <Tooltip
-                    key={option_name}
-                    content={`${optionLabel(option_name)}: the same for all runs, set in the View options. Click to choose it per run.`}
-                    position="top"
-                  >
-                    <Button
-                      icon="unlink"
-                      variant="minimal"
-                      size="small"
-                      aria-label={`Choose ${optionLabel(option_name)} per run`}
-                      onClick={() => onToggleDynamicOptionSync?.(option_name)}
-                      style={unlink_button_style}
-                    />
-                  </Tooltip>
-                ))}
-              </div>
-            )}
-          </PathHeader>
-        )}
+        {(paths.length > 1 || view_options.length > 0) && <PathHeader className="path-header">{path}</PathHeader>}
         {has_same_data && <div><Tooltip content="The new and reference files have the same hash">
           <Tag style={{marginTop: "5px"}} minimal icon="duplicate">Identical to the reference</Tag>
         </Tooltip></div>}

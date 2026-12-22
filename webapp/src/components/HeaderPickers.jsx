@@ -3,10 +3,12 @@
 //   new  7e3b91c  [Denoise: lower the threshold · feature/denoise]  ·  [Lin Okafor, 2 hours ago]
 //                  └ the commit part: the branch's recent commits       └ the person part: recent batches
 //
-// - The commit part lists the branch's latest commits with runs, and takes a commit id, a link to a commit page or a
-//   branch name, checked against the server: typed or pasted in it.
-// - The person part lists your recent batches in the row's project (else everyone's), without the CI's unless asked, and says which
-//   are already on the page, as new or as which reference.
+// - The commit part lists the branch's latest commits with runs, and takes a commit id, a link to a commit page, a
+//   branch or an author's name, checked against the server: typed or pasted in it.
+// - The person part lists recent batches in the row's project: yours, those of the commit's author (theirs: of their
+//   commits, or that they started) or everyone's, without the CI's unless asked, but for an author, whose commits
+//   often only have those. Typing a name finds that person's. It says which batches are already on the page, as new
+//   or as which reference.
 // Both are comboboxes: ↑ ↓ Home End move, Esc closes. Enter (or a click) puts what's picked in the row they opened
 // from; Shift+Enter (or the option's "as ref" / "as new" button) in the other row: from new, the reference compared;
 // from a reference, new. From new, Alt+Enter also keeps what new showed, as the reference compared.
@@ -25,7 +27,7 @@ import { branchesQuery, commitQuery, commitsQuery } from "../api/queries";
 import { useUser } from "../hooks";
 import { toaster } from "../toaster";
 import { changeWithUndo } from "../selectionUndo";
-import { batch_counts, commit_counts, filter_batches, is_ci, next_index, parse_go, places_of } from "./pickerLogic";
+import { batch_counts, commit_counts, filter_batches, is_batch_of, is_ci, is_user, next_index, parse_go, parse_person, places_of } from "./pickerLogic";
 import { batch_name } from "../utils";
 import { toRelative, formatDateTime } from '../utils/dates';
 
@@ -36,7 +38,7 @@ export const usePickerStore = create(set => ({
   setOpen: open => set({ open }),
 }));
 
-// A row's context: {key, label, color, project, branch, commit_id, batch, pick({project, commit_id, batch}), rows,
+// A row's context: {key, label, color, project, branch, commit_id, author (the commit's), batch, pick({project, commit_id, batch}), rows,
 // other: the other row's key (null without one), pickKeeping(side): pick, and what the row showed goes to the other}
 const PickerRowContext = createContext(null);
 export const PickerRow = PickerRowContext.Provider;
@@ -89,14 +91,16 @@ const commits_limit = 15;
 const since_ever = '2000-01-01T00:00:00.000Z';
 
 // Under ['batches']: what refreshes batches (a redo, a deletion) refreshes these too. `scope`: 'mine', or everyone's.
+// `person`: only theirs, by a part of their name.
 // Always in the row's project: your batches elsewhere are rarely what you compare with.
-const recentBatchesQuery = ({ viewer, project, scope, show_ci }) => queryOptions({
-  queryKey: ['batches', 'header-picker', viewer, project, scope, show_ci],
+const recentBatchesQuery = ({ viewer, project, scope, person, show_ci }) => queryOptions({
+  queryKey: ['batches', 'header-picker', viewer, project, scope, person, show_ci],
   queryFn: async ({ signal }) => {
     const { data } = await http.get('/api/v1/batches', {
       params: {
         ...(scope === 'mine' ? { scope: 'mine' } : {}),
         project,
+        ...(person ? { person } : {}),
         // servers that don't know origins list them all: we filter again
         origin: show_ci ? undefined : 'webapp,local',
         limit: recent_limit,
@@ -117,6 +121,17 @@ const commitsByIdQuery = (project, prefix) => queryOptions({
     return Array.isArray(data) ? data : [];
   },
   enabled: !!project && prefix.length >= 4,
+  staleTime: 60 * 1000,
+});
+
+// Commits by authors whose name has this text, the latest first
+const commitsByAuthorQuery = (project, name) => queryOptions({
+  queryKey: ['commits', project, { header_picker_author: name }],
+  queryFn: async ({ signal }) => {
+    const { data } = await http.get('/api/v1/commits', { params: { project, q: `author:"${name}"`, limit: 8 }, signal, background: true });
+    return Array.isArray(data) ? data : [];
+  },
+  enabled: !!project && !!name,
   staleTime: 60 * 1000,
 });
 
@@ -538,16 +553,27 @@ export const BatchesPanel = ({ row, close }) => {
   const user = useUser();
   // signed out, or while we learn who they are: everyone's
   const [chosen_scope, setScope] = useState('mine');
-  const scope = user.is_logged ? chosen_scope : 'project';
-  const [show_ci, setShowCi] = useState(false);
+  // the commit's author, unless it's you
+  const author = row.author && !is_user(row.author, user) ? row.author : null;
+  const scope = chosen_scope === 'author' && author ? 'author' : user.is_logged && chosen_scope !== 'project' ? 'mine' : 'project';
+  // an author's commits often only have the CI's batches
+  const [chosen_show_ci, setShowCi] = useState(null);
+  const show_ci = chosen_show_ci ?? (scope === 'author');
   const [text, setText] = useState('');
-  const query = useQuery(recentBatchesQuery({ viewer: user.user_id ?? null, project: row.project, scope, show_ci }));
+  const viewer = user.user_id ?? null;
+  const query = useQuery(recentBatchesQuery({ viewer, project: row.project, scope, person: scope === 'author' ? author : undefined, show_ci }));
   const batches = filter_batches(query.data, { text, show_ci });
+  // a name: that person's batches too, beyond those listed, the CI's included (of their commits)
+  const typed = useDebounced(text);
+  const typed_person = parse_person(typed)?.name;
+  const person_query = useQuery({ ...recentBatchesQuery({ viewer, project: row.project, scope: 'project', person: typed_person, show_ci: true }), enabled: !!typed_person });
+  const listed = new Set(batches.map(batch => batch.id));
+  const persons_batches = typed_person && text.trim() ? (person_query.data ?? []).filter(batch => !listed.has(batch.id) && is_batch_of(batch, typed_person)) : [];
   const hidden_ci = show_ci ? 0 : (query.data ?? []).filter(is_ci).length;
   const current = (query.data ?? []).find(batch => places_of(batch, [row]).length > 0);
   const put = placer(row, close);
   const pick = (batch, mode) => put({ project: batch.project, commit_id: batch.commit.id, batch: batch.label }, mode);
-  const options = batches.map(batch => {
+  const batch_option = batch => {
     const counts = batch_counts(batch);
     const places = places_of(batch, row.rows);
     const commit = batch.commit ?? {};
@@ -561,11 +587,12 @@ export const BatchesPanel = ({ row, close }) => {
           <span className="qa-line">
             <span className="qa-strong qa-ellipsis" title={batch.label}>{name}</span>
             {is_ci(batch) && <span className="qa-place qa-none" style={{ '--place-color': 'var(--qa-side-other)' }}>CI</span>}
-            {scope !== 'mine' && batch.user_name && !is_ci(batch) && <span className={`qa-none ${Classes.TEXT_MUTED}`} style={{ fontSize: 12 }}>{batch.user_name}</span>}
+            {(scope !== 'mine' || !listed.has(batch.id)) && batch.user_name && !is_ci(batch) && <span className={`qa-none ${Classes.TEXT_MUTED}`} style={{ fontSize: 12 }}>{batch.user_name}</span>}
           </span>
           <span className="qa-line is-muted">
             {!!commit.branch && <span className="qa-none"><Icon icon="git-branch" size={11} style={{ marginRight: 3, verticalAlign: -1 }}/>{commit.branch}</span>}
             <span className="qa-mono qa-none">{short(commit.id)}</span>
+            {(scope !== 'mine' || !listed.has(batch.id)) && !!commit.committer_name && <span className="qa-none" title="The commit's author">{commit.committer_name}</span>}
             <span className="qa-ellipsis" title={commit.message}>{first_line(commit.message)}</span>
           </span>
         </span>
@@ -578,11 +605,11 @@ export const BatchesPanel = ({ row, close }) => {
         </span>
       </>,
     };
-  });
+  };
   const empty = query.error
       ? <div className="qa-empty">Could not load the batches: {errorMessage(query.error)}</div>
       : <div className="qa-empty">
-        {text ? <>No batch matches <b>{text}</b>.</> : scope === 'mine' ? 'You have no recent batches in this project.' : 'No recent batches in this project.'}
+        {text ? <>No batch matches <b>{text}</b>.</> : scope === 'mine' ? 'You have no recent batches in this project.' : scope === 'author' ? <>No recent batches of <b>{author}</b> in this project.</> : 'No recent batches in this project.'}
         {hidden_ci > 0 && <><br/>{hidden_ci} CI batch{hidden_ci === 1 ? ' is' : 'es are'} hidden: switch on <b>CI batches</b> to see {hidden_ci === 1 ? 'it' : 'them'}.</>}
       </div>;
   return <Panel className="qa-picker" style={{ '--row-color': row.color }}>
@@ -594,26 +621,33 @@ export const BatchesPanel = ({ row, close }) => {
         onChange={() => setShowCi(!show_ci)}
         // the combobox keeps the keys: the switch is for the mouse, and Tab
       />
-      {user.is_logged && <SegmentedControl
+      {(user.is_logged || !!author) && <SegmentedControl
         size="small"
         value={scope}
         onValueChange={setScope}
-        options={[{ label: 'Yours', value: 'mine' }, { label: 'Everyone’s', value: 'project' }]}
+        options={[
+          ...(user.is_logged ? [{ label: 'Yours', value: 'mine' }] : []),
+          ...(author ? [{ label: `${author}’s`, value: 'author' }] : []),
+          { label: 'Everyone’s', value: 'project' },
+        ]}
         aria-label="Whose batches"
       />}
     </div>
     <Combobox
       row={row}
-      label={scope === 'mine' ? 'Your recent batches in this project' : 'Recent batches in this project'}
-      loading={query.isPending}
+      label={scope === 'mine' ? 'Your recent batches in this project' : scope === 'author' ? `Recent batches of ${author} in this project` : 'Recent batches in this project'}
+      loading={query.isPending || (batches.length === 0 && !!text.trim() && (text !== typed || (!!typed_person && person_query.isPending)))}
       current={current ? String(current.id) : undefined}
-      groups={[{ id: 'batches', label: 'Batches', options }]}
+      groups={[
+        { id: 'batches', label: 'Batches', options: batches.map(batch_option) },
+        { id: 'person', label: `Batches of people named ${typed_person}`, title: <><Icon icon="person" size={11}/>Commits by or batches started by “{typed_person}”</>, options: persons_batches.map(batch_option) },
+      ]}
       empty={empty}
       input={props => <InputGroup
         autoFocus
         size="small"
         leftIcon="search"
-        placeholder={scope === 'mine' ? 'Filter your batches: label, branch, message…' : 'Filter batches: label, branch, message…'}
+        placeholder={scope === 'mine' ? 'Filter your batches, or type someone’s name…' : 'Filter batches: person, label, branch, message…'}
         aria-label="Filter the batches"
         value={text}
         onChange={event => setText(event.target.value)}
@@ -631,7 +665,9 @@ export const CommitsPanel = ({ row, close, initial_text = '' }) => {
   const queryClient = useQueryClient();
   const [text, setText] = useState(initial_text);
   const typed = useDebounced(text);
-  const go = parse_go(typed);
+  // an author's name, e.g. "ada" or "author:ada": looked up next to branches, unless they said it's an author
+  const person = parse_person(typed);
+  const go = person?.is_explicit ? null : parse_go(typed);
   const searching = !!text.trim();
   // the other row's branch too, when it's another one of the project
   const other = row.other_row;
@@ -642,6 +678,8 @@ export const CommitsPanel = ({ row, close, initial_text = '' }) => {
   const go_project = go?.project ?? row.project;
   const by_id = useQuery(commitsByIdQuery(go_project, go?.sha ?? ''));
   const branches = useQuery({ ...branchesQuery(row.project, go?.branch ?? go?.sha ?? ''), enabled: !!row.project && !!(go?.branch || (go?.sha && !go.project)) });
+
+  const by_author = useQuery(commitsByAuthorQuery(row.project, person?.name ?? ''));
 
   const put = placer(row, close);
   const pickCommit = (commit_id, project = row.project, mode) => put({ project, commit_id }, mode);
@@ -717,20 +755,26 @@ export const CommitsPanel = ({ row, close, initial_text = '' }) => {
       ? <div className="qa-empty">This commit has no branch: paste a commit id or type a branch above.</div>
       : null;
   } else {
-    label = 'Matching commits and branches';
+    label = 'Matching commits, branches and authors';
     const commit_options = go?.sha ? (by_id.data ?? []).filter(commit => commit.id.startsWith(go.sha)).map(commit => commit_option(commit, go_project)) : [];
-    const branch_options = (branches.data ?? []).slice(0, 8).map(name => branch_option(name));
+    const author_options = person ? (by_author.data ?? [])
+      .filter(commit => (commit.committer_name ?? '').toLowerCase().includes(person.name.toLowerCase()) && !(go?.sha && commit.id.startsWith(go.sha)))
+      .map(commit => commit_option(commit)) : [];
+    const branch_options = !go ? [] : (branches.data ?? []).slice(0, 8).map(name => branch_option(name));
     groups = [
       { id: 'commits', label: 'Commits', title: go?.project && go.project !== row.project ? `Commits of ${go.project}` : 'Commits', options: commit_options },
       { id: 'branches', label: 'Branches', title: 'Branches: their latest commit', options: branch_options },
+      { id: 'author', label: `Commits by ${person?.name}`, title: <><Icon icon="person" size={11}/>Latest commits by “{person?.name}”</>, options: author_options },
     ];
-    loading = text !== typed || (!!go?.sha && by_id.isFetching) || (!!(go?.branch || (go?.sha && !go.project)) && branches.isFetching);
+    loading = text !== typed || (!!person && by_author.isLoading) || (!!go?.sha && by_id.isFetching) || (!!(go?.branch || (go?.sha && !go.project)) && branches.isFetching);
     empty = <div className="qa-empty">
         {!go
-          ? <>Type a commit id, a link to a commit page or a branch name.</>
+          ? person
+            ? <>No commit of <b>{row.project}</b> is by <b>{person.name}</b>.</>
+            : <>Type a commit id, a link to a commit page, a branch or an author.</>
           : go.sha
             ? <>No commit of <b>{go_project}</b> starts with <code>{go.sha}</code>{go.project ? '' : ' (nor a branch name)'}.<br/>If its runs are in another project, paste a link to its page.</>
-            : <>No branch of <b>{row.project}</b> matches <b>{go.branch}</b>.</>}
+            : <>No branch{person ? ' or author' : ''} of <b>{row.project}</b> matches <b>{go.branch}</b>.</>}
       </div>;
   }
   // the other's branch says whose it is, unless the row is named after it (e.g. "main")
@@ -759,8 +803,8 @@ export const CommitsPanel = ({ row, close, initial_text = '' }) => {
         size="small"
         leftIcon="git-commit"
         inputClassName={go?.sha ? Classes.MONOSPACE_TEXT : undefined}
-        placeholder="Paste a commit id or a link, or type a branch…"
-        aria-label="A commit id, a link to a commit page, or a branch"
+        placeholder="Paste a commit id or a link, or type a branch or an author…"
+        aria-label="A commit id, a link to a commit page, a branch or an author"
         value={text}
         onChange={event => setText(event.target.value)}
         rightElement={searching ? undefined : commits.isFetching && !commits.isPending ? <Spinner size={14} style={{ margin: 5 }}/> : undefined}
@@ -799,7 +843,7 @@ const Picker = ({ kind, children, label, about, className = '' }) => {
       {...props}
       className={`qa-pick ${className} ${isOpen ? 'is-open' : ''}`}
       aria-haspopup="dialog"
-      title={`${about ? `${about}\n` : ''}${kind === 'commits' ? (row.branch ? `Other commits on ${row.branch}` : 'Other commits') : 'Recent batches in this project: yours, or everyone\'s'}`}
+      title={`${about ? `${about}\n` : ''}${kind === 'commits' ? (row.branch ? `Other commits on ${row.branch}` : 'Other commits') : 'Recent batches in this project: yours, the author\'s or everyone\'s'}`}
     >
       {children}
       <Icon icon="caret-down" size={12} className="qa-pick-caret"/>

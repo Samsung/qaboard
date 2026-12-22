@@ -47,6 +47,8 @@ import { SHARED_BATCHES_FILE } from "./components/tuning/availableTests";
 import PrivateContent from "./components/authentication/PrivateContent"
 import ViewOptionsPanel from "./components/ViewOptionsPanel";
 import { CardWidthButton } from "./components/CardWidthButton";
+import { ImageLayoutSwitch } from "./components/ImageLayoutSwitch";
+import { is_image } from "./viewers/images/utils";
 import { useSidePanelExpanded } from "./components/SidePanel";
 import { SharedConfigurationContext } from "./configurations/ConfigurationsTags";
 import { ConfigurationOverview } from "./configurations/ConfigurationOverview";
@@ -171,8 +173,6 @@ const CiCommitResults = () => {
   });
   // The view options, docked on the right: open or collapsed
   const [view_options_expanded, setViewOptionsExpanded] = useSidePanelExpanded();
-  // incremented to bring their Files to show into view
-  const [reveal_files, setRevealFiles] = useState(0);
   // a section of the view options to open and bring into view: { id }, a new object each time
   const [reveal_section, setRevealSection] = useState(null);
 
@@ -211,11 +211,6 @@ const CiCommitResults = () => {
   const toggleDynamicOptionSync = name => {
     const sync = controls.dynamic_options_sync?.[name] === false;
     setControls({ ...controls, dynamic_options_sync: { ...controls.dynamic_options_sync, [name]: sync ? undefined : false } });
-    // the option is now changed from the view options
-    if (sync) {
-      setViewOptionsExpanded(true);
-      setRevealFiles(count => count + 1);
-    }
   };
 
   const update = attribute => e => {
@@ -601,7 +596,7 @@ const CiCommitResults = () => {
              </ViewSection>}
 
             {views.includes('visualizations') && <ViewSection>
-              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}{runs_actions}{configured_width && <CardWidthButton project={new_project} width={configured_width} top={header_height}/>}</> : script_plugin}/>
+              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}{visualizations.some(is_image) && <ImageLayoutSwitch top={header_height}/>}{runs_actions}{configured_width && <CardWidthButton project={new_project} width={configured_width} top={header_height}/>}</> : script_plugin}/>
               {!has_cards
                 ? <NonIdealState
                     icon="heatmap"
@@ -679,7 +674,6 @@ const CiCommitResults = () => {
           automatic_views={dynamic.automatic_views}
           expanded={view_options_expanded}
           setExpanded={setViewOptionsExpanded}
-          revealFiles={reveal_files}
           revealSection={reveal_section}
           file_options={file_options}
           onToggleFileOption={toggleFileOption}
