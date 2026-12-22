@@ -5,9 +5,6 @@ import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client
 
 import { Classes } from "@blueprintjs/core";
 
-import { StyleSheetManager } from "styled-components";
-import isPropValid from "@emotion/is-prop-valid";
-
 import { history, matchRoutes, RouteMatch } from "./router";
 import { queryClient, persistOptions, onCacheRestored } from "./api/queryClient";
 import { siteConfigQuery, userQuery } from "./api/queries";
@@ -56,10 +53,6 @@ import { ExportWatcher } from "./export/watched"
 const ReactQueryDevtools = import.meta.env.DEV
   ? lazy(() => import("@tanstack/react-query-devtools").then(m => ({ default: m.ReactQueryDevtools })))
   : () => null;
-
-// Like styled-components@5: don't forward unknown props to DOM elements
-// https://styled-components.com/docs/faqs#shouldforwardprop-is-no-longer-provided-by-default
-const shouldForwardProp = (prop, target) => typeof target !== "string" || isPropValid(prop);
 
 // Asks users to log in when the server answers 401, once for all actions
 installLoginHandler(queryClient, toaster);
@@ -117,27 +110,25 @@ const App = ({ persist = true }) => {
     {/* outside the error boundary: pages that fail before we know the site's configuration are still reported */}
     <Analytics/>
     <PageErrorBoundary name="app" fallback={appFallback}>
-      <StyleSheetManager shouldForwardProp={shouldForwardProp}>
-        <ReleaseNotesProvider>
-          {/* the Feedback button, on every page; the cheat sheet and the command palette open it too */}
-          <FeedbackProvider>
-          <HelpSheetProvider>
-            <HistoryRouter history={history}>
-              {/* Ctrl+K on every page: projects, app pages, Home and Explore */}
-              <CommandPaletteProvider>
-                {/* usage analytics: which pages people look at */}
-                <PageViews/>
-                {/* the exports people asked for in this tab: a toast when each one ends */}
-                <ExportWatcher/>
-                <PageErrorBoundary name="routes" fallback={pageFallback}>
-                  <Routes/>
-                </PageErrorBoundary>
-              </CommandPaletteProvider>
-            </HistoryRouter>
-          </HelpSheetProvider>
-          </FeedbackProvider>
-        </ReleaseNotesProvider>
-      </StyleSheetManager>
+      <ReleaseNotesProvider>
+        {/* the Feedback button, on every page; the cheat sheet and the command palette open it too */}
+        <FeedbackProvider>
+        <HelpSheetProvider>
+          <HistoryRouter history={history}>
+            {/* Ctrl+K on every page: projects, app pages, Home and Explore */}
+            <CommandPaletteProvider>
+              {/* usage analytics: which pages people look at */}
+              <PageViews/>
+              {/* the exports people asked for in this tab: a toast when each one ends */}
+              <ExportWatcher/>
+              <PageErrorBoundary name="routes" fallback={pageFallback}>
+                <Routes/>
+              </PageErrorBoundary>
+            </CommandPaletteProvider>
+          </HistoryRouter>
+        </HelpSheetProvider>
+        </FeedbackProvider>
+      </ReleaseNotesProvider>
     </PageErrorBoundary>
     {/* QA-Board down, in maintenance or read-only, and what admins announce: on every page, whatever happens in it */}
     <PageErrorBoundary name="server-status" fallback={() => null}>

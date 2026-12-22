@@ -34,7 +34,7 @@ Measure with `npm run bench` before and after (`BENCH_OUTPUTS=5000 BENCH_COMMITS
 - [ ] Tuning ideas: a Pareto frontier that accounts for noisy metrics, and initial guesses (e.g. clustered from past runs) for the Bayesian optimization.
 - [ ] Routes keep our own matching (`src/router.jsx`): `/:project_id+/...` can't be expressed with react-router's or TanStack Router's patterns.
 - [ ] New files in TypeScript (`.tsx`); `npm run typecheck` already runs in CI.
-- [ ] styled-components is in maintenance mode: prefer CSS modules for new code. We keep v5 prop-forwarding behaviour via `StyleSheetManager` in `src/App.jsx`; using transient props (`$isExpanded`) would let us drop it.
+- [ ] styled-components is in maintenance mode: prefer CSS modules for new code. The v5 prop-forwarding layer (`StyleSheetManager` in `src/App.jsx`) is gone: new styled components must use transient props (`$isExpanded`, checked by `src/__tests__/styledProps.test.js`).
 
 ## Accessibility
 axe (WCAG 2.1 AA + best practices) on every page of a seeded server, light and dark, late November 2026: fixed then were the missing `main`/banner landmarks, unnamed inputs (metric pickers, Monaco editors, tuning's search type), list items outside lists, links told apart only by color in sentences, avatars read twice, the benchmarks table's `aria-expanded` rows (now a treegrid), the sidebar's muted text (3.9:1, now 5:1), muted text on striped table rows and danger compound tags (just under 4.5:1, `App.css`). In December 2026: one `h1` per page and heading levels by structure, sizes by CSS (`components/headings.jsx`; menus' group headers stay Blueprint's `h6`). Left, by count of nodes:

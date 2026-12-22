@@ -25,7 +25,6 @@
     "@blueprintjs/datetime": "^6.3.2",
     "@blueprintjs/icons": "^6.16.0",
     "@blueprintjs/select": "^6.4.2",
-    "@emotion/is-prop-valid": "^1.4.0",
     "@monaco-editor/react": "^4.7.0",
     "@rerun-io/web-viewer": "0.46.1",
     "@sentry/react": "^11.14.0",
