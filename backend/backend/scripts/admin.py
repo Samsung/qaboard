@@ -15,7 +15,7 @@ import click
 
 import backend
 from backend import db_session
-from backend.models import User, Token
+from backend.models import User
 from backend.audit import system_audit, purge
 from backend.settings import setting
 from backend import tokens as tokens_lib
@@ -104,10 +104,7 @@ def revoke_tokens(user_name):
   """Revokes all the tokens of a user"""
   from backend.actor import Actor
   user = find_user(user_name)
-  count = 0
-  for token in Token.query.filter(Token.user_id == user.id).all():
-    if tokens_lib.revoke(token, reason='qaboard-admin', actor=Actor(label='qaboard-admin')):
-      count += 1
+  count = tokens_lib.revoke_all(db_session, user, reason='qaboard-admin', actor=Actor(label='qaboard-admin'))
   db_session.commit()
   click.echo(f"Revoked {count} token{'s' if count != 1 else ''} of {user.user_name}.")
 

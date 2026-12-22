@@ -762,6 +762,8 @@ def test_secrets_stay_when_the_form_doesnt_send_them(team, s3):
   # testing a saved bucket again
   response = team['alice'].post(f'/api/v1/project/storage/{bucket["id"]}', json={"scope": PROJECT, "test": True})
   assert response.status_code == 200 and response.get_json()["test"]["ok"] is True
+  tested, = [e for e in events() if e.action == 'bucket.test']
+  assert tested.project_id == PROJECT and tested.meta == {"scope": PROJECT, "ok": True}
 
 
 # ==========================================

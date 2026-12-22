@@ -3442,7 +3442,8 @@ paths:
       summary: Revoke all of a user's tokens
       description: >-
         Their scripts, CI jobs and `qa` sign-ins stop working; their browser sessions don't
-        (`POST /admin/users/{user_id}/revoke-sessions`). Recorded in the audit log, once per token (`token.revoke`).
+        (`POST /admin/users/{user_id}/revoke-sessions`). Recorded in the audit log
+        (`token.revoke_all`, and `token.revoke` for each token).
       parameters:
         - {name: user_id, in: path, required: true, schema: {type: integer}}
       responses:
@@ -5676,6 +5677,7 @@ paths:
 
 
         `{scope, test: true}`: tests the saved bucket again, and keeps the result in its `status`.
+        Recorded in the audit log (`bucket.test`).
 
 
         Same permissions as connecting a bucket.

@@ -389,6 +389,9 @@ def test_revoke_user_tokens(people, make_client):
   events = AuditEvent.query.filter(AuditEvent.action == 'token.revoke', AuditEvent.actor_label == 'root').all()
   assert sorted(int(e.target_id) for e in events) == [tokens[1]["id"], tokens[2]["id"]]
   assert all(e.meta == {"user": "bob", "reason": "admin"} for e in events)
+  everything = AuditEvent.query.filter(AuditEvent.action == 'token.revoke_all').one()
+  assert (everything.actor_label, everything.target_type, everything.target_label) == ('root', 'user', 'bob')
+  assert everything.meta == {"revoked": 2, "reason": "admin"}
   # again: nothing left to revoke
   assert people.post(f'/api/v1/admin/users/{user_id("bob")}/revoke-tokens').get_json() == {"revoked": 0}
   assert people.post('/api/v1/admin/users/999999/revoke-tokens').status_code == 404

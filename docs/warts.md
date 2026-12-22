@@ -284,8 +284,7 @@ vary by page: a refactor for coherence is open (breaking: the web app and `qa` m
   (`/admin/sign-in/order`, `auth.provider_order`). [S, API]
 - **Grants**: `POST /admin/grants` only gives roles on all projects, but `DELETE /admin/grants/{id}` deletes any
   grant, a project's last owner's included (as admins may on the project's Access page). [S, behaviour]
-- **Audit gaps**: revoking all of a user's tokens records one `token.revoke` each but no event of its own; changing a
-  service account's role only records `grant.*`; re-testing a bucket rewrites its status unaudited. [S, audit]
+- **Audit gap**: changing a service account's role only records `grant.*`. [S, audit]
 - **Credentials stay in the web app**: access tokens, service accounts and the CI jobs they trust are
   `session_required`, so an agent setting up a project's CI still needs a person in the web app for those. Opening
   them to admin-scoped tokens (audited) is a decision, not a fix. [S, decision]

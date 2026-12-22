@@ -694,10 +694,7 @@ def admin_revoke_user_tokens(user_id):
   user, error = get_user_or_404(user_id)
   if error:
     return error
-  revoked = 0
-  for token in Token.query.filter(Token.user_id == user.id).all():
-    if tokens_lib.revoke(token, by=g.actor.user, reason='admin'):
-      revoked += 1
+  revoked = tokens_lib.revoke_all(db_session, user, by=g.actor.user, reason='admin')
   db_session.commit()
   return jsonify({"revoked": revoked})
 

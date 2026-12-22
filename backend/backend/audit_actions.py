@@ -71,6 +71,8 @@ ACTIONS = {
   'token.create': Action("Created a token", 'tokens'),
   'token.exchange': Action("Exchanged a CI job's identity for a token", 'tokens'),
   'token.revoke': Action("Revoked a token", 'tokens'),
+  # one token.revoke for each precedes it
+  'token.revoke_all': Action("Revoked all of a user's tokens", 'tokens'),
   'token.new_ip': Action("Token used from a new address", 'tokens'),
   # it creates a CLI token: its own token.create event follows
   'device.approve': Action("Approved a CLI sign-in", 'tokens'),
@@ -183,6 +185,7 @@ ACTIONS = {
   'storage_location.delete': Action("Removed a storage location", 'storage'),
   'bucket.create': Action("Connected a bucket", 'storage', project=True),
   'bucket.update': Action("Changed a bucket", 'storage', project=True),
+  'bucket.test': Action("Tested a bucket", 'storage', project=True),
   'bucket.delete': Action("Disconnected a bucket", 'storage', project=True),
   'data_folder.add': Action("Added a data folder", 'storage'),
   'data_folder.remove': Action("Removed a data folder", 'storage'),

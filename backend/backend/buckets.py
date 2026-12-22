@@ -1378,8 +1378,13 @@ def remove(row, force: bool = False, record: Optional[Callable] = None) -> int:
 
 def test(row) -> dict:
   """Tests a saved bucket again, and remembers the result"""
+  from .audit import audit
   result = check(dict(row.options or {}), encryption.decrypt(row.secret_encrypted) if row.secret_encrypted else None, purposes_of(row))
   row.status = result
+  failed = next((step["id"] for step in result["steps"] if not step["ok"]), None)
+  # which step failed, not its error: S3's messages can name keys
+  audit('bucket.test', target_type='bucket', target_id=row.id, target_label=row.url, project_id=_project(row.scope),
+        meta={"scope": row.scope, "ok": bool(result["ok"]), **({"failed": failed} if failed else {})})
   invalidate()
   return result
 
