@@ -64,13 +64,13 @@ jobs:
       kubernetes-runner-e2e: ${{ steps.changes.outputs.kubernetes-runner-e2e }}
       site-directory: ${{ steps.changes.outputs.site-directory }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
           # the history, without the files' contents: to compare with master
           fetch-depth: 0
           filter: blob:none
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
       - id: changes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -87,13 +87,13 @@ jobs:
         # 3.14: the Python of the images (the backend imports qaboard, backend/Dockerfile), 3.11: the oldest qaboard supports
         python: ['3.11', '3.14']
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
           # the history, without the files' contents: to check the migrations against master's
           fetch-depth: 0
           filter: blob:none
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: ${{ matrix.python }}
           enable-cache: true
@@ -164,10 +164,10 @@ jobs:
       run:
         working-directory: webapp
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.x
           cache: npm
@@ -198,7 +198,7 @@ jobs:
       # The app of `qa mcp` (built above: build/mcp-app.html) in a host that uses the official MCP Apps bridge and
       # applies the specification's Content-Security-Policy, with the tools of `qa mcp` against the tests' fake
       # QA-Board: the protocol's messages, the viewers, the image viewer's stream. See tests/mcp_app/README.md
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         if: matrix.part == 'build and e2e'
         with:
           python-version: '3.14'
@@ -212,7 +212,7 @@ jobs:
           uv run --no-sync --project ../.. python harness.py 5199 &
           timeout 60 sh -c 'until curl -sf http://127.0.0.1:5199/fake > /dev/null; do sleep 1; done'
           npm run check
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() && matrix.part == 'build and e2e'
         with:
           name: playwright-results
@@ -235,7 +235,7 @@ jobs:
       QABOARD_UWSGI_CHEAPER: "1"
       QABOARD_UWSGI_CHEAPER_INITIAL: "2"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
       - name: Version
@@ -243,9 +243,9 @@ jobs:
           echo "QABOARD_VERSION=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
           # The image names in docker-compose.yml. They must be lowercase, unlike some owners
           echo "QABOARD_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/qaboard" >> "$GITHUB_ENV"
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the images
-        uses: docker/bake-action@v7
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
           files: docker-compose.yml
@@ -311,7 +311,7 @@ jobs:
           }
           pytest_on_pg12 backend python -m pytest -q -p no:cacheprovider -n 4 tests
           pytest_on_pg12 -e BACKEND_TEST_MODE=no-mock backend python -m pytest -q -p no:cacheprovider -n 4 integration_tests
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -370,7 +370,7 @@ jobs:
     if: needs.changes.outputs.site-directory == 'true'
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
       - name: A site directory outside the repository
@@ -383,10 +383,10 @@ jobs:
           mkdir -p ../qaboard-site/example/fake-cde/cde && touch ../qaboard-site/example/fake-cde/cde/__init__.py
           printf '[project]\nname = "cde"\nversion = "0.1"\ndependencies = ["numpy", "pandas"]\n[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n' > ../qaboard-site/example/fake-cde/pyproject.toml
           printf 'import numpy\nimport pandas\nImageType = None\n' > ../qaboard-site/example/fake-cde/cde/image.py
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the images with the site directory
         # the backend installs its site package, the docs build its site docs
-        uses: docker/bake-action@v7
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
           files: .github/site-directory.docker-bake.hcl
@@ -408,8 +408,8 @@ jobs:
     needs: changes
     if: github.event_name == 'push' && github.ref == 'refs/heads/master' && needs.changes.outputs.mode == 'full'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.x
           cache: npm
@@ -432,10 +432,10 @@ jobs:
     if: needs.changes.outputs.helm == 'true'
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
-      - uses: azure/setup-helm@v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.3.0
       - name: Lint and validate the chart
@@ -464,10 +464,10 @@ jobs:
     if: needs.changes.outputs.quickstart == 'true'
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: |
@@ -478,10 +478,10 @@ jobs:
         run: |
           echo "QABOARD_VERSION=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
           echo "QABOARD_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/qaboard" >> "$GITHUB_ENV"
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # The images of the docker job, from its layer cache
       - name: Build the images
-        uses: docker/bake-action@v7
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
           files: docker-compose.yml
@@ -547,7 +547,7 @@ jobs:
     env:
       KIND_VERSION: v0.32.0
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
       - name: Version
@@ -559,10 +559,10 @@ jobs:
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
           df -h /
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # The images of the docker job, from its layer cache. The first time a Dockerfile changes, they are built in parallel.
       - name: Build the images
-        uses: docker/bake-action@v7
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
           files: docker-compose.yml
@@ -574,7 +574,7 @@ jobs:
             proxy.cache-from=type=gha,scope=proxy
             cantaloupe.cache-from=type=gha,scope=cantaloupe
             embeddings.cache-from=type=gha,scope=embeddings
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: |
@@ -584,7 +584,7 @@ jobs:
       # quickstart.yaml restores the demo data, from the demo-data image of this version
       - name: Demo data
         run: .github/scripts/demo_data_fixture.sh "$QABOARD_IMAGE:demo-data-$QABOARD_VERSION"
-      - uses: azure/setup-helm@v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.3.0
       - name: Install kind
@@ -714,10 +714,10 @@ jobs:
     env:
       KIND_VERSION: v0.32.0
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
       - name: Install kind
@@ -824,10 +824,10 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
-      - uses: azure/setup-helm@v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.3.0
       - name: Package and push the chart

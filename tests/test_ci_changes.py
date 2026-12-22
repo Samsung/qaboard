@@ -4,6 +4,7 @@ Which CI jobs a change runs (.github/scripts/ci_changes.py, documented in docs/c
 """
 import importlib.util
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -146,6 +147,14 @@ class TestGitDiff(unittest.TestCase):
 
 
 class TestWorkflow(unittest.TestCase):
+  def test_actions_are_pinned(self):
+    # tags can be moved to other code, which would run with our jobs' tokens: docs/ci.md, "Actions"
+    workflows = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
+    uses = [(path.name, line.strip()) for path in workflows for line in path.read_text().splitlines() if re.match(r"\s*(- )?uses:", line)]
+    self.assertGreater(len(uses), 30)
+    pinned = re.compile(r"uses: (\./\S+|[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+)")
+    self.assertEqual([use for use in uses if not pinned.search(use[1])], [])
+
   def test_every_job_is_wired(self):
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yaml").read_text())
     jobs = workflow["jobs"]

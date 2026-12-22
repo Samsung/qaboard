@@ -94,6 +94,17 @@ A test that fails in some orders only usually reads state an earlier test left: 
   (`.github/scripts/demo_data_fixture.sh "$QABOARD_IMAGE:demo-data-$QABOARD_VERSION"`), start
   `deployments/quickstart/compose.yml`, then `uv run .github/scripts/demo_data_e2e.py http://localhost:5151`
 
+## Actions
+
+Workflows name actions by their commit, with the version as a comment (`actions/checkout@<sha> # v7.0.1`): a tag can be
+moved to other code, which would run with our jobs' tokens. A test checks it. To pin an action you add, or update them
+all, use [pinact](https://github.com/suzuki-shunsuke/pinact) and read what changed:
+
+```bash
+pinact run            # tags to commits
+pinact run --update   # latest versions
+```
+
 ## Changing the mapping
 
 Edit `JOBS` in `.github/scripts/ci_changes.py`, and its cases in `tests/test_ci_changes.py`. When in doubt, run the
