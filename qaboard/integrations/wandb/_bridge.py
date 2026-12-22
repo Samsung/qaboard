@@ -202,13 +202,8 @@ def _install_hooks() -> None:
   # start_run()'s own hooks, now: a run that starts at exit (it never logged) can't register them then. Ours, registered
   # after, run before them: our runs log their last step before they are finished
   try:
-    from ... import active_run
-    with active_run._active_lock:
-      if not active_run._hooks_installed:
-        active_run._hooks_installed = True
-        atexit.register(active_run._finish_at_exit)
-        active_run._watch_uncaught_exceptions()
-        active_run._watch_sigterm()
+    from ...active_run import install_exit_hooks
+    install_exit_hooks()
   except Exception:
     pass
   previous = sys.excepthook
@@ -307,8 +302,7 @@ class Bridge:
         if params:
           self.run.log_params(params)
         if self.args.resume:
-          series = getattr(self.run, '_series', None)
-          self.step = max(self.step, getattr(series, 'last_step', -1) + 1)
+          self.step = max(self.step, self.run.last_step + 1)
       except Exception as e:
         self.error('start', e)
       return self.run
@@ -397,14 +391,14 @@ class Bridge:
     with self._lock:
       if self.finished or self.ensure_started() is None:
         return
-      from ...active_run import _metric_value
+      from ...active_run import metric_value
       from ...series import flatten
       metrics: dict[str, Any] = {}
       for key, value in flatten(dict(values)).items():
         if not _usable_name(key):
           continue
         try:
-          metrics[key] = _metric_value(key, value)
+          metrics[key] = metric_value(key, value)
         except TypeError:
           UNSUPPORTED.warn(f"summary values of type {type(value).__name__}", "not kept: metrics are numbers, booleans and short texts")
       if metrics:
@@ -446,7 +440,7 @@ class Bridge:
       self._summaries[str(name)] = kept[0]
       if self.run is not None:
         # the run started: its summaries are read when its metrics are computed
-        self.run._summaries[str(name)] = kept[0]
+        self.run.set_summary(str(name), kept[0])
 
   def _direct(self, metrics: Mapping[str, Any]) -> None:
     """define_metric(goal=...): which way is better, for the metrics whose name it gives, or matches ("val/*")"""

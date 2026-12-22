@@ -303,7 +303,7 @@ class TestRunContract(unittest.TestCase):
     # parameters, and finishes (qaboard/active_run.py)
     for name in ('log', 'save_file', 'log_params', 'finish', 'fail'):
       self.assertFalse(hasattr(Run, name), name)
-    self.assertTrue(callable(Run.log_metrics) and callable(Run.log_artifact) and callable(Run.series))
+    self.assertTrue(callable(Run.log_metrics) and callable(Run.log_artifact) and callable(Run.series) and callable(Run.media))
     import qaboard
     self.assertTrue(callable(qaboard.start_run))
 
@@ -315,6 +315,36 @@ class TestRunContract(unittest.TestCase):
       self.assertEqual(run.series('loss')[1].step, 5)
       self.assertEqual(run.series('unknown'), [])
     self.assertEqual(Run(project='g/repo', commit=COMMIT, batch='ci', input='a.jpg').series('loss'), [])
+
+  def test_media(self):
+    lines = [{'_step': 5, '_time': 11.0, 'key': 'val/samples', 'kind': 'image', 'index': 0, 'path': 'media/val/samples/5_0.png'},
+             {'_step': 0, '_time': 10.0, 'key': 'val/samples', 'kind': 'image', 'index': 0, 'path': 'media/val/samples/0_0.png'},
+             {'_step': 5, '_time': 11.0, 'key': 'text', 'kind': 'text', 'index': 0, 'path': 'media/text/5_0.txt'}]
+    index = '\n'.join(json.dumps(line) for line in lines).encode()
+    expected = [lines[2], lines[1], lines[0]]  # by key, step and index, like ActiveRun.media()
+    with tempfile.TemporaryDirectory() as tmp:
+      run = Run(project='g/repo', commit=COMMIT, batch='ci', input='a.jpg', output_dir=Path(tmp), server='https://qaboard')
+      self.assertEqual(run.media(), [])
+      (Path(tmp) / 'media.jsonl').write_bytes(index)
+      self.assertEqual(run.media(), expected)
+      self.assertEqual(run.media('text'), [lines[2]])
+    self.assertEqual(Run(project='g/repo', commit=COMMIT, batch='ci', input='a.jpg').media(), [])
+    # a run whose folder isn't here: its index is downloaded, then its files
+    from .test_active_run import FakeServer
+    server = FakeServer()
+    self.addCleanup(server.close)
+    server.served['/s/runs/1/media.jsonl'] = index
+    server.served['/s/runs/1/media/text/5_0.txt'] = b'hello'
+    with tempfile.TemporaryDirectory() as cache, mock.patch.dict(os.environ, {'XDG_CACHE_HOME': cache}):
+      def run_at(url):
+        output = {**FIXTURE['outputs']['1'], 'output_dir_url': url, 'finished_at': 'today', 'is_pending': False, 'is_running': False}
+        run = Run.from_api(output, project='g/repo', commit=COMMIT, batch='ci', server=server.url)
+        run._token = 'secret'
+        return run
+      run = run_at('/s/runs/1')
+      self.assertEqual(run.media(), expected)
+      self.assertEqual(run.local_path(run.media('text')[0]['path']).read_bytes(), b'hello')
+      self.assertEqual(run_at('/s/runs/other').media(), [])
 
   def test_local_path(self):
     with tempfile.TemporaryDirectory() as tmp:

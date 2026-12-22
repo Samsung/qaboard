@@ -33,6 +33,8 @@ for run in qb.runs(url):
   `qb.runs(project="group/repo", experiment="backbone/lr-sweep", since=7)` (that experiment and those under it,
   any commit, running first; `scope="mine"`, `status="failed"`, `include_ci=True`), or the Runs page's address.
   `run.experiment` names it, `run.series("val/loss")` reads what it logged: `(step, value, time)` rows.
+  `run.media("val/samples")` lists the images, tables, audio... it logged (`_step`, `kind`, `caption`, `path`):
+  `run.local_path(item["path"])` gives the file. Histograms have no `path`.
   https://samsung.github.io/qaboard/docs/user-guide/runs
 - Deleted runs and `qa optimize` iterations are left out unless `include_deleted=True` / `include_hidden=True`.
 - Shell: `qa runs "<url>"` prints one output folder per line; `--json` prints everything above. Works outside a project.

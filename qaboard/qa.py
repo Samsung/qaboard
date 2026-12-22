@@ -825,8 +825,8 @@ def mark_aborted(run_context, message='The run was aborted: marked as failed.'):
 
 def metric_value(value):
   """`json.dumps`'s `default`: metrics that aren't plain JSON, e.g. numpy's"""
-  from .active_run import _jsonable
-  return _jsonable(value)
+  from .active_run import jsonable
+  return jsonable(value)
 
 
 def print_metrics(metrics: dict) -> None:
@@ -1069,7 +1069,7 @@ def sync(ctx, input_path, output_path, server, folders):
   Docs: https://samsung.github.io/qaboard/docs/log-from-code#send-later
   """
   if input_path is None:
-    from .unsent import find, send, url_of, read, SendError
+    from .unsent import find, leave_alone, send, url_of, read, SendError
     from .conventions import Reason
     from .results import ResultsError
     dryrun = bool(ctx.find_root().params.get('dryrun'))
@@ -1083,6 +1083,7 @@ def sync(ctx, input_path, output_path, server, folders):
       click.echo(f"Nothing to send: QA-Board has the runs under {', '.join(str(f) for f in folders)}.", err=True)
       return
     failed = 0
+    said_before = 0
     for run_dir in found:
       if dryrun:
         try:
@@ -1092,7 +1093,7 @@ def sync(ctx, input_path, output_path, server, folders):
           failed += 1
           continue
         destination = server or record.get('server') or 'the default server'
-        click.echo(f"{run_dir}\n  would be sent to {destination} ({record.get('reason') or 'not sent'}, {record.get('saved_at')})")
+        click.echo(f"{run_dir}\n  would be sent to {destination} ({record.get('left_alone') or record.get('reason') or 'not sent'}, {record.get('saved_at')})")
         url = url_of(server or record.get('server'), record['payload'])
         if url:
           click.echo(f"  at {url}")
@@ -1102,12 +1103,18 @@ def sync(ctx, input_path, output_path, server, folders):
       except (SendError, ResultsError, OSError, ValueError) as e:
         if isinstance(e, ResultsError) and e.reason == Reason.NEWER_ATTEMPT:
           # not an error: nothing to do about it
-          click.echo(f"left alone: {run_dir}\n  {e.body.get('error') or e}")
+          why = str(e.body.get('error') or e)
+          if leave_alone(run_dir, why):
+            click.echo(f"left alone: {run_dir}\n  {why}")
+          else:
+            said_before += 1
           continue
         failed += 1
         ui.warning(f"not sent: {run_dir}\n  {e}")
         continue
       click.secho(f"sent: {url or run_dir}", fg='green')
+    if said_before:
+      click.echo(f"{said_before} run{'s' if said_before > 1 else ''} left alone, like the last time: QA-Board has newer attempts. `qa --dryrun sync` lists them.", err=True)
     if failed:
       ui.fail(f"{failed} of {len(found)} runs were not sent: they are kept to send again with `qa sync`.")
     return

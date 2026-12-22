@@ -228,8 +228,8 @@ class Run:
     run = self._bridge.run
     if run is not None:
       return str(run.input)
-    from ...active_run import _default_input
-    return _default_input()
+    from ...active_run import default_input
+    return default_input()
 
   @name.setter
   def name(self, value: str) -> None:

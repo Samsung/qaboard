@@ -458,8 +458,8 @@ class Recorder:
 
   def default_input(self) -> str:
     if self._default_input is None:
-      from ...active_run import _default_input
-      self._default_input = _default_input()
+      from ...active_run import default_input
+      self._default_input = default_input()
     return self._default_input
 
 

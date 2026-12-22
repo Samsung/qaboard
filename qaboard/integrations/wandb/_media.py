@@ -24,7 +24,7 @@ def _safe(key: str) -> str:
 
 
 def _jsonable(value: Any) -> Any:
-  from ...active_run import _jsonable as jsonable
+  from ...active_run import jsonable
   return jsonable(value)
 
 

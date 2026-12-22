@@ -12,7 +12,8 @@ server, with that machine's token (never one saved in the file):
 - runs in a storage shared with the server: how it ended, the server reads the files where they are.
 The run keeps the public id it chose when it started (qaboard/public_ids.py): the address `start_run()` printed for
 it works once it is sent. The file is removed once the server has everything; sending again is harmless.
-If another attempt of the run started since, the server keeps that one (Reason.NEWER_ATTEMPT): the file stays.
+If another attempt of the run started since, the server keeps that one (Reason.NEWER_ATTEMPT): the file stays, with
+`left_alone`, what `qa sync` said about it. It still asks each time (the newer attempt may be deleted), but says it once.
 
 Not events to replay, like the rest of what runs say (qaboard/active_run.py): the run's state at its end.
 """
@@ -55,12 +56,31 @@ def save(run_dir: str | Path, *, server: str | None, payload: dict[str, Any], up
     'saved_at': datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds'),
     'payload': payload,
   }
+  return _write(run_dir, record)
+
+
+def _write(run_dir: str | Path, record: dict[str, Any]) -> Path:
   path = path_of(run_dir)
   path.parent.mkdir(parents=True, exist_ok=True)
   temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
   temporary.write_text(json.dumps(record, sort_keys=True, indent=2, separators=(',', ': ')))
   os.replace(temporary, path)
   return path
+
+
+def leave_alone(run_dir: str | Path, why: str) -> bool:
+  """
+  The server has a newer attempt of the run (`why`, its answer): whether that's news, else `qa sync` said it already.
+  Remembered in the run's record, which stays. In a folder we can't write in, it is always news.
+  """
+  try:
+    record = read(run_dir)
+    if record.get('left_alone') == why:
+      return False
+    _write(run_dir, {**record, 'left_alone': why})
+  except (OSError, ValueError):
+    pass
+  return True
 
 
 def discard(run_dir: str | Path) -> None:

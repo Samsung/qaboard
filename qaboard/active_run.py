@@ -102,15 +102,15 @@ def current_run() -> 'ActiveRun | None':
     return _active[-1] if _active else None
 
 
-def _jsonable(value: Any) -> Any:
+def jsonable(value: Any) -> Any:
   """What we send or save as JSON: plain data, paths as texts, numpy scalars as numbers, no NaN"""
   if isinstance(value, Mapping):
-    return {str(k): _jsonable(v) for k, v in value.items()}
+    return {str(k): jsonable(v) for k, v in value.items()}
   if isinstance(value, (set, frozenset)):
     # in a stable order: configurations make the run's identity and its folder
-    return sorted((_jsonable(v) for v in value), key=lambda v: json.dumps(v, sort_keys=True))
+    return sorted((jsonable(v) for v in value), key=lambda v: json.dumps(v, sort_keys=True))
   if isinstance(value, (list, tuple)):
-    return [_jsonable(v) for v in value]
+    return [jsonable(v) for v in value]
   if isinstance(value, Path):
     return serialize_path(value)
   if isinstance(value, float):
@@ -119,18 +119,18 @@ def _jsonable(value: Any) -> Any:
     return value
   if hasattr(value, 'tolist'): # numpy arrays and scalars
     try:
-      return _jsonable(value.tolist())
+      return jsonable(value.tolist())
     except Exception:
       pass
   if hasattr(value, 'item'):
     try:
-      return _jsonable(value.item())
+      return jsonable(value.item())
     except Exception:
       pass
   return str(value)
 
 
-def _metric_value(key: str, value: Any) -> Any:
+def metric_value(key: str, value: Any) -> Any:
   """A metric as the server saves it: a finite number, a boolean, a short text or None"""
   if value is None or isinstance(value, (str, bool)):
     return value
@@ -198,7 +198,7 @@ def _git(repo_root: Path, *args: str) -> str | None:
   return p.stdout.decode('utf-8', errors='replace') if p.returncode == 0 else None
 
 
-def _default_input() -> str:
+def default_input() -> str:
   """Runs without an input are named after their script: stable from a commit to the next, so they compare"""
   script = _script_source().get('script') or ''
   if script == '<notebook>':
@@ -438,7 +438,7 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
   for c in configurations:
     if not isinstance(c, (str, Mapping)):
       raise TypeError(f"start_run(configs=...) is a list of texts and mappings, like ['resnet50', {{'lr': 1e-3}}], not {c!r}")
-  configurations = [c if isinstance(c, str) else _jsonable(c) for c in configurations]
+  configurations = [c if isinstance(c, str) else jsonable(c) for c in configurations]
   if isinstance(summary, str):
     summaries: dict[str, str] = {'*': summary}
   else:
@@ -473,7 +473,7 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
   uploads_files = bool(share) and setup.uploads_files
 
   # the input: relative to its database, like `qa run --input`
-  input_path = Path(input) if input is not None else Path(_default_input())
+  input_path = Path(input) if input is not None else Path(default_input())
   # (database="s3://bucket/folder": the folder that stands for it here, qaboard/bucket_inputs.py)
   database_path = (bucket_inputs.location(database) or Path(database)) if database is not None else setup.database
   if input_path.is_absolute():
@@ -813,7 +813,7 @@ class ActiveRun:
         project=self.project, commit=self.commit, batch=self.batch, input=self.input, database=str(self.database),
         platform=self.platform, configs=self.configs, params=self.params, metrics=self._current_metrics(final=self._finished),
         type=self._setup.input_type, id=self.id, public_id=self.public_id, output_dir=self.output_dir,
-        is_pending=not self._finished, is_running=not self._finished, is_failed=self.is_failed, data=_jsonable(data),
+        is_pending=not self._finished, is_running=not self._finished, is_failed=self.is_failed, data=jsonable(data),
         created_at=datetime.datetime.fromtimestamp(self._started_at, datetime.UTC).isoformat(timespec='seconds'),
         server=self.server,
       )
@@ -891,6 +891,23 @@ class ActiveRun:
         self._series.set_axis(series, axis)
         self._changed = True
 
+  # For the integrations with other trackers (qaboard/integrations/), not in the user docs: users give start_run(summary=)
+  def set_summary(self, series: str, summary: str) -> None:
+    """
+    Changes the summary of `series` (a name or a pattern, like in `start_run(summary=)`), at any time: it is read each
+    time the run's metrics are computed, so the server gets it with the run's next report.
+    """
+    if summary not in SUMMARIES:
+      raise ValueError(f"run.set_summary({series!r}, {summary!r}): expected one of {', '.join(SUMMARIES)}")
+    with self._lock:
+      self._summaries[series] = summary
+
+  @property
+  def last_step(self) -> int:
+    """The highest step logged so far, also before a `resume=True`: -1 before any"""
+    with self._lock:
+      return self._series.last_step if self._series is not None else -1
+
   def log_media(self, key: str, value: Any, step: int | None = None) -> int:
     """
     Saves media at a step, shown on the run's card next to the reference run's at the same step:
@@ -965,8 +982,7 @@ class ActiveRun:
       raise ValueError(f"run.{method}(): {key!r} can't name media: names are 1 to {MAX_NAME_LENGTH} characters and don't start with '_'")
     parsed = _parse_step(step, method)
     if parsed is None:
-      with self._lock:
-        parsed = max(self._series.last_step, 0) if self._series is not None else 0
+      parsed = max(self.last_step, 0)
     elif parsed < 0:
       raise ValueError(f"run.{method}(step=...) is 0 or more, not {parsed}")
     if not self._can_log(method):
@@ -1001,7 +1017,7 @@ class ActiveRun:
         raise ValueError(f"run.log_metrics(): the run sets {key} itself: use run.fail() to say it failed")
       if len(key) > MAX_NAME_LENGTH:
         raise ValueError(f"run.log_metrics(): metrics' names have at most {MAX_NAME_LENGTH} characters: {key[:40]!r}...")
-      value = _metric_value(key, value)
+      value = metric_value(key, value)
       if isinstance(value, str) and len(value) > MAX_TEXT_LENGTH:
         self._warn_once(f"text:{key}", f"WARNING: the metric {key} is cut to {MAX_TEXT_LENGTH} characters: save long texts as files, with log_artifact()")
         value = value[:MAX_TEXT_LENGTH]
@@ -1025,7 +1041,7 @@ class ActiveRun:
     """
     if not isinstance(params, Mapping):
       raise TypeError("run.log_params() takes a mapping, e.g. run.log_params({'optimizer': 'adamw'})")
-    cleaned = _jsonable(params)
+    cleaned = jsonable(params)
     if not self._can_log('log_params'):
       return
     with self._lock:
@@ -1176,7 +1192,6 @@ class ActiveRun:
     return {"resources": self._system_metrics.summary()} if self._system_metrics is not None else {}
 
   def _start(self) -> None:
-    global _hooks_installed
     setup = self._setup
     if not self._resume and self._started_here_before():
       # QA-Board empties its own folders, not the one start_run(output_dir=) gave: its old media would be uploaded
@@ -1207,11 +1222,7 @@ class ActiveRun:
       self._capture()
     with _active_lock:
       _active.append(self)
-      if not _hooks_installed:
-        _hooks_installed = True
-        atexit.register(_finish_at_exit)
-        _watch_uncaught_exceptions()
-        _watch_sigterm()
+    install_exit_hooks()
     from_upload = self._setup.from_upload
     # (qa upload: the files are where they were, and the run is there when it says "finished")
     if not from_upload:
@@ -1266,9 +1277,9 @@ class ActiveRun:
         'commit': self.commit,
         'batch': self.batch,
         'started_with': STARTED_WITH,
-        'logged': {'metrics': _jsonable(self._metrics), 'params': _jsonable(self._params), 'compute_time': round(self._elapsed(), 3)},
+        'logged': {'metrics': jsonable(self._metrics), 'params': jsonable(self._params), 'compute_time': round(self._elapsed(), 3)},
       }
-      self._saved_logged = (dict(self._metrics), json.dumps(_jsonable(self._params), sort_keys=True))
+      self._saved_logged = (dict(self._metrics), json.dumps(jsonable(self._params), sort_keys=True))
     path = self.output_dir / 'run.json'
     temporary = path.with_name(f".run.json.{os.getpid()}.tmp")
     try:
@@ -1352,7 +1363,7 @@ class ActiveRun:
             # copied under the lock, written outside: log() doesn't wait for the files
             self._series.flush(self._lock)
           with self._lock:
-            unsaved = self._saved_logged != (self._metrics, json.dumps(_jsonable(self._params), sort_keys=True))
+            unsaved = self._saved_logged != (self._metrics, json.dumps(jsonable(self._params), sort_keys=True))
           # also now and then for how long the run ran, that a resumed run adds to
           if unsaved or now - last_saved >= 15 * FLUSH_INTERVAL:
             last_saved = now
@@ -1405,16 +1416,16 @@ class ActiveRun:
       'is_running': not final,
       # we report at least every few minutes while the run goes on: else the server fails it (qaboard/heartbeat.py)
       **({'heartbeat': True} if not final else {}),
-      'metrics': _jsonable(metrics),
-      'data': _jsonable(data),
+      'metrics': jsonable(metrics),
+      'data': jsonable(data),
       # the group of tests the run belongs to, shown on its card: start_run(label=..., batch=...)
       **({'batch': self._batch_name} if self._batch_name else {}),
       # the server keeps the files a resumed run sent before
       **({'keep_previous': True} if self._resume and self._uploads_files else {}),
       'public_id': self.public_id or self._chosen_public_id,
-    }, is_ci=setup.is_ci, run_context=setup.run_context, commit_id=self.commit, commit=_jsonable(setup.commit_data),
+    }, is_ci=setup.is_ci, run_context=setup.run_context, commit_id=self.commit, commit=jsonable(setup.commit_data),
        # without a qaboard.yaml we send no configuration: the project keeps the one it has
-       config=setup.config if setup.has_qaboard_yaml else None, metrics_file=_jsonable(setup.metrics_file),
+       config=setup.config if setup.has_qaboard_yaml else None, metrics_file=jsonable(setup.metrics_file),
        uploads_files=self._uploads_files, default_branch=setup.default_branch)
     if setup.artifacts_commit is not None:
       payload['artifacts_commit'] = serialize_path(setup.artifacts_commit)
@@ -1473,7 +1484,7 @@ class ActiveRun:
           from_file = read_definitions_file(self.output_dir)
           with self._lock:
             metrics = self._current_metrics()
-            body: dict[str, Any] = {'metrics': _jsonable(metrics), 'params': _jsonable(self._params)}
+            body: dict[str, Any] = {'metrics': jsonable(metrics), 'params': jsonable(self._params)}
             definitions = with_default_direction(self._metrics_definitions(metrics, from_file), self._setup.available_metrics)
             self._changed = False
           if definitions != self._sent_definitions:
@@ -1602,7 +1613,7 @@ class ActiveRun:
         metrics = self._current_metrics(final=True)
         definitions = self._metrics_definitions(metrics, from_file)
       self._write_run_json()
-      (self.output_dir / 'metrics.json').write_text(json.dumps(_jsonable(metrics), sort_keys=True, indent=2, separators=(',', ': ')))
+      (self.output_dir / 'metrics.json').write_text(json.dumps(jsonable(metrics), sort_keys=True, indent=2, separators=(',', ': ')))
       if definitions or (self.output_dir / DEFINITIONS_FILE).exists():
         (self.output_dir / DEFINITIONS_FILE).write_text(json.dumps(definitions, sort_keys=True, indent=2, separators=(',', ': ')))
       from .utils import save_outputs_manifest, total_storage
@@ -1654,6 +1665,21 @@ class ActiveRun:
     _say(f"         To send it later: qa sync {shell_quote(str(self.output_dir))}")
     if url:
       _say(f"         It will be at {url}")
+
+
+def install_exit_hooks() -> None:
+  """
+  What ends the runs nobody finished when the process does: installed once, by the first run. The integrations
+  (qaboard/integrations/) start runs lazily, and call it early: a run first started at exit can't register atexit hooks.
+  """
+  global _hooks_installed
+  with _active_lock:
+    if _hooks_installed:
+      return
+    _hooks_installed = True
+    atexit.register(_finish_at_exit)
+    _watch_uncaught_exceptions()
+    _watch_sigterm()
 
 
 def _finish_at_exit() -> None:

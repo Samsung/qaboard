@@ -846,6 +846,20 @@ class TestSendLater(ActiveRunTestCase):
         self.assertNotIn('sent: ', sent.stdout)
         self.assertEqual(server.files, {})
         self.assertTrue(record.is_file())
+        # said once, and remembered: the run stays, listed by --dryrun
+        again = self.qa('sync', '--server', server.url, str(folder))
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(again.stdout, '')
+        self.assertIn('1 run left alone, like the last time', again.stderr)
+        listed = self.qa('--dryrun', 'sync', str(folder))
+        self.assertIn('A newer attempt of this run started', listed.stdout)
+        # it still asks: once the server has no newer attempt (it was deleted), the run is sent
+        server = self.server()
+        sent = self.qa('sync', '--server', server.url, str(folder))
+        self.assertEqual(sent.returncode, 0, sent.stderr)
+        self.assertIn('sent: ', sent.stdout)
+        self.assertEqual(server.outputs()[-1]['metrics']['mAP'], 0.41)
+        self.assertFalse(record.exists())
 
   def test_what_tells_if_an_attempt_is_newer(self):
     from qaboard.unsent import _sent_later
@@ -1128,6 +1142,31 @@ raises(ValueError, qb.start_run, project="another/project")
 """)
     self.assertEqual(result.returncode, 0, result.stderr)
     self.assertEqual(result.stderr.count('not logging loss'), 1)
+
+  def test_what_integrations_use(self):
+    # the W&B and MLflow shims (qaboard/integrations/): not in the user docs
+    result = self.python(code="""
+import qaboard as qb
+run = qb.start_run(input="a", share=False, summary={"loss": "min"})
+assert run.last_step == -1
+for step, loss in ((1, 3), (4, 1), (7, 2)):
+  run.log({"loss": loss, "val/acc": loss}, step=step)
+assert run.last_step == 7
+run.set_summary("loss", "max")
+run.set_summary("val/*", "mean")
+assert dict(run.metrics) == {"loss": 3, "val/acc": 2}, run.metrics
+try:
+  run.set_summary("loss", "median")
+except ValueError as e:
+  assert "expected one of last, min" in str(e), e
+else:
+  raise AssertionError("unknown summaries are refused")
+run.finish()
+run = qb.start_run(input="a", share=False, resume=True)
+assert run.last_step == 7
+run.finish()
+""")
+    self.assertEqual(result.returncode, 0, result.stderr)
 
   def test_summaries_by_pattern(self):
     result = self.python(QA_OFFLINE='1', code="""

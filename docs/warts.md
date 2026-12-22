@@ -367,8 +367,6 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
   media** timeline: a card that shows its media still fetches (and, while the run goes on, polls) its series file. [S, behaviour]
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
   checkpoints. [S, behaviour]
-- `qa sync`: a run left alone because a newer attempt reached the server keeps its *.qaboard/unsent.json*: each
-  `qa sync` says it again. [S, behaviour]
 - `qa sync <folder>` only sends runs of `start_run()` (and `qa upload`, the W&B and MLflow shims): a `qa run` whose
   server was away has no *.qaboard/unsent.json*, and `qa sync --input` sends its metrics only, to a server that knows
   the run. A run that never reached the server isn't listed anywhere but on the machine that has its folder: nothing
@@ -541,9 +539,6 @@ in sync. Limits of the shims themselves:
 - Reading runs back through the trackers' APIs doesn't reach QA-Board: `wandb.Api()` is a no-op in the drop-in
   module, and MLflow's `search_runs` sees only the current process's runs (or the real store's, mirrored). Scripts read
   QA-Board's runs with `qaboard.runs(project=, experiment=)`. [M, behaviour]
-- Both use private parts of `active_run.py`: `_summaries` (wandb's `define_metric` after the start), `_series.last_step`,
-  `_default_input`, `_metric_value`, `_jsonable`, and install `start_run()`'s exit hooks early (a run first started at
-  exit can't register atexit hooks). Make them public, or a small `ActiveRun.set_summary()`, before a third shim. [S, behaviour]
 - Runs start lazily (at the first metric, log, artifact or end) so that the config or params set after `init` are
   part of the identity: *log.txt* misses what was printed before. [S, behaviour]
 - MLflow: all params logged before the first metric become configurations (`QABOARD_MLFLOW_CONFIGS` narrows them):
@@ -610,7 +605,6 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
 - Only runs started from code log media: `qa run`'s `run()` has no `context.log_media()`. They can write
   *media.jsonl* themselves, but the card adds **Logged media** by itself only for runs with `data.sdk`: others list
   it in *qaboard.yaml* (`type: media`). [S, decide]
-- `qaboard.runs(url)` runs have `series()`, not `media()`: reading another run's media needs its folder. [S, behaviour]
 - *media.jsonl* has the times things were logged: bit-accuracy checks see differences, like with *series.jsonl*. [S, behaviour]
 - While a run goes on, the uploader lists and stats all of *media/* every 10 seconds (only for runs with a
   *media.jsonl*): with 10^5 files on NFS, send the files the new lines of *media.jsonl* list instead. [S, behaviour]

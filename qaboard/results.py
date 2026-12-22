@@ -11,7 +11,7 @@ The URL is the one in the browser: `runs()` reads the project, commit, batch and
 
 `run.log_metrics({...})` adds metrics to a run: the server merges them and remembers who added them, with which
 script. `run.log_artifact(name, file)` adds a file to the run's folder, without overwriting anything.
-`run.series(key)` reads what it logged while it ran. Runs created without `qa` as the entrypoint (training loops,
+`run.series(key)` and `run.media(key)` read what it logged while it ran. Runs created without `qa` as the entrypoint (training loops,
 evals: `qaboard.start_run()`, qaboard/active_run.py) give the same `Run`. Its attributes are named like the
 `context` your `run()` function gets (qaboard/run.py): `configs`, `params`, `output_dir`, `input_path`...
 
@@ -440,6 +440,23 @@ class Run:
       return []
     from .series import read_series
     return read_series(self.output_dir, key)
+
+  def media(self, key: str | None = None) -> list[dict[str, Any]]:
+    """
+    What the run logged as media (of `key`) while it ran, with `run.log_image()` and the like: the lines of its
+    media.jsonl (qaboard/media.py), by key, step and index: `{"_step": 10, "key": "val/samples", "kind": "image",
+    "path": "media/val/samples/10_0.png", "caption": ...}`. Empty when it logged none.
+
+    Read in the run's folder when it is on this machine, else downloaded like `local_path()` does, which also gives
+    the files: `run.local_path(item["path"])` (histograms have none, their values are in the item).
+    """
+    from .media import INDEX, read_media
+    if self.output_dir and self.output_dir.is_dir():
+      return read_media(self.output_dir, key)
+    try:
+      return read_media(self.local_path(INDEX).parent, key)
+    except FileNotFoundError:
+      return []
 
   def to_dict(self) -> dict[str, Any]:
     """The run as JSON-friendly data: what `qa runs --json` prints"""
