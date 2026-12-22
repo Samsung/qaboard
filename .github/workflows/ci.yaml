@@ -849,5 +849,14 @@ jobs:
           grep -q "^  repository: $image\$" charts/qaboard/values.yaml
           helm package charts/qaboard --version "$version" --app-version "$app_version" --destination dist
           echo "$GITHUB_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          helm push "dist/qaboard-$version.tgz" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+          # ghcr.io sometimes answers "not found" for the manifest it just received, when helm tags it: push again
+          for attempt in 1 2 3 4 5; do
+            helm push "dist/qaboard-$version.tgz" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts" && break
+            if [ "$attempt" = 5 ]; then
+              echo "::error::Could not push the chart in $attempt attempts"
+              exit 1
+            fi
+            echo "::warning::Could not push the chart (attempt $attempt), trying again in $((attempt * 5))s"
+            sleep $((attempt * 5))
+          done
           echo "::notice::Published the chart oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts/qaboard --version $version (images $image:<service>-$app_version)"
