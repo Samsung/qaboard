@@ -23,7 +23,7 @@ from backend.models import Base
 from backend.models.TestInput import input_output_folder
 from backend.fs_utils import rm_empty_parents, rmtree, mkdir_shared, chmod_shared
 from backend.storage import check_storage_path, check_inside
-from backend.attempts import forget_attempts
+from backend.attempts import SENT_LATER, forget_attempts
 from backend.locations import local_path
 from backend.public_ids import new_public_id
 
@@ -362,9 +362,9 @@ class Output(Base):
       if not was_pending:
         # a new attempt, e.g. a redo
         self.queued_at, self.started_at, self.finished_at = now, None, None
-        # its files move to its bucket again when it ends (backend/bucket_moves.py)
-        if isinstance(self.data, dict) and 'files_moved' in self.data:
-          self.data = {k: v for k, v in self.data.items() if k != 'files_moved'}
+        # its files move to its bucket again when it ends (backend/bucket_moves.py), and it's not a run sent later
+        if isinstance(self.data, dict) and ('files_moved' in self.data or SENT_LATER in self.data):
+          self.data = {k: v for k, v in self.data.items() if k not in ('files_moved', SENT_LATER)}
           flag_modified(self, "data")
       if is_running and not was_running:
         self.started_at = now

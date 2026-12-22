@@ -367,8 +367,8 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
   checkpoints. [S, behaviour]
 - `qa sync <folder>` (qaboard/unsent.py) re-creates an upload run that the server knew but didn't hear end as running
-  (`keep_previous`), which records a spurious in-place attempt in `data.previous_attempts`. It also sends the run as
-  it was when it ended, even if a newer attempt of the same run reached the server since. [S, behaviour]
+  (`keep_previous`), which records a spurious in-place attempt in `data.previous_attempts`. A run left alone because a
+  newer attempt reached the server keeps its *.qaboard/unsent.json*: each `qa sync` says it again. [S, behaviour]
 - `qa sync <folder>` only sends runs of `start_run()` (and `qa upload`, the W&B and MLflow shims): a `qa run` whose
   server was away has no *.qaboard/unsent.json*, and `qa sync --input` sends its metrics only, to a server that knows
   the run. A run that never reached the server isn't listed anywhere but on the machine that has its folder: nothing

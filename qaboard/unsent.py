@@ -12,6 +12,7 @@ server, with that machine's token (never one saved in the file):
 - runs in a storage shared with the server: how it ended, the server reads the files where they are.
 The run keeps the public id it chose when it started (qaboard/public_ids.py): the address `start_run()` printed for
 it works once it is sent. The file is removed once the server has everything; sending again is harmless.
+If another attempt of the run started since, the server keeps that one (Reason.NEWER_ATTEMPT): the file stays.
 
 Not events to replay, like the rest of what runs say (qaboard/active_run.py): the run's state at its end.
 """
@@ -35,10 +36,13 @@ def path_of(run_dir: str | Path) -> Path:
 
 
 def save(run_dir: str | Path, *, server: str | None, payload: dict[str, Any], uploads_files: bool,
-         run_id: int | str | None = None, reason: str | None = None) -> Path:
+         run_id: int | str | None = None, reason: str | None = None,
+         started_at: float | None = None, server_started_at: str | None = None) -> Path:
   """
   Writes what to tell the server about the run, for `qa sync`. `run_id`: the run's id if the server knew it (it
   didn't hear how it ended). `reason`: why it isn't sent, said again by `qa sync --dryrun`.
+  `started_at`: when the run started, and `server_started_at`: when the server says it did, if it knew the run. They
+  tell whether another attempt started since.
   """
   record = {
     'version': VERSION,
@@ -46,6 +50,8 @@ def save(run_dir: str | Path, *, server: str | None, payload: dict[str, Any], up
     'uploads_files': bool(uploads_files),
     'run_id': run_id,
     'reason': reason,
+    'started_at': datetime.datetime.fromtimestamp(started_at, datetime.UTC).isoformat() if started_at else None,
+    'server_started_at': server_started_at,
     'saved_at': datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds'),
     'payload': payload,
   }
@@ -105,6 +111,19 @@ def url_of(server: str | None, payload: dict[str, Any], run_id: Any = None, publ
   return f"{server.rstrip('/')}/{quote(str(project))}/commit/{quote(str(commit), safe='')}?{query}"
 
 
+def _sent_later(record: dict[str, Any]) -> dict[str, Any]:
+  """When the run started and ended: the server doesn't replace an attempt that started since (backend/attempts.py)"""
+  known, known_started_at = record.get('run_id') is not None, record.get('server_started_at')
+  dates = {
+    # the server knew the run, but we don't know when it says it started (an older server, or an older `qa` wrote the
+    # record): by its clock it can be a bit after we did, and that's not another attempt. Only the end is sure
+    'started_at': record.get('started_at') if known_started_at or not known else None,
+    'ended_at': record.get('saved_at'),
+    'known_started_at': known_started_at,
+  }
+  return {k: v for k, v in dates.items() if v}
+
+
 class SendError(Exception):
   """The run wasn't sent: why, in words people act on"""
 
@@ -112,7 +131,8 @@ class SendError(Exception):
 def send(run_dir: str | Path, *, server: str | None = None, token: str | None = None) -> str | None:
   """
   Sends the run saved in `run_dir` to its server, or `server`. Returns its address in the web app. Raises SendError,
-  ValueError and OSError (the record can't be read), ResultsError (the server refused it, or is away).
+  ValueError and OSError (the record can't be read), ResultsError (the server refused it, is away, or has a newer
+  attempt of the run: Reason.NEWER_ATTEMPT).
   """
   from .conventions import Reason, is_id
   from .http_client import FINAL_RETRY_DELAYS
@@ -129,7 +149,7 @@ def send(run_dir: str | Path, *, server: str | None = None, token: str | None = 
   if not server:
     raise SendError("which server? Set QABOARD_URL, sign in with `qa auth login --server <url>`, or give --server")
   uploads_files = bool(record.get('uploads_files'))
-  final = dict(record['payload'])
+  final: dict[str, Any] = {**record['payload'], 'sent_later': _sent_later(record)}
   if not uploads_files and final.get('output_directory'):
     # the folder may have moved since, e.g. copied from a machine without network: the server reads it where it is now
     final['output_directory'] = run_dir.resolve().as_posix()

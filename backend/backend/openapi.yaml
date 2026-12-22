@@ -654,6 +654,9 @@ paths:
         runs that sent the same one. Use the answer's `public_id`. Refused (`400`, `reason: invalid_public_id`, the same
         answer whatever the cause) when it isn't 16 characters of `a-z` and `2-7`, is only digits, or is another
         run's: send the run again without it. Servers from before public ids ignore it, and answer none.
+
+        **Runs sent after they ended** (`qa sync`) say when they ran in `sent_later`. When another attempt of the run
+        started since, it's kept: `409`, `reason: newer_attempt`, and nothing changes.
       security:
         - bearerAuth: []
       requestBody:
@@ -683,6 +686,13 @@ paths:
                   type: string
                   pattern: "^[a-z2-7]{16}$"
                   description: The public id the client chose for the run (not only digits). Taken by new runs only.
+                sent_later:
+                  type: object
+                  description: For a run sent after it ended. A newer attempt of the run isn't replaced.
+                  properties:
+                    started_at: {type: string, format: date-time, description: "When the run started, by its machine's clock."}
+                    ended_at: {type: string, format: date-time, description: "When it ended, by its machine's clock."}
+                    known_started_at: {type: string, format: date-time, description: "The `started_at` the server answered when the run started, if it did."}
       responses:
         "200":
           description: The run, as saved.
@@ -693,6 +703,11 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: "A run sent after it ended (`sent_later`), and a newer attempt of it started since (`reason: newer_attempt`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
 
   /output/{output_id}:
     get:

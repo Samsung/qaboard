@@ -29,7 +29,7 @@ from ..redo import redo_response
 from ..metrics_definitions import save_metrics_definitions
 from ..notifications.batches import on_run_ended
 from ..tokens import end_batch_token
-from ..attempts import record_attempt
+from ..attempts import SENT_LATER, newer_attempt, record_attempt, sent_later_of
 from ..input_catalog import record_run_in_savepoint, metadata_changed as input_metadata_changed_in
 from ..access import invalid_project
 from ..runs_list import mark_runs_from_code
@@ -45,13 +45,14 @@ logger = logging.getLogger(__name__)
 # - submitted_by is who really sent it (api/auth.py:ingest_access)
 # - added_metrics records the metrics scripts added after the run (add_output_metrics)
 # - attempt and previous_attempts say how many times the run was done (backend/attempts.py)
+# - sent_later says when a run that `qa sync` sent really started (backend/attempts.py)
 # - uploads_files says that the run sends us its files, in a folder we chose (backend/uploads.py)
 # - storage_bucket (bytes) and bucket_left are what we measured of the run's files in its project's bucket (backend/buckets.py)
 # - files_moved says the files the server kept while the run went on moved to its bucket (backend/bucket_moves.py)
 # - failed_reason says why the server ended a run that didn't say it ended (stuck, silent, its batch stopped)
 # - storage_left is what we measured a deleted run left (Output.measure_left): its usage
 # The run's own size, `storage`, is the client's: quotas count at least what the server let it store (backend/quotas.py)
-SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts', 'uploads_files', 'heartbeat', 'silent_since', 'storage_bucket', 'storage_bucket_files', 'bucket_left', 'files_moved', 'failed_reason', 'storage_left'}
+SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts', 'uploads_files', 'heartbeat', 'silent_since', 'storage_bucket', 'storage_bucket_files', 'bucket_left', 'files_moved', 'failed_reason', 'storage_left', SENT_LATER}
 # Metrics that only the run itself sets
 RUN_ONLY_METRICS = {'is_failed', 'compute_time'}
 # What scripts can say about themselves when they add metrics
@@ -1037,6 +1038,11 @@ def save_output(data):
     return jsonify({"error": "This run's files were sent to the server with a token: send it with a token too.", "reason": "ingest_token_required"}), 403
   # not saved yet: a new run of the input (input_projects counts them)
   is_new_output = getattr(output, "id", None) is None
+  # `qa sync` sends a run that ended a while ago: an attempt that started since is what people want to see. Before
+  # anything changes: a run that starts empties its folder
+  if newer := newer_attempt(output, data.get('sent_later'), requested_public_id):
+    db_session.rollback()
+    return jsonify({"error": f"A newer attempt of this run started on {newer:%Y-%m-%d at %H:%M} UTC: QA-Board keeps its results.", "reason": Reason.NEWER_ATTEMPT}), 409
   # the most runs the server, the person who sends it (verified: never data['user']) and the project create, when
   # admins set them (backend/limits.py). Batch tokens are the person's who started the batch.
   sender = getattr(g.get('actor'), 'user', None) if submitted_by else None
@@ -1132,6 +1138,10 @@ def save_output(data):
   ended_by_server = not output.is_pending and 'failed_reason' in output.data
   output.set_status(data.get('is_pending', False), data.get('is_running', False))
   output.data.pop('failed_reason', None)
+  if sent_later := sent_later_of(data.get('sent_later')):
+    output.data[SENT_LATER] = sent_later
+  elif output.is_pending:
+    output.data.pop(SENT_LATER, None)
   if ended_by_server and not output.is_pending:
     # it ends now, not when the server gave up on it: Activity's durations
     output.finished_at = now

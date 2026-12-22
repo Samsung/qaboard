@@ -761,6 +761,8 @@ class ActiveRun:
     self._finished = False
     self._started_at = time.time()
     self._ended_at: float | None = None
+    # when the server says this attempt started, by its own clock: for `qa sync` (qaboard/unsent.py)
+    self._server_started_at: str | None = None
     self._previous_time = 0.0                      # resume=True: how long the run ran before
     self._saved_logged: Any = None                 # what run.json has of the metrics and parameters logged
     self._warned: set[str] = set()
@@ -1451,6 +1453,8 @@ class ActiveRun:
           # an integer id, or a public id from servers that hide integer ids
           if is_id(answer.get('id')):
             learned = self.id is None
+            if learned or not final:
+              self._server_started_at = answer.get('started_at')
             self.id = answer['id']
             # the server's: ours for a new run, its own for a run it knew, none from servers older than public ids
             self.public_id = answer['public_id'] if is_public_id(answer.get('public_id')) else None
@@ -1640,7 +1644,8 @@ class ActiveRun:
       return
     try:
       payload = self._payload(final=True)
-      unsent.save(self.output_dir, server=self.server, payload=payload, uploads_files=self._uploads_files, run_id=self.id, reason=why)
+      unsent.save(self.output_dir, server=self.server, payload=payload, uploads_files=self._uploads_files, run_id=self.id, reason=why,
+                  started_at=self._started_at, server_started_at=self._server_started_at)
     except Exception as e:  # the run's files are what matters, and they are there
       _say(f"WARNING: could not save the run to send it later: {e!r}")
       return

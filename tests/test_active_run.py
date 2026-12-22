@@ -60,6 +60,7 @@ class FakeServer:
   - client_ids: like the server, a new run takes the public id the client sent. False: a server from before it (it
     ignores the field)
   - known: the server knows the run already (done before on the same commit, batch and input): it keeps `public_id`
+  - newer_attempt: an attempt of the run started since: it refuses the older one `qa sync` sends (409 newer_attempt)
   - refuse_public_id: it refuses the public id the client sent (400 invalid_public_id), as for another run's
   - hide_integer_ids: a server with api.hide_integer_ids (backend/integer_ids.py): `id`s are public ids (input_preview
     too), and it refuses clients that don't say they read them (409 client_outdated), like older `qa`
@@ -70,7 +71,7 @@ class FakeServer:
   def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, shared_folders=True, file_errors=None, end_errors=None,
                local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None, bucket_max_size=None,
                part_min_size=None, part_size=4, part_page=2, parts_errors=None, input_preview=None, public_id='runpublicidqqqqq',
-               client_ids=True, known=False, refuse_public_id=False, hide_integer_ids=False, rate_limits=None, index_files=INDEX_FILES):
+               client_ids=True, known=False, refuse_public_id=False, hide_integer_ids=False, rate_limits=None, index_files=INDEX_FILES, newer_attempt=False):
     self.public_id = public_id
     self.rate_limits = list(rate_limits or [])
     # the run's, once it created it
@@ -143,11 +144,14 @@ class FakeServer:
             return self.answer(400, {'error': "public_id must be 16 characters of a-z and 2-7, not only digits, and not another run's.", 'reason': 'invalid_public_id'})
           if server.public_id and server.run_public_id is None:
             server.run_public_id = sent_public_id or server.public_id
+          if newer_attempt and body.get('sent_later'):
+            return self.answer(409, {'error': "A newer attempt of this run started on 2026-12-22 at 10:00 UTC: QA-Board keeps its results.", 'reason': 'newer_attempt'})
           server.finished = not body.get('is_pending')
           if body.get('storage') == 'upload' and body.get('is_running') and not body.get('keep_previous'):
             server.files.clear()
           wants_preview = input_preview is not None and body.get('is_running') and (body.get('project'), input_preview) not in server.previews
           return self.answer(200, {'id': run_id(), **({'public_id': server.run_public_id} if server.public_id else {}),
+                                   'started_at': '2026-12-22T09:00:00.123456Z',
                                    **({'local_changes_level': local_changes_level} if local_changes_level else {}),
                                    **({'input_preview': {'input_id': input_preview}} if wants_preview else {})})
         if self.path.endswith('/upload-plan') and bucket_min_size is not None:
@@ -823,6 +827,42 @@ class TestSendLater(ActiveRunTestCase):
     self.assertEqual(again.returncode, 0, again.stderr)
     self.assertIn('Nothing to send', again.stderr)
     self.assertEqual(len(server.outputs()), 1)
+
+  def test_a_newer_attempt_is_left_alone(self):
+    for storage in ('shared', 'upload'):
+      with self.subTest(storage=storage):
+        if storage == 'upload':
+          (self.project / 'qaboard.yaml').write_text("project:\n  name: kitefin/detector\n  url: git@example.com:kitefin/detector.git\n")
+          git(self.project, 'commit', '-q', '-am', 'No storage')
+        self.assertEqual(self.python(server='http://127.0.0.1:9').returncode, 0)
+        folder = self.storage if storage == 'shared' else self.project / 'output'
+        record, = folder.rglob('.qaboard/unsent.json')
+        server = self.server(newer_attempt=True)
+        sent = self.qa('sync', '--server', server.url, str(folder))
+        # nothing to fix: not an error
+        self.assertEqual(sent.returncode, 0, sent.stderr)
+        self.assertIn('left alone: ', sent.stdout)
+        self.assertIn('A newer attempt of this run started', sent.stdout)
+        self.assertNotIn('sent: ', sent.stdout)
+        self.assertEqual(server.files, {})
+        self.assertTrue(record.is_file())
+
+  def test_what_tells_if_an_attempt_is_newer(self):
+    from qaboard.unsent import _sent_later
+    # the server never heard of the run
+    self.assertEqual(self.python(server='http://127.0.0.1:9').returncode, 0)
+    record = json.loads((self.shared_dir() / '.qaboard/unsent.json').read_text())
+    self.assertIsNone(record['server_started_at'])
+    self.assertLess(record['started_at'][:19], record['saved_at'][:20])
+    self.assertEqual(_sent_later(record), {'started_at': record['started_at'], 'ended_at': record['saved_at']})
+    # it knew the run, and didn't hear how it ended: when it started, by the server's clock
+    server = self.server(end_errors=[(403, {'error': 'no', 'reason': 'missing_role'})] * 20)
+    self.assertEqual(self.python(server=server).returncode, 0)
+    record, = [json.loads(path.read_text()) for path in self.storage.rglob('.qaboard/unsent.json')]
+    self.assertEqual((record['run_id'], _sent_later(record)['known_started_at']), (42, '2026-12-22T09:00:00.123456Z'))
+    # records from before we saved it: only when they ended is sure
+    del record['server_started_at'], record['started_at']
+    self.assertEqual(_sent_later(record), {'ended_at': record['saved_at']})
 
   def test_refused_runs_are_sent_once_allowed(self):
     refusing = self.server(output_status=403, output_error={'error': 'You need the developer role to send results to kitefin/detector.', 'reason': 'missing_role'})

@@ -274,7 +274,8 @@ qa --dryrun sync           # list them, with why they weren't sent
 
 The run then shows as if the server had been there all along: its curves, metrics, files and logs, at the address
 it printed, since the run chose its id when it started. Runs without a shared storage send their files first.
-Sending a run again changes nothing. `--server` sends the runs to another server than the one they were meant for.
+Sending a run again changes nothing. If you started the same run again since, QA-Board keeps the newer results:
+`qa sync` says that it left the older run alone, and its files stay in its folder. `--server` sends the runs to another server than the one they were meant for.
 
 **On a machine without network**, start runs with `start_run(share="later")`: they don't try the server at all,
 and are kept to send with `qa sync`. Code written for W&B does the same with `mode="offline"`

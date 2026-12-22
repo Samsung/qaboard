@@ -12,6 +12,7 @@ We keep in the run's data:
 The earlier attempts' metrics are a record, not samples: people run again after they changed their code or fixed a
 machine, an earlier attempt often measured something else.
 """
+import datetime
 from typing import Any, Dict, Optional
 
 from qaboard.attempts import attempt_of, forget
@@ -115,6 +116,53 @@ def record_attempt(output, output_directory: Optional[str], is_pending: bool = F
     else:
       data.pop('attempt', None)
   output.data = data
+
+
+def _utc(value) -> Optional[datetime.datetime]:
+  """A date of ours, or an ISO 8601 one from a client, as we save them: UTC, without a timezone. None if it isn't one"""
+  try:
+    if isinstance(value, str):
+      value = datetime.datetime.fromisoformat(value)
+    if not isinstance(value, datetime.datetime):
+      return None
+    return value.astimezone(datetime.UTC).replace(tzinfo=None) if value.tzinfo else value
+  except (ValueError, OverflowError):
+    return None
+
+
+# In the data of a run `qa sync` sent later: when it really started, by its machine's clock: {"started_at"}. Our own
+# started_at says when it was sent. Output.set_status forgets it when a new attempt starts.
+SENT_LATER = 'sent_later'
+
+
+def sent_later_of(sent) -> Optional[Dict[str, str]]:
+  """What to save (SENT_LATER) of the `sent_later` of a request, None when it isn't from `qa sync`"""
+  if not isinstance(sent, dict):
+    return None
+  started_at = _utc(sent.get('started_at')) or _utc(sent.get('ended_at'))
+  return {"started_at": f"{started_at.isoformat()}Z"} if started_at else None
+
+
+def newer_attempt(output, sent, public_id: Optional[str] = None) -> Optional[datetime.datetime]:
+  """
+  `qa sync` sends a run that ended a while ago (qaboard/unsent.py): when the attempt we have started, if it's another
+  one that started after it. We then keep ours. None: the run can be saved.
+  `sent`: {started_at, ended_at} by the clock of the run's machine, and `known_started_at`, the start we had answered
+  if we knew the run: by our own clock, so it's the one we trust. `public_id`: the one the run chose.
+  """
+  later = sent_later_of(sent)
+  if later is None or getattr(output, 'id', None) is None or getattr(output, 'deleted', False):
+    return None
+  ours = (getattr(output, 'data', None) or {}).get(SENT_LATER)
+  if ours == later:
+    return None  # the same run, sent again: e.g. some of its files were missing
+  started_at = _utc((ours or {}).get('started_at')) or _utc(output.started_at) or _utc(output.queued_at) or _utc(output.created_date)
+  since = _utc(sent.get('known_started_at'))
+  if since is None and public_id is not None and output.public_id == public_id:
+    # we made this row for that run, which didn't get our answer: we heard of it after it started, before it ended
+    since = _utc(sent.get('ended_at'))
+  since = since or _utc(later['started_at'])
+  return started_at if started_at and since and started_at > since else None
 
 
 def reruns_of(output: Dict[str, Any]) -> Optional[Dict[str, Any]]:

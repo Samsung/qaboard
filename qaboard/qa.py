@@ -1062,10 +1062,12 @@ def sync(ctx, input_path, output_path, server, folders):
 
   A run started with qaboard.start_run() keeps everything in its folder when the server is away for the whole run,
   and says how to send it: from any machine that has the folder and can reach the server, signed in as you.
+  If the same run was started again since, QA-Board keeps the newer results.
   Docs: https://samsung.github.io/qaboard/docs/log-from-code#send-later
   """
   if input_path is None:
     from .unsent import find, send, url_of, read, SendError
+    from .conventions import Reason
     from .results import ResultsError
     dryrun = bool(ctx.find_root().params.get('dryrun'))
     if not folders:
@@ -1095,6 +1097,10 @@ def sync(ctx, input_path, output_path, server, folders):
       try:
         url = send(run_dir, server=server)
       except (SendError, ResultsError, OSError, ValueError) as e:
+        if isinstance(e, ResultsError) and e.reason == Reason.NEWER_ATTEMPT:
+          # not an error: nothing to do about it
+          click.echo(f"left alone: {run_dir}\n  {e.body.get('error') or e}")
+          continue
         failed += 1
         ui.warning(f"not sent: {run_dir}\n  {e}")
         continue
