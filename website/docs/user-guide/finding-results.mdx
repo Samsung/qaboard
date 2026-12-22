@@ -32,29 +32,16 @@ The list shows the last 3 days. If your commit isn't there, search for it, or pi
 :::
 
 ## Yours or everyone's {/* #yours-or-everyones */}
-Signed in, a project's page starts with your work: **Yours** lists the batches you started, the latest first, with their
-progress while they run. Each row leads with its commit's message, which opens the batch, then the batch's name when it
-isn't the CI's `default` (e.g. *tune-strength*), where it was run from (**CI**, **web app**, **local**), and the
-commit's hash, branch, date and author. On top, **Latest on** the project's reference branch (e.g. **Latest on main**) shows where
-the reference is, whoever committed it.
+Signed in, a project's page starts with your work: **Yours** lists the batches you started, the latest first. On top, **Latest on
+main** shows where the reference is.
 
-- **See everyone's**: click **Everyone**. In **Commits**, the count on the left says how many commits that is in the
-  dates picked. The page remembers your choice for the project, and the link you copy says which you see.
-- **The CI's batches**: **Hide the CI** is on by default, to show what people ran from the web app or their terminal;
-  with **Everyone**, that's your teammates' experiments. Turn it off to see the CI's results too: the page remembers it
-  for the project. Projects where nobody ran anything outside the CI show the CI's. Branch pages always start with them.
-- **Batches or commits**: **Batches** lists runs as you started them, **Commits** groups them by commit, by day. The
-  page starts with **Batches** if you ran something in the project, else with **Commits**, and then remembers which
-  you picked; picking whose, or hiding the CI, never switches it. Both lists are
-  **Comfortable** or **Compact** (one line each).
-- **Deleted batches**: **Batches** still lists the batches that were deleted, marked **Deleted**, with who deleted
-  them and **Run tests** to run them again on their commit. Their commits stay in **Yours** and with the CI hidden.
-- **Compare two batches**: tick them in **Batches**, then **Compare**. The first is compared with the second, the reference.
-- **Someone else's**: from a colleague's [page](/docs/user-guide/people), click a project: the toggle shows their name
-  next to **Yours** and **Everyone**, with their batches or the commits they wrote.
+- **To see your teammates' experiments**, click **Everyone**. The CI's batches are hidden at first: turn **Hide the CI** off to
+  see them too.
+- **To see one line per commit** instead of what people started, pick **Commits** rather than **Batches**.
+- **To compare two batches**, tick them in **Batches**, then click **Compare**. The second is the reference.
+- **To see someone else's**, click a project on [their page](/docs/user-guide/people).
 
-Searching looks at all the project's commits, whatever you picked: yours or not, with the CI's, and those whose
-batches were deleted.
+The page remembers your choices for the project. A search looks at all the project's commits, whatever you picked.
 
 <Shot
   id="commits/yours"
@@ -74,52 +61,22 @@ If you have nothing in a project yet, its page shows everyone's.
 </details>
 
 ## Start from your home page {/* #home */}
-Signed in, the home page is about you. Signed out, it's [Explore](#projects-list).
-
-Until you have batches, **Get started** gives the commands that send results to your server, its address filled in:
-install `qa`, sign in with `qa auth login`, then `qa upload` your first test report. When the server lets you create
-projects in your own namespace (your user name), the upload names one there, like `alice/my-project`; else it says
-why, and whom to ask.
-
-- **Your projects** (left): where you ran batches, committed or looked in the last 90 days, and those you pinned, the
-  most recent first. **Explore all projects** lists every project.
-- **Running now**: your batches whose runs wait or run, with their progress and their **Logs**. It refreshes by itself.
-- **Needs attention**: your batches with failed runs in the last 7 days. Dismiss one with its **×**: it comes back if
-  more runs fail.
-- **Recent**: your batches that ended, with the project's main metric. Each leads with its commit's message (click it
-  to open the batch), then the batch's name if it isn't `default`, the project, branch and date.
-- **From your projects**: open it to see what your teammates ran there from the web app or their terminal (not the CI).
-
-On the right, what's new in QA-Board, how much storage your runs take, and guides for what you haven't tried yet.
+Signed in, the home page is about you: your projects, your batches that run now, those with failed runs, and your recent ones, one
+click from their results. **From your projects** shows what your teammates ran. Until you have batches, **Get started** gives the
+commands that send your first results.
 
 <Shot
   id="projects/home"
   caption="Arjun's home page: the two projects he works on, then his latest batches with their runs and main metric, one click from their results."
 />
 
-<details>
-<summary>Nothing of yours shows up</summary>
-
-Your batches show up once you run some: from the web app (**Run tests / tuning**), or with `qa batch` after signing in
-with `qa auth login`, so that your runs count as yours. Runs sent without a token count too, by the user name `qa`
-gives (`$USER` or `QA_USER`). See [what counts as yours](#yours-or-everyones).
-</details>
+**Nothing of yours shows up?** Your runs count as yours once you sign in with `qa auth login`: see
+[what counts as yours](#yours-or-everyones).
 
 ## Search from anywhere {/* #command-palette */}
-Press <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>⌘</kbd> <kbd>K</kbd> on macOS) on any page, or <kbd>/</kbd> when you're not
-typing in a text box, then type a few letters of where you want to go. **Search…** in the top bar and in a project's
-sidebar opens it too.
-
-- **Projects**: by their path, `k3den` finds `kitefin/k3/denoise`. Without typing anything, you see those you pinned
-  and used lately.
-- **Your recent batches**: by their name or project, with their status.
-- **Branches**: on a project's pages, the branches of that project whose name contains what you type.
-- **Commits**: on a project's pages, type the start of a commit's hash (4 characters or more) to go to it.
-- **Pages and actions**: Home, Explore, Runs activity, Storage usage, each tab of your Settings, What's new, the user
-  guide, switching between the light and dark themes, signing in or out.
-
-Use <kbd>↑</kbd> <kbd>↓</kbd> to pick a result and <kbd>Enter</kbd> to open it, or <kbd>Ctrl</kbd> <kbd>Enter</kbd>
-to open it in a new tab. <kbd>Esc</kbd> closes the search.
+Press <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>⌘</kbd> <kbd>K</kbd> on macOS) on any page, and type a few letters of where you want to
+go: a project (`k3den` finds `kitefin/k3/denoise`), one of your recent batches, or a page. On a project's pages, it also finds
+its branches, and commits by the start of their hash. <kbd>Ctrl</kbd> <kbd>Enter</kbd> opens the result in a new tab.
 
 <Shot
   id="projects/command-palette"
@@ -127,19 +84,8 @@ to open it in a new tab. <kbd>Esc</kbd> closes the search.
 />
 
 ## Pick a project {/* #projects-list */}
-**Explore** (at `/projects`, and the home page when you're signed out) lists every project with results, grouped by
-their path: those you pinned first, then the ones people used most recently.
-
-- **Find one** with the *Filter projects...* box. It looks at all projects, quiet ones included, and lists the
-  matches with their full path.
-- **Open a group** with its **N projects** button, or a project's subprojects with **N subprojects**. Explore
-  remembers what you opened.
-- **Pin one** on top of the list with its star. Pinned projects never fade.
-- **Source** opens the project's git repository.
-- **Things to try**, under the projects your admins feature: views worth opening first, like two tunings compared
-  image by image. The project's page shows them all on top, until you hide them ([for admins](/docs/backend-admin/branding#things-to-try)).
-
-Click a project to open its commit list.
+**Explore**, the home page when you're signed out, lists every project with results, those people used most recently first. Pin
+yours with their star, to keep them on top.
 
 <Shot
   id="projects/explore"
@@ -147,130 +93,48 @@ Click a project to open its commit list.
 />
 
 ### Groups, subprojects and quiet projects {/* #quiet-projects */}
-Project names are git paths, like `group/repo`. In a monorepo, each subproject has its own entry, like
-`group/repo/sub-project`: Explore puts it under `group/repo`, and projects that share a prefix without a project of
-their own, like `group/a` and `group/b`, under a `group` folder. If you can't find your results, check you're in the
-right subproject.
+**You can't find your results?** Check that you're in the right subproject: in a monorepo, each one has its own entry, like
+`group/repo/sub-project`, under `group/repo`.
 
-Projects that only the CI ran in the last 90 days are **quiet**: nobody started batches from the web app or a
-terminal. They fade under **N quiet projects** (or **N quiet subprojects** in their group). Click to show them, or pin
-one to keep it in view.
-
-<details>
-<summary>What counts as used</summary>
-
-- A batch started from the web app or from someone's terminal (`qa run`, `qa batch`). The CI's runs don't count.
-- A signed-in user opening one of the project's pages.
-
-The sparkline on each card counts the batches that got runs on each of the last 30 days, the CI's included. A
-project's card counts its subprojects too.
-
-</details>
-
-On a project's page, a **Subprojects** card above the commits links to its subprojects, and the name at the top of the
-sidebar links to the parent projects (`group / repo /`).
+**A project is missing?** Projects that only the CI ran in the last 90 days, and that nobody opened, are **quiet**: they fade under
+**N quiet projects**. The filter box finds them too.
 
 ## Read the commit list {/* #commit-list */}
-Each row is a commit: its message, which opens the commit page, then its short hash, branch, and when and by whom it
-was committed. On the right, how its batch went (the CI's, called `default`):
-
-- the project's main metric over the batch's runs, median and average. Hover `…` for all the aggregated metrics;
-- **N failed** in red, or **N running** and **N pending** while the batch runs;
-- **N other batches**: hover it to list the commit's tuning experiments and local runs, and open one;
-- **N runs**, which opens the commit page.
+Each row is a commit, and how its batch from the CI went: the project's main metric, and the runs that failed. The commit's tuning
+experiments and local runs are under **N other batches**.
 
 Instead of results, a row can say:
 - **Waiting for results**: the CI may still be running.
-- **No results**: no run was uploaded for the commit's `default` batch. Check its CI pipeline, or open one of its other
-  batches.
+- **No results**: no run was uploaded for the CI's batch. Check its pipeline, or open one of the commit's other batches.
 - **Batches deleted: run tests**: the commit had runs, and all its batches were deleted. Click it to
-  [run tests](/docs/user-guide/running-from-the-webapp) on it again. The list keeps those commits until the
-  [cleanup of old data](/docs/storage/deleting-old-data) removes them.
+  [run tests](/docs/user-guide/running-from-the-webapp) on it again.
 
-The list refreshes every minute. The 50 latest commits show up first, more come as you scroll down (or click
-**More commits**). To see more commits at once, pick **Compact** above the list: one line per commit (see below).
-
-<details>
-<summary>Everything you can click in a commit row</summary>
-
-| Where | What | Click it to... |
-|---|---|---|
-| Message | The commit | open the commit page |
-| Avatar | The committer | see all their commits |
-| Short hash | The commit | open the commit's diff on your git server |
-| Copy icon, next to the hash | | copy the full hash |
-| Star icon | The commit has [milestones](/docs/user-guide/milestones): hover it for their names | |
-| Menu icon (☰) | | copy the commit's directory (Windows or Linux path, or its link when you can't open the server's storage from your computer, e.g. with a server in the cloud), view its files in the browser, delete its runs |
-| Branch name | The commit's branch | see the branch's commits |
-| "2 hours ago by ..." | Commit date and committer | see the committer's commits |
-| **N failed** | Runs of the batch that failed | open the commit page |
-| **N other batches** | The commit's other batches (tuning, local runs...) | hover it, then pick one to open it |
-| **N runs** | The batch's finished runs | open the commit page |
-
-</details>
-
-<details>
-<summary>The compact list: one line per commit</summary>
-
-To see more commits at once, pick **Compact** above the list (**Comfortable** brings back the rows above). Each
-commit then takes one line, in aligned columns: an icon for the batch's status (finished, failed, running, waiting), the
-short hash, the message, the branch, the committer, the date, the batch's results and the ☰ menu. The web app remembers
-your choice, on every computer when you're signed in. **Settings → Preferences** sets it too.
+To see more commits at once, pick **Compact** above the list: one line per commit. Hover to see what doesn't fit.
 
 <Shot
   id="commits/compact"
   caption="Two weeks of the inference gateway in the compact list: the columns line up from one day to the next, and the commit that crashed a run stands out."
 />
 
-Hover to see what doesn't fit:
-- the **message** shows the whole commit message, the **date** the exact time;
-- the **status icon** counts the finished, failed and running runs;
-- the main metric's average shows its median and all the aggregated metrics;
-- **+N batches** lists the commit's other batches, like **N other batches** above.
-
-The copy icon for the full hash shows up when you hover a row, or reach it with the keyboard.
-
-</details>
-
 ### Change the dates {/* #date-range */}
-By default, the list shows the **last 3 days**. Pick other dates at the top left, **From** the first day **to** the
-last (the picker has shortcuts like "Past week"), and click the refresh button next to them to check for new commits.
-Dates are written the way your browser's language writes them, with the month's name (*Dec 5, 2026*, *5 déc. 2026*);
-you can type them that way, with numbers in your language's order, or as `2026-12-05`.
-
-- At the end of the list, **Older commits** looks 7 more days back, or further, to the next older commit. When there is
-  none, the list says **No older commits**.
-- When no commit has results in the range, **Search 7 more days** looks 7 more days back.
-- Searches ignore the dates: they look at all the commits.
+The list shows the **last 3 days**. Pick other dates at the top left, or click **Older commits** at the end of the list. Searches
+ignore the dates: they look at all the commits.
 
 ## Follow a branch or a committer {/* #branches-and-committers */}
-- **A branch**: click its name in a commit row, or the reference branch at the top of the sidebar. The page is
-  `/<project>/commits/<branch>`. For a branch QA-Board has no results of (a typo, a branch whose CI doesn't run
-  `qa`), it says so and links to the branches with a similar name.
-- **A committer**: click an avatar or a committer's name to see their commits on all branches:
-  `/<project>/committer/<name>`. Or type their name in the search box: it offers **Commits by** the committers
-  of the listed commits whose name matches. <kbd>Enter</kbd> opens it when you typed their full name or
-  `committer:<name>`; otherwise pick it with <kbd>↓</kbd>.
+Click a branch's name, or a committer's, to see their commits.
 
-A branch's page starts with a **Trends** card, closed at first: click it to open it, and it stays as you leave
-it. When the runs have test reports or benchmarks, it shows their headline numbers (see
-[the Trends card](/docs/user-guide/trends#trends-card)). Otherwise, it charts the main metric over the commits: for
-each commit, the median (or average) over its runs, one line per batch (CI, nightly...). Pick the metric and the
-aggregation above the chart: **sum** adds up counts over the runs, like the number of tests of all the test suites.
-Hover a point to see its commit and the commit before it, click a point to keep it as the reference. To follow each
-input on its own, open [Trends](/docs/user-guide/trends).
+A branch's page starts with a **Trends** card: click it to open it. It charts the main metric over the commits, or the tests and
+benchmarks when the runs have some (see [the Trends card](/docs/user-guide/trends#trends-card)). Click a point to keep its
+commit as the reference. To follow each input on its own, open [Trends](/docs/user-guide/trends).
 
 <Shot
   id="commits/branch-evolution"
   caption="In main's open Trends card, each point is a commit's median p99 over its runs. Hover a point: its commit and the one before show below the chart."
 />
 
-On a branch page, all the branch's commits in the date range come at once (up to 1000), for the chart.
-
 ## Search commits {/* #searching-commits */}
-The search box at the top right of the commit list (*Search commits, or go to a branch, committer or commit…*) searches **all
-the project's commits**, not only those in the date range. On a branch page, it searches the branch's commits.
-Results come as you pause typing, newest first, under a "Searching all commits" banner that counts the matches.
+The search box at the top right of the commit list searches **all the project's commits**, not only those in the date range. On
+a branch page, it searches the branch's. It also suggests the branches and the committers that match.
 
 | You type | You find commits... |
 |---|---|
@@ -308,18 +172,17 @@ don't use regular expressions. The search is saved in the page's link, so a shar
 </details>
 
 ### Go to a commit by its hash {/* #going-to-a-commit-by-its-hash */}
-- Type or paste a commit hash in the search box, then choose **Go to commit: ...**.
-- Or edit the page's link: `/<project>/commit/<hash>`. Short hashes work.
-- On a commit page, you can also type a hash in the **ⓘ** of the new or the reference's row (see
-  [choose another reference](/docs/user-guide/comparing-results#picking-a-reference)).
+Paste it in the search box, then choose **Go to commit**. Short hashes work, also in the page's address:
+`/<project>/commit/<hash>`.
 
 ## Open a milestone {/* #milestones */}
 Releases and other results saved to compare with are in the sidebar's **Milestones** menu: see
 [Finding milestones](/docs/user-guide/milestones#finding-milestones).
 
 ## Pick a batch {/* #batches */}
-A commit can have several batches of runs: the CI's, your local runs, tuning experiments. On the commit page, the
-batch selector next to the filter box shows the selected batch: click it to pick another one.
+A commit can have several batches of runs. On the commit page, the batch selector next to the filter box shows the selected one:
+click it to pick another. The new and reference rows each have their own, so you can compare a tuning batch with the CI's batch of
+another commit.
 
 <Shot
   id="commit/batch-picker"
@@ -327,23 +190,10 @@ batch selector next to the filter box shows the selected batch: click it to pick
 />
 
 - **CI** is the batch from your continuous integration (label `default`).
-- **user 🏠 label** (**user 🏠** without `--label`) are local runs started by *user* from their workspace. A warning reminds you they may not use the
-  code under version control.
+- **user 🏠 label** are local runs, started by *user* from their workspace: they may not use the code under version control.
 - Other labels are tuning experiments, or runs started with `qa --label`.
 
-The new and reference rows each have their own batch selector, so you can compare a tuning batch with the CI batch of
-another commit.
-
-<details>
-<summary>Reading and searching the batch selector</summary>
-
-- Each entry shows how many of its runs finished out of the total (`18/18` and a check mark), and how many failed
-  (red cross) or are running (walking figure). It also has the iteration of an automated tuning, a star for milestones,
-  and who started it.
-- The list is searchable: type a label, a user name, or words like `failed`, `running`, `local`, `ci`, `tuning`.
-- The list opens on the selected batch, which has a check mark. Use ↑ ↓ and <kbd>Enter</kbd> to pick another one.
-
-</details>
+To find one, type a label, a user name, or a word like `failed`, `running`, `local` or `tuning`.
 
 ## Filter the runs {/* #filter-syntax */}
 The filter boxes of the commit page's bars (**Filter runs…** for the new commit, **Filter the reference's runs…** for

@@ -17,67 +17,27 @@ shown against the reference's run of the same input.
   caption="The camera ISP's bilateral denoiser, in the first row and in blue, against the release before it, isp-4.1, in purple: each image says which one it is. Here the new results were named “bilateral” (see Name what you compare)."
 />
 
-Each row has the same columns: the name, what the results are, who made the commit and when, its short id (click it to
-copy the full id), the batch with how its runs did, the filter, and actions. For a reference, the row first says why it's there:
-
-| The row says | The reference is |
-|---|---|
-| **Latest on main** | The latest commit of the project's reference branch: the [default reference](#the-default-reference). |
-| **Older on main** | An older commit of the reference branch. |
-| **Earlier on this branch** / **Later on this branch** | Another commit of the new commit's branch, before or after it. |
-| ★ and its notes | A [milestone](#milestones): its notes (else its commit's message), and what tells it apart from the other milestones you compare: its group, who saved it and when. |
-| **Same commit as new** | The same commit, with another batch or filter. |
-
-Then comes the commit's message, its branch when there's room, who made it and when. The message and the author are buttons (with a
-**▾**): the message lists the branch's other commits and takes a commit id, the author lists your recent batches. See
-[Go to another commit or batch](/docs/user-guide/commit-page#another-commit-or-batch). When a row shows results from
-another project, its name comes first, cut at its start when it's long (*…/team/image-pipeline-v2*): hover it for the
-full name.
-
 ## The default reference {/* #the-default-reference */}
 When you open a commit, the reference is the **latest commit with results on the project's reference branch**, often
-`main` (the project sets it in *qaboard.yaml*): what your change does to the code everyone uses. Its row says
-**Latest on main** and it's called **main**. The page's link saves that commit, so a link you share today compares
-with the same commit next week: once `main` moves on, the row says **Older on main**.
+`main`: you see what your change does to the code everyone uses. The page's link saves that commit, so a link you share today
+compares with the same commit next week. Once `main` moves on, the row says **Older on main**.
 
 ## Choose another reference {/* #picking-a-reference */}
-To compare with a release, another branch or a colleague's commit, change the reference's row. The **new** row works the
-same way.
-
-- Click **⇅**, at the start of the new results' row, to swap new and the reference.
-- Click **Change ▾** on a row: pick the reference branch's latest commit, a [milestone](#milestones), or
-  another project.
-- Click the row's commit message to type or paste a commit hash (short hashes work) or a link, or pick
-  **Latest on _branch_**.
-
-None of these change your results: they change what the page shows, and its link. Each change says what it did, with
-an **Undo**; your browser's Back undoes it too. The pencil (✎) is only for what does change results, like renaming a
-batch in **⋯ → Manage the batch**.
+To compare with a release, another branch or a colleague's commit, change the reference's row, with its **Change ▾** menu or a
+click on its commit's message. You can pick a branch, a [milestone](#milestones), a commit by its hash or its link, or even
+another project, e.g. a fork. Then pick which of its batches, and filter its runs if you want. The **new** row works the
+same way, and **⇅** swaps the two.
 
 <Shot
   id="commit/change-menu"
   caption="The reference's Change menu: swap new and the reference, pick the reference branch (main), or a milestone, like the detector's releases."
 />
 
-Each row also has its own batch selector and filter box: you can compare any
-[batch](/docs/user-guide/finding-results#batches) of any commit with any other, or only some of their runs. With a
-filter, the box says how many runs match, like **8 of 18**.
+**You can't break anything**: this changes what the page shows, and its link, never your results. **Undo**, or your browser's Back,
+takes you back.
 
-<details>
-<summary>Every item of the Change menu</summary>
-
-| Menu item | What it does |
-|---|---|
-| **Change project** | Pick results from another project, e.g. another sub-project of a monorepo, or a fork. |
-| **Other commits on _branch_…**, **Recent batches…** | Open the row's lists of commits and batches, as clicking its message or its author does. See [Go to another commit or batch](/docs/user-guide/commit-page#another-commit-or-batch). |
-| **Swap new and the reference** | Swaps the two rows' results, with their batches, filters and names. Same as **⇅**. |
-| **Compare with these results** / **Show it as the new results too** | Copies this commit, batch and filter to the other row, instead of what it shows. |
-| **Stack another reference…** | In the reference's row: compare with [several references](#several-references), one at a time or [together](#show-references-together). |
-| **Remove from comparison** | Clears the commit. With several references, removes the one compared, with an **Undo**. |
-| The reference branch | Selects its latest commit. |
-| Milestones | Your favorites, your milestones, the project's, and those from *qaboard.yaml*. Their batch and filter are selected too. See [Milestones](/docs/user-guide/milestones#finding-milestones). |
-
-</details>
+Each reference's row says why it's there: **Latest on main**, **Earlier on this branch**, **Same commit as new**, or a ★ and the
+milestone's notes.
 
 ### Compare two batches of the same commit {/* #compare-two-batches-of-the-same-commit */}
 A tuning experiment runs on the same commit as CI. To see what it changed, compare its batch with the commit's **CI**
@@ -96,169 +56,72 @@ Each run of the experiment is now shown against the CI run of the same input.
 <Anchor id="managing-milestones" />
 <Anchor id="links-to-milestones" />
 A milestone keeps results worth comparing with, like a release or your best tuning so far. Save one with the star of
-a row, then pick it in the reference's **Change** menu, or add it with **+ Reference**. Its row is named after it and shows its
-notes: write in them what makes it worth comparing with. See [Milestones](/docs/user-guide/milestones).
+a row, then pick it in the reference's **Change** menu. Its row shows its notes: write in them what makes it worth comparing
+with. See [Milestones](/docs/user-guide/milestones).
 
 ## Name what you compare {/* #naming-what-you-compare */}
-Click a row's name to rename it, for example `ISP v2` and `ISP v1` (or press <kbd>F2</kbd> on the row). The whole
-page then uses these names, from the labels of images and videos to the legends of plots, the headers of text diffs, the
-**Summary**, and the columns of the **Metrics table** and **Metrics diff** (`ISP v2 − ISP v1`). The names are saved in
-the link, so people you share it with see them too. Erase a name to go back to the one QA-Board gives.
-
-References you don't name are called by why they're there: **main** for the latest commit of the reference branch,
-their milestone's name, their batch for the same commit as new (**nightly**), else their short commit id
-(**a3f9c21**). Two references with the same name are told apart by their batch or filter. You can still rename a
-milestone on the page: the milestone's name then shows next to its star.
+Click a row's name to rename it, for example `ISP v2` and `ISP v1`. The whole page then uses these names: in the images'
+labels, the plots' legends, the **Summary** and the **Metrics diff** (`ISP v2 − ISP v1`). The link keeps them, so people you
+share it with see them too.
 
 <Anchor id="metric-diffs-and-colors" />
-Each side also has its color, in its row, in the viewers' labels and in plots: **new** is blue, and each reference has
-its own color (purple, magenta, teal, violet, orange, brown, then gray). Results keep their color wherever they go: when you swap
-new and the reference, the colors swap too. Green and red never stand for a side: they say what got better or worse
-(see [what the colors mean](/docs/user-guide/metrics#colors)).
+
+**Each side has its color** everywhere: **new** is blue, and each reference has its own. Green and red never stand for a side: they
+say what got better or worse (see [what the colors mean](/docs/user-guide/metrics#colors)).
 
 ## Compare with several references {/* #several-references */}
-To compare with the last release, a tuning experiment and the latest `main` on one page, add them. The image
-viewers and the metrics [show them all together](#show-references-together), compared to one **anchor** ⚓.
-
-:::info How to read the header
-- **One row per result**: new first, then each reference, in its color, with why it's there.
-- **Checkbox**: checked rows are shown everywhere (images, run cards, Metrics table). Unchecked rows are **hidden**,
-  not removed.
-- **⚓ anchor**: the highlighted row. Every other result is compared to it: image differences and metric changes.
-  Click a row's ⚓ to choose it, or press <kbd>r</kbd> for the next reference.
-- **≠ and no run**: a row's orange tag, like **3 ≠ config · 1 no run**, counts the runs that aren't compared
-  like-for-like.
-:::
-
-1. Click **+ Reference**, at the end of the last reference's row (only **+** in a narrow window).
-2. Add a commit, a branch (its latest commit), a milestone, or a copy of anything on the page, new included, to
-   compare it with another batch or filter. Picking a milestone that's already on the page adds a copy of it. It's
-   compared with right away, and the reference you were looking at keeps its row.
+To compare with the last release, a tuning experiment and the latest `main` on one page, click **+ Reference** at the end of
+the last row. Add a commit, a branch, a milestone, or a copy of a row, to compare it with another batch or filter.
 
 <Shot
   id="commit/stack-reference"
   caption="Click + to compare with another commit, branch or milestone too: the reference you look at stays in the list."
 />
 
-3. One row is the **anchor**, highlighted: what the others are compared to. It's the first reference until you
-   choose: press <kbd>r</kbd> (next reference) and <kbd>Shift</kbd> <kbd>r</kbd> (previous), or click the ⚓ of a
-   row, new included. Each keeps its row, batch, filter and name: nothing moves.
+**Everything is compared to one row, the anchor** ⚓: the images' differences and the metrics' changes. With *develop* as the
+anchor, **+4%** on new means that new is 4% higher than develop. It's the first reference until you click another row's ⚓, or
+press <kbd>r</kbd>. Make new the anchor to see how each reference differs from it.
 
 <Shot
   id="commit/reference-rows"
   caption="Each reference has its row, which says why it's there. The anchor is highlighted: click another row's ⚓, or press r."
 />
 
-Every row has its batch selector and filter box: the filter of a reference filters its runs wherever
-[it is shown](#show-references-together). When some new runs are compared with a run that differs, or have none,
-a reference's row says how many, like **3 ≠ config** or **2 no run**: hover it for the details. The runs say it
-with a ≠ tag: click a run's name to [pick its reference run](/docs/user-guide/reference-runs). Past four references, the rows scroll: three and a half
-show, the footer says how many are out of sight, and **Show all** lists up to twelve. While you scroll, the reference
-compared stays at the top or bottom of the list.
+- **Uncheck a row** to hide its results without removing it, e.g. when the page gets slow: each reference shown loads all its
+  runs. A handful is the practical maximum.
+- **Drag the rows** to reorder them: the images and the columns follow.
+- **To see one reference at a time**, as before, pick **Show one reference at a time** in a row's **⋯**.
+- **An orange tag on a row**, like **3 ≠ config · 1 no run**, counts the runs that aren't compared like for like. Click a run's name
+  to [pick its reference run](/docs/user-guide/reference-runs).
 
-The references are saved in the page's link: share it, and others can switch between the same references.
-
-<details>
-<summary>Reorder, rename and remove references</summary>
-
-- Drag a row by its name to reorder it: a line shows where it goes, before or after the row under the mouse. Or
-  press <kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> on the row.
-- Click a row's name, or press <kbd>F2</kbd> on the row, to rename it. Press <kbd>Delete</kbd> to remove it: a
-  message offers to **Undo** it, and the browser's Back button works too.
-- A row's **⋯** compares with it, swaps it with new, makes a copy (to change its batch or filter), renames, moves or
-  removes it.
-- Drag the new results' row on a reference's (or a reference on new) to swap them. It's the same comparison,
-  reversed, and nothing is replaced. To stop comparing with what was new, swap, then remove it.
-- A reference keeps its name and its color when you reorder or remove the others. The color of a reference you
-  remove goes to the next one you add (or to the first gray one). A copy of a reference you named "night" is
-  "night copy", in the next free color.
-- When you swap new and a reference, the colors and the names you gave follow their results.
-- When there isn't room, the rows' details give way first: the branch, then who and when, and the commit ids.
-- Only the references [shown](#show-references-together) are loaded with all
-  their runs. Once the page is idle, the next and previous ones load in the background (unless they have thousands of
-  runs).
-
-</details>
+The page's link keeps the references, the anchor and what you hid.
 
 ### See several references together {/* #show-references-together */}
-As soon as you compare with two references or more, the page shows new and all of them:
+The [image viewer](/docs/user-guide/image-viewer#several-references-at-once) shows every reference in its tile, and the
+[Metrics table](/docs/user-guide/metrics#metrics-table-several) has a column per result. Other views only compare two results: the
+wipe, text and file diffs, plots, flame graphs, the blind test, the Summary and the Metrics diff. They compare new with the
+anchor, or with the reference that <kbd>r</kbd> picks when new is the anchor.
 
-- **the image viewer** shows the new image and every reference, each in its tile, zoomed together: see
-  [Several references at once](/docs/user-guide/image-viewer#several-references-at-once);
-- **each run** says how the results compare on one line, and in [matrices](#comparison-details) when you ask;
-- **the Metrics table** has [a column per result](/docs/user-guide/metrics#metrics-table-several).
-
-Everywhere, the images and the metrics' changes are relative to the **anchor**: the highlighted row, tagged
-**⚓ anchor**, tinted and marked ⚓ in the run cards and the table. Changes read "this result vs the anchor": with
-*develop* as the anchor, **+4%** on new means new is 4% higher than develop. Hover a change to read it in words.
-
-- **Choose the anchor**: click a row's ⚓, or its name on an image. It's the first
-  reference at first, so the page reads "new vs that reference", as with one reference. <kbd>r</kbd> and
-  <kbd>Shift</kbd> <kbd>r</kbd> move it to the next and previous reference. Make new the anchor to see how each
-  reference differs from it: <kbd>r</kbd> then only changes the reference the two-result views compare new with.
-- **Leave a reference out**: uncheck its checkbox. It leaves the image viewers, the matrices and the Metrics table,
-  and keeps its row, dimmed and tagged **hidden**. New is always shown, and so is the anchor: its checkbox stays
-  checked. With new as the anchor, unchecking the reference compared (the one <kbd>r</kbd> picks) hands its place
-  to the next reference shown; the last one shown stays. With one reference
-  left shown, there is no anchor to choose: the page compares new with it. Making a hidden reference the anchor
-  shows it.
-- **One at a time**: in a row's **⋯**, **Show one reference at a time** goes back to one reference at a time, as
-  with one reference, and **Show the references together** back. Your browser remembers it.
-- **Reorder the results**: the tiles, the matrices' rows and the table's columns follow the rows' order, new first.
-  Drag the rows to reorder them. Choosing another anchor moves nothing.
-
-Comparing with another reference keeps as many references shown: it takes the place of the one it replaces. The
-choice, the anchor and the hidden rows are saved in the page's link.
+The page lists the new results' runs: a reference's run that no new run matches doesn't appear.
 
 #### One line per run, and the matrices {/* #comparison-details */}
-With three results or more (new and two references), a run's card replaces its metric tags with one line. It shows each
-result in its color, with its value of the first metric and its change vs the anchor (marked ⚓). A warning says when a
-result's run isn't the same as the new run:
-- **≠ config**, **≠ input**, **≠ platform** or **≠ parameters** when it ran something else, and **≠ settings** when
-  several of these differ;
-- **no run** when the reference has none for this input.
+With three results or more, each run's card says how they compare on one line: the first metric of each, and its change vs the
+anchor. Click **Details** on a card for two tables:
+- **Metrics**: every metric of each result, with the best value in bold.
+- **Settings that differ**: what isn't the same in all their runs, e.g. the configuration or a tuning parameter.
 
-Click **Details** on a card for its two matrices, or choose **Comparison details: Matrices** in the
-[View options](/docs/user-guide/commit-page#view-options)' **Display** section to open them on every card:
-
-- **Metrics**: each result's value of each metric. The best value of a metric is in bold (the lowest when lower is
-  better). Under each value, its change relative to the anchor, green when better and red when worse; the
-  anchor's row is tinted. The longer list goes down the rows: results with many metrics show a row per metric. The button next
-  to **Metrics** flips it, and the page remembers.
-- **Settings that differ**: a row per result, and a column for each setting that isn't the same in all their runs:
-  the input, the configuration, each tuning parameter, the platform. Cells that differ from the anchor's are tinted. A
-  reference without a run for this input has an empty row. **Pick develop's run…**, on the reference compared, opens
-  [its reference run picker](/docs/user-guide/reference-runs).
-
-What every run of the page shares is said once, in the View options' **Configuration** section.
-
-<details>
-<summary>Limits</summary>
-
-- Some views only compare two results: the wipe, text and file diffs, plots, flame graphs, the blind test, the
-  Summary and the Metrics diff. They compare new with the anchor. When new is the anchor, they compare it with the
-  reference that <kbd>r</kbd> picks. The metrics' tabs name the two results: **Diff (new − develop)**.
-- You pick another reference run for the reference compared only: the others use the page's rules.
-- The page lists the new results' runs: a reference's run that no new run matches doesn't appear.
-- Each reference shown loads all its runs, which is slow for commits with thousands of runs, and adds images to each
-  run's card: a handful of references is the practical maximum. Uncheck the others, or show one at a time.
-
-</details>
+To open them on every card, choose **Comparison details: Matrices** in the
+[View options](/docs/user-guide/commit-page#view-options).
 
 ## How runs are matched {/* #how-runs-are-matched */}
-Each new run is compared with one reference run: the most similar one. QA-Board looks for the same input first (or
-the same [`metadata.id`](/docs/metadata-integration-external-databases#creating-metadata)), then
-the closest configuration, the closest tuning parameters, and the same platform. The closest is the one with the
-fewest different settings; between as many, the one whose values are the most similar: for `base-v1`, `base-v2`
-rather than `other`, for `gain: 3`, `gain: 4` rather than `gain: 100`.
+Each new run is compared with one reference run, the most similar one. QA-Board looks for the same input first (or
+the same [`metadata.id`](/docs/metadata-integration-external-databases#creating-metadata)), then the closest configuration, the
+closest tuning parameters, and the same platform. The closest is the one with the fewest different settings; between as many,
+the one whose values are the most similar: for `gain: 3`, `gain: 4` rather than `gain: 100`.
 
-When the best match is not identical, an orange tag with a `≠` warns you on the run: **Config** or **Platform**
-(in tables, **Input** too). Hover it to see what the reference run used. Click **Config** to see how the
-configurations and tuning parameters differ, line by line, and whether other reference runs were as close.
-
-Runs on other inputs, runs without a reference, and runs with several reference runs as close say so next to their
-name: click it to pick another reference run, or pair runs by name, like a register sweep's captures. See
-[Pick each run's reference run](/docs/user-guide/reference-runs).
+**An orange ≠ tag means the match isn't identical**: part of the difference you see can come from the settings, not from your
+change. Click it to see how they differ. To pick another reference run, or to pair runs by name, like a register sweep's
+captures, see [Pick each run's reference run](/docs/user-guide/reference-runs).
 
 <Shot
   id="commit/config-tag-diff"
@@ -273,78 +136,36 @@ of the same inputs, whatever their configuration.
 
 ## Read configurations {/* #reading-configurations */}
 A run's configuration is what it ran with: configuration files like `base` or `low-light`, values like
-`isp.nr.strength: 2`, and tuning parameters. Run cards show each of these settings as a tag, compared with the
+`isp.nr.strength: 2`, and tuning parameters (with a wrench). Run cards show each of these settings as a tag, compared with the
 reference run's.
 
-Take the detector's int8 release, kd-1.3, against the fp32 release, kd-1.2. Its run on `slices/small-objects` says:
+Take the detector's int8 release, kd-1.3, against the fp32 release, kd-1.2:
 
 <Shot
   id="commit/run-badges"
   caption="The int8 run against the fp32 release: fp32 removed, int8 added, size-320 the same, and the model a changed tuning parameter. The orange Config tag says the reference run had other settings."
 />
 
-- `− fp32`, red and struck through: the reference run used `fp32`, this one doesn't.
-- `+ int8`, green: this run added `int8`.
+- `− fp32`, red and struck through: only the reference run used it.
+- `+ int8`, green: this run added it.
 - `size-320`, gray: both runs have it.
-- `model: "kd-1.2-fp32-320" → "kd-1.3-int8-320"`, orange, with a wrench: a tuning parameter whose value changed, the
-  reference's value first.
-- **≠ Config**, a filled orange tag: no reference run had the same settings, so this run is compared with the
-  closest one (see [how runs are matched](#how-runs-are-matched)).
+- `model: "kd-1.2-fp32-320" → "kd-1.3-int8-320"`, orange: the value changed, the reference's first.
 
-Each run is compared with its own reference run, and says how they differ. The release also ran its models at
-416 px, which the fp32 release didn't: those runs are compared with its 320 px runs, and their tag
-`size-320 → 416` marks only the part that changed. Above the runs, **vs. reference** sums up the changes, with how
-many runs have each one.
+Above the runs, **vs. reference** sums up the changes, with how many runs have each one. The release also ran its models at
+416 px, which the fp32 release didn't: those runs are compared with its 320 px runs, and say `size-320 → 416`.
 
 <Shot
   id="commit/config-diff"
   caption="The int8 release's runs at 320 and 416 px against the fp32 release: each run shows what it added, removed and changed, and vs. reference sums it up above them."
 />
 
-With many runs on the page, most settings are the same for all of them. To show you what matters, each run only shows
-its **own** settings: what all the runs share hides behind a dashed tag like **··· 9 shared**. Click it to show them
-in this run, or click the caret next to it to list them. The top of the page lists them once, next to **All 12 runs**.
-Hover any tag to see what it means; click the caret next to it to copy it.
+**Each run only shows what is its own.** What all the runs share hides behind a tag like **··· 9 shared**, and the top of the page
+lists it once. Changes that all runs have are also listed once, at the top. To always see everything, turn off **Hide them in each
+run**, in the **Configuration** section of the [View options](/docs/user-guide/commit-page#view-options).
 
-- **What all the runs share** follows the filter: filter runs, and what the remaining ones share hides too. The
-  **··· shared** tags sit where the settings they hide are when those come first or last
-  (`··· 2 shared` `night.yaml` `··· 7 shared`), else in one tag, first.
-- **Changes all runs have**, e.g. when the reference commit used other default settings, are listed once at the top of
-  the page, next to **vs. reference**, with how many runs have each change. Runs don't repeat them: their
-  **··· shared** tag lists them, and the **Config** tag's diff shows them.
-- **Long strings that vary between runs** start with `…` when they share a long beginning, e.g. `…scenes/night.yaml`.
-  Hover them for the full string.
-- **Long settings**, like commands, paths or lists, are shortened with `…`. Hover one to read it, or **click it to
-  show all the settings in full**, in every run, wrapped on several lines. Click one again to shorten them. The web app
-  remembers your choice, also in **Settings → Preferences** and the **Configuration** section of the View options.
-- **To always see full configurations**, turn off **Hide them in each run**, at the top of the page or in the
-  **Configuration** section of the [View options](/docs/user-guide/commit-page#view-options). Runs then show all their
-  settings, the shared ones outlined.
-
-<details>
-<summary>Every kind of tag, what counts as a setting, and copying settings</summary>
-
-| Tag | Means |
-|---|---|
-| gray | The same as the reference run. |
-| green, with **+** | Added: the reference run doesn't have it. |
-| red, struck through, with **−** | Removed: only the reference run has it. |
-| orange, `gain: 3 → 4` | Changed: the reference's value, then this run's. For strings, only the part that changed: `conf/[day → night].yaml`. |
-| with a wrench | A tuning parameter (`qa --tuning`), shown after the configuration, in full, even when all runs share it. |
-| dashed, **··· 9 shared** | Settings all the runs shown share, hidden in each run. |
-
-- Each string of a configuration (`base`, `conf/night.yaml`) is a setting, and so is each value of its JSON objects
-  (`isp.nr.strength: 2`).
-- A list of values is one setting. Long ones show their first values and their size:
-  `tone_lut: [0, 0.016, 0.032, …] 64 values`, `ccm: [[1.6, -0.4, -0.2], …] 3×3`.
-- A list of objects has a setting per value (`layers[1].stride: 2`), so that you see which one changed.
-- To copy settings, click the caret next to a tag. You can copy a setting as text or JSON, or all the run's settings as
-  `qa` options (`-c base -c '{"gain": 4}' --tuning '{"nr": 2}'`), as JSON, or as a tuning search space. The **Config**
-  tag's diff copies the changes, or the reference's `qa` options.
-- Short configurations (one or two short settings) are never hidden, and the **Logs** view always shows full
-  configurations.
-
-</details>
+- **Long settings are shortened**: click one to show them all in full.
+- **To run the same thing yourself**, click the caret next to a tag: you can copy a setting, or all the run's settings as `qa`
+  options, as JSON, or as a tuning search space.
 
 ## Compare the outputs {/* #image-viewers */}
 <Anchor id="synced-zoom-and-pan" />
