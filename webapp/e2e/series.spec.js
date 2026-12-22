@@ -37,8 +37,9 @@ const commit = (hexsha, batch_id, message, is_running) => ({
   } },
 });
 
-const setup = async (page, { is_running = false } = {}) => {
-  const manifest = { 'series.json': { st_size: 1000, md5: 'a' }, 'series.jsonl': { st_size: 9000, md5: 'b' }, 'model.onnx': { st_size: 5, md5: 'c' } };
+// media: { new, ref }: the runs' media.jsonl, what they logged besides numbers
+const setup = async (page, { is_running = false, media } = {}) => {
+  const manifest = { ...(media ? { 'media.jsonl': { st_size: 500, md5: 'd' } } : {}), 'series.json': { st_size: 1000, md5: 'a' }, 'series.jsonl': { st_size: 9000, md5: 'b' }, 'model.onnx': { st_size: 5, md5: 'c' } };
   const api = {
     '/api/v1/config': {},
     '/api/v1/user/me/': { is_authenticated: true, user_id: 1, user_name: 'alice', full_name: 'Alice', email: 'alice@example.com', login_type: 'local' },
@@ -63,6 +64,7 @@ const setup = async (page, { is_running = false } = {}) => {
       return route.fulfill({ json: { ...manifest, 'series.json': { st_size: 1000, md5: hexsha } } });
     if (pathname.endsWith('/series.json'))
       return route.fulfill({ json: { format: 'qaboard-series', version: 1, started_at: 1700000000, series: series[hexsha] } });
+    if (media && pathname.endsWith('/media.jsonl')) return route.fulfill({ body: media[hexsha] });
     return route.fulfill({ status: 404 });
   });
   await page.goto(`/${project}/commit/new?reference=ref&selected_views=output-list`);
@@ -103,6 +105,39 @@ test('a running run is marked as live', async ({ page }) => {
   const viewer = page.getByTestId('series-viewer');
   await expect(viewer.getByText('Live')).toBeVisible();
   await expect(viewer.locator('.js-plotly-plot')).toHaveCount(3);
+});
+
+// Plotly doesn't run in jsdom: only a browser can click its plots
+test('clicking a series plot moves the logged media to that step, and the plots mark it', async ({ page }) => {
+  const histogram = (step, i) => JSON.stringify({ _step: step, _time: 1700000000 + step, key: 'weights/fc1', kind: 'histogram', index: 0, bins: [-2, -1, 0, 1, 2], counts: [1, 5 + i, 6, 2] });
+  const logged = steps => steps.map(histogram).join('\n');
+  await setup(page, { media: { new: logged([0, 1000, 1990]), ref: logged([0, 500, 1990]) } });
+  const step = page.getByTestId('media-step');
+  const plot = page.getByTestId('series-viewer').locator('.js-plotly-plot').filter({ hasText: 'train/loss' });
+  // Plotly loads with the first plot, then draws one at a time: slow on a busy machine
+  await expect(page.getByTestId('series-viewer').locator('.js-plotly-plot .scatterlayer')).toHaveCount(3, { timeout: 15_000 });
+  // a line across the plot, where the media are: by default at their last step
+  const cursor = () => plot.evaluate(gd => gd.layout.shapes?.map(shape => shape.x0));
+  await expect(step).toHaveText('1990');
+  await expect.poll(cursor).toEqual([1990]);
+  await expect(plot.locator('.shapelayer path')).toHaveCount(1);
+
+  const click = async at => {
+    const position = await plot.evaluate((gd, at) => {
+      const { xaxis, yaxis } = gd._fullLayout;
+      return { x: xaxis.d2p(at), y: yaxis._length / 2 };
+    }, at);
+    await plot.locator('.nsewdrag').first().click({ position });
+  };
+  // the media's last step before the one clicked
+  await click(1200);
+  await expect(step).toHaveText('1000');
+  await expect(page).toHaveURL(/media_step.*1200/);
+  await expect.poll(cursor).toEqual([1000]);
+  // or the reference's
+  await click(700);
+  await expect(step).toHaveText('500');
+  await expect.poll(cursor).toEqual([500]);
 });
 
 // The Summary view: all the runs' series on the same plots

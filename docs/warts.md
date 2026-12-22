@@ -621,9 +621,8 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
 - Web app: the evolution strip and the contents' thumbnails are for images only. `f` takes the image viewer full
   screen only within the few seconds browsers allow after a key press: when the viewer takes longer to load, it stays
   where it opened. [S, behaviour]
-- Web app: clicking a series plot to pick the media's step is checked in a browser only (Plotly doesn't run in
-  jsdom): a Playwright check on the demo stack would keep it. The series' cursor uses the reference's media steps
-  only when the series view gets the reference run (it has the series file too). [S, behaviour]
+- Web app: the series plots' cursor uses the reference's media steps only when the series view gets the reference run
+  (it has the series file too). [S, behaviour]
 - Web app: the image viewer draws a set of regions over every image it shows, not per side: the new and reference
   runs' boxes are two sets ("Boxes of <name>"), one shown at a time. [S, behaviour]
 - Web app: keys render lazily with placeholders sized from width and height, not a virtualized list; up to 40 images

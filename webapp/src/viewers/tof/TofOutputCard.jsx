@@ -212,6 +212,18 @@ class TofOutputCard extends Component {
   }
   
   
+  // The new and the reference runs' files often come back together: each adds to what the other changed.
+  // scale: what changes for all the frames
+  updateHeatmap(output_type, frame, change, scale) {
+    this.setState(state => ({
+      [output_type]: {
+        ...state[output_type],
+        ...scale,
+        [frame]: { ...state[output_type][frame], ...change },
+      },
+    }));
+  }
+
   getHeatmapData(props) {
     const { output_new, output_ref } = props;
     const { selected_frame, selected_output_type, custom_output_filename }  = this.state;
@@ -222,16 +234,7 @@ class TofOutputCard extends Component {
         showscale: true,
         colorscale: 'Viridis',      
     }
-    this.setState({
-      [selected_output_type]: {
-        ...this.state[selected_output_type],
-        [selected_frame]: {
-          is_loaded: false,
-          ...this.state[selected_output_type][selected_frame],
-          is_loading: true
-        }
-      }
-    })
+    this.updateHeatmap(selected_output_type, selected_frame, { is_loading: true });
 
     let fileNameToGet = selected_output_type !== 'customMap'
                         ? `${output_new.output_dir_url}/Frame${selected_frame}/${selected_output_type}.hex`
@@ -246,33 +249,11 @@ class TofOutputCard extends Component {
         z: parse_hex(response.data, convert_nan).z,
       }
       const z_minmax = maxmin(newHexData.z.flat());
-	    this.setState({
-        [selected_output_type]: {
-          ...this.state[selected_output_type],
-          zscale: z_minmax,
-          scaleMinMax: z_minmax,
-  	      [selected_frame]: {
-            ...this.state[selected_output_type][selected_frame],
-            is_loaded: true,
-            is_loading: false,
-            newHexData,
-          },
-	      }
-      }) 
+      this.updateHeatmap(selected_output_type, selected_frame, { is_loaded: true, is_loading: false, newHexData }, { zscale: z_minmax, scaleMinMax: z_minmax });
 	  })
     .catch(error => {
       if (isAbort(error)) return;
-      this.setState({
-        [selected_output_type]: {
-          ...this.state[selected_output_type],
-          [selected_frame]: {
-            ...this.state[selected_output_type][selected_frame],
-            is_loaded: true,
-            is_loading: false,
-            error: error,
-          },
-        }
-      })
+      this.updateHeatmap(selected_output_type, selected_frame, { is_loaded: true, is_loading: false, error });
     });
     
     if (output_ref === undefined || output_ref === null) {
@@ -284,34 +265,13 @@ class TofOutputCard extends Component {
     http.get(fileNameToGetRef, { signal, responseType: 'text' })
     .then(response => {
       let convert_nan = selected_output_type === 'z' || selected_output_type === 'depth'
-      this.setState({
-        [selected_output_type]: {
-          ...this.state[selected_output_type],
-          [selected_frame]: {
-            ...this.state[selected_output_type][selected_frame],
-            is_loaded: true,
-            is_loading: false,
-            refHexData: {
-              ...hex_layout,
-              z: parse_hex(response.data, convert_nan).z,
-            },
-          }
-        }
-      }) 
+      const refHexData = { ...hex_layout, z: parse_hex(response.data, convert_nan).z };
+      this.updateHeatmap(selected_output_type, selected_frame, { is_loaded: true, is_loading: false, refHexData });
     })
     .catch(e => {
       if (isAbort(e)) return;
       console.log(e)
-      this.setState({
-        [selected_output_type]: {
-          ...this.state[selected_output_type],
-          [selected_frame]: {
-            ...this.state[selected_output_type][selected_frame],
-            is_loaded: true,
-            is_loading: false,
-          },
-        }
-      })
+      this.updateHeatmap(selected_output_type, selected_frame, { is_loaded: true, is_loading: false });
     });
   }
   
@@ -348,9 +308,10 @@ class TofOutputCard extends Component {
             pointcloud.material.size = 0.5;
         else
             pointcloud.material.size = 0.01;
-        if (label === "reference")
-          pointcloud.visible = false;
-        else if (label === "new") {
+        // the run people look at (R toggles it), also when they change frames
+        if (label !== "groundtruth")
+          pointcloud.visible = label === this.state.focus;
+        if (label === "new") {
           var center = pointcloud.geometry.boundingSphere.center;
           // with pointer lock, the camera stays where people flew it
           if (this.controls === this.orbit) {

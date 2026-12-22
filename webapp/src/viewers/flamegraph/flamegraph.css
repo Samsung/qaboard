@@ -41,6 +41,8 @@
   color: var(--qa-text);
   font-size: 13px;
   min-width: 0;
+  /* its width is its container's, not the graph's, which is drawn to the width measured */
+  contain: inline-size;
 }
 .qa-flame-toolbar {
   display: flex;
