@@ -1,20 +1,16 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyyaml>=6", "requests>=2.31", "jsonschema>=4.21", "psutil>=5.9", "pillow>=10", "pytest>=8", "pytest-benchmark>=5"]
+# dependencies = ["pyyaml>=6", "requests>=2.31", "jsonschema>=4.21", "psutil>=5.9", "pillow>=10"]
 # ///
 """
-Makes the stand-ins of the performance viewers, without the demo stack: it measures an example at two commits of its
-story, then takes pictures of the web app's playground for the viewer on the two files (light and dark).
+Makes the stand-ins of viewers that have a playground, without the demo stack: it runs an example at two commits of
+its story, then takes pictures of the web app's playground for the viewer on the two files (light and dark).
 
-  uv run docs-media/standins/make.py                     # both, about 15 minutes
-  uv run docs-media/standins/make.py commit/benchmarks   # one of them
+  uv run docs-media/standins/make.py                     # all of them
+  uv run docs-media/standins/make.py commit/recording    # one of them
   uv run docs-media/standins/make.py --reuse             # only the pictures, from the last measurements
 
-- commit/benchmarks: the fleet SDK's benchmarks (examples/software-quality/benchmarks/, pytest-benchmark), at the
-  commit that decodes frames with the deprecated parse() and at the commit before.
-- commit/flame-top-functions: the gateway's CPU profile on steady-high (examples/serving-latency, needs Rust), with
-  the shared cache and at its parent.
 - commit/recording: the robot's recording.mcap on the fast figure-8 (examples/robotics-3d), when loop closure landed
   and at the firmware before, in the recording viewer (the Rerun viewer, WebGL on the CPU: about 1 minute a picture).
 
@@ -45,16 +41,6 @@ OUT = HERE.parent / 'out' / 'standins'
 PORT = 5199
 
 STANDINS = {
-  'commit/benchmarks': dict(
-    project='software-quality', new='legacy-parse', ref='reserve-tests',
-    page='benchmark-viewer.html', file='pytest.benchmarks.json', title='pytest.benchmarks.json',
-    width=1212, max_height=648,
-  ),
-  'commit/flame-top-functions': dict(
-    project='serving-latency', new='cache-shared', ref='batch-overflow-fix',
-    page='flame-graph-viewer.html', file='cpu.folded', title='profiles/steady-high.yaml · cpu.folded',
-    width=1244, max_height=1400,
-  ),
   'commit/recording': dict(
     project='robotics-3d', new='merge-loop-closure', ref='fw-26-08',
     page='recording-viewer.html', file='recording.mcap', title='recording.mcap',
@@ -93,34 +79,6 @@ def with_flags(example: Path, flags: dict, measure):
       path.write_text(before)
 
 
-def one_cpu():
-  """Benchmarks of single-threaded code are steadier on one CPU"""
-  return ['taskset', '-c', str(max(os.sched_getaffinity(0)))] if shutil.which('taskset') else []
-
-
-def measure_benchmarks(example: Path, output: Path):
-  # long rounds (50 ms or more of calls each) average the machine's jitter out of the spread pytest-benchmark reports
-  subprocess.run([
-    *one_cpu(), sys.executable, '-m', 'pytest', 'benchmarks', '-o', 'testpaths=benchmarks', '-q', '-p', 'no:cacheprovider',
-    f'--benchmark-json={output}', '--benchmark-disable-gc', '--benchmark-warmup=on',
-    '--benchmark-min-time=0.05', '--benchmark-max-time=3', '--benchmark-min-rounds=30',
-  ], cwd=example, check=True)
-  # pytest-benchmark records the git checkout it ran in: the playground doesn't show it, and it isn't the demo's
-  data = json.loads(output.read_text())
-  data.pop('commit_info', None)
-  output.write_text(json.dumps(data, indent=1))
-
-
-def measure_flame_graph(example: Path, output: Path):
-  results = example / 'output'
-  started = time.time()
-  subprocess.run(['uv', 'run', '--project', str(REPO), 'qa', 'run', '--input', 'profiles/steady-high.yaml'], cwd=example, check=True)
-  profiles = [p for p in results.rglob('cpu.folded') if p.stat().st_mtime >= started]
-  if len(profiles) != 1:
-    raise SystemExit(f"Expected the run's cpu.folded under {results}, found {len(profiles)}")
-  shutil.copyfile(profiles[0], output)
-
-
 def measure_recording(example: Path, output: Path):
   # without QA-Board: python qa/main.py writes the run's outputs in output/<sequence>/, with the flags of build/flags.json
   subprocess.run(['uv', 'run', '--no-project', '--with-requirements', 'requirements.txt', 'python', 'qa/main.py', 'figure8-fast'],
@@ -128,8 +86,7 @@ def measure_recording(example: Path, output: Path):
   shutil.copyfile(example / 'output' / 'figure8-fast' / 'recording.mcap', output)
 
 
-MEASURES = {'commit/benchmarks': measure_benchmarks, 'commit/flame-top-functions': measure_flame_graph,
-            'commit/recording': measure_recording}
+MEASURES = {'commit/recording': measure_recording}
 
 # Runs with webapp/'s Playwright: a picture of the playground's content, down to max_height
 SCREENSHOT = """

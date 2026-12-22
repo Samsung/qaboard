@@ -6,10 +6,8 @@ where to start. When you finish one, delete it. Code warts are in [warts.md](war
 
 ## Shots
 The shot list is `docs-media/shots.yaml`, how to capture is `docs-media/README.md`.
-- **Stand-ins of shots published since** (they're in `website/media.json`): `commit/flame-top-functions`,
-  `commit/benchmarks`, `ci/pr-comment` and `project-admin/gate`. Delete their files in `docs-media/standins/` and their
-  `standin:`, and update their `status:` in `shots.yaml`. `commit/flame-diff` was captured again with the new flame
-  graph viewer: give it its pages back where the table isn't the point (`pages:` in `shots.yaml`).
+- **`commit/flame-diff`** was captured again with the new flame graph viewer: give it its pages back where the table
+  isn't the point (`pages:` in `shots.yaml`).
 - **The other stand-ins**, `commit/attempt-tag` and `logs/attempts`, wait for a story with reruns (seed.py has none).
   See their `needs:` in `shots.yaml`.
 - **A shot of the transcript viewer** (`commit/transcript`), for `user-guide/other-viewers#transcripts`,

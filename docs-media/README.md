@@ -507,20 +507,20 @@ fail on the planned shot. Once the shot is published in `website/media.json`, th
 files and its `standin:` key in the same pull request.
 
 ```yaml
-  - id: ci/pr-comment
+  - id: commit/recording
     status: planned
     standin:
-      light: standins/ci/pr-comment.webp      # relative to docs-media/: .webp or .png, at scale 2
-      dark: standins/ci/pr-comment-dark.webp  # optional
-      width: 880                              # CSS px (the image's pixels / 2)
-      height: 470
-      alt: ...                                # what this image shows, its own numbers included
+      light: standins/commit/recording.webp      # relative to docs-media/: .webp or .png, at scale 2
+      dark: standins/commit/recording-dark.webp  # optional
+      width: 1440                                # CSS px (the image's pixels / 2)
+      height: 662
+      alt: ...                                   # what this image shows, its own numbers included
       caption: ...
 ```
 
-The performance viewers' stand-ins come from a script, [`standins/make.py`](standins/make.py): it measures an example
-at two commits of its story and takes pictures of the viewer's playground on the two files, e.g.
-`uv run docs-media/standins/make.py commit/benchmarks`.
+The recording viewer's stand-in comes from a script, [`standins/make.py`](standins/make.py): it runs an example at two
+commits of its story and takes pictures of the viewer's playground on the two files:
+`uv run docs-media/standins/make.py commit/recording`.
 
 Say in a comment how it was made and how it differs from the capture (other numbers, mocked data). Stand-ins follow
 the same rules as captures: the demo world only, real outputs and measurements, never a made-up number.
