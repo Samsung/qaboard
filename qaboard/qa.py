@@ -394,7 +394,7 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
       with interrupted_by_sigterm():
         try:
           # what the run uses of its machine, sent with heartbeats and its end, plotted from system.series.json
-          start_system_metrics(run_context)
+          start_system_metrics(run_context, resume=keep_previous)
           start_local_changes(run_context)
           input_git = input_in_git(ctx.obj["database"], run_context)
           qa_run_data = None
@@ -519,13 +519,16 @@ def print_run_url(ctx, run_context) -> None:
 _system_metrics = None
 
 
-def start_system_metrics(run_context):
-  """Samples what the run uses of its machine, unless the project or $QA_SYSTEM_METRICS turned it off"""
+def start_system_metrics(run_context, resume=False):
+  """
+  Samples what the run uses of its machine, unless the project or $QA_SYSTEM_METRICS turned it off.
+  `resume`: after the samples already in its folder (--keep-previous)
+  """
   global _system_metrics
   from . import system_metrics
   if _system_metrics is None and system_metrics.enabled(config):
     try:
-      _system_metrics = system_metrics.SystemMetrics(run_context.output_dir, interval=system_metrics.interval()).start()
+      _system_metrics = system_metrics.SystemMetrics(run_context.output_dir, interval=system_metrics.interval(), resume=resume).start()
     except Exception as e:  # e.g. no thread left: the run matters more
       ui.warning(f"Can't measure what the run uses of its machine: {e!r}")
   return _system_metrics

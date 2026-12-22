@@ -365,9 +365,8 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
   media** timeline: a card that shows its media still fetches (and, while the run goes on, polls) its series file. [S, behaviour]
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
   checkpoints. [S, behaviour]
-- `qa sync <folder>` (qaboard/unsent.py) re-creates an upload run that the server knew but didn't hear end as running
-  (`keep_previous`), which records a spurious in-place attempt in `data.previous_attempts`. A run left alone because a
-  newer attempt reached the server keeps its *.qaboard/unsent.json*: each `qa sync` says it again. [S, behaviour]
+- `qa sync`: a run left alone because a newer attempt reached the server keeps its *.qaboard/unsent.json*: each
+  `qa sync` says it again. [S, behaviour]
 - `qa sync <folder>` only sends runs of `start_run()` (and `qa upload`, the W&B and MLflow shims): a `qa run` whose
   server was away has no *.qaboard/unsent.json*, and `qa sync --input` sends its metrics only, to a server that knows
   the run. A run that never reached the server isn't listed anywhere but on the machine that has its folder: nothing
@@ -394,10 +393,11 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 - In notebooks, `capture_output` wraps `sys.stdout` and `sys.stderr` until `finish()`: what every cell prints meanwhile
   goes to the run's log.txt too. The wrapper passes ipykernel's `set_parent()` on (`TeeStream.DELEGATED`), not other
   attributes of the stream it wraps. [S, behaviour]
-- Two ideas of "in the CI": `config.is_ci` reads `CI` and `GIT_COMMIT`, `run_context()` also a CI provider's variable
-  (`GITHUB_ACTIONS`, `GITLAB_CI`...). Without `CI` but with `GITHUB_ACTIONS`, a run goes to the person's own batch
-  (`@user| ...`, "outside the CI") yet is sent with origin `ci`, which the Runs page hides by default. Seen with
-  `docs-media/demo/training_runs.py`, which now unsets both. [S, behaviour]
+- Two ideas of "in the CI": `config.is_ci` reads `CI` and `GIT_COMMIT`, `run_context()` also the variable of the providers
+  that don't set `CI` (Jenkins, Azure Pipelines, TeamCity). There, without either, a run goes to the person's own batch
+  (`@user| ...`, "outside the CI") yet is sent with origin `ci`, which the Runs page hides by default. Making `is_ci`
+  follow would move results to the shared storage and the CI's batch, also for people's runs that a Jenkins node
+  executes: decide first. [S, behaviour]
 
 ## Inputs and collections (`backend/input_catalog.py`, `qa inputs add`, November 2026)
 Design: `docs/design/inputs-and-collections.md`.
@@ -1011,6 +1011,10 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   run by hand from a process that doesn't make it a group leader, only `timeout`'s runs get the signal, and
   the script waits for the others until SIGKILL. A command that ends in the background (`qa run ... &`) isn't
   waited for. [S, behaviour]
+- `test_stopped_with_timeout_exiting_124` (tests/test_runner_kubernetes.py) hung once in CI (Ubuntu 26.04, uutils'
+  `timeout`, bash): the pod's script still ran 10s after SIGTERM. Not reproduced in ~6400 stops under load, also with
+  that `timeout` and bash 5.3. The test now lists the processes left: if it comes back, find out whether the script
+  or the test's fake `timeout` missed the signal. [S, unknown]
 - One namespace and kubeconfig context per batch: runs whose input type sets another one get a warning and use the
   batch's. When a group needs several Jobs (different pod specs, or too many runs for one ConfigMap), `concurrency`
   applies to each Job (with a warning). [M, behaviour]
@@ -1103,7 +1107,6 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - `CUDA_VISIBLE_DEVICES` indexes are matched to NVML's indexes: CUDA counts the fastest GPU first unless
   `CUDA_DEVICE_ORDER=PCI_BUS_ID`. On machines with several GPU models we show the GPUs the run's processes use, but in
   a container we don't see their pids: the run can still be shown another GPU there. [S, behaviour]
-- `qa run --keep-previous` starts *system.series.json* over, unlike `start_run(resume=True)`. [S, behaviour]
 - The process tree is found again at each sample (`psutil` `children(recursive=True)`, which reads every process of
   the machine): on hosts with thousands of processes, measure its cost. [S, no change]
 - Older `qa` don't ignore *system.series.json* in bit-accuracy checks: mixed versions see differences. [S, no change]

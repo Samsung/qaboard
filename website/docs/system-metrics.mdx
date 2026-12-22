@@ -35,7 +35,7 @@ outputs:
 
 The plots work like [logged series](/docs/user-guide/other-viewers#logged-series): compared with the reference
 run's, smoothed, by step or by time. They update while the run goes on, also for runs that [send their files to the
-server](/docs/storage/uploads). A run that `start_run(resume=True)` continues keeps its earlier samples. The file stays small, about 1000 points per series whatever the length of the
+server](/docs/storage/uploads). A run that `start_run(resume=True)` or `qa run --keep-previous` continues keeps its earlier samples. The file stays small, about 1000 points per series whatever the length of the
 run, and [bit-accuracy checks](/docs/bit-accuracy) ignore it.
 
 ## Turn it off {/* #off */}

@@ -522,6 +522,10 @@ ci_providers = (
 )
 
 
+# These always set CI too: without it, someone unset it to run on their own, e.g. to try a pipeline's script
+providers_that_set_ci = ('gitlab', 'github', 'buildkite', 'circleci', 'bitbucket', 'drone', 'travis')
+
+
 def run_context(environ=os.environ) -> dict:
   """
   Where `qa` runs: {"origin": "webapp" | "ci" | "local", ...}. Runs QA-Board starts set QABOARD_TUNING (and CI, like
@@ -530,7 +534,7 @@ def run_context(environ=os.environ) -> dict:
   if 'QABOARD_TUNING' in environ:
     return {"origin": "webapp"}
   provider = next((name for name, variable in ci_providers if environ.get(variable)), None)
-  if not provider and not any(v in environ for v in ci_env_variables):
+  if not any(v in environ for v in ci_env_variables) and (not provider or provider in providers_that_set_ci):
     return {"origin": "local"}
   context = {"origin": "ci", "provider": provider or "unknown"}
   if provider == 'gitlab':

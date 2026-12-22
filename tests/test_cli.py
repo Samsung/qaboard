@@ -184,10 +184,13 @@ class TestQaCli(unittest.TestCase):
       result = self.qa('--share', 'postprocess', '-i', 'cli_tests/a.jpg')
       assert f"Outputs: {output_dir}\n" in click.unstyle(result.output)
       # --keep-previous continues in the latest attempt's directory, with its files
+      samples = lambda: json.loads((output_dir / 'system.series.json').read_text())['series']['memory_mb']['points']
+      before = samples()
       result = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', '--keep-previous', 'cat "{output_dir}/out.txt"')
       assert result.exit_code == 0, result.output
       assert self.shared_output_dir() == output_dir
       assert (output_dir / 'out.txt').read_text().strip() == 'attempt 3'
+      assert samples() > before, "the earlier samples of what it used of its machine are kept"
       # projects can opt out: the run is done again in place
       with mock_environ(QA_RERUNS='in-place'):
         result = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo "in place" > "{output_dir}/out.txt"')

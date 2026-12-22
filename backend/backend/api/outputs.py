@@ -29,7 +29,7 @@ from ..redo import redo_response
 from ..metrics_definitions import save_metrics_definitions
 from ..notifications.batches import on_run_ended
 from ..tokens import end_batch_token
-from ..attempts import SENT_LATER, newer_attempt, record_attempt, sent_later_of
+from ..attempts import SENT_LATER, is_same_attempt, newer_attempt, record_attempt, sent_later_of
 from ..input_catalog import record_run_in_savepoint, metadata_changed as input_metadata_changed_in
 from ..access import invalid_project
 from ..runs_list import mark_runs_from_code
@@ -1043,6 +1043,7 @@ def save_output(data):
   if newer := newer_attempt(output, data.get('sent_later'), requested_public_id):
     db_session.rollback()
     return jsonify({"error": f"A newer attempt of this run started on {newer:%Y-%m-%d at %H:%M} UTC: QA-Board keeps its results.", "reason": Reason.NEWER_ATTEMPT}), 409
+  same_attempt = is_same_attempt(output, data.get('sent_later'), requested_public_id)
   # the most runs the server, the person who sends it (verified: never data['user']) and the project create, when
   # admins set them (backend/limits.py). Batch tokens are the person's who started the batch.
   sender = getattr(g.get('actor'), 'user', None) if submitted_by else None
@@ -1087,7 +1088,7 @@ def save_output(data):
       if starts:
         clean_bucket_files(ci_commit.project_id, {output.storage_url, storage_url})
   # A run that is done again, in a new directory or in place: we remember the attempt it replaces
-  record_attempt(output, output_directory, is_pending=bool(data.get('is_pending') or data.get('is_running')))
+  record_attempt(output, output_directory, is_pending=bool(data.get('is_pending') or data.get('is_running')), same_attempt=same_attempt)
 
   if not output.data:
     output.data = {}

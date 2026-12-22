@@ -101,6 +101,38 @@ def test_a_run_that_missed_our_answer_isnt_newer_than_itself(client):
   assert ingest(client, public_id=CHOSEN, sent_later=sent).status_code == 200
 
 
+def silent(run_id):
+  """The server gave up on the run: it didn't report for too long (backend/heartbeats.py)"""
+  from backend.database import db_session
+  from backend.models import Output
+  output = Output.query.filter(Output.id == run_id).one()
+  output.set_status(False, False)
+  output.is_failed, output.data = True, {**output.data, "failed_reason": "silent"}
+  db_session.commit()
+
+
+@pytest.mark.parametrize("knows", [True, False])
+def test_a_run_that_went_silent_isnt_an_attempt_of_its_own(client, knows):
+  # we saw it start, then failed it. `qa sync` says that it runs, to send its files, then how it ended
+  started = ingest(client, public_id=CHOSEN, is_pending=True, is_running=True).get_json()
+  silent(started["id"])
+  sent = {"started_at": ago(minutes=1), "ended_at": ago(minutes=-5), **({"known_started_at": started["started_at"]} if knows else {})}
+  for status in ({"is_pending": True, "is_running": True}, {"metrics": {"loss": 1.0}}):
+    assert ingest(client, public_id=CHOSEN, sent_later=sent, **status).status_code == 200
+  run = saved()
+  assert (run.is_pending, run.is_failed, run.metrics["loss"]) == (False, False, 1.0)
+  assert "previous_attempts" not in run.data
+
+
+def test_a_run_that_replaces_an_older_attempt_keeps_its_trace(client):
+  ingest(client, metrics={"loss": 9.0})
+  sent = {"started_at": ago(seconds=-5), "ended_at": ago(seconds=-60)}
+  for status in ({"is_pending": True, "is_running": True}, {"metrics": {"loss": 1.0}}):
+    assert ingest(client, sent_later=sent, **status).status_code == 200
+  previous, = saved().data["previous_attempts"]
+  assert previous["metrics"] == {"loss": 9.0}
+
+
 @pytest.mark.parametrize("sent", [None, "yesterday", {}, {"started_at": "yesterday"}, {"started_at": 12}, {"started_at": "0001-01-01T00:00:00+14:00"}])
 def test_dates_we_cant_read_are_ignored(client, sent):
   ingest(client)

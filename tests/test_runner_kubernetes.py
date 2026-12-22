@@ -656,6 +656,11 @@ time.sleep(30)
             time.sleep(0.05)
           pod.send_signal(signal.SIGTERM)
           out, _ = pod.communicate(timeout=10)
+        except subprocess.TimeoutExpired as e:
+          # it happened once in CI, never again in thousands of tries: which process didn't stop?
+          processes = subprocess.run(['ps', '-o', 'pid,ppid,pgid,stat,pending,blocked,ignored,caught,args', '-s', str(pod.pid)], capture_output=True, encoding='utf-8')
+          run = started.read_text() if started.exists() else 'not started'
+          self.fail(f"The pod's script still runs 10s after SIGTERM.\nThe run: {run!r}\nOutput: {e.stdout!r}\n{processes.stdout}{processes.stderr}")
         finally:
           if pod.poll() is None:
             os.killpg(pod.pid, signal.SIGKILL)

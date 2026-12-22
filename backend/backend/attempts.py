@@ -89,11 +89,12 @@ def attempt_summary(output) -> Dict[str, Any]:
   return {k: v for k, v in summary.items() if v is not None}
 
 
-def record_attempt(output, output_directory: Optional[str], is_pending: bool = False) -> None:
+def record_attempt(output, output_directory: Optional[str], is_pending: bool = False, same_attempt: bool = False) -> None:
   """
   Call it when a run reports its status, before anything else of the row changes.
   A run starts a new attempt when it moves to another directory, or when it starts again where it was after it
   ended (`is_pending`: the status it reports): we keep a summary of the attempt it replaces.
+  `same_attempt`: it's the attempt we have, sent again (see is_same_attempt): it replaces nothing.
   """
   data = dict(getattr(output, 'data', None) or {})
   previous_directory = getattr(output, 'output_dir_override', None)
@@ -101,7 +102,7 @@ def record_attempt(output, output_directory: Optional[str], is_pending: bool = F
   moved = bool(is_saved and output_directory and previous_directory and str(previous_directory) != str(output_directory))
   # `qa batch` says a run is pending, then its `qa run` that it's running: one attempt
   restarted_in_place = bool(is_saved and not moved and is_pending and not getattr(output, 'is_pending', False))
-  if moved or restarted_in_place:
+  if (moved or restarted_in_place) and not same_attempt:
     previous_attempts = [a for a in data.get('previous_attempts') or [] if isinstance(a, dict)]
     summary = attempt_summary(output)
     if restarted_in_place:
@@ -163,6 +164,24 @@ def newer_attempt(output, sent, public_id: Optional[str] = None) -> Optional[dat
     since = _utc(sent.get('ended_at'))
   since = since or _utc(later['started_at'])
   return started_at if started_at and since and started_at > since else None
+
+
+def is_same_attempt(output, sent, public_id: Optional[str] = None) -> bool:
+  """
+  Whether the attempt we have is the one `qa sync` sends (`sent`, `public_id`: see newer_attempt, which comes first). E.g.
+  we saw it start, then failed it when it went silent: to take its files, it says that it runs again.
+  """
+  later = sent_later_of(sent)
+  if later is None or getattr(output, 'id', None) is None:
+    return False
+  ours = (getattr(output, 'data', None) or {}).get(SENT_LATER)
+  if ours is not None:
+    return ours == later
+  known_started_at = _utc(sent.get('known_started_at'))
+  if known_started_at is not None:
+    return _utc(output.started_at) == known_started_at
+  # we made this row for that run, which didn't get our answer
+  return public_id is not None and output.public_id == public_id
 
 
 def reruns_of(output: Dict[str, Any]) -> Optional[Dict[str, Any]]:
