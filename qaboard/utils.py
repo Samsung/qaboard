@@ -3,6 +3,7 @@ Misc utilities
 """
 from functools import lru_cache
 import os
+import re
 import sys
 import json
 import shutil
@@ -62,16 +63,28 @@ class PathType(click.ParamType):
     from click.shell_completion import CompletionItem
     return [CompletionItem(incomplete, type='file')]
 
+# ANSI colors and styles, as in fd_tee.COLORS
+TEXT_COLORS = re.compile(r'\x1b\[[0-9;:]*m')
+
+
 class RedirectStream:
-  def __init__(self, stream_name, file, color):
+  """
+  Swaps sys.stdout or sys.stderr to also write to a file: where we can't tee the file descriptors (qaboard/fd_tee.py).
+  `plain`: without colors where the stream isn't a terminal (terminal.PLAIN_OUTPUT). The file keeps them.
+  """
+  def __init__(self, stream_name, file, color, plain=False):
     self.stream_name = stream_name
     self.stream = getattr(sys, stream_name)
     self.file = file.open('a')
     self.stream_color = color or isatty(self.stream)
+    self.plain = plain and not isatty(self.stream)
     self.file_color = color
     setattr(sys, stream_name, self)
   def write(self, data):
-    if self.file_color and self.stream_color:
+    if self.plain:
+      self.stream.write(TEXT_COLORS.sub('', data))
+      self.file.write(data)
+    elif self.file_color and self.stream_color:
       self.stream.write(data)
       self.file.write(data)
     else:
@@ -176,8 +189,8 @@ def redirect_std_streams(file, color=None):
       finally:
         tee.stop()
       return
-  stdout = RedirectStream('stdout', file, color)
-  stderr = RedirectStream('stderr', file, color)
+  stdout = RedirectStream('stdout', file, color, plain=plain)
+  stderr = RedirectStream('stderr', file, color, plain=plain)
   try:
     yield stdout, stderr
   finally:

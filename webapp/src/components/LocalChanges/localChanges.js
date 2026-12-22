@@ -22,7 +22,7 @@ export const local_changes_of = output => {
 // Whether a run ran code its commit doesn't have: redone from QA-Board, it runs the commit as it is
 export const ran_local_changes = output => {
   const changes = local_changes_of(output);
-  return !!changes && (changes.dirty === true || changes.pushed === false);
+  return !!changes && (is_dirty(changes) === true || changes.pushed === false);
 };
 
 // What to tell people before they redo runs that ran local changes, null when none did. The server says it too.
@@ -37,8 +37,11 @@ export const redo_local_note = outputs => {
 export const is_sha = sha => typeof sha === 'string' && /^[0-9a-f]{7,64}$/.test(sha);
 export const short_sha = sha => is_sha(sha) ? sha.slice(0, 8) : '';
 
-// true / false, or null when unknown (git was too slow, or failed)
-export const is_dirty = changes => changes?.dirty === true ? true : changes?.dirty === false ? false : null;
+// The submodules with changes inside: only their names are recorded
+export const submodules_of = changes => Array.isArray(changes?.submodules) ? changes.submodules.map(String) : [];
+
+// true / false, or null when unknown (git was too slow, or failed). Runs say `dirty` of their repository only
+export const is_dirty = changes => changes?.dirty === true || submodules_of(changes).length > 0 ? true : changes?.dirty === false ? false : null;
 
 const number = value => typeof value === 'number' && Number.isFinite(value) ? value : 0;
 
@@ -50,7 +53,10 @@ export const changes_lines = changes => `+${number(changes?.added)} −${number(
 // "3 files, +40 −12", for sentences
 export const changes_sentence = changes => {
   const files = files_count(changes);
-  return `${files} file${files === 1 ? '' : 's'}, +${number(changes?.added)} −${number(changes?.deleted)}`;
+  const submodules = submodules_of(changes).length;
+  const inside = submodules > 0 ? `changes inside ${submodules} submodule${submodules === 1 ? '' : 's'}` : null;
+  if (inside && files === 0) return inside;
+  return `${files} file${files === 1 ? '' : 's'}, ${changes_lines(changes)}${inside ? `, and ${inside}` : ''}`;
 };
 
 const unpushed_count = changes => number(changes?.unpushed_commits);
@@ -70,6 +76,9 @@ export const state_key = (changes, id) => {
   const dirty = is_dirty(changes);
   const head = is_sha(changes.head) ? changes.head : null;
   const unpushed = changes.pushed === false ? `+${changes.unpushed?.sha256 ?? unpushed_count(changes)}` : '';
+  // what changed inside submodules isn't known: listed together, but not known to be the same
+  const submodules = submodules_of(changes);
+  if (submodules.length > 0) return { key: `${head ?? '?'}:${changes.sha256 ?? 'clean'}${unpushed}:${submodules.join(',')}`, exact: false };
   if (dirty === false && head) return { key: `${head}:clean${unpushed}`, exact: true };
   if (dirty === true && head && typeof changes.sha256 === 'string' && changes.sha256)
     return { key: `${head}:${changes.sha256}${unpushed}`, exact: true };

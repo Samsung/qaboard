@@ -65,7 +65,8 @@ When a patch isn't stored, `patch` says why: `{"omitted": "too_large" | "level" 
 ### What is in the patch
 - Tracked files: `git diff HEAD`, with `--no-ext-diff --no-textconv --no-color` (no diff program runs; what the
   user's own configuration installs, git-lfs's filters or an fsmonitor hook, runs as with any git command),
-  `--no-renames` and `--submodule=short --ignore-submodules=dirty` (changes inside submodules aren't recorded).
+  `--no-renames` and `--submodule=short --ignore-submodules=dirty` (changes inside submodules aren't recorded, only
+  which submodules have some: `submodules`, from a last `git status` in repositories with a *.gitmodules*).
   Binary files appear as "Binary files differ", not as content.
 - **New files that aren't ignored are included** (as `git add -N` would show them), computed on a copy of the
   index (`GIT_INDEX_FILE`): the user's index is never written.

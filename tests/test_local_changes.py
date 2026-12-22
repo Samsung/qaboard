@@ -267,6 +267,51 @@ class TestCapture(Repository):
     self.assertEqual(few.state['files'], many.state['files'])
     self.assertEqual({f['path'] for f in few.state['files']}, {'fit.py', 'train.py', 'README.md', 'new/eval.py'})
 
+  def test_submodules_with_changes_inside_are_named(self):
+    library = self.tmp / 'library'
+    library.mkdir()
+    git('init', '-q', '-b', 'main', cwd=library)
+    (library / 'lib.c').write_text("int a;\n")
+    git('add', '.', cwd=library)
+    git('commit', '-q', '-m', 'lib', cwd=library)
+    for name in ('libs/a b', 'libs/c'):
+      git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', str(library), name, cwd=self.repo)
+    git('commit', '-q', '-m', 'submodules', cwd=self.repo)
+    self.assertNotIn('submodules', lc.capture(self.repo).state)
+    # new files are often what builds leave there
+    (self.repo / 'libs/c/lib.o').write_text("built")
+    self.assertNotIn('submodules', lc.capture(self.repo).state)
+    (self.repo / 'libs/a b/lib.c').write_text("int b;\n")
+    captured = lc.capture(self.repo)
+    self.assertEqual((captured.state['dirty'], captured.state['submodules'], captured.patch), (False, ['libs/a b'], None))
+    self.assertEqual(lc.describe(captured.state), "none in this repository; changes inside submodules, not saved: libs/a b")
+    # next to the repository's own changes, also when a submodule is at another commit
+    git('commit', '-q', '-am', 'b', cwd=self.repo / 'libs/a b')
+    (self.repo / 'libs/a b/lib.c').write_text("int c;\n")
+    (self.repo / 'train.py').write_text("lr = 0.2\n")
+    captured = lc.capture(self.repo)
+    self.assertEqual([f['path'] for f in captured.state['files']], ['libs/a b', 'train.py'])
+    self.assertEqual(captured.state['submodules'], ['libs/a b'])
+    self.assertIn(b'Subproject commit', captured.patch)
+    self.assertNotIn('submodules', lc.capture(self.repo, lc.Settings(exclude=('libs/*',))).state)
+    self.assertNotIn('submodules', lc.capture(self.repo, ignore=['libs']).state)
+    git('config', 'submodule.libs/a b.ignore', 'dirty', cwd=self.repo)
+    self.assertNotIn('submodules', lc.capture(self.repo).state)
+
+  def test_too_slow_submodules_keep_the_rest(self):
+    from unittest import mock
+    (self.repo / '.gitmodules').write_text('')
+    (self.repo / 'train.py').write_text("lr = 0.2\n")
+    run = lc._git
+    def git_status(root, args, *rest, **kwargs):
+      if '--untracked-files=no' in args:
+        raise lc._Timeout()
+      return run(root, args, *rest, **kwargs)
+    with mock.patch.object(lc, '_git', git_status):
+      captured = lc.capture(self.repo)
+    self.assertNotIn('timed_out', captured.state)
+    self.assertIn(b'+lr = 0.2', captured.patch)
+
   def test_too_large_patches_are_hashed_not_kept(self):
     (self.repo / 'train.py').write_text("x = 1\n" * 2000)
     captured = lc.capture(self.repo, lc.Settings(max_patch_bytes=1000))

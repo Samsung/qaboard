@@ -12,7 +12,7 @@ import { commit_url } from "../../git";
 import { copyWithToast } from "../../utils/clipboard";
 import {
   changes_sentence, download_name, git_commands, index_patch, is_dirty, is_sha, local_changes_of, max_compared, max_shown,
-  omitted_message, patchQuery, patch_url, restore_command, short_sha, status_label, status_names, unpushed_log_of,
+  omitted_message, patchQuery, patch_url, restore_command, short_sha, status_label, status_names, submodules_of, unpushed_log_of,
 } from "./localChanges";
 import "./LocalChanges.css";
 import { Callout } from "../headings";
@@ -93,7 +93,10 @@ const LeftOut = ({ changes }) => {
   const excluded = Array.isArray(changes.excluded) ? changes.excluded.map(String) : [];
   const too_large = Array.isArray(changes.untracked_too_large) ? changes.untracked_too_large.map(String) : [];
   const list = names => `${names.slice(0, 5).join(', ')}${names.length > 5 ? `, and ${names.length - 5} more` : ''}`;
+  const submodules = submodules_of(changes);
   const notes = [];
+  if (submodules.length > 0)
+    notes.push(<li key="submodules">Changes inside submodules aren't saved, only which ones: {list(submodules)}</li>);
   if (excluded.length > 0)
     notes.push(<li key="excluded">Not saved, they look like secrets or the project excludes them: {list(excluded)}</li>);
   if (changes.untracked_contents === 'too_many')

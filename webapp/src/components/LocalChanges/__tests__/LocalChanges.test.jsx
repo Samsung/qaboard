@@ -52,6 +52,13 @@ describe('LocalChangesTag', () => {
     expect(await screen.findByTestId('editor')).toHaveTextContent('+new');
   });
 
+  it('says when only submodules changed, and which', async () => {
+    renderWithProviders(<LocalChangesTag output={run(1, changes({ dirty: false, files: [], files_total: 0, added: 0, deleted: 0, sha256: undefined, patch: undefined, submodules: ['libs/a'] }))}/>);
+    expect(screen.getByText('uncommitted, in submodules')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /changes inside 1 submodule/ }));
+    expect(await screen.findByText("Changes inside submodules aren't saved, only which ones: libs/a")).toBeInTheDocument();
+  });
+
   it('says when git could not tell', () => {
     renderWithProviders(<LocalChangesTag output={run(1, changes({ dirty: null, timed_out: true }))}/>);
     expect(screen.getByText('local changes unknown')).toBeInTheDocument();

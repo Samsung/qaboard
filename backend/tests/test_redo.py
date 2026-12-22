@@ -236,6 +236,11 @@ def test_redo_warns_about_runs_that_ran_local_changes(setup, dummy_app):
   with dummy_app.test_request_context():
     response = redo.redo_response(batch, [local, make_output("images/b.jpg")], {"user_name": "arthurf"})
   assert response.get_json()["warning"].startswith("1 of these 2 runs ran local changes")
+  # `dirty` is about the run's repository only
+  local.data["local_changes"] = {"dirty": False, "submodules": ["libs/a"]}
+  with dummy_app.test_request_context():
+    response = redo.redo_response(batch, [local], {"user_name": "arthurf"})
+  assert response.get_json()["warning"].startswith("This run ran local changes")
   with dummy_app.test_request_context():
     response = redo.redo_response(batch, [make_output()], {"user_name": "arthurf"})
   assert response.get_json()["warning"] is None

@@ -24,7 +24,7 @@ MAX_TEXT = 500
 FLAGS = ('dirty', 'pushed', 'timed_out')
 TEXTS = ('scope', 'head', 'branch', 'upstream', 'base', 'sha256', 'error', 'untracked_contents')
 COUNTS = ('unpushed_commits', 'files_total', 'added', 'deleted', 'untracked', 'ms')
-NAMES = ('excluded', 'untracked_too_large')
+NAMES = ('excluded', 'untracked_too_large', 'submodules')
 PATCHES = {'patch': PATCH_FILE, 'unpushed': UNPUSHED_FILE}
 
 
@@ -120,9 +120,9 @@ def refuses_file(path: str, current: Optional[str] = None) -> bool:
 
 
 def ran_local_changes(output) -> bool:
-  """Whether a run ran code its commit doesn't have: uncommitted changes, or commits that were never pushed"""
+  """Whether a run ran code its commit doesn't have: uncommitted changes, also inside submodules, or commits that were never pushed"""
   changes = (getattr(output, 'data', None) or {}).get('local_changes')
-  return isinstance(changes, dict) and (changes.get('dirty') is True or changes.get('pushed') is False)
+  return isinstance(changes, dict) and (changes.get('dirty') is True or changes.get('pushed') is False or bool(changes.get('submodules')))
 
 
 def redo_warning(outputs) -> Optional[str]:

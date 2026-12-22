@@ -39,8 +39,9 @@ folder, and says the `git` commands to apply them.
   hash of the patch. Runs with the same hash ran the same code.
 - The patch, in the run's folder: *.qaboard/local-changes.patch*. Modified, deleted and new files are in it, except
   files your *.gitignore* ignores. Binary files are listed, without their content, and new files over 1 MB, or more
-  than 200 new files, are listed without their content too. Changes inside submodules aren't recorded, only their
-  commits.
+  than 200 new files, are listed without their content too. 
+- For submodules, their commits, and the names of those with changes inside: not the changes themselves, nor their new
+  files. A submodule with `ignore = dirty` in *.gitmodules* isn't checked.
 - Whether your commit is pushed. When it isn't, also the unpushed commits, as a patch from the last pushed commit:
   *.qaboard/unpushed.patch*. Others can then get the code back without your clone.
 

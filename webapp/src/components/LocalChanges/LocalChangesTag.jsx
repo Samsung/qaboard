@@ -40,7 +40,7 @@ export const LocalChangesTag = ({ output, output_ref, style }) => {
   if (dirty === false) return null;
   // the batch's callout already says it for all the runs
   if (shared !== null && shared === state_key(changes, output.id)?.key) return null;
-  const text = dirty === null ? 'local changes unknown' : `uncommitted ${changes_lines(changes)}`;
+  const text = dirty === null ? 'local changes unknown' : changes.dirty !== true ? 'uncommitted, in submodules' : `uncommitted ${changes_lines(changes)}`;
   // a fact, quiet; a warning only when we can't say which code ran (without the patch, the files and lines still say it)
   const warn = dirty === null;
   return <>

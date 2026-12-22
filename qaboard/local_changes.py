@@ -361,6 +361,39 @@ def _parse_status(out: bytes) -> _Status:
   return _Status(head, branch, upstream, ahead, changed, untracked)
 
 
+def _parse_submodules(out: bytes) -> list[str]:
+  """The submodules with changes inside, from git status --porcelain=v2 -z: their field is S<commit><modified><untracked>"""
+  submodules = []
+  records = iter(out.decode('utf-8', errors='surrogateescape').split('\0'))
+  for record in records:
+    # how many fields come before the path
+    fields = {'1': 8, '2': 9, 'u': 10}.get(record[:1])
+    if record[:1] == '2':
+      next(records, None)  # the path it was renamed from
+    parts = record.split(' ', fields) if fields else []
+    if fields and len(parts) == fields + 1 and parts[2][:1] == 'S' and parts[2][2:3] == 'M':
+      submodules.append(parts[fields])
+  return sorted(submodules)
+
+
+def _add_submodules(state: dict[str, Any], root: Path, config: 'Settings', ignore: Sequence[str], budget: '_Budget') -> None:
+  """
+  Names the submodules whose tracked files changed: the patch only has their commits. git looks in each, which takes
+  longer: only in repositories with submodules, last, and without failing the capture when it's too slow. Those that
+  .gitmodules or the user's configuration ignores (submodule.<name>.ignore) stay ignored.
+  """
+  if not (root / '.gitmodules').exists():
+    return
+  try:
+    out = _git(root, ['status', '--porcelain=v2', '-z', '--untracked-files=no'], budget)
+  except _Timeout:
+    return
+  folders = _folders(ignore)
+  changed = [path for path in _parse_submodules(out or b'') if not _inside(path, folders) and not _matches(path, config.exclude)]
+  if changed:
+    state['submodules'] = changed[:MAX_EXCLUDED]
+
+
 def _status_letter(xy: str) -> str:
   """Compared with HEAD: A(dded), D(eleted), M(odified), ?(untracked)"""
   if xy == '?':
@@ -659,6 +692,7 @@ def capture(root: Path, config: Settings = Settings(), *, ignore: Sequence[str] 
     if not state['dirty'] and not state.get('base'):
       state['files'] = []
       state['files_total'] = state['added'] = state['deleted'] = 0
+      _add_submodules(state, root, config, ignore, budget)
       return Capture(state, fingerprint=fingerprint, captured_at=at, host=_host())
 
     # The changes compared with HEAD, new files included: on a copy of the index, with them added "intent to add"
@@ -750,6 +784,7 @@ def capture(root: Path, config: Settings = Settings(), *, ignore: Sequence[str] 
         state['unpushed'] = {'path': UNPUSHED_FILE, 'bytes': size, 'sha256': sha256}
       elif sha256:
         state['unpushed'] = {'omitted': 'too_large', 'bytes': size, 'sha256': sha256}
+    _add_submodules(state, root, config, ignore, budget)
   except _Timeout:
     state['timed_out'] = True
     if 'sha256' not in state and state.get('dirty') is not False:
@@ -800,7 +835,7 @@ def _printable(state: dict[str, Any]) -> None:
     return value.encode('utf-8', errors='surrogateescape').decode('utf-8', errors='replace')
   for f in state.get('files') or []:
     f['path'] = text(f['path'])
-  for key in ('excluded', 'untracked_too_large'):
+  for key in ('excluded', 'untracked_too_large', 'submodules'):
     if key in state:
       state[key] = [text(p) for p in state[key]]
   for key in ('branch', 'upstream'):
@@ -863,12 +898,17 @@ def describe(state: dict[str, Any] | None, *, batch: bool = False, saved_in: str
     n = state.get('files_total', 0)
     new = sum(1 for f in state.get('files') or [] if f.get('status') == '?')
     line = f"{n} file{'s' if n != 1 else ''}{f' ({new} new)' if new else ''}, +{state.get('added', 0)} -{state.get('deleted', 0)}"
+  elif state.get('submodules'):
+    line = "none in this repository"
   else:
     line = "none, the code is the commit's"
   if state.get('pushed') is False:
     n = state.get('unpushed_commits') or 0
     line += f"; {n} commit{'s' if n != 1 else ''} not pushed"
   notes = []
+  if state.get('submodules'):
+    submodules = state['submodules']
+    notes.append(f"changes inside submodules, not saved: {', '.join(submodules[:3])}{'...' if len(submodules) > 3 else ''}")
   if state.get('untracked_contents') == 'too_many':
     notes.append(f"{state.get('untracked', 0)} new files listed without their contents: too many (add them to .gitignore, or to outputs.local_changes.exclude)")
   if state.get('untracked_too_large'):

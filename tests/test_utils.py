@@ -112,6 +112,25 @@ class TestTeeFileDescriptors(unittest.TestCase):
       if slave is not None:
         os.close(slave)
 
+  def test_plain_output_without_file_descriptors(self):
+    """The same on Windows, where we only see what Python prints (utils.RedirectStream)"""
+    import io
+    from unittest import mock
+    from qaboard.terminal import PLAIN_OUTPUT
+    from qaboard.utils import redirect_std_streams
+    class Terminal(io.StringIO):
+      def isatty(self): return True
+    for environ, stream, expected in (({PLAIN_OUTPUT: '1'}, io.StringIO(), 'red \x1b[2K'), ({}, io.StringIO(), '\x1b[1;31mred\x1b[0m \x1b[2K'),
+                                      ({PLAIN_OUTPUT: '1'}, Terminal(), '\x1b[1;31mred\x1b[0m \x1b[2K')):
+      with self.subTest(environ=environ, terminal=stream.isatty()), tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / 'log.txt'
+        with mock.patch('qaboard.fd_tee.supported', return_value=False), mock.patch.dict(os.environ, environ), mock.patch('sys.stdout', stream):
+          os.environ.pop('QA_NO_STREAM_REDIRECT', None)
+          with redirect_std_streams(log, color=True):
+            sys.stdout.write('\x1b[1;31mred\x1b[0m \x1b[2K')
+        self.assertEqual(stream.getvalue(), expected)
+        self.assertEqual(log.read_text(), '\x1b[1;31mred\x1b[0m \x1b[2K')
+
   def test_plain_output(self):
     """`qa batch 2> file`: the runs' output has no colors there, their logs keep them for QA-Board"""
     import subprocess
