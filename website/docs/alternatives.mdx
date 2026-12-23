@@ -38,9 +38,9 @@ Most teams end up with QA-Board next to one of them, not instead of it.
    pipelines, models, servers, embedded code, robots, test suites and LLM agents get the same review, on the same
    server.
 4. **Your compute, your storage, your network.** `qa` runs where your code already runs: a laptop, CI, LSF,
-   Kubernetes, Celery, Dask (on Slurm too), Jenkins. Runs save their outputs in a storage your server reads in place,
-   like an NFS share, or send them to your server over HTTP, or to a project's own S3 bucket (both experimental, see
-   [without a shared storage](/docs/storage/uploads)). No third-party service sees your results. The server is
+   Kubernetes, Celery, Dask (on Slurm too), Jenkins. Runs send their outputs to your server over HTTP, or to a
+   project's own S3 bucket ([both experimental](/docs/storage/uploads)), or save them in a storage your server reads in
+   place, like an NFS share. No third-party service sees your results. The server is
    self-hosted and open source (Apache 2.0), with every feature, including on networks without internet access.
 5. **The whole team, from the browser.** Everyone with the developer role on a project, not only those who write
    code, can rerun tests with other parameters, start a sweep or an automated tuning, and read what it found, without
@@ -143,7 +143,7 @@ trains and evaluates models, as of December 2026:
 | Coding agents | An MCP server | `qa mcp` and the remote MCP server (experimental), [skills](/docs/agents), `qa runs --json` |
 | **Hosting** | | |
 | Where it runs | Hosted, dedicated cloud, or self-managed | Self-hosted only: Docker Compose or Kubernetes |
-| Where results live | Uploaded to W&B's storage | Read in place in your storage, or in [your own bucket](/docs/storage/buckets) (experimental) |
+| Where results live | Uploaded to W&B's storage | On your server, read in place in your shared storage, or in [your own bucket](/docs/storage/buckets) (experimental) |
 | Single sign-on, roles, audit log | Single sign-on and audit logs in its enterprise plans | In the open source server (Apache 2.0): OpenID Connect, SAML or LDAP, roles per project, an audit log, storage quotas |
 
 <details>

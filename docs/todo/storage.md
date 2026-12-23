@@ -30,6 +30,12 @@ What each section means: [README.md](README.md).
 ## To decide
 
 ### Results sent over HTTP
+- `qa sync --input` sends a run's *metrics.json*, not its files: for a run the server never heard of, it makes a run that
+  passed and has no files. It should go through `qaboard/unsent.py` like `qa sync <folder>`, once we decide which
+  attempt it is for the server (`attempts.is_same_attempt`). [S, behaviour]
+- Runs that stay *pending* because their `qa run` never started (a job the cluster lost, `qa batch --no-wait`) are never
+  failed: `heartbeats.fail_silent_runs` only looks at runs that started, since a queue can last for days. `qa batch`
+  settles its own when it waits for them. [M, behaviour]
 - No deduplication (a bit-accurate rerun sends everything again), no resume inside a file: files over
   `QABOARD_UPLOAD_MAX_FILE_MB` are refused. [L]
 
@@ -105,6 +111,10 @@ What each section means: [README.md](README.md).
   - files show as they arrive, and a run started again while its previous attempt still sends gets the old
     attempt's late files (`ingest-upload-sdk.md` §3 item 6) [S-M];
   - uploads share uWSGI's threads with the web app, with no limit per token (§3 item 4) [M].
+- The **Output files** of a run list what its manifest says, also files the server doesn't have (`data.files_missing`):
+  opening one is a 404. We save how many are missing, not which. [S, behaviour]
+- A server that dies during a run's last requests in CI is waited for up to 10 minutes by each `qa run` of the batch,
+  one after the other when they run one at a time (`QA_MAINTENANCE_WAIT` shortens it). [S, behaviour]
 - Files a run removed after they were sent (`outputs.live`) stay on the server. [S, behaviour]
 - A run killed without a chance to say so (SIGKILL, a lost machine) is failed after `QABOARD_SILENT_RUN_TIMEOUT_MINUTES`
   (`backend/backend/heartbeats.py`), with the files it sent: only runs from clients that send heartbeats, and only when

@@ -54,9 +54,10 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
   project's *qaboard.yaml* which folders are its own. Its sender then reads that folder through the run's endpoints
   (manifest, thumbnails, exports), and deleting the run deletes its files, whoever's they are. The admin docs say to
   turn it off when users don't trust each other (uploads.mdx "Keep it safe"), and new servers set up for several
-  organizations save it off (first_admin.py `PROFILES`). Servers of one organization keep it on: the documented install
-  shares a storage with its runners, and `qa init`'s qaboard.yaml sets `storage: /mnt/qaboard`, which a server
-  without shared folders refuses (`qa` then says to set `storage: upload`; it doesn't fall back to uploads). Next:
+  organizations save it off (first_admin.py `PROFILES`). Servers of one organization keep it on: many
+  share a storage with their runners, and projects made by older versions of `qa init` set `storage: /mnt/qaboard`,
+  which a server without shared folders refuses (`qa` then says to set `storage: upload`; it doesn't fall back to
+  uploads). Next:
   check those folders against the project's own storage settings. [M, behaviour]
 - **Personal namespaces are named after user names**, first come, first served (like GitHub): reserved names
   (`projects.RESERVED_NAMES`, `namespaces.reserved`) and names that differ only in case from an existing namespace

@@ -1,17 +1,18 @@
 """
-Runs sent later: `qa sync <folder>` sends a run that `qaboard.start_run()` couldn't tell the server about.
+Runs sent later: `qa sync <folder>` sends a run that `qa run` or `qaboard.start_run()` couldn't tell the server about.
 
-When the server is away for the whole run, or refuses it (an expired token, no role on the project), or with
-`QA_OFFLINE=1` and `share=True`, the run keeps logging in its folder like always (qaboard/active_run.py). When it ends
-without the server having it, it also writes there what it would have said: `.qaboard/unsent.json`, the request that
-ends the run (`ActiveRun._payload(final=True)`), where to send it, and whether the run's files go with it (no storage
-shared with the server: qaboard/upload.py). `qa sync` sends it from any machine that has the folder and reaches the
-server, with that machine's token (never one saved in the file):
+The server may be away, for the whole run or as it ends, or refuse it (an expired token, no role on the project), and
+the run may be killed while it sends its files; or it isn't sent on purpose (`QA_OFFLINE=1` and `share=True`). So when
+a run ends, it first writes in its folder what it is about to say: `.qaboard/unsent.json`, the request that ends the
+run (qa.py `send_results`, `ActiveRun._payload(final=True)`), where to send it, and whether the run's files go with it
+(no storage shared with the server: qaboard/upload.py). The file goes once the server has everything, else it says why.
+`qa sync` sends it from any machine that has the folder and reaches the server, with that machine's token (never one
+saved in the file):
 - runs that send their files: the server learns that the run exists (it only takes files of a run it knows), gets
   its files, then how it ended, like the end of start_run() (`ActiveRun._finish_upload`);
 - runs in a storage shared with the server: how it ended, the server reads the files where they are.
 The run keeps the public id it chose when it started (qaboard/public_ids.py): the address `start_run()` printed for
-it works once it is sent. The file is removed once the server has everything; sending again is harmless.
+it works once it is sent. Sending again is harmless.
 If another attempt of the run started since, the server keeps that one (Reason.NEWER_ATTEMPT): the file stays, with
 `left_alone`, what `qa sync` said about it. It still asks each time (the newer attempt may be deleted), but says it once.
 
@@ -20,6 +21,7 @@ Not events to replay, like the rest of what runs say (qaboard/active_run.py): th
 import datetime
 import json
 import os
+import socket
 from pathlib import Path
 from typing import Any
 from collections.abc import Iterable, Iterator
@@ -38,12 +40,13 @@ def path_of(run_dir: str | Path) -> Path:
 
 def save(run_dir: str | Path, *, server: str | None, payload: dict[str, Any], uploads_files: bool,
          run_id: int | str | None = None, reason: str | None = None,
-         started_at: float | None = None, server_started_at: str | None = None) -> Path:
+         started_at: float | None = None, server_started_at: str | None = None, sending: bool = False) -> Path:
   """
   Writes what to tell the server about the run, for `qa sync`. `run_id`: the run's id if the server knew it (it
   didn't hear how it ended). `reason`: why it isn't sent, said again by `qa sync --dryrun`.
   `started_at`: when the run started, and `server_started_at`: when the server says it did, if it knew the run. They
-  tell whether another attempt started since.
+  tell whether another attempt started since. `sending`: this process is about to send it: `qa sync` leaves it alone
+  until the process ends.
   """
   record = {
     'version': VERSION,
@@ -55,6 +58,7 @@ def save(run_dir: str | Path, *, server: str | None, payload: dict[str, Any], up
     'server_started_at': server_started_at,
     'saved_at': datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds'),
     'payload': payload,
+    'sending': {'host': socket.gethostname(), 'pid': os.getpid()} if sending else None,
   }
   return _write(run_dir, record)
 
@@ -87,8 +91,23 @@ def discard(run_dir: str | Path) -> None:
   """The server has the run: nothing to send later. Never raises"""
   try:
     path_of(run_dir).unlink()
+    path_of(run_dir).parent.rmdir()  # unless something else is there
   except OSError:
     pass
+
+
+def is_being_sent(record: dict[str, Any]) -> bool:
+  """Whether the run's own process still sends it, as far as we can tell from this machine"""
+  sending = record.get('sending')
+  if not isinstance(sending, dict) or sending.get('host') != socket.gethostname() or not isinstance(sending.get('pid'), int) or os.name == 'nt':
+    return False
+  try:
+    os.kill(sending['pid'], 0)
+  except ProcessLookupError:
+    return False
+  except OSError:
+    pass  # someone else's
+  return sending['pid'] != os.getpid()
 
 
 def read(run_dir: str | Path) -> dict[str, Any]:
@@ -148,6 +167,10 @@ class SendError(Exception):
   """The run wasn't sent: why, in words people act on"""
 
 
+class StillSending(SendError):
+  """The run's own process is sending it"""
+
+
 def send(run_dir: str | Path, *, server: str | None = None, token: str | None = None) -> str | None:
   """
   Sends the run saved in `run_dir` to its server, or `server`. Returns its address in the web app. Raises SendError,
@@ -162,6 +185,8 @@ def send(run_dir: str | Path, *, server: str | None = None, token: str | None = 
 
   run_dir = Path(run_dir)
   record = read(run_dir)
+  if is_being_sent(record):
+    raise StillSending(f"the run ended, and its process ({record['sending']['pid']}) is still sending it")
   server = (server or record.get('server') or '').rstrip('/')
   if not server:
     from .credentials import default_server
@@ -170,6 +195,9 @@ def send(run_dir: str | Path, *, server: str | None = None, token: str | None = 
     raise SendError("which server? Set QABOARD_URL, sign in with `qa auth login --server <url>`, or give --server")
   uploads_files = bool(record.get('uploads_files'))
   final: dict[str, Any] = {**record['payload'], 'sent_later': _sent_later(record)}
+  if uploads_files:
+    # those that were missing when the record was written: we only say how the run ended once the server has them all
+    final['data'] = {**(final.get('data') or {}), 'files_missing': None}
   if not uploads_files and final.get('output_directory'):
     # the folder may have moved since, e.g. copied from a machine without network: the server reads it where it is now
     final['output_directory'] = run_dir.resolve().as_posix()

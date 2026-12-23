@@ -5,6 +5,7 @@ qa init
 ```
 """
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ import click
 import yaml
 
 from .config import find_configs
+from .conventions import sends_files, storage_setting
 from .site_config import site_qaboard_config, site_qaboard_config_path, LOCATION_KEYS
 
 
@@ -53,11 +55,33 @@ def last_line(node: yaml.Node) -> int:
   return node.end_mark.line - 1 if node.end_mark.column == 0 and node.end_mark.line > node.start_mark.line else node.end_mark.line
 
 
+def inherited(key: str, site_value: Any, indent: str = '') -> list[str]:
+  """Comments that show a setting inherited from the site"""
+  site_yaml = yaml.safe_dump({key: site_value}, default_flow_style=False, sort_keys=False)
+  return [f"{indent}# {l}" for l in ["Inherited from the site defaults, override if needed:", *site_yaml.splitlines()]]
+
+
+def use_site_storage(sample_config: str, site: dict[str, Any]) -> str:
+  """
+  Show the site's storage instead of the sample's comment about it, which says that runs send their files to the
+  server: true without a storage, not with the site's.
+  """
+  storage = storage_setting(site)
+  if storage is None:
+    return sample_config
+  comment = inherited('storage', storage)
+  if not sends_files(site):
+    comment.insert(0, "# Runs save their files in your site's storage, where the QA-Board server reads them: there is nothing to set.")
+  # the block of comments that has "# storage:"
+  return re.sub(r'^(#.*\n)*# storage:\n(#.*\n)*', lambda _: '\n'.join([*comment, '']), sample_config, flags=re.MULTILINE)
+
+
 def use_site_defaults(sample_config: str, site: dict[str, Any]) -> str:
   """
   Comment-out the sample configuration's settings that would override the site defaults,
   and show instead the values inherited from the site.
   """
+  sample_config = use_site_storage(sample_config, site)
   sample = yaml.load(sample_config, Loader=yaml.SafeLoader) or {}
   root: Any = yaml.compose(sample_config)  # None only for an empty sample, then no key is shadowed
   lines = sample_config.splitlines()
@@ -68,10 +92,7 @@ def use_site_defaults(sample_config: str, site: dict[str, Any]) -> str:
       key_node, node = next((kn, vn) for kn, vn in node.value if kn.value == k)
       site_value = site_value[k]
     indent = " " * key_node.start_mark.column
-    site_yaml = yaml.safe_dump({key[-1]: site_value}, default_flow_style=False, sort_keys=False)
-    comment = [f"{indent}# Inherited from the site defaults, override if needed:"]
-    comment += [f"{indent}# {l}" for l in site_yaml.splitlines()]
-    replacements.append((key_node.start_mark.line, last_line(node), comment))
+    replacements.append((key_node.start_mark.line, last_line(node), inherited(key[-1], site_value, indent)))
   for start, end, comment in sorted(replacements, reverse=True):
     lines[start:end+1] = comment
   # The comments about the schema stay at the top

@@ -48,8 +48,8 @@ You need what `qa run` needs to share results:
 - to be signed in (`qa auth login`, or `QABOARD_TOKEN`), when the server asks for it, and always when files are sent to
   the server.
 
-[`qa doctor`](/docs/doctor) checks them. The run's files are saved in the shared storage (`storage` in *qaboard.yaml*),
-or [sent to the server](/docs/storage/uploads) without one. Without a server, the run stays in the project's *output/*
+[`qa doctor`](/docs/doctor) checks them. The run's files are [sent to the server](/docs/storage/uploads), or saved in
+the shared storage if *qaboard.yaml* sets one (`storage`). Without a server, the run stays in the project's *output/*
 folder: see [where the files go](#files).
 
 ## What makes a run {/* #identity */}
@@ -260,8 +260,8 @@ enough, and `finish()` sends everything once more. If the server refuses the run
 it says why when the run starts, before hours of training. If it never answers, [send the run later](#send-later).
 
 ## Send a run later {/* #send-later */}
-When the server is away for the whole run, or refuses it, the run still ends like any other, with every file in its
-folder. It also keeps there what it would have told the server, and says how to send it:
+When the server is away, or refuses the run, the run still ends like any other, with every file in its folder. It
+also keeps there what it would have told the server, and says how to send it. Runs of `qa run` do the same:
 
 ```
 qaboard: WARNING: the server doesn't know how the run ended. Its files are in output/alice-lr-sweep/...
@@ -277,6 +277,9 @@ qa sync                    # the runs in the project's output/ folder that the s
 qa sync /scratch/runs      # those under other folders, e.g. copied from a cluster without network
 qa --dryrun sync           # list them, with why they weren't sent
 ```
+
+A run that is killed while it sends its files, once its work is done, is kept too. One that is killed earlier isn't:
+it has no results to send.
 
 The run then shows as if the server had been there all along: its curves, metrics, files and logs, at the address
 it printed, since the run chose its id when it started. Runs without a shared storage send their files first.
@@ -349,8 +352,8 @@ run.log({"loss": 0.3})
 run.finish()          # or run.fail("the loss diverged")
 ```
 
-- **Runs nobody finished end with the process**: as failed when it dies from an exception, or when the job is
-  killed with SIGTERM, as schedulers do at a time limit. A run tells the server every two minutes that it goes on: when
+- **Runs nobody finished end with the process**: as failed when it dies from an exception, exits with an error code
+  like `sys.exit(1)`, or is killed with SIGTERM, as schedulers do at a time limit. A run tells the server every two minutes that it goes on: when
   its machine dies without a word, the server fails it after 15 minutes by default
   ([runs that stop reporting](/docs/backend-admin/storage#silent-runs)).
 - **Starting the same run again while it goes on**, like a notebook's cell run twice, finishes the first one.

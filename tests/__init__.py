@@ -28,3 +28,9 @@ _config_home = tempfile.mkdtemp(prefix='qaboard-tests-config-')
 atexit.register(shutil.rmtree, _config_home, ignore_errors=True)
 os.environ['XDG_CONFIG_HOME'] = _config_home
 os.environ['APPDATA'] = _config_home  # user_config_dir() on Windows
+
+# `is_ci` and `user` are read when qaboard.config is imported, and qaboard.qa copies them: from this environment, not from
+# the one that the first test to import them has set (without the CI's variables, tests/environment.py, or with a patched
+# is_ci), else tests depend on their order
+import qaboard.config  # noqa: E402, F401
+import qaboard.qa  # noqa: E402, F401

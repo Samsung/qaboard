@@ -121,6 +121,9 @@ def test_storage_settings_that_say_upload():
   assert sends_files({"storage": "upload"}) and sends_files({"ci_root": " Upload "}) and sends_files(None) and sends_files({})
   assert sends_files({"storage": "/mnt/qaboard"}, qa_storage="upload")
   assert storage_setting({"storage": "/a", "ci_root": "/b"}) == "/b"
+  # how long results are kept isn't where they are
+  assert sends_files({"storage": {"garbage": {"after": "1month"}}})
+  assert not sends_files({"storage": {"garbage": {"after": "1month"}, "linux": "/mnt/qaboard"}})
   for settings in ({"storage": "/mnt/upload"}, {"storage": {"linux": "upload"}}):
     assert not sends_files(settings)
 
@@ -281,6 +284,18 @@ def test_authorize_upload(outputs_api, dummy_app):
   assert ask(scopes("read")) == 403
   assert ask(scopes("ingest")) == 204
   assert ask(SimpleNamespace(user="u", token=None)) == 204
+
+
+def test_authorize_upload_never_accepts_a_file_nginx_didnt_receive(outputs_api, dummy_app):
+  """@qaboard_upload_refused answers the client with this: a 204 would mean its file is saved (snippets/qaboard-files-server.conf)"""
+  from flask import g
+  def ask(actor):
+    with dummy_app.test_request_context("/api/v1/uploads/authorize", method="PUT", environ_base={"QABOARD_UPLOAD_REFUSED": "1"}):
+      g.actor = actor
+      response, status, *_ = outputs_api.authorize_upload()
+      return status, response.get_json()["reason"]
+  assert ask(SimpleNamespace(user="u", token=None)) == (503, "unavailable")
+  assert ask(None) == (401, "login_required")
 
 
 def test_authorize_upload_tells_nginx_it_checked(outputs_api, dummy_app):

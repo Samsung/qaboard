@@ -13,7 +13,7 @@ import subprocess
 from pathlib import Path
 from unittest import mock
 from contextlib import nullcontext
-from importlib import import_module, reload
+from importlib import import_module
 from urllib.parse import urlsplit
 
 import yaml
@@ -253,7 +253,8 @@ class TestStorageChecks(TempDirTestCase):
       check = check_folder("Results storage", root / 'project', root=root)
       self.assertEqual(check.status, ERROR)
       self.assertIn("doesn't exist, and qa can't create it", check.message)
-      self.assertIn(f"mkdir -p {root}", check.fix)
+      # first what always works, then the mount
+      self.assertLess(check.fix.index('QA_STORAGE=upload'), check.fix.index(f"mkdir -p {root}"))
       self.assertIn('export QA_STORAGE=', check.fix)
       self.assertIn('/docs/storage/where-is-the-data', check.fix)
       self.assertEqual(check_folder("Artifacts", root / 'project', root=root, required=False).status, WARNING)
@@ -282,15 +283,16 @@ class TestStorageChecks(TempDirTestCase):
     from qaboard.doctor import check_storage_setting
     with mock.patch.dict(os.environ):
       os.environ.pop('QA_STORAGE', None)
-      check = check_storage_setting({}, Path('a/b'), Path('.'))
-      self.assertEqual(check.status, ERROR)
-      self.assertIn('linux: /mnt/qaboard', check.fix)
+      # nothing to say where runs send their files: without a storage, or when it only says how long they are kept
+      for config in ({}, {'storage': 'upload'}, {'storage': {'garbage': {'after': '1month'}}}):
+        self.assertIsNone(check_storage_setting(config, Path('a/b'), Path('.')))
       check = check_storage_setting({'storage': {'nope': '/x'}}, Path('a/b'), Path('.'))
+      self.assertEqual(check.status, ERROR)
       self.assertIn('no path for this machine', check.message)
+      self.assertLess(check.fix.index('storage: upload'), check.fix.index('linux: /mnt/qaboard'))
       self.assertIn('wrong', check_storage_setting({'storage': ['/a']}, Path('a/b'), Path('.')).message)
-      # `qa doctor` doesn't raise, but check_storage_setting still sees it
-      with mock.patch('qaboard.config.is_doctor_command', True):
-        check = check_storage_setting({'storage': {'windows': '//x/y'}}, Path('a/b'), Path('.'))
+      self.assertIn('unknown variable: {nope}', check_storage_setting({'storage': '/x/{nope}'}, Path('a/b'), Path('.')).message)
+      check = check_storage_setting({'storage': {'windows': '//x/y'}}, Path('a/b'), Path('.'))
       self.assertIn('no path for this machine', check.message)
       self.assertIsNone(check_storage_setting({'storage': {'linux': '/x', 'windows': '//x'}}, Path('a/b'), Path('.')))
       os.environ['QA_STORAGE'] = str(self.tmp)
@@ -576,7 +578,8 @@ class TestServerSeesStorage(unittest.TestCase):
     self.assertEqual(self.sees(response(500, text='oops')).status, SKIPPED)
     check = self.sees(response(404, {"error": "...", "reason": "not-found"}))
     self.assertEqual(check.status, WARNING)
-    self.assertIn('mount it on the server at /mnt/qaboard', check.fix)
+    self.assertIn('storage: upload', check.fix)
+    self.assertIn('mount this storage on the server at /mnt/qaboard', check.fix)
     self.assertEqual(self.sees(response(404, text='<title>nginx</title>')).status, SKIPPED)
     self.assertEqual(self.sees(response(401, {"error": "Sign in", "reason": "sign_in_required"})).status, SKIPPED)
 
@@ -897,14 +900,6 @@ class TestCeleryRunner(unittest.TestCase):
 
 class TestConfigLoading(unittest.TestCase):
   """qaboard.config doesn't fail on a broken qaboard.yaml for `qa doctor`, and only for it"""
-  def test_invoked_command(self):
-    from qaboard.config import invoked_command
-    self.assertEqual(invoked_command(['qa', 'doctor']), 'doctor')
-    self.assertEqual(invoked_command(['qa', '--share', '--label', 'doctor', 'batch', 'doctor']), 'batch')
-    self.assertEqual(invoked_command(['qa', '-c', 'base', '--offline', 'doctor', '--runner', 'lsf']), 'doctor')
-    self.assertEqual(invoked_command(['qa', '--config=base', 'doctor']), 'doctor')
-    self.assertIsNone(invoked_command(['qa', '--help']))
-
   def test_unloadable_config(self):
     from qaboard.config import unloadable_config
     path = Path('/x/qaboard.yaml')
@@ -912,17 +907,6 @@ class TestConfigLoading(unittest.TestCase):
     self.assertIn('project.name', unloadable_config([({'project': {'name': 'a/b'}}, path)]))
     self.assertIn('not a mapping', unloadable_config([(['a'], path)]))  # type: ignore
     self.assertIn('not a mapping', unloadable_config([({'project': {'name': 'a/b', 'url': 'u'}}, path), ({'project': 'x'}, Path('/x/sub/qaboard.yaml'))]))
-
-  def test_is_qa_program(self):
-    from qaboard.config import is_qa_program
-    self.assertTrue(is_qa_program(['qa', 'doctor']))
-    self.assertTrue(is_qa_program(['/venv/bin/qa', 'doctor']))
-    self.assertTrue(is_qa_program(['C:\\venv\\Scripts\\qa.exe' if os.name == 'nt' else '/venv/bin/qa-script.py', 'doctor']))
-    self.assertTrue(is_qa_program([str(root_repo / 'qaboard' / '__main__.py'), 'doctor']))
-    # other programs that import qaboard
-    self.assertFalse(is_qa_program(['/usr/bin/my-tool', 'doctor']))
-    self.assertFalse(is_qa_program(['/x/other/__main__.py', 'doctor']))
-    self.assertFalse(is_qa_program([]))
 
   def test_invalid_settings(self):
     from qaboard.config import invalid_settings, drop_invalid_settings
@@ -977,11 +961,8 @@ class TestCli(TempDirTestCase):
 
   @classmethod
   def tearDownClass(cls):
-    # the other tests expect qaboard.config as when they started
     os.chdir(cls.previous_cwd)
     sys.argv = cls.previous_argv
-    reload(import_module('qaboard.config'))
-    reload(import_module('qaboard.qa'))
 
   def doctor(self, cwd, *args, env=None, site=None):
     """`site`: the server answers, with these settings (/api/v1/config)"""
@@ -995,14 +976,15 @@ class TestCli(TempDirTestCase):
     with mock.patch.dict(os.environ, environ), mock.patch.object(sys, 'argv', ['qa', *args]):
       for name in [k for k, v in environ.items() if not v]:
         del os.environ[name]
-      reload(import_module('qaboard.config'))
-      reload(import_module('qaboard.qa'))
       import qaboard
-      qaboard = reload(qaboard)
+      # read when they were first imported, maybe in a CI (tests/environment.py on_a_laptop)
+      config, qa = import_module('qaboard.config'), import_module('qaboard.qa')
+      is_ci = any(name in os.environ for name in config.ci_env_variables)
       # nothing listens on port 1
       unreachable = Server('http://127.0.0.1:1', 'http://127.0.0.1:1/api/v1', '$QABOARD_URL')
       answers = mock.patch('qaboard.doctor.check_server', return_value=(Check("QA-Board server", OK, unreachable.url), site)) if site is not None else nullcontext()
-      with mock.patch('qaboard.auth.server_api', return_value=unreachable), mock.patch('qaboard.doctor.latest_version', return_value=None), answers:
+      with mock.patch('qaboard.auth.server_api', return_value=unreachable), mock.patch('qaboard.doctor.latest_version', return_value=None), answers, \
+           mock.patch.object(config, 'is_ci', is_ci), mock.patch.object(qa, 'is_ci', is_ci):
         result = CliRunner().invoke(qaboard.qa, list(args), obj={}, color=False)
     if result.exception and not isinstance(result.exception, SystemExit):
       raise result.exception

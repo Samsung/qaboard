@@ -15,6 +15,8 @@ import click
 import requests
 from click.testing import CliRunner
 
+from qaboard._testing import reset_process_state
+
 ROOT = Path(__file__).resolve().parent.parent
 SERVER = 'http://qaboard.example.com'
 
@@ -500,9 +502,10 @@ class TestShow(FakeServerTestCase):
     storage = tempfile.TemporaryDirectory()
     self.addCleanup(storage.cleanup)
     with mock.patch.dict(os.environ, {'QA_STORAGE': storage.name, 'QA_TESTING': '1'}):
-      # they read the server and the project when imported
-      for module in ('qaboard.api', 'qaboard.config', 'qaboard.qa'):
-        reload(import_module(module))
+      # it reads the server when imported
+      reload(import_module('qaboard.api'))
+      reset_process_state()
+      self.addCleanup(reset_process_state)
       import qaboard
       result = CliRunner().invoke(qaboard.qa, ['collections', 'show', 'night'], obj={}, auto_envvar_prefix='QA', color=False)
     self.assertEqual(result.exit_code, 0, result.output)

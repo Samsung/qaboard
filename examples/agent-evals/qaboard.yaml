@@ -54,6 +54,3 @@ gate:
 runners:
   local:
     concurrency: 1   # one run at a time: the model uses the 4 cores, and latency is measured
-
-storage:
-  linux: /mnt/qaboard

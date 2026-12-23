@@ -88,11 +88,13 @@ class LocalRunner(BaseRunner):
       # also linger after the batch, and blocked the exit of `qa` when it was itself a subprocess.
       # Each run has its own timeout (0/None: none): joblib's would fail the batch and leave the run pending
       timeout = job_options.get('timeout') or None
+      def run(job):
+        job.returncode = job.start(cwd=cwd, timeout=timeout)
       Parallel(
         prefer="threads",
         n_jobs=job_options.get('concurrency'),
         verbose=int(os.environ.get('QA_BATCH_VERBOSE', 0)),
-      )(delayed(lambda j: j.start(cwd=cwd, timeout=timeout))(j) for j in jobs)
+      )(delayed(run)(j) for j in jobs)
       os.chdir(cwd)
 
 

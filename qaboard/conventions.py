@@ -215,7 +215,8 @@ STORAGE_REFUSALS = (*UPLOAD_REFUSALS, Reason.NO_SHARED_STORAGE)
 RUN_FILES_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.NOT_UPLOADED, Reason.NOT_RUNNING, Reason.PROXY_MISCONFIGURED, Reason.QUOTA_EXCEEDED)
 # Why the server has no artifacts of a commit to give (qaboard/commit_artifacts.py): none to fetch, not an error
 NO_ARTIFACTS = (Reason.NOT_UPLOADED, Reason.DELETED, Reason.UNKNOWN_COMMIT)
-UPLOAD_FIX = ("Set `storage` in qaboard.yaml (or QA_STORAGE) to a folder the server reads too, or ask its administrators to accept files (QABOARD_UPLOAD_ROOT). "
+UPLOAD_FIX = ("Set `storage` in qaboard.yaml (or QA_STORAGE) to a folder the server reads too, at the same path as this machine: its administrators know which. "
+              "Or ask them to accept files (QABOARD_UPLOAD_ROOT: https://samsung.github.io/qaboard/docs/backend-admin/uploads#enable). "
               "If your organization has a site package (qaboard-site-...), install it: it says where results are saved.")
 
 
@@ -226,6 +227,9 @@ NO_SHARED_STORAGE_WHY = "This QA-Board server has no storage shared with runs: t
 
 def storage_refusal(reason: str | None, error: str | None) -> str | None:
   """The server's `error` of a refusal in STORAGE_REFUSALS, without a fix: storage_fix says it after"""
+  if reason == Reason.UPLOADS_DISABLED and error:
+    # backend/uploads.py disabled_message: "<why>. Save results in a storage shared with it, or ask..."
+    return error.partition(' Save results in a storage')[0]
   return NO_SHARED_STORAGE_WHY if reason == Reason.NO_SHARED_STORAGE else error
 
 
@@ -258,13 +262,19 @@ def namespace_for(project_config: dict, environ=None) -> str | None:
   return namespace or None
 
 
+def names_no_storage(storage) -> bool:
+  """Whether `storage` in qaboard.yaml only says how long results are kept (`garbage`), not where: they're then where they'd be without it"""
+  return isinstance(storage, dict) and set(storage) == {'garbage'}
+
+
 def storage_setting(config: dict | None, qa_storage: str | None = None):
   """
   The storage setting that applies to a project, for `qa` and the server alike: $QA_STORAGE, else `storage` in
   qaboard.yaml (or the site's), where `ci_root`, its former name, wins (like config.storage_roots). None if none.
   """
   config = config or {}
-  return qa_storage or config.get('ci_root') or config.get('storage') or None
+  storage = config.get('storage')
+  return qa_storage or config.get('ci_root') or (None if names_no_storage(storage) else storage) or None
 
 
 def sends_files(config: dict | None, qa_storage: str | None = None) -> bool:

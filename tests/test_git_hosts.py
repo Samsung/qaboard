@@ -23,7 +23,7 @@ class TestGitHosts(unittest.TestCase):
     self.addCleanup(git_hosts.git_host.cache_clear)
 
   def detect(self, env, project=None):
-    with patch.object(self.git_hosts, 'root_qatools_config', {"project": project or {"name": "group/repo", "url": "git@gitlab.example.com:group/repo.git"}}):
+    with patch('qaboard.config.root_qatools_config', {"project": project or {"name": "group/repo", "url": "git@gitlab.example.com:group/repo.git"}}):
       return self.git_hosts.detect_git_host(env)
 
   def test_urls(self):

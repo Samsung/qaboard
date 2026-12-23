@@ -27,8 +27,10 @@ Already running batches with MLflow, W&B Launch, ClearML, Slurm job arrays or Ku
 
 :::info[What every runner needs]
 - **The same files at the same paths.** The machines that do the runs read your code (in the folder where you start
-  `qa batch`) and your inputs, and write to the results storage. They need all three at the same paths as the machine
-  where you start `qa batch`, e.g. on an NFS share. With Kubernetes, you mount them in the pods.
+  `qa batch`) and your inputs, and write the runs' files in your project's `output/`, or in its
+  [shared `storage`](/docs/storage/where-is-the-data#set-the-results-storage). They need them at the same paths as the
+  machine where you start `qa batch`, e.g. on an NFS share. With Kubernetes, you mount them in the pods, or use
+  [an image per commit](/docs/kubernetes-runner#image-per-commit).
 - **The same environment.** They run `qa run` with your code's dependencies: the same Python environment on a shared
   drive, or an image that has them.
 - **Your environment variables.** Runners forward them to the runs. Celery and Kubernetes leave out secrets (names

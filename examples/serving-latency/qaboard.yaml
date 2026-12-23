@@ -68,6 +68,3 @@ gate:
 runners:
   local:
     concurrency: 1   # performance runs never run in parallel: they would measure each other
-
-storage:
-  linux: /mnt/qaboard

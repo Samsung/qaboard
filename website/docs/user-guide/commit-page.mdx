@@ -56,6 +56,8 @@ looking at.
 
 ### The messages above the views {/* #messages */}
 - **N failed**: click a run's name to open its log.
+- **N runs without all their files**: they [send their files](/docs/storage/uploads) to the server, and some didn't arrive.
+  Their cards say how many. Send them with [`qa sync`](/docs/log-from-code#send-later), or run them again.
 - **N of the runs below were deleted**: **Redo deleted runs** runs them again.
 - **Be careful, those are local runs**: they were started from someone's workspace, and may not match the committed code.
 - **This commit's artifacts were deleted**, or are incomplete: it matters only to start runs from the web app. See

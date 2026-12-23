@@ -1,7 +1,6 @@
 import os
 import shutil
 import json
-from importlib import import_module, reload
 from pathlib import Path
 
 import yaml
@@ -39,11 +38,7 @@ class TestQaCliSubproject(unittest.TestCase):
     # the qa CLI chdirs to the project root without restoring the cwd
     os.chdir(self.subproject_dir)
     self.addCleanup(reset_process_state)
-    # qaboard.config resolves the project from the cwd, and qa.py binds it at import time
-    reload(import_module('qaboard.config'))
-    reload(import_module('qaboard.qa'))
     import qaboard
-    qaboard = reload(qaboard)
     def qa_(*argv):
       # as in a new process: earlier commands, here or in other tests, kept nothing
       reset_process_state()

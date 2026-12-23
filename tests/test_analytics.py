@@ -71,9 +71,15 @@ class TestEvent(unittest.TestCase):
 
   def test_properties(self):
     analytics = self.analytics
-    analytics.start('batch', share=True, tuning=True, dryrun=False, offline=False)
+    from qaboard.config import Project
+    from pathlib import Path
+    from qaboard._testing import reset_process_state
+    reset_process_state()
+    analytics.start('batch', tuning=True, dryrun=False, offline=False)
+    analytics.note(share=True)
     analytics.note(runner='lsf', n_batches=2, nothing=None)
-    with mock.patch('qaboard.api.project_name', return_value='repo/sub'):
+    self.assertIsNone(analytics.project_id())  # not read only for this
+    with mock.patch('qaboard.config._current', Project(project=Path('repo/sub'))):
       e = analytics.event(analytics._state['command'], analytics._state['started_at'], 0, analytics._state['properties'])
     self.assertEqual(e['event'], 'cli_command')
     self.assertEqual(e['project_id'], 'repo/sub')

@@ -181,14 +181,13 @@ runners:
   #   # You can also set: project, resources, priority
 
 
-# Where results are saved, unless --offline
-storage:
-  linux: /mnt/qaboard
-  # windows: '//server/share/qaboard'
-
-
-## Optional policy to delete old results
+# Runs save their files in output/, and send them to the QA-Board server: there is nothing to set.
+# Optional: https://samsung.github.io/qaboard/docs/storage/where-is-the-data
 # storage:
+#   # Faster for big outputs: save them straight in a folder of a storage that the server and all the machines
+#   # running `qa` mount, at the same path. Nothing is sent then.
+#   linux: /mnt/qaboard
+#   windows: '//server/share/qaboard'
+#   # Delete old results (with or without a shared storage)
 #   garbage:
 #     after: 1month
-  

@@ -42,8 +42,8 @@ from urllib.parse import quote
 import click
 
 from .conventions import NO_ARTIFACTS
-from .http_client import (DigestMismatch, ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, download, download_from_storage,
-                          put_to_storage, request, request_json)
+from .http_client import (DigestMismatch, ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, download, download_from_storage, file_body,
+                          put_file, put_to_storage, request, request_json)
 
 # Next to the files of fetched artifacts: where they come from
 MARKER = '.qaboard-artifacts.json'
@@ -122,7 +122,7 @@ def explain(error: ResultsError, server: str, what: str = '', size: int | None =
             f"its administrators to raise the limit: {DOCS}/backend-admin/uploads#limits")
   if body.get('error'):
     return str(body['error'])
-  if error.status is not None and not error.reason and error.status not in (401, 403):
+  if error.status is not None and error.status >= 400 and not error.reason and error.status not in (401, 403):
     # e.g. a proxy's HTML page
     return f"QA-Board at {server} answered {error.status}, not as its API does: check QABOARD_URL."
   return str(error)
@@ -163,10 +163,10 @@ def send(server: str, project: str, commit: str, groups: dict[str, tuple[Path, l
 
   def put(path: str, content: Callable[[], Any], sha256: str, size: int) -> None:
     try:
-      request(server, _commit_path(commit, 'files', quote(path)), params={'project': project}, token=token, method='PUT', data=content,
-              headers={'Content-Type': 'application/octet-stream', 'X-Content-SHA256': sha256}, timeout=TIMEOUT,
-              # idempotent, and a CI job that fails here has nothing to run its batches on
-              retries=FINAL_RETRY_DELAYS, outlast_maintenance=True).close()
+      put_file(server, _commit_path(commit, 'files'), path, content, saved=size, params={'project': project}, token=token,
+               headers={'X-Content-SHA256': sha256}, timeout=TIMEOUT,
+               # idempotent, and a CI job that fails here has nothing to run its batches on
+               retries=FINAL_RETRY_DELAYS, outlast_maintenance=True)
     except ResultsError as e:
       raise ArtifactsError(f"QA-Board refused {path}: {explain(e, server, path, size)}") from e
 
@@ -183,10 +183,10 @@ def send(server: str, project: str, commit: str, groups: dict[str, tuple[Path, l
     path, info = item
     plan = plans.get(path)
     if plan is None:
-      return put(path, lambda: open(path, 'rb'), info['sha256'], info['st_size'])
+      return put(path, file_body(Path(path), info['st_size']), info['sha256'], info['st_size'])
     for again in (False, True):
       try:
-        put_to_storage(plan['url'], lambda: open(path, 'rb'), plan.get('headers') or {}, timeout=TIMEOUT, retries=FINAL_RETRY_DELAYS)
+        put_to_storage(plan['url'], file_body(Path(path), info['st_size']), plan.get('headers') or {}, timeout=TIMEOUT, retries=FINAL_RETRY_DELAYS)
         return None
       except ResultsError as e:
         # URLs are signed for an hour, all before the first file: a long save outlives them. Once more with a new one

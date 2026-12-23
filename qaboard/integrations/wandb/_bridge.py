@@ -9,13 +9,13 @@ code sets `wandb.config` right after `wandb.init()`, and the configuration ident
 import atexit
 import glob as globbing
 import os
-import sys
 import threading
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 from collections.abc import Callable, Mapping
 
+from ... import process_exit
 from .._common import QUIET_VALUES, Unsupported, say
 
 UNSUPPORTED = Unsupported('W&B')
@@ -189,8 +189,6 @@ def input_name(name: str | None) -> str | None:
 # --- process-wide: unfinished runs end with the process, failed if it dies from an exception -------------------------
 _bridges: list['Bridge'] = []
 _bridges_lock = threading.Lock()
-# process-wide: reset for tests by qaboard/_testing.py reset_process_state()
-_uncaught: BaseException | None = None
 _hooks = False
 
 
@@ -206,15 +204,7 @@ def _install_hooks() -> None:
     install_exit_hooks()
   except Exception:
     pass
-  previous = sys.excepthook
-
-  def hook(exc_type: Any, exc: Any, tb: Any) -> None:
-    global _uncaught
-    if not issubclass(exc_type, SystemExit):
-      _uncaught = exc
-    previous(exc_type, exc, tb)
-
-  sys.excepthook = hook
+  process_exit.watch()
   atexit.register(finish_all)
 
 
@@ -222,7 +212,7 @@ def finish_all(error: BaseException | None = None, exit_code: int | None = None)
   """Ends the runs nobody finished, failed if the process dies from an exception or exits with an error: what wandb does at exit"""
   with _bridges_lock:
     bridges = list(_bridges)
-  failure = error if error is not None else _uncaught
+  failure = error if error is not None else process_exit.error()
   for bridge in reversed(bridges):
     bridge.finish(exit_code=exit_code or (1 if failure is not None else None), error=failure)
 

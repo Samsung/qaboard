@@ -113,7 +113,7 @@ class TestBucketsCertificatesInNginx(unittest.TestCase):
       self.assertFalse((snippets / "qaboard-bucket-tls.conf").is_symlink())
     port = free_port()
     # without hosts for users' files (QABOARD_FILES_URL unset: the repository's file)
-    (conf / "nginx.conf").write_text(CONFIG.format(tmp=tmp, storage=self.storage, port=port, backend=self.backend.server_address[1],
+    (conf / "nginx.conf").write_text(CONFIG.format(tmp=tmp, errors=NGINX / "snippets" / "qaboard-errors.conf", storage=self.storage, port=port, backend=self.backend.server_address[1],
                                                    names=NGINX / "conf.d" / "qaboard-files-host-names.conf",
                                                    # no image server: these tests don't ask for images
                                                    files=NGINX / "conf.d" / "qaboard-files.conf", images=1,

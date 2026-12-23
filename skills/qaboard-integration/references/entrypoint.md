@@ -2,7 +2,7 @@
 
 `qa run --input X` imports `project.entrypoint` (usually `qa/main.py`), creates and empties `context.output_dir`,
 calls `run(context)`, saves what it returns in `metrics.json` and what it prints in `log.txt`, writes a manifest of the
-files, and sends the run to the server (unless `--offline`, without a server, or when the shared storage isn't on
+files, and sends the run to the server (unless `--offline`, without a server, or when the project's shared storage, if it sets one, isn't on
 this machine: then the run stays in `output/`, and `qa` says why).
 
 ## The context

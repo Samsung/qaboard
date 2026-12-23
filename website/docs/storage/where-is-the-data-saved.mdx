@@ -2,38 +2,46 @@
 id: where-is-the-data
 sidebar_label: Where is the data?
 title: Where is the data saved?
-description: Where qa saves your runs' files and your builds, how to set the results storage in qaboard.yaml or with QA_STORAGE, and how to find a commit's folders from scripts.
+description: Where your runs' files and your builds are saved, how to use a storage shared with the server for big outputs, and how to find a commit's folders from scripts.
 ---
 
-`qa` saves your runs' output files in folders, and the QA-Board server reads them there to show them in the web app.
-This page sets where they go.
+`qa` always writes your runs' output files in a folder of the machine that runs them. What comes next depends on the
+run and on your settings:
 
-- **Local runs**, with `--offline` or without a server, are saved in your project, under `output/`. Only you see them.
-- **Shared runs**, by default, are saved in the results **storage**, a folder that the server and every
-  machine running `qa` mount at the same path, often an NFS share. Where machines can't mount it, they
-  [send their files to the server](/docs/storage/uploads) instead (experimental).
-- **Artifacts**, the files a commit needs to run again, like its build, are saved in the storage too (see
+- **Local runs**, with `--offline` or without a server, stay in your project, under `output/`. Only you see them.
+- **Shared runs** are saved in `output/` too, then [sent to the server](/docs/storage/uploads) (experimental), which
+  keeps its own copy. This is the default: there is nothing to set.
+- **Shared runs with a shared storage** are saved straight in a folder that the server reads. Nothing is copied: it's
+  an optimization for big outputs, [below](#set-the-results-storage).
+- **Artifacts**, the files a commit needs to run again, like its build, go to the same place as shared runs (see
   [Artifacts](/docs/storage/artifacts)). They let people start runs and tuning from the web app.
 - **Metadata**, like the runs' metrics and the commits, is in the server's database.
 
-## Set the results storage {/* #set-the-results-storage */}
-Give its path in *qaboard.yaml*. `qa init` writes:
+## Use a shared storage {/* #set-the-results-storage */}
+Choose it when both are true:
+- the server and every machine that runs `qa` mount the same fast disk, often an NFS share, at the same path;
+- your outputs are big: sending them takes long, or files go over the server's limit, 1 GB by default.
+
+[Some features](/docs/storage/uploads#limits) also need it, like starting runs on LSF from the web app.
+
+Give the folder in *qaboard.yaml*:
 
 ```yaml title="qaboard.yaml"
 storage:
   linux: /mnt/qaboard
 ```
 
-The `QA_STORAGE` environment variable wins over it, e.g. `export QA_STORAGE=/tmp/qaboard` for the
-[quickstart](/docs/get-started/quickstart)'s server, which reads results there. If your organization's site package
-[sets a `storage`](/docs/project-init#site-defaults), you don't need one. Without any `storage`, or with
-`storage: upload`, shared runs are [sent to the server](/docs/storage/uploads).
+Then run [`qa doctor`](/docs/doctor): it says whether the server reads this folder. If it doesn't, the web app shows
+your runs without their files. Administrators mount it on the server: see
+[Starting a server](/docs/deploy#create-a-directory-to-store-results).
 
-`qa` creates the folder if it doesn't exist. When it can't, the commands that use it stop with *The storage path
-does not exist*: CI runs, `qa save-artifacts`, `qa check-bit-accuracy` and `qa optimize` (without a storage, they
-[work over HTTP](/docs/storage/uploads#limits)). The others
-only warn: runs from your computer then save their results in your project's `output/` folder. The server must mount the storage too,
-at the same path: see [Starting a server](/docs/deploy#create-a-directory-to-store-results).
+- **`$QA_STORAGE` wins over *qaboard.yaml***: `export QA_STORAGE=/data/qaboard` for another folder on this machine, or
+  `QA_STORAGE=upload` to send files where the storage isn't mounted.
+- **A site package can [set a `storage`](/docs/project-init#site-defaults)** for all your organization's projects. Then
+  you don't need one in yours.
+- **`qa` creates the folder** if it doesn't exist. When it can't, CI runs, `qa save-artifacts`,
+  `qa check-bit-accuracy` and `qa optimize` stop with *The storage path does not exist*. Runs from your computer only
+  warn, and stay in your project's `output/` folder.
 
 Under the storage, each commit's results are in `<project>/<first 2 characters of the commit>/<next 14>/`, e.g.
 `/mnt/qaboard/kitefin/camera-isp/3f/a91c02d4e7b815/`.

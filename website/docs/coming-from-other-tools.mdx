@@ -316,13 +316,11 @@ branch's, and shown on the commit page; a CI that fails when metrics regress, wi
 ## What differs from all of them {/* #what-differs */}
 Compared in December 2026, with the tools' public docs.
 
-- **A shared storage, at the same paths.** The machines that run your code read it, and your inputs, from a shared
-  storage, and write their outputs there. QA-Board doesn't build an image for each run or copy your code: it runs a
-  commit's [artifacts](/docs/storage/artifacts). Where the results storage isn't mounted, runs can
-  [send their files to the server](/docs/storage/uploads) instead (experimental), and a cluster runs batches when
-  its nodes share the project's folder. Without a shared storage, the web app still starts runs on the server's
-  machine or on Kubernetes, from the artifacts `qa save-artifacts` sent, or through an agent
-  ([what needs it](/docs/storage/uploads#limits)).
+- **Your code and inputs, at the same paths.** The machines of a cluster read your code and your inputs from a disk they
+  share. QA-Board doesn't build an image for each run or copy your code: from the web app, it runs a commit's
+  [artifacts](/docs/storage/artifacts), on the server's machine, on your cluster or through an agent. Outputs don't need
+  that disk: runs [send their files to the server](/docs/storage/uploads) (experimental), unless you choose to save them
+  there ([what still needs a shared storage](/docs/storage/uploads#limits)).
 - **Your cluster's scheduler, not a queue of its own.** QA-Board sends the runs to LSF, Slurm, Kubernetes or Celery,
   and leaves the quotas and priorities to them, e.g. to Kueue. W&B Launch and ClearML have queues served by their
   agents; QA-Board's agents start batches, and hand their runs to your scheduler too.

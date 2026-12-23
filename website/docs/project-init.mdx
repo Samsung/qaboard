@@ -20,7 +20,7 @@ host.
 
    ```text
    your-repository/
-   ├── qaboard.yaml       # your project: its name, where the inputs are, what to show, where results go
+   ├── qaboard.yaml       # your project: its name, where the inputs are, what to show
    └── qa/
        ├── main.py        # runs your code: its run() function is what you edit
        ├── batches.yaml   # batches: lists of inputs and configurations to run together
@@ -50,11 +50,6 @@ host.
    ```
 
    `<your-repository>` is where you ran `qa init`. The last line is what the run returned: its metrics.
-
-   If `qa` warns that *The storage path does not exist*, it couldn't create the folder for shared results: `storage`
-   in *qaboard.yaml*, `/mnt/qaboard` by default. Runs with `--offline` like this one don't need it. To share results,
-   set it to your server's results folder. For the [quickstart](/docs/get-started/quickstart)'s server, run
-   `export QA_STORAGE=/tmp/qaboard`.
 3. Commit *qaboard.yaml* and `qa/` with your code: every commit runs with its own.
 
 Next, make `run()` run your code: see [Running your code](/docs/running-your-code).
@@ -93,7 +88,7 @@ Admins choose with `projects.create` and `namespaces.create` ([Project access](/
 `qa init` writes a *qaboard.yaml* full of comments. Here are the settings of the camera ISP example, a complete
 project in the repository:
 
-<RepoFile path="examples/image-quality/qaboard.yaml" title="qaboard.yaml" section="project,inputs,storage" />
+<RepoFile path="examples/image-quality/qaboard.yaml" title="qaboard.yaml" section="project,inputs" />
 
 | Setting | What it is | Read more |
 |---|---|---|
@@ -104,7 +99,7 @@ project in the repository:
 | `project.reference_branch` | The branch whose latest results every commit is compared with. QA-Board also reads the project's settings from [that branch's *qaboard.yaml*](#reference-branch-settings). | [References](/docs/references-and-milestones) |
 | `inputs` | Where your inputs are, how to recognize them, and the files that list your batches. | [Inputs](/docs/inputs), [Batches](/docs/batches-running-on-multiple-inputs) |
 | `outputs` | Your metrics file, and which output files the web app shows, and how. | [Metrics](/docs/computing-quantitative-metrics), [Visualizations](/docs/visualizations) |
-| `storage` | Where shared results are saved: a folder that the QA-Board server mounts too. `$QA_STORAGE` wins over it. Without it, or with `storage: upload`, they are [sent to the server](/docs/storage/uploads). | [Where is the data?](/docs/storage/where-is-the-data) |
+| `storage` | Optional: a folder that the QA-Board server mounts too, for big outputs. Without it, results are [sent to the server](/docs/storage/uploads). | [Where is the data?](/docs/storage/where-is-the-data) |
 | `runners` | Where `qa batch` runs: on this machine, or on a cluster. | [Runners](/docs/runners) |
 
 <Anchor id="reference-branch-settings" />

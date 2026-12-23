@@ -469,6 +469,49 @@ class TestJobGroups(unittest.TestCase):
     self.assertEqual((notify.call_args.kwargs['is_pending'], notify.call_args.kwargs['is_failed']), (False, True))
     self.assertIn('may not have all its files', stderr.getvalue())
 
+  def test_runs_the_server_doesnt_have_entirely(self):
+    """Runs that send their files, and passed: in CI, the batch fails when files or their end didn't reach the server"""
+    import json
+    from qaboard.api import dir_to_url
+    from qaboard.runners import JobGroup
+    from qaboard.runners.celery import CeleryRunner
+    from qaboard.runners.local import LocalRunner
+
+    def batch(runner, outputs_data, returncodes=(None, None), is_ci=True, uploads=True, context=None):
+      """The batch's result and what it says is missing. `outputs_data`: by run, the `data` QA-Board has, or None when it doesn't answer"""
+      jobs = make_jobs(runner.type, ['a', 'b'], self.root.resolve())
+      for job, returncode in zip(jobs, returncodes):
+        job.run_context.output_dir.mkdir(exist_ok=True)
+        (job.run_context.output_dir / 'metrics.json').write_text(json.dumps({"is_failed": False}))
+        job.returncode = returncode
+      outputs = {i: {"id": i, "output_dir_url": dir_to_url(jobs[i].run_context.output_dir), "is_pending": False, "is_failed": False, "data": data}
+                 for i, data in (outputs_data or {}).items()}
+      group = JobGroup(jobs=jobs, job_options={"type": runner.type, "command_id": "abcdefgh-1234"})
+      with mock.patch.object(runner, 'start_groups'), mock.patch('qaboard.config.uploads_files', uploads), mock.patch('qaboard.config.is_ci', is_ci), \
+           mock.patch('qaboard.runners.job.get_outputs', return_value=outputs), mock.patch('time.sleep'), redirect_stderr(io.StringIO()):
+        failed = group.start(blocking=True, qa_context={"share": True} if context is None else context)
+      self.assertEqual(group.failed_jobs, [])
+      return failed, [(str(job.run_context.input_path), what) for job, what in group.unsent_jobs]
+
+    unconfirmed = "QA-Board didn't confirm that it has its results"
+    for runner in (LocalRunner, CeleryRunner):
+      with self.subTest(runner=runner.type):
+        # the server knows: whatever ran the jobs
+        self.assertEqual(batch(runner, {0: {}, 1: {'files_missing': None}}), (False, []))
+        self.assertEqual(batch(runner, {0: {}, 1: {'files_missing': 3}}), (True, [('input1', '3 files missing')]))
+        # outside CI, the files are still there: said, not a failure
+        self.assertEqual(batch(runner, {0: {}, 1: {'files_missing': 1}}, is_ci=False), (False, [('input1', '1 file missing')]))
+        # nothing is sent: nothing can be missing
+        self.assertEqual(batch(runner, None, uploads=False), (False, []))
+        self.assertEqual(batch(runner, None, context={"share": True, "offline": True}), (False, []))
+    # the server doesn't answer, or doesn't know a run: `qa run`'s exit code says whether it has everything
+    self.assertEqual(batch(LocalRunner, None, returncodes=(0, 0)), (False, []))
+    self.assertEqual(batch(LocalRunner, None, returncodes=(0, 1)), (True, [('input1', unconfirmed)]))
+    self.assertEqual(batch(LocalRunner, {0: {}}, returncodes=(0, 1)), (True, [('input1', unconfirmed)]))
+    # other runners don't give it
+    self.assertEqual(batch(CeleryRunner, None), (True, [('input0', unconfirmed), ('input1', unconfirmed)]))
+    self.assertEqual(batch(CeleryRunner, None, is_ci=False), (False, []))
+
   def test_runs_are_found_by_their_id_when_they_moved(self):
     """A run that is done again gets a new directory: if its `qa run` didn't use the one `qa batch` expected
     (another version of qaboard, a job LSF started twice), the batch still reports the run's real status"""

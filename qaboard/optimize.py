@@ -21,7 +21,7 @@ batch_info = lazy_function('.api', 'batch_info')
 notify_qa_database = lazy_function('.api', 'notify_qa_database')
 print_url = lazy_function('.api', 'print_url')
 matching_output = lazy_function('.api', 'matching_output')
-from .config import project, subproject, commit_id, available_metrics, default_batches_files, default_platform
+from .config import default_platform
 from .conventions import batch_dir
 from .utils import PathType, getenvs
 from . import disk_full
@@ -62,7 +62,7 @@ def _run_on_option(f):
 @_run_on_option
 @click.option('--commit', 'on_commit', help="Have QA-Board run the optimization on this pushed commit (id, branch, tag), as from its web app, from the commit's artifacts. Batches come from the commit's inputs.batches, then your shared and private batches in QA-Board, then the --batches-file you send (read last, they win). Needs --label. Prints the batch's page and returns.")
 @click.option('--batch', '-b', 'batches', required=True, multiple=True, shell_complete=complete_batches, help="Use the inputs+configs+database in those batches")
-@click.option('--batches-file', 'batches_files', default=default_batches_files, multiple=True, help="YAML file listing batches of inputs+config+database selected from the database.")
+@click.option('--batches-file', 'batches_files', multiple=True, help="YAML file listing batches of inputs+config+database selected from the database.")
 @click.option('--config-file', required=True, type=PathType(), help="YAML file with the search space, the objective and the number of evaluations.")
 @click.option('--checkpoint', type=PathType(), help="Where to save the search, to resume it if it's interrupted. Default: in the batch's directory.")
 @click.option('--parallel-param-sampling', type=int, help="How many parameter sets to evaluate at the same time (default: `parallel_sampling` in the config, or 1).")
@@ -297,6 +297,7 @@ def best_objective(study):
 
 
 def init_optimization(optim_config_file, checkpoint, ctx, parallel_param_sampling=None):
+  from .config import project, subproject, commit_id
   from .optimization import check_resumable, make_storage, make_study, parse_options, parse_search_space, parse_solver
 
   with optim_config_file.open('r') as f:
@@ -401,6 +402,7 @@ def code_definitions() -> dict[str, dict[str, Any]]:
   The definitions of the metrics this commit's runs declared in code (qaboard.Metric, define_metric,
   metrics_definitions.json), as QA-Board's server keeps them. {} if it can't tell.
   """
+  from .config import project, commit_id
   import requests
   from .api import api_prefix, api_verify, api_timeout, headers
   from .credentials import check_destination
@@ -450,6 +452,7 @@ class Directions:
       self.code = code_definitions()
 
   def declared(self, metric: str) -> bool:
+    from .config import available_metrics
     return metric in self.code or metric in available_metrics
 
   def smaller_is_better(self, metric: str) -> bool | None:
@@ -457,6 +460,7 @@ class Directions:
     if goal is not None:
       return goal == 'min'
     from .gate import smaller_is_better
+    from .config import available_metrics
     declared = self.code.get(metric)
     return smaller_is_better(metric, available_metrics, {"declared": True, **declared} if declared else None)
 
@@ -466,6 +470,7 @@ class Directions:
     return {m: None if d is None else ('min' if d else 'max') for m, d in directions.items()}
 
   def target(self, metric: str) -> float | None:
+    from .config import available_metrics
     for target in (
       self.objective[metric]['target'],
       (self.code.get(metric) or {}).get('target'),

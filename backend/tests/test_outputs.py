@@ -485,6 +485,27 @@ def test_an_older_qa_lists_the_earlier_attempts_logs_without_their_runners(outpu
   assert output.data["attempt_logs"] == [1, 2] and "attempt_log_files" not in output.data
 
 
+def test_a_run_forgets_the_files_an_earlier_end_missed(outputs_api, dummy_app):
+  """files_missing: how many files a run couldn't send, until it starts again, or ends with all of them"""
+  output = outputs_api.test_output
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"files_missing": 3})
+  assert output.data["files_missing"] == 3
+  # what doesn't say (qa sync --input, an older qa) keeps it
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"storage": 5})
+  assert output.data["files_missing"] == 3
+  # `qa sync` sent the rest
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"files_missing": None})
+  assert "files_missing" not in output.data
+  # done again: also by an older qa, which only says it when files are missing
+  for starts in ({"is_pending": True}, {"is_pending": True, "is_running": True, "keep_previous": True, "data": {"job_options": {}}}):
+    notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"files_missing": 3})
+    notify(outputs_api, dummy_app, **starts)
+    assert "files_missing" not in output.data
+  for wrong in ("3", -1, 0, {"n": 1}):
+    notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"files_missing": wrong})
+    assert "files_missing" not in output.data
+
+
 def test_a_run_started_without_a_collection_forgets_the_one_of_before(outputs_api, dummy_app):
   """qa sends nulls when it starts a run of a plain input (qaboard/payloads.py): redone, it isn't a collection's run anymore"""
   output = outputs_api.test_output

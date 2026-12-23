@@ -409,6 +409,11 @@ class TestImport(unittest.TestCase):
       self.assertTrue(result.stdout.strip())
       self.assertFalse((Path(tmp) / 'qaboard').exists()) # no user config dir: the update check didn't run
 
+  def test_qatools_alias(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      result = self.python("from qatools.config import merge, is_ci, config\nimport qatools, qaboard\nassert qatools is qaboard and qatools.merge is merge", cwd=tmp)
+      self.assertEqual(result.returncode, 0, result.stderr)
+
   def test_legacy_names(self):
     # what wrapped code imports keeps working, and qaboard.qa / qaboard.config are the command and the configuration
     with tempfile.TemporaryDirectory() as tmp:

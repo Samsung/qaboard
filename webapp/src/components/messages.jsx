@@ -22,6 +22,7 @@ import { LocalChangesCallout } from "./LocalChanges/LocalChangesCallout"
 import { group_local_changes } from "./LocalChanges/localChanges"
 import { ref } from '../publicIds';
 import { Callout } from "./headings";
+import { files_missing, files_missing_text, SendMissingFiles } from "./FilesMissing";
 import { Details, NonIdealState } from "./states";
 
 
@@ -127,6 +128,18 @@ const FailedRunsCallout = ({ runs, filter, onShowLogs }) => {
       </Button>}
       <Button size="small" icon="console" onClick={onShowLogs}>Open the logs</Button>
     </div>
+  </Callout>
+}
+
+
+// The runs that couldn't send all their files to the server, whether they failed or not
+const FilesMissingCallout = ({ runs }) => {
+  if (runs.length === 0) return null
+  const list = <SimpleOutputList outputs={runs} link_logs actions={o => files_missing_text(files_missing(o))}/>
+  return <Callout icon="warning-sign" intent={Intent.WARNING} title={`${runs.length} ${runs.length > 1 ? 'runs without all their' : 'run without all its'} files`}>
+    {runs.length <= few_failed_runs && list}
+    QA-Board didn't get them. <SendMissingFiles/>
+    {runs.length > few_failed_runs && <Details summary={`List the ${runs.length} runs`}>{list}</Details>}
   </Callout>
 }
 
@@ -265,6 +278,7 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
     {local_batch_message}
     {progress_message}
     {failed_message}
+    <FilesMissingCallout runs={outputs.filter(o => files_missing(o))}/>
     {deleted_message}
   </Fragment>;
 }

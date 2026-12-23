@@ -1,31 +1,31 @@
 ---
 id: uploads
-sidebar_label: Without a shared storage
-title: Send results without a shared storage
-description: "Runs on GitHub-hosted CI, a laptop or a cluster that doesn't mount the server's storage send their files to QA-Board over HTTP: what to set, what is sent and when, and what still needs a shared storage."
+sidebar_label: Sending results
+title: Send results to the server
+description: "By default, runs send their files to the QA-Board server over HTTP, from any machine that reaches it: what to set, what is sent and when, and what still needs a storage shared with the server."
 ---
 
-Runs can send their files to the QA-Board server over HTTP, instead of saving them in a folder that the server
-mounts too. Use it where a shared storage is hard to get: CI runners hosted by GitHub or GitLab, a laptop outside
-the office network, a cluster without the shared volume.
+By default, runs send their files to the QA-Board server over HTTP. It works from any machine that reaches the
+server: a laptop, a CI runner hosted by GitHub or GitLab, a cluster. There is no disk to mount.
+
+When your outputs are big and your machines mount a fast disk that the server mounts too, save them there instead, to
+skip the copy: see [Use a shared storage](/docs/storage/where-is-the-data#set-the-results-storage).
 
 :::caution[Experimental]
 Sending results over HTTP is new. Tell us how it goes with your projects.
 :::
 
 ## Set it up {/* #set-it-up */}
-1. **Ask your server's administrators whether it accepts files.** They turn it on with
-   [one setting](/docs/backend-admin/uploads). In a project, [`qa doctor`](/docs/doctor) says whether it does.
-2. **Leave `storage` out of *qaboard.yaml***, or say it. `qa init` writes a `storage`: replace it.
-
-   ```yaml title="qaboard.yaml"
-   storage: upload
-   ```
-
-   For one machine only, like a CI job in a project that otherwise uses a shared storage, set
-   `export QA_STORAGE=upload`.
-3. **Sign in**: files are always sent with a token. Run `qa auth login`, and in CI let the job
+1. **Sign in**: files are always sent with a token. Run `qa auth login`, and in CI let the job
    [sign in as itself](/docs/ci-integration#ci-without-secrets) or [give it a token](/docs/ci-integration#tokens).
+2. **Check it** with [`qa doctor`](/docs/doctor), in your project: it says whether the server accepts files. Servers
+   do by default. If yours doesn't, its administrators turn it on with [one setting](/docs/backend-admin/uploads#enable).
+
+There is nothing to set in a new project. If your *qaboard.yaml* has a `storage` folder, runs are saved there and
+nothing is sent. Older versions of `qa init` wrote `linux: /mnt/qaboard`: if your machines don't mount it, remove it. To send files when a site package sets a `storage`, or from one machine only, choose it:
+
+- For the project, set `storage: upload` in *qaboard.yaml*.
+- For one machine, like a CI job in a project that uses a shared storage, set `export QA_STORAGE=upload`.
 
 Then use `qa` as usual: `qa run`, `qa batch` in CI, [`qa upload`](/docs/upload-results) and
 [`qaboard.start_run()`](/docs/log-from-code) all send their runs' files.
@@ -63,26 +63,35 @@ outputs:
 - **Files the server can't take**, e.g. larger than its limit (1 GB by default): `qa` names them, and the run still
   shows with its other files. In CI the command fails; elsewhere it prints the error and goes on. Save big outputs
   in a shared storage.
+- **`qa batch`** names the runs the server doesn't have entirely, with any [runner](/docs/runners): in CI, it fails,
+  even when all the runs passed. `--action-on-existing=skip` does those runs again.
+- **Links to folders**, and links to files outside the run's folder, aren't sent: `qa` lists them. Copy what you want
+  to see.
 - **A server that doesn't accept files** refuses the run when it starts: in CI, `qa` stops there.
-- **When the server doesn't answer**, `qa` tries again, for about two minutes for the run's end and its last files,
-  then says what is missing: in CI the command fails. The files stay in *output/*.
+- **When the server restarts or can't be reached anymore**, `qa` keeps trying to send the run's last files and its
+  end, [for up to 10 minutes](/docs/backend-admin/maintenance#what-qa-does). If it never answered, outside CI it gives up after a few seconds: a server that is down
+  doesn't hold your runs. In CI, it tries for two minutes.
+- **What didn't arrive isn't lost**: the files stay in *output/*, `qa` says what is missing, and
+  [`qa sync`](/docs/log-from-code#send-later) sends the run later. Also when the run was killed while it sent its
+  files. In CI, where *output/* goes with the job, the command fails.
 
 ## What still needs a shared storage {/* #limits */}
 The server only has what runs sent it. It can't start your code where it has no build and no inputs.
 
-| | Without a shared storage |
+| | When runs send their files |
 |---|---|
 | See, compare, export and delete runs; the quality gate; Trends | Yes: exports are [downloaded as zips](/docs/user-guide/sharing#export-zip) |
 | [`qa save-artifacts`](/docs/storage/artifacts#uploaded) | Yes: it sends the commit's artifacts to the server |
-| Start runs and [tuning from the web app](/docs/tuning-from-the-webapp), redo runs | Yes, on the server's machine or on Kubernetes, from the artifacts `qa save-artifacts` sent ([artifacts](/docs/storage/artifacts#uploaded)). Not with the LSF or Celery runners yet |
+| Start runs and [tuning from the web app](/docs/tuning-from-the-webapp), redo runs | Yes, on the server's machine or on Kubernetes, from the artifacts `qa save-artifacts` sent ([artifacts](/docs/storage/artifacts#uploaded)), when the inputs are where those runs can read them: in the repository, [in a bucket](/docs/inputs-in-buckets), or mounted there. Not with the LSF or Celery runners yet |
 | [`qa check-bit-accuracy`](/docs/bit-accuracy) | Yes: it compares the reference's manifests (its files' hashes), fetched from the server. Not with `QA_BITACCURACY_CMP`, which compares files |
 | [`qa optimize`](/docs/auto-optimization) | Yes: it reads the iterations' metrics from the server. Its journal, to resume, stays on the machine that runs it |
-| `qa batch` with a [cluster runner](/docs/runners) | When the cluster's nodes share the project's folder with the machine that starts the batch |
+| `qa batch` with a [cluster runner](/docs/runners) | When the cluster's nodes share the project's folder with the machine that starts the batch, or on Kubernetes with [an image per commit](/docs/kubernetes-runner#image-per-commit) |
 | Runs done again | In place: the server keeps the latest attempt's files |
+| Export into a folder that you open from your computer | Needs a shared storage: without one, exports are zips |
+| A file over the server's limit, 1 GB by default | Needs a shared storage, or a higher [limit](/docs/backend-admin/uploads#limits) |
 | Open inputs, compare outputs with them, list a batch's tests | When the inputs are [in a bucket](/docs/inputs-in-buckets) connected to the project. Else the server shows the small previews runs send, and says so |
 
-A project can mix both: most machines save in the shared storage, and the ones that can't mount it set
-`QA_STORAGE=upload`.
+A project can mix both: machines that mount the shared storage save in it, and the others set `QA_STORAGE=upload`.
 
 <details>
 <summary>How it works</summary>
@@ -107,6 +116,7 @@ A project can mix both: most machines save in the shared storage, and the ones t
 | `missing_scope`, `token_project`, `missing_role` | The token lacks the `ingest` scope, is restricted to other projects, or its user can't send this project's results: ask the project's owners |
 | `uploads_disabled`, `uploads_unsupported_project` | The server takes no files, or not this project's: ask its [administrators](/docs/backend-admin/uploads) |
 | `too_large`, `storage_full` | The file is over the server's limit (1 GB by default), or its disk is full: save big outputs in a shared storage, or ask its administrators |
+| none: *QA-Board didn't confirm that it saved the file* | Something in front of QA-Board answered in its place, often a proxy with a limit on the size of requests: ask its [administrators](/docs/backend-admin/uploads#limits) |
 | `not_running` | The run already ended: its files don't change anymore. Run it again |
 | `invalid_path`, `path_conflict` | A file's name can't be saved, e.g. a file where the run has a folder of the same name |
 | `digest_mismatch`, `incomplete`, `offset_mismatch` | What arrived isn't what was sent: `qa` sends it again. If it goes on, check the proxies between you and the server |
@@ -118,5 +128,5 @@ Refusals of tokens: [the HTTP API](/docs/http-api#authentication); the files' en
 <Cards>
   <Card title="Upload results from any tool" to="/docs/upload-results">Test reports and benchmarks from a CI job, without a run() function.</Card>
   <Card title="Accept results over HTTP" to="/docs/backend-admin/uploads" eyebrow="Admin">Turn it on, size it, and keep it safe.</Card>
-  <Card title="Where is the data saved?" to="/docs/storage/where-is-the-data">With a shared storage.</Card>
+  <Card title="Where is the data saved?" to="/docs/storage/where-is-the-data">Every place, and how to use a shared storage.</Card>
 </Cards>

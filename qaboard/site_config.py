@@ -164,8 +164,16 @@ def site_qaboard_config() -> dict[str, Any]:
 
 def without_locations_from(site: dict[str, Any], configs: list[dict[str, Any]]) -> dict[str, Any]:
     """Removes from the site config the locations that are defined by the projects' configs."""
+    from .conventions import is_upload_storage, names_no_storage
     for *parents, key in LOCATION_KEYS:
-        if not any(key in get_path(c, parents) for c in configs):
+        defined = [get_path(c, parents)[key] for c in configs if key in get_path(c, parents)]
+        if not defined:
+            continue
+        if all(names_no_storage(value) for value in defined):
+            # projects that only set storage.garbage keep the site's storage: a mapping, for theirs to be merged on it
+            value = site.get(key)
+            if isinstance(value, str) and not is_upload_storage(value):
+                site[key] = {'path': value}
             continue
         get_path(site, parents).pop(key, None)
     return site

@@ -27,6 +27,12 @@ web app: root `CLAUDE.md`, "Change together".
   `benchmarks.py` (+ `.metrics`), `flamegraphs.py`, `series.py`, `media.py` (+ numpy/PIL when the values are theirs),
   `local_changes.py`, `system_metrics.py` (+ `.series`). `bucket_inputs.py`: at import.
 
+## The project (`config.py`)
+`Project` has all we know of the project, the commit and where they are saved; `current()` reads it when it's first
+needed. Import what you use of it **inside functions** (`from .config import commit_id`), never at the top of a module:
+`import qaboard.qa` reads no qaboard.yaml. Reading prints and creates nothing: `qa` does, in `use_project()` (`qa.py`),
+for the commands that aren't in `COMMANDS_WITHOUT_PROJECT`. Options' defaults from qaboard.yaml: `default_options()`.
+
 ## Logging
 Diagnostics go to `logger = logging.getLogger(__name__)` (`debug` for details, `info` for the steps `qa -v` shows); what
 users must read stays `click.echo`/`secho`. Never configure handlers: only `qa`'s entry point does (`log_setup.setup()`),
@@ -36,8 +42,8 @@ as `qaboard` is also a library. No tokens in log messages (handlers scrub them a
 - Requests go through `http_client.py`, which retries only when a call asks for it: retry only what can be sent twice.
 - What is sent with results is built in `payloads.py` only; what a run says besides them (files, heartbeats, its input's
   preview) goes through `reporting.RunReporter`, for `qa run` and `start_run()` alike.
-- A shared storage is optional: without `storage` in qaboard.yaml (or with `storage: upload`), runs are saved in the project's
-  `output/` and their files sent to the server. Code that reads another run's files can't assume its folder is here:
+- A shared storage is optional, an optimization that messages suggest second: without `storage` in qaboard.yaml (what
+  `qa init` writes, or with `storage: upload`), runs are saved in the project's `output/` and their files sent to the server. Code that reads another run's files can't assume its folder is here:
   `run_files.py`, `Run.local_path(name)`.
 - Our token never goes to a bucket: `http_client.put_to_storage` and `download_from_storage`, with the URL the server signed.
 - **Databases can be buckets** (`s3://bucket/folder`): resolve one with `bucket_inputs.location(x) or Path(x)`, never

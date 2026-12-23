@@ -333,13 +333,15 @@ class TestNginxErrors(unittest.TestCase):
     refused = server[server.index("location @qaboard_upload_refused {"):]
     refused = refused[:refused.index("\n}")]
     self.assertIn(page, refused)
-    # A 500 of the upload itself, after the check said yes (e.g. nginx couldn't write the body), stays a 500: asking
-    # the check again would answer its 204, and the client would think the file was sent
+    # A 500 of the upload itself, after the check said yes (e.g. nginx couldn't write the body), stays a 500, and one of
+    # a check that wasn't asked too: asking the check again would answer its 204, and the client would think the file
+    # was sent (with a real nginx: test_nginx_files.py)
     uploads = (SNIPPETS / "qaboard-uploads-auth.conf").read_text()
     self.assertIn("error_page 401 403 500 = @qaboard_upload_refused;", uploads)
     self.assertIn("auth_request_set $qaboard_upload_check_status $upstream_status;", uploads)
     self.assertIn("recursive_error_pages on;", uploads)
-    self.assertRegex(refused, r'if \(\$qaboard_upload_check_status ~ "\^2"\) \{\s*return 500;')
+    self.assertRegex(refused, r'if \(\$qaboard_upload_check_status !~ "\[45\]\[0-9\]\[0-9\]\$"\) \{\s*return 500 ')
+    self.assertIn("uwsgi_param QABOARD_UPLOAD_REFUSED 1;", refused)
 
   def test_programs_get_json_browsers_get_a_page(self):
     text = (SNIPPETS.parent / "conf.d" / "qaboard-errors.conf").read_text()

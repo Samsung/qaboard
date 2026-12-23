@@ -2,14 +2,14 @@
 id: uploads
 sidebar_label: Accepting results over HTTP
 title: Accept results over HTTP
-description: "Let runs send their files to the QA-Board server instead of saving them in a shared storage: turn it on, choose where files go, require tokens, set limits, and use object storage like S3 through a file system."
+description: "Runs send their files to the QA-Board server by default: check that it accepts them, choose where files go, require tokens, set limits, and use object storage like S3 through a file system."
 ---
 
-By default, runs save their files in a storage that the server mounts too. Turn uploads on, and runs that can't
-mount it send their files to the server over HTTP: CI runners hosted by GitHub or GitLab, laptops, clusters without
-the shared volume. The server saves them in one folder, and from there they are files like the others: the web app,
-the image server, exports, deleting runs and the [retention rules](/docs/backend-admin/storage) treat them the same.
-What projects set: [Send results without a shared storage](/docs/storage/uploads).
+Runs send their files to the server over HTTP, unless their project saves them in a
+[storage shared with the server](/docs/storage/where-is-the-data#set-the-results-storage). The server saves what it
+receives in one folder, on its own disk or on a shared one. From there they are files like the others: the web app, the
+image server, exports, deleting runs and the [retention rules](/docs/backend-admin/storage) treat them the same.
+What projects set: [Send results to the server](/docs/storage/uploads).
 
 :::caution[Experimental]
 Uploads are new. Start with a few projects.
@@ -28,7 +28,8 @@ Then, if you need them: [servers without a shared storage](#no-shared-storage), 
 `/mnt/qaboard` (your site overlay can mount your storage there instead). The Helm chart saves them in its results volume
 once you turn it on with `results.enabled: true`; without it, the chart takes no files. To check, look in
 **Admin → Settings**, under *Uploads folder*, or run `qa doctor` in a project without `storage`: it says whether the
-server takes its files, and why not.
+server takes its files, and why not. Projects from `qa init` rely on it: keep uploads on, unless your
+[site package](/docs/project-init#site-defaults) sets a shared `storage` for every project.
 
 **Choose another folder** when you set your own storage roots (`QABOARD_STORAGE_ROOTS`): the server then takes no
 files until you set `QABOARD_UPLOAD_ROOT`. Pick a disk with room for the results, a storage root you already have or

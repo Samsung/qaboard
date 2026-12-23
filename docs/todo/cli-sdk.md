@@ -32,17 +32,13 @@ What each section means: [README.md](README.md).
     have to skip only those where a run started, and two attempts queued at once must not move the pointer back.
   Tests need: a queued job (pointer still on the previous attempt, which `--list-output-dirs` gives), its start
   (pointer moves), a job that never starts, two batches submitting the same run. [M, behaviour]
-- Logs (qaboard/log_setup.py): config resolution happens on import of qaboard/config.py, before `-v` is parsed and
-  logs are set up: `qa -v` logs a summary of what it resolved, not each step, and the commit git can't read there is
-  still a `print` under `QA_VERBOSE` (a log record would have no handler yet). [S]
+- Logs (qaboard/log_setup.py): `qa -v` logs a summary of the project it resolved (`log_config`), not each step. [S]
 - `look_at_output` (qaboard/evidence_outputs.py) reads files of a format whole up to 32 MB (decompressed too), but the
   parsers have no limit of their own: a 32 MB folded profile of short unique stacks, or a series.jsonl of many keys,
   still takes a few hundred MB while it's compared. series.py's `parse_series` keeps only numbers (or gaps) in a
   series.json's values, min and max; the web app's (webapp/src/viewers/series/series.js) keeps what the file says. [S]
-- From the state machines audit (November 2026), not fixed yet: `sys.exit(1)` outside a `with qaboard.start_run()`
-  ends the SDK run as succeeded: Python passes no `SystemExit` to `sys.excepthook` and no exit code to atexit hooks
-  (wrapping `sys.exit` would miss `raise SystemExit` and `exit()`); `qa optimize`'s `optimization_status` stays
-  "running" after a SIGKILL. [S, behaviour]
+- From the state machines audit (November 2026), not fixed yet: `qa optimize`'s `optimization_status` stays "running"
+  after a SIGKILL. [S, behaviour]
 
 ### Runs created from code
 - No screenshot shows plotting by epoch (`start_run(x=)`): the demo trainings (`docs-media/demo/training_runs.py`)
@@ -120,9 +116,11 @@ What each section means: [README.md](README.md).
 ### CLI
 - Tests and `qa`'s process-wide state: what a run keeps for the process is reset by `qaboard/_testing.py`
   `reset_process_state()`, which the tests' in-process `qa` helpers call. A new global still has to be added there by
-  hand (rule in `qaboard/CLAUDE.md`), and `qaboard.config`, `qaboard.api` and `qaboard.qa` still read the project and
-  the server when imported, so the tests that need another one reload them. Both would go if that state lived in an
-  object `qa` creates per invocation. [L, no change]
+  hand (rule in `qaboard/CLAUDE.md`), and `qaboard.api` still reads the server and the token when imported, so the tests
+  that need another one reload it. Both would go if that state lived in an object `qa` creates per invocation, like the
+  project's (`config.current`). `user` and `is_ci` are read on import too (`tests/environment.py on_a_laptop`). [L, no change]
+- `qaboard/gitlab.py` (deprecated), `idb.py`, `qa_aggregate.py` and `runners/celery_app.py` take the project's settings
+  when they are imported: another project in the same process isn't seen. [S, no change]
 - Messages left out of qaboard/ui.py's style: the SDK's `[ERROR] The run failed.` (active_run.py, asserted by
   tests/test_active_run.py), the `[qaboard] ...` lines that go to workers' and pods' logs (dask_runner.py,
   batch_log.py, the Kubernetes runner's pod script), the output of `bkill`/`scancel`... that the LSF and dask runners'
@@ -140,17 +138,21 @@ What each section means: [README.md](README.md).
   a new attempt, that removes the previous one's files. Forked workers that log are ignored, with a warning: their
   values never reach the run. [M, behaviour]
 - A process that changes directory to another project keeps the first one's settings: `qaboard/config.py` reads the
-  project once, when imported (the commit is read again for each run). The SDK shares `qa`'s definitions of what is
+  project once, when it's first needed (the commit is read again for each run). `load_project()` could read it for each. The SDK shares `qa`'s definitions of what is
   sent and where runs are saved (`qaboard/payloads.py`, `config.commit_data`, `read_commit`, `commit_outputs_dir`). [S, behaviour]
 - `capture_output` saves what Python prints, not what C libraries write to the file descriptors, unlike `qa run`. [S, behaviour]
 - `ActiveRun.run` is a `Run`, whose `log_metrics()` is the script route, refused for running runs: two
   `log_metrics` that look alike. [S, behaviour]
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
   checkpoints. [S, behaviour]
-- `qa sync <folder>` only sends runs of `start_run()` (and `qa upload`, the W&B and MLflow shims): a `qa run` whose
-  server was away has no *.qaboard/unsent.json*, and `qa sync --input` sends its metrics only, to a server that knows
-  the run. A run that never reached the server isn't listed anywhere but on the machine that has its folder: nothing
-  tells the web app or the person that runs are waiting, beyond what the run printed. [S, behaviour]
+- A run that never reached the server isn't listed anywhere but on the machine that has its folder (`qa sync` finds
+  its *.qaboard/unsent.json*): nothing tells the web app or the person that runs are waiting, beyond what the run
+  printed. [S, behaviour]
+- `start_run()` stopped by SIGTERM while it sends its last files ends at once, and the server shows it running until
+  the heartbeats fail it: `qa run` tells the server how the run ended before it stops. `qa sync` sends both. [S, behaviour]
+- On Python 3.11, a run that nobody finished before the program ends with `raise SystemExit(1)` or `exit(1)` is saved as
+  succeeded, and one whose program catches a `sys.exit(1)` and goes on, as failed: only 3.12's `sys.monitoring` sees
+  which exits end the program (`qaboard/process_exit.py`). Goes away with 3.11. [S, behaviour]
 - The **Runs** page is in the sidebar and the command palette only for projects with runs from code
   (`data.has_runs_from_code`, set when such runs arrive; the migration back-filled runs since October 2026) or with
   `project.home: runs` (`has_runs_page` in `webapp/src/runs/state.js`). Projects whose runs all come from `qa run` reach
@@ -220,8 +222,7 @@ What each section means: [README.md](README.md).
   `MirrorRegistry` was checked once, against an MLflow 3.18 server. [M, behaviour]
 - wandb: when wandb isn't installed, the runner puts the shim in `sys.modules['wandb']`: libraries that probe for
   wandb (Transformers' `report_to`) may think it's installed and reach submodules the shim lacks (warned no-ops).
-  `WANDB_MODE=offline` keeps the QA-Board run local too. A bare `sys.exit(3)` after `mirror()` or the drop-in import
-  ends the run as finished (with `python -m` or a `with` block it is failed). Tests use a fake wandb (`TestRunner` is
+  `WANDB_MODE=offline` keeps the QA-Board run local too. Tests use a fake wandb (`TestRunner` is
   skipped where wandb is installed). Checked by hand against wandb 0.31.2 (November 2026, `WANDB_MODE=offline`, the
   run made shared by the test script): `python -m` (exit codes, an exception), `mirror()`, `define_metric`, summary,
   artifacts, `alert`, and without wandb installed; again with wandb 0.31.3 (December 2026): `WANDB_MODE=offline`

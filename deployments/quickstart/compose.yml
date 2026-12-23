@@ -16,8 +16,9 @@
 # - demo-data restores the demo projects the first time, then exits: their database, and their results in the
 #   demo-results volume, mounted at /mnt/qaboard, the path the database has. At each `docker compose up`, it moves
 #   their dates to the present, so that their latest commits stay recent (QABOARD_DEMO_REFRESH=0: never).
-# - Your own results: `qa` saves them in /tmp/qaboard (QA_STORAGE=/tmp/qaboard), and QA-Board reads them there, at
-#   the same path. Create the folder first, or Docker creates it, owned by root. QABOARD_RESULTS picks another folder.
+# - Your own results: `qa` sends them to QA-Board, which keeps them in /tmp/qaboard. Create the folder first, or Docker
+#   creates it, owned by root. QABOARD_RESULTS picks another folder. It has the same path in QA-Board: `qa` can also
+#   save results there itself, instead of sending them (QA_STORAGE=/tmp/qaboard).
 # - `docker compose down` stops QA-Board and keeps its data; `docker compose down --volumes` deletes it, except
 #   what's in /tmp/qaboard.
 # - Tested in CI: the quickstart job of .github/workflows/ci.yaml.
@@ -80,7 +81,7 @@ services:
       QABOARD_URL: http://localhost:${QABOARD_PORT_HTTP:-5151}
       # Where results are: the backend only lists, deletes or runs code there
       QABOARD_STORAGE_ROOTS: /mnt/qaboard:${QABOARD_RESULTS:-/tmp/qaboard}
-      # Runs that don't see that folder (another computer, a container) send their files over HTTP: saved there too
+      # Where the files that runs send over HTTP are saved
       QABOARD_UPLOAD_ROOT: ${QABOARD_RESULTS:-/tmp/qaboard}
       # The web app links to the online docs
       QABOARD_DOCS_ROOT: https://samsung.github.io/qaboard/

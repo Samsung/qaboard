@@ -24,6 +24,9 @@ def answer(status=200, body=None, headers=None, text=None):
 
 class RequestTestCase(unittest.TestCase):
   def setUp(self):
+    from qaboard._testing import reset_process_state
+    reset_process_state()
+    self.addCleanup(reset_process_state)
     sleep = mock.patch.object(http_client.time, 'sleep')
     self.sleep = sleep.start()
     self.addCleanup(sleep.stop)
@@ -82,9 +85,19 @@ class TestRetries(RequestTestCase):
   def test_the_longest_retries_when_nothing_answers(self):
     # no server there: not worth waiting minutes. A server that answers 503 is tried for longer
     sent = self.requests(*[requests.ConnectionError('refused')] * 6)
-    with self.assertRaises(ResultsError) as e:
+    with mock.patch('qaboard.config.is_ci', False), self.assertRaises(ResultsError) as e:
       request('http://qa', 'output/', method='POST', json={}, token='t', retries=http_client.FINAL_RETRY_DELAYS)
     self.assertTrue(e.exception.unreachable)
+    self.assertEqual(sent.call_count, len(http_client.RETRY_DELAYS) + 1)
+    # in CI, what isn't sent is lost
+    sent = self.requests(*[requests.ConnectionError('refused')] * 5, answer(200, {}))
+    with mock.patch('qaboard.config.is_ci', True):
+      request('http://qa', 'output/', method='POST', json={}, token='t', retries=http_client.FINAL_RETRY_DELAYS)
+    self.assertEqual(sent.call_count, 6)
+    # unless the results are in a shared storage
+    sent = self.requests(*[requests.ConnectionError('refused')] * 6)
+    with mock.patch('qaboard.config.is_ci', True), self.assertRaises(ResultsError):
+      request('http://qa', 'output/', method='POST', json={}, token='t', retries=http_client.FINAL_RETRY_DELAYS, kept=True)
     self.assertEqual(sent.call_count, len(http_client.RETRY_DELAYS) + 1)
     sent = self.requests(*[answer(503, text='busy')] * 5, answer(200, {}))
     request('http://qa', 'output/', method='POST', json={}, token='t', retries=http_client.FINAL_RETRY_DELAYS)
@@ -162,9 +175,6 @@ class TestMaintenance(RequestTestCase):
   """Requests whose failure loses results keep trying while the server is in maintenance, for a while"""
   def setUp(self):
     super().setUp()
-    from qaboard._testing import reset_process_state
-    reset_process_state()
-    self.addCleanup(reset_process_state)
     self.now = 0.0
     clock = mock.patch.object(http_client.time, 'monotonic', side_effect=lambda: self.now)
     clock.start()
@@ -186,6 +196,39 @@ class TestMaintenance(RequestTestCase):
       # said once, with how long we try
       warning.assert_called_once()
       self.assertIn('trying again for up to 10 min', warning.call_args.args[0])
+
+  def test_a_server_that_went_away(self):
+    """We can't connect anymore to a server that answered: it restarts, we wait like when it says so"""
+    refused = requests.ConnectionError('refused')
+    sent = self.requests(answer(200, {}), *[refused] * 20, answer(200, {}))
+    request('http://qa', 'output/', method='POST', json={}, token='t')
+    with mock.patch('qaboard.ui.warning') as warning:
+      request('http://qa', 'output/1/files/a', method='PUT', data=b'x', token='t', retries=(1,), outlast_maintenance=True)
+    self.assertEqual(sent.call_count, 22)
+    warning.assert_called_once()
+    self.assertIn("can't be reached right now: trying again for up to 10 min", warning.call_args.args[0])
+    # until we give up, or we're asked to stop
+    self.requests(*[refused] * 100)
+    with mock.patch('qaboard.ui.warning'), self.assertRaises(ResultsError) as e:
+      request('http://qa', 'output/', method='POST', json={}, token='t', retries=(1,), outlast_maintenance=True)
+    self.assertIn('still after trying for 10 min', str(e.exception))
+    self.requests(answer(200, {}))
+    request('http://qa', 'commit', token='t')
+    http_client.stop_waiting()
+    sent = self.requests(*[refused] * 3)
+    with self.assertRaises(ResultsError):
+      request('http://qa', 'output/', method='POST', json={}, token='t', retries=(1,), outlast_maintenance=True)
+    self.assertEqual(sent.call_count, 1)
+
+  def test_a_connection_that_is_cut_isnt_a_server_that_went_away(self):
+    """e.g. a proxy that resets the connection of requests too big for it: always the same, not worth minutes"""
+    from urllib3.exceptions import ProtocolError
+    cut = requests.ConnectionError(ProtocolError('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer')))
+    sent = self.requests(answer(200, {}), *[cut] * 10)
+    request('http://qa', 'commit', token='t')
+    with self.assertRaises(ResultsError):
+      request('http://qa', 'output/1/files/a', method='PUT', data=b'x', token='t', retries=(1, 1, 1), outlast_maintenance=True)
+    self.assertEqual(sent.call_count, 5)
 
   def test_says_the_admins_message(self):
     self.requests(maintenance('read_only', message='Back at 10:00 UTC.'), answer(200, {}))

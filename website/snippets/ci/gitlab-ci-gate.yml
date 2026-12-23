@@ -1,6 +1,6 @@
 # Runs your test set on every push, then fails the pipeline when the results regress against the
-# reference (qa gate is experimental). The runner must mount the results storage at the same path as
-# the server (e.g. /mnt/qaboard): with the docker executor, add it to the runner's volumes.
+# reference (qa gate is experimental). The runner must reach the server, and QABOARD_TOKEN be a masked
+# CI/CD variable: qa sends it the runs' files.
 stages: [test, gate]
 
 variables:

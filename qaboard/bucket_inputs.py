@@ -74,7 +74,7 @@ def _split(url: str) -> tuple[str, str]:
 def _inputs_config() -> dict[str, Any]:
   """qaboard.yaml's `inputs`, when a project was read: never reads one itself (qaboard.config does, from the cwd)"""
   config_module = sys.modules.get('qaboard.config')
-  inputs = (getattr(config_module, 'config', None) or {}).get('inputs') if config_module is not None else None
+  inputs = config_module._current.config.get('inputs') if config_module is not None and config_module._current is not None else None
   return inputs if isinstance(inputs, dict) else {}
 
 

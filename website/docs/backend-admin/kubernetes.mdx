@@ -32,27 +32,24 @@ GitHub CI runs these same commands on every commit (the `helm-e2e` job), with th
 What `quickstart.yaml` sets up: a PostgreSQL pod, one replica of each service, the Cantaloupe image server, no ingress (hence the port-forward), the results storage in `/tmp/qaboard`, and the docs' demo projects (`demoData`). Before the backend first starts, an init container restores their database, unless it already has QA-Board's tables, and their results, in a volume of their own mounted at `/mnt/qaboard`, the path their database has. Without `demoData`, the projects list is empty until you save results. On a server without a shared storage, add their results as a data folder ([demo projects](/docs/backend-admin/uploads#no-shared-storage)).
 
 ### Save results from your laptop
-The `qa` CLI saves results in a folder, and tells the server where they are: the server must see them at the same absolute path. `kind.yaml` shares your computer's `/tmp/qaboard` with the cluster at the same path, and the chart mounts it in QA-Board's pods. Point the CLI to the server and to this folder:
+The `qa` CLI sends results to the server. Point it to the server, and sign in:
 
 ```bash
 uv tool install qaboard   # or: pip install qaboard
 export QABOARD_URL=http://localhost:5151
+qa auth login
 ```
 
-```yaml title="qaboard.yaml"
-storage: /tmp/qaboard
-```
-
-Then run `qa batch ...` (or `qa batch` in CI) in your project, and open the link it prints.
+Then run `qa batch ...` in your project, and open the link it prints. The server keeps the files in `/tmp/qaboard`: `kind.yaml` shares this folder of your computer with the cluster, and the chart mounts it in QA-Board's pods.
 
 :::tip
-`/tmp/qaboard` works on Linux and macOS without `sudo`, but your system may clean `/tmp`. To keep results elsewhere, change the path in `kind.yaml` (both `hostPath` and `containerPath`), in `quickstart.yaml` (`results.mountPath` and `results.hostPath.path`), and in your `qaboard.yaml`. Create the folder before the cluster: otherwise docker creates it, owned by `root`.
+`/tmp/qaboard` works on Linux and macOS without `sudo`, but your system may clean `/tmp`. To keep results elsewhere, change the path in `kind.yaml` (both `hostPath` and `containerPath`) and in `quickstart.yaml` (`results.mountPath` and `results.hostPath.path`). Create the folder before the cluster: otherwise docker creates it, owned by `root`.
 :::
 
-You can also run `qa` inside the cluster: the backend image ships the CLI. Mount the results volume at the same path, like CI does in [`.github/scripts/helm_e2e.py`](https://github.com/Samsung/qaboard/blob/master/.github/scripts/helm_e2e.py).
+You can also run `qa` inside the cluster: the backend image ships the CLI. CI does it with the results volume as a [shared storage](/docs/storage/where-is-the-data#set-the-results-storage), in [`.github/scripts/helm_e2e.py`](https://github.com/Samsung/qaboard/blob/master/.github/scripts/helm_e2e.py).
 
 ### Other local clusters
-Any cluster works if its node sees the results folder at the same path as your computer (not tested in CI):
+Any cluster works. To keep results on your computer, share the folder with its node (not tested in CI):
 - **k3d**: `k3d cluster create qaboard --volume /tmp/qaboard:/tmp/qaboard`
 - **minikube**: `minikube start --mount --mount-string=/tmp/qaboard:/tmp/qaboard`
 
@@ -88,11 +85,16 @@ helm install qaboard oci://ghcr.io/samsung/charts/qaboard \
 | rabbitmq, flower | Deployments (`celery.enabled`) | Only with `QABOARD_TUNING_RUNNER=celery`. Anyone who can connect to RabbitMQ can run commands on the Celery workers: set `celery.rabbitmq.user`, and `QABOARD_RABBITMQ_PASSWORD` in the secret with `celery.rabbitmq.passwordFromSecret: true` (default: `guest:guest`). Flower, at `/flower/`, asks for a login if the secret has `FLOWER_BASIC_AUTH` (`user:password`) |
 
 ### Results storage
-Runs save their results (outputs and artifacts) in a shared storage, and tell the server where. Everything must see this storage at the same absolute path: the server, and the runners (CI runners, LSF or Celery workers, laptops). The chart's `results` mounts it in the backend (at `results.mountPath`), in nginx (which serves it under `/s/`) and in Cantaloupe (which reads the images). It also sets `QABOARD_STORAGE_ROOTS`: the backend only writes, deletes or runs code there.
+Turn on the chart's `results`: off by default, and without it the server takes no files. Runs [send their files](/docs/backend-admin/uploads) (outputs and artifacts) to the server, which saves them in this volume. The chart mounts it in the backend (at `results.mountPath`), in nginx (which serves it under `/s/`) and in Cantaloupe (which reads the images). It also sets `QABOARD_STORAGE_ROOTS`: the backend only writes, deletes or runs code there.
 
-Runners that can't mount it send their files to the server instead, saved in the same volume ([Accept results over HTTP](/docs/backend-admin/uploads)): `results.uploads: false` refuses them.
+```yaml title="my-values.yaml"
+results:
+  enabled: true
+  storageClass: efs-sc   # the chart creates a PersistentVolumeClaim with it
+  size: 500Gi
+```
 
-Your other runners must mount the same storage, so use a file storage that both the cluster and the runners can mount, with `ReadWriteMany` access:
+Several pods mount the volume, on different nodes: use a storage with `ReadWriteMany` access.
 
 | Storage | Values |
 |---------|--------|
@@ -102,6 +104,10 @@ Your other runners must mount the same storage, so use a file storage that both 
 | Azure Files | `results.storageClass: azurefile-csi` (built into AKS) |
 | Nodes that mount the storage themselves | `results.hostPath: {path: /mnt/qaboard}` |
 
+With a storage class, the chart creates a PersistentVolumeClaim (`results.size`, `results.accessMode`), and the storage provisions a new share for it. To use a share you already have, set `results.nfs`, or create the claim yourself and set `results.existingClaim`. Uninstalling the release never deletes the claim.
+
+**Optional: share it with the machines that run `qa`.** For big outputs, use a file storage that your CI runners, workers and workstations also mount, at the same path as the server's `mountPath`. Runs then save their files there themselves, once their project's *qaboard.yaml* sets [`storage`](../storage/where-is-the-data-saved.mdx) to it. `results.uploads: false` refuses the files of the others.
+
 ```yaml title="my-values.yaml"
 results:
   enabled: true
@@ -109,9 +115,7 @@ results:
   nfs: {server: nas.example.com, path: /exports/qaboard}
 ```
 
-With a storage class, the chart creates a PersistentVolumeClaim (`results.size`, `results.accessMode`), and the storage provisions a new share for it: runners outside the cluster must mount that share. To use a share you already have, set `results.nfs`, or create the claim yourself and set `results.existingClaim`. Uninstalling the release never deletes the claim.
-
-Your projects must save their results under `mountPath`: set [`storage`](../storage/where-is-the-data-saved.mdx) in their `qaboard.yaml`. Other storage can still be mounted with `backend.extraVolumes`/`extraVolumeMounts` (and the same for `proxy` and `cantaloupe`): add it to `config.QABOARD_STORAGE_ROOTS`, and mount it at `/var/qaboard/<path>` in the proxy, `/repository/<path>` in Cantaloupe.
+Other storage can still be mounted with `backend.extraVolumes`/`extraVolumeMounts` (and the same for `proxy` and `cantaloupe`): add it to `config.QABOARD_STORAGE_ROOTS`, and mount it at `/var/qaboard/<path>` in the proxy, `/repository/<path>` in Cantaloupe.
 
 The backend also needs a volume for its own data (git clones, caches), `backend.data`. With several replicas, it must be `ReadWriteMany` too.
 

@@ -42,7 +42,7 @@ from fnmatch import fnmatchcase
 from typing import Any, Literal
 from collections.abc import Callable, Mapping, Sequence
 
-from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes
+from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes, process_exit
 from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, STORAGE_REFUSALS, storage_fix, storage_refusal, ci_project, Reason
 from .credentials import default_server, may_send_to
 from .metrics import DEFINITIONS_FILE, clean_definition, declared_metrics, read_definitions_file, split_metrics, with_default_direction
@@ -312,7 +312,7 @@ class _Setup:
       self.uploads_files = c.uploads_files_with(site)
       if not self.uploads_files:
         try:
-          outputs_root, _, _ = c.storage_roots(dict(site), Path(self.project), self.subproject, raise_errors=True)
+          outputs_root, _, _ = c.storage_roots(dict(site), Path(self.project), self.subproject)
           outputs_project_root = outputs_root / self.project
           if upload_without_storage and not outputs_root.is_dir():
             self._storage_missing(outputs_root)
@@ -331,7 +331,7 @@ class _Setup:
     self.artifacts_commit: Path | None = artifacts_commit
     # where the commit's runs are saved in the storage, if there is one
     self.outputs_commit: Path | None = c.outputs_commit if self.has_qaboard_yaml and outputs_project_root else None
-    # qaboard.config read the HEAD when it was imported: a notebook, or any process that lives long, has moved since
+    # qaboard.config read the HEAD once, when it was first needed: a notebook, or any process that lives long, has moved since
     head = self._head() if not commit else None
     if head and head[1] != self.commit:
       self._use_commit(head[1], outputs_project_root)
@@ -468,8 +468,8 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
     if not share and not offline:
       local_because = 'no_server' if can_share else 'no_storage'
   elif share and not can_share:
-    raise _error("start_run(share=True) needs the shared storage: set `storage` in qaboard.yaml or QA_STORAGE, or pass output_dir= with a folder the server reads.",
-                 "QA-Board's settings here name a storage qa can't use, and don't send files to the server: set QA_STORAGE=upload to send them, or QA_STORAGE to the storage's folder.")
+    raise _error("start_run(share=True) can't show the run in QA-Board: the settings here save shared runs in a storage that this machine doesn't have.",
+                 "Set QA_STORAGE=upload (or `storage: upload` in qaboard.yaml) to send the run's files to the server. Or mount the storage, or pass output_dir= with a folder the server reads.")
   in_storage = bool(share or setup.is_ci) and setup.outputs_commit is not None
   uploads_files = bool(share) and setup.uploads_files
 
@@ -1147,10 +1147,8 @@ class ActiveRun:
 
   def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
     try:
-      if exc_type is None or (exc_type is SystemExit and not getattr(exc, 'code', None)):
-        self._finish(failed=False)
-      else:
-        self._finish(failed=True, error=exc)
+      failed = process_exit.is_failure(exc)
+      self._finish(failed=failed, error=exc if failed else None)
     finally:
       if self._entered_sigterm is not None:
         self._entered_sigterm.__exit__(None, None, None)
@@ -1421,7 +1419,8 @@ class ActiveRun:
     with self._lock:
       metrics = self._current_metrics(final=final)
       data = {**self._data, 'params': dict(self._params), **kept_logs, **resources}
-      if final and self._reporter.files_missing:
+      if final and self._uploads_files:
+        # None when the server has them all: it keeps the `data` of an earlier end
         data['files_missing'] = self._reporter.files_missing
       definitions = with_default_direction(self._metrics_definitions(metrics, from_file), setup.available_metrics)
       if final:
@@ -1483,14 +1482,14 @@ class ActiveRun:
           # how it ended is lost if this fails: tried longer (idempotent, the server only empties a run's folder when it starts)
           try:
             answer = _request(self.server, 'output/', method='POST', json=self._payload(final), token=self._token, timeout=TIMEOUT,
-                              retries=FINAL_RETRY_DELAYS if final else (), outlast_maintenance=final)
+                              retries=FINAL_RETRY_DELAYS if final else (), outlast_maintenance=final, kept=not self._uploads_files)
           except ResultsError as e:
             if e.reason != Reason.INVALID_PUBLIC_ID or not self._chosen_public_id:
               raise
             # the server doesn't take the public id we chose: it chooses one
             self._chosen_public_id = None
             answer = _request(self.server, 'output/', method='POST', json=self._payload(final), token=self._token, timeout=TIMEOUT,
-                              retries=FINAL_RETRY_DELAYS if final else (), outlast_maintenance=final)
+                              retries=FINAL_RETRY_DELAYS if final else (), outlast_maintenance=final, kept=not self._uploads_files)
           self._reporter.reported()
           if answer.get('local_changes_level'):
             self._local_changes_level = answer['local_changes_level']
@@ -1663,6 +1662,8 @@ class ActiveRun:
     except Exception as e:  # only words: the run ends anyway
       _say(f"WARNING: could not say which targets the run misses: {e!r}")
     if not self._offline:
+      # before we send anything: killed meanwhile, the run is still there for `qa sync`
+      self._save_unsent('it was stopped before the server had everything', sending=True)
       files_sent = self._finish_upload()
       known = self._sync(final=True)
       self._reporter.ended(known=known)
@@ -1689,20 +1690,28 @@ class ActiveRun:
     if why is None:
       unsent.discard(self.output_dir)
       return
-    if self._pid != os.getpid():
-      return
-    try:
-      payload = self._payload(final=True)
-      unsent.save(self.output_dir, server=self.server, payload=payload, uploads_files=self._uploads_files, run_id=self.id, reason=why,
-                  started_at=self._started_at, server_started_at=self._server_started_at)
-    except Exception as e:  # the run's files are what matters, and they are there
-      _say(f"WARNING: could not save the run to send it later: {e!r}")
+    payload = self._save_unsent(why)
+    if payload is None:
       return
     from shlex import quote as shell_quote
     url = unsent.url_of(self.server, payload, run_id=self.id, public_id=self.public_id or self._chosen_public_id)
     _say(f"         To send it later: qa sync {shell_quote(str(self.output_dir))}")
     if url:
       _say(f"         It will be at {url}")
+
+  def _save_unsent(self, why: str, sending: bool = False) -> dict[str, Any] | None:
+    """Saves what `qa sync` sends later. Returns it, None when it couldn't be saved"""
+    from . import unsent
+    if self._pid != os.getpid():
+      return None
+    try:
+      payload = self._payload(final=True)
+      unsent.save(self.output_dir, server=self.server, payload=payload, uploads_files=self._uploads_files, run_id=self.id, reason=why,
+                  started_at=self._started_at, server_started_at=self._server_started_at, sending=sending)
+    except Exception as e:  # the run's files are what matters, and they are there
+      _say(f"WARNING: could not save the run to send it later: {e!r}")
+      return None
+    return payload
 
 
 def install_exit_hooks() -> None:
@@ -1716,37 +1725,22 @@ def install_exit_hooks() -> None:
       return
     _hooks_installed = True
     atexit.register(_finish_at_exit)
-    _watch_uncaught_exceptions()
+    process_exit.watch()
     _watch_sigterm()
 
 
 def _finish_at_exit() -> None:
-  """Runs nobody finished end with the process: failed if it dies from an exception."""
+  """Runs nobody finished end with the process: failed if it dies from an exception, or exits with an error code."""
   with _active_lock:
     runs = list(_active)
+  error = process_exit.error()
   for run in reversed(runs):
     if run._pid != os.getpid(): # a forked worker: the run is its parent's
       continue
-    if _uncaught is not None:
-      run.fail(_uncaught)
+    if error is not None:
+      run.fail(error)
     else:
       run.finish()
-
-
-# process-wide: reset for tests by qaboard/_testing.py reset_process_state()
-_uncaught: BaseException | None = None
-
-
-def _watch_uncaught_exceptions() -> None:
-  previous = sys.excepthook
-
-  def hook(exc_type: Any, exc: Any, tb: Any) -> None:
-    global _uncaught
-    if _active and not issubclass(exc_type, SystemExit):
-      _uncaught = exc
-    previous(exc_type, exc, tb)
-
-  sys.excepthook = hook
 
 
 def _watch_sigterm() -> None:

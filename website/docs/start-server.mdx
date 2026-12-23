@@ -2,7 +2,7 @@
 id: deploy
 title: Starting a QA-Board server
 sidebar_label: Set up a server
-description: Set up QA-Board for your team on a Linux host with Docker Compose, from the results storage to the first results, then secure it, back it up and configure it.
+description: Set up QA-Board for your team on a Linux host with Docker Compose, from the folder of results to the first results, then secure it, back it up and configure it.
 ---
 Set up a QA-Board server for your team: by the end, your users sign in to the web app, and `qa` saves their results
 to it. This page uses Docker Compose on one Linux host. On Kubernetes, follow
@@ -26,10 +26,10 @@ projects to look at.
 - **Disk on the host**, in Docker's volumes and images (`/var/lib/docker` by default), for QA-Board's images
   (`deploy.py` keeps those of the last 3 versions), the database, clones of your git repositories if you [turn them on](/docs/backend-admin/git-hosts#clones), and two caches:
   decoded images, up to 20 GB (`QABOARD_IMAGE_CACHE_GB`), and the image server's tiles, kept 5 days.
-- **The results storage**: a folder that the server and every machine that runs `qa` (CI runners, workstations,
-  cluster nodes) mount **at the same path**, e.g. an NFS share at `/mnt/qaboard`. `qa` writes the output files there
-  itself, and only sends their path to the server, which reads them there. Machines that can't mount it send their
-  files to the server instead, which saves them in it ([results over HTTP](/docs/backend-admin/uploads)).
+- **The results storage**: a folder where the server keeps the files that runs [send it](/docs/storage/uploads),
+  `/mnt/qaboard` by default. A local disk is enough. When outputs are big, use a disk that the machines running `qa`
+  also mount **at the same path**, e.g. an NFS share: `qa` can then
+  [save files there itself](/docs/storage/where-is-the-data#set-the-results-storage), and only send their path.
 - **A hostname** that your users, CI runners and git hosts reach, e.g. `qaboard.example.com`, and a TLS certificate
   for HTTPS.
 - **One port**: the web app, the API and the webhooks answer on port 5151 (`QABOARD_PORT_HTTP`), or 443 with HTTPS.
@@ -56,28 +56,26 @@ You deploy from this checkout: it has the compose files, nginx's and PostgreSQL'
 ## 2. Create the results storage {/* #2-create-the-results-storage */}
 <Anchor id="create-a-directory-to-store-results" />
 
-To start on a single host, a local folder works. Share it later:
+A local folder works, and you can share it later:
 
 ```bash
 sudo mkdir -p /mnt/qaboard
 sudo chmod 777 /mnt/qaboard
 ```
 
-If your storage is a share, mount it on the host at the path the runners use. To use another path than
-`/mnt/qaboard`, use it in the overlay below, list it in `QABOARD_STORAGE_ROOTS`, and set `storage` in your projects'
-*qaboard.yaml* (see [where is the data saved](/docs/storage/where-is-the-data)).
+Runs send their files to the server, which saves them there. To use another path than `/mnt/qaboard`, use it in the
+overlay below, and in `QABOARD_STORAGE_ROOTS` and `QABOARD_UPLOAD_ROOT`
+([choose another folder](/docs/backend-admin/uploads#enable)).
 
-Runs that don't mount it (projects without `storage`, GitHub-hosted runners, laptops) send their files to the
-server, which saves them in `/mnt/qaboard` too. With your own storage roots, choose where they go:
-[accept results over HTTP](/docs/backend-admin/uploads#enable).
-
-:::note[Shared storage]
-Read how to set up [**NFS**](https://www.digitalocean.com/community/tutorials/how-to-set-up-an-nfs-mount-on-ubuntu-18-04)
+:::note[Optional: a storage shared with the machines running qa]
+For big outputs, mount a share on the host at the path your machines use, and set `storage` to it in your projects'
+*qaboard.yaml*, or for all of them in a [site package](/docs/project-init#site-defaults)
+([when it's worth it](/docs/storage/where-is-the-data#set-the-results-storage)). Read how to set up [**NFS**](https://www.digitalocean.com/community/tutorials/how-to-set-up-an-nfs-mount-on-ubuntu-18-04)
 or [**Samba**](https://www.digitalocean.com/community/tutorials/how-to-set-up-a-samba-share-for-a-small-organization-on-ubuntu-16-04),
 and the [options for NFS volumes](https://docs.docker.com/compose/compose-file/#volume-configuration-reference) in
 compose files. In the cloud, use a file storage like [AWS EFS](https://aws.amazon.com/en/efs/) or
-[GCP Filestore](https://cloud.google.com/filestore). For object storage, like S3, and for machines that can't mount
-anything, see [Accept results over HTTP](/docs/backend-admin/uploads-reference#object-storage).
+[GCP Filestore](https://cloud.google.com/filestore). For object storage, like S3, see
+[Accept results over HTTP](/docs/backend-admin/uploads-reference#object-storage).
 :::
 
 ## 3. Describe your site {/* #3-describe-your-site */}
@@ -94,7 +92,7 @@ Paths to your site's own files are `${QABOARD_SITE_DIR}/mysite/...`: `deploy.py`
 services:
   backend:
     volumes:
-    # The results storage, at the same path as on the runners
+    # The results storage (when the machines running qa share it: at the same path as on them)
     - /mnt/qaboard:/mnt/qaboard
     environment:
     # The address users open: links in emails, single sign-on redirects
@@ -266,12 +264,12 @@ pushes from webhooks.
 **Check it worked:** push a commit. The git host shows that the webhook's latest delivery got `200`.
 
 ## 9. Save the first results {/* #9-save-the-first-results */}
-On a machine that mounts the results storage at the same path as the server, e.g. a CI runner, install `qa` and point
-it to the server:
+On any machine that reaches the server, install `qa`, point it to the server, and sign in:
 
 ```bash
 pip install qaboard
 export QABOARD_URL=http://qaboard.example.com:5151
+qa auth login
 ```
 
 In a project wrapped with `qa`, `qa batch <batch>` saves the results and prints a link to them:

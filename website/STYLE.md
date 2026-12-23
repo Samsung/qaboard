@@ -40,8 +40,8 @@ overview pages:
   commands, a project's integration in steps of minutes that each show something new, then a server for the team, with
   sign-in, roles, backups and monitoring added when needed. Coding agents do these setups well, with the quickstart
   and the skills: say so, name Claude Code as an example, and keep the times and sizes the docs state. Also say what
-  it needs (Docker or Kubernetes, a folder the server and the runs both see, or runs that send their files over HTTP,
-  experimental).
+  it needs (Docker or Kubernetes, and a disk for the results: runs send the server their files over HTTP,
+  experimental; a folder they share with it is an optimization for big outputs).
 - Professional and precise in tone: plain words, concrete outcomes, no mascots or jokes in product copy.
 
 ## Page structure
@@ -125,8 +125,8 @@ Name things the way the web app does, and the same way every time.
 - In the PR description, list the feature claims you added with where they're implemented (`path:line`, or a shot id).
   The claims reviewer checks them.
 - Numbers come from measurements or the demo data, never from memory: "a 113 MP image", not "huge images".
-- Describe what the code does today, not what it should do. A known gap is stated plainly ("GitHub-hosted runners
-  can't reach the results storage yet"), with a link to the roadmap.
+- Describe what the code does today, not what it should do. A known gap is stated plainly ("LSF batches started from
+  the web app need a shared storage"), with a link to the roadmap.
 - Comparisons with other tools are fair and dated: what they're great at, then where QA-Board differs.
 
 ### Experimental features

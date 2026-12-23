@@ -6,7 +6,7 @@ description: Save what a commit needs to run again, like its build, with qa save
 ---
 
 Artifacts are the files a commit needs to run again: its build, wrapper scripts, trained models or calibration data.
-Your CI saves them with `qa save-artifacts`, in the results storage. QA-Board then uses them to redo runs and to
+Your CI saves them with `qa save-artifacts`, where it saves its results. QA-Board then uses them to redo runs and to
 [tune from the web app](/docs/tuning-from-the-webapp), without a checkout or a build.
 
 ## Save them in CI {/* #how-to-save-artifacts */}
@@ -41,9 +41,9 @@ without `artifacts` in *qaboard.yaml*. Patterns are relative to the project's ro
 - To save only some groups: `qa save-artifacts binary`. The files `qa` always saves are then left out.
 - To save other files: `qa save-artifacts --file 'build/*'`.
 
-## Without a shared storage {/* #uploaded */}
-When runs [send their results to the server](/docs/storage/uploads) (no `storage` in *qaboard.yaml*, or
-`storage: upload`), the same CI step sends the artifacts to the server:
+## Where they go {/* #uploaded */}
+Like [runs' files](/docs/storage/where-is-the-data), they are sent to the server, unless the project uses a shared
+storage: `qa save-artifacts` then writes them there. Sending them needs a token:
 
 ```bash
 make
@@ -51,10 +51,10 @@ qa save-artifacts   # with QABOARD_TOKEN, like the results
 ```
 
 It prints the commit's page, where people can then [start runs and tuning](/docs/tuning-from-the-webapp) and redo
-runs, as with a shared storage. Files the server already has for the commit aren't sent again, and `qa` warns about
+runs. Files the server already has for the commit aren't sent again, and `qa` warns about
 a group of `artifacts` that matches no files, e.g. saved before the build.
 
-Where the runs execute depends on the server's runner:
+Without a shared storage, where those runs execute depends on the server's runner:
 - **On the server's machine**, when its admins allow it (by default, the server starts no batches), in QA-Board's
   own container, with only what it has installed: fine for self-contained binaries and scripts.
 - **On Kubernetes**, in your image, which needs `qa` and what your code needs besides the artifacts. The pods

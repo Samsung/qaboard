@@ -2,6 +2,8 @@
 Tests for qaboard.config
 https://docs.python.org/3/library/unittest.html
 """
+import ast
+import dataclasses
 import io
 import json
 import os
@@ -12,9 +14,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 from contextlib import redirect_stderr
+from importlib import import_module
 
 import click
 
+from tests.sample_project import root_repo
 from tests.test_git import make_broken_checkout, git
 
 
@@ -82,12 +86,11 @@ class TestStorageRoots(unittest.TestCase):
 
 class TestGitHeadFallback(unittest.TestCase):
   def test_unresolvable_head_warns_and_uses_placeholders(self):
-    from qaboard.config import _git_head_or_placeholder, user
-    with tempfile.TemporaryDirectory() as tmp, \
-         mock.patch('qaboard.config.is_in_git_repo', True), \
-         redirect_stderr(io.StringIO()) as stderr:
-      self.assertEqual(_git_head_or_placeholder(make_broken_checkout(Path(tmp))), (f'<local:{user}>', f'<local:{user}>'))
-    self.assertIn('warning: Could not read the git HEAD', stderr.getvalue())
+    from qaboard.config import _git_head_or_placeholder, user, Project
+    with tempfile.TemporaryDirectory() as tmp:
+      project = Project(repo_root=make_broken_checkout(Path(tmp)), is_in_git_repo=True)
+      self.assertEqual(_git_head_or_placeholder(project), (f'<local:{user}>', f'<local:{user}>'))
+    self.assertIn('Could not read the git HEAD', project.config_warnings[0][0])
 
 
 class TestStorageNeededBy(unittest.TestCase):
@@ -107,7 +110,7 @@ class TestStorageNeededBy(unittest.TestCase):
 
 class TestMissingStorage(unittest.TestCase):
   """
-  A new project from `qa init`, whose storage can't be created (e.g. /mnt/qaboard isn't mounted):
+  A project from `qa init` that uses a shared storage, which can't be created (e.g. /mnt/qaboard isn't mounted):
   local runs work, and only the commands that use the storage stop.
   """
   @classmethod
@@ -130,9 +133,7 @@ class TestMissingStorage(unittest.TestCase):
     (cls.tmp / 'a-file').write_text('')
     cls.storage = cls.tmp / 'a-file' / 'qaboard'
     config = cls.project / 'qaboard.yaml'
-    config_text = config.read_text()
-    assert 'linux: /mnt/qaboard' in config_text
-    config.write_text(config_text.replace('linux: /mnt/qaboard', f'linux: {cls.storage}'))
+    config.write_text(f'{config.read_text()}\nstorage:\n  linux: {cls.storage}\n')
     cls.input = cls.tmp / 'input.txt'
     cls.input.write_text('hello')
 
@@ -191,14 +192,176 @@ class TestMissingStorage(unittest.TestCase):
 
 
 
+class TestReadingTheConfiguration(unittest.TestCase):
+  """Reading qaboard.yaml prints nothing and creates nothing: `qa` does it, for the commands that use the project"""
+  def setUp(self):
+    tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp.cleanup)
+    self.tmp = Path(tmp.name).resolve()
+    self.storage = self.tmp / 'storage'
+    self.project = self.write('project/qaboard.yaml', f"project: {{name: group/repo, url: u}}\nstorage: {self.storage}\n").parent
+    git('init', '-q', cwd=self.project)
+    git('-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'first commit', cwd=self.project)
+
+  def write(self, path, content) -> Path:
+    path = self.tmp / path
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(content)
+    return path
+
+  def python(self, *args, cwd=None, **environ):
+    """Outside CI and without our settings, or the site's"""
+    env = {k: v for k, v in os.environ.items() if (k == 'QABOARD_IGNORE_SITE' or not k.startswith(('QA_', 'QABOARD_'))) and k not in ('CI', 'GIT_COMMIT')}
+    env.update({'QA_NO_CHECK_FOR_UPDATES': 'true', 'QABOARD_URL': 'http://127.0.0.1:9', 'QABOARD_SITE_CONFIG': '', 'PYTHONPATH': str(root_repo), **environ})
+    return subprocess.run([sys.executable, *args], cwd=cwd or self.project, env=env, capture_output=True, encoding='utf-8')
+
+  def qa(self, *args, cwd=None, **environ):
+    return self.python('-m', 'qaboard', *args, cwd=cwd, **environ)
+
+  def test_import(self):
+    self.write('project/qaboard.yaml', f"project: {{name: group/repo, url: u}}\nstorage: {self.storage}\noutputs: {{metrics: missing.yaml}}\n")
+    out = self.python('-c', 'from qaboard.config import outputs_commit; print(outputs_commit)')
+    self.assertEqual((out.returncode, out.stderr), (0, ''))
+    self.assertTrue(out.stdout.startswith(str(self.storage)), out.stdout)
+    self.assertFalse(self.storage.exists())
+
+  def test_commands_that_dont_use_the_project_create_nothing(self):
+    for args in (['--help'], ['batch', '--help'], ['--version'], ['version'], ['doctor'], ['init'], ['auth', 'status']):
+      with self.subTest(args=args):
+        self.qa(*args, QA_OFFLINE='true')
+        self.assertFalse(self.storage.exists())
+
+  def test_commands_that_dont_use_the_project_dont_read_it(self):
+    self.write('project/qaboard.yaml', "project: [\n")
+    for args in (['--help'], ['batch', '--help'], ['doctor', '--help'], ['--version'], ['version'], ['completion', 'bash'], ['project', 'create', '--help'], ['sync', '.']):
+      with self.subTest(args=args):
+        out = self.qa(*args)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn('YAML', out.stderr)
+    code = '''
+import sys
+from importlib import import_module
+qa, config = import_module('qaboard.qa'), import_module('qaboard.config')
+sys.argv = ['qa', *sys.argv[1:]]
+try:
+  qa.main()
+except SystemExit as e:
+  print('exit code', e.code, file=sys.stderr)
+print('read' if config._current else 'not read', file=sys.stderr)
+'''
+    for args in (['--help'], ['version'], ['auth', 'status'], ['runs', '--help'], ['agent', '--help'], ['sync', '.']):
+      with self.subTest(args=args):
+        self.assertTrue(self.python('-c', code, *args).stderr.endswith('\nnot read\n'))
+    # the others say what's wrong, without a traceback, and `qa doctor` too
+    for args in (['run', '-i', 'a.jpg'], ['batch', 'x'], ['sync', '--input', 'a.jpg']):
+      with self.subTest(args=args):
+        out = self.qa(*args)
+        self.assertEqual(out.returncode, 1)
+        self.assertRegex(out.stderr, 'error: .*qaboard.yaml is not valid YAML')
+        self.assertNotIn('Traceback', out.stderr)
+    self.assertIn('not valid YAML', self.qa('doctor').stdout)
+
+  def test_sync_input_uses_the_project(self):
+    self.write('project/qaboard.yaml', "project: {name: group/repo, url: u}\nstorage: upload\ninputs: {database: .}\n")
+    out = self.qa('--offline', 'sync', '--input', 'a.jpg')
+    self.assertIn(f"The input a.jpg doesn't exist: no {self.project / 'a.jpg'}", out.stderr)
+
+  def test_invalid_defaults_from_the_environment(self):
+    for args, returncode in ((['batch', 'x'], 2), (['batch', 'x', '--local-concurrency', '2'], None), (['doctor'], None), (['version'], 0)):
+      with self.subTest(args=args):
+        out = self.qa('--offline', *args, QA_BATCH_CONCURRENCY='many')
+        self.assertEqual("'many' is not a valid integer" in out.stderr, returncode == 2, out.stderr)
+        self.assertNotIn('Traceback', out.stderr)
+
+  def test_upload_without_the_storage(self):
+    # `qa` created the storage's folder: the next `qa upload` then took it for the storage the server reads
+    file = self.write('results.txt', 'hello')
+    for _ in range(2):
+      out = self.qa('--dryrun', 'upload', str(file))
+      self.assertEqual(out.returncode, 0, out.stderr)
+      self.assertIn("the shared storage isn't here", out.stderr)
+      self.assertIn('files: sent to http://127.0.0.1:9', out.stdout)
+      self.assertFalse(self.storage.exists())
+
+  def test_refuses_to_run(self):
+    self.write('project/sub/qaboard.yaml', "project: {name: other}\n")
+    out = self.qa('--offline', 'get', 'commit_id', cwd=self.project / 'sub')
+    self.assertEqual((out.returncode, out.stdout), (1, ''), out.stderr)
+    self.assertIn('changes project.name', out.stderr)
+    # a warning doesn't change it
+    self.write('project/sub/qaboard.yaml', "project: {name: other}\noutputs: {metrics: missing.yaml}\n")
+    out = self.qa('--offline', 'get', 'commit_id', cwd=self.project / 'sub')
+    self.assertEqual((out.returncode, out.stdout), (1, ''), out.stderr)
+    self.assertIn("The metrics file missing.yaml doesn't exist", out.stderr)
+    out = self.qa('--offline', 'get', 'commit_id', cwd=self.tmp)
+    self.assertEqual((out.returncode, out.stdout), (1, ''), out.stderr)
+    self.assertIn('No qaboard.yaml in', out.stderr)
+
+  def test_storage_with_an_unknown_variable(self):
+    out = self.qa('--offline', 'get', 'commit_id', QA_STORAGE='/mnt/{nope}')
+    self.assertEqual(out.returncode, 0, out.stderr)
+    self.assertIn('unknown variable: {nope}', out.stderr)
+
+
+class TestNames(unittest.TestCase):
+  """
+  `from qaboard.config import commit_id` gives a field of the current project (config.__getattr__): type checkers don't
+  see that a name doesn't exist, so we check here all those the package and the backend import.
+  """
+  def test_imported_names_exist(self):
+    config = import_module('qaboard.config')
+    known = {f.name for f in dataclasses.fields(config.Project)} | set(vars(config))
+    found = 0
+    for path in sorted([*(root_repo / 'qaboard').rglob('*.py'), *(root_repo / 'backend' / 'backend').rglob('*.py')]):
+      package = path.parent.relative_to(root_repo).parts
+      for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+        if isinstance(node, ast.ImportFrom):
+          base = package[:len(package) - node.level + 1] if node.level else ()
+          if '.'.join([*base, *([node.module] if node.module else [])]) == 'qaboard.config':
+            for alias in node.names:
+              found += 1
+              self.assertIn(alias.name, known, f"{path}:{node.lineno}: qaboard.config has no {alias.name}")
+    self.assertGreater(found, 50)
+
+  def test_project_is_imported_in_functions(self):
+    """At the top of a module, `from .config import commit_id` reads the project when it's imported, and keeps those values for good"""
+    # deprecated or run alone: docs/todo/cli-sdk.md
+    exceptions = {'gitlab.py', 'idb.py', 'qa_aggregate.py', 'runners/celery_app.py'}
+    project_fields = {f.name for f in dataclasses.fields(import_module('qaboard.config').Project)}
+    def imports(node):
+      for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.ImportFrom):
+          yield child
+        elif not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+          yield from imports(child)
+    for path in sorted((root_repo / 'qaboard').rglob('*.py')):
+      name = path.relative_to(root_repo / 'qaboard').as_posix()
+      if name in exceptions:
+        continue
+      for node in imports(ast.parse(path.read_text(encoding='utf-8'))):
+        if node.module in ('config', 'qaboard.config'):
+          self.assertFalse({a.name for a in node.names} & project_fields, f"{name}:{node.lineno}: import these in the functions that use them")
+
+  def test_names(self):
+    config = import_module('qaboard.config')
+    with mock.patch.object(config, '_current', None), mock.patch.object(config, 'load_project', return_value=config.Project(commit_id='abc')) as load:
+      # what Python asks for doesn't read the project
+      self.assertFalse(hasattr(config, '__path__') or hasattr(config, 'nope'))
+      load.assert_not_called()
+      from qaboard.config import commit_id
+      self.assertEqual((commit_id, config.commit_id), ('abc', 'abc'))
+      load.assert_called_once()
+      with mock.patch('qaboard.config.commit_id', 'patched'):
+        self.assertEqual(config.commit_id, 'patched')
+      self.assertEqual(config.commit_id, 'abc')
+
+
 class TestStorageHelp(unittest.TestCase):
   """Sites say how to get storage for new projects (QABOARD_STORAGE_HELP), instead of a hardcoded internal URL"""
   def messages(self, env):
-    from importlib import import_module
     config = import_module('qaboard.config') # qaboard.config is also the configuration (qaboard/__init__.py)
     with mock.patch.dict(os.environ, env), \
-         mock.patch.object(config, 'missing_storage', [Path('/algo/new-project/storage')]), \
-         mock.patch.object(config, 'shows_config_messages', True), \
+         mock.patch.object(config, '_current', config.Project(missing_storage=[Path('/algo/new-project/storage')])), \
          redirect_stderr(io.StringIO()) as stderr:
       self.assertTrue(config.report_missing_storage('`qa --share` saves results there'))
     return stderr.getvalue()
@@ -207,6 +370,8 @@ class TestStorageHelp(unittest.TestCase):
     messages = self.messages({'QABOARD_STORAGE_HELP': 'Ask IT at https://helpdesk.example.com'})
     self.assertIn('The storage path does not exist', messages)
     self.assertIn('Ask IT at https://helpdesk.example.com', messages)
+    # before sending files: the servers of sites with a storage of their own may not accept them
+    self.assertLess(messages.index('Ask IT'), messages.index('storage: upload'))
 
   def test_no_site_help(self):
     messages = self.messages({'QABOARD_STORAGE_HELP': ''})

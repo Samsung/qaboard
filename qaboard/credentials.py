@@ -24,7 +24,6 @@ processes it starts (backend/ci_trust.py on the server).
 """
 import os
 import re
-import sys
 import datetime
 from pathlib import Path
 from typing import Any
@@ -197,6 +196,20 @@ def say_not_configured() -> None:
   os.environ[NOT_CONFIGURED_SHOWN_ENV] = '1'
   from .ui import warning
   warning(NOT_CONFIGURED, hint=NOT_CONFIGURED_HINTS)
+
+
+def warn_default_server() -> None:
+  """
+  When nothing says where the server is (QABOARD_URL=http://localhost:5151 is fine), and results still go to the
+  default one, on this machine: only in CI (config.default_share). `qa auth status` and `qa doctor` say it too.
+  """
+  url, source = default_server()
+  if source:
+    return
+  from .ui import warning
+  warning(f"No QA-Board server is set: qa uses {url}.",
+          hint=["Set QABOARD_URL (e.g. https://qaboard.example.com), or QABOARD_HOST (e.g. qaboard-srv:443) with QABOARD_PROTOCOL.",
+                "If your organization has a site package (qaboard-site-...), install it: it says where the server is."])
 
 
 # The class of not_configured_error's exceptions, made with the first one: it subclasses requests' ConnectionError,
@@ -428,8 +441,10 @@ def exchange_ci_token(server_url: str) -> str | None:
   if hint:
     body['service_account'] = hint
   # the server chooses the project's service account: others' may trust the job too
-  config = sys.modules.get('qaboard.config')
-  project = getattr(config, 'project', None)
+  try:
+    from .config import project
+  except Exception: # a qaboard.yaml that can't be read: the commands that need it say so
+    project = None
   if project:
     body['project'] = Path(project).as_posix()
   try:

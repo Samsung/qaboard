@@ -29,7 +29,7 @@ in your shell ([Shell completion](#shell-completion)), and `--json` prints resul
 | `qa doctor` | Checks *qaboard.yaml*, the server, the storage and the runner, and says how to fix problems. | [Check your setup](/docs/doctor) |
 | `qa completion install` | Completes `qa`'s commands, options and batch names in your shell. | [Shell completion](#shell-completion) |
 | `qa postprocess --input <input>` | Redoes only your `postprocess()` function, on a run's files. Prints the metrics and exits like `qa run`. | [Postprocessing](/docs/running-your-code#postprocess) |
-| `qa sync [folders]` | Sends the runs from code that QA-Board didn't get: their server was away, or refused them. With `--input <input>`: sends a run's *metrics.json* again. | [Send a run later](/docs/log-from-code#send-later) |
+| `qa sync [folders]` | Sends the runs that QA-Board didn't get entirely: their server was away, or refused them, or they were killed while they sent their files. With `--input <input>`: sends a run's *metrics.json* again. | [Send a run later](/docs/log-from-code#send-later) |
 | `qa get <setting>` | Prints a setting, e.g. `qa get config`, `qa get --input A.jpg output_dir`; as JSON with `--json`. | [API](/docs/apis) |
 | `qa runs <url>` | Lists the runs a web app page shows: their folders, or everything with `--json`. | [Runs in scripts](/docs/apis#runs-in-scripts) |
 | `qa api <path>` | Calls QA-Board's HTTP API with your sign-in, e.g. to set up the server or a project's bucket. `--list` and `--describe` show the endpoints. | [HTTP API](/docs/http-api#administration) |
@@ -43,8 +43,8 @@ in your shell ([Shell completion](#shell-completion)), and `--json` prints resul
 <Anchor id="qa---share" />
 
 ## See results in the web app {/* #see-results-in-the-web-app */}
-`qa run` and `qa batch` show their results in the web app: they save them in the shared storage (or send them to the
-server, [without one](/docs/storage/uploads)), and print the link to them. From your computer, they go to a batch of
+`qa run` and `qa batch` show their results in the web app: they [send them to the server](/docs/storage/uploads) (or save
+them in your project's [shared storage](/docs/storage/where-is-the-data)), and print the link to them. From your computer, they go to a batch of
 your own, `@you| <label>`, so that they don't mix with the CI's. `you` is your login on the computer (`$USER`), or
 `QA_USER`, not the account you signed in to QA-Board with:
 
@@ -53,7 +53,7 @@ qa batch ci
 ```
 
 Without a server (`QABOARD_URL`, or the only one you signed in to with `qa auth login --server <url>`), or when the
-shared storage isn't on your computer, results stay in your project's `output/`, and `qa` says why.
+shared storage your project sets isn't on your computer, results stay in your project's `output/`, and `qa` says why.
 `qa --offline` never contacts the server.
 
 `qa batch` and `qa optimize` also save what they print, errors included, in the batch's folder, under

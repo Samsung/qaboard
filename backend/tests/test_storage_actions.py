@@ -34,6 +34,9 @@ def storage_actions(monkeypatch):
   spec = importlib.util.spec_from_file_location("backend.jobs._storage_actions_under_test", path)
   module = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(module)
+  # `from .. import storage_usage` gives the real one, once another test imported it: the package's attribute comes first
+  for name in ('storage_usage', 'accounts'):
+    monkeypatch.setattr(module, name, sys.modules[f'backend.{name}'])
   yield module
   for name in sorted(set(sys.modules) - before, reverse=True):
     if name.startswith('backend.'):

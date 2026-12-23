@@ -55,25 +55,23 @@ Your integration decides what the web app shows. Each row links to the page that
   │ qa batch ci                                               │
   │  └─ for each input and configuration of the batch:        │
   │       run(context) in qa/main.py ──► your code            │
-  └─────┬───────────────────────────────────────────┬─────────┘
-        │ output files                              │ metrics, status, commit
-        ▼                                           ▼
-  ┌────────────────────────────┐  reads  ┌─────────────────────────┐
-  │ storage, e.g. /mnt/qaboard │ ◄────── │ QA-Board server         │
-  │ the same path everywhere   │         │ database, API, web app  │
-  └────────────────────────────┘         └────────────┬────────────┘
-                                                      ▼
-                                    people: each commit next to its reference
+  └────────────────────────────┬──────────────────────────────┘
+                               │ output files, metrics, status, commit
+                               ▼
+  ┌───────────────────────────────────────────────────────────┐
+  │ QA-Board server: files, database, API, web app            │
+  └────────────────────────────┬──────────────────────────────┘
+                               ▼
+             people: each commit next to its reference
 ```
 
 - **`qa` runs your code where you start it.** It's a command line, in Python. For each run (one input, one
   configuration) it calls the `run(context)` function of your *qa/main.py*, which calls your code: a Python function,
   or any executable.
-- **Output files go on a shared storage.** Your code writes them in `context.output_dir`, a folder on a storage that
-  the server and every machine running `qa` mount at the same path, by default `/mnt/qaboard`, often an NFS share.
-  Machines that can't mount it [send their files to the server](/docs/storage/uploads) instead.
-- **Metrics go to the server.** `qa` sends what `run()` returns, with the run's status and the commit it ran on, to
-  the server's API.
+- **Output files and metrics go to the server.** Your code writes its files in `context.output_dir`, and
+  [`qa` sends them](/docs/storage/uploads) with the metrics `run()` returned, the run's status and the commit it ran on.
+- **A shared storage is optional.** When your outputs are big and the server mounts the same disk as your machines, `qa`
+  can [save them there](/docs/storage/where-is-the-data#set-the-results-storage), and sends no file.
 - **The web app compares.** It shows a commit's runs next to the reference's: by default, the latest results of your
   reference branch.
 - **Scripts and agents read the same results.** Everything the web app shows comes from the server's HTTP API. Your
@@ -96,7 +94,7 @@ project whose code already runs from a script.
    [quickstart](/docs/get-started/quickstart) starts one on your computer; for your team, see
    [Starting a server](/docs/deploy).
 2. **Create *qaboard.yaml***, about 5 minutes: run `qa init` at the root of your repository. Then check the project's
-   name, its reference branch, and `storage`, the results folder your server reads.
+   name and its reference branch.
    **You get:** *qaboard.yaml* and a `qa/` folder with *main.py*, *batches.yaml* and *metrics.yaml*. See
    [Project setup](/docs/project-init).
 3. **Point to your inputs**, about 10 minutes: set the folder they're in, `inputs.database`.
@@ -128,8 +126,7 @@ project whose code already runs from a script.
    [Choose where runs execute](/docs/runners). If you run evaluations with MLflow, W&B Launch, ClearML or job arrays
    today, see [Coming from another tool](/docs/coming-from-other-tools). `qa doctor` checks the setup.
    **You get:** a batch's runs on many machines at once.
-9. **Run in CI**, about 30 minutes: run `qa batch ci` on every push, on CI runners that mount the storage or
-   [send their files](/docs/storage/uploads), and connect
+9. **Run in CI**, about 30 minutes: run `qa batch ci` on every push, on CI runners that reach the server, and connect
    your [git host](/docs/project-init#optional-connect-your-git-host).
    **You get:** every commit's results, compared with the reference branch, shown as **CI**. See
    [CI integration](/docs/ci-integration).

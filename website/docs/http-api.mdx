@@ -457,7 +457,7 @@ Sending a file again replaces it. `?offset=<the file's size>` adds the body at i
 when you send it (`422`), and refuses files larger than its limit (`413`). Files always need a token that can send
 results to the project. `qa`, [`qa upload`](/docs/upload-results) and
 [`qaboard.start_run()`](/docs/log-from-code) do all this: see
-[Send results without a shared storage](/docs/storage/uploads).
+[Send results to the server](/docs/storage/uploads).
 
 ### Send a commit's artifacts {/* #upload-artifacts */}
 `qa save-artifacts` sends the files runs started from the web app need, on servers that accept uploads, for a commit

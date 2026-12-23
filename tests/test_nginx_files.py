@@ -3,6 +3,8 @@ nginx's check of who reads the files under /s/ (services/nginx/snippets/qaboard-
 and the repository's snippets, in front of a fake backend that answers like backend/api/files.py:
 - the check is asked about the file nginx serves, however the URL names it (encoded `..`, `//`, double encoding...)
 - with projects.hide_from_outsiders, a private project's file is answered like a file that doesn't exist
+- files sent to the server (snippets/qaboard-uploads-auth.conf): whatever their size they reach the backend, and nothing
+  but the backend's endpoint says they are saved
 - the images of the image server (/iiif/, snippets/qaboard-iiif-auth.conf, in front of a fake one): the same
 - users' files on hosts of their own (QABOARD_FILES_URL, snippets/qaboard-files-host.conf), one per project: the app's
   host sends files opened in a tab to their project's host, which signs the user in with a cookie of its own, and
@@ -57,6 +59,10 @@ class FakeBackend(socketserver.ThreadingTCPServer):
 
   def __init__(self):
     self.checked, self.asked, self.params = [], [], []
+    # files sent to runs: what the next checks answer instead (statuses), and the sizes of the files that arrived
+    self.upload_checks, self.received = [], []
+    # killed while it receives a file: it closes the connection without an answer
+    self.killed = False
     # the files hosts' cookies of bob's app session read nothing once he signed out (backend/files_host.py app_session)
     self.signed_out = False
     super().__init__(("127.0.0.1", 0), FakeBackendHandler)
@@ -81,6 +87,22 @@ class FakeBackendHandler(socketserver.StreamRequestHandler):
     image = params.get("QABOARD_ORIGINAL_URI", b"").decode()
     self.server.asked.append(route)
     self.server.params.append(params)
+    if route == "/api/v1/uploads/authorize":
+      # api/outputs.py authorize_upload
+      status = self.server.upload_checks.pop(0) if self.server.upload_checks else 204
+      if status == 204 and params.get("QABOARD_UPLOAD_REFUSED"):
+        status = 503
+      body = json.dumps({"reason": f"check {status}"}).encode() if status != 204 else b""
+      checked = b"X-QABoard-Upload-Checked: 1\r\n" if status == 204 else b""
+      return f"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n".encode() + checked + b"\r\n" + body
+    if "/files/" in route and params.get("REQUEST_METHOD") == b"PUT":
+      # api/outputs.py upload_output_file
+      size = len(self.rfile.read(int(params["CONTENT_LENGTH"])))
+      if self.server.killed:
+        return b""
+      self.server.received.append(size)
+      body = json.dumps({"path": route.split("/files/")[1], "size": size, "checked": params.get("QABOARD_UPLOAD_CHECKED", b"").decode()}).encode()
+      return b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n" + body
     label = params.get("QABOARD_FILES_HOST", b"").decode()
     cookie = params.get("HTTP_COOKIE", b"").decode()
     if route == "/api/v1/files/authorize" and label:
@@ -215,14 +237,15 @@ http {{
       include snippets/qaboard-files-auth.conf;
     }}
     include snippets/qaboard-files-server.conf;
+    include {errors};
     # as in conf.d/qaboard.conf: the server snippet's other checks need it
     location ~ "^/api/v1/output/(?:[0-9]+|[a-z2-7]{{16}})/files/" {{
+      client_max_body_size 4m;
       include snippets/qaboard-uploads-auth.conf;
       include uwsgi_params;
       uwsgi_pass backend;
     }}
     # as in conf.d/qaboard.conf (tests/test_nginx_snippets.py compares them)
-    include snippets/qaboard-errors.conf;
     location /iiif/ {{
       include cors;
       include snippets/qaboard-iiif-auth.conf;
@@ -270,11 +293,15 @@ class TestFilesCheckInNginx(unittest.TestCase):
     (conf / "generated" / "conf.d").mkdir(parents=True)
     subprocess.run(["sh", str(NGINX / "files-host.sh"), str(conf / "generated")], check=True,
                    env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **cls.files_host_env})
+    # nginx's errors and the maintenance page: with absolute paths, here in our folder
+    (conf / "generated" / "errors.conf").write_text((NGINX / "snippets" / "qaboard-errors.conf").read_text()
+                                                    .replace("/etc/nginx/", f"{conf}/").replace("/etc/qaboard/", f"{cls.tmp}/"))
+    (cls.tmp / "maintenance").mkdir()
     # the image checks' cache is ours: other tests' nginx, or the last run's, must not answer for this one
     files = (NGINX / "conf.d" / "qaboard-files.conf").read_text()
     assert "uwsgi_cache_path /tmp/qaboard-iiif-auth " in files
     (conf / "generated" / "files.conf").write_text(files.replace("/tmp/qaboard-iiif-auth ", f"{cls.tmp}/iiif-auth "))
-    (conf / "nginx.conf").write_text(CONFIG.format(tmp=cls.tmp, storage=storage, port=cls.port, backend=cls.backend.server_address[1],
+    (conf / "nginx.conf").write_text(CONFIG.format(tmp=cls.tmp, errors=conf / "generated" / "errors.conf", storage=storage, port=cls.port, backend=cls.backend.server_address[1],
                                                    images=cls.images.server_address[1], files=conf / "generated" / "files.conf",
                                                    names=conf / "generated" / "conf.d" / "qaboard-files-host-names.conf",
                                                    user="user root;" if os.geteuid() == 0 else ""))
@@ -351,6 +378,49 @@ class TestFilesCheckInNginx(unittest.TestCase):
     self.get("/s/private/f")
     self.assertEqual(self.backend.asked, ["/api/v1/files/authorize"])
     self.assertIn('"/builds/files.html" failed', (self.tmp / "error.log").read_text())
+
+  def put(self, size):
+    """(status, JSON) for a file of `size` bytes sent to a run"""
+    request = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/v1/output/1/files/a.bin", data=b"x" * size, method="PUT",
+                                     headers={"Content-Type": "application/octet-stream", "Accept": "application/json"})
+    try:
+      with urllib.request.urlopen(request, timeout=10) as r:
+        return r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+      content = e.read()
+      return e.code, json.loads(content) if content.startswith(b"{") else None
+
+  def test_files_of_any_size_reach_the_backend(self):
+    self.backend.received.clear()
+    sizes = (0, 1024**2, 1024**2 + 1, 3 * 1024**2)  # 1 MB: nginx's default limit
+    for size in sizes:
+      self.assertEqual(self.put(size), (200, {"path": "a.bin", "size": size, "checked": "1"}))
+    self.assertEqual(self.backend.received, list(sizes))
+    # over the location's own limit
+    self.assertEqual(self.put(5 * 1024**2)[0], 413)
+
+  def test_a_file_that_doesnt_reach_the_backend_is_never_said_to_be_saved(self):
+    """The check failed: the client gets why, or an error to try again on, even when the backend says yes once asked again"""
+    self.backend.received.clear()
+    for checks, expected in (([401, 401], (401, {"reason": "check 401"})), ([503, 503], (503, {"reason": "check 503"})),
+                             ([500, 204], (503, {"reason": "check 503"})), ([403, 204], (503, {"reason": "check 503"}))):
+      self.backend.upload_checks[:] = checks
+      self.assertEqual(self.put(10), expected, checks)
+      self.assertEqual(self.backend.upload_checks, [], checks)
+    self.assertEqual(self.backend.received, [])
+
+  def test_big_files_sent_while_the_server_is_away_are_tried_again(self):
+    """A 502 or 503 that says to try again, not a 413: `qa` doesn't send a file that is too large again"""
+    self.backend.killed = True
+    self.addCleanup(setattr, self.backend, "killed", False)
+    status, answer = self.put(3 * 1024**2)
+    self.assertEqual((status, answer["reason"]), (502, "unavailable"))
+    maintenance = self.tmp / "maintenance" / "on"
+    maintenance.touch()
+    self.addCleanup(maintenance.unlink)
+    (self.tmp / "maintenance" / "message.json").write_text('"Back at noon"')
+    status, answer = self.put(3 * 1024**2)
+    self.assertEqual((status, answer["reason"], answer["message"]), (503, "maintenance", "Back at noon"))
 
   def test_hidden_projects_images_are_answered_like_missing_ones(self):
     """projects.hide_from_outsiders: status, body and headers, whatever is asked of the image, first and from the cache"""

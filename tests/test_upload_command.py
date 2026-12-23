@@ -4,6 +4,7 @@ real `qa` commands in a temporary folder, against the fake server of test_active
 """
 import json
 import os
+import socket
 import subprocess
 import sys
 import unittest
@@ -417,6 +418,16 @@ def run(context):
 """
 
 
+# the run gets $STOP_WITH once it starts to send its results
+STOPPED = """
+import os, subprocess
+def stop(output_dir):
+  record = output_dir / '.qaboard/unsent.json'
+  subprocess.Popen(['sh', '-c', f'until [ -e "{record}" ]; do sleep 0.05; done; sleep 0.3; kill -{os.environ["STOP_WITH"]} {os.getpid()}'],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+"""
+
+
 class TestQaRunWithoutASharedStorage(QaTestCase):
   def setUp(self):
     super().setUp()
@@ -452,6 +463,101 @@ class TestQaRunWithoutASharedStorage(QaTestCase):
     kinds = [method for method, path, *_ in server.requests if method == 'PUT' or path.rstrip('/') == '/api/v1/output']
     self.assertEqual((kinds[0], kinds[-1], kinds[-2]), ('POST', 'POST', 'PUT'))
     self.assertIn('files to QA-Board', result.stderr)
+
+  def record(self):
+    records = list((self.project / 'output').rglob('.qaboard/unsent.json'))
+    return json.loads(records[0].read_text()) if records else None
+
+  def test_a_run_whose_files_didnt_all_arrive_is_sent_later(self):
+    too_large = (413, {'error': 'result.txt is larger than what this server accepts.', 'reason': 'too_large'})
+    server = self.server(file_errors={'result.txt': [too_large]})
+    result = self.qa_in_project('run', '-i', 'inputs/a.txt', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+    self.assertEqual(server.outputs()[-1]['data']['files_missing'], 1)
+    self.assertIn('To send it later: qa sync ', result.stderr)
+    self.assertEqual(self.record()['reason'], 'not all its files were sent')
+    # e.g. once the admins raised the limit
+    sent = self.qa_in_project('sync', server=server)
+    self.assertEqual(sent.returncode, 0, sent.stderr + sent.stdout)
+    self.assertEqual(server.files['result.txt'], b'HELLO')
+    finished = server.outputs()[-1]
+    # the server forgets what was missing
+    self.assertEqual((finished['is_pending'], finished['metrics']['length'], finished['data']['files_missing']), (False, 5, None))
+    self.assertIsNone(self.record())
+    again = self.qa_in_project('sync', server=server)
+    self.assertIn('Nothing to send: no run waits to be sent under ', again.stderr)
+
+  def test_a_run_whose_start_was_missed_replaces_the_files_of_the_attempt_before(self):
+    for args, kept in (((), False), (('--keep-previous',), True)):
+      with self.subTest(args=args):
+        # the server doesn't take the run when it starts, only once it ended
+        server = self.server(rate_limits=[{'retry_after': 3600, 'error': 'busy'}])
+        server.files['old.txt'] = b'from an earlier attempt'
+        result = self.qa_in_project('run', *args, '-i', 'inputs/a.txt', server=server)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(server.files['result.txt'], b'HELLO')
+        self.assertEqual('old.txt' in server.files, kept)
+
+  def test_a_run_while_the_server_is_away_is_sent_later(self):
+    result = self.qa_in_project('run', '-i', 'inputs/a.txt', QABOARD_URL='http://127.0.0.1:9')
+    self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+    self.assertIn('To send it later: qa sync ', result.stderr)
+    server = self.server()
+    sent = self.qa_in_project('sync', '--server', server.url, QABOARD_URL='http://127.0.0.1:9')
+    self.assertEqual(sent.returncode, 0, sent.stderr + sent.stdout)
+    self.assertEqual((server.files['result.txt'], server.outputs()[-1]['metrics']['length']), (b'HELLO', 5))
+
+  def test_a_run_that_reached_the_server_leaves_nothing_to_send(self):
+    self.assertEqual(self.qa_in_project('run', '-i', 'inputs/a.txt', server=self.server()).returncode, 0)
+    self.assertIsNone(self.record())
+
+  @unittest.skipIf(os.name == 'nt', "signals")
+  def test_stopped_while_it_sends_its_files(self):
+    """Killed, the run can still be sent; interrupted, it isn't a failed run: only its sending was stopped"""
+    busy = (503, {'error': 'busy'})
+    code = "import signal, qaboard\n" + STOPPED + "\nwith qaboard.start_run(input='a', share=True) as run:\n  (run.output_dir / 'result.txt').write_text('HELLO')\n  stop(run.output_dir)\n"
+    (self.project / 'qa_main.py').write_text(STOPPED + ENTRYPOINT.replace("  print(", "  stop(context.output_dir)\n  print("))
+    git(self.project, 'commit', '-q', '-am', 'Stopped')
+    for how, signal in (('run', 'KILL'), ('run', 'INT'), ('run', 'TERM'), ('start_run', 'KILL'), ('start_run', 'TERM')):
+      with self.subTest(how=how, signal=signal):
+        server = self.server(file_errors={'result.txt': [busy] * 5})
+        env = {'STOP_WITH': signal, 'QABOARD_URL': server.url}
+        if how == 'run':
+          result = self.qa_in_project('run', '-i', 'inputs/a.txt', server=server, **env)
+        else:
+          result = self.python(code=code, server=server, **env)
+        self.assertNotEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('result.txt', server.files)
+        if how == 'run' and signal != 'KILL':
+          # the server knows how it ended, without that file
+          self.assertIn("Interrupted while qa was sending the run's results", result.stderr)
+          finished = server.outputs()[-1]
+          self.assertEqual((finished['is_pending'], finished['metrics']['is_failed'], finished['data']['files_missing']), (False, False, 1))
+        self.assertFalse(self.record()['payload'].get('is_failed'))
+        server.file_errors.clear()
+        sent = self.qa_in_project('sync', server=server)
+        self.assertEqual(sent.returncode, 0, sent.stderr + sent.stdout)
+        self.assertEqual(server.files['result.txt'], b'HELLO')
+        self.assertFalse(server.outputs()[-1]['is_pending'])
+        self.assertIsNone(self.record())
+
+  def test_a_run_still_being_sent_is_left_alone(self):
+    import signal
+    self.assertEqual(self.qa_in_project('run', '-i', 'inputs/a.txt', QABOARD_URL='http://127.0.0.1:9').returncode, 0)
+    path, = (self.project / 'output').rglob('.qaboard/unsent.json')
+    server = self.server()
+    process = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+    try:
+      record = {**json.loads(path.read_text()), 'sending': {'host': socket.gethostname(), 'pid': process.pid}}
+      path.write_text(json.dumps(record))
+      if os.name != 'nt':
+        result = self.qa_in_project('sync', '--server', server.url)
+        self.assertEqual((result.returncode, server.requests), (0, []), result.stderr)
+        self.assertIn('is still sending it', result.stdout)
+    finally:
+      process.send_signal(signal.SIGTERM)
+      process.wait()
+    self.assertIn('sent: ', self.qa_in_project('sync', '--server', server.url).stdout)
 
   def test_a_run_says_it_still_runs(self):
     server = self.server()

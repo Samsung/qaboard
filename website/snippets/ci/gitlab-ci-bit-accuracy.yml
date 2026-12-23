@@ -1,6 +1,6 @@
 # Runs a batch on every push, then fails when an output file differs from the reference's.
-# The runner must mount the results storage at the same path as the server (e.g. /mnt/qaboard):
-# with the docker executor, add it to the runner's volumes.
+# The runner must reach the server, and QABOARD_TOKEN be a masked CI/CD variable: qa sends it the runs'
+# files.
 stages: [test, bit-accuracy]
 
 variables:

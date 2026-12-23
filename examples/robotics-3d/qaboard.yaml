@@ -64,6 +64,3 @@ gate:
     - {metric: ate_rmse, max_regression: 15%}                  # median over the sequences
     - {metric: ate_rmse, per_test_max_regression: 50%}         # no sequence much worse than in the reference
   max_failed_runs: 0
-
-storage:
-  linux: /mnt/qaboard

@@ -14,16 +14,15 @@ hardware simulator, or Python 2. See [running an executable](/docs/running-your-
 
 ## My company has no QA-Board server. Where do I send results? {/* #no-server */}
 Start one. To try QA-Board, the [quickstart](/docs/get-started/quickstart) runs it on your computer with one Compose
-file, and saves your results in `/tmp/qaboard`. For your team, you need a Linux host with Docker, and a folder that
-it shares with the machines running `qa`, e.g. over NFS, or that [they send files to](/docs/storage/uploads): see
+file, and keeps your results in `/tmp/qaboard`. For your team, you need a Linux host with Docker: see
 [Starting a QA-Board server](/docs/deploy), or
 [Kubernetes](/docs/backend-admin/kubernetes). Until then, `qa run` and `qa batch` work without a server: results
 stay in `output/`.
 
 ## My runs show in the web app, but not their files {/* #runs-without-files */}
-`qa` saved them in a folder the server doesn't read. Check that `storage` in *qaboard.yaml*, or `$QA_STORAGE`, is the
-server's results folder, mounted at the same path on the machine that ran `qa`: `/tmp/qaboard` for the quickstart's
-server. See [Where is the data saved?](/docs/storage/where-is-the-data)
+`qa` saved them in a folder the server doesn't read: `storage` in *qaboard.yaml*, or `$QA_STORAGE`. Remove it, and runs
+[send their files to the server](/docs/storage/uploads). Or set it to a folder that the server reads too, mounted at
+the same path on the machine that runs `qa`. `qa doctor` checks both.
 
 ## Do I need a CI? {/* #do-i-need-a-ci */}
 No, but it's what gives every commit results to compare with. Without a CI, `qa batch` saves your runs and
@@ -36,15 +35,14 @@ model you keep with `qa run` and `qa batch` on your test set: its outputs on eac
 commit after commit, and a gate in the CI. See [Deep learning](/docs/deep-learning).
 
 ## Can I use GitHub-hosted runners? {/* #github-hosted-runners */}
-Yes, when your server [accepts results over HTTP](/docs/storage/uploads) (experimental): set `QA_STORAGE: upload`
-in the job, and `qa` sends the runs' files to the server. Otherwise `qa` writes results to a storage that the server
-reads at the same path, like an NFS share, and the CI runner must mount it: use a self-hosted runner.
+Yes, when they reach your server: `qa` [sends it the runs' files](/docs/storage/uploads) (experimental). If your
+*qaboard.yaml* sets a shared `storage`, also set `QA_STORAGE: upload` in the job, since these runners can't mount it. For
+a server that only answers on your network, use a self-hosted runner.
 
 ## Where are results saved? {/* #where-are-results-saved */}
-- **Local runs** are saved under the *output/* directory of the project. They don't need the storage: when `qa`
-  can't create its folder, it warns and runs anyway.
-- **Shared runs**, by default, are saved under the `storage` set in *qaboard.yaml*, like */mnt/qaboard*. See
-  [where is the data](/docs/storage/where-is-the-data).
+- **Local runs** are saved under the *output/* directory of the project.
+- **Shared runs** are saved there too, then sent to the server. If *qaboard.yaml* sets a `storage`, like
+  */mnt/qaboard*, they are saved in it instead. See [where is the data](/docs/storage/where-is-the-data).
 
 To find a run's files, `qa batch <batch> --list-output-dirs` prints the output directory of each run (see
 [APIs](/docs/apis)), and in the web app, a run's card has **Copy output directory**.

@@ -19,6 +19,9 @@ How qa talks to the QA-Board server: one request, tried again when it may work l
   says it's in maintenance, read-only or can't reach its database (conventions.MAINTENANCE_REASONS) and asks to wait
   at most MAX_RETRY_AFTER, they keep trying for up to $QA_MAINTENANCE_WAIT minutes (10 by default, MAINTENANCE_WAIT),
   together: the time is the process's, from the first such answer to the next request that works. One line says it.
+  The same when they can't connect to a server that answered this process before: it restarts, or the network is cut.
+  One that never answered is tried for a few seconds, or for all the `retries` in CI, unless the results are kept in a
+  shared storage (worth_trying_to_connect).
 - Errors are `ResultsError`: `status` (None when the server didn't answer), `reason` (the server's reason code, for
   programs: qaboard/conventions.py `Reason`), `body` (its JSON answer), and a message for people.
 """
@@ -31,6 +34,7 @@ import time
 from pathlib import Path
 from typing import Any
 from collections.abc import Callable, Sequence
+from urllib.parse import quote
 
 from .conventions import Reason, MAINTENANCE_REASONS
 from .site_config import site_config, as_requests_verify
@@ -84,6 +88,8 @@ class ResultsError(Exception):
     self.retry_after = retry_after
     # we couldn't connect at all
     self.unreachable = False
+    # we couldn't connect to a server that answered this process before: it restarts, or the network is cut
+    self.went_away = False
 
   @property
   def is_transient(self) -> bool:
@@ -166,6 +172,42 @@ def _text(r) -> str:
   return text if isinstance(text, str) else str(text)
 
 
+# The servers that answered this process, whatever they said: when we can't connect to one anymore, it's worth waiting
+# for it like for one that says it restarts. Process-wide: reset by qaboard/_testing.py reset_process_state()
+_answered: set[str] = set()
+# How long between two tries to connect to a server that went away
+RECONNECT_DELAY = 10.0
+
+
+def answered(server: str) -> None:
+  _answered.add(server.rstrip('/'))
+
+
+def answered_before(server: str) -> bool:
+  return server.rstrip('/') in _answered
+
+
+def could_not_connect(e: Exception) -> bool:
+  """
+  Whether nothing answered there: no server, a wrong port, no network. Not a connection that was cut or a slow
+  answer: something is there.
+  """
+  import requests
+  from urllib3.exceptions import ProtocolError
+  return (isinstance(e, requests.ConnectionError) and not isinstance(e, requests.ReadTimeout)
+          and not (e.args and isinstance(e.args[0], ProtocolError)))
+
+
+def worth_trying_to_connect(tried: int, kept: bool = False) -> bool:
+  """
+  After `tried` tries to connect to a server that never answered this process: a few seconds, so that a local run
+  doesn't hang when the server is down. In CI, all the request's tries: what isn't sent is lost. Unless it's `kept` in a
+  shared storage: a batch's runs would each wait for nothing.
+  """
+  from .auth import is_ci
+  return tried < len(RETRY_DELAYS) or (is_ci() and not kept)
+
+
 _sessions = threading.local()
 
 
@@ -236,14 +278,15 @@ def _once(server: str, path: str, *, method: str, params, json, data: Body, head
     from .ui import request_problem, verbose
     # requests' own message is long: with --verbose
     error = ResultsError(f"Could not reach QA-Board at {server}: {request_problem(e)}" + (f" ({e})" if verbose() else ''), transient=False if untrusted else None)
-    # nothing answers there (no server, a wrong port): not worth the longest retries
-    error.unreachable = isinstance(e, requests.ConnectionError) and not isinstance(e, requests.Timeout)
+    error.unreachable = could_not_connect(e)
+    error.went_away = error.unreachable and not untrusted and answered_before(server)
     raise error from e
   finally:
     close = getattr(body, 'close', None)
     if callable(data) and callable(close):
       close()
   log_response(r)
+  answered(server)
   # the banner admins set, e.g. an announced maintenance: once per command
   from .auth import print_server_banner
   print_server_banner(r)
@@ -262,6 +305,8 @@ def _log_failure(method: str, server: str, path: str, started: float, error: Exc
 
 def maintenance_wait() -> float:
   """How long requests keep trying while the server is in maintenance, in seconds ($QA_MAINTENANCE_WAIT, in minutes)"""
+  if _maintenance["interrupted"]:
+    return 0.0
   value = os.environ.get('QA_MAINTENANCE_WAIT', '').strip()
   try:
     minutes = float(value) if value else MAINTENANCE_WAIT
@@ -272,14 +317,14 @@ def maintenance_wait() -> float:
 
 
 def is_maintenance(error: ResultsError) -> bool:
-  """The server is in maintenance, read-only or can't reach its database, and asks to wait a little"""
-  return (error.reason in MAINTENANCE_REASONS and error.status is not None and error.status >= 500
+  """The server is in maintenance, read-only or can't reach its database, and asks to wait a little; or it went away"""
+  return error.went_away or (error.reason in MAINTENANCE_REASONS and error.status is not None and error.status >= 500
           and (error.retry_after is None or error.retry_after <= MAX_RETRY_AFTER))
 
 
 # Since when the server answers it's in maintenance (time.monotonic()), until a request works: the requests that
 # outlast maintenance share the time. Process-wide: reset by qaboard/_testing.py reset_process_state()
-_maintenance: dict[str, Any] = {"since": None, "said": False}
+_maintenance: dict[str, Any] = {"since": None, "said": False, "interrupted": False}
 _maintenance_lock = threading.Lock()
 # what we tell people the server said
 MAINTENANCE_SAYS = {
@@ -289,7 +334,17 @@ MAINTENANCE_SAYS = {
 }
 
 
-def _wait_for_maintenance(error: ResultsError) -> bool:
+def _pause(seconds: float, give_up: Callable[[], bool] | None = None) -> None:
+  """Sleeps, until `give_up()`: at the interpreter's exit, the threads that upload files are waited for"""
+  if give_up is None:
+    time.sleep(seconds)
+    return
+  while seconds > 0 and not give_up():
+    time.sleep(min(1.0, seconds))
+    seconds -= 1.0
+
+
+def _wait_for_maintenance(error: ResultsError, give_up: Callable[[], bool] | None = None) -> bool:
   """Waits before trying again while the server is in maintenance: False once it lasted too long"""
   budget = maintenance_wait()
   now = time.monotonic()
@@ -305,12 +360,18 @@ def _wait_for_maintenance(error: ResultsError) -> bool:
   if say:
     from .ui import warning
     message = error.body.get('message') if isinstance(error.body.get('message'), str) else None
-    warning(f"{MAINTENANCE_SAYS.get(error.reason or '', 'QA-Board is in maintenance')}{f' ({message})' if message else ''}: "
+    says = Reason.UNAVAILABLE if error.went_away else error.reason or ''
+    warning(f"{MAINTENANCE_SAYS.get(says, 'QA-Board is in maintenance')}{f' ({message})' if message else ''}: "
             f"trying again for up to {budget / 60:g} min...")
-  wait = min(left, max(1.0, error.retry_after if error.retry_after is not None else 30.0))
+  wait = min(left, max(1.0, error.retry_after if error.retry_after is not None else RECONNECT_DELAY if error.went_away else 30.0))
   logger.info("in maintenance (%s), trying again in %.0fs", error.reason, wait)
-  time.sleep(wait)
+  _pause(wait, give_up)
   return True
+
+
+def stop_waiting() -> None:
+  """The process was asked to stop (Ctrl+C...): from now on, nothing waits for a server that is away"""
+  _maintenance["interrupted"] = True
 
 
 def _maintenance_over() -> None:
@@ -324,15 +385,16 @@ def _gave_up(error: ResultsError) -> ResultsError:
   minutes = maintenance_wait() / 60
   failed = ResultsError(f"{error} (still after trying for {minutes:g} min: QA_MAINTENANCE_WAIT sets how long)" if minutes else str(error),
                         status=error.status, reason=error.reason, body=error.body, transient=False, retry_after=error.retry_after)
-  failed.unreachable = error.unreachable
+  failed.unreachable, failed.went_away = error.unreachable, error.went_away
   return failed
 
 
 def retried(attempt: Callable[[], Any], retries: Sequence[float] = (), give_up: Callable[[], bool] | None = None,
-            outlast_maintenance: bool = False) -> Any:
+            outlast_maintenance: bool = False, kept: bool = False) -> Any:
   """
   `attempt()`, tried again after each delay of `retries` when it raised a transient ResultsError (unless `give_up()`).
   `outlast_maintenance`: also while the server is in maintenance, for up to maintenance_wait() (see the module's doc).
+  `kept`: what we send is also in a shared storage (worth_trying_to_connect).
   """
   delays = (*retries, None)
   tried = 0
@@ -345,38 +407,38 @@ def retried(attempt: Callable[[], Any], retries: Sequence[float] = (), give_up: 
       return answer
     except ResultsError as e:
       if outlast_maintenance and is_maintenance(e) and not (give_up is not None and give_up()):
-        if _wait_for_maintenance(e):
+        if _wait_for_maintenance(e, give_up):
           continue
         raise _gave_up(e) from e
       if delay is None or not e.is_transient or (give_up is not None and give_up()):
         raise
-      if e.unreachable and tried >= len(RETRY_DELAYS):
+      if e.unreachable and not worth_trying_to_connect(tried, kept):
         raise
       if e.retry_after is not None and e.retry_after > MAX_RETRY_AFTER:
         raise
       wait = max(delay, e.retry_after or 0.0)
       logger.info("trying again in %.0fs (%d/%d): %s", wait, tried + 1, len(retries), e)
-      time.sleep(wait)
+      _pause(wait, give_up)
       tried += 1
 
 
 def request(server: str, path: str, *, method: str = 'GET', params: dict[str, Any] | None = None, json: Any = None,
             data: Body = None, headers: dict[str, str] | None = None, token: str | None = None,
             timeout: Timeout | None = None, retries: Sequence[float] = (), give_up: Callable[[], bool] | None = None,
-            stream: bool = False, keep_cookies: bool = True, outlast_maintenance: bool = False):
+            stream: bool = False, keep_cookies: bool = True, outlast_maintenance: bool = False, kept: bool = False):
   """
   The server's answer (a `requests.Response`, status < 400), else raises ResultsError.
   `data`: a body that isn't JSON, e.g. a file's content. With `retries`, give a callable that gives it for each try.
   `give_up()`: checked before trying again, e.g. another thread learned the server refuses everything.
   `stream`: the caller reads the answer as it comes, and closes it.
   `keep_cookies=False`: the cookies the server sets aren't sent with later requests (see _session).
-  `outlast_maintenance`: keeps trying while the server is in maintenance, see the module's doc.
+  `outlast_maintenance`: keeps trying while the server is in maintenance, see the module's doc. `kept`: see retried.
   """
   if retries and data is not None and not callable(data) and not isinstance(data, (bytes, bytearray, str)):
     raise ValueError("A file sent with retries must be given as a callable that opens it: each try reads it again")
   return retried(lambda: _once(server, path, method=method, params=params, json=json, data=data, headers=headers, token=token,
                                timeout=timeout or REQUEST_TIMEOUT, stream=stream, keep_cookies=keep_cookies), retries, give_up,
-                 outlast_maintenance=outlast_maintenance)
+                 outlast_maintenance=outlast_maintenance, kept=kept)
 
 
 def request_json(server: str, path: str, **kwargs) -> dict[str, Any]:
@@ -387,6 +449,30 @@ def request_json(server: str, path: str, **kwargs) -> dict[str, Any]:
   except ValueError as e:
     raise ResultsError(f"Can't understand the answer of {url_for(server, path)}: {_text(r)[:200]}", status=r.status_code, transient=False) from e
   return answer
+
+
+def file_body(file: Path, size: int) -> Callable[[], Any]:
+  """A file of `size` bytes as the body of a request. Small ones as bytes: requests sends an empty file object chunked, without its size"""
+  return file.read_bytes if size < CHUNK else lambda: open(file, 'rb')
+
+
+def put_file(server: str, endpoint: str, path: str, data: Body, *, saved: int | None = None, headers: dict[str, str] | None = None, **kwargs) -> None:
+  """
+  Sends a file (or what was added to it) to `endpoint`/`path`, a run's or a commit's files. Only the server's answer,
+  {"path", "size"}, says that it saved the file (every version that takes files gives it): with a proxy that answers
+  for it, 204 or a page, the file would be lost silently. `saved`: the size the file must have there now; by default
+  what the request sent (the file may have changed since we looked at it).
+  """
+  with request(server, f"{endpoint}/{quote(path)}", method='PUT', data=data, headers={'Content-Type': 'application/octet-stream', **(headers or {})}, **kwargs) as r:
+    try:
+      answer = r.json()
+    except ValueError:
+      answer = None
+    expected = saved if saved is not None else int(r.request.headers.get('Content-Length') or 0)
+    if not isinstance(answer, dict) or (answer.get('path'), answer.get('size')) != (path, expected):
+      said = f"{r.status_code} {_text(r)[:100]!r}" if _text(r) else f"{r.status_code} without content"
+      raise ResultsError(f"QA-Board didn't confirm that it saved the file, {expected} bytes (it answered {said}). A proxy in front of QA-Board may "
+                         "have answered in its place, e.g. for its limit on the size of requests: ask QA-Board's administrators.", status=r.status_code, transient=False)
 
 
 def download(server: str, path: str, file: Path, *, sha256: str | None = None, token: str | None = None,
@@ -420,7 +506,7 @@ def download(server: str, path: str, file: Path, *, sha256: str | None = None, t
 
 
 def put_to_storage(url: str, data: Callable[[], Any], headers: dict[str, str], *, timeout: Timeout | None = None,
-                   retries: Sequence[float] = (), give_up: Callable[[], bool] | None = None) -> str | None:
+                   retries: Sequence[float] = (), give_up: Callable[[], bool] | None = None) -> str:
   """
   Sends a file (or a part of one) to the URL the server signed for it in the project's bucket (qaboard/upload.py,
   backend/buckets.py): not QA-Board, so without our token, cookies or session, and never following redirects.
@@ -432,7 +518,7 @@ def put_to_storage(url: str, data: Callable[[], Any], headers: dict[str, str], *
   # the query is the signature: never logged or shown
   where = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
 
-  def attempt() -> str | None:
+  def attempt() -> str:
     body = data()
     started = time.monotonic()
     try:
@@ -453,7 +539,11 @@ def put_to_storage(url: str, data: Callable[[], Any], headers: dict[str, str], *
     if r.status_code >= 300:
       raise ResultsError(f"The project's bucket ({where}) refused the file: HTTP {r.status_code} {storage_error(r.text)}",
                          status=r.status_code, reason=Reason.BUCKET_REFUSED, retry_after=_retry_after(r))
-    return r.headers.get('ETag')
+    if not r.headers.get('ETag'):
+      # S3 and the storages like it always answer it for what they saved
+      raise ResultsError(f"{where} didn't confirm that it saved the file: HTTP {r.status_code} without an ETag. Maybe a proxy between this machine "
+                         "and the project's bucket answered in its place.", status=r.status_code, reason=Reason.BUCKET_REFUSED, transient=False)
+    return r.headers['ETag']
   return retried(attempt, retries, give_up)
 
 

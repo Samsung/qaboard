@@ -31,7 +31,6 @@ from .matching import run_distance
 from .run import RunContext
 from .same_content import same_content
 from .utils import PathType, checked_cde_attrs, file_info
-from .config import project, default_batches_files
 
 
 def default_cmp(file_1, file_2):
@@ -588,7 +587,7 @@ def find_current_run(current: CommitRuns, run_context: RunContext) -> list[Path]
 @click.command()
 @click.pass_context
 @click.option('--batch', '-b', 'batches', required=True, multiple=True, shell_complete=complete_batches, help="Only check bit-accuracy for this batch of inputs+configs+database.")
-@click.option('--batches-file', 'batches_files', type=PathType(),  default=default_batches_files, multiple=True, help="YAML file listing batches of inputs+config+database selected from the database.")
+@click.option('--batches-file', 'batches_files', type=PathType(), multiple=True, help="YAML file listing batches of inputs+config+database selected from the database.")
 @click.option('--strict', is_flag=True, help="By default only files existing in current/ref runs are checked. This files ensure we fail if some files exist in one run and not the other.")
 def check_bit_accuracy_manifest(ctx, batches, batches_files, strict):
     """
@@ -652,7 +651,7 @@ def check_bit_accuracy_manifest(ctx, batches, batches_files, strict):
     help="Branch, tag or commit used as reference. Default: project.reference_branch in qaboard.yaml, else the repository's default branch, else main."
 )
 @click.option('--batch', '-b', 'batches', multiple=True, shell_complete=complete_batches, help="Only check bit-accuracy for those batches of inputs+configs+database.")
-@click.option('--batches-file', 'batches_files', type=PathType(),  default=default_batches_files, multiple=True, help="YAML file listing batches of inputs+config+database selected from the database.")
+@click.option('--batches-file', 'batches_files', type=PathType(), multiple=True, help="YAML file listing batches of inputs+config+database selected from the database.")
 @click.option('--strict', is_flag=True, help="By default only files existing in current/ref runs are checked. This files ensure we fail if some files exist in one run and not the other.")
 @click.option('--reference-label', default = None, help="Compare against another label on the same batch")
 @click.option('--reference-platform', help="Compare against a difference platform.")
@@ -661,7 +660,7 @@ def check_bit_accuracy(ctx, reference, batches, batches_files, strict, reference
     """
     Check that the runs of this commit have the same files as the reference's, bit for bit.
     """
-    from .config import is_in_git_repo, commit_branch, commit_id, is_ci, reference_branch
+    from .config import project, is_in_git_repo, commit_branch, commit_id, is_ci, reference_branch
     from .git_hosts import lastest_successful_ci_commit
     reference = reference or reference_branch()
     from .api import qaboard_url

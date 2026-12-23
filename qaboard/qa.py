@@ -23,12 +23,6 @@ from . import completion
 from .completion import complete_batches, complete_platforms, complete_input_types, complete_configurations, complete_inputs
 from .completion import complete_runners, complete_actions_on_existing, complete_actions_on_pending
 from .completion import ACTIONS_ON_EXISTING, ACTIONS_ON_PENDING
-if completion.is_completing():
-  # completion prints only the candidates, not what reading qaboard.yaml says
-  import io
-  import contextlib
-  with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-    from . import config as _config # noqa: F401
 
 from .run import RunContext
 
@@ -55,25 +49,34 @@ from .payloads import RUN_DATA_FIELDS
 from . import disk_full
 from .batch_logs import saves_logs, batch_log
 
-from .config import config_has_error, ignore_config_errors, report_missing_storage, storage_needed_by, default_share, missing_storage
-from .config import project, project_root, subproject, config
-from .config import default_batches_files, get_default_database, default_batch_label, default_platform
-from .config import get_default_configuration, default_input_type
-from .config import commit_id, outputs_commit, artifacts_commit, root_qatools, artifacts_commit_root
-from .config import user, is_ci, on_windows, available_metrics, uploads_files, repo_root, COMMANDS_WITHOUT_PROJECT, sends_unsent_runs
+# not the project's settings, commit...: commands import them when they run (`current` in qaboard/config.py)
+from .config import current, report_config, create_storage, report_missing_storage, storage_needed_by, default_share
+from .config import get_default_database, get_default_configuration, default_batch_label, default_platform
+from .config import user, is_ci, on_windows
 from .metrics import split_metrics, resolve_definitions, write_definitions_file, with_default_direction
+from .credentials import warn_default_server
 from . import analytics
 from . import __version__
 from . import ui
 
 
 
+# These read no qaboard.yaml, it may have errors, unless they ask for something of the project themselves:
+# - `qa auth`, `runs`, `mcp`, `api`, `agent`, `fetch-artifacts` and `send-batch-log` only talk to the server, e.g. in a
+#   pod before it has the commit's qaboard.yaml
+# - `qa upload` saves files as a run, also outside a project: it reads --label, --configuration and --platform itself,
+#   and says what it misses (qaboard/upload_command.py)
+# - `qa project` uses the project's name when there is one
+# - `qa sync` sends runs their server didn't get (qaboard/unsent.py), from any folder. `qa sync --input` calls use_project
+COMMANDS_WITHOUT_PROJECT = ('auth', 'runs', 'mcp', 'api', 'agent', 'fetch-artifacts', 'send-batch-log', 'upload', 'project', 'sync', 'restore', 'completion', 'version')
+
+
 def log_config(command: str | None) -> None:
-  """What qa resolved before it started (qaboard/config.py does it on import), for `qa -v`"""
+  """What qa resolved before it started, for `qa -v`"""
   logger = logging.getLogger('qaboard.config')
   if not logger.isEnabledFor(logging.INFO):
     return
-  from .config import qatools_config_paths, storage_found
+  from .config import project, subproject, commit_id, outputs_commit, artifacts_commit, uploads_files, qatools_config_paths, storage_found
   # not qaboard.api: importing it loads requests, and may exchange a CI token
   from .credentials import default_server
   qaboard_url, qaboard_url_source = default_server()
@@ -98,7 +101,7 @@ def log_config(command: str | None) -> None:
 # results are always shared (config.default_share): --share is accepted, for scripts that still give it
 @click.option('--share', 'share_flag', is_flag=True, hidden=True)
 @click.option('--database', type=PathType(), help="The folder your inputs live in: input paths are relative to it. Default: inputs.database in qaboard.yaml.")
-@click.option('--type', 'input_type', default=default_input_type, shell_complete=complete_input_types, help="The type of the inputs (inputs.types in qaboard.yaml).")
+@click.option('--type', 'input_type', shell_complete=complete_input_types, help="The type of the inputs (inputs.types in qaboard.yaml).")
 @click.option('--offline', is_flag=True, help="Never contact QA-Board: results stay in output/.")
 # Not read from $QA_VERBOSE by Click (auto_envvar_prefix): older scripts set it to anything; qa reads it itself
 # (ui.verbose, log_setup). -v: diagnostic logs (qaboard/log_setup.py), what is sent to QA-Board, errors' tracebacks.
@@ -120,7 +123,6 @@ def qa(ctx, platform, configurations, label, tuning, tuning_filepath, dryrun, sh
   """
   from .log_setup import setup as setup_logs
   setup_logs(verbose, log_file)
-  log_config(ctx.invoked_subcommand)
   # Click passes `ctx.obj` to downstream commands, we can use it as a scratchpad
   # http://click.pocoo.org/6/complex/
   if not ctx.obj:
@@ -130,23 +132,38 @@ def qa(ctx, platform, configurations, label, tuning, tuning_filepath, dryrun, sh
     os.environ['QA_VERBOSE'] = '1'
   # until we know if the command keeps colors in its logs (below): NO_COLOR, FORCE_COLOR, else colors on terminals
   ctx.color = ui.click_color()
-  # Results always show in QA-Board (config.default_share): only --offline keeps them here, or when qa can't share them
-  share = False
-  if ctx.invoked_subcommand not in ('auth', 'runs', *COMMANDS_WITHOUT_PROJECT):
-    share, kept_here_because = default_share(offline)
-    # said once, not again by the runs `qa batch` starts. A missing storage has its own warning (report_missing_storage)
-    shows_help = '--help' in sys.argv or '-h' in sys.argv
-    if kept_here_because and not missing_storage and ctx.invoked_subcommand in ('run', 'batch', 'optimize') and 'QA_BATCH' not in os.environ and not dryrun and not shows_help:
-      ui.warning(f"Results stay in output/, not shown in QA-Board ({kept_here_because}).", hint="`qa --offline` hides this.")
   # One usage event per command, sent when it ends (qaboard/analytics.py), never from CI
-  analytics.start(ctx.invoked_subcommand, share=share, tuning=bool(tuning or tuning_filepath), dryrun=dryrun, offline=offline)
-  # Signing in is global, per server: it doesn't need a project
-  if ctx.invoked_subcommand in ('auth', 'runs', 'mcp'):
-    return
-  # `qa upload` works outside a project too: it reads --label, --configuration and --platform itself
-  # `qa fetch-artifacts` and `qa send-batch-log` only talk to the server, e.g. in a pod before it has the commit's qaboard.yaml
-  if ctx.invoked_subcommand in COMMANDS_WITHOUT_PROJECT or (ctx.invoked_subcommand == 'sync' and sends_unsent_runs(sys.argv)):
-    return
+  analytics.start(ctx.invoked_subcommand, tuning=bool(tuning or tuning_filepath), dryrun=dryrun, offline=offline)
+  if ctx.invoked_subcommand not in COMMANDS_WITHOUT_PROJECT:
+    use_project(ctx, **ctx.params)
+
+
+def use_project(ctx, platform, configurations, label, tuning, tuning_filepath, dryrun, database, input_type, offline, **_):
+  """
+  For the commands that need a project, with the options of `qa` (ctx is its context): reads it (qaboard/config.py),
+  stops if something is wrong in it, goes to its folder, and says in ctx.obj what the command works on.
+  """
+  shows_help = '--help' in sys.argv
+  # `qa doctor` says itself what's wrong in qaboard.yaml, and --help always works
+  current(lenient=ctx.invoked_subcommand == 'doctor' or shows_help)
+  from .config import config, project, project_root, subproject, root_qatools, outputs_commit, artifacts_commit, missing_storage, default_input_type
+  log_config(ctx.invoked_subcommand)
+  ctx.default_map = {ctx.invoked_subcommand: default_options(ctx.invoked_subcommand)}
+  input_type = input_type or default_input_type
+  # What's wrong in qaboard.yaml, and the storage's folders. Not for `qa init`, that writes one, nor `qa doctor`, that
+  # says it itself and changes nothing. We stop below
+  checks_project = ctx.invoked_subcommand not in ('init', 'doctor') and not shows_help
+  config_is_wrong = checks_project and report_config()
+  if checks_project:
+    create_storage()
+  # Results always show in QA-Board (config.default_share): only --offline keeps them here, or when qa can't share them
+  share, kept_here_because = default_share(offline)
+  analytics.note(share=share)
+  # said once, not again by the runs `qa batch` starts. A missing storage has its own warning (report_missing_storage)
+  if kept_here_because and not missing_storage and ctx.invoked_subcommand in ('run', 'batch', 'optimize') and 'QA_BATCH' not in os.environ and not dryrun and not shows_help:
+    ui.warning(f"Results stay in output/, not shown in QA-Board ({kept_here_because}).", hint="`qa --offline` hides this.")
+  if share and checks_project:
+    warn_default_server()
   # Local runs save their results in output/: only some commands need the storage
   needed_by = storage_needed_by(ctx.invoked_subcommand, share, is_ci)
   if ctx.invoked_subcommand in ('batch', 'optimize'):
@@ -157,17 +174,14 @@ def qa(ctx, platform, configurations, label, tuning, tuning_filepath, dryrun, sh
     storage_is_missing = report_missing_storage(needed_by)
   # We want all paths to be relative to top-most qaboard.yaml
   # it should be located at the root of the git repository
-  if config_has_error and not ignore_config_errors:
+  if config_is_wrong:
     if not root_qatools:
-      # no qaboard.yaml: config.py said it
+      # no qaboard.yaml: report_config said it
       sys.exit(1)
     ui.fail("Fix the error(s) above in qaboard.yaml", hint="`qa doctor` checks qaboard.yaml and says how to fix it.")
   if storage_is_missing:
     sys.exit(1)
-  will_show_help = '-h' in sys.argv or '--help' in sys.argv
-
-  noop_command = 'init' in sys.argv
-  if root_qatools and root_qatools != Path().resolve() and not will_show_help and not noop_command:
+  if root_qatools and root_qatools != Path().resolve() and not shows_help and ctx.invoked_subcommand != 'init':
     ctx.obj['previous_cwd'] = os.getcwd()
     click.echo(click.style("Working	directory changed to: ", fg='blue') + click.style(str(root_qatools), fg='blue', bold=True), err=True)
     os.chdir(root_qatools)
@@ -270,6 +284,7 @@ def saves_attempts(qa_context, custom_output=None) -> bool:
   (CI, --share), unless the project opts out (outputs.reruns: in-place). Local runs, in the working directory's
   output/, and runs with their own --output are done again in place.
   """
+  from .config import config, uploads_files
   if uploads_files:
     # their files are in this computer's output/ folder, done again in place; the server replaces what it has
     return False
@@ -289,13 +304,14 @@ def _run_on_option(f):
 @click.pass_context
 def get(ctx, input_path, output_path, as_json, variable):
   """Print the value of a variable, e.g. commit_id or output_dir. Mostly for debugging."""
+  from .config import config
   # backward compatibility
   if variable == "branch_ci_dir":
     variable = "artifacts_branch_root"
   if variable == "commit_ci_dir":
     variable = "outputs_commit"
   # Not locals().update(): since python 3.13 (PEP 667) it doesn't change the function's variables
-  variables = {**globals(), **locals(), **ctx.obj}
+  variables = {**globals(), **vars(current()), **locals(), **ctx.obj}
   try:
     run_context = RunContext.from_click_run_context(ctx, config)
     variables.update(run_context.asdict())
@@ -339,6 +355,7 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
     It calls the run() function of the entrypoint in qaboard.yaml (project.entrypoint). The last line it prints on
     stdout is the run's metrics, as JSON. Exits with 1 if the run failed.
     """
+    from .config import config, project
     ctx.params["forwarded_args"] = [
       *ctx.params["forwarded_args"],
       *ctx.obj.get("forwarded_args", []),
@@ -390,6 +407,7 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
       click.echo(click.style("Outputs: ", fg='cyan') + click.style(str(run_context.output_dir), fg='cyan', bold=True), err=True)
       print_url(ctx)
 
+      run_context.started_at, run_context.keep_previous = time.time(), keep_previous
       # Interrupted while it starts, e.g. while the server is slow to answer, the run fails like during run()
       with interrupted_by_sigterm():
         try:
@@ -408,6 +426,7 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
                                                data={**attempts.kept_logs_data(run_context.output_dir), **local_changes_data(), **input_git})
               if qa_run_data:
                 run_context.id = qa_run_data["id"]
+                run_context.server_started_at = qa_run_data.get("started_at")
                 confirm_public_id(ctx, run_context, qa_run_data)
                 print_run_url(ctx, run_context)
                 run_reporter(run_context).start(run_context.id)
@@ -524,6 +543,7 @@ def start_system_metrics(run_context, resume=False):
   Samples what the run uses of its machine, unless the project or $QA_SYSTEM_METRICS turned it off.
   `resume`: after the samples already in its folder (--keep-previous)
   """
+  from .config import config
   global _system_metrics
   from . import system_metrics
   if _system_metrics is None and system_metrics.enabled(config):
@@ -554,7 +574,7 @@ _local_changes_pending = None
 
 def _for_run(output_dir):
   from . import local_changes
-  from .config import project_dir, is_in_git_repo
+  from .config import config, commit_id, repo_root, project_dir, is_in_git_repo
   project_output = project_dir / 'output' if project_dir else None
   return local_changes.ForRun(
     (config.get('outputs') or {}).get('local_changes'),
@@ -569,7 +589,7 @@ def begin_local_changes(run_context):
   """Starts capturing the local changes in the background, once the run's folder is known: start_local_changes waits"""
   global _local_changes_pending
   from . import local_changes
-  from .config import is_in_git_repo
+  from .config import config, is_in_git_repo
   if _local_changes is not None or _local_changes_pending is not None or not is_in_git_repo:
     return
   # off, e.g. in CI unless $QA_LOCAL_CHANGES says otherwise: no thread, no git
@@ -625,7 +645,7 @@ def share_local_changes():
   """
   global _shared_local_changes
   from . import local_changes
-  from .config import project_dir, is_in_git_repo
+  from .config import config, commit_id, repo_root, project_dir, is_in_git_repo
   # e.g. from an earlier batch of this process that stopped before its runs started
   _shared_local_changes = None
   previous = os.environ.get(local_changes.ENV_STATE)
@@ -698,11 +718,13 @@ _reporter = None
 
 def sends_files(qa_context) -> bool:
   """Whether the run's files are sent to the server: shared runs, when there is no storage shared with it"""
+  from .config import uploads_files
   return bool(uploads_files and (is_ci or qa_context.get('share')) and not qa_context.get('offline') and not qa_context.get('dryrun'))
 
 
 def run_reporter(run_context):
   """The run's reporter, created the first time"""
+  from .config import config
   global _reporter
   if _reporter is None:
     from .api import qaboard_url
@@ -716,7 +738,7 @@ def run_reporter(run_context):
 
 def files_not_sent() -> bool:
   """Whether the server doesn't have all the run's files, after finish_upload"""
-  return _reporter is not None and _reporter.files_sent is False
+  return _reporter is not None and bool(_reporter.files_missing)
 
 
 # set by notify_run_ended when the server should have heard how the run ended, and didn't
@@ -752,10 +774,14 @@ def tell_run_started(run_context):
   runs. Its answer says how much it takes of the local changes: their patches are saved now, as captured when the run
   started. Returns the run's id, None if the server doesn't take the run.
   """
-  started = notify_qa_database(**run_context.obj, is_pending=True, is_running=True, keep_previous=True, heartbeat=True)
+  # In a shared storage, its files are there already. Else those the server may have are an earlier attempt's, that only
+  # runs with --keep-previous continue
+  keep_previous = getattr(run_context, 'keep_previous', False) or not sends_files(run_context.obj)
+  started = notify_qa_database(**run_context.obj, is_pending=True, is_running=True, keep_previous=keep_previous, heartbeat=True)
   if not started:
     return None
   run_context.id = started["id"]
+  run_context.server_started_at = started.get("started_at")
   confirm_public_id(run_context.click_context, run_context, started)
   if _local_changes is not None and _local_changes.withheld:
     save_local_changes(run_context, started)
@@ -782,6 +808,52 @@ def finish_upload(run_context):
   reporter.send_log()
 
 
+def send_results(run_context, **kwargs):
+  """
+  The run ended: sends its files, then how it ended. First, saves in its folder what `qa sync` can send later: it goes
+  once QA-Board has everything (qaboard/unsent.py)
+  """
+  from . import unsent
+  from .api import as_json, data_to_send, qaboard_url
+  obj = run_context.obj
+
+  def keep(reason, sending=False):
+    try:
+      payload = json.loads(as_json(data_to_send({**obj, **run_end(kwargs)})))
+      unsent.save(run_context.output_dir, server=qaboard_url, payload=payload, uploads_files=sends_files(obj), run_id=getattr(run_context, 'id', None),
+                  reason=reason, started_at=getattr(run_context, 'started_at', None), server_started_at=getattr(run_context, 'server_started_at', None), sending=sending)
+    except Exception as e:  # the run's files are what matters, and they are there
+      ui.warning(f"Could not save the run to send it later with `qa sync`: {e!r}")
+
+  # if it's interrupted, mark_aborted ends it with those
+  run_context.results = kwargs
+  shared = is_ci or obj.get('share')
+  if shared:
+    keep('it was stopped before QA-Board had everything', sending=True)
+  finish_upload(run_context)
+  answer = notify_run_ended(run_context, **kwargs)
+  if not shared:
+    return
+  if answer is not None and not files_not_sent():
+    unsent.discard(run_context.output_dir)
+    return
+  keep('not all its files were sent' if answer is not None else "QA-Board didn't take how it ended")
+  if not is_ci:
+    ui.show_hint(f"To send it later: qa sync {quote(str(run_context.output_dir))}")
+
+
+def run_end(fields) -> dict:
+  """What the server is told when the run ends: `fields`, with what qa measured"""
+  data = dict(fields.get('data') or {})
+  if _reporter is not None and _reporter.uploads:
+    # the run's page and `qa batch` can say so. None when it has them all: the server keeps the `data` of an earlier end
+    data['files_missing'] = _reporter.files_missing
+  if _system_metrics is not None:
+    data.update(resources_report())
+  data.update(local_changes_data())
+  return {**fields, **({'data': data} if data else {}), 'is_pending': False, 'is_running': False}
+
+
 def notify_run_ended(run_context, **kwargs):
   """
   Tells the server that the run ended (after `finish_upload`), then stops reporting. If it refused that, it still
@@ -794,14 +866,7 @@ def notify_run_ended(run_context, **kwargs):
     from .api import results_refused
     if not results_refused:
       tell_run_started(run_context)
-  if _reporter is not None and _reporter.files_missing:
-    # the run's page can say so (the server keeps `data`)
-    kwargs['data'] = {**(kwargs.get('data') or {}), 'files_missing': _reporter.files_missing}
-  if _system_metrics is not None:
-    kwargs['data'] = {**(kwargs.get('data') or {}), **resources_report()}
-  if local_changes_data():
-    kwargs['data'] = {**(kwargs.get('data') or {}), **local_changes_data()}
-  answer = notify_qa_database(**run_context.obj, **kwargs, is_pending=False, is_running=False)
+  answer = notify_qa_database(**run_context.obj, **run_end(kwargs))
   run_context.end_sent = True
   obj = run_context.obj
   # runs in a shared storage keep their files: like files not sent, only uploads fail CI for it
@@ -811,10 +876,21 @@ def notify_run_ended(run_context, **kwargs):
   return answer
 
 
-def mark_aborted(run_context, message='The run was aborted: marked as failed.'):
-  """Saves that the run failed after it was interrupted, in metrics.json and in QA-Board."""
+def mark_aborted(run_context, message=None):
+  """
+  Saves that the run failed after it was interrupted, in metrics.json and in QA-Board. If it was only sending its
+  results, it ended as they say, without the files that weren't sent.
+  """
+  from .http_client import stop_waiting
   with ignored_signals():
-    ui.error(message)
+    # we were asked to stop: QA-Board hears it now, or later with `qa sync`
+    stop_waiting()
+    if message is None and (results := getattr(run_context, 'results', None)) is not None:
+      ui.error("Interrupted while qa was sending the run's results.")
+      send_results(run_context, **results)
+      stop_system_metrics()
+      return
+    ui.error(message or 'The run was aborted: marked as failed.')
     metrics_path = run_context.output_dir / 'metrics.json'
     metrics = {}
     try:
@@ -832,8 +908,7 @@ def mark_aborted(run_context, message='The run was aborted: marked as failed.'):
     # e.g. LSF stops jobs that use too much memory, with SIGINT/SIGTERM, and SIGKILL a few seconds later: the server
     # hears first, with what the run used until its last sample
     if not run_context.obj.get('offline') and not run_context.obj.get('dryrun'):
-      finish_upload(run_context)
-      notify_run_ended(run_context, metrics=metrics, is_failed=True)
+      send_results(run_context, metrics=metrics, is_failed=True)
     stop_system_metrics()
 
 
@@ -852,6 +927,7 @@ def print_metrics(metrics: dict, definitions: dict | None = None) -> None:
   if metrics.get('is_failed'):
     ui.error('The run has failed.')
   else:
+    from .config import available_metrics
     from .targets import KEY, as_reasons, describe, missed_targets
     known = {**(available_metrics or {})}
     for key, definition in (definitions or {}).items():
@@ -872,6 +948,7 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
   `print_summary`: print the metrics, and whether the run failed, before the results are sent: runs that send their
   files to the server send their log with them, and a finished run's files don't change.
   """
+  from .config import config, project, commit_id, available_metrics
   from .utils import file_info
   from .compat import windows_to_linux_path
 
@@ -986,8 +1063,7 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
   global _run_end_lost
   _run_end_lost = False
   if not run_context.obj.get('offline') and not run_context.obj.get('dryrun'):
-    finish_upload(run_context)
-    notify_run_ended(run_context, metrics=metrics, metrics_definitions=metrics_definitions, data=output_data)
+    send_results(run_context, metrics=metrics, metrics_definitions=metrics_definitions, data=output_data)
 
 
   ###### SIRC-specific ########################################################
@@ -1056,6 +1132,7 @@ def postprocess(ctx, input_path, output_path, forwarded_args):
 
   Prints the metrics as JSON on the last line of stdout. Exits with 1 if the run failed.
   """
+  from .config import config
   ctx.params["forwarded_args"] = [
     *ctx.params["forwarded_args"],
     *ctx.obj.get("forwarded_args", []),
@@ -1089,13 +1166,13 @@ def sync(ctx, input_path, output_path, server, folders):
     qa --dryrun sync                # list them, with why they weren't sent
     qa sync --input images/a.jpg    # send a run's metrics.json again, e.g. after editing it
 
-  A run started with qaboard.start_run() keeps everything in its folder when the server is away for the whole run,
-  and says how to send it: from any machine that has the folder and can reach the server, signed in as you.
+  A run keeps everything in its folder when the server is away, or refuses it, and says how to send it: from any
+  machine that has the folder and can reach the server, signed in as you. Also when it is killed while it sends its files.
   If the same run was started again since, QA-Board keeps the newer results.
   Docs: https://samsung.github.io/qaboard/docs/log-from-code#send-later
   """
   if input_path is None:
-    from .unsent import find, leave_alone, send, url_of, read, SendError
+    from .unsent import find, leave_alone, send, url_of, read, SendError, StillSending
     from .conventions import Reason
     from .results import ResultsError
     dryrun = bool(ctx.find_root().params.get('dryrun'))
@@ -1106,7 +1183,8 @@ def sync(ctx, input_path, output_path, server, folders):
         ui.fail("No output/ folder here: give the folders of the runs to send, e.g. `qa sync output/`.")
     found = list(find(folders))
     if not found:
-      click.echo(f"Nothing to send: QA-Board has the runs under {', '.join(str(f) for f in folders)}.", err=True)
+      # not "QA-Board has them": runs killed before they ended, or run with --offline, didn't leave anything to send
+      click.echo(f"Nothing to send: no run waits to be sent under {', '.join(str(f) for f in folders)}.", err=True)
       return
     failed = 0
     said_before = 0
@@ -1135,6 +1213,9 @@ def sync(ctx, input_path, output_path, server, folders):
           else:
             said_before += 1
           continue
+        if isinstance(e, StillSending):
+          click.echo(f"left alone: {run_dir}\n  {e}")
+          continue
         failed += 1
         ui.warning(f"not sent: {run_dir}\n  {e}")
         continue
@@ -1144,6 +1225,8 @@ def sync(ctx, input_path, output_path, server, folders):
     if failed:
       ui.fail(f"{failed} of {len(found)} runs were not sent: they are kept to send again with `qa sync`.")
     return
+  use_project(ctx.parent, **ctx.parent.params)
+  from .config import config, available_metrics
   run_context = RunContext.from_click_run_context(ctx, config)
   if (run_context.output_dir / 'metrics.json').exists():
     with (run_context.output_dir / 'metrics.json').open('r') as f:
@@ -1181,30 +1264,61 @@ def wait(ctx, output_id):
   sys.exit(0 if not output["is_failed"] else 1)
 
 
-# `runners:` or `runners.lsf:` left empty in qaboard.yaml are None
-runners_config = config.get('runners') or {}
-lsf_config = (config['lsf'] if 'lsf' in config else runners_config.get('lsf')) or {}
+def lsf_settings(config: dict) -> dict:
+  # `runners:` or `runners.lsf:` left empty in qaboard.yaml are None
+  return (config['lsf'] if 'lsf' in config else (config.get('runners') or {}).get('lsf')) or {}
 
-if 'default' in runners_config:
-  default_runner = runners_config['default']
-else:
-  task_runners = [r for r in runners_config if r not in ['default', 'local']]
-  default_runner = task_runners[0] if task_runners else 'local'
-if 'lsf' in config:
-  default_runner = 'lsf'
-if default_runner ==  'lsf' and os.name=='nt':
-  default_runner = 'local'
-local_config = runners_config.get('local') or {}
 
-default_lsf_queue = lsf_config.get('queue')
-default_lsf_max_threads = lsf_config.get('max_threads', 0)
-default_lsf_max_memory = lsf_config.get('max_memory', lsf_config.get('memory', 0))
-default_lsf_resources = lsf_config.get('resources', None)
-default_lsf_priority = lsf_config.get('priority')
-default_lsf_options = lsf_config.get('options')
-default_lsf_concurrency = lsf_config.get('concurrency', 0)
-dask_config = (config.get('runners') or {}).get('dask') or {}
-default_dask_concurrency = dask_config.get('concurrency')
+def runner_by_default(config: dict) -> str:
+  """The runner of `qa batch` without --runner"""
+  runners_config = config.get('runners') or {}
+  if 'default' in runners_config:
+    default_runner = runners_config['default']
+  else:
+    task_runners = [r for r in runners_config if r not in ['default', 'local']]
+    default_runner = task_runners[0] if task_runners else 'local'
+  if 'lsf' in config:
+    default_runner = 'lsf'
+  if default_runner ==  'lsf' and os.name=='nt':
+    default_runner = 'local'
+  return default_runner
+
+
+def default_options(command: str | None) -> dict:
+  """The options of a command whose defaults are in qaboard.yaml: Click's default_map, use_project sets it"""
+  from .config import config, default_batches_files
+  if command == 'doctor':
+    return {'runner': runner_by_default(config)}
+  if command in ('optimize', 'check-bit-accuracy', 'check-bit-accuracy-manifest'):
+    return {'batches_files': default_batches_files}
+  if command != 'batch':
+    return {}
+  runners_config = config.get('runners') or {}
+  local_config = runners_config.get('local') or {}
+  lsf_config = lsf_settings(config)
+  return {
+    'batches_files': default_batches_files,
+    'runner': runner_by_default(config),
+    'local_concurrency': os.environ.get('QA_BATCH_CONCURRENCY') or local_config.get('concurrency'),
+    'local_timeout': float(os.environ.get('QA_BATCH_TIMEOUT', local_config.get('timeout', 0))),
+    'lsf_queue': lsf_config.get('queue'),
+    'lsf_max_threads': lsf_config.get('max_threads', 0),
+    'lsf_max_memory': lsf_config.get('max_memory', lsf_config.get('memory', 0)),
+    'lsf_resources': lsf_config.get('resources', None),
+    'lsf_priority': lsf_config.get('priority'),
+    'lsf_options': lsf_config.get('options'),
+    'lsf_concurrency': lsf_config.get('concurrency', 0),
+    'dask_concurrency': (runners_config.get('dask') or {}).get('concurrency'),
+    'action_on_existing': config.get('outputs', {}).get('action_on_existing', "run"),
+    'action_on_pending': config.get('outputs', {}).get('action_on_pending', "wait"),
+  }
+
+
+def given(ctx, option: str) -> bool:
+  """Whether an option was given, on the command line or as QA_BATCH_<OPTION>, even with its default value."""
+  from click.core import ParameterSource
+  return ctx.get_parameter_source(option) not in (ParameterSource.DEFAULT, ParameterSource.DEFAULT_MAP)
+
 
 def shell_value(value) -> str:
   """
@@ -1238,6 +1352,7 @@ def batch_json_output(command):
     listing = any(kwargs.get(flag) for flag in ('list_contexts', 'list_output_dirs', 'list_inputs'))
     if not as_json or listing:
       return command(ctx, *args, **kwargs)
+    from .config import commit_id
     if kwargs.get('on_commit') is not None:
       # QA-Board starts it: on_server.start_on_server prints the JSON, the only thing it prints on stdout
       ctx.meta['qaboard.json'] = True
@@ -1293,8 +1408,17 @@ def print_batch_summary(jobs):
     return
   total = len(jobs)
   plural = lambda n: f"{n} run{'s' if n != 1 else ''}"
+  unsent = getattr(jobs, 'unsent_jobs', None) or []
+  if unsent:
+    # in CI, the batch fails: what the server doesn't have is lost
+    say = ui.error if is_ci else ui.warning
+    say("\n".join([
+      f"QA-Board doesn't have everything from {len(unsent)} of {plural(total)}:",
+      *(f"  {job.run_context.rel_input_path}  {serialize_config(job.run_context.configurations)}  {what}".rstrip() for job, what in unsent[:20]),
+      *([f"  ... and {len(unsent) - 20} more"] if len(unsent) > 20 else []),
+    ]), hint="Each run said why above, or in its log.")
   if not failed:
-    ui.success(f"{plural(total)} passed")
+    (ui.echo if unsent else ui.success)(f"{plural(total)} passed")
     return
   ui.error(f"{len(failed)} of {plural(total)} failed")
   # those that didn't say already where their log is
@@ -1323,21 +1447,6 @@ def split_batch_names(batch_names) -> tuple[list[str], list[str] | None]:
     elif arg.startswith("-"):
       return list(batch_names[:i]), list(batch_names[i:])
   return list(batch_names), None
-
-
-def env_number(parse, value, default):
-  """A number from the environment. `qa doctor` reports invalid ones instead of failing to start."""
-  from .config import is_doctor_command
-  try:
-    return parse(value)
-  except (TypeError, ValueError):
-    if not is_doctor_command:
-      raise
-    return default
-
-# An int like --local-concurrency's: a string would differ from it, and count as given on the command line
-default_local_concurrency = env_number(int, os.environ['QA_BATCH_CONCURRENCY'], None) if os.environ.get('QA_BATCH_CONCURRENCY') else local_config.get('concurrency')
-default_local_timeout = env_number(float, os.environ.get('QA_BATCH_TIMEOUT', local_config.get('timeout', 0)), 0)
 
 
 def listed_runs(listed) -> list[dict]:
@@ -1386,8 +1495,7 @@ def write_runs(path: Path, listed, ctx) -> None:
   os.replace(temporary, path)
 
 
-default_action_on_existing = config.get('outputs', {}).get('action_on_existing', "run")
-default_action_on_pending = config.get('outputs', {}).get('action_on_pending', "wait")
+# Defaults that come from qaboard.yaml are in default_options.
 # `qa batch --help` lists its options by section: each runner's apart
 BATCH_HELP_SECTIONS = [
   ("What to run", ['batches', 'batches_files', 'runs_file', 'tuning_search_dict', 'tuning_search_file', 'on_commit']),
@@ -1406,7 +1514,7 @@ BATCH_HELP_SECTIONS = [
 @_run_on_option
 @click.option('--commit', 'on_commit', help="Have QA-Board start the batch on this pushed commit (id, branch, tag), as from its web app, from the commit's artifacts. Batches come from the commit's inputs.batches, then your shared and private batches in QA-Board, then the --batches-file you send (read last, they win). Needs --label. Prints the batch's page and returns.")
 @click.option('--batch', '-b', 'batches', multiple=True, shell_complete=complete_batches, help="A batch to run, like the BATCH_NAMES arguments. Repeat it for several.")
-@click.option('--batches-file', 'batches_files', type=PathType(),  default=default_batches_files, multiple=True, help="A YAML file of batches (inputs, configurations, database). Repeat it for several. Default: inputs.batches in qaboard.yaml.")
+@click.option('--batches-file', 'batches_files', type=PathType(), multiple=True, help="A YAML file of batches (inputs, configurations, database). Repeat it for several. Default: inputs.batches in qaboard.yaml.")
 @click.option('--runs-file', type=PathType(), default=None, help='Instead of batches, a JSON file listing the runs to do, e.g. to redo runs: {"runs": [{"input_path", "database", "type", "platform", "configurations", "extra_parameters", "job_options"}]}. Runs are done with the runner and job options they list, unless you give a --runner.')
 @click.option('--tuning-search', 'tuning_search_dict', help='The tuning parameters to explore, as JSON.')
 @click.option('--tuning-search-file', type=PathType(), default=None, help='A JSON or YAML file of tuning parameters to explore, like --tuning-search.')
@@ -1415,19 +1523,19 @@ BATCH_HELP_SECTIONS = [
 @click.option('--list-output-dirs', is_flag=True, help="Only print where the results of each run are saved now (their latest attempt).")
 @click.option('--save-runs', type=PathType(), default=None, help="Once the runs are started (and done, without --no-wait), write to this JSON file the details of each, as --list prints them: where they were saved, and whether they were skipped. For scripts that read the results next.")
 @click.option('--list-inputs', is_flag=True, help="Print to stdout a JSON with a list of the inputs we would call qa run on.")
-@click.option('--runner', default=default_runner, shell_complete=complete_runners, help="Where runs run: local, lsf, celery, dask, kubernetes, or a runner of your site package. Default: runners.default in qaboard.yaml, else the first runner under runners:, else local.")
-@click.option('--local-concurrency', default=default_local_concurrency, type=int, help="How many runs run at the same time (joblib's n_jobs): 1=one at a time (if not set), 2=2 at a time, -1=one per CPU, -2=all CPUs but one")
-@click.option('--local-timeout', default=default_local_timeout, type=int, help="Stop local runs after this many seconds. 0=no timeout")
-@click.option('--lsf-max-threads', default=default_lsf_max_threads, type=int, help="How many threads each job may use. 0=no limit")
-@click.option('--lsf-max-memory', default=default_lsf_max_memory, help="How much memory (MB) each job may use. 0=no limit")
-@click.option('--lsf-queue', default=default_lsf_queue, help="LSF queue (-q)")
-@click.option('--lsf-resources', default=default_lsf_resources, help="LSF resource requirements (-R)")
-@click.option('--lsf-priority', default=default_lsf_priority, type=int, help="LSF priority (-sp)")
-@click.option('--lsf-options', default=default_lsf_options, help="Other bsub options, as one string, e.g. '-W 24:00'. Added after the others.")
-@click.option('--lsf-concurrency', default=default_lsf_concurrency, type=int, help="How many LSF jobs of this batch run at the same time. 0=no limit")
-@click.option('--dask-concurrency', default=default_dask_concurrency, type=int, help="How many runs of this batch run at the same time on dask workers.")
-@click.option('--action-on-existing', default=default_action_on_existing, type=click.Choice(ACTIONS_ON_EXISTING), shell_complete=complete_actions_on_existing, help="When there are already finished successful runs, whether to do run / postprocess (only) / sync (re-read metrics from output dir) / skip / assert-exists")
-@click.option('--action-on-pending', default=default_action_on_pending, type=click.Choice(ACTIONS_ON_PENDING), shell_complete=complete_actions_on_pending, help="When there are already pending runs, whether to do wait (then run) / sync (use those runs' results) / skip (don't run) / run (run as usual, can cause races)")
+@click.option('--runner', shell_complete=complete_runners, help="Where runs run: local, lsf, celery, dask, kubernetes, or a runner of your site package. Default: runners.default in qaboard.yaml, else the first runner under runners:, else local.")
+@click.option('--local-concurrency', type=int, help="How many runs run at the same time (joblib's n_jobs): 1=one at a time (if not set), 2=2 at a time, -1=one per CPU, -2=all CPUs but one")
+@click.option('--local-timeout', type=int, help="Stop local runs after this many seconds. 0=no timeout")
+@click.option('--lsf-max-threads', type=int, help="How many threads each job may use. 0=no limit")
+@click.option('--lsf-max-memory', type=int, help="How much memory (MB) each job may use. 0=no limit")
+@click.option('--lsf-queue', help="LSF queue (-q)")
+@click.option('--lsf-resources', help="LSF resource requirements (-R)")
+@click.option('--lsf-priority', type=int, help="LSF priority (-sp)")
+@click.option('--lsf-options', help="Other bsub options, as one string, e.g. '-W 24:00'. Added after the others.")
+@click.option('--lsf-concurrency', type=int, help="How many LSF jobs of this batch run at the same time. 0=no limit")
+@click.option('--dask-concurrency', type=int, help="How many runs of this batch run at the same time on dask workers.")
+@click.option('--action-on-existing', type=click.Choice(ACTIONS_ON_EXISTING), shell_complete=complete_actions_on_existing, help="When there are already finished successful runs, whether to do run / postprocess (only) / sync (re-read metrics from output dir) / skip / assert-exists")
+@click.option('--action-on-pending', type=click.Choice(ACTIONS_ON_PENDING), shell_complete=complete_actions_on_pending, help="When there are already pending runs, whether to do wait (then run) / sync (use those runs' results) / skip (don't run) / run (run as usual, can cause races)")
 @click.option('--prefix-outputs-path', type=PathType(), default=None, help='Save the runs under this folder instead: $prefix/$output_path')
 @click.option('--list-batches', is_flag=True, help="Print the batches and aliases of the batches files, one per line (with --json: {\"batches\": [{\"name\", \"kind\": batch|alias, \"file\"}]}).")
 @click.option('--json', 'as_json', is_flag=True, help="Print a summary as JSON on stdout once the batch is done (or started, with --no-wait): its runs as --list describes them, the exit code, the batch's page... What the runs print goes to stderr. --list already prints JSON.")
@@ -1450,13 +1558,15 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
 
   Exits with 1 if a run failed. Batches: https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs
   """
+  from .config import config, project, subproject, commit_id, outputs_commit, repo_root, uploads_files, default_input_type
   from .runners import runners
+  default_runner, lsf_config, dask_config = runner_by_default(config), lsf_settings(config), (config.get('runners') or {}).get('dask') or {}
   if on_commit is not None:
     if save_runs:
       raise click.UsageError("--save-runs can't be used with --commit: QA-Board starts the batch, the runs aren't known here.")
     from .on_server import start_on_server
     names, forwarded = split_batch_names(batch_names)
-    given_action = ctx.get_parameter_source('action_on_existing') != click.core.ParameterSource.DEFAULT
+    given_action = given(ctx, 'action_on_existing')
     return start_on_server(ctx, on_commit, [*names, *batches], batches_files,
                            tuning_search=(tuning_search_dict, tuning_search_file),
                            action_on_existing=action_on_existing if given_action else None,
@@ -1491,10 +1601,9 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
   if keeps_runs_runner and runs_job_options.get('type'):
     runner = runs_job_options['type']
   if runner not in runners:
-    from click.core import ParameterSource
     if keeps_runs_runner and runs_job_options.get('type'):
       where = f" (the runs' job_options in {runs_file})"
-    elif ctx.get_parameter_source('runner') == ParameterSource.DEFAULT:
+    elif not given(ctx, 'runner'):
       where = " (runners.default in qaboard.yaml)"
     else:
       where = ""
@@ -1622,39 +1731,35 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
   }
   
   # Collect CLI overrides (only non-None values that were explicitly provided)
-  def given(name, value, default):
-    """Whether an option was given, on the command line or as QA_BATCH_<OPTION>, even with its default value."""
-    from click.core import ParameterSource
-    return ctx.get_parameter_source(name) not in (ParameterSource.DEFAULT, ParameterSource.DEFAULT_MAP)
   # Each runner should add what it cares about...
   # TODO: Having --runner-X prefixes makes it all a mess, but still the help text is useful
   # TODO: It would be nice to generate the CLI help depending on the runner that's chosen, then we could use
   if runner == 'lsf':
-    if given('lsf_queue', lsf_queue, default_lsf_queue):
+    if given(ctx, 'lsf_queue'):
       cli_runner_overrides["queue"] = lsf_queue
     else:
       base_runner_options["queue"] = lsf_queue
-    if given('lsf_priority', lsf_priority, default_lsf_priority):
+    if given(ctx, 'lsf_priority'):
       cli_runner_overrides['priority'] = lsf_priority
     else:
       base_runner_options['priority'] = lsf_priority
-    if given('lsf_max_threads', lsf_max_threads, default_lsf_max_threads):
+    if given(ctx, 'lsf_max_threads'):
       cli_runner_overrides["max_threads"] = lsf_max_threads
     else:
       base_runner_options["max_threads"] = lsf_max_threads
-    if given('lsf_max_memory', lsf_max_memory, default_lsf_max_memory):
+    if given(ctx, 'lsf_max_memory'):
       cli_runner_overrides["max_memory"] = lsf_max_memory
     else:
       base_runner_options["max_memory"] = lsf_max_memory
-    if given('lsf_resources', lsf_resources, default_lsf_resources):
+    if given(ctx, 'lsf_resources'):
       cli_runner_overrides['resources'] = lsf_resources
     else:
       base_runner_options['resources'] = lsf_resources
-    if given('lsf_options', lsf_options, default_lsf_options):
+    if given(ctx, 'lsf_options'):
       cli_runner_overrides['options'] = lsf_options
     else:
       base_runner_options['options'] = lsf_options
-    if given('lsf_concurrency', lsf_concurrency, default_lsf_concurrency):
+    if given(ctx, 'lsf_concurrency'):
       cli_runner_overrides['concurrency'] = lsf_concurrency
     else:
       base_runner_options['concurrency'] = lsf_concurrency
@@ -1670,11 +1775,11 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
     })
     
   if runner == "local":
-    if given('local_concurrency', local_concurrency, default_local_concurrency):
+    if given(ctx, 'local_concurrency'):
       cli_runner_overrides["concurrency"] = local_concurrency
     else:
       base_runner_options['concurrency'] = local_concurrency
-    if given('local_timeout', local_timeout, default_local_timeout):
+    if given(ctx, 'local_timeout'):
       cli_runner_overrides["timeout"] = local_timeout
     else:
       base_runner_options['timeout'] = local_timeout
@@ -1694,7 +1799,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
       base_runner_options['kubernetes'] = {**kubernetes_defaults(config), **({"project": project.as_posix()} if project else {}), "commit": commit_id}
     # We save logs there
     base_runner_options['batch_dir'] = str(ctx.obj['batch_dir'])
-    if given('dask_concurrency', dask_concurrency, default_dask_concurrency):
+    if given(ctx, 'dask_concurrency'):
       cli_runner_overrides["concurrency"] = dask_concurrency
 
   if runner == 'kubernetes':
@@ -1800,6 +1905,8 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
 
       is_pending = matching_existing_output['is_pending'] if matching_existing_output else False
       is_failed = matching_existing_output['is_failed'] if matching_existing_output else run_context.is_failed()
+      # a run without all its files isn't one to keep: done again, like those that failed
+      is_failed = is_failed or bool(((matching_existing_output or {}).get('data') or {}).get('files_missing'))
       ran_before = True if matching_existing_output else run_context.ran()
       should_run = not is_pending and (action_on_existing=='run' or is_failed or not ran_before)
       # With assert-exists, like skip, we don't do anything with the runs that succeeded
@@ -1993,7 +2100,7 @@ def save_artifacts(ctx, files, excluded_groups, artifacts_path, groups):
   the server (`storage: upload`), on the server.
   """
   import filecmp
-  from .config import is_in_git_repo, qatools_config_paths
+  from .config import config, root_qatools, subproject, artifacts_commit, artifacts_commit_root, uploads_files, default_batches_files, is_in_git_repo, qatools_config_paths
   from .utils import copy, file_info
 
   # Without a storage shared with the server, they are sent to it, unless --out says where (the server restoring them)
@@ -2109,6 +2216,7 @@ def artifact_paths(globs: list[str]) -> list[Path]:
 
 def send_artifacts(ctx, groups):
   """`qa save-artifacts` without a storage shared with the server: sends the commit's artifacts to it (qaboard/commit_artifacts.py)"""
+  from .config import project, subproject, commit_id
   from .api import qaboard_url
   from .commit_artifacts import listing, send, ArtifactsError, ServerTooOld
   files = {name: (subproject / 'manifests' / f'{name}.json', [p.as_posix() for p in artifact_paths(globs)]) for name, globs in groups.items()}
@@ -2268,7 +2376,7 @@ def init(ctx):
 
 
 @qa.command()
-@click.option('--runner', default=default_runner, show_default=True, shell_complete=complete_runners, help="The runner to check: local, lsf, celery, dask... By default, the one `qa batch` uses.")
+@click.option('--runner', show_default=True, shell_complete=complete_runners, help="The runner to check: local, lsf, celery, dask... By default, the one `qa batch` uses.")
 @click.option('--test-job', is_flag=True, help="Also start a small job with the runner, to check that it runs, where, as who, and what it can access. It can take a few minutes, e.g. waiting for a slot.")
 @click.option('--json', 'as_json', is_flag=True, help="Print the checks as JSON on stdout (ok, exit_code, errors, warnings, next_step, checks: section, name, status, message, fix); only the summary line goes to stderr.")
 @click.pass_context
@@ -2292,9 +2400,8 @@ def doctor(ctx, runner, test_job, as_json):
     qa doctor
     qa doctor --runner lsf --test-job
   """
-  from click.core import ParameterSource
   from .doctor import run_doctor, Report
-  if ctx.get_parameter_source('runner') is ParameterSource.DEFAULT:
+  if not given(ctx, 'runner'):
     # like `qa batch --runner`
     runner = os.environ.get('QA_BATCH_RUNNER') or runner
   if not as_json:
@@ -2454,7 +2561,13 @@ def main():
     raise
   except BaseException as e:
     exit_code = 1
-    # a server we can't reach is not a bug of qa: what went wrong, without the traceback (with --verbose)
+    # a qaboard.yaml we can't read is not a bug of qa. Code that imports qaboard gets the exception
+    from yaml import YAMLError
+    if isinstance(e, YAMLError) and not ui.verbose():
+      ui.error(f"{getattr(getattr(e, 'problem_mark', None), 'name', None) or 'qaboard.yaml'} is not valid YAML: {ui.yaml_problem(e)}",
+               hint="Fix the YAML syntax at that line. `qa doctor` checks qaboard.yaml.")
+      raise SystemExit(1)
+    # nor is a server we can't reach: what went wrong, without the traceback (with --verbose)
     if isinstance(e, Exception) and ui.is_connection_error(e) and not ui.verbose():
       from .api import qaboard_url
       ui.error(f"Could not reach QA-Board at {qaboard_url}: {ui.request_problem(e)}.",

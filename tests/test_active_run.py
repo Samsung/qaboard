@@ -39,6 +39,7 @@ class FakeServer:
   - shared_folders=False: a server without a storage shared with runs (storage.shared_folders): it refuses runs that
     say where they saved their files (400 no_shared_storage)
   - file_errors: {path: [(status, body), ...]}: what it answers to the next requests for a file, before accepting it
+    (body None: an answer without content)
   - end_errors: [(status, body) or (status, body, headers), ...]: what it answers to the next requests that end a
     run, before accepting one. E.g. maintenance(): the server is in maintenance (backend/backend/maintenance.py)
   - start_errors: like end_errors, to the next requests that say a run starts
@@ -104,7 +105,7 @@ class FakeServer:
         pass
 
       def answer(self, status, body, headers=None):
-        payload = json.dumps(body).encode()
+        payload = json.dumps(body).encode() if body is not None else b''
         self.send_response(status)
         for name, value in (headers or {}).items():
           self.send_header(name, value)
@@ -237,6 +238,7 @@ class FakeServer:
             return self.answer(400, {'error': 'BadDigest'})
           server.bucket[path] = content
           self.send_response(200)
+          self.send_header('ETag', f'"{hashlib.md5(content).hexdigest()}"')
           self.send_header('Content-Length', '0')
           self.end_headers()
           return
@@ -255,6 +257,8 @@ class FakeServer:
         path = unquote(url.path).split('/files/', 1)[-1]
         offset = parse_qs(url.query).get('offset', [None])[0]
         server.requests.append(('PUT', self.path, content, dict(self.headers)))
+        if 'Content-Length' not in self.headers:
+          return self.answer(411, {'error': "Send the file's size (Content-Length): chunked uploads aren't supported."})
         if server.file_errors.get(path):
           return self.answer(*server.file_errors[path].pop(0))
         if server.finished:
@@ -1352,6 +1356,31 @@ time.sleep(60)
     process.communicate(timeout=60)
     self.assertNotEqual(process.returncode, 0)
     self.assertEqual([(o['is_pending'], o.get('is_failed')) for o in server.outputs()], [(True, None), (False, True)])
+
+  def test_a_script_that_exits_with_an_error_fails_its_run(self):
+    # Python tells its atexit hooks nothing about the exit code (qaboard/process_exit.py)
+    caught = "try:\n  sys.exit(1)\nexcept SystemExit:\n  pass"
+    without_monitoring = "del sys.monitoring"  # like Python 3.11
+    cases = [
+      ('exit-1', '', 'sys.exit(1)', True),
+      ('exit-message', '', 'sys.exit("the loss diverged")', True),
+      ('exit-0', '', 'sys.exit(0)', False),
+      ('exit', '', 'sys.exit()', False),
+      ('exception', '', '1/0', True),
+    ]
+    if hasattr(sys, 'monitoring'):
+      cases += [
+        *((f'old-{name}', without_monitoring, end, failed) for name, _, end, failed in cases),
+        ('raise', '', 'raise SystemExit(2)', True),
+        ('caught', '', caught, False),
+        ('caught-then-exit-0', '', f'{caught}\nraise SystemExit(0)', False),
+      ]
+    for name, before, end, failed in cases:
+      with self.subTest(name):
+        result = self.python(QA_OFFLINE='1', code=f"import sys\n{before}\nimport qaboard as qb\nrun = qb.start_run(output_dir={name!r})\n{end}")
+        self.assertEqual(result.returncode != 0, failed, result.stderr)
+        self.assertEqual(json.loads((self.project / name / 'metrics.json').read_text())['is_failed'], failed, result.stderr)
+        self.assertIn('failed' if failed else 'finished', result.stderr)
 
   @unittest.skipUnless(hasattr(os, 'fork'), 'needs fork')
   def test_forked_workers_dont_log(self):

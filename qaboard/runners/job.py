@@ -25,6 +25,8 @@ class Job:
       # We reserve members that correspond to matching data in in the QA-Board database
       self.id: str | None = None
       self.qaboard_output: dict[str, Any] | None = None # as returned by the API 
+      # what its `qa run` exited with, when this process started it (the local runner)
+      self.returncode: int | None = None
 
       self.run_context = deepcopy(run_context)
       from . import runner_class
@@ -83,6 +85,9 @@ class JobGroup:
   # those of them that said already why they failed, and where their log is
   explained_jobs: list[Job] = field(default_factory=list, init=False, repr=False)
 
+  # once start() waited for them, for runs that send their files to the server: those it doesn't have entirely, and what is missing
+  unsent_jobs: list[tuple[Job, str]] = field(default_factory=list, init=False, repr=False)
+
   # https://docs.python.org/3/library/dataclasses.html
   def __post_init__(self):
     from . import runner_class
@@ -115,7 +120,8 @@ class JobGroup:
 
   def start(self, blocking=True, qa_context: dict[str, Any] | None = None) -> bool:
     """
-    Starts the jobs, and returns whether at least one failed.
+    Starts the jobs, and returns whether at least one failed. In CI, also when the server doesn't have everything a
+    run should have sent it (`unsent_jobs`): what it doesn't have is lost with the CI's machine.
     """
     if not self.jobs:
       return False
@@ -142,6 +148,16 @@ class JobGroup:
 
     # Note: We get all outputs in the batch, some not started in this command...
     finished_outputs = get_outputs(qa_context, ignore_errors=False)
+    from ..config import is_ci
+    sends_files = self.sends_files(qa_context)
+    if sends_files and is_ci and self.Runner.type != 'local':
+      # only the server knows how they went: their folders are on other machines
+      from ..http_client import FINAL_RETRY_DELAYS
+      for delay in FINAL_RETRY_DELAYS:
+        if finished_outputs:
+          break
+        time.sleep(delay)
+        finished_outputs = get_outputs(qa_context, ignore_errors=False)
     if not finished_outputs:
       is_offline = '--offline' in sys.argv or (qa_context or {}).get('offline')
       # local runs write on the local filesystem, no need to wait for a sync
@@ -154,7 +170,9 @@ class JobGroup:
       # (all of them: each failed run says where its log is)
       self.failed_jobs = [job for job in self.jobs if job.run_context.is_failed(verbose=True)]
       self.explained_jobs = list(self.failed_jobs)
-      return bool(self.failed_jobs)
+      if sends_files:
+        self.unsent_jobs = self.find_unsent_jobs()
+      return bool(self.failed_jobs) or (is_ci and bool(self.unsent_jobs))
 
     # Here we add the matching outputs as job.qaboard_output
     find_output = output_finder(finished_outputs)
@@ -182,7 +200,35 @@ class JobGroup:
       if self.settle_pending_run(job, qa_context) and job not in failed:
         failed.append(job)
     self.failed_jobs = failed
-    return bool(failed)
+    if sends_files:
+      self.unsent_jobs = self.find_unsent_jobs()
+    return bool(failed) or (is_ci and bool(self.unsent_jobs))
+
+  @staticmethod
+  def sends_files(qa_context: dict[str, Any] | None) -> bool:
+    """Whether the batch's runs send their files to the server"""
+    from ..config import is_ci, uploads_files
+    context = qa_context or {}
+    return bool(uploads_files and (is_ci or context.get('share')) and not context.get('offline') and not context.get('dryrun'))
+
+  def find_unsent_jobs(self) -> list[tuple[Job, str]]:
+    """
+    Once the jobs ended: those the server doesn't have entirely, and what is missing. The server says it
+    (`data.files_missing`, sent with a run's end). When it doesn't know a run, or doesn't answer, the exit code of its
+    `qa run` does: in CI, 1 when something wasn't sent. Without one either, we can't tell that it was sent.
+    """
+    from ..config import is_ci
+    unsent = []
+    for job in self.jobs:
+      output = job.qaboard_output
+      missing = ((output or {}).get('data') or {}).get('files_missing')
+      if missing:
+        unsent.append((job, f"{missing} file{'s' if missing != 1 else ''} missing"))
+      elif job in (self.failed_jobs or []):
+        pass  # reported already
+      elif not output and (job.returncode or (job.returncode is None and is_ci)):
+        unsent.append((job, "QA-Board didn't confirm that it has its results"))
+    return unsent
 
   @staticmethod
   def settle_pending_run(job: Job, qa_context: dict[str, Any] | None) -> bool:

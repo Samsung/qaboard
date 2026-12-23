@@ -23,9 +23,9 @@ qa batch video                                   # a video: the camera driving d
   checked against `inputs.lock.yaml`) and generates the charts (`qa/make_charts.py`, about a minute for the 113 MP wall)
   in `inputs/`.
   To get them before a first `qa run`: `uv run qa/fetch_photos.py && uv run qa/make_charts.py`.
-- Without `--share` or a CI, results are saved in `output/`. To see them in QA-Board, start a server
-  ([quickstart](https://samsung.github.io/qaboard/docs/get-started/quickstart)), and use `qa --share` or run in CI. Results are
-  stored under `/mnt/qaboard` (`storage` in *qaboard.yaml*, or `$QA_STORAGE`).
+- Results are saved in `output/`. To see them in QA-Board, start a server
+  ([quickstart](https://samsung.github.io/qaboard/docs/get-started/quickstart)), set `QABOARD_URL` and sign in with
+  `qa auth login`: `qa` then sends them to it, unless you use `qa --offline`.
 
 ## How it's wired
 

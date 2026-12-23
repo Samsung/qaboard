@@ -14,11 +14,10 @@ can do these steps with the [integration skill](/docs/agents). Looking at result
 <StackPicker />
 
 :::info[Where results go]
-`qa` runs your code where you start it. It saves each run's output files in a storage that the server reads at the same
-path (by default `/mnt/qaboard`, usually an NFS share), and sends the metrics to the server. Every machine that saves
-results with `qa` must mount that storage, CI runners included. Machines that can't, like GitHub-hosted runners or a
-laptop, send their files to the server instead: see [Send results without a shared storage](/docs/storage/uploads)
-(experimental).
+`qa` runs your code where you start it, then sends each run's output files and metrics to the server
+([experimental](/docs/storage/uploads)). It works from any machine that reaches the server, CI runners included. If your
+machines and the server mount the same disk and your outputs are big, you can
+[save them there](/docs/storage/where-is-the-data#set-the-results-storage) instead, later.
 :::
 
 ## 1. Start a server
@@ -27,19 +26,17 @@ laptop, send their files to the server instead: see [Send results without a shar
 <TabItem value="compose" label="Docker Compose" default>
 
 - **To try it on your computer:** follow the [quickstart](/docs/get-started/quickstart?server=compose). One Compose
-  file starts QA-Board, with the results folder in `/tmp/qaboard`.
+  file starts QA-Board, and keeps your results in `/tmp/qaboard`.
 - **For your team:** follow [Starting a QA-Board server](/docs/deploy) on a Linux host:
-  1. Create the results folder, `/mnt/qaboard`, and share it with the machines that will run `qa` (NFS, Samba...).
+  1. Create the folder where the server keeps results, `/mnt/qaboard`.
   2. Add a site overlay that mounts it in the backend and in nginx (start from `deployments/example/`, see [site directory](/docs/backend-admin/site-directory)).
   3. Start QA-Board with `deployments/deploy.py`. It answers on port 5151.
 
 </TabItem>
 <TabItem value="k8s" label="Kubernetes (Helm)">
 
-- **To try it on your computer:** follow the [quickstart](/docs/get-started/quickstart?server=k8s). kind shares
-  `/tmp/qaboard` between your computer and the cluster.
-- **For your team:** install the chart on your cluster, with results storage that pods and the machines running
-  `qa` both mount at the same path, e.g. an NFS share or a `ReadWriteMany` volume (the chart's `results` setting).
+- **To try it on your computer:** follow the [quickstart](/docs/get-started/quickstart?server=k8s).
+- **For your team:** install the chart on your cluster, with a volume for the results (the chart's `results` setting).
   See [Running QA-Board on Kubernetes](/docs/backend-admin/kubernetes#on-a-real-cluster).
 
 </TabItem>
@@ -83,14 +80,6 @@ qa auth login   # opens a link to sign in
 `<your-qaboard>` is the address you open the web app at, e.g. `localhost:5151`. More options, like API tokens, are in
 [Installation](/docs/installation#signing-in).
 
-With the quickstart's server, also tell `qa` where that server reads results:
-
-```bash
-export QA_STORAGE=/tmp/qaboard
-```
-
-With your team's server, you set that folder in *qaboard.yaml*, in the next step.
-
 ## 3. Wrap your code
 At the root of your repository, `qa init` creates *qaboard.yaml* and a `qa/` folder: `qa/main.py` (the wrapper),
 `qa/batches.yaml` (your test sets) and `qa/metrics.yaml` (optional: which metrics to show by default).
@@ -99,19 +88,12 @@ At the root of your repository, `qa init` creates *qaboard.yaml* and a `qa/` fol
 qa init
 ```
 
-Open *qaboard.yaml* and check two groups of settings:
-- **At the top, the project:** `project.name` (your project's id in QA-Board), `project.url` and
-  `project.reference_branch`. `qa init` fills them from your git remote. When it can't reach the remote, it says so and
-  sets the reference branch to `main`.
-- **At the bottom, `storage`:** the folder where shared results go. It's `/mnt/qaboard` until you change it to your
-  server's results folder. `QA_STORAGE` wins over it.
+Open *qaboard.yaml* and check the project, at the top: `project.name` (your project's id in QA-Board), `project.url`
+and `project.reference_branch`. `qa init` fills them from your git remote. When it can't reach the remote, it says so
+and sets the reference branch to `main`.
 
-Don't know where your server reads results? `qa doctor` says whether it reads your `storage`. If it doesn't,
-`qa doctor` also says whether the server accepts the files over HTTP, with `storage: upload`
-([uploads](/docs/storage/uploads)).
-
-When `qa` can't create the `storage` folder, runs from your computer stay in `output/` with a warning, but CI runs and
-`qa save-artifacts` stop with *The storage path does not exist*.
+Then run [`qa doctor`](/docs/doctor): it checks that the server answers, that you're signed in, and that it accepts your
+runs' files.
 
 `qa` calls the `run(context)` function of `qa/main.py` for each run. It runs your code on `context.input_path`,
 writes files in `context.output_dir`, and returns metrics.
@@ -201,8 +183,7 @@ qa batch ci
 ```
 
 `qa` prints a link after `Results:`. Open it to see the commit page, with your runs. If the page shows your runs but not
-their files, the server doesn't read the folder they were saved in, `storage` or `$QA_STORAGE`: see
-[Where is the data saved?](/docs/storage/where-is-the-data)
+their files, see [this answer](/docs/faq#runs-without-files).
 
 <Clip id="cli/batch" />
 
@@ -248,11 +229,11 @@ Your CI runs `qa batch ci` on every push. `qa` reads the commit and the branch f
 and the batch shows as **CI** on the commit page. Give the job a token, so that it can save results: see
 [CI integration](/docs/ci-integration#tokens).
 
-:::caution[Where the runner saves results]
-Use a runner that mounts the results storage at the same path as the server: a self-hosted GitHub Actions runner, a
-GitLab runner or a Jenkins agent on your network. Runners that can't mount it, like GitHub-hosted ones, send their
-files to the server instead, with `QA_STORAGE: upload` in the job's environment: see
-[Send results without a shared storage](/docs/storage/uploads) (experimental).
+:::caution[The runner must reach the server]
+Runners hosted by GitHub or GitLab need a server that answers on the internet: use a self-hosted runner for a server on
+your network. The job sends its runs' files to the server ([experimental](/docs/storage/uploads)). In a project with a
+[shared storage](/docs/storage/where-is-the-data#set-the-results-storage), the runner must mount it, or the job sets
+`QA_STORAGE: upload`.
 :::
 
 <Tabs groupId="ci" queryString>

@@ -21,7 +21,6 @@ from urllib.parse import quote, urlparse
 from . import ui
 from .http_client import credentials_stay_on_host
 from .site_config import site_config
-from .config import config, root_qatools_config, subproject, commit_branch, commit_id
 
 
 class GitHostClient:
@@ -181,6 +180,7 @@ def default_api_url(type, url):
 
 def detect_git_host(env=None) -> GitHostClient | None:
   """The git host of the project, from the CI's environment or from qaboard.yaml's project.url"""
+  from .config import root_qatools_config
   env = os.environ if env is None else env
   project = root_qatools_config.get('project', {})
   project_url = project.get('url')
@@ -252,8 +252,11 @@ def check_token(host: GitHostClient | None):
   return host and host.token
 
 
-def update_ci_status(state, name, target_url, description, commit_id=commit_id):
+def update_ci_status(state, name, target_url, description, commit_id: str | None = None):
   """Sets a commit status, e.g. state='success' or 'failed' (GitLab's names), with a link to the results."""
+  if commit_id is None:
+    from .config import current
+    commit_id = current().commit_id
   host = git_host()
   if not host or not check_token(host):
     return
@@ -268,17 +271,20 @@ def update_ci_status(state, name, target_url, description, commit_id=commit_id):
         ui.warning(f"Could not set the commit status on {host}: {e}")
 
 
-def lastest_successful_ci_commit(commit_id: str, max_parents_depth=config.get('bit_accuracy', {}).get('max_parents_depth', 5)):
+def lastest_successful_ci_commit(commit_id: str, max_parents_depth: int | None = None):
   """
   If the CI of the commit failed, or is not over, we wait or return its first parent.
   bit_accuracy.failed_ci_job_name in qaboard.yaml: only look at this job.
   bit_accuracy.on_reference_failed_ci: compare-first-parent
   """
+  from .config import config, subproject, commit_branch
   host = git_host()
   if not host or not host.token:
     return commit_id
 
   from .git import git_parents
+  if max_parents_depth is None:
+    max_parents_depth = config.get('bit_accuracy', {}).get('max_parents_depth', 5)
   if max_parents_depth < 0:
     ui.fail("Could not find a commit that passed CI.")
 

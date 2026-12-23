@@ -1,6 +1,6 @@
 # Runs your test set on every push, then fails the job when the results regress against the reference
-# (qa gate is experimental). qa saves results where the server reads them (e.g. /mnt/qaboard, an NFS
-# share), at the same path: use a self-hosted runner that mounts it. GitHub-hosted runners can't reach it yet.
+# (qa gate is experimental). The runner must reach the server: GitHub-hosted runners only do if it answers
+# on the internet.
 name: QA-Board
 on: push
 permissions:
@@ -14,6 +14,7 @@ jobs:
     env:
       QABOARD_URL: http://<your-qaboard>
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      QABOARD_TOKEN: ${{ secrets.QABOARD_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

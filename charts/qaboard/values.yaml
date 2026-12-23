@@ -56,9 +56,9 @@ config:
   # QABOARD_GITHUB_CLIENT_ID: Ov23li...
   # QABOARD_GITHUB_ALLOWED_ORGANIZATIONS: my-company
 
-# The storage where runs save their results (outputs and artifacts), shared by the `qa` CLI and the server.
-# Runs tell the server the path of their results: everything must see the storage at the same absolute path,
-# mountPath, and your projects must save their results there (`storage` in qaboard.yaml, by default /mnt/qaboard).
+# The storage where the server keeps results (outputs and artifacts): the files that runs send it over HTTP.
+# Optional, for big outputs: the machines that run `qa` can mount it too, at the same absolute path, mountPath. Projects
+# whose qaboard.yaml sets `storage` to it then save their files there themselves.
 # The chart mounts it in:
 # - the backend, at mountPath: it lists, reads and deletes results, and QABOARD_STORAGE_ROOTS is set to mountPath
 # - the proxy, at /var/qaboard<mountPath>, read-only: nginx serves /s/<path> from /var/qaboard/<path>
@@ -67,9 +67,9 @@ config:
 results:
   enabled: false
   mountPath: /mnt/qaboard
-  # Also save there, under <mountPath>/<project>/-/, the files of runs that don't mount the storage: they send them
-  # over HTTP (projects without `storage` in qaboard.yaml, or `storage: upload`), always with a token. false: the
-  # server refuses them. See https://samsung.github.io/qaboard/docs/backend-admin/uploads
+  # Save there, under <mountPath>/<project>/-/, the files that runs send over HTTP, always with a token: projects
+  # without `storage` in qaboard.yaml (the default), or with `storage: upload`. false: the server refuses them, and
+  # every project needs a shared `storage`. See https://samsung.github.io/qaboard/docs/backend-admin/uploads
   uploads: true
   # Set one of existingClaim, nfs or hostPath. Else the chart creates a PersistentVolumeClaim.
   # An existing PersistentVolumeClaim, e.g. on a storage class for NFS, EFS, Filestore or Azure Files

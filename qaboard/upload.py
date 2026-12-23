@@ -35,16 +35,15 @@ import logging
 import os
 import stat as stat_module
 import time
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from fnmatch import fnmatchcase
 from pathlib import Path
 from threading import Event, Lock, Thread, current_thread
 from typing import TypeVar
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from urllib.parse import quote
 
 from .conventions import Reason, RUN_FILES_REFUSALS
-from .http_client import ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, put_to_storage, request, request_json
+from .http_client import ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, file_body, put_file, put_to_storage, request, request_json
 from .unsent import FILE as UNSENT_FILE
 
 # Files runs add to, at the root of their folder: we send what was added
@@ -96,7 +95,7 @@ def is_outside_link(file: Path, folder: Path) -> bool:
 def warn_outside_links(links: Sequence[str], limit: int = 5) -> None:
   shown = ', '.join(links[:limit]) + (f" and {len(links) - limit} more" if len(links) > limit else '')
   from .ui import warning
-  warning(f"Not sending links to files outside the run's folder: {shown}")
+  warning(f"Not sending links to folders, or to files outside the run's folder: {shown}", hint="Copy them in the run's folder to see them in QA-Board.")
 
 
 def is_temporary(name: str) -> bool:
@@ -110,12 +109,17 @@ def _in_parallel(function: Callable[[T], bool], items: Sequence[T]) -> list[bool
   ends in an atexit hook (qaboard/active_run.py): executors take no new work by then.
   """
   futures: list[Future] = []
-  with ThreadPoolExecutor(max_workers=min(WORKERS, len(items)), thread_name_prefix='qaboard-upload') as pool:
+  pool = ThreadPoolExecutor(max_workers=min(WORKERS, len(items)), thread_name_prefix='qaboard-upload')
+  try:
     for item in items:
       try:
         futures.append(pool.submit(function, item))
       except RuntimeError:  # "cannot schedule new futures after interpreter shutdown"
         break
+    wait(futures)
+  finally:
+    # interrupted (Ctrl+C), it doesn't wait: what wasn't started isn't sent
+    pool.shutdown(wait=False, cancel_futures=True)
   return [future.result() for future in futures] + [function(item) for item in items[len(futures):]]
 
 
@@ -233,7 +237,11 @@ class Uploader:
   def finish(self) -> bool:
     """Sends everything that the server doesn't have yet, when the run ends. Returns whether it has it all."""
     self.stop()
-    done = self.sync(final=True)
+    try:
+      done = self.sync(final=True)
+    except BaseException:  # Ctrl+C: the threads that still send files stop
+      self._unreachable = True
+      raise
     logger.info("run %s: sent %d files (%d bytes) from %s%s", self.run_id, self.sent_files, self.sent_bytes, self.directory,
                 '' if done else f", {len(self.failed)} not sent{f': {self.refused}' if self.refused else ''}")
     return done
@@ -281,6 +289,15 @@ class Uploader:
         return self._append('log.txt')
       except Exception as e:
         return self._fail('log.txt', repr(e))
+
+  def missing(self) -> int:
+    """After a final `sync()` that returned False: how many files the server doesn't have, or not whole"""
+    if not self.refused:
+      return len(self.failed)
+    # it takes none of them (e.g. a quota is full): those we didn't try are missing too
+    growing = [(path, self._stat(self.directory / path)) for path in APPENDED_FILES]
+    return sum(self._sent.get(path) != stat for path, stat in self._files(final=True)) \
+         + sum(stat is not None and self._offsets.get(path, 0) < stat[0] for path, stat in growing)
 
   def problems(self, limit: int = 5) -> list[str]:
     """What to tell the user after a `sync()` that returned False: one line per problem"""
@@ -331,6 +348,10 @@ class Uploader:
           yield name, stat
       return
     for root, dirs, names in os.walk(self.directory):
+      for name in dirs:
+        # os.walk doesn't follow them: they may link to a whole dataset, or to a folder they are in
+        if os.path.islink(Path(root) / name):
+          self._skip_link(f"{(Path(root) / name).relative_to(self.directory).as_posix()}/")
       for name in names:
         file = Path(root) / name
         path = file.relative_to(self.directory).as_posix()
@@ -413,14 +434,17 @@ class Uploader:
       if stat is not None:
         yield path, stat
 
+  def _skip_link(self, path: str) -> None:
+    """A link that isn't sent: said once (sync)"""
+    with self._state_lock:
+      if path not in self.outside_links:
+        self.outside_links.add(path)
+        self._new_links.append(path)
+
   def _stat(self, file: Path) -> Stat | None:
     """The size and date of a file to send, None when there is none or it's a link out of the folder"""
     if is_outside_link(file, self.directory):
-      path = Path(file).relative_to(self.directory).as_posix()
-      with self._state_lock:
-        if path not in self.outside_links:
-          self.outside_links.add(path)
-          self._new_links.append(path)
+      self._skip_link(Path(file).relative_to(self.directory).as_posix())
       return None
     try:
       stat = os.stat(file)
@@ -522,12 +546,10 @@ class Uploader:
       if plan is not None:
         final = self._final
         # the URL is for these bytes only: their size and SHA-256 are signed, the bucket refuses anything else
-        # small files as bytes: requests sends an empty file object chunked, and the signed size is exact
-        body = (lambda: file.read_bytes()) if stat[0] < 1024 * 1024 else (lambda: open(file, 'rb'))
-        put_to_storage(plan['url'], body, dict(plan.get('headers') or {}), timeout=TIMEOUT,
+        put_to_storage(plan['url'], file_body(file, stat[0]), dict(plan.get('headers') or {}), timeout=TIMEOUT,
                        retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS, give_up=lambda: bool(self.refused) or (final and self._unreachable))
       else:
-        self._request(path, lambda: open(file, 'rb'), headers={'X-Content-SHA256': self._sha256(file)})
+        self._request(path, file_body(file, stat[0]), headers={'X-Content-SHA256': self._sha256(file)})
     except FileNotFoundError:
       return True  # the run removed it: nothing to send
     except (OSError, ResultsError) as e:
@@ -564,7 +586,7 @@ class Uploader:
       offset, length = upload.bounds(number)
       # whether the error is the storage's (what it said is shown as is) or the server's (it may refuse the run)
       storage = False
-      etag = None
+      etag = ''
       try:
         for again in (False, True):
           signed = self._part_url(upload, number, retries, refresh=again)
@@ -578,8 +600,6 @@ class Uploader:
             if e.status != 403 or again:
               raise
           storage = False
-        if not etag:
-          raise ResultsError(f"The project's bucket didn't answer the ETag of part {number}.", reason=Reason.BUCKET_REFUSED)
       except (OSError, ResultsError) as e:
         with upload.lock:
           if upload.error is None:
@@ -663,7 +683,7 @@ class Uploader:
           if not chunk:
             break
           try:
-            self._request(path, lambda: chunk, params={'offset': offset}, headers={'X-Content-SHA256': hashlib.sha256(chunk).hexdigest()})
+            self._request(path, lambda: chunk, offset=offset, headers={'X-Content-SHA256': hashlib.sha256(chunk).hexdigest()}, saved=offset + len(chunk))
           except ResultsError as e:
             if e.status == 409 and e.reason == Reason.OFFSET_MISMATCH:
               # the server has something else, e.g. what a previous process of the run sent
@@ -703,14 +723,17 @@ class Uploader:
       self._tails[path] = (self._tails.get(path, b'') + sent)[-TAIL_SIZE:]
       self.sent_bytes += len(sent)
 
-  def _request(self, path: str, body, params: dict[str, int] | None = None, headers: dict[str, str] | None = None) -> None:
-    """One file's request, tried again when the server or the network had a problem. `body()` gives the content, or a file to read."""
+  def _request(self, path: str, body, offset: int | None = None, headers: dict[str, str] | None = None, saved: int | None = None) -> None:
+    """
+    One file's request, tried again when the server or the network had a problem. `body()` gives the content, or a file
+    to read, added at `offset` if given. `saved`: see put_file.
+    """
     # PUTs are idempotent; appends too: when an answer is lost, trying again gets a 409 offset_mismatch, then the whole file
     final = self._final
     try:
-      request(self.server, f"output/{self.run_id}/files/{quote(path)}", params=params, token=self._token, method='PUT', data=body,
-              headers={'Content-Type': 'application/octet-stream', **(headers or {})}, timeout=TIMEOUT, retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS,
-              give_up=lambda: bool(self.refused) or (final and self._unreachable), outlast_maintenance=final).close()
+      put_file(self.server, f"output/{self.run_id}/files", path, body, saved=saved, params=None if offset is None else {'offset': offset},
+               token=self._token, headers=headers, timeout=TIMEOUT, retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS,
+               give_up=lambda: bool(self.refused) or (final and self._unreachable), outlast_maintenance=final)
     except ResultsError as e:
       if final and e.is_transient:
         self._unreachable = True

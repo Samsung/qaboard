@@ -178,7 +178,7 @@ One agent per site is usually enough: it only starts batches, and your scheduler
     setup: make -j8   # in the project's folder, in the agent's copy of the commit
   ```
 - **Runs that send their files.** The agent's disk isn't the server's: its batches run with `storage: upload`. The
-  server must accept files ([without a shared storage](/docs/storage/uploads), experimental), or your project
+  server must accept files ([by default](/docs/storage/uploads), experimental), or your project
   connects [its bucket](/docs/storage/buckets).
 - **Inputs where the runs execute**: your scheduler's nodes read them (`inputs.database`), not the server.
 - **Batches**: those of the commit's `inputs.batches`, and those people keep in QA-Board's **Test lists** (not with

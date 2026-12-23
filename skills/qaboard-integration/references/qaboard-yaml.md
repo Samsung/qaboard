@@ -88,11 +88,13 @@ Where `qa batch` runs: `local: {concurrency: -1}` (all cores; use `1` when measu
 `celery`, `dask`. `default` names the one used without `--runner`. https://samsung.github.io/qaboard/docs/using-the-qa-cli#batch-runners
 
 ## storage
-`{linux: /mnt/qaboard, windows: '//server/share/qaboard'}`: the shared folder where runs write, which the server reads
-at the same path. Templates like `{project}`, `{user}` are allowed. Without `storage` (or with `storage: upload`, or
-`QA_STORAGE=upload`), runs write to `output/` in the project and send their files to the server; servers without a
-shared storage refuse runs saved in a folder (`no_shared_storage`), so use `storage: upload` there. Local-only runs
-(`qa --offline`, no server, or a shared storage not mounted here) stay in `output/`. https://samsung.github.io/qaboard/docs/storage/where-is-the-data
+Optional. Without it, runs write to `output/` in the project and send their files to the server (`storage: upload` says
+it explicitly, e.g. over a site's storage; `QA_STORAGE=upload` for one machine). An optimization for big outputs:
+`{linux: /mnt/qaboard, windows: '//server/share/qaboard'}`, a folder that the server and every machine running `qa`
+mount at the same path: runs write there and send nothing. Templates like `{project}`, `{user}` are allowed. Servers
+without a shared storage refuse runs saved in a folder (`no_shared_storage`). Local-only runs (`qa --offline`, no
+server, or a shared storage not mounted here) stay in `output/`. `garbage: {after: 1month}` deletes old results, with or
+without a folder. https://samsung.github.io/qaboard/docs/storage/where-is-the-data
 
 ## integrations
 Buttons in the web app that link somewhere or trigger a CI job: `[{text: Model registry, icon: cube, href: https://...}]`.

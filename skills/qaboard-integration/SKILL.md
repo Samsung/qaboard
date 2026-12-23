@@ -18,8 +18,7 @@ Do the integration right rather than fast: the people reviewing results will liv
   codes): parse it instead of the text. Shapes: https://samsung.github.io/qaboard/docs/using-the-qa-cli#json-output
 - **Find the server**: `qa auth status` (`--json`) says which server `qa` uses and whether you're signed in. A server
   that is configured (by `QABOARD_URL`, a sign-in, or the project's or the site's settings) is the one to use: never
-  propose another. Without one, ask the user for `QABOARD_URL`: the address people open the web app at (and
-  `QA_STORAGE` if the server reads a shared folder).
+  propose another. Without one, ask the user for `QABOARD_URL`: the address people open the web app at.
 - **The user has no server**: say so and let them choose, don't choose for them:
   1. start one on their computer, a few commands with Docker
      (https://samsung.github.io/qaboard/docs/get-started/quickstart): results stay on their machine;
@@ -36,11 +35,12 @@ Do the integration right rather than fast: the people reviewing results will liv
   only. `qa run` and `qa batch` send results to the server whenever they can, also before you commit (the run is
   then on the commit you started from, with your local changes); without a server you can still integrate: results
   stay in `output/`, and `qa` says why. `qa --offline` keeps them there on purpose: use it while trying things out.
-- **Pick the storage with `qa doctor`**: once `qaboard.yaml` exists, its "Server sees the storage" check says whether
-  the server reads the `storage` folder (a server without a shared storage reads none: its "Results storage" check is
-  then an error); if not, `QA_STORAGE=upload qa doctor` says whether it accepts the files
-  over HTTP (`storage: upload` in `qaboard.yaml`). Don't keep a `storage` the server doesn't read: runs would show
-  without their files.
+- **Leave `storage` out**: runs then send their files to the server over HTTP, with a token (`qa auth login`,
+  `QABOARD_TOKEN` in CI). `qa doctor` says whether the server accepts them. Set a `storage` folder only when the user
+  says that the server and every machine running `qa` mount it at the same path, and outputs are big or runs go to
+  LSF/Celery from the web app: `qa doctor`'s "Server sees the storage" check must then be ok, else runs show without
+  their files. Keep a `storage` that the project or the site's settings already have, unless `qa doctor` says the
+  server doesn't read it.
 - **Install**: `pip install qaboard` (or `uv add qaboard`), on Python 3.11 or newer. The project's requirements file should list it.
 - **Look at what exists**: a `qaboard.yaml` means an integration exists; read it and `qa/main.py` before changing
   anything. `qa batch --list-batches` names the batches; `qa --dryrun batch <name> --list` shows what a batch would
@@ -92,9 +92,7 @@ inputs:
 outputs:
   metrics: qa/metrics.yaml     # optional: which metrics to show by default
   visualizations: []           # what each run card shows, see step 4
-storage:
-  linux: /mnt/qaboard          # optional: a folder the server reads at this path, where shared runs save files.
-                               # Without `storage` (or `storage: upload`), runs save in output/ and send their files to the server
+# no `storage`: runs save their files in output/ and send them to the server
 ```
 
 Every key: `references/qaboard-yaml.md`. Check the file in the editor with the schema above, or run `qa get config`.

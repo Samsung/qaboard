@@ -4,7 +4,7 @@ Status: audit, December 2026, before a hosted (cloud) instance. Features and cap
 security review. Sizes as in `docs/design/ingest-upload-sdk.md` §3: [S] an hour, [M] a day, [L] more.
 
 The cloud instance this audit assumes: `storage.shared_folders` off, `QABOARD_TUNING_RUNNER` unset (the server runs
-no project code), projects send their files (`storage: upload`) or connect a bucket, batches run on the teams' own
+no project code), projects send their files (the default: no `storage` in *qaboard.yaml*) or connect a bucket, batches run on the teams' own
 machines with `qa agent`. People reach QA-Board over HTTPS only: no path the server sees means anything to them.
 
 ## 1. Summary

@@ -1,9 +1,9 @@
 """
 QA-Board's Python package: the `qa` CLI, and what your code imports from it.
 
-`import qaboard` has no side effects: names are imported on first access (PEP 562). Importing `qaboard.config`
-reads the current directory's qaboard.yaml and git, so scripts that only use `qaboard.runs(url)` must not pay for
-it, nor fail on an unrelated broken qaboard.yaml. The `qa` CLI checks for updates when it starts (qa.py's main).
+`import qaboard` has no side effects: names are imported on first access (PEP 562). `qaboard.config`, the
+configuration, reads the current directory's qaboard.yaml and git: scripts that only use `qaboard.runs(url)` must not
+pay for it, nor fail on an unrelated broken qaboard.yaml. The `qa` CLI checks for updates when it starts (qa.py's main).
 """
 import sys
 from importlib import import_module
@@ -71,7 +71,7 @@ __all__ = ['__version__', *_LAZY]
 
 
 def __getattr__(name: str) -> Any:
-  # not cached: tests reload qaboard.config and qaboard.qa, and get their new objects
+  # not cached: tests forget the project (_testing.py), and get the new one's configuration
   if name in _LAZY:
     module, attribute = _LAZY[name]
     return getattr(import_module(module, __name__), attribute)

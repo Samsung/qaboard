@@ -36,6 +36,8 @@ class FakeServer:
     self.bucket = bucket
     self.bucket_max_size = bucket_max_size
     self.bucket_errors = {}
+    # a proxy in front of it answers 204 to files, and keeps them
+    self.lost = False
     self.plans = 0
     self.requests = []
     self.commits = []
@@ -48,10 +50,12 @@ class FakeServer:
       def log_message(self, *args):
         pass
 
-      def reply(self, status, body):
+      def reply(self, status, body, headers=None):
         content = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(status)
         self.send_header('Content-Length', str(len(content)))
+        for name, value in (headers or {}).items():
+          self.send_header(name, value)
         self.end_headers()
         self.wfile.write(content)
 
@@ -100,7 +104,7 @@ class FakeServer:
 
       def do_PUT(self):
         url = urlsplit(self.path)
-        content = self.rfile.read(int(self.headers['Content-Length']))
+        content = self.rfile.read(int(self.headers.get('Content-Length') or 0))
         server.requests.append(('PUT', unquote(url.path), parse_qs(url.query)))
         if url.path.startswith('/bucket/'):
           # it checks what was signed, and knows nothing of QA-Board's tokens
@@ -112,10 +116,14 @@ class FakeServer:
           if hashlib.sha256(content).hexdigest() != parse_qs(url.query)['sha256'][0]:
             return self.reply(400, b'<Error><Code>BadDigest</Code></Error>')
           server.bucket[unquote(url.path[len('/bucket/'):])] = content
-          return self.reply(200, b'')
+          return self.reply(200, b'', {'ETag': '"etag"'})
         match = re.match(r'/api/v1/commit/[0-9a-f]{40}/artifacts/files/', url.path)
         if not match or parse_qs(url.query).get('project') != [server.project]:
           return self.reply(404, {"error": "?"})
+        if 'Content-Length' not in self.headers:
+          return self.reply(411, {"error": "Send the file's size (Content-Length): chunked uploads aren't supported."})
+        if server.lost:
+          return self.reply(204, b'')
         prefix = match.group(0)
         if hashlib.sha256(content).hexdigest() != self.headers.get('X-Content-SHA256'):
           return self.reply(422, {"error": "digest", "reason": "digest_mismatch"})
@@ -185,6 +193,19 @@ class ArtifactsTestCase(unittest.TestCase):
 
 
 class TestSend(ArtifactsTestCase):
+  def test_empty_files(self):
+    self.write('pkg/__init__.py', b'')
+    self.assertEqual(self.send({'code': ['pkg/__init__.py']})["sent"], 1)
+    self.assertEqual(self.server.files['pkg/__init__.py'], b'')
+
+  def test_a_file_the_server_doesnt_confirm_isnt_sent(self):
+    """A proxy that answers 204 in the server's place: the manifest would list a file the server doesn't have"""
+    self.write('build/tool', b'tool')
+    self.server.lost = True
+    with self.assertRaisesRegex(ArtifactsError, "build/tool: .*didn't confirm that it saved the file, 4 bytes.*proxy"):
+      self.send({'code': ['build/tool']})
+    self.assertEqual(self.server.puts(), ['build/tool'])
+
   def test_sends_the_files_then_their_manifest(self):
     self.write('qaboard.yaml', b'project: {}')
     self.write('sub/qaboard.yaml', b'inputs: {}')

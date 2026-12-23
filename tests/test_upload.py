@@ -191,6 +191,22 @@ class TestWhenTheRunEnds(UploaderTestCase):
     self.assertEqual(server.files, {'result.bin': b'result'})
     self.assertEqual(len(server.puts('result.bin')), 3)
 
+  def test_only_what_the_server_confirms_is_sent(self):
+    """A proxy that answers in the server's place, without passing the file on: nothing may count it as sent"""
+    self.write('result.bin', b'result')
+    self.write('log.txt', b'log\n')
+    for answer in ((204, None), (200, None), (200, {'status': 'ok'}), (200, {'path': 'result.bin', 'size': 3})):
+      with self.subTest(answer=answer):
+        server = self.server(file_errors={'result.bin': [answer] * 2, 'log.txt': [answer] * 2})
+        uploader = self.uploader(server)
+        self.assertFalse(uploader.sync(final=True))
+        self.assertEqual((uploader.sent_files, sorted(uploader.failed)), (0, ['log.txt', 'result.bin']))
+        self.assertIn("didn't confirm that it saved the file, 6 bytes", uploader.failed['result.bin'])
+        self.assertIn('proxy', uploader.failed['result.bin'])
+        # the next sync sends them again
+        self.assertTrue(uploader.sync(final=True))
+        self.assertEqual(server.files, {'result.bin': b'result', 'log.txt': b'log\n'})
+
   def test_the_last_sync_tries_longer(self):
     # what isn't sent at the end is lost: FINAL_RETRY_DELAYS, while the run goes on RETRY_DELAYS
     busy = [(503, {'error': 'busy'})] * 3
@@ -368,6 +384,39 @@ if __name__ == '__main__':
   unittest.main()
 
 
+class TestRefused(UploaderTestCase):
+  def test_counts_the_files_it_didnt_try(self):
+    """A full quota, a run that was deleted...: one answer says it for all the run's files"""
+    full = (507, {'error': 'no room for 3 B more', 'reason': 'quota_exceeded'})
+    server = self.server(file_errors={'a.txt': [full]})
+    uploader = self.uploader(server)
+    self.write('log.txt', b'the log')
+    self.assertTrue(uploader.sync())
+    for name in ('a.txt', 'b.txt', 'plots/c.txt'):
+      self.write(name, b'abc')
+    self.assertFalse(uploader.finish())
+    self.assertIn('no room', uploader.refused)
+    received = {'a.txt', 'b.txt', 'plots/c.txt'} & set(server.files)
+    self.assertNotIn('a.txt', received)
+    self.assertEqual(uploader.missing(), 3 - len(received))
+
+
+class TestLinkedFolders(UploaderTestCase):
+  @unittest.skipIf(os.name == 'nt', "links need privileges")
+  def test_links_to_folders_are_not_sent_and_it_says_so(self):
+    server = self.server()
+    self.write('frames/1.txt', b'1')
+    (self.run_dir / 'latest').symlink_to('frames')
+    (self.run_dir / 'frames' / 'loop').symlink_to('..')
+    with mock.patch('qaboard.ui.warning') as warning:
+      uploader = Uploader(server.url, 42, self.run_dir)
+      self.assertTrue(uploader.finish())
+    self.assertEqual({path for path in server.files}, {'frames/1.txt'})
+    warning.assert_called_once()
+    for path in ('latest/', 'frames/loop/'):
+      self.assertIn(path, warning.call_args.args[0])
+
+
 class TestQaRun(UploaderTestCase):
   """What `qa run` prints after it sent the run's files reaches the log the web app shows"""
   def test_the_end_of_the_log_is_sent(self):
@@ -388,7 +437,7 @@ class TestQaRun(UploaderTestCase):
       printed("WARNING: QA-Board refused the results: metrics are numbers")
     run_context = SimpleNamespace(obj={}, id=42, output_dir=self.run_dir)
     with mock.patch.object(qa, 'sends_files', return_value=True), mock.patch.object(qa, '_reporter', None), \
-         mock.patch.object(qa, 'config', {}), mock.patch.object(qa.ui, 'error', printed), \
+         mock.patch('qaboard.config.config', {}), mock.patch.object(qa.ui, 'error', printed), \
          mock.patch.object(qa, 'notify_qa_database', refused), mock.patch('qaboard.api.qaboard_url', server.url):
       qa.run_reporter(run_context).start(run_context.id)
       qa.finish_upload(run_context)
@@ -421,6 +470,14 @@ class TestProjectsWithABucket(UploaderTestCase):
     plans = server.plans
     self.assertTrue(uploader.sync(final=True))
     self.assertEqual((len(to_bucket), server.plans), (1, plans))
+
+  def test_a_file_the_bucket_doesnt_confirm_isnt_sent(self):
+    server = self.server(bucket_min_size=0, bucket_errors={'big.bin': [(200, '')] * 2})  # no ETag: not a storage's answer
+    self.write('big.bin', b'0123456789')
+    uploader = self.uploader(server)
+    self.assertFalse(uploader.finish())
+    self.assertEqual((server.bucket, uploader.sent_to_bucket), ({}, 0))
+    self.assertIn("didn't confirm that it saved the file", uploader.failed['big.bin'])
 
   def test_everything_but_the_index_with_a_bucket_that_takes_all(self):
     server = self.server(bucket_min_size=0)
