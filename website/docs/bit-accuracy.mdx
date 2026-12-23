@@ -131,6 +131,8 @@ The footer of *.hex* images can change without failing the checks when both mani
 - or what you give with `--reference`: a branch, a tag or a commit. The camera ISP compares with its release,
   `qa --platform hw-model check-bit-accuracy --batch bitexact --reference <release-sha>`.
 
+A `<batch>` that is neither a batch nor the path of inputs fails the check: a typo would compare nothing.
+
 If the reference commit's CI isn't over, `qa` waits for it. It asks GitLab for the commit's pipeline jobs, or GitHub
 for its statuses and check runs, so it needs a token (see [CI integration](/docs/ci-integration#commit-statuses));
 without one, it doesn't wait. Skipped jobs, and jobs allowed to fail, count as successful.

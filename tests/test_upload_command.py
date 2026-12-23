@@ -691,7 +691,9 @@ class TestQaRunWithoutASharedStorage(QaTestCase):
     self.assertIn('Sent 1 file (', result.stdout)
     self.assertIn(f'/kitefin/detector/commit/{self.commit}', result.stdout)
     # check-bit-accuracy compares the reference's manifests, optimize reads metrics from the API
-    result = self.qa_in_project('check-bit-accuracy', '--batch', 'texts')
+    (self.project / 'batches.yaml').write_text("texts:\n  inputs: [missing.txt]\n")
+    result = self.qa_in_project('check-bit-accuracy', '--batches-file', 'batches.yaml', '--batch', 'texts')
+    self.assertEqual(result.returncode, 0, result.stderr)
     self.assertNotIn('storage shared', result.stderr)
     self.assertIn('There are no runs to compare', result.stderr)
 

@@ -411,7 +411,8 @@ def current_runs(ctx) -> CommitRuns:
 def batch_runs(ctx, batches, batches_files) -> Iterator[RunContext]:
   """The runs of `qa batch`"""
   from .config import config
-  for run_context in iter_inputs(batches, batches_files, ctx.obj['database'], ctx.obj['configurations'], ctx.obj['platform'], {}, config, ctx.obj['inputs_settings']):
+  for run_context in iter_inputs(batches, batches_files, ctx.obj['database'], ctx.obj['configurations'], ctx.obj['platform'], {}, config, ctx.obj['inputs_settings'],
+                                 fail_if_unknown=True): # else a typo compares nothing, and passes
     run_context.extra_parameters = ctx.obj['extra_parameters']
     yield run_context
 

@@ -103,7 +103,7 @@ class TestQaCliSubproject(unittest.TestCase):
     assert result.exit_code == 0
 
   def test_sub_runner_local(self):
-    result = self.qa('batch', '--batches-file', 'sub.batches.yaml', 'images', '--runner=local', 'echo "{input_path} => {output_dir}"')
+    result = self.qa('batch', '--batches-file', 'sub.batches.yaml', 'images', '--runner=local')
     # print('stdout:', result.stdout)
     # print('stderr:', result.stderr)
     assert result.exit_code == 0

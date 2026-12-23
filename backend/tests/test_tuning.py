@@ -527,10 +527,13 @@ def test_missing_inputs_from_qa_batch_logs():
         "Working	directory changed to: /mnt/qaboard/group/repo/94/d909ca8934d5f2",
         'WARNING: No inputs found for the batch "night/*.raw" under /stage/datasets',
         'WARNING: No inputs found matching "day" [[\'*.jpg\']] under "/stage/datasets/v2".',
+        'warning: "nigth" is not a batch defined in batches.yaml.',
+        '         Tried as the path of an input instead: no inputs found matching "nigth" under /stage/datasets',
     ])
     assert missing_inputs_from_logs(logs) == [
         {"input": "night/*.raw", "database": "/stage/datasets"},
         {"input": "day", "database": "/stage/datasets/v2"},
+        {"input": "nigth", "database": "/stage/datasets"},
     ]
 
 
@@ -658,6 +661,23 @@ def test_listing_with_the_projects_code_without_collections(dummy_app, custom_it
     from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
     # the environment without the server's secrets, and without a collections file
     assert status == 200 and len(envs) == 1 and RESOLVED_COLLECTIONS_ENV not in envs[0]
+
+
+def test_listing_with_the_projects_code_an_unknown_batch(dummy_app, custom_iter_inputs, monkeypatch):
+    """`qa batch` fails: we explain why, like when we list the tests ourselves"""
+    import subprocess
+    import backend.api.tuning as tuning
+    stderr = ('error: "nightly" is not a batch defined in qa/tests/tests.yaml.\n'
+              '       Tried as the path of an input instead: no inputs found matching "nightly" by your entrypoint\'s `iter_inputs` under /stage/datasets\n')
+    monkeypatch.setattr(tuning, "run_with_timeout", lambda cmd, cwd, timeout, env=None: subprocess.CompletedProcess(cmd, 1, "", stderr))
+    data, status = list_tests_response(dummy_app, "nightly")
+    assert status == 200 and data["tests"] == []
+    assert any("`nightly` is not defined in the batch files" in w for w in data["warnings"])
+    assert any("`nightly` under `/stage/datasets`" in w for w in data["warnings"])
+    # other errors are still errors
+    monkeypatch.setattr(tuning, "run_with_timeout", lambda cmd, cwd, timeout, env=None: subprocess.CompletedProcess(cmd, 1, "", "error: Boom\n"))
+    data, status = list_tests_response(dummy_app, "nightly")
+    assert status == 500 and "Boom" in data["error"]
 
 
 @pytest.mark.parametrize("runner", [None, "lsf", "kubernetes"])

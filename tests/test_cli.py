@@ -488,7 +488,7 @@ def postprocess(metrics, context):
     with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(config, 'is_ci', True), mock.patch.object(import_module('qaboard.qa'), 'is_ci', True), \
          mock.patch('requests.get', return_value=response(404, {"error": "Not found"})), \
          mock.patch('requests.Session.post', return_value=refused) as post:
-      result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local', 'echo "{input_path} => {output_dir}"')
+      result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local')
     self.assertEqual(result.exit_code, 1, result.output)
     # only the batch was sent, no run started
     self.assertEqual([c.args[0].rstrip('/').rsplit('/', 1)[-1] for c in post.call_args_list], ['batch'], result.output)
@@ -512,7 +512,7 @@ def postprocess(metrics, context):
       with self.subTest(is_ci=is_ci), mock.patch.dict(os.environ, env, clear=True), mock.patch.object(qa_module, 'is_ci', is_ci), mock.patch.object(config, 'is_ci', is_ci), \
            mock.patch.object(qa_module, 'get_outputs', return_value={}), mock.patch.object(qa_module, 'notify_qa_database', return_value={}), \
            mock.patch.object(JobGroup, 'start', start):
-        result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local', 'echo "{input_path} => {output_dir}"')
+        result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local')
       output = click.unstyle(result.output)
       self.assertEqual(result.exit_code, 1 if is_ci else 0, output)
       self.assertIn(f"{'error' if is_ci else 'warning'}: QA-Board doesn't have everything from 1 of ", output)
@@ -544,7 +544,7 @@ def postprocess(metrics, context):
       return False
     with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(qa_module, 'is_ci', True), mock.patch.object(qa_module, 'get_outputs', return_value={}), \
          mock.patch.object(qa_module, 'notify_qa_database', side_effect=notify) as notified, mock.patch.object(JobGroup, 'start', start):
-      result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local', 'echo "{input_path} => {output_dir}"')
+      result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local')
     self.assertEqual(result.exit_code, 0, result.output)
     sent = [c.kwargs for c in notified.call_args_list if c.kwargs.get('object_type', 'output') == 'output']
     self.assertEqual(len(sent), 3)
@@ -953,6 +953,20 @@ def postprocess(metrics, context):
       assert 'Mismatch' in result.output
       assert 'cli_tests/b.jpg  ["base"]  @manifest.outputs.json' in result.unstyled_output
 
+  def test_check_bit_accuracy_of_an_unknown_batch(self):
+    """A typo compares nothing: it fails, even when the other batches are bit-accurate"""
+    import tempfile
+    with tempfile.TemporaryDirectory() as storage, self.bit_accuracy_env(storage):
+      self.write_runs(self.list_output_dirs() + self.reference_dirs(storage))
+      assert self.check_bit_accuracy().exit_code == 0
+      result = self.check_bit_accuracy(args=['--batch', 'imagez'])
+      assert result.exit_code == 1, result.output
+      assert 'error: "imagez" is not a batch defined in image.batches.yaml.' in result.unstyled_output
+      assert 'Did you mean images?' in result.unstyled_output
+      result = self.qa('check-bit-accuracy-manifest', '--batches-file', 'image.batches.yaml', '--batch', 'imagez')
+      assert result.exit_code == 1, result.output
+      assert 'error: "imagez" is not a batch' in click.unstyle(result.output)
+
   def test_check_bit_accuracy_saved_runs(self):
     """Without --batch, the runs saved with the label are compared"""
     import tempfile
@@ -1325,7 +1339,7 @@ def postprocess(metrics, context):
     assert result.exit_code == 0
 
   def test_runner_local(self):
-    result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local', 'echo "{input_path} => {output_dir}"')
+    result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local')
     print('stdout:', result.stdout)
     print('stderr:', result.stderr)
     assert result.exit_code == 0
@@ -1358,7 +1372,7 @@ def postprocess(metrics, context):
     no_server = requests.ConnectionError('no server in tests')
     with mock.patch.dict(os.environ, env, clear=True), \
          mock.patch('requests.Session.post', side_effect=no_server), mock.patch('requests.get', side_effect=no_server):
-      result = self.qa('--share', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local', 'echo "{input_path} => {output_dir}"')
+      result = self.qa('--share', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local')
       qa_batch = os.environ.get('QA_BATCH')
     assert result.exit_code == 0
     self.assertEqual(result.stderr.count('Results: '), 2, result.stderr)
@@ -1376,26 +1390,26 @@ def postprocess(metrics, context):
         self.assertIsNone(os.environ.get('QA_BATCH'), args)
         self.assertIsNone(os.environ.get('QA_BATCHES_FILES'), args)
       # sys.exit after it was set: offline, no past run can be found
-      result = self.qa(*batch, '--action-on-existing=assert-exists', 'true')
+      result = self.qa(*batch, '--action-on-existing=assert-exists')
       self.assertEqual(result.exit_code, 1, result.output)
       self.assertIsNone(os.environ.get('QA_BATCH'))
-      result = self.qa(*batch, '--runner=local', 'true')
+      result = self.qa(*batch, '--runner=local')
       assert result.exit_code == 0, result.output
       self.assertIsNone(os.environ.get('QA_BATCH'))
     # a nested batch keeps its parent's
     with mock.patch.dict(os.environ, {**env, 'QA_BATCH': 'parent', 'QA_BATCHES_FILES': '["parent.yaml"]'}, clear=True):
-      for args in (('--list',), ('--action-on-existing=assert-exists', 'true'), ('--runner=local', 'true')):
+      for args in (('--list',), ('--action-on-existing=assert-exists',), ('--runner=local',)):
         self.qa(*batch, *args)
         self.assertEqual(os.environ.get('QA_BATCH'), 'parent', args)
         self.assertEqual(os.environ.get('QA_BATCHES_FILES'), '["parent.yaml"]', args)
 
   @unittest.skipUnless(lsf_tests(), 'sends jobs to LSF: QA_TESTS_LSF=1, with bsub on the PATH')
   def test_runner_lsf(self):
-    result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=lsf', 'echo "{input_path} => {output_dir}"')
+    result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=lsf')
     assert result.exit_code == 0
     # we also test subprojects
     os.chdir('subproject')
-    result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local', 'echo "{input_path} => {output_dir}"')
+    result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=local')
 
   def test_save_artifacts(self):
     result = self.qa('save-artifacts')
@@ -1458,7 +1472,7 @@ def postprocess(metrics, context):
       # SIGINT, results passed back via channel/queue  
       def background():
           Timer(2, lambda: kill(getpid(), SIGINT)).start()
-          result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=lsf', 'echo "{input_path} => {output_dir}"')
+          result = self.qa('batch', '--batches-file', 'image.batches.yaml', 'images', '--runner=lsf')
           q.put(('exit_code', result.exit_code))
           q.put(('output', result.output))
       p = Process(target=background)

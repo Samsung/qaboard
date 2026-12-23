@@ -320,8 +320,8 @@ def batches_warnings(name, files, defined, aliases, tests, missing_inputs, artif
 
 
 def missing_inputs_from_logs(logs):
-  """The inputs `qa batch` warned it didn't find, like recording_missing_inputs()."""
-  pattern = r'No inputs found (?:for the batch|matching) "(.*?)".*? under "?(.*?)"?\.?$'
+  """The inputs `qa batch` warned it didn't find, like recording_missing_inputs() (messages: qaboard/iterators.py, "for the batch" before 2027-05)."""
+  pattern = r'[Nn]o inputs found (?:for the batch|matching) "(.*?)".*? under "?(.*?)"?\.?$'
   return [{"input": m.group(1), "database": m.group(2)} for m in re.finditer(pattern, logs, re.MULTILINE)]
 
 
@@ -591,6 +591,10 @@ def get_group():
                 Path(collections_file).unlink(missing_ok=True)
         if process.stderr:
             logger.debug("Listing the tests of %s %s %s: stderr: %s", project_id, commit_id, name, process.stderr)
+        if process.returncode and re.search(r'^error: ".*" (?:is not a batch|matches no batch)', process.stderr, re.MULTILINE):
+            # `qa batch` refuses names that are neither batches nor inputs (iter_inputs in qaboard/iterators.py):
+            # we explain them like when we list the tests ourselves
+            return response([], missing_inputs_from_logs(process.stderr))
         try:
             process.check_returncode()
             runs = json.loads(process.stdout)

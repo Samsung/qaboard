@@ -1845,7 +1845,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
 
   if runs is None:
     jobs = JobGroup(job_options=default_runner_options)
-    inputs_iter = iter_inputs(batches, batches_files, ctx.obj['database'], ctx.obj['configurations'], ctx.obj['platform'], base_runner_options, config, ctx.obj['inputs_settings'], cli_runner_overrides=cli_runner_overrides)
+    inputs_iter = iter_inputs(batches, batches_files, ctx.obj['database'], ctx.obj['configurations'], ctx.obj['platform'], base_runner_options, config, ctx.obj['inputs_settings'], cli_runner_overrides=cli_runner_overrides, fail_if_unknown=True)
   else:
     # The runs keep the job options they were started with, except those we were explicitly given
     explicit_runner_overrides = {k: v for k, v in cli_runner_overrides.items() if k not in (*local_job_options, 'type', 'project')}
