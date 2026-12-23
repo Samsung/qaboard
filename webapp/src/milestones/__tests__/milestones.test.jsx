@@ -313,6 +313,53 @@ describe('saving milestones', () => {
     await waitFor(() => expect(screen.getByLabelText('Milestone: Best denoiser')).toBeInTheDocument());
   });
 
+  test('not before the commit loaded: its runs, branch and message are saved too', () => {
+    const button = is_loaded => <CommitMilestoneButton project="p" commit={{ id: SHA, batches: {}, is_loaded }} filter=""/>;
+    const { unmount } = renderWithProviders(button(false), { user: alice, milestones: { p: [] } });
+    expect(screen.getByLabelText('Save as a milestone')).toBeDisabled();
+    unmount();
+    // milestones can be opened at once
+    renderWithProviders(button(false), { user: alice, milestones: { p: [milestones[2]] } });
+    expect(screen.getByLabelText('Milestone: Quick check')).toBeEnabled();
+  });
+
+  test('the group: one used already, or another', async () => {
+    renderButton({ list: milestones, filter: '' });
+    fireEvent.click(screen.getByLabelText('Save as a milestone'));
+    const dialog = within(await screen.findByRole('dialog'));
+    const group = dialog.getByLabelText(/^Group/);
+    const options = () => screen.queryAllByRole('option').map(o => o.textContent);
+    const press = key => { fireEvent.keyDown(group, { key }); fireEvent.keyUp(group, { key }); };
+    act(() => group.focus());
+    await waitFor(() => expect(options()).toEqual(['releases1', 'tuning/denoiser1']));
+    fireEvent.change(group, { target: { value: 'tun' } });
+    await waitFor(() => expect(options()).toEqual(['New group tun', 'tuning/denoiser1']));
+    // Enter keeps what was typed, and doesn't save yet
+    press('Enter');
+    expect(group).toHaveValue('tun');
+    // all the groups again, to pick another. Escape only closes the list
+    act(() => group.focus());
+    await waitFor(() => expect(options()).toEqual(['New group tun', 'releases1', 'tuning/denoiser1']));
+    press('Escape');
+    await waitFor(() => expect(options()).toEqual([]));
+    expect(dialog.getByText('Save milestone')).toBeInTheDocument();
+    act(() => group.focus());
+    fireEvent.click(within(await screen.findByRole('option', { name: /releases/ })).getByText('releases'));
+    expect(group).toHaveValue('releases');
+  });
+
+  test('Ctrl+Enter in the notes saves', async () => {
+    const calls = stubApi({ 'POST /api/v1/milestones': (url, init) => [201, make({ ...JSON.parse(init.body), id: 9 })] });
+    renderButton();
+    fireEvent.click(screen.getByLabelText('Save as a milestone'));
+    const notes = within(await screen.findByRole('dialog')).getByLabelText(/^Notes/);
+    fireEvent.change(notes, { target: { value: 'psnr +0.5' } });
+    fireEvent.keyDown(notes, { key: 'Enter' });
+    expect(calls.some(c => c.method === 'POST')).toBe(false);
+    fireEvent.keyDown(notes, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(calls.find(c => c.method === 'POST')?.body.notes).toBe('psnr +0.5'));
+  });
+
   test('saving needs a login', async () => {
     renderButton({ user: { is_logged: false } });
     fireEvent.click(screen.getByLabelText('Save as a milestone'));

@@ -230,7 +230,7 @@ export const FullAudioViewer = ({ src, src_ref, labels, caption, caption_ref, he
       '?': () => setHelp(!help),
       Escape: () => help ? setHelp(false) : select(null),
     };
-    const action = actions[event.key.length === 1 ? event.key.toLowerCase() : event.key];
+    const action = actions[event.key?.length === 1 ? event.key.toLowerCase() : event.key];
     if (!action) return;
     event.preventDefault();
     action();

@@ -160,6 +160,18 @@ test('one anchor, highlighted: the reference compared by default, r moves it, ne
   expect(query().get('reference')).toBe(c);
 });
 
+// Chrome sends a keydown without a key when people pick a suggestion of an <input list>
+test('a keydown without a key is no shortcut', async () => {
+  show(`/p/commit/${a}?reference=${c}&compare=${d}`);
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, ddddddd'));
+  const onError = vi.fn(event => event.preventDefault());
+  window.addEventListener('error', onError);
+  fireEvent(document.body, new Event('keydown', { bubbles: true }));
+  window.removeEventListener('error', onError);
+  expect(onError).not.toHaveBeenCalled();
+  expect(query().get('reference')).toBe(c);
+});
+
 test('links from before: ?anchor=reference and no base both mean the reference compared', async () => {
   show(`/p/commit/${a}?reference=${c}&compare=${d}&anchor=reference`);
   await waitFor(() => expect(anchor_row()).toHaveTextContent('release 1.0'));

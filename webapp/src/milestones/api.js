@@ -180,6 +180,13 @@ export const group_parts = group => (group ?? '').split('/').map(part => part.tr
 // " tuning / denoiser/" => "tuning/denoiser", like the server
 export const normalize_group = group => group_parts(group).join('/');
 
+// The groups of the milestones people see in their lists, by name: [{name, count}]
+export const groups_of = list => {
+  const counts = new Map();
+  for (const m of list) if (m.group && (m.is_mine || m.shared)) counts.set(m.group, (counts.get(m.group) ?? 0) + 1);
+  return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name));
+};
+
 
 // -- Changes. They answer the milestone as the server saved it.
 export const createMilestone = async fields => (await http.post('/api/v1/milestones', fields)).data;
@@ -193,6 +200,11 @@ export const importMilestones = async milestones => (await http.post('/api/v1/mi
 
 // -- What a milestone's runs used, saved with it (backend/milestones.py, summarize_runs):
 // {count, failed, inputs, databases: [{name, runs}], batches: [{name, runs}], platforms: [{name, runs}]}
+// "120 runs, 3 failed"
+export const runs_count_text = runs => !runs ? null
+  : !runs.count ? 'no runs'
+  : `${runs.count} run${runs.count > 1 ? 's' : ''}${runs.failed ? `, ${runs.failed} failed` : ''}`;
+
 // "/data/indoor/2024" => "indoor/2024": the end of a database's path says which dataset it is
 export const dataset_label = database => {
   const parts = String(database).split(/[\\/]/).filter(Boolean);

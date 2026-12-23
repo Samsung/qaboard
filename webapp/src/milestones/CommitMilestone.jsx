@@ -18,7 +18,8 @@ export const CommitMilestoneButton = ({ project, project_shown, commit, batch, f
   const others = milestones_of(index, selection).filter(m => !exact.includes(m));
   const milestone = exact[0];
   const new_milestone = new_side?.commit ? milestones_of(index, { ...new_side, batch: new_side.batch ?? 'default', filter: new_side.filter ?? '' })[0] : undefined;
-  const disabled = !commit?.id;
+  // until the commit loads we don't know its runs, its branch or its message, that a new milestone saves
+  const disabled = !commit?.id || (!milestone && commit.is_loaded === false);
 
   const open = () => milestone
     ? openMilestoneDialog({ project, milestone })

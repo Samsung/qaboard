@@ -104,7 +104,7 @@ export const useOpenRuns = ({ outputs, stickyTop, enabled = true, view = table_r
   };
   // On a run's button, before the pane is open, the arrows go from row to row. Then they are the pane's (runPane/keys.js)
   const onKeyDown = event => {
-    if (!event.key.startsWith('Arrow') || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (!event.key?.startsWith('Arrow') || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     if (!(event.target instanceof Element) || !event.target.matches('[data-open-run]')) return;
     const { run } = useCurrentRunStore.getState();
     const by = view.step(event, event.target.closest(view.item), run);

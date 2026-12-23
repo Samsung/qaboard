@@ -1053,7 +1053,8 @@ export const ComparisonHeader = () => {
   useEffect(() => {
     if (!show_refs || !several) return;
     const onKeyDown = event => {
-      if (event.key.toLowerCase() !== 'r' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || event.repeat) return;
+      // without a key: Chrome, when people pick a suggestion of an <input list>
+      if (event.key?.toLowerCase() !== 'r' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented || event.repeat) return;
       if (is_typing(event.target)) return;
       event.preventDefault();
       show(selected.ref_index + (event.shiftKey ? -1 : 1));

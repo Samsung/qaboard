@@ -33,8 +33,9 @@ import { copyWithToast } from "../utils/clipboard";
 import {
   milestone_name, milestone_url, milestone_path, owner_name, relative_date, results_project, milestone_location,
   milestone_selection_changes, stack_milestone_changes, is_milestone_side, prefetch_milestone, comparison_url, normalize_group,
-  milestone_search_text, runs_matches, dataset_label, comparison_sides,
+  milestone_search_text, runs_matches, dataset_label, comparison_sides, groups_of,
 } from "./api";
+import { GroupInput } from "./GroupInput";
 import { SideTags, side_tag_style } from "./SideTags";
 import { useMilestones, useMilestoneActions } from "./hooks";
 import { openMilestoneDialog } from "./MilestoneDialog";
@@ -247,7 +248,7 @@ export const ManageMilestones = ({ isOpen, onClose, project }) => {
   const chosen = [...checked].map(id => list.find(m => m.id === id)).filter(Boolean);
   const editable = chosen.filter(m => m.can_edit);
   const not_editable = chosen.length - editable.length;
-  const groups = [...new Set(list.filter(m => m.is_mine || m.shared).map(m => m.group).filter(Boolean))].sort();
+  const groups = groups_of(list);
   const compared_new = chosen.find(m => m.id === new_id) ?? [...chosen].sort(sorts.updated.compare)[0];
   const compared_refs = chosen.filter(m => m !== compared_new);
 
@@ -412,17 +413,13 @@ export const ManageMilestones = ({ isOpen, onClose, project }) => {
             </ControlGroup>}
             {editable.length > 0 && <>
               <ControlGroup>
-                <InputGroup
-                  size="small"
-                  leftIcon="folder-close"
-                  placeholder="Group"
+                <GroupInput
+                  groups={groups}
                   value={move_to}
-                  onChange={e => setMoveTo(e.target.value)}
-                  list="qa-manage-milestones-groups"
-                  aria-label="Move to the group"
-                  style={{ width: 160 }}
+                  onChange={setMoveTo}
+                  inputProps={{ size: 'small', placeholder: 'Group', 'aria-label': 'Move to the group', style: { width: 160 } }}
+                  fill={false}
                 />
-                <datalist id="qa-manage-milestones-groups">{groups.map(g => <option key={g} value={g}>{g}</option>)}</datalist>
                 <Button size="small" text={move_to.trim() ? 'Move' : 'Remove from group'} onClick={() => updateMany(editable, { group: normalize_group(move_to) }, move_to.trim() ? `Moved to ${normalize_group(move_to)}` : 'Removed from their group').then(done)}/>
               </ControlGroup>
               <Button size="small" icon="people" text="Share" onClick={() => updateMany(editable, { shared: true }, 'Shared with the project').then(done)}/>

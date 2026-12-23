@@ -48,7 +48,7 @@ export const CompactAudioViewer = ({ src, src_ref, labels, caption, height = 36,
       ArrowRight: () => playback.seek(time + (event.shiftKey ? 5 : 1)),
       0: () => playback.seek(0),
     };
-    const action = actions[event.key.length === 1 ? event.key.toLowerCase() : event.key];
+    const action = actions[event.key?.length === 1 ? event.key.toLowerCase() : event.key];
     if (!action) return;
     event.preventDefault();
     action();

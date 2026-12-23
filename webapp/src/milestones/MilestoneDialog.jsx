@@ -24,8 +24,9 @@ import { useUser } from "../hooks";
 import { pretty_label } from "../utils";
 import { copyLink } from "../utils/clipboard";
 import {
-  milestone_name, milestone_url, owner_name, relative_date, results_project, dataset_label,
+  milestone_name, milestone_url, owner_name, relative_date, results_project, dataset_label, runs_count_text, groups_of,
 } from "./api";
+import { GroupInput } from "./GroupInput";
 import { useMilestones, useMilestoneActions } from "./hooks";
 import { join_title, project_name } from "../pageTitle";
 import { Callout } from "../components/headings";
@@ -35,9 +36,9 @@ const Summary = styled.div`
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 6px 12px;
-  align-items: baseline;
+  align-items: center;
   padding: 10px 12px;
-  margin-bottom: 16px;
+  margin: 0 0 16px;
   border-radius: 4px;
   background: var(--qa-subtle-background, rgba(143, 153, 168, 0.12));
   font-size: 13px;
@@ -52,6 +53,9 @@ const Summary = styled.div`
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  dd > .bp6-tag {
+    vertical-align: middle;
+  }
   code {
     font-size: 12px;
   }
@@ -60,6 +64,8 @@ const Summary = styled.div`
 // What results the milestone is
 export const ResultsSummary = ({ project, target, runs }) => {
   const { commit, batch, filter, commit_project } = target;
+  // what we saved about the runs, else how many the page shows
+  const summary = target.runs_summary ?? (runs === undefined || runs === null ? null : { count: runs });
   return <Summary as="dl" aria-label="The results saved as a milestone">
     <dt>Commit</dt>
     <dd title={commit.message ?? undefined}>
@@ -72,12 +78,14 @@ export const ResultsSummary = ({ project, target, runs }) => {
       <dd>{commit.committer_name}{commit.authored_datetime && <span className={Classes.TEXT_MUTED}> · {relative_date(commit.authored_datetime)}</span>}</dd>
     </>}
     <dt>Batch</dt>
-    <dd><Tag minimal icon="layout-skew-grid">{pretty_label({ label: batch || 'default' })}</Tag></dd>
-    <dt>Filter</dt>
     <dd>
-      {filter ? <Tag minimal icon="filter" intent={Intent.PRIMARY}>{filter}</Tag> : <span className={Classes.TEXT_MUTED}>none: all the runs</span>}
-      {runs !== undefined && runs !== null && <span className={Classes.TEXT_MUTED}> · {runs} run{runs === 1 ? '' : 's'}</span>}
+      <Tag minimal icon="layout-skew-grid">{pretty_label({ label: batch || 'default' })}</Tag>
+      {!!summary && <span className={summary.count ? Classes.TEXT_MUTED : undefined} style={summary.count ? undefined : { color: Colors.ORANGE3 }}> {runs_count_text(summary)}{filter ? ' with the filter' : ''}</span>}
     </dd>
+    {!!filter && <>
+      <dt>Filter</dt>
+      <dd title={filter}><Tag minimal icon="filter" intent={Intent.PRIMARY}>{filter}</Tag></dd>
+    </>}
     {!!commit_project && commit_project !== project && <>
       <dt>Project</dt>
       <dd><Tag minimal icon="git-repo">{commit_project}</Tag></dd>
@@ -184,7 +192,7 @@ const MilestoneForm = ({ project, milestone: existing, target: new_target, runs,
   const [confirm_delete, setConfirmDelete] = useState(false);
 
   // the groups users already use, to stay consistent
-  const groups = [...new Set(list.filter(m => m.is_mine || m.shared).map(m => m.group).filter(Boolean))].sort();
+  const groups = groups_of(list);
   const is_favorite = !!list.find(m => m.id === existing?.id)?.is_favorite || !!existing?.is_favorite;
 
   const submit = async event => {
@@ -223,6 +231,13 @@ const MilestoneForm = ({ project, milestone: existing, target: new_target, runs,
     } catch { /* toasted */ }
   };
 
+  // Enter in the notes makes a new line
+  const onNotesKeyDown = event => {
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || saving) return;
+    event.preventDefault();
+    event.currentTarget.form.requestSubmit();
+  };
+
   return <form onSubmit={submit}>
     <DialogBody>
       <ResultsSummary project={project} target={target} runs={milestone ? undefined : runs}/>
@@ -234,31 +249,28 @@ const MilestoneForm = ({ project, milestone: existing, target: new_target, runs,
                 id={`${id}-label`}
                 value={label}
                 onChange={e => setLabel(e.target.value)}
-                onFocus={e => e.target.select()}
+                // a suggested name is there to type over, not one people chose
+                onFocus={e => { if (!milestone) e.target.select(); }}
                 autoFocus
                 required
                 maxLength={200}
                 intent={label.trim() ? undefined : Intent.DANGER}
               />
             </FormGroup>
-            <FormGroup label="Group" labelFor={`${id}-group`} labelInfo="(optional)" helperText={<>Milestones are listed by group. Use <code>/</code> for subgroups, e.g. <code>tuning/denoiser</code>.</>}>
-              <InputGroup
-                id={`${id}-group`}
-                leftIcon="folder-close"
+            <FormGroup label="Group" labelFor={`${id}-group`} labelInfo="(optional)" helperText={<>Milestones are listed by group. Use <code>/</code> for subgroups.</>}>
+              <GroupInput
+                groups={groups}
                 value={group}
-                onChange={e => setGroup(e.target.value)}
-                list={`${id}-groups`}
-                placeholder="e.g. releases, tuning/denoiser"
-                maxLength={200}
-                autoComplete="off"
+                onChange={setGroup}
+                inputProps={{ id: `${id}-group`, placeholder: 'e.g. releases, tuning/denoiser' }}
               />
-              <datalist id={`${id}-groups`}>{groups.map(g => <option key={g} value={g}>{g}</option>)}</datalist>
             </FormGroup>
             <FormGroup label="Notes" labelFor={`${id}-notes`} labelInfo="(optional)">
               <TextArea
                 id={`${id}-notes`}
                 value={notes}
                 onChange={e => setNotes(e.target.value)}
+                onKeyDown={onNotesKeyDown}
                 placeholder="What changed, what to look at, the parameters…"
                 rows={3}
                 fill
@@ -271,7 +283,7 @@ const MilestoneForm = ({ project, milestone: existing, target: new_target, runs,
                 ? "Listed for everyone on the project. Only you can edit or delete it."
                 : "Listed only for you. Anyone on the project can still open its link."}
             >
-              <SegmentedControl options={visibility_options} value={visibility} onValueChange={setVisibility} size="small"/>
+              <SegmentedControl aria-label="Who sees it in their lists" fill options={visibility_options} value={visibility} onValueChange={setVisibility} size="small"/>
             </FormGroup>
           </>
       }

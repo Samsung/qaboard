@@ -26,7 +26,7 @@ import { match_query, pretty_label } from "../utils";
 import { copyWithToast } from "../utils/clipboard";
 import {
   milestone_name, milestone_url, owner_name, relative_date, results_project, group_parts,
-  milestone_search_text, runs_matches, dataset_label, is_milestone_side, prefetch_milestone, comparison_sides,
+  milestone_search_text, runs_matches, runs_count_text, dataset_label, is_milestone_side, prefetch_milestone, comparison_sides,
 } from "./api";
 import { useMilestones, useMilestoneActions, useLegacyMilestones, count_legacy } from "./hooks";
 import { openMilestoneDialog } from "./MilestoneDialog";
@@ -433,16 +433,12 @@ const showDatesTitle = m => event => {
 };
 const dates_title = m => [`Updated ${full_date(m.updated_at)}`, m.created_at && m.created_at !== m.updated_at && `saved ${full_date(m.created_at)}`].filter(Boolean).join(', ');
 
-// "120 runs, 3 failed", as saved with the milestone (backend/milestones.py, summarize_runs): nothing to load
-export const runs_count_text = runs => !runs ? null
-  : !runs.count ? 'no runs'
-  : `${runs.count} run${runs.count > 1 ? 's' : ''}${runs.failed ? `, ${runs.failed} failed` : ''}`;
-
 export const MilestoneItem = ({ milestone: m, onSelect, onStack, onEdit, is_selected, sides_of, project, show_owner, search, is_logged, toggleFavorite, hover, depth = 0 }) => {
   const selected = is_selected?.(m);
   // the new results, or references, on the commit page
   const sides = sides_of?.(m) ?? [];
   const is_reference = sides.some(side => side.is_reference);
+  // as saved with the milestone: nothing to load
   const runs = runs_count_text(m.runs);
   const owner = owner_name(m);
   // listed because of a dataset or qa batch its runs used: say which
