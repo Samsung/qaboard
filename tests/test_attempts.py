@@ -52,6 +52,18 @@ class TestAttemptDirs(unittest.TestCase):
     self.assertEqual(attempts.reserve(self.first), self.first)
     self.assertFalse((self.first / POINTER).exists())
 
+  def test_runs_inside_a_folder(self):
+    top = self.first.parent.parent
+    self.assertIsNone(attempts.run_inside(top / 'missing'))
+    top.mkdir(parents=True)
+    self.assertIsNone(attempts.run_inside(top))
+    run_in(self.first)
+    self.assertEqual(attempts.run_inside(top), self.first)
+    # a run's own folder: those are the runs its code started
+    self.assertIsNone(attempts.run_inside(self.first))
+    run_in(top)
+    self.assertIsNone(attempts.run_inside(top))
+
   def test_a_run_done_again_gets_a_new_directory(self):
     run_in(self.first)
     second = attempts.reserve(self.first)

@@ -14,6 +14,7 @@ from sqlalchemy import func
 from ..database import db_session
 from ..models import Batch, Output, Project
 from .. import storage_usage
+from ..run_folders import SharedFolderError
 from . import params as p
 from .common import quiet
 from .report import Reporter
@@ -92,6 +93,7 @@ def run(params: dict, report: Reporter):
       done.add(batch_id)
       continue
     deleted = 0
+    also = [o.id for o in runs if not o.is_pending]
     for output in runs:
       if output.is_pending:
         report.add(runs_kept_running=1)
@@ -112,10 +114,13 @@ def run(params: dict, report: Reporter):
         continue
       try:
         with quiet():
-          output.delete(soft=True)
+          output.delete(soft=True, also=also)
         output.deleted = True
         deleted += 1
         report.add(runs_deleted=1, bytes_deleted=size)
+      except SharedFolderError as e:
+        report.log(f"Run {ref_of(output)}: {e}", level='warning')
+        report.add(folders_kept=1)
       except Exception as e:
         report.exception(e, path=output.output_dir_override, output_id=output.id, **context)
         report.add(runs_failed=1)

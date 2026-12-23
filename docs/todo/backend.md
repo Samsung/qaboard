@@ -9,6 +9,16 @@ change with it.
 ## To fix
 
 ### Server
+- **Deleting a commit's artifacts can delete its runs' files**: when `storage` is a single path, the artifacts' folder
+  holds the outputs too, and `CiCommit.delete` removes the whole folder when it has no manifests (`qa save-artifacts`
+  never ran). The runs aren't marked as deleted, and `delete_artifacts` only leaves the `job.create` event. A milestone
+  protects its own project's commit, but not when the repository's root project, on the same commit, loses its
+  artifacts after the subproject's were marked deleted (`sibling_commits` skips it). Never delete a folder with
+  runs' files there, and record an audit event per project. [M, data loss]
+- **`hard_delete` and `delete_paths` don't say in the projects' audit logs what they deleted**: only `job.create`, on no
+  project, so people looking for lost files see nothing. Record an event per project, like `storage.garbage_collect`. [S]
+- An empty *manifest.outputs.json* (`{}`) as the reference makes `qa check-bit-accuracy` pass without `--strict`, with
+  "0 files compared" (`is_bit_accurate`), and the server's comparison too: a missing folder fails. [S]
 - `trigger_jenkins_build` holds a uwsgi worker for 5-30 s (sleeps, then polls Jenkins' queue), but for clients that send
   `wait: false` and follow the queue item (the web app). Left: the windows runner, once per run (in qaboard 1.2 it takes
   "pending" for a build that ended, and only knows the queue item, which Jenkins forgets ~5 minutes after the build
@@ -29,6 +39,9 @@ change with it.
 ## To decide
 
 ### Server
+- `qaboard_clean_untracked_outputs` deletes the old commits' folders, also those of runs QA-Board tracks, without marking
+  them as deleted. It keeps whole commits with a milestone, but not the runs outside their commit's folder. Skip the
+  folders with tracked runs (`run_folders.other_runs_in`), mark them, or remove the command: scans find untracked runs?
 - **History page with outputs** is ~1.4 s and 20 MB for 25k outputs (backend/benchmarks/bench_api.py, 2.5 s before
   outputs were serialized from SQL rows, `outputs_of_batches` in models/Output.py). What's left: aggregating 6 metrics
   (~0.7 s, see "Aggregated metrics" in **To fix**), serializing (~0.4 s) and `ujson.dumps` (~0.15 s). Trimming what's sent, or
@@ -94,6 +107,9 @@ change with it.
 ## Known limits
 
 ### Server
+- Runs sharing a folder (`backend/run_folders.py`): before deleting a run's folder, the server doesn't find runs whose
+  folder was never saved (`output_dir_override` null, before 2020), nor those saved under another path to it (symlinks),
+  but in what scans found, for runs in commits' folders.
 - Limits (`backend/limits.py`): new runs per project and day are counted when a run is created, before its commit: a
   request that fails afterwards still counts. Without Redis each process counts on its own (the limit is looser).
   Requests are counted per person in fixed minutes (twice the limit can pass across two minutes), anonymous clients per

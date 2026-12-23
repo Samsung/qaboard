@@ -131,6 +131,11 @@ def jsonable(value: Any) -> Any:
   return str(value)
 
 
+# Its name until December 2026. `qa` processes that started before an upgrade import it when their run ends
+# (load_what_the_end_uses in qa.py): without it, they lose the run's results. To remove once none can be left.
+_jsonable = jsonable
+
+
 def metric_value(key: str, value: Any) -> Any:
   """A metric as the server saves it: a finite number, a boolean, a short text or None"""
   if value is None or isinstance(value, (str, bool)):

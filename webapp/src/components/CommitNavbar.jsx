@@ -160,9 +160,11 @@ const CommitNavbar = ({ update, commit, batch, filter, project, project_data, se
     setWaiting(true)
     toaster.show({message: requested, icon: 'time'}, key);
     return request()
-      .then(() => {
+      .then(response => {
         setWaiting(false)
         toaster.show({message: done, intent: Intent.SUCCESS}, key);
+        // e.g. files were kept, because other runs' files are in the same folder
+        if (response?.data?.warning) toaster.show({message: response.data.warning, intent: Intent.WARNING, timeout: 15000})
         refresh()
         onDone?.()
       })
@@ -262,9 +264,11 @@ const CommitNavbar = ({ update, commit, batch, filter, project, project_data, se
     if (requests.length > 0)
       toaster.show({message: `Deleting ${deleted}…`, icon: 'time'}, 'delete-batches');
     Promise.all(requests)
-      .then(() => {
+      .then(responses => {
         if (requests.length > 0) {
           toaster.show({message: `Deleted ${deleted}`, intent: Intent.SUCCESS}, 'delete-batches');
+          for (const warning of new Set(responses.map(r => r?.data?.warning).filter(Boolean)))
+            toaster.show({message: warning, intent: Intent.WARNING, timeout: 15000})
           track('batch_delete', { files_only: soft_delete, n_batches: requests.length }, { project_id: project })
         }
         refresh()

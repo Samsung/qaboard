@@ -53,6 +53,7 @@ from .database import db_session
 from .models import Project, CiCommit, Batch, Output
 from .models.Project import protected_ref_commits_cache
 from .durations import parse_time
+from .run_folders import SharedFolderError
 from .audit import system_audit
 
 logger = logging.getLogger(__name__)
@@ -335,6 +336,8 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
       nb_bytes_deleted = 0
       nb_pending = 0
       if can_delete_outputs:
+          outputs = outputs.all()
+          also = [o.id for o in outputs if not o.is_pending]
           for o in outputs:
               nb_outputs += 1
               if o.deleted:
@@ -348,7 +351,7 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
                   report.log(f"  {o}")
               size = recorded_size(o.data, 'storage')
               try:
-                  o.delete(dryrun=dryrun)
+                  o.delete(dryrun=dryrun, also=also)
                   nb_outputs_deleted += 1
                   # what it stored, as recorded when it ended, less what soft deletes keep (manifests...)
                   if size is None:
@@ -357,6 +360,10 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
                       bytes_freed = max(0, size - (0 if dryrun else recorded_size(o.data, 'storage_left') or 0))
                       nb_bytes_deleted += bytes_freed
                       report.add(bytes_deleted=bytes_freed)
+              except SharedFolderError as e:
+                  # its files are other runs' too, e.g. a milestone's
+                  report.log(f"  keeping {o}: {e}", level='warning')
+                  report.add(folders_kept=1)
               except Exception as e:
                   report.exception(e, path=getattr(o, 'output_dir_override', None), project_id=project.id, batch_id=o.batch_id, output_id=o.id)
                   if not dryrun:

@@ -210,6 +210,7 @@ class Known:
     self.batch_overrides = batch_overrides  # path => batch id (shared, read-only)
     self.commits = {}                       # 16-char prefix => {batch_dirs, artifacts_dirs}
     self.batch_runs = {}                    # batch id => {run dir: (output id, deleted)}
+    self.real_runs = {}                     # 16-char prefix of a commit => {real run dir: (output id, deleted)}
 
   def commit_info(self, prefix: str) -> dict:
     if prefix not in self.commits:
@@ -274,7 +275,53 @@ class Known:
     row = self.session.execute(text("SELECT id, deleted FROM outputs WHERE output_dir_override IN (:path, :location) LIMIT 1"),
                                {"path": path, "location": locations.location_of(path)}).first()
     self.session.rollback()
-    return (row[0], bool(row[1])) if row else None
+    return (row[0], bool(row[1])) if row else self.run_under_another_path(path)
+
+  def run_under_another_path(self, path: str):
+    """
+    Like `run`, when the run saved another path to the same folder (symlinks, a storage mounted twice under a link): a
+    scan would call it untracked, and offer to delete it. We compare the real folders of the runs of the commit whose
+    folder it's in. Runs saved outside of commits' folders aren't found.
+    """
+    matches = list(commit_dirs_re.finditer(path))
+    if not matches:
+      return None
+    prefix = matches[-1].group('a') + matches[-1].group('b')
+    if prefix not in self.real_runs:
+      runs = {}
+      rows = self.session.execute(text("""
+        SELECT o.id, o.deleted, o.output_dir_override FROM outputs o
+        JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
+        WHERE c.hexsha >= :prefix AND c.hexsha < :end AND o.output_dir_override IS NOT NULL
+      """), {"prefix": prefix, "end": prefix + 'g'}).all()
+      self.session.rollback()
+      for output_id, deleted, folder in rows:
+        real = os.path.realpath(locations.local_path(folder))
+        # when runs share a folder, those that weren't deleted count
+        if real not in runs or runs[real][1]:
+          runs[real] = (output_id, bool(deleted))
+      if len(self.real_runs) > 200:
+        self.real_runs.clear()
+      self.real_runs[prefix] = runs
+    return self.real_runs[prefix].get(os.path.realpath(path))
+
+
+def live_run_in(path: str) -> Optional[str]:
+  """
+  The folder of a run that wasn't deleted, in a folder or itself: asked before deleting what a scan found. Runs may have
+  been saved there since, and older scans didn't know those saved under another path. Reads the folders on disk.
+  """
+  from ..run_folders import other_runs_in
+  if others := other_runs_in(path):
+    return others[0].folder
+  known = Known(db_session, {}, {})
+  for folder, subfolders, files in os.walk(path):
+    subfolders[:] = [name for name in subfolders if name not in SNAPSHOTS]
+    if 'run.json' in files or 'manifest.outputs.json' in files:
+      run = known.run_under_another_path(folder)
+      if run and not run[1]:
+        return folder
+  return None
 
 
 class Stopped(Exception):

@@ -25,6 +25,7 @@ from backend.fs_utils import rm_empty_parents, rmtree, mkdir_shared, chmod_share
 from backend.storage import check_storage_path, check_inside
 from backend.attempts import SENT_LATER, forget_attempts
 from backend.locations import local_path
+from backend.run_folders import SharedFolderError, other_runs_in
 from backend.missed import save_missed
 from backend.public_ids import new_public_id
 
@@ -192,6 +193,9 @@ class Output(Base):
     Index('ix_outputs_public_id', "public_id", unique=True),
     # The file browser finds the run a folder belongs to
     Index('idx_outputs_output_dir_override', "output_dir_override"),
+    # The runs in a folder, before we delete it (backend/run_folders.py). Created by the migration d1f3b5c7e9a0.
+    Index('idx_outputs_live_folder', "output_dir_override", postgresql_ops={'output_dir_override': 'text_pattern_ops'},
+          postgresql_where=text("deleted IS NOT TRUE")),
     # When a run ends, we check if the `qa batch` command that started it has pending runs (backend/notifications/)
     Index('idx_outputs_pending_root_command', text("(data->>'root_command_id')"), postgresql_where=text("is_pending")),
     # What runs now, for "Activity" (backend/run_activity.py): few runs are pending at a time
@@ -404,14 +408,25 @@ class Output(Base):
     in_bucket = data.get('storage_bucket') if self.storage_url else None
     quotas.measured(db_session, self.id, left + (in_bucket if isinstance(in_bucket, int) and in_bucket > 0 else 0))
 
-  def delete(self, soft=True, ignore=None, filter=None, dryrun=False):
+  def delete(self, soft=True, ignore=None, filter=None, dryrun=False, also=()):
     """
     Delete the output's output files.
     It's soft by default, in that we still keep the metadata.
     For a full hard delete, you'll also want to `session.delete(output)`
     Raises UnsafePathError if the output directory is outside the storage folders.
+
+    Other runs' files are never deleted (backend/run_folders.py): when some are in its folder, a soft delete raises
+    SharedFolderError, and a hard delete keeps the folder and returns those runs, for the caller to say so. The run's
+    row can go: else two runs with the same folder could never be deleted. `also`: the ids of the runs deleted with it.
     """
     output_dir = check_storage_path(self.output_dir)
+    if output_dir.exists() or self.storage_url:
+      if others := other_runs_in(output_dir, but=[self.id, *also]):
+        error = SharedFolderError(output_dir, others)
+        if soft:
+          raise error
+        logger.warning("Deleting run %s, but not its files: %s", self.id, error)
+        return others
     if self.storage_url and not dryrun:
       self.delete_bucket_files(soft=soft, ignore=ignore, filter=filter)
     if not output_dir.exists():

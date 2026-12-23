@@ -90,6 +90,11 @@ What's left of the runs' files is deleted, then their rows. Batches left without
 `project.milestones` need their git repository to know which commits those are: when the server can't read it, the
 project is skipped, with an error.
 
+**Other runs' files are never deleted**: a run saved in a folder it shares (`qa run --output`, `output_dir=`) may have other
+runs' files there, a milestone's for example. Then the folder is kept, and only the deleted run's row goes. The job counts
+those folders, **Folders kept for other runs**, and its log lists them. *Delete old results* and users' own deletions keep
+such folders too.
+
 :::tip[Fast]
 Most deleted runs have no files left. The job checks each batch's folder once and remembers the folders that are
 missing, instead of checking every run's.

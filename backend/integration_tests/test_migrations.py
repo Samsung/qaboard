@@ -179,6 +179,19 @@ def test_project_views(alembic, make_user):
   assert sql("SELECT 1 FROM information_schema.tables WHERE table_name = 'project_views'")
 
 
+def test_live_run_folders_index(alembic):
+  """It finds the folders that start with a path, whatever the collation, and is built again if it was interrupted"""
+  alembic('downgrade', 'c8e0a2b4d6f9')
+  assert not sql("SELECT 1 FROM pg_indexes WHERE indexname = 'idx_outputs_live_folder'")
+  alembic('upgrade', 'd1f3b5c7e9a0')
+  [(definition,)] = sql("SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_outputs_live_folder'")
+  assert 'text_pattern_ops' in definition and 'WHERE (deleted IS NOT TRUE)' in definition
+  sql("UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'idx_outputs_live_folder'::regclass")
+  sql("UPDATE alembic_version SET version_num = 'c8e0a2b4d6f9'")
+  alembic('upgrade', 'd1f3b5c7e9a0')
+  assert sql("SELECT indisvalid FROM pg_index WHERE indexrelid = 'idx_outputs_live_folder'::regclass") == [(True,)]
+
+
 def test_redundant_commits_index_is_dropped(alembic):
   def commits_indexes():
     return {r[0] for r in sql("SELECT indexname FROM pg_indexes WHERE tablename = 'ci_commits'")}

@@ -23,7 +23,7 @@ from ..missed import save_missed
 from . import params as p
 from .common import quiet
 from .report import Reporter, utcnow
-from .scan import DELETABLE
+from .scan import DELETABLE, live_run_in
 
 
 MAX_ITEMS = 10_000
@@ -78,6 +78,10 @@ class DeletePaths:
         continue
       if not deletable(entry):
         report.error('other', f"{path} has files QA-Board uses ({', '.join(sorted(entry.kinds or {}))}): it's not deleted", path=path)
+        continue
+      if run_folder := live_run_in(path):
+        report.error('other', f"{path} has files of a run, in {run_folder}: it's not deleted. Scan the storage again.", path=path)
+        report.add(paths_failed=1)
         continue
       try:
         check_storage_path(path)

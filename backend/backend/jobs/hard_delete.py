@@ -29,6 +29,7 @@ from .. import deleted_batches
 from ..storage import check_storage_path
 from ..fs_utils import rmtree, rm_empty_parents
 from ..attempts import forget_attempts
+from ..run_folders import SharedFolderError, other_runs_in
 from ..clean import recorded_size
 from . import params as p
 from .common import matching_projects, quiet, Folders, StorageUnavailable, Protection
@@ -312,6 +313,13 @@ class HardDelete:
       return  # it has files: users still have it
     if self.runs == 'missing_files':
       return  # we don't delete files in this mode
+    others = other_runs_in(output_dir, but=[output_id])
+    if others:
+      # its row goes, or the next jobs would find it again: the files are the other runs'
+      self.report.log(f"Run {output_id}: {SharedFolderError(output_dir, others)}", level='warning')
+      to_delete.append(output_id)
+      self.report.add(folders_kept=1)
+      return
     if self.dry_run:
       to_delete.append(output_id)
       self.report.add(runs_with_files=1, bytes_deleted=size_left or 0)

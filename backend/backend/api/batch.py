@@ -510,16 +510,20 @@ def delete_batch(batch_id):
     return jsonify(stop_status), 500
   filter = request.args.get('filter')
   ci_commit = batch.ci_commit
-  audit('batch.delete', 'batch', batch.id, batch.label, project_id=ci_commit.project_id, meta={
+  event = audit('batch.delete', 'batch', batch.id, batch.label, project_id=ci_commit.project_id, meta={
     "commit": ci_commit.hexsha, "soft": soft, "only_failed": only_failed, **({"filter": filter} if filter else {}),
   })
   batch_id = batch.id
   # lists still say people ran there (models/DeletedBatch.py)
   deleted = None if soft else deleted_batches.snapshot(db_session, batch)
-  batch.delete(session=db_session, soft=soft, only_failed=only_failed, filter=filter)
+  files_kept = batch.delete(session=db_session, soft=soft, only_failed=only_failed, filter=filter)
+  if files_kept:
+    event.meta = {**event.meta, "files_kept": files_kept}
   deleted_batches.record(db_session, deleted, deleted_by=g.user.get('user_name'))
   db_session.commit()
   refresh_soon([batch_id])
+  if files_kept:
+    return {"status": "OK", "warning": f"The files of {files_kept} run{'s' if files_kept > 1 else ''} were kept: other runs' files are in the same folder."}
   return {"status": "OK"}
 
 

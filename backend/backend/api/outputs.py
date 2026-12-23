@@ -22,7 +22,8 @@ from qaboard.utils import outputs_manifest
 from backend import app, db_session
 from ..models import TestInput, CiCommit, Output
 from ..origins import run_origin, run_user, claim_batch
-from ..storage import check_storage_path, UnsafePathError, shared_folders, NO_SHARED_FOLDERS
+from ..storage import check_storage_path, UnsafePathError, shared_folders, shared_paths, NO_SHARED_FOLDERS
+from ..run_folders import SharedFolderError, describe
 from .. import buckets, bucket_files, heartbeats, input_previews, input_scopes, limits, local_changes, locations, quotas, uploads, tokens
 from ..metrics_definitions import MAX_KEY_LENGTH, FORBIDDEN_KEYS
 from ..redo import redo_response
@@ -329,17 +330,24 @@ def update_output(output_id):
       if names := milestone_names(output.batch, g.user.get('user_id')):
         return jsonify({"error": f"This run is in a milestone ({', '.join(names)}): it is kept. Delete the milestone first, or delete only its files."}), 403
     batch_id = output.batch_id
+    # which folder is deleted: with it, admins can tell what else was in it. Only where people see the server's paths
+    folder = {"folder": str(output.output_dir)} if shared_paths() else {}
     try:
-      output.delete(soft=soft)
+      others = output.delete(soft=soft)
+    except SharedFolderError as e:
+      return jsonify({"error": f"Its files were kept: {describe(e.others)} saved theirs in the same folder. Delete those first."}), 409
     except UnsafePathError as e:
       return jsonify({"error": f"{e}"}), 400
-    audit('run.delete', 'run', output.id, run_label(output), project_id=output.batch.ci_commit.project_id, meta={**run_meta(output), "soft": soft})
+    audit('run.delete', 'run', output.id, run_label(output), project_id=output.batch.ci_commit.project_id,
+          meta={**run_meta(output), "soft": soft, **folder, **({"files_kept": True} if others else {})})
     if not soft:
       db_session.delete(output)
     # soft deletes mark the run as deleted
     db_session.commit()
     from ..storage_usage import refresh_soon
     refresh_soon([batch_id])
+    if others:
+      return {"status": "OK", "warning": f"The run was deleted, but not its files: {describe(others)} saved theirs in the same folder."}
     return {"status": "OK"}
 
 

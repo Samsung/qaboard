@@ -20,6 +20,7 @@ from backend.models import Base, Output
 from backend.models.Output import outputs_of_batches
 from backend.metrics_aggregation import metric_names
 from backend.storage import UnsafePathError
+from backend.run_folders import SharedFolderError
 from backend.public_ids import public_id_column
 
 logger = logging.getLogger(__name__)
@@ -223,15 +224,20 @@ class Batch(Base):
     By default it will be a "hard" delete where the metadata+files are deleted from the database/disk.
     With soft deletes, only the files are deleted.
     Note: You should call .stop() before.
+    Returns how many runs' files were kept, because other runs' files are in the same folder (backend/run_folders.py).
     """
     still_has_outputs = False
-    for output in self.outputs:
-      if only_failed and not output.is_failed:
-        still_has_outputs = True
-        continue
+    files_kept = 0
+    outputs = [o for o in self.outputs if o.is_failed or not only_failed]
+    if len(outputs) < len(self.outputs):
+      still_has_outputs = True
+    also = [o.id for o in outputs]
+    for output in outputs:
       try:
-        output.delete(soft=soft, filter=filter)
+        if output.delete(soft=soft, filter=filter, also=also):
+          files_kept += 1
       except UnsafePathError as e:
+        files_kept += isinstance(e, SharedFolderError)
         # we keep the output, so that admins can see it and its files are not lost
         logger.warning("Not deleting %s: %s", output, e)
         still_has_outputs = True
@@ -241,6 +247,7 @@ class Batch(Base):
     if not still_has_outputs and not soft:
       session.delete(self)
     session.commit()
+    return files_kept
 
 
 no_stats = {

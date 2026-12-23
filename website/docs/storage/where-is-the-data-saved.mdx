@@ -105,7 +105,8 @@ the first attempt's folder only keeps *latest_attempt.txt*.
 - `qa postprocess`, `qa sync`, `qa batch --action-on-existing` and `qa check-bit-accuracy` find the latest attempt,
   also with `--offline`: they read *latest_attempt.txt*.
 - With `--keep-previous`, a run continues in its latest attempt's folder.
-- Local runs, in your project's `output/`, are still done again in place, like runs with `--output <folder>`. When
+- Local runs, in your project's `output/`, are still done again in place, like runs with `--output <folder>`. A run empties its folder
+  first, so `qa run` refuses an `--output` that has other runs' folders inside, unless you use `--keep-previous`. When
   the web app shows a run that was done again in place, it remembers the earlier run too, and the image viewer
   warns that images [may be stale](/docs/user-guide/image-viewer#new-and-reference).
 

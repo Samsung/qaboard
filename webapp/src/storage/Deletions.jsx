@@ -43,7 +43,7 @@ const Deletion = ({ job }) => {
   const progress = job.progress ?? {};
   const active = isActiveDeletion(job);
   const errors = nbErrors(job);
-  const kept = (progress.runs_kept_milestones ?? 0) + (progress.runs_kept_running ?? 0);
+  const kept = (progress.runs_kept_milestones ?? 0) + (progress.runs_kept_running ?? 0) + (progress.folders_kept ?? 0);
   const cancel = () => cancelDeletion(queryClient, ref(job))
     .catch(error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER }));
   return <Card compact style={{ marginBottom: 8 }} data-testid={`deletion-${job.id}`}>
@@ -67,7 +67,7 @@ const Deletion = ({ job }) => {
           : job.kind === 'delete_paths'
             ? <>{formatBytes(progress.bytes_deleted ?? 0)} freed, {plural(progress.paths_deleted ?? 0, 'folder')} deleted</>
             : <>{formatBytes(progress.bytes_deleted ?? 0)} freed, {plural(progress.runs_deleted ?? 0, 'run')} deleted</>}
-        {kept > 0 && `, ${plural(kept, 'run')} kept (milestones or running)`}
+        {kept > 0 && `, ${plural(kept, 'run')} kept (milestones, running, or with other runs' files in their folder)`}
       </>}
       {errors > 0 && <Button variant="minimal" size="small" intent={Intent.DANGER} text={`${plural(errors, 'error')}`} rightIcon={open ? 'chevron-up' : 'chevron-down'} onClick={() => setOpen(!open)}/>}
     </div>

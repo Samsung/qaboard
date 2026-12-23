@@ -330,6 +330,21 @@ def get(ctx, input_path, output_path, as_json, variable):
 
 
 
+# What `qa run` and `qa batch` only use once the project's code ran, maybe hours after they started
+USED_AT_THE_END = ('active_run', 'api', 'filters', 'git_hosts', 'heartbeat', 'http_client', 'media', 'notify', 'process_exit',
+                   'reporting', 'results', 'series', 'site_config', 'system_metrics', 'targets', 'unsent', 'upload')
+
+def load_what_the_end_uses() -> None:
+  """
+  Imports now what we'd import after the project's code ran. When qaboard is upgraded in the meantime (an environment
+  people share), the modules of the new version don't work with those we already loaded: the run's results were lost.
+  tests/test_cli.py checks that nothing is missing.
+  """
+  from importlib import import_module
+  for name in USED_AT_THE_END:
+    import_module(f'.{name}', __package__)
+
+
 @qa.command(context_settings=dict(
     ignore_unknown_options=True,
     allow_interspersed_args=False,
@@ -356,6 +371,7 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
     stdout is the run's metrics, as JSON. Exits with 1 if the run failed.
     """
     from .config import config, project
+    load_what_the_end_uses()
     ctx.params["forwarded_args"] = [
       *ctx.params["forwarded_args"],
       *ctx.obj.get("forwarded_args", []),
@@ -378,6 +394,11 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
     # In some cases users want to debug long, multi-stepped runs, for which they have their own caching
       if not keep_previous:
         # TODO: check in the database the status of the run?
+        if output_path and (other_run := attempts.run_inside(run_context.output_dir)):
+          ui.fail(
+            f"--output {run_context.output_dir} has other runs' results, like {other_run}: starting a run there would delete them.",
+            hint="Give the run a folder of its own, or use --keep-previous to delete nothing.",
+          )
         # Keeps the log files runners redirected our output to (e.g. log.lsf.txt with LSF job arrays)
         clean_output_dir(run_context.output_dir)
     run_context.output_dir.mkdir(parents=True, exist_ok=True)
@@ -1571,6 +1592,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
                            tuning_search=(tuning_search_dict, tuning_search_file),
                            action_on_existing=action_on_existing if given_action else None,
                            forwarded_args=forwarded if forwarded is not None else ctx.obj.get("forwarded_args", []))
+  load_what_the_end_uses()
   check_storage(ctx)
   from .conventions import with_extra_batches_files
   batches_files = with_extra_batches_files(batches_files)
