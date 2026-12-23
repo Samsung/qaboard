@@ -260,7 +260,8 @@ def missing_file(path: str):
   return jsonify({"error": f"{path} doesn't exist (yet, or anymore).", "reason": "not-found"}), 404
 
 
-# On our refusal, nginx answers like for a file that doesn't exist (@qaboard_files_refused, snippets/qaboard-files-server.conf)
+# On our refusal, nginx answers like for a file that doesn't exist (@qaboard_files_refused, and @qaboard_image_refused for
+# the image server's, in snippets/qaboard-files-server.conf)
 HIDDEN_HEADER = 'X-QABoard-Hidden'
 
 
@@ -271,7 +272,7 @@ def authorize_files():
   nginx asks before serving files (auth_request): for files under /s/, with the path it serves in QABOARD_ORIGINAL_PATH
   (its $uri: decoded, `..` resolved); for the image server, with the URL in QABOARD_ORIGINAL_URI.
   With projects.hide_from_outsiders, the files of projects the user can't see are refused with X-QABoard-Hidden: nginx
-  answers like for files that don't exist.
+  answers like for files that don't exist. Images that don't exist too: the image server isn't asked for them.
   Others can ask with ?path=/algo/some/file. With projects.hide_from_outsiders: 404 for paths that don't exist, the
   answer for those of projects the user can't see.
   """
@@ -302,8 +303,15 @@ def authorize_files():
       return jsonify({"error": "This token only reads the images it was made for.", "reason": "images_token"}), 403
     if not path:
       return '', 204
-    denied = check_read_access(path)
-    return denied if denied else ('', 204)
+    hidden = (missing_file(path)[0], 403, {HIDDEN_HEADER: '1'})
+    denied = check_read_access(path, missing=hidden)
+    if denied:
+      return denied
+    # An image that doesn't exist gets the hidden ones' answer, before the image server: its own aren't all 404s (a
+    # redirect to info.json, 400 for a bad region, 501 for a folder), they'd tell which images are hidden
+    if hides_projects() and (os.path.isdir(path) or not exists(path)):
+      return hidden
+    return '', 204
   path = request.args.get('path')
   if not path:
     return jsonify({"error": "Missing ?path="}), 400

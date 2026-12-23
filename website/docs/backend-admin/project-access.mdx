@@ -244,7 +244,7 @@ QABOARD_GROUPS_COMMAND=ssh qaboard@some-host getent group
 - Sub-projects share the storage of their git repository: restricting a sub-project restricts the files of the whole repository.
 - With a folder per user in the storage (e.g. `outputs: /mnt/qaboard/outputs/{user}`), the project's folder is restricted in every user's folder.
 - Results of restricted projects saved outside of their storage (e.g. with `QA_STORAGE` set to another folder) are not restricted, unless you list their folders under `paths`. The backend reads `users_restrict.yml` when it starts, and the projects' folders every 5 minutes.
-- The image server's images (`/iiif/`) are checked like files, and nginx keeps each answer for a minute. Image servers you run elsewhere (`QABOARD_IMAGE_SERVERS`) don't get the check: whoever knows an image's path there can see it.
+- The image server's images (`/iiif/`) are checked like files, and nginx keeps each answer for a minute. Image servers you run elsewhere (`QABOARD_IMAGE_SERVERS`) don't get the check: whoever knows an image's path there can see it. With `projects.hide_from_outsiders`, the backend also says which images don't exist: mount the storage of your images in the backend too, not only in the image server, else they answer 404.
 - WebDAV (*services/nginx/webdav.conf*) doesn't check them either: it's not enabled by default.
 :::
 
@@ -255,7 +255,7 @@ save the first and the last when their first admin is created; older servers kee
 
 | Setting | What it changes |
 |---|---|
-| `projects.hide_from_outsiders` (`QABOARD_HIDE_FROM_OUTSIDERS=1`) | People who can't see a project get the same answer as for a project that doesn't exist: no "this project is private", no list of its owners: the web app says the project may not exist. Access requests are accepted the same way for both, and only reach owners when the project exists. Results sent without a token (`ingest.auth: off` or `warn`) to a project the sender can't see are refused like for a new project they may not create. Its files under `/s/` answer like files that don't exist (404), also to visitors who aren't signed in: the file browser tells them to sign in if it's a private project's. |
+| `projects.hide_from_outsiders` (`QABOARD_HIDE_FROM_OUTSIDERS=1`) | People who can't see a project get the same answer as for a project that doesn't exist: no "this project is private", no list of its owners: the web app says the project may not exist. Access requests are accepted the same way for both, and only reach owners when the project exists. Results sent without a token (`ingest.auth: off` or `warn`) to a project the sender can't see are refused like for a new project they may not create. Its files under `/s/` and its images under `/iiif/` answer like files that don't exist (404), also to visitors who aren't signed in: the file browser tells them to sign in if it's a private project's. |
 | `api.hide_integer_ids` (`QABOARD_HIDE_INTEGER_IDS=1`) | API answers, exports, emails, links and messages name runs, batches, milestones, users and the other objects by their public id only: their integer `id`, and the integer ids inside them (`batch_id`, audit events' details...), become the public id. Requests still take both. Run the `public_ids` job first: the setting can't be turned on while objects don't have a public id. `qa` 1.2.0 and older fail on its answers: upgrade `qa` everywhere to 2.0.0 or later first. |
 | `users.directory: shared` (`QABOARD_USERS_DIRECTORY=shared`) | The member pickers find only the people and groups who share a project, namespace or group with you. Others are found by their exact user name, verified email or group name. Admins still find everyone. |
 
@@ -274,8 +274,6 @@ public id, not by numbers that tell how many there are.
   table after table, shows in **Admin → Jobs**, and can be stopped and started again.
 - **Integer ids** are still in API answers next to public ids, for older `qa` versions and scripts, unless
   `api.hide_integer_ids` is on. Old links with them keep working either way. Commits are named by their sha.
-- **Images of the image server** (`/iiif/`): a private project's are refused (403), missing ones are the image
-  server's 404.
 - Response times differ a little between projects that exist and those that don't.
 </details>
 

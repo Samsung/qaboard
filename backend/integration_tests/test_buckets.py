@@ -11,6 +11,7 @@ import requests
 from moto import mock_aws
 
 from .conftest import new_token, bearer
+from .test_public_ids import setting  # noqa: F401 (fixture)
 from .test_access import team, ingest, PROJECT, SHA  # noqa: F401 (fixtures)
 from .test_admin_cli import events
 
@@ -559,7 +560,7 @@ def test_the_server_copies_files_of_buckets_up_to_a_size_once_at_a_time(team, s3
   assert sorted(p.name for p in bucket_files.cache_dir().rglob('*') if p.is_file()) == [other.name]
 
 
-def test_the_image_server_reads_bucket_images_with_requests_it_signs(team, s3, client, monkeypatch):
+def test_the_image_server_reads_bucket_images_with_requests_it_signs(team, s3, client, monkeypatch, setting):
   """Cantaloupe asks where an image is without a user (services/cantaloupe/delegates.rb, backend/image_server.py)"""
   import time
   from urllib.parse import quote
@@ -616,6 +617,12 @@ def test_the_image_server_reads_bucket_images_with_requests_it_signs(team, s3, c
   assert not (folder / 'plots/big.bin').exists()
   assert client.get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 401
   assert team['dave'].get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 403
+  assert team['carol'].get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 204
+  # projects.hide_from_outsiders: a file only in the bucket exists, for who reads the project
+  setting('QABOARD_HIDE_FROM_OUTSIDERS', '1')
+  for who in (client, team['dave']):
+    refused = who.get('/api/v1/files/authorize', environ_overrides=iiif)
+    assert (refused.status_code, refused.headers.get('X-QABoard-Hidden')) == (403, '1')
   assert team['carol'].get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 204
 
 

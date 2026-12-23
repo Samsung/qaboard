@@ -327,7 +327,7 @@ class TestNginxErrors(unittest.TestCase):
     """error_page in a location replaces the server's: the API's locations that set some add it again"""
     page = "error_page 502 503 504 /__qaboard/errors/unavailable.$qaboard_error_type;"
     self.assertIn(page, (SNIPPETS / "qaboard-errors.conf").read_text())
-    for snippet in ("qaboard-uploads-auth.conf", "qaboard-admins-only.conf"):
+    for snippet in ("qaboard-uploads-auth.conf", "qaboard-admins-only.conf", "qaboard-iiif-auth.conf"):
       self.assertIn(page, (SNIPPETS / snippet).read_text(), snippet)
     server = (SNIPPETS / "qaboard-files-server.conf").read_text()
     refused = server[server.index("location @qaboard_upload_refused {"):]

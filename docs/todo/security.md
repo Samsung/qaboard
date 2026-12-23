@@ -78,9 +78,7 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
 
 - **What outsiders can still tell with `projects.hide_from_outsiders`** (`integration_tests/test_access_matrix.py` lists them):
   where `projects.create` lets outsiders create the name, results sent to it can't be refused like a missing
-  project; the image server's URLs (`/iiif/`) of a private project's images are refused (403, nginx's
-  `/__qaboard/iiif-auth`) while missing images get the image server's 404 (files under `/s/` answer like missing
-  ones since December 2026: `X-QABoard-Hidden`, `@qaboard_files_refused`). [S]
+  project. [S]
 - **Thumbnails record what they find for anyone who reads the project**: `GET /inputs/<id>/thumbnail`
   (`remember_file_state` in `api/inputs.py`) marks an input missing, or its folder unreachable, which hides it here
   and in the projects that share it. It is what is on the disk, one input per request, but a viewer of a public
@@ -152,9 +150,7 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
     organizations save `projects.default_visibility: private` (first_admin.py `PROFILES`); those of one organization
     `internal` (or keep `public`), and older servers shared by several organizations should choose `private`
     (Admin → Security says so). [S, behaviour]
-  - **Images under `/iiif/`** of a private project are refused (403) while missing ones get the image server's
-    404 (files under `/s/` answer alike with `projects.hide_from_outsiders`). Run folders' paths name the project and
-    commit, to whoever has the URL. [S]
+  - **Run folders' paths** name the project and commit, to whoever has the URL of a file or an image. [S]
   - **Response times** differ between existing projects (access checks, queries) and missing ones. [S, no change]
   - **Paths in answers**: runs' `output_dir_url` and the upload folder (`QABOARD_UPLOAD_ROOT`) are shown to whoever
     reads the run, which also tells the server's storage layout. [S, no change]

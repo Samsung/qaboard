@@ -450,6 +450,48 @@ def test_hidden_projects_files(api_files, dummy_app, monkeypatch, tmp_path):
   assert call(api_files.authorize_files, f"/api/v1/files/authorize?path={absent}/log.txt")[0] == 204
 
 
+def test_hidden_projects_images(api_files, dummy_app, monkeypatch, tmp_path):
+  """projects.hide_from_outsiders, for the image server: images that don't exist are refused like the hidden ones"""
+  from urllib.parse import quote
+  monkeypatch.setattr(api_files, "hides_projects", lambda: True)
+  in_a_bucket = f"{tmp_path}/bucket/a.png"
+  monkeypatch.setattr(api_files.bucket_files, "find", lambda path: MagicMock() if path == in_a_bucket else None)
+  (tmp_path / "a.png").write_text("image")
+  hidden = "/algo/group/repo/run/a.png"
+
+  def check(path, rest="/info.json"):
+    """(status, headers) of what nginx asks: it reads nothing else (snippets/qaboard-iiif-auth.conf)"""
+    uri = f"/iiif/2/{quote(str(path).lstrip('/'), safe='')}{rest}"
+    with dummy_app.test_request_context("/", environ_base={"QABOARD_ORIGINAL_URI": uri}):
+      answer = api_files.authorize_files()
+    return answer[1], (answer[2] if len(answer) > 2 else {})
+
+  like_missing = (403, {"X-QABoard-Hidden": "1"})
+  for user in (None, "alice"):
+    if user:
+      login(monkeypatch, api_files, user)
+    # folders too: the image server says that they aren't images
+    for path in (hidden, "/algo/group/absent/run/a.png", tmp_path / "absent.png", tmp_path):
+      for rest in ("/info.json", "/full/max/0/default.jpg", "", "/bad/max/0/default.jpg"):
+        assert check(path, rest) == like_missing, (user, path, rest)
+    for path in (tmp_path / "a.png", in_a_bucket):
+      assert check(path) == (204, {}), (user, path)
+  # who can see the project: its image isn't on this disk
+  login(monkeypatch, api_files, "bob")
+  assert check(hidden) == like_missing
+  monkeypatch.setattr(api_files, "exists", lambda path: True)
+  assert check(hidden) == (204, {})
+
+  # without the setting: the refusals as they were, and the image server says what doesn't exist
+  monkeypatch.setattr(api_files, "hides_projects", lambda: False)
+  monkeypatch.setattr(api_files, "exists", MagicMock(side_effect=AssertionError("not asked")))
+  assert check(tmp_path / "absent.png") == check(tmp_path) == (204, {})
+  login(monkeypatch, api_files, "alice")
+  assert check(hidden) == (403, {})
+  monkeypatch.setattr(api_files, "get_current_user", lambda to_jsonify=True: {"is_authenticated": False})
+  assert check(hidden) == (401, {})
+
+
 def test_authorize_files_from_users(api_files, dummy_app):
   with dummy_app.test_request_context("/api/v1/files/authorize?path=/algo/secret/x"):
     assert api_files.authorize_files()[1] == 401

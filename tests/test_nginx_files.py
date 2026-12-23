@@ -3,11 +3,13 @@ nginx's check of who reads the files under /s/ (services/nginx/snippets/qaboard-
 and the repository's snippets, in front of a fake backend that answers like backend/api/files.py:
 - the check is asked about the file nginx serves, however the URL names it (encoded `..`, `//`, double encoding...)
 - with projects.hide_from_outsiders, a private project's file is answered like a file that doesn't exist
+- the images of the image server (/iiif/, snippets/qaboard-iiif-auth.conf, in front of a fake one): the same
 - users' files on hosts of their own (QABOARD_FILES_URL, snippets/qaboard-files-host.conf), one per project: the app's
   host sends files opened in a tab to their project's host, which signs the user in with a cookie of its own, and
   sends who has none, and the files of other projects, to the app
 Skipped without nginx (CI's python job installs it).
 """
+import http.server
 import json
 import os
 import shutil
@@ -76,6 +78,7 @@ class FakeBackendHandler(socketserver.StreamRequestHandler):
     original = params.get("QABOARD_ORIGINAL_PATH", b"").decode("utf-8", "surrogateescape")
     path = os.path.normpath("/" + original[2:].lstrip("/")) if original.startswith("/s/") else None
     route = params["PATH_INFO"].decode()
+    image = params.get("QABOARD_ORIGINAL_URI", b"").decode()
     self.server.asked.append(route)
     self.server.params.append(params)
     label = params.get("QABOARD_FILES_HOST", b"").decode()
@@ -111,6 +114,13 @@ class FakeBackendHandler(socketserver.StreamRequestHandler):
       host = f"http://{files_host(label_of(path))}"
       location = f"{host}/_auth?token=t&next={urllib.parse.quote(target, safe='')}" if path.startswith("/private") else host + target
       return f"HTTP/1.1 302 Found\r\nLocation: {location}\r\n\r\n".encode()
+    if route == "/api/v1/files/authorize" and image.startswith("/iiif/"):
+      # with projects.hide_from_outsiders, images that don't exist are refused like the hidden ones
+      self.server.checked.append(image)
+      folder = urllib.parse.unquote(image.split("/")[3]).split("/")[0]
+      status, headers = {"signed-out": ("401 Unauthorized", ""), "private": ("403 Forbidden", ""), "hidden": ("403 Forbidden", "X-QABoard-Hidden: 1\r\n"),
+                         "absent": ("403 Forbidden", "X-QABoard-Hidden: 1\r\n")}.get(folder, ("204 No Content", ""))
+      return f"HTTP/1.1 {status}\r\n{headers}\r\n".encode()
     if route == "/api/v1/files/authorize":
       self.server.checked.append(original)
       if path is None:
@@ -133,6 +143,45 @@ class FakeBackendHandler(socketserver.StreamRequestHandler):
     return b"HTTP/1.1 500 Internal Server Error\r\n\r\n"
 
 
+class FakeImageServer(http.server.ThreadingHTTPServer):
+  daemon_threads = True
+
+  def __init__(self):
+    self.asked = []
+    super().__init__(("127.0.0.1", 0), FakeImageServerHandler)
+
+
+class FakeImageServerHandler(http.server.BaseHTTPRequestHandler):
+  """Answers like Cantaloupe 5.0.8: what it says of an image that doesn't exist depends on the rest of the URL"""
+  def do_GET(self):
+    self.server.asked.append(self.path)
+    _, _, _, identifier, *rest = self.path.split("/")
+    folder = urllib.parse.unquote(identifier).split("/")[0]
+    if self.command not in ("GET", "HEAD"):
+      status, body = 405, "405 Method Not Allowed"
+    elif not rest:
+      status, body = 303, ""
+    elif folder in ("gone", "broken", "busy", "forbidden"):
+      status = {"gone": 404, "broken": 501, "busy": 503, "forbidden": 403}[folder]
+      body = f"{status}: the image server's message"
+    else:
+      status, body = 200, "IMAGE"
+    self.send_response(status)
+    self.send_header("X-Powered-By", "Cantaloupe/5.0.8")
+    self.send_header("Content-Type", "text/plain;charset=utf-8")
+    self.send_header("Content-Length", str(len(body)))
+    if status == 303:
+      self.send_header("Location", f"{self.path}/info.json")
+    self.end_headers()
+    if self.command != "HEAD":
+      self.wfile.write(body.encode())
+
+  do_HEAD = do_POST = do_PUT = do_GET
+
+  def log_message(self, *args):
+    pass
+
+
 CONFIG = """
 daemon off;
 pid {tmp}/nginx.pid;
@@ -153,7 +202,7 @@ http {{
   include conf.d/qaboard-files-host.conf;
   include conf.d/qaboard-client.conf;
   include conf.d/qaboard-errors.conf;
-  include conf.d/qaboard-files.conf;
+  include {files};
   include conf.d/qaboard-forwarded.conf;
   include conf.d/qaboard-limits.conf;
   include conf.d/qaboard-request-id.conf;
@@ -171,6 +220,14 @@ http {{
       include snippets/qaboard-uploads-auth.conf;
       include uwsgi_params;
       uwsgi_pass backend;
+    }}
+    # as in conf.d/qaboard.conf (tests/test_nginx_snippets.py compares them)
+    include snippets/qaboard-errors.conf;
+    location /iiif/ {{
+      include cors;
+      include snippets/qaboard-iiif-auth.conf;
+      include snippets/qaboard-images-limits.conf;
+      proxy_pass http://127.0.0.1:{images};
     }}
     location /api/ {{
       return 200 "API";
@@ -207,11 +264,18 @@ class TestFilesCheckInNginx(unittest.TestCase):
       (conf / name).symlink_to(NGINX / name)
     cls.backend = FakeBackend()
     threading.Thread(target=cls.backend.serve_forever, daemon=True).start()
+    cls.images = FakeImageServer()
+    threading.Thread(target=cls.images.serve_forever, daemon=True).start()
     cls.port = free_port()
     (conf / "generated" / "conf.d").mkdir(parents=True)
     subprocess.run(["sh", str(NGINX / "files-host.sh"), str(conf / "generated")], check=True,
                    env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **cls.files_host_env})
+    # the image checks' cache is ours: other tests' nginx, or the last run's, must not answer for this one
+    files = (NGINX / "conf.d" / "qaboard-files.conf").read_text()
+    assert "uwsgi_cache_path /tmp/qaboard-iiif-auth " in files
+    (conf / "generated" / "files.conf").write_text(files.replace("/tmp/qaboard-iiif-auth ", f"{cls.tmp}/iiif-auth "))
     (conf / "nginx.conf").write_text(CONFIG.format(tmp=cls.tmp, storage=storage, port=cls.port, backend=cls.backend.server_address[1],
+                                                   images=cls.images.server_address[1], files=conf / "generated" / "files.conf",
                                                    names=conf / "generated" / "conf.d" / "qaboard-files-host-names.conf",
                                                    user="user root;" if os.geteuid() == 0 else ""))
     cls.nginx = subprocess.Popen(["nginx", "-c", str(conf / "nginx.conf"), "-p", str(cls.tmp)], stderr=subprocess.PIPE)
@@ -228,14 +292,15 @@ class TestFilesCheckInNginx(unittest.TestCase):
   def tearDownClass(cls):
     cls.nginx.terminate()
     cls.nginx.wait()
-    cls.backend.shutdown()
-    cls.backend.server_close()
+    for server in (cls.backend, cls.images):
+      server.shutdown()
+      server.server_close()
     shutil.rmtree(cls.tmp, ignore_errors=True)
 
-  def get(self, path: str, headers=None, host="localhost", full=False):
+  def get(self, path: str, headers=None, host="localhost", full=False, method="GET"):
     """(status, body) for the URL sent as it is: no client normalizes it. full: (status, body, {header: value})"""
     with socket.create_connection(("127.0.0.1", self.port), timeout=5) as connection:
-      lines = [f"GET {path} HTTP/1.1", f"Host: {host}", "Connection: close", *(f"{k}: {v}" for k, v in (headers or {}).items())]
+      lines = [f"{method} {path} HTTP/1.1", f"Host: {host}", "Connection: close", *(f"{k}: {v}" for k, v in (headers or {}).items())]
       connection.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
       response = b""
       while chunk := connection.recv(65536):
@@ -286,6 +351,43 @@ class TestFilesCheckInNginx(unittest.TestCase):
     self.get("/s/private/f")
     self.assertEqual(self.backend.asked, ["/api/v1/files/authorize"])
     self.assertIn('"/builds/files.html" failed', (self.tmp / "error.log").read_text())
+
+  def test_hidden_projects_images_are_answered_like_missing_ones(self):
+    """projects.hide_from_outsiders: status, body and headers, whatever is asked of the image, first and from the cache"""
+    self.images.asked.clear()
+    for method in ("GET", "HEAD", "POST", "PUT"):
+      for rest in ("/info.json", "/full/max/0/default.jpg", "", "/", "/bad/max/0/default.jpg", "/info.json?x=1"):
+        answers = []
+        for name in ("hidden", "absent"):
+          for _ in range(2):
+            status, body, headers = self.get(f"/iiif/2/{name}%2Fa.png{rest}", method=method, full=True)
+            headers.pop("date")
+            answers.append((status, body, headers))
+        self.assertEqual(answers, [answers[0]] * 4, (method, rest))
+        status, body, headers = answers[0]
+        self.assertEqual(status, 404, (method, rest))
+        self.assertEqual((headers["content-type"], headers["access-control-allow-origin"], headers["cache-control"]), ("application/json", "*", "no-cache"))
+        if method != "HEAD":
+          self.assertEqual(json.loads(body)["reason"], "not-found")
+    self.assertEqual(self.images.asked, [])
+
+  def test_hidden_images_are_kept_hidden_by_the_checks_cache(self):
+    self.backend.checked.clear()
+    answers = [self.get(f"/iiif/2/hidden%2Fcached.png/{tile},0,512,512/max/0/default.jpg") for tile in (0, 512, 1024)]
+    self.assertEqual(len(self.backend.checked), 1)
+    self.assertEqual([status for status, _ in answers], [404] * 3)
+    self.assertEqual(len(set(answers)), 1)
+
+  def test_other_answers_about_images_are_passed_on(self):
+    self.assertEqual(self.get("/iiif/2/public%2Fa.png/info.json"), (200, "IMAGE"))
+    # without projects.hide_from_outsiders: signed out, not a member. nginx's own pages
+    for name, expected in (("signed-out", 401), ("private", 403)):
+      status, body, headers = self.get(f"/iiif/2/{name}%2Fa.png/info.json", full=True)
+      self.assertEqual((status, headers["content-type"], headers["access-control-allow-origin"]), (expected, "text/html", "*"), name)
+      self.assertIn(f"<title>{expected} ", body)
+    # the image server's errors keep their messages, its 404 too
+    for name, expected in (("gone", 404), ("broken", 501), ("busy", 503), ("forbidden", 403)):
+      self.assertEqual(self.get(f"/iiif/2/{name}%2Fa.png/info.json"), (expected, f"{expected}: the image server's message"), name)
 
   def test_who_caches_files(self):
     """What's read with credentials only the browser keeps; the rest caches may keep, asking whether it changed"""

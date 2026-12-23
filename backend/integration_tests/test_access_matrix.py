@@ -137,7 +137,8 @@ SELF_FOR_ANONYMOUS = {'get_projects', 'directory', 'check_new_project', 'audit_a
 OBJECT_IDS = {'output_id', 'batch_id', 'collection_id', 'milestone_id', 'request_id', 'account_id', 'grant_id'}
 BODY_IDS = {'stop_batch', 'redo_batch', 'rename_batch', 'move_batch'}
 # What outsiders can tell with projects.hide_from_outsiders, because it is what the request names, not who has what.
-# (The files under /s/ answer like paths of no project since December 2026: authorize_files, run_of_folder, list_files)
+# (The files under /s/ and the image server's images answer like paths of no project since December 2026:
+# authorize_files, run_of_folder, list_files. What nginx asks about images: test_images_of_hidden_projects_are_refused_like_missing_ones)
 HIDDEN_DIFFERS = {}
 # With projects.hide_from_outsiders, they answer what they answer for what doesn't exist, which isn't a refusal
 ANSWERED_LIKE_ABSENT = {'run_of_folder': '{"run": null}, as for folders in no run'}
@@ -487,3 +488,37 @@ def test_every_route_refuses_who_has_no_role(world, app, make_client, setting, s
   assert not stale, f"The tables name endpoints that don't exist: {stale}"
   assert calls > 700, calls
   assert not problems, f"{len(problems)} problems:\n" + "\n".join(problems)
+
+
+def test_images_of_hidden_projects_are_refused_like_missing_ones(world, make_client, setting):
+  """
+  What the backend answers when nginx asks who reads an image of the image server (snippets/qaboard-iiif-auth.conf).
+  nginx reads the status and X-QABoard-Hidden: tests/test_nginx_files.py checks what it does of them
+  """
+  from urllib.parse import quote
+  folder, team = world["folder"], world["team"]
+  image, others = f"{folder}/secret-image.png", {
+    "of the same project": f"{folder}/absent.png",
+    "of no project": f"{folder.replace(PROJECT, MISSING)}/secret-image.png",
+    "in the files runs send, of no project": f"{STORAGE}/{MISSING}/runs/1/secret-image.png",
+  }
+
+  def asks(client, path, rest, headers=None):
+    uri = f"/iiif/2/{quote(path.lstrip('/'), safe='')}{rest}"
+    response = client.get('/api/v1/files/authorize', headers=headers or {}, environ_overrides={"QABOARD_ORIGINAL_URI": uri})
+    return response.status_code, response.headers.get('X-QABoard-Hidden')
+
+  outsiders = {"anonymous": (make_client(), None, 401), "dave (no role)": (team['dave'], None, 403),
+               "alice's token for other projects": (make_client(), bearer(world["tokens"]["other_projects"]), 403)}
+  # the default server: the refusals say that there's something, the image server says what doesn't exist
+  for who, (client, headers, refusal) in outsiders.items():
+    assert asks(client, image, '/info.json', headers) == (refusal, None), who
+    assert asks(client, others["of no project"], '/info.json', headers) == (204, None), who
+  setting('QABOARD_HIDE_FROM_OUTSIDERS', '1')
+  for rest in ('/info.json', '/full/max/0/default.jpg', '', '/bad/max/0/default.jpg'):
+    for who, (client, headers, _) in outsiders.items():
+      for path in (image, *others.values(), folder, folder.replace(PROJECT, MISSING)):
+        assert asks(client, path, rest, headers) == (403, '1'), (who, path, rest)
+    # who reads the project
+    assert asks(team['carol'], image, rest) == (204, None)
+    assert asks(team['carol'], others["of the same project"], rest) == (403, '1')

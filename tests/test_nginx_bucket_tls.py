@@ -115,6 +115,8 @@ class TestBucketsCertificatesInNginx(unittest.TestCase):
     # without hosts for users' files (QABOARD_FILES_URL unset: the repository's file)
     (conf / "nginx.conf").write_text(CONFIG.format(tmp=tmp, storage=self.storage, port=port, backend=self.backend.server_address[1],
                                                    names=NGINX / "conf.d" / "qaboard-files-host-names.conf",
+                                                   # no image server: these tests don't ask for images
+                                                   files=NGINX / "conf.d" / "qaboard-files.conf", images=1,
                                                    user="user root;" if os.geteuid() == 0 else ""))
     nginx = subprocess.Popen(["nginx", "-c", str(conf / "nginx.conf"), "-p", str(tmp)], stderr=subprocess.PIPE)
     self.addCleanup(nginx.wait)
