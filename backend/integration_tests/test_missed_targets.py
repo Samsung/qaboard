@@ -81,3 +81,53 @@ def test_metrics_added_by_scripts(logged_in):
   response = script.patch(f"/api/v1/output/{run['id']}/metrics", json={"metrics": {"psnr": 31}, "overwrite": True}, headers=headers)
   assert response.status_code == 200, response.get_json()
   assert response.get_json()['missed'] == [{"reason": "too dark"}]
+
+
+def test_what_reads_the_counts(client, monkeypatch):
+  """Comparisons, `qa gate`, runs across commits and the email of the batch: failed runs and bad results apart"""
+  from qaboard.gate import evaluate_batch, parse_config
+  from backend.database import db_session
+  from backend.api.export_to_folder import filter_outputs
+  from backend.api.milestones import compute_runs
+  from backend.models import Batch, Milestone, Output
+  from backend.notifications import batches
+  command = {"root_command_id": "cmd-1"}
+  send(client, {"psnr": 28.1}, 'inputs/under.txt', metrics_definitions=PASSFAIL, data=command)
+  send(client, {"psnr": 31}, 'inputs/over.txt', metrics_definitions=PASSFAIL, data=command)
+  sent = []
+  monkeypatch.setenv('QABOARD_SMTP_HOST', 'smtp.example.com')
+  monkeypatch.setenv('QABOARD_EMAIL_DOMAIN', 'example.com')
+  monkeypatch.setattr(batches, 'send_email', lambda to, subject, html, text, headers=None, **kwargs: sent.append((subject, text, headers)))
+  batch = Batch.query.one()
+  batches.request_batch_notification(db_session, 'cmd-1', batch.ci_commit, batch, 'alice')
+  # the last run
+  send(client, {"psnr": 10, "is_failed": True, "missed": "no output"}, 'inputs/crash.txt', metrics_definitions=PASSFAIL, data=command)
+  ids = {o['test_input_path']: o['id'] for o in batch_of(client)['outputs'].values()}
+
+  comparison = client.get(f'/api/v1/commit/{SHA}/compare', query_string={"project": PROJECT, "reference": SHA}).get_json()
+  assert {k: comparison['commit']['runs'][k] for k in ('valid', 'missed', 'failed')} == {'valid': 2, 'missed': 1, 'failed': 1}
+  tests = {t['test_input_path']: t for t in comparison['tests']}
+  assert tests['inputs/under.txt']['missed'] == tests['inputs/under.txt']['reference_missed'] == [PSNR]
+  assert tests['inputs/over.txt']['missed'] is None
+  gate = lambda **limits: evaluate_batch(comparison, parse_config({"gate": {"max_failed_runs": 1, **limits}}), {})
+  assert (gate()['verdict'], gate(max_missed_runs=1)['verdict'], gate(max_missed_runs=0)['verdict']) == ('pass', 'pass', 'fail')
+  assert [t['test'] for t in gate(max_missed_runs=0)['checks'][1]['missed_tests']] == ['inputs/under.txt']
+
+  listed = lambda status: {run['id'] for run in client.get('/api/v1/runs', query_string={"project": PROJECT, "status": status}).get_json()}
+  assert listed('missed') == {ids['inputs/under.txt']} and listed('failed') == {ids['inputs/crash.txt']}
+  assert listed('finished') == {ids['inputs/under.txt'], ids['inputs/over.txt']}
+
+  # the filter box's words, for exports and moved runs, on the Runs page, and in milestones
+  kept = lambda query: {o.id for o in filter_outputs(query, list(Output.query.all()))}
+  assert kept('status:missed') == {ids['inputs/under.txt']} and kept('status:success') == listed('finished')
+  found = client.get('/api/v1/runs', query_string={"project": PROJECT, "q": "status:missed"}).get_json()
+  assert [run['id'] for run in found] == [ids['inputs/under.txt']]
+  milestone = Milestone(project_id=PROJECT, commit_hexsha=SHA, batch='default', filter='status:missed', data={})
+  with client.application.test_request_context():
+    compute_runs(milestone)
+  assert (milestone.data['runs']['count'], milestone.data['runs']['failed']) == (1, 0)
+
+  [(subject, text, headers)] = sent
+  assert subject == f'default: 1 of 3 runs failed, 1 misses its targets · {PROJECT}'
+  assert 'inputs/under.txt (linux): psnr 28.1 (target ≥ 30)' in text
+  assert headers['X-QABoard-Status'] == 'failed'

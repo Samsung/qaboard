@@ -24,13 +24,14 @@ from urllib.parse import quote, urlencode
 import click
 
 from .http_client import LOG_HOOKS, credentials_stay_on_host
+from .targets import count_text, describe
 
 
 EXIT_CODES = {'pass': 0, 'fail': 1, 'undecidable': 2}
 EXPERIMENTAL_NOTICE = "qa gate is experimental: its configuration and output may change without notice."
 
 # `labels` was named `batches`, which reads like `qa batch <name>`: still accepted
-GATE_KEYS = {'reference', 'labels', 'batches', 'expect_batches', 'rules', 'max_failed_runs', 'require_bit_accuracy'}
+GATE_KEYS = {'reference', 'labels', 'batches', 'expect_batches', 'rules', 'max_failed_runs', 'max_missed_runs', 'require_bit_accuracy'}
 RULE_KINDS = ('max_regression', 'per_test_max_regression', 'min', 'max')
 # What a rule can be limited to: the runs of some `qa batch <name>`, or some labels (`qa --label`)
 RULE_SCOPES = ('batch', 'label')
@@ -107,6 +108,8 @@ class GateConfig:
   # A list in qaboard.yaml applies to every label: {'*': [...]}
   expect_batches: dict[str, list[str]] = field(default_factory=dict)
   max_failed_runs: int | None = 0
+  # runs that worked and miss their targets (targets.py). None: not checked, as before they existed
+  max_missed_runs: int | None = None
   require_bit_accuracy: bool = False
   # What the project's owners set in the web app (docs/rfcs/project-admin.md), learned from the server with the
   # numbers: rules checked on top of ours, that no commit can change. None until we know, or if they set none.
@@ -144,16 +147,24 @@ class GateConfig:
   @property
   def failed_runs_limit(self) -> tuple[int | None, str | None]:
     """How many runs may fail: the stricter of our limit and the project's, and 'project' when it's the project's"""
-    ours, project = self.max_failed_runs, self.project.max_failed_runs if self.project else None
-    if project is not None and (ours is None or project < ours):
-      return project, 'project'
-    return ours, None
+    return stricter_limit(self.max_failed_runs, self.project.max_failed_runs if self.project else None)
+
+  @property
+  def missed_runs_limit(self) -> tuple[int | None, str | None]:
+    """...and how many may miss their targets"""
+    return stricter_limit(self.max_missed_runs, self.project.max_missed_runs if self.project else None)
+
+
+def stricter_limit(ours: int | None, project: int | None) -> tuple[int | None, str | None]:
+  if project is not None and (ours is None or project < ours):
+    return project, 'project'
+  return ours, None
 
 
 ON_LOOSER_RULES = ('warn', 'fail')
 # What the project's settings can have (the server validates them with this module: one list). Not `reference` or
 # `labels`: those say what a commit is compared with.
-PROJECT_GATE_KEYS = ('rules', 'max_failed_runs', 'require_bit_accuracy', 'on_looser_rules', 'expect_batches')
+PROJECT_GATE_KEYS = ('rules', 'max_failed_runs', 'max_missed_runs', 'require_bit_accuracy', 'on_looser_rules', 'expect_batches')
 
 
 def apply_project_gate(gate: GateConfig, project_gate: Any) -> bool:
@@ -172,6 +183,7 @@ def apply_project_gate(gate: GateConfig, project_gate: Any) -> bool:
     project = parse_config({'gate': {
       'rules': project_gate.get('rules') or [],
       'max_failed_runs': project_gate.get('max_failed_runs'),
+      'max_missed_runs': project_gate.get('max_missed_runs'),
       'require_bit_accuracy': bool(project_gate.get('require_bit_accuracy')),
       'expect_batches': project_gate.get('expect_batches'),
     }})
@@ -268,8 +280,11 @@ def parse_config(config: dict[str, Any]) -> GateConfig:
       rules.append(Rule(metric=str(rule['metric']), kind=kind, limit=limit, aggregate=rule_aggregate, batch=scope['batch'], label=scope['label']))
 
   max_failed_runs = gate.get('max_failed_runs', 0)
-  if max_failed_runs is not None and (isinstance(max_failed_runs, bool) or not isinstance(max_failed_runs, int) or max_failed_runs < 0):
-    raise GateConfigError(f"gate.max_failed_runs: expected a number of runs, got {max_failed_runs!r}")
+  # none by default: projects had targets before the gate could check them
+  max_missed_runs = gate.get('max_missed_runs')
+  for key, limit in (('max_failed_runs', max_failed_runs), ('max_missed_runs', max_missed_runs)):
+    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 0):
+      raise GateConfigError(f"gate.{key}: expected a number of runs, got {limit!r}")
   require_bit_accuracy = gate.get('require_bit_accuracy', False)
   if not isinstance(require_bit_accuracy, bool):
     raise GateConfigError(f"gate.require_bit_accuracy: expected true or false, got {require_bit_accuracy!r}")
@@ -279,6 +294,7 @@ def parse_config(config: dict[str, Any]) -> GateConfig:
     rules=rules,
     expect_batches=expect_batches,
     max_failed_runs=max_failed_runs,
+    max_missed_runs=max_missed_runs,
     require_bit_accuracy=require_bit_accuracy,
   )
 
@@ -491,6 +507,21 @@ def check_expected_batches(expected: list[str], tests: list[dict[str, Any]]) -> 
   return {**check, 'status': 'pass'}
 
 
+def check_missed_runs(limit: int, data: dict[str, Any], definitions: dict[str, Any]) -> dict[str, Any]:
+  """`max_missed_runs`: the runs that worked and miss their targets. Failed runs are max_failed_runs' only."""
+  missed = ((data.get('commit') or {}).get('runs') or {}).get('missed')
+  check: dict[str, Any] = {'kind': 'max_missed_runs', 'metric': None, 'limit': limit, 'new': missed,
+                           'ref': ((data.get('reference') or {}).get('runs') or {}).get('missed'), 'message': ''}
+  if missed is None:
+    return {**check, 'status': 'unknown', 'message': "QA-Board's server doesn't say which runs miss their targets: upgrade it to check max_missed_runs"}
+  if missed <= limit:
+    return {**check, 'status': 'pass'}
+  tests = data.get('tests') or []
+  return {**check, 'status': 'fail', 'missed_tests': [
+    {'test': name_of_test(t, tests), 'missed': t['missed'], 'reason': describe(t['missed'], definitions)}
+    for t in tests if t.get('missed') and not t.get('is_failed')][:MAX_LISTED]}
+
+
 def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[str, Any], changes: list[dict[str, Any]] | None = None,
                    label: str | None = None) -> dict[str, Any]:
   """
@@ -516,6 +547,10 @@ def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[s
       'status': 'pass' if failed <= max_failed_runs else 'fail', 'message': '',
       **({'source': max_failed_runs_source} if max_failed_runs_source else {}),
     })
+  max_missed_runs, max_missed_runs_source = gate.missed_runs_limit
+  if max_missed_runs is not None:
+    checks.append({**check_missed_runs(max_missed_runs, data, {**local_metrics, **(data.get('metrics') or {})}),
+                   **({'source': max_missed_runs_source} if max_missed_runs_source else {})})
   if gate.on_looser_rules == 'fail':
     # the project doesn't let a commit loosen its own rules: its owners change the reference's
     looser = [change['text'] for change in changes or [] if change.get('looser')]
@@ -683,10 +718,12 @@ def rules_changes(gate: GateConfig, reference_gate: dict[str, Any] | None) -> li
       show = lambda batches: ', '.join(batches) or 'none'
       changes.append({'text': f"batches the gate waits for{where}: {show(old_batches)} → {show(new_batches)}",
                       'looser': not set(old_batches) <= set(new_batches)})
-  if before.max_failed_runs != gate.max_failed_runs:
-    show = lambda value: 'any number' if value is None else str(value)
-    looser = gate.max_failed_runs is None or (before.max_failed_runs is not None and gate.max_failed_runs > before.max_failed_runs)
-    changes.append({'text': f"failed runs allowed: {show(before.max_failed_runs)} → {show(gate.max_failed_runs)}", 'looser': looser})
+  for what, old_limit, new_limit in (('failed runs allowed', before.max_failed_runs, gate.max_failed_runs),
+                                     ('runs that may miss their targets', before.max_missed_runs, gate.max_missed_runs)):
+    if old_limit != new_limit:
+      show = lambda value: 'any number' if value is None else str(value)
+      changes.append({'text': f"{what}: {show(old_limit)} → {show(new_limit)}",
+                      'looser': new_limit is None or (old_limit is not None and new_limit > old_limit)})
   if before.require_bit_accuracy != gate.require_bit_accuracy:
     changes.append({'text': f"bit accuracy required: {'yes' if before.require_bit_accuracy else 'no'} → {'yes' if gate.require_bit_accuracy else 'no'}",
                     'looser': not gate.require_bit_accuracy})
@@ -1277,7 +1314,7 @@ def post_comment(forge: str, result: dict[str, Any], context: str, project_root:
 def format_value(value: float | None, check: dict[str, Any]) -> str:
   if value is None:
     return ''
-  if check.get('kind') in ('max_failed_runs', 'require_bit_accuracy'):
+  if check.get('kind') in ('max_failed_runs', 'max_missed_runs', 'require_bit_accuracy'):
     return str(value)
   scaled = value * (check.get('scale') or 1)
   text = f"{scaled:,.0f}" if abs(scaled) >= 10_000 else f"{scaled:.4g}"
@@ -1303,6 +1340,8 @@ def check_label(check: dict[str, Any]) -> str:
   kind = check['kind']
   if kind == 'max_failed_runs':
     label = 'failed runs'
+  elif kind == 'max_missed_runs':
+    label = 'runs that miss their targets'
   elif kind == 'require_bit_accuracy':
     label = 'bit accuracy'
   elif kind == 'rules':
@@ -1326,7 +1365,7 @@ def check_limit(check: dict[str, Any]) -> str:
     return f"at least {format_value(check['limit'], check)}"
   if kind == 'max':
     return f"at most {format_value(check['limit'], check)}"
-  if kind == 'max_failed_runs':
+  if kind in ('max_failed_runs', 'max_missed_runs'):
     return f"at most {check['limit']}"
   if kind == 'rules':
     return "not looser than the reference's"
@@ -1353,7 +1392,7 @@ def describe_check(check: dict[str, Any]) -> str:
   if check.get('message'):
     return check['message']
   change = format_regression(check.get('regression'))
-  details = f"{check_new(check)}" + (f" vs {format_value(check.get('ref'), check)}" if check.get('ref') is not None and check['kind'] not in ('max_failed_runs',) else '')
+  details = f"{check_new(check)}" + (f" vs {format_value(check.get('ref'), check)}" if check.get('ref') is not None and check['kind'] not in ('max_failed_runs', 'max_missed_runs') else '')
   return f"{check_label(check)}: {change or details} (limit: {check_limit(check)})"
 
 
@@ -1366,6 +1405,13 @@ def table_rows(batch: dict[str, Any]) -> list[list[str]]:
     ref = '' if check['kind'] in ('min', 'max', 'require_bit_accuracy', 'rules', 'expect_batches') else format_value(check.get('ref'), check)
     rows.append([check_label(check), check_new(check), ref, format_regression(check.get('regression')), check_limit(check), result])
   return rows
+
+
+def missed_tests_lines(check: dict[str, Any]) -> list[str]:
+  """Which runs miss their targets, and why"""
+  tests = check.get('missed_tests') or []
+  more = (check.get('new') or 0) - len(tests)
+  return [*[f"{test['test']}: {test['reason']}" for test in tests], *([f"and {more} more"] if tests and more > 0 else [])]
 
 
 HEADER = ['Check', 'New', 'Reference', 'Change', 'Limit', 'Result']
@@ -1381,7 +1427,9 @@ def batch_title(batch: dict[str, Any], project: str) -> str:
   else:
     ref = f"{requested} (not found)"
   runs = commit.get('runs') or {}
-  return f"{project} {(commit.get('id') or '')[:10]} vs {ref}, batch {label}: {runs.get('total', 0)} runs, {runs.get('failed', 0)} failed"
+  # said even when max_missed_runs isn't set: it doesn't change the verdict. Older servers don't say
+  missed = f", {count_text(runs['missed'])}" if runs.get('missed') else ''
+  return f"{project} {(commit.get('id') or '')[:10]} vs {ref}, batch {label}: {runs.get('total', 0)} runs, {runs.get('failed', 0)} failed{missed}"
 
 
 def render_text(result: dict[str, Any]) -> str:
@@ -1401,6 +1449,7 @@ def render_text(result: dict[str, Any]) -> str:
         lines.append(f"    {check['metric']} on {test['test']}: {format_regression(test['regression'])}")
       for test in check.get('differing_tests') or []:
         lines.append(f"    {test['test']}: {', '.join(test['files'] or [])}")
+      lines += [f"    {line}" for line in missed_tests_lines(check)]
     reruns = describe_reruns(batch.get('reruns'))
     if reruns:
       lines += [f"  {reruns[0]}", *[f"    {line}" for line in reruns[1:]]]
@@ -1471,6 +1520,7 @@ def markdown_section(batch: dict[str, Any], project: str, details: bool = True) 
       tests.append(f"{check['metric']} on {test['test']}: {format_regression(test['regression'])}")
     for test in check.get('differing_tests') or []:
       tests.append(f"{test['test']}: {', '.join(test['files'] or [])}")
+    tests += missed_tests_lines(check)
   if tests and details:
     lines += [*[f"- {markdown_text(line)}" for line in tests], '']
   reruns = describe_reruns(batch.get('reruns'))
@@ -1549,7 +1599,8 @@ def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[[str],
     messages = data.get('messages') or []
     # a PASS without rules on metrics is easy to read as "nothing regressed"
     if evaluation['verdict'] == 'pass' and not any(c.get('metric') or c['kind'] == 'require_bit_accuracy' for c in evaluation['checks']):
-      messages = [*messages, 'No rules on metrics (gate.rules in qaboard.yaml): only the failed runs were checked.']
+      checked = ' and those that miss their targets' if gate.missed_runs_limit[0] is not None else ''
+      messages = [*messages, f'No rules on metrics (gate.rules in qaboard.yaml): only the failed runs{checked} were checked.']
     new_label = (data.get('commit') or {}).get('batch') or label
     url = metrics_diff_url(qaboard_url, project, data['commit']['id'], reference.get('id'), new_label, reference.get('batch') or new_label) if data.get('commit') else None
     result['batches'].append({

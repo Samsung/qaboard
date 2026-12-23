@@ -315,7 +315,7 @@ def run(context):
 ```
 
 `qa run` prints what is missed, and exits with 0. To decide which results can be merged, use a
-[quality gate](/docs/quality-gate).
+[quality gate](/docs/quality-gate): its `max_missed_runs` limits how many runs may miss their targets.
 
 - A `target` without `target_passfail` is a goal: it colors values, and runs that don't reach it miss nothing.
 - [Test reports](/docs/viewers#test-reports) come with pass/fail targets: no failed test, no error.

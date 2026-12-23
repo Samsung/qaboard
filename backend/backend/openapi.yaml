@@ -589,7 +589,7 @@ paths:
         - {$ref: "#/components/parameters/RunsFromCode"}
         - name: status
           in: query
-          description: "Comma-separated, among `running`, `pending`, `failed` and `finished`."
+          description: "Comma-separated, among `running`, `pending`, `failed`, `finished` (without failing) and `missed` (finished, and it misses its targets)."
           schema: {type: string}
           example: running,failed
         - name: q
@@ -5837,6 +5837,7 @@ paths:
                   - {metric: mAP, max_regression: 1%, aggregate: median}
                   - {metric: latency_ms, max: 30, batch: "perf-*"}
                 max_failed_runs: 0
+                max_missed_runs: 3
                 require_bit_accuracy: false
                 on_looser_rules: fail
                 expect_batches: [ci, perf]
@@ -8950,6 +8951,7 @@ components:
             total: {type: integer}
             valid: {type: integer}
             failed: {type: integer}
+            missed: {type: integer, description: "Among `valid`, the runs that miss their targets."}
             pending: {type: integer}
             running: {type: integer}
 
@@ -9028,6 +9030,14 @@ components:
               configurations: {type: array, items: {}}
               extra_parameters: {type: object, additionalProperties: true}
               is_failed: {type: boolean}
+              missed:
+                type: [array, "null"]
+                items: {type: object, additionalProperties: true}
+                description: "Why the run misses its targets, `null` when it doesn't: see `missed` in the schema `Run`."
+              reference_missed:
+                type: [array, "null"]
+                items: {type: object, additionalProperties: true}
+                description: The same for its reference run.
               batch:
                 type: [string, "null"]
                 description: >-
@@ -9069,8 +9079,8 @@ components:
           type: [object, "null"]
           description: >-
             The gate settings the project's owners set in the web app (**Admin → Quality gate**), `null` if they set
-            none: `rules` in *qaboard.yaml*'s format, `max_failed_runs`, `require_bit_accuracy`, and `on_looser_rules`
-            (`warn` or `fail`). `qa gate` checks them on top of the commit's own rules.
+            none: `rules` in *qaboard.yaml*'s format, `max_failed_runs`, `max_missed_runs` (only when
+            set), `require_bit_accuracy`, and `on_looser_rules` (`warn` or `fail`). `qa gate` checks them on top of the commit's own rules.
           additionalProperties: true
 
     MetricStats:
@@ -10324,6 +10334,7 @@ components:
       properties:
         rules: {type: array, maxItems: 200, items: {$ref: "#/components/schemas/GateRule"}}
         max_failed_runs: {type: [integer, "null"], description: "`null`: the commit's own limit applies."}
+        max_missed_runs: {type: [integer, "null"], minimum: 0, description: "How many runs may miss their targets. Absent or `null`: the commit's own limit applies, if it has one."}
         require_bit_accuracy: {type: boolean, default: false}
         on_looser_rules:
           type: string
@@ -10379,6 +10390,7 @@ components:
                   batch: {type: [array, "null"], items: {type: string}}
                   label: {type: [array, "null"], items: {type: string}}
             max_failed_runs: {type: [integer, "null"]}
+            max_missed_runs: {type: [integer, "null"], description: "How many runs may miss their targets, `null`: not checked."}
             require_bit_accuracy: {type: boolean}
             reference: {type: [string, "null"]}
             labels: {type: array, items: {type: string}}

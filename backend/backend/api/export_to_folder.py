@@ -81,6 +81,7 @@ def filter_outputs(query, outputs):
       is_failed=bool(output.is_failed),
       is_pending=bool(output.is_pending),
       is_running=bool(output.is_running),
+      is_missed=bool(output.missed),
     )
   return [o for o in outputs if matches(searched(o))]
 

@@ -16,8 +16,8 @@ change it.
 
 ## See what commits are checked against
 **Rules in qaboard.yaml** lists the rules of the project's reference branch. For each metric, it says what is checked
-(its median over the runs, or each test) and the limit. It then says how many runs may fail, and whether outputs must be
-bit-accurate. A commit is checked against the rules in its own *qaboard.yaml*, so a branch can differ: these are
+(its median over the runs, or each test) and the limit. It then says how many runs may fail or miss their targets, and whether outputs must
+be bit-accurate. A commit is checked against the rules in its own *qaboard.yaml*, so a branch can differ: these are
 the rules it starts from.
 
 When a rule only checks some runs, the table has a **Runs** column: *only `qa batch perf`* for the runs of one batch
@@ -44,8 +44,9 @@ of its own rules, and only owners change them, here.
    - the **labels** of the results, as the batch selector shows them (`nightly`; the CI's is `default`).
 
    Separate several with commas. Patterns like `perf-*` work too.
-6. Optionally, set how many **failed runs** are allowed, and whether **outputs must be bit-accurate**. The stricter
-   of your setting and the commit's applies.
+6. Optionally, set how many **failed runs** are allowed, how many **runs may [miss their targets](/docs/computing-quantitative-metrics#missed-targets)**,
+   and whether **outputs must be bit-accurate**. The stricter of your setting and the commit's applies.
+   A limit on missed targets needs `qa` from December 2026 or later in the CI: older versions fail and ask for an upgrade.
 7. Optionally, in **Wait for runs from**, list the batches that must have runs before the gate decides, e.g.
    `ci, perf`: until then it can't decide. For one label only, write `default: ci, perf; nightly: all`. They're
    added to those the commit's *qaboard.yaml* waits for.

@@ -29,7 +29,7 @@ def clean_gate(gate: Any) -> Optional[Dict[str, Any]]:
   if gate is None:
     return None
   if not isinstance(gate, dict):
-    raise SettingsError("gate: expected an object with `rules`, `max_failed_runs`, `require_bit_accuracy`, `on_looser_rules`, `expect_batches`")
+    raise SettingsError("gate: expected an object with `rules`, `max_failed_runs`, `max_missed_runs`, `require_bit_accuracy`, `on_looser_rules`, `expect_batches`")
   unknown = set(gate) - set(GATE_KEYS)
   if unknown:
     raise SettingsError(f"gate: unknown keys {', '.join(sorted(unknown))}. Use: {', '.join(GATE_KEYS)}")
@@ -49,6 +49,9 @@ def clean_gate(gate: Any) -> Optional[Dict[str, Any]]:
   expect_batches = gate.get('expect_batches')
   if expect_batches not in (None, [], {}):
     cleaned['expect_batches'] = expect_batches
+  # ...and the same for this limit: a `qa` that doesn't know a setting stops, rather than half-apply the project's
+  if gate.get('max_missed_runs') is not None:
+    cleaned['max_missed_runs'] = gate['max_missed_runs']
   try:
     parse_config({'gate': cleaned})
   except GateConfigError as e:
@@ -70,7 +73,7 @@ def describe_yaml_gate(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
   `has_config`: whether we have a configuration at all (projects that never sent results don't).
   """
   # `batches`: the labels checked, by their older name. `expect_batches`: {label or pattern, '*' for all: [batches]}
-  empty = {'rules': [], 'max_failed_runs': None, 'require_bit_accuracy': False, 'reference': None, 'labels': [], 'batches': [],
+  empty = {'rules': [], 'max_failed_runs': None, 'max_missed_runs': None, 'require_bit_accuracy': False, 'reference': None, 'labels': [], 'batches': [],
            'expect_batches': {}, 'error': None}
   if not isinstance(config, dict):
     return {'has_config': False, 'has_gate': False, **empty}
@@ -84,6 +87,7 @@ def describe_yaml_gate(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
   described.update(
     rules=[rule_row(rule) for rule in parsed.rules],
     max_failed_runs=parsed.max_failed_runs if described['has_gate'] else None,
+    max_missed_runs=parsed.max_missed_runs,
     require_bit_accuracy=parsed.require_bit_accuracy,
     reference=parsed.reference,
     labels=parsed.labels,

@@ -28,6 +28,7 @@ from .evidence_base import (Answer, Api, EvidenceError, TooLarge, DIRECT_IMAGES,
                             is_public_id)
 from .evidence_base import sign_test  # noqa: F401 (imported from here)
 from .results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
+from .targets import count_text, describe as describe_missed, missed_targets
 
 
 # How much of a log we read to find why a run failed
@@ -245,6 +246,31 @@ def reference_failures(api: Api, selection: Selection, comparison: Dict[str, Any
   return answer
 
 
+def misses_targets(run: Dict[str, Any]) -> bool:
+  """Whether a run (or a comparison's test) worked and misses its targets. Older servers don't say."""
+  return bool(run.get('missed')) and not run.get('is_failed') and not run.get('is_pending')
+
+
+def missed_in_reference(test: Dict[str, Any]) -> Optional[bool]:
+  """
+  Whether the reference's run misses the same targets, for the same reasons, None without one: like the web app
+  (`reference_misses` in webapp/src/selectors/attention.js).
+  Runs from before servers saved it don't say: their values do, for the targets of metrics.
+  """
+  if not test.get('reference_id'):
+    return None
+  reference = test.get('reference_missed') or []
+  targets = {m['metric']: {**m, 'target_passfail': True} for m in test['missed'] if 'metric' in m}
+  cells = test.get('metrics') or {}
+  metrics = {m.get('metric') for m in [*reference, *missed_targets({name: (cells.get(name) or {}).get('ref') for name in targets}, targets)]}
+  reasons = {m.get('reason') for m in reference}
+  return all(m['metric'] in metrics if 'metric' in m else m['reason'] in reasons for m in test['missed'])
+
+
+# What separates a bad result from a crash, for whoever reads the answer
+MISSED_MEANS = "They worked, and their result isn't good enough: there is no crash to look for in their logs."
+
+
 def unknown_metrics(asked: Optional[Sequence[str]], known: Sequence[str]) -> None:
   missing = [m for m in asked or [] if m not in known]
   if missing:
@@ -347,6 +373,12 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
                                           'url': api.run_url(project, commit_id, selection.label, run_ref(t))} for t in failed[:MAX_ITEMS]]
   new_failures = [t for t in failed if ref_failed.get(t['id']) is False]
   old_failures = [t for t in failed if ref_failed.get(t['id'])]
+  missing = [t for t in tests if misses_targets(t)]
+  definitions = {**metric_definitions(api.project(project)), **infos} if missing else {}
+  misses_data: List[Dict[str, Any]] = [{'run_id': run_ref(t), 'test': test_name(t, index), 'missed': t['missed'], 'reason': describe_missed(t['missed'], definitions),
+                                        'reference_missed': missed_in_reference(t),
+                                        'url': api.run_url(project, commit_id, selection.label, run_ref(t), ref_id, ref_label)} for t in missing[:MAX_ITEMS]]
+  new_misses = [t for t in missing if missed_in_reference(t) is False]
   unmatched = [t for t in tests if not t.get('reference_id')]
   mismatched = [t for t in tests if t.get('reference_id') and t.get('reference_mismatch')]
   reruns = commit.get('reruns') or {}
@@ -368,6 +400,9 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     'failures': failures_data,
     'failed': len(failed),
     'new_failures': len(new_failures),
+    'misses': misses_data,
+    'missed': len(missing),
+    'new_misses': len(new_misses),
     'unmatched': len(unmatched),
     'mismatched': len(mismatched),
     'links': links,
@@ -388,9 +423,12 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     if old_failures:
       split.append(f"{len(old_failures)} also failed in the reference")
     failures_text = f", **{len(failed)} failed**" + (f" ({', '.join(split)})" if split else '')
+  if missing:
+    failures_text += f", **{count_text(len(missing))}**" + (f" ({len(new_misses)} new)" if ref_id else '')
+  ref_missed = f", {count_text(ref_runs['missed'])}" if ref_runs.get('missed') else ''
   # pending includes running (backend/compare.py run_counts)
   lines.append(f"Status: **{data.get('status')}**. Runs: {runs.get('total', len(tests))}{failures_text}, {runs.get('pending', 0)} unfinished; "
-               f"reference: {ref_runs.get('total', 0)} ({ref_runs.get('failed', 0)} failed).")
+               f"reference: {ref_runs.get('total', 0)} ({ref_runs.get('failed', 0)} failed{ref_missed}).")
   if data.get('status') == 'running':
     lines.append("Runs are still running: the numbers will change. Wait, or say the comparison is partial.")
   for message in [*(data.get('messages') or []), *notes]:
@@ -434,6 +472,15 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     if len(failed) > top:
       lines.append(f"- … and {len(failed) - top} more.")
     lines.append("`failures` says why they failed (log excerpts, grouped by error).")
+  if missing:
+    lines.append('')
+    lines.append(f"### {len(missing)} run(s) that miss their targets")
+    lines.append(MISSED_MEANS)
+    for miss in misses_data[:top]:
+      in_reference = {False: 'new', True: 'also in the reference', None: 'no reference run'}[miss['reference_missed']]
+      lines.append(f"- {code(miss['test'])} (run {miss['run_id']}): {code(miss['reason'])}, {in_reference}")
+    if len(missing) > top:
+      lines.append(f"- … and {len(missing) - top} more.")
   if passed_after:
     lines.append(f"Reruns: {passed_after} run(s) only passed after an attempt that failed or didn't finish: say so when you report them.")
   if unmatched:
@@ -496,9 +543,23 @@ def failures(api: Api, selection: Selection, max_groups: int = 8, max_runs: int 
                   key=lambda o: (o['id'], '') if isinstance(o['id'], int) else (0, o.get('created_date') or ''))
   unfinished = [o for o in runs if o.get('is_pending')]
   commit_page = api.page(selection.project, 'commit', selection.commit, batch=selection.label)
+  # not failures: said here so that nobody looks for a crash in a bad result
+  all_tests = tests_by_name([{**o, 'label': (o.get('test_input_metadata') or {}).get('label')} for o in runs])
+  def name_of(output: Dict[str, Any]) -> str:
+    return test_name({**output, 'label': (output.get('test_input_metadata') or {}).get('label')}, all_tests)
+  missing = [o for o in runs if misses_targets(o)]
+  definitions = metric_definitions(api.project(selection.project)) if missing else {}
+  misses = [{'run_id': run_ref(o), 'test': name_of(o), 'missed': o['missed'], 'reason': describe_missed(o['missed'], definitions),
+             'url': api.run_url(selection.project, selection.commit, selection.label, run_ref(o))} for o in missing[:MAX_ITEMS]]
+  missed_lines = []
+  if missing:
+    missed_lines = ['', f"### Not failures: {len(missing)} run(s) that miss their targets", MISSED_MEANS,
+                    *[f"- {code(m['test'])} (run {m['run_id']}): {code(m['reason'])}" for m in misses[:10]],
+                    *([f"- … and {len(missing) - 10} more."] if len(missing) > 10 else [])]
   if not failed:
     text = f"No failed runs in {selection.project} {selection.commit[:8]} (label `{selection.label}`): {len(runs)} runs, {len(unfinished)} unfinished. {commit_page}"
-    return Answer(text, {'view': 'failures', 'groups': [], 'runs': len(runs), 'links': {'commit': commit_page}})
+    return Answer('\n'.join([text, *missed_lines]), {'view': 'failures', 'groups': [], 'runs': len(runs), 'missed': len(missing), 'misses': misses,
+                                                     'links': {'commit': commit_page}})
 
   # whether each test failed in the reference too: the comparison pairs runs like the web app
   reference_failed: Dict[int, Optional[bool]] = {}
@@ -517,14 +578,13 @@ def failures(api: Api, selection: Selection, max_groups: int = 8, max_runs: int 
   with ThreadPoolExecutor(max_workers=8) as pool:
     logs = list(pool.map(lambda o: log_tail(api, o), examined))
   groups: Dict[str, Dict[str, Any]] = {}
-  all_tests = tests_by_name([{**o, 'label': (o.get('test_input_metadata') or {}).get('label')} for o in runs])
   for output, log in zip(examined, logs):
     line, key = error_signature(log) if log is not None else ('(no log.txt)', '(no log.txt)')
     group = groups.setdefault(key, {'signature': line, 'runs': [], 'excerpt': None, 'excerpt_run': None})
     attempts = (output.get('data') or {}).get('previous_attempts') or []
     group['runs'].append({
       'run_id': run_ref(output),
-      'test': test_name({**output, 'label': (output.get('test_input_metadata') or {}).get('label')}, all_tests),
+      'test': name_of(output),
       'reference_failed': reference_failed.get(output['id']),
       'attempts': len(attempts) + 1 if attempts else 1,
       'url': api.run_url(selection.project, selection.commit, selection.label, run_ref(output)),
@@ -564,8 +624,9 @@ def failures(api: Api, selection: Selection, max_groups: int = 8, max_runs: int 
       lines.append(fenced(group['excerpt'], 'log'))
   if len(ordered) > max_groups:
     lines.append(f"\n{len(ordered) - max_groups} more group(s) of errors not shown.")
+  lines += missed_lines
   data = {'view': 'failures', 'project': selection.project, 'commit': selection.commit, 'label': selection.label, 'runs': len(runs),
-          'failed': len(failed), 'reference': reference_text, 'links': {'commit': commit_page},
+          'failed': len(failed), 'missed': len(missing), 'misses': misses, 'reference': reference_text, 'links': {'commit': commit_page},
           'groups': [{**g, 'runs': g['runs'][:MAX_ITEMS]} for g in ordered[:MAX_ITEMS]]}
   return Answer('\n'.join(lines), data)
 
@@ -989,7 +1050,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     points.append({
       'commit': c['id'], 'date': c.get('authored_datetime'), 'message': one_line(c.get('message'), 72), 'committer': c.get('committer_name'),
       'branch': c.get('branch'), 'runs': batch.get('valid_outputs', 0) + batch.get('failed_outputs', 0) + batch.get('pending_outputs', 0), 'failed': batch.get('failed_outputs', 0),
-      'unfinished': batch.get('pending_outputs', 0),
+      'missed': batch.get('missed_outputs') or 0, 'unfinished': batch.get('pending_outputs', 0),
       'values': {m: aggregated.get(f"{m}_median") for m in metrics},
       'url': api.page(project, 'commit', c['id'], batch=label),
     })
@@ -1031,13 +1092,14 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
   if not points:
     lines.append(f"No commit has results with the label `{label}` in that period.")
     return Answer('\n'.join(lines), data)
+  any_missed = any(p['missed'] for p in points)
   lines.append('')
-  lines.append('| date | commit | ' + ' | '.join(metrics) + ' | runs (failed) | message |')
+  lines.append('| date | commit | ' + ' | '.join(metrics) + f" | runs ({'failed, miss their targets' if any_missed else 'failed'}) | message |")
   lines.append('|---|---|' + '---|' * len(metrics) + '---|---|')
   shown = points[-15:]
   for p in shown:
     cells = ' | '.join(format_number(p['values'].get(m)) for m in metrics)
-    lines.append(f"| {(p['date'] or '')[:10]} | {p['commit'][:8]} | {cells} | {p['runs']} ({p['failed']}) | {code(p['message'])} |")
+    lines.append(f"| {(p['date'] or '')[:10]} | {p['commit'][:8]} | {cells} | {p['runs']} ({p['failed']}{', ' + str(p['missed']) if any_missed else ''}) | {code(p['message'])} |")
   if len(points) > len(shown):
     lines.append(f"(the {len(points) - len(shown)} older commits are in the data and the link)")
   for s in series:
@@ -1105,10 +1167,10 @@ def find_results(api: Api, project: Optional[str] = None, branch: Optional[str] 
     for label, b in (c.get('batches') or {}).items():
       unfinished = b.get('pending_outputs', 0)  # includes the running ones
       batches.append({'label': label, 'runs': b.get('valid_outputs', 0) + b.get('failed_outputs', 0) + unfinished, 'failed': b.get('failed_outputs', 0),
-                      'unfinished': unfinished, 'origin': b.get('origin'), 'user': b.get('user_name')})
+                      'missed': b.get('missed_outputs') or 0, 'unfinished': unfinished, 'origin': b.get('origin'), 'user': b.get('user_name')})
     rows.append({'commit': c['id'], 'branch': c.get('branch'), 'date': c.get('authored_datetime'), 'committer': c.get('committer_name'),
                  'message': one_line(c.get('message'), 80), 'batches': batches, 'url': api.page(project, 'commit', c['id'])})
-    batches_text = ', '.join(f"`{b['label']}` {b['runs']} runs" + (f" ({b['failed']} failed)" if b['failed'] else '') + (f" ({b['unfinished']} unfinished)" if b['unfinished'] else '') for b in batches)
+    batches_text = ', '.join(f"`{b['label']}` {b['runs']} runs" + (f" ({b['failed']} failed)" if b['failed'] else '') + (f" ({count_text(b['missed'])})" if b['missed'] else '') + (f" ({b['unfinished']} unfinished)" if b['unfinished'] else '') for b in batches)
     lines.append(f"- {c['id'][:8]} {(c.get('authored_datetime') or '')[:10]} {code(c.get('branch') or '')} {c.get('committer_name') or ''}: {code(one_line(c.get('message'), 70))} — {batches_text}")
   lines.append("Labels are `qa --label` (`default` is the CI's). Next: `compare`, `metric_history`, `failures`.")
   return Answer('\n'.join(lines), {'view': 'commits', 'project': project, 'commits': rows})
@@ -1131,6 +1193,10 @@ def runs_table(api: Api, selection: Selection, metrics: Optional[Sequence[str]] 
   def named_configs(r: Run) -> str:
     return ' '.join(c for c in r.configs if isinstance(c, str))
   extra = [(name, get) for name, get in (('configs', named_configs), ('platform', lambda r: r.platform)) if len({get(r) for r in runs}) > 1]
+  # finished runs that miss their targets: why, in words. Only when some do
+  if any(r.missed for r in runs):
+    definitions = metric_definitions(api.project(selection.project))
+    extra.append(('misses_targets', lambda r: describe_missed(r.missed, definitions) if r.missed and not r.is_failed else ''))
   buffer = io.StringIO()
   writer = csv.writer(buffer, lineterminator='\n')
   writer.writerow(['run_id', 'input', *[name for name, _ in extra], 'status', *[f"param.{k}" for k in varying], *metric_names])

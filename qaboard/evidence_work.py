@@ -20,6 +20,7 @@ from urllib.parse import urlencode
 from .evidence import select
 from .evidence_base import Answer, Api, EvidenceError, MAX_ITEMS, code, format_number, one_line
 from .results import ResultsError
+from .targets import count_text
 
 # Where people's batches come from: the web app (Run Tests / Tuning) or a terminal. Not the CI.
 THEIR_ORIGINS = 'webapp,local'
@@ -76,7 +77,8 @@ def tuning_of(batch: Dict[str, Any]) -> Optional[str]:
 def runs_text(batch: Dict[str, Any]) -> str:
   failed, unfinished = batch.get('failed_outputs') or 0, batch.get('pending_outputs') or 0
   runs = (batch.get('valid_outputs') or 0) + failed + unfinished
-  return f"{runs} runs" + (f", {failed} failed" if failed else '') + (f", {unfinished} unfinished" if unfinished else '')
+  missed = batch.get('missed_outputs') or 0
+  return f"{runs} runs" + (f", {failed} failed" if failed else '') + (f", {count_text(missed)}" if missed else '') + (f", {unfinished} unfinished" if unfinished else '')
 
 
 def default_metric_text(batch: Dict[str, Any]) -> str:
@@ -142,7 +144,7 @@ def my_work(api: Api, project: Optional[str] = None, days: int = 14, include_ci:
                    f"{runs_text(b)}{default_metric_text(b)}" + (f". Tried {tuning}" if tuning else '') + f". [Open]({url})")
       rows.append({'project': proj, 'branch': branch, 'commit': sha, 'label': b.get('label'), 'origin': b.get('origin'), 'date': when,
                    'message': one_line(commit.get('message'), 80), 'runs': runs_text(b), 'tuning': tuning, 'url': url,
-                   'failed': b.get('failed_outputs') or 0, 'unfinished': b.get('pending_outputs') or 0})
+                   'failed': b.get('failed_outputs') or 0, 'missed': b.get('missed_outputs') or 0, 'unfinished': b.get('pending_outputs') or 0})
 
   milestones = []
   projects = [project] if project else list(dict.fromkeys(p for p, _ in groups))[:5]

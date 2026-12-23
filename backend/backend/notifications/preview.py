@@ -43,7 +43,7 @@ info = {
 }
 
 
-def runs(n_inputs, strengths, failures=0, seed=1):
+def runs(n_inputs, strengths, failures=0, seed=1, missed=0):
   rng = random.Random(seed)
   result = []
   for strength in strengths:
@@ -66,12 +66,18 @@ def runs(n_inputs, strengths, failures=0, seed=1):
   for run in rng.sample(result, failures):
     run['is_failed'] = True
     run['metrics'] = {}
+  for run in rng.sample([run for run in result if not run['is_failed']], missed):
+    run['metrics']['psnr'] = 28.1
+    run['missed'] = "PSNR 28.1 dB (target ≥ 30 dB)"
   return result
 
 
 examples = {
   'tuning-with-failures': (runs(30, [0.1, 0.2, 0.3, 0.4, 0.5, 0.6], failures=3), {'label': 'denoise-sweep', 'duration_s': 5040}),
   'all-succeeded': (runs(42, [0.35]), {'label': 'nightly-check', 'duration_s': 754}),
+  # they worked, and some results aren't good enough
+  'missed-targets': (runs(42, [0.35], missed=3), {'label': 'nightly-check', 'duration_s': 754}),
+  'failures-and-missed-targets': (runs(20, [0.1, 0.35], failures=1, missed=10), {'label': 'denoise-sweep', 'duration_s': 1510}),
   'all-failed': (runs(12, [0.35], failures=12), {'label': 'try-new-blending', 'duration_s': 95, 'source': 'cli'}),
   # `qa batch` ran out of disk space where nobody watched it (qaboard/disk_full.py)
   'out-of-disk-space': ([], {'label': 'denoise-sweep', 'duration_s': 40, 'failure': {

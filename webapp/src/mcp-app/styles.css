@@ -9,6 +9,7 @@
   --qa-border: var(--color-border-secondary, light-dark(#e7e5e4, #3f3f46));
   --qa-better: var(--color-text-success, light-dark(#15803d, #4ade80));
   --qa-worse: var(--color-text-danger, light-dark(#b91c1c, #f87171));
+  --qa-warning: var(--color-text-warning, light-dark(#935610, #fbb360));
   --qa-accent: var(--color-text-info, light-dark(#1d4ed8, #93c5fd));
   --qa-radius: var(--border-radius-md, 6px);
   --qa-font: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
@@ -35,6 +36,7 @@ body, body.bp6-dark { margin: 0; padding: 12px 14px; font: 13px/1.45 var(--qa-fo
 .qa-small { font-size: 11px; font-weight: normal; }
 .qa-better { color: var(--qa-better); }
 .qa-worse { color: var(--qa-worse); }
+.qa-warning { color: var(--qa-warning); }
 .qa-empty { color: var(--qa-fg2); padding: 20px 0; text-align: center; }
 .qa-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .qa-spread { justify-content: space-between; }

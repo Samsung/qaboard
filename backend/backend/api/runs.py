@@ -177,7 +177,7 @@ def get_runs():
   A project's runs across its commits, the running first, then the latest: with their batch (and experiment) and commit.
   Same selection as /api/v1/experiments, and:
   - ?experiment=a/b: the runs of the experiment "a/b" and of those under it ("a/b/c")
-  - ?status=running,pending,failed,finished
+  - ?status=running,pending,failed,finished,missed (finished, and it misses its targets)
   - ?q=: the web app's filter (qaboard/filters.py), also matching the experiment, who ran it and the commit.
   - Pages: ?limit= (default 100, at most 500) &offset= (at most 100000). X-Has-More says if there are more.
   With the CI's runs (no ?origin=, or with ci), ?since_days= is at most 90.

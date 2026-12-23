@@ -1,5 +1,6 @@
 {{ headline }}
-{{ verdict }}{% if duration != '–' and not failure %} in {{ duration }}{% endif %}.
+{{ verdict }}{% if duration != '–' and not failure %} in {{ duration }}{% endif %}.{% if missed_verdict %} {{ missed_verdict }}.{% endif %}
+
 {% if failure %}
 {{ advice }}
 {% endif %}
@@ -10,7 +11,7 @@ Logs of the failed runs: {{ links.failed }}
 {% endif %}
 
 {% if not failure or summary.total %}
-Runs: {{ '{:,}'.format(summary.total) }}   Succeeded: {{ '{:,}'.format(summary.succeeded) }}   Failed: {{ '{:,}'.format(summary.failed) }}   Duration: {{ duration }}
+Runs: {{ '{:,}'.format(summary.total) }}   Succeeded: {{ '{:,}'.format(summary.succeeded) }}   Failed: {{ '{:,}'.format(summary.failed) }}   {% if summary.missed %}Miss their targets: {{ '{:,}'.format(summary.missed) }}   {% endif %}Duration: {{ duration }}
 {% endif %}
 {% if summary.metrics %}
 
@@ -24,7 +25,7 @@ MAIN METRICS (median of the successful runs)
 
 BEST PARAMETERS ({{ summary.ranking.metric }}, {{ summary.ranking.direction }})
 {% for row in summary.ranking.rows %}
-{{ row.rank }}. {{ row.value }}  {{ row.params }}{% if row.failed %} ({{ row.failed }} failed){% endif %}
+{{ row.rank }}. {{ row.value }}  {{ row.params }}{% if row.failed or row.missed %} ({% if row.failed %}{{ row.failed }} failed{% if row.missed %}, {% endif %}{% endif %}{{ row.missed or '' }}){% endif %}
 
 {% endfor %}
 Compare all the parameters: {{ links.tuning }}
@@ -39,6 +40,17 @@ FAILED RUNS
 {% endfor %}
 {% if summary.more_failed %}
 And {{ summary.more_failed }} more.
+{% endif %}
+{% endif %}
+{% if summary.missed_runs %}
+
+RUNS THAT MISS THEIR TARGETS
+{% for run in summary.missed_runs %}
+- {{ run.input }}{% if run.details %} ({{ run.details }}){% endif %}: {{ run.missed }}
+  {{ run.url }}
+{% endfor %}
+{% if summary.more_missed %}
+And {{ summary.more_missed }} more: {{ links.missed }}
 {% endif %}
 {% endif %}
 

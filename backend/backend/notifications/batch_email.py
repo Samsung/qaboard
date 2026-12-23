@@ -15,6 +15,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 
 MAX_FAILED_RUNS = 8
+MAX_MISSED_RUNS = 8
 MAX_COMBINATIONS = 5
 MAX_METRICS = 6
 
@@ -103,9 +104,14 @@ def tuning_params(extra_parameters) -> dict:
   return {k: v for k, v in (extra_parameters or {}).items() if k != 'forwarded_args'}
 
 
+def missed_text(n) -> str:
+  return f"{n:,} {'misses its targets' if n == 1 else 'miss their targets'}"
+
+
 def summarize(runs, metrics_config=None) -> dict:
   """
-  runs: [{id, input, platform, batch, params, is_failed, metrics}], the runs of the command.
+  runs: [{id, input, platform, batch, params, is_failed, missed, metrics}], the runs of the command. `missed`: why the run
+  misses its targets, as text (None if it doesn't). Those runs succeeded: they count in `succeeded`, not in `failed`.
   metrics_config: the project's metrics.yaml ({available_metrics, main_metrics})
   """
   metrics_config = metrics_config if isinstance(metrics_config, dict) else {}
@@ -116,6 +122,7 @@ def summarize(runs, metrics_config=None) -> dict:
 
   failed = [r for r in runs if r.get('is_failed')]
   succeeded = [r for r in runs if not r.get('is_failed')]
+  missed = [r for r in succeeded if r.get('missed')]
 
   # the main metrics, or else those all runs have in common
   def values(name, of=succeeded):
@@ -155,6 +162,7 @@ def summarize(runs, metrics_config=None) -> dict:
         'value': format_metric(value, info),
         'runs': len(combination_runs),
         'failed': len(combination_runs) - len(ok),
+        'missed': missed_text(n) if (n := sum(1 for r in ok if r.get('missed'))) else None,
       })
     rows.sort(key=lambda row: row['raw_value'], reverse=not smaller_is_better(info))
     for index, row in enumerate(rows):
@@ -168,7 +176,14 @@ def summarize(runs, metrics_config=None) -> dict:
         'more': max(0, len(rows) - MAX_COMBINATIONS),
       }
 
-  failed_sorted = sorted(failed, key=lambda r: (str(r.get('batch') or ''), str(r.get('input') or '')))
+  def listed(of, limit):
+    return [{
+      'id': r.get('id'),
+      'input': r.get('input') or '?',
+      'details': ' · '.join(x for x in (r.get('platform'), format_params(r.get('params'), 80) if r.get('params') else None) if x),
+      'batch': r.get('batch'),
+      'missed': r.get('missed'),
+    } for r in sorted(of, key=lambda r: (str(r.get('batch') or ''), str(r.get('input') or '')))[:limit]]
   return {
     'total': len(runs),
     'failed': len(failed),
@@ -177,13 +192,11 @@ def summarize(runs, metrics_config=None) -> dict:
     'combinations': len(combinations),
     'metrics': metrics,
     'ranking': ranking,
-    'failed_runs': [{
-      'id': r.get('id'),
-      'input': r.get('input') or '?',
-      'details': ' · '.join(x for x in (r.get('platform'), format_params(r.get('params'), 80) if r.get('params') else None) if x),
-      'batch': r.get('batch'),
-    } for r in failed_sorted[:MAX_FAILED_RUNS]],
+    'failed_runs': listed(failed, MAX_FAILED_RUNS),
     'more_failed': max(0, len(failed) - MAX_FAILED_RUNS),
+    'missed': len(missed),
+    'missed_runs': listed(missed, MAX_MISSED_RUNS),
+    'more_missed': max(0, len(missed) - MAX_MISSED_RUNS),
   }
 
 
@@ -201,7 +214,8 @@ def commit_url(qaboard_url, project_id, hexsha, **params) -> str:
 def status_of(summary) -> str:
   if summary['total'] and summary['failed'] == summary['total']:
     return 'danger'
-  return 'warning' if summary['failed'] else 'success'
+  # amber too when runs miss their targets: the texts say which
+  return 'warning' if summary['failed'] or summary['missed'] else 'success'
 
 
 def plural(n, word, words=None) -> str:
@@ -216,7 +230,7 @@ def email_content(summary, info) -> dict:
   status = status_of(summary)
   label = info['label']
   app_name = info.get('app_name') or 'QA-Board'
-  total, failed = summary['total'], summary['failed']
+  total, failed, missed = summary['total'], summary['failed'], summary['missed']
   # `qa batch` ran out of disk space (qaboard/disk_full.py): said as soon as it happens, whatever its runs did so far
   failure = info.get('failure')
   badge, advice = None, None
@@ -236,31 +250,51 @@ def email_content(summary, info) -> dict:
     where = f" in {failure['path']}" if failure.get('path') else ''
     verdict = f"qa batch could not write{where}: {failure.get('error') or 'no space left'}"
     subject = f"{label}: out of disk space"
-  elif status == 'success':
+  elif not failed:
     headline = f"{label} is done"
     verdict = f"All {plural(total, 'run')} succeeded" if total > 1 else "The run succeeded"
-    subject = f"{label}: {'all ' if total > 1 else ''}{plural(total, 'run')} succeeded"
+    if not missed:
+      outcome = f"{'all ' if total > 1 else ''}{plural(total, 'run')} succeeded"
+    elif missed == total:
+      outcome = f"all {plural(total, 'run')} miss their targets" if total > 1 else "the run misses its targets"
+    else:
+      outcome = f"{missed:,} of {plural(total, 'run')} {'misses its targets' if missed == 1 else 'miss their targets'}"
+    # they worked, and some results aren't good enough
+    badge = missed_text(missed) if missed and total > 1 else "Misses its targets" if missed else None
+    subject = f"{label}: {outcome}"
   elif status == 'danger':
     headline = f"{label} failed"
     verdict = f"All {plural(total, 'run')} failed" if total > 1 else "The run failed"
     subject = f"{label}: {'all ' if total > 1 else ''}{plural(total, 'run')} failed"
   else:
+    badge = f"{failed:,} failed"
     headline = f"{label} is done, with failures"
     verdict = f"{failed:,} of {plural(total, 'run')} failed"
-    subject = f"{label}: {failed:,} of {plural(total, 'run')} failed"
+    subject = f"{label}: {verdict}"
+    if missed:
+      badge, subject = f"{badge}, {missed_text(missed)}", f"{subject}, {missed_text(missed)}"
+  # after the verdict, a sentence of its own
+  missed_verdict = None
+  if missed and not failure:
+    missed_verdict = "It misses its targets" if total == 1 else "They all miss their targets" if missed == total else missed_text(missed)
   subject = f"{subject} · {info['project_name']}"
 
   links = {
     'results': commit_url(info['qaboard_url'], info['project_id'], info['hexsha'], batch=label),
     'failed': commit_url(info['qaboard_url'], info['project_id'], info['hexsha'], batch=label, filter='fail', selected_views='logs') if failed else None,
+    'missed': commit_url(info['qaboard_url'], info['project_id'], info['hexsha'], batch=label, filter='status:missed') if missed else None,
     'tuning': commit_url(info['qaboard_url'], info['project_id'], info['hexsha'], batch=label, selected_views='tuning') if summary['combinations'] > 1 else None,
     'commit': commit_url(info['qaboard_url'], info['project_id'], info['hexsha']),
   }
   for run in summary['failed_runs']:
     run['url'] = commit_url(info['qaboard_url'], info['project_id'], info['hexsha'], batch=run.get('batch') or label, filter=f"id:{run['id']}", selected_views='logs')
+  for run in summary['missed_runs']:
+    run['url'] = commit_url(info['qaboard_url'], info['project_id'], info['hexsha'], batch=run.get('batch') or label, filter=f"id:{run['id']}")
 
   duration = format_duration(info.get('duration_s'))
   preheader = [verdict, f"after {duration}" if failure and duration != '–' else f"in {duration}" if duration != '–' and not failure else None]
+  if missed_verdict:
+    preheader.append(f"· {missed_verdict[0].lower()}{missed_verdict[1:]}")
   best = summary['ranking']['rows'][0] if summary['ranking'] else None
   if best:
     preheader.append(f"· best {summary['ranking']['metric']}: {best['value']} with {best['params']}")
@@ -295,6 +329,8 @@ def email_content(summary, info) -> dict:
     'status': status,
     'failure': failure,
     'badge': badge,
+    'missed_verdict': missed_verdict,
+    'missed_text': missed_text(missed) if missed else None,
     'advice': advice,
     'color': colors[status],
     'subject': subject,

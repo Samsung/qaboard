@@ -48,7 +48,8 @@ export function Compare({ data }) {
   return <>
     <h2>{text(data.project)} {text(commit.id).slice(0, 8)} <span className="qa-muted">vs</span> {ref_name} {data.status !== "complete" && <span className="qa-badge qa-worse">{text(data.status)}</span>}</h2>
     <div className="qa-sub">{text(commit.message).split("\n")[0]} · label <code>{label}</code> · {text(commit.runs?.total ?? "?")} runs
-      {!!data.failed && <span className="qa-worse">, {text(data.failed)} failed{ref.id ? ` (${text(data.new_failures)} new)` : ""}</span>}</div>
+      {!!data.failed && <span className="qa-worse">, {text(data.failed)} failed{ref.id ? ` (${text(data.new_failures)} new)` : ""}</span>}
+      {!!data.missed && <span className="qa-warning">, {text(data.missed)} {data.missed === 1 ? "misses its targets" : "miss their targets"}{ref.id ? ` (${text(data.new_misses)} new)` : ""}</span>}</div>
     {data.chosen && <div className="qa-muted">Commit: {text(data.chosen)}</div>}
     {data.filter_ignored && <div className="qa-muted">The URL's filter isn't applied: the whole batch is compared.</div>}
     {(Array.isArray(data.messages) ? data.messages : []).map((message, i) => <div className="qa-muted" key={i}>• {text(message)}</div>)}

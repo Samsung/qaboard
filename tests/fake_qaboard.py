@@ -4,6 +4,7 @@ the real ones (backend/backend/api/), for one project with a commit compared wit
 
     python tests/fake_qaboard.py 5152   # to try `qa mcp --server http://localhost:5152` by hand
 """
+import contextlib
 import datetime
 import json
 import struct
@@ -12,6 +13,7 @@ import threading
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 from urllib.parse import urlsplit, parse_qs, unquote
 
 PROJECT = 'group/repo'
@@ -161,6 +163,25 @@ def cell(new, ref):
   return {'new': new, 'ref': ref, 'delta': new - ref, 'delta_relative': (new - ref) / (abs(ref) + 0.00001)}
 
 
+def missed_count(outputs):
+  return sum(1 for o in outputs.values() if o['missed'] and not o['is_failed'])
+
+
+# in the lists of batches, whose runs aren't sent
+LISTED_MISSES = {'nightly': 0, 'tuning/threshold': 0}
+
+
+@contextlib.contextmanager
+def runs_that_miss_their_targets():
+  """Some of the new runs worked and miss their targets, like the server says it (backend/missed.py): a metric's, or a reason"""
+  missed = {2: [{'metric': 'psnr', 'value': 25.0, 'target': 30, 'smaller_is_better': False}], 4: [{'reason': 'a face is missing'}],
+            # it crashed: only failed
+            5: [{'reason': 'no output'}]}
+  with mock.patch.dict(NEW_OUTPUTS, {id: {**NEW_OUTPUTS[id], 'missed': m} for id, m in missed.items()}), \
+       mock.patch.dict(LISTED_MISSES, {'nightly': 2, 'tuning/threshold': 3}):
+    yield
+
+
 def compare_answer(reference=None):
   pairs = {1: 11, 2: 12, 3: 13, 4: 14, 5: 15, 6: 16, 7: 17}
   tests = []
@@ -170,13 +191,13 @@ def compare_answer(reference=None):
     tests.append({'id': id, 'reference_id': pairs[id], 'public_id': o['public_id'], 'reference_public_id': ref['public_id'],
                   'reference_mismatch': None, 'test_input_path': o['test_input_path'],
                   'test_input_database': '/data', 'label': None, 'platform': 'linux', 'configurations': o['configurations'],
-                  'extra_parameters': {}, 'is_failed': o['is_failed'], 'batch': 'ci', 'metrics': cells, 'bit_accurate': None})
+                  'extra_parameters': {}, 'is_failed': o['is_failed'], 'missed': o['missed'], 'reference_missed': ref['missed'], 'batch': 'ci', 'metrics': cells, 'bit_accurate': None})
   return {
     'project': PROJECT, 'status': 'complete', 'messages': [],
     'commit': {'id': NEW, 'message': 'Faster denoiser\n\nbody', 'committer_name': 'agent', 'branch': 'feature', 'batch': 'default',
-               'runs': {'total': 7, 'valid': 4, 'failed': 3, 'pending': 0, 'running': 0}, 'reruns': {'runs': 1, 'after_failure': 0, 'after_unfinished': 0}},
+               'runs': {'total': 7, 'valid': 4, 'failed': 3, 'missed': missed_count(NEW_OUTPUTS), 'pending': 0, 'running': 0}, 'reruns': {'runs': 1, 'after_failure': 0, 'after_unfinished': 0}},
     'reference': {'requested': reference or 'main', 'type': 'branch', 'milestone': None, 'id': REF, 'branch': 'main', 'message': 'Base', 'batch': 'default',
-                  'runs': {'total': 7, 'valid': 6, 'failed': 1, 'pending': 0, 'running': 0}, 'gate': None},
+                  'runs': {'total': 7, 'valid': 6, 'failed': 1, 'missed': missed_count(REF_OUTPUTS), 'pending': 0, 'running': 0}, 'gate': None},
     'metrics': {
       'psnr': {'label': 'PSNR', 'short_label': 'PSNR', 'suffix': ' dB', 'scale': 1.0, 'smaller_is_better': False, 'target': 30, 'declared': True,
                'new': {'median': 30.0, 'count': 4, 'pass_rate': 0.75}, 'ref': {'median': 31.5, 'count': 4, 'pass_rate': 0.5},
@@ -193,7 +214,7 @@ def commit_answer(sha, outputs):
   failed = sum(1 for o in outputs.values() if o['is_failed'])
   return {'id': sha, 'branch': 'feature' if sha == NEW else 'main', 'message': 'msg', 'committer_name': 'someone', 'authored_datetime': '2026-11-10T10:00:00',
           'batches': {'default': {'id': 1, 'label': 'default', 'origin': 'ci', 'user_name': 'ci', 'valid_outputs': len(outputs) - failed,
-                                  'failed_outputs': failed, 'missed_outputs': 0, 'pending_outputs': 0, 'running_outputs': 0, 'aggregated_metrics': {},
+                                  'failed_outputs': failed, 'missed_outputs': missed_count(outputs), 'pending_outputs': 0, 'running_outputs': 0, 'aggregated_metrics': {},
                                   'outputs': {str(k): v for k, v in outputs.items()}}}}
 
 
@@ -201,7 +222,7 @@ def history_answer():
   commits = []
   for i, (sha, psnr) in enumerate(((NEW, 30.0), (REF, 31.5), (OLDER, 31.4))):
     commits.append({'id': sha, 'branch': 'main', 'message': f"commit {i}", 'committer_name': 'someone', 'authored_datetime': f"2026-11-{12 - i:02d}T10:00:00",
-                    'batches': {'nightly': {'label': 'nightly', 'valid_outputs': 6, 'failed_outputs': int(i == 0), 'missed_outputs': 0, 'pending_outputs': 0, 'running_outputs': 0,
+                    'batches': {'nightly': {'label': 'nightly', 'valid_outputs': 6, 'failed_outputs': int(i == 0), 'missed_outputs': LISTED_MISSES['nightly'] * int(i == 0), 'pending_outputs': 0, 'running_outputs': 0,
                                             'aggregated_metrics': {'psnr_median': psnr, 'psnr_average': psnr}}}})
   return commits
 
@@ -213,7 +234,7 @@ def my_batches():
   tuning = {'s1': {'id': 's1', 'user': 'alice', 'request': {'selected_group': ['night'], 'tuning_search': {'search_type': 'grid', 'parameter_search': {'threshold': [0.1, 0.2, 0.3], 'kernel': [3, 5]}}}}}
   return [
     {'id': 21, 'commit_id': NEW, 'label': 'tuning/threshold', 'origin': 'webapp', 'user_name': 'alice', 'created_date': recently, 'latest_output_datetime': recently,
-     'data': {'submissions': tuning}, 'valid_outputs': 10, 'failed_outputs': 1, 'missed_outputs': 0, 'pending_outputs': 1, 'running_outputs': 1,
+     'data': {'submissions': tuning}, 'valid_outputs': 10, 'failed_outputs': 1, 'missed_outputs': LISTED_MISSES['tuning/threshold'], 'pending_outputs': 1, 'running_outputs': 1,
      'aggregated_metrics': {'psnr_median': 31.5}, 'project': PROJECT, 'commit': commit, 'default_metric': 'psnr', 'default_metric_info': {'label': 'PSNR', 'suffix': ' dB'}},
     {'id': 22, 'commit_id': OLDER, 'label': 'agent/try-1', 'origin': 'local', 'user_name': 'alice', 'created_date': recently, 'latest_output_datetime': recently,
      'data': {}, 'valid_outputs': 4, 'failed_outputs': 0, 'missed_outputs': 0, 'pending_outputs': 0, 'running_outputs': 0, 'aggregated_metrics': {},

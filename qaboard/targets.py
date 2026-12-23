@@ -60,6 +60,11 @@ def missed_targets(metrics: Mapping[str, Any], definitions: Mapping[str, Any] | 
   return missed
 
 
+def count_text(runs: int) -> str:
+  """After a number of runs: "3 failed, 1 misses its targets" """
+  return f"{runs:,} {'misses its targets' if runs == 1 else 'miss their targets'}"
+
+
 def describe(missed: Iterable[Mapping[str, Any]], definitions: Mapping[str, Any] | None = None) -> str:
   """In a line: "no face found, PSNR 28.1 dB (target ≥ 30 dB)" """
   texts = []

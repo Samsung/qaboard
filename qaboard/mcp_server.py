@@ -40,6 +40,8 @@ QA-Board tracks the outputs and metrics of each commit's runs (one input, some c
 - Before saying a change is better: `compare` it with the reference, read the per-test counts and new failures, look
   at the outputs of the worst regressions (`look_at_output` with the run ids it gives), and give the person the
   Metrics diff link. A status other than `complete` means partial results: wait, or say so.
+- A run that failed crashed, or its output is unusable: `failures` says why. A run that misses its targets worked, and
+  its result isn't good enough: `compare` says which targets, or the reason its code gave. Don't report one as the other.
 - Your own experiments: run them with `qa --label <name>`; `compare` them with the reference's CI runs, or with each
   other (`reference`: the other commit, `reference_label`: its label). `metric_history` follows a label over commits.
 - `compare` is evidence; when the project has a quality gate, its verdict (CI's `qa gate`, or `check_gate` when
@@ -182,13 +184,13 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
   @app_tool(name='compare', title='Compare with the reference', annotations=read_only, description=(
     "Is this commit better than its reference? Per metric: medians, the median change per test, how many tests got "
     "better or worse and whether that's consistent (a sign test), the tests that moved most (with run ids for "
-    "look_at_output), failed runs (new or not), reruns, and the Metrics diff link for people. The same numbers as the "
+    "look_at_output), failed runs and those that miss their targets (new or not), reruns, and the Metrics diff link for people. The same numbers as the "
     "web app's Summary and Metrics diff."))
   @guarded
   def compare(url: Url = None, project: Project = None, commit: Commit = None, label: Label = None, reference: Reference = None,
               reference_label: ReferenceLabel = None,
               metrics: Annotated[Optional[List[str]], Field(description="Only these metrics. Default: all, the project's main metrics first.")] = None,
-              top: Annotated[int, Field(description="How many tests to list per metric (regressions, improvements), and failed runs.", ge=1, le=50)] = 5):
+              top: Annotated[int, Field(description="How many tests to list per metric (regressions, improvements), failed runs, and runs that miss their targets.", ge=1, le=50)] = 5):
     a = apis().for_url(url)
     selection = evidence.select(a, url, project, commit, label, reference, reference_label)
     return answer_result(evidence.compare(a, selection, metrics, top))
@@ -275,7 +277,8 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
 
   @mcp.tool(name='failures', title='Why runs failed', annotations=read_only, description=(
     "Why did runs fail? The failed runs of a commit's batch, grouped by the error at the end of their logs, with a log "
-    "excerpt, and whether the same test failed in the reference (new failure or not)."))
+    "excerpt, and whether the same test failed in the reference (new failure or not). Also lists the runs that worked and "
+    "miss their targets, with the reason."))
   @guarded
   def failures(url: Url = None, project: Project = None, commit: Commit = None, label: Label = None, reference: Reference = None,
                reference_label: ReferenceLabel = None):
@@ -386,7 +389,7 @@ def prompts(mcp):
 2. For each main metric: the change, which way is better, how many tests got better and worse, and whether they
    moved consistently. With fewer than 6 tests, the counts can't show it. Don't call a small change of a noisy
    metric an improvement.
-3. If runs failed, `failures`: say which failures are new compared with the reference.
+3. If runs failed, `failures`: say which failures are new compared with the reference. Runs that miss their targets didn't fail: say which, and why.
 4. `look_at_output` on the two worst regressions (and the best improvement) to see what changed, and describe it.
 5. Report: a verdict in one sentence, a short table, what you looked at, what's uncertain, and the Metrics diff link.
    Say when runs passed only after reruns, and when tests have no reference run."""

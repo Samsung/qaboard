@@ -17,6 +17,7 @@ class ProjectSettings(Base):
   # the project's id: settings are per project, not inherited from parent folders like access
   project_id = Column(String(), primary_key=True)
   # {"gate": {"rules": [...], "max_failed_runs": 0, "require_bit_accuracy": false, "on_looser_rules": "warn"}}
+  # and only when set: "max_missed_runs", "expect_batches"
   data = Column(JSONB(), nullable=False, default=dict, server_default='{}')
   # per section, who changed it last: {"gate": {"at": "...Z", "by": "alice", "by_id": 3}}
   updated = Column(JSONB(), nullable=False, default=dict, server_default='{}')

@@ -68,6 +68,19 @@ def evaluate(rules, comparison=None, local_metrics=None, **gate):
   return g.evaluate_batch(comparison or fixture_comparison(), config, local_metrics or {})
 
 
+def with_missed():
+  """A server that says which runs miss their targets: 2 of the new ones, and the failed run gave a reason too"""
+  comparison = fixture_comparison()
+  missed = [[{'metric': 'psnr', 'value': 28.1, 'target': 30, 'smaller_is_better': False}], [{'reason': 'no face found'}]]
+  tests = [t for t in comparison['tests'] if not t['is_failed']]
+  for test, reasons in zip(tests, missed):
+    test['missed'] = reasons
+  for test in comparison['tests']:
+    test.setdefault('missed', [{'reason': 'no output'}] if test['is_failed'] else None)
+  comparison['commit']['runs']['missed'], comparison['reference']['runs']['missed'] = 2, 1
+  return comparison
+
+
 class TestGateConfig(unittest.TestCase):
   def test_defaults(self):
     g = gate_module()
@@ -116,6 +129,8 @@ class TestGateConfig(unittest.TestCase):
       {'rules': [{'metric': 'psnr', 'max_regression': '1%', 'per_test_max_regression': '5%', 'aggregate': 'median'}]},
       {'max_failed_runs': -1},
       {'max_failed_runs': True},
+      {'max_missed_runs': -1},
+      {'max_missed_runs': '3'},
       {'require_bit_accuracy': 'yes'},
       {'batches': []},
     ]:
@@ -222,6 +237,29 @@ class TestGateRules(unittest.TestCase):
     # run 104 failed
     self.assertEqual(self.checks(evaluate([], max_failed_runs=0)), [('max_failed_runs', None, 'fail')])
     self.assertEqual(evaluate([], max_failed_runs=1)['verdict'], 'pass')
+
+  def test_runs_that_miss_their_targets(self):
+    g = gate_module()
+    definitions = {'psnr': {'label': 'PSNR', 'suffix': ' dB'}}
+    # not checked by default, whatever they miss
+    self.assertIsNone(g.parse_config({}).max_missed_runs)
+    self.assertEqual(evaluate([], with_missed())['checks'], [])
+    check, = evaluate([], with_missed(), definitions, max_missed_runs=1)['checks']
+    self.assertEqual((check['kind'], check['new'], check['ref'], check['limit'], check['status']), ('max_missed_runs', 2, 1, 1, 'fail'))
+    # which, and why. Failed runs are only failed
+    self.assertEqual([(t['test'], t['reason']) for t in check['missed_tests']],
+                     [('charts/edge.png', 'PSNR 28.1 dB (target ≥ 30 dB)'), ('charts/flat.png', 'no face found')])
+    self.assertEqual(g.describe_check(check), 'runs that miss their targets: 2 (limit: at most 1)')
+    evaluation = evaluate([], with_missed(), max_missed_runs=2)
+    self.assertEqual((evaluation['verdict'], evaluation['checks'][0].get('missed_tests')), ('pass', None))
+
+  def test_missed_targets_need_a_server_that_says_them(self):
+    # fixture_comparison() is an older server's answer: not checked isn't passed
+    evaluation = evaluate([], max_missed_runs=0)
+    check, = evaluation['checks']
+    self.assertEqual((evaluation['verdict'], check['status']), ('undecidable', 'unknown'))
+    self.assertIn("QA-Board's server doesn't say which runs miss their targets: upgrade it", check['message'])
+    self.assertEqual(evaluate([])['verdict'], 'pass')
 
   def test_undecidable(self):
     self.assertEqual(evaluate([{'metric': 'psnr', 'max_regression': '1%'}], fixture_comparison(status='running'))['verdict'], 'undecidable')
@@ -436,6 +474,32 @@ class TestProjectGate(unittest.TestCase):
     self.assertIn('| failed runs [project rule] | 1 | 0 |  | at most 0 | FAIL |', g.render(result, 'markdown'))
     # one request: the project's rules use the metric we asked for
     self.assertEqual(self.asked, [(['psnr'], False)])
+
+  def test_missed_targets_are_said_even_when_not_checked(self):
+    g = gate_module()
+    result = self.run_gate(with_missed(), [], None, max_failed_runs=1)
+    self.assertEqual((result['verdict'], [c['kind'] for c in result['batches'][0]['checks']]), ('pass', ['max_failed_runs']))
+    self.assertIn('batch CI: 8 runs, 1 failed, 2 miss their targets', g.render(result, 'text'))
+    self.assertEqual(json.loads(g.render(result, 'json'))['batches'][0]['commit']['runs']['missed'], 2)
+    self.assertIn('only the failed runs were checked.', g.render(result, 'text'))
+    # none, or an older server: as before
+    self.assertIn('batch CI: 8 runs, 1 failed\n', g.render(self.run_gate(fixture_comparison(), [], None, max_failed_runs=1), 'text'))
+
+  def test_the_projects_limit_on_missed_targets(self):
+    g = gate_module()
+    result = self.run_gate(with_missed(), [], {'rules': [], 'max_missed_runs': 0}, max_failed_runs=1, max_missed_runs=5)
+    self.assertEqual([(c['kind'], c['limit'], c.get('source'), c['status']) for c in result['batches'][0]['checks']],
+                     [('max_failed_runs', 1, None, 'pass'), ('max_missed_runs', 0, 'project', 'fail')])
+    text = g.render(result, 'text')
+    self.assertRegex(text, r'runs that miss their targets \[project rule\] +2 +1 +at most 0 +FAIL')
+    self.assertIn('    charts/flat.png: no face found', text)
+    markdown = g.render(result, 'markdown')
+    self.assertIn('| runs that miss their targets [project rule] | 2 | 1 |  | at most 0 | FAIL |', markdown)
+    self.assertIn('- charts/flat.png: no face found', markdown)
+    # the commit's own is stricter, and passes
+    result = self.run_gate(with_missed(), [], {'rules': [], 'max_missed_runs': 5}, max_failed_runs=1, max_missed_runs=2)
+    self.assertEqual((result['verdict'], result['batches'][0]['checks'][1].get('source')), ('pass', None))
+    self.assertIn('only the failed runs and those that miss their targets were checked.', g.render(result, 'text'))
 
   def test_the_stricter_limit_on_failed_runs_applies(self):
     # the commit's own is stricter: not a project rule
@@ -895,6 +959,11 @@ class TestGateLedger(unittest.TestCase):
       ('failed runs allowed: 2 → 0', False),
     ])
     self.assertEqual(g.describe_rules_changes([{'text': 'a: 1 → 2', 'looser': False}]), ["This commit changes the gate's rules, compared with the reference's:", 'a: 1 → 2'])
+    # it was off, then on with a limit, then looser, then off again
+    text = 'runs that may miss their targets: '
+    self.assertEqual(changes({'max_missed_runs': 3}, {}), [(f'{text}any number → 3', False)])
+    self.assertEqual(changes({'max_missed_runs': 5}, {'max_missed_runs': 3}), [(f'{text}3 → 5', True)])
+    self.assertEqual(changes({}, {'max_missed_runs': 3}), [(f'{text}3 → any number', True)])
     # the reference had no gate: every rule is new. Unknown: we don't have its configuration, or can't read it
     self.assertEqual(changes({'rules': rules[:1]}, {}), [('psnr, median, max regression: new (1%)', False), ('psnr, median, min: new (30)', False)])
     self.assertEqual(changes({'rules': rules}, None), [])

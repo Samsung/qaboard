@@ -168,6 +168,45 @@ class TestCompare(FakeServer):
     self.assertNotIn('Reruns', text)  # none only passed after another attempt
     self.assertEqual(data['view'], 'compare')
 
+  def test_runs_that_miss_their_targets(self):
+    with fake.runs_that_miss_their_targets():
+      answer = evidence.compare(self.api, self.selection())
+    text, data = answer.text, answer.data
+    # bad results and crashes are counted apart. Run 5 gave a reason and crashed: failed only
+    self.assertIn('**3 failed** (2 new, 1 also failed in the reference), **2 miss their targets** (1 new), 0 unfinished; reference: 7 (1 failed).', text)
+    self.assertEqual((data['failed'], data['missed'], data['new_misses']), (3, 2, 1))
+    self.assertIn('### 2 run(s) that miss their targets\nThey worked', text)
+    # the reference's runs are from before servers said it: its 28 dB misses the same target
+    self.assertIn(f"- `night/02` (run {fake.public_id(2)}): `PSNR 25 dB (target ≥ 30 dB)`, also in the reference", text)
+    self.assertIn(f"- `day/02` (run {fake.public_id(4)}): `a face is missing`, new", text)
+    self.assertEqual([(m['test'], m['reason'], m['reference_missed']) for m in data['misses']],
+                     [('night/02', 'PSNR 25 dB (target ≥ 30 dB)', True), ('day/02', 'a face is missing', False)])
+    self.assertEqual(data['misses'][0]['missed'][0]['metric'], 'psnr')
+    self.assertIn(f"filter=id%3A{fake.public_id(2)}&", data['misses'][0]['url'])
+    # none, or a server that doesn't say: nothing about them
+    answer = evidence.compare(self.api, self.selection())
+    self.assertNotIn('targets', answer.text)
+    self.assertEqual((answer.data['missed'], answer.data['misses']), (0, []))
+    older = {**fake.compare_answer(), 'tests': [{k: v for k, v in t.items() if 'missed' not in k} for t in fake.compare_answer()['tests']]}
+    with mock.patch.object(fake, 'compare_answer', return_value=older):
+      self.assertNotIn('targets', evidence.compare(self.api, self.selection()).text)
+
+  def test_misses_the_reference_has_too(self):
+    psnr, ssim, reason = {'metric': 'psnr', 'value': 1, 'target': 30, 'smaller_is_better': False}, {'metric': 'ssim', 'value': 0, 'target': 1, 'smaller_is_better': False}, {'reason': 'too dark'}
+    for missed, reference_missed, ref, expected in [
+      ([psnr], [psnr], None, True),
+      ([psnr, ssim], [psnr], None, False),          # another target
+      ([reason], [reason, {'reason': 'blurry'}], None, True),
+      ([reason], [{'reason': 'blurry'}], None, False),  # another reason
+      ([reason], [psnr], None, False),
+      ([psnr], None, 29, True),
+      ([psnr], None, 31, False),
+      ([psnr], None, None, False),                  # the reference has no value
+    ]:
+      with self.subTest(missed=missed, reference_missed=reference_missed, ref=ref):
+        self.assertEqual(evidence.missed_in_reference({'reference_id': 1, 'missed': missed, 'reference_missed': reference_missed, 'metrics': {'psnr': {'new': 1, 'ref': ref}}}), expected)
+    self.assertIsNone(evidence.missed_in_reference({'reference_id': None, 'missed': [psnr]}))
+
   def test_the_reference_asked(self):
     evidence.compare(self.api, self.selection(reference='v1.0', reference_label='nightly'), metrics=['psnr'])
     _, _, query, _ = next(r for r in fake.Handler.requests_seen if r[1].endswith('/compare'))
@@ -215,6 +254,19 @@ class TestFailures(FakeServer):
     with mock.patch.dict(fake.NEW_OUTPUTS, {k: {**v, 'is_failed': False} for k, v in fake.NEW_OUTPUTS.items()}):
       answer = evidence.failures(self.api, self.selection())
     self.assertIn('No failed runs', answer.text)
+    self.assertNotIn('targets', answer.text)
+
+  def test_bad_results_arent_failures(self):
+    with fake.runs_that_miss_their_targets():
+      answer = evidence.failures(self.api, self.selection())
+      self.assertEqual((answer.data['failed'], answer.data['missed']), (3, 2))
+      self.assertIn('### Not failures: 2 run(s) that miss their targets', answer.text)
+      self.assertIn(f"- `night/02` (run {fake.public_id(2)}): `psnr 25 dB (target ≥ 30 dB)`\n- `day/02` (run {fake.public_id(4)}): `a face is missing`", answer.text)
+      with mock.patch.dict(fake.NEW_OUTPUTS, {k: {**v, 'is_failed': False, 'missed': v['missed'] if k == 4 else None} for k, v in fake.NEW_OUTPUTS.items()}):
+        answer = evidence.failures(self.api, self.selection())
+    self.assertIn('No failed runs', answer.text)
+    self.assertIn('### Not failures: 1 run(s) that miss their targets', answer.text)
+    self.assertEqual([m['reason'] for m in answer.data['misses']], ['a face is missing'])
 
 
 class TestOutputs(FakeServer):
@@ -573,6 +625,24 @@ class TestHistoryAndLists(FakeServer):
     self.assertIn('Typical step between commits', answer.text)
     self.assertIn('(other runs: some failed or were added)', answer.text)
 
+  def test_runs_that_miss_their_targets(self):
+    self.assertIn('| runs (failed) |', evidence.metric_history(self.api, fake.PROJECT, label='nightly').text)
+    with fake.runs_that_miss_their_targets():
+      answer = evidence.metric_history(self.api, fake.PROJECT, label='nightly')
+      self.assertIn('| runs (failed, miss their targets) |', answer.text)
+      self.assertIn('| 7 (1, 2) |', answer.text)
+      self.assertEqual([p['missed'] for p in answer.data['points']], [0, 0, 2])
+      answer = evidence.find_results(self.api, fake.PROJECT)
+      self.assertIn('`default` 7 runs (3 failed) (2 miss their targets)', answer.text)
+      self.assertEqual(answer.data['commits'][0]['batches'][0]['missed'], 2)
+      text = evidence.runs_table(self.api, self.selection()).text
+      self.assertIn('run_id,input,misses_targets,status,', text)
+      self.assertIn(f"{fake.public_id(4)},day/02,a face is missing,finished,", text)
+      self.assertIn(f"{fake.public_id(5)},crash/01,,failed,", text)
+      # the filter box's words
+      selection = evidence.select(self.api, f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}?batch=default&filter=status:missed")
+      self.assertEqual(evidence.runs_table(self.api, selection).data['rows'], 2)
+
   def test_history_of_unknown_metrics(self):
     with self.assertRaisesRegex(evidence.EvidenceError, 'No values of psnrr.*not a metric the project declares'):
       evidence.metric_history(self.api, fake.PROJECT, ['psnrr'], label='nightly')
@@ -612,6 +682,12 @@ class TestMyWork(FakeServer):
     # the fake has the same in every project; not the shared one, someone else's
     self.assertEqual([(m['project'], m['label']) for m in answer.data['milestones']], [(fake.PROJECT, 'mine'), ('other/project', 'mine')])
     self.assertEqual(answer.data['ci'], [])
+
+  def test_runs_that_miss_their_targets(self):
+    with fake.runs_that_miss_their_targets():
+      answer = evidence_work.my_work(self.api)
+    self.assertIn("12 runs, 1 failed, 3 miss their targets, 1 unfinished", answer.text)
+    self.assertEqual([b['missed'] for b in answer.data['batches']], [3, 0])
 
   def test_the_cis_results_on_their_commits(self):
     with self.assertRaisesRegex(evidence.EvidenceError, 'give `project`'):

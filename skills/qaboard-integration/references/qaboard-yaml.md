@@ -76,7 +76,8 @@ files): `{build: {glob: 'build/*.so'}}`. https://samsung.github.io/qaboard/docs/
 CI's is `default`; `batches` is its older name), `expect_batches` (the `qa batch` names that must have runs before
 the gate decides: a list, or a list per label), `rules` (`metric` with `max_regression`, `per_test_max_regression`,
 `min`, `max`, `aggregate`, and optionally `batch` and `label`: a name, a list or patterns, to check only those runs),
-`max_failed_runs`, `require_bit_accuracy`. https://samsung.github.io/qaboard/docs/quality-gate
+`max_failed_runs` (default 0), `max_missed_runs` (runs that miss their targets: not checked by default, and needs a
+server from December 2026), `require_bit_accuracy`. https://samsung.github.io/qaboard/docs/quality-gate
 
 ## bit_accuracy
 Which output files `qa check-bit-accuracy` compares byte for byte with the reference's: `patterns`, `ignore`,

@@ -8,8 +8,9 @@ change the other.
 A filter is a list of words. A run matches when its description contains every word (as a regular expression), and
 none of those starting with "-". The description is the input's path, the configurations, the input's metadata, the
 tuning parameters, the batch of qaboard.yaml it comes from, "fail crash status:failed" when it failed, "pending running"
-when it hasn't finished, "status:success" when it succeeded, the platform and "id:<run id>". Everything is lowercase,
-and "key=value" or "key: value" count as "key:value". "id:12" is run 12, not 123.
+when it hasn't finished, "status:success" when it succeeded, followed by "status:missed" if it misses its targets, the
+platform and "id:<run id>". Everything is lowercase, and "key=value" or "key: value" count as "key:value". "id:12" is
+run 12, not 123.
 
 Python's regular expressions can take exponential time: fine on one's own machine, with one's own filter. The server
 matches others' filters, so it compiles them with RE2 (`compile`, backend/backend/run_filters.py).
@@ -79,16 +80,17 @@ def run_params(configurations: list[Any] | None, extra_parameters: dict[str, Any
 
 def searched_text(*, id: Any, public_id: str | None = None, test_input_path: str, platform: str | None, configurations: list[Any] | None,
                   extra_parameters: dict[str, Any] | None, test_input_metadata: dict[str, Any] | None = None,
-                  batch: str | None = None, is_failed: bool = False, is_pending: bool = False, is_running: bool = False,
+                  batch: str | None = None, is_failed: bool = False, is_pending: bool = False, is_running: bool = False, is_missed: bool = False,
                   changes: str = '') -> str:
   """
   What a filter is matched against, for one run: the same text as the web app's `filter_batch`, so the same runs match.
   `batch` is the batch of qaboard.yaml the run comes from (`data.batch`), not the batch label. `changes`: changes_keyword().
+  `is_missed`: it misses its targets (`missed`, qaboard/targets.py). It still succeeded, and failed runs only count as failed.
   """
   metadata = js_stringify(test_input_metadata) if test_input_metadata else ''
   failed = 'fail crash status:failed' if is_failed else ''
   pending = 'pending running' if is_pending else ''
-  status = 'status:success' if not (is_failed or is_pending or is_running) else ''
+  status = f"status:success{' status:missed' if is_missed else ''}" if not (is_failed or is_pending or is_running) else ''
   # JavaScript prints a missing batch as "undefined": nobody filters on it, we keep the texts identical
   batch_text = batch if batch is not None else 'undefined'
   params = js_stringify(run_params(configurations, extra_parameters))
@@ -127,6 +129,7 @@ def searched_text_of(output: dict[str, Any]) -> str:
     is_failed=bool(output.get('is_failed')),
     is_pending=bool(output.get('is_pending')),
     is_running=bool(output.get('is_running')),
+    is_missed=bool(output.get('missed')),
     changes=changes_keyword(data),
   )
 

@@ -134,8 +134,16 @@ def test_js_stringify():
 
 
 def test_run_counts():
-  outputs = fixture_outputs('new')
-  assert run_counts(outputs) == {'total': 9, 'valid': 7, 'failed': 1, 'pending': 1, 'running': 1}
+  outputs = [dict(o) for o in fixture_outputs('new')]
+  assert run_counts(outputs) == {'total': 9, 'valid': 7, 'failed': 1, 'missed': 0, 'pending': 1, 'running': 1}
+  # like the batches' missed_outputs: among the runs that worked
+  for output in outputs:
+    if output['is_failed'] or output['is_pending']:
+      output['missed'] = [{'reason': 'no output'}]
+  assert run_counts(outputs)['missed'] == 0
+  worked = [o for o in outputs if not o['is_failed'] and not o['is_pending']]
+  worked[0]['missed'] = worked[1]['missed'] = [{'reason': 'too dark'}]
+  assert (run_counts(outputs)['missed'], run_counts(outputs)['valid']) == (2, 7)
 
 
 def test_compare_manifests():
@@ -249,10 +257,26 @@ def test_compare_endpoint(compare_api, dummy_app):
   assert data['reference']['id'] == REF_HEXSHA
   assert (data['reference']['type'], data['reference']['requested'], data['reference']['branch']) == ('branch', 'main', 'main')
   # the tuning iteration is not a run of the batch
-  assert data['commit']['runs'] == {'total': 8, 'valid': 6, 'failed': 1, 'pending': 1, 'running': 1}
+  assert data['commit']['runs'] == {'total': 8, 'valid': 6, 'failed': 1, 'missed': 0, 'pending': 1, 'running': 1}
   # run 106 is still running
   assert data['status'] == 'running'
   compare_api.find_branch_commit.assert_called_once_with('kitefin/camera-isp', 'main', 'default', new)
+
+
+def test_compare_says_which_runs_miss_their_targets(compare_api, dummy_app):
+  psnr = [{'metric': 'psnr', 'value': 28.1, 'target': 30, 'smaller_is_better': False}]
+  outputs, ref_outputs = [dict(o) for o in fixture_outputs('new')], [dict(o) for o in fixture_outputs('ref')]
+  matched = {int(id): diff['reference_id'] for id, diff in FIXTURE['expected']['diff'].items() if diff['reference_id']}
+  id, reference_id = next((id, ref) for id, ref in matched.items() if not next(o for o in outputs if o['id'] == id)['is_failed'])
+  next(o for o in outputs if o['id'] == id)['missed'] = psnr
+  next(o for o in ref_outputs if o['id'] == reference_id)['missed'] = [{'reason': 'too dark'}]
+  new, ref = make_commit(HEXSHA, {'default': outputs}), make_commit(REF_HEXSHA, {'default': ref_outputs}, id=2)
+  data = call(compare_api, dummy_app, {HEXSHA: new, REF_HEXSHA: ref}, f'project=p&reference={REF_HEXSHA[:8]}&metrics=psnr').get_json()
+  assert (data['commit']['runs']['missed'], data['reference']['runs']['missed']) == (1, 1)
+  tests = {t['id']: t for t in data['tests']}
+  assert (tests[id]['missed'], tests[id]['reference_missed']) == (psnr, [{'reason': 'too dark'}])
+  # `qa gate` tells servers that say it from older ones: the others have the key too
+  assert all('missed' in t for t in tests.values()) and [t for t in tests if tests[t]['missed']] == [id]
 
 
 def test_compare_finished_batches(compare_api, dummy_app):

@@ -24,7 +24,8 @@ USER_PREFIX = r'^@[^|]+\| '
 EXPERIMENT_SQL = f"regexp_replace(b.label, '{USER_PREFIX}', '')"
 # qa optimize's iterations: the web app doesn't list them with the batch's runs
 HIDDEN_TYPES = ('optim_iteration',)
-STATUSES = ('running', 'pending', 'failed', 'finished')
+# finished: without failing. missed: among them, those that miss their targets (backend/missed.py)
+STATUSES = ('running', 'pending', 'failed', 'finished', 'missed')
 # A page of the tree. Projects with more experiments in the window see the most recent.
 MAX_EXPERIMENTS = 2000
 
@@ -97,6 +98,8 @@ class RunsFilter:
         statuses.append("(o.is_failed AND o.is_pending IS NOT TRUE)")
       elif status == 'finished':
         statuses.append("(o.is_pending IS NOT TRUE AND o.is_failed IS NOT TRUE)")
+      elif status == 'missed':
+        statuses.append("(o.is_pending IS NOT TRUE AND o.is_failed IS NOT TRUE AND o.missed IS NOT NULL)")
     if statuses:
       where.append(f"({' OR '.join(statuses)})")
     return where, params

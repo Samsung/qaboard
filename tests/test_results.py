@@ -666,6 +666,11 @@ class TestRunsAcrossCommits(unittest.TestCase):
     self.assertEqual((run.commit, run.batch, run.experiment), (f'{11:040d}', '@alice| backbone/lr-sweep', 'backbone/lr-sweep'))
     self.assertEqual(run.params, {'lr': 0.011})
 
+  def test_runs_that_miss_their_targets(self):
+    with mock_get([]) as get:
+      runs(project='kitefin/detector', status=['failed', 'missed'])
+    self.assertEqual(get.call_args.kwargs['params']['status'], 'failed,missed')
+
   def test_the_ci_is_left_out_unless_asked(self):
     with mock_get([]) as get:
       runs(project='kitefin/detector', scope='mine', status=['running', 'failed'], filter='lr=0.01')

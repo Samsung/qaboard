@@ -4,10 +4,13 @@ import unittest
 
 from click.testing import CliRunner
 
-from qaboard.targets import MAX_REASON_LENGTH, MAX_REASONS, as_reasons, describe, missed_targets, split_reasons
+from qaboard.targets import MAX_REASON_LENGTH, MAX_REASONS, as_reasons, count_text, describe, missed_targets, split_reasons
 
 
 class TestReasons(unittest.TestCase):
+  def test_counts(self):
+    self.assertEqual([count_text(n) for n in (0, 1, 3)], ['0 miss their targets', '1 misses its targets', '3 miss their targets'])
+
   def test_texts(self):
     self.assertEqual(as_reasons('no face found'), ['no face found'])
     self.assertEqual(as_reasons([' no  face\nfound', 'blurry', 'blurry', '']), ['no face found', 'blurry'])

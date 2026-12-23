@@ -58,7 +58,12 @@
           "dirty": false
         },
         "dirty": false
-      }
+      },
+      "missed": [
+        {
+          "reason": "no face found"
+        }
+      ]
     },
     "3": {
       "id": 3,
@@ -107,7 +112,15 @@
         "params": {
           "gain": 4
         }
-      }
+      },
+      "missed": [
+        {
+          "metric": "psnr",
+          "value": 28.1,
+          "target": 30,
+          "smaller_is_better": false
+        }
+      ]
     }
   },
   "cases": [
@@ -295,6 +308,26 @@
       "filter": "night status:failed",
       "matches": [
         "2"
+      ]
+    },
+    {
+      "filter": "status:missed",
+      "matches": [
+        "4"
+      ]
+    },
+    {
+      "filter": "-status:missed",
+      "matches": [
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "filter": "status:success -status:missed",
+      "matches": [
+        "1"
       ]
     },
     {

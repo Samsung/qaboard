@@ -16,7 +16,12 @@ def test_clean_gate():
   assert clean_gate(scoped) == scoped
   assert clean_gate({"expect_batches": ["perf"]})["expect_batches"] == ["perf"]
   assert "expect_batches" not in clean_gate({"expect_batches": []})
+  # only when set: an older `qa gate` would refuse a key it doesn't know
+  assert clean_gate({"max_missed_runs": 0})["max_missed_runs"] == 0
+  assert "max_missed_runs" not in clean_gate({"max_missed_runs": None})
   for bad, message in [
+    ({"max_missed_runs": -1}, "gate.max_missed_runs"),
+    ({"max_missed_runs": "a few"}, "gate.max_missed_runs"),
     ([], "expected an object"),
     ({"rules": [{"metric": "psnr", "min": 1, "batch": []}]}, "gate.rules[0].batch: expected a name"),
     ({"expect_batches": {"default": [True]}}, "gate.expect_batches.default"),
@@ -42,6 +47,8 @@ def test_describe_yaml_gate():
   assert described["rules"] == [{"metric": "psnr", "kind": "min", "limit": 30.0, "aggregate": "min", "batch": None, "label": None}]
   assert (described["reference"], described["batches"], described["max_failed_runs"], described["error"]) == ("v1.0", ["ci"], 0, None)
   assert (described["labels"], described["expect_batches"]) == (["ci"], {})
+  assert described["max_missed_runs"] is None
+  assert describe_yaml_gate({"gate": {"max_missed_runs": 4}})["max_missed_runs"] == 4
   # rules have their scope, and the page shows which batches the gate waits for
   described = describe_yaml_gate({"gate": {"labels": ["default", "nightly"], "expect_batches": ["ci", "perf"],
                                            "rules": [{"metric": "latency", "max_regression": "10%", "batch": "perf", "label": "default"}]}})
@@ -57,4 +64,5 @@ def test_gate_changes():
   assert gate_changes(before, before) == {}
   assert gate_changes(None, before)["rules"] == {"from": None, "to": before["rules"]}
   assert gate_changes(before, {**before, "max_failed_runs": None}) == {"max_failed_runs": {"from": 0, "to": None}}
+  assert gate_changes(before, {**before, "max_missed_runs": 2}) == {"max_missed_runs": {"from": None, "to": 2}}
   assert set(gate_changes(before, None)) == {"rules", "max_failed_runs", "require_bit_accuracy", "on_looser_rules"}

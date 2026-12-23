@@ -217,8 +217,8 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
 {
   "status": "complete",
   "messages": [],
-  "commit": {"id": "7622c337...", "batch": "default", "runs": {"total": 8, "valid": 7, "failed": 1, "pending": 0, "running": 0}},
-  "reference": {"requested": "main", "type": "branch", "id": "51f0e2a9...", "batch": "default", "runs": {"total": 8, "valid": 8, "failed": 0, "pending": 0, "running": 0}},
+  "commit": {"id": "7622c337...", "batch": "default", "runs": {"total": 8, "valid": 7, "failed": 1, "missed": 1, "pending": 0, "running": 0}},
+  "reference": {"requested": "main", "type": "branch", "id": "51f0e2a9...", "batch": "default", "runs": {"total": 8, "valid": 8, "failed": 0, "missed": 2, "pending": 0, "running": 0}},
   "metrics": {
     "mAP": {
       "smaller_is_better": false,
@@ -236,6 +236,7 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
       "reference_mismatch": null,
       "test_input_path": "slices/indoor",
       "is_failed": false,
+      "missed": null,
       "metrics": {"mAP": {"new": 0.612, "ref": 0.601, "delta": 0.011, "delta_relative": 0.018}}
     }
   ]
@@ -267,6 +268,8 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
 Besides `status`, `messages`, `metrics` and `tests`, the answer has:
 - in `tests`, each run's `batch`, the name after `qa batch` that started it (servers from November 2026), and
   `attempts` when the run was [done again](/docs/storage/where-is-the-data#reruns);
+- in `tests`, `missed`, why the run [misses its targets](/docs/computing-quantitative-metrics#missed-targets), and `reference_missed`, why its reference run does
+  (`null` when they don't). `commit.runs.missed` counts them among the `valid` runs (servers from December 2026);
 - `commit.reruns`, the counts of runs that were done again;
 - `reference.gate`, the `gate:` section of the reference's *qaboard.yaml*, and `project_gate`, the
   [rules the project's owners set](/docs/user-guide/project-gate) in the web app.

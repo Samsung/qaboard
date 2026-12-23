@@ -158,7 +158,7 @@ that match. Deleting applies to the whole batch, and the confirmation says so.
 
 ## Get an email when a batch ends {/* #emails-when-batches-end */}
 Runs can take hours, or wait for a busy cluster. QA-Board emails you once, when the last run of a batch you started ends: how
-many runs failed, with links to their logs, the main metrics against their targets, and the best combinations when you tuned
+many runs failed, with links to their logs, how many [miss their targets](/docs/computing-quantitative-metrics#missed-targets) and why, the main metrics against their targets, and the best combinations when you tuned
 parameters.
 
 - **No email?** There is none when you stop the batch or mark its last runs as failed, for automated tuning yet, or when your

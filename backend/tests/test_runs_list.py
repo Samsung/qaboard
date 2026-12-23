@@ -65,7 +65,7 @@ def postgres():
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE outputs (
         id serial PRIMARY KEY, batch_id integer, output_type text, created_date timestamp, started_at timestamp,
-        queued_at timestamp, is_pending boolean, is_running boolean, is_failed boolean, deleted boolean
+        queued_at timestamp, is_pending boolean, is_running boolean, is_failed boolean, deleted boolean, missed jsonb
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE projects (id text PRIMARY KEY, data jsonb NOT NULL DEFAULT '{}') ON COMMIT DROP;
     """)
@@ -175,6 +175,11 @@ def test_experiments_and_runs(postgres):
   assert ids(postgres, statuses=['running', 'failed']) == [r3, r2]
   assert ids(postgres, statuses=['finished']) == [r1, r5, r6, r7]
   assert ids(postgres, statuses=['pending']) == [r4]
+  # runs that miss their targets worked. r2 failed: only failed
+  postgres.execute("""UPDATE outputs SET missed='[{"reason": "too dark"}]' WHERE id IN (%s, %s, %s)""", (r1, r2, r4))
+  assert ids(postgres, statuses=['missed']) == [r1]
+  assert ids(postgres, statuses=['failed', 'missed']) == [r2, r1]
+  assert ids(postgres, statuses=['finished']) == [r1, r5, r6, r7]
   # the window
   assert ids(postgres, since=NOW - datetime.timedelta(hours=2, minutes=30)) == [r3, r2]
 

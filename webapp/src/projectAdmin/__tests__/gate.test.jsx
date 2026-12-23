@@ -391,6 +391,31 @@ describe('Quality gate page, for owners', () => {
     expect(calls(fetch, 'GET', settings_api)).toHaveLength(1);
   });
 
+  it('limits the runs that miss their targets, only when asked', async () => {
+    const label = 'Runs that may miss their targets';
+    const saved = manager({ gate: project_gate({ max_missed_runs: 3 }) });
+    const { fetch } = renderPage({ [`GET ${settings_api}`]: manager(), [`POST ${gate_api}`]: saved });
+    const save = await screen.findByRole('button', { name: 'Save' });
+    expect(screen.getByLabelText(label)).toHaveValue(null);
+    fireEvent.change(screen.getByLabelText(label), { target: { value: '3' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(calls(fetch, 'POST', gate_api)).toHaveLength(1));
+    expect(body(calls(fetch, 'POST', gate_api)[0]).gate).toStrictEqual(project_gate({ max_missed_runs: 3 }));
+    await waitFor(() => expect(save).toBeDisabled());
+    expect(screen.getByLabelText(label)).toHaveValue(3);
+    // emptied: no limit, and settings an older `qa gate` reads
+    fireEvent.change(screen.getByLabelText(label), { target: { value: '' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(calls(fetch, 'POST', gate_api)).toHaveLength(2));
+    expect(body(calls(fetch, 'POST', gate_api)[1]).gate).toStrictEqual(project_gate());
+  });
+
+  it('shows the limits on missed targets to everyone, when there is one', async () => {
+    renderPage({ [`GET ${settings_api}`]: settings({ gate: project_gate({ max_missed_runs: 0 }), reference: reference({ max_missed_runs: 5 }) }) });
+    expect(await screen.findByRole('region', { name: 'Project rules' })).toHaveTextContent('Runs that may miss their targets: 0');
+    expect(screen.getByRole('region', { name: 'Rules in qaboard.yaml' })).toHaveTextContent('Runs that may miss their targets: 5');
+  });
+
   it('follows rules another owner saved, unless they are being edited', async () => {
     const { queryClient } = renderPage({ [`GET ${settings_api}`]: manager() });
     const save = await screen.findByRole('button', { name: 'Save' });

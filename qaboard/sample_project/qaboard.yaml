@@ -156,6 +156,7 @@ bit_accuracy: {}
 #     - {metric: loss, per_test_max_regression: 20%}  # each run vs its reference run
 #     - {metric: loss, max: 0.5}                      # an absolute limit for the median (or min:)
 #   max_failed_runs: 0
+#   max_missed_runs: 0      # runs that worked and miss their targets. Default: not checked
 #   require_bit_accuracy: false
 
 

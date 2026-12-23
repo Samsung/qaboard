@@ -188,6 +188,7 @@ gate:
     - {metric: ap_small, max_regression: 10%}
     - {metric: map, per_test_max_regression: 25%}
   max_failed_runs: 0
+  max_missed_runs: 0           # runs that worked and miss their targets. Not checked without it
 ```
 Once CI saves the artifacts (`qa save-artifacts`), anyone can run a batch on a pushed commit as the web app does:
 `qa --label <name> batch --commit <sha> <batch>`, without a checkout of that commit.

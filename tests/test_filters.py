@@ -31,6 +31,27 @@ class TestLikeTheWebApp(unittest.TestCase):
     text = searched_text(id=3, test_input_path='a.jpg', platform='linux', configurations=['base'], extra_parameters={}, is_pending=True, is_running=True)
     self.assertEqual(text, 'a.jpg ["base"]  {} undefined  pending running  linux id:3')
 
+  def test_runs_that_miss_their_targets(self):
+    psnr = [{'metric': 'psnr', 'value': 28.1, 'target': 30, 'smaller_is_better': False}]
+    run = {'test_input_path': 'a.jpg', 'platform': 'linux', 'configurations': [], 'extra_parameters': {}}
+    outputs = [
+      {'id': 1, **run, 'missed': None},
+      {'id': 2, **run, 'missed': psnr},
+      # failed runs are only failed, and unfinished ones have no result yet
+      {'id': 3, **run, 'missed': [{'reason': 'no output'}], 'is_failed': True},
+      {'id': 4, **run, 'missed': psnr, 'is_pending': True},
+      # from a server that doesn't say
+      {'id': 5, **run},
+    ]
+    kept = lambda query: [o['id'] for o in filter_runs(query, outputs)]
+    self.assertEqual(kept('status:missed'), [2])
+    # they worked: what kept them before still does
+    self.assertEqual(kept('status:success'), [1, 2, 5])
+    self.assertEqual(kept('status:success -status:missed'), [1, 5])
+    self.assertEqual(kept('fail'), [3])
+    # the web app's text, in its order (webapp/src/utils.js)
+    self.assertIn(' status:success status:missed linux id:2', searched_text_of(outputs[1]))
+
   def test_public_id_before_the_integer_id(self):
     # new links filter on id:<public id>, old ones on id:<id>$: both match
     text = searched_text(id=3, public_id='abcdefghijklmnop', test_input_path='a.jpg', platform='linux', configurations=['base'], extra_parameters={})

@@ -248,6 +248,9 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       'configurations': o.get('configurations'),
       'extra_parameters': o.get('extra_parameters'),
       'is_failed': bool(o.get('is_failed')),
+      # the targets it misses, and its reference run's (backend/missed.py): null for none
+      'missed': o.get('missed'),
+      'reference_missed': output_ref.get('missed') if output_ref else None,
       # the batch of qaboard.yaml the run comes from (`qa batch <name>`), for the gate's rules on some batches.
       # Not a number of the views: the web app's helpers (compare.js) have nothing to mirror.
       'batch': o['data'].get('batch') if isinstance(o.get('data'), dict) else None,
@@ -259,7 +262,8 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
 
 
 def run_counts(outputs: List[Dict]) -> Dict[str, int]:
-  counts = {'total': 0, 'valid': 0, 'failed': 0, 'pending': 0, 'running': 0}
+  # missed: among the valid ones, those that miss their targets (backend/missed.py)
+  counts = {'total': 0, 'valid': 0, 'failed': 0, 'missed': 0, 'pending': 0, 'running': 0}
   for o in outputs:
     counts['total'] += 1
     if o.get('is_pending'):
@@ -270,6 +274,7 @@ def run_counts(outputs: List[Dict]) -> Dict[str, int]:
       counts['failed'] += 1
     else:
       counts['valid'] += 1
+      counts['missed'] += bool(o.get('missed'))
   return counts
 
 

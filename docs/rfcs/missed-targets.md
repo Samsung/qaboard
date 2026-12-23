@@ -106,3 +106,17 @@ stays a metric.
 1. The key is `missed`: `missed_targets` is longer and clearer, but "no face found" isn't a target.
 2. Missed targets are amber in the lists: red keeps meaning "it didn't work, look at the logs".
 3. `qa run` and `qa batch` exit with 0. The gate decides what can ship.
+4. **The gate** says how many runs miss their targets even without `max_missed_runs`, and passes: people see it before
+   they decide on a limit. With a limit:
+   - It's the stricter of the commit's and the project's, like `max_failed_runs`. A failing check lists the runs and why.
+   - A server that doesn't send `missed` makes the check unknown, so the gate can't decide: passing would be a lie.
+     Runs from before their server saved `missed` count as missing nothing: they can't be told from those that don't.
+   - Project settings have `max_missed_runs` only when it's set: older versions of `qa` fail on a key they don't know, and
+     ask for an upgrade.
+5. **A run that failed is only failed**, whatever it misses: in counts, filters, emails and `qa mcp`.
+6. `status:missed` is written after `status:success` in the text filters search: these runs worked, so `status:success`
+   keeps the same runs as before. `/api/v1/runs?status=missed` is the same, and `finished` still has them.
+7. **Emails** say both counts and list why runs miss their targets. Who gets one, and when, doesn't change, nor
+   does the `X-QABoard-Status` header, that people's mail rules read.
+8. **`qa mcp`** says whether a miss is new, like the web app: it isn't when the reference run misses the same metrics'
+   targets, and gave the same reasons. When the reference has no `missed`, its values are checked against the targets.

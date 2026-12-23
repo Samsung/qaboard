@@ -360,7 +360,8 @@
             "additionalProperties": false
           }
         },
-        "max_failed_runs": {"type": ["integer", "null"]},
+        "max_failed_runs": {"type": ["integer", "null"], "description": "How many runs may fail. Default: 0. null: not checked."},
+        "max_missed_runs": {"type": ["integer", "null"], "description": "How many runs may miss their targets (metrics with target_passfail, or `missed`). Default: not checked."},
         "require_bit_accuracy": {"type": "boolean"}
       },
       "additionalProperties": false

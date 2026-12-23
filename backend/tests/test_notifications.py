@@ -26,9 +26,9 @@ metrics_config = {
 }
 
 
-def run(id, params=None, failed=False, psnr=None, noise=None, input=None, batch='sweep'):
+def run(id, params=None, failed=False, psnr=None, noise=None, input=None, batch='sweep', missed=None):
   metrics = {} if failed else {k: v for k, v in {'psnr': psnr, 'noise': noise}.items() if v is not None}
-  return {'id': id, 'input': input or f'scene_{id}.dng', 'platform': 'linux', 'batch': batch, 'params': params or {}, 'is_failed': failed, 'metrics': metrics}
+  return {'id': id, 'input': input or f'scene_{id}.dng', 'platform': 'linux', 'batch': batch, 'params': params or {}, 'is_failed': failed, 'metrics': metrics, 'missed': missed}
 
 
 info = {
@@ -120,6 +120,57 @@ def test_render_partial_failure():
   assert re.search(r'1 of 3 runs failed in 1 h 02 min · best PSNR: 32 dB with strength=0.3', html)
   assert 'View results: https://qa.example.com/isp/denoiser/commit/abcdef1234567890?batch=sweep' in text
   assert 'you started this batch from QA-Board' in text
+
+
+LOW = 'PSNR 28.1 dB (target ≥ 30 dB)'
+
+
+def test_render_failures_and_missed_targets():
+  runs = [run(1, psnr=31), run(2, psnr=28.1, missed=LOW), run(3, psnr=28.1, missed='a <face> is missing'), run(4, failed=True)]
+  summary = summarize(runs, metrics_config)
+  assert (summary['succeeded'], summary['failed'], summary['missed']) == (3, 1, 2)
+  subject, html, text = render_batch_email(summary, info)
+  assert subject == 'sweep: 1 of 4 runs failed, 2 miss their targets · isp/denoiser'
+  assert '1 of 4 runs failed in 1 h 02 min. 2 miss their targets.' in text
+  assert 'RUNS THAT MISS THEIR TARGETS' in text and f'- scene_2.dng (linux): {LOW}\n  https://' in text
+  assert 'a &lt;face&gt; is missing' in html and '<face>' not in html
+  assert 'filter=id%3A2' in html
+  # bad results aren't among the failed runs
+  assert [r['id'] for r in summary['failed_runs']] == [4] and [r['id'] for r in summary['missed_runs']] == [2, 3]
+
+
+def test_render_missed_targets_without_failures():
+  runs = [run(i, psnr=28.1, missed=LOW) for i in range(1, 11)] + [run(11, psnr=33)]
+  summary = summarize(runs, metrics_config)
+  assert (len(summary['missed_runs']), summary['more_missed']) == (8, 2)
+  subject, html, text = render_batch_email(summary, info)
+  assert subject == 'sweep: 10 of 11 runs miss their targets · isp/denoiser'
+  assert 'All 11 runs succeeded in 1 h 02 min. 10 miss their targets.' in text
+  assert 'filter=status%3Amissed' in html and 'with failures' not in html
+  # one
+  subject, _, text = render_batch_email(summarize(runs[-2:], metrics_config), info)
+  assert '1 of 2 runs misses its targets' in subject and '1 misses its targets.' in text
+
+
+def test_missed_targets_are_not_mentioned_without_any():
+  runs = [run(1, psnr=31), run(2, failed=True)]
+  subject, html, text = render_batch_email(summarize(runs, metrics_config), info)
+  assert subject == 'sweep: 1 of 2 runs failed · isp/denoiser'
+  assert not re.search(r'miss(es)? (its|their) targets', html + text)
+
+
+def test_a_failed_run_that_misses_targets_is_only_failed():
+  """What the runs of a batch say: their reasons, with the labels and units of the metrics"""
+  import backend.notifications.batches as batches
+  missed = [{'metric': 'psnr', 'value': 28.1, 'target': 30, 'smaller_is_better': False}]
+  output = lambda id, **kwargs: MagicMock(id=id, public_id=None, extra_parameters={}, metrics={'psnr': 28.1}, missed=missed, test_input=MagicMock(path='a.dng'), **kwargs)
+  notification = MagicMock()
+  notification.batch.data, notification.ci_commit.data = {}, {'qatools_metrics': metrics_config}
+  session = MagicMock()
+  query = session.query.return_value
+  query.join.return_value = query.filter.return_value = query.params.return_value = query
+  query.all.return_value = [(output(1, is_failed=False), 'sweep'), (output(2, is_failed=True), 'sweep')]
+  assert [r['missed'] for r in batches.command_runs(session, notification)] == [LOW, None]
 
 
 def test_render_with_another_app_name():
@@ -327,6 +378,7 @@ def test_send_records_failures(monkeypatch):
   notification.status = 'sending'
   batches.send_batch_notification(session, notification)
   assert notification.status == 'sent'
+  assert (notification.data['runs'], notification.data['failed'], notification.data['missed']) == (1, 0, 0)
   assert sent == [('jdoe@example.com', 'sweep: 1 run succeeded · p', {'X-QABoard-Project': 'p', 'X-QABoard-Batch': 'sweep', 'X-QABoard-Status': 'succeeded'})]
 
 

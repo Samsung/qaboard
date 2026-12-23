@@ -227,6 +227,7 @@ def run_matcher(query: str):
       id=run.get('id'), test_input_path=str(run.get('path') or ''), platform=run.get('platform'),
       configurations=run.get('configurations'), extra_parameters=run.get('extra_parameters'), test_input_metadata=run.get('metadata'),
       batch=run.get('batch'), is_failed=bool(run.get('is_failed')), is_pending=bool(run.get('is_pending')), is_running=bool(run.get('is_running')),
+      is_missed=bool(run.get('missed')),
     ))
   return matches_run
 
@@ -234,7 +235,7 @@ def run_matcher(query: str):
 def summarize_runs(runs: Iterable[dict], filter_: str = '') -> dict:
   """
   runs: {path, database, platform, batch (the `qa batch` it ran in), configurations, extra_parameters, metadata,
-  is_failed, is_pending, output_type}. Only the runs that match the milestone's filter count.
+  is_failed, is_pending, missed, output_type}. Only the runs that match the milestone's filter count.
   """
   matches = run_matcher(filter_)
   runs = [r for r in runs if r.get('output_type') != 'optim_iteration' and matches(r)]

@@ -18,7 +18,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from backend.config import qaboard_url
+from qaboard.targets import describe
 from backend.models import BatchNotification, Output, Batch
+from backend.missed import definitions_of
 from .mail import email_settings, recipient_for, send_email
 from ..settings import app_name
 from .batch_email import NO_AGENT, render_batch_email, summarize, tuning_params
@@ -181,6 +183,7 @@ def fail_stale_sending(session, now=None) -> int:
 
 def command_runs(session, notification):
   """The runs of the notification's command, in all the batches of its commit"""
+  definitions = definitions_of(notification.batch, notification.ci_commit)
   rows = (session
     .query(Output, Batch.label)
     .join(Batch, Output.batch_id == Batch.id)
@@ -198,6 +201,8 @@ def command_runs(session, notification):
     'batch': label,
     'params': tuning_params(output.extra_parameters),
     'is_failed': bool(output.is_failed),
+    # why it misses its targets, None if it doesn't (backend/missed.py). Failed runs are only failed
+    'missed': describe(output.missed, definitions) if output.missed and not output.is_failed else None,
     'metrics': output.metrics if isinstance(output.metrics, dict) else {},
   } for output, label in rows]
 
@@ -263,7 +268,7 @@ def send_batch_notification(session, notification):
     })
     notification.status = 'sent'
     notification.sent_at = clock.utcnow()
-    notification.data = {**data, 'runs': summary['total'], 'failed': summary['failed']}
+    notification.data = {**data, 'runs': summary['total'], 'failed': summary['failed'], 'missed': summary['missed']}
     logger.info("Emailed %s: %s", notification.recipient, subject)
   except Exception as e:
     logger.warning("Could not send %s: %s: %s", notification, type(e).__name__, e)
