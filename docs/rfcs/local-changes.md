@@ -99,7 +99,8 @@ When a patch isn't stored, `patch` says why: `{"omitted": "too_large" | "level" 
   follow the storage's rules (retention, permissions, uploads). Patches are small; the database only holds the
   summary and the hash (the content address). The web app groups runs by it.
 - Before the server answers the run's first request, the run sends the summary without the patches. If the server
-  never answers, no patch is written (it may not want them).
+  didn't answer it, the patches are written once it answers a later one, as captured when the run started: `start_run()`
+  asks again while the run goes on, `qa run` when it ends. If it never answers, no patch is written (it may not want them).
 
 ### Cost on big repositories
 The cost is `git status` walking the working tree, not the patch's size. One `git status --porcelain=v2 -z --branch
@@ -179,8 +180,6 @@ when the commit is unknown locally (`git fetch`). It is `wandb restore`.
 - **The remote's URL**, so that `qa restore` on another machine says what to clone.
 - Deduplicating patch files on the storage (they are small, so we haven't); a single diff pass for the counts and the
   patch.
-- Saving the patch later when the server didn't answer the run's first request: `start_run()` does, once a later
-  request gets through; `qa run` doesn't, it only talks to the server again when the run ends.
 
 ## What ships
 - `qaboard/local_changes.py` (standalone, standard library only): capture, levels, fingerprint, the batch's shared

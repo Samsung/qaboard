@@ -25,17 +25,23 @@ import logging
 import os
 import re
 import sys
+import threading
 import uuid
+from collections import deque
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path, PurePosixPath
 from typing import Any
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterable
 
 logger = logging.getLogger(__name__)
 
 SCHEME = 's3://'
+# How many files this process downloads at once
 WORKERS = 8
+_downloading = threading.BoundedSemaphore(WORKERS)
+# ... and for how many inputs, when they're fetched together (fetch_each)
+INPUTS_AT_ONCE = 4
 # what Path('s3://bucket/key') turns a URL into: said back as a URL
 _MANGLED = re.compile(r'^s3:[/\\]+(?=[^/\\])')
 
@@ -392,7 +398,8 @@ def _download(item: dict[str, Any], root: Path) -> int:
     # next to where it goes: renaming is atomic, machines that share the cache never read half a file
     temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex[:8]}.part")
     try:
-      download_from_storage(item['url'], temporary, retries=RETRY_DELAYS)
+      with _downloading:
+        download_from_storage(item['url'], temporary, retries=RETRY_DELAYS)
       if modified is not None:
         os.utime(temporary, (modified, modified))
       try:
@@ -441,3 +448,31 @@ def fetch(database: Any, input_path: Any, echo: Callable[[str], None] | None = N
     echo(f"Fetched {url}/{relative}: {len(files)} file{'s' if len(files) != 1 else ''}, {downloaded / 1024**2:.1f} of {total / 1024**2:.1f} MB downloaded to {database}")
   logger.info("input %s/%s: %d files, %d of %d bytes downloaded", url, relative, len(files), downloaded, total)
   return database.joinpath(*relative.split('/'))
+
+
+def fetch_each(inputs: Iterable[tuple[Any, Any]]) -> Generator[tuple[list[str], BucketInputsError | None]]:
+  """
+  fetch() of each (database, input_path), INPUTS_AT_ONCE at a time. Yields in their order, once each is done, what it
+  said and why it failed (None when it didn't). Never further ahead of its reader: it may stop before the end.
+  """
+  from concurrent.futures import Future, ThreadPoolExecutor
+
+  def fetch_one(database: Any, input_path: Any) -> tuple[list[str], BucketInputsError | None]:
+    said: list[str] = []
+    try:
+      fetch(database, input_path, echo=said.append)
+    except BucketInputsError as e:
+      return said, e
+    return said, None
+
+  pool = ThreadPoolExecutor(max_workers=INPUTS_AT_ONCE, thread_name_prefix='qaboard-fetch')
+  waiting: deque[Future[tuple[list[str], BucketInputsError | None]]] = deque()
+  try:
+    for database, input_path in inputs:
+      waiting.append(pool.submit(fetch_one, database, input_path))
+      if len(waiting) == INPUTS_AT_ONCE:
+        yield waiting.popleft().result()
+    while waiting:
+      yield waiting.popleft().result()
+  finally:
+    pool.shutdown(wait=True, cancel_futures=True)

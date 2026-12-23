@@ -591,8 +591,8 @@ def start_local_changes(run_context):
 
 def save_local_changes(run_context, answer=None, offline=False):
   """
-  Saves the patches in the run's folder, as far as the server allows (its answer when the run started). The runs
-  of a batch say it only when the code changed since the batch said it.
+  Saves the patches in the run's folder, as far as the server allows (its answer when the run started, or later:
+  tell_run_started). The runs of a batch say it only when the code changed since the batch said it.
   """
   from . import local_changes
   if _local_changes is None or _local_changes.capture is None:
@@ -746,6 +746,22 @@ def wait_for_the_log(log: Path, timeout: float = 1.0, quiet: float = 0.1):
     time.sleep(quiet)
 
 
+def tell_run_started(run_context):
+  """
+  For runs that end while the server never heard of them, it didn't answer when they started: tells it that the run
+  runs. Its answer says how much it takes of the local changes: their patches are saved now, as captured when the run
+  started. Returns the run's id, None if the server doesn't take the run.
+  """
+  started = notify_qa_database(**run_context.obj, is_pending=True, is_running=True, keep_previous=True, heartbeat=True)
+  if not started:
+    return None
+  run_context.id = started["id"]
+  confirm_public_id(run_context.click_context, run_context, started)
+  if _local_changes is not None and _local_changes.withheld:
+    save_local_changes(run_context, started)
+  return started["id"]
+
+
 def finish_upload(run_context):
   """Sends the run's files before telling the server that it ended: finished runs' files don't change"""
   if not sends_files(run_context.obj):
@@ -754,16 +770,8 @@ def finish_upload(run_context):
   if reporter.finished:
     return
 
-  def create():
-    # the server didn't answer when the run started: it has to know the run, as running, to take its files
-    started = notify_qa_database(**run_context.obj, is_pending=True, is_running=True, keep_previous=True, heartbeat=True)
-    if started:
-      run_context.id = started["id"]
-      confirm_public_id(run_context.click_context, run_context, started)
-      return started["id"]
-    return None
-
-  if reporter.finish(create=create):
+  # if the server didn't answer when the run started: it has to know the run, as running, to take its files
+  if reporter.finish(create=lambda: tell_run_started(run_context)):
     click.secho(f"Sent {reporter.uploader.sent_files} files to QA-Board ({reporter.uploader.sent_bytes / 1e6:.1f} MB)", fg='cyan', err=True)
   elif reporter.uploader is None:
     ui.error(f"QA-Board doesn't have the files of the run: it didn't take the run. They are in {run_context.output_dir}")
@@ -780,6 +788,12 @@ def notify_run_ended(run_context, **kwargs):
   has why, in the log
   """
   global _run_end_lost
+  if _local_changes is not None and _local_changes.withheld and not sends_files(run_context.obj):
+    # in a shared storage, we ask how much the server takes of the local changes before the run's end, which says
+    # where their patches are (finish_upload did for the runs that send their files). Not when it refused the run
+    from .api import results_refused
+    if not results_refused:
+      tell_run_started(run_context)
   if _reporter is not None and _reporter.files_missing:
     # the run's page can say so (the server keeps `data`)
     kwargs['data'] = {**(kwargs.get('data') or {}), 'files_missing': _reporter.files_missing}

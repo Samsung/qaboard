@@ -53,8 +53,6 @@ What each section means: [README.md](README.md).
 ### Logged media
 - Files are written synchronously by `log_media()` (encoding included): a big batch of images slows the step it is
   logged at. A writer thread, like the series'. [S, behaviour]
-- While a run goes on, the uploader lists and stats all of *media/* every 10 seconds (only for runs with a
-  *media.jsonl*): with 10^5 files on NFS, send the files the new lines of *media.jsonl* list instead. [S, behaviour]
 - The demo stack's runs log every key at the same steps as their reference: the "from step N" chips, reference-only
   keys and the timeline's separate rows never show in its screenshots. Seed one pair whose reference logs at other
   steps and one key only the reference has (`docs-media/demo/local-stack/project/train.py`). [S, no change]
@@ -239,7 +237,7 @@ What each section means: [README.md](README.md).
 - Runs of a local `qa batch` that start more than 5 seconds after its capture (`FRESH_BATCH_SECONDS`) run `git status`
   again to check the batch's fingerprint: on a repository where status takes seconds, a 1000-run batch still pays
   it for most runs. A longer window would record the batch's patch for runs that started after an edit. [S, behaviour]
-- A `qa run` whose first request to the server failed saves no patch: it only talks to the server again when it ends
-  (heartbeats don't get the server's level). `start_run()` saves it once a later request gets through. [S, behaviour]
+- `start_run()` saves no patch when the server, away at the start, only answers once the run ended (`qa run` does),
+  nor the unpushed commits' patch of a run without uncommitted changes, whenever it answers. [S, behaviour]
 - With a storage shared with the server, `qa` writes the patches itself: `runs.local_changes` is followed by `qa`,
   not enforced. Only uploads are refused. [M, behaviour]

@@ -17,8 +17,8 @@ next `sync()` sends what is missing, and the last one sends everything.
 
 While the run goes on, only what people look at then is sent: the files that grow (log.txt, series.jsonl,
 media.jsonl) by what was added, the small files the run rewrites (series.json, system.series.json, run.json), the
-media it logged (media/, qaboard/media.py: before the lines of media.jsonl that list them), and the files matching the project's
-`outputs.live` patterns. The rest goes at the end.
+media it logged (those that the new lines of media.jsonl list, before these lines: qaboard/media.py), and the files
+matching the project's `outputs.live` patterns. The rest goes at the end, when we list the whole folder.
 
 When the project connected a bucket (its Admin → Storage page, backend/buckets.py), the server keeps the run's log,
 metrics, manifest and small files, and the others go straight from here to the bucket: before sending whole files we
@@ -30,6 +30,7 @@ signs as we go; then the server completes the file with the parts' ETags. Their 
 plan (one more read of the file), but the storage doesn't check it: S3 has no SHA-256 of whole files sent in parts.
 """
 import hashlib
+import json
 import logging
 import os
 import stat as stat_module
@@ -39,7 +40,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from threading import Event, Lock, Thread, current_thread
 from typing import TypeVar
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from urllib.parse import quote
 
 from .conventions import Reason, RUN_FILES_REFUSALS
@@ -52,6 +53,8 @@ APPENDED_FILES = ('log.txt', 'series.jsonl', 'media.jsonl')
 # that `qa` doesn't load it). Sent as they come: people look at them while the run goes on
 MEDIA_FOLDER = 'media'
 MEDIA_INDEX = 'media.jsonl'
+# A table is <step>_<index>.table.json, the media in its cells are in <step>_<index>.cells/: the index lists only the table
+TABLE_SUFFIX, CELLS_SUFFIX = '.table.json', '.cells'
 # Small files runs rewrite as they go, at the root of their folder
 LIVE_FILES = ('series.json', 'run.json')
 # What the run uses of its machine (qaboard/system_metrics.py), rewritten every 30 seconds: sent as it goes too. The
@@ -196,6 +199,8 @@ class Uploader:
     # Growing files: how much we sent, and the end of it
     self._offsets: dict[str, int] = {}
     self._tails: dict[str, bytes] = {}
+    # Media that the lines we sent of media.jsonl list, but that couldn't be sent: tried again by the next sync
+    self._unsent_media: set[str] = set()
     # Files the server won't take as they are, e.g. too large: not sent again until they change
     self._rejected: dict[str, tuple[Stat, str]] = {}
     self._sync_lock = Lock()   # one sync() at a time: the thread's, or the last one
@@ -293,10 +298,10 @@ class Uploader:
       self.failed = {}
     # what people follow first: the log and the series
     ok = all([self._append(path) for path in APPENDED_FILES if path != MEDIA_INDEX])
-    # media.jsonl last, up to its size before the files were listed: its lines sent list media the server has (they
-    # are written before their line)
-    index = self._stat(self.directory / MEDIA_INDEX)
-    files = [(path, stat) for path, stat in self._files(final) if self._sent.get(path) != stat]
+    # media.jsonl last, up to the lines read here: its lines sent list media the server has (they are written before
+    # their line)
+    index_end, media = (None, {}) if final else self._new_media()
+    files = [(path, stat) for path, stat in {**dict(self._files(final)), **media}.items() if self._sent.get(path) != stat]
     if files and not self.refused:
       plans, held = self._plan(files)
       # their plan failed for a moment: not to the server instead (it would refuse them for good), the next sync asks again
@@ -309,20 +314,22 @@ class Uploader:
         ok = all(_in_parallel(lambda file: self._put(*file, plan=plans.get(file[0])), whole)) and ok
       for path, stat in in_parts:
         ok = self._put_parts(path, stat, plans[path]) and ok
-    ok = self._append(MEDIA_INDEX, up_to=None if final else (index[0] if index else 0)) and ok
+    self._unsent_media = {path for path, stat in media.items() if self._sent.get(path) != stat}
+    ok = self._append(MEDIA_INDEX, up_to=index_end) and ok
     return ok and not self.refused
 
   def _files(self, final: bool) -> Iterator[tuple[str, Stat]]:
-    """The whole files to send now, with their size and date: (path in the folder, with "/", stat)"""
+    """
+    The whole files to send now, with their size and date: (path in the folder, with "/", stat). While the run goes
+    on, without the media it logged: `_new_media`
+    """
     if not final and not self.live:
       # the usual case, every few seconds: no need to list a folder that may have thousands of files
       for name in (*LIVE_FILES, SYSTEM_SERIES):
         stat = self._stat(self.directory / name)
         if stat is not None:
           yield name, stat
-      yield from self._media_files()
       return
-    media = self._has_media()
     for root, dirs, names in os.walk(self.directory):
       for name in names:
         file = Path(root) / name
@@ -330,7 +337,7 @@ class Uploader:
         # what `qa sync` sends later (qaboard/unsent.py): not one of the run's files
         if path in APPENDED_FILES or path == UNSENT_FILE or is_temporary(name):
           continue
-        if not final and path not in (*LIVE_FILES, SYSTEM_SERIES) and not (path.startswith(f"{MEDIA_FOLDER}/") and media) and not any(fnmatchcase(path, pattern) for pattern in self.live):
+        if not final and path not in (*LIVE_FILES, SYSTEM_SERIES) and not any(fnmatchcase(path, pattern) for pattern in self.live):
           continue
         stat = self._stat(file)
         if stat is not None:
@@ -341,18 +348,70 @@ class Uploader:
     folder = self.directory / MEDIA_FOLDER
     return (self.directory / MEDIA_INDEX).is_file() and folder.is_dir() and not is_outside_link(folder, self.directory)
 
-  def _media_files(self) -> Iterator[tuple[str, Stat]]:
-    """The media runs started from code logged: only theirs (with a media.jsonl), and never through a link out of the folder"""
-    if not self._has_media():
-      return
-    for root, _, names in os.walk(self.directory / MEDIA_FOLDER):
-      for name in names:
-        if is_temporary(name):
-          continue
-        file = Path(root) / name
-        stat = self._stat(file)
-        if stat is not None:
-          yield file.relative_to(self.directory).as_posix(), stat
+  def _new_media(self) -> tuple[int, dict[str, Stat]]:
+    """
+    While the run goes on: the media that the lines of media.jsonl the server doesn't have list, and those that
+    couldn't be sent before. Not the whole media/, that can have 10^5 files. With where these lines end: what is
+    after (a line being written, or logged since) goes with the next sync.
+    """
+    index = self.directory / MEDIA_INDEX
+    stat = self._stat(index)
+    if stat is None:
+      return 0, {}
+    paths = dict.fromkeys(sorted(self._unsent_media))
+    try:
+      with open(index, 'rb') as f:
+        # from its start when the run started it again
+        end = self._offsets.get(MEDIA_INDEX, 0) if self._is_what_we_sent(f, MEDIA_INDEX, stat[0]) else 0
+        f.seek(end)
+        for line in f:
+          if not line.endswith(b'\n'):
+            break
+          end += len(line)
+          paths.update(dict.fromkeys(self._media_of(line)))
+    except FileNotFoundError:
+      return 0, {}
+    return end, (dict(self._media_stats(paths)) if self._has_media() else {})
+
+  def _media_of(self, line: bytes) -> list[str]:
+    """The files of an item of media.jsonl, as it names them (see _media_stats): its own, and those of a table's cells"""
+    try:
+      item = json.loads(line)
+    except (ValueError, RecursionError):
+      return []  # readers skip it too
+    path = item.get('path') if isinstance(item, dict) else None
+    if not isinstance(path, str):
+      return []
+    paths = [path]
+    if path.endswith(TABLE_SUFFIX) and self._is_media(path):
+      cells = path.removesuffix(TABLE_SUFFIX) + CELLS_SUFFIX
+      try:
+        paths += [f"{cells}/{name}" for name in sorted(os.listdir(self.directory / cells))]
+      except (OSError, ValueError):
+        pass  # no media in its cells
+    return paths
+
+  def _is_media(self, path: str) -> bool:
+    """Whether a path of media.jsonl, which any program may have written, is in media/"""
+    folder, *parts = path.split('/')
+    return folder == MEDIA_FOLDER and bool(parts) and not any(part in ('', '.', '..') or '\0' in part for part in parts)
+
+  def _media_stats(self, paths: Iterable[str]) -> Iterator[tuple[str, Stat]]:
+    """The files among these media, with their size and date: never through a link out of the folder"""
+    root = self.directory.resolve()
+    inside: dict[Path, bool] = {}  # their folders: many media are in the same
+    for path in paths:
+      file = self.directory / path
+      if not self._is_media(path) or is_temporary(file.name):
+        continue
+      try:
+        if file.parent not in inside:
+          inside[file.parent] = file.parent.resolve().is_relative_to(root)
+        stat = self._stat(file) if inside[file.parent] else None
+      except (OSError, ValueError, RuntimeError):  # e.g. a name that isn't valid here
+        continue
+      if stat is not None:
+        yield path, stat
 
   def _stat(self, file: Path) -> Stat | None:
     """The size and date of a file to send, None when there is none or it's a link out of the folder"""

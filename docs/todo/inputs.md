@@ -146,7 +146,8 @@ What each section means: [README.md](README.md).
 - **`qa run` asks the server each time**, also for a cached input: no offline runs without a mount. Signed URLs
   live an hour: a folder input whose downloads queue longer than that fails (5,000 files at most anyway).
 - **Filters that read files at batch time**: a custom `metadata()` used by `only`/`exclude` downloads every input
-  the batch lists first (`iterators.filter_metadata`), one at a time, where `qa batch` runs. Entrypoints' own
+  the batch lists first (`iterators.filter_metadata`), where `qa batch` runs: a few at a time for a glob or a
+  collection, one after the other for inputs that the batch names one by one. Entrypoints' own
   `iter_inputs` get paths of the cache that aren't downloaded yet: documented as not stable. Mounts work.
 - `Run.input_path` (SDK, `qaboard.runs()`) is the cache or mount path, whether or not the file is there.
   `start_run(database="s3://...")` fetches its input, but only says so when the download fails: the run goes on.

@@ -1050,6 +1050,9 @@ class ForRun:
     self.state: dict[str, Any] | None = None
     # whether the code changed since the batch started
     self.changed_since_batch = False
+    # whether save() kept patches from the run's folder because the server hadn't said its level: called again once it
+    # does, it saves them, as captured when the run started
+    self.withheld = False
     if self.settings.level == 'off' or repo_root is None:
       return
     batch = shared(environ)
@@ -1086,6 +1089,7 @@ class ForRun:
     if self.capture is None:
       return None
     level = lowest(self.settings.level, server_level) if server_level in LEVELS else self.settings.level
+    self.withheld = unanswered and level == 'patch' and (self.capture.patch is not None or self.capture.unpushed is not None)
     if unanswered:
       level = lowest(level, 'summary')
     self.state = save(self.capture, run_dir, level) or None

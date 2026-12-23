@@ -14,6 +14,8 @@ from pathlib import Path
 
 from qaboard import local_changes as lc
 
+from .test_active_run import FakeServer
+
 
 def git(*args, cwd):
   env = {
@@ -606,6 +608,13 @@ class TestSaving(Repository):
     state = run.save(self.tmp / 'run', None, unanswered=True)
     self.assertEqual(state['patch'], {'omitted': 'no_answer'})
     self.assertFalse((self.tmp / 'run' / lc.PATCH_FILE).exists())
+    self.assertTrue(run.withheld)
+    # it answers later: the patch is saved, of the code when the run started
+    (self.repo / 'train.py').write_text("lr = 0.3\n")
+    state = run.save(self.tmp / 'run', 'patch')
+    self.assertFalse(run.withheld)
+    self.assertEqual(state['patch']['path'], lc.PATCH_FILE)
+    self.assertNotIn('lr = 0.3', (self.tmp / 'run' / lc.PATCH_FILE).read_text())
 
   def test_runs_of_another_commit_record_nothing(self):
     (self.repo / 'train.py').write_text("lr = 0.2\n")
@@ -685,6 +694,45 @@ class TestQa(unittest.TestCase):
     self.assertNotIn('output/', patch.read_text())
     manifest = json.loads((patch.parent.parent / 'manifest.outputs.json').read_text())
     self.assertFalse(any(name.startswith('.qaboard') for name in manifest))
+
+  def run_while_the_server_is_away(self, storage, **options):
+    """`qa run` whose first request fails, of code that people edit while it runs: (what it printed, the server)"""
+    server = FakeServer(start_errors=[(502, {'error': 'Bad gateway'})], **options)
+    self.addCleanup(server.close)
+    with (self.project / 'qaboard.yaml').open('a') as f:
+      f.write(f'storage: {storage}\n')
+    (self.project / 'main.py').write_text('from pathlib import Path\ndef run(context):\n  Path(__file__).write_text("edited = True")\n  return {"loss": 2}\n')
+    # a home without a token: the tests' server gets no one's
+    out = self.qa('run', '--input', 'a.txt', QA_OFFLINE='', QABOARD_URL=server.url, HOME=str(self.tmp), XDG_CONFIG_HOME=str(self.tmp))
+    self.assertIn("the patch isn't saved: the server didn't answer when the run started", out)
+    return out, server
+
+  def test_a_server_that_answers_later(self):
+    storage = self.tmp / 'storage'
+    storage.mkdir()
+    out, server = self.run_while_the_server_is_away(storage)
+    first, again, end = server.outputs()
+    self.assertEqual([(o['is_running'], bool(o.get('keep_previous'))) for o in (first, again, end)], [(True, False), (True, True), (False, False)])
+    self.assertEqual(end['data']['local_changes']['patch']['path'], lc.PATCH_FILE)
+    patch = (Path(end['output_directory']) / lc.PATCH_FILE).read_text()
+    # the code the run started with, not what it became
+    self.assertIn('+  return {"loss": 2}', patch)
+    self.assertNotIn('\n+edited = True', patch)
+    self.assertIn(f"saved in {Path(end['output_directory']) / lc.PATCH_FILE}", out)
+
+  def test_a_server_that_answers_later_and_takes_no_code(self):
+    storage = self.tmp / 'storage'
+    storage.mkdir()
+    _, server = self.run_while_the_server_is_away(storage, local_changes_level='summary')
+    end = server.outputs()[-1]
+    self.assertEqual(end['data']['local_changes']['patch'], {'omitted': 'level'})
+    self.assertFalse((Path(end['output_directory']) / lc.PATCH_FILE).exists())
+
+  def test_a_server_that_answers_later_gets_the_patch_with_the_files(self):
+    _, server = self.run_while_the_server_is_away('upload')
+    self.assertEqual(len(server.outputs()), 3)  # the start, again, and the end
+    self.assertEqual(server.outputs()[-1]['data']['local_changes']['patch']['path'], lc.PATCH_FILE)
+    self.assertIn(b'+  return {"loss": 2}', server.files[lc.PATCH_FILE])
 
   def test_qa_batch_captures_once(self):
     out = self.qa('batch', '--batches-file', 'batches.yaml', 'both', '--runner', 'local')

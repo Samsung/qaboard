@@ -256,19 +256,25 @@ def match(value, value_filter) -> bool:
     return value == value_filter
 
 
-def filter_metadata(context: RunContext, qatools_config) -> dict:
+def filter_metadata(contexts: list[RunContext], qatools_config) -> Iterator[dict]:
   """
-  The entrypoint's metadata() of an input, for the batch's only/exclude filters. An input of a bucket this machine
-  downloads (bucket_inputs.is_downloaded) is downloaded first, since metadata() may read it: the batch then downloads
-  every input it lists, on this machine (a cache on a shared disk saves its runs the download).
+  The entrypoint's metadata() of each input, for the batch's only/exclude filters. Inputs of a bucket this machine
+  downloads (bucket_inputs.is_downloaded) are downloaded first, since metadata() may read them: the batch then downloads
+  every input it lists, on this machine (a cache on a shared disk saves its runs the download). A few are downloaded at
+  a time, but metadata() is called for one input after the other, in order: it's the project's code.
   """
-  if bucket_inputs.is_downloaded(context.database) and hasattr(entrypoint_module(qatools_config), 'metadata'):
-    try:
-      bucket_inputs.fetch(context.database, context.input_path, echo=lambda message: click.echo(message, err=True))
-    except bucket_inputs.BucketInputsError as e:
-      from .ui import warning
-      warning(f"{context.input_path} wasn't downloaded for metadata(): {e}")
-  return input_metadata(context, qatools_config)
+  if any(bucket_inputs.is_downloaded(database) for database in {c.database for c in contexts}) and hasattr(entrypoint_module(qatools_config), 'metadata'):
+    fetched = bucket_inputs.fetch_each((c.database, c.input_path) for c in contexts)
+    for context, (said, error) in zip(contexts, fetched, strict=True):
+      for message in said:
+        click.echo(message, err=True)
+      if error is not None:
+        from .ui import warning
+        warning(f"{context.input_path} wasn't downloaded for metadata(): {error}")
+      yield input_metadata(context, qatools_config)
+  else:
+    for context in contexts:
+      yield input_metadata(context, qatools_config)
 
 
 def iter_inputs_at_path(path, database, globs, use_parent_folder, qatools_config, only=None, exclude=None, run_context=None):
@@ -310,7 +316,7 @@ def iter_inputs_at_path(path, database, globs, use_parent_folder, qatools_config
     return
 
   maybe_parent = lambda path: path.parent if use_parent_folder else path
-  seen_inputs = set()
+  seen_inputs: dict[Path, None] = {} # once each, in order
   for glob in globs:
     for input_path in input_paths:
       input_path = cased_path(input_path)
@@ -328,27 +334,26 @@ def iter_inputs_at_path(path, database, globs, use_parent_folder, qatools_config
         regex = regex.lstrip("^") # not sure it is always what we want but helps with the legacy workflow
         inputs = [i for i in inputs if re.search(regex, i.as_posix())]
 
-      for i in inputs:
-        if i in seen_inputs:
-          continue
-        metadata = {}
-        # ideally the increment would be after filtering,
-        # but some projects rely on metadata() to limit the amount of tests they run based on the git diff
-        # for those, we don't want to QA_BATCH_FAIL_IF_EMPTY check to fail
-        seen_inputs.add(i)
-        # QA_BATCH_ALWAYS_GET_METADATA: call metadata() for every input, even without only/exclude filters,
-        # for projects whose metadata() has useful side effects (semi-undocumented).
-        if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
-          metadata = filter_metadata(replace(run_context, input_path=i, database=database), qatools_config)
-          if only and not match(metadata, only): continue
-          if exclude and match(metadata, exclude): continue
-        # delete metadata that start with _
-        if metadata:
-          metadata_keys = list(metadata.keys())
-          for k in metadata_keys:
-            if k.startswith('_') or k == "input_path" or k == "rel_input_path":
-              del metadata[k]
-        yield i, database
+      # ideally only those the filters keep would count as seen,
+      # but some projects rely on metadata() to limit the amount of tests they run based on the git diff
+      # for those, we don't want to QA_BATCH_FAIL_IF_EMPTY check to fail
+      seen_inputs.update(dict.fromkeys(inputs))
+
+  # QA_BATCH_ALWAYS_GET_METADATA: call metadata() for every input, even without only/exclude filters,
+  # for projects whose metadata() has useful side effects (semi-undocumented).
+  if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
+    metadatas = filter_metadata([replace(run_context, input_path=i, database=database) for i in seen_inputs], qatools_config)
+    for i, metadata in zip(seen_inputs, metadatas, strict=True):
+      if only and not match(metadata, only): continue
+      if exclude and match(metadata, exclude): continue
+      # delete metadata that start with _
+      metadata_keys = list(metadata.keys())
+      for k in metadata_keys:
+        if k.startswith('_') or k == "input_path" or k == "rel_input_path":
+          del metadata[k]
+      yield i, database
+  else:
+    yield from ((i, database) for i in seen_inputs)
 
   if not seen_inputs:
     _record_missing_input(path, database, globs)
@@ -401,7 +406,7 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
   if debug:
     owner = f"{collection.project}:" if collection.project and collection.project != _collection_project(qatools_config) else ""
     click.secho(f"{entry} => {owner}{collection.name}@{collection.version} ({len(collection.inputs)} input{'s' if len(collection.inputs) != 1 else ''})", bold=True, fg='cyan', err=True)
-  found = 0
+  contexts = []
   for input_ in collection.inputs:
     database = bucket_inputs.location(input_.database) or Path(input_.database)
     if database.is_absolute(): # like _iter_inputs
@@ -415,16 +420,17 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
         sys.exit(1)
       click.secho(f'WARNING: The input "{input_.path}" of the collection "{entry.ref}" (version {collection.version}) was not found under {database}', fg='yellow', err=True)
       continue
-    found += 1
-    context = replace(run_context, input_path=input_path, database=database, collection=entry.ref, collection_version=collection.version, collection_id=collection.id)
-    if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
-      metadata = filter_metadata(context, qatools_config)
+    contexts.append(replace(run_context, input_path=input_path, database=database, collection=entry.ref, collection_version=collection.version, collection_id=collection.id))
+  if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
+    for context, metadata in zip(contexts, filter_metadata(contexts, qatools_config), strict=True):
       if only and not match(metadata, only): continue
       if exclude and match(metadata, exclude): continue
-    yield context
+      yield context
+  else:
+    yield from contexts
   if not collection.inputs:
     click.secho(f'WARNING: The collection "{entry.ref}" (version {collection.version}) has no inputs.', fg='yellow', err=True)
-  elif not found and 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
+  elif not contexts and 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
     raise ValueError(f'No inputs of the collection "{entry.ref}" were found.')
 
 

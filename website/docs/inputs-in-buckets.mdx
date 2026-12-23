@@ -166,7 +166,7 @@ for one project and a MinIO bucket for another.
 - **S3's API only**: no Google Cloud Storage or Azure Blob URLs (their S3-compatible endpoints work).
 - `qa batch` lists at most 100,000 files per database at once: name a folder in the batch's inputs for more.
 - A batch with `only` or `exclude` and a custom `metadata()` downloads every input it lists, where `qa batch` runs,
-  since `metadata()` may read them: put the cache on a disk the runs share. Your own `iter_inputs` sees inputs that
+  a few at a time, since `metadata()` may read them: put the cache on a disk the runs share. Your own `iter_inputs` sees inputs that
   aren't downloaded yet ([not stable](/docs/metadata-integration-external-databases#integrating-with-external-input-databases)).
   With a [mount](#mounts) both work as before.
 - The server makes thumbnails and pixel readouts from a copy of the file, up to 1 GB a file: bigger inputs have no

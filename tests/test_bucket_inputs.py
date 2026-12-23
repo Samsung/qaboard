@@ -3,6 +3,8 @@ Inputs in buckets, on the machine that runs `qa` (qaboard/bucket_inputs.py): whe
 this machine (a mount, else the cache), what QA-Board is told it is, globs on what the server lists, and downloads.
 The server's side is tested with a real bucket in backend/integration_tests/test_bucket_inputs.py.
 """
+import contextlib
+import io
 import os
 import tempfile
 import unittest
@@ -338,6 +340,53 @@ class TestBatchFilters(BucketInputsCase):
       fetched.reset_mock()
       self.assertEqual(len(list(iter_inputs_at_path('*.txt', database, ['*.txt'], False, config))), 2)
       fetched.assert_not_called()
+  def test_a_few_inputs_are_downloaded_at_a_time_and_read_in_order(self):
+    import threading
+    import time
+    from qaboard.iterators import iter_inputs_at_path
+    database = bucket_inputs.location('s3://frames/drives')
+    entrypoint = self.tmp / 'ordered_entrypoint.py'
+    # the project's code: called from one thread, for one input after the other
+    entrypoint.write_text('import threading\ncalls = []\ndef metadata(context):\n  calls.append((context.input_path.read_text(), threading.current_thread() is threading.main_thread()))\n'
+                          '  return {"calls": len(calls), "last": calls[-1]}\n')
+    names = [f'{n:02}' for n in range(12)]
+    lock, together = threading.Lock(), threading.Barrier(bucket_inputs.INPUTS_AT_ONCE)
+    running, most = [], []
+    def fetch(database, input_path, echo=None):
+      name = Path(input_path).stem
+      with lock:
+        running.append(name)
+        most.append(len(running))
+      if int(name) < bucket_inputs.INPUTS_AT_ONCE:
+        together.wait(20)  # breaks if they aren't downloaded at the same time
+      time.sleep(0.03 if int(name) % 2 == 0 else 0)  # they don't end in order
+      if name == '05':
+        with lock:
+          running.remove(name)
+        raise BucketInputsError('gone')
+      Path(input_path).parent.mkdir(parents=True, exist_ok=True)
+      Path(input_path).write_text(name)
+      echo(f'Fetched {name}')
+      with lock:
+        running.remove(name)
+    database.mkdir(parents=True)
+    (database / '05.txt').write_text('05')  # what the cache had
+    said = io.StringIO()
+    with mock.patch('qaboard.bucket_inputs.listing', return_value=Listing(database, [f'{n}.txt' for n in names])), \
+         mock.patch('qaboard.bucket_inputs.fetch', side_effect=fetch), contextlib.redirect_stderr(said):
+      config = {"project": {"entrypoint": str(entrypoint)}}
+      found = list(iter_inputs_at_path('*.txt', database, ['*.txt'], False, config, exclude={"calls": 3}))
+    self.assertEqual([i.stem for i, _ in found], [n for n in names if n != '02'])
+    from qaboard.utils import entrypoint_module
+    self.assertEqual(entrypoint_module(config).calls, [(n, True) for n in names])
+    self.assertEqual(max(most), bucket_inputs.INPUTS_AT_ONCE)
+    lines = said.getvalue().splitlines()
+    self.assertEqual([line for line in lines if line.startswith('Fetched')], [f'Fetched {n}' for n in names if n != '05'])
+    self.assertIn("05.txt wasn't downloaded for metadata(): gone", said.getvalue())
+
+  def test_a_failed_download_still_calls_metadata(self):
+    from qaboard.iterators import iter_inputs_at_path
+    database = bucket_inputs.location('s3://frames/drives')
     # a download that fails: metadata() still gets the input, which says what it can
     other = self.tmp / 'other_entrypoint.py'
     other.write_text('def metadata(context):\n  return {"there": context.input_path.exists()}\n')
