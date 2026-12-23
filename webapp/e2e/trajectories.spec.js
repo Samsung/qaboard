@@ -54,16 +54,21 @@ test("plots the new run's trajectory with the reference's and the ground truth, 
 
   // dragging turns the scene
   const eye = () => scene.evaluate(gd => gd._fullLayout.scene._scene.getCamera().eye);
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  // Drawing the scene again, as the legend just did, moves its camera for 500 ms: until then Plotly ignores drags
+  await expect.poll(() => scene.evaluate(gd => gd._fullLayout.scene._scene.camera.view.lastT() < performance.now()), loading).toBe(true);
   const start = await eye();
   const box = await canvas.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2, { steps: 5 });
+  // the scene follows a few frames later, and Plotly saves the view as it's drawn when the mouse is released: on a slow
+  // machine, what it was before the drag
+  await expect.poll(async () => distance(await eye(), start), loading).toBeGreaterThan(0.3);
   await page.mouse.up();
   await page.mouse.move(0, 0);
   await expect.poll(drawn, loading).not.toEqual(before);
-  // Plotly saves the view when the mouse is released; the scene then glides a little further
-  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  // the view saved, that the scene then glides a little past
   const saved = await scene.evaluate(gd => gd._fullLayout.scene.camera.eye);
   expect(distance(saved, start)).toBeGreaterThan(0.3);
 
