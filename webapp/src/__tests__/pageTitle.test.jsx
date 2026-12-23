@@ -87,6 +87,7 @@ describe('the status of the runs', () => {
     const failed = runs_status(batch({ valid_outputs: 37, failed_outputs: 3 }));
     expect(status_badge(failed)).toEqual({ prefix: '3✕ ', state: 'failed' });
     expect(runs_summary(failed)).toBe('40 runs: 37 passed, 3 failed');
+    expect(runs_summary(runs_status(batch({ valid_outputs: 37, missed_outputs: 2, failed_outputs: 3 })))).toBe('40 runs: 35 passed, 2 miss their targets, 3 failed');
     const passed = runs_status(batch({ valid_outputs: 1 }));
     expect(status_badge(passed)).toEqual({ prefix: '', state: null });
     expect(status_badge(passed, { unseen: true })).toEqual({ prefix: '✓ ', state: 'finished' });

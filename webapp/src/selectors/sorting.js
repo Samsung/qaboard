@@ -8,14 +8,15 @@ import { get as _get } from "es-toolkit/compat";
 import { runName } from "../utils/runName";
 import { configurationSummary } from "../configurations/tokens";
 import { diff_cell } from "../utils/compare";
+import { misses_targets } from "../missed";
 import { compare_attention } from "./attention";
 
 
 // e.g. frame_2 before frame_10, case-insensitive
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-// failed first when ascending: they're what users look for
-const status_rank = output => output.is_failed ? 0 : output.is_running ? 1 : output.is_pending ? 2 : 3;
+// failed first when ascending, then those that miss their targets: they're what users look for
+const status_rank = output => output.is_failed ? 0 : misses_targets(output) ? 1 : output.is_running ? 2 : output.is_pending ? 3 : 4;
 
 // What we sort by, besides metrics and tuning parameters. Metrics win over them: a project may have a "status" metric.
 export const run_sort_keys = {

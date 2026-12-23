@@ -5,6 +5,7 @@ import { setPathMappings, linux_to_windows } from "./utils/paths";
 import { repo_url } from "./git";
 import { ref } from './publicIds';
 import { fill_template } from './templates';
+import { misses_targets } from "./missed";
 
 
 const calendarStrings = {
@@ -207,6 +208,7 @@ const filter_batch = (batch, filter_values) => {
       running_outputs: batch.running_outputs,
       pending_outputs: batch.pending_outputs,
       failed_outputs: batch.failed_outputs,
+      missed_outputs: batch.missed_outputs,
       deleted_outputs: batch.deleted_outputs,    
     };
 
@@ -218,6 +220,7 @@ const filter_batch = (batch, filter_values) => {
     running_outputs: 0,
     pending_outputs: 0,
     failed_outputs: 0,
+    missed_outputs: 0,
     deleted_outputs: 0,  
   }
 
@@ -225,7 +228,7 @@ const filter_batch = (batch, filter_values) => {
     let metadata = Object.keys(output.test_input_metadata ?? {}).length > 0 ? JSON.stringify(output.test_input_metadata ?? {}) : "";
     let failed = output.is_failed ? 'fail crash status:failed' : '';
     let pending = output.is_pending ? 'pending running' : ''
-    let status = !output.is_failed && !output.is_pending && !output.is_running ? 'status:success' : '';
+    let status = !output.is_failed && !output.is_pending && !output.is_running ? `status:success${misses_targets(output) ? ' status:missed' : ''}` : '';
     let searched = `${output.test_input_path} ${output.configurations_str} ${metadata} ${JSON.stringify(output.params)} ${output.data?.batch} ${failed} ${pending} ${status} ${output.platform} ${run_ids_text(output, id)}${changes_keyword(output)}`;
     // console.log(searched)
     if (matcher(searched)) {
@@ -236,8 +239,11 @@ const filter_batch = (batch, filter_values) => {
         filtered.pending_outputs += 1
       else if (output.is_failed)
         filtered.failed_outputs += 1
-      else
+      else {
         filtered.valid_outputs += 1
+        if (misses_targets(output))
+          filtered.missed_outputs += 1
+      }
       if (output.deleted)
         filtered.deleted_outputs += 1
     }

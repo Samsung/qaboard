@@ -21,6 +21,8 @@ import { ViewError, ViewLoading, NonIdealState } from "./components/states";
 import { headlineAggregate } from "./metricGroups";
 import { Callout } from "./components/headings";
 import { toRelative, formatDateTime } from './utils/dates';
+import { nb_missed } from "./missed";
+import { MissedCount } from "./components/MissedTags";
 
 
 export const origins = {
@@ -91,7 +93,8 @@ export const BatchStatus = ({ batch }) => {
         <span className={Classes.TEXT_MUTED}>{done}/{total}</span>
       </span>
     </Tooltip>}
-    {!batch.pending_outputs && batch.valid_outputs > 0 && <Tag minimal intent={Intent.SUCCESS} icon="tick-circle">{batch.valid_outputs}</Tag>}
+    {!batch.pending_outputs && batch.valid_outputs > nb_missed(batch) && <Tag minimal intent={Intent.SUCCESS} icon="tick-circle">{batch.valid_outputs - nb_missed(batch)}</Tag>}
+    <MissedCount count={nb_missed(batch)}/>
     {batch.failed_outputs > 0 && <Tag minimal intent={Intent.DANGER} icon="error">{batch.failed_outputs} failed</Tag>}
     {batch.deleted_outputs > 0 && <Tooltip content={`The files of ${batch.deleted_outputs === total ? 'all its runs' : `${batch.deleted_outputs} of its ${total} runs`} were deleted: their metrics are kept`}>
       <Tag minimal icon="trash">{batch.deleted_outputs === total ? 'files deleted' : `${batch.deleted_outputs} deleted`}</Tag>

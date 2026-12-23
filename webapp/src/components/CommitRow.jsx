@@ -33,6 +33,7 @@ import { copyWithToast } from '../utils/clipboard'
 import { toaster } from "../toaster";
 import { headlineAggregate } from "../metricGroups";
 import { toRelative, formatDateTime } from '../utils/dates';
+import { missed_text, nb_missed } from "../missed";
 
 // The results go under the message when they don't fit next to it (phones)
 const CommitDetails = styled.div`
@@ -171,6 +172,9 @@ const OtherBatches = ({ project, commit, labels }) => <div>
       {batch.failed_outputs > 0 && <span title={`${batch.failed_outputs} failed`} style={{marginLeft: '8px'}}>
         {batch.failed_outputs}<Icon icon="error" size={12} intent={Intent.DANGER} style={status_icon_style}/>
       </span>}
+      {nb_missed(batch) > 0 && <span title={missed_text(nb_missed(batch))} style={{marginLeft: '8px'}}>
+        {nb_missed(batch)}<Icon icon="warning-sign" size={12} intent={Intent.WARNING} style={status_icon_style}/>
+      </span>}
     </LinkButton>
   })}
 </div>
@@ -263,6 +267,17 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
               style={{ marginRight: "4px" }}
             >
               {ci_batch.failed_outputs} failed
+            </LinkTag>
+          </LazyTooltip>
+        )}
+        {nb_missed(ci_batch) > 0 && (
+          <LazyTooltip content="They ran, and their results aren't good enough: the commit's page says why">
+            <LinkTag
+              to={commit_page(project, commit, ci_batch_label)}
+              intent={Intent.WARNING}
+              style={{ marginRight: "4px" }}
+            >
+              {missed_text(nb_missed(ci_batch))}
             </LinkTag>
           </LazyTooltip>
         )}
@@ -727,9 +742,11 @@ export const commit_status = (commit, default_batch) => {
   const { valid_outputs = 0, pending_outputs = 0, running_outputs = 0, failed_outputs = 0 } = batch ?? {};
   const waiting_outputs = pending_outputs - running_outputs;
   if (failed_outputs > 0)
-    return { icon: 'error', intent: Intent.DANGER, label: `${failed_outputs} failed${valid_outputs > 0 ? `, ${valid_outputs} finished` : ''}` };
+    return { icon: 'error', intent: Intent.DANGER, label: `${failed_outputs} failed${nb_missed(batch) > 0 ? `, ${missed_text(nb_missed(batch))}` : ''}${valid_outputs > 0 ? `, ${valid_outputs} finished` : ''}` };
   if (pending_outputs > 0)
     return { icon: 'time', intent: Intent.PRIMARY, label: [running_outputs > 0 && `${running_outputs} running`, waiting_outputs > 0 && `${waiting_outputs} waiting for a runner`, valid_outputs > 0 && `${valid_outputs} finished`].filter(Boolean).join(', ') };
+  if (nb_missed(batch) > 0)
+    return { icon: 'warning-sign', intent: Intent.WARNING, label: `${missed_text(nb_missed(batch))}, ${valid_outputs} finished` };
   if (valid_outputs > 0)
     return { icon: 'tick-circle', intent: Intent.SUCCESS, label: `${runs(valid_outputs)} finished` };
   if (commit.is_recent)
@@ -804,6 +821,9 @@ const CompactCommitResults = ({ project, project_data = {}, commit, default_batc
     </LazyTooltip>}
     {ci_batch.failed_outputs > 0 && <LazyTooltip content="Failed: open the logs to see why">
       <LinkTag to={page} intent={Intent.DANGER}>{ci_batch.failed_outputs} failed</LinkTag>
+    </LazyTooltip>}
+    {nb_missed(ci_batch) > 0 && <LazyTooltip content={`${missed_text(nb_missed(ci_batch))}: the commit's page says why`}>
+      <LinkTag to={page} intent={Intent.WARNING}>{nb_missed(ci_batch)} missed</LinkTag>
     </LazyTooltip>}
     {other_batches.length > 0 && <LazyTooltip inheritDarkTheme={false} hoverCloseDelay={2000} content={<OtherBatches project={project} commit={commit} labels={other_batches}/>}>
       <Tag minimal intent={Intent.SUCCESS}>+{other_batches.length} batch{other_batches.length > 1 ? "es" : ""}</Tag>

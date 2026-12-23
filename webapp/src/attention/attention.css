@@ -3,6 +3,7 @@
   --kind: var(--qa-kind-same);
 }
 .qa-kind[data-kind="failed"] { --kind: var(--qa-kind-failed); }
+.qa-kind[data-kind="missed"] { --kind: var(--qa-kind-missed); }
 .qa-kind[data-kind="regressed"] { --kind: var(--qa-kind-regressed); }
 .qa-kind[data-kind="changed"] { --kind: var(--qa-kind-changed); }
 .qa-kind[data-kind="improved"] { --kind: var(--qa-kind-improved); }
@@ -21,6 +22,8 @@
 }
 /* failed runs have another shape: not only a darker red */
 .qa-kind[data-kind="failed"] .qa-kind-dot { border-radius: 1px; transform: rotate(45deg) scale(0.9); }
+/* as warnings: a triangle */
+.qa-kind[data-kind="missed"] .qa-kind-dot { border-radius: 0; clip-path: polygon(50% 4%, 100% 94%, 0 94%); transform: scale(1.15); }
 /* nothing to compare with: a ring */
 .qa-kind:is([data-kind="unmatched"], [data-kind="uncompared"], [data-kind="pending"]) .qa-kind-dot {
   background: none;

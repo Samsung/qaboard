@@ -16,6 +16,7 @@ import {
 
 import { local_batch_user, pretty_label } from '../../utils'
 import { NonIdealState } from "../states";
+import { misses_targets, missed_text, nb_missed } from "../../missed";
 
 
 const by_label = ([label1], [label2]) => {
@@ -36,6 +37,7 @@ const prepare_batch = ({ label, batchData, milestone_batches }) => {
   const counts_only = outputs.length === 0 && batchData.valid_outputs !== undefined;
   const nb_success = counts_only ? batchData.valid_outputs ?? 0 : outputs.filter(o => !o.is_pending && !o.is_failed).length;
   const nb_failed = counts_only ? batchData.failed_outputs ?? 0 : outputs.filter(o => o.is_failed).length;
+  const missed = counts_only ? nb_missed(batchData) : outputs.filter(misses_targets).length;
   const nb_running = counts_only ? batchData.running_outputs ?? 0 : outputs.filter(o => o.is_running).length;
   const nb_total = counts_only ? nb_success + nb_failed + (batchData.pending_outputs ?? 0) : outputs.length;
 
@@ -53,6 +55,7 @@ const prepare_batch = ({ label, batchData, milestone_batches }) => {
       total: nb_total,
       success: nb_success,
       failed: nb_failed,
+      missed,
       running: nb_running,
       iteration: data.optimization ? data.iteration : null,
     },
@@ -87,12 +90,13 @@ const Count = styled.span`
 `
 
 const BatchStatus = ({ status }) => {
-  const { total, success, failed, running, iteration } = status
+  const { total, success, failed, missed, running, iteration } = status
   const tuning = iteration !== null && <Count title="Evaluations of this automated tuning so far">{iteration}<StatusIcon icon="repeat"/></Count>
   if (total === 0)
     return tuning || 'no runs'
   return <>
     <Count title={`${success} of ${total} run${total === 1 ? '' : 's'} finished`}>{success}/{total}<StatusIcon icon="tick-circle" intent={Intent.SUCCESS}/></Count>
+    {missed > 0 && <Count title={missed_text(missed)}>{missed}<StatusIcon icon="warning-sign" intent={Intent.WARNING}/></Count>}
     {failed > 0 && <Count title={`${failed} failed`}>{failed}<StatusIcon icon="error" intent={Intent.DANGER}/></Count>}
     {running > 0 && <Count title={`${running} running`}>{running}<StatusIcon icon="walk" intent={Intent.PRIMARY}/></Count>}
     {tuning}
@@ -101,14 +105,15 @@ const BatchStatus = ({ status }) => {
 
 // In the comparison header, in words: what's wrong first, then what's left to run. A ✓ only when all ended well
 const RunsStatus = ({ status }) => {
-  const { total, success, failed, running, iteration } = status
+  const { total, success, failed, missed, running, iteration } = status
   if (total === 0)
     return <BatchStatus status={status}/>
   const left = total - success - failed
   return <>
     {failed > 0
       ? <Count title={`${failed} of ${total} runs failed`}><span style={{ color: 'var(--qa-text-danger)', fontWeight: 600 }}>{failed} failed</span><span className="qa-runs-total"> of {total}</span></Count>
-      : <Count title={`${success} of ${total} run${total === 1 ? '' : 's'} finished`}>{success}/{total}{left === 0 && <StatusIcon icon="tick-circle" intent={Intent.SUCCESS}/>}</Count>}
+      : <Count title={`${success} of ${total} run${total === 1 ? '' : 's'} finished`}>{success}/{total}{left === 0 && !missed && <StatusIcon icon="tick-circle" intent={Intent.SUCCESS}/>}</Count>}
+    {missed > 0 && <Count title={`${missed} of ${total} run${total === 1 ? '' : 's'} ${missed === 1 ? 'misses its' : 'miss their'} targets`}><span style={{ color: 'var(--qa-text-warning)', fontWeight: 600 }}>{missed} missed</span></Count>}
     {left > 0 && <Count className="qa-runs-left" title={`${running} running, ${Math.max(0, left - running)} waiting`}>{running > 0 ? `${running} running` : `${left} waiting`}</Count>}
     {iteration !== null && <Count title="Evaluations of this automated tuning so far">{iteration}<StatusIcon icon="repeat"/></Count>}
   </>
@@ -142,6 +147,7 @@ export const batch_line_item = (batch, label) => ({
     total: (batch?.valid_outputs ?? 0) + (batch?.failed_outputs ?? 0) + (batch?.pending_outputs ?? 0),
     success: batch?.valid_outputs ?? 0,
     failed: batch?.failed_outputs ?? 0,
+    missed: nb_missed(batch),
     running: batch?.running_outputs ?? 0,
     iteration: null,
   },

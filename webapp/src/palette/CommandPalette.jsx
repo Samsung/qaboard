@@ -31,6 +31,7 @@ import {
   rank_inputs, rank_projects,
 } from "./logic";
 import { toRelative } from '../utils/dates';
+import { missed_text, nb_missed } from "../missed";
 
 
 const PaletteContext = createContext({ open: () => {}, isOpen: false });
@@ -353,6 +354,8 @@ const BatchState = ({ batch }) => {
     return <span className="qa-palette-state" title={`${batch.running_outputs ?? 0} running`}><Icon icon="refresh" size={12}/>{total - batch.pending_outputs}/{total}</span>;
   if (batch.failed_outputs > 0)
     return <span className="qa-palette-state qa-danger"><Icon icon="error" size={12}/>{batch.failed_outputs} failed</span>;
+  if (nb_missed(batch) > 0)
+    return <span className="qa-palette-state qa-warning" title={missed_text(nb_missed(batch))}><Icon icon="warning-sign" size={12}/>{nb_missed(batch)} missed</span>;
   if (batch.valid_outputs > 0)
     return <span className="qa-palette-state qa-success"><Icon icon="tick-circle" size={12}/>{batch.valid_outputs}</span>;
   return null;
@@ -662,6 +665,7 @@ const RowElement = styled.a`
   .qa-palette-state { display: inline-flex; align-items: center; gap: 4px; }
   .qa-success { color: #238551; }
   .qa-danger { color: #cd4246; }
+  .qa-warning { color: var(--qa-text-warning); }
   .${Classes.DARK} & .qa-success { color: #72ca9b; }
   .${Classes.DARK} & .qa-danger { color: #fa999c; }
   .qa-palette-enter {

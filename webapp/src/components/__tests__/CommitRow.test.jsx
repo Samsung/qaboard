@@ -171,6 +171,10 @@ describe('commit_status', () => {
   it("says how the commit's batch went", () => {
     expect(commit_status(batch({ valid_outputs: 1 })).label).toBe('1 run finished');
     expect(commit_status(batch({ valid_outputs: 2, failed_outputs: 1 })).icon).toBe('error');
+    // not a ✓, nor red; failures and what still runs come first
+    expect(commit_status(batch({ valid_outputs: 4, missed_outputs: 3 }))).toMatchObject({ icon: 'warning-sign', intent: 'warning', label: '3 miss their targets, 4 finished' });
+    expect(commit_status(batch({ valid_outputs: 4, missed_outputs: 1, failed_outputs: 1 }))).toMatchObject({ icon: 'error', label: '1 failed, 1 misses its targets, 4 finished' });
+    expect(commit_status(batch({ valid_outputs: 4, missed_outputs: 3, pending_outputs: 1 })).icon).toBe('time');
     expect(commit_status(batch({ valid_outputs: 2, pending_outputs: 3, running_outputs: 1 })).label).toBe('1 running, 2 waiting for a runner, 2 finished');
     expect(commit_status({ batches: {}, is_recent: true }).label).toBe('Waiting for results');
     expect(commit_status({ batches: {} }).label).toBe('No results');

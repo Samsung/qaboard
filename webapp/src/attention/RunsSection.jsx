@@ -15,6 +15,7 @@ const Hint = ({ section, attention, available_metrics, reference }) => {
     const largest = of.reduce((max, a) => a.change && a.kind === section.kind && (!max || a.change.size > max.change.size) ? a : max, null);
     const known = of.filter(a => a.like_reference).length;
     if (section.kind === 'failed' && known > 0) return `${known === of.length ? 'all' : known} fail in ${reference} too`;
+    if (section.kind === 'missed') return known > 0 ? `${known === of.length ? 'all' : known} in ${reference} too` : null;
     if (!largest || of.length < 2) return null;
     // with its %: that's what makes it the largest, another run may have more dB
     const { text, detail } = attention_text({ ...largest, others: 0, missed: null }, available_metrics);

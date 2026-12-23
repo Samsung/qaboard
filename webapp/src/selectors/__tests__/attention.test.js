@@ -55,6 +55,38 @@ describe('attention_of', () => {
   });
 });
 
+describe('runs that miss their targets', () => {
+  const psnr = value => ({ metric: 'psnr', value, target: 30, smaller_is_better: false });
+  const reasons = (...texts) => texts.map(reason => ({ reason }));
+
+  test('with or without a reference, before what changed; failed and waiting runs are only that', () => {
+    expect(of({ psnr: 28 }, null, { missed: [psnr(28)] })).toMatchObject({ kind: 'missed', reasons: [psnr(28)], like_reference: false, change: null });
+    expect(of({ psnr: 28 }, { psnr: 34 }, { missed: [psnr(28)] })).toMatchObject({ kind: 'missed', like_reference: false, change: { key: 'psnr', direction: 'worse' } });
+    expect(of({ psnr: 28 }, { psnr: 34 }, { missed: [psnr(28)], is_failed: true }).kind).toBe('failed');
+    expect(of({ psnr: 28 }, { psnr: 34 }, { missed: [psnr(28)], is_pending: true }).kind).toBe('pending');
+    expect(of({ psnr: 28 }, {}, { missed: [psnr(28)] }, { is_failed: true })).toMatchObject({ kind: 'missed', fixed: true });
+    for (const missed of [null, undefined, []]) expect(of({ psnr: 40 }, { psnr: 40 }, { missed }).kind).toBe('same');
+  });
+
+  test('nothing new when the reference run misses the same: from its metrics, it may be older than what the server saves', () => {
+    expect(of({ psnr: 28 }, { psnr: 29 }, { missed: [psnr(28)] }).like_reference).toBe(true);
+    expect(of({}, {}, { missed: reasons('too dark') }, { missed: reasons('too dark') }).like_reference).toBe(true);
+    expect(of({}, {}, { missed: reasons('too dark') }, { missed: reasons('blurry') }).like_reference).toBe(false);
+    // what's new first
+    expect(of({ psnr: 28 }, { psnr: 29 }, { missed: [psnr(28), ...reasons('too dark')] })).toMatchObject({ like_reference: false, reasons: [{ reason: 'too dark' }, psnr(28)] });
+  });
+
+  test('the new ones first, then those that got worse', () => {
+    const runs = {
+      better: of({ psnr: 29 }, { psnr: 20 }, { missed: [psnr(29)] }),
+      worse: of({ psnr: 28 }, { psnr: 29 }, { missed: [psnr(28)] }),
+      new: of({}, {}, { missed: reasons('too dark') }),
+      regressed: of({ psnr: 35 }, { psnr: 50 }),
+    };
+    expect(Object.keys(runs).sort((a, b) => compare_attention(runs[a], runs[b]))).toEqual(['new', 'worse', 'better', 'regressed']);
+  });
+});
+
 describe('attention_metrics', () => {
   test("the project's summary metrics, else its main ones, else its default one, else all", () => {
     const available = { available_metrics: { a: {}, b: {}, compute_time: {} } };

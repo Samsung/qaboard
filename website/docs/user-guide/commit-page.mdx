@@ -86,11 +86,14 @@ on:
 Runs that need a look come first, in sections you can fold:
 
 1. **Failed**, those that also fail in the reference last.
-2. **Regressed**: a metric got worse. Runs that now miss a target the reference met come first, then the largest changes.
-3. **Changed**: a metric changed, and the project doesn't say which way is better.
-4. **Improved**, or fixed: the reference's run failed.
-5. **Without a reference run**, or with no metric in common.
-6. **Small changes** (0.2% or less) and **Same metrics** start folded, with their count. Their files may still differ:
+2. **Miss their targets**: they worked, and the result isn't good enough. Each says why: *PSNR 28.1 dB, target ≥ 30 dB*, or
+   the reason the project gave. Those that already did in the reference come last. The project chooses
+   [what counts](/docs/computing-quantitative-metrics#missed-targets).
+3. **Regressed**: a metric got worse. Runs that now miss a goal the reference met come first, then the largest changes.
+4. **Changed**: a metric changed, and the project doesn't say which way is better.
+5. **Improved**, or fixed: the reference's run failed.
+6. **Without a reference run**, or with no metric in common.
+7. **Small changes** (0.2% or less) and **Same metrics** start folded, with their count. Their files may still differ:
    each card says whether its images are the same.
 
 Each card says why it's there: *Regressed PSNR -1.8 dB, now misses its target ≥ 30 dB*. The metrics that count are the
@@ -100,7 +103,7 @@ Next to the view's title:
 - **Sort** by a metric (the worst first, when the project says which way is better), by how much it changed, by name,
   batch, status... The tables, the cards and the logs keep the same order. Click a column of the tables to sort by it.
 - **Group** the runs by batch, configuration, or a key of the inputs' [metadata](/docs/inputs#input-metadata), like the
-  scene: each section says how many of its runs failed, regressed or improved.
+  scene: each section says how many of its runs failed, miss their targets, regressed or improved.
 
 QA-Board remembers the sections you fold, for each project. While a batch runs, the runs stay where they are: click
 **3 new results: reorder** to put those that finished in their place.

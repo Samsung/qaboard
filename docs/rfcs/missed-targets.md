@@ -83,8 +83,8 @@ the question "why?".
 of commits count the runs of hundreds of batches in one query (`Batch.py`), which can't read each commit's metrics
 file. It also keeps history honest: raising a target tomorrow doesn't turn last month's commits amber.
 
-The cost: older runs have no `missed`. The commit page can compute theirs from the metrics it has; the lists show
-them as today. No backfill.
+The cost: older runs have no `missed`. Pages show them as today. Whether a miss is new is read from the
+reference run's metrics, so it works with older references. No backfill.
 
 In steps, each useful alone:
 1. `target_passfail`, and `missed` from `run()` and the SDK: computed on the server, counted per batch, in the API.

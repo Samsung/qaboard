@@ -19,11 +19,13 @@ identical to the reference's. From the Metrics diff, where the regressions are, 
   When nothing needs a look, the page says so, and shows the runs.
 - **Say only what we know.** "Same metrics" is not "identical": the page knows the files of the cards that loaded theirs.
   Nor do we say "within noise": metrics have no noise level yet.
-- **Red is worse, green is better**, as in the Metrics diff and the cards' tags. Failed runs differ by their icon and a
+- **Red is worse, green is better**, as in the Metrics diff and the cards' tags. Amber is for runs that miss their targets
+  (`webapp/src/missed.js`), with a triangle: they worked. Failed runs differ by their icon and a
   darker red, not by another hue. Colors never speak alone: a word, a sign or an icon says the same.
 
 ## The kinds, in order
-`failed` (new failures before those the reference has too), `regressed` (targets newly missed first, then by size),
+`failed` (new failures before those the reference has too), `missed` (they miss their targets, `docs/rfcs/missed-targets.md`: the
+new ones first, then those that got worse), `regressed` (targets newly missed first, then by size),
 `changed` (metrics without a better direction), `improved`, `unmatched` (no reference run), `uncompared` (no metric in common), `pending`, then folded:
 `small` (up to 0.2%) and `same`.
 
@@ -36,7 +38,7 @@ identical to the reference's. From the Metrics diff, where the regressions are, 
 ## State
 | What | Where |
 |---|---|
-| Order | `?sort_by=`: `attention` is the default when runs have reference runs or some failed, and isn't written. Metrics sort worst first by default |
+| Order | `?sort_by=`: `attention` is the default when runs have reference runs, or some failed or miss their targets, and isn't written. Metrics sort worst first by default |
 | Sections | `?group_by=`: `attention` (default with that order), `none`, `batch`, `configuration`, or `meta.<key>`, an input's metadata |
 | Current run | `?run=<public id>`, replaced and not pushed: links open the page at that run |
 | Layout | `?layout=`, else the browser's preference: `cards`, `sheet` (the former contact sheet), `tiles`, `rows` |

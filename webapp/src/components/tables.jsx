@@ -29,6 +29,8 @@ import { quality_cell, neutral_cell, target_quality, improvement_quality, change
 import { KpiLegend, DiffLegend, SidesLegend } from "./metricsTable/legend"
 import { Callout } from "./headings";
 import { OpenRunButton, useOpenRuns, useRunRow } from "./metricsTable/openRuns";
+import { misses_targets, missed_text } from "../missed";
+import { MissedTag } from "./MissedTags";
 
 
 // How values rank among those of a column: 0 for the smallest, 1 for the largest. null if they're all the same.
@@ -54,7 +56,7 @@ const ranker = values => {
 const EmptyCell = () => <td aria-label="No value"><span className="empty" aria-hidden>–</span></td>;
 
 // opens: whether the row opens the run (useOpenRuns)
-const RowHeaderCell = ({ output, opens }) => {
+const RowHeaderCell = ({ output, metrics, opens }) => {
   if (output === undefined || output === null)
     return <th scope="row"><span className="qa-sr-only">No run</span></th>
   return (
@@ -62,6 +64,7 @@ const RowHeaderCell = ({ output, opens }) => {
       <RunName output={output}/>{' '}
       {/* first: in narrow columns, what comes last is cut */}
       {output.is_failed && <Tag style={{marginRight: '5px'}} intent={Intent.DANGER}>Failed</Tag>}
+      <MissedTag output={output} metrics={metrics}/>
       <RunBadges output={output}></RunBadges>
       <PlatformTag platform={output.platform}/>
       <ConfigurationsTags configurations={output.configurations} tuning={output.extra_parameters} mismatch={output.reference_mismatch}/>
@@ -225,7 +228,7 @@ const useRunNames = () => {
 };
 
 // The header over the runs: sorts them by name. shown/total: how many runs the table shows, e.g. "5 of 20 runs"
-const runs_header_cells = ({ sorting, onSort, shown, total, failed }) => {
+const runs_header_cells = ({ sorting, onSort, shown, total, failed, missed }) => {
   const order = onSort ? sort_state(sorting, 'test_input_path') : null;
   return {
     name: <th scope="col" aria-sort={aria_sort(order)} className={order !== null ? 'sorted' : undefined}>
@@ -236,7 +239,7 @@ const runs_header_cells = ({ sorting, onSort, shown, total, failed }) => {
     </th>,
     count: <th scope="col">
       <span className={Classes.TEXT_MUTED}>
-        {shown === total ? '' : `${shown} of `}{total} run{total === 1 ? '' : 's'}{failed > 0 ? `, ${failed} failed` : ''}
+        {shown === total ? '' : `${shown} of `}{total} run{total === 1 ? '' : 's'}{failed > 0 ? `, ${failed} failed` : ''}{missed > 0 ? `, ${missed_text(missed)}` : ''}
       </span>
     </th>,
   };
@@ -251,7 +254,7 @@ const ColumnGroup = ({ metrics, spans, sorted_key }) => <colgroup>
 
 const CompareRow = memo(({ output, output_ref, metrics, index, measure, labels, opens }) =>
   <tr data-index={index} ref={measure} data-failed={output.is_failed ? '' : undefined} {...useRunRow(output, opens)}>
-    <RowHeaderCell output={output} opens={opens} />
+    <RowHeaderCell output={output} metrics={metrics} opens={opens} />
     {metrics.map(m => (
       <ColumnsMetricImprovement
         key={m.key}
@@ -328,7 +331,7 @@ const TableCompare = ({
 
   // the column sorted: by its change, or by its values, e.g. sorted from the Metrics table
   const diff_sorted_key = changed_metric(sorting?.by) ?? sorting?.by;
-  const runs = runs_header_cells({ sorting, onSort, shown: changed_outputs.length, total: outputs.length, failed: outputs.filter(([, o]) => o.is_failed).length });
+  const runs = runs_header_cells({ sorting, onSort, shown: changed_outputs.length, total: outputs.length, failed: outputs.filter(([, o]) => o.is_failed).length, missed: outputs.filter(([, o]) => misses_targets(o)).length });
   const tsv = () => diff_tsv({
     rows: changed_outputs.map(([, output]) => ({ output, output_ref: ref_batch?.outputs?.[output.reference_id] })),
     metrics: metrics_,
@@ -400,7 +403,7 @@ const TableCompare = ({
 
 const KpiRow = memo(({ output, output_ref, metrics, metrics_with_refs, rankers, decimals, index, measure, label_new, opens }) =>
   <tr data-index={index} ref={measure} data-failed={output.is_failed ? '' : undefined} {...useRunRow(output, opens)}>
-    <RowHeaderCell output={output} opens={opens} />
+    <RowHeaderCell output={output} metrics={metrics} opens={opens} />
     {metrics.map(m => (
       <Fragment key={m.key}>
         <QualityCell metric_info={m} metric={output.metrics[m.key]} rank={rankers[m.key]} added={output.added_metrics?.[m.key]} decimals={decimals[m.key]}/>
@@ -427,7 +430,7 @@ const SideCell = ({ cell, side, index, metric, decimals, anchor_label }) => {
 
 const SidesRow = memo(({ output, runs, metrics, decimals, anchor_label, index, measure, opens }) =>
   <tr data-index={index} ref={measure} data-failed={output.is_failed ? '' : undefined} {...useRunRow(output, opens)}>
-    <RowHeaderCell output={output} opens={opens} />
+    <RowHeaderCell output={output} metrics={metrics} opens={opens} />
     {metrics.map(m => {
       const cells = metric_cells(runs, m);
       return runs.map((run, i) => <SideCell key={`${m.key} ${run.key}`} cell={cells[i]} side={run} index={i} metric={m} decimals={decimals[m.key]} anchor_label={anchor_label}/>);
@@ -451,7 +454,7 @@ const TableSides = ({ sides, ref_batch, outputs, metrics_, hidden_count, added_h
   const open_runs = useOpenRuns({ outputs, stickyTop });
   const name = useRunNames();
   const base = sides.find(side => side.is_base);
-  const runs_header = runs_header_cells({ sorting, onSort, shown: outputs.length, total: outputs.length, failed: outputs.filter(([, o]) => o.is_failed).length });
+  const runs_header = runs_header_cells({ sorting, onSort, shown: outputs.length, total: outputs.length, failed: outputs.filter(([, o]) => o.is_failed).length, missed: outputs.filter(([, o]) => misses_targets(o)).length });
   const sorted_key = onSort ? sorting?.by : undefined;
   const side_style = side => ({ '--side-color': side.color.css });
   return (
@@ -543,7 +546,7 @@ const TableKpi = ({
   if (several_shown(sides))
     return <TableSides {...{ sides, ref_batch, outputs, metrics_, hidden_count, added_hints, input, sorting, onSort, stickyTop }}/>;
   const with_refs = new_batch.metrics_with_refs ?? no_refs;
-  const runs = runs_header_cells({ sorting, onSort, shown: outputs.length, total: outputs.length, failed: outputs.filter(([, o]) => o.is_failed).length });
+  const runs = runs_header_cells({ sorting, onSort, shown: outputs.length, total: outputs.length, failed: outputs.filter(([, o]) => o.is_failed).length, missed: outputs.filter(([, o]) => misses_targets(o)).length });
   const tsv = () => kpi_tsv({
     rows: outputs.map(([, output]) => ({ output, output_ref: ref_batch?.outputs?.[output.reference_id] })),
     metrics: metrics_,

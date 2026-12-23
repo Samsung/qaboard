@@ -33,6 +33,18 @@ test('failures, fixes, and runs where the label says it all', () => {
   expect(text({ psnr: 40 }, { psnr: 40 })).toMatchObject({ label: 'Same metrics', text: '', detail: '' });
 });
 
+test('what runs miss: the target or the reason, then the change and the rest', () => {
+  const psnr = { metric: 'psnr', value: 28.1, target: 30, smaller_is_better: false };
+  const halo = { metric: 'halo', value: 0.07, target: 0.05, smaller_is_better: true };
+  expect(text({ psnr: 28.1 }, { psnr: 34 }, { missed: [psnr] })).toMatchObject({ label: 'Misses its targets', text: 'PSNR 28.1 dB, target ≥ 30 dB', more: '-5.9 dB' });
+  expect(text({ psnr: 28.1 }, { psnr: 28.1 }, { missed: [psnr] }).more).toBe('misses it in main too');
+  expect(text({ psnr: 28.1, halo: 0.07 }, null, { missed: [psnr, halo] }).more).toBe('Halo 7%, target ≤ 5%');
+  expect(text({ halo: 0.09 }, { halo: 0.05 }, { missed: [{ reason: 'no face found' }] })).toMatchObject({ text: 'no face found', more: 'Halo +4 pts' });
+  expect(text({}, {}, { missed: [{ reason: 'no face found' }] }, { is_failed: true }).more).toBe('failed in main');
+  // nothing is under 0 failed tests
+  expect(text({}, null, { missed: [{ metric: 'files', value: 3, target: 0, smaller_is_better: true }] }).text).toBe('files 3, target 0');
+});
+
 test('in one sentence', () => {
   const attention = attention_of(run({ psnr: 34.2 }), run({ psnr: 36 }), ['psnr'], metrics);
   expect(attention_sentence(attention, metrics)).toBe('Regressed: PSNR -1.8 dB (-5%)');

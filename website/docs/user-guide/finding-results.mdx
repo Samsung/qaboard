@@ -100,7 +100,8 @@ yours with their star, to keep them on top.
 **N quiet projects**. The filter box finds them too.
 
 ## Read the commit list {/* #commit-list */}
-Each row is a commit, and how its batch from the CI went: the project's main metric, and the runs that failed. The commit's tuning
+Each row is a commit, and how its batch from the CI went: the project's main metric, the runs that failed, in red, and
+those that [miss their targets](/docs/user-guide/commit-page#order), in amber. The commit's tuning
 experiments and local runs are under **N other batches**.
 
 Instead of results, a row can say:
@@ -210,6 +211,7 @@ and the **?** icon in the box recalls the syntax.
 | `status:failed` | that failed. `-status:failed` keeps the others. (`fail` or `crash` work too, but also match inputs named like that) |
 | `pending` or `running` | that are not finished |
 | `status:success` | that succeeded (not failed, pending or running). `-status:success` keeps the others |
+| `status:missed` | that worked and [miss their targets](/docs/user-guide/commit-page#order). They match `status:success` too |
 | `id:1234` | with this run id (not 12345) |
 
 <Shot

@@ -54,6 +54,23 @@ test('failed and regressed runs come first and say why; the others are folded, u
   await expect.poll(() => runs(page)).toEqual(['5', '4', '3', '2', '1']);
 });
 
+test('runs that miss their targets come after the failed ones, in amber, with the reason', async ({ page }) => {
+  const missing = { ...commits.abc123 };
+  const outputs = structuredClone(missing.batches.default.outputs);
+  outputs[4].missed = [{ metric: 'psnr', value: 30, target: 32, smaller_is_better: false }];
+  outputs[1].missed = [{ reason: 'no face found' }];
+  await page.route('**/api/v1/commit/abc123**', route => route.fulfill({ json: { ...missing, batches: { default: { ...missing.batches.default, outputs } } } }));
+  await page.goto(url);
+  await expect.poll(() => sections(page)).toEqual(['Failed', 'Miss their targets', 'Regressed', 'Improved', 'Small changes']);
+  expect(await runs(page)).toEqual(['5', '4', '1', '3', '2']);
+  await expect(page.locator('[data-output-id="4"]').getByTestId('run-reason')).toHaveText('Misses its targetsPSNR 30 dB, target ≥ 32 dB-10 dB');
+  await expect(page.locator('[data-output-id="1"]').getByTestId('run-reason')).toHaveText('Misses its targetsno face found');
+  // the header doesn't say that all is well
+  await expect(page.getByText('2 missed')).toBeVisible();
+  await page.goto(`${url}&filter=status%3Amissed`);
+  await expect.poll(() => runs(page)).toEqual(['4', '1']);
+});
+
 test('runs sort by a metric, the worst first, and group by the metadata of their inputs', async ({ page }) => {
   await page.goto(url);
   await page.getByRole('combobox', { name: 'Sort runs by' }).selectOption('psnr');

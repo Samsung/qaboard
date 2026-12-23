@@ -6,6 +6,7 @@ import { empty_batch } from "../defaults";
 import { default_sort_by, effective_sort_order, sorted_by_attention, sorted_ids } from "./sorting";
 import { attention_metrics, attention_of } from "./attention";
 import { default_group_by, grouped } from "./groups";
+import { misses_targets } from "../missed";
 
 
 // The batch to show: the selected one if the commit has it, else its only/first batch
@@ -176,7 +177,7 @@ export const compute_batches = ({ new_commit, ref_commit, selected, metrics }) =
   // the default depends on the runs, not on the filter: the order doesn't change while users type one.
   // Runs filtered out aren't matched yet: we only look for one with a reference run when no run shown has any.
   const all_runs = Object.values(new_filtered.outputs);
-  const has_attention = all_runs.some(o => o.is_failed)
+  const has_attention = all_runs.some(o => o.is_failed || misses_targets(o))
     || new_filtered.filtered.outputs.some(id => outputs[id].reference_id !== undefined)
     || (new_filtered.filtered.outputs.length < all_runs.length && all_runs.some(o => find_reference(o).output_ref.id !== undefined));
   const default_by = default_sort_by(all_runs, metrics?.default_metric, has_attention);

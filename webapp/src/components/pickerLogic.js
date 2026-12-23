@@ -1,5 +1,6 @@
 // What the commit page header's pickers list (HeaderPickers.jsx): recent batches, a branch's commits, what users paste.
 // Pure functions, tested in __tests__/pickerLogic.test.js.
+import { nb_missed } from "../missed";
 
 // The CI's batches: labeled "default" by CI jobs. Batches from before origins were recorded count as the CI's too
 export const is_ci = batch => !batch.origin || batch.origin === 'ci';
@@ -60,9 +61,10 @@ export const places_of = (batch, rows) => rows.filter(row =>
 const add_counts = (total, batch) => ({
   valid: total.valid + (batch.valid_outputs ?? 0),
   failed: total.failed + (batch.failed_outputs ?? 0),
+  missed: total.missed + nb_missed(batch),
   pending: total.pending + (batch.pending_outputs ?? 0),
 });
-const no_runs = { valid: 0, failed: 0, pending: 0 };
+const no_runs = { valid: 0, failed: 0, missed: 0, pending: 0 };
 export const batch_counts = batch => add_counts(no_runs, batch ?? {});
 export const commit_counts = commit => Object.values(commit?.batches ?? {}).reduce(add_counts, no_runs);
 

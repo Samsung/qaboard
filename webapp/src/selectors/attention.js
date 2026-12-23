@@ -3,10 +3,13 @@
 // Pure functions. Numbers come from diff_cell, like the Metrics diff's.
 import { diff_cell, is_number } from "../utils/compare";
 import { automatic_metrics } from "../defaultViews";
+import { missed_of } from "../missed";
 
-// From what needs a look to what can be skipped. `folded`: starts folded on the page.
+// From what needs a look to what can be skipped. `folded`: starts folded on the page. `run_label`: for one run.
 export const attention_kinds = {
   failed: { label: 'Failed' },
+  // they work, and aren't good enough: with or without a reference (src/missed.js)
+  missed: { label: 'Miss their targets', run_label: 'Misses its targets' },
   regressed: { label: 'Regressed' },
   // metrics that don't say which way is better
   changed: { label: 'Changed' },
@@ -56,7 +59,31 @@ export const metric_change = (key, value, ref_value, info) => {
   return { key, delta, delta_relative, size, direction };
 };
 
+const changes_of = (output, output_ref, keys, available_metrics) => keys
+  .map(key => metric_change(key, output.metrics?.[key], output_ref.metrics?.[key], available_metrics[key]))
+  .filter(change => change !== null);
+
 const largest = changes => changes.reduce((max, change) => !max || change.size > max.size ? change : max, null);
+
+// Whether the reference run misses the same: from its metrics for a target (maybe nothing was saved with it, when it's
+// older or its target was other), else the same reason
+const reference_misses = (output_ref, reason) => 'metric' in reason
+  ? misses_target(output_ref.metrics?.[reason.metric], reason)
+  : missed_of(output_ref).some(other => other.reason === reason.reason);
+
+// The change says if it gets worse, or closer to its targets: not a reason to look at it, so only what gets worse orders them
+const missed_result = (result, { reasons, output, output_ref, keys, available_metrics }) => {
+  if (!output_ref || output_ref.id === undefined || output_ref.is_pending || output_ref.is_running) return result('missed', { reasons });
+  if (output_ref.is_failed) return result('missed', { reasons, fixed: true });
+  const known = reasons.filter(reason => reference_misses(output_ref, reason));
+  const changes = changes_of(output, output_ref, keys, available_metrics).filter(({ size }) => size > small_change);
+  const change = largest(changes.filter(c => c.direction === 'worse')) ?? largest(changes.filter(c => c.direction === 'better'));
+  return result('missed', {
+    reasons: [...reasons.filter(reason => !known.includes(reason)), ...known],
+    like_reference: known.length === reasons.length,
+    change,
+  });
+};
 
 /**
  * { kind, change, others, missed, like_reference, fixed }
@@ -65,22 +92,24 @@ const largest = changes => changes.reduce((max, change) => !max || change.size >
  *   PSNR improves and whose halos get worse needs a look.
  * - others: how many other metrics changed the same way.
  * - missed: the key of a target it misses and its reference run met, or null: it's a regression, however small.
- * - like_reference: it failed, and so did its reference run: nothing new.
+ *   Only for goals: runs that miss a pass/fail target are `missed` runs.
+ * - reasons: of `missed` runs, what they miss (missed_of), what their reference run didn't miss first.
+ * - like_reference: it failed or misses its targets, and so did its reference run, for the same reasons: nothing new.
  * - fixed: it works, and its reference run failed.
  * keys: attention_metrics(). available_metrics: their definitions (smaller_is_better, target).
  */
 export const attention_of = (output, output_ref, keys, available_metrics = {}) => {
-  const result = (kind, rest) => ({ kind, change: null, others: 0, missed: null, like_reference: false, fixed: false, ...rest });
+  const result = (kind, rest) => ({ kind, change: null, others: 0, missed: null, reasons: null, like_reference: false, fixed: false, ...rest });
   if (output.is_failed) return result('failed', { like_reference: !!output_ref?.is_failed });
   if (output.is_pending || output.is_running) return result('pending');
+  const reasons = missed_of(output);
+  if (reasons.length > 0) return missed_result(result, { reasons, output, output_ref, keys, available_metrics });
   if (!output_ref || output_ref.id === undefined) return result('unmatched');
   // it works again
   if (output_ref.is_failed) return result('improved', { fixed: true });
   if (output_ref.is_pending || output_ref.is_running) return result('uncompared');
 
-  const changes = keys
-    .map(key => metric_change(key, output.metrics?.[key], output_ref.metrics?.[key], available_metrics[key]))
-    .filter(change => change !== null);
+  const changes = changes_of(output, output_ref, keys, available_metrics);
   // nothing to compare: we can't say that it's the same
   if (changes.length === 0) return result('uncompared');
 
@@ -99,13 +128,15 @@ export const attention_of = (output, output_ref, keys, available_metrics = {}) =
   return change.size > 0 ? result('small', { change }) : result('same');
 };
 
+const urgency = ({ kind, change }) => !change || (kind === 'missed' && change.direction !== 'worse') ? 0 : change.size;
+
 // Most urgent first: by kind, then new failures and targets newly missed, then the size of the change.
 // 0 for ties: callers break them by name.
 export const compare_attention = (a, b) => {
   if (a.kind !== b.kind) return rank[a.kind] - rank[b.kind];
   if (a.like_reference !== b.like_reference) return a.like_reference ? 1 : -1;
   if (!!a.missed !== !!b.missed) return a.missed ? -1 : 1;
-  const [size_a, size_b] = [a.change?.size ?? 0, b.change?.size ?? 0];
+  const [size_a, size_b] = [urgency(a), urgency(b)];
   return size_a === size_b ? 0 : size_b - size_a;
 };
 

@@ -11,6 +11,8 @@ import { metrics_fill_defaults } from "../utils";
 import { runningQuery, failedQuery, recentQuery, othersQuery, recent_size, attention_days } from "./api";
 import { is_running, needs_attention } from "./logic";
 import { BatchRow, Empty, LoadError, Rows, Section, SkeletonRows } from "./parts";
+import { nb_missed } from "../missed";
+import { BatchEndIcon, MissedCount } from "../components/MissedTags";
 
 
 const logs_url = batch => {
@@ -60,7 +62,8 @@ export const NeedsAttention = ({ query }) => {
       : <Rows aria-label="Your batches with failed runs">
         {batches.map(batch => <BatchRow key={batch.id} batch={batch} icon={<Icon icon="error" intent={Intent.DANGER}/>}>
           <Tag minimal intent={Intent.DANGER}>{batch.failed_outputs} failed</Tag>
-          {batch.valid_outputs > 0 && <Tag minimal intent={Intent.SUCCESS} icon="tick-circle">{batch.valid_outputs}</Tag>}
+          <MissedCount count={nb_missed(batch)}/>
+          {batch.valid_outputs > nb_missed(batch) && <Tag minimal intent={Intent.SUCCESS} icon="tick-circle">{batch.valid_outputs - nb_missed(batch)}</Tag>}
           <RowLink to={logs_url(batch)} icon="console" text="Logs" label={`The logs of ${batch_name(batch)}`}/>
           <Tooltip content="Hide it from here. It comes back if it runs again and runs fail." hoverOpenDelay={300}>
             <Button variant="minimal" size="small" icon="cross" aria-label={`Dismiss ${batch_name(batch)}`} onClick={() => dismiss(batch.id, batch.failed_outputs, batch.latest_output_datetime)}/>
@@ -87,7 +90,7 @@ export const Recent = ({ query }) => {
       {finished.map(batch => <BatchRow
         key={batch.id}
         batch={batch}
-        icon={batch.failed_outputs > 0 ? <Icon icon="error" intent={Intent.DANGER}/> : <Icon icon="tick-circle" intent={Intent.SUCCESS}/>}
+        icon={<BatchEndIcon batch={batch}/>}
       >
         <BatchStatus batch={batch}/>
         {batch.default_metric && <DefaultMetric batch={batch} qatools_metrics={default_metric_of(batch)}/>}

@@ -30,6 +30,7 @@ import { changeWithUndo } from "../selectionUndo";
 import { batch_counts, commit_counts, filter_batches, is_batch_of, is_ci, is_user, next_index, parse_go, parse_person, places_of } from "./pickerLogic";
 import { batch_name } from "../utils";
 import { toRelative, formatDateTime } from '../utils/dates';
+import { missed_text } from "../missed";
 
 
 // Which picker is open: {row: 'new' or a reference's index, kind: 'commits' or 'batches', text: what was pasted}
@@ -323,6 +324,9 @@ const Panel = styled.div`
   .qa-counts .is-valid {
     color: var(--qa-text-success);
   }
+  .qa-counts .is-missed {
+    color: var(--qa-text-warning);
+  }
   .qa-counts .is-failed {
     color: var(--qa-text-danger);
   }
@@ -496,11 +500,12 @@ const LoadingOptions = ({ n = 6 }) => <div aria-hidden="true">
 </div>;
 
 const Counts = ({ counts }) => {
-  const { valid, failed, pending } = counts;
+  const { valid, failed, missed, pending } = counts;
   if (!valid && !failed && !pending) return <span className="qa-counts">no runs</span>;
   return <span className="qa-counts">
     {pending > 0 && <span title={`${pending} waiting or running`}><Icon icon="time" size={11}/>{pending}</span>}
     {valid > 0 && <span className="is-valid" title={`${valid} ended well`}><Icon icon="tick-circle" size={11}/>{valid}</span>}
+    {missed > 0 && <span className="is-missed" title={missed_text(missed)}><Icon icon="warning-sign" size={11}/>{missed}</span>}
     {failed > 0 && <span className="is-failed" title={`${failed} failed`}><Icon icon="error" size={11}/>{failed}</span>}
   </span>;
 };
@@ -509,6 +514,8 @@ const status_icon = counts => counts.pending > 0
   ? <Icon icon="time" size={14} style={{ color: 'var(--qa-intent-primary)' }} title="Runs wait or run"/>
   : counts.failed > 0
     ? <Icon icon="error" size={14} style={{ color: 'var(--qa-text-danger)' }} title="Some runs failed"/>
+    : counts.missed > 0
+    ? <Icon icon="warning-sign" size={14} style={{ color: 'var(--qa-text-warning)' }} title="Some runs miss their targets"/>
     : counts.valid > 0
       ? <Icon icon="tick-circle" size={14} style={{ color: 'var(--qa-text-success)' }} title="All runs ended well"/>
       : <Icon icon="circle" size={14} title="No runs"/>;

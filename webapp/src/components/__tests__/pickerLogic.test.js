@@ -36,9 +36,9 @@ test('says where a batch already is on the page: its project, commit (full or sh
 });
 
 test('counts runs of a batch, and of all the batches of a commit', () => {
-  expect(batch_counts(batch(1, 'a', 'ci'))).toEqual({ valid: 2, failed: 1, pending: 0 });
-  expect(batch_counts(undefined)).toEqual({ valid: 0, failed: 0, pending: 0 });
-  expect(commit_counts({ batches: { a: { valid_outputs: 3 }, b: { failed_outputs: 2, pending_outputs: 1 } } })).toEqual({ valid: 3, failed: 2, pending: 1 });
+  expect(batch_counts(batch(1, 'a', 'ci'))).toEqual({ valid: 2, failed: 1, missed: 0, pending: 0 });
+  expect(batch_counts(undefined)).toEqual({ valid: 0, failed: 0, missed: 0, pending: 0 });
+  expect(commit_counts({ batches: { a: { valid_outputs: 3, missed_outputs: 2 }, b: { failed_outputs: 2, pending_outputs: 1 } } })).toEqual({ valid: 3, failed: 2, missed: 2, pending: 1 });
 });
 
 test('reads commit ids, links to commit pages and branch names', () => {

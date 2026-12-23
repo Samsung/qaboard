@@ -20,6 +20,31 @@ export const relative_text = ({ delta_relative }) => {
   return signed(`${Number(percent.toFixed(Math.abs(percent) < 1 ? 1 : 0)).toLocaleString('en-US')}%`);
 };
 
+// Why a run misses its targets: "PSNR 28.1 dB, target ≥ 30 dB", or the reason it gave
+export const missed_reason_text = (reason, available_metrics) => {
+  if (!('metric' in reason)) return reason.reason;
+  const metric = metric_info(available_metrics, reason.metric);
+  // nothing is under 0 failures
+  const sign = reason.smaller_is_better && reason.target === 0 ? '' : reason.smaller_is_better ? '≤ ' : '≥ ';
+  return `${metric.short_label} ${format_metric(reason.value, metric)}, target ${sign}${format_metric(reason.target, metric)}`;
+};
+const missed_text_of = ({ reasons, change, like_reference, fixed }, available_metrics, reference) => {
+  const [first, ...rest] = reasons;
+  const metric = change && metric_info(available_metrics, change.key);
+  // the first reason names its metric already: "PSNR 28.1 dB, target ≥ 30 dB", then "-1.8 dB"
+  const same_metric = change?.key === first.metric;
+  return {
+    text: missed_reason_text(first, available_metrics),
+    more: [
+      change && same_metric && delta_text(change, metric),
+      ...rest.map(reason => missed_reason_text(reason, available_metrics)),
+      like_reference && `misses ${reasons.length > 1 ? 'them' : 'it'} in ${reference} too`,
+      fixed && `failed in ${reference}`,
+      change && !same_metric && `${metric.short_label} ${delta_text(change, metric)}`,
+    ].filter(Boolean).join(' · '),
+  };
+};
+
 /**
  * { label, text, more, detail }
  * - label: the kind, "Regressed"
@@ -30,7 +55,12 @@ export const relative_text = ({ delta_relative }) => {
  */
 export const attention_text = (attention, available_metrics, reference = 'the reference') => {
   const { kind, change, others, missed, like_reference, fixed } = attention;
-  const { label } = attention_kinds[kind];
+  const { label: kind_label, run_label } = attention_kinds[kind];
+  const label = run_label ?? kind_label;
+  if (kind === 'missed') {
+    const { text, more } = missed_text_of(attention, available_metrics, reference);
+    return { label, text, more, detail: more };
+  }
   if (kind === 'failed') return { label, text: like_reference ? `Fails in ${reference} too` : '', more: '', detail: '' };
   if (fixed) return { label: 'Fixed', text: `Failed in ${reference}`, more: '', detail: '' };
   if (!change) return { label, text: '', more: '', detail: '' };

@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router";
-import { Button, Classes, Collapse, Icon, Intent, Spinner, Switch, Tag, Tooltip } from "@blueprintjs/core";
+import { Button, Classes, Collapse, Intent, Spinner, Switch, Tag, Tooltip } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { Link, useRouter, history } from "../router";
@@ -19,6 +19,7 @@ import { metrics_fill_defaults } from "../utils";
 import { Time } from "../settings/format";
 import { useAppPageTitle } from "../pageTitle";
 import { personQuery, personProjectsQuery, personRunningQuery, personWorkQuery, person_project_url } from "./api";
+import { BatchEndIcon } from "../components/MissedTags";
 
 
 const decode = value => {
@@ -132,7 +133,7 @@ const Work = ({ person, ci, ci_batches }) => {
       {batches.map(batch => <BatchRow
         key={batch.id}
         batch={batch}
-        icon={batch.failed_outputs > 0 ? <Icon icon="error" intent={Intent.DANGER}/> : <Icon icon="tick-circle" intent={Intent.SUCCESS}/>}
+        icon={<BatchEndIcon batch={batch}/>}
       >
         <BatchStatus batch={batch}/>
         {batch.default_metric && <DefaultMetric batch={batch} qatools_metrics={default_metric_of(batch)}/>}

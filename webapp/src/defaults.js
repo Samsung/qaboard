@@ -45,6 +45,7 @@ export const empty_batch = {
 	running_outputs: 0,
 	pending_outputs: 0,
 	failed_outputs: 0,
+	missed_outputs: 0,
 	outputs: {},
 };
 
