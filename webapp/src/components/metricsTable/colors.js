@@ -26,7 +26,7 @@ export const neutral_cell = strength => ({
 // at 80% from it. Pass/fail targets (target_passfail): green or red.
 export const target_quality = (metric, value) => {
   if (metric.target_passfail)
-    return Number(metric.smaller_is_better ? metric.target >= value : metric.target < value);
+    return Number(metric.smaller_is_better ? value <= metric.target : value >= metric.target);
   const delta_relative = metric.target ? (metric.target - value) / (metric.target + 0.000001) : 0;
   return metric.smaller_is_better ? 0.5 + delta_relative / 2 : 0.5 - delta_relative / 2;
 };
