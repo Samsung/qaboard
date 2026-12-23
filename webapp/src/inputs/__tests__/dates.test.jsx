@@ -8,6 +8,8 @@ import { DateTime } from 'luxon';
 
 import { clean_days, date_shortcuts, default_kind, describe_days, describe_estimated, max_bars, parse_days, recorded_of, timeline } from '../dates';
 import { Dates } from '../Dates';
+// Dates loads it on demand: on a busy CI host its first import takes longer than waitFor's 5 s
+import '../../components/DateRangeInput';
 import { describe_filters, facetsQuery, filters_key, inputs_filters_from_query, inputs_params } from '../api';
 
 describe('ranges of days', () => {
