@@ -59,7 +59,11 @@ def run_migrations_online():
     with engine.connect() as connection:
         context.configure(
             connection=connection,
-            target_metadata=target_metadata
+            target_metadata=target_metadata,
+            # Each migration commits, and releases its locks. In a single transaction, a migration's lock on a table is
+            # held while the next ones wait for theirs: pages that read both tables wait for it, or deadlock with it.
+            # When one fails, those before it stay applied: running the migrations again resumes from there.
+            transaction_per_migration=True,
         )
 
         with context.begin_transaction():

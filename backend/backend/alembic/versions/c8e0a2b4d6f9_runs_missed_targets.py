@@ -22,8 +22,11 @@ def has_column(table, column):
 
 
 def upgrade():
-  # nullable and without a default: PostgreSQL doesn't rewrite the table
+  # nullable and without a default: PostgreSQL doesn't rewrite the table, however large. It only needs a short lock:
+  # we give up rather than wait behind long queries, since all the queries on the table then wait behind us
+  # (migrate.sh tries again)
   if not has_column('outputs', 'missed'):
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.add_column('outputs', sa.Column('missed', postgresql.JSONB(), nullable=True))
 
 

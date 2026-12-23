@@ -520,3 +520,39 @@ def test_agents_accounts_become_developers(alembic, make_user):
   alembic('downgrade', 'e7b9d1f3a5c8')
   alembic('upgrade', 'head')
   assert grants('wider') == [('project', 'a', 'viewer'), ('project', 'a/x', 'developer')]
+
+
+def test_migrations_release_their_locks_before_the_next_one(alembic):
+  """
+  A page reads outputs, then test_inputs, while a migration changes test_inputs and the next one waits for outputs.
+  In a single transaction, both wait for each other: PostgreSQL stops one (env.py's transaction_per_migration).
+  """
+  from threading import Thread
+  from time import monotonic, sleep
+  from sqlalchemy import text
+  from backend.database import make_engine
+  alembic('downgrade', 'e9b1d3f5a7c9')  # before f3a5c7d9e1b4 (test_inputs) and c8e0a2b4d6f9 (outputs)
+  errors = []
+  def upgrade():
+    try:
+      alembic('upgrade', 'head')
+    except Exception as e:
+      errors.append(e)
+  page_engine = make_engine()  # the fixture disposes of the app's
+  migrations = Thread(target=upgrade)
+  try:
+    with page_engine.connect() as page:
+      page.execute(text("SELECT count(*) FROM outputs"))
+      migrations.start()
+      deadline = monotonic() + 20
+      while not sql("SELECT 1 FROM pg_locks WHERE relation = 'outputs'::regclass AND NOT granted"):
+        assert monotonic() < deadline and migrations.is_alive(), f"the migration never waited for outputs: {errors}"
+        sleep(0.02)
+      page.execute(text("SET LOCAL lock_timeout = '2s'"))
+      page.execute(text("SELECT count(*) FROM test_inputs"))
+  finally:
+    page_engine.dispose()
+    if migrations.ident:
+      migrations.join(30)
+  assert not errors
+  assert sql("SELECT 1 FROM information_schema.columns WHERE table_name = 'outputs' AND column_name = 'missed'")
