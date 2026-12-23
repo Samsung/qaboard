@@ -114,7 +114,7 @@ jobs:
         # uv sync --locked above only checks uv.lock; a version bump can leave backend/uv.lock behind
         if: matrix.python == '3.11'
         run: uv lock --check --directory backend
-      - name: Merged migrations are never changed
+      - name: Merged migrations are never changed, new ones don't block a server in use
         # databases record the migrations they ran by id: a changed one doesn't run again where it already ran
         if: matrix.python == '3.11' && github.event_name != 'release'
         env:

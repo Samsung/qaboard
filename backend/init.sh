@@ -42,7 +42,7 @@ server=$!
   # its running job stops at its next check, and is queued again: another worker resumes it
   trap 'kill -TERM $child 2>/dev/null; wait $child; exit 0' TERM
   while true; do
-    qaboard-admin jobs worker &
+    PGAPPNAME=qaboard-jobs qaboard-admin jobs worker &
     child=$!
     wait $child
     echo "The jobs worker stopped, it restarts in 30s"

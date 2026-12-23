@@ -81,8 +81,9 @@ Flask helps us create an HTTP server. It exposes API endpoints defined in the [a
   * you'll find [many examples here](alembic/versions)
   * never change a migration once it's merged: databases that ran it won't run it again. Write a new one
     (CI checks it, see `.github/scripts/check_migrations.py`)
-  * each migration runs in its own transaction, while the previous version serves requests. Changing a table that's
-    often read needs a lock: `SET LOCAL lock_timeout = '5s'` first, `migrate.sh` tries again when it's not granted
+  * each migration runs in its own transaction, while the previous version serves requests. They give up on locks after 2s,
+    log which sessions hold them, and `migrate.sh` tries again (`backend/migration_locks.py`). How to write one that
+    doesn't block the server: "Migrations" in `CLAUDE.md`, and CI checks it
   * `migrate.sh` fails when a migration fails, and the deploy stops: fix the migration (or the database), and deploy again
 
 It's useful to connect to `pgadmin`: at `localhost:5050` on the server's host, with `PGADMIN_DEFAULT_EMAIL` and

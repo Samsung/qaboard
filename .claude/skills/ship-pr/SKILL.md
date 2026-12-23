@@ -32,7 +32,7 @@ setting) and `test_access_matrix.py` (a new route), e2e tests that look for text
 links in the docs, and release notes over 40 bullets.
 
 CI also runs the Python tests in a random order (`uv run python .github/scripts/shuffled_tests.py --repeat 3`), checks
-that merged Alembic migrations are unchanged (`uv run .github/scripts/check_migrations.py origin/master`) and that `backend/uv.lock` is
+that merged Alembic migrations are unchanged and new ones run online (`uv run .github/scripts/check_migrations.py origin/master`) and that `backend/uv.lock` is
 current (`uv lock --check --directory backend`).
 
 **End-to-end jobs** (`quickstart`, `helm-e2e`, `kubernetes-runner-e2e`) run on branches only for changes to what

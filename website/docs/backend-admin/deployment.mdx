@@ -54,8 +54,8 @@ deployments/deploy.py ../qaboard-site/mysite/production.env up --build
 `up`:
 1. Pulls the images for the version (or builds them with `--build`).
 2. Runs the database migrations once. If they fail, nothing running is changed, and the deploy stops: the output says
-   which migration failed and why. Fix the cause (e.g. a lock timeout, after 10 attempts: deploy again when the database is quieter), then
-   deploy again: it resumes from the migration that failed.
+   which migration failed and why. Fix the cause, then deploy again: it resumes from the migration that failed
+   ([when tables are in use](#migrations-and-locks)).
 3. Updates the infrastructure services (database, redis, proxy...). They are only recreated if their configuration or image changed.
 4. Updates the backend, one version at a time: it starts the new replicas next to the old ones, waits until they are healthy, points nginx at them, then stops the old ones gracefully. If the new replicas are not healthy, they are removed and the old ones keep serving.
 5. Updates the web app and docs bundles. Old bundles are kept, so clients with an old version keep working.
@@ -81,6 +81,23 @@ Build and push the images in CI, tagged with the commit, then run `deploy.py <en
    ```
 4. **Check it worked:** `status` shows the new version, all the containers running and the backends healthy, and the
    web app opens. If not, [roll back](#rollbacks).
+
+### Migrations and locks
+Migrations run while the server works. Changing a table waits for the transactions that use it: a backup, a long query,
+or a `psql` someone left open. So that nobody else waits, a migration gives up after 2 seconds and tries again every
+10 seconds, for 10 minutes.
+
+The deploy's output names each session it waits for: its id, program, user, state and last query. Sessions that did
+nothing in an open transaction for 5 minutes are ended, and their changes rolled back. Those that run a query are left alone. If the
+deploy fails because of one, wait for it, or end it, then deploy again:
+
+```sql
+SELECT pg_terminate_backend(<session>);
+```
+
+Avoid deploying during the daily backup: `pg_dump` uses every table until it's done.
+To change these times, set `QABOARD_MIGRATIONS_RETRY_SECONDS` (600) and `QABOARD_MIGRATIONS_END_IDLE_SECONDS` (300, 0 to
+never end a session) in the env file.
 
 :::note[Migrations of big tables]
 Migrations that change the runs' table run while the server keeps working. The one of November 2026 converts the
@@ -445,6 +462,8 @@ In the env file, or the shell's environment (which takes precedence):
 | `QABOARD_THUMBNAIL_DECODES` | 4 | [thumbnails of inputs](/docs/backend-admin/thumbnails) made at once *per replica*. More show pages of big images sooner, and take more memory |
 | `QABOARD_DEPLOY_PRE_HOOK` | _none_ | A command run before deploying, e.g. to mount network volumes |
 | `QABOARD_RUN_MIGRATIONS` | 1 | Set to 0 to not run migrations when the backend starts |
+| `QABOARD_MIGRATIONS_RETRY_SECONDS` | 600 | How long migrations try again when [tables are in use](#migrations-and-locks) |
+| `QABOARD_MIGRATIONS_END_IDLE_SECONDS` | 300 | Migrations end the sessions they wait for that did nothing in a transaction for this long. 0: never |
 | `QABOARD_SEED_SOURCE` | _none_ | `seed-db`: the database to copy recent data from, `postgresql://user:password@host:port/db` |
 | `QABOARD_SEED_DAYS` | 30 | `seed-db`: keep the commits of the last N days |
 | `QABOARD_BACKUP_RETENTION_DAYS` | 14 | Daily backups older than this are deleted, except the newest 3. `0` keeps them all |

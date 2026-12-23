@@ -161,6 +161,9 @@ services:
     # Inside the Docker network: always 5672, whatever port the host publishes (QABOARD_PORT_RABBITMQ)
     - CELERY_BROKER_URL=pyamqp://${QABOARD_RABBITMQ_USER:-guest}:${QABOARD_RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//
     - QABOARD_RUN_MIGRATIONS
+    # When the tables to migrate are in use (backend/backend/migration_locks.py)
+    - QABOARD_MIGRATIONS_RETRY_SECONDS
+    - QABOARD_MIGRATIONS_END_IDLE_SECONDS
     # 0: don't run the server's jobs (Admin > Storage) next to uwsgi, if you run `qaboard-admin jobs worker` elsewhere
     - QABOARD_JOBS_WORKER
     # The backend's logs (website/docs/backend-admin/logs.mdx): DEBUG/INFO/WARNING (default INFO), and text or json (default text)

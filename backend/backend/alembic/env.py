@@ -21,6 +21,7 @@ configure_logs()
 # from myapp import mymodel
 # target_metadata = mymodel.Base.metadata
 from backend.models import Base
+from backend.migration_locks import guarded
 target_metadata = Base.metadata
 
 # other values from the config, defined by the needs of env.py,
@@ -66,7 +67,8 @@ def run_migrations_online():
             transaction_per_migration=True,
         )
 
-        with context.begin_transaction():
+        # Migrations give up quickly on locks they don't get, and log who holds them (backend/migration_locks.py)
+        with guarded(connection), context.begin_transaction():
             context.run_migrations()
 
 if context.is_offline_mode():

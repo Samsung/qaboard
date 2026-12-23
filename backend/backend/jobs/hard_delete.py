@@ -23,7 +23,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import contains_eager
 
 from ..locations import local_path
-from ..database import db_session
+from ..database import db_session, end_transaction
 from ..models import Project, CiCommit, Batch, Output
 from .. import deleted_batches
 from ..storage import check_storage_path
@@ -205,6 +205,7 @@ class HardDelete:
           self.batch(batch, counts[batch.id], protection, folders)
       report.add(batches_checked=len(batches))
       report.set(resume={"project": project_id, "commit_id": last_id})
+      end_transaction(db_session)
       db_session.expunge_all()  # memory stays flat
     nb_deleted = report.progress.get('runs_deleted', 0) - nb_deleted_before
     if nb_deleted:
@@ -219,6 +220,7 @@ class HardDelete:
 
   def batch(self, batch: Batch, nb_runs: int, protection: Protection, folders: Folders):
     report = self.report
+    end_transaction(db_session)  # the previous batches'
     commit = batch.ci_commit
     context = {"project_id": protection.project_id, "batch_id": batch.id}
     if protection.protects(commit.hexsha, batch.label):
@@ -254,7 +256,7 @@ class HardDelete:
           continue
         self.delete_run(output.id, bool(output.deleted), output_dir, folders, to_delete, context, size_left=recorded_size(output.data, 'storage_left'))
     # Runs saved elsewhere: each has its folder, often in a few missing parent folders
-    for output_id, deleted, output_dir, storage_url, data in runs.filter(Output.output_dir_override.isnot(None)).with_entities(Output.id, Output.deleted, Output.output_dir_override, Output.storage_url, Output.data):
+    for output_id, deleted, output_dir, storage_url, data in runs.filter(Output.output_dir_override.isnot(None)).with_entities(Output.id, Output.deleted, Output.output_dir_override, Output.storage_url, Output.data).all():
       # a path, or a URL in a storage location (backend/locations.py)
       self.delete_run(output_id, bool(deleted), local_path(output_dir), folders, to_delete, context, storage_url=storage_url, size_left=recorded_size(data, 'storage_left'))
 
@@ -324,6 +326,7 @@ class HardDelete:
       to_delete.append(output_id)
       self.report.add(runs_with_files=1, bytes_deleted=size_left or 0)
       return
+    end_transaction(db_session)  # deleting the files can take minutes
     try:
       if storage_url:
         # soft deletes keep the log and what isn't an output, in the bucket too: they go now

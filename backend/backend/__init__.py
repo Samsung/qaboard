@@ -186,7 +186,8 @@ register_integer_ids(app)
 # cors = CORS(app, resources={r"/api/*": {"origins": "*"}})
 CORS(app)
 
-Base.metadata.create_all(engine)
+from .migration_locks import create_missing_tables
+create_missing_tables(engine, Base.metadata)
 
 
 def warm_cache():

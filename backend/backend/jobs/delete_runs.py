@@ -11,7 +11,7 @@ from pathlib import Path
 
 from sqlalchemy import func
 
-from ..database import db_session
+from ..database import db_session, end_transaction
 from ..models import Batch, Output, Project
 from .. import storage_usage
 from ..run_folders import SharedFolderError
@@ -95,6 +95,7 @@ def run(params: dict, report: Reporter):
     deleted = 0
     also = [o.id for o in runs if not o.is_pending]
     for output in runs:
+      end_transaction(db_session)  # the previous run's: deleting files can take minutes
       if output.is_pending:
         report.add(runs_kept_running=1)
         continue

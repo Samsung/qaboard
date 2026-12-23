@@ -28,6 +28,17 @@ app: root `CLAUDE.md`, "Change together". Adding a route or a job: skill `new-en
 - SQL and migrations must work on PostgreSQL 12: some sites still run it, and CI tests it next to the current version.
 - Migrations (`alembic/`): never change a merged one, databases that ran it won't run it again. When master got one too,
   set your `down_revision` to it: `alembic upgrade` refuses two heads.
+- **Migrations run on a server in use**, next to the previous version. `migration_locks.py` gives up on locks after 2 s and
+  `migrate.sh` tries again: yours must be short once it has its lock, and safe to run again. CI checks the usual mistakes
+  (`.github/scripts/check_migrations.py`; exceptions: a comment `# online: <why>`).
+  - New columns: nullable, or with a constant default. Change one big table per migration.
+  - Indexes: `postgresql_concurrently=True` in an `autocommit_block()`, after dropping an invalid one (like `d1f3b5c7e9a0`).
+  - Constraints: `NOT VALID`, then `VALIDATE CONSTRAINT` in another transaction. Never change a big column's type: add a
+    column, fill it, swap them (like `d3f5b7c9e1a4`).
+  - Rows: never an `UPDATE` of a big table in the transaction that alters it. Fill it by chunks in an `autocommit_block()`,
+    or better, in a job after the deploy (like `input_dates`), with code that accepts rows not filled yet.
+- **No transaction open during slow work** (files, HTTP, git): having read a table is enough to block its migrations, then
+  everyone's queries on it. Jobs call `end_transaction(db_session)` (`database.py`) before they work on files.
 - `uv.lock` changes with `pyproject.toml`, the root's too: `uv lock --directory backend`.
 
 ## Access

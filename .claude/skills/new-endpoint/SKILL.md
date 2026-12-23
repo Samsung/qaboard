@@ -19,6 +19,8 @@ Read `backend/CLAUDE.md` first (logging, metrics, audit log, runs' files). Paths
   Starting one from the admin API is already audited (`job.create` in `api/admin_jobs.py`).
 - Database changes: an Alembic migration in `backend/backend/alembic/`; a merged migration is never changed
   (`uv run .github/scripts/check_migrations.py origin/master`), and it works on PostgreSQL 12 (CI tests it).
+  It runs on a server in use: no index without CONCURRENTLY, no rewrite or `UPDATE` of a big table ("Migrations run on a
+  server in use" in `backend/CLAUDE.md`; the same script checks it).
 
 ## 2. Who may call it
 Authentication happens before the route (`backend/backend/actor.py` sets `g.actor`: a session, an API token, or

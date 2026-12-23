@@ -55,7 +55,8 @@ def make_engine(pool_size=db_pool_size, max_overflow=db_max_overflow, pool_timeo
 		pool_recycle=1800,
 		json_deserializer=ujson.loads,
 		json_serializer=ujson.dumps,
-		connect_args={"connect_timeout": 20}, #limit connection timeout
+		# fallback_application_name: who we are in pg_stat_activity, unless $PGAPPNAME says it (init.sh, migrate.sh)
+		connect_args={"connect_timeout": 20, "fallback_application_name": "qaboard"},
 	)
 engine = make_engine()
 # For the connections code opens while its caller's session may hold one of `engine`'s: reading the settings
@@ -109,6 +110,21 @@ db_session = scoped_session(
         bind=engine),
     scopefunc=getcurrent
 )
+
+def end_transaction(session) -> None:
+  """
+  Commits, and keeps the objects as they were loaded. For jobs, before they work on files: a transaction that read a
+  table locks it until it ends, and migrations of the table (then every query on it) wait for it.
+  """
+  session = session() if isinstance(session, scoped_session) else session
+  expire = session.expire_on_commit
+  session.expire_on_commit = False
+  try:
+    session.commit()
+  finally:
+    session.expire_on_commit = expire
+
+
 Base = declarative_base() # prints (no name)
 
 # Committed audit events: printed (QABOARD_AUDIT_STDOUT), and notifications (backend/notifications/events.py)
