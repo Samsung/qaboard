@@ -207,6 +207,11 @@ export const thumbnail_retry = async (url, attempt, max_attempts = 4) => {
   }
 };
 
+// A new URL to try again: browsers don't reload the same src
+export const attempt_url = (url, attempt) => attempt > 0 ? `${url}${url.includes('?') ? '&' : '?'}attempt=${attempt}` : url;
+// How long to wait before the attempt after this one
+export const retry_delay_ms = attempt => 1000 * (attempt + 1);
+
 // What the server says, in words: the placeholder's text and its tooltip
 export const no_preview_reasons = {
   'not-listable': ['Folder not readable', 'QA-Board reads only its storage and its data folders: admins add this one in Admin → Storage → Data folders.'],
@@ -251,7 +256,7 @@ export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem }) =
   const onError = async () => {
     const { retry, ...problem } = await thumbnail_retry(url, attempt);
     if (retry) {
-      setTimeout(() => setAttempt(a => a + 1), 1000 * (attempt + 1));
+      setTimeout(() => setAttempt(a => a + 1), retry_delay_ms(attempt));
     } else {
       setFailed(problem);
       onProblem?.(input, problem);
@@ -282,9 +287,7 @@ export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem }) =
       {format ? `No preview for .${format}` : text}
     </span>;
   }
-  // a new URL to try again: browsers don't reload the same src
-  const src = attempt > 0 ? `${url}${url.includes('?') ? '&' : '?'}attempt=${attempt}` : url;
-  return <img src={src} alt={alt} loading="lazy" decoding="async" draggable={false} onError={onError}/>;
+  return <img src={attempt_url(url, attempt)} alt={alt} loading="lazy" decoding="async" draggable={false} onError={onError}/>;
 };
 
 // The server's setup, in words, when it didn't say (an older server, a proxy's error page)

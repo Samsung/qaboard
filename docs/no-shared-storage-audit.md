@@ -20,7 +20,7 @@ started from the web app go to agents (`docs/design/batch-agents.md`). What is l
    server's reach" by default, so on a cloud server it hides almost all of them; the Run Tests / Tuning form lists a
    batch's tests by globbing the inputs database on the server's disk, and finds nothing.
 4. **SDK and CLI leftovers that use the server's path as if it were local**, some silently: `Run.log_artifact`,
-   `Run.series`, `Run.output_dir`, `qa batch --action-on-existing=assert-exists`.
+   `Run.output_dir`, `qa batch --action-on-existing=assert-exists`.
 5. **Storage administration that walks disks**: the storage scan, untracked folders, data folders, the folder
    column of Storage usage, the quota help's `du` commands.
 
@@ -68,7 +68,6 @@ exports run by an agent on a team's machine are built (§3), on the same record.
 | Feature | What it assumes | Proposal |
 |---|---|---|
 | `Run.log_artifact()` (`qaboard/results.py`) | Writes into the run's folder on the shared storage | Fails or writes nowhere useful. Needs a way to add files to an ended run over HTTP (the server only takes files of running runs) [M] |
-| `Run.series()` | Reads `series.jsonl` from the server's path | **Silently empty**. Read it through `local_path()` [S] |
 | `Run.output_dir`, `qa runs --json` | The server's path, shown as a local one | `None` (or a URL) when it isn't mounted here; `local_path()` is the way [S] |
 | `qa batch --action-on-existing=assert-exists` | `RunContext.from_api_output` sets the server's path | Later steps and `--list-output-dirs` get a folder that doesn't exist [S] |
 | `qa check-bit-accuracy` | Manifests come over HTTP already; `QA_BITACCURACY_CMP` (comparing contents) is refused | Download the differing files with `local_path()` [S-M] |
@@ -199,8 +198,8 @@ are shown as they are.
 ## 5. Phases
 0. **Before a cloud server opens** [~2-3 days]: the capabilities in `/api/v1/config` (§4); the web app hides path
    copies, WebCDE, "A folder I choose", the legacy export and the quota help's shell commands, and shows inputs out
-   of reach; `no_shared_storage` among `qa`'s refusals and checked by `qa doctor`; `Run.series` and `Run.output_dir`
-   fixed; the export dialog offers nothing it can't do (until phase 1: no export, with a sentence why).
+   of reach; `no_shared_storage` among `qa`'s refusals and checked by `qa doctor`; `Run.series` (done) and
+   `Run.output_dir` fixed; the export dialog offers nothing it can't do (until phase 1: no export, with a sentence why).
 1. **Exports as archives**: zip download, then the background job with a link (in the app and by email).
 2. **Exports by `qa`**: exports run by agents (built), then `qa export` (also for on-prem servers).
 3. **On demand**: exports to the project's bucket (built), `log_artifact` on ended runs over HTTP, the tests of a batch from the input

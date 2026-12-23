@@ -1,7 +1,7 @@
 // An input full screen: the image viewer on its file (or the server's preview when browsers can't decode it), the
 // viewers of runs' files for audio, video and text, a folder input's files one at a time, previous / next with the
 // arrows, and the runs of the project that used it.
-import { Fragment, Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Fragment, Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import { AnchorButton, Button, Checkbox, Classes, Colors, HTMLSelect, Icon, Intent, Overlay2, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
@@ -14,7 +14,7 @@ import { path_segment, stringify_query } from "../selection";
 import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, file_kind, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
 import { recorded_of } from "./dates";
 import { CopyPathButtons } from "./CopyPaths";
-import { thumbnail_retry, no_preview_words, not_read_here } from "./InputGrid";
+import { thumbnail_retry, attempt_url, retry_delay_ms, no_preview_words, not_read_here } from "./InputGrid";
 import { ref } from '../publicIds';
 import { NonIdealState } from "../components/states";
 import { useSharedPaths } from "../hooks";
@@ -249,20 +249,27 @@ const useImageStatus = url => {
   return !url ? 'error' : status.url === url ? status.status : 'loading';
 };
 
-// Why there is no preview, in the server's words when it says (a folder it doesn't read, a file it doesn't find...)
-const NoPreview = ({ input, url }) => {
+// Why there is no preview, in the server's words when it says (a folder it doesn't read, a file it doesn't find...).
+// When it was only busy making other thumbnails (503), tries again a few times, a bit later each time, like the grid.
+const NoPreview = ({ input, url, attempt, onRetry }) => {
   const shared_paths = useSharedPaths();
   const [problem, setProblem] = useState(null);
   useEffect(() => {
     let alive = true;
-    if (url) thumbnail_retry(url, 0).then(answer => alive && !answer.retry && setProblem(answer));
-    return () => { alive = false; };
-  }, [url]);
-  const about_format = !problem || problem.reason === 'no_thumbnail';
+    let timer;
+    thumbnail_retry(url, attempt).then(answer => {
+      if (!alive) return;
+      if (answer.retry) timer = setTimeout(onRetry, retry_delay_ms(attempt));
+      else setProblem(answer);
+    });
+    return () => { alive = false; clearTimeout(timer); };
+  }, [url, attempt, onRetry]);
+  if (!problem) return <Spinner size={32} aria-label="Loading the image"/>;
+  const about_format = problem.reason === 'no_thumbnail';
   const [title, why] = no_preview_words(problem, { shared_paths });
   return <NonIdealState
     className={Classes.DARK}
-    icon={about_format || not_read_here(problem, { shared_paths }) ? 'media' : 'lock'}
+    icon={about_format || problem.reason === 'busy' || not_read_here(problem, { shared_paths }) ? 'media' : 'lock'}
     title={about_format ? 'No preview' : title}
     description={about_format
       ? <>The server has no decoder for this file{input.path?.includes('.') ? ` (.${input.path.split('.').pop()})` : ''}. Admins can add one for this format.</>
@@ -371,14 +378,16 @@ const InputFile = ({ project, input, not_read }) => {
   const file = browser_image ? input_file_url(project, input) : null;
   const file_status = useImageStatus(file);
   const use_preview = !browser_image || file_status === 'error';
+  const [attempt, setAttempt] = useState(0);
+  const onRetry = useCallback(() => setAttempt(a => a + 1), []);
   // the largest the server makes
-  const preview = use_preview ? thumbnail_url(project, input, 1024) : null;
+  const preview = use_preview ? attempt_url(thumbnail_url(project, input, 1024), attempt) : null;
   const preview_status = useImageStatus(preview);
   const status = use_preview ? preview_status : file_status;
   if (status === 'loading') return <Spinner size={32} aria-label="Loading the image"/>;
   if (status === 'error') return not_read
     ? <NonIdealState className={Classes.DARK} icon="offline" title="QA-Board can’t read this input" description={not_read.message}/>
-    : <NoPreview input={input} url={preview}/>;
+    : <NoPreview input={input} url={preview} attempt={attempt} onRetry={onRetry}/>;
   const url = use_preview ? preview : file;
   return <Suspense fallback={<Spinner size={32}/>}>
     <InputImage

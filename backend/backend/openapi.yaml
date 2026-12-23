@@ -2060,6 +2060,7 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "503": {description: "Too many thumbnails are being made (`busy`): try again after `Retry-After` seconds."}
 
   /inputs/{input_id}/file:
     get:

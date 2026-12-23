@@ -286,8 +286,9 @@ shared by projects whose people don't read the same files. Limits: `docs/todo/in
 `qaboard.thumbnails` (a callable `(abs_path: str, size: int) -> PIL.Image | None`; `from_pixels()` makes the image
 from a reader's values, raw sensor data included: SIRC reads its .raw and .hex with `cde` there), then Pillow for the formats it opens, then the first frame of videos with `av`. Thumbnails up to 256 px (the grid's)
 are cached for a day in the hybrid cache keyed by (path, mtime, size); bigger ones (the viewer's) aren't, browsers keep
-them (ETag, a week). Unreadable or missing inputs answer 404 quickly (negative cache). At most 4 decodes at a time per
-process (`QABOARD_THUMBNAIL_DECODES`): others wait 5 s, then get 503 with Retry-After (the grid tries again).
+them (ETag, a week). Unreadable or missing inputs answer 404 quickly (negative cache). At most 4 decodes at a time for
+all the server's processes (`QABOARD_THUMBNAIL_DECODES`, `decode_slots.py`): others wait 5 s, then get 503 with
+Retry-After (the grid and the viewer try again).
 The input must be visible from the project asked about (Permissions), and its file in a folder the server reads
 (same check as the file endpoints: `files.is_readable`, the storage and the data folders admins add,
 `backend/data_folders.py`). These checks run before the ETag's: a few queries per thumbnail, 304s included. Warming
@@ -299,7 +300,8 @@ The input must be visible from the project asked about (Permissions), and its fi
   200 MP raw that ran out of memory among 4 concurrent decodes said "No preview for .raw" in the grid for a day, while
   the viewer's 1024 px size (another cache key, decoded alone) worked.
 - Files of `QABOARD_THUMBNAIL_BIG_FILE_MB` (64) or more are decoded one at a time per process (`thumbnails.alone`,
-  taken before a slot of `decodes`). Per process only: N uWSGI processes still decode N big files at once.
+  taken before a slot). Per process only: several uWSGI processes still decode as many big files at once, up to
+  `QABOARD_THUMBNAIL_DECODES`.
 
 ### Missing files
 

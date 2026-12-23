@@ -25,8 +25,8 @@ quickly. The folder is capped (QABOARD_THUMBNAILS_MAX_GB, 10 by default): the le
 next to the inputs (they're read-only and belong to others), nor on users' quotas.
 Without a writable folder, the grid's sizes (up to CACHED_MAX_SIZE) are cached for a day in the hybrid cache (per
 thread, then Redis: bound it with `maxmemory` and `maxmemory-policy allkeys-lru`), and the viewer's aren't.
-At most MAX_DECODES thumbnails are made at a time per process (Busy after DECODE_WAIT_S seconds: the API answers 503),
-plus one in the background for inputs just added (warm()). Big files (BIG_FILE_BYTES: a 200 MP raw is 400 MB, and
+At most QABOARD_THUMBNAIL_DECODES thumbnails are made at a time by all the server's processes (decode_slots.py; Busy after
+DECODE_WAIT_S seconds: the API answers 503), plus one per process in the background for inputs just added (warm()). Big files (BIG_FILE_BYTES: a 200 MP raw is 400 MB, and
 ~1-2 GB once decoded) are made one at a time per process: four at once ran the server out of memory.
 
 "No decoder reads this file" (every decoder returned None, or Pillow didn't recognize it) and "a decoder failed on it"
@@ -47,6 +47,8 @@ from typing import Callable, List, Optional, Tuple
 
 from qaboard.site_config import site_entry_points
 
+from . import decode_slots
+from .decode_slots import Busy
 from .hybrid_cache import hybrid_cache
 from .images import allow_big_images
 
@@ -57,18 +59,12 @@ VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm', '.m4v', '.mpg', '.m
 
 
 
-# Decoding big images takes memory and CPU (a 100 MP raw: ~1 GB, seconds): at most that many decodes at a time per
-# process (cache hits don't count). The others wait a little for their turn, then give up (Busy: the API answers 503).
-MAX_DECODES = int(os.environ.get('QABOARD_THUMBNAIL_DECODES', '4'))
+# Decoding big images takes memory and CPU (a 100 MP raw: ~1 GB, seconds): a few decodes at a time (the 'thumbnail'
+# slots of decode_slots.py; cache hits need none). The others wait that long for their turn, then give up (Busy).
 DECODE_WAIT_S = 5.0
-decodes = threading.BoundedSemaphore(MAX_DECODES)
 # Files at least this big are decoded one at a time per process (`alone`), and failures are tried again there
 BIG_FILE_BYTES = int(float(os.environ.get('QABOARD_THUMBNAIL_BIG_FILE_MB', '64')) * 1024 ** 2)
 alone = threading.Lock()
-
-
-class Busy(Exception):
-  """Too many thumbnails are being made: try again later"""
 
 
 class DecodeFailed(Exception):
@@ -163,16 +159,12 @@ def make_thumbnail(path: str, size: int, wait_s: Optional[float] = None) -> Opti
 
 
 def _decode_with(path: str, size: int, wait: float, by_itself: bool) -> Optional[bytes]:
-  """decode_thumbnail in a slot of `decodes`, and with `by_itself` holding `alone` too (always taken first: no deadlock)"""
+  """decode_thumbnail in one of the server's slots, and with `by_itself` holding `alone` too (always taken first: no deadlock)"""
   if by_itself and not alone.acquire(timeout=wait):
     raise Busy()
   try:
-    if not decodes.acquire(timeout=wait):
-      raise Busy()
-    try:
+    with decode_slots.slot('thumbnail', time.monotonic() + wait):
       return decode_thumbnail(path, size)
-    finally:
-      decodes.release()
   finally:
     if by_itself:
       alone.release()
@@ -383,7 +375,7 @@ def _warm_one(path: str, size: int):
     stat = os.stat(path)
     file = cache.key(path, stat.st_mtime_ns, size)
     if not cache.get(file)[0]:
-      # big files wait for their turn, like the requests' (alone), but never for a slot of `decodes`
+      # big files wait for their turn, like the requests' (alone), but never for a slot (decode_slots.py)
       if is_big(path):
         with alone:
           cache.put(file, decode_thumbnail(path, size))

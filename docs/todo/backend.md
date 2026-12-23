@@ -101,8 +101,7 @@ change with it.
   run's file uploads count like any request: a batch of many small files waits. The web app shows no usage of the limits
   per day and minute (runs per person and month: Storage usage → Quotas). Runs per person and month: results sent
   without a token (`ingest.auth` off/warn) count for no one; people are counted from when a limit applies to them; no
-  email at 80% (only `qa`'s warning); `run_counters` keeps a row per counted person and month, never cleaned (small).
-  [M, behaviour]
+  email at 80% (only `qa`'s warning). [M, behaviour]
 - Maintenance (`backend/maintenance.py`, December 2026): read-only mode refuses by method (POST, PUT, PATCH,
   DELETE, with a list of exemptions): GETs that write still do (sign-ins' callbacks, caches), a `POST` that only reads
   and isn't in `ALLOWED_WHILE_READ_ONLY` or marked `@reads_only` is refused. Heartbeats and progress are refused too:

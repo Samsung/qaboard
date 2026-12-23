@@ -10,12 +10,12 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### Inputs and collections
-- Thumbnail decodes: the semaphore is per process and uWSGI has as many threads as `QABOARD_THUMBNAIL_DECODES`, so
-  `Busy` (503) never fires and N processes decode N×4 raws at once (big files, one per process: still N at once);
-  warming covers only `POST /inputs`, not inputs that runs record. Decoder errors are no longer cached as "no
-  thumbnail" (`DecodeFailed`, 15 minutes), but nobody sees them in one place: a server-side record of failures by
-  format and decoder, on an admin page with the unreachable folders, would. Site decoders read the whole file before
-  `from_pixels` subsamples it (400 MB for a 200 MP raw): reading a strided view (a memmap) would be much cheaper. [M, ops]
+- Thumbnail decodes: big files are decoded one at a time per process, so several at once on the server (at most
+  `QABOARD_THUMBNAIL_DECODES`); warming covers only `POST /inputs`, not inputs that runs record. Decoder errors are no
+  longer cached as "no thumbnail" (`DecodeFailed`, 15 minutes), but nobody sees them in one place: a server-side record
+  of failures by format and decoder, on an admin page with the unreachable folders, would. Site decoders read the whole
+  file before `from_pixels` subsamples it (400 MB for a 200 MP raw): reading a strided view (a memmap) would be much
+  cheaper. [M, ops]
 - Pages are `OFFSET`s of a list that moves (new runs bring inputs to the top of "Last used"): inputs can show twice or
   be skipped while scrolling. Jumping to the end of 30k inputs loads every page before it (the grid now asks for the
   pages up to the rows in view, one after the other). Keyset cursors, and pages fetched by the rows in view. [M, perf]

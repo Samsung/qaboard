@@ -315,6 +315,20 @@ class TestRunContract(unittest.TestCase):
       self.assertEqual(run.series('loss')[1].step, 5)
       self.assertEqual(run.series('unknown'), [])
     self.assertEqual(Run(project='g/repo', commit=COMMIT, batch='ci', input='a.jpg').series('loss'), [])
+    # a run whose folder isn't here: its series are downloaded
+    from .test_active_run import FakeServer
+    server = FakeServer()
+    self.addCleanup(server.close)
+    server.served['/s/runs/1/series.jsonl'] = b'{"_step":0,"_time":10.0,"loss":1.0}\n{"_step":5,"_time":11.0,"loss":0.5}\n'
+    with tempfile.TemporaryDirectory() as cache, mock.patch.dict(os.environ, {'XDG_CACHE_HOME': cache}):
+      def run_at(url):
+        output = {**FIXTURE['outputs']['1'], 'output_dir_url': url, 'finished_at': 'today', 'is_pending': False, 'is_running': False}
+        run = Run.from_api(output, project='g/repo', commit=COMMIT, batch='ci', server=server.url)
+        run._token = 'secret'
+        return run
+      self.assertEqual(run_at('/s/runs/1').series('loss'), [(0, 1.0, 10.0), (5, 0.5, 11.0)])
+      self.assertEqual(run_at('/s/runs/1').series('unknown'), [])
+      self.assertEqual(run_at('/s/runs/other').series('loss'), [])
 
   def test_media(self):
     lines = [{'_step': 5, '_time': 11.0, 'key': 'val/samples', 'kind': 'image', 'index': 0, 'path': 'media/val/samples/5_0.png'},

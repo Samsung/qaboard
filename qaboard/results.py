@@ -436,12 +436,17 @@ class Run:
   def series(self, key: str) -> 'list[Point]':
     """
     What the run logged for `key` while it ran, with `run.log({key: value}, step=...)`: `(step, value, time)` rows,
-    read from the series.jsonl of its folder (qaboard/series.py). Empty when it logged no such series.
+    from its series.jsonl (qaboard/series.py). Empty when it logged no such series.
+
+    Read in the run's folder when it is on this machine, else downloaded like `local_path()` does.
     """
-    if not self.output_dir:
+    from .series import HISTORY, read_series
+    if self.output_dir and self.output_dir.is_dir():
+      return read_series(self.output_dir, key)
+    try:
+      return read_series(self.local_path(HISTORY).parent, key)
+    except FileNotFoundError:
       return []
-    from .series import read_series
-    return read_series(self.output_dir, key)
 
   def media(self, key: str | None = None) -> list[dict[str, Any]]:
     """

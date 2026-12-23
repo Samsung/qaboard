@@ -1499,6 +1499,39 @@ describe('the viewer', () => {
     expect(screen.queryByText(/latest of/)).not.toBeInTheDocument();
   });
 
+  test('a server busy making other thumbnails is asked again, and is not a format without a decoder', async () => {
+    vi.useFakeTimers();
+    try {
+      stubApi({
+        'GET /api/v1/inputs/1/thumbnail': () => [503, { reason: 'busy' }],
+        'GET /api/v1/inputs/1': { ...input(1), runs: [] },
+      });
+      // <img>s only tell that they failed
+      const asked = [];
+      vi.stubGlobal('Image', class extends EventTarget {
+        set src(url) {
+          asked.push(url);
+          queueMicrotask(() => this.dispatchEvent(new Event('error')));
+        }
+      });
+      const wait = ms => act(() => vi.advanceTimersByTimeAsync(ms));
+      renderAt('inputs', '/p/inputs', <InputViewer project="p" count={1} item_at={() => input(1)} index={0} onIndexChange={vi.fn()} onClose={vi.fn()}/>);
+      await wait(100);
+      expect(asked).toEqual(['/api/v1/inputs/1/thumbnail?project=p&size=1024']);
+      expect(screen.getByLabelText('Loading the image')).toBeInTheDocument();
+      expect(screen.queryByText(/has no decoder/)).not.toBeInTheDocument();
+      await wait(1000);
+      expect(asked.at(-1)).toBe('/api/v1/inputs/1/thumbnail?project=p&size=1024&attempt=1');
+      // still busy after a few times: it says so
+      for (const delay of [2000, 3000, 4000, 100]) await wait(delay);
+      expect(asked).toHaveLength(5);
+      expect(screen.getByText('No preview yet')).toBeInTheDocument();
+      expect(screen.getByText(/busy making thumbnails/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('audio, text and folder inputs open in the viewers of their kind', async () => {
     const items = [
       input(1, { path: 'calls/0001.wav', name: '0001.wav' }),

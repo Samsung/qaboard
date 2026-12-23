@@ -8,7 +8,7 @@ from backend.models import Base
 
 
 class RunCounter(Base):
-  """How many runs a subject (`user:<id>`) created in a period (`2026-12`, UTC). Small: a row per counted person and month."""
+  """How many runs a subject (`user:<id>`) created in a period (`2026-12`, UTC). Old months are deleted (limits.clean_up)."""
   __tablename__ = 'run_counters'
   subject = Column(String(), primary_key=True)
   period = Column(String(), primary_key=True)

@@ -296,8 +296,10 @@ def test_no_disk_cache_without_a_writable_folder(tmp_path, monkeypatch):
 def test_concurrent_decodes_are_capped(tmp_path, monkeypatch):
   import threading
   from PIL import Image
+  from backend import decode_slots
   Image.new('RGB', (10, 10)).save(tmp_path / 'a.png')
-  monkeypatch.setattr(thumbnails, 'decodes', threading.BoundedSemaphore(2))
+  monkeypatch.setattr(decode_slots, 'slots_dir', lambda: tmp_path)
+  monkeypatch.setattr(decode_slots, 'SLOTS', {'thumbnail': 2})
   started, release = threading.Barrier(3), threading.Event()
   def slow(path, size):
     started.wait()
@@ -317,6 +319,28 @@ def test_concurrent_decodes_are_capped(tmp_path, monkeypatch):
   # the slots are free again
   monkeypatch.setattr(thumbnails, 'decode_thumbnail', lambda path, size: b'ok')
   assert thumbnails.make_thumbnail(str(tmp_path / 'a.png'), 64, wait_s=0.05) == b'ok'
+
+
+def test_the_cap_is_shared_by_processes(tmp_path, monkeypatch):
+  """QABOARD_THUMBNAIL_DECODES is the server's limit, not each uWSGI process's"""
+  import subprocess
+  import sys
+  from PIL import Image
+  from backend import decode_slots
+  Image.new('RGB', (10, 10)).save(tmp_path / 'a.png')
+  monkeypatch.setattr(decode_slots, 'slots_dir', lambda: tmp_path)
+  monkeypatch.setattr(decode_slots, 'SLOTS', {'thumbnail': 1})
+  # another process makes a thumbnail
+  other = subprocess.Popen(
+    [sys.executable, '-c', "import fcntl, sys; f = open(sys.argv[1], 'a'); fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True); sys.stdin.read()",
+     str(tmp_path / 'thumbnail-0.lock')], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+  try:
+    assert other.stdout.readline().strip() == b'held'
+    with pytest.raises(thumbnails.Busy):
+      thumbnails.make_thumbnail(str(tmp_path / 'a.png'), 64, wait_s=0.05)
+  finally:
+    other.communicate(b'')
+  assert decoded(thumbnails.make_thumbnail(str(tmp_path / 'a.png'), 64, wait_s=0.05)).size == (10, 10)
 
 
 def mosaic(height, width, colors, pattern='GRBG', block=1, black=0):

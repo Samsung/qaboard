@@ -1,12 +1,14 @@
 """
-How many images the backend decodes at once, over all its processes.
+How many images the backend decodes at once, over all its processes: for their values, and for thumbnails of inputs.
 
 A decoded image takes much more memory than its file: a 200-megapixel raw is 1-2 GB, and a small PNG of a flat color can
 be as large. uWSGI runs several processes with several threads each: without a limit, enough requests for the values of
 different images run the container out of memory. Each decode holds one of a few slots; the others wait their turn, then
-give up (Busy: the API answers 503). Images already decoded are read from the disk and need none (api/image.py).
+give up (Busy: the API answers 503). Images already decoded are read from the disk and need none (api/image.py), nor do
+thumbnails already made (thumbnails.py).
 
 A slot is a lock on a file of the container's temporary folder: the system releases it with the process that held it.
+The folder is per user: where the web server drops root (UWSGI_UID), the jobs worker, still root, has slots of its own.
 """
 import contextlib
 import os
@@ -19,13 +21,16 @@ try:
 except ImportError: # not on Linux
   fcntl = None
 
-from .thumbnails import Busy
+
+class Busy(Exception):
+  """Too many images are being decoded: try again later"""
 
 
-# Decodes at once: of images below images.BIG_PIXELS, and of the others
+# Decodes at once: of images below images.BIG_PIXELS, of the others, and for thumbnails
 SLOTS = {
   'image': max(1, int(os.environ.get('QABOARD_IMAGE_DECODES', '8'))),
   'big': max(1, int(os.environ.get('QABOARD_BIG_IMAGE_DECODES', '2'))),
+  'thumbnail': max(1, int(os.environ.get('QABOARD_THUMBNAIL_DECODES', '4'))),
 }
 WAIT_S = 15.0
 POLL_S = 0.05
@@ -40,7 +45,7 @@ def slots_dir() -> Path:
 
 @contextlib.contextmanager
 def slot(kind: str, deadline: float):
-  """Holds a slot of the kind ('image' or 'big'). Raises Busy when none is free by `deadline` (time.monotonic())"""
+  """Holds a slot of the kind ('image', 'big' or 'thumbnail'). Raises Busy when none is free by `deadline` (time.monotonic())"""
   if fcntl is None:
     yield
     return
