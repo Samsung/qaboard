@@ -95,6 +95,8 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
 - **`qa api`** (`qaboard/api_command.py`) lists and describes endpoints from the server's `backend/backend/openapi.yaml`:
   a new setting or admin endpoint is documented there (test: `backend/tests/test_openapi.py`), and when it changes
   how a server is set up, in `skills/qaboard-server-setup/`.
+- **Whether a run misses its targets**: `qaboard/targets.py`, used by `qa` and by `backend/backend/missed.py`, which saves it
+  (`outputs.missed`).
 - **Refusal codes**: `Reason` in `qaboard/conventions.py`, shared with the backend.
 - **Exports agents write** (`qa agent run --export-to`): `qaboard/export_agent.py` (the agent: claim, plan, files,
   report) and `backend/backend/api/export_agents.py`, `backend/backend/export_agents.py` (the server). Their shared

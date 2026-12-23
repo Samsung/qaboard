@@ -109,7 +109,8 @@ compares with the reference's.
 - **Inputs** are the suites: folders recognized by a file in them (see
   [Recognize inputs inside folders](/docs/inputs#identifying-inputs)). **Configurations** are the modes, set in a
   [batch's matrix](/docs/batches-running-on-multiple-inputs#specifying-test-configurations).
-- **A failing test doesn't fail the run**: the run measured it, and returns `failed: 3`. Return `is_failed` when the
+- **A failing test doesn't fail the run**: the run measured it, returns `failed: 3`, and
+  [misses its targets](/docs/computing-quantitative-metrics#missed-targets). Return `is_failed` when the
   suite couldn't run at all, like a crash before any report was written: the
   [gate](/docs/quality-gate) counts those separately.
 - **Counts add up over suites**: pick the **sum** on the [Trends](/docs/user-guide/trends) page to

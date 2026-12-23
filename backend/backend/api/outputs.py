@@ -27,6 +27,7 @@ from .. import buckets, bucket_files, heartbeats, input_previews, input_scopes, 
 from ..metrics_definitions import MAX_KEY_LENGTH, FORBIDDEN_KEYS
 from ..redo import redo_response
 from ..metrics_definitions import save_metrics_definitions
+from ..missed import save_missed
 from ..notifications.batches import on_run_ended
 from ..tokens import end_batch_token
 from ..attempts import SENT_LATER, is_same_attempt, newer_attempt, record_attempt, sent_later_of
@@ -302,6 +303,7 @@ def update_output(output_id):
     if 'metrics' in data:
       output.metrics = {**output.metrics,  **data['metrics']}
       flag_modified(output, "metrics")
+    save_missed(output, output.batch, output.batch.ci_commit, keep_reasons=True)
     if changes := run_changes(before, run_state(output)):
       audit('run.update', 'run', output.id, run_label(output), project_id=output.batch.ci_commit.project_id, changes=changes, meta=run_meta(output))
     db_session.add(output)
@@ -394,14 +396,15 @@ def add_output_metrics(output_id):
   flag_modified(output, "data")
   output.metrics = {**previous_metrics, **metrics}
   flag_modified(output, "metrics")
+  ci_commit = output.batch.ci_commit
+  # only for the metrics added: not a way to redefine the others
+  definitions = data.get('metrics_definitions')
+  definitions = {k: v for k, v in definitions.items() if k in metrics} if isinstance(definitions, dict) else {}
+  save_missed(output, output.batch, ci_commit, declared=definitions, keep_reasons=True)
   db_session.add(output)
   db_session.commit()
 
-  ci_commit = output.batch.ci_commit
-  definitions = data.get('metrics_definitions')
-  if isinstance(definitions, dict) and definitions:
-    # only for the metrics added: not a way to redefine the others
-    definitions = {k: v for k, v in definitions.items() if k in metrics}
+  if definitions:
     project_config = (ci_commit.project.data or {}).get('qatools_config') if isinstance(getattr(ci_commit.project, 'data', None), dict) else None
     try:
       save_metrics_definitions(db_session, ci_commit, {'metrics_definitions': definitions, 'commit_branch': ci_commit.branch, 'qaboard_config': project_config})
@@ -1181,6 +1184,8 @@ def save_output(data):
     output.metrics = with_added_metrics(output, metrics, current_data(output))
     # False when the metrics don't say: batches count NULL as neither valid nor failed
     output.is_failed = bool(data.get('is_failed', False) or metrics.get('is_failed'))
+  # and whether it misses its targets, by the definitions it comes with: they're saved below
+  save_missed(output, batch, ci_commit, declared=data.get('metrics_definitions'))
 
   # what the run has in its bucket (data.storage_bucket) is measured by the jobs worker once the files the server
   # kept moved there (backend/bucket_moves.py), not here: a listing of the bucket would hold up the request

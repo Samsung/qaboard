@@ -61,6 +61,7 @@ class TestUpload(QaTestCase):
     result = self.qa('upload', 'junit.xml', server=server)
     self.assertEqual(result.returncode, 0, result.stderr)
     self.assertIn(f"finished: {server.url}/kitefin/planner/commit/{COMMIT}", result.stderr)
+    self.assertIn("the run misses its targets: Failed 1 (target 0)\n", result.stderr)
     started, finished = server.outputs()
     self.assertEqual((started['project'], started['commit_sha'], started['batch_label'], started['input_path'], started['storage']),
                      ('kitefin/planner', COMMIT, 'default', 'unit-tests/junit', 'upload'))

@@ -86,7 +86,7 @@ All the fields are optional:
 |---|---|
 | `smaller_is_better` | `True` if smaller values are better (an error, a run time), `False` if larger values are (PSNR, accuracy). Without it, changes stay neutral, e.g. for a count of frames. In a metrics file, leaving it out means `True`: write `null` when neither is better. |
 | `target` | The value to reach. Table cells are colored by how far they are from it, and the Summary shows the share of runs that meet it. Needs `smaller_is_better`. |
-| `target_passfail` | With `True`, values that meet the target are green, the others red, without shades. |
+| `target_passfail` | With `True`, the target is a requirement: runs that don't reach it [miss their targets](#missed-targets). In tables, values that meet it are green, the others red, without shades. |
 | `label` | A readable name. Default: the metric's key. |
 | `short_label` | For tables and small spaces. Default: the label. |
 | `description` | Shown when hovering the metric's name. |
@@ -293,8 +293,41 @@ regressions fail.
 
 </details>
 
+## Runs that miss their targets {/* #missed-targets */}
+A run can work and give a result that isn't good enough: the PSNR is too low, a test failed, no face was found. Say so
+without calling the run failed: its metrics still count in the averages, and you can tell bad results from crashes.
+
+**For a threshold on a metric**, declare its target with `target_passfail=True`:
+
+```python title="qa/main.py"
+return {"psnr": Metric(psnr, suffix=" dB", smaller_is_better=False, target=30, target_passfail=True)}
+```
+
+**For anything else**, return `missed` with the reason, or a list of reasons:
+
+```python title="qa/main.py"
+def run(context):
+    faces = detect(context.input_path)
+    metrics = {"faces": len(faces)}
+    if not faces:
+        metrics["missed"] = "no face found"
+    return metrics
+```
+
+`qa run` prints what is missed, and exits with 0. To decide which results can be merged, use a
+[quality gate](/docs/quality-gate).
+
+- A `target` without `target_passfail` is a goal: it colors values, and runs that don't reach it miss nothing.
+- [Test reports](/docs/viewers#test-reports) come with pass/fail targets: no failed test, no error.
+- QA-Board decides when a run's results arrive: if you change a target, past runs keep what they said.
+- `missed` with a number is a metric like any other, e.g. a count of missed detections.
+
+In code that [starts its own runs](/docs/log-from-code), call `run.missed("no face found")`. This needs an up-to-date
+`qa` and QA-Board server.
+
 ## Failed runs {/* #failed-runs */}
-Return `"is_failed": True` when a run didn't work: it crashed, or its output is unusable. The run's card says
+Return `"is_failed": True` when a run didn't work: it crashed, or its output is unusable. For a result that isn't good
+enough, see [above](#missed-targets). The run's card says
 **Failed: see the logs**, and `qa run` exits with an error. Returning it is often simpler than raising an exception,
 and when you split your code between `run()` and `postprocess()`, `qa` doesn't call `postprocess()` after a failed
 `run()`.

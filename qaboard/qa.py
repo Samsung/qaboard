@@ -829,13 +829,25 @@ def metric_value(value):
   return jsonable(value)
 
 
-def print_metrics(metrics: dict) -> None:
+def print_metrics(metrics: dict, definitions: dict | None = None) -> None:
   """
   The run's metrics, as JSON on one line of stdout, uncolored: the last line `qa run`, `qa postprocess` and
-  `qa sync --input` print there, for scripts and agents. Whether the run failed is said on stderr.
+  `qa sync --input` print there, for scripts and agents. Whether the run failed, or misses its targets, is said on
+  stderr. `definitions`: those the run declared, over the metrics file's.
   """
   if metrics.get('is_failed'):
     ui.error('The run has failed.')
+  else:
+    from .targets import KEY, as_reasons, describe, missed_targets
+    known = {**(available_metrics or {})}
+    for key, definition in (definitions or {}).items():
+      known[key] = {**(known.get(key) or {}), **definition}
+    reasons = as_reasons(metrics.get(KEY))
+    if reasons is None and KEY in metrics and isinstance(metrics[KEY], (bool, list)):
+      ui.warning(f"`{KEY}` says why the run misses its targets, it can't be {json.dumps(metric_value(metrics[KEY]))}: return a text, e.g. {{\"{KEY}\": \"no face found\"}}, or a list of them.")
+    missed = [*({'reason': reason} for reason in reasons or []), *missed_targets(metrics, known)]
+    if missed:
+      ui.warning(f"The run misses its targets: {describe(missed, known)}")
   # NaN and infinities as null, as they're sent: strict JSON, that `jq` and `JSON.parse` read
   ui.echo(json.dumps(metric_value(metrics), sort_keys=True), err=False)
 
@@ -955,7 +967,7 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
       copy(run_context.output_dir / 'manifest.outputs.json', run_context.input_path / 'manifest.outputs.json')
 
   if print_summary:
-    print_metrics(metrics)
+    print_metrics(metrics, metrics_definitions)
 
   global _run_end_lost
   _run_end_lost = False
@@ -1126,7 +1138,7 @@ def sync(ctx, input_path, output_path, server, folders):
     entrypoint_module(config)
     metrics_definitions = with_default_direction(resolve_definitions(metrics, {}, run_context.output_dir), available_metrics)
     notify_qa_database(**ctx.obj, metrics=metrics, metrics_definitions=metrics_definitions, is_pending=False, is_running=False)
-    print_metrics(metrics)
+    print_metrics(metrics, metrics_definitions)
 
 
 

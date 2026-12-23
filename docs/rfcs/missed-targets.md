@@ -78,17 +78,22 @@ the question "why?".
 | Notifications, `qa mcp` | failed runs | both counts |
 
 ## How
-**Computed when results arrive, stored with the run** (`data.missed: [{metric, value, target} | {reason}]`). The lists
+**Computed when results arrive, stored with the run** (`outputs.missed: [{metric, value, target, smaller_is_better} |
+{reason}]`, NULL without any). It's a column rather than a key of `data`: counting doesn't read the runs' JSON. The lists
 of commits count the runs of hundreds of batches in one query (`Batch.py`), which can't read each commit's metrics
 file. It also keeps history honest: raising a target tomorrow doesn't turn last month's commits amber.
 
-The cost: older runs have no `data.missed`. The commit page can compute theirs from the metrics it has; the lists show
+The cost: older runs have no `missed`. The commit page can compute theirs from the metrics it has; the lists show
 them as today. No backfill.
 
 In steps, each useful alone:
-1. `target_passfail` computed on the server, counted per batch, shown in lists, header, home, order and cards.
-2. `missed` from `run()` and the SDK.
+1. `target_passfail`, and `missed` from `run()` and the SDK: computed on the server, counted per batch, in the API.
+2. Shown in lists, header, home, order and cards.
 3. `max_missed_runs` in the gate, `status:missed`, notifications.
+
+The rules are in `qaboard/targets.py`, for `qa` (which says it in the terminal) and the server
+(`backend/backend/missed.py`). Test reports give `failed` and `errors` pass/fail targets of 0. A `missed` that is a number
+stays a metric.
 
 ## Not chosen
 - **`is_failed: "a reason"`**, or a third value of it: old servers and scripts read any string as true, a crash.

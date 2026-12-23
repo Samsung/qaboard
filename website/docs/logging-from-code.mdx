@@ -180,6 +180,10 @@ Metrics are the run's results: numbers, booleans, short texts. Declare how to sh
 ([Metrics](/docs/computing-quantitative-metrics#declaring-metrics)). `Metric(...)` works in `run.log()` too, for the
 metric a series gives.
 
+When the run works and its result isn't good enough, say why: `run.missed("no face found")`. It isn't a failure, and
+the run goes on. For a threshold on a metric, give it a pass/fail target
+([runs that miss their targets](/docs/computing-quantitative-metrics#missed-targets)).
+
 ### Parameters {/* #params */}
 ```python
 run.log_params({"device": "cuda:0", "weights": 25_557_032})

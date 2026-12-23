@@ -127,7 +127,8 @@ def run(context):
   `define_metric` for a metric the run doesn't return does nothing. Don't write `metrics_definitions.json` from
   Python: `qa` writes it at the end of the run. Strings become tags; `"params": {...}` adds configuration tags (e.g.
   the model evaluated), `"badges": [...]` links (model card, training run).
-- Return `"is_failed": True` when the output is unusable; don't raise for expected failures.
+- Return `"is_failed": True` when the output is unusable; don't raise for expected failures. A bad result isn't a
+  failure: give the metric a pass/fail target (`target=30, target_passfail=True`), or return `"missed": "why"`.
 - Code in another language: run it with `subprocess`, stream its output (it goes to the run's `log.txt`), and read
   its `metrics.json` from `output_dir` (`qa` merges it). It can write `metrics_definitions.json` next to it (your
   Python's `Metric`/`define_metric` win over it).

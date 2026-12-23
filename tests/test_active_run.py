@@ -363,6 +363,36 @@ class ActiveRunTestCase(unittest.TestCase):
     return self.storage / 'kitefin/detector' / self.commit[:2] / self.commit[2:16] / relative
 
 
+class TestMissedTargets(ActiveRunTestCase):
+  """A run that works and isn't good enough: not failed, and it says why (qaboard/targets.py)"""
+  CODE = """
+import qaboard as qb
+from qaboard import Metric
+with qb.start_run(input="portrait/01.jpg", experiment="faces") as run:
+  assert run.run.missed == []
+  run.log_metrics({"psnr": Metric(28.1, label="PSNR", suffix=" dB", smaller_is_better=False, target=30, target_passfail=True), "ssim": Metric(0.5, smaller_is_better=False, target=0.9)})
+  run.missed("no face found")
+  run.missed("no face found")
+  run.log_metrics({"missed": "too dark", "faces": 0})
+psnr = {"metric": "psnr", "value": 28.1, "target": 30, "smaller_is_better": False}
+assert run.run.missed == [{"reason": "no face found"}, {"reason": "too dark"}, psnr], run.run.missed
+assert not run.is_failed and "missed" not in run.run.metrics
+run.missed("too late")
+assert len(run.run.missed) == 3
+"""
+
+  def test_the_run_says_why(self):
+    server = self.server()
+    result = self.python(code=self.CODE, server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn("the run misses its targets: no face found, too dark, PSNR 28.1 dB (target ≥ 30 dB)\n", result.stderr)
+    self.assertIn("run.missed(): the run is finished, not logged", result.stderr)
+    *before, finished = server.outputs()
+    self.assertEqual((finished['is_failed'], finished['metrics']['missed']), (False, ['no face found', 'too dark']))
+    self.assertEqual(finished['metrics_definitions']['psnr']['target_passfail'], True)
+    self.assertTrue(all('missed' not in body.get('metrics', {}) for body in before))
+
+
 class TestSharedRuns(ActiveRunTestCase):
   def test_a_training_shows_like_a_qa_run(self):
     server = self.server()
@@ -1107,6 +1137,9 @@ assert [p.step for p in run.series("ok")] == [12] and run.series("lr") == [] and
 assert 'run.fail()' in raises(ValueError, run.log_metrics, {"is_failed": True})
 raises(TypeError, run.log_metrics, {"x": [1, 2]})
 raises(ValueError, run.log_artifact, "../outside.txt", b"x")
+# why it misses its targets: said with a reason, each once. A number is a metric like others
+for reason in (True, "", " ", None, 3, ["blurry", 1]):
+  assert "takes the reason" in raises(TypeError, run.missed, reason)
 raises(ValueError, run.log_artifact, "report.txt", "not-a-file")
 run.log_metrics({"mAP": 0.41, "verdict": "good", "nan": math.nan, "loss": 0.2})
 run.log_params({"model": {"depth": 50}})

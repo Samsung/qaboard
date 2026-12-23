@@ -175,8 +175,8 @@ def junit_metrics(path_or_cases: str | Path | Iterable[str | Path | dict[str, An
   metrics = {
     'tests': Metric(len(cases), label='Tests', smaller_is_better=False, **count),
     'passed': Metric(counts['passed'], label='Passed', smaller_is_better=False, intent='success', **part),
-    'failed': Metric(counts['failed'], label='Failed', smaller_is_better=True, target=0, intent='danger', **part),
-    'errors': Metric(counts['error'], label='Errors', smaller_is_better=True, target=0, intent='danger', **part),
+    'failed': Metric(counts['failed'], label='Failed', smaller_is_better=True, target=0, target_passfail=True, intent='danger', **part),
+    'errors': Metric(counts['error'], label='Errors', smaller_is_better=True, target=0, target_passfail=True, intent='danger', **part),
     'skipped': Metric(counts['skipped'], label='Skipped', smaller_is_better=True, intent='none', **part),
     'flaky': Metric(counts['flaky'], label='Flaky', smaller_is_better=True, intent='warning', **part),
     'test_time': Metric(sum(case['time'] for case in cases), label='Test time', suffix=' s', smaller_is_better=True, group=group, aggregation='sum'),

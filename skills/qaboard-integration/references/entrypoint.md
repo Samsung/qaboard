@@ -67,7 +67,10 @@ def run(context):
   returned, and declaring more is harmless. At the end of the run (after `postprocess()`), `qa` merges them
   (`metrics_definitions.json` < `define_metric` < `Metric`) and writes them to `output_dir/metrics_definitions.json`,
   next to `metrics.json`: `qa postprocess` and `qa sync` read them from there.
-- `qa` adds `compute_time`. Don't name metrics `is_failed`, `params`, `badges`, `compute_time`.
+- The run worked and isn't good enough: it misses its targets, it didn't fail. For a threshold, `Metric(psnr,
+  smaller_is_better=False, target=30, target_passfail=True)`; for anything else, return the reason, `"missed": "no face
+  found"` (or a list). `qa run` still exits with 0: https://samsung.github.io/qaboard/docs/computing-quantitative-metrics#missed-targets
+- `qa` adds `compute_time`. Don't name metrics `is_failed`, `missed`, `params`, `badges`, `compute_time`.
 - `postprocess(runtime_metrics, context)` runs after `run()`, and alone with `qa postprocess` /
   `qa batch --action-on-existing postprocess`: put slow or often-changed metric code there, reading the files `run()`
   wrote. Return `{**runtime_metrics, **new_metrics}`.

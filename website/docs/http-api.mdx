@@ -328,6 +328,7 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
 | `platform` | Where it ran, e.g. `linux`. |
 | `metrics` | Its metrics: those it returned, and those [added by scripts](#add-metrics). |
 | `is_pending`, `is_running`, `is_failed` | Waiting or running; running; failed. |
+| `missed` | Why it [misses its targets](/docs/computing-quantitative-metrics#missed-targets): a list of `{reason}` or `{metric, value, target, smaller_is_better}`, or `null`. |
 | `deleted` | Its files were deleted. |
 | `output_type` | `optim_iteration` for the evaluations of an [automated tuning](/docs/auto-optimization). |
 | `output_dir_url` | Its folder, as a path on the server: see [Download a file](#download). |
@@ -345,6 +346,7 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
 | `commit_id` | Its commit's sha. |
 | `origin`, `user_name` | Where it was started (`ci`, `webapp` or `local`), and by whom. |
 | `valid_outputs`, `pending_outputs`, `running_outputs`, `failed_outputs`, `deleted_outputs` | How many runs succeeded, wait or run, run, failed, had their files deleted. |
+| `missed_outputs` | Among those that succeeded, how many miss their targets. |
 | `aggregated_metrics` | With `metrics={"<name>": <target>}`: `<name>_median`, `<name>_average`, `<name>_sum` over its successful runs. |
 | `outputs` | Its runs, by id, when you ask for them. |
 | `batch_dir_url` | Where its runs are saved, as a path on the server. |

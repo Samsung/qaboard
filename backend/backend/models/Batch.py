@@ -249,6 +249,7 @@ no_stats = {
   'pending_outputs': 0,
   'running_outputs': 0,
   'failed_outputs': 0,
+  'missed_outputs': 0,
   'deleted_outputs': 0,
 }
 # keeps the query reasonable whatever clients ask for
@@ -276,6 +277,7 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
       # The metrics of runs from old clients, with NULL statuses, count. Deleted runs' don't.
       and_(Output.is_failed.isnot(True), Output.is_pending.isnot(True), Output.deleted.isnot(True)).label('is_aggregated'),
       Output.is_pending, Output.is_running, Output.is_failed, Output.deleted,
+      Output.missed.isnot(None).label('is_missed'),
       *([cast(Output.metrics, JSONB).label('metrics')] if metrics else []),
     )
     .filter(Output.batch_id.in_(batch_ids))
@@ -285,7 +287,7 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
   outputs = (session
     .query(
       rows.c.batch_id, rows.c.is_valid, rows.c.is_aggregated,
-      rows.c.is_pending, rows.c.is_running, rows.c.is_failed, rows.c.deleted,
+      rows.c.is_pending, rows.c.is_running, rows.c.is_failed, rows.c.deleted, rows.c.is_missed,
       *[rows.c.metrics[metric].label(f'metric_{index}') for index, metric in enumerate(metrics)],
     )
     .offset(0)
@@ -314,6 +316,8 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
     func.sum(case((values.c.is_pending, 1), else_=0)),
     func.sum(case((values.c.is_running, 1), else_=0)),
     func.sum(case((values.c.is_failed, 1), else_=0)),
+    # among the valid ones: failed runs are failed
+    func.sum(case((and_(values.c.is_valid, values.c.is_missed), 1), else_=0)),
     func.sum(case((values.c.deleted, 1), else_=0)),
   ]
   for index in range(len(metrics)):
@@ -336,7 +340,7 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
     rows = query.all()
 
   stats = {}
-  for batch_id, valid, pending, running, failed, deleted, *aggregates in rows:
+  for batch_id, valid, pending, running, failed, missed, deleted, *aggregates in rows:
     aggregated = {}
     for index, metric in enumerate(metrics):
       median, average, total = aggregates[3 * index:3 * index + 3]
@@ -352,6 +356,7 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
       'pending_outputs': pending or 0,
       'running_outputs': running or 0,
       'failed_outputs': failed or 0,
+      'missed_outputs': missed or 0,
       'deleted_outputs': deleted or 0,
     }
   return stats

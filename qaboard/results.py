@@ -235,6 +235,7 @@ class Run:
   is_pending: bool = True
   is_running: bool = False
   is_failed: bool = False
+  missed: list[dict[str, Any]] = field(default_factory=list)  # the targets it misses: {metric, value, target...}, or {reason}
   deleted: bool = False                        # its files were deleted
   input_metadata: Mapping[str, Any] = field(default_factory=dict)
   data: Mapping[str, Any] = field(default_factory=dict)    # what else the server knows: who ran it, where...
@@ -278,6 +279,7 @@ class Run:
       is_pending=bool(output.get('is_pending')),
       is_running=bool(output.get('is_running')),
       is_failed=bool(output.get('is_failed')),
+      missed=[dict(m) for m in output.get('missed') or [] if isinstance(m, Mapping)],
       deleted=bool(output.get('deleted')),
       input_metadata=dict(output.get('test_input_metadata') or {}),
       data=dict(data),

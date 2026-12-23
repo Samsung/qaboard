@@ -50,6 +50,7 @@ from .payloads import results_payload, serialize_path
 from .public_ids import new_public_id, is_public_id
 from .http_client import FINAL_RETRY_DELAYS
 from .results import ResultsError, Run, _request, _script_source
+from .targets import KEY as MISSED, as_reasons, describe, missed_targets, split_reasons
 from .series import NOT_AXES, Point, SeriesWriter, as_number, flatten, read_series
 from . import media as media_module
 from .reporting import RunReporter
@@ -751,6 +752,7 @@ class ActiveRun:
     self._series: SeriesWriter | None = None
     self._media: media_module.MediaLog | None = None  # thread-safe
     self._metrics: dict[str, Any] = {}             # log_metrics()
+    self._missed: list[str] = []                   # missed()
     self._params: dict[str, Any] = {}              # log_params()
     self._definitions: dict[str, dict[str, Any]] = {}
     self._data: dict[str, Any] = {}
@@ -809,11 +811,12 @@ class ActiveRun:
     """The run as a `Run`, like those of `qaboard.runs(url)`: a read-only picture of it now"""
     with self._lock:
       data = {**self._data, **({'params': dict(self._params)} if self._params else {})}
+      metrics, _ = split_reasons(self._current_metrics(final=self._finished))
       run = Run(
         project=self.project, commit=self.commit, batch=self.batch, input=self.input, database=str(self.database),
-        platform=self.platform, configs=self.configs, params=self.params, metrics=self._current_metrics(final=self._finished),
+        platform=self.platform, configs=self.configs, params=self.params, metrics=metrics,
         type=self._setup.input_type, id=self.id, public_id=self.public_id, output_dir=self.output_dir,
-        is_pending=not self._finished, is_running=not self._finished, is_failed=self.is_failed, data=jsonable(data),
+        is_pending=not self._finished, is_running=not self._finished, is_failed=self.is_failed, missed=self._misses(metrics) if self._finished else [], data=jsonable(data),
         created_at=datetime.datetime.fromtimestamp(self._started_at, datetime.UTC).isoformat(timespec='seconds'),
         server=self.server,
       )
@@ -1009,6 +1012,10 @@ class ActiveRun:
     if not isinstance(metrics, Mapping) or not metrics:
       raise TypeError("run.log_metrics() takes a mapping of metrics, e.g. run.log_metrics({'mAP': 0.41})")
     values, definitions = split_metrics(flatten(metrics))
+    # like in what run() returns: reasons, unless it's a number
+    values, reasons = split_reasons(values)
+    if reasons:
+      self.missed(reasons)
     cleaned: dict[str, Any] = {}
     for key, value in values.items():
       if not key:
@@ -1106,6 +1113,21 @@ class ActiveRun:
       self._series.flush(self._lock)
     return read_series(self.output_dir, key)
 
+  def missed(self, reason: str | Sequence[str]) -> None:
+    """
+    Says that the run misses its targets, and why: it worked, and its result isn't good enough.
+    `run.missed("no face found")`. It can miss several: each call adds a reason. The run goes on, and counts in the
+    averages: use `run.fail()` when it didn't work. For a threshold on a metric, declare it instead:
+    `Metric(28.1, smaller_is_better=False, target=30, target_passfail=True)`.
+    """
+    reasons = as_reasons(reason)
+    if not reasons:
+      raise TypeError("run.missed() takes the reason, that the web app shows, e.g. run.missed('no face found')")
+    if not self._can_log('missed'):
+      return
+    with self._lock:
+      self._missed = as_reasons([*self._missed, *reasons]) or []
+
   # --- lifecycle ---------------------------------------------------------------------------------------------------
   def finish(self) -> None:
     """Ends the run: saves its metrics and the list of its files, and tells the server. Leaving the `with` block does it."""
@@ -1172,7 +1194,18 @@ class ActiveRun:
     if final:
       metrics['is_failed'] = self.is_failed
       metrics['compute_time'] = round(self._elapsed(), 3)
+      if self._missed:
+        metrics[MISSED] = list(self._missed)
     return metrics
+
+  def _misses(self, metrics: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """What the server will say the run misses (qaboard/targets.py)"""
+    return [*({'reason': reason} for reason in self._missed), *missed_targets(metrics, self._all_definitions(metrics))]
+
+  def _all_definitions(self, metrics: Mapping[str, Any]) -> dict[str, Any]:
+    in_file = self._setup.available_metrics or {}
+    in_code = with_default_direction(self._metrics_definitions(metrics, read_definitions_file(self.output_dir)), in_file)
+    return {**in_file, **{key: {**(in_file.get(key) or {}), **definition} for key, definition in in_code.items()}}
 
   def _metrics_definitions(self, metrics: Mapping[str, Any], from_file: Mapping[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """
@@ -1624,6 +1657,11 @@ class ActiveRun:
     except Exception as e:
       _say(f"WARNING: could not save the run's files: {e!r}")
 
+    try:
+      if not self.is_failed and (missed := self._misses(metrics)):
+        _say(f"the run misses its targets: {describe(missed, self._all_definitions(metrics))}")
+    except Exception as e:  # only words: the run ends anyway
+      _say(f"WARNING: could not say which targets the run misses: {e!r}")
     if not self._offline:
       files_sent = self._finish_upload()
       known = self._sync(final=True)

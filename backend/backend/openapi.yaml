@@ -8765,6 +8765,7 @@ components:
                 pending_outputs: 0
                 running_outputs: 0
                 failed_outputs: 0
+                missed_outputs: 0
                 deleted_outputs: 0
                 aggregated_metrics: {}
                 outputs:
@@ -8776,6 +8777,7 @@ components:
                     extra_parameters: {}
                     metrics: {mAP: 0.612, latency_ms: 18.4, is_failed: false}
                     is_failed: false
+                    missed: null
                     is_pending: false
                     is_running: false
                     data: {}
@@ -8813,6 +8815,7 @@ components:
         pending_outputs: {type: integer, description: Runs that wait or run.}
         running_outputs: {type: integer}
         failed_outputs: {type: integer}
+        missed_outputs: {type: integer, description: "Among `valid_outputs`, the runs that miss their targets."}
         deleted_outputs: {type: integer, description: Runs whose files were deleted.}
         aggregated_metrics:
           type: object
@@ -8886,6 +8889,20 @@ components:
         is_pending: {type: boolean, description: The run waits or runs.}
         is_running: {type: boolean}
         is_failed: {type: boolean}
+        missed:
+          type: [array, "null"]
+          description: >-
+            Why the run misses its targets, null when it doesn't: the reasons it gave (`reason`), and the metrics with
+            a pass/fail target it doesn't reach (`metric`, `value`, `target`, `smaller_is_better`). Set when its results
+            arrive: changing a target later doesn't change it. Null too for runs from before QA-Board saved it.
+          items:
+            type: object
+            properties:
+              reason: {type: string}
+              metric: {type: string}
+              value: {type: number}
+              target: {type: number}
+              smaller_is_better: {type: boolean}
         deleted: {type: [boolean, "null"], description: The run's files were deleted.}
         data:
           type: object

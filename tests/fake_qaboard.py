@@ -37,7 +37,7 @@ def output(id, input, metrics, is_failed=False, commit=NEW, configurations=('bas
   return {
     # the new commit's runs are recent, with a public id; the reference's are older than public ids
     'id': id, 'public_id': public_id(id) if commit == NEW else None, 'output_type': '', 'platform': 'linux', 'configurations': list(configurations), 'extra_parameters': {},
-    'metrics': metrics, 'is_failed': is_failed, 'is_pending': False, 'is_running': False, 'data': data or {}, 'deleted': False,
+    'metrics': metrics, 'is_failed': is_failed, 'missed': None, 'is_pending': False, 'is_running': False, 'data': data or {}, 'deleted': False,
     'created_date': '2026-11-10T10:00:00', 'output_dir_url': f"/s/mnt/qaboard/{commit[:8]}/{input.replace('/', '_')}",
     'test_input_database': '/data', 'test_input_path': input, 'test_input_metadata': {},
   }
@@ -193,7 +193,7 @@ def commit_answer(sha, outputs):
   failed = sum(1 for o in outputs.values() if o['is_failed'])
   return {'id': sha, 'branch': 'feature' if sha == NEW else 'main', 'message': 'msg', 'committer_name': 'someone', 'authored_datetime': '2026-11-10T10:00:00',
           'batches': {'default': {'id': 1, 'label': 'default', 'origin': 'ci', 'user_name': 'ci', 'valid_outputs': len(outputs) - failed,
-                                  'failed_outputs': failed, 'pending_outputs': 0, 'running_outputs': 0, 'aggregated_metrics': {},
+                                  'failed_outputs': failed, 'missed_outputs': 0, 'pending_outputs': 0, 'running_outputs': 0, 'aggregated_metrics': {},
                                   'outputs': {str(k): v for k, v in outputs.items()}}}}
 
 
@@ -201,7 +201,7 @@ def history_answer():
   commits = []
   for i, (sha, psnr) in enumerate(((NEW, 30.0), (REF, 31.5), (OLDER, 31.4))):
     commits.append({'id': sha, 'branch': 'main', 'message': f"commit {i}", 'committer_name': 'someone', 'authored_datetime': f"2026-11-{12 - i:02d}T10:00:00",
-                    'batches': {'nightly': {'label': 'nightly', 'valid_outputs': 6, 'failed_outputs': int(i == 0), 'pending_outputs': 0, 'running_outputs': 0,
+                    'batches': {'nightly': {'label': 'nightly', 'valid_outputs': 6, 'failed_outputs': int(i == 0), 'missed_outputs': 0, 'pending_outputs': 0, 'running_outputs': 0,
                                             'aggregated_metrics': {'psnr_median': psnr, 'psnr_average': psnr}}}})
   return commits
 
@@ -213,10 +213,10 @@ def my_batches():
   tuning = {'s1': {'id': 's1', 'user': 'alice', 'request': {'selected_group': ['night'], 'tuning_search': {'search_type': 'grid', 'parameter_search': {'threshold': [0.1, 0.2, 0.3], 'kernel': [3, 5]}}}}}
   return [
     {'id': 21, 'commit_id': NEW, 'label': 'tuning/threshold', 'origin': 'webapp', 'user_name': 'alice', 'created_date': recently, 'latest_output_datetime': recently,
-     'data': {'submissions': tuning}, 'valid_outputs': 10, 'failed_outputs': 1, 'pending_outputs': 1, 'running_outputs': 1,
+     'data': {'submissions': tuning}, 'valid_outputs': 10, 'failed_outputs': 1, 'missed_outputs': 0, 'pending_outputs': 1, 'running_outputs': 1,
      'aggregated_metrics': {'psnr_median': 31.5}, 'project': PROJECT, 'commit': commit, 'default_metric': 'psnr', 'default_metric_info': {'label': 'PSNR', 'suffix': ' dB'}},
     {'id': 22, 'commit_id': OLDER, 'label': 'agent/try-1', 'origin': 'local', 'user_name': 'alice', 'created_date': recently, 'latest_output_datetime': recently,
-     'data': {}, 'valid_outputs': 4, 'failed_outputs': 0, 'pending_outputs': 0, 'running_outputs': 0, 'aggregated_metrics': {},
+     'data': {}, 'valid_outputs': 4, 'failed_outputs': 0, 'missed_outputs': 0, 'pending_outputs': 0, 'running_outputs': 0, 'aggregated_metrics': {},
      'project': 'other/project', 'commit': {**commit, 'id': OLDER, 'branch': 'main', 'message': 'Try'}},
   ]
 

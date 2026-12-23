@@ -25,6 +25,7 @@ from backend.fs_utils import rm_empty_parents, rmtree, mkdir_shared, chmod_share
 from backend.storage import check_storage_path, check_inside
 from backend.attempts import SENT_LATER, forget_attempts
 from backend.locations import local_path
+from backend.missed import save_missed
 from backend.public_ids import new_public_id
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,7 @@ SERIALIZED_COLUMNS = (
   'is_running',
   'data',
   'deleted',
+  'missed',
 )
 # and what else it needs to serialize them
 READ_COLUMNS = (*SERIALIZED_COLUMNS, 'created_date', 'queued_at', 'started_at', 'finished_at', 'output_dir_override')
@@ -243,6 +245,8 @@ class Output(Base):
   # may still be JSON: queries cast it, `CAST(metrics AS JSONB)` costs nothing on a JSONB column.
   metrics = Column(JSONB(), nullable=False, default=dict, server_default='{}')
   data = Column(JSON(), nullable=False, default=dict, server_default='{}')
+  # the targets it misses, and the reasons it gave: NULL without any (backend/missed.py)
+  missed = Column(JSONB(none_as_null=True), nullable=True)
 
 
   def copy(self):
@@ -266,6 +270,7 @@ class Output(Base):
     o.finished_at = self.finished_at
     o.metrics = self.metrics
     o.data = self.data
+    o.missed = self.missed
     return o
 
   @property
@@ -554,6 +559,7 @@ class Output(Base):
       # metrics = {'is_failed': True}
       # metrics = {}
     self.set_status(False, False)
+    save_missed(self, self.batch, self.batch.ci_commit)
 
 
 # Older versions call json_typeof() on metrics, which was json: on databases this version creates, they keep working
