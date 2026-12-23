@@ -589,13 +589,14 @@ def get_batches():
     projects = {b.ci_commit.project_id for b in batches if not b.ci_commit.project_id.startswith(skipped)}
     metrics = Project.data['qatools_metrics']
     rows = (db_session
-            .query(Project.id, metrics['default_metric'].astext, metrics['available_metrics'])
+            .query(Project.id, metrics['default_metric'].astext, metrics['available_metrics'], Project.data['metrics_definitions'])
             .filter(Project.id.in_(projects))) if projects else []
     names, definitions = {}, {}
-    for id, name, available in rows:
+    for id, name, available, declared in rows:
       names[id] = name
-      # how to show it: its label, unit, scale...
-      definitions[id] = (available or {}).get(name) if name and isinstance(available, dict) else None
+      # how to show it: its label, unit, scale, whether it adds up... from the metrics file and from the code
+      known, declared = [d.get(name) if name and isinstance(d, dict) else None for d in (available, declared)]
+      definitions[id] = {**known, **declared} if known and declared else declared or known
     default_metric = {b.id: names[b.ci_commit.project_id] for b in batches if names.get(b.ci_commit.project_id)}
     stats = {}
     for name in set(default_metric.values()):

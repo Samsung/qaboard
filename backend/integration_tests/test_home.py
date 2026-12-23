@@ -120,6 +120,16 @@ def test_each_projects_default_metric(logged_in, client):
     'c': (None, None, {}, 1),
   }
 
+  # what the code declares counts too: these runs' tests add up
+  for project_id, declared in [(PROJECT, {'loss': {'aggregation': 'sum'}}), (OTHER, {'psnr': {'suffix': ' dB'}})]:
+    project = db_session.get(Project, project_id)
+    project.data = {**project.data, 'metrics_definitions': declared}
+  db_session.commit()
+  batches = alice.get('/api/v1/batches', query_string={"scope": "mine", "metrics": "default"}).get_json()
+  assert {b['label']: b['default_metric_info'] for b in batches} == {
+    'a': {'aggregation': 'sum'}, 'b': {'label': 'PSNR', 'suffix': ' dB'}, 'c': None,
+  }
+
 
 def test_my_projects(logged_in, client):
   alice = logged_in('alice', email='alice@example.com')
