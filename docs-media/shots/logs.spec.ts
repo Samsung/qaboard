@@ -1,7 +1,7 @@
 // The commit page's Logs view (docs-media/shots.yaml: logs/*).
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
-import { test, type APIRequestContext } from '@playwright/test';
+import { test } from '@playwright/test';
 import { clip, shot, type Demo, type Page } from './lib';
 
 const IQ = 'image-quality';
@@ -73,6 +73,8 @@ shot('logs/batch-commands', {
   },
   target: page => [
     page.getByRole('heading', { name: 'Logs', exact: true }),
+    // the title's row is as wide as the sections, the others only as their text
+    page.getByRole('heading', { name: 'Commands', exact: true }).locator('xpath=..'),
     // the runs' filters, under the Runs title
     page.getByRole('radio', { name: /^All · / }),
   ],
@@ -129,24 +131,16 @@ async function stopLiveRun() {
   liveRun = undefined;
 }
 
-// Deletes the live batch, with its output files (it's not part of the demo snapshot)
-async function deleteLiveBatch(request: APIRequestContext, d: Demo) {
-  const commit = await request.get(`${d.baseUrl}/api/v1/commit/${d.sha(SL, 'tuned-batching')}`, { params: { project: d.slug(SL) } });
-  const batch = commit.ok() ? (await commit.json()).batches?.[LIVE] : undefined;
-  if (!batch?.id) return;
-  const login = await request.post(`${d.baseUrl}/api/v1/user/auth/`, { form: { username: 'adaeze', password: 'kitefin-demo' } });
-  if (!login.ok()) throw new Error(`[logs.spec] could not log in to delete the ${LIVE} batch: ${login.status()}`);
-  const deleted = await request.delete(`${d.baseUrl}/api/v1/batch/${batch.id}/`);
-  if (!deleted.ok()) throw new Error(`[logs.spec] could not delete the ${LIVE} batch: ${deleted.status()} ${await deleted.text()}`);
+// Deletes the live batch, with its output files and what the server remembers of it (it's not part of the demo snapshot)
+function deleteLiveBatch() {
+  execFileSync('uv', ['run', '-q', path.join(REPO, 'docs-media', 'demo', 'webapp_runs.py'), 'delete-batch',
+    '--project', SL, '--commit', 'tuned-batching', '--label', LIVE], { stdio: 'inherit', timeout: 120_000 });
 }
 
-test.afterAll(async ({ playwright }) => {
+test.afterAll(async () => {
   if (!liveRun) return;
   await stopLiveRun();
-  const { demo } = await import('./lib/demo');
-  const request = await playwright.request.newContext();
-  await deleteLiveBatch(request, demo());
-  await request.dispose();
+  deleteLiveBatch();
 });
 
 clip('logs/live-tail', {
@@ -165,7 +159,7 @@ clip('logs/live-tail', {
     // gateway-bench, built once per checkout (cargo, about 2 minutes): before the run, which would build it first
     test.setTimeout(900_000);
     execFileSync('uv', ['run', '-q', 'qa/build.py'], { cwd: path.join(REPO, 'examples', SL), stdio: 'ignore', timeout: 600_000 });
-    await deleteLiveBatch(ui.page.request, ui.demo);
+    deleteLiveBatch();
     startLiveRun(ui.demo);
     // the batch shows once qa has started the run
     const running = ui.page.getByText(/^Running · 1$/);

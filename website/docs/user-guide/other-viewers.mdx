@@ -39,12 +39,12 @@ nothing to look at in that viewer.
 Your project's code draws the plots: curves, bars, heatmaps, 3D plots... The project picks, plot by plot, whether the
 reference's is drawn **over the new one**, on the same axes, or **next to it**.
 
-Overlaid, the change is where the curves part. With a shared result cache, every latency percentile of the inference
-gateway is a hundred times the reference's or more:
+Overlaid, the change is where the curves part. With a shared result cache, the inference gateway's median and
+p99 latencies are dozens of times the reference's or more:
 
 <Shot
   id="commit/latency-cdf"
-  caption="The reference's latencies, dashed and faded, stay under the 12 ms SLO line until the far tail; the new ones are near a second from the median on."
+  caption="The reference's latencies, dashed and faded, cross the 12 ms SLO line only in the tail; the new ones are in the hundreds of milliseconds from the median on."
 />
 
 When the plot sets its colors, e.g. one per class, the reference's curves are dashed and faded, in the same colors. Otherwise,

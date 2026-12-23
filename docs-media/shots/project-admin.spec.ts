@@ -13,7 +13,7 @@ const RULES = {
     { metric: 'latency_p99', max_regression: '10%' },
     { metric: 'throughput', max_regression: '5%', batch: 'capacity' },
   ],
-  max_failed_runs: 0, require_bit_accuracy: false, on_looser_rules: 'fail', expect_batches: ['ci'],
+  max_failed_runs: 0, max_missed_runs: 0, require_bit_accuracy: false, on_looser_rules: 'fail', expect_batches: ['ci'],
 };
 
 async function withAdmin(change: (api: Awaited<ReturnType<typeof apiAs>>) => Promise<void>) {
@@ -33,8 +33,8 @@ shot('project-admin/gate', {
   login: ADMIN,
   url: d => `${d.baseUrl}/${GATEWAY}/admin/gate`,
   alt: 'The Quality gate tab of kitefin/inference-gateway: the reference\'s qaboard.yaml rules, then the project '
-    + 'rules: p99 10% for every run, throughput 5% only for qa batch capacity, no failed run, wait for the ci batch, '
-    + 'and "Fail the gate" when a commit loosens its rules.',
+    + 'rules: p99 10% for every run, throughput 5% only for qa batch capacity, no failed run and none that misses its targets, '
+    + 'wait for the ci batch, and "Fail the gate" when a commit loosens its rules.',
   caption: 'Owners add rules that every commit is held to, whatever its qaboard.yaml says, here one only for the capacity batch.',
   viewport: { width: 1440, height: 1200 },
   actions: async ui => {

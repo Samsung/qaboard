@@ -92,5 +92,6 @@ available_metrics:
     target: 0
 
 default_metric: map
-summary_metrics: [map, ap_small, recall_small, latency_ms]
+# not the latency: measured on a shared machine, it says nothing about a change (SPEC.md)
+summary_metrics: [map, ap_small, recall_small, model_mb]
 main_metrics: [map, map50, ap_small, latency_ms]

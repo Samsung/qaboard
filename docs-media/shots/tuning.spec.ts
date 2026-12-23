@@ -148,7 +148,7 @@ const editMode = (page: Page, mode: 'Guided' | 'YAML') => form(page).getByRole('
 shot('tuning/auto-form', {
   project: DE,
   url: d => d.commitUrl(DE, 'int8-percentile', { view: 'summary' }),
-  alt: 'Run tests / tuning with Search automatically chosen, filled with the int8 model\'s tuning: four parameters with their ranges or values, '
+  alt: 'Run tests / tuning with Search automatically chosen, filled with the int8 model\'s tuning: four parameters with their ranges, '
     + 'AP on small objects and mAP to improve, the model size to keep small, and 20 evaluations, each part ticked green, '
     + 'and the runs it starts counted next to the Start button.',
   caption: 'Automated tuning: the parameters to tune, the metrics to improve and the budget, each ticked once it has '

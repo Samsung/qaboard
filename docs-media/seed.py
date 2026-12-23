@@ -989,10 +989,7 @@ class Seeder:
         raise SeedError(f"{what} failed:\n{tail(output)}")
       self.verify_runs(commit, run, expected, watchdog, code, output)
     if submission:
-      self.server.post('/api/v1/batch/', {
-        'project': self.story.id, 'commit_sha': commit.sha, 'batch_label': run.db_label,
-        'data': {'submissions': {**self.batch_data(commit, run).get('submissions', {}), command_id: submission}},
-      })
+      self.save_submission(commit, run, submission)
     real_end = db_now()
     elapsed = time.time() - t
     self.timings[f"{commit.id}: {' '.join(self.batch_args(run, []))}"] = elapsed
@@ -1005,6 +1002,21 @@ class Seeder:
     self.server.post('/api/v1/batch/', {'project': self.story.id, 'commit_sha': commit.sha, 'batch_label': run.db_label})
     batch = self.server.batch(self.story.id, commit.sha, run.db_label)
     return Path(unquote_url(batch['batch_dir_url']))
+
+  def save_submission(self, commit: Commit, run: Run, submission: dict):
+    """
+    QA-Board started this batch: only the server writes `submissions` and the origin (backend/api/batch.py:
+    SERVER_OWNED_BATCH_DATA, backend/origins.py), so the API ignores them in what clients send, and we save them with SQL.
+    """
+    submissions = {**self.batch_data(commit, run).get('submissions', {}), submission['id']: submission}
+    batch_filter = (f"b.ci_commit_id = c.id AND c.project_id = {sql_str(self.story.id)} "
+                    f"AND c.hexsha = {sql_str(commit.sha)} AND b.label = {sql_str(run.db_label)}")
+    stack.psql(f"""
+      UPDATE batches b SET data = coalesce(b.data, '{{}}') || {sql_json({'submissions': submissions})}, origin = 'webapp'
+      FROM ci_commits c WHERE {batch_filter};
+      UPDATE outputs o SET data = (o.data::jsonb || {sql_json({'origin': 'webapp'})})::json
+      FROM batches b, ci_commits c WHERE o.batch_id = b.id AND {batch_filter};
+    """)
 
   def batch_data(self, commit: Commit, run: Run) -> dict:
     rows = stack.psql(f"""

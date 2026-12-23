@@ -26,7 +26,8 @@ doesn't save the inputs). The snapshot's artifacts folders don't have them, so t
   and the API from inside the container. Cached: a second build does nothing.
 - unlink: removes the links and the .envrc (not the cache), so that nothing of it ends up in a snapshot.
 - delete-batch: deletes a batch a capture started (as the commit's author), and its folder, which the backend's
-  container wrote (as root).
+  container wrote (as root). Also what the server remembers of deleted batches (models/DeletedBatch.py), which the lists
+  of commits and batches show: the captures that follow find the demo as it was.
 Paths are the same on the host and in the backend's container: the results storage is mounted at the same path.
 """
 import os
@@ -164,6 +165,11 @@ def delete_batch(project: str, commit: str, label: str):
     opener.open(f"{url}/api/v1/user/auth/", urllib.parse.urlencode({'username': entry['author'], 'password': 'kitefin-demo'}).encode())
     opener.open(urllib.request.Request(f"{url}/api/v1/batch/{batch['id']}/", method='DELETE'))
     log(f"{project}: deleted the {label} batch of {commit}", 'dim')
+  escaped = {k: v.replace("'", "''") for k, v in {'project': info['id'], 'sha': entry['sha'], 'label': label}.items()}
+  stack.psql("""
+    DELETE FROM deleted_batches d USING ci_commits c
+    WHERE d.ci_commit_id = c.id AND c.project_id = '{project}' AND c.hexsha = '{sha}' AND d.label = '{label}';
+  """.format(**escaped))
   # what's left: the logs of the `qa batch` the backend started
   folder = stack.results_root() / info['id'] / entry['sha'][:2] / entry['sha'][2:16] / 'output' / label
   if folder.exists():

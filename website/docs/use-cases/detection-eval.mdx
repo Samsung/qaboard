@@ -11,7 +11,7 @@ off against accuracy.
 while the average moves less than what you lost on one kind of scene, or on the objects far away. QA-Board compares
 every candidate with the model you ship, slice by slice, class by class, down to the images where it went wrong.
 
-<Clip id="commit/compare-tour" caption="From the Summary to each slice's change: sorting by mAP brings the indoor slice, 35% worse, to the top." />
+<Clip id="commit/compare-tour" caption="From the Summary to each slice's change: the indoor slice, 41% worse, comes first. Click it to see its detections next to the table." />
 
 ## What it changes for your team
 - **The truth per slice, not an average.** Every metric for every slice of your test set, against the release model,
@@ -31,7 +31,7 @@ every candidate with the model you ship, slice by slice, class by class, down to
 ## See it in action
 The pictures come from a demo detector, at the moment its first int8 model is compared with the fp32 release.
 
-### The average hid a 35% drop indoors
+### The average hid a 41% drop indoors
 The model is 72% smaller on every slice. mAP and AP on small objects fall on the indoor slice.
 
 <Shot id="commit/metrics-diff" />
@@ -105,7 +105,7 @@ size and per class, model size and latency.
 <details>
 <summary>The story the pictures tell, and how the demo is built</summary>
 
-1. The first int8 model is 3.5 times smaller, which is what the robot's accelerator needs. It loses 35% of its mAP
+1. The first int8 model is 3.5 times smaller, which is what the robot's accelerator needs. It loses 41% of its mAP
    on the indoor slice, and some of the small objects.
 2. Per-channel weights and percentile calibration bring the indoor slice back.
 3. `qa optimize` searches the quantization and post-processing settings. With what it finds, the int8 model finds

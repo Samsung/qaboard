@@ -89,7 +89,7 @@ function commentPage(markdown: string): string {
 shot('ci/pr-comment', {
   project: SL,
   login: null,
-  url: d => `data:text/html;base64,${Buffer.from(commentPage(gateComment(d, 'cache-shared', 'batch-overflow-fix'))).toString('base64')}`,
+  url: d => `data:text/html;charset=utf-8;base64,${Buffer.from(commentPage(gateComment(d, 'cache-shared', 'batch-overflow-fix'))).toString('base64')}`,
   alt: 'A pull request comment titled "Quality gate: fail" on the shared cache\'s branch: the commit against main with a '
     + 'link to the Metrics diff, and a table of the checks: p99\'s median many times the reference\'s for a 10% limit, '
     + 'FAIL; throughput and failed runs pass.',

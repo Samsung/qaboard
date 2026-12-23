@@ -98,6 +98,11 @@ Runs that need a look come first, in sections you can fold:
 7. **Small changes** (0.2% or less) and **Same metrics** start folded, with their count. Their files may still differ:
    each card says whether its images are the same.
 
+<Shot
+  id="commit/tiles"
+  caption="A new denoiser, as tiles: first the slanted edge, which now misses its overshoot target, then what regressed, then what improved. Sort and Group are next to the title, the layouts on the right."
+/>
+
 Each card says why it's there: *Regressed PSNR -1.8 dB, now misses its target ≥ 30 dB*. The metrics that count are the
 project's [`summary_metrics`](/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default), else its main ones.
 
@@ -165,7 +170,7 @@ reference.
 
 <Shot
   id="commit/visualizations"
-  caption="The facade's card: its PSNR, in red, still misses its 30 dB target, but its change, +5%, is green: better than the release. Then the regions saved for this photo, and both images, zoomed in together."
+  caption="The facade's card: its PSNR, in red, is still under its 30 dB goal, but its change, +5%, is green: better than the release. Then the regions saved for this photo, and both images, zoomed in together."
 />
 
 **Is it a fair comparison?** Orange **Input**, **Config** or **Platform** tags (with a `≠`) mean that the reference run isn't exactly

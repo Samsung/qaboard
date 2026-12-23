@@ -32,6 +32,7 @@ available_metrics:
     scale: 100
     smaller_is_better: true
     target: 0.05
+    target_passfail: true   # a requirement of the releases, not a goal like the others: a run above it misses its targets
   delta_e:
     label: Color error ΔE2000
     short_label: ΔE2000

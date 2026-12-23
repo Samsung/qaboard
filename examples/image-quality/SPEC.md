@@ -107,7 +107,8 @@ gain and exposure, so they show as tags on runs.
 | `runtime` | Runtime | ` s` | true | |
 | `is_failed` | Crashed | `%`, scale 100 | true | 0 |
 
-Chart metrics only exist on the charts they need. `default_metric: psnr`;
+Chart metrics only exist on the charts they need. Targets are goals, but `overshoot`'s, a requirement of the releases
+(`target_passfail: true`): a slanted-edge run above 5% misses its targets. `default_metric: psnr`;
 `summary_metrics: [psnr, ssim, overshoot, mtf50, noise_flat]`; `main_metrics: [psnr, ssim, overshoot, mtf50, runtime]`.
 Gate rules (experimental): `{metric: psnr, max_regression: 1%}`, `{metric: overshoot, max_regression: 20%}`.
 

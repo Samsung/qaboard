@@ -64,6 +64,10 @@ features:
   command-palette: Ctrl+K search from any page, for projects, branches, commits, your batches, pages and actions
   home-page: A home page about you, your projects and batches; Explore, projects grouped by their path, quiet ones faded
   whats-new: What's new dialog and panel
+  needs-a-look: The runs that need a look first, in sections, failed, missing their targets, regressed, changed, improved
+  missed-targets: Runs that worked but whose result isn't good enough, in amber, with the reason
+  runs-layouts: The runs of Visualizations as cards, a contact sheet, tiles or rows
+  run-pane: A run's outputs next to the metrics tables, the tiles or the rows
 
 shots:
   # Quickstart and CLI
@@ -256,7 +260,7 @@ shots:
   - id: commit/summary
     kind: still
     project: detection-eval
-    shows: 'Summary of the first int8 model (int8 runs) against the fp32 release kd-1.2, with Model size added to the metrics: model size -72% in green; AP small -21% and recall of small objects -4% in red while the median mAP barely moves (-5%); a row per metric, how many runs miss its target, box plots.'
+    shows: 'Summary of the first int8 model (int8 runs) against the fp32 release kd-1.2: model size -72% in green; AP small -6% and recall of small objects -8% in red while the median mAP barely moves (+4%); a row per metric, how many runs miss its target, box plots.'
     pages: [computing-quantitative-metrics, user-guide/metrics]
     needs: int8-minmax vs kd-1-2
     phase: 2
@@ -271,17 +275,27 @@ shots:
   - id: commit/metrics-diff
     kind: still
     project: detection-eval
-    shows: 'The int8 runs against the fp32 release, per slice, with Model size added: model size -72% green everywhere, mAP -35% and AP small -34% red on indoor, AP small -5% on small-objects and -15% outdoor; warehouse gets better.'
+    shows: 'The int8 runs against the fp32 release, per slice, with Model size added: model size -72% green everywhere, mAP -41% and AP small -56% red on indoor, AP small -5% on small-objects and -9% outdoor; warehouse gets better.'
     pages: [get-started/tutorial, user-guide/metrics, use-cases/detection-eval, use-cases/overview]
     needs: int8-minmax
     phase: 2
     status: captured
+  - id: commit/run-pane
+    kind: still
+    project: image-quality
+    shows: 'Metrics diff of merge-bilateral against isp-4.1 (PSNR and Overshoot, the linux runs), its first row clicked: the slanted edge''s outputs in the pane on the right, saying Misses its targets, Overshoot 11%, target ≤ 5%, then its metrics, its images new and reference zoomed on the edge, and the edge profile where the new curve overshoots.'
+    pages: [user-guide/metrics]
+    features: [run-pane, missed-targets]
+    needs: merge-bilateral vs isp-4-1; overshoot's target_passfail (examples/image-quality/qa/metrics.yaml)
+    phase: 3
+    status: planned
   - id: commit/compare-tour
     kind: clip
     project: detection-eval
-    shows: 'From the Summary (int8 runs against the fp32 release) to the Metrics diff, with the Summary / Table / Diff switch next to the Metrics title, then sorting by mAP, the worst first, brings the worst slice, indoor (-35%), to the top.'
+    shows: 'From the Summary (int8 runs against the fp32 release) to the Metrics diff, with the Summary / Table / Diff switch next to the Metrics title, the slice that needs a look first, indoor (-41%, it misses its targets); a click on its row opens its detections next to the table.'
     pages: [user-guide/metrics, landing, use-cases/detection-eval]
-    needs: int8-minmax
+    features: [needs-a-look, run-pane]
+    needs: int8-minmax; `missed` returned by examples/detection-eval/qa/main.py
     phase: 2
     status: captured
   - id: commit/milestone
@@ -369,7 +383,7 @@ shots:
   - id: commit/config-diff
     kind: still
     project: detection-eval
-    shows: 'kd-1.3''s release batch (every model at every size), filter "small-objects -512", against kd-1.2''s CI batch (fp32 at 320 px), in a 1180 px wide window: the "vs. reference" row (All 4 runs…: − fp32 in 2, + int8 in 2, size-320 → 416 in 2, a model change, 3 other changes), then the Metrics table''s 4 runs, each with its own changes: fp32 size-320 (only the model changes), − fp32 + int8, size-[320 → 416] with only the number marked, and all of them; the model, a tuning parameter with a wrench, and the orange Config tag.'
+    shows: 'kd-1.3''s release batch (every model at every size), filter "small-objects -512", against kd-1.2''s CI batch (fp32 at 320 px), in a 1180 px wide window: the "vs. reference" row (All 4 runs…: − fp32 in 2, + int8 in 2, size-320 → 416 in 2, a model change, 3 other changes), then the Metrics table''s 4 runs, those that changed most first, each with its own changes: fp32 size-320 (only the model changes), − fp32 + int8, size-[320 → 416] with only the number marked, and all of them; the model, a tuning parameter with a wrench, and the orange Config tag.'
     pages: [user-guide/comparing-results]
     features: [config-diff]
     needs: kd-1-3 (release batch) vs kd-1-2
@@ -394,6 +408,24 @@ shots:
     needs: merge-bilateral vs isp-4-1
     phase: 1
     status: published
+  - id: commit/tiles
+    kind: still
+    project: image-quality
+    shows: 'Visualizations of merge-bilateral against isp-4.1, the linux runs, as Tiles: Sort and Group next to the title, the layouts (Cards, Sheet, Tiles, Rows); the sections Miss their targets (the slanted edge, in amber: Overshoot 11%, target ≤ 5%), Regressed (3) and Improved (15), an image per run and the metric that changed most.'
+    pages: [user-guide/commit-page]
+    features: [needs-a-look, runs-layouts, missed-targets]
+    needs: merge-bilateral vs isp-4-1; overshoot's target_passfail (examples/image-quality/qa/metrics.yaml)
+    phase: 3
+    status: planned
+  - id: commit/rows
+    kind: still
+    project: detection-eval
+    shows: 'Visualizations of the first int8 model against the fp32 release kd-1.2, the int8 runs, as Rows: indoor misses its targets, for a reason in the project''s words (hardly finds people, with the AP50), then the slices that regressed and those that improved; a line per run with a small image, what changed and the main metrics.'
+    pages: [computing-quantitative-metrics, user-guide/commit-page]
+    features: [needs-a-look, runs-layouts, missed-targets]
+    needs: int8-minmax vs kd-1-2; `missed` returned by examples/detection-eval/qa/main.py
+    phase: 3
+    status: planned
   - id: commit/controls-panel
     kind: still
     project: image-quality
@@ -640,7 +672,7 @@ shots:
   - id: commit/latency-cdf
     kind: still
     project: serving-latency
-    shows: "Latency percentiles on a log tail at 6,000 requests/s: with the shared cache, every percentile is a hundred times slower or more (requests queue for its lock)."
+    shows: "Latency percentiles on a log tail at 6,000 requests/s: with the shared cache, p50 and p99 are dozens of times slower or more (requests queue for its lock)."
     pages: [use-cases/serving-latency, user-guide/other-viewers, tutorials/perf-regression]
     features: [plotly-overlay]
     needs: cache-shared vs batch-overflow-fix
@@ -757,7 +789,7 @@ shots:
   - id: commit/run-name-menu
     kind: still
     project: image-quality
-    shows: 'merge-bilateral against isp-4.1, Visualizations filtered on "photos/facade linux": the second card''s name, photos/facade.png, hovered: its menu beside it with History (this input over time), Batch ci, Database inputs, Input path, Properties (Metadata), Run Info (ci sent by, 1s compute time, 20 days ago created, its storage), over the first card''s images.'
+    shows: 'merge-bilateral against isp-4.1, Visualizations filtered on "photos/facade linux": the second card''s name, photos/facade.png, hovered: its menu with Trends (this input over time), Batch ci, Database inputs, Input path, Properties (Metadata), Run Info (ci sent by, 1s compute time, 20 days ago created, its storage), over the first card''s images.'
     pages: [user-guide/commit-page, user-guide/trends, user-guide/first-review]
     needs: merge-bilateral vs isp-4-1
     phase: 3

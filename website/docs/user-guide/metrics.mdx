@@ -22,27 +22,28 @@ Arjun quantized the detector to int8, so that it fits the K3 robot's accelerator
 `kd-1.2`, and types `int8` in the new bar's filter box to keep only the int8 runs.
 
 1. **Summary**: the medians over the int8 runs, against the release's. The model is 3.86 MB instead of 13.8 MB, 72%
-   smaller, in green. The median mAP only drops 5%, but AP on small objects drops 21%, in red.
+   smaller, in green. The median mAP even gains 4%, but small objects lose 6% of their AP and 8% of
+   their recall, in red.
 
    <Shot
      id="commit/summary"
-     caption="The int8 model is 72% smaller and its median mAP barely moves; AP on small objects, in red, is what it costs."
+     caption="The int8 model is 72% smaller and its median mAP barely moves; it finds fewer small objects, in red."
    />
 
 2. **Metrics diff**: one row per slice, with its change. The model is smaller everywhere and the warehouse slice even
-   improves, but the indoor slice loses 35% of its mAP and 34% of its AP on small objects. The median hid it.
+   improves, but the indoor slice loses 41% of its mAP and 56% of its AP on small objects. The median hid it.
 
    <Shot
      id="commit/metrics-diff"
      caption="int8 against fp32, slice by slice: green where int8 is better (the model size everywhere, the warehouse slice), red where it's worse, worst indoors."
    />
 
-3. The tests that [need a look](/docs/user-guide/commit-page#order) come first. To rank them by one metric, **Sort** by
-   **mAP**: the worst first. The indoor slice comes to the top.
+3. The runs that [need a look](/docs/user-guide/commit-page#order) come first: the indoor slice, where the model hardly
+   finds people. Click its row to [see its detections](#run-pane), the ones it missed in red.
 
    <Clip
      id="commit/compare-tour"
-     caption="From the Summary to each slice's change, then sorted by mAP, the worst first: the indoor slice, -35%, comes to the top."
+     caption="From the Summary to each slice's change: the indoor slice, -41%, comes first. A click opens its detections next to the table."
    />
 
 4. **Metrics table** (here with the filter cleared, fp32 runs included): the values themselves, colored by how far they
@@ -101,6 +102,11 @@ target then. When there are too many columns, uncheck references, or pick fewer 
 A number got worse: what does it look like? In the Metrics diff or the Metrics table, click the run's row. Its outputs open on
 the right, next to its reference run's, with the same viewers as in **Visualizations**. The line under its name says what
 changed most, e.g. *Regressed · PSNR -1.8 dB (-5%)*.
+
+<Shot
+  id="commit/run-pane"
+  caption="The slanted edge gained PSNR but overshoots by 11%. Next to the table, its edge profile shows it: the new curve goes past the bright level, the reference's hardly does."
+/>
 
 - **Go through the runs** with <kbd>↑</kbd> and <kbd>↓</kbd>, or the arrows at the top: they follow the table's order, its filter
   and **Only runs that changed**. Sort by a metric, open the first run, and press <kbd>↓</kbd>.
