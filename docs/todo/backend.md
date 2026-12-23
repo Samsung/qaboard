@@ -9,8 +9,11 @@ change with it.
 ## To fix
 
 ### Server
-- `trigger_jenkins_build` holds a uwsgi worker for 5-30 s (sleeps, then polls Jenkins' queue). The status check
-  (`jenkins_build`) follows queue items since December 2026, so the trigger could answer with the queue item right away. [M]
+- `trigger_jenkins_build` holds a uwsgi worker for 5-30 s (sleeps, then polls Jenkins' queue), but for clients that send
+  `wait: false` and follow the queue item (the web app). Left: the windows runner, once per run (in qaboard 1.2 it takes
+  "pending" for a build that ended, and only knows the queue item, which Jenkins forgets ~5 minutes after the build
+  starts; batch tokens can't check queue items, `batch_token_jenkins_status_limits`), and `recreate_artifacts`, which
+  keeps the build's page as its link. [M]
 - **Aggregated metrics are the main cost of the commit lists**: in bench_api.py, "commits: last 3 days + metrics"
   (327 commits, 187k runs, 4 metrics) takes 1.2 s, 1.55 s on the table the migration left bloated (2-2.2 s while
   `outputs.metrics` was JSON text, before d3f5b7c9e1a4). ~0.9 s are `batches_stats`'s query: reading the 4 keys from

@@ -914,6 +914,57 @@ def test_jenkins_builds_for_recreate_artifacts_follow_the_setting(integrations, 
       integrations.trigger_jenkins_build({"build_url": "http://jenkins/job/x/"}, declared=True)
 
 
+def test_jenkins_build_trigger_without_waiting(integrations, dummy_app, monkeypatch):
+  """The web app's `wait: false`: the queue item right away, that it follows with /jenkins/build"""
+  monkeypatch.setattr(integrations, "jenkins_credentials", lambda: {"jenkins": {"user": "u", "token": "t"}})
+  queued = response(status_code=201)
+  # Jenkins' root URL can have another hostname: we have credentials for build_url's
+  queued.headers = {"location": "http://jenkins.example.com/queue/item/7/"}
+  requests = MagicMock()
+  requests.post.return_value = queued
+  monkeypatch.setattr(integrations, "requests", requests)
+  job = {"build_url": "http://jenkins/job/x", "params": {"commit": "abc"}, "wait": False}
+
+  data, status = call(integrations, dummy_app, "jenkins_build_trigger", job)
+  assert status == 200
+  assert data.get_json() == {"status": "pending", "url": "http://jenkins/queue/item/7/api/json"}
+  integrations.time.sleep.assert_not_called()
+  requests.get.assert_not_called()
+  # it's in the audit log, like the others
+  assert integrations.audit.call_args.args[0] == "jenkins.build"
+
+  # then its status: the build's, with its page, once it started
+  requests.get.side_effect = [response(json_data={"why": "In the quiet period", "buildable": False}),
+                              response(json_data={"executable": {"url": "http://jenkins.example.com/job/x/12/"}}), response(json_data={"building": True})]
+  data = call(integrations, dummy_app, "jenkins_build", data.get_json())[0].get_json()
+  assert (data["status"], data["why"]) == ("pending", "In the quiet period")
+  data = call(integrations, dummy_app, "jenkins_build", data)[0].get_json()
+  assert (data["status"], data["web_url"]) == ("running", "http://jenkins/job/x/12/")
+
+  # what Jenkins refuses (credentials, unknown jobs, parameters) is still said by the trigger
+  for status_code in (400, 401, 403, 404):
+    refused = response(status_code=status_code)
+    refused.text = "<html><body>Refused</body></html>"
+    requests.post.return_value = refused
+    requests.get.side_effect = None
+    requests.get.return_value = response(json_data={"property": [{"parameterDefinitions": [{"name": "commit"}]}]})
+    data, status = call(integrations, dummy_app, "jenkins_build_trigger", job)
+    assert status == 500 and f"HTTP {status_code}" in data.get_json()["error"]
+
+
+def test_jenkins_build_trigger_waits_for_the_build_by_default(integrations, dummy_app, monkeypatch):
+  """The windows runner of released versions of `qa` takes a "pending" build for one that ended, and failed"""
+  monkeypatch.setattr(integrations, "jenkins_credentials", lambda: {"jenkins": {"user": "u", "token": "t"}})
+  queued = response(status_code=201)
+  queued.headers = {"location": "http://jenkins/queue/item/7/"}
+  requests = MagicMock()
+  requests.post.return_value = queued
+  monkeypatch.setattr(integrations, "requests", requests)
+  requests.get.side_effect = [response(json_data={"why": "In the quiet period"}), response(json_data={"executable": {"url": "http://jenkins/job/x/12/"}})]
+  data, status = call(integrations, dummy_app, "jenkins_build_trigger", {"build_url": "http://jenkins/job/x"})
+  assert status == 200 and data.get_json()["web_url"] == "http://jenkins/job/x/12/"
+
+
 def test_jenkins_builds_still_queued(integrations, dummy_app, monkeypatch):
   """When the trigger stopped waiting before Jenkins started the build, the web app checks its queue item"""
   monkeypatch.setattr(integrations, "jenkins_credentials", lambda: {"jenkins": {"user": "u", "token": "t"}})

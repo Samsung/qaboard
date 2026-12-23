@@ -1,7 +1,7 @@
 // The status of the sidebar's integrations (links, webhooks, GitLab CI jobs, GitHub Actions workflows, Jenkins builds):
 // we probe links with HEAD requests, trigger builds and poll their status.
 // Statuses of triggered builds are kept in localStorage per commit, so they survive page reloads.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Intent } from "@blueprintjs/core";
 
 import { http, errorMessage, request as send } from "./api/http";
@@ -104,6 +104,12 @@ const github_workflow = (project, project_data, commit) => ({
 });
 
 
+// A Jenkins build still in the queue, that we follow until it starts: Jenkins forgets queue items a few minutes later
+const is_queued = status => !!status?.triggered && !!status.data?.url && !status.data.web_url
+  && ['pending', 'BLOCKED', 'STUCK'].includes(status.data.status);
+const QUEUE_PERIOD = 5 * 1000;
+
+
 // context: {project, project_data, commit, new_batch, integrations, ...template variables}
 export function useIntegrationStatuses(context) {
   const commit_id = context.commit?.id;
@@ -140,7 +146,8 @@ export function useIntegrationStatuses(context) {
     } else if (jenkins) {
       url = '/api/v1/jenkins/build/trigger/';
       // the server checks we're a developer of the project
-      params = { ...jenkins, project };
+      // wait: it answers once the build is queued, and we follow it (is_queued)
+      params = { ...jenkins, project, wait: false };
     } else if (githubActions) {
       url = '/api/v1/github/workflow/dispatch/';
       params = { ...github_workflow(project, project_data, commit), ...githubActions };
@@ -161,7 +168,8 @@ export function useIntegrationStatuses(context) {
       });
   };
 
-  const update = () => {
+  // only_queued: only the Jenkins builds waiting in the queue
+  const update = ({ only_queued = false } = {}) => {
     const { context, statuses } = latest.current;
     const { project, project_data = {}, commit = {}, integrations = [] } = context;
     const eval_templates_recursively = make_eval_templates_recursively(context);
@@ -182,6 +190,7 @@ export function useIntegrationStatuses(context) {
         if (!integration) return;
         const status = statuses[key] || {};
         if (status.loading) return;
+        if (only_queued && !(integration.jenkins && is_queued(status))) return;
         if (integration.jenkins && status.data?.web_url === undefined && status.data?.url === undefined) return;
         // Those are display-only fields, not part of the request
         const { label: _label, icon: _icon, text: _text, href: _href, alt: _alt, style: _style, ignore_failure, gitlabCI, githubActions, jenkins, ...request } = integration;
@@ -242,6 +251,15 @@ export function useIntegrationStatuses(context) {
     interval.current = setInterval(update, period || 10 * 1000);
   };
   useEffect(() => stop, []);
+
+  // The menu only updates the statuses while it's open: people close it after they start a build
+  const has_queued = Object.values(statuses).some(is_queued);
+  const update_queued = useEffectEvent(() => update({ only_queued: true }));
+  useEffect(() => {
+    if (!has_queued) return;
+    const queued_interval = setInterval(() => update_queued(), QUEUE_PERIOD);
+    return () => clearInterval(queued_interval);
+  }, [has_queued]);
 
   return {
     integrationStatuses: statuses,

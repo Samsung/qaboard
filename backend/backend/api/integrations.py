@@ -1043,7 +1043,7 @@ def jenkins_build_trigger():
     if refused := secrets_refusal(project_id):
       return refused
     try:
-      secrets = project_secrets.resolve(project_id, data, trusted_integrations(project_id), 'jenkins', ignore=('project',))
+      secrets = project_secrets.resolve(project_id, data, trusted_integrations(project_id), 'jenkins', ignore=('project', 'wait'))
       build_url = secrets.value.get('build_url')
       secrets.check_host(urlparse(build_url).hostname if isinstance(build_url, str) else None)
     except project_secrets.SecretError as e:
@@ -1301,7 +1301,9 @@ def jenkins_job_url_problem(build_url, project_id=None, commit_id=None):
 def trigger_jenkins_build(data, declared=False):
   """
   Triggers a Jenkins build, waits a little for Jenkins to start it, and returns the response and its status code.
-  data: {build_url, params|parameters?, token?, cause?, project?, commit?}
+  data: {build_url, params|parameters?, token?, cause?, project?, commit?, wait?}
+  wait: false answers with the queue item as soon as Jenkins queued the build, for clients that follow it with
+  jenkins_build (the web app). Not the default: the windows runner takes "pending" for the end of the build.
   declared: the job comes from the project's qaboard.yaml (recreate_artifacts), not from the client.
   """
   server_actions.require('ci_jobs')
@@ -1360,6 +1362,8 @@ def trigger_jenkins_build(data, declared=False):
     return jenkins_same_host(url, build_url)
 
   build_queue_location = ensure_absolute(build_queue_location)
+  if data.get('wait') is False:
+    return jsonify({"status": "pending", "url": build_queue_location})
   time.sleep(5) # jenkins' "quiet period"
   sleep_total = 5
   error = None

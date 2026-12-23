@@ -334,7 +334,7 @@ def rebuild(template: Any, value: Any, secrets: Dict[str, str], used: Set[str], 
   """
   `value`, what the browser sent, if the web app makes it from `template`, an integration's (its `webhook`, its
   `jenkins`), with the secrets the template names substituted where it names them. Raises NoMatch otherwise.
-  `ignore`: keys the browser adds (Jenkins' `project`), kept as sent.
+  `ignore`: keys the browser adds (Jenkins' `project` and `wait`), kept as sent.
   """
   if isinstance(template, dict):
     if not isinstance(value, dict):
