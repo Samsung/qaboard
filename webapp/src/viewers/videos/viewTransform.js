@@ -3,6 +3,8 @@
 // shown at the center of the pane, in [0, 1] video coordinates. It doesn't depend on the panes' size, so it survives
 // resizes and layout changes, and it applies to videos of different resolutions (e.g. an input and its upscaled
 // output): they show the same region.
+// A pane is {width, height, fit?}. `fit` is the size the videos fit in at zoom 1, when the pane is larger, e.g. in full
+// screen, where panes grow as we zoom (layout.js): the zoom means the same whatever the pane's size.
 
 export const FIT = { zoom: 1, cx: 0.5, cy: 0.5 };
 
@@ -12,7 +14,8 @@ const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 export const fitRect = (pane, media) => {
   if (!media?.width || !media?.height || !pane.width || !pane.height)
     return { x: 0, y: 0, width: pane.width, height: pane.height };
-  const scale = Math.min(pane.width / media.width, pane.height / media.height);
+  const box = pane.fit ?? pane;
+  const scale = Math.min(box.width / media.width, box.height / media.height);
   const width = media.width * scale;
   const height = media.height * scale;
   return { x: (pane.width - width) / 2, y: (pane.height - height) / 2, width, height };
@@ -62,17 +65,24 @@ export const videoPointAt = (point, view, pane, media) => {
   };
 };
 
-// Zoom, keeping the video point under `point` where it is
+// Zoom, keeping the video point under `point` where it is.
+// While the video is smaller than the pane it's centered, so that point moves away from the pointer. The view remembers it
+// (`anchor`): as people go on zooming without moving the mouse (`point.clientX`, `clientY`), it comes back under it.
+// Any other change of the view forgets it.
 export const zoomAt = (view, factor, point, pane, media) => {
   const { min, max } = zoomLimits(pane, media);
   const zoom = clamp(view.zoom * factor, min, max);
   const fit = fitRect(pane, media);
-  const { u, v } = videoPointAt(point, view, pane, media);
-  return clampView({
+  const { clientX, clientY } = point;
+  const where = clientX === undefined ? null : { clientX, clientY, width: pane.width, height: pane.height };
+  const same = where && view.anchor && Object.keys(where).every(key => where[key] === view.anchor[key]);
+  const { u, v } = same ? view.anchor : videoPointAt(point, view, pane, media);
+  const zoomed = clampView({
     zoom,
     cx: u - (point.x - pane.width / 2) / (fit.width * zoom),
     cy: v - (point.y - pane.height / 2) / (fit.height * zoom),
   }, pane, media);
+  return where ? { ...zoomed, anchor: { ...where, u, v } } : zoomed;
 };
 
 export const zoomTo = (view, zoom, pane, media) =>

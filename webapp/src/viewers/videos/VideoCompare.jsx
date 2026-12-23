@@ -205,7 +205,7 @@ export const VideoCompare = ({
   const highlight = show_histogram && !animation && highlight_range ? { ...highlight_range, channels: histogram_channels } : null;
   const [diff_error, setDiffError] = useState(null);
   const [message, setMessage] = useState(null);
-  // where the pointer is: { x, y, pane } in pane coordinates
+  // where the pointer is: { x, y, pane... }, from `local`
   const [pointer, setPointer] = useState(null);
   // The pixel users pinned with a click (Shift+click in Single), { u, v } in [0, 1] of the frames: its values stay while the mouse moves,
   // e.g. to select them or switch modes, until users unpin it or the mouse leaves the viewer and comes back
@@ -272,10 +272,12 @@ export const VideoCompare = ({
   const max_height = Math.max(160, fullscreen
     ? area_height || window_height - header_height - 90
     : typeof maxHeight === 'function' ? maxHeight(window_height) : maxHeight);
-  // in full screen, the panes stack when it makes them larger, e.g. wide videos on a tall screen
-  const grid = layoutPanes({ count: columns, width: available, height: max_height, aspect, gap: GAP, stack: fullscreen });
-  const { pane } = grid;
-  const current_view = clampView(view, pane, main);
+  // in full screen, the panes stack when it makes them much larger, e.g. wide videos on a portrait screen, and they grow
+  // as we zoom, to fill the screen
+  const grid = layoutPanes({ count: columns, width: available, height: max_height, aspect, gap: GAP, stack: fullscreen, grow: fullscreen ? view.zoom : null });
+  // `pane` is what shows. We zoom and pan in `max_pane`, whose size doesn't change with the zoom
+  const { pane, max_pane } = grid;
+  const current_view = clampView(view, max_pane, main);
   const limits = zoomLimits(pane, main);
   const zoom_percent = Math.round(100 * current_view.zoom / limits.native);
 
@@ -309,14 +311,16 @@ export const VideoCompare = ({
   // what event handlers need
   const layout = useRef({});
   useLayoutEffect(() => {
-    layout.current = { pane, grid, main, view: current_view, mode, wipe, comparing, limits, modes };
+    layout.current = { pane, max_pane, grid, main, view: current_view, mode, wipe, comparing, limits, modes };
   });
 
-  // where a mouse event is, in pane coordinates
+  // where a mouse event is, in the coordinates of `max_pane`: it stays right when the panes grow under the pointer
   const stage = useRef(null);
   const local = event => {
     const rect = stage.current.getBoundingClientRect();
-    return paneAt(layout.current.grid, event.clientX - rect.left, event.clientY - rect.top);
+    const { grid } = layout.current;
+    const at = paneAt(grid, event.clientX - rect.left, event.clientY - rect.top);
+    return { ...at, x: at.x + grid.margin.x, y: at.y + grid.margin.y, clientX: event.clientX, clientY: event.clientY };
   };
 
   // Only viewers near the screen compute their difference
@@ -341,14 +345,14 @@ export const VideoCompare = ({
     stage.current.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture?.(event.pointerId);
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    const { view, mode, wipe, pane } = layout.current;
+    const { view, mode, wipe, pane, grid } = layout.current;
     if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
       startGesture({ kind: 'pinch', distance: Math.hypot(a.x - b.x, a.y - b.y), view });
       return;
     }
     const point = local(event);
-    if (mode === 'wipe' && Math.abs(point.x - wipe * pane.width) < WIPE_GRAB) {
+    if (mode === 'wipe' && Math.abs(point.x - grid.margin.x - wipe * pane.width) < WIPE_GRAB) {
       startGesture({ kind: 'wipe' });
       return;
     }
@@ -361,13 +365,13 @@ export const VideoCompare = ({
     if (left_pinned.current) unpin();
     const g = gesture.current;
     if (!g) return;
-    const { pane, main, mode, limits } = layout.current;
+    const { pane, max_pane, grid, main, mode, limits } = layout.current;
     if (pointers.current.has(event.pointerId)) pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (g.kind === 'pinch') {
       const [a, b] = [...pointers.current.values()];
       if (!b) return;
       const center = local({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 });
-      setView(zoomAt(g.view, Math.hypot(a.x - b.x, a.y - b.y) / g.distance, center, pane, main));
+      setView(zoomAt(g.view, Math.hypot(a.x - b.x, a.y - b.y) / g.distance, center, max_pane, main));
       return;
     }
     if (g.kind === 'press') {
@@ -375,15 +379,15 @@ export const VideoCompare = ({
       const zoomed = g.view.zoom > Math.max(1, limits.min) + 1e-3;
       startGesture({ ...g, kind: zoomed ? 'pan' : mode === 'wipe' ? 'wipe' : 'none' });
     }
-    if (gesture.current.kind === 'pan') setView(panBy(g.view, event.clientX - g.x, event.clientY - g.y, pane, main));
-    if (gesture.current.kind === 'wipe') setWipe(clamp(point.x / pane.width, 0, 1));
+    if (gesture.current.kind === 'pan') setView(panBy(g.view, event.clientX - g.x, event.clientY - g.y, max_pane, main));
+    if (gesture.current.kind === 'wipe') setWipe(clamp((point.x - grid.margin.x) / pane.width, 0, 1));
   };
   // A click pins the pixel, like in the image viewer, or unpins it: on it again, or outside the frames.
   // In Single, a click shows the other video, and Shift+click pins
   const pinAt = event => {
-    const { view, pane, main } = layout.current;
+    const { view, max_pane, main } = layout.current;
     if (!main) return;
-    const { u, v } = videoPointAt(local(event), view, pane, main);
+    const { u, v } = videoPointAt(local(event), view, max_pane, main);
     const width = sizes.new?.width ?? 1;
     const height = sizes.new?.height ?? 1;
     const same = pinned && Math.floor(u * width) === Math.floor(pinned.u * width) && Math.floor(v * height) === Math.floor(pinned.v * height);
@@ -412,21 +416,21 @@ export const VideoCompare = ({
       const lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
       // trackpad pinches are wheel events with ctrlKey, and small deltas
       const factor = Math.exp(-event.deltaY * lines * (event.ctrlKey ? 0.01 : 0.002));
-      const { pane, main } = layout.current;
+      const { max_pane, main } = layout.current;
       const point = local(event);
       // many wheel events can come before we render again
-      setView(view => zoomAt(view, factor, point, pane, main));
+      setView(view => zoomAt(view, factor, point, max_pane, main));
     };
     element.addEventListener('wheel', onWheel, { passive: false });
     return () => element.removeEventListener('wheel', onWheel);
   }, []);
   const zoomBy = factor => {
-    const { pane, main } = layout.current;
-    setView(view => zoomTo(view, view.zoom * factor, pane, main));
+    const { max_pane, main } = layout.current;
+    setView(view => zoomTo(view, view.zoom * factor, max_pane, main));
   };
   const actualSize = () => {
-    const { pane, main, limits } = layout.current;
-    setView(view => zoomTo(view, limits.native, pane, main));
+    const { max_pane, main, limits } = layout.current;
+    setView(view => zoomTo(view, limits.native, max_pane, main));
   };
 
   // Regions of interest: the set shown, and its region. Picking a region shows it: zoomed on, at its frame.
@@ -439,8 +443,8 @@ export const VideoCompare = ({
   const active_region = set_regions?.[index] ?? null;
   const showRegion = region => {
     if (!region || !main) return;
-    const { pane } = layout.current;
-    setView(fitRegion(scaleRegion(region, main), pane, main));
+    const { max_pane } = layout.current;
+    setView(fitRegion(scaleRegion(region, main), max_pane, main));
     if (Number.isInteger(region.frame)) controller.seekFrame(region.frame);
   };
   useEffect(() => {
@@ -684,7 +688,7 @@ export const VideoCompare = ({
 
   // The pixel under the pointer, or pinned, in [0, 1] of the frames
   const point = pinned ?? (pointer && main && !gesture_kind ? (() => {
-    const { u, v } = videoPointAt(pointer, current_view, pane, main);
+    const { u, v } = videoPointAt(pointer, current_view, max_pane, main);
     return u >= 0 && u < 1 && v >= 0 && v < 1 ? { u, v } : null;
   })() : null);
   const playback = usePlayback(controller);
@@ -809,7 +813,7 @@ export const VideoCompare = ({
     <path d={CROSS + FRAME} stroke="#fff" strokeWidth="1" fill="none" />
   </svg>) : columns > 1 && point && pointer && grid.origins.map(({ left, top }, i) => {
     if (i === pointer.pane) return null;
-    return <svg key={`cross-${i}`} className="qiv-crosshair" style={{ left: left + pointer.x, top: top + pointer.y }} width="25" height="25" viewBox="0 0 25 25" aria-hidden="true">
+    return <svg key={`cross-${i}`} className="qiv-crosshair" style={{ left: left + pointer.x - grid.margin.x, top: top + pointer.y - grid.margin.y }} width="25" height="25" viewBox="0 0 25 25" aria-hidden="true">
       <path d={CROSS} stroke="rgba(0, 0, 0, 0.75)" strokeWidth="3" />
       <path d={CROSS} stroke="#fff" strokeWidth="1" />
     </svg>;
@@ -1056,7 +1060,7 @@ export const VideoCompare = ({
           view={current_view}
           pane={pane}
           media={main}
-          onPan={(u, v) => setView(view => clampView({ ...view, cx: u, cy: v }, pane, main))}
+          onPan={(u, v) => setView(view => clampView({ ...view, cx: u, cy: v }, max_pane, main))}
         />}
       </div>
     </div>
