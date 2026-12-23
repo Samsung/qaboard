@@ -109,7 +109,8 @@ export const RunsToolbar = ({ groups = false }) => {
   if (Object.keys(new_batch?.outputs ?? no_outputs).length < 2) return null;
   return <div className="qa-runs-toolbar" role="group" aria-label="Order of the runs">
     <SortControl {...{ sorting, new_batch, sides }} available_metrics={metrics.available_metrics}/>
-    {groups && <GroupControl {...{ grouping, new_batch }}/>}
+    {/* tables and logs show no sections, but their runs are in this order: people must see why, and undo it */}
+    {(groups || grouping.by !== grouping.default_by) && <GroupControl {...{ grouping, new_batch }}/>}
     <Reorder {...{ moved, reorder }}/>
   </div>;
 };

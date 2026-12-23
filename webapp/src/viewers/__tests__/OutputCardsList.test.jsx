@@ -14,7 +14,7 @@ import { OutputCardsList } from '../OutputCardsList';
 import { CardWidthButton } from '../../components/CardWidthButton';
 import { ImageLayoutSwitch } from '../../components/ImageLayoutSwitch';
 import { usePrefsStore } from '../../stores/prefs';
-import { reveal_run } from '../../attention/sections';
+import { goToRun, useCurrentRunStore } from '../../currentRun';
 
 
 const make_output = (id, extra) => ({
@@ -76,7 +76,7 @@ afterEach(() => {
 
 
 describe('OutputCardsList', () => {
-  test('in sections: folded ones render no card, and going to one of their runs shows it', () => {
+  test('in sections: folded ones render no card, and going to one of their runs shows it', async () => {
     const shown = batches(4);
     const sections = [{ key: 'attention:improved', label: 'Improved', kind: 'improved', ids: [2, 0] }, { key: 'attention:same', label: 'Same metrics', kind: 'same', ids: [1, 3] }];
     const { container } = render_list({ ...props, ...shown, sections });
@@ -84,9 +84,14 @@ describe('OutputCardsList', () => {
     expect(ids()).toEqual(['2', '0']);
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
-    act(() => reveal_run(3));
+    // what j and k go through
+    expect(useCurrentRunStore.getState().shown).toEqual([2, 0]);
+    act(() => goToRun(3));
     expect(ids()).toEqual(['2', '0', '1', '3']);
-    expect(scrollIntoView.mock.contexts.map(card => card.dataset.outputId)).toEqual(['3']);
+    await waitFor(() => expect(scrollIntoView.mock.contexts.map(card => card.dataset.outputId)).toEqual(['3']));
+    expect(container.querySelector('[aria-current]').dataset.outputId).toBe('3');
+    expect(document.activeElement.dataset.outputId).toBe('3');
+    expect(screen.getByTestId('run-position')).toHaveTextContent('2 of 2');
     delete Element.prototype.scrollIntoView;
   });
 

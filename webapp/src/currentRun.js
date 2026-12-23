@@ -36,6 +36,8 @@ export const useCurrentRunStore = create(() => ({
 }));
 
 const shown_runs = state => state.shown ?? state.batch;
+// the runs shown, in their order, for handlers
+export const shown_now = () => shown_runs(useCurrentRunStore.getState());
 const update = changes => useCurrentRunStore.setState(state => {
   const next = { ...state, ...changes };
   const shown = shown_runs(next);
@@ -105,6 +107,9 @@ export const restore_place = ({ done = false } = {}) => {
   if (Math.abs(delta) >= 1) window.scrollBy(0, delta);
 };
 
+// For views that show the runs themselves (the run cards): nothing opens. null: none
+export const goToRun = setRun;
+
 export const openRun = run => {
   if (useCurrentRunStore.getState().run === null) save_place(run);
   setRun(run);
@@ -130,6 +135,12 @@ export const stepRun = by => {
   const follows = !!document.activeElement?.closest('[data-run]');
   setRun(next);
   if (follows) requestAnimationFrame(() => focus_run(next));
+};
+// The focus goes to where the keyboard is in the runs, from elsewhere on the page
+export const focusCursor = () => {
+  const { cursor } = useCurrentRunStore.getState();
+  run_element(cursor)?.scrollIntoView?.({ block: 'nearest' });
+  focus_run(cursor);
 };
 // The same without opening a run: the arrows on the rows, before the pane is open
 export const moveCursor = by => {

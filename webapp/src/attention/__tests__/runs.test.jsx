@@ -8,7 +8,7 @@ import { usePrefsStore } from '../../stores/prefs';
 import { RunsSection } from '../RunsSection';
 import { RunsToolbar } from '../RunsToolbar';
 import { Reason } from '../Reason';
-import { reveal_run, useSections } from '../sections';
+import { useSections } from '../sections';
 
 const psnr = { key: 'psnr', label: 'PSNR', short_label: 'PSNR', scale: 1, suffix: ' dB', smaller_is_better: false };
 const time = { key: 'time', label: 'Time', short_label: 'Time', scale: 1, suffix: '', smaller_is_better: null };
@@ -101,7 +101,7 @@ const Sections = ({ sections: shown = sections }) => {
 describe('sections', () => {
   test("what can be skipped starts folded, with its count; people's choice is remembered", () => {
     const { unmount } = renderWithProviders(<Sections/>);
-    expect(screen.getByRole('button', { name: /Regressed\s*2\s*largest: PSNR -4 dB/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /Regressed\s*2\s*largest: PSNR -4 dB \(-10%\)/ })).toHaveAttribute('aria-expanded', 'true');
     const same = screen.getByRole('button', { name: /Same metrics\s*1/ });
     expect(same).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('run 3')).toBeNull();
@@ -118,18 +118,6 @@ describe('sections', () => {
   test('when nothing needs a look, the runs show', () => {
     renderWithProviders(<Sections sections={[sections[1]]}/>);
     expect(screen.getByText('run 3')).toBeInTheDocument();
-  });
-
-  test('going to a run unfolds its section', () => {
-    const scrolled = [];
-    Element.prototype.scrollIntoView = function () { scrolled.push(this.dataset.outputId); };
-    renderWithProviders(<Sections/>);
-    act(() => reveal_run(3));
-    expect(screen.getByText('run 3')).toBeInTheDocument();
-    expect(scrolled).toEqual(['3']);
-    delete Element.prototype.scrollIntoView;
-    // only this time: it isn't their choice
-    expect(usePrefsStore.getState().sectionsFolded.p).toBeUndefined();
   });
 
   test('sections that are not about what changed say how many runs need a look', () => {

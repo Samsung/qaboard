@@ -15,7 +15,10 @@ const Hint = ({ section, attention, available_metrics, reference }) => {
     const largest = of.reduce((max, a) => a.change && a.kind === section.kind && (!max || a.change.size > max.change.size) ? a : max, null);
     const known = of.filter(a => a.like_reference).length;
     if (section.kind === 'failed' && known > 0) return `${known === of.length ? 'all' : known} fail in ${reference} too`;
-    return largest && of.length > 1 ? `largest: ${attention_text({ ...largest, others: 0, missed: null }, available_metrics).text}` : null;
+    if (!largest || of.length < 2) return null;
+    // with its %: that's what makes it the largest, another run may have more dB
+    const { text, detail } = attention_text({ ...largest, others: 0, missed: null }, available_metrics);
+    return `largest: ${text}${detail && ` (${detail})`}`;
   }
   const counts = attention_order.map(kind => [kind, of.filter(a => a.kind === kind).length]).filter(([, count]) => count > 0);
   return <span className="qa-kind-counts">
@@ -25,7 +28,8 @@ const Hint = ({ section, attention, available_metrics, reference }) => {
   </span>;
 };
 
-export const RunsSection = ({ section, folded, onFold, attention, available_metrics, reference, children }) => (
+// position: where people are among its runs, and buttons to go through them (SectionPosition), when it's unfolded
+export const RunsSection = ({ section, folded, onFold, attention, available_metrics, reference, position, children }) => (
   <section
     className="qa-kind qa-runs-section"
     data-kind={section.kind ?? undefined}
@@ -41,6 +45,7 @@ export const RunsSection = ({ section, folded, onFold, attention, available_metr
         <span className="qa-runs-section-count">{section.ids.length}</span>
         <span className="qa-runs-section-hint"><Hint {...{ section, attention, available_metrics, reference }}/></span>
       </button>
+      {!folded && position}
     </Heading>
     {!folded && <div className="qa-runs-cards">{children}</div>}
   </section>

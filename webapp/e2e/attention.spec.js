@@ -65,3 +65,55 @@ test('runs sort by a metric, the worst first, and group by the metadata of their
   await page.locator('[data-output-id="2"]').scrollIntoViewIfNeeded();
   await expect(page.getByRole('button', { name: /^day/ })).toBeInViewport();
 });
+
+test('j and k go from run to run, from where people are, and links open the page there', async ({ page }) => {
+  await page.goto(url);
+  const current = page.locator('.output-card[aria-current]');
+  await expect.poll(() => runs(page)).toEqual(['5', '4', '3', '2']);
+  await page.keyboard.press('j');
+  await expect(current).toHaveAttribute('data-output-id', '5');
+  await page.keyboard.press('j');
+  await page.keyboard.press('j');
+  await expect(current).toHaveAttribute('data-output-id', '3');
+  await expect(page.getByTestId('run-position')).toHaveText('2 of 2');
+  // folded runs are skipped
+  await page.keyboard.press('j');
+  await page.keyboard.press('j');
+  await expect(current).toHaveAttribute('data-output-id', '2');
+  await page.keyboard.press('k');
+  await expect(current).toHaveAttribute('data-output-id', '3');
+  await expect(page).toHaveURL(/[?&]run=3/);
+  // the letters typed in the filter are letters
+  await page.getByPlaceholder('Filter runs...').first().or(page.getByRole('textbox').first()).first().press('j');
+  await expect(current).toHaveAttribute('data-output-id', '3');
+
+  // a link to a run of a folded section
+  await page.goto(`${url}&run=1`);
+  await expect(current).toHaveAttribute('data-output-id', '1');
+  await expect(current).toBeInViewport();
+});
+
+test('Shift+j goes to the next section, Enter unfolds it, and j goes to its first run', async ({ page }) => {
+  await page.goto(url);
+  await expect.poll(() => runs(page)).toEqual(['5', '4', '3', '2']);
+  await page.getByRole('button', { name: /^Improved/ }).focus();
+  await page.keyboard.press('Shift+J');
+  await expect(page.getByRole('button', { name: /^Small changes/ })).toBeFocused();
+  await page.keyboard.press('Shift+J');
+  await expect(page.getByRole('button', { name: /^Same metrics/ })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('j');
+  await expect(page.locator('.output-card[aria-current]')).toHaveAttribute('data-output-id', '1');
+});
+
+test('in the metrics tables, j moves the focus from row to row, then steps through the runs opened', async ({ page }) => {
+  await page.goto(url.replace('visualizations', 'metrics-diff'));
+  await expect(page.locator('tr[data-run]').first()).toBeVisible();
+  await page.keyboard.press('j');
+  await page.keyboard.press('j');
+  await expect(page.locator('tr[data-run="4"] [data-open-run]')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('complementary', { name: 'Run outputs' })).toContainText('2 of 6');
+  await page.keyboard.press('j');
+  await expect(page.getByRole('complementary', { name: 'Run outputs' })).toContainText('3 of 6');
+});

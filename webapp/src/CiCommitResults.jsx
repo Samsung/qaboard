@@ -52,6 +52,7 @@ import { is_image } from "./viewers/images/utils";
 import { RunPane } from "./components/runPane/RunPane";
 import { useRunPane } from "./components/runPane/useRunPane";
 import { OpensRunsContext } from "./currentRun";
+import { useRunKeys } from "./attention/runKeys";
 import { SharedConfigurationContext } from "./configurations/ConfigurationsTags";
 import { ConfigurationOverview } from "./configurations/ConfigurationOverview";
 import { shared_configuration, reference_pairs, changes_in_all_runs } from "./configurations/tokens";
@@ -177,6 +178,11 @@ const CiCommitResults = () => {
   // Docked on the right: the view options, open or collapsed, and the run opened from a table
   const { opens: opens_runs, run: open_run, layout: run_pane_layout, options: view_options } = useRunPane({ comparison });
   const setViewOptionsExpanded = view_options.setExpanded;
+  // j and k: the next and previous run
+  const expanded_references = useLedgerStore(state => state.expanded);
+  const header_height = commit_header_height({ selected_views, references: comparison.references, expanded: expanded_references });
+  const shows_cards = selected_views.some(view => view === 'visualizations' || view === 'output-files');
+  useRunKeys({ enabled: shows_cards || opens_runs !== null, cards: shows_cards && opens_runs === null, top: header_height });
   // a section of the view options to open and bring into view: { id }, a new object each time
   const [reveal_section, setRevealSection] = useState(null);
 
@@ -414,9 +420,6 @@ const CiCommitResults = () => {
     options={[{ value: 'runs', label: 'Each run' }, { value: 'parameters', label: 'By parameters' }]}
     data-testid="by-parameters-switch"
   />;
-  // the commits' fixed headers
-  const expanded_references = useLedgerStore(state => state.expanded);
-  const header_height = commit_header_height({ selected_views, references: comparison.references, expanded: expanded_references });
   const table_props = { sorting: comparison.sorting, onSort: sort_runs, stickyTop: header_height };
   // the results compared: when they change, the page keeps its height until they're loaded (components/KeepHeight.jsx)
   const results_shown = JSON.stringify([new_project, new_commit_id, selected_batch_new, ref_project, ref_commit_id, selected_batch_ref]);
@@ -613,7 +616,7 @@ const CiCommitResults = () => {
                       <Button icon="th" text="Metrics" onClick={() => updateSelected({ selected_views: 'metrics-table' })}/>
                     </ButtonGroup>}
                   />
-                : <OutputCardsList {...output_cards_props}/>}
+                : <OutputCardsList {...output_cards_props} top={header_height}/>}
             </ViewSection>}
 
             {views.includes('output-files') && <ViewSection>
@@ -622,7 +625,7 @@ const CiCommitResults = () => {
                   <RunsToolbar groups/>
                 </ViewTitle>
                 {!facts.has_visualizations && !has_result_metrics_ && facts.ready && <div style={{ marginBottom: 16 }}><SetupGuideCallout project={new_project}/></div>}
-                <OutputCardsList type='bit_accuracy' {...output_cards_props} onShowFileOptions={showFileOptions}/>
+                <OutputCardsList type='bit_accuracy' {...output_cards_props} top={header_height} onShowFileOptions={showFileOptions}/>
              </ViewSection>}
 
             {views.includes('tuning-analysis') && <ViewSection>

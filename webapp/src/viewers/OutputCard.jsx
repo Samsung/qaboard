@@ -25,6 +25,7 @@ import { is_test_report } from "./fileTypes";
 import { OutputActions, OutputTags, StatusTag, RunBadges, style_skeleton } from '../components/tags'
 import { runTime } from '../components/RunInfoMenu'
 import { RunName } from '../components/runNames'
+import { runName } from '../utils/runName'
 import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
 import { usePrefsStore, useCardsFullWidth } from '../stores/prefs'
 import { humanFileSize } from "./bit_accuracy/utils";
@@ -47,6 +48,8 @@ import {
 } from "../utils/dynamicOptions"
 import { Heading, HeadingLevel } from "../components/headings";
 import { Reason } from "../attention/Reason";
+import { useIsCurrentRun } from "../currentRun";
+import { ref as run_ref } from "../publicIds";
 import { toRelative } from '../utils/dates';
 
 
@@ -289,6 +292,8 @@ const OutputCard = memo(function OutputCard(props) {
   const cards_full_width = useCardsFullWidth(project);
   // the run pane has its own width, and shows the run's name above the card
   const full_width = cards_full_width || in_pane;
+  const run = run_ref(output_new);
+  const is_current = useIsCurrentRun(run);
   const sync_prefs = controls.dynamic_options_sync ?? no_options;
   const synced_values = controls.dynamic_options ?? no_options;
 
@@ -631,7 +636,9 @@ const OutputCard = memo(function OutputCard(props) {
   }
   const maybe_style_skeleton = is_running(output_new) ? style_skeleton : {};
 
-  return <div style={container_style} className="output-card" data-output-id={output_new.id} ref={in_view_ref}>
+  // among the others, people go to it with j and k (runCards.js). In the run pane, the run is the table's row
+  const run_props = in_pane ? undefined : { 'data-run': run, 'aria-current': is_current || undefined, role: 'group', 'aria-label': runName(output_new), tabIndex: -1 };
+  return <div style={container_style} className="output-card" data-output-id={output_new.id} {...run_props} ref={in_view_ref}>
     <SlimCard
       compact
       ref={card_ref}

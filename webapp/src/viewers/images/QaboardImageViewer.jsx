@@ -29,7 +29,8 @@ import { regionsQuery, sizeKey } from './regionSearch';
 import { useRegionSetStore } from './regionSetStore';
 import { DiffSizeFilter, describeDiffSize, useDiffSize } from './DiffSize';
 import { differenceProviders, RegionsTriage, usePagePairs } from './RegionsTriage';
-import { reveal_run } from '../../attention/sections';
+import { goToRun } from '../../currentRun';
+import { ref as run_ref } from '../../publicIds';
 import './image-viewer-theme.css';
 
 
@@ -574,7 +575,8 @@ const ImageViewerForRuns = ({
   const showRun = id => {
     setRegionSet(triage);
     setTriage(null);
-    reveal_run(id);
+    const found = pairs.find(pair => pair.output_new.id === id);
+    if (found) goToRun(run_ref(found.output_new));
   };
 
   const reference_shown = instead ? (instead.output?.id !== output_new.id ? instead.output : null) : has_reference ? output_ref : null;

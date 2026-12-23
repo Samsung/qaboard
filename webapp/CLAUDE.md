@@ -130,7 +130,7 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
 - **The current run** of the commit page (`?run=`): `src/currentRun.js` has it, the runs shown in their order, next and
   previous, open and close. Views say which runs they show (`useShownRuns`) and mark their elements with `data-run`;
   don't keep a current run or an order anywhere else. The run pane (`components/runPane/`) shows its outputs: its keys
-  are in `keys.js`, its room next to the View options in `layout.js`, the run in `useRunPane.js`. Rows open their run
+  are in `keys.js` (`j` and `k`, for every view: `src/attention/runKeys.js`, and the run cards': `viewers/runCards.js`), its room next to the View options in `layout.js`, the run in `useRunPane.js`. Rows open their run
   where `OpensRunsContext` has a value (`metricsTable/openRuns.jsx`). Design: `docs/design/exploring-runs.md`.
 - **Local changes** of a run: `components/LocalChanges/`.
 - **Agents** of a project (`qa agent run`) and the CI workflow that runs batches when none runs: `access/Agents.jsx`, on

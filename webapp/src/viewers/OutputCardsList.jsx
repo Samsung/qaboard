@@ -1,15 +1,18 @@
-import { lazy, useEffect, useMemo, useState } from "react";
+import { lazy, useContext, useEffect, useMemo, useState } from "react";
 import { useInView } from "react-intersection-observer";
 import { Button, Intent } from "@blueprintjs/core";
 
 import { useSelected, useUrlText, updateSelected } from "../hooks";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./bit_accuracy/utils";
 import { OutputCard } from "./OutputCard";
-import { useRunCard } from "./useRunCard";
+import { useRunCards } from "./runCards";
 import { explore } from "../components/tuning/explore";
 import { Callout } from "../components/headings";
 import { NonIdealState } from "../components/states";
 import { RunsSection } from "../attention/RunsSection";
+import { SectionPosition } from "../attention/SectionPosition";
+import { OpensRunsContext, useShownRuns } from "../currentRun";
+import { ref } from "../publicIds";
 import { useSections } from "../attention/sections";
 import "../attention/attention.css";
 
@@ -24,8 +27,9 @@ const all_at_once = 300;
 const page_size = 100;
 const no_attention = {};
 
+// top: where the page's fixed headers end, in pixels.
 // sections: the runs' sections (useComparison().grouping), or null for one list. attention: { [id]: attention_of }
-function OutputCardsList({ type, project, config, metrics, new_commit, new_batch, ref_batch, controls, onControlsChange, onRegisterOutputOptions, onToggleDynamicOptionSync, labels, onShowFileOptions, sections = null, attention = no_attention }) {
+function OutputCardsList({ type, project, config, metrics, new_commit, new_batch, ref_batch, controls, onControlsChange, onRegisterOutputOptions, onToggleDynamicOptionSync, labels, onShowFileOptions, sections = null, attention = no_attention, top = 0 }) {
   // bit-accuracy controls, saved in the URL. They don't add browser history entries.
   // onShowFileOptions: opens where users change them (the View options), else they're in a popover
   const { query, filter_batch_new } = useSelected();
@@ -41,12 +45,9 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
     .filter(([, output]) => output && output.output_type !== "optim_iteration"),
   [new_batch]);
 
-  useRunCard(outputs);
   const [nb_shown, setNbShown] = useState(all_at_once);
   // the runs of folded sections aren't rendered: they don't count
-  const { is_folded, fold } = useSections({ project, sections, onReveal: id => {
-    if (outputs.findIndex(([output_id]) => String(output_id) === id) >= nb_shown) setNbShown(outputs.length);
-  } });
+  const { is_folded, fold, unfold_for } = useSections({ project, sections });
   const unfolded = sections ? sections.filter(section => !is_folded(section)) : [];
   const nb_unfolded = sections ? unfolded.reduce((total, section) => total + section.ids.length, 0) : outputs.length;
   const { ref: more_ref, inView: want_more } = useInView({ rootMargin: '2000px 0px', fallbackInView: true });
@@ -60,6 +61,16 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   // parameters to choose (another batch, a filter), the usual cards: the setting waits for a batch where it helps
   const by_parameters = type !== 'bit_accuracy' && query.by_parameters === '1' && outputs.length > 0;
   const explored = useMemo(() => by_parameters ? explore(outputs.map(([, output]) => output)) : null, [by_parameters, outputs]);
+  // j and k go through the runs people see, links and the buttons of the sections to any of them
+  const by_id = new Map(outputs);
+  // (with a metrics table on the same page, the run pane does)
+  const in_pane = useContext(OpensRunsContext) !== null;
+  const has_cards = !by_parameters && !in_pane;
+  useShownRuns(has_cards ? (sections ? unfolded.flatMap(section => section.ids) : outputs.map(([id]) => id)).map(id => by_id.get(id)).filter(Boolean).map(ref) : null);
+  useRunCards({ outputs, onReveal: id => {
+    unfold_for(id);
+    if (outputs.findIndex(([output_id]) => output_id === id) >= nb_shown) setNbShown(outputs.length);
+  }, enabled: has_cards });
   if (explored)
     // loaded on demand: the commit page's boundary (CiCommitResults.jsx) keeps the cards shown until its code is there
     return <ParameterCards
@@ -102,7 +113,6 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
     onToggleDynamicOptionSync={onToggleDynamicOptionSync}
     labels={labels}
   />;
-  const by_id = new Map(outputs.map(entry => [entry[0], entry]));
   // where each unfolded section starts among the cards rendered
   const starts = unfolded.map((_, index) => unfolded.slice(0, index).reduce((total, { ids }) => total + ids.length, 0));
   return (
@@ -136,8 +146,9 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
           attention={attention}
           available_metrics={metrics?.available_metrics}
           reference={reference}
+          position={has_cards && <SectionPosition runs={section.ids.map(id => by_id.get(id)).filter(Boolean).map(ref)} top={top}/>}
         >
-          {start < nb_shown && section.ids.slice(0, nb_shown - start).map(id => by_id.get(id)).filter(Boolean).map(card)}
+          {start < nb_shown && section.ids.slice(0, nb_shown - start).filter(id => by_id.has(id)).map(id => card([id, by_id.get(id)]))}
         </RunsSection>;
       })}
       {incomplete && <div ref={more_ref} style={{ height: '1px' }} />}

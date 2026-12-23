@@ -10,7 +10,7 @@ identical to the reference's. From the Metrics diff, where the regressions are, 
 
 ## Principles
 - **One classification.** `webapp/src/selectors/attention.js` says what changed in each run (`attention_of`: a kind, the
-  change that decided) and which comes first (`compare_attention`). The order, the sections, the rail, the edges of
+  change that decided) and which comes first (`compare_attention`). The order, the sections, the edges of
   tiles and rows read it. Nothing else decides what a regression is.
 - **One order, one current run, for every view.** Going from Metrics diff to Visualizations, or from Cards to Tiles,
   keeps the filter, the order and the run people are on.
@@ -40,7 +40,7 @@ identical to the reference's. From the Metrics diff, where the regressions are, 
 | Sections | `?group_by=`: `attention` (default with that order), `none`, `batch`, `configuration`, or `meta.<key>`, an input's metadata |
 | Current run | `?run=<public id>`, replaced and not pushed: links open the page at that run |
 | Layout | `?layout=`, else the browser's preference: `cards`, `sheet` (the former contact sheet), `tiles`, `rows` |
-| Folded sections, runs looked at, the pane's width | the browser's preferences, per project where it makes sense |
+| Folded sections, the pane's width | the browser's preferences, per project where it makes sense |
 
 **The order holds still.** It's computed when the results load. Runs that finish later update in place, and a button
 applies the new order ("6 new results: reorder"). Filtering never reorders.
@@ -60,5 +60,12 @@ nor when a viewer uses the key.
 ## Pull requests
 1. The order, the sections and what's folded; Order and Group above the runs.
 2. The run pane, from the metrics tables.
-3. `j` / `k`, the position, links to a run, the rail, runs looked at.
+3. `j` / `k`, the position in the section's header, links to a run.
 4. Sheet, Tiles and Rows.
+
+## Left out
+- **A rail**, a strip with a mark per run: the sections' headers stay in view and already say the kind, the count and
+  the position. With the default order it would show one color per section.
+- **Runs looked at**: what counts as "looked at" is a guess (scrolled past? open for a second?), and people would read it
+  as "reviewed". Reviews are a decision people record: `docs/evals-and-reviews-plan.md`.
+- **Noise levels per metric**: see `docs/quality-ledger-plan.md`.

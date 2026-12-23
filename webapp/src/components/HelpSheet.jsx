@@ -92,6 +92,8 @@ const shortcuts = [
   ]},
   { title: "Commit page", keys: [
     [<Kbd key="o">o</Kbd>, "Show or hide the view options: visualizations, files to show, viewers, sorting"],
+    [<><Kbd>j</Kbd> <Kbd>k</Kbd></>, "Next or previous run: its card, or its outputs next to the metrics tables"],
+    [<><Kbd>Shift</Kbd> <Kbd>j</Kbd> <Kbd>k</Kbd></>, "Next or previous section of the run cards (Enter unfolds it)"],
     [<><Kbd>↑</Kbd> <Kbd>↓</Kbd></>, "Metrics tables: open the previous or next run's outputs, once one is open (click a row)"],
     [<><Kbd>Enter</Kbd> <Kbd>Esc</Kbd></>, "Metrics tables: open the outputs of the run with the focus, close them"],
     [<><Kbd>r</Kbd> <Kbd>Shift</Kbd> <Kbd>r</Kbd></>, "Compare with the next or previous reference, when you stacked several"],

@@ -12,8 +12,8 @@ import { useIsPhone } from "../../siderState";
 import { useContentWidth, useSidePanelExpanded, useSidePanelWidth } from "../SidePanel";
 import { pane_layout } from "./layout";
 
-// The views whose runs open in the pane: the cards have their outputs already
-const opens_runs = views => views.some(is_metrics_view);
+// The views whose runs open in the pane: the cards have their outputs already, the Summary shows no run
+const opens_runs = views => views.some(view => is_metrics_view(view) && view !== 'summary');
 
 const no_outputs = {};
 

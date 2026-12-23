@@ -93,6 +93,18 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+/* where people are in the section, and the buttons to go on: they don't fold it */
+.qa-runs-section-position {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding-left: 8px;
+  color: var(--qa-text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.qa-runs-section-position > [data-testid="run-position"] { margin-right: 4px; }
 /* a line between folded sections and the next: they read as a list */
 .qa-runs-section[data-folded] .qa-runs-section-header { position: static; border-top: 1px solid var(--qa-border-subtle); }
 .qa-runs-section[data-folded] + .qa-runs-section[data-folded] { margin-top: 0; }
@@ -109,6 +121,9 @@
 .qa-runs-section .qa-runs-cards { --qa-sticky-top: calc(var(--qa-section-top) + 38px); }
 /* going to a run (scrollIntoView) leaves room for what's fixed above it */
 .qa-runs-cards > .output-card { scroll-margin-top: calc(var(--qa-sticky-top, 0px) + 8px); }
+/* the run people went to (j, k, a link) */
+.qa-runs-cards > .output-card:focus { outline: none; }
+.qa-runs-cards > .output-card[aria-current] > .bp6-card { box-shadow: 0 0 0 2px var(--qa-intent-primary); }
 
 /* How many runs of each kind, next to the name of a section that isn't about what changed */
 .qa-kind-counts { display: inline-flex; gap: 12px; }

@@ -98,11 +98,19 @@ project's [`summary_metrics`](/docs/computing-quantitative-metrics#choosing-the-
 Next to the view's title:
 - **Sort** by a metric (the worst first, when the project says which way is better), by how much it changed, by name,
   batch, status... The tables, the cards and the logs keep the same order. Click a column of the tables to sort by it.
-- **Group** the cards by batch, configuration, or a key of the inputs' [metadata](/docs/inputs#input-metadata), like the
+- **Group** the runs by batch, configuration, or a key of the inputs' [metadata](/docs/inputs#input-metadata), like the
   scene: each section says how many of its runs failed, regressed or improved.
 
 QA-Board remembers the sections you fold, for each project. While a batch runs, the runs stay where they are: click
 **3 new results: reorder** to put those that finished in their place.
+
+### Go from run to run {/* #next-run */}
+Press <kbd>j</kbd> for the next run and <kbd>k</kbd> for the previous one, or use the arrows in the section's header. They
+start from what's on your screen, skip folded sections, and the header says where you are: *2 of 6*. In the metrics tables,
+they go from row to row, then through the [runs' outputs](/docs/user-guide/metrics#run-pane) once you opened one.
+
+<kbd>Shift</kbd> + <kbd>j</kbd> and <kbd>k</kbd> go to the next and previous section, <kbd>Enter</kbd> unfolds it. The page's URL has the run
+you're on: copy it to show someone that run.
 
 ## The views {/* #views */}
 The sidebar lists the views. Each one answers a different question:
