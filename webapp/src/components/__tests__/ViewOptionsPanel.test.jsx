@@ -4,6 +4,8 @@ import { renderWithProviders as render } from '../../test-utils';
 
 import ViewOptionsPanel from '../ViewOptionsPanel';
 import { rail_width, useSidePanelExpanded } from '../SidePanel';
+import { RunsLayoutContext } from '../../layouts/layout';
+import { usePrefsStore } from '../../stores/prefs';
 import { configureOption } from '../../utils/dynamicOptions';
 import { narrow_window_query, phone_window_query } from '../../narrowWindow';
 
@@ -108,6 +110,18 @@ test("images are compared from above them, not from the panel: it has their cont
   expect(screen.getByRole('checkbox', { name: /Images as a contact sheet/ })).toBeInTheDocument();
   expect(screen.queryByRole('combobox', { name: 'Compare images' })).not.toBeInTheDocument();
   expect(screen.queryByRole('radiogroup', { name: 'Run cards density' })).not.toBeInTheDocument();
+});
+
+test('the contact sheet is the Sheet layout; tiles and rows, which show covers, have no switch for it', () => {
+  const { unmount } = panel({});
+  fireEvent.click(screen.getByRole('checkbox', { name: /Images as a contact sheet/ }));
+  expect(usePrefsStore.getState().runsLayout).toBe('sheet');
+  expect(screen.getByRole('checkbox', { name: /Images as a contact sheet/ })).toBeChecked();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Images as a contact sheet/ }));
+  expect(usePrefsStore.getState().runsLayout).toBe('cards');
+  unmount();
+  render(<RunsLayoutContext value="tiles"><Panel {...panel_props({})} /></RunsLayoutContext>);
+  expect(screen.queryByRole('checkbox', { name: /Images as a contact sheet/ })).not.toBeInTheDocument();
 });
 
 test('options chosen per run are set in each run card', () => {

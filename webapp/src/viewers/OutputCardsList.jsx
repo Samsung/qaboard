@@ -14,6 +14,8 @@ import { SectionPosition } from "../attention/SectionPosition";
 import { OpensRunsContext, useShownRuns } from "../currentRun";
 import { ref } from "../publicIds";
 import { useSections } from "../attention/sections";
+import { RunsLayoutContext, is_dense } from "../layouts/layout";
+import { RunsLayout, RunsList } from "../layouts/RunsLayout";
 import "../attention/attention.css";
 
 // ?by_parameters=1 only: loaded when it's shown
@@ -66,11 +68,16 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   // (with a metrics table on the same page, the run pane does)
   const in_pane = useContext(OpensRunsContext) !== null;
   const has_cards = !by_parameters && !in_pane;
-  useShownRuns(has_cards ? (sections ? unfolded.flatMap(section => section.ids) : outputs.map(([id]) => id)).map(id => by_id.get(id)).filter(Boolean).map(ref) : null);
-  useRunCards({ outputs, onReveal: id => {
+  // tiles or rows (src/layouts/): their runs open in the run pane
+  const layout = useContext(RunsLayoutContext);
+  const dense = in_pane && type !== 'bit_accuracy' && !by_parameters && is_dense(layout);
+  const shown = (sections ? unfolded.flatMap(section => section.ids) : outputs.map(([id]) => id)).filter(id => by_id.has(id)).map(id => [id, by_id.get(id)]);
+  useShownRuns(has_cards ? shown.map(([, output]) => ref(output)) : null);
+  const reveal = id => {
     unfold_for(id);
     if (outputs.findIndex(([output_id]) => output_id === id) >= nb_shown) setNbShown(outputs.length);
-  }, enabled: has_cards });
+  };
+  useRunCards({ outputs, onReveal: reveal, enabled: has_cards });
   if (explored)
     // loaded on demand: the commit page's boundary (CiCommitResults.jsx) keeps the cards shown until its code is there
     return <ParameterCards
@@ -115,11 +122,30 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   />;
   // where each unfolded section starts among the cards rendered
   const starts = unfolded.map((_, index) => unfolded.slice(0, index).reduce((total, { ids }) => total + ids.length, 0));
+  const runs_of = (entries, section) => dense ? <RunsList runs={entries} in_kind={!!section?.kind} label={section?.label ?? 'Runs'}/> : entries.map(card);
+  const runs = <>
+    {!sections && <div className="qa-runs-cards">{runs_of(outputs.slice(0, nb_shown))}</div>}
+    {sections?.map(section => {
+      const start = starts[unfolded.indexOf(section)];
+      return <RunsSection
+        key={section.key}
+        section={section}
+        folded={is_folded(section)}
+        onFold={folded => fold(section, folded)}
+        attention={attention}
+        available_metrics={metrics?.available_metrics}
+        reference={reference}
+        position={has_cards && <SectionPosition runs={section.ids.map(id => by_id.get(id)).filter(Boolean).map(ref)} top={top}/>}
+      >
+        {start < nb_shown && runs_of(section.ids.slice(0, nb_shown - start).filter(id => by_id.has(id)).map(id => [id, by_id.get(id)]), section)}
+      </RunsSection>;
+    })}
+  </>;
   return (
     <>
       {incomplete && <Callout intent={Intent.PRIMARY} icon="info-sign" style={{ marginBottom: '10px' }}>
         <p>
-          Cards load as you scroll: the browser's search (Ctrl+F) only finds those loaded.{" "}
+          Runs load as you scroll: the browser's search (Ctrl+F) only finds those loaded.{" "}
           <Button size="small" onClick={() => setNbShown(nb_unfolded)}>Show all {nb_unfolded} runs</Button>
         </p>
       </Callout>}
@@ -135,22 +161,14 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
                                    onShowOptions={onShowFileOptions}
                                   />
       }
-      {!sections && <div className="qa-runs-cards">{outputs.slice(0, nb_shown).map(card)}</div>}
-      {sections?.map(section => {
-        const start = starts[unfolded.indexOf(section)];
-        return <RunsSection
-          key={section.key}
-          section={section}
-          folded={is_folded(section)}
-          onFold={folded => fold(section, folded)}
-          attention={attention}
-          available_metrics={metrics?.available_metrics}
-          reference={reference}
-          position={has_cards && <SectionPosition runs={section.ids.map(id => by_id.get(id)).filter(Boolean).map(ref)} top={top}/>}
-        >
-          {start < nb_shown && section.ids.slice(0, nb_shown - start).filter(id => by_id.has(id)).map(id => card([id, by_id.get(id)]))}
-        </RunsSection>;
-      })}
+      {dense
+        ? <RunsLayout
+            {...{ layout, attention, metrics, config, controls, onRegisterOutputOptions, labels, ref_batch, top }}
+            runs={shown}
+            all_runs={outputs}
+            onReveal={reveal}
+          >{runs}</RunsLayout>
+        : runs}
       {incomplete && <div ref={more_ref} style={{ height: '1px' }} />}
     </>
   );

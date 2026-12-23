@@ -4,7 +4,7 @@
 import { useEffect, useEffectEvent } from "react";
 import { Classes } from "@blueprintjs/core";
 
-import { focusCursor, goToRun, moveCursor, stepRun, useCurrentRunStore } from "../currentRun";
+import { focusCursor, goToRun, moveCursor, run_element, stepRun, useCurrentRunStore } from "../currentRun";
 import { is_typing } from "../components/HelpSheet";
 import { focused_section, stepCard } from "../viewers/runCards";
 
@@ -19,12 +19,23 @@ export const run_step = event => {
   return by;
 };
 
+// In tiles and rows many sections are on the screen at once, and people are at a run: the one with the focus, or open.
+// Not once they scrolled away from it.
+const section_of_run = top => {
+  const at = document.activeElement?.closest('[data-run]') ?? run_element(useCurrentRunStore.getState().run);
+  if (!at?.closest('[data-runs-layout]')) return null;
+  const { top: start, bottom } = at.getBoundingClientRect();
+  return bottom > top && start < window.innerHeight ? at.closest('.qa-runs-section') : null;
+};
+
 // The section after or before the one people went to, else the one at the top of the page: the last sections can't
 // always get there
 const section_to = (by, top) => {
   const sections = [...document.querySelectorAll('.qa-runs-section')];
   const focused = sections.indexOf(focused_section(top));
   if (focused >= 0) return sections[focused + by];
+  const own = sections.indexOf(section_of_run(top));
+  if (own >= 0) return sections[by > 0 ? own + 1 : own];
   const tops = sections.map(section => section.getBoundingClientRect().top - top);
   return by > 0 ? sections[tops.findIndex(at => at > 4)] : sections[tops.findLastIndex(at => at < -4)];
 };

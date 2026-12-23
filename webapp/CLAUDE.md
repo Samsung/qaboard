@@ -132,6 +132,9 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
   don't keep a current run or an order anywhere else. The run pane (`components/runPane/`) shows its outputs: its keys
   are in `keys.js` (`j` and `k`, for every view: `src/attention/runKeys.js`, and the run cards': `viewers/runCards.js`), its room next to the View options in `layout.js`, the run in `useRunPane.js`. Rows open their run
   where `OpensRunsContext` has a value (`metricsTable/openRuns.jsx`). Design: `docs/design/exploring-runs.md`.
+- **Layouts of the runs** in Visualizations (Cards, Sheet, Tiles, Rows): `src/layouts/`. `layout.js` says which one shows
+  (`?layout=`, else the preference `runsLayout`) and where each makes sense; images ask `useContactSheet()`. Tiles and
+  rows render by the thousand: no component that measures itself, like Blueprint's `Tag` or `Text`.
 - **Local changes** of a run: `components/LocalChanges/`.
 - **Agents** of a project (`qa agent run`) and the CI workflow that runs batches when none runs: `access/Agents.jsx`, on
   the Access page; the tuning form's **Run on** reads them with `agents.js`.

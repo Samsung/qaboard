@@ -76,7 +76,8 @@ on:
   that off.
 - **Runs have a file per stage or per frame?** Pick the one to show in
   [**Files to show**](/docs/user-guide/other-viewers#pipeline-stages-and-frames).
-- **You have many runs to scan?** Show the images as a [contact sheet](/docs/user-guide/image-viewer#contact-sheet).
+- **You have many runs to scan?** Show them as [tiles or rows](#layouts), or their images as a
+  [contact sheet](/docs/user-guide/image-viewer#contact-sheet).
 - **Too many settings on each run?** See [Read configurations](/docs/user-guide/comparing-results#reading-configurations).
 
 **Reset** goes back to the project's defaults.
@@ -104,10 +105,25 @@ Next to the view's title:
 QA-Board remembers the sections you fold, for each project. While a batch runs, the runs stay where they are: click
 **3 new results: reorder** to put those that finished in their place.
 
+### Cards, sheet, tiles or rows {/* #layouts */}
+Above the runs of **Visualizations**, choose how they show:
+
+| Layout | Use it to... |
+|---|---|
+| **Cards** | Judge runs one after the other, with all their viewers |
+| **Sheet** | Compare images down the page: each run's are in one row ([contact sheet](/docs/user-guide/image-viewer#contact-sheet)) |
+| **Tiles** | Find the runs worth a look: a small image each, and what changed. Point at a tile, then at the reference's name on it, to see the reference's image in its place |
+| **Rows** | Go through many runs, or runs without images: a line each, with what changed and the main metrics |
+
+Click a tile or a row to open the run [next to the list](/docs/user-guide/metrics#run-pane), with all its viewers. With the
+keyboard, the arrows go from tile to tile or from row to row, <kbd>Enter</kbd> opens the run and <kbd>Esc</kbd> closes it.
+
+The order, the sections and the filters are the same in all of them. Your browser remembers your choice.
+
 ### Go from run to run {/* #next-run */}
 Press <kbd>j</kbd> for the next run and <kbd>k</kbd> for the previous one, or use the arrows in the section's header. They
-start from what's on your screen, skip folded sections, and the header says where you are: *2 of 6*. In the metrics tables,
-they go from row to row, then through the [runs' outputs](/docs/user-guide/metrics#run-pane) once you opened one.
+start from what's on your screen, skip folded sections, and the header says where you are: *2 of 6*. In the metrics tables, the
+tiles and the rows, they go from one to the next, then through the [runs' outputs](/docs/user-guide/metrics#run-pane) once you opened one.
 
 <kbd>Shift</kbd> + <kbd>j</kbd> and <kbd>k</kbd> go to the next and previous section, <kbd>Enter</kbd> unfolds it. The page's URL has the run
 you're on: copy it to show someone that run.
@@ -139,7 +155,7 @@ A commit page opens on the view most worth looking at: **Visualizations** when t
 <Anchor id="visualizations" />
 
 ## Run cards {/* #run-cards */}
-The **Visualizations** view has one card per run: its main metrics against the reference run's, then its outputs, new next to
+The **Visualizations** view has one card per run, unless you pick [another layout](#layouts): its main metrics against the reference run's, then its outputs, new next to
 reference.
 
 <Shot

@@ -27,7 +27,8 @@ import { runTime } from '../components/RunInfoMenu'
 import { RunName } from '../components/runNames'
 import { runName } from '../utils/runName'
 import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
-import { usePrefsStore, useCardsFullWidth } from '../stores/prefs'
+import { useCardsFullWidth } from '../stores/prefs'
+import { useContactSheet } from '../layouts/layout'
 import { humanFileSize } from "./bit_accuracy/utils";
 
 import { updateSelected, useReferencesTogether, useSides } from "../hooks";
@@ -39,9 +40,7 @@ import { invalidateOutputFiles, manifestQuery, manifest_url } from "../api/queri
 import { at_most, is_same_data } from '../utils'
 import { is_image } from "./images/utils"
 import {
-  parseVisualizationOptions,
-  calculateOptionValues,
-  configureOption,
+  compute_options,
   generateViewPaths,
   optionLabel,
   resolveOptionValue,
@@ -69,31 +68,6 @@ const matching_runs = (together, output_new) => {
   const urls = [...new Set(runs.filter(run => !!run?.output_dir_url).map(run => manifest_url(run)))];
   return { runs, urls };
 };
-
-
-// The options in the visualizations' paths (e.g. :frame/output.jpg), and their values in the manifest. The views are
-// the project's, and those the app adds to runs created from code (with_run_files: their images by :frame...)
-const compute_options = (views, manifest) => {
-  if (!manifest) return { options: {}, parse_errors: [], should_register: false };
-  const manifest_paths = Object.keys(manifest);
-  // We expect files for the visualizations but the manifest is empty: maybe the output is still running.
-  // We register empty options for now, and again when the manifest is updated.
-  if (manifest_paths.length === 0)
-    return { options: {}, parse_errors: [], should_register: views.some(view => view.path) };
-
-  const { options, parseErrors } = parseVisualizationOptions(views);
-  const configured = {};
-  for (const [name, option] of Object.entries(options)) {
-    try {
-      const values = calculateOptionValues(option, manifest_paths);
-      if (values.length > 0)
-        configured[name] = configureOption(option, values);
-    } catch (error) {
-      console.warn(`Failed to configure option ${name}:`, error);
-    }
-  }
-  return { options: configured, parse_errors: parseErrors, should_register: true };
-}
 
 
 const SlimCard = styled(Card)`
@@ -287,7 +261,7 @@ const OutputCard = memo(function OutputCard(props) {
     onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files, in_pane, attention,
   } = props;
   const controls = props.controls ?? {};
-  const contact_sheet = usePrefsStore(state => state.imageContactSheet);
+  const contact_sheet = useContactSheet();
   // users can see the cards as wide as the page, whatever width qaboard.yaml gives them (the button above the cards)
   const cards_full_width = useCardsFullWidth(project);
   // the run pane has its own width, and shows the run's name above the card

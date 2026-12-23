@@ -481,13 +481,15 @@ export const configurationSummary = output => {
 }
 
 
-// "strength=2 · low-light · isp.nr.gain: 4": the settings of a run that the other runs listed with it don't all share,
-// as one line of text. `shared`: shared_configuration of the runs listed (null: one run, all its settings). Tuning
-// parameters first, like configurationSummary; objects are their settings, not JSON.
-export const distinctSummary = (output, shared) => {
+// ["strength=2", "low-light", "isp.nr.gain: 4"]: the settings of a run that the other runs listed with it don't all share,
+// as text. `shared`: shared_configuration of the runs listed (null: one run, all its settings). Tuning parameters first,
+// like configurationSummary; objects are their settings, not JSON.
+export const distinctSettings = (output, shared) => {
   const tokens = output_tokens(output).filter(t => !shared?.keys?.has(t.full));
   const tuning = tokens.filter(t => t.source === 'tuning').map(t => `${t.key}=${t.text}`);
   const config = tokens.filter(t => t.source !== 'tuning').map(t => t.kind === 'param' ? `${t.key}: ${t.display}` : t.text);
   const platform = output.platform && output.platform !== 'linux' ? [`@${output.platform}`] : [];
-  return [...tuning, ...platform, ...config].join(' · ');
+  return [...tuning, ...platform, ...config];
 };
+// ...on one line, "strength=2 · low-light · isp.nr.gain: 4"
+export const distinctSummary = (output, shared) => distinctSettings(output, shared).join(' · ');

@@ -12,7 +12,7 @@ import { side_color } from '../../sideColors';
 
 import { OutputCardsList } from '../OutputCardsList';
 import { CardWidthButton } from '../../components/CardWidthButton';
-import { ImageLayoutSwitch } from '../../components/ImageLayoutSwitch';
+import { LayoutSwitch } from '../../layouts/LayoutSwitch';
 import { usePrefsStore } from '../../stores/prefs';
 import { goToRun, useCurrentRunStore } from '../../currentRun';
 
@@ -126,13 +126,16 @@ describe('OutputCardsList', () => {
     expect(usePrefsStore.getState().cardsFullWidth).toEqual({});
   });
 
-  it('switches between the regular view of the images and their contact sheet from above the cards', () => {
-    renderWithProviders(<ImageLayoutSwitch/>);
-    expect(screen.getByRole('radio', { name: 'Regular view' })).toBeChecked();
-    fireEvent.click(screen.getByRole('radio', { name: 'Contact sheet' }));
-    expect(usePrefsStore.getState().imageContactSheet).toBe(true);
-    fireEvent.click(screen.getByRole('radio', { name: 'Regular view' }));
-    expect(usePrefsStore.getState().imageContactSheet).toBe(false);
+  it('switches between the cards and their contact sheet from above them', () => {
+    const switch_of = () => <LayoutSwitch layouts={['cards', 'sheet', 'tiles', 'rows']} layout={usePrefsStore.getState().runsLayout}/>;
+    const { rerender } = renderWithProviders(switch_of());
+    expect(screen.getByRole('radio', { name: 'Cards' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Sheet' }));
+    expect(usePrefsStore.getState().runsLayout).toBe('sheet');
+    rerender(switch_of());
+    expect(screen.getByRole('radio', { name: 'Sheet' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Cards' }));
+    expect(usePrefsStore.getState().runsLayout).toBe('cards');
   });
 
   it('keeps cards light until they come into view', () => {

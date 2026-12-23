@@ -1,0 +1,38 @@
+import { list_metrics, metric_cell, metric_width } from '../metrics';
+import { metric_info, metrics_fill_defaults } from '../../utils';
+
+const available_metrics = metrics_fill_defaults({
+  psnr: { label: 'PSNR', suffix: ' dB', smaller_is_better: false },
+  failed: { label: 'Failed', smaller_is_better: true, target: 0, target_passfail: true },
+});
+const psnr = metric_info(available_metrics, 'psnr');
+const failed = metric_info(available_metrics, 'failed');
+const run = (id, metrics) => ({ id, metrics });
+
+test("rows have the project's main metrics that the runs have, else the first few", () => {
+  const keys = (metrics, outputs) => list_metrics({ metrics, outputs }).map(metric => metric.key);
+  expect(keys({ available_metrics, main_metrics: ['failed', 'psnr'] }, [run(1, { psnr: 1 })])).toEqual(['psnr']);
+  const many = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`m${i}`, i]));
+  expect(keys({}, [run(1, many)])).toHaveLength(6);
+  expect(keys(undefined, [run(1, { is_failed: true })])).toEqual([]);
+});
+
+test('changes are colored when they matter', () => {
+  expect(metric_cell(run(1, { psnr: 36 }), run(2, { psnr: 40 }), psnr)).toMatchObject({ value: '36 dB', change: '-10%', tone: 'worse' });
+  expect(metric_cell(run(1, { psnr: 44 }), run(2, { psnr: 40 }), psnr)).toMatchObject({ change: '+10%', tone: 'better' });
+  expect(metric_cell(run(1, { psnr: 40.1 }), run(2, { psnr: 40 }), psnr).tone).toBeNull();
+  expect(metric_cell(run(1, { psnr: 40 }), run(2, { psnr: 40 }), psnr)).toMatchObject({ change: '=', tone: 'same' });
+});
+
+test('a change from 0 has no percentage, and a missed target shows', () => {
+  expect(metric_cell(run(1, { failed: 1 }), run(2, { failed: 0 }), failed)).toMatchObject({ change: 'from 0', tone: 'worse', misses: true });
+});
+
+test('without a reference there is only the value; without a value, nothing', () => {
+  expect(metric_cell(run(1, { psnr: 40 }), undefined, psnr)).toMatchObject({ value: '40 dB', change: null, tone: null });
+  expect(metric_cell(run(1, {}), run(2, { psnr: 40 }), psnr)).toBeNull();
+});
+
+test('columns are wide enough for their longest value', () => {
+  expect(metric_width(psnr, [run(1, { psnr: 123456.789 })])).toBeGreaterThan(metric_width(psnr, [run(1, { psnr: 1 })]));
+});

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import styled from "styled-components";
 import {
   Classes,
@@ -23,6 +23,7 @@ import { SharedSettings, useSharedConfiguration, useHideSharedSettings, useShort
 import { HideSharedSwitch, ShortenLongSettingsSwitch } from "../configurations/ConfigurationOverview";
 import { FileOptionSwitches, file_options_summary } from "../viewers/bit_accuracy/utils";
 import { usePrefsStore, useRunNameOrigin } from "../stores/prefs";
+import { RunsLayoutContext, is_dense, setRunsLayout, useContactSheet } from "../layouts/layout";
 import { run_name_origin_options } from "./RunInfoMenu";
 import { useSides } from "../hooks";
 import { several_shown } from "../comparison/sides";
@@ -159,8 +160,9 @@ const ViewOptionsPanel = ({
   }
 
   // users' preferences, not the project's: not reset with the view options
-  const contact_sheet = usePrefsStore(state => state.imageContactSheet);
-  const setContactSheet = usePrefsStore(state => state.setImageContactSheet);
+  const contact_sheet = useContactSheet();
+  // tiles and rows show each run's cover: the images' layout is the one of the switch above them
+  const has_sheet = !is_dense(useContext(RunsLayoutContext));
   const sides = useSides();
   const compares_several = several_shown(sides);
   const comparison_details = usePrefsStore(state => state.comparisonDetails);
@@ -268,11 +270,11 @@ const ViewOptionsPanel = ({
 
   const viewer_switches = [
     // how images are compared (side by side, wipe...) is picked above the images, for all of them
-    ...(has_images ? [<Switch
+    ...(has_images && has_sheet ? [<Switch
       key="image_contact_sheet"
       checked={contact_sheet}
-      onChange={event => setContactSheet(event.currentTarget.checked)}
-      labelElement={<Explained label="Images as a contact sheet" explanation="The images of each run in one row, without their toolbar: scan down the page to compare the runs. The images' Regular view button turns it off, ⋯ shows their toolbar. Also above the runs. Remembered in this browser." />}
+      onChange={event => setRunsLayout(event.currentTarget.checked ? 'sheet' : 'cards')}
+      labelElement={<Explained label="Images as a contact sheet" explanation="The images of each run in one row, without their toolbar: scan down the page to compare the runs. The images' Regular view button turns it off, ⋯ shows their toolbar. The same as Sheet, above the runs. Remembered in this browser." />}
     />] : []),
     ...controls_extra.map(control => <Switch
       key={control.name}
@@ -391,7 +393,7 @@ const ViewOptionsPanel = ({
 
   const viewers_on = controls_extra.filter(control => !!controls[control.name]).map(control => control.label || humanize(control.name));
   const viewers_summary = [
-    ...(has_images ? [contact_sheet ? 'Images as a contact sheet' : 'Contact sheet off'] : []),
+    ...(has_images && has_sheet ? [contact_sheet ? 'Images as a contact sheet' : 'Contact sheet off'] : []),
     ...(viewers_on.length > 0 ? [`${viewers_on.join(', ')} on`] : controls_extra.length > 0 ? ['others off'] : []),
   ].join(', ');
   const sections = [

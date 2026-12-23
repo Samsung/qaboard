@@ -265,6 +265,30 @@ export const optionLabel = name => {
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
+// The options in the visualizations' paths (e.g. :frame/output.jpg), and their values in the manifest. The views are
+// the project's, and those the app adds to runs created from code (with_run_files: their images by :frame...)
+export const compute_options = (views, manifest) => {
+  if (!manifest) return { options: {}, parse_errors: [], should_register: false };
+  const manifest_paths = Object.keys(manifest);
+  // We expect files for the visualizations but the manifest is empty: maybe the output is still running.
+  // We register empty options for now, and again when the manifest is updated.
+  if (manifest_paths.length === 0)
+    return { options: {}, parse_errors: [], should_register: views.some(view => view.path) };
+
+  const { options, parseErrors } = parseVisualizationOptions(views);
+  const configured = {};
+  for (const [name, option] of Object.entries(options)) {
+    try {
+      const values = calculateOptionValues(option, manifest_paths);
+      if (values.length > 0)
+        configured[name] = configureOption(option, values);
+    } catch (error) {
+      console.warn(`Failed to configure option ${name}:`, error);
+    }
+  }
+  return { options: configured, parse_errors: parseErrors, should_register: true };
+}
+
 // Until users pick a value, each run shows its own default (see configureOption):
 // its last value when they are numbers (e.g. the last frame), else its first.
 export const defaultRule = option => {

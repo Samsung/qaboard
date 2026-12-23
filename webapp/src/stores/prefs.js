@@ -6,6 +6,15 @@ import { is_metrics_view, normalize_view } from "../views";
 
 const empty = {};
 const run_name_origins = ['auto', 'always', 'never'];
+// how a commit's runs show in Visualizations, see src/layouts/layout.js
+export const run_layouts = ['cards', 'sheet', 'tiles', 'rows'];
+
+// The preferences saved in the browser, over the defaults. The contact sheet was a preference of its own
+// (`imageContactSheet`) before it became one of the layouts.
+export const with_saved = (saved, defaults) => {
+  const { imageContactSheet, ...preferences } = saved ?? {};
+  return { ...defaults, ...(imageContactSheet ? { runsLayout: 'sheet' } : {}), ...preferences };
+};
 
 export const usePrefsStore = create()(persist(
   set => ({
@@ -59,8 +68,9 @@ export const usePrefsStore = create()(persist(
     // project => { [section key]: folded }: the sections of runs users folded or unfolded (src/attention/). Others have
     // their default: those with nothing to see start folded
     sectionsFolded: {},
-    // contact sheet: the image viewers show their images in one row, without their toolbar until users ask for it
-    imageContactSheet: false,
+    // how a commit's runs show in Visualizations (src/layouts/): 'cards', 'sheet' (a contact sheet: the image viewers show
+    // their images in one row, without their toolbar until users ask for it), 'tiles' or 'rows'
+    runsLayout: 'cards',
     // project => what users said of the sensor of its raw images: CFA, black level... (see the image viewer's `sensor`)
     imageSensor: {},
     // project => the size of the differences users look for in "Where they differ": { min, max } in pixels, or null
@@ -127,7 +137,7 @@ export const usePrefsStore = create()(persist(
     setImageAnalysisValues: values => set({ imageAnalysisValues: values }),
     setImageDetails: shown => set({ imageDetails: !!shown }),
     setRunPaneWidth: width => set({ runPaneWidth: width }),
-    setImageContactSheet: on => set({ imageContactSheet: !!on }),
+    setRunsLayout: layout => set({ runsLayout: run_layouts.includes(layout) ? layout : 'cards' }),
     // `by_default`: what the section does without a choice, not remembered: the list only keeps users' choices
     setSectionFolded: (project, key, folded, by_default) => set(state => {
       const { [key]: _previous, ...others } = state.sectionsFolded?.[project ?? ''] ?? {};
@@ -193,7 +203,7 @@ export const usePrefsStore = create()(persist(
   }),
   // New preferences don't need a new version: the saved state is merged into the defaults above, so preferences saved
   // before they existed get their default. A new version without a `migrate` function would drop everything users saved.
-  { name: 'qaboard-prefs', version: 1 },
+  { name: 'qaboard-prefs', version: 1, merge: with_saved },
 ));
 
 export const useCardsFullWidth = project => usePrefsStore(state => !!state.cardsFullWidth?.[project ?? '']);

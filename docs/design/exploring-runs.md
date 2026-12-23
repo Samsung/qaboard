@@ -49,7 +49,13 @@ applies the new order ("6 new results: reorder"). Filtering never reorders.
 - **Cards** to judge, one run after the other. **Sheet**: the same cards, with their images in one row.
 - **Tiles** to find: a cover image, an edge colored by kind, the change that decided. **Rows** for many runs or no images.
 - Tiles, Rows and the metrics tables open the run in **the run pane**, docked on the right: the same card as in Cards,
-  with every viewer. Tiles and Rows reserve its room from the start, so opening a run never moves the grid.
+  with every viewer. The list gets narrower and the run clicked stays at the same height under the pointer. We
+  tried to reserve the pane's room from the start: half of the page stays empty for people who only look at the tiles.
+- Tiles and Rows list the files of the runs on screen only, and get small images from the image server. Their covers are the
+  first image shown that the run has (`webapp/src/layouts/cover.js`).
+- Rows aren't the metrics tables: they don't compare values between runs. They have as many of the main metrics as fit.
+- A layout chosen is the browser's preference. `?layout=` is for links to another one. Output files and By parameters
+  have none.
 - The View options stay where they are. The pane is on their left; when both don't fit, opening one closes the other.
 
 ## Keyboard

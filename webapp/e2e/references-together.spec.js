@@ -317,7 +317,7 @@ test('shows the images of each run in one row, as a contact sheet', async ({ pag
   await viewer.hover();
   await viewer.getByRole('button', { name: 'Regular view' }).click();
   await expect(viewer.getByRole('radiogroup', { name: 'Compare' })).toBeVisible();
-  await page.getByRole('radiogroup', { name: 'How images show' }).getByText('Contact sheet').click();
+  await page.getByRole('radiogroup', { name: 'How the runs show' }).getByText('Sheet').click();
   await expect(viewer.getByRole('radiogroup', { name: 'Compare' })).toBeHidden();
   await page.waitForLoadState('networkidle');
 });

@@ -15,6 +15,7 @@ import { track } from '../../analytics';
 import { updateSelected, useComparison, useInputBuckets, useLabels, useSelected, useServerReadsFolders, useSiteConfig, useUser } from '../../hooks';
 import { resolved_selection, set_base } from '../../selection';
 import { usePrefsStore } from '../../stores/prefs';
+import { setRunsLayout, useContactSheet } from '../../layouts/layout';
 import { at_most, is_same_data, same_pixels_only } from '../../utils';
 import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
 import { run_image_urls } from './utils';
@@ -479,8 +480,7 @@ const ImageViewerForRuns = ({
   };
   const show_details = usePrefsStore(state => state.imageDetails);
   const setShowDetails = usePrefsStore(state => state.setImageDetails);
-  const contact_sheet = usePrefsStore(state => state.imageContactSheet);
-  const setContactSheet = usePrefsStore(state => state.setImageContactSheet);
+  const contact_sheet = useContactSheet();
   const page_shown = usePageComparisonStore(state => state.shown);
   const setPageShown = usePageComparisonStore(state => state.setShown);
   const reads_folders = useServerReadsFolders();
@@ -597,7 +597,7 @@ const ImageViewerForRuns = ({
     details={show_details}
     onDetailsChange={setShowDetails}
     compact={contact_sheet && !fullscreen}
-    onCompactChange={setContactSheet}
+    onCompactChange={on => setRunsLayout(on ? 'sheet' : 'cards')}
     // many viewers on a page: their tools show on hover
     quietToolbar
     compareWith={compare_with}

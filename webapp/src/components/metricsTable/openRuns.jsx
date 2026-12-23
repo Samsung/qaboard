@@ -1,10 +1,11 @@
-// The metrics tables' runs open in the run pane: click a row, or use the arrows and Enter. Which run is open, and the
-// next one: src/currentRun.js. In places without a pane (OpensRunsContext), e.g. Trends, rows don't open.
+// The runs of the metrics tables, and of the layouts of Visualizations (src/layouts/), open in the run pane: click a row,
+// or use the arrows and Enter. Which run is open, and the next one: src/currentRun.js. In places without a pane
+// (OpensRunsContext), e.g. Trends, rows don't open.
 import { useContext, useEffect, useEffectEvent, useMemo, useRef } from "react";
 import { Icon } from "@blueprintjs/core";
 
 import {
-  OpensRunsContext, enterRun, moveCursor, openRun, run_element, useCurrentRunStore, useIsCurrentRun, useIsCursor, useShownRuns,
+  OpensRunsContext, enterRun, moveCursor, openRun, run_element, stepRun, useCurrentRunStore, useIsCurrentRun, useIsCursor, useShownRuns,
 } from "../../currentRun";
 import { ref } from "../../publicIds";
 import { runName } from "../../utils/runName";
@@ -17,31 +18,48 @@ const selects_text = row => {
   return !!selection && !selection.isCollapsed && selection.toString().trim() !== '' && selection.containsNode(row, true);
 };
 
-// Brings a run's row between the table's header, that stays at the top, and the bottom of the window, with a row of
-// margin, so that people see what's next
-const show_row = (row, top) => {
-  const header = [...row.closest('table').querySelectorAll('thead tr.stick')].reduce((height, tr) => height + tr.offsetHeight, 0);
+// How a view shows its runs. Tables: a row each.
+// - item: the elements of the runs. covered(item): the height of what stays above them when the page scrolls
+// - step(event, item): how many runs further an arrow goes, 0 when it isn't for us. `run`: the one that is open, if any
+// - button_covers: the run's button is as large as it: clicking it is like clicking the row
+const table_rows = {
+  item: 'tr[data-run]',
+  covered: row => [...row.closest('table').querySelectorAll('thead tr.stick')].reduce((height, tr) => height + tr.offsetHeight, 0),
+  step: ({ key }, _row, run) => run !== null ? 0 : { ArrowUp: -1, ArrowDown: 1 }[key] ?? 0,
+};
+
+// Brings a run's row between the table's header, that stays at the top, and the bottom of the window, with a margin
+// (a row), so that people see that there is more
+const show_row = (row, top, covered) => {
   const rect = row.getBoundingClientRect();
-  const above = rect.top - rect.height - (top + header);
-  const below = rect.bottom + rect.height - (window.innerHeight - 16);
+  const margin = Math.min(rect.height, 40);
+  const above = rect.top - margin - (top + covered(row));
+  const below = rect.bottom + margin - (window.innerHeight - 16);
   if (above < 0) window.scrollBy(0, above);
   else if (below > 0) window.scrollBy(0, below);
+  return above < 0 || below > 0;
+};
+// The rows far from the screen have a height the browser guessed (content-visibility): once they're on it, they and those
+// above get their own. Not when people went to another run meanwhile.
+const settle_row = (run, top, covered, tries = 5) => {
+  const { run: current, cursor } = useCurrentRunStore.getState();
+  const row = (current ?? cursor) === run ? run_element(run) : null;
+  if (row && show_row(row, top, covered) && tries > 0) requestAnimationFrame(() => requestAnimationFrame(() => settle_row(run, top, covered, tries - 1)));
 };
 
 // A row that isn't rendered is once the page scrolled near it, a few frames later
-const bring_row = (run, scroll_near, top, tries = 10) => {
-  const row = run_element(run);
-  if (row) return show_row(row, top);
+const bring_row = (run, scroll_near, top, covered, tries = 10) => {
+  if (run_element(run)) return settle_row(run, top, covered);
   if (tries === 0) return undefined;
   scroll_near();
-  return requestAnimationFrame(() => bring_row(run, scroll_near, top, tries - 1));
+  return requestAnimationFrame(() => bring_row(run, scroll_near, top, covered, tries - 1));
 };
 
 const no_props = {};
 
-// outputs: the table's rows, [[id, output]], in their order. stickyTop: like TableScroller's.
+// outputs: the table's rows, [[id, output]], in their order. stickyTop: like TableScroller's. view: see table_rows.
 // => { opens, table_props, reach }: whether rows open, the <table>'s handlers, and VirtualTbody's `reach`
-export const useOpenRuns = ({ outputs, stickyTop, enabled = true }) => {
+export const useOpenRuns = ({ outputs, stickyTop, enabled = true, view = table_rows }) => {
   const opens = useContext(OpensRunsContext) !== null && enabled;
   const runs = useMemo(() => opens ? outputs.map(([, output]) => ref(output)) : null, [opens, outputs]);
   useShownRuns(runs);
@@ -49,7 +67,7 @@ export const useOpenRuns = ({ outputs, stickyTop, enabled = true }) => {
   const reach = useRef(null);
   const show = useEffectEvent(run => {
     const index = runs?.indexOf(run) ?? -1;
-    if (index >= 0) bring_row(run, () => reach.current?.(index), stickyTop ?? 0);
+    if (index >= 0) bring_row(run, () => reach.current?.(index), stickyTop ?? 0, view.covered);
   });
   // The current run's row stays in view as people step through them, from here or from the pane
   useEffect(() => {
@@ -72,23 +90,28 @@ export const useOpenRuns = ({ outputs, stickyTop, enabled = true }) => {
     const { target } = event;
     if (event.defaultPrevented || event.button !== 0 || !(target instanceof Element)) return;
     // not from the menus of the row, that React bubbles through their portals
-    const row = target.closest('tr[data-run]');
+    const row = target.closest(view.item);
     if (!row || !event.currentTarget.contains(row)) return;
     const run = runs.find(run => String(run) === row.dataset.run);
     if (run === undefined) return;
-    if (target.closest('[data-open-run]')) return enterRun(run);
-    if (target.closest(others) || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || selects_text(row)) return;
+    const button = target.closest('[data-open-run]');
+    // the keyboard's Enter is a click without a pointer
+    if (button && !(view.button_covers && event.detail > 0)) return enterRun(run);
+    if ((!button && target.closest(others)) || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || selects_text(row)) return;
     openRun(run);
     // not the box the table scrolls in, that a click focuses: the arrows and screen readers go on from this run
     row.querySelector('[data-open-run]')?.focus({ preventScroll: true, focusVisible: false });
   };
   // On a run's button, before the pane is open, the arrows go from row to row. Then they are the pane's (runPane/keys.js)
   const onKeyDown = event => {
-    const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
-    if (!by || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || useCurrentRunStore.getState().run !== null) return;
+    if (!event.key.startsWith('Arrow') || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     if (!(event.target instanceof Element) || !event.target.matches('[data-open-run]')) return;
+    const { run } = useCurrentRunStore.getState();
+    const by = view.step(event, event.target.closest(view.item), run);
+    if (!by) return;
     event.preventDefault();
-    moveCursor(by);
+    if (run === null) moveCursor(by);
+    else stepRun(by);
   };
   return { opens, table_props: { onClick, onKeyDown, 'data-opens-runs': '' }, reach };
 };

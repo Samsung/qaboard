@@ -2,7 +2,7 @@
 // Visualizations, with every viewer. The page stays usable: people step through its runs, the pane follows.
 // Which run it is, and how to go to the next: src/currentRun.js. Nothing here knows about tables.
 // When the page is too narrow for both, the pane covers it; on phones it takes the whole screen.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
 import { AnchorButton, Button, Classes, Tooltip } from "@blueprintjs/core";
@@ -18,6 +18,7 @@ import { url_for_selection } from "../../selection";
 import { is_named, ref } from "../../publicIds";
 import { is_running } from "../../runStatus";
 import { usePrefsStore } from "../../stores/prefs";
+import { RunsLayoutContext, is_dense, layout_in_url } from "../../layouts/layout";
 import { OutputCard } from "../../viewers/OutputCard";
 import { runName } from "../../utils/runName";
 import { SectionErrorBoundary } from "../ErrorFallback";
@@ -205,11 +206,11 @@ const usePrefetchNeighbours = ({ neighbours, batches, enabled }) => {
 
 /**
  * run, layout: useRunPane's. top: the height of the page's fixed header.
- * reference: what the page calls the reference.
+ * reference: what the page calls the reference. selected_views: the page's.
  * The rest is OutputCardsList's: the card is the same as in Visualizations.
  */
 export const RunPane = ({
-  run, layout, top, reference, new_batch, ref_batch, new_commit: commit,
+  run, layout, top, reference, selected_views, new_batch, ref_batch, new_commit: commit,
   // of the list of cards. The pane's header says why the run matters: not its card again
   sections: _sections, attention: _attentions,
   ...card_props
@@ -254,8 +255,12 @@ export const RunPane = ({
   const name = runName(output);
   const position = index >= 0 ? `${index + 1} of ${shown.length}` : null;
 
-  // each run's card: By parameters has one per test, maybe on another run
-  const cards_url = () => url_for_selection({ selected_views: 'visualizations', by_parameters: undefined, current_run: ref(output) }, window.location);
+  // each run's card: By parameters has one per test, maybe on another run. From tiles or rows, the cards
+  const from_visualizations = is_dense(useContext(RunsLayoutContext)) && !!selected_views?.includes('visualizations');
+  const cards_url = () => url_for_selection({
+    selected_views: 'visualizations', by_parameters: undefined, current_run: ref(output),
+    ...(from_visualizations ? { layout: layout_in_url('cards') } : {}),
+  }, window.location);
   const cards = cards_url();
   const goToCards = event => {
     // let the browser open new tabs
@@ -301,8 +306,8 @@ export const RunPane = ({
             <Tooltip content={<>Next run<Kbd>↓</Kbd></>} placement="bottom">
               <Button icon="chevron-down" variant="minimal" size="small" aria-label="Next run" disabled={next === null} onClick={() => stepRun(1)}/>
             </Tooltip>
-            <Tooltip content="Show it in Visualizations, among the other runs" placement="bottom">
-              <AnchorButton role="link" icon="media" variant="minimal" size="small" aria-label="Show it in Visualizations" href={`${cards.pathname}?${cards.search}`} onClick={goToCards}/>
+            <Tooltip content={from_visualizations ? 'Show its card, among the other runs' : 'Show it in Visualizations, among the other runs'} placement="bottom">
+              <AnchorButton role="link" icon="media" variant="minimal" size="small" aria-label={from_visualizations ? 'Show its card' : 'Show it in Visualizations'} href={`${cards.pathname}?${cards.search}`} onClick={goToCards}/>
             </Tooltip>
             <Tooltip content={<>Close<Kbd>Esc</Kbd></>} placement="bottom-end">
               <Button icon="cross" variant="minimal" size={layout.phone ? 'medium' : 'small'} aria-label="Close the run's outputs" onClick={() => closeRun()}/>

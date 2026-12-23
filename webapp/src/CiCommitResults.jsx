@@ -47,11 +47,12 @@ import { SHARED_BATCHES_FILE } from "./components/tuning/availableTests";
 import PrivateContent from "./components/authentication/PrivateContent"
 import ViewOptionsPanel from "./components/ViewOptionsPanel";
 import { CardWidthButton } from "./components/CardWidthButton";
-import { ImageLayoutSwitch } from "./components/ImageLayoutSwitch";
 import { is_image } from "./viewers/images/utils";
 import { RunPane } from "./components/runPane/RunPane";
 import { useRunPane } from "./components/runPane/useRunPane";
 import { OpensRunsContext } from "./currentRun";
+import { RunsLayoutContext, is_dense, offered_layouts, resolve_layout, useLayoutWanted } from "./layouts/layout";
+import { LayoutSwitch } from "./layouts/LayoutSwitch";
 import { useRunKeys } from "./attention/runKeys";
 import { SharedConfigurationContext } from "./configurations/ConfigurationsTags";
 import { ConfigurationOverview } from "./configurations/ConfigurationOverview";
@@ -175,8 +176,12 @@ const CiCommitResults = () => {
     reset_key: `${new_commit?.id}|${selected_batch_new}|${visualizations_key}`,
     files_key: filter_batch_new,
   });
-  // Docked on the right: the view options, open or collapsed, and the run opened from a table
-  const { opens: opens_runs, run: open_run, layout: run_pane_layout, options: view_options } = useRunPane({ comparison });
+  // How Visualizations shows the runs: cards, a contact sheet, tiles or rows
+  const { query } = useSelected();
+  const runs_layouts = { has_images: config_visualizations(views_config.outputs).some(is_image), by_parameters: query.by_parameters === '1' };
+  const runs_layout = resolve_layout(useLayoutWanted(query.layout), runs_layouts);
+  // Docked on the right: the view options, open or collapsed, and the run opened from a table, a tile or a row
+  const { opens: opens_runs, run: open_run, layout: run_pane_layout, options: view_options } = useRunPane({ comparison, runs_layout });
   const setViewOptionsExpanded = view_options.setExpanded;
   // j and k: the next and previous run
   const expanded_references = useLedgerStore(state => state.expanded);
@@ -187,7 +192,6 @@ const CiCommitResults = () => {
   const [reveal_section, setRevealSection] = useState(null);
 
   // The output files' options, in the URL like their filter (see OutputCardsList)
-  const { query } = useSelected();
   const file_options = Object.fromEntries(file_options_list.map(({ name }) => [name, query[name] === 'true']));
   const has_file_options = Object.values(file_options).some(Boolean);
   const saveFileOptions = changes => updateSelected(changes, { replace: true, defaults: bit_accuracy_url_defaults });
@@ -430,6 +434,7 @@ const CiCommitResults = () => {
     <RunOriginsContext value={run_origins}>
     <LocalChangesSharedContext value={shows_batch_messages ? local_changes.shared : null}>
     <OpensRunsContext value={opens_runs}>
+    <RunsLayoutContext value={runs_layout}>
     {/* --qa-sticky-top: what stays at the top of run cards (e.g. the logged media's timeline) stays under the header */}
     <Container style={{ marginTop: 0, paddingTop: header_height + header_gap, '--qa-sticky-top': `${header_height}px` }}>
       {/* the page's h1, for screen readers: the header above shows the commit in rows of pickers */}
@@ -598,7 +603,7 @@ const CiCommitResults = () => {
              </ViewSection>}
 
             {views.includes('visualizations') && <ViewSection>
-              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}{visualizations.some(is_image) && <ImageLayoutSwitch top={header_height}/>}{runs_actions}{configured_width && <CardWidthButton project={new_project} width={configured_width} top={header_height}/>}</> : script_plugin}>
+              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}<LayoutSwitch layouts={offered_layouts(runs_layouts)} layout={runs_layout} top={header_height}/>{runs_actions}{configured_width && !is_dense(runs_layout) && <CardWidthButton project={new_project} width={configured_width} top={header_height}/>}</> : script_plugin}>
                 {has_cards && <RunsToolbar groups={query.by_parameters !== '1'}/>}
               </ViewTitle>
               {!has_cards
@@ -652,6 +657,7 @@ const CiCommitResults = () => {
         layout={run_pane_layout}
         top={header_height}
         reference={label_ref}
+        selected_views={selected_views}
         {...output_cards_props}
       />}
 
@@ -686,6 +692,7 @@ const CiCommitResults = () => {
         />
       )}
     </Container>
+    </RunsLayoutContext>
     </OpensRunsContext>
     </LocalChangesSharedContext>
     </RunOriginsContext>
