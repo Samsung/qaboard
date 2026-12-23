@@ -1,11 +1,10 @@
 # deployments/CLAUDE.md
-Deploying the server: compose env files, `deploy.py`, and the Helm chart in
-`charts/qaboard/` (`charts/CLAUDE.md`). Generic server docs: `website/docs/backend-admin/`; what's still
-site-specific, and limits: `docs/todo/deployments.md`.
+Deploying the server: compose env files, `deploy.py`, and the Helm chart in `charts/qaboard/` (`charts/CLAUDE.md`).
+Generic server docs: `website/docs/backend-admin/`; what's still site-specific, and limits: `docs/todo/deployments.md`.
+
 The sites' overlays, runbooks and site packages live in their site repositories, cloned next to this one
-(SIRC: `qaboard-site-sirc`, DSK: `qaboard-site-dsk`): their pipelines deploy from the qaboard commit they pin.
-`sirc/cli/` is only a stub, for old requirements of the SIRC site package: it builds the package from its site
-repository (`sirc/cli/README.md`). Nothing else of the sites goes back here.
+(SIRC: `qaboard-site-sirc`, DSK: `qaboard-site-dsk`): their pipelines deploy from the qaboard commit they pin. Nothing of
+theirs goes back here; `sirc/cli/` is only a stub for old requirements of the SIRC site package (`sirc/cli/README.md`).
 
 ## Compose
 ```bash
@@ -18,9 +17,8 @@ docker compose --env-file deployments/production.env ps
   overlay to copy; `quickstart/compose.yml` the laptop quickstart.
 - A site deploys with its repository's files: `deploy.py <site env file> up`, overlays `-f <site repo>/<site>/<site>.yml`
   (SIRC dev stack: `source ../qaboard-site-sirc/sirc/.envrc`, then `docker compose -f docker-compose.yml -f development.yml -f ../qaboard-site-sirc/sirc/sirc.yml up -d`).
-- Runbooks (internal, per site): in the site repositories (SIRC: `qaboard-site-sirc/sirc/runbooks/README.md`). Never in `website/`.
 
 ## Images
-GitHub CI publishes the images to `ghcr.io/<owner>/qaboard`, tagged `<service>-<sha8>` on master, `<service>` once
-every job passed, `<service>-<version>` for releases; and the chart to `oci://ghcr.io/<owner>/charts/qaboard`.
+CI publishes the images to `ghcr.io/<owner>/qaboard`, tagged `<service>-<sha8>` on master, `<service>` once every job
+passed, `<service>-<version>` for releases; and the chart to `oci://ghcr.io/<owner>/charts/qaboard`.
 Compose and the chart default to `ghcr.io/samsung/qaboard`; `QABOARD_IMAGE` / `image.repository` override it.

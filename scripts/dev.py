@@ -808,6 +808,9 @@ def env_command(args):
   print(f"export PGHOST=127.0.0.1 PGPORT={pg['port']} PGUSER={DB_USER} PGPASSWORD={DB_PASSWORD} PGDATABASE={DB_NAME}")
   print(f"# backend integration tests (they create and drop their own database next to it): cd backend && uv run pytest integration_tests/<file>")
   print(f"export BACKEND_TEST_MODE=no-mock QABOARD_TEST_DATABASE_URL=postgresql://{DB_USER}:{DB_PASSWORD}@127.0.0.1:{pg['port']}/postgres")
+  if state.get('redis_port'):
+    # without a Redis that answers, each of these tests waits seconds for it
+    print(f"export REDIS_HOST=127.0.0.1 REDIS_PORT={state['redis_port']}")
 
 
 def logs(args):

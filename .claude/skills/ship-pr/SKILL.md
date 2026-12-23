@@ -10,7 +10,7 @@ description: Take a change in this repository to a merge-ready pull request - br
 git fetch origin master
 git checkout -b <branch> origin/master     # never commit on master
 ```
-Use the branch name your session or the user gives (cloud sessions: `ccr-...`).
+Use the branch name your session or the user gives (cloud sessions: `claude/...`).
 
 ## 2. Run what CI will run
 CI runs only the jobs your change needs; `.github/scripts/ci_changes.py` decides (the only mapping of files to jobs).
@@ -23,11 +23,16 @@ Then, for each job that runs, the tests your change touches first, the whole sui
 | Job | Quick | Whole (what CI runs) |
 |---|---|---|
 | python | `uv run green tests.test_config` (your modules) | `uv run green tests`, `uv run ruff check backend qaboard`, `uv run ty check`, `uv run website/release-notes/release_notes.py check --strict` |
-| python (backend) | `cd backend && uv run python -m pytest -q -p no:cacheprovider tests/test_<area>.py` | the same on `tests` (C headers: `backend/tests/TESTING.md`) |
-| webapp | `cd webapp && npx vitest related --run src/<file>` or `npx vitest run --changed origin/master` | `npm run lint && npm run typecheck && npm test -- --run`, then `npm run build && npm run e2e` |
+| docker (backend) | `cd backend && uv run python -m pytest -q -p no:cacheprovider tests/test_<area>.py`, and the files of `integration_tests/` it touches (they need the dev server: `backend/CLAUDE.md`) | `tests` and `integration_tests`, `-n 4`, also on PostgreSQL 12 (C headers: `backend/tests/TESTING.md`) |
+| webapp | `cd webapp && npx vitest run src/<folder>` | `npm run lint && npm run typecheck && npm test -- --run`, then `npm run build && npm run e2e` |
+| docs (the Website workflow, and the image builds) | | `cd website && yarn install && QABOARD_MEDIA=remote yarn build`: fails on broken links and MDX errors |
+
+What fails most often in CI, for changes that passed locally: `integration_tests/test_admin.py::test_settings_list` (a new
+setting) and `test_access_matrix.py` (a new route), e2e tests that look for text you reworded (grep `webapp/e2e/`), broken
+links in the docs, and release notes over 40 bullets.
 
 CI also runs the Python tests in a random order (`uv run python .github/scripts/shuffled_tests.py --repeat 3`), checks
-that merged Alembic migrations are unchanged (`.github/scripts/check_migrations.py`) and that `backend/uv.lock` is
+that merged Alembic migrations are unchanged (`uv run .github/scripts/check_migrations.py origin/master`) and that `backend/uv.lock` is
 current (`uv lock --check --directory backend`).
 
 **End-to-end jobs** (`quickstart`, `helm-e2e`, `kubernetes-runner-e2e`) run on branches only for changes to what
@@ -82,7 +87,8 @@ Merge master into the branch; never rebase a pushed branch, never force-push.
 git fetch origin master && git merge origin/master
 ```
 The usual conflicts are in lists that many PRs edit: `docs/todo/*.md` and the release-notes file in
-`website/release-notes/`. Keep both sides' entries; drop an entry only when one side fixed
-or removed it (what master or your branch did). In release notes, if both sides wrote a bullet on the
+`website/release-notes/`. Keep both sides' entries; drop an entry only when one side fixed or removed it. Master deleted
+`docs/warts.md`, `docs/TODO.md`, `docs/known-issues.md` and `webapp/TODO.md` in December 2026: make your branch's edits to
+them in `docs/todo/`, and delete them. In release notes, if both sides wrote a bullet on the
 same feature, merge them into one, then run `uv run website/release-notes/release_notes.py check --strict`.
 Commit the merge (`Merge origin/master into <branch>`, with the attribution lines) and push.

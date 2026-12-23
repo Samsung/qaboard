@@ -10,7 +10,7 @@ PostgreSQL (the installed binaries, else docker), the Flask backend (reloads on 
 small proxy that does nginx's job, and the web app's Vite server (reloads too). Docker compose isn't needed.
 
 ```bash
-uv run scripts/dev.py up      # idempotent; cold: ~10 s (+1 min for npm install the first time)
+uv run scripts/dev.py up      # idempotent; cold: ~20 s (+1 min for npm install the first time)
 uv run scripts/dev.py seed    # ~1 min, once: prints the seeded pages' URLs
 uv run scripts/dev.py status  # what runs, URLs, credentials (--json)
 uv run scripts/dev.py down    # stop everything when you're done; `reset` also deletes the data
@@ -28,7 +28,7 @@ Options: `up --no-web` (API only), `--no-worker`, `--port 5161 --web-port 3010` 
 another checkout's server), `--postgres docker`, `--mcp` (also the remote MCP server, `qa mcp --http`, at
 http://localhost:3000/mcp: its OAuth issuer is the web app's URL; `uv run scripts/dev_mcp_check.py` checks it end to
 end, like Open WebUI connects). The interactive view of `qa mcp` (the app) is served by the web app once it's built:
-`cd webapp && npm run build:mcp-app`; without it, clients get text).
+`cd webapp && npm run build:mcp-app`; without it, clients get text.
 Errors say what's missing and how to install it.
 
 ## The seeded data
@@ -47,8 +47,9 @@ Made by the real `qa batch`, as CI jobs, from three tiny projects in `scripts/de
 
 ## Your own runs, psql, integration tests
 `eval "$(uv run scripts/dev.py env)"` exports `QABOARD_URL` and `QABOARD_TOKEN` (then `uv run qa batch ...` or
-`qaboard.start_run()` send results here), `PG*` for `psql`, and `BACKEND_TEST_MODE`/`QABOARD_TEST_DATABASE_URL` for
-`cd backend && uv run python -m pytest integration_tests/<file>` (they create their own database next to ours).
+`qaboard.start_run()` send results here), `PG*` for `psql`, and what the backend's integration tests need, for
+`cd backend && uv run python -m pytest integration_tests/<file>`: `BACKEND_TEST_MODE`, `QABOARD_TEST_DATABASE_URL` (they
+create their own database next to ours) and `REDIS_*` (each test waits tens of seconds without a Redis that answers).
 
 ## Screenshots
 ```bash

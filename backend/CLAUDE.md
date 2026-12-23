@@ -1,144 +1,82 @@
 # backend/CLAUDE.md
-The Flask API (`backend/backend/`), served by uWSGI. Cross-directory rules ("Change together"): root `CLAUDE.md`.
+The Flask API (`backend/backend/`; paths below are from there), served by uWSGI. Most modules start with a docstring that
+says how the feature works and what must hold: read it before changing one. Pieces that must agree with `qa` and the web
+app: root `CLAUDE.md`, "Change together". Adding a route or a job: skill `new-endpoint`.
 
 ## Running and testing
-- Runs in Docker: `docker compose -f docker-compose.yml -f development.yml up -d` from the repo root; logs, shell,
-  running as your user: `README.md`. Without Docker: `uv run scripts/dev.py up` (skill `dev-server`).
-- Tests: `uv run python -m pytest -q -p no:cacheprovider tests` here. `tests/TESTING.md`: the C headers `uv sync`
-  needs, the mock strategy (`conftest.py` shields imports; call handlers directly in `dummy_app.test_request_context()`,
-  no `test_client()`, no global `@patch`), and the SQL tests that need `QABOARD_TEST_DATABASE_URL` (else skipped).
-  `integration_tests/` need `BACKEND_TEST_MODE=no-mock QABOARD_TEST_DATABASE_URL=...` and take ~5 s each: run the
-  files your change touches, not the whole suite.
-  The backend venv installs a non-editable copy of `qaboard/`, which `uv sync` may reuse from its cache: run
-  `uv sync --reinstall-package qaboard` before testing changes made there.
-  `integration_tests/` run the real app on a database they create (`BACKEND_TEST_MODE=no-mock`).
-- Migrations: Alembic (`backend/alembic/`). A merged migration is never changed: databases record which ran by id.
-- The HTTP API (e.g. the tuning endpoints) is documented in `backend/openapi.yaml`; `tests/test_openapi.py` checks
-  that it is valid and its routes exist, and that every route of the admin pages, projects' settings, storage and
-  accounts is documented (`DOCUMENTED_PREFIXES`): a new one there gets its entry, or a reason in `NOT_DOCUMENTED`.
-  Scripts and agents configure servers with it (`qa api`, skill `skills/qaboard-server-setup/`). Known
-  inconsistencies of those endpoints: `docs/todo/backend.md`.
+- Run it: `uv run scripts/dev.py up` (skill `dev-server`), or docker compose (`README.md`).
+- Unit tests, here: `uv run python -m pytest -q -p no:cacheprovider tests` (`-n 4`: in parallel). `tests/TESTING.md`: the
+  C headers `uv sync` needs, and the mock strategy (call handlers directly in `dummy_app.test_request_context()`, no
+  `test_client()`, no global `@patch`). Tests of SQL are skipped without `QABOARD_TEST_DATABASE_URL`.
+- `integration_tests/` run the real app on a database they create. CI runs them all, and they are what fails there
+  most often: run the files your change touches. The dev server gives them PostgreSQL and Redis:
+  ```bash
+  eval "$(uv run scripts/dev.py env)"    # from the repo root, once `up` ran
+  cd backend && uv run python -m pytest -q -p no:cacheprovider integration_tests/test_<area>.py
+  ```
+  Without a Redis that answers at `REDIS_HOST`:`REDIS_PORT`, each test waits tens of seconds. In CI the parallel tests
+  share one Redis: don't assert on counters or caches kept there, give the test a fake or keys of its own.
+- The venv has a copy of `qaboard/`: `uv sync --reinstall-package qaboard` before testing changes made there.
+- Lists that tests compare with the code, so a new one fails until you add it (all are in CI, not all in `tests/`):
+  - a **setting** (`settings.py`): `test_settings_list` in `integration_tests/test_admin.py` (and, untested, its row in
+    `website/docs/backend-admin/settings.mdx`)
+  - a **route**: the tables of `integration_tests/test_access_matrix.py` (who may call it; its generic request must reach
+    the access check), `tests/test_security.py` when it touches a project, `NOT_AUDITED` or an audit event,
+    `openapi.yaml` for the prefixes of `DOCUMENTED_PREFIXES` in `tests/test_openapi.py`
+  - a **metric**: `website/docs/backend-admin/monitoring.mdx` (renamed: the alerts and dashboard in `charts/qaboard/files/`)
+  - code that **starts a process, a task or an HTTP request**: `server_actions.py` (below)
+- SQL and migrations must work on PostgreSQL 12: some sites still run it, and CI tests it next to the current version.
+- Migrations (`alembic/`): never change a merged one, databases that ran it won't run it again. When master got one too,
+  set your `down_revision` to it: `alembic upgrade` refuses two heads.
+- `uv.lock` changes with `pyproject.toml`, the root's too: `uv lock --directory backend`.
+
+## Access
 - **Admin powers**: `@admin_required` for admin endpoints; elsewhere, what admins do beyond a project owner (others'
   runs, server-wide buckets, quotas) checks `g.actor.acts_as_admin`: a session, or a token with the `admin` scope.
   `actor.is_admin` alone would let an admin's everyday `qa` token act as admin.
+- **Tokens for one use** are refused everywhere but on the endpoints listed in `actor.py`. Add yours there when its
+  callers need it: `BATCH_TOKEN_ENDPOINTS` and `BATCH_TOKEN_READS` (what `qa` and the SDK call from the batches the server
+  or an agent starts), `MCP_TOKEN_ENDPOINTS` (what `qa mcp`'s tools call), `AGENT_ENDPOINTS`, `EXPORT_TOKEN_ENDPOINTS`.
+- Tokens for images (`tokens.mint_for_images`) read the images they were made for and nothing else: a new way to read
+  files must refuse them, and is added to `integration_tests/test_image_tokens.py`.
+- What others get from what a developer sends (a commit's artifacts, the project's configuration): `sender_trust.py`.
 
-## Logging
-`logger = logging.getLogger(__name__)`, not `print()`: `backend/logs.py` configures the process once (text or JSON,
-`QABOARD_LOG_LEVEL`) and adds the request id. Pass structured fields with `extra={...}` (JSON lines show them). No
-tokens, passwords, cookies, query strings or bodies; usernames are fine. Requests are already logged, one line each.
-Docs: `website/docs/backend-admin/logs.mdx`.
+## Logging, metrics, audit log
+- `logger = logging.getLogger(__name__)`, not `print()`; fields with `extra={...}`. No tokens, passwords, cookies, query
+  strings or bodies; usernames are fine. Requests are already logged, one line each (`logs.py`).
+- Metrics (`monitoring.py`): count where things already pass (audit events, `Output.set_status`, `jobs/queue.py`); what
+  needs a query goes in `database_samples`, computed in the background. Labels stay bounded: route templates, no users or
+  run ids, projects through `project_label()`.
+- `audit('category.verb', ...)` in the same transaction as the change, registered in `audit_actions.py`. The coverage
+  test reads routes only: check yourself that a job records its event.
 
-## Metrics
-`backend/monitoring.py`: `/metrics` for Prometheus (`QABOARD_METRICS`), answered before the hooks that authenticate.
-Count where things already pass (audit events, `Output.set_status`, `jobs/queue.py`); what needs a query goes in
-`database_samples`, computed in the background. Labels stay bounded: route templates, no users or run ids, projects
-through `project_label()`. A new metric is listed in `website/docs/backend-admin/monitoring.mdx` (a test checks it,
-with the alerts and the dashboard in `charts/qaboard/files/`).
+## Runs' files
+- **Where they are**: runs store their full location in `outputs.output_dir_override`, a path or a URL like `s3://...`.
+  Never resolve it with `Path()`: use `Output.output_dir` or `locations.local_path`.
+- **Buckets**: with a project's bucket, files may not be on the server's disk: the big ones never, and once the run ended
+  only `bucket_moves.KEPT_FILES` are, not the log. Read them through `readable_file` or `bucket_files` (a ranged GET for
+  a log's tail, not a whole copy), or add the file to `KEPT_FILES`; list them with `bucket_files.merge_listing`.
+- **A new way for files to reach the server** calls `quotas.admit` before it receives a byte.
+- **Server paths**: what gives people a path of the server, or writes a folder for them, checks `storage.shared_paths()`.
+  An endpoint that makes exports refuses destinations the server doesn't offer (`export_destinations.refused_offer`), and
+  reads the folder people type with `chosen_folder` (`api/export_files.py`). A new destination is a module of
+  `export_destinations/`: nothing else branches on its name.
 
-## Audit log
-An endpoint or job that runs code, deletes or changes something records an event with `audit('category.verb', ...)`
-(`backend/audit.py`), in the same transaction as the change, and registers it in `backend/audit_actions.py` (label,
-category, `project=True` to show it in the project's audit log); otherwise it says why in `NOT_AUDITED` there.
-`tests/test_audit_actions.py` checks both. The web app reads labels from `/api/v1/audit/actions` and shows `meta` as
-details: a new action needs no frontend change. Docs: `website/docs/backend-admin/audit-log.mdx`.
+## Inputs
+- Unique per (scope, database, path): the server decides the scope, never clients. Code that creates or looks up an input
+  by its database and path passes `input_scopes.scope_of`.
+- Inputs in buckets have a path nothing is at, `/qaboard-bucket-inputs/...` (`input_collections.input_file`): never
+  `os.path` on it, read through `readable_file`, `bucket_files.local_copy` or `bucket_inputs.stat`.
+- Code that changes an input's metadata sets `dates_checked_at` to null: the `input_dates` job reads its dates again.
 
-## Runs and their files
-- **Locations**: runs store their full location in `outputs.output_dir_override`: a path, or a URL like `s3://...`
-  resolved by the storage locations admins add (`backend/locations.py`). Never resolve it with `Path()`: use
-  `Output.output_dir` or `locations.local_path`.
-- **Uploads**: runs without a shared storage send their files to the one folder the server keeps for that,
-  `QABOARD_UPLOAD_ROOT` (`backend/uploads.py`). Client side: `qaboard/CLAUDE.md`.
-- **Shared storage or not**: `storage.shared_paths()` (`backend/storage.py`) is sent in /api/v1/config's `storage`:
-  anything that gives people a server path, or writes a folder for them, checks it (root `CLAUDE.md`, "Change together").
-  Where people export follows from it (`export_destinations.offered()`, /api/v1/config's `exports`): folders where
-  shared, zips elsewhere, buckets and team machines only when admins list them (`storage.export_destinations`). An
-  endpoint that makes exports refuses the others (`refused_offer`). People's Windows paths go through
-  `api/export_files.py` `chosen_folder` (quotes, shares in any case, a clear refusal for shares the server doesn't map).
-- **Buckets**: a project's owners connect an S3 bucket (Admin → Storage); the server keeps each run's index, the
-  big files go to the bucket with URLs the server signs, and are read back through nginx (`backend/buckets.py`,
-  `bucket_files.py`, `outputs.storage_url`). Code that reads a run's files by path must go through `readable_file`
-  or `bucket_files`: the file may not be in `Output.output_dir`. Once such a run ended, the jobs worker moves all
-  but `bucket_moves.KEPT_FILES` (manifests, `metrics.json`, `run.json`) to the bucket, the log included: server code
-  that reads another file of ended runs goes through `bucket_files` (a ranged GET for a log's tail, not a whole copy), or adds it there.
-  Quotas (limits per project, group, user, member; admission before any byte; requests for more; emails when one
-  fills: `quota_alerts.py`, after the storage usage job): `backend/quotas.py`,
-  `api/quotas.py`, design `docs/design/storage-quotas.md`. A new way for files to reach the server calls `quotas.admit`. Buckets have purposes (runs, artifacts): commits' artifacts in one are in `ci_commits.storage_url`, the server
-  keeps what it reads (`api/commit_artifacts.py` `server_keeps`).
-  Design, threat model, what's left: `docs/design/bring-your-own-bucket.md`.
-- **Tokens for images** (`tokens.mint_for_images`, `POST /api/v1/output/image/access`): for viewers where the user's
-  session isn't (the app of `qa mcp`, in a chat client's frame). They read the images they were made for through the
-  image server, and are refused everywhere else, first thing in `actor.resolve_actor`: a new way to read files must
-  not answer them (`integration_tests/test_image_tokens.py` lists what refuses them: add yours). Design:
-  `docs/rfcs/mcp-server.md`.
-- **Inputs** (`test_inputs`): unique per (scope, database, path). The scope says who shares the input and is decided
-  by the server (`backend/input_scopes.py` `scope_of`, setting `inputs.shared_by`): code that creates or looks up an
-  input by its database and path passes it. Design: `docs/design/input-identity.md`.
-- **Inputs in buckets** (`backend/bucket_inputs.py`): databases named `s3://bucket/folder`, read through buckets
-  connected for `inputs` (several per scope, never written). Path-based code gets them as
-  `/qaboard-bucket-inputs/<bucket>/<key>` (`input_collections.input_file`), which `bucket_files.find` resolves: never
-  `os.path` on it, read through `readable_file`, `bucket_files.local_copy` or `bucket_inputs.stat`. Files are signed
-  with a bucket whose scope the reader reads (`bucket_for`, `api/files.py` `reads_scope`). `qa` lists and fetches
-  through `api/input_buckets.py`. Design and threat model: `docs/design/bucket-inputs.md` (root `CLAUDE.md`, "Change together").
-- **Dates of inputs** (recorded: metadata or EXIF, else the file's creation, else the first run; modified: the file's): `backend/input_dates.py`, read by the
-  `input_dates` job. Code that changes an input's metadata sets `dates_checked_at` to null. Design: "Dates" in
-  `docs/design/inputs-and-collections.md`.
-- **Previews of inputs** the server doesn't read: runs send them when the answer to their start asks
-  (`backend/input_previews.py`, `PUT /inputs/<id>/preview`), kept per project in the thumbnails' folder, encoded again
-  here. Client: `qaboard/input_previews.py`.
-- **Smart search of inputs** (`ask=`, `similar=` on GET /inputs): `backend/embeddings.py` (the model is a service of its
-  own, `QABOARD_EMBEDDINGS_URL`, `services/embeddings/`), vectors made by the `index_inputs` job, which skips inputs
-  without an image for good when their file won't change (`index_inputs.FINAL`). Where it stands, for admins:
-  `index_inputs.stats()`, `api/admin_smart_search.py`. Design and directions: `docs/design/smart-search.md`.
-- **Heartbeats**: runs report at least every 2 minutes and are failed when silent (`backend/heartbeats.py`).
-- **Runs across commits** (the web app's Runs page, `qaboard.runs(project=, experiment=)`): `api/runs.py`
-  (`/api/v1/runs`, `/api/v1/experiments`) on `runs_list.py`, which also marks batches and projects with runs from code
-  (`mark_runs_from_code`, called when such runs arrive).
-- **Local changes**: the server caps `runs.local_changes` and keeps only known fields (`backend/local_changes.py`).
-- **Reference branch**: `backend/reference_branch.py`, kept in sync with the web app and `qa` (root `CLAUDE.md`).
-- **Exports agents write**: `api/export_agents.py` and `export_agents.py` answer `qaboard/export_agent.py` (root `CLAUDE.md`).
-  A new export destination is a module of `export_destinations/`: nothing else branches on its name.
-- Refusal codes are `qaboard/conventions.py` `Reason`, shared with `qa`. `tests/test_active_run.py` (repo root) fakes
-  these endpoints: change it with them.
-- Design and decisions: `docs/design/ingest-upload-sdk.md`; limits: `docs/todo/backend.md`, `docs/todo/storage.md`.
-
-## Batches the server starts
-- `QABOARD_TUNING_RUNNER`, decided in `backend/server_runner.py`: unset, the server starts no batches; `local` and
-  `celery` (in its own container) are opt-ins (`runner_jobs.py`, `local_jobs.py`).
-- `qa batch --commit <sha>` and the web app start batches through the tuning endpoints (`backend/api/tuning.py`).
-- Commit artifacts sent with `qa save-artifacts`: `backend/api/commit_artifacts.py`. They belong to who sent them
-  (`claim_artifacts`): owners and service accounts replace anyone's, a developer only their own (`sender_trust.py`,
-  which also says who changes the project's configuration from its reference branch: `models/CiCommit.py`). Batches started from them get a
-  token of the user that only changes that batch (a redo's: its runs) and reads what its runs need:
-  `tokens.mint_for_batch`, `batch_allows`, `run_allowed` in `backend/tokens.py`, `actor.BATCH_TOKEN_ENDPOINTS` and
-  `BATCH_TOKEN_READS` (an endpoint `qa` or the SDK reads from a batch's runs goes there).
-- **Agents** (`backend/agents.py`, `api/agents.py`, `models/BatchRequest.py`): a team's `qa agent run` claims the
-  batches people start in its projects and runs them on its machine: all of them on servers without
-  `QABOARD_TUNING_RUNNER`, those that ask on the others (`run_on: agent` or `agent:<name>`, `agents.wanted`). Redo goes to them too (`redo.redo_with_agent`); requests carry the batches files kept in QA-Board (`batches_files_of`), and agents fetch a commit's artifacts with `GET .../artifacts?shared=1` (also from a shared storage); an agent that isn't the one to run a request gives it back (`agents.decline`). An agent's token is a service account's (a developer where it runs batches: `agents.AGENT_PERMISSION`) with the `agent` scope alone, refused everywhere but
-  `actor.AGENT_ENDPOINTS`. We send agents data only (commit, batch names, label, tuning values): they trust their
-  own checkout. When none is online, a CI workflow the project's owners set is started to be the agent
-  (`agent_dispatch.py`: GitHub `workflow_dispatch`, no inputs, the project's token encrypted or the server's with
-  `actions.ci_jobs`; or a GitLab pipeline, with the project's trigger token). Design: `docs/design/batch-agents.md`.
-- Design and trust model: `docs/design/kubernetes-runner.md`; limits: `docs/todo/runners.md`.
-
-## What the server does for projects
-`backend/server_actions.py`: starting batches, restoring artifacts from the source code, starting CI jobs, sending
-projects' webhooks are actions admins turn off (`actions.*` settings; batches: `QABOARD_TUNING_RUNNER`). Code that
-starts a process, a Celery task or an HTTP request is listed there: in `GATES` with its action, and it calls
-`server_actions.require('<action>')` (endpoints: `refusal()` first), or in `NOT_GATED` with why.
-`tests/test_server_actions.py` reads the code and fails on a new one that isn't listed. Docs:
-`website/docs/backend-admin/server-actions.mdx`.
-
-## Limits
-`backend/limits.py`: what admins cap (`limits.*` settings, off by default): API requests per person and minute
-(checked last in `actor.resolve_actor`; an endpoint nginx calls for each file goes in `UNCOUNTED_PATHS`), new runs
-per project and day (where runs are created), projects per namespace (`projects.check_create`). Counted in Redis,
-refused with 429 `rate_limited` and Retry-After. Admin → Overview lists what isn't set. Storage: `quotas.py`.
-New runs per person and month are counted in the database (`run_counters`, in the run's transaction:
-`count_new_run` in `api/outputs.py`), the server's per day from `outputs.created_date`; a new way to create runs
-calls `new_run_refusal` and `count_new_run`, a new way to start batches `batch_refusal`. Admins set limits per
-person (`users.limits`, `api/limits.py`).
-
-## Other
-- Sign-in (`backend/sign_in/`): local, LDAP, SAML and OpenID Connect providers.
-- Background jobs (deletes, cleanups, schedules, storage usage): `backend/jobs/`, a queue in the database run by
-  `qaboard-admin jobs worker` next to the web server (`jobs/worker.py`). Celery/RabbitMQ is only a runner for batches.
+## Batches, jobs and limits
+- **What the server does for projects** (`server_actions.py`): starting batches, restoring artifacts, starting CI jobs and
+  sending webhooks are actions admins turn off. Code that starts a process, a Celery task or an HTTP request is listed there:
+  in `GATES`, and it calls `server_actions.require('<action>')` (endpoints: `refusal()` first), or in `NOT_GATED` with why.
+- Unless `QABOARD_TUNING_RUNNER` is set, the server starts no batches (`server_runner.py`): teams' agents do (`agents.py`).
+  We send agents data only (commit, batch names, label, tuning values), never code or commands: they trust their checkout.
+- **Limits admins set** (`limits.py`): a new way to create runs calls `new_run_refusal` and `count_new_run`, a new way to
+  start batches `batch_refusal`; an endpoint nginx calls for each file goes in `UNCOUNTED_PATHS`.
+- Background work is a job (`jobs/`, a queue in the database run by `qaboard-admin jobs worker`). Celery and RabbitMQ are
+  only a runner for batches.
+- A refusal's `reason` is a `Reason` of `qaboard/conventions.py`, shared with `qa`.
