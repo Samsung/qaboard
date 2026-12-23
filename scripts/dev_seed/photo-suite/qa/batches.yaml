@@ -1,0 +1,16 @@
+ci:
+  inputs:
+    - night
+    - portrait
+    - landscape
+    - indoor
+    - chart
+  configs:
+    - base
+
+# added on the branch: no run of the reference to compare with
+new-charts:
+  inputs:
+    - chart-new
+  configs:
+    - base

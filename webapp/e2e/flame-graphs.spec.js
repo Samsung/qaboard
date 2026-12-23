@@ -32,6 +32,8 @@ test("compares a profile with the reference's: colors, zoom, search, both profil
   await expect(row('blend')).toContainText('−30 pp');
   await expect(row('legacy_filter')).toContainText('removed');
 
+  // the frames grow until they fill the graph: measured before the end, their widths would mean nothing
+  await expect.poll(async () => await width('main') / (await chart.boundingBox()).width).toBeCloseTo(1, 1);
   // the graph fits in the page
   await expect.poll(() => width('main')).toBeLessThan(960);
   // frames are as wide as their share; a click zooms on one

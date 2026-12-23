@@ -279,7 +279,7 @@ shots:
   - id: commit/compare-tour
     kind: clip
     project: detection-eval
-    shows: 'From the Summary (int8 runs against the fp32 release) to the Metrics diff, with the Summary / Table / Diff switch next to the Metrics title, then sorting by mAP, ascending, in the View options brings the worst slice, indoor (-35%), to the top.'
+    shows: 'From the Summary (int8 runs against the fp32 release) to the Metrics diff, with the Summary / Table / Diff switch next to the Metrics title, then sorting by mAP, the worst first, brings the worst slice, indoor (-35%), to the top.'
     pages: [user-guide/metrics, landing, use-cases/detection-eval]
     needs: int8-minmax
     phase: 2
@@ -397,9 +397,9 @@ shots:
   - id: commit/controls-panel
     kind: still
     project: image-quality
-    shows: The View options open, with the visualization switches (hidden ones included), how images are compared, and Sort runs.
+    shows: The View options open, with the visualization switches (hidden ones included), and how images are compared.
     pages: [user-guide/commit-page, user-guide/overview, visualizations]
-    anchors: [visualizations, sorting]
+    anchors: [visualizations]
     phase: 1
     status: published
   - id: commit/image-sbs

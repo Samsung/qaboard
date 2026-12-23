@@ -24,17 +24,19 @@ const direction_text = metric => is_direction_unknown(metric)
 
 
 // sorting: { by, order } (useComparison().sorting), onSort({ by, order }): without it, headers don't sort
-export const sort_state = (sorting, key) => sorting?.by === key ? sorting.order ?? default_sort_order(key) : null;
-export const next_sort = (sorting, key) => {
-  const order = sort_state(sorting, key);
-  return { by: key, order: order === null ? default_sort_order(key) : -order };
+// metric: the definition of the metric it sorts by, for those that start worst first
+const definition = metric => metric && { [metric.key]: metric };
+export const sort_state = (sorting, key, metric) => sorting?.by === key ? sorting.order ?? default_sort_order(key, definition(metric)) : null;
+export const next_sort = (sorting, key, metric) => {
+  const order = sort_state(sorting, key, metric);
+  return { by: key, order: order === null ? default_sort_order(key, definition(metric)) : -order };
 };
 export const aria_sort = order => order === 1 ? 'ascending' : order === -1 ? 'descending' : undefined;
 // e.g. "Highest first. Click for lowest first."
-const sort_hint = (sorting, key) => {
-  const order = sort_state(sorting, key);
-  const [ascending, descending] = order_labels(key);
-  const next = next_sort(sorting, key).order === 1 ? ascending : descending;
+const sort_hint = (sorting, key, metric) => {
+  const order = sort_state(sorting, key, metric);
+  const [ascending, descending] = order_labels(key, definition(metric));
+  const next = next_sort(sorting, key, metric).order === 1 ? ascending : descending;
   return order === null
     ? `Click to sort the runs by it, ${next.toLowerCase()}.`
     : `The runs are sorted by it, ${(order === 1 ? ascending : descending).toLowerCase()}. Click for ${next.toLowerCase()}.`;
@@ -42,15 +44,15 @@ const sort_hint = (sorting, key) => {
 
 // A button when the header sorts, else text. The sort's arrow is drawn in CSS (data-sort).
 // props: e.g. from a Tooltip around it
-export const SortButton = ({ sort_key, sorting, onSort, children, className, ...props }) => {
-  const order = sort_state(sorting, sort_key);
+export const SortButton = ({ sort_key, metric, sorting, onSort, children, className, ...props }) => {
+  const order = sort_state(sorting, sort_key, metric);
   if (!onSort) return <span className={className} {...props}>{children}</span>;
   return <button
     type="button"
     {...props}
     className={className ? `sort-button ${className}` : 'sort-button'}
     data-sort={aria_sort(order)}
-    onClick={() => onSort(next_sort(sorting, sort_key))}
+    onClick={() => onSort(next_sort(sorting, sort_key, metric))}
   >{children}</button>;
 };
 
@@ -61,7 +63,7 @@ export const SortButton = ({ sort_key, sorting, onSort, children, className, ...
 // note: after the details, e.g. what the column's changes are relative to
 export const MetricColumnHeader = ({ metric: m, sort_key: sort_key_, sorting, onSort, colSpan, hint, sorts_by, target_hint, note }) => {
   const sort_key = sort_key_ === undefined ? m.key : sort_key_;
-  const order = onSort ? sort_state(sorting, sort_key) : null;
+  const order = onSort ? sort_state(sorting, sort_key, m) : null;
   const details = has_target(m)
     ? (is_direction_unknown(m) ? `? target ${with_unit(m.target, m)}` : target_text(m))
     : `${direction_glyph(m)}${unit(m) ? ` ${unit(m)}` : ''}`;
@@ -81,10 +83,10 @@ export const MetricColumnHeader = ({ metric: m, sort_key: sort_key_, sorting, on
         <div>{direction_text(m)}</div>
         {has_target(m) && <div>Target: {target_text(m)}{target_hint ? `. ${target_hint}` : ''}</div>}
         {hint && <div>{hint}</div>}
-        {onSort && <div>{sort_hint(sorting, sort_key)}{sorts_by ? ` It sorts by ${sorts_by}.` : ''}</div>}
+        {onSort && <div>{sort_hint(sorting, sort_key, m)}{sorts_by ? ` It sorts by ${sorts_by}.` : ''}</div>}
       </div>}
     >
-      <SortButton sort_key={sort_key} sorting={sorting} onSort={onSort}>
+      <SortButton sort_key={sort_key} metric={m} sorting={sorting} onSort={onSort}>
         <span className="metric-label">{m.short_label}</span>
         <span className="metric-details">{details}{note ? ` · ${note}` : ''}</span>
       </SortButton>

@@ -1,0 +1,95 @@
+// What changed in each run vs its reference run, and which need a look first.
+// Run with: cd webapp && npm test -- attention
+import { attention_kinds, attention_metrics, attention_of, attention_order, compare_attention, small_change } from '../attention';
+
+const available_metrics = {
+  psnr: { smaller_is_better: false, target: 32 },
+  halo: { smaller_is_better: true },
+  size: { smaller_is_better: null },
+};
+const keys = ['psnr', 'halo', 'size'];
+const run = (metrics, rest) => ({ id: 1, metrics, is_failed: false, is_pending: false, ...rest });
+const of = (metrics, ref_metrics, rest, ref_rest) => attention_of(run(metrics, rest), ref_metrics && run(ref_metrics, ref_rest), keys, available_metrics);
+
+describe('attention_of', () => {
+  test('a regression decides, even when another metric improves more', () => {
+    expect(of({ psnr: 40, halo: 0.11 }, { psnr: 30, halo: 0.1 })).toMatchObject({ kind: 'regressed', change: { key: 'halo', direction: 'worse' }, others: 0 });
+  });
+
+  test('names the largest change, and counts the others', () => {
+    expect(of({ psnr: 36, halo: 0.2 }, { psnr: 40, halo: 0.1 })).toMatchObject({ kind: 'regressed', change: { key: 'halo' }, others: 1 });
+    expect(of({ psnr: 44, halo: 0.1 }, { psnr: 40, halo: 0.1 })).toMatchObject({ kind: 'improved', change: { key: 'psnr' }, others: 0 });
+  });
+
+  test('metrics without a better direction only say that runs changed', () => {
+    expect(of({ size: 12 }, { size: 10 })).toMatchObject({ kind: 'changed', change: { key: 'size', direction: null } });
+    expect(of({ size: 12, psnr: 44 }, { size: 10, psnr: 40 }).kind).toBe('changed');
+  });
+
+  test('small changes and equal metrics', () => {
+    expect(of({ psnr: 40 * (1 - small_change / 2) }, { psnr: 40 })).toMatchObject({ kind: 'small', change: { key: 'psnr' } });
+    // 0.4 dB is not small
+    expect(of({ psnr: 39.6 }, { psnr: 40 }).kind).toBe('regressed');
+    expect(of({ psnr: 40, halo: 0.1 }, { psnr: 40, halo: 0.1 })).toMatchObject({ kind: 'same', change: null });
+  });
+
+  test('missing a target the reference met is a regression, however small', () => {
+    expect(of({ psnr: 31.99 }, { psnr: 32.01 })).toMatchObject({ kind: 'regressed', missed: 'psnr' });
+    // the reference missed it too
+    expect(of({ psnr: 31 }, { psnr: 31 })).toMatchObject({ kind: 'same', missed: null });
+  });
+
+  test('any change from 0 is larger than the others', () => {
+    expect(of({ halo: 0.01, psnr: 20 }, { halo: 0, psnr: 40 }).change).toMatchObject({ key: 'psnr' }); // a target newly missed comes first
+    expect(of({ halo: 0.01, psnr: 35 }, { halo: 0, psnr: 40 }).change).toMatchObject({ key: 'halo', size: Infinity });
+  });
+
+  test('failed, waiting, fixed and unmatched runs', () => {
+    expect(of({}, { psnr: 40 }, { is_failed: true })).toMatchObject({ kind: 'failed', like_reference: false });
+    expect(of({}, {}, { is_failed: true }, { is_failed: true })).toMatchObject({ kind: 'failed', like_reference: true });
+    expect(of({}, { psnr: 40 }, { is_pending: true }).kind).toBe('pending');
+    expect(of({ psnr: 40 }, {}, {}, { is_failed: true })).toMatchObject({ kind: 'improved', fixed: true });
+    expect(of({ psnr: 40 }).kind).toBe('unmatched');
+    // no metric in common: we can't say it's the same
+    expect(of({ psnr: 40 }, { halo: 1 }).kind).toBe('uncompared');
+  });
+});
+
+describe('attention_metrics', () => {
+  test("the project's summary metrics, else its main ones, else its default one, else all", () => {
+    const available = { available_metrics: { a: {}, b: {}, compute_time: {} } };
+    expect(attention_metrics({ ...available, summary_metrics: ['a'], main_metrics: ['a', 'b'] })).toEqual(['a']);
+    expect(attention_metrics({ ...available, summary_metrics: [], main_metrics: ['b', 'compute_time'] })).toEqual(['b']);
+    expect(attention_metrics({ ...available, default_metric: 'b' })).toEqual(['b']);
+    expect(attention_metrics(available)).toEqual(['a', 'b']);
+    expect(attention_metrics(undefined)).toEqual([]);
+  });
+
+  test('those the runs have', () => {
+    expect(attention_metrics({ summary_metrics: ['a'], main_metrics: ['b'] }, new Set(['b']))).toEqual(['b']);
+  });
+
+  test('undeclared ones when the project declares none', () => {
+    expect(attention_metrics({ available_metrics: {}, main_metrics: [] }, new Set(['loss', 'acc', 'compute_time', 'is_failed']))).toEqual(['acc', 'loss']);
+  });
+});
+
+test('compare_attention: by kind, new failures and missed targets first, then the largest change', () => {
+  const runs = {
+    same: of({ psnr: 40 }, { psnr: 40 }),
+    improved: of({ psnr: 44 }, { psnr: 40 }),
+    worse: of({ psnr: 35 }, { psnr: 40 }),
+    worst: of({ halo: 0.3 }, { halo: 0.1 }),
+    missed: of({ psnr: 31.9 }, { psnr: 32.1 }),
+    failed_before: of({}, {}, { is_failed: true }, { is_failed: true }),
+    failed: of({}, { psnr: 40 }, { is_failed: true }),
+    from_zero: of({ halo: 0.3 }, { halo: 0 }),
+  };
+  expect(Object.keys(runs).sort((a, b) => compare_attention(runs[a], runs[b])))
+    .toEqual(['failed', 'failed_before', 'missed', 'from_zero', 'worst', 'worse', 'improved', 'same']);
+  expect(compare_attention(runs.from_zero, runs.from_zero)).toBe(0);
+});
+
+test('what can be skipped comes last, folded', () => {
+  expect(attention_order.filter(kind => attention_kinds[kind].folded)).toEqual(attention_order.slice(-2));
+});

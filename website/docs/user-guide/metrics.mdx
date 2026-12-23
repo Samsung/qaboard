@@ -37,12 +37,12 @@ Arjun quantized the detector to int8, so that it fits the K3 robot's accelerator
      caption="int8 against fp32, slice by slice: green where int8 is better (the model size everywhere, the warehouse slice), red where it's worse, worst indoors."
    />
 
-3. With many tests, sort them: in the [View options](/docs/user-guide/commit-page#view-options), **Sort runs** by
-   **mAP**, **Lowest first**. The indoor slice comes to the top.
+3. The tests that [need a look](/docs/user-guide/commit-page#order) come first. To rank them by one metric, **Sort** by
+   **mAP**: the worst first. The indoor slice comes to the top.
 
    <Clip
      id="commit/compare-tour"
-     caption="From the Summary to each slice's change, then sorted by mAP, lowest first: the indoor slice, -35%, comes to the top."
+     caption="From the Summary to each slice's change, then sorted by mAP, the worst first: the indoor slice, -35%, comes to the top."
    />
 
 4. **Metrics table** (here with the filter cleared, fp32 runs included): the values themselves, colored by how far they

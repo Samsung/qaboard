@@ -180,6 +180,16 @@ STORIES = {
            flags={'sharpen': 0.3}, batches=['ci']),
     ],
   },
+  # a long batch where a few runs need a look
+  'photo-suite': {
+    'project': 'dev/photo-suite',
+    'commits': [
+      dict(branch='main', hours=60, author='Noor Haddad', message='Photo suite: 68 photos at every ISO',
+           flags={}, batches=['ci']),
+      dict(branch='feat/guided-denoise', hours=5, author='Lin Okafor', message='denoise: guided filter, cleaner skies in landscapes',
+           flags={'night_blur': True, 'clean_landscapes': True, 'crashes': ['portrait/iso800_01', 'indoor/iso1600_03']}, batches=['ci new-charts']),
+    ],
+  },
   'test-suite': {
     'project': 'dev/test-suite',
     'commits': [
@@ -886,13 +896,16 @@ def run_batches(python: str, workdir: Path, commit: dict, server: str, token: st
   env['PATH'] = f"{Path(python).parent}{os.pathsep}{env.get('PATH', '')}"
   for batch in commit['batches']:
     started = time.time()
-    # the CI's batch is labeled "default" (shown as CI), the others by their name, like tuning batches
-    label = [] if batch == 'ci' else ['--label', batch]
-    result = subprocess.run([python, '-m', 'qaboard', *label, 'batch', batch], cwd=workdir, env=env, capture_output=True, text=True)
+    # the CI's batch is labeled "default" (shown as CI), the others by their name, like tuning batches.
+    # "ci new-charts": the tests of both, in the CI's batch
+    label = [] if batch.split()[0] == 'ci' else ['--label', batch]
+    result = subprocess.run([python, '-m', 'qaboard', *label, 'batch', *batch.split()], cwd=workdir, env=env, capture_output=True, text=True)
     output = result.stdout + result.stderr
-    if verbose or result.returncode != 0:
+    # stories can have runs that fail: `qa batch` fails too
+    unexpected = result.returncode != 0 and not commit['effective_flags'].get('crashes')
+    if verbose or unexpected:
       print(output[-6000:], file=sys.stderr)
-    if result.returncode != 0:
+    if unexpected:
       fail(f"qa batch {batch} failed for {commit['branch']} {commit['sha'][:8]} in {workdir}",
            "the server's side: uv run scripts/dev.py logs backend")
     log(f"  {project:18} {commit['branch']:22} {commit['sha'][:8]}  {batch:14} ({time.time() - started:.1f}s)  {commit['message'][:50]}")

@@ -257,8 +257,8 @@ const Dashboard = () => {
               ))}
             </HTMLSelect>
             <HTMLSelect aria-label="Sort order" value={sorting?.order ?? -1} onChange={e => updateSelected({ sort_order: e.target.value }, { replace: true })}>
-              <option value={-1}>{order_labels(sorting?.by)[1].toLowerCase()}</option>
-              <option value={1}>{order_labels(sorting?.by)[0].toLowerCase()}</option>
+              <option value={-1}>{order_labels(sorting?.by, available_metrics)[1].toLowerCase()}</option>
+              <option value={1}>{order_labels(sorting?.by, available_metrics)[0].toLowerCase()}</option>
             </HTMLSelect>
           </TabsBar>
           <TabPanels parentId="tabs-outputs" tabs={tabs} selected={shown_tab.id}>

@@ -14,6 +14,7 @@ import { OutputCardsList } from '../OutputCardsList';
 import { CardWidthButton } from '../../components/CardWidthButton';
 import { ImageLayoutSwitch } from '../../components/ImageLayoutSwitch';
 import { usePrefsStore } from '../../stores/prefs';
+import { reveal_run } from '../../attention/sections';
 
 
 const make_output = (id, extra) => ({
@@ -75,6 +76,20 @@ afterEach(() => {
 
 
 describe('OutputCardsList', () => {
+  test('in sections: folded ones render no card, and going to one of their runs shows it', () => {
+    const shown = batches(4);
+    const sections = [{ key: 'attention:improved', label: 'Improved', kind: 'improved', ids: [2, 0] }, { key: 'attention:same', label: 'Same metrics', kind: 'same', ids: [1, 3] }];
+    const { container } = render_list({ ...props, ...shown, sections });
+    const ids = () => [...cards(container)].map(card => card.dataset.outputId);
+    expect(ids()).toEqual(['2', '0']);
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    act(() => reveal_run(3));
+    expect(ids()).toEqual(['2', '0', '1', '3']);
+    expect(scrollIntoView.mock.contexts.map(card => card.dataset.outputId)).toEqual(['3']);
+    delete Element.prototype.scrollIntoView;
+  });
+
   it('renders all the cards of usual batches, so that Ctrl+F finds them', () => {
     const { container } = render_list({ ...props, ...batches(300) });
     expect(cards(container)).toHaveLength(300);

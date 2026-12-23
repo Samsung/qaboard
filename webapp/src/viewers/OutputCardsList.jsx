@@ -8,6 +8,9 @@ import { OutputCard } from "./OutputCard";
 import { explore } from "../components/tuning/explore";
 import { Callout } from "../components/headings";
 import { NonIdealState } from "../components/states";
+import { RunsSection } from "../attention/RunsSection";
+import { useSections } from "../attention/sections";
+import "../attention/attention.css";
 
 // ?by_parameters=1 only: loaded when it's shown
 const ParameterCards = lazy(() => import("../components/tuning/ParameterCards").then(module => ({ default: module.ParameterCards })));
@@ -18,8 +21,10 @@ const ParameterCards = lazy(() => import("../components/tuning/ParameterCards").
 // Batches with thousands of outputs are rendered incrementally, as users scroll down.
 const all_at_once = 300;
 const page_size = 100;
+const no_attention = {};
 
-function OutputCardsList({ type, project, config, metrics, new_commit, new_batch, ref_batch, controls, onControlsChange, onRegisterOutputOptions, onToggleDynamicOptionSync, labels, onShowFileOptions }) {
+// sections: the runs' sections (useComparison().grouping), or null for one list. attention: { [id]: attention_of }
+function OutputCardsList({ type, project, config, metrics, new_commit, new_batch, ref_batch, controls, onControlsChange, onRegisterOutputOptions, onToggleDynamicOptionSync, labels, onShowFileOptions, sections = null, attention = no_attention }) {
   // bit-accuracy controls, saved in the URL. They don't add browser history entries.
   // onShowFileOptions: opens where users change them (the View options), else they're in a popover
   const { query, filter_batch_new } = useSelected();
@@ -36,13 +41,19 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   [new_batch]);
 
   const [nb_shown, setNbShown] = useState(all_at_once);
+  // the runs of folded sections aren't rendered: they don't count
+  const { is_folded, fold } = useSections({ project, sections, onReveal: id => {
+    if (outputs.findIndex(([output_id]) => String(output_id) === id) >= nb_shown) setNbShown(outputs.length);
+  } });
+  const unfolded = sections ? sections.filter(section => !is_folded(section)) : [];
+  const nb_unfolded = sections ? unfolded.reduce((total, section) => total + section.ids.length, 0) : outputs.length;
   const { ref: more_ref, inView: want_more } = useInView({ rootMargin: '2000px 0px', fallbackInView: true });
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect
-    if (want_more && nb_shown < outputs.length) setNbShown(nb_shown => nb_shown + page_size);
-  }, [want_more, nb_shown, outputs.length]);
+    if (want_more && nb_shown < nb_unfolded) setNbShown(nb_shown => nb_shown + page_size);
+  }, [want_more, nb_shown, nb_unfolded]);
 
-  const incomplete = nb_shown < outputs.length;
+  const incomplete = nb_shown < nb_unfolded;
   // a tuning batch, one card per test with sliders for its parameters (?by_parameters=1). When the runs shown have no
   // parameters to choose (another batch, a filter), the usual cards: the setting waits for a batch where it helps
   const by_parameters = type !== 'bit_accuracy' && query.by_parameters === '1' && outputs.length > 0;
@@ -65,12 +76,39 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
         />
       : <NonIdealState icon="inbox" title="No runs in this batch yet" description="Runs appear here once they are uploaded."/>;
   }
+  const reference = labels?.reference;
+  const card = ([id, output]) => <OutputCard
+    key={id}
+    output_type={output.output_type}
+    output_new={output}
+    output_ref={ref_batch?.outputs?.[output.reference_id]}
+    attention={attention[id]}
+    project={project}
+    config={config}
+    metrics={metrics}
+    commit={new_commit}
+    controls={controls}
+    onControlsChange={onControlsChange}
+    type={type}
+    show_all_files={show_all_files}
+    hide_runs_without_files={hide_runs_without_files}
+    files_filter={files_filter}
+    expand_all={expand_all}
+    collapse_runs={collapse_runs}
+    color_blind_friendly={color_blind_friendly}
+    onRegisterOutputOptions={onRegisterOutputOptions}
+    onToggleDynamicOptionSync={onToggleDynamicOptionSync}
+    labels={labels}
+  />;
+  const by_id = new Map(outputs.map(entry => [entry[0], entry]));
+  // where each unfolded section starts among the cards rendered
+  const starts = unfolded.map((_, index) => unfolded.slice(0, index).reduce((total, { ids }) => total + ids.length, 0));
   return (
     <>
       {incomplete && <Callout intent={Intent.PRIMARY} icon="info-sign" style={{ marginBottom: '10px' }}>
         <p>
           Cards load as you scroll: the browser's search (Ctrl+F) only finds those loaded.{" "}
-          <Button size="small" onClick={() => setNbShown(outputs.length)}>Show all {outputs.length} runs</Button>
+          <Button size="small" onClick={() => setNbShown(nb_unfolded)}>Show all {nb_unfolded} runs</Button>
         </p>
       </Callout>}
       {type === 'bit_accuracy' && <BitAccuracyForm
@@ -85,37 +123,21 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
                                    onShowOptions={onShowFileOptions}
                                   />
       }
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "flex-start",
-          columnGap: "15px",
-          flexFlow: "row wrap",
-        }}
-      >
-        {outputs.slice(0, nb_shown).map(([id, output]) => <OutputCard
-          key={id}
-          output_type={output.output_type}
-          output_new={output}
-          output_ref={ref_batch?.outputs?.[output.reference_id]}
-          project={project}
-          config={config}
-          metrics={metrics}
-          commit={new_commit}
-          controls={controls}
-          onControlsChange={onControlsChange}
-          type={type}
-          show_all_files={show_all_files}
-          hide_runs_without_files={hide_runs_without_files}
-          files_filter={files_filter}
-          expand_all={expand_all}
-          collapse_runs={collapse_runs}
-          color_blind_friendly={color_blind_friendly}
-          onRegisterOutputOptions={onRegisterOutputOptions}
-          onToggleDynamicOptionSync={onToggleDynamicOptionSync}
-          labels={labels}
-        />)}
-      </div>
+      {!sections && <div className="qa-runs-cards">{outputs.slice(0, nb_shown).map(card)}</div>}
+      {sections?.map(section => {
+        const start = starts[unfolded.indexOf(section)];
+        return <RunsSection
+          key={section.key}
+          section={section}
+          folded={is_folded(section)}
+          onFold={folded => fold(section, folded)}
+          attention={attention}
+          available_metrics={metrics?.available_metrics}
+          reference={reference}
+        >
+          {start < nb_shown && section.ids.slice(0, nb_shown - start).map(id => by_id.get(id)).filter(Boolean).map(card)}
+        </RunsSection>;
+      })}
       {incomplete && <div ref={more_ref} style={{ height: '1px' }} />}
     </>
   );

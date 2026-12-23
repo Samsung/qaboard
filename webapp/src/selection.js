@@ -592,7 +592,8 @@ export const selection_from_url = (match, search) => {
     list_view: ['batches', 'commits'].includes(query.view) ? query.view : null,
     // 1: ascending, -1: descending, undefined: the default for what runs are sorted by (see selectors/sorting.js)
     sort_order: [1, -1].includes(Number(query.sort_order)) ? Number(query.sort_order) : undefined,
-    sort_by: query.sort_by || undefined, // undefined: we use the default metric
+    sort_by: query.sort_by || undefined, // undefined: what needs a look first, see default_sort_by
+    group_by: query.group_by || undefined, // undefined: the default for what runs are sorted by (see selectors/groups.js)
     selected_views,
     selected_metrics: as_list(query.selected_metrics),
     date_range: date_range_from_query(query),

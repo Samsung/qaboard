@@ -37,11 +37,59 @@ describe('compute_batches', () => {
     expect(() => compute_batches({ new_commit, ref_commit, selected, metrics: { default_metric: 'psnr' } })).not.toThrow();
   });
 
-  test('sorts by the default metric', () => {
-    const { new_batch } = compute_batches({ new_commit, ref_commit, selected, metrics: { default_metric: 'psnr' } });
-    expect(new_batch.filtered.outputs).toEqual(['2', '1', '3']);
-    const ascending = compute_batches({ new_commit, ref_commit, selected: { ...selected, sort_order: 1 }, metrics: { default_metric: 'psnr' } });
-    expect(ascending.new_batch.filtered.outputs).toEqual(['3', '1', '2']);
+  test('sorts by what changed vs the reference by default, else by the default metric', () => {
+    const metrics = { default_metric: 'psnr', available_metrics: { psnr: { key: 'psnr', smaller_is_better: false } } };
+    const default_order = { ...selected, sort_order: undefined };
+    const compared = compute_batches({ new_commit, ref_commit, selected: default_order, metrics });
+    expect(compared.sorting).toEqual({ by: 'attention', order: 1, default_by: 'attention' });
+    // a.raw 30 vs 31: worse, b.raw 40 vs 39: better, c.raw has no reference run
+    expect(compared.new_batch.filtered.outputs).toEqual(['1', '2', '3']);
+    expect(compared.grouping.sections.map(({ kind, ids }) => [kind, ids])).toEqual([['regressed', ['1']], ['improved', ['2']], ['unmatched', ['3']]]);
+    // the worst first, when the metric says which way is better
+    const alone = compute_batches({ new_commit, ref_commit: undefined, selected: default_order, metrics });
+    expect(alone.sorting).toEqual({ by: 'psnr', order: 1, default_by: 'psnr' });
+    expect(alone.new_batch.filtered.outputs).toEqual(['3', '1', '2']);
+    expect(alone.grouping).toEqual({ by: 'none', default_by: 'none', sections: null });
+    const best_first = compute_batches({ new_commit, ref_commit, selected: { ...selected, sort_by: 'psnr', sort_order: -1 }, metrics });
+    expect(best_first.new_batch.filtered.outputs).toEqual(['2', '1', '3']);
+  });
+
+  test('the default order depends on the runs, not on the filter', () => {
+    // c.raw has no reference run, the others do
+    const { sorting } = compute_batches({ new_commit, ref_commit, selected: { ...selected, filter_batch_new: 'c.raw' }, metrics: { default_metric: 'psnr' } });
+    expect(sorting.default_by).toBe('attention');
+  });
+
+  test('runs settled stay where they were until people reorder them', () => {
+    const metrics = { available_metrics: { psnr: { key: 'psnr', smaller_is_better: false } } };
+    const settled = { 1: { kind: 'pending' }, 2: { kind: 'improved', change: null }, 3: { kind: 'unmatched' } };
+    const { new_batch, attention } = compute_batches({ new_commit, ref_commit, selected: { ...selected, sort_order: undefined, settled }, metrics });
+    expect(new_batch.filtered.outputs).toEqual(['2', '3', '1']);
+    // the run itself says what it is now
+    expect(attention['1'].kind).toBe('regressed');
+  });
+
+  test('sections by the inputs\' metadata: the one with the worst run first', () => {
+    const with_scene = deep_freeze(commit('new', [
+      output(1, 'a.raw', { metrics: { psnr: 30 }, test_input_metadata: { scene: 'night' } }),
+      output(2, 'b.raw', { metrics: { psnr: 40 }, test_input_metadata: { scene: 'day' } }),
+      output(3, 'c.raw', { metrics: { psnr: 20 }, test_input_metadata: {} }),
+      output(4, 'd.raw', { metrics: { psnr: 20 }, test_input_metadata: { scene: 'night' } }),
+    ]));
+    const { new_batch, grouping } = compute_batches({
+      new_commit: with_scene, ref_commit, selected: { ...selected, sort_order: undefined, group_by: 'meta.scene' },
+      metrics: { available_metrics: { psnr: { key: 'psnr', smaller_is_better: false } } },
+    });
+    expect(grouping.sections.map(({ label, ids }) => [label, ids])).toEqual([['night', ['1', '4']], ['day', ['2']], ['No scene', ['3']]]);
+    // every view has the sections' order
+    expect(new_batch.filtered.outputs).toEqual(['1', '4', '2', '3']);
+  });
+
+  test('what changed in a run is the same object while nothing about it changes', () => {
+    const args = { new_commit, ref_commit, metrics: { available_metrics: {} } };
+    const before = compute_batches({ ...args, selected });
+    const filtered = compute_batches({ ...args, selected: { ...selected, filter_batch_new: 'a.raw' } });
+    expect(filtered.attention['1']).toBe(before.attention['1']);
   });
 
   test('filters', () => {

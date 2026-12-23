@@ -1,6 +1,6 @@
 // Hooks that components use to read the app's state: server data from TanStack Query,
 // the selection from the URL, preferences from the zustand store.
-import { createContext, createElement, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 
@@ -13,6 +13,7 @@ import {
 import { provenance, distinct_names } from "./comparison/provenance";
 import { shown_sides, spread_sorter } from "./comparison/sides";
 import { changed_metric } from "./selectors/sorting";
+import { has_unfinished, nb_moved } from "./selectors/attention";
 import { errorMessage } from "./api/http";
 import { usePrefsStore } from "./stores/prefs";
 import { useSelected, updateSelected, reference_names, side_colors, is_default_name } from "./selection";
@@ -601,21 +602,30 @@ function useComparisonState() {
 
   // The configuration comes from the batch shown (not filtered), else its commit, else the project:
   // it changes only with the data, not when users filter or sort outputs
-  const { selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, selected_metrics } = selected;
+  const { selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, group_by, selected_metrics } = selected;
   const raw_new_batch = new_commit?.batches?.[available_batch(new_commit, selected_batch_new)];
   const config = useMemo(
     () => compute_config({ new_batch: raw_new_batch, new_commit, project_data: new_project_data, selected: { selected_metrics } }),
     [raw_new_batch, new_commit, new_project_data, selected_metrics],
   );
-  const default_metric = config.metrics.default_metric;
   // how runs find their reference run: the same object while the rules are the same (rules_from_query)
   const reference_rules = selected.reference_rules;
+  // While runs finish, those shown stay where people saw them. `settled`: { key, attention }, for the results of `key`
+  const [settled, setSettled] = useState(null);
+  const results_key = [new_project, new_commit?.id, selected_batch_new, selected.ref_project, ref_commit?.id, selected_batch_ref].join('|');
+  const settled_attention = settled?.key === results_key ? settled.attention : undefined;
   const batches = useMemo(() => compute_batches({
     new_commit: new_commit || undefined,
     ref_commit: ref_commit || undefined,
-    selected: { selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, rules: reference_rules, spread },
-    metrics: { default_metric },
-  }), [new_commit, ref_commit, selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, default_metric, reference_rules, spread]);
+    selected: { selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, group_by, rules: reference_rules, spread, settled: settled_attention },
+    metrics: config.metrics,
+  }), [new_commit, ref_commit, selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, group_by, config.metrics, reference_rules, spread, settled_attention]);
+  const { attention } = batches;
+  // finished batches don't change: there's nothing to hold. Before the reference's runs are there, no order to keep.
+  const results_loaded = !!new_commit?.is_loaded && (!ref_commit || !!ref_commit.is_loaded);
+  if (results_loaded && !settled_attention && has_unfinished(attention)) setSettled({ key: results_key, attention });
+  const moved = useMemo(() => nb_moved(settled_attention, attention), [settled_attention, attention]);
+  const reorder = useCallback(() => setSettled({ key: results_key, attention }), [results_key, attention]);
 
   // The view the page opens on: qaboard.yaml's choice, else the most useful with what the project set up (defaultViews.js).
   // Once the batch's runs say enough, it stays the same for the batch: runs finishing don't change the page under users.
@@ -661,8 +671,8 @@ function useComparisonState() {
   );
 
   return useMemo(
-    () => ({ selected, project, project_data, list: searched_list, unsearched_list: default_list, new_commit, ref_commit, ...batches, ...config, metrics, selected_views, default_views, references, compared, labels, together, together_mode, sides }),
-    [selected, project, project_data, searched_list, default_list, new_commit, ref_commit, batches, config, metrics, selected_views, default_views, references, compared, labels, together, together_mode, sides],
+    () => ({ selected, project, project_data, list: searched_list, unsearched_list: default_list, new_commit, ref_commit, ...batches, ...config, metrics, moved, reorder, selected_views, default_views, references, compared, labels, together, together_mode, sides }),
+    [selected, project, project_data, searched_list, default_list, new_commit, ref_commit, batches, config, metrics, moved, reorder, selected_views, default_views, references, compared, labels, together, together_mode, sides],
   );
 }
 

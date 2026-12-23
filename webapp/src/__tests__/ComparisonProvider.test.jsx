@@ -55,6 +55,35 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+test('while a batch runs its runs hold still, until people ask for the new order', async () => {
+  const run = (id, input, rest) => ({ id, test_input_path: input, test_input_database: '/', configurations: [], metrics: {}, ...rest });
+  const local = {
+    '/api/v1/commit/abcdef': commit('abcdef', { 1: run(1, 'a', { metrics: { psnr: 1 } }), 2: run(2, 'b', { is_pending: true, is_running: true }) }),
+    '/api/v1/commit/fff000': commit('fff000', { 5: run(5, 'a', { metrics: { psnr: 1 } }), 6: run(6, 'b', { metrics: { psnr: 1 } }) }),
+  };
+  const fetch_all = fetch.getMockImplementation();
+  fetch.mockImplementation(async url => {
+    const { pathname } = new URL(url, 'http://localhost');
+    const key = Object.keys(local).find(k => pathname.startsWith(k));
+    return key ? new Response(JSON.stringify(local[key])) : fetch_all(url);
+  });
+  act(() => history.replace('/group/repo/commit/abcdef?reference=fff000'));
+  const client = makeQueryClient();
+  render(<QueryClientProvider client={client}><HistoryRouter history={history}><Page/></HistoryRouter></QueryClientProvider>);
+  // the running run is before those where nothing changed
+  await waitFor(() => expect(comparison.grouping.sections?.map(s => [s.kind, s.ids])).toEqual([['pending', ['2']], ['same', ['1']]]));
+  expect(comparison.moved).toBe(0);
+  // it finishes, worse than its reference run
+  local['/api/v1/commit/abcdef'].batches.default.outputs[2] = run(2, 'b', { is_failed: true });
+  await act(() => client.invalidateQueries());
+  await waitFor(() => expect(comparison.moved).toBe(1));
+  expect(comparison.attention['2'].kind).toBe('failed');
+  expect(comparison.grouping.sections.map(s => s.kind)).toEqual(['pending', 'same']);
+  act(() => comparison.reorder());
+  expect(comparison.grouping.sections.map(s => s.kind)).toEqual(['failed', 'same']);
+  expect(comparison.moved).toBe(0);
+});
+
 test('a commit opened by its short id gets its full id in the URL, without fetching it again', async () => {
   act(() => history.replace('/group/repo/commit/abc'));
   render(<QueryClientProvider client={makeQueryClient()}><HistoryRouter history={history}><Page/></HistoryRouter></QueryClientProvider>);

@@ -142,7 +142,8 @@ test('clicking a series plot moves the logged media to that step, and the plots 
   await expect(step).toHaveText('1000');
   await expect(page).toHaveURL(/media_step.*1200/);
   await expect.poll(cursor).toEqual([1000]);
-  // or the reference's
+  // or the reference's. Within 300ms of the last click, Plotly would see a double-click
+  await page.waitForTimeout(400);
   await click(700);
   await expect(step).toHaveText('500');
   await expect.poll(cursor).toEqual([500]);

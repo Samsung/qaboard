@@ -1,0 +1,137 @@
+/* What changed in the runs: marks, sections and the toolbar above the runs (src/attention/). Colors: --qa-kind-* in App.css */
+.qa-kind {
+  --kind: var(--qa-kind-same);
+}
+.qa-kind[data-kind="failed"] { --kind: var(--qa-kind-failed); }
+.qa-kind[data-kind="regressed"] { --kind: var(--qa-kind-regressed); }
+.qa-kind[data-kind="changed"] { --kind: var(--qa-kind-changed); }
+.qa-kind[data-kind="improved"] { --kind: var(--qa-kind-improved); }
+.qa-kind[data-kind="unmatched"] { --kind: var(--qa-kind-unmatched); }
+.qa-kind[data-kind="uncompared"] { --kind: var(--qa-kind-uncompared); }
+.qa-kind[data-kind="pending"] { --kind: var(--qa-kind-pending); }
+.qa-kind[data-kind="small"] { --kind: var(--qa-kind-small); }
+
+.qa-kind-dot {
+  flex: none;
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--kind);
+}
+/* failed runs have another shape: not only a darker red */
+.qa-kind[data-kind="failed"] .qa-kind-dot { border-radius: 1px; transform: rotate(45deg) scale(0.9); }
+/* nothing to compare with: a ring */
+.qa-kind:is([data-kind="unmatched"], [data-kind="uncompared"], [data-kind="pending"]) .qa-kind-dot {
+  background: none;
+  border: 2px solid var(--kind);
+}
+
+/* Why a run is where it is, on its card */
+.qa-reason {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 7px;
+  margin: 6px 5px 4px;
+  font-size: 13px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.qa-reason-label { font-weight: 600; }
+.qa-reason:is([data-kind="small"], [data-kind="same"]) { color: var(--qa-text-muted); }
+.qa-reason:is([data-kind="small"], [data-kind="same"]) .qa-reason-label { font-weight: 400; }
+.qa-reason-detail { color: var(--qa-text-muted); }
+
+/* A section of the runs: its header stays under the page's while its runs scroll */
+.qa-runs-section { --qa-section-top: var(--qa-sticky-top, 0px); }
+.qa-runs-section + .qa-runs-section { margin-top: 12px; }
+.qa-runs-section-header {
+  position: sticky;
+  top: var(--qa-section-top);
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  height: 38px;
+  margin: 0;
+  /* covers what scrolls under it, also the cards' shadows */
+  padding: 0 4px;
+  margin-inline: -4px;
+  background: var(--qa-background);
+  font-size: 14px;
+  font-weight: 400;
+}
+.qa-runs-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  min-width: 0;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--qa-text);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.qa-runs-section-toggle:hover { background: var(--qa-hover); }
+.qa-runs-section-toggle:focus-visible { outline: 2px solid var(--qa-intent-primary); outline-offset: -1px; }
+.qa-runs-section-chevron { color: var(--qa-text-muted); transition: transform 0.12s ease-out; }
+.qa-runs-section-toggle[aria-expanded="true"] .qa-runs-section-chevron { transform: rotate(90deg); }
+.qa-runs-section-label { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.qa-runs-section-count { color: var(--qa-text-muted); font-variant-numeric: tabular-nums; }
+.qa-runs-section-hint {
+  margin-left: auto;
+  padding-left: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--qa-text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+/* a line between folded sections and the next: they read as a list */
+.qa-runs-section[data-folded] .qa-runs-section-header { position: static; border-top: 1px solid var(--qa-border-subtle); }
+.qa-runs-section[data-folded] + .qa-runs-section[data-folded] { margin-top: 0; }
+
+/* The cards of a section, or all of them. What sticks inside a card (e.g. a timeline) stays under the section's header */
+.qa-runs-cards {
+  display: flex;
+  flex-flow: row wrap;
+  justify-content: flex-start;
+  column-gap: 15px;
+  /* the first cards' border isn't under the section's header */
+  padding-top: 1px;
+}
+.qa-runs-section .qa-runs-cards { --qa-sticky-top: calc(var(--qa-section-top) + 38px); }
+/* going to a run (scrollIntoView) leaves room for what's fixed above it */
+.qa-runs-cards > .output-card { scroll-margin-top: calc(var(--qa-sticky-top, 0px) + 8px); }
+
+/* How many runs of each kind, next to the name of a section that isn't about what changed */
+.qa-kind-counts { display: inline-flex; gap: 12px; }
+.qa-kind-count { display: inline-flex; align-items: center; gap: 5px; }
+.qa-kind-count .qa-kind-dot { width: 7px; height: 7px; }
+
+/* Order and groups, next to the view's title */
+.qa-runs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: center;
+  gap: 4px 14px;
+}
+.qa-runs-toolbar-item { display: inline-flex; align-items: center; gap: 4px; color: var(--qa-text-muted); }
+/* as wide as what's chosen, not as the longest metric's name */
+.qa-runs-toolbar select { field-sizing: content; max-width: 220px; text-overflow: ellipsis; font-weight: 600; color: var(--qa-text); }
+.qa-runs-toolbar-item { gap: 0; }
+
+
+@media (prefers-reduced-motion: reduce) {
+  .qa-runs-section-chevron { transition: none; }
+}
+@media (max-width: 700px) {
+  .qa-runs-section-hint { display: none; }
+}

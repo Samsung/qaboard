@@ -1,0 +1,27 @@
+# About 70 runs where a few need a look, that scripts/dev.py seeds into a local development server: failures,
+# regressions, improvements, runs without a reference and many unchanged ones. Not a demo project (examples/).
+project:
+  name: dev/photo-suite
+  description: A batch of 70 photos seeded by scripts/dev.py, to work on long lists of runs.
+  entrypoint: qa/main.py
+  reference_branch: main
+
+inputs:
+  database:
+    linux: inputs
+  globs: '*.txt'
+  batches: qa/batches.yaml
+
+outputs:
+  metrics: qa/metrics.yaml
+  visualizations:
+    - name: Photo
+      path: photo.png
+    - name: Report
+      path: report.txt
+      default_hidden: true
+
+# No `storage`: runs upload their files to the server, like the product's default
+runners:
+  local:
+    concurrency: -1

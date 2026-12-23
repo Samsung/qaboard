@@ -54,6 +54,9 @@ export const usePrefsStore = create()(persist(
     plotsZoomTogether: true,
     // project => true: run cards are as wide as the page, whatever width qaboard.yaml sets them (outputs.style.width)
     cardsFullWidth: {},
+    // project => { [section key]: folded }: the sections of runs users folded or unfolded (src/attention/). Others have
+    // their default: those with nothing to see start folded
+    sectionsFolded: {},
     // contact sheet: the image viewers show their images in one row, without their toolbar until users ask for it
     imageContactSheet: false,
     // project => what users said of the sensor of its raw images: CFA, black level... (see the image viewer's `sensor`)
@@ -122,6 +125,11 @@ export const usePrefsStore = create()(persist(
     setImageAnalysisValues: values => set({ imageAnalysisValues: values }),
     setImageDetails: shown => set({ imageDetails: !!shown }),
     setImageContactSheet: on => set({ imageContactSheet: !!on }),
+    // `by_default`: what the section does without a choice, not remembered: the list only keeps users' choices
+    setSectionFolded: (project, key, folded, by_default) => set(state => {
+      const { [key]: _previous, ...others } = state.sectionsFolded?.[project ?? ''] ?? {};
+      return { sectionsFolded: { ...state.sectionsFolded, [project ?? '']: !!folded === by_default ? others : { ...others, [key]: !!folded } } };
+    }),
     setPlotsZoomTogether: on => set({ plotsZoomTogether: !!on }),
     setCardsFullWidth: (project, on) => set(state => {
       const { [project ?? '']: _previous, ...others } = state.cardsFullWidth ?? {};

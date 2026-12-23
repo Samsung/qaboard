@@ -29,6 +29,7 @@ import { regionsQuery, sizeKey } from './regionSearch';
 import { useRegionSetStore } from './regionSetStore';
 import { DiffSizeFilter, describeDiffSize, useDiffSize } from './DiffSize';
 import { differenceProviders, RegionsTriage, usePagePairs } from './RegionsTriage';
+import { reveal_run } from '../../attention/sections';
 import './image-viewer-theme.css';
 
 
@@ -573,7 +574,7 @@ const ImageViewerForRuns = ({
   const showRun = id => {
     setRegionSet(triage);
     setTriage(null);
-    document.querySelector(`.output-card[data-output-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    reveal_run(id);
   };
 
   const reference_shown = instead ? (instead.output?.id !== output_new.id ? instead.output : null) : has_reference ? output_ref : null;

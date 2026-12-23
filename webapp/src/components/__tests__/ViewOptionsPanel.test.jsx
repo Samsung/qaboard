@@ -40,14 +40,8 @@ const panel_props = (controls, props = {}) => ({
   controls_extra: [],
   selected_views: ['visualizations'],
   new_batch: { used_metrics: [] },
-  available_metrics: {},
-  sort_by: "id",
-  sort_order: -1,
   onToggle: () => () => {},
   onToggleShow: () => () => {},
-  onUpdate: () => () => {},
-  has_tuning: false,
-  tuned_params: [],
   dynamic_options: { frame, camera },
   ...props,
 });
@@ -103,10 +97,10 @@ test('says when the batch has no runs, without visualization toggles', () => {
 
 test('sections tell whether they are expanded', () => {
   panel({});
-  const sorting = screen.getByRole('button', { name: 'Sort runs' });
-  expect(sorting).toHaveAttribute('aria-expanded', 'true');
-  fireEvent.click(sorting);
-  expect(sorting).toHaveAttribute('aria-expanded', 'false');
+  const section = screen.getByRole('button', { name: 'Files to show' });
+  expect(section).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(section);
+  expect(section).toHaveAttribute('aria-expanded', 'false');
 });
 
 test("images are compared from above them, not from the panel: it has their contact sheet, and no cards' density", () => {
@@ -125,50 +119,6 @@ test('options chosen per run are set in each run card', () => {
   expect(frame_per_run).toBeChecked();
   fireEvent.click(frame_per_run);
   expect(onToggleDynamicOptionSync).toHaveBeenCalledWith('frame');
-});
-
-test('the sorting shows the default, e.g. the main metric, before users choose', () => {
-  panel({}, {
-    sort_by: undefined,
-    default_sort_by: 'psnr',
-    new_batch: { used_metrics: new Set(['psnr']) },
-    available_metrics: { psnr: { key: 'psnr', label: 'PSNR' } },
-  });
-  expect(screen.getByRole('combobox', { name: 'Sort runs by' })).toHaveValue('psnr');
-  expect(screen.getByRole('option', { name: 'PSNR (default)' })).toBeInTheDocument();
-  expect(screen.getByRole('combobox', { name: 'Sort order' })).toHaveDisplayValue('Highest first');
-});
-
-
-test('runs can be sorted by how much a metric changed vs their reference run, largest change first', () => {
-  panel({}, {
-    sort_by: 'change:psnr',
-    sort_order: undefined,
-    new_batch: { used_metrics: new Set(['psnr', 'time']), metrics_with_refs: new Set(['psnr']) },
-    available_metrics: { psnr: { key: 'psnr', label: 'PSNR' }, time: { key: 'time', label: 'Time' } },
-  });
-  expect(screen.getByRole('combobox', { name: 'Sort runs by' })).toHaveValue('change:psnr');
-  // only the metrics the reference runs have
-  expect(screen.getByRole('option', { name: 'Change of PSNR' })).toBeInTheDocument();
-  expect(screen.queryByRole('option', { name: 'Change of Time' })).toBeNull();
-  expect(screen.getByRole('combobox', { name: 'Sort order' })).toHaveDisplayValue('Largest change first');
-});
-
-test('runs can be sorted by batch when they come from several, names A to Z by default', () => {
-  const outputs = { 1: { data: { batch: 'night' } }, 2: { data: { batch: 'day' } } };
-  const { unmount } = panel({}, { sort_by: undefined, sort_order: undefined, default_sort_by: 'data.batch', new_batch: { used_metrics: [], outputs } });
-  expect(screen.getByRole('combobox', { name: 'Sort runs by' })).toHaveValue('data.batch');
-  expect(screen.getByRole('option', { name: 'Batch (default)' })).toBeInTheDocument();
-  expect(screen.getByRole('option', { name: 'Status' })).toBeInTheDocument();
-  expect(screen.getByRole('option', { name: 'Configuration' })).toBeInTheDocument();
-  // all the runs have the same database
-  expect(screen.queryByRole('option', { name: 'Database' })).toBeNull();
-  expect(screen.getByRole('combobox', { name: 'Sort order' })).toHaveDisplayValue('A to Z');
-  unmount();
-  // with one batch, sorting by it would do nothing
-  panel({}, { sort_by: undefined, new_batch: { used_metrics: [], outputs: { 1: { data: { batch: 'night' } } } } });
-  expect(screen.queryByRole('option', { name: /^Batch/ })).toBeNull();
-  expect(screen.getByRole('option', { name: 'Name (default)' })).toBeInTheDocument();
 });
 
 
@@ -215,7 +165,6 @@ describe('the docked panel', () => {
     const files = screen.getByRole('button', { name: "Files to show: Frame 2, Camera each run's first (changed)" });
     // a dot on the sections that differ from the defaults
     expect(screen.getByTestId('changed-dynamic_options')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sort runs: Run id, newest first (changed)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Visuals (Visualizations): 1 of 1 shown' })).toBeInTheDocument();
     expect(screen.queryByTestId('changed-visualizations')).not.toBeInTheDocument();
     fireEvent.click(files);
@@ -224,11 +173,10 @@ describe('the docked panel', () => {
     expect(section).toHaveFocus();
   });
 
-  test('counts what differs from the defaults, and Reset leaves the sorting', () => {
+  test('counts what differs from the defaults, and resets it', () => {
     const onResetControls = vi.fn();
     panel({ dynamic_options: { frame: ['2'] } }, { has_changes: true, onResetControls });
-    // Frame, and sorting by run id
-    expect(screen.getByLabelText('2 changed from the defaults')).toBeInTheDocument();
+    expect(screen.getByLabelText('1 changed from the defaults')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
     expect(onResetControls).toHaveBeenCalled();
   });

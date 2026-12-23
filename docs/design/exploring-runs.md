@@ -1,0 +1,64 @@
+# Exploring a commit's runs: what needs a look first
+
+Status: being built, December 2026, in four pull requests (below). It implements steps 1, 2 and 4 of the proposal
+"Sorting and exploring runs" (order and sections, navigation, densities). Not in this round: facet chips (3), similar
+inputs (5), noise levels per metric (`quality-ledger-plan.md`).
+
+People open a commit's page with three questions: what broke, what moved, what can I skip. The page answered none: on
+`dev/photo-suite` (70 runs, `scripts/dev.py seed`) it is 31,000 px tall and starts with the *best* PSNR, on an image
+identical to the reference's. From the Metrics diff, where the regressions are, nothing leads to a run's outputs.
+
+## Principles
+- **One classification.** `webapp/src/selectors/attention.js` says what changed in each run (`attention_of`: a kind, the
+  change that decided) and which comes first (`compare_attention`). The order, the sections, the rail, the edges of
+  tiles and rows read it. Nothing else decides what a regression is.
+- **One order, one current run, for every view.** Going from Metrics diff to Visualizations, or from Cards to Tiles,
+  keeps the filter, the order and the run people are on.
+- **Every run says why it is where it is**: "PSNR −1.8 dB (−5%)", "misses its target ≥ 30 dB", "failed, like main".
+- **Hide nothing silently.** Folded sections keep a header with their count and, for small changes, the largest one.
+  When nothing needs a look, the page says so, and shows the runs.
+- **Say only what we know.** "Same metrics" is not "identical": the page knows the files of the cards that loaded theirs.
+  Nor do we say "within noise": metrics have no noise level yet.
+- **Red is worse, green is better**, as in the Metrics diff and the cards' tags. Failed runs differ by their icon and a
+  darker red, not by another hue. Colors never speak alone: a word, a sign or an icon says the same.
+
+## The kinds, in order
+`failed` (new failures before those the reference has too), `regressed` (targets newly missed first, then by size),
+`changed` (metrics without a better direction), `improved`, `unmatched` (no reference run), `uncompared` (no metric in common), `pending`, then folded:
+`small` (up to 0.2%) and `same`.
+
+- The metrics that decide are the project's `summary_metrics`, else `main_metrics`, else `default_metric`, else all. A
+  noisy runtime that a project lists among its main metrics only doesn't make every run a regression.
+- One regression is enough: a run whose PSNR improves and whose halos get worse needs a look.
+- 0.2% is low on purpose, as small changes start folded: 1% of a 40 dB PSNR is 0.4 dB, a loss people want to see.
+- Several references: the kinds are about the reference compared, like the Summary and the Diff.
+
+## State
+| What | Where |
+|---|---|
+| Order | `?sort_by=`: `attention` is the default when runs have reference runs or some failed, and isn't written. Metrics sort worst first by default |
+| Sections | `?group_by=`: `attention` (default with that order), `none`, `batch`, `configuration`, or `meta.<key>`, an input's metadata |
+| Current run | `?run=<public id>`, replaced and not pushed: links open the page at that run |
+| Layout | `?layout=`, else the browser's preference: `cards`, `sheet` (the former contact sheet), `tiles`, `rows` |
+| Folded sections, runs looked at, the pane's width | the browser's preferences, per project where it makes sense |
+
+**The order holds still.** It's computed when the results load. Runs that finish later update in place, and a button
+applies the new order ("6 new results: reorder"). Filtering never reorders.
+
+## Layouts
+- **Cards** to judge, one run after the other. **Sheet**: the same cards, with their images in one row.
+- **Tiles** to find: a cover image, an edge colored by kind, the change that decided. **Rows** for many runs or no images.
+- Tiles, Rows and the metrics tables open the run in **the run pane**, docked on the right: the same card as in Cards,
+  with every viewer. Tiles and Rows reserve its room from the start, so opening a run never moves the grid.
+- The View options stay where they are. The pane is on their left; when both don't fit, opening one closes the other.
+
+## Keyboard
+`j` / `k`: next and previous run, in every layout and table; `Shift` + `j` / `k`: next and previous section. Arrows in
+the grid, the rows and the tables. `Enter` opens the pane, `Esc` closes it. Never while people type, nor in dialogs,
+nor when a viewer uses the key.
+
+## Pull requests
+1. The order, the sections and what's folded; Order and Group above the runs.
+2. The run pane, from the metrics tables.
+3. `j` / `k`, the position, links to a run, the rail, runs looked at.
+4. Sheet, Tiles and Rows.

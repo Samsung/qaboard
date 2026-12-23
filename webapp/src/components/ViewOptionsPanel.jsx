@@ -24,11 +24,10 @@ import { HideSharedSwitch, ShortenLongSettingsSwitch } from "../configurations/C
 import { FileOptionSwitches, file_options_summary } from "../viewers/bit_accuracy/utils";
 import { usePrefsStore, useRunNameOrigin } from "../stores/prefs";
 import { run_name_origin_options } from "./RunInfoMenu";
-import { order_labels, run_sort_keys, default_sort_order, effective_sort_order, change_key, changed_metric, sort_label as sort_key_label } from "../selectors/sorting";
 import { useSides } from "../hooks";
-import { several_shown, sorts_by_spread } from "../comparison/sides";
+import { several_shown } from "../comparison/sides";
 
-// The commit page's View options: what the views of the runs' results show, and in which order.
+// The commit page's View options: what the views of the runs' results show. Their order is above the runs (src/attention/RunsToolbar.jsx).
 // Docked on the right of the page (see SidePanel), they only list what changes the views selected.
 
 const Meta = styled.span`
@@ -107,17 +106,10 @@ const ViewOptionsPanel = ({
   controls_extra,
   selected_views,
   new_batch,
-  available_metrics,
-  sort_by,
-  default_sort_by,
-  sort_order,
   onToggle,
   // (changes) => {}, e.g. how image viewers compare images
   onUpdateControls = noop,
   onToggleShow,
-  onUpdate,
-  has_tuning,
-  tuned_params,
   dynamic_options = no_options,
   onUpdateDynamicOption = noop,
   onResetDynamicOption = noop,
@@ -148,7 +140,6 @@ const ViewOptionsPanel = ({
     viewers: true,
     configuration: true,
     files: true,
-    sorting: true,
   });
 
   const [visualizationFilter, setVisualizationFilter] = useState("");
@@ -171,7 +162,6 @@ const ViewOptionsPanel = ({
   const setContactSheet = usePrefsStore(state => state.setImageContactSheet);
   const sides = useSides();
   const compares_several = several_shown(sides);
-  const by_spread = sorts_by_spread(sides);
   const comparison_details = usePrefsStore(state => state.comparisonDetails);
   const setComparisonDetails = usePrefsStore(state => state.setComparisonDetails);
   const matrix_layout = usePrefsStore(state => state.metricsMatrixLayout);
@@ -198,8 +188,6 @@ const ViewOptionsPanel = ({
   // `diff` is how URLs said "difference" before there were comparison modes
   const image_mode = controls.image_mode ?? (controls.diff ? 'difference' : DEFAULT_MODE);
   const image_mode_label = MODES.find(m => m.value === image_mode)?.label ?? image_mode;
-  // the summary doesn't list runs
-  const sorting_applies = selected_views.some(view => view !== 'summary');
 
   // A visualization is shown unless hidden by default, or if users chose to show it
   const isVisualizationEnabled = (view) =>
@@ -371,21 +359,7 @@ const ViewOptionsPanel = ({
     );
   });
 
-  // The default sort, e.g. the project's main metric, or the batches when runs come from several, is marked as such
-  const default_by = default_sort_by ?? 'test_input_path';
-  const sort_value = sort_by ?? default_by;
-  const default_mark = key => key === default_by ? ' (default)' : '';
-  const [ascending_label, descending_label] = order_labels(sort_value);
-  const order = effective_sort_order(sort_value, sort_order);
-  // what runs can be sorted by: batches and databases when they differ, or when sorted by them
-  const run_values = key => new Set(Object.values(new_batch.outputs ?? {}).map(o => key === 'data.batch' ? o.data?.batch : o.test_input_database).filter(Boolean)).size;
-  const run_keys = Object.keys(run_sort_keys)
-    .filter(key => !['data.batch', 'test_input_database'].includes(key) || key === sort_value || run_values(key) > 1);
-
   // What differs from the project's defaults, whatever the view: counted in the header, a dot on the rail's icons
-  const sort_label = key => sort_key_label(key, available_metrics);
-  const order_label = (order === 1 ? ascending_label : descending_label).toLowerCase();
-  const sort_changed = (sort_by !== undefined && sort_by !== default_by) || order !== default_sort_order(sort_value);
   const changes = {
     visualizations: [...automatic, ...visualizations]
       .filter(view => isVisualizationEnabled(view) === !!view.default_hidden)
@@ -412,7 +386,6 @@ const ViewOptionsPanel = ({
     ],
     display: [],
     files: file_options_on.map(option => `Output files: ${option}`),
-    sorting: sort_changed ? [`Sorted by ${sort_label(sort_value)}, ${order_label}`] : [],
   };
 
   const viewers_on = controls_extra.filter(control => !!controls[control.name]).map(control => control.label || humanize(control.name));
@@ -557,61 +530,6 @@ const ViewOptionsPanel = ({
         </OptionGroup>
       </>,
     },
-    {
-      id: 'sorting',
-      title: 'Sort runs',
-      short: 'Sort',
-      icon: 'sort',
-      summary_has_changes: true,
-      summary: sorting_applies ? `${sort_label(sort_value)}, ${order_label}` : 'Not used by the summary',
-      content: <>
-        {!sorting_applies && <Hint>Applies to the tables and the run cards, not to the summary.</Hint>}
-        <div style={{ display: 'flex', gap: 6 }}>
-          <HTMLSelect
-            value={sort_value}
-            onChange={onUpdate('sort_by')}
-            aria-label="Sort runs by"
-            fill
-          >
-            <optgroup label="Runs">
-              {run_keys.map(key => <option key={key} value={key}>{run_sort_keys[key].label}{default_mark(key)}</option>)}
-            </optgroup>
-            {has_tuning && <optgroup label="Tuning parameters">
-              {tuned_params.map(param =>
-                <option key={param} value={param}>
-                  {param} ({new_batch.extra_parameters[param].size} values)
-                </option>
-              )}
-            </optgroup>}
-            <optgroup label="Metrics">
-              {[...new_batch.used_metrics].filter(m => !!available_metrics[m]).map(m => available_metrics[m]).map(
-                m => (
-                  <option key={m.key} value={m.key}>
-                    {m.label}{default_mark(m.key)}
-                  </option>
-                )
-              )}
-            </optgroup>
-            {/* how much each run changed vs its reference run, better or worse: what the Metrics diff shows */}
-            {new_batch.metrics_with_refs?.size > 0 && <optgroup label="Change vs reference">
-              {[...new_batch.metrics_with_refs].filter(m => !!available_metrics[m]).map(m => available_metrics[m]).map(
-                m => <option key={m.key} value={change_key(m.key)}>Change of {m.label}</option>
-              )}
-            </optgroup>}
-          </HTMLSelect>
-          <HTMLSelect
-            value={order}
-            onChange={onUpdate('sort_order')}
-            aria-label="Sort order"
-            style={{ minWidth: 118 }}
-          >
-            <option value={-1}>{descending_label}</option>
-            <option value={1}>{ascending_label}</option>
-          </HTMLSelect>
-        </div>
-        {by_spread && changed_metric(sort_value) !== null && <Hint>{sides[0].label} is the anchor: there is no single change, runs are sorted by how far apart the results shown are (the largest value minus the smallest).</Hint>}
-      </>,
-    },
   ].filter(Boolean).map(section => ({ ...section, changes: changes[section.id], isOpen: expandedSections[section.id] }));
 
   return <SidePanel
@@ -627,7 +545,7 @@ const ViewOptionsPanel = ({
     changes={Object.values(changes).flat()}
     reset={has_changes ? {
       onClick: onResetControls,
-      tooltip: "Back to the project's defaults: visualizations, files to show, viewers and output files. The sorting stays.",
+      tooltip: "Back to the project's defaults: visualizations, files to show, viewers and output files.",
     } : undefined}
     scrollTo={scroll_to}
   >

@@ -70,17 +70,11 @@ shot('commit/controls-panel', {
   url: d => halos(d, 'charts/(color|slanted) base'),
   storage: { 'controls-panel-expanded': 'true' },
   alt: 'The View options docked on the right of the run cards: a switch per visualization, including the hidden Color '
-    + 'errors and Noise vs signal, images as a contact sheet, and how the runs are sorted.',
-  caption: 'The View options show or hide visualizations, and sort the runs.',
+    + 'errors and Noise vs signal, and images as a contact sheet.',
+  caption: 'The View options show or hide visualizations, and change how the viewers show them.',
   actions: async ui => {
     const panel = controlsPanel(ui.page);
-    // fold Files to show, so that Sort runs fits
-    await ui.click(panel.getByRole('button', { name: 'Files to show', exact: true }));
-    // the click leaves a focus ring on the button, drawn in the dark theme
-    await ui.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await ui.hold(400);
     await ui.anchor('visualizations', panel.getByRole('button', { name: 'Visualizations', exact: true }));
-    await ui.anchor('sorting', panel.getByRole('button', { name: 'Sort runs', exact: true }));
   },
 });
 
@@ -1195,7 +1189,7 @@ clip('commit/compare-tour', {
   project: DE,
   url: d => int8(d, { view: 'summary', filter: 'int8' }),
   alt: 'The Summary of the int8 runs against the fp32 release; a click on Diff, next to the Metrics title, shows each '
-    + 'slice\'s change; in the View options, sorting by mAP from the lowest brings the indoor slice, -35%, to the top.',
+    + 'slice\'s change; sorting by mAP, the worst first, brings the indoor slice, -35%, to the top.',
   caption: 'From the Summary to each test\'s change, sorted to bring the worst slice to the top.',
   actions: async ui => {
     await ui.plots();
@@ -1211,20 +1205,12 @@ clip('commit/compare-tour', {
     await ui.settle();
     await ui.hold(2500);
     await ui.caption('Sort by mAP, the worst slice first');
-    await ui.click(page.locator(PANEL_TOGGLE));
-    await ui.hold(400);
-    // the View options' Sort runs: what, then the order
-    const select = (label: string) => controlsPanel(page).getByRole('combobox', { name: label });
-    await ui.cursor.moveTo(select('Sort runs by'));
-    await select('Sort runs by').selectOption('map');
+    // above the table: mAP says that higher is better, so the lowest comes first
+    const sort = page.getByRole('combobox', { name: 'Sort runs by' });
+    await ui.cursor.moveTo(sort);
+    await sort.selectOption('map');
     await ui.settle();
-    await ui.hold(600);
-    await ui.cursor.moveTo(select('Sort order'));
-    await select('Sort order').selectOption('1');
-    await ui.settle();
-    await ui.hold(600);
-    await ui.click(page.locator(PANEL_TOGGLE));
-    await ui.settle();
+    await ui.hold(1200);
     await ui.cursor.moveTo(metricsView(page).getByText('slices/indoor').first());
     await ui.hold(2500);
   },

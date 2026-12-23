@@ -1,12 +1,14 @@
 // How runs are sorted on the commit page: by their name, batch, database, status, configuration, id, storage,
 // a metric, how much a metric changed vs the reference run (`change:<metric>`), or a tuning parameter. Ties are broken by name, then id, so the order is always the same.
-// Text sorts A to Z by default, numbers largest first: `sort_order` (1: ascending, -1: descending) is only
-// in the URL when users chose it.
+// By default what needs a look comes first (`attention`, see attention.js), when runs can be compared or some failed.
+// Text sorts A to Z by default, metrics worst first, other numbers largest first: `sort_order` (1: ascending,
+// -1: descending) is only in the URL when users chose it.
 import { get as _get } from "es-toolkit/compat";
 
 import { runName } from "../utils/runName";
 import { configurationSummary } from "../configurations/tokens";
 import { diff_cell } from "../utils/compare";
+import { compare_attention } from "./attention";
 
 
 // e.g. frame_2 before frame_10, case-insensitive
@@ -17,6 +19,7 @@ const status_rank = output => output.is_failed ? 0 : output.is_running ? 1 : out
 
 // What we sort by, besides metrics and tuning parameters. Metrics win over them: a project may have a "status" metric.
 export const run_sort_keys = {
+  attention: { label: 'What changed' },
   test_input_path: { label: 'Name', value: output => runName(output), text: true },
   'data.batch': { label: 'Batch', value: output => output.data?.batch, text: true },
   test_input_database: { label: 'Database', value: output => output.test_input_database, text: true },
@@ -47,26 +50,39 @@ export const sort_label = (sort_by, available_metrics = {}) => {
   return run_sort_keys[sort_by]?.label ?? available_metrics[sort_by]?.label ?? sort_by;
 };
 
+// whether a metric says which way is better. Runs' own keys win nothing here: only metrics have a definition
+const direction_of = (sort_by, available_metrics) => available_metrics?.[sort_by]?.smaller_is_better;
+
 // [ascending, descending]
-export const order_labels = sort_by => {
+export const order_labels = (sort_by, available_metrics) => {
+  if (sort_by === 'attention') return ['Needs a look first', 'Needs a look last'];
   if (changed_metric(sort_by) !== null) return ['Smallest change first', 'Largest change first'];
   if (sort_by === 'status') return ['Failed first', 'Succeeded first'];
   if (sort_by === 'id') return ['Oldest first', 'Newest first'];
   if (sort_by === 'data.storage') return ['Smallest first', 'Largest first'];
   if (run_sort_keys[sort_by]?.text) return ['A to Z', 'Z to A'];
+  const smaller_is_better = direction_of(sort_by, available_metrics);
+  if (smaller_is_better === true) return ['Lowest (best) first', 'Highest (worst) first'];
+  if (smaller_is_better === false) return ['Lowest (worst) first', 'Highest (best) first'];
   return ['Lowest first', 'Highest first'];
 };
 
-// Text A to Z, failed first; numbers (metrics, ids, storage...) largest first
-export const default_sort_order = sort_by => run_sort_keys[sort_by]?.text || sort_by === 'status' ? 1 : -1;
-export const effective_sort_order = (sort_by, sort_order) => {
+// What needs a look and failed runs first, text A to Z; metrics worst first when they say which way is better; other
+// numbers (ids, storage...) largest first. available_metrics: the metrics' definitions
+export const default_sort_order = (sort_by, available_metrics) => {
+  if (direction_of(sort_by, available_metrics) === false) return 1;
+  return run_sort_keys[sort_by]?.text || sort_by === 'status' || sort_by === 'attention' ? 1 : -1;
+};
+export const effective_sort_order = (sort_by, sort_order, available_metrics) => {
   const order = Number(sort_order);
-  return order === 1 || order === -1 ? order : default_sort_order(sort_by);
+  return order === 1 || order === -1 ? order : default_sort_order(sort_by, available_metrics);
 };
 
-// Without a choice: the project's default metric. Else, when the runs come from several batches of qaboard.yaml,
-// by batch, like their names (see components/runNames.jsx); else by name.
-export const default_sort_by = (outputs, default_metric) => {
+// Without a choice: what needs a look first, when it says something (`has_attention`: some runs have a reference run,
+// or failed). Else the project's default metric. Else, when the runs come from several batches of qaboard.yaml, by
+// batch, like their names (see components/runNames.jsx); else by name.
+export const default_sort_by = (outputs, default_metric, has_attention = false) => {
+  if (has_attention) return 'attention';
   if (default_metric) return default_metric;
   const batches = new Set();
   for (const output of outputs) {
@@ -98,8 +114,9 @@ export const compare_values = (a, b) => typeof a === 'number' && typeof b === 'n
 
 // The ids, sorted. Runs without a value come last, whatever the order, e.g. runs without a reference run when sorting
 // by a change. ref_outputs: the reference's runs, to sort by a change. spread: see sort_value.
-export const sorted_ids = (ids, outputs, sort_by, sort_order, ref_outputs, spread) => {
-  const order = effective_sort_order(sort_by, sort_order);
+// available_metrics: the metrics' definitions, for the default order.
+export const sorted_ids = (ids, outputs, sort_by, sort_order, ref_outputs, spread, available_metrics) => {
+  const order = effective_sort_order(sort_by, sort_order, available_metrics);
   const values = new Map(ids.map(id => [id, sort_value(outputs[id], id, sort_by, ref_outputs, spread)]));
   const names = new Map(ids.map(id => [id, runName(outputs[id])]));
   return [...ids].sort((ka, kb) => {
@@ -110,4 +127,11 @@ export const sorted_ids = (ids, outputs, sort_by, sort_order, ref_outputs, sprea
     if (by_value !== 0) return by_value;
     return collator.compare(names.get(ka), names.get(kb)) || compare_values(Number(ka), Number(kb));
   });
+};
+
+// The ids, those that need a look first. `attention`: Map(id => attention_of). Ties: in the order of `ids`, which
+// callers sort first by what they'd show without a reference (the default metric, the batch, the name).
+export const sorted_by_attention = (ids, attention, sort_order) => {
+  const order = effective_sort_order('attention', sort_order);
+  return [...ids].sort((a, b) => order * compare_attention(attention.get(a), attention.get(b)));
 };

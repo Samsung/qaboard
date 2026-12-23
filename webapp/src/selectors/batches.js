@@ -3,7 +3,9 @@
 import { filter_batch } from "../utils";
 import { matching_output, index_outputs } from "../matching/match";
 import { empty_batch } from "../defaults";
-import { default_sort_by, effective_sort_order, sorted_ids } from "./sorting";
+import { default_sort_by, effective_sort_order, sorted_by_attention, sorted_ids } from "./sorting";
+import { attention_metrics, attention_of } from "./attention";
+import { default_group_by, grouped } from "./groups";
 
 
 // The batch to show: the selected one if the commit has it, else its only/first batch
@@ -47,6 +49,17 @@ const with_reference = (output, reference_id, reference_mismatch, reference_matc
     return cached;
   const value = { ...output, reference_id, reference_mismatch, reference_match };
   with_reference_cache.set(output, value);
+  return value;
+};
+
+// The same object while the runs and what decides are the same: output cards don't re-render when users filter runs
+const attention_cache = new WeakMap();
+const cached_attention = (output, output_ref, keys, available_metrics) => {
+  const decided_by = keys.join('\n');
+  const cached = attention_cache.get(output);
+  if (cached && cached.output_ref === output_ref && cached.decided_by === decided_by && cached.available_metrics === available_metrics) return cached.value;
+  const value = attention_of(output, output_ref, keys, available_metrics);
+  attention_cache.set(output, { output_ref, decided_by, available_metrics, value });
   return value;
 };
 
@@ -130,6 +143,8 @@ export const reference_matcher = ({ commit, batch: label, filter, rules }) => {
 // `selected.rules`: how runs find their reference run, beyond the default (src/matching/rules.js)
 // `selected.spread`: (output, output_ref, metric) => how far apart the results shown are, when sorting by a change
 // means that (the new results are the base of several references, see src/comparison/sides.js)
+// `selected.settled`: { [id]: attention_of }, where the runs shown stay while others finish (src/attention/useSettled.js)
+// metrics: the metrics file's: default_metric, summary_metrics, main_metrics, available_metrics
 export const compute_batches = ({ new_commit, ref_commit, selected, metrics }) => {
   const selected_batch_new = available_batch(new_commit, selected.selected_batch_new);
   const selected_batch_ref = available_batch(ref_commit, selected.selected_batch_ref);
@@ -139,19 +154,14 @@ export const compute_batches = ({ new_commit, ref_commit, selected, metrics }) =
   const { ref_batch, index } = reference_runs(raw_ref, selected.filter_batch_ref);
   const new_filtered = with_filter(raw_new, selected.filter_batch_new);
 
-  // the default depends on the runs, not on the filter: the order doesn't change while users type one
-  const default_by = default_sort_by(Object.values(new_filtered.outputs), metrics?.default_metric);
-  const sort_by = selected.sort_by || default_by;
-  const sort_order = effective_sort_order(sort_by, selected.sort_order);
-
   // we find the matching outputs once, before sorting: runs can be sorted by how they changed vs their reference run
   const outputs = { ...new_filtered.outputs };
+  const find_reference = output => matching_output({ output, batch: ref_batch, index, rules: selected.rules });
   for (const id of new_filtered.filtered.outputs) {
     const output = new_filtered.outputs[id];
-    const { output_ref, mismatch, match } = matching_output({ output, batch: ref_batch, index, rules: selected.rules });
+    const { output_ref, mismatch, match } = find_reference(output);
     outputs[id] = with_reference(output, output_ref.id, mismatch, match);
   }
-  const filtered_ids = sorted_ids(new_filtered.filtered.outputs, outputs, sort_by, sort_order, ref_batch.outputs, selected.spread);
 
   const all_outputs = Object.values(outputs);
   const used_metrics = new Set();
@@ -163,6 +173,35 @@ export const compute_batches = ({ new_commit, ref_commit, selected, metrics }) =
     });
   });
 
+  // the default depends on the runs, not on the filter: the order doesn't change while users type one.
+  // Runs filtered out aren't matched yet: we only look for one with a reference run when no run shown has any.
+  const all_runs = Object.values(new_filtered.outputs);
+  const has_attention = all_runs.some(o => o.is_failed)
+    || new_filtered.filtered.outputs.some(id => outputs[id].reference_id !== undefined)
+    || (new_filtered.filtered.outputs.length < all_runs.length && all_runs.some(o => find_reference(o).output_ref.id !== undefined));
+  const default_by = default_sort_by(all_runs, metrics?.default_metric, has_attention);
+  const sort_by = selected.sort_by || default_by;
+  const available_metrics = metrics?.available_metrics;
+  const sort_order = effective_sort_order(sort_by, selected.sort_order, available_metrics);
+
+  // What changed in each run: { [id]: attention_of }
+  const keys = attention_metrics(metrics, used_metrics);
+  const attention = {};
+  for (const id of new_filtered.filtered.outputs)
+    attention[id] = cached_attention(outputs[id], ref_batch.outputs?.[outputs[id].reference_id], keys, available_metrics);
+
+  // While runs finish, those shown stay where people saw them: where `settled` says, until they ask for the new order
+  const placed = id => selected.settled?.[id] ?? attention[id];
+  const sort_ids = (by, order) => sorted_ids(new_filtered.filtered.outputs, outputs, by, order, ref_batch.outputs, selected.spread, available_metrics);
+  const sorted = sort_by === 'attention'
+    ? sorted_by_attention(sort_ids(default_sort_by(all_runs, metrics?.default_metric)), new Map(new_filtered.filtered.outputs.map(id => [id, placed(id)])), sort_order)
+    : sort_ids(sort_by, sort_order);
+  const default_group = default_group_by(sort_by);
+  const group_by = selected.group_by || default_group;
+  // every view shows the runs in this order: the sections' one after the other
+  const sections = grouped(sorted, outputs, group_by, placed, sort_by === 'attention' && sort_order === -1);
+  const filtered_ids = sections ? sections.flatMap(section => section.ids) : sorted;
+
   const new_batch = {
     ...new_filtered,
     outputs,
@@ -171,8 +210,9 @@ export const compute_batches = ({ new_commit, ref_commit, selected, metrics }) =
     used_metrics,
     metrics_with_refs,
   };
-  // how the runs are sorted: { by, order, default_by }
+  // how the runs are sorted: { by, order, default_by }, and grouped: { by, default_by, sections } (see groups.js)
   const sorting = { by: sort_by, order: sort_order, default_by };
+  const grouping = { by: group_by, default_by: default_group, sections };
   // ref_lookup: the reference runs by input, for the reference picker (index_outputs)
-  return { selected_batch_new, selected_batch_ref, new_batch, ref_batch, ref_lookup: index, sorting };
+  return { selected_batch_new, selected_batch_ref, new_batch, ref_batch, ref_lookup: index, sorting, grouping, attention };
 };

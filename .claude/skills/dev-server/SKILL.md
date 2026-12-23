@@ -11,7 +11,7 @@ small proxy that does nginx's job, and the web app's Vite server (reloads too). 
 
 ```bash
 uv run scripts/dev.py up      # idempotent; cold: ~10 s (+1 min for npm install the first time)
-uv run scripts/dev.py seed    # ~20 s, once: prints the seeded pages' URLs
+uv run scripts/dev.py seed    # ~1 min, once: prints the seeded pages' URLs
 uv run scripts/dev.py status  # what runs, URLs, credentials (--json)
 uv run scripts/dev.py down    # stop everything when you're done; `reset` also deletes the data
 ```
@@ -32,11 +32,13 @@ end, like Open WebUI connects). The interactive view of `qa mcp` (the app) is se
 Errors say what's missing and how to install it.
 
 ## The seeded data
-Made by the real `qa batch`, as CI jobs, from two tiny projects in `scripts/dev_seed/` (git repositories in
+Made by the real `qa batch`, as CI jobs, from three tiny projects in `scripts/dev_seed/` (git repositories in
 `.dev/seed/`; their code reads each commit's `build/flags.json`):
 - `dev/image-pipeline`: 3 commits on `main`, 2 on `feat/stronger-denoise`; batch `ci` (4 scenes x 2 configurations:
   PNG images, a Plotly profile, a text report, metrics `psnr`, `noise`, `halo`, `runtime`) and a `tune-strength`
   batch (`strength` x `sharpen`, 3 values each, on 2 scenes: Tuning Analysis, Visualizations "By parameters").
+- `dev/photo-suite`: a batch of 70 photos on `main`, then `feat/guided-denoise` with failures, regressions, improvements,
+  runs without a reference and ~50 unchanged runs: to work on long lists of runs.
 - `dev/test-suite`: 2 commits on `main`, 1 on `perf/table-varint`; JUnit reports (a failing and a flaky test) and
   benchmarks, with their metrics.
 

@@ -24,6 +24,17 @@
   --qa-text-success: #1c6e42;
   /* a row just linked to, e.g. /admin/settings?setting=key */
   --qa-highlight: rgba(251, 179, 96, 0.22);
+  /* What changed in a run vs its reference run (src/selectors/attention.js): dots, edges and marks, never text.
+     Red is worse and green better, as in the Metrics diff; the quieter, the less there is to see */
+  --qa-kind-failed: #8e292c;
+  --qa-kind-regressed: #e0474b;
+  --qa-kind-changed: #4c8fc7;
+  --qa-kind-improved: #29a368;
+  --qa-kind-unmatched: #738091;
+  --qa-kind-uncompared: #abb3bf;
+  --qa-kind-pending: #abb3bf;
+  --qa-kind-small: #98a3b1;
+  --qa-kind-same: #c2c9d2;
   /* What we compare (src/sideColors.js): the new results, then each reference. No red, green or orange: they say
      better, worse or warnings. Checked for color blindness: each reference against new, and against each other. */
   --qa-side-0: #2d72d2;
@@ -66,6 +77,15 @@
   --qa-text-danger: #fa999c;
   --qa-text-success: #72ca9b;
   --qa-highlight: rgba(251, 179, 96, 0.16);
+  --qa-kind-failed: #ff6b6f;
+  --qa-kind-regressed: #cd4246;
+  --qa-kind-changed: #4c90c0;
+  --qa-kind-improved: #238551;
+  --qa-kind-unmatched: #8f99a8;
+  --qa-kind-uncompared: #5f6b7c;
+  --qa-kind-pending: #5f6b7c;
+  --qa-kind-small: #6b7686;
+  --qa-kind-same: #4b5563;
   --qa-side-0: #4c90f0;
   --qa-side-1: #9c4bf5;
   --qa-side-2: #f438a6;
