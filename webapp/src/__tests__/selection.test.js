@@ -51,6 +51,17 @@ describe('reading the selection from the URL', () => {
     expect(s.ref_project).toBe('group/repo');
   });
 
+  test('the run people are on: a public or integer id, that other commits do not have', () => {
+    const run = 'abcdefgh234567xy';
+    expect(select(`/p/commit/abc?run=${run}`).current_run).toBe(run);
+    expect(select('/p/commit/abc?run=12').current_run).toBe(12);
+    expect(select('/p/commit/abc?run=not-an-id').current_run).toBe(null);
+    expect(select('/p/commit/abc').current_run).toBe(null);
+    expect(roundtrip(`/p/commit/abc?run=${run}`, { selected_views: 'visualizations' }).selected.current_run).toBe(run);
+    expect(roundtrip(`/p/commit/abc?run=${run}`, { new_commit_id: 'abc' }).selected.current_run).toBe(run);
+    expect(roundtrip(`/p/commit/abc?run=${run}`, { new_commit_id: 'def' }).selected.current_run).toBe(null);
+  });
+
   test('defaults', () => {
     const s = select('/group/repo/commit');
     expect(s.new_commit_id).toBe(null);

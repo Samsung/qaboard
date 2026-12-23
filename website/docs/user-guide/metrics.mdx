@@ -67,7 +67,7 @@ If the runs have different tuning parameters, a warning says the Summary mixes t
 
 ## Metrics diff {/* #metrics-diff */}
 One row per run, and for each metric `new − ref`, then the change in percent. Under each metric's name, a bar counts the runs that
-got better and worse.
+got better and worse. Click a row to [see the run's outputs](#run-pane).
 
 - **To see the largest changes first**, better or worse, click a metric's name. **Only runs that changed** hides the others.
 - **Orange tags** (**Input**, **Config** or **Platform**, with a `≠`) mean that the reference run isn't exactly the same. See
@@ -96,6 +96,24 @@ which way is better, and how many runs meet it. Click a metric's name to sort th
 ([see several references together](/docs/user-guide/comparing-results#show-references-together)), each metric has a column per
 result. Under each value is its change relative to the anchor ⚓, and each run's best value is in bold. Cells aren't colored by their
 target then. When there are too many columns, uncheck references, or pick fewer metrics.
+
+## Open a run next to the table {/* #run-pane */}
+A number got worse: what does it look like? In the Metrics diff or the Metrics table, click the run's row. Its outputs open on
+the right, next to its reference run's, with the same viewers as in **Visualizations**. The line under its name says what
+changed most, e.g. *Regressed · PSNR -1.8 dB (-5%)*.
+
+- **Go through the runs** with <kbd>↑</kbd> and <kbd>↓</kbd>, or the arrows at the top: they follow the table's order, its filter
+  and **Only runs that changed**. Sort by a metric, open the first run, and press <kbd>↓</kbd>.
+- **Close it** with <kbd>Esc</kbd>. Drag its left edge to give it more room.
+- **To see it among the other runs**, click the image button at the top: **Visualizations** opens at that run.
+- **To show it to someone**, [copy the page's link](/docs/user-guide/sharing#links-are-shareable): it opens on the same run.
+
+On a small screen, it folds the View options while it's open. On a phone, it takes the whole screen.
+
+:::tip[Without a mouse]
+<kbd>Tab</kbd> to the table's runs, choose one with <kbd>↑</kbd> and <kbd>↓</kbd>, and press <kbd>Enter</kbd>. <kbd>Enter</kbd> again
+moves to its outputs, and <kbd>Esc</kbd> brings you back to its row.
+:::
 
 ## What the colors mean {/* #colors */}
 Green is better, red is worse, everywhere. What "better" means depends on the view:

@@ -127,6 +127,11 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
   `tests/fixtures/volumes/`), `slices.js` has the slices' colors, outlines and geometry, `pane.js` draws them.
 - **Logged media**: reads the index `qaboard/media.py` writes (*media.jsonl*, *media/*). Design: `docs/design/logged-media.md`.
 - **Metrics table / Diff**: `components/tables.jsx`, `components/metricsTable/`.
+- **The current run** of the commit page (`?run=`): `src/currentRun.js` has it, the runs shown in their order, next and
+  previous, open and close. Views say which runs they show (`useShownRuns`) and mark their elements with `data-run`;
+  don't keep a current run or an order anywhere else. The run pane (`components/runPane/`) shows its outputs: its keys
+  are in `keys.js`, its room next to the View options in `layout.js`, the run in `useRunPane.js`. Rows open their run
+  where `OpensRunsContext` has a value (`metricsTable/openRuns.jsx`). Design: `docs/design/exploring-runs.md`.
 - **Local changes** of a run: `components/LocalChanges/`.
 - **Agents** of a project (`qa agent run`) and the CI workflow that runs batches when none runs: `access/Agents.jsx`, on
   the Access page; the tuning form's **Run on** reads them with `agents.js`.

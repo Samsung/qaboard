@@ -54,6 +54,8 @@ export const usePrefsStore = create()(persist(
     plotsZoomTogether: true,
     // project => true: run cards are as wide as the page, whatever width qaboard.yaml sets them (outputs.style.width)
     cardsFullWidth: {},
+    // the width of the run pane (components/runPane/), in px. null: about half of the page
+    runPaneWidth: null,
     // project => { [section key]: folded }: the sections of runs users folded or unfolded (src/attention/). Others have
     // their default: those with nothing to see start folded
     sectionsFolded: {},
@@ -124,6 +126,7 @@ export const usePrefsStore = create()(persist(
     setImageAnalysis: view => set({ imageAnalysis: view }),
     setImageAnalysisValues: values => set({ imageAnalysisValues: values }),
     setImageDetails: shown => set({ imageDetails: !!shown }),
+    setRunPaneWidth: width => set({ runPaneWidth: width }),
     setImageContactSheet: on => set({ imageContactSheet: !!on }),
     // `by_default`: what the section does without a choice, not remembered: the list only keeps users' choices
     setSectionFolded: (project, key, folded, by_default) => set(state => {

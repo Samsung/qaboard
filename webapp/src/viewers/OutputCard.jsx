@@ -157,16 +157,18 @@ const automatic_heading_style = { margin: "14px 0 4px", fontSize: 14 };
 // The metrics junit_metrics() gives a report (qaboard/junit.py): in the group "Tests", or "Tests/<report>"
 const is_tests_metric = info => !!info?.group && (info.group === 'Tests' || info.group.startsWith('Tests/'));
 
-const OutputHeader = ({ project, commit, output, output_ref, type, manifests, style, prefix, viewable }) => {
+const OutputHeader = ({ project, commit, output, output_ref, type, manifests, style, prefix, viewable, in_pane }) => {
   const has_badges = (output.params?.badges ?? []).length > 0
+  // without the name, its tags aren't a heading
+  const [Title, title_props] = in_pane ? ['div', {}] : [Heading, { look: 5 }];
   return <>
     <CardHeader>
-      <Heading look={5} className="output-card-title" style={style}>
+      <Title {...title_props} className="output-card-title" style={style}>
         {prefix}
-        <RunName output={output} project={project} commit={commit} type={type} style={run_path_style}/>
+        {!in_pane && <RunName output={output} project={project} commit={commit} type={type} style={run_path_style}/>}
         {viewable && <ReferenceMatchTag output={output}/>}
-        {viewable && <OutputTags output={output} output_ref={output_ref} mismatch={output.reference_mismatch} style={{marginLeft: '5px'}}/>}
-      </Heading>
+        {viewable && <OutputTags output={output} output_ref={output_ref} mismatch={output.reference_mismatch} style={in_pane ? undefined : {marginLeft: '5px'}}/>}
+      </Title>
       {viewable && <OutputActions output={output} output_ref={output_ref} manifests={manifests} project={project} commit={commit} type={type}/>}
     </CardHeader>
     {viewable && <RunFacts output={output}/>}
@@ -279,12 +281,14 @@ const OutputCard = memo(function OutputCard(props) {
   const {
     project, commit, config, metrics, type, output_new, output_ref, files_filter, no_header,
     show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly,
-    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files, attention,
+    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files, in_pane, attention,
   } = props;
   const controls = props.controls ?? {};
   const contact_sheet = usePrefsStore(state => state.imageContactSheet);
   // users can see the cards as wide as the page, whatever width qaboard.yaml gives them (the button above the cards)
-  const full_width = useCardsFullWidth(project);
+  const cards_full_width = useCardsFullWidth(project);
+  // the run pane has its own width, and shows the run's name above the card
+  const full_width = cards_full_width || in_pane;
   const sync_prefs = controls.dynamic_options_sync ?? no_options;
   const synced_values = controls.dynamic_options ?? no_options;
 
@@ -649,6 +653,7 @@ const OutputCard = memo(function OutputCard(props) {
         viewable={viewable}
         manifests={manifests}
         type={type}
+        in_pane={in_pane}
         style={condensed_header_style}
         prefix={is_running(output_new) && <StatusTag output={output_new} style={{ marginRight: '5px' }}/>}
       />}

@@ -234,7 +234,8 @@ export const Table = styled(HTMLTable)`
     position: sticky;
     left: 0;
     z-index: 1;
-    max-width: min(420px, 40vw);
+    /* next to the run pane, at most half of the table's box, as long as names and their tag fit */
+    max-width: min(420px, 40vw, max(50cqi, 300px));
     background: var(--qa-table-surface);
     text-align: left;
     /* one line per run, as dense as before: long names and tags end with "…", hovering the name tells everything */
@@ -256,22 +257,73 @@ export const Table = styled(HTMLTable)`
   && tbody tr:hover > * {
     background-image: linear-gradient(var(--qa-hover), var(--qa-hover));
   }
-  /* failed runs: muted, with a red mark */
+  /* failed runs: muted, with a red mark. &&&: over the line Blueprint draws on the first row in dark mode */
   && tbody tr[data-failed] > td {
     opacity: 0.55;
   }
-  && tbody tr[data-failed] > th {
+  &&& tbody tr[data-failed] > th {
     box-shadow: inset 3px 0 0 var(--qa-text-danger), inset 0 -1px 0 ${row_line};
   }
   /* a shadow on the right of the first column, when columns scroll under it */
   [data-scrolled] && tr > th:first-child {
     box-shadow: inset 0 -1px 0 ${row_line}, ${edge_shadow};
   }
-  [data-scrolled] && tbody tr[data-failed] > th {
+  [data-scrolled] &&& tbody tr[data-failed] > th {
     box-shadow: inset 3px 0 0 var(--qa-text-danger), inset 0 -1px 0 ${row_line}, ${edge_shadow};
+  }
+  /* Blueprint's tags are positioned: browsers would draw them under the "…" that replaces those that don't fit */
+  && th[scope="row"] .bp6-tag {
+    position: static;
   }
   && .run-label {
     display: inline-block;
+  }
+
+  /* rows that open their run in the run pane (openRuns.jsx): the open one is framed, so that its cells keep their colors */
+  &&[data-opens-runs] tbody tr[data-run] {
+    cursor: pointer;
+  }
+  && .open-run {
+    all: unset;
+    position: absolute;
+    /* inside of the open run's frame */
+    top: 2px;
+    right: 0;
+    bottom: 2px;
+    display: flex;
+    align-items: center;
+    padding: 0 8px 0 20px;
+    color: var(--qa-text-muted);
+    /* like the row under the pointer, over the end of long names */
+    background: linear-gradient(var(--qa-hover), var(--qa-hover)), var(--qa-table-surface);
+    mask-image: linear-gradient(to right, transparent, #000 16px);
+    cursor: pointer;
+    opacity: 0;
+  }
+  && tr:hover .open-run,
+  && .open-run:focus-visible,
+  && tr[aria-current] .open-run {
+    opacity: 1;
+  }
+  && .open-run:hover,
+  && .open-run:focus-visible,
+  && tr[aria-current] .open-run {
+    color: var(--qa-intent-primary);
+  }
+  && .open-run:focus-visible svg {
+    outline: 2px solid var(--qa-intent-primary);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  &&& tbody tr[aria-current] > * {
+    box-shadow: inset 0 2px 0 var(--qa-intent-primary), inset 0 -2px 0 var(--qa-intent-primary);
+  }
+  &&& tbody tr[aria-current] > th {
+    background-image: linear-gradient(var(--qa-hover), var(--qa-hover));
+    box-shadow: inset 3px 0 0 var(--qa-intent-primary), inset 0 2px 0 var(--qa-intent-primary), inset 0 -2px 0 var(--qa-intent-primary);
+  }
+  [data-scrolled] &&& tbody tr[aria-current] > th {
+    box-shadow: inset 3px 0 0 var(--qa-intent-primary), inset 0 2px 0 var(--qa-intent-primary), inset 0 -2px 0 var(--qa-intent-primary), ${edge_shadow};
   }
 
   /* several results per metric (the Metrics table with 2 references or more): a column per result, in its color.

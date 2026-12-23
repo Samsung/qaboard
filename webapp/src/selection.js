@@ -13,6 +13,7 @@ import { side_color_count } from "./sideColors";
 import { track } from "./analytics";
 import { rules_from_query, rules_defaults } from "./matching/rules";
 import { normalize_views } from "./views";
+import { parse_ref } from "./publicIds";
 
 
 // Names in the URL's query string
@@ -31,6 +32,8 @@ const url_keys = {
   color_new: "color_new",
   list_view: "view",
   color_ref: "color_ref",
+  // the run people are on, by its public id: src/currentRun.js reads and writes it
+  current_run: "run",
   // the references that are not shown, see `references` below
   other_refs: "compare",
 };
@@ -596,6 +599,8 @@ export const selection_from_url = (match, search) => {
     group_by: query.group_by || undefined, // undefined: the default for what runs are sorted by (see selectors/groups.js)
     selected_views,
     selected_metrics: as_list(query.selected_metrics),
+    // null without one, or when it's no id. Steps from run to run are there first, then here: useCurrentRun (src/currentRun.js)
+    current_run: parse_ref(query.run),
     date_range: date_range_from_query(query),
     // several references together in the image viewer ('all'), or one at a time ('one'). null: what users last chose
     together_mode: query.together === '1' || query.together === 'true' ? 'all' : query.together === '0' || query.together === 'false' ? 'one' : null,
@@ -679,6 +684,8 @@ export const url_for_selection = (selected, { pathname, search }, defaults = {})
       else
         pathname = `${project_path}/commit/${path_segment(new_commit_id)}`;
     }
+    // the run people were on is the other commit's
+    if (new_commit_id !== decode(matched?.match.params.name)) delete query[url_keys.current_run];
   }
 
   if ('other_refs' in selected) {

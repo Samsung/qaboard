@@ -9,13 +9,14 @@ const VIRTUALIZE_ABOVE = 500;
 
 // renderRow(item, index, measure): rows must set data-index={index} and ref={measure} on their <tr>, to measure their height.
 // Both are undefined for small tables, and stable otherwise, so that rows can be memoized.
-export const VirtualTbody = ({ items, renderRow, estimateSize = 31 }) => {
+// reach: a ref, set to (index) => {...}: scrolls the page so that a row that isn't rendered is
+export const VirtualTbody = ({ items, renderRow, estimateSize = 31, reach }) => {
   if (items.length <= VIRTUALIZE_ABOVE)
     return <tbody>{items.map(item => renderRow(item))}</tbody>;
-  return <VirtualizedTbody items={items} renderRow={renderRow} estimateSize={estimateSize}/>;
+  return <VirtualizedTbody items={items} renderRow={renderRow} estimateSize={estimateSize} reach={reach}/>;
 };
 
-const VirtualizedTbody = ({ items, renderRow, estimateSize }) => {
+const VirtualizedTbody = ({ items, renderRow, estimateSize, reach }) => {
   // TanStack Virtual's API isn't compatible with the React Compiler's memoization
   "use no memo";
   const tbody = useRef(null);
@@ -35,6 +36,11 @@ const VirtualizedTbody = ({ items, renderRow, estimateSize }) => {
     overscan: 15,
     scrollMargin: scroll_margin,
   });
+  useLayoutEffect(() => {
+    if (!reach) return undefined;
+    reach.current = index => virtualizer.scrollToIndex(index, { align: 'center' });
+    return () => { reach.current = null; };
+  }, [reach, virtualizer]);
   const rows = virtualizer.getVirtualItems();
   const before = rows.length > 0 ? rows[0].start - scroll_margin : 0;
   const after = rows.length > 0 ? virtualizer.getTotalSize() - (rows.at(-1).end - scroll_margin) : 0;

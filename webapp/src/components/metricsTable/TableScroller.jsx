@@ -11,7 +11,7 @@ import styled from "styled-components";
 
 // As wide as where it is, whatever the width of the table and of its rail: they scroll here instead of widening the page
 const Box = styled.div`
-  contain: inline-size;
+  container-type: inline-size;
 `;
 
 const Frame = styled.div`

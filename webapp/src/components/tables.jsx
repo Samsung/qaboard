@@ -28,6 +28,7 @@ import { kpi_tsv, diff_tsv, sides_tsv } from "./metricsTable/tsv"
 import { quality_cell, neutral_cell, target_quality, improvement_quality, change_strength } from "./metricsTable/colors"
 import { KpiLegend, DiffLegend, SidesLegend } from "./metricsTable/legend"
 import { Callout } from "./headings";
+import { OpenRunButton, useOpenRuns, useRunRow } from "./metricsTable/openRuns";
 
 
 // How values rank among those of a column: 0 for the smallest, 1 for the largest. null if they're all the same.
@@ -52,17 +53,20 @@ const ranker = values => {
 // A cell without a value: a muted dash, that screen readers read as "No value"
 const EmptyCell = () => <td aria-label="No value"><span className="empty" aria-hidden>–</span></td>;
 
-const RowHeaderCell = ({ output }) => {
+// opens: whether the row opens the run (useOpenRuns)
+const RowHeaderCell = ({ output, opens }) => {
   if (output === undefined || output === null)
     return <th scope="row"><span className="qa-sr-only">No run</span></th>
   return (
     <th scope="row">
       <RunName output={output}/>{' '}
+      {/* first: in narrow columns, what comes last is cut */}
+      {output.is_failed && <Tag style={{marginRight: '5px'}} intent={Intent.DANGER}>Failed</Tag>}
       <RunBadges output={output}></RunBadges>
       <PlatformTag platform={output.platform}/>
       <ConfigurationsTags configurations={output.configurations} tuning={output.extra_parameters} mismatch={output.reference_mismatch}/>
       <MismatchTags mismatch={output.reference_mismatch} configurations={output.configurations} tuning={output.extra_parameters}/>
-      {output.is_failed && <Tag style={{marginLeft: '5px'}} intent={Intent.DANGER}>Failed</Tag>}
+      {opens && <OpenRunButton output={output}/>}
     </th>
   );
 };
@@ -245,9 +249,9 @@ const ColumnGroup = ({ metrics, spans, sorted_key }) => <colgroup>
 </colgroup>;
 
 
-const CompareRow = memo(({ output, output_ref, metrics, index, measure, labels }) =>
-  <tr data-index={index} ref={measure} data-failed={output.is_failed ? '' : undefined}>
-    <RowHeaderCell output={output} />
+const CompareRow = memo(({ output, output_ref, metrics, index, measure, labels, opens }) =>
+  <tr data-index={index} ref={measure} data-failed={output.is_failed ? '' : undefined} {...useRunRow(output, opens)}>
+    <RowHeaderCell output={output} opens={opens} />
     {metrics.map(m => (
       <ColumnsMetricImprovement
         key={m.key}
@@ -304,6 +308,7 @@ const TableCompare = ({
     () => only_changed ? outputs.filter(([, o]) => has_changes(o, ref_batch?.outputs?.[o.reference_id], metrics_)) : outputs,
     [only_changed, outputs, ref_batch, metrics_],
   );
+  const open_runs = useOpenRuns({ outputs: changed_outputs, stickyTop });
   const name = useRunNames();
   if (new_batch === undefined || new_batch === null || new_batch.outputs === undefined || new_batch.outputs === null) return <span />;
   const [label_new, label_ref] = labels;
@@ -344,7 +349,7 @@ const TableCompare = ({
       <HiddenMetrics count={hidden_count} shown={metrics_.length}/>
       <DiffLegend metrics={metrics_} label_ref={label_ref}/>
       <TableScroller stickyTop={stickyTop} label="Metrics diff">
-        <Table compact>
+        <Table compact {...open_runs.table_props}>
           <ColumnGroup metrics={metrics_} sorted_key={onSort ? diff_sorted_key : undefined}/>
           <thead>
             <tr className="stick">
@@ -383,8 +388,8 @@ const TableCompare = ({
               None of the runs changed: their metrics are the same as their reference run's.{' '}
               <Button variant="minimal" size="small" text="Show all runs" onClick={() => setOnlyChanged(false)}/>
             </td></tr></tbody>
-            : <VirtualTbody items={changed_outputs} renderRow={([id, output], index, measure) =>
-              <CompareRow key={id} index={index} measure={measure} output={output} output_ref={ref_batch?.outputs?.[output.reference_id]} metrics={metrics_} labels={labels}/>
+            : <VirtualTbody reach={open_runs.reach} items={changed_outputs} renderRow={([id, output], index, measure) =>
+              <CompareRow key={id} index={index} measure={measure} output={output} output_ref={ref_batch?.outputs?.[output.reference_id]} metrics={metrics_} labels={labels} opens={open_runs.opens}/>
             }/>}
         </Table>
       </TableScroller>
@@ -393,9 +398,9 @@ const TableCompare = ({
 };
 
 
-const KpiRow = memo(({ output, output_ref, metrics, metrics_with_refs, rankers, decimals, index, measure, label_new }) =>
-  <tr data-index={index} ref={measure} data-failed={output.is_failed ? '' : undefined}>
-    <RowHeaderCell output={output} />
+const KpiRow = memo(({ output, output_ref, metrics, metrics_with_refs, rankers, decimals, index, measure, label_new, opens }) =>
+  <tr data-index={index} ref={measure} data-failed={output.is_failed ? '' : undefined} {...useRunRow(output, opens)}>
+    <RowHeaderCell output={output} opens={opens} />
     {metrics.map(m => (
       <Fragment key={m.key}>
         <QualityCell metric_info={m} metric={output.metrics[m.key]} rank={rankers[m.key]} added={output.added_metrics?.[m.key]} decimals={decimals[m.key]}/>
@@ -420,9 +425,9 @@ const SideCell = ({ cell, side, index, metric, decimals, anchor_label }) => {
   </td>;
 };
 
-const SidesRow = memo(({ output, runs, metrics, decimals, anchor_label, index, measure }) =>
-  <tr data-index={index} ref={measure} data-failed={output.is_failed ? '' : undefined}>
-    <RowHeaderCell output={output} />
+const SidesRow = memo(({ output, runs, metrics, decimals, anchor_label, index, measure, opens }) =>
+  <tr data-index={index} ref={measure} data-failed={output.is_failed ? '' : undefined} {...useRunRow(output, opens)}>
+    <RowHeaderCell output={output} opens={opens} />
     {metrics.map(m => {
       const cells = metric_cells(runs, m);
       return runs.map((run, i) => <SideCell key={`${m.key} ${run.key}`} cell={cells[i]} side={run} index={i} metric={m} decimals={decimals[m.key]} anchor_label={anchor_label}/>);
@@ -443,6 +448,7 @@ const TableSides = ({ sides, ref_batch, outputs, metrics_, hidden_count, added_h
     return Object.fromEntries(metrics_.map(m => [m.key, sides_column_stats(runs, sides.length, m)]));
   }, [deferred_rows, sides, metrics_]);
   const decimals = useMemo(() => Object.fromEntries(Object.entries(stats).map(([key, s]) => [key, s.decimals])), [stats]);
+  const open_runs = useOpenRuns({ outputs, stickyTop });
   const name = useRunNames();
   const base = sides.find(side => side.is_base);
   const runs_header = runs_header_cells({ sorting, onSort, shown: outputs.length, total: outputs.length, failed: outputs.filter(([, o]) => o.is_failed).length });
@@ -456,7 +462,7 @@ const TableSides = ({ sides, ref_batch, outputs, metrics_, hidden_count, added_h
       <HiddenMetrics count={hidden_count} shown={metrics_.length}/>
       <SidesLegend anchor_label={base.label}/>
       <TableScroller stickyTop={stickyTop} label="Metrics table">
-        <Table compact>
+        <Table compact {...open_runs.table_props}>
           <ColumnGroup metrics={metrics_} spans={() => sides.length} sorted_key={sorted_key}/>
           <thead>
             <tr className="stick">
@@ -493,8 +499,8 @@ const TableSides = ({ sides, ref_batch, outputs, metrics_, hidden_count, added_h
               })}
             </tr>
           </thead>
-          <VirtualTbody items={rows} renderRow={(row, index, measure) =>
-            <SidesRow key={row.id} index={index} measure={measure} output={row.output} runs={row.runs} metrics={metrics_} decimals={decimals} anchor_label={base.label}/>
+          <VirtualTbody reach={open_runs.reach} items={rows} renderRow={(row, index, measure) =>
+            <SidesRow key={row.id} index={index} measure={measure} output={row.output} runs={row.runs} metrics={metrics_} decimals={decimals} anchor_label={base.label} opens={open_runs.opens}/>
           }/>
         </Table>
       </TableScroller>
@@ -527,6 +533,8 @@ const TableKpi = ({
   [metrics_, outputs]);
   const stats = useColumnStats(kpi_column_stats, outputs, ref_batch, metrics_);
   const decimals = useMemo(() => Object.fromEntries(Object.entries(stats).map(([key, s]) => [key, s.decimals])), [stats]);
+  // with several references, TableSides opens them
+  const open_runs = useOpenRuns({ outputs, stickyTop, enabled: !several_shown(sides) });
   const name = useRunNames();
   if (new_batch?.outputs === undefined || new_batch?.outputs === null) return <span />;
   const [label_new, label_ref] = labels;
@@ -552,7 +560,7 @@ const TableKpi = ({
       <HiddenMetrics count={hidden_count} shown={metrics_.length}/>
       <KpiLegend metrics={metrics_} rankers={rankers} with_refs={metrics_.some(m => with_refs.has(m.key))} label_new={label_new}/>
       <TableScroller stickyTop={stickyTop} label="Metrics table">
-        <Table compact>
+        <Table compact {...open_runs.table_props}>
           <ColumnGroup metrics={metrics_} spans={m => with_refs.has(m.key) ? 2 : 1} sorted_key={sorted_key}/>
           <thead>
             <tr className="stick">
@@ -597,8 +605,8 @@ const TableKpi = ({
               })}
             </tr>
           </thead>
-          <VirtualTbody items={outputs} renderRow={([id, output], index, measure) =>
-            <KpiRow key={id} index={index} measure={measure} output={output} output_ref={ref_batch?.outputs?.[output.reference_id]} metrics={metrics_} metrics_with_refs={with_refs} rankers={rankers} decimals={decimals} label_new={label_new}/>
+          <VirtualTbody reach={open_runs.reach} items={outputs} renderRow={([id, output], index, measure) =>
+            <KpiRow key={id} index={index} measure={measure} output={output} output_ref={ref_batch?.outputs?.[output.reference_id]} metrics={metrics_} metrics_with_refs={with_refs} rankers={rankers} decimals={decimals} label_new={label_new} opens={open_runs.opens}/>
           }/>
         </Table>
       </TableScroller>

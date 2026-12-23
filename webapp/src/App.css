@@ -117,6 +117,9 @@
 }
 .qa-content-area {
   padding-right: var(--qa-side-panel-space, 0px);
+  /* the run pane's (components/runPane/), on the left of the side panel. A margin: it isn't animated, tables would lay
+     out at each frame */
+  margin-right: var(--qa-run-pane-space, 0px);
   /* phones: the room of the panel's floating button, at the bottom */
   padding-bottom: var(--qa-side-panel-bottom-space, 0px);
   /* when the sidebar collapses or expands */

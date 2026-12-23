@@ -49,7 +49,9 @@ import ViewOptionsPanel from "./components/ViewOptionsPanel";
 import { CardWidthButton } from "./components/CardWidthButton";
 import { ImageLayoutSwitch } from "./components/ImageLayoutSwitch";
 import { is_image } from "./viewers/images/utils";
-import { useSidePanelExpanded } from "./components/SidePanel";
+import { RunPane } from "./components/runPane/RunPane";
+import { useRunPane } from "./components/runPane/useRunPane";
+import { OpensRunsContext } from "./currentRun";
 import { SharedConfigurationContext } from "./configurations/ConfigurationsTags";
 import { ConfigurationOverview } from "./configurations/ConfigurationOverview";
 import { shared_configuration, reference_pairs, changes_in_all_runs } from "./configurations/tokens";
@@ -172,8 +174,9 @@ const CiCommitResults = () => {
     reset_key: `${new_commit?.id}|${selected_batch_new}|${visualizations_key}`,
     files_key: filter_batch_new,
   });
-  // The view options, docked on the right: open or collapsed
-  const [view_options_expanded, setViewOptionsExpanded] = useSidePanelExpanded();
+  // Docked on the right: the view options, open or collapsed, and the run opened from a table
+  const { opens: opens_runs, run: open_run, layout: run_pane_layout, options: view_options } = useRunPane({ comparison });
+  const setViewOptionsExpanded = view_options.setExpanded;
   // a section of the view options to open and bring into view: { id }, a new object each time
   const [reveal_section, setRevealSection] = useState(null);
 
@@ -423,6 +426,7 @@ const CiCommitResults = () => {
     <SharedConfigurationContext value={shared}>
     <RunOriginsContext value={run_origins}>
     <LocalChangesSharedContext value={shows_batch_messages ? local_changes.shared : null}>
+    <OpensRunsContext value={opens_runs}>
     {/* --qa-sticky-top: what stays at the top of run cards (e.g. the logged media's timeline) stays under the header */}
     <Container style={{ marginTop: 0, paddingTop: header_height + header_gap, '--qa-sticky-top': `${header_height}px` }}>
       {/* the page's h1, for screen readers: the header above shows the commit in rows of pickers */}
@@ -640,6 +644,14 @@ const CiCommitResults = () => {
         )}
       </KeepHeight>
 
+      {open_run && <RunPane
+        run={open_run}
+        layout={run_pane_layout}
+        top={header_height}
+        reference={label_ref}
+        {...output_cards_props}
+      />}
+
       {/* Only the views of the runs' results have view options: elsewhere (editing batches, the tuning form...) they would
           only take room. Without results, there is nothing to change either. */}
       {(!!new_commit) && has_batches && views.some(view => results_views.includes(view)) && (
@@ -649,7 +661,8 @@ const CiCommitResults = () => {
           controls={controls}
           visualizations={visualizations}
           controls_extra={controls_extra}
-          selected_views={selected_views}
+          // the run opened from a table shows its visualizations
+          selected_views={open_run ? [...selected_views, 'visualizations'] : selected_views}
           new_batch={new_batch}
           onToggle={toggle}
           onUpdateControls={updateControls}
@@ -663,14 +676,14 @@ const CiCommitResults = () => {
           onToggleDynamicOptionSync={toggleDynamicOptionSync}
           visualizations_with_files={dynamic.visualizations_with_files}
           automatic_views={dynamic.automatic_views}
-          expanded={view_options_expanded}
-          setExpanded={setViewOptionsExpanded}
+          {...view_options}
           revealSection={reveal_section}
           file_options={file_options}
           onToggleFileOption={toggleFileOption}
         />
       )}
     </Container>
+    </OpensRunsContext>
     </LocalChangesSharedContext>
     </RunOriginsContext>
     </SharedConfigurationContext>

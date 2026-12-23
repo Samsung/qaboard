@@ -125,6 +125,7 @@ const ViewOptionsPanel = ({
   // open or collapsed (see useSidePanelExpanded)
   expanded,
   setExpanded,
+  size,
   // incremented to bring the Files to show into view, e.g. after users choose an option for all runs again from a run's card
   // { id }, a new object each time a section should open and come into view, e.g. the output files' options
   revealSection = null,
@@ -539,6 +540,7 @@ const ViewOptionsPanel = ({
     top={top}
     expanded={expanded}
     setExpanded={setExpanded}
+    size={size}
     sections={sections}
     onToggleSection={toggleSection}
     onOpenSection={id => setExpandedSections(prev => ({ ...prev, [id]: true }))}

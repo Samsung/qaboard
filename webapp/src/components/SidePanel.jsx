@@ -9,6 +9,7 @@ import styled from "styled-components";
 import { Button, Classes, Collapse, Icon, Tag, Tooltip } from "@blueprintjs/core";
 
 import { is_typing } from "./HelpSheet";
+import { ResizeHandle } from "./ResizeHandle";
 import { isPhone, siderSpace, useIsPhone, useSiderSpace } from "../siderState";
 import { Heading } from "./headings";
 
@@ -58,7 +59,7 @@ const subscribe = callback => {
   window.addEventListener('resize', callback);
   return () => window.removeEventListener('resize', callback);
 };
-const useContentWidth = () => {
+export const useContentWidth = () => {
   const sider_space = useSiderSpace();
   return useSyncExternalStore(subscribe, () => window.innerWidth - sider_space, () => 1440 - sider_space);
 };
@@ -72,6 +73,17 @@ export const useSidePanelExpanded = () => {
     if (!isPhone()) write(expanded_key, value);
   }, []);
   return [expanded, setExpanded];
+};
+
+// Its width when open, that users choose: [width, setWidth]. For pages that lay out something next to it (`size`)
+export const useSidePanelWidth = () => {
+  const [width, setWidth] = useState(() => clamp_width(read(width_key, default_width)));
+  const updateWidth = useCallback(value => {
+    const clamped = clamp_width(value);
+    setWidth(clamped);
+    write(width_key, clamped);
+  }, []);
+  return [width, updateWidth];
 };
 
 
@@ -198,34 +210,6 @@ const Body = styled.div.attrs({ className: 'side-panel-body' })`
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--qa-border) transparent;
-`;
-
-// A drag handle on the left edge: a line shows on hover, while dragging, or when focused
-const ResizeHandle = styled.div`
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -4px;
-  width: 8px;
-  cursor: col-resize;
-  touch-action: none;
-  z-index: 1;
-  &::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 3px;
-    width: 2px;
-    background: transparent;
-    transition: background 100ms;
-  }
-  &:hover::after, &[data-active]::after, &:focus-visible::after {
-    background: var(--qa-intent-primary);
-  }
-  &:focus-visible {
-    outline: none;
-  }
 `;
 
 // Sections like Blueprint's compact Section: a small header that folds them, separated by lines
@@ -365,6 +349,7 @@ export const ChangesTooltip = ({ changes }) => <div style={{ maxWidth: 260 }}>
  * onToggleSection(id), onOpenSection(id): a rail icon opens its section
  * changes: what differs from the defaults (a count in the header, its list on hover)
  * reset: { onClick, tooltip } when there is something to reset
+ * size: the page's useSidePanelWidth(), if it needs the width too
  * scrollTo: { id }, a new object each time a section should be brought into view
  */
 const SidePanel = ({
@@ -374,6 +359,7 @@ const SidePanel = ({
   top,
   expanded,
   setExpanded,
+  size,
   sections,
   onToggleSection,
   onOpenSection,
@@ -385,7 +371,8 @@ const SidePanel = ({
   const content_width = useContentWidth();
   const phone = useIsPhone();
   const overlay = phone || content_width < overlay_below;
-  const [width, setWidth] = useState(() => clamp_width(read(width_key, default_width)));
+  const own_size = useSidePanelWidth();
+  const [width, updateWidth] = size ?? own_size;
   // While users drag its edge, only the panel follows the pointer: the content area makes room for it when they let go.
   // Laying out and painting thousands of results again at each move would be janky.
   const [drag_width, setDragWidth] = useState(null);
@@ -462,45 +449,6 @@ const SidePanel = ({
     focus_toggle.current = false;
   }, [expanded, scrollTo]);
 
-  // Resizing: drag the left edge, or focus it and use the arrows. Double-click goes back to the default width
-  const updateWidth = value => {
-    const clamped = clamp_width(value);
-    setWidth(clamped);
-    write(width_key, clamped);
-  };
-  const drag = useRef(null);
-  const onPointerDown = event => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    drag.current = { x: event.clientX, width, last: width };
-    setDragWidth(width);
-  };
-  const onPointerMove = event => {
-    if (!drag.current) return;
-    // kept here too: when users let go, the last move may not have rendered yet
-    drag.current.last = clamp_width(drag.current.width + drag.current.x - event.clientX);
-    setDragWidth(drag.current.last);
-  };
-  const onPointerUp = () => {
-    if (!drag.current) return;
-    updateWidth(drag.current.last);
-    drag.current = null;
-    setDragWidth(null);
-  };
-  const onResizeKey = event => {
-    const step = event.shiftKey ? 64 : 16;
-    const next = {
-      ArrowLeft: width + step,
-      ArrowRight: width - step,
-      Home: max_width,
-      End: min_width,
-    }[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    updateWidth(next);
-  };
-
   const changed_count = changes.length;
 
   if (!expanded && phone)
@@ -572,23 +520,14 @@ const SidePanel = ({
     data-resizing={resizing || undefined}
   >
     {!phone && <ResizeHandle
-      // a focusable separator is a widget, which <hr> can't be
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={`Resize the ${title.toLowerCase()}`}
-      aria-valuenow={drag_width ?? width}
-      aria-valuemin={min_width}
-      aria-valuemax={max_width}
-      tabIndex={0}
-      title="Drag to resize. Double-click for the default width."
-      data-active={resizing || undefined}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-      onDoubleClick={() => updateWidth(default_width)}
-      onKeyDown={onResizeKey}
+      label={`Resize the ${title.toLowerCase()}`}
+      width={width}
+      dragged={drag_width}
+      min={min_width}
+      max={max_width}
+      onDrag={setDragWidth}
+      onResize={updateWidth}
+      onReset={() => updateWidth(default_width)}
     />}
     <Header>
       <Heading look={6}>{title}</Heading>
