@@ -1431,6 +1431,9 @@ describe('thumbnails', () => {
 
 
 describe('the viewer', () => {
+  // the viewers InputViewer loads when needed: on a busy machine their first import takes longer than findBy* waits
+  beforeAll(() => Promise.all([import('../InputImage'), import('../../viewers/audio-viewer'), import('../../viewers/text')]), 60_000);
+
   test('previous and next, and the runs that used the input', async () => {
     stubApi({ 'GET /api/v1/inputs/1': { ...input(1), runs: [{ id: 11, project: 'p/sub', batch: 'nightly', commit: 'abcdef123456', branch: 'main', user: 'bob', origin: 'ci', created_date: '2026-11-01T10:00:00Z', deleted: false, is_failed: true }] } });
     const onIndexChange = vi.fn();
