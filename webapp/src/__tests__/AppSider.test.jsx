@@ -263,6 +263,27 @@ describe('the Code menu', () => {
   });
 });
 
+describe("the commit's artifacts", () => {
+  test('are in the Code menu, and in the sidebar while they are shown', async () => {
+    renderSider('/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly');
+    await screen.findByRole('link', { name: 'Output files' });
+    expect(screen.queryByRole('link', { name: 'Artifacts' })).toBeNull();
+    const menu = await openPanel(screen.getByRole('button', { name: 'More links to the code' }), "The commit's artifacts");
+    const link = menu.getByRole('link', { name: "The commit's artifacts" });
+    expect(link).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly&selected_views=artifacts');
+    expect(fireEvent.click(link)).toBe(false);
+    expect(await screen.findByRole('link', { name: 'Artifacts' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('have their own entry when the code has no web page', async () => {
+    const { NavList } = await import('../components/SiderNav');
+    const { CodeMenu } = await import('../AppSider');
+    const artifacts = in_menu => <li>{in_menu ? 'in the menu' : 'alone'}</li>;
+    renderWithProviders(<NavList><CodeMenu project="a" project_data={{ data: { git: { web_url: 'https://git.example/a' } } }} commit={{ id: '0123456789abcdef' }} artifacts={artifacts}/></NavList>);
+    expect(screen.getByText('alone')).toBeInTheDocument();
+  });
+});
+
 describe('collapsing', () => {
   afterEach(() => {
     usePrefsStore.setState({ siderCollapsed: false });

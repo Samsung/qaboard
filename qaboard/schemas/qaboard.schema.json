@@ -257,7 +257,8 @@
             },
             "garbage": {
               "type": "object",
-              "description": "Deleting old results. Docs: https://samsung.github.io/qaboard/docs/storage/deleting-old-data",
+              "description": "Deprecated: how long results are kept is set in the web app, in the project's Admin > Retention page. Servers copy these settings there once, then ignore them. Docs: https://samsung.github.io/qaboard/docs/storage/deleting-old-data",
+              "deprecated": true,
               "properties": {
                 "after": {"type": "string", "description": "e.g. 1month, 2weeks."},
                 "can_delete_reference_branch": {"type": "boolean"},

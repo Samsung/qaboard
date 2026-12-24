@@ -4,8 +4,9 @@ Deletes the artifacts of old commits (what `qa save-artifacts` saved: builds, co
   qaboard.yaml protects (the latest commit of `project.reference_branch`, and `project.milestones`),
 - the other commits on the reference branch, unless `can_delete_reference_branch`,
 - the commits with runs in progress,
-- what `keep` lists (artifact groups, paths, globs), and what each project's `storage.garbage.artifacts.keep` lists,
-- the files that other subprojects of the same commit still use.
+- what `keep` lists (artifact groups, paths, globs), and what each project's retention settings always keep,
+- the files that other subprojects of the same commit still use,
+- the folders without manifests that have runs' files (a single `storage` for both).
 
 Commits whose artifacts folder is already gone are only marked as such (fast). The runs and the commits stay: their
 page says when and by whom the artifacts were deleted, and QA-Board can recreate them (recreate_artifacts).
@@ -16,6 +17,7 @@ import datetime
 from sqlalchemy import func, or_, and_, text
 from sqlalchemy.orm.attributes import flag_modified
 
+from .. import retention
 from ..database import db_session, end_transaction
 from ..models import Project, CiCommit, Batch, Output
 from ..durations import parse_time
@@ -68,13 +70,12 @@ def artifacts_to_delete(query):
   return query.filter(artifacts_left())
 
 
-def project_keep(project: Project) -> list:
-  """storage.garbage.artifacts.keep in qaboard.yaml"""
-  try:
-    keep = project.data.get("qatools_config", {}).get("storage", {}).get('garbage', {}).get('artifacts', {}).get('keep') or []
-  except AttributeError:  # e.g. storage is a string
-    return []
-  return [keep] if isinstance(keep, str) else [str(k) for k in keep if k]
+def project_keep(project_id: str) -> tuple:
+  """The artifacts the project's retention settings always keep, and for how long admins ask to keep the others (None: they don't)"""
+  keeps = retention.of_project(db_session, project_id)
+  if keeps.error:
+    raise retention.RetentionError(keeps.error)
+  return keeps.keep_artifacts, keeps.artifacts if (keeps.override or {}).get('artifacts') else None
 
 
 def job_ref(job_id):
@@ -127,8 +128,37 @@ class DeleteArtifacts:
       report.error('git', f"{project_id} was skipped: {e}", project_id=project_id)
       report.add(projects_skipped=1)
       return True
-    keep = [*self.params['keep'], *project_keep(project)]
+    try:
+      project_keeps, imposed = project_keep(project_id)
+    except retention.RetentionError as e:
+      report.error('config', f"{project_id} was skipped: {e}", project_id=project_id)
+      report.add(projects_skipped=1)
+      return True
+    keep = [*self.params['keep'], *project_keeps]
+    older_than, threshold = self.params['older_than'], self.threshold
+    if imposed and retention.longest(imposed, older_than) == imposed:
+      older_than, age = imposed, retention.delta(imposed)
+      if age is None:
+        report.log(f"{project_id}: an administrator keeps its artifacts forever")
+        return True
+      threshold = utcnow() - age
     folders = Folders()
+    from ..clean import GarbageEvent
+    self.event = GarbageEvent(project_id, {
+      "older_than": older_than, "threshold": threshold.isoformat() + 'Z',
+      "can_delete_reference_branch": self.params['can_delete_reference_branch'], "keep": keep, "dry_run": False,
+      **({"job_id": self.report.job_id} if getattr(self.report, 'job_id', None) else {}),
+    }, action='storage.delete_artifacts', label='artifacts cleanup')
+    try:
+      return self._project(project_id, protection, keep, folders, threshold)
+    finally:
+      # also when asked to stop
+      if self.event.event is not None:
+        self.event.finish()
+        db_session.commit()
+
+  def _project(self, project_id: str, protection: Protection, keep: list, folders: Folders, threshold) -> bool:
+    report = self.report
     nb_before = report.progress.get('commits_deleted', 0)
     resume = report.progress.get('resume') or {}
     last_id = resume.get('commit_id', 0) if resume.get('project') == project_id else 0
@@ -138,7 +168,7 @@ class DeleteArtifacts:
       query = (db_session.query(CiCommit)
                .filter(CiCommit.project_id == project_id, CiCommit.id > last_id)
                # commits without runs are judged by their date
-               .filter(func.coalesce(CiCommit.latest_output_datetime, CiCommit.authored_datetime) < self.threshold))
+               .filter(func.coalesce(CiCommit.latest_output_datetime, CiCommit.authored_datetime) < threshold))
       if not self.params['can_delete_reference_branch']:
         query = query.filter(protection.outside_protected_branches())
       commits = artifacts_to_delete(query).order_by(CiCommit.id).limit(COMMITS_PER_PAGE).all()
@@ -195,6 +225,11 @@ class DeleteArtifacts:
       report.exception(e, path=artifacts_dir, **context)
       report.add(commits_failed=1)
       return
+    if summary.get("kept_for_runs"):
+      db_session.rollback()
+      report.log(f"{commit.hexsha[:8]}: {summary['kept_for_runs']}", level='debug')
+      report.add(commits_with_runs=1)
+      return
     for error in summary["errors"]:
       report.error_message(error, **context)
     report.add(
@@ -207,6 +242,7 @@ class DeleteArtifacts:
     if self.dry_run:
       db_session.rollback()
     else:
+      self.event.add(commits=1, artifacts=0 if summary["errors"] else 1, artifacts_files=summary["nb_deleted"], bytes=summary.get("bytes", 0))
       # even with errors: the next job tries again (artifacts_to_delete)
       db_session.commit()
 

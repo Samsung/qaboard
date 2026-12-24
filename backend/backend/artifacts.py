@@ -45,10 +45,47 @@ def read_manifest(manifest: Path) -> Dict:
 
 
 def manifests(artifacts_dir: Path) -> List[Path]:
+  """The commit's manifests, one per group. Groups named with a / (`qa save-artifacts --file 'build/*'`) have theirs in subfolders"""
   manifests_dir = artifacts_dir / 'manifests'
   if not manifests_dir.is_dir():
     return []
-  return sorted(p for p in manifests_dir.iterdir() if p.suffix == '.json')
+  return sorted(p for p in manifests_dir.rglob('*.json') if p.is_file())
+
+
+def group_of(manifest: Path, artifacts_dir: Path) -> str:
+  """The group a manifest lists the files of: a name under `artifacts` in qaboard.yaml, or one `qa` adds (`__qaboard.yaml`...)"""
+  return manifest.relative_to(artifacts_dir / 'manifests').as_posix()[:-len('.json')]
+
+
+def saved_files(artifacts_dir: Path) -> Dict:
+  """
+  What the manifests say was saved, for people: {"files": {path in the repository: {st_size, md5 or sha256, in_git,
+  "groups": [...]}}, "groups": [names], "saved_at": when they last changed (a timestamp), "problems": [...]}.
+  Doesn't check that the files are still there (artifacts_status samples them): storages can be slow.
+  """
+  files: Dict[str, Dict] = {}
+  groups: List[str] = []
+  problems: List[str] = []
+  saved_at = None
+  for manifest in manifests(artifacts_dir):
+    group = group_of(manifest, artifacts_dir)
+    try:
+      listed = read_manifest(manifest)
+      modified = manifest.stat().st_mtime
+    except Exception as e:
+      problems.append(f"Could not read the list of the group {group}: {e}")
+      continue
+    groups.append(group)
+    saved_at = max(saved_at or 0, modified)
+    for path, info in listed.items():
+      relative = normalize(path)
+      if relative.startswith(('/', '..')) or relative == '.':
+        continue
+      if relative in files:
+        files[relative]["groups"].append(group)
+      else:
+        files[relative] = {**(info if isinstance(info, dict) else {}), "groups": [group]}
+  return {"files": dict(sorted(files.items())), "groups": groups, "saved_at": saved_at, "problems": problems}
 
 
 def artifacts_status(artifacts_dir: Path, repo_artifacts_dir: Path, is_subproject: bool, max_checked_files=MAX_CHECKED_FILES,

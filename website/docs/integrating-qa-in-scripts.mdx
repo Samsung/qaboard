@@ -12,6 +12,7 @@ over HTTP. Pick the way in that fits what you have:
 |---|---|---|
 | Work on the runs you see in the web app: read their metrics and files, add metrics or files | `qaboard.runs(url)`, `run.local_path()`, `run.log_metrics()`, `run.log_artifact()` (Python) | [below](#runs-in-scripts) |
 | The same from the shell: one folder per line, or JSON | `qa runs <url>` | [below](#runs-in-scripts) |
+| Use the models or binaries a commit's CI saved | `qaboard.artifacts(project, commit).local_path()` (Python), `qa fetch-artifacts` | [Artifacts](/docs/storage/artifacts#scripts) |
 | Where the runs of a batch of *your* checkout save their files, before or after running them | `qa batch <batch> --list-output-dirs`, `--list`, `--save-runs`, `qa get` | [Find where runs save their outputs](#cli-api) |
 | Compute metrics for a whole batch with the project's own code | `postprocess()` and `qa batch --action-on-existing postprocess` | [Postprocessing](/docs/running-your-code#postprocess) |
 | Run a batch on a pushed commit, as the web app does, from a script, CI job or agent | `qa --label <name> batch --commit <sha> <batch>`, `/api/v1/commit/<sha>/batch` | [Start batches from a terminal](/docs/tuning-from-the-webapp#from-the-command-line), [HTTP API](/docs/http-api#start-a-batch) |

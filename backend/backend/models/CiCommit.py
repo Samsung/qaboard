@@ -24,6 +24,7 @@ from qaboard.api import dir_to_url
 from backend.models import Base, Batch, Output, batches_stats, no_stats, outputs_of_batches
 from ..git_hosts import committer_avatar_url, committers
 from ..fs_utils import rm_empty_parents, rmtree, freed_by_deleting
+from ..run_folders import MAX_LISTED, RunFolder, describe as describe_runs, other_runs_in
 from ..storage import check_storage_path, check_inside, shared_folders, UnsafePathError
 from ..git_utils import find_branch, named_after
 from ..reference_branch import reference_branch_of
@@ -399,10 +400,27 @@ class CiCommit(Base):
                 .filter(or_(CiCommit.project_id == id_git, CiCommit.project_id.startswith(f"{id_git}/"))))
     return [c for c in siblings if c is not self and c.project_id != self.project_id]
 
-  def delete(self, ignore=None, keep=None, dryrun=False, session=None, by=None):
+  def runs_in_artifacts(self, session, but=()):
+    """
+    The runs, of any project, whose files are in the artifacts' folder: with a single `storage`, commits have one folder
+    for both. `but`: the ids of runs being deleted.
+    """
+    runs = other_runs_in(self.artifacts_dir, but=but)
+    if runs:
+      return runs
+    # runs saved before 2020 don't say where they are: they're in their commit's folder
+    unsaved = (session.query(Output).join(Batch, Output.batch_id == Batch.id).join(CiCommit, Batch.ci_commit_id == CiCommit.id)
+               .filter(CiCommit.hexsha == self.hexsha, Output.deleted.isnot(True), Output.output_dir_override.is_(None)))
+    return [RunFolder(o.id, o.public_id, str(o.output_dir)) for o in unsaved
+            if o.id not in but and o.output_dir.is_relative_to(self.artifacts_dir)][:MAX_LISTED]
+
+  def delete(self, ignore=None, keep=None, dryrun=False, session=None, by=None, deleted_runs=()):
     """
     Delete the commit's artifacts, and mark it as deleted.
     Files that other (sub)projects of the same commit still use are kept (it needs `session` to find them).
+    Without manifests we can't tell the artifacts from the runs' files: if there are some in the folder, nothing is
+    deleted, the commit isn't marked, and `kept_for_runs` says why. `deleted_runs`: the ids of the runs the caller
+    is deleting, but hasn't saved as deleted yet.
     NOTE: We don't touch batches/outputs, you have to deal with them yourself.
           See hard_delete() in api/webhooks.py and clean.py
     Returns {nb_deleted, errors, kept, bytes}: `bytes` freed in the server's storage (or that would be, with `dryrun`)
@@ -467,6 +485,11 @@ class CiCommit(Base):
         except Exception as e:
           summary["errors"].append(f"Could not remove {manifest}: {e}")
     if not manifests and self.artifacts_dir.exists():
+      runs = self.runs_in_artifacts(session, but=deleted_runs) if session is not None else []
+      if runs:
+        summary["kept_for_runs"] = f"{self.artifacts_dir} has no artifacts' manifests, and has the files of {describe_runs(runs)}: it's kept"
+        logger.info("Not deleting the artifacts of %s: %s", self, summary["kept_for_runs"])
+        return summary
       logger.info("No artifact manifests for %s (%s): deleting everything in %s", self, self.authored_datetime, self.artifacts_dir)
       try:
         if is_protected:

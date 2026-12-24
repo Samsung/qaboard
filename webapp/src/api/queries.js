@@ -322,6 +322,15 @@ export const commitQuery = ({ project, id, branch, batch }) => queryOptions({
   },
 });
 
+// What `qa save-artifacts` saved for a commit: { files: { path: { st_size, md5 | sha256, in_git, groups } }, groups, saved_at,
+// sent_by, problems, deleted }. See src/artifacts/artifacts.js
+export const artifactsQuery = (project, commit_id) => queryOptions({
+  queryKey: ['artifacts', project, commit_id ?? null],
+  queryFn: ({ signal }) => http.get(`/api/v1/commit/${encodeURIComponent(commit_id)}/artifacts/groups`, { params: { project }, signal }).then(r => r.data),
+  enabled: !!project && !!commit_id,
+  staleTime: 60 * 1000,
+});
+
 // A commit without its outputs: its message, branch, and batches with their counts. Commits can have thousands of
 // outputs: we use it for the references users stacked but don't look at.
 export const commitSummaryQuery = ({ project, id }) => queryOptions({

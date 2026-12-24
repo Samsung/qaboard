@@ -153,6 +153,13 @@ describe('BitAccuracyViewer', () => {
     expect(screen.getByText('Download (v1.4)')).toBeInTheDocument();
   });
 
+  it("tags the files of a commit's artifacts that are in git", () => {
+    const files = { 'run.py': { sha256: 'a', st_size: 1, in_git: true }, 'app.bin': { sha256: 'b', st_size: 1, in_git: false }, 'old.bin': { sha256: 'c', st_size: 1 } };
+    render(<BitAccuracyViewer manifests={{ new: files, reference: files }} output_new={output_new} output_ref={output_ref} show_all_files/>);
+    expect(screen.getAllByText('in git')).toHaveLength(1);
+    expect(screen.queryByText('no hash')).not.toBeInTheDocument();
+  });
+
   it('says why no file is shown', () => {
     const { rerender } = render(<BitAccuracyViewer manifests={{ new: manifests.reference, reference: manifests.reference }} output_new={output_new} output_ref={output_ref} />);
     expect(screen.getByText(/No differences with the reference/)).toBeInTheDocument();

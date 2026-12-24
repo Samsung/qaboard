@@ -552,6 +552,7 @@ project's admin pages is a few endpoints (`qa api --describe <path>` for their f
 |---|---|
 | **Access** | `GET project/access`, `POST project/access/visibility`, `POST project/access/grants`, `DELETE project/access/grants/<id>`, `POST project/access/requests/<id>` (approve or deny) |
 | **Quality gate** | `GET project/settings`, `POST project/settings/gate` (`null` removes it) |
+| **Retention** | `GET project/settings`, `POST project/settings/retention` (`null` to inherit), `POST project/settings/retention/preview` (what it would delete); admins: `POST project/settings/retention/override` |
 | **Storage** | `GET project/storage?scope=<project>`, `POST project/storage` (connect a bucket, `dry_run` first), `GET storage/quotas/project`, `POST storage/quotas/requests` |
 | **Audit log** | `GET project/audit` |
 | Milestones (saved references) | `GET milestones`, `POST milestones`, `POST milestones/<id>`, `DELETE milestones/<id>` |

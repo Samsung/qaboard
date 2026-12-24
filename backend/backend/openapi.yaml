@@ -1188,6 +1188,59 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
 
+  /commit/{commit}/artifacts/groups:
+    get:
+      tags: [Commits]
+      operationId: getCommitArtifactGroups
+      summary: Show what was saved as a commit's artifacts
+      description: |
+        The files `qa save-artifacts` saved for a commit, wherever they are (a storage shared with the server too), with
+        the groups of `artifacts` in *qaboard.yaml* they belong to. As the lists saved with them say: the files
+        themselves aren't read. Groups that start with `__` are those `qa` always saves (*qaboard.yaml*, batch files...).
+        A commit without artifacts, or whose artifacts were deleted (`deleted`), has no files.
+      parameters:
+        - name: commit
+          in: path
+          required: true
+          description: The commit's full sha.
+          schema: {type: string}
+        - $ref: "#/components/parameters/project"
+      responses:
+        "200":
+          description: The files, by their path in the repository.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  files:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        st_size: {type: integer}
+                        md5: {type: string, description: "For artifacts in a shared storage."}
+                        sha256: {type: string, description: "For artifacts sent to the server."}
+                        in_git: {type: boolean, description: "Whether the file is the commit's own, unchanged. Missing when an older `qa` saved it."}
+                        groups: {type: array, items: {type: string}}
+                  groups: {type: array, items: {type: string}}
+                  hash: {type: [string, "null"], description: "Changes when any file does. Runs that ran from saved artifacts have theirs in `data.artifacts`."}
+                  saved_at: {type: [string, "null"], format: date-time}
+                  sent_by:
+                    type: object
+                    description: Who sent them, for artifacts sent to the server.
+                    properties:
+                      user_name: {type: [string, "null"]}
+                      trusted: {type: boolean, description: "Whether they came from the project's CI or an owner."}
+                  problems: {type: array, items: {type: string}, description: "Why some of them can't be listed."}
+                  deleted: {type: boolean}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: "The server doesn't know the commit."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
   /commit/{commit}/artifacts/upload-plan:
     post:
       tags: [Commits]
@@ -4980,7 +5033,7 @@ paths:
               hard_delete:
                 value: {kind: hard_delete, params: {projects: ["team-a/*"], runs: deleted, created_before: 3months, dry_run: true}}
               garbage_collect:
-                value: {kind: garbage_collect, params: {default_older_than: 2months, dry_run: true}}
+                value: {kind: garbage_collect, params: {dry_run: true}}
       responses:
         "201":
           description: The job, queued.
@@ -5253,7 +5306,7 @@ paths:
               allOf:
                 - {$ref: "#/components/schemas/JobScheduleFields"}
                 - {type: object, required: [name, kind, cron]}
-            example: {name: Nightly cleanup, kind: garbage_collect, params: {default_older_than: 2months}, cron: "0 3 * * *", timezone: Europe/Paris}
+            example: {name: Nightly cleanup, kind: garbage_collect, params: {}, cron: "0 3 * * *", timezone: Europe/Paris}
       responses:
         "201":
           description: The schedule.
@@ -6013,6 +6066,178 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/ProjectSettings"}
         "400": {description: "`wait_minutes` is missing or invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/artifacts:
+    get:
+      tags: [Commits]
+      operationId: getProjectArtifacts
+      summary: Find the artifacts of a branch, a milestone or a commit
+      description: |
+        What `qaboard.artifacts()` and `qa fetch-artifacts` ask: the files `qa save-artifacts` saved, as `getCommitArtifactGroups`
+        lists them, and which commit they are of. Download each from `<server><url>/<path>`. Those in the project's bucket
+        aren't there: `GET /commit/{commit}/artifacts` gives their URLs.
+      parameters:
+        - $ref: "#/components/parameters/project"
+        - name: commit
+          in: query
+          description: "A commit's sha (or its start, from 7 characters), a branch (its latest commit with artifacts) or a shared milestone (its label, or `#12`). Default: the project's reference branch."
+          schema: {type: string}
+          example: main
+      responses:
+        "200":
+          description: The commit found and its artifacts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: {type: string, description: "The commit's project: a milestone's can be another."}
+                  commit: {type: string, description: "The commit's full sha."}
+                  branch: {type: [string, "null"]}
+                  subproject: {type: string, description: "Where the project is in the repository, empty at its root."}
+                  url: {type: string}
+                  hash: {type: [string, "null"]}
+                  saved_at: {type: [string, "null"], format: date-time}
+                  groups: {type: array, items: {type: string}}
+                  files:
+                    type: object
+                    description: "By their path in the repository."
+                    additionalProperties: {type: object}
+        "400":
+          description: "Several commits start with this sha."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: "The server doesn't know the commit (`unknown_commit`), or has no artifacts for it (`not_uploaded`, `deleted`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /project/settings/retention:
+    post:
+      tags: [Project settings]
+      operationId: setProjectRetention
+      summary: Set how long a project keeps its results
+      description: >-
+        Replaces how long the project keeps its results and its commits' artifacts, or with `retention: null`, inherits it
+        from its closest parent project that sets it, else from the server's `retention.default`. The cleanups admins
+        schedule follow it. At most the server's `retention.max`. Owners (the `project.access` permission) and admins.
+        Recorded in the audit log (`project_settings.update`, when something changed).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, retention]
+              properties:
+                project: {type: string}
+                retention:
+                  oneOf:
+                    - {$ref: "#/components/schemas/RetentionSettings"}
+                    - {type: "null"}
+            example: {project: kitefin/detector, retention: {results: 6months, artifacts: results, keep_artifacts: [coverage_report]}}
+      responses:
+        "200":
+          description: The project's settings.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectSettings"}
+        "400": {description: "`retention` is missing or invalid, or longer than the server's maximum: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/settings/retention/override:
+    post:
+      tags: [Project settings]
+      operationId: overrideProjectRetention
+      summary: Override how long a project keeps its results
+      description: >-
+        Imposes how long the project and its subprojects keep their results, their artifacts or both, over what their
+        owners set and over the server's `retention.max`. `override: null` removes it. Everyone who reads the project
+        sees it, with its reason. Admins only. Recorded in the audit log (`project_settings.update`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, override]
+              properties:
+                project: {type: string}
+                override:
+                  type: [object, "null"]
+                  properties:
+                    results: {type: [string, "null"], description: "A duration like `1year`, or `forever`."}
+                    artifacts: {type: [string, "null"], description: "A duration, `forever`, or `results`: deleted with the results."}
+                    reason: {type: string, maxLength: 500}
+            example: {project: kitefin/detector, override: {results: forever, reason: Audit until June}}
+      responses:
+        "200":
+          description: The project's settings.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ProjectSettings"}
+        "400": {description: "`override` is missing or invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /project/settings/retention/preview:
+    post:
+      tags: [Project settings]
+      operationId: previewProjectRetention
+      summary: What a cleanup would delete in a project
+      description: >-
+        Counts what the next cleanup would delete in the project, with its settings or with those of `retention` (`null`:
+        inherited). Nothing is saved nor deleted. The size of artifacts isn't known. Anyone signed in who can read the project.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project]
+              properties:
+                project: {type: string}
+                retention:
+                  oneOf:
+                    - {$ref: "#/components/schemas/RetentionSettings"}
+                    - {type: "null"}
+            example: {project: kitefin/detector, retention: {results: 3months}}
+      responses:
+        "200":
+          description: What would be deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  project: {type: string}
+                  applies: {$ref: "#/components/schemas/AppliedRetention"}
+                  cleanup:
+                    type: [object, "null"]
+                    description: "The next scheduled cleanup, `null` if none is: nothing is deleted then."
+                    properties:
+                      when: {type: string}
+                      next_run_at: {type: [string, "null"], format: date-time}
+                      schedule: {type: string}
+                  deletes:
+                    type: [object, "null"]
+                    description: "`null` when it can't be known: `error` says why, and the cleanups skip the project."
+                    properties:
+                      commits: {type: integer}
+                      runs: {type: integer}
+                      bytes: {type: integer, description: The recorded sizes of the runs.}
+                      runs_unmeasured: {type: integer, description: The runs of unknown size.}
+                      artifacts: {type: integer, description: The commits whose artifacts would be deleted.}
+                      milestone_batches_kept: {type: integer}
+                      newest: {type: [string, "null"], format: date-time, description: The last run of the most recent of these commits.}
+                  error: {type: [string, "null"]}
+        "400": {description: "`retention` is invalid: `error` says what to fix.", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
@@ -10123,13 +10348,13 @@ components:
     GarbageCollectParams:
       type: object
       title: garbage_collect
-      description: Deletes old results, as projects' `storage.garbage.after` (qaboard.yaml) ask.
+      description: Deletes old results, after how long each project keeps them (its Retention page, else the setting `retention.default`).
       additionalProperties: false
       properties:
         projects: {type: array, items: {type: string}, default: ["*"]}
         exclude_projects: {type: array, items: {type: string}, default: []}
-        older_than: {type: string, description: "Overrides qaboard.yaml. Refused with `projects: ['*']`."}
-        default_older_than: {type: string, default: 1month, description: For projects whose qaboard.yaml doesn't say.}
+        older_than: {type: string, description: "Instead of how long the projects keep their results, but never less than an admin's override of a project. Refused with `projects: ['*']`."}
+        default_older_than: {type: string, deprecated: true, description: "The former default of schedules: used if it's longer than `retention.default`."}
         can_delete_reference_branch: {type: boolean, default: false}
         delete_outputs: {type: boolean, default: true}
         delete_artifacts: {type: boolean, default: false}
@@ -10526,9 +10751,61 @@ components:
             - {type: array, items: {type: string}}
             - {type: object, additionalProperties: {type: array, items: {type: string}}}
 
+    RetentionSettings:
+      type: object
+      properties:
+        results: {type: [string, "null"], description: "How long after a commit's last run the files of its runs are kept: `2weeks`, `1month`, `1year`... or `forever`. `null`: the server's default."}
+        artifacts: {type: string, default: forever, description: "The same for the commit's artifacts, or `results`: deleted with the results."}
+        keep_artifacts: {type: array, items: {type: string}, description: "Artifacts never deleted: groups, paths or patterns."}
+        reference_branch: {type: boolean, default: false, description: "Also delete old results on the reference branch. Its latest commit is always kept."}
+    AppliedRetention:
+      type: object
+      description: What applies to a project.
+      properties:
+        results: {type: string}
+        artifacts: {type: string}
+        keep_artifacts: {type: array, items: {type: string}}
+        reference_branch: {type: boolean}
+        source: {type: string, enum: [project, parent, server, qaboard.yaml], description: "Who says so, overrides aside. `qaboard.yaml`: its older `storage.garbage`, until a cleanup or an owner saves the settings."}
+        source_project: {type: [string, "null"]}
+        capped: {type: boolean, description: "The server's `retention.max` shortened it."}
+        error: {type: [string, "null"], description: "Why it can't be known: nothing is deleted."}
     ProjectSettings:
       type: object
       properties:
+        retention:
+          type: object
+          description: How long the project's results and artifacts are kept.
+          properties:
+            own:
+              description: "What its owners set, `null` if it inherits."
+              oneOf:
+                - {$ref: "#/components/schemas/RetentionSettings"}
+                - {type: "null"}
+            own_updated:
+              type: [object, "null"]
+              properties:
+                at: {type: [string, "null"], format: date-time}
+                by: {type: [string, "null"], description: A user name.}
+            applies: {$ref: "#/components/schemas/AppliedRetention"}
+            inherited:
+              description: What would apply if its owners set nothing, overrides aside.
+              allOf: [{$ref: "#/components/schemas/AppliedRetention"}]
+            override:
+              type: [object, "null"]
+              description: What the server's admins impose, on this project or one of its parents.
+              properties:
+                results: {type: [string, "null"]}
+                artifacts: {type: [string, "null"]}
+                reason: {type: string}
+                project: {type: string}
+                at: {type: [string, "null"], format: date-time}
+                by: {type: [string, "null"]}
+            server:
+              type: object
+              properties:
+                default: {type: string}
+                max: {type: string, description: "`forever`: no maximum."}
         project: {type: string}
         can_manage: {type: boolean}
         gate:

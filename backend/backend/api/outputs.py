@@ -96,13 +96,16 @@ def update_run_data(output, data: dict) -> None:
   # whether the run's commit has its input (in the repository) as it is: one of qaboard/git.py INPUT_GIT_STATES, null when it does
   if kept.get('input_git') is not None and kept['input_git'] not in INPUT_GIT_STATES:
     del kept['input_git']
+  # the saved artifacts it ran from (qaboard/commit_artifacts.py folder_hash), null from a checkout
+  if kept.get('artifacts') is not None and not re.fullmatch(r'[0-9a-f]{64}', str(kept['artifacts'])):
+    del kept['artifacts']
   # how many files a run couldn't send (qaboard/reporting.py): null when it sent them all
   if not isinstance(kept.get('files_missing'), int) or kept['files_missing'] <= 0:
     kept.pop('files_missing', None)
     if 'files_missing' in data:
       output.data.pop('files_missing', None)
   # a run started without a collection says so with nulls (qaboard/payloads.py RUN_DATA_FIELDS): it forgets the one of before
-  for key in ('collection', 'collection_version', 'collection_id', 'input_git'):
+  for key in ('collection', 'collection_version', 'collection_id', 'input_git', 'artifacts'):
     if key in kept and kept[key] is None:
       del kept[key]
       output.data.pop(key, None)

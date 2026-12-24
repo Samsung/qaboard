@@ -93,8 +93,8 @@ it explicitly, e.g. over a site's storage; `QA_STORAGE=upload` for one machine).
 `{linux: /mnt/qaboard, windows: '//server/share/qaboard'}`, a folder that the server and every machine running `qa`
 mount at the same path: runs write there and send nothing. Templates like `{project}`, `{user}` are allowed. Servers
 without a shared storage refuse runs saved in a folder (`no_shared_storage`). Local-only runs (`qa --offline`, no
-server, or a shared storage not mounted here) stay in `output/`. `garbage: {after: 1month}` deletes old results, with or
-without a folder. https://samsung.github.io/qaboard/docs/storage/where-is-the-data
+server, or a shared storage not mounted here) stay in `output/`. How long results are kept isn't set here: the
+project's owners choose in the web app, Admin → Retention (`storage.garbage` is the older way, no longer needed). https://samsung.github.io/qaboard/docs/storage/where-is-the-data
 
 ## integrations
 Buttons in the web app that link somewhere or trigger a CI job: `[{text: Model registry, icon: cube, href: https://...}]`.

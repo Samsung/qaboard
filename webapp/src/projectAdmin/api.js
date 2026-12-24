@@ -20,6 +20,7 @@ const asSettings = (data, project) => ({
   gate: data?.gate ?? null,
   gate_updated: data?.gate_updated ?? null,
   agents: data?.agents ?? null,
+  retention: data?.retention ?? null,
   reference: { ...no_reference, ...data?.reference, rules: data?.reference?.rules ?? [] },
 });
 
@@ -31,6 +32,8 @@ const settingsKey = project => ['project-settings', project];
 //   when set max_missed_runs, expect_batches: [batches] or {label: [batches]}}, or null
 // - agents: {wait_minutes, server_wait_minutes}: how long a batch waits when no agent can take it, null for the
 //   server's, 0 until one comes. null from servers that don't say.
+// - retention: how long results are kept, null from servers that don't say: {own, own_updated, applies, inherited,
+//   override, server: {default, max}}, see backend/retention.py serialize
 // - reference: the gate: section of the reference branch's qaboard.yaml, as `qa gate` reads it:
 //   {exists, branch, has_config, has_gate, error, rules: [{metric, kind, limit, aggregate, batch, label}],
 //   max_failed_runs, max_missed_runs, require_bit_accuracy, labels, expect_batches: {label or '*' for all: [batches]}}
@@ -60,6 +63,32 @@ export const saveAgentsWait = async (queryClient, project, wait_minutes) => {
   queryClient.setQueryData(settingsKey(project), settings);
   return settings;
 };
+
+
+const saveSettings = async (queryClient, project, path, body) => {
+  const { data } = await http.post(path, { project, ...body });
+  const settings = asSettings(data, project);
+  queryClient.setQueryData(settingsKey(project), settings);
+  // its subprojects inherit it, and the pages say what is deleted when
+  queryClient.invalidateQueries({ queryKey: ['project-settings'] });
+  queryClient.invalidateQueries({ queryKey: ['retention-preview'] });
+  queryClient.invalidateQueries({ queryKey: ['storage', 'rules'] });
+  return settings;
+};
+// `retention`: {results, artifacts, keep_artifacts, reference_branch}, or null to inherit it
+export const saveRetention = (queryClient, project, retention) => saveSettings(queryClient, project, '/api/v1/project/settings/retention', { retention });
+// Admins: {results, artifacts, reason}, or null to remove it
+export const saveRetentionOverride = (queryClient, project, override) => saveSettings(queryClient, project, '/api/v1/project/settings/retention/override', { override });
+
+// What the next cleanup deletes: as it is (`retention` undefined), or with other settings
+export const retentionPreviewQuery = (project, retention) => queryOptions({
+  queryKey: ['retention-preview', project, retention === undefined ? 'saved' : retention],
+  queryFn: async ({ signal }) => {
+    const { data } = await http.post('/api/v1/project/settings/retention/preview', { project, ...(retention !== undefined && { retention }) }, { signal });
+    return data;
+  },
+  staleTime: 30 * 1000,
+});
 
 
 // The project's audit log (and its subprojects'), for its developers and owners: pages of events, newest first,

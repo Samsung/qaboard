@@ -164,7 +164,7 @@ const HelpSheet = ({ isOpen, onClose }) => {
             <dt>New, reference</dt><dd>Each run is compared with the reference's run of the same test. <Doc page="user-guide/comparing-results">References</Doc></dd>
             <dt>Milestone</dt><dd>A commit's batch kept as a reference: a release, a benchmark.</dd>
             <dt>Target</dt><dd>A metric's goal, declared by your code or metrics file: tables and the Summary color runs that meet it. <Doc page="computing-quantitative-metrics">Metrics</Doc></dd>
-            <dt>Artifacts</dt><dd>The build your CI saved for a commit, so you can run it again from the web app. <Doc page="storage/artifacts">Artifacts</Doc></dd>
+            <dt>Artifacts</dt><dd>The files QA-Board needs to run a commit again: build, models, scripts. Your CI saves them. <Doc page="storage/artifacts">Artifacts</Doc></dd>
           </dl>
           <p style={{ marginTop: 8 }}><Doc page="get-started/concepts">How they fit together, in one picture</Doc></p>
           <h3>Filtering runs</h3>

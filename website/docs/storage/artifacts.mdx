@@ -5,7 +5,7 @@ title: Artifacts
 description: Save what a commit needs to run again, like its build, with qa save-artifacts in CI, so that people can redo runs and tune from the web app.
 ---
 
-Artifacts are the files a commit needs to run again: its build, wrapper scripts, trained models or calibration data.
+Artifacts are the files QA-Board needs to run a commit again: its build, models, scripts, calibration data.
 Your CI saves them with `qa save-artifacts`, where it saves its results. QA-Board then uses them to redo runs and to
 [tune from the web app](/docs/tuning-from-the-webapp), without a checkout or a build.
 
@@ -38,6 +38,8 @@ without `artifacts` in *qaboard.yaml*. Patterns are relative to the project's ro
   [service account](/docs/user-guide/project-access#service-accounts)) or one of the project's owners sent them, only
   they replace them. A developer can save the artifacts of a commit that has none, and save them again; when the CI
   then saves that commit's, the developer's are removed. Others get *"The artifacts of … were sent by …"*.
+- To update them, run `qa save-artifacts` again from a checkout of the commit: it replaces the files that changed, and
+  adds the new ones. Those saved before stay.
 - To save only some groups: `qa save-artifacts binary`. The files `qa` always saves are then left out.
 - To save other files: `qa save-artifacts --file 'build/*'`.
 
@@ -74,15 +76,40 @@ Pods download the files from the bucket, with links the server signs for an hour
 - Deleting a commit's artifacts deletes them in the bucket too, unless the bucket is set to never delete.
 - Upgrade `qaboard`: older versions send everything to the server, which passes the files on to the bucket.
 
-<details>
-<summary>Download a commit's artifacts</summary>
+## Use them in your scripts (experimental) {/* #scripts */}
+Read a model or a binary that CI saved, without knowing where it is stored:
 
-```bash
-cd "$(qa fetch-artifacts --project group/repo --commit 3fa91c02d4e7b8150b6d1c3a8e2f4d5c6b7a8e9f)"
+```python
+import qaboard, onnxruntime
+
+artifacts = qaboard.artifacts("group/repo", commit="main")
+session = onnxruntime.InferenceSession(artifacts.local_path("models/net.onnx"))
+print(artifacts.commit)  # the commit it's from: write it down to get the same file later
 ```
 
-It downloads them into `~/.cache/qaboard/artifacts` (or `$QABOARD_ARTIFACTS_CACHE`), checks each file's SHA-256, and
-prints the project's folder in the copy (`--root`: the repository's). Fetched again, the same artifacts are only
+- `commit` is a commit's id, a branch (its latest commit with artifacts) or a shared [milestone](/docs/user-guide/milestones)
+  (its label, or `#12`). Without it: the project's reference branch.
+- `local_path()` gives the file in the storage when this machine has it. Otherwise it downloads that file only, once,
+  into *~/.cache/qaboard/files*. The same file in another commit isn't downloaded again. Read it, don't change it.
+- A folder (`"models"`) gives a folder with its artifacts. `artifacts.files` lists them all.
+- Tag the versions you ship as milestones: the [cleanup](/docs/storage/deleting-old-data) keeps their artifacts, and
+  scripts can name them.
+
+From a shell, `qa fetch-artifacts` prints the paths:
+
+```bash
+qa fetch-artifacts --project group/repo --commit v1.2 --file models/net.onnx
+# a copy of all the artifacts, to work in
+cd "$(qa fetch-artifacts --project group/repo --commit main)"
+```
+
+Sign in first (`qa auth login` or `QABOARD_TOKEN`), with read access to the project.
+
+<details>
+<summary>How the full copies are cached</summary>
+
+Without `--file`, the artifacts are downloaded into `~/.cache/qaboard/artifacts` (or `$QABOARD_ARTIFACTS_CACHE`). `qa`
+checks each file's SHA-256, and prints the project's folder in the copy (`--root`: the repository's). Fetched again, the same artifacts are only
 listed, not downloaded. Nothing is removed from the cache.
 
 Each batch QA-Board starts fetches its own copy, in a temporary folder its runs write in, removed when it ends. To avoid
@@ -97,8 +124,12 @@ stopped, or soon after its last run ends.
 
 </details>
 
-## Compare them with the reference's {/* #compare */}
-The commit page's **Artifacts & configs** view compares each commit's artifacts with the reference's.
+## See them, and compare them with the reference's {/* #compare */}
+Runs started from saved artifacts remember which: if they were saved again in between, the commit page says that a
+batch's runs used different artifacts.
+
+On a commit page, **Run tests / tuning** says which artifacts its runs use, and how many differ from the reference's.
+**See them** opens the [Artifacts view](/docs/user-guide/commit-page#artifacts), also in the sidebar's **Code** menu.
 
 <Shot
   id="commit/artifacts-configs"

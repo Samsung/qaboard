@@ -182,6 +182,7 @@ ACTIONS = {
   'quota_request.denied': Action("Denied a storage quota request", 'storage', project=True),
   'quota_request.cancelled': Action("Cancelled a storage quota request", 'storage', project=True),
   'storage.garbage_collect': Action("Deleted old results", 'storage', project=True),
+  'storage.delete_artifacts': Action("Deleted old artifacts", 'storage', project=True),
   'storage_location.create': Action("Added a storage location", 'storage'),
   'storage_location.update': Action("Changed a storage location", 'storage'),
   'storage_location.delete': Action("Removed a storage location", 'storage'),

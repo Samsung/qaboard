@@ -1359,8 +1359,8 @@ shot('commit/html-report', {
 
 shot('commit/artifacts-configs', {
   project: DE,
-  url: d => d.commitUrl(DE, 'int8-per-channel', { reference: 'int8-minmax', view: 'parameters', query: { params_artifact: 'build' } }),
-  alt: 'Artifacts & Configurations of the per-channel commit against the first int8 commit: build/flags.json differs, '
+  url: d => d.commitUrl(DE, 'int8-per-channel', { reference: 'int8-minmax', view: 'artifacts', query: { params_artifact: 'build' } }),
+  alt: 'Artifacts of the per-channel commit against the first int8 commit: build/flags.json differs, '
     + 'and its diff shows quant_per_channel going from false to true.',
   caption: 'Artifacts saved by `qa save-artifacts` are diffed with the reference\'s: here the flags the model was built with.',
   actions: async ui => {
@@ -1369,7 +1369,7 @@ shot('commit/artifacts-configs', {
     await ui.settle();
     await mouseAway(ui);
   },
-  target: page => viewCard(page, 'Artifacts & configs'),
+  target: page => viewCard(page, 'Artifacts'),
   padding: 0,
 });
 

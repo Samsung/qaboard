@@ -27,7 +27,7 @@ const defaults = {
   hard_delete: { projects: '*', exclude_projects: '', runs: 'deleted', created_before: '1month', created_after: '', dry_run: true },
   delete_artifacts: { projects: '*', exclude_projects: '', older_than: '1month', keep: '', can_delete_reference_branch: false, dry_run: true },
   garbage_collect: {
-    projects: '*', exclude_projects: '', default_older_than: '1month', older_than: '',
+    projects: '*', exclude_projects: '', older_than: '',
     can_delete_reference_branch: false, delete_outputs: true, delete_artifacts: false, dry_run: true,
   },
   scan_storage: { projects: '*', exclude_projects: '', roots: '', min_size_mb: '50', threads: '8' },
@@ -82,14 +82,14 @@ export const validateParams = (kind, form) => {
     if (form.delete_jobs && !form.jobs_older_than?.trim()) errors.jobs_older_than = "How long since they ended, e.g. 3months.";
     if (!form.delete_scans && !form.delete_jobs && !form.compact) errors.delete_scans = "Choose what to clean.";
   }
-  for (const key of ['older_than', 'default_older_than', 'jobs_older_than']) {
+  for (const key of ['older_than', 'jobs_older_than']) {
     if (kind !== 'hard_delete' && form[key]?.trim() && !duration.test(form[key].trim()))
       errors[key] = "A duration like 1month, 2weeks or 1year.";
   }
   if (kind === 'delete_artifacts' && !form.older_than?.trim()) errors.older_than = "How long since the commit's latest run, e.g. 1month.";
   if (kind === 'fail_stuck_runs' && !form.older_than?.trim()) errors.older_than = "How long they've been pending, e.g. 1week.";
   if (kind === 'garbage_collect' && form.older_than?.trim() && splitPatterns(form.projects).join() === '*')
-    errors.older_than = "It overrides what every project asks in qaboard.yaml: choose projects, or use the default below.";
+    errors.older_than = "It overrides how long every project keeps its results: choose projects, or change the default in Settings → Storage.";
   return errors;
 };
 
@@ -209,7 +209,7 @@ export const JobParamsFields = ({ kind, form, set, errors, id_prefix = 'job' }) 
         <FormGroup label="Commits without runs for" {...group('older_than', "Since their latest run, or since they were made if they never had runs.")}>
           <InputGroup {...text('older_than')} placeholder="1month"/>
         </FormGroup>
-        <FormGroup label="Keep" {...group('keep', <>Artifact groups, paths or globs, e.g. <code>coverage_report, build/*.html</code>. Also kept: what qaboard.yaml's <code>storage.garbage.artifacts.keep</code> lists.</>)}>
+        <FormGroup label="Keep" {...group('keep', <>Artifact groups, paths or globs, e.g. <code>coverage_report, build/*.html</code>. Also kept: the artifacts projects always keep (their Admin → Retention page).</>)}>
           <InputGroup {...text('keep')} className={Classes.MONOSPACE_TEXT} placeholder="Nothing more"/>
         </FormGroup>
       </div>
@@ -227,16 +227,13 @@ export const JobParamsFields = ({ kind, form, set, errors, id_prefix = 'job' }) 
 
     {kind === 'garbage_collect' && <>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', columnGap: 16 }}>
-        <FormGroup label="By default, older than" {...group('default_older_than', <>For the projects whose qaboard.yaml doesn't set <code>storage.garbage.after</code>.</>)}>
-          <InputGroup {...text('default_older_than')} placeholder="1month"/>
-        </FormGroup>
-        <FormGroup label="Override: older than" {...group('older_than', "Ignores what the projects' qaboard.yaml says. Rarely needed.")}>
-          <InputGroup {...text('older_than')} placeholder="As qaboard.yaml says"/>
+        <FormGroup label="Override: older than" {...group('older_than', "For a one-off cleanup: ignores how long the projects keep their results. To change it for good, use a project's Admin → Retention page, or the default in Settings → Storage.")}>
+          <InputGroup {...text('older_than')} placeholder="As each project says"/>
         </FormGroup>
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: 24 }}>
         <Switch checked={form.delete_outputs} onChange={() => set({ delete_outputs: !form.delete_outputs })} label="Delete the runs' files"/>
-        <Switch checked={form.delete_artifacts} onChange={() => set({ delete_artifacts: !form.delete_artifacts })} label="Delete the artifacts, even if qaboard.yaml doesn't ask"/>
+        <Switch checked={form.delete_artifacts} onChange={() => set({ delete_artifacts: !form.delete_artifacts })} label="Delete the artifacts with the results, even if projects keep them longer"/>
         <Switch checked={form.can_delete_reference_branch} onChange={() => set({ can_delete_reference_branch: !form.can_delete_reference_branch })} label="Also on the reference branch (its latest commit is kept)"/>
       </div>
     </>}
@@ -273,7 +270,7 @@ export const JobParamsFields = ({ kind, form, set, errors, id_prefix = 'job' }) 
 const what_is_kept = {
   hard_delete: "Runs are deleted from the database: see below what happens to their files. Milestones are never deleted: the batches saved as milestones, and the commits qaboard.yaml protects. Runs are never purged because their folder is missing right under a storage root: the storage may just not be mounted. It can't be undone.",
   delete_artifacts: "Deletes the artifacts that qa save-artifacts saved, for commits without recent runs. Kept: the artifacts of milestones, the reference branch's (unless you ask), commits with runs in progress, and what Keep lists. Runs and commits stay, and QA-Board can recreate the artifacts if qaboard.yaml says how.",
-  garbage_collect: "Deletes the files of old runs, and maybe the commits' artifacts, as each project's qaboard.yaml says. Runs stay listed, as deleted: a hard delete removes them later. Milestones are kept.",
+  garbage_collect: "Deletes the files of old runs, and the commits' artifacts, after how long each project keeps them (its Admin → Retention page, else the server's default). Runs stay listed, as deleted: a hard delete removes them later. Milestones are kept.",
   scan_storage: "Walks the projects' folders on disk, and finds what QA-Board doesn't track: runs it doesn't know, exports, what deleted runs and artifacts left, other files, with who owns them. Nothing is deleted: explore the scan, and choose what to delete. It can take hours on big storage.",
   measure_deleted: "Measures what the runs deleted before QA-Board measured it left on disk (manifests, files their manifests don't list): users see it in Storage usage. Nothing is deleted.",
   fail_stuck_runs: "Marks as failed the runs waiting or running for too long: their job died without telling QA-Board (killed by LSF, a machine that rebooted…). Users stop seeing them as running, and can redo them. Their jobs aren't stopped, nothing is deleted: a run that still runs saves its results when it ends.",

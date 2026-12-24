@@ -322,7 +322,7 @@ shot('admin/scheduled-job', {
   login: ADMIN,
   url: d => `${d.baseUrl}/admin/jobs`,
   alt: 'The New schedule dialog: Old results, Delete old results, cron 59 1 * * 6 in UTC (next on Saturdays at 1:59), '
-    + 'every project, by default older than 1month, deleting the runs\' files, not a dry run, enabled.',
+    + 'every project, deleting the runs\' files, not a dry run, enabled.',
   caption: 'Schedule a job with a cron expression: the form shows when it runs next.',
   viewport: { width: 1440, height: 1100 },
   actions: async ui => {

@@ -12,30 +12,12 @@ Commits whose branch we don't know are cleaned like the others. The server reads
 Runs and artifacts are deleted independently: `CiCommit.artifacts_deleted` says nothing about the runs.
 Old commits with nothing left, no batches and no artifacts, are deleted (the hard_delete job removes empty batches).
 
-The default configuration is:
-```yaml
-# qaboard.yaml
-storage:
-  garbage:
-    after: 1month
-    # supports human-readable values: `2weeks`, `1year`, `3months`...
-```
-
-
-**Artifacts** are not deleted by default, you have to specify:
-
-```yaml
-storage:
-  garbage:
-    after: 1month
-    artifacts:
-      delete: true
-      keep:     # optional...
-      - binary  #
-```
+How long results and artifacts are kept is set per project, in its Admin → Retention page (backend/retention.py): by default,
+the server's `retention.default` for the results, and forever for the artifacts. `keep_artifacts` lists artifact groups or
+paths that are never deleted.
 
 Notes:
-- If you change those settings, old artifacts don't get deleted.
+- If you change those settings, the artifacts already deleted don't come back, and those kept don't get deleted.
 - When runs use a commit whose artifacts were deleted, or you upload manifests for it, its artifacts are marked as there again.
 """
 import logging
@@ -44,16 +26,19 @@ import glob
 import datetime
 from backend import clock
 from pathlib import Path
+from typing import NamedTuple, Optional
 
 import click
 from click import secho
-from sqlalchemy import func, and_, or_, not_
+from sqlalchemy import Numeric, and_, case, cast, false, func, not_, or_
+from sqlalchemy.dialects.postgresql import JSONB
 
+from . import retention
 from .database import db_session
 from .models import Project, CiCommit, Batch, Output
 from .models.Project import protected_ref_commits_cache
 from .durations import parse_time
-from .run_folders import SharedFolderError
+from .run_folders import SharedFolderError, describe as describe_runs, other_runs_in
 from .audit import system_audit
 
 logger = logging.getLogger(__name__)
@@ -160,6 +145,10 @@ def _clean_untracked(kind, project_id, excluded, roots, older_than, by):
             if not is_old or is_milestone_commit(hexsha, milestone_commits):
                 continue
             logger.info("Deleting %s (%s)", commit_dir, created_datetime)
+            if kind == 'artifacts' and (runs := other_runs_in(commit_dir)):
+                # a single `storage` for the artifacts and the runs
+                logger.warning("Keeping %s: it has the files of %s", commit_dir, describe_runs(runs))
+                continue
             ci_commit = CiCommit(hexsha=hexsha, project=project)
             try:
                 nb_manifests_dir = 0
@@ -203,11 +192,13 @@ def clean_untracked_outputs(project_id, excluded, roots, older_than):
 
 class GarbageEvent:
   """
-  One storage.garbage_collect event per project per pass, recorded with its first deletion, then counting as it goes:
-  each commit's deletion is committed with the counts so far. Dry runs record nothing: they change nothing, and roll back.
+  One audit event per project per pass (storage.garbage_collect, storage.delete_artifacts), recorded with its first
+  deletion, then counting as it goes: each commit's deletion is committed with the counts so far. Dry runs record
+  nothing: they change nothing, and roll back.
   """
-  def __init__(self, project_id, settings):
+  def __init__(self, project_id, settings, action='storage.garbage_collect', label='garbage collection'):
     self.project_id, self.settings, self.event = project_id, settings, None
+    self.action, self.label = action, label
     self.counts = {"runs": 0, "commits": 0, "commits_deleted": 0, "artifacts": 0, "artifacts_files": 0, "bytes": 0}
 
   def add(self, **counts):
@@ -217,15 +208,17 @@ class GarbageEvent:
       return
     meta = {**self.counts, **self.settings}
     if self.event is None:
-      self.event = system_audit('storage.garbage_collect', label='garbage collection', target_type='project', target_id=self.project_id,
+      self.event = system_audit(self.action, label=self.label, target_type='project', target_id=self.project_id,
                                 target_label=self.project_id, project_id=self.project_id, meta=meta)
     else:
+      db_session.add(self.event)  # jobs forget what they loaded between pages of commits (expunge_all)
       self.event.meta = meta
       # QABOARD_AUDIT_STDOUT prints the counts once, when the project is done (finish)
       self.event.audit_quiet = True
 
   def finish(self):
     if self.event is not None:
+      db_session.add(self.event)
       self.event.audit_quiet = False
       # written again (expired since the last commit): printed with the final counts
       self.event.meta = {**self.counts, **self.settings}
@@ -235,6 +228,120 @@ def recorded_size(data, key: str):
   """A size the server recorded in a run's data (`storage`: what it stored, `storage_left`: what deleting it left), else None"""
   value = data.get(key) if isinstance(data, dict) else None
   return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else None
+
+
+class Limits(NamedTuple):
+  """What a cleanup deletes in a project: the commits without new runs since these dates (None: whatever their age, nothing)"""
+  results: Optional[datetime.datetime]
+  artifacts: Optional[datetime.datetime]
+  # for people: "1month", "forever"
+  results_after: str
+  artifacts_after: str
+
+  @classmethod
+  def of(cls, keeps, now, before=None, can_delete_artifacts=False):
+    """`before`, `can_delete_artifacts`: what the job overrides, but never what admins override for the project"""
+    results, artifacts = keeps.results, keeps.artifacts
+    imposed = keeps.override or {}
+    if before:
+      results = retention.clean_duration(before, 'older_than')
+      if imposed.get('results'):
+        results = retention.longest(results, keeps.results)
+      # those the project deletes with its results. If it keeps them longer, they keep their own duration
+      if not imposed.get('artifacts') and artifacts != retention.FOREVER and retention.shortest(artifacts, keeps.results) == artifacts:
+        artifacts = results
+    if can_delete_artifacts and not imposed.get('artifacts'):
+      artifacts = retention.shortest(artifacts, results)
+    def since(value):
+      age = retention.delta(value)
+      return None if age is None else now - age
+    return cls(since(results), since(artifacts), results, artifacts)
+
+
+def old_commits(project_id, protection, limits, can_delete_outputs=True, can_delete_reference_branch=False):
+  """
+  The commits with something to delete: a query of (commit, are its results old, are its artifacts), None if there's
+  nothing to delete. Milestones saved in the web app protect batches: the caller keeps them.
+  """
+  # Whether the commit's artifacts were deleted says nothing about its runs, and the reverse:
+  # the runs and the artifacts are on different storages, deleted by different jobs.
+  live_runs = (db_session.query(Output.id)
+               .join(Batch, Output.batch_id == Batch.id)
+               .filter(Batch.ci_commit_id == CiCommit.id, Output.deleted.isnot(True))  # index ix_outputs_live_batch_id
+               .exists())
+  from .jobs.artifacts import artifacts_left as artifacts_left_sql
+  # commits without outputs are judged by their date
+  date = func.coalesce(CiCommit.latest_output_datetime, CiCommit.authored_datetime)
+  old_results = date < limits.results if can_delete_outputs and limits.results else false()
+  old_artifacts = date < limits.artifacts if limits.artifacts else false()
+  if not (can_delete_outputs and limits.results) and not limits.artifacts:
+    return None
+  # Commits with nothing left: no batches (the hard_delete job removes the batches it emptied, people delete
+  # theirs) and no artifacts. The lists show them while they're recent (api.py commit_is_listed): deleted here.
+  # Those whose artifacts are still there are kept: the artifacts would be lost to the delete_artifacts job.
+  nothing_left = and_(~CiCommit.batches.any(), ~artifacts_left_sql())
+  commits = (
+      db_session.query(CiCommit, old_results.label('old_results'), old_artifacts.label('old_artifacts'))
+      .filter(CiCommit.project_id == project_id)
+      .filter(or_(and_(old_results, or_(live_runs, nothing_left)), and_(old_artifacts, artifacts_left_sql())))
+      .order_by(CiCommit.authored_datetime.desc())
+  )
+  if protection.commits:
+      commits = commits.filter(CiCommit.hexsha.notin_(sorted(protection.commits)))
+  if not can_delete_reference_branch:
+      commits = commits.filter(protection.outside_protected_branches())
+  return commits
+
+
+def preview(project_id, keeps, now) -> dict:
+  """
+  What the next cleanup would delete in a project with this retention, without reading its files: the artifacts' sizes
+  aren't known. Raises when the project's milestones can't be read (jobs/common.py Protection).
+  """
+  from .jobs.common import Protection
+  limits = Limits.of(keeps, now)
+  result = {"commits": 0, "runs": 0, "bytes": 0, "runs_unmeasured": 0, "artifacts": 0, "milestone_batches_kept": 0, "newest": None}
+  if limits.results is None and limits.artifacts is None:
+    return result
+  protection = Protection(db_session.get(Project, project_id))
+  commits = old_commits(project_id, protection, limits, can_delete_reference_branch=keeps.reference_branch)
+  found = commits.order_by(None).with_entities(
+    CiCommit.id, CiCommit.hexsha, func.coalesce(CiCommit.latest_output_datetime, CiCommit.authored_datetime),
+    *[column['expr'].label(f"old_{i}") for i, column in enumerate(commits.column_descriptions[1:])],
+    artifacts_left_expression().label('artifacts')).all()
+  kept = {commit_id: protection.milestone_batches.of_commit(project_id, hexsha) for commit_id, hexsha, *_ in found}
+  result["milestone_batches_kept"] = sum(len(labels) for labels in kept.values())
+  recorded = cast(Output.data, JSONB)['storage']
+  size = case((func.jsonb_typeof(recorded) == 'number', cast(recorded.astext, Numeric)))
+  ids = [commit_id for commit_id, *_ in found]
+  old = {commit_id for commit_id, _, _, old_results, *_ in found if old_results}
+  touched, busy = set(), set()
+  for start in range(0, len(ids), 1000):
+    rows = (db_session.query(Batch.ci_commit_id, Batch.label, Output.is_pending, func.count(Output.id), func.count(size), func.sum(size))
+            .join(Batch, Output.batch_id == Batch.id)
+            .filter(Batch.ci_commit_id.in_(ids[start:start + 1000]), Output.deleted.isnot(True))
+            .group_by(Batch.ci_commit_id, Batch.label, Output.is_pending))
+    for commit_id, label, pending, runs, measured, bytes_ in rows:
+      if pending:
+        busy.add(commit_id)
+      elif commit_id in old and label not in kept[commit_id]:
+        touched.add(commit_id)
+        result["runs"] += runs
+        result["runs_unmeasured"] += runs - measured
+        result["bytes"] += int(bytes_ or 0)
+  for commit_id, _, _, _, old_artifacts, has_artifacts in found:
+    if old_artifacts and has_artifacts and not kept[commit_id] and commit_id not in busy:
+      result["artifacts"] += 1
+      touched.add(commit_id)
+  result["commits"] = len(touched)
+  newest = max((date for commit_id, _, date, *_ in found if commit_id in touched), default=None)
+  result["newest"] = f"{newest.isoformat()}Z" if newest else None
+  return result
+
+
+def artifacts_left_expression():
+  from .jobs.artifacts import artifacts_left as artifacts_left_sql
+  return artifacts_left_sql()
 
 
 def _collect_project_garbage(project, report, now, before, default_after, can_delete_reference_branch,
@@ -250,75 +357,43 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
     return True
 
   try:
-    gc_config = project.data.get("qatools_config", {}).get("storage", {}).get('garbage', {}) or {}
-  except: # e.g. storage is defined as a single string
-    gc_config = {}
-  if not isinstance(gc_config, dict):
-    gc_config = {}
-  # each project has its own settings: don't reuse the previous project's
-  project_can_delete_reference_branch = can_delete_reference_branch or gc_config.get('can_delete_reference_branch')
-  project_before = before if before else gc_config.get('after', default_after)
-  try:
-    # an empty value would mean "delete everything"
-    if not isinstance(project_before, str) or not project_before.strip():
-      raise ValueError(f"expected a duration like 1month or 2weeks, got {project_before!r}")
-    old_treshold = now - parse_time(project_before.strip())
-  except Exception as e:
-    report.error('config', f'{project.id}: storage.garbage.after: {e}', project_id=project.id)
+    if not dryrun:
+      retention.adopt(db_session, project.id)
+    keeps = retention.of_project(db_session, project.id, default=default_after)
+    if keeps.error:
+      raise retention.RetentionError(keeps.error)
+    limits = Limits.of(keeps, now, before=before, can_delete_artifacts=can_delete_artifacts)
+  except retention.RetentionError as e:
+    # never the default instead: it could delete what the project asked to keep
+    report.error('config', f"{project.id} was skipped: {e}", project_id=project.id)
+    report.add(projects_skipped=1)
+    db_session.rollback()
     return True
-  gc_config_artifacts = gc_config.get('artifacts', {}) or {}
-  if not isinstance(gc_config_artifacts, dict):
-    gc_config_artifacts = {}
-  project_can_delete_artifacts = gc_config_artifacts.get('delete') == True or can_delete_artifacts
-  report.log(f"deleting data older than {old_treshold}{', with artifacts' if project_can_delete_artifacts else ''}", level='debug')
+  # each project has its own settings: don't reuse the previous project's
+  project_can_delete_reference_branch = can_delete_reference_branch or keeps.reference_branch
+  report.log(f"keeping results for {limits.results_after}, artifacts for {limits.artifacts_after}", level='debug')
 
   protected_commits = sorted(protection.commits)
   milestone_batches = protection.milestone_batches
   report.log(f"keeping {len(protected_commits)} commits protected in qaboard.yaml, and {len(milestone_batches)} milestone batches", level='debug')
   garbage_event = GarbageEvent(project.id, {
     # the retention applied, and where it comes from
-    "older_than": project_before.strip(),
-    "older_than_source": "job" if before else ("qaboard.yaml" if gc_config.get('after') else "default"),
-    "threshold": old_treshold.isoformat() + 'Z',
+    "older_than": limits.results_after,
+    "older_than_source": "override" if keeps.override and (not before or limits.results_after != retention.clean_duration(before, 'older_than')) else "job" if before else "default" if keeps.default_results else "project",
+    "threshold": limits.results.isoformat() + 'Z' if limits.results else None,
+    "artifacts_older_than": limits.artifacts_after,
     "delete_outputs": bool(can_delete_outputs),
-    "delete_artifacts": bool(project_can_delete_artifacts),
+    "delete_artifacts": limits.artifacts is not None,
     "can_delete_reference_branch": bool(project_can_delete_reference_branch),
     "dry_run": False,
     **({"job_id": report.job_id} if getattr(report, 'job_id', None) else {}),
   })
 
-  # What's left to delete. Whether the commit's artifacts were deleted says nothing about its runs, and the reverse:
-  # the runs and the artifacts are on different storages, deleted by different jobs.
-  live_runs = (db_session.query(Output.id)
-               .join(Batch, Output.batch_id == Batch.id)
-               .filter(Batch.ci_commit_id == CiCommit.id, Output.deleted.isnot(True))  # index ix_outputs_live_batch_id
-               .exists())
-  from .jobs.artifacts import artifacts_left as artifacts_left_sql
-  if project_can_delete_artifacts:
-    left = or_(live_runs, artifacts_left_sql()) if can_delete_outputs else artifacts_left_sql()
-  elif can_delete_outputs:
-    left = live_runs
-  else:
+  commits = old_commits(project.id, protection, limits, can_delete_outputs, project_can_delete_reference_branch)
+  if commits is None:
     return True  # nothing to do
-  if can_delete_outputs:
-    # Commits with nothing left: no batches (the hard_delete job removes the batches it emptied, people delete
-    # theirs) and no artifacts. The lists show them while they're recent (api.py commit_is_listed): deleted here.
-    # Those whose artifacts are still there are kept: the artifacts would be lost to the delete_artifacts job.
-    left = or_(left, and_(~CiCommit.batches.any(), ~artifacts_left_sql()))
-  commits = (
-      db_session.query(CiCommit)
-      .filter(CiCommit.project == project)
-      # commits without outputs are judged by their date
-      .filter(func.coalesce(CiCommit.latest_output_datetime, CiCommit.authored_datetime) < old_treshold)
-      .filter(left)
-      .order_by(CiCommit.authored_datetime.desc())
-  )
-  if protected_commits:
-      commits = commits.filter(CiCommit.hexsha.notin_(protected_commits))
-  if not project_can_delete_reference_branch:
-      commits = commits.filter(protection.outside_protected_branches())
 
-  for commit in commits.all():
+  for commit, old_results, old_artifacts in commits.all():
       if report.should_stop():
         if dryrun:
           db_session.rollback()
@@ -333,9 +408,10 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
 
       nb_outputs = 0
       nb_outputs_deleted = 0
+      deleted_runs = []
       nb_bytes_deleted = 0
       nb_pending = 0
-      if can_delete_outputs:
+      if can_delete_outputs and old_results:
           outputs = outputs.all()
           also = [o.id for o in outputs if not o.is_pending]
           for o in outputs:
@@ -353,6 +429,7 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
               try:
                   o.delete(dryrun=dryrun, also=also)
                   nb_outputs_deleted += 1
+                  deleted_runs.append(o.id)
                   # what it stored, as recorded when it ended, less what soft deletes keep (manifests...)
                   if size is None:
                       report.add(outputs_unmeasured=1)
@@ -376,12 +453,13 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
       deleted_artifacts = not artifacts_left(commit)
       summary = {"nb_deleted": 0, "errors": []}
       # pending runs may use the commit's build: its artifacts go with them, next time
-      if project_can_delete_artifacts and not kept_batches and not nb_pending and artifacts_left(commit):
+      nb_pending = nb_pending or (0 if old_results and can_delete_outputs else outputs.filter(Output.is_pending).count())
+      if old_artifacts and not kept_batches and not nb_pending and artifacts_left(commit):
           report.log("  Deleting artifacts", level='debug')
           # Files that the other subprojects still use are kept
-          keep = gc_config_artifacts.get('keep', []) or []
           try:
-              summary = commit.delete(keep=[keep] if isinstance(keep, str) else keep, dryrun=dryrun, session=db_session, by="garbage collection")
+              summary = commit.delete(keep=keeps.keep_artifacts, dryrun=dryrun, session=db_session, by="garbage collection",
+                                      deleted_runs=deleted_runs)
           except Exception as e:
               # e.g. an unreadable folder: don't stop the cleanup of the other commits
               summary = {"nb_deleted": 0, "errors": [f"could not delete the artifacts of {commit.hexsha[:8]}: {e}"]}
@@ -389,14 +467,16 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
               kind = 'permission' if 'Permission denied' in error or 'Errno 13' in error else 'other'
               report.error(kind, error, project_id=project.id)
           # we keep the commit if something went wrong, so that we try again next time
-          deleted_artifacts = not summary["errors"]
-          report.add(artifacts=1, artifacts_files=summary["nb_deleted"], bytes_deleted=summary.get("bytes", 0))
+          deleted_artifacts = not summary["errors"] and not summary.get("kept_for_runs")
+          if summary.get("kept_for_runs"):
+              report.log(f"  {summary['kept_for_runs']}", level='warning')
+          report.add(artifacts=0 if summary.get("kept_for_runs") else 1, artifacts_files=summary["nb_deleted"], bytes_deleted=summary.get("bytes", 0))
           nb_bytes_deleted += summary.get("bytes", 0)
       if nb_outputs_deleted or summary["nb_deleted"]:
           report.add(commits=1)
       if not dryrun:
           db_session.add(commit)
-          commit_deleted = not nb_outputs and deleted_artifacts and can_delete_outputs and not kept_batches
+          commit_deleted = old_results and not nb_outputs and deleted_artifacts and can_delete_outputs and not kept_batches
           if commit_deleted:
               report.log(f"DELETE {commit}", level='debug')
               report.add(commits_deleted=1)
@@ -429,11 +509,12 @@ def artifacts_left(commit) -> bool:
   return isinstance(errors, list) and len(errors) > 0
 
 
-def collect_garbage(select_project, report, before=None, default_after='1month', can_delete_reference_branch=False,
+def collect_garbage(select_project, report, before=None, default_after=None, can_delete_reference_branch=False,
                     can_delete_outputs=True, can_delete_artifacts=False, dryrun=False, verbose=False):
   """
   Deletes the old outputs and artifacts of the projects for which `select_project(project_id)` is true.
-  `before` overrides qaboard.yaml's `storage.garbage.after`, `default_after` is for projects that don't set it.
+  Each project's settings say how long to keep them (backend/retention.py): `before` overrides them, `default_after` is for
+  projects that don't choose, if it's longer than the server's `retention.default`.
   What happens, and the errors, go to `report` (backend/jobs/report.py): the console, or a job in the database.
   An error in a project is reported, and the job goes on with the next projects.
   """
@@ -477,10 +558,10 @@ def collect_garbage(select_project, report, before=None, default_after='1month',
 
 @click.command()
 @click.option('--project', 'project_ids', help="Regular expressions to match projects", multiple=True)
-@click.option('--before', help="Overwrites what's defined in the project config. 1month, 3days..")
+@click.option('--before', help="Overrides how long the projects ask to keep their results. 1month, 3days..")
 @click.option('--can-delete-reference-branch', is_flag=True, help="Allows deleting results on the reference branch (e.g. master/develop). The latest commit will be kept.")
 @click.option('--can-delete-outputs/--cannot-delete-outputs', is_flag=True, default=True, help="Allows deleting outputs.")
-@click.option('--can-delete-artifacts', is_flag=True, help="Allows deleting artifacts, even if the project's qaboard.yaml doesn't ask for it.")
+@click.option('--can-delete-artifacts', is_flag=True, help="Allows deleting artifacts, even if the project keeps them longer than its results.")
 @click.option('--dryrun', is_flag=True, help="Only print what would be deleted: nothing is deleted or changed in the database.")
 @click.option('--verbose', is_flag=True)
 def clean(project_ids, before, can_delete_reference_branch, can_delete_outputs, can_delete_artifacts, dryrun, verbose):

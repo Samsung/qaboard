@@ -50,6 +50,9 @@ for run in qb.runs(url + "%20status:success", dry_run=True):   # finished runs o
     run.local_path("checkpoints/last.pt")                        # a file of the run as a local path: its folder if mounted here, else downloaded once
     run.log_artifact("sharpness/map.png", png_bytes_or_path)     # a file in the run's folder, shown in the web app
 ```
+What a commit's CI saved with `qa save-artifacts` (models, binaries), the same way:
+`qb.artifacts("group/repo", commit="main").local_path("models/net.onnx")`. `commit`: an id, a branch or a milestone.
+
 `log_metrics`: the server merges the metrics into the run's and records who (the token's user), when and which
 script (`run.data["added_metrics"]`, a pencil mark in the web app). Needs `qa auth login` (a token with the `ingest`
 scope, developer role). Values: finite numbers, booleans, short texts, None. A metric the run itself returned is

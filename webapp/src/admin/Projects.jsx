@@ -63,7 +63,7 @@ const cleanups = {
     age: 'Commits without new runs for',
     ages: age_options,
     params: (projects, age) => ({ projects, older_than: age }),
-    description: "Deletes the files of old runs, whatever the projects' qaboard.yaml says. The runs stay listed, as deleted: purge them later. Milestones and the reference branch are kept.",
+    description: "Deletes the files of old runs, however long the projects keep them, unless an administrator overrode a project's retention to keep them longer. The runs stay listed, as deleted: purge them later. Milestones and the reference branch are kept.",
   },
 };
 

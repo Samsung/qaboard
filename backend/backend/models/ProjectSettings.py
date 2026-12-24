@@ -14,7 +14,8 @@ from backend.models import Base
 class ProjectSettings(Base):
   __tablename__ = 'project_settings'
 
-  # the project's id: settings are per project, not inherited from parent folders like access
+  # the project's id: settings are per project, not inherited from parent folders like access.
+  # Except `retention` and `retention_override`: subprojects inherit them (backend/retention.py)
   project_id = Column(String(), primary_key=True)
   # {"gate": {"rules": [...], "max_failed_runs": 0, "require_bit_accuracy": false, "on_looser_rules": "warn"}}
   # and only when set: "max_missed_runs", "expect_batches"

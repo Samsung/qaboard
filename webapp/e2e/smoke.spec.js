@@ -298,7 +298,7 @@ test('sidebar panels open in view', async ({ page }) => {
   // collapsed to icons, the items keep their names
   await nav.getByRole('button', { name: 'Collapse the sidebar' }).click();
   await expect(nav.getByRole('button', { name: 'Expand the sidebar' })).toBeVisible();
-  for (const name of ['Visualizations', 'Artifacts & configs', 'Tuning analysis'])
+  for (const name of ['Visualizations', 'Output files', 'Tuning analysis'])
     await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
   // the entries with pages: their icon shows them
   for (const name of ['Metrics', 'Integrations', 'Code'])

@@ -1,20 +1,16 @@
 """
 The deletion rules that apply to a project, in words users understand: what the schedules admins set up
-(Admin > Storage) delete, when, and what they keep, with what the project's qaboard.yaml says.
+(Admin > Storage) delete, when, and what they keep, with the project's retention (backend/retention.py).
 """
 from typing import Optional, List
 
+from . import retention
+from .clean import Limits
+from .clock import utcnow
 from .database import db_session
 from .models import JobSchedule, Project
 from .jobs.cron import describe as describe_cron
 from .jobs.params import in_words, matches
-
-
-def garbage_config(project: Optional[Project]) -> dict:
-  try:
-    return ((project.data or {}).get("qatools_config", {}).get("storage", {}).get('garbage', {}) or {}) if project else {}
-  except AttributeError:
-    return {}
 
 
 def iso(date):
@@ -27,6 +23,42 @@ def applies(schedule: JobSchedule, project_id: Optional[str]) -> bool:
   if project_id is None:
     return True
   return matches(project_id, include, params.get('exclude_projects') or [])
+
+
+def garbage_rule(params: dict, project: Optional[Project]) -> dict:
+  title = "Old results are deleted"
+  if project is None:
+    default = retention.longest(*(v for v in (retention.of_server(db_session).default, params.get('default_older_than')) if v))
+    after = params.get('older_than')
+    detail = (f"The files of runs on commits without new runs for {after} are deleted (set by the admins for these projects)." if after
+              else f"The files of old runs are deleted, as each project's retention says: by default, on commits without new runs for {default}.")
+    return {"title": title, "detail": detail + " The runs stay listed, as deleted.", "keeps": "Milestones are kept.", "after": after or default}
+  keeps = retention.of_project(db_session, project.id, default=params.get('default_older_than'))
+  if keeps.error:
+    return {"title": title, "detail": f"Nothing is deleted in this project: {keeps.error}.", "keeps": "", "after": None}
+  limits = Limits.of(keeps, utcnow(), before=params.get('older_than'), can_delete_artifacts=bool(params.get('delete_artifacts')))
+  results, artifacts = limits.results_after, limits.artifacts_after
+  if params.get('delete_outputs') is False:
+    results = retention.FOREVER
+  if params.get('older_than') or (keeps.override or {}).get('results'):
+    source = 'set by the admins for this project'
+  elif keeps.default_results:
+    source = "the server's default"
+  elif keeps.source == 'parent':
+    source = f"set for {keeps.source_project}"
+  else:
+    source = "the project's retention"
+  if results == retention.FOREVER:
+    detail = "The files of runs are kept, whatever their age."
+  else:
+    detail = f"The files of runs on commits without new runs for {results} are deleted ({source}). The runs stay listed, as deleted."
+  if artifacts != retention.FOREVER:
+    detail += " The commits' artifacts are deleted too." if artifacts == results else f" The commits' artifacts are deleted after {artifacts}."
+  reference = params.get('can_delete_reference_branch') or keeps.reference_branch
+  return {
+    "title": title, "detail": detail, "after": None if results == retention.FOREVER else results,
+    "keeps": "Milestones are kept" + (", and the reference branch's latest commit." if reference else ", and the commits of the reference branch."),
+  }
 
 
 def rule(schedule: JobSchedule, project: Optional[Project]) -> Optional[dict]:
@@ -52,20 +84,7 @@ def rule(schedule: JobSchedule, project: Optional[Project]) -> Optional[dict]:
     }[runs]
     return {**base, "title": "Deleted runs are removed", "detail": what, "keeps": "Milestones are kept."}
   if schedule.kind == 'garbage_collect':
-    config = garbage_config(project)
-    if params.get('older_than'):
-      after, source = params['older_than'], 'set by the admins for this project'
-    elif project is not None and config.get('after'):
-      after, source = config['after'], "from the project's qaboard.yaml (storage.garbage.after)"
-    else:
-      after, source = params.get('default_older_than') or '1month', 'the default for projects whose qaboard.yaml says nothing'
-    artifacts = params.get('delete_artifacts') or ((config.get('artifacts') or {}).get('delete') if isinstance(config.get('artifacts'), dict) else False)
-    reference = params.get('can_delete_reference_branch') or config.get('can_delete_reference_branch')
-    detail = f"The files of runs on commits without new runs for {after} are deleted ({source}). The runs stay listed, as deleted."
-    if artifacts:
-      detail += " The commits' artifacts are deleted too."
-    keeps = "Milestones are kept" + (", and the reference branch's latest commit." if reference else ", and the commits of the reference branch.")
-    return {**base, "title": "Old results are deleted", "detail": detail, "keeps": keeps, "after": after}
+    return {**base, **garbage_rule(params, project)}
   if schedule.kind == 'delete_artifacts':
     keep = params.get('keep') or []
     detail = f"The artifacts of commits without runs for {params.get('older_than')} are deleted."
@@ -91,11 +110,15 @@ def rules(project_id: Optional[str] = None) -> List[dict]:
 
 
 def project_settings(project_id: str) -> dict:
-  """What the project's qaboard.yaml says about deleting its results"""
-  project = db_session.get(Project, project_id)
-  config = garbage_config(project)
-  return {
-    "after": config.get('after'),
-    "artifacts_delete": bool((config.get('artifacts') or {}).get('delete')) if isinstance(config.get('artifacts'), dict) else False,
-    "can_delete_reference_branch": bool(config.get('can_delete_reference_branch')),
-  } if project else {}
+  """How long the project keeps its results: see backend/retention.py"""
+  if db_session.get(Project, project_id) is None:
+    return {}
+  return {"retention": retention.describe(retention.of_project(db_session, project_id))}
+
+
+def cleans_results(project_id: str) -> Optional[dict]:
+  """The next schedule that deletes the project's old results: without one, nothing does, whatever its retention"""
+  for item in rules(project_id):
+    if item["kind"] == 'garbage_collect' and not item["dry_run"]:
+      return {"when": item["when"], "next_run_at": item["next_run_at"], "schedule": item["schedule"]}
+  return None

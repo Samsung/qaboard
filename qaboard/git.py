@@ -36,6 +36,17 @@ def git_show(format: str, reference: str | None = None) -> str:
   return p.stdout.strip()
 
 
+def files_in_git() -> set[str] | None:
+  """The files under the current folder that are the commit's own: tracked, and not modified since. None if git can't say"""
+  def paths(*args: str) -> set[str]:
+    out = subprocess.run(["git", *args], capture_output=True, check=True).stdout
+    return {os.fsdecode(path) for path in out.split(b'\0') if path}
+  try:
+    return paths('ls-files', '-z') - paths('diff', '--relative', '--no-renames', '--name-only', '-z', 'HEAD')
+  except (OSError, subprocess.CalledProcessError): # no git, not a repository, no commit yet
+    return None
+
+
 def git_parents(reference: str) -> list[str]:
   # returns a list of the parent hashes
   return git_show('%P', reference).split()

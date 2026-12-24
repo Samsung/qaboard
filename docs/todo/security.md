@@ -91,8 +91,8 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
 - **Who speaks for a project** (`backend/sender_trust.py`, December 2026: a commit's uploaded artifacts belong to
   their sender, the project's configuration follows the reference branch only from owners, service accounts and CI
   jobs verified on that branch). What is left: a developer can still send the artifacts of a commit before its CI
-  does, and batches started in between run them (nothing in the web app says who sent a commit's artifacts:
-  `data.artifacts_sent_by`); artifacts in a storage shared with clients are the filesystem's to protect; a project
+  does, and batches started in between run them (only the Artifacts view says who sent them, not the form that starts
+  batches); artifacts in a storage shared with clients are the filesystem's to protect; a project
   without a configuration takes its first from whoever sends one; servers that accept results without a token
   (`ingest.auth`) have nobody to tell apart; a CI that sends with a developer's personal token silently stops
   updating the project's configuration (the server logs it, `qa` isn't told); when the CI replaces a developer's

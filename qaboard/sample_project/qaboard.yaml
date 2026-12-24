@@ -190,6 +190,3 @@ runners:
 #   # running `qa` mount, at the same path. Nothing is sent then.
 #   linux: /mnt/qaboard
 #   windows: '//server/share/qaboard'
-#   # Delete old results (with or without a shared storage)
-#   garbage:
-#     after: 1month

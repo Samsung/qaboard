@@ -518,6 +518,17 @@ def test_a_run_started_without_a_collection_forgets_the_one_of_before(outputs_ap
   assert not {"collection", "collection_version", "collection_id"} & set(output.data)
 
 
+def test_runs_say_which_artifacts_they_ran_from(outputs_api, dummy_app):
+  """A hash (qaboard/commit_artifacts.py folder_hash), null from a checkout"""
+  output = outputs_api.test_output
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"artifacts": "a" * 64})
+  assert output.data["artifacts"] == "a" * 64
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"artifacts": {"not": "a hash"}})
+  assert output.data["artifacts"] == "a" * 64
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"artifacts": None})
+  assert "artifacts" not in output.data
+
+
 def test_progress_keeps_the_metrics_scripts_added(outputs_api, dummy_app, running_run):
   output = running_run
   output.data["added_metrics"] = {"sharpness": {"value": 0.4, "at": "2026-11-02T10:00:00+00:00"}, "loss": {"value": 3, "at": "2026-11-02T10:00:00+00:00"}}

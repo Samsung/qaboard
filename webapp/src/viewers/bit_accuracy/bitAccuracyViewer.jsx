@@ -219,16 +219,21 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
         </LazyPopover>
       </span>
     ) : sizeLabel;
+    // a commit's artifacts: what isn't in git stands out, the build made it
+    const in_git = node.nodeData.in_git && <Tooltip content="The file of the commit in git, unchanged">
+      <Tag minimal icon="git-branch">in git</Tag>
+    </Tooltip>;
     if (checked && unknown) {
       node.secondaryLabel = <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
         <Tooltip content={<span style={{ display: 'block', maxWidth: 320 }}>{no_hash_help}</span>}>
           <Tag minimal icon="help">no hash</Tag>
         </Tooltip>
+        {in_git}
         {size}
       </span>;
       return;
     }
-    node.secondaryLabel = checked ? size : <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+    node.secondaryLabel = checked ? (in_git ? <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>{in_git}{size}</span> : size) : <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
       <Tooltip content={<span style={{ display: 'block', maxWidth: 320 }}>
         Not checked for bit-accuracy: {why_not_checked(node.id) ?? "qaboard.yaml's bit_accuracy settings skip it"}.
         Whether it differs from the reference doesn't count, like for <code>qa check-bit-accuracy</code>.

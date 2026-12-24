@@ -196,3 +196,79 @@ def test_the_index_is_used(world, storage):  # noqa: F811
     "EXPLAIN SELECT id FROM outputs WHERE deleted IS NOT TRUE AND (output_dir_override = '/a' OR output_dir_override LIKE '//a//' || '%' ESCAPE '/')")))
   world.db.rollback()
   assert plan.count('idx_outputs_live_folder') == 2 and 'Seq Scan' not in plan
+
+
+@pytest.mark.parametrize('kind', ['delete_artifacts', 'garbage_collect'])
+@pytest.mark.parametrize('saved_folder', [True, False])
+def test_deleting_artifacts_keeps_the_runs_in_their_folder(admin, world, storage, kind, saved_folder):  # noqa: F811
+  """
+  A single `storage`: a commit's folder has its artifacts and its runs, of all the repository's projects. Without manifests
+  (`qa save-artifacts` never ran), nothing says which files are artifacts.
+  """
+  from backend.models import CiCommit, Milestone, Output
+  data = {"qatools_config": {"project": {"name": "group/repo", "url": "https://git.example.com/group/repo.git"},
+                             "storage": {"outputs": str(storage), "artifacts": str(storage), "garbage": {"after": "1month", "artifacts": {"delete": True}}}}}
+  folder = storage / 'commits' / C[:8]
+  runs = {}
+  for project_id, relative in [('group/repo', ''), ('group/repo/sub', 'sub')]:
+    world.project(project_id, data=data)
+    batch = world.batch(project_id, hexsha=C, label='release')
+    run_folder = folder / relative / 'output' / 'release' / 'input'
+    runs[project_id] = world.run(batch, deleted=False, files=True, size=10, override=run_folder if saved_folder else None)
+    if not saved_folder:
+      batch.batch_dir_override = str(run_folder.parent)
+      world.db.flush()
+      runs[project_id].output_dir = world.db.get(Output, runs[project_id].id).output_dir
+      runs[project_id].output_dir.mkdir(parents=True)
+      (runs[project_id].output_dir / 'image.png').write_bytes(b'x')
+    batch.ci_commit.commit_dir_override = str(folder / relative) if relative else str(folder)
+  # the subproject's batch is a milestone, but its artifacts were marked as deleted: only its runs protect its files
+  world.db.add(Milestone(project_id='group/repo/sub', commit_hexsha=C, batch='release', label='v1', shared=True))
+  world.db.query(CiCommit).filter(CiCommit.project_id == 'group/repo/sub').one().artifacts_deleted = True
+  for project_id in runs:
+    old_commits(world, project_id)
+  world.commit()
+
+  params = {"older_than": '1month'} if kind == 'delete_artifacts' else {}
+  for dry_run in (True, False):
+    answer = start(admin, kind=kind, projects=['group/repo'], dry_run=dry_run, **params)
+    run_jobs()
+    done = job(admin, answer["id"])
+    assert done["status"] == 'done', done
+    assert (runs['group/repo/sub'].output_dir / 'image.png').exists(), "the milestone's files"
+  world.db.expire_all()
+  commit = world.db.query(CiCommit).filter(CiCommit.project_id == 'group/repo').one()
+  assert not commit.artifacts_deleted, "nothing was deleted: the next cleanup looks again"
+  own = world.db.get(Output, runs['group/repo'].id)
+  if kind == 'delete_artifacts':
+    assert done["progress"]["commits_with_runs"] == 1 and not done["progress"].get("commits_deleted")
+    assert not own.deleted and (runs['group/repo'].output_dir / 'image.png').exists()
+  else:
+    assert own.deleted and not done["progress"].get("artifacts")
+
+  # once no run is left there, the folder goes
+  if kind == 'garbage_collect':
+    world.db.query(Milestone).delete()
+    world.db.commit()
+    start(admin, kind=kind, projects=['group/repo*'])
+    run_jobs()
+    assert not (runs['group/repo/sub'].output_dir / 'image.png').exists()
+    start(admin, kind=kind, projects=['group/repo'])
+    run_jobs()
+    assert not folder.exists()
+
+
+def test_deleting_artifacts_is_in_the_projects_audit_log(admin, world, storage):  # noqa: F811
+  from .test_jobs import artifacts
+  from backend.models import AuditEvent
+  for hexsha in (A, B):
+    artifacts(world, storage, hexsha)
+  world.commit()
+  start(admin, kind='delete_artifacts', older_than='1month', dry_run=True)
+  run_jobs()
+  assert not AuditEvent.query.filter(AuditEvent.action == 'storage.delete_artifacts').count()
+  answer = start(admin, kind='delete_artifacts', older_than='1month')
+  run_jobs()
+  [event] = AuditEvent.query.filter(AuditEvent.action == 'storage.delete_artifacts')
+  assert event.project_id == 'proj' and event.meta["artifacts"] == 2 and event.meta["artifacts_files"] == 4
+  assert event.meta["older_than"] == '1month' and event.meta["job_id"] == answer["id"]

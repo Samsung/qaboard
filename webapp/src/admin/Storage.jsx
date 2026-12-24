@@ -43,7 +43,7 @@ const actions = [
   {
     kind: 'garbage_collect',
     title: 'Delete old results',
-    description: "Delete the files of old runs, as each project's qaboard.yaml says (storage.garbage), like qaboard_clean. Set a default for the projects that say nothing.",
+    description: "Delete the files of old runs, after how long each project keeps them (its Admin → Retention page), like qaboard_clean. The default and the maximum are in Settings → Storage.",
   },
   {
     kind: 'scan_storage',

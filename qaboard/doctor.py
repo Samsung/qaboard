@@ -815,6 +815,16 @@ def check_storage_setting(config: dict[str, Any], project: Path, subproject: Pat
   return Check("Results storage", ERROR, problem, fix=fix)
 
 
+def check_retention_setting(config: dict[str, Any]) -> Check | None:
+  """A WARNING if qaboard.yaml still says how long to keep results: servers copy it once to the project's settings, then ignore it."""
+  storage = config.get('storage')
+  if not isinstance(storage, dict) or not storage.get('garbage'):
+    return None
+  return Check("Results retention", WARNING, "storage.garbage in qaboard.yaml no longer changes how long results are kept, once the server copied it to the project's settings.",
+               fix="Choose how long in the web app, in the project's Admin → Retention page, and remove storage.garbage from qaboard.yaml.\n"
+                   f"Servers older than June 2027 still read it: keep it until yours is upgraded.\nDocs: {docs('storage/deleting-old-data')}")
+
+
 SLOW_LOCAL_CHANGES_MS = 3000
 
 
@@ -1166,6 +1176,9 @@ def run_doctor(obj: dict[str, Any], runner: str, test_job: bool = False, echo=cl
     if not state['has_project']:
       yield Check("Storage", SKIPPED, "Fix qaboard.yaml first.")
       return
+    retention = check_retention_setting(config)
+    if retention is not None:
+      yield retention
     if offline:
       state['batch_dir'] = make_batch_dir(qaboard_config.outputs_commit, label, platform, configurations, extra_parameters, False)
       yield check_folder("Local results", root / 'output', purpose="Local runs save their results there")

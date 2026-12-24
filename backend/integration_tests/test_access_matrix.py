@@ -148,6 +148,7 @@ IDEMPOTENT = {('update_output', 'DELETE'): "deleting a run that isn't there (any
 UNCHECKED_CONTROL = {
   'agent_request_log': "needs a batch run by an agent",
   'get_commit_artifacts': "needs artifacts sent with `qa save-artifacts`",
+  'get_project_artifacts': "needs artifacts saved with `qa save-artifacts`",
   'export_to_folder': "deprecated: GET is refused to everyone, POST is walked",
   'proxy_gitlab': "proxies to the hosts admins list (QABOARD_PROXY_HOSTS)",
   'input_file_content': "the input is a text file: not shown (415)",

@@ -357,6 +357,8 @@ See [server actions](/docs/backend-admin/server-actions).
 | `storage.price_per_tb_month` | `QABOARD_STORAGE_PRICE_PER_TB_MONTH` | none | What a terabyte costs you per month in the storage the server provides, for [cost estimates](/docs/backend-admin/storage-quotas#costs). |
 | `storage.currency` | `QABOARD_STORAGE_CURRENCY` | `USD` | The currency of storage prices. |
 | `storage.image_cache_gb` | `QABOARD_IMAGE_CACHE_GB` | `20` GB | The disk space of the decoded images users read pixel values of, or compare with "Where they differ": the least recently used are removed. A 12 MP 16-bit RGB image takes 72 MB. |
+| `retention.default` |  | `1month` | How long the projects that don't choose keep their results ([more](/docs/backend-admin/storage#retention)): a duration like `2weeks`, or `forever`. |
+| `retention.max` |  | none | The longest projects can keep their results and artifacts. Without it, there is no limit. An admin's override of a project can be longer. |
 | `metrics.skip_aggregation` | `QABOARD_SKIP_METRICS_AGGREGATION` | none | Projects whose commit lists don't show the batches' aggregated metrics (median, average): for projects with so many runs that computing them slows the lists down. Project ids, or their start, e.g. group/ for all the projects of a group. Commit pages still show them. |
 
 **Security**

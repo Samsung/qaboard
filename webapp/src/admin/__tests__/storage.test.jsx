@@ -292,12 +292,11 @@ describe('Storage', () => {
     fireEvent.change(dialog.getByLabelText('Job'), { target: { value: 'garbage_collect' } });
     fireEvent.change(dialog.getByLabelText('Time zone'), { target: { value: 'UTC' } });
     expect(await dialog.findByText(/^Next:/)).toBeInTheDocument();
-    fireEvent.change(dialog.getByLabelText('By default, older than'), { target: { value: '3months' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Schedule' }));
     await waitFor(() => expect(calls(fetch, 'POST', '/api/v1/admin/job-schedules')).toHaveLength(1));
     expect(JSON.parse(calls(fetch, 'POST', '/api/v1/admin/job-schedules')[0][1].body)).toEqual({
       name: 'Old results', kind: 'garbage_collect', cron: '0 2 * * *', timezone: 'UTC', enabled: true,
-      params: { projects: ['*'], exclude_projects: [], default_older_than: '3months', can_delete_reference_branch: false, delete_outputs: true, delete_artifacts: false, dry_run: false },
+      params: { projects: ['*'], exclude_projects: [], can_delete_reference_branch: false, delete_outputs: true, delete_artifacts: false, dry_run: false },
     });
   });
 });

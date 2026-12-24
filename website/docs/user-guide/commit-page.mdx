@@ -157,8 +157,7 @@ The sidebar lists the views. Each one answers a different question:
 | **Visualizations** | Look at images, videos, plots, text... next to the reference | [Run cards](#run-cards), then the [image](/docs/user-guide/image-viewer), [video](/docs/user-guide/video-viewer) and [other viewers](/docs/user-guide/other-viewers) |
 | **Output files** | Browse and diff every file the runs created | [Output files](#output-files) |
 | <Anchor id="logs" />**Logs** | Find out why a run failed, follow running runs | [Logs and failed runs](/docs/user-guide/logs) |
-| **Artifacts & configs** | Diff the build and configuration files with the reference commit | [Artifacts & configs](#artifacts-and-configs) |
-| **Code** | Open the commit on your git server | [Code](#code) |
+| **Code** | Open the commit on your git server, see its [artifacts](#artifacts) | [Code](#code) |
 | <Anchor id="available-tests" /><Anchor id="test-lists" />**Test lists** | See, check and edit the batches of tests you can run | [Choosing the tests to run](/docs/user-guide/available-tests) |
 | <Anchor id="run-tests--tuning" />**Run tests / tuning** | Run this commit's code on more tests, or with other parameters | [Running from the web app](/docs/user-guide/running-from-the-webapp#running-tests-and-tuning) |
 | <Anchor id="tuning-analysis" />**Tuning analysis** | See which parameters are best, which ones matter and what to try next, when a batch tried several. Highlighted when it has something to show | [Tuning, step by step](/docs/user-guide/tuning#read) |
@@ -229,21 +228,30 @@ checked** don't count: QA-Board writes them at every run, like *metrics.json*, o
 of them: open its diff to see at once the size and hash of every file that changed.
 
 <Anchor id="artifacts--configs" />
+<Anchor id="artifacts-and-configs" />
 
-## Artifacts & configs {/* #artifacts-and-configs */}
-Compares the commit's [artifacts](/docs/storage/artifacts) with the reference commit's: the configuration files, the
-build, and anything else the project saves with `qa save-artifacts`. It works like Output files.
+## Artifacts {/* #artifacts */}
+[Artifacts](/docs/storage/artifacts) are the files QA-Board needs to run the commit again: build, models, scripts. Open
+them from the sidebar's **Code** menu, or from **Run tests / tuning**, to check what its runs will use, or why one
+misses a file.
+
+The view says how many files there are, their size, when they were last saved and by whom, and lists those that differ
+from the reference's. It works like Output files. You can also:
+- Show one group of *qaboard.yaml*'s `artifacts`. A group with 0 files matched nothing when they were saved, often
+  because it was before the build. **always saved** has what `qa` adds itself, like *qaboard.yaml* and the lists of tests.
+- **Hide files in git** to keep only what the build made. The others are tagged **in git**: they are the commit's own.
 
 <Shot
   id="commit/artifacts-configs"
   caption="Between two quantization commits, only build/flags.json changed: its diff shows which flags."
 />
 
-When the view can't show them, it says why. **No configurations were saved for this commit** means that nothing ran
-`qa save-artifacts`, usually in your CI.
+**No artifacts were saved for this commit** means that nothing ran `qa save-artifacts`, usually in your CI: the view shows
+what to add.
 
 ## Code {/* #code */}
-Opens the commit on your git server, in a new tab. Hover it for the commit's changes, its files, and the branch.
+Opens the commit on your git server, in a new tab. Its caret lists the commit's changes, its files, the
+branch, and the commit's [artifacts](#artifacts).
 
 ## Where to go next
 

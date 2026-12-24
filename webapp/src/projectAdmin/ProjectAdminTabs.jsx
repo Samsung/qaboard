@@ -1,4 +1,4 @@
-// The tabs at the top of a project's Admin pages (docs/rfcs/project-admin.md): Access, Quality gate, Storage, Secrets, Audit log.
+// The tabs at the top of a project's Admin pages (docs/rfcs/project-admin.md): Access, Quality gate, Retention, Storage, Secrets, Audit log.
 // Each is a page with its own URL, so the tabs are links. The sidebar's Admin menu lists the same pages.
 import { Classes, Icon } from "@blueprintjs/core";
 import styled from "styled-components";
@@ -10,6 +10,8 @@ import { path_segment } from "../selection";
 export const project_admin_pages = project => [
   { id: 'access', text: 'Access', icon: 'people', to: `/${path_segment(project)}/access` },
   { id: 'gate', text: 'Quality gate', icon: 'shield', to: `/${path_segment(project)}/admin/gate` },
+  // how long its results are kept: everyone reads it, owners change it
+  { id: 'retention', text: 'Retention', icon: 'time', to: `/${path_segment(project)}/admin/retention` },
   // the bucket the project's uploaded runs send their big files to: for its owners
   { id: 'storage', text: 'Storage', icon: 'database', to: `/${path_segment(project)}/admin/storage` },
   // keys the integrations send: developers see their names, owners change them
@@ -27,7 +29,7 @@ const Tabs = styled.nav`
   border-bottom: 1px solid var(--qa-border);
 `;
 
-// `current`: the id of the page shown (access, gate, storage, secrets, audit)
+// `current`: the id of the page shown (access, gate, retention, storage, secrets, audit)
 export const ProjectAdminTabs = ({ project, current }) => <Tabs aria-label="Project admin">
   {project_admin_pages(project).map(({ id, text, icon, to }) => <Link
     key={id}

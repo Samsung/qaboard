@@ -24,6 +24,11 @@ copies the files it has instead of downloading them, and adds the others. Batche
 temporary folder their runs write in (backend/artifacts.py `cd_lines`): with this cache, the next batch of the same
 commit on the same machine downloads nothing. Copies, never links: what runs write in their copy never reaches it.
 
+Scripts read them with `qaboard.artifacts(project, commit="main").local_path("models/net.onnx")` (`Artifacts`): the file
+in the storage when it is on this machine, else a copy of that file alone, in the cache of runs' files
+(qaboard/run_files.py), named by its content: the next commit with the same model downloads nothing.
+Runs started from saved artifacts say which: `folder_hash`, saved as the run's data.artifacts.
+
 Server side: backend/backend/api/commit_artifacts.py. Design: docs/design/ingest-upload-sdk.md (§1, how batches get a commit's code).
 """
 import hashlib
@@ -75,6 +80,32 @@ def bundle_hash(files: dict[str, dict[str, Any]]) -> str:
   """The hash of a commit's artifacts, as the server computes it (backend/api/commit_artifacts.py): their paths, SHA-256 and modes"""
   canonical = json.dumps({path: [info["sha256"], bool(info.get("executable"))] for path, info in sorted(files.items())}, separators=(',', ':'))
   return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def listed_hash(files: dict[str, Any]) -> str | None:
+  """
+  What names a commit's artifacts by what their manifests list, in a shared storage (MD5) or sent (SHA-256): None if
+  they list nothing. Not `bundle_hash`, which needs every file's SHA-256: this one reads none of the files.
+  """
+  content = {path: info.get('sha256') or info.get('md5') for path, info in sorted(files.items()) if isinstance(info, dict)}
+  return hashlib.sha256(json.dumps(content, separators=(',', ':')).encode()).hexdigest() if content else None
+
+
+def folder_hash(folder: Path) -> str | None:
+  """The `listed_hash` of the saved artifacts a project's folder is in: None in a checkout, whose files aren't those"""
+  manifests = Path(folder) / 'manifests'
+  # `qa save-artifacts` always saves this group: other projects have a folder named manifests/ too
+  if not (manifests / '__qaboard.yaml.json').is_file():
+    return None
+  files: dict[str, Any] = {}
+  for manifest in sorted(manifests.rglob('*.json')):
+    try:
+      listed = json.loads(manifest.read_text())
+    except (OSError, ValueError):
+      continue
+    if isinstance(listed, dict):
+      files = {**listed, **files}
+  return listed_hash(files)
 
 
 def is_executable(file: Path) -> bool:
@@ -150,12 +181,14 @@ def listing(server: str, project: str, commit: str, token: str | None = None, sh
 
 # --- sending -----------------------------------------------------------------------------------------------------
 def send(server: str, project: str, commit: str, groups: dict[str, tuple[Path, list[str]]], known: dict[str, Any] | None,
-         token: str | None = None) -> dict[str, int]:
+         token: str | None = None, in_git: set[str] | None = None) -> dict[str, int]:
   """
   Sends a commit's artifacts. `groups`: {group: (manifest path in the repository, [file paths in the repository])},
   paths relative to the current directory, the repository's root as `qa save-artifacts` sees it. `known`: what the
   server has (`listing`). Each file the server doesn't have, once, then the groups' manifests
   ({path: {"sha256", "st_size", "executable"}}), so that manifests only list files the server has.
+  `in_git`: the files that are the commit's own (git.files_in_git): the manifests say it, so that people see what the
+  build made.
   The commit must exist on the server. Returns {"sent", "skipped", "bytes", "to_bucket"} (files, not manifests).
   Raises ArtifactsError.
   """
@@ -175,7 +208,8 @@ def send(server: str, project: str, commit: str, groups: dict[str, tuple[Path, l
   for _, paths in groups.values():
     for path in paths:
       if path not in files:
-        files[path] = {"sha256": sha256_of(Path(path)), "st_size": Path(path).stat().st_size, "executable": is_executable(Path(path))}
+        files[path] = {"sha256": sha256_of(Path(path)), "st_size": Path(path).stat().st_size, "executable": is_executable(Path(path)),
+                       **({"in_git": path in in_git} if in_git is not None else {})}
   missing = [(path, info) for path, info in files.items() if has.get(path) != info['sha256']]
   plans = _plan(server, project, commit, missing, token)
 
@@ -392,26 +426,176 @@ def read_marker(folder: Path) -> dict[str, Any] | None:
 
 
 
+# --- from scripts --------------------------------------------------------------------------------------------------
+class Artifacts:
+  """
+  The artifacts of a commit, as `qaboard.artifacts()` found them. `commit` is its full id, `project` its project,
+  `files` their paths in the repository, `hash` changes when any of them does.
+  """
+  def __init__(self, server: str, answer: dict[str, Any], token: str | None = None):
+    self.server = server
+    self.project: str = answer['project']
+    self.commit: str = answer['commit']
+    self.branch: str | None = answer.get('branch')
+    self.subproject: str = answer.get('subproject') or ''
+    self.hash: str | None = answer.get('hash')
+    self._listed: dict[str, dict[str, Any]] = answer['files']
+    self._url: str = answer['url']
+    self._saved_at = answer.get('saved_at')
+    self._token = token
+
+  @property
+  def files(self) -> list[str]:
+    return list(self._listed)
+
+  def __repr__(self) -> str:
+    return f"<Artifacts of {self.project}@{self.commit[:8]}: {len(self._listed)} files>"
+
+  def _find(self, name: str) -> tuple[str, list[str]]:
+    """(path in the repository, the files there): `name` is in the project's folder, else in the repository's"""
+    import posixpath
+    inside = posixpath.normpath(name)
+    if not name or name.startswith('/') or inside == '..' or inside.startswith('../') or Path(name).is_absolute():
+      raise ValueError(f"local_path() takes the path of an artifact, like 'models/net.onnx', not {name!r}")
+    if inside == '.':
+      # also those outside the project's folder, which its runs may need
+      return self.subproject or '.', list(self._listed)
+    for path in dict.fromkeys((posixpath.normpath(posixpath.join(self.subproject, inside)), inside)):
+      found = [f for f in self._listed if f == path or f.startswith(f"{path}/")]
+      if found:
+        return path, found
+    import difflib
+    by_name = [f for f in self._listed if posixpath.basename(f) == posixpath.basename(inside)]
+    close = (by_name or difflib.get_close_matches(inside, list(self._listed), n=3))[:3]
+    hint = f" Did you mean {' or '.join(close)}?" if close else " Is it in `artifacts` in qaboard.yaml?"
+    raise FileNotFoundError(f"{name}: not in the artifacts of the commit {self.commit[:8]} of {self.project}.{hint}")
+
+  def local_path(self, name: str | os.PathLike = '.') -> Path:
+    """
+    An artifact as a path on this machine: `onnx.load(artifacts.local_path("models/net.onnx"))`.
+
+    `name` is its path in the project's folder, or in the repository. When the storage the artifacts are in is on this
+    machine, it is the file there. Otherwise the file is downloaded once from QA-Board, into a cache
+    (*~/.cache/qaboard/files*, at most `$QABOARD_CACHE_MAX_GB`, 20 by default). Either way: read it, don't change it.
+    A folder (`"models"`) gives a folder with the artifacts in it. Without a name: all of them, the project's folder.
+
+    Raises FileNotFoundError when the commit has no such artifact, ArtifactsError when it can't be downloaded.
+    """
+    from . import run_files
+    from .compat import url_to_dir
+    path, wanted = self._find(os.fspath(name).replace(os.sep, '/'))
+    for file in wanted:
+      if not _is_relative_path(file):
+        raise ArtifactsError(f"QA-Board listed an artifact outside of the commit's folder: {file!r}")
+    folder = url_to_dir(self._url)
+    if all((folder / file).is_file() for file in wanted):
+      return folder / path
+    # by content: a file that is the same in another commit is there already
+    content = {file: self._listed[file].get('sha256') or self._listed[file].get('md5') or [self.commit, self._saved_at] for file in wanted}
+    key = hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()[:32]
+    base = run_files.cache_root() / 'files' / f'artifacts-{key}'
+    missing = []
+    for file in wanted:
+      if (base / file).is_file():
+        run_files._used(base / file)
+      else:
+        missing.append(file)
+    if missing:
+      # sent to the server: their SHA-256, mode, and the URLs of those in the project's bucket
+      sent = (listing(self.server, self.project, self.commit, token=self._token) or {}) if any(self._listed[f].get('sha256') for f in missing) else {}
+      with ThreadPoolExecutor(max_workers=min(WORKERS, len(missing)), thread_name_prefix='qaboard-artifacts') as pool:
+        list(pool.map(lambda file: self._fetch(file, (sent.get('files') or {}).get(file), base / file), missing))
+    run_files.evict(keep=base)
+    return base / path
+
+  def _fetch(self, file: str, sent: dict[str, Any] | None, target: Path) -> None:
+    from . import run_files
+    with run_files._fetching(target):
+      if target.is_file():
+        return
+      with tempfile.TemporaryDirectory(prefix='.fetching-', dir=target.parent) as staging:
+        if sent and sent['sha256'] == self._listed[file].get('sha256'):
+          _download(self.server, self._url, file, sent, Path(staging), self._token)
+          os.replace(Path(staging, *file.split('/')), target)
+          return
+        if self._listed[file].get('sha256'):
+          raise ArtifactsError(f"{file} changed on QA-Board since we listed the artifacts of {self.commit[:8]}: try again.")
+        # in a shared storage: manifests have the MD5 of texts with their line ends normalized, which can only be shorter
+        partial = Path(staging) / 'file'
+        try:
+          download(self.server, f"{self._url}/{quote(file)}", partial, token=self._token, timeout=TIMEOUT, retries=RETRY_DELAYS)
+        except ResultsError as e:
+          raise ArtifactsError(f"Could not download {file} ({self.server}{self._url}/{quote(file)}): {e}") from e
+        size = self._listed[file].get('st_size')
+        if isinstance(size, int) and partial.stat().st_size + 1 < size:
+          raise ArtifactsError(f"{file}: got {partial.stat().st_size} bytes from QA-Board, {size} were saved: the download was cut, or the file changed. Try again.")
+        os.replace(partial, target)
+
+
+def artifacts(project: str | None = None, commit: str | None = None, *, server: str | None = None, token: str | None = None) -> Artifacts:
+  """
+  The artifacts of a commit (experimental): what its CI saved with `qa save-artifacts`, e.g. its models.
+
+      model = qaboard.artifacts("group/repo", commit="main").local_path("models/net.onnx")
+
+  `project`: its id on QA-Board, by default the one of the current folder. `commit`: a commit's id (or its start), a
+  branch (its latest commit with artifacts) or a milestone (its label, or `#12`). By default, the reference branch.
+  The answer's `commit` says which one it is: write it down to get the same files later.
+
+  `server`, `token`: by default those `qa` uses. Raises ArtifactsError when there are none, or QA-Board can't be asked.
+  """
+  from .credentials import default_server
+  from .results import _token_for
+  if project is None:
+    from .config import project as current
+    project = Path(current).as_posix() if current else ''
+  project = str(project).strip('/ ')
+  if project in ('', '.'):
+    raise ValueError("Which project? qaboard.artifacts('group/repo', commit='main')")
+  server = (server or default_server()[0]).rstrip('/')
+  token = _token_for(server, token)
+  try:
+    answer = request_json(server, 'project/artifacts', params={'project': project, **({'commit': commit} if commit else {})}, token=token,
+                          timeout=TIMEOUT, retries=RETRY_DELAYS)
+  except ResultsError as e:
+    if e.status == 404 and not e.reason:
+      raise ServerTooOld("This QA-Board server can't find a commit's artifacts for scripts yet: upgrade it.") from e
+    raise ArtifactsError(explain(e, server)) from e
+  return Artifacts(server, answer, token=token)
+
+
 @click.command(name='fetch-artifacts')
 @click.option('--project', required=True, help="The project's id on QA-Board, like group/repo/subproject.")
-@click.option('--commit', required=True, help="The commit's full id.")
+@click.option('--commit', help="A commit's id, a branch (its latest commit with artifacts) or a milestone (its label, or #12). Default: the reference branch.")
+@click.option('--file', 'files', multiple=True, help="Download only this artifact, a file or a folder, and print its path. Can be repeated.")
 @click.option('--root', 'repository_root', is_flag=True, help="Print the folder of the repository, not the project's.")
-def fetch_artifacts(project, commit, repository_root):
+def fetch_artifacts(project, commit, files, repository_root):
   """
-  Download a commit's artifacts from QA-Board, once per cache ($QABOARD_ARTIFACTS_CACHE), and print their folder.
-  For pods and machines without the storage the server keeps them in: cd "$(qa fetch-artifacts --project P --commit C)"
+  Download a commit's artifacts from QA-Board, once, and print their folder: cd "$(qa fetch-artifacts --project P --commit C)".
+  They are a copy, in $QABOARD_ARTIFACTS_CACHE. With --file, only some, in the cache of runs' files, or where they are
+  when their storage is on this machine: read those, don't change them.
   """
   from .api import qaboard_url
-  if not re.fullmatch(r'[0-9a-f]{40}', commit):
-    from .ui import fail
-    fail(f"--commit {commit}: give the commit's full id, 40 characters.", hint="`git rev-parse HEAD` gives it")
+  from .ui import fail
   if not project.strip('/ '):
-    from .ui import fail
     fail("--project takes the project's id on QA-Board, like group/repo.")
+  if files and repository_root:
+    fail("--root is for the folder of all the artifacts: use it without --file.")
   try:
-    root = fetch(qaboard_url, project, commit, echo=lambda message: click.echo(message, err=True))
-  except (ArtifactsError, OSError) as e:
-    from .ui import fail
+    # a full id needs no search: what batches the server starts and pods use, with servers of any version
+    if files or not re.fullmatch(r'[0-9a-f]{40}', commit or ''):
+      found = artifacts(project, commit, server=qaboard_url)
+      if found.commit != commit:
+        click.echo(f"The artifacts of {found.commit}{f' ({found.branch})' if found.branch else ''}", err=True)
+      if files:
+        for path in [found.local_path(file) for file in files]:
+          click.echo(str(path))
+        return
+      project, commit = found.project, found.commit
+    # also those in a storage the server shares with whoever saved them
+    known = listing(qaboard_url, project, commit, shared=True)
+    root = fetch(qaboard_url, project, commit, echo=lambda message: click.echo(message, err=True), known=known)
+  except (ArtifactsError, OSError, ValueError) as e:
     fail(str(e))
   marker = read_marker(root) or {}
   click.echo(str(root if repository_root else root / (marker.get('subproject') or '')))

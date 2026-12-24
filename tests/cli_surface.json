@@ -1564,7 +1564,22 @@
             "opts": [
               "--commit"
             ],
-            "required": true,
+            "required": false,
+            "secondary_opts": []
+          },
+          "files": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_FETCH_ARTIFACTS_FILES",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--file"
+            ],
+            "required": false,
             "secondary_opts": []
           },
           "project": {

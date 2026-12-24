@@ -279,6 +279,14 @@ class TestStorageChecks(TempDirTestCase):
     self.assertEqual(check.status, WARNING)
     self.assertIn('10.0 MB free', check.message)
 
+  def test_retention_setting(self):
+    from qaboard.doctor import check_retention_setting
+    for config in ({}, {'storage': 'upload'}, {'storage': {'linux': '/x'}}):
+      self.assertIsNone(check_retention_setting(config))
+    check = check_retention_setting({'storage': {'garbage': {'after': '1month'}}})
+    self.assertEqual(check.status, WARNING)
+    self.assertIn('Admin → Retention', check.fix)
+
   def test_storage_setting(self):
     from qaboard.doctor import check_storage_setting
     with mock.patch.dict(os.environ):

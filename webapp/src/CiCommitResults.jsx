@@ -18,7 +18,7 @@ import { MetricsSummary, MetricSelect } from "./components/metrics";
 import { CommitWarningMessages, BatchStatusMessages } from "./components/messages";
 
 import { TableCompare, TableKpi } from "./components/tables";
-import { CommitParameters } from "./components/Parameters";
+import { ArtifactsView } from "./artifacts/ArtifactsView";
 import { OutputCardsList } from "./viewers/OutputCardsList";
 import { useComparison, useRefreshCommit, useSelected, useSiteConfig, useUser, updateSelected } from "./hooks";
 import { useDynamicOptions } from "./useDynamicOptions";
@@ -520,8 +520,9 @@ const CiCommitResults = () => {
             {views.includes('artifacts') && <ViewSection>
               <ViewTitle title={VIEWS.artifacts.label}/>
               <Card>
-                <CommitParameters
+                <ArtifactsView
                   project={new_project}
+                  ref_project={ref_project}
                   config={config}
                   new_commit={new_commit}
                   ref_commit={ref_commit}

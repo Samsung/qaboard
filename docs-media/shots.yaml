@@ -1483,8 +1483,8 @@ shots:
   - id: admin/scheduled-job
     kind: still
     project: null
-    shows: The New schedule dialog for Delete old results every Saturday at 1:59 UTC on every project, by default older than 1month, not a dry run, with the next runs after T0. Not saved.
-    pages: [backend-admin/storage, storage/deleting-old-data]
+    shows: The New schedule dialog for Delete old results every Saturday at 1:59 UTC on every project, not a dry run, with the next runs after T0. Not saved.
+    pages: [backend-admin/storage]
     needs: the next runs are computed from T0 (the server computes them from its own clock), see admin.spec.ts
     phase: 3
     status: planned

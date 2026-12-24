@@ -444,7 +444,7 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
               # The collection of the run's input: `qa batch` says it (or that there's none) when it creates the run
               # (run_context.obj). Runs send nothing about it, not to erase it, whatever the runner forwards.
               qa_run_data = notify_qa_database(**{k: v for k, v in ctx.obj.items() if k not in RUN_DATA_FIELDS}, is_pending=True, is_running=True, keep_previous=keep_previous, heartbeat=True,
-                                               data={**attempts.kept_logs_data(run_context.output_dir), **local_changes_data(), **input_git})
+                                               data={**attempts.kept_logs_data(run_context.output_dir), **local_changes_data(), **input_git, **saved_artifacts()})
               if qa_run_data:
                 run_context.id = qa_run_data["id"]
                 run_context.server_started_at = qa_run_data.get("started_at")
@@ -724,6 +724,20 @@ def input_in_git(database, run_context) -> dict:
   if state:
     ui.warning(input_git_warning(state, run_context.rel_input_path))
   return {"input_git": state}
+
+
+def saved_artifacts() -> dict:
+  """
+  What the server keeps as data.artifacts: the hash of the saved artifacts the run runs from (a batch the server
+  started, a redo), null from a checkout. They can be saved again for the same commit: runs then differ, and say it.
+  """
+  from .commit_artifacts import folder_hash
+  from .config import current
+  try:
+    return {"artifacts": folder_hash(current().project_dir)}
+  except (OSError, TypeError) as e:
+    logger.debug("could not read the artifacts' manifests: %s", e)
+    return {}
 
 
 def local_changes_data() -> dict:
@@ -2179,6 +2193,9 @@ def save_artifacts(ctx, files, excluded_groups, artifacts_path, groups):
     send_artifacts(ctx, {name: artifact_globs(artifact_config) for name, artifact_config in artifacts.items()})
     return
 
+  # the manifests say which files are the commit's own: people see what the build made
+  from .git import files_in_git
+  in_git = files_in_git()
   for artifact_name, artifact_config in artifacts.items():
     click.secho(f'Saving artifacts: {artifact_name}', bold=True)
     # without a storage, the commit's folder is --out's
@@ -2211,6 +2228,8 @@ def save_artifacts(ctx, files, excluded_groups, artifacts_path, groups):
           # but manifests are saved per-subproject
           if path.as_posix() not in manifest:
             manifest[path.as_posix()] = file_info(path, config=config)
+          if in_git is not None:
+            manifest[path.as_posix()]['in_git'] = path.as_posix() in in_git
           continue
         if ctx.obj['dryrun']:
           click.secho(str(path), dim=True)
@@ -2219,6 +2238,8 @@ def save_artifacts(ctx, files, excluded_groups, artifacts_path, groups):
         if not ctx.obj['dryrun']:
           copy(path, destination)
           manifest[path.as_posix()] = file_info(path, config=config)
+          if in_git is not None:
+            manifest[path.as_posix()]['in_git'] = path.as_posix() in in_git
         nb_files += 1
 
     if not ctx.obj['dryrun']:
@@ -2283,7 +2304,8 @@ def send_artifacts(ctx, groups):
     exit_if_results_refused()
     ui.fail("QA-Board didn't save the commit (see above): the artifacts were not sent.")
   try:
-    sent = send(qaboard_url, project.as_posix(), str(commit_id), files, known)
+    from .git import files_in_git
+    sent = send(qaboard_url, project.as_posix(), str(commit_id), files, known, in_git=files_in_git())
   except ArtifactsError as e:
     ui.fail(str(e))
   plural = lambda n: f"{n} file{'s' if n != 1 else ''}"

@@ -128,7 +128,7 @@ def clean_agents(wait_minutes: Any) -> Optional[Dict[str, Any]]:
 
 def save_section(session, project_id: str, section: str, value: Optional[Dict[str, Any]], user=None, now=None) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
   """
-  Saves the cleaned settings of a section, "gate" or "agents" (None removes them). Returns (before, after). The caller
+  Saves the cleaned settings of a section, "gate", "agents", "retention"... (None removes them). Returns (before, after). The caller
   audits and commits.
   """
   from sqlalchemy.orm.attributes import flag_modified

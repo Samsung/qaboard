@@ -420,7 +420,7 @@ services:
 To restore one: `deployments/deploy.py <env file> restore-db <file>.dump`. See [Backups](/docs/backend-admin/deployment#backups).
 
 ### Cleanup {/* #optional-cleanup */}
-Schedule the cleanup in **Admin → Storage**: delete old results as each project's *qaboard.yaml* says, delete for good
+Schedule the cleanup in **Admin → Storage**: delete old results after how long each project keeps them, delete for good
 the runs users deleted, delete old artifacts, with each run's log and errors. See
 [cleaning the storage](/docs/backend-admin/storage).
 

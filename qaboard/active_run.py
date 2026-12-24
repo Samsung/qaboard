@@ -43,6 +43,7 @@ from typing import Any, Literal
 from collections.abc import Callable, Mapping, Sequence
 
 from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes, process_exit
+from .commit_artifacts import folder_hash
 from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, STORAGE_REFUSALS, storage_fix, storage_refusal, ci_project, Reason
 from .credentials import default_server, may_send_to
 from .metrics import DEFINITIONS_FILE, clean_definition, declared_metrics, read_definitions_file, split_metrics, with_default_direction
@@ -1421,9 +1422,11 @@ class ActiveRun:
     kept_logs = attempts.kept_logs_data(self.output_dir)
     from_file = read_definitions_file(self.output_dir)
     resources = self._resources()
+    # the saved artifacts it runs from, like `qa run` says (qa.py saved_artifacts)
+    artifacts = None if final else folder_hash(setup.local_dir)
     with self._lock:
       metrics = self._current_metrics(final=final)
-      data = {**self._data, 'params': dict(self._params), **kept_logs, **resources}
+      data = {**self._data, 'params': dict(self._params), **kept_logs, **resources, **({'artifacts': artifacts} if artifacts else {})}
       if final and self._uploads_files:
         # None when the server has them all: it keeps the `data` of an earlier end
         data['files_missing'] = self._reporter.files_missing

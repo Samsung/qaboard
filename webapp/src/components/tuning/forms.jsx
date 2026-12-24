@@ -49,6 +49,7 @@ import { BatchesForThisRunDialog, BatchesForThisRunCallout, changed_batches, exp
 import { LegacyTuningForm } from './LegacyTuningForm'
 import { useTuningFormVersion, NewFormActions, PreviousFormBanner } from './FormVersion'
 import { Callout } from "../headings";
+import { ArtifactsLine } from "../../artifacts/ArtifactsLine";
 
 
 const MAX_RUNS = 5000;
@@ -623,6 +624,8 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
       <p>Runs you start run as you. Once you're signed in, the form also lists the batches and their tests, and checks your settings.</p>
       <Button icon="log-in" intent={Intent.PRIMARY} text="Sign in" onClick={requestLogin}/>
     </Callout>}
+    {/* an agent runs its own checkout, not the artifacts */}
+    {!situation.blocked && !run_on && !commit?.artifacts?.not_needed && <ArtifactsLine project={project} commit={commit} style={{ margin: '-10px 0 18px' }}/>}
     <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 18, maxWidth: 900 }}/>
     {cannot_tune_on_branch && <Callout intent={Intent.WARNING} title="Tuning may not work" icon="warning-sign" style={{ marginBottom: 18 }}>
       <p>Tuning needs the commit's artifacts, and the CI only saves them on some branches: {tuning_branches.map((pattern, idx) => <span key={idx}>{idx > 0 && ', '}<code>{expand_subproject(pattern, subproject)}</code></span>)}. Your branch, <code>{commit.branch}</code>, doesn't match.</p>

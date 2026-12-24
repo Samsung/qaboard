@@ -17,7 +17,7 @@ import {
 
 import { ProjectAvatar } from "./components/avatars";
 import { IntegrationsMenus } from "./components/integrations";
-import { NavDisclosure, NavItem, NavLink, NavList, NavPanelList } from "./components/SiderNav";
+import { NavDisclosure, NavDivider, NavItem, NavLink, NavList, NavPanelList } from "./components/SiderNav";
 import { useQueryClient } from "@tanstack/react-query";
 import { MilestonesPanel } from "./milestones/MilestonesPanel"
 import { useMilestones } from "./milestones/hooks"
@@ -527,9 +527,11 @@ const external = { target: "_blank", rel: "noopener noreferrer" };
 const short_sha = sha => sha?.slice(0, 8);
 // unpushed: { sha, base } when runs say their commit isn't pushed: the git host doesn't have it, links to it would 404.
 // base: the last pushed commit they started from, when known
-export const CodeMenu = ({ project, project_data, commit, branch, unpushed }) => {
+// artifacts: the entry of the commit's Artifacts view, as a function of whether it's in the menu, or alone when the code
+// has no web page
+export const CodeMenu = ({ project, project_data, commit, branch, unpushed, artifacts }) => {
   if (!has_web_page(project_data))
-    return null;
+    return artifacts?.(false) ?? null;
   const project_repo = project_data.data?.git?.path_with_namespace || '';
   // monorepos: projects can be a folder of their repository
   const subproject = project_repo && project.startsWith(`${project_repo}/`) ? project.slice(project_repo.length + 1) : '';
@@ -569,6 +571,7 @@ export const CodeMenu = ({ project, project_data, commit, branch, unpushed }) =>
     {items.map(({ icon, text, href, disabled }) => disabled
       ? <NavItem key={href} icon={icon} text={text} disabled title="Not on the git host yet"/>
       : <NavItem key={href} icon={icon} text={text} href={href} {...external} labelElement={<Icon icon="share" size={12}/>}/>)}
+    {artifacts && <><NavDivider/>{artifacts(true)}</>}
   </SiderPages>
 }
 
@@ -938,9 +941,14 @@ const ProjectSideResults = ({ project, project_data = {}, commit, ref_commit, ne
     {/* Source Section */}
     <SectionHeader id="qa-sider-source">Source</SectionHeader>
     <NavList aria-labelledby="qa-sider-source">
-      <ViewItem view="artifacts" default_views={default_views} active={active}/>
+      {/* few people need them: in the Code menu, and here while they're shown */}
+      {active('artifacts') && <ViewItem view="artifacts" default_views={default_views} active={active}/>}
       {has_local_changes && <ViewItem view={local_changes_view} default_views={default_views} active={active}/>}
-      <CodeMenu project={project} project_data={project_data} commit={commit?.id ? commit : undefined} branch={commit?.branch} unpushed={unpushed}/>
+      <CodeMenu project={project} project_data={project_data} commit={commit?.id ? commit : undefined} branch={commit?.branch} unpushed={unpushed}
+        artifacts={in_menu => in_menu
+          ? <li><ViewLink view="artifacts" default_views={default_views} icon={VIEWS.artifacts.icon} text="The commit's artifacts" title={VIEWS.artifacts.hint}/></li>
+          : !active('artifacts') && <ViewItem view="artifacts" default_views={default_views} active={active}/>}
+      />
       <IntegrationsMenus
         integrations={results_integrations({ new_batch, commit, project_data })}
         project={project}

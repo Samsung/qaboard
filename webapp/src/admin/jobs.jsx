@@ -137,6 +137,7 @@ export const counters = {
     { key: 'artifacts_files_kept', label: 'Files kept', hint: "Listed in `keep`, or used by other subprojects of the same commit." },
     { key: 'commits_protected', label: 'Commits kept for milestones', hint: "Their artifacts are needed to redo or compare milestones." },
     { key: 'commits_busy', label: 'Commits with runs in progress' },
+    { key: 'commits_with_runs', label: "Commits kept for their runs' files", hint: "The folder of their artifacts also has runs' files, and no manifest says which is which." },
     { key: 'commits_failed', label: 'Commits with errors', intent: Intent.DANGER, hint: "The next job tries them again: see the errors." },
     { key: 'commits_checked', label: 'Commits checked' },
   ],
@@ -229,7 +230,7 @@ export const error_kinds = {
   unsafe_path: { label: 'Outside the storage', hint: "The folder is outside $QABOARD_STORAGE_ROOTS: QA-Board never deletes there. Add the storage, or delete it yourself." },
   storage: { label: 'Storage not mounted?', hint: "A folder is missing right under a storage root, or outside the storage: the storage may not be mounted, so QA-Board kept the runs. Check the mounts of the backend's container." },
   git: { label: 'Git', hint: "The project's git repository can't be read: the server can't know which commits qaboard.yaml protects, so the project was skipped." },
-  config: { label: 'qaboard.yaml', hint: "The project's storage settings are invalid." },
+  config: { label: 'Retention', hint: "QA-Board can't tell how long the project keeps its results, so it was skipped: its owners choose in its Admin → Retention page." },
   database: { label: 'Database' },
   other: { label: 'Other' },
 };

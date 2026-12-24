@@ -288,6 +288,14 @@ def _check_price(value):
     raise ValueError("must be a positive number")
 
 
+def _check_retention(value):
+  from .retention import RetentionError, clean_duration
+  try:
+    clean_duration(value, '')
+  except RetentionError:
+    raise ValueError("must be a duration like 1month, 2weeks or 1year, or forever")
+
+
 def _check_data_folders(value):
   from .data_folders import check_setting
   check_setting(value)
@@ -1017,6 +1025,17 @@ DEFINITIONS = {
     "From how full a storage quota is shown as nearly full, to those it limits and those who can raise it.",
     80, int, env='QABOARD_STORAGE_QUOTA_WARN_AT', parse_env=lambda v: max(1, min(100, round(float(v)))), minimum=1, maximum=100,
     label="Warn when a quota is this full", group='storage', unit='%', docs="/docs/backend-admin/storage-quotas",
+  ),
+  # no environment variable: a typo there would be ignored, and results deleted after the default
+  'retention.default': Definition(
+    "How long the results of projects that don't choose are kept, once their commits get no new runs: e.g. 1month, 2weeks, 1year, or forever. They're deleted when Admin → Storage runs or schedules Delete old results. Projects choose in their Admin → Retention page.",
+    '1month', str, check=_check_retention,
+    label="Keep results, by default", group='storage', placeholder="1month", docs="/docs/storage/deleting-old-data",
+  ),
+  'retention.max': Definition(
+    "The longest projects can keep their results and artifacts, milestones aside: e.g. 1year. What's older is deleted at the next cleanup, also in projects that chose longer before. Empty: no limit, they can keep them forever. For exceptions, override the retention of a project in its Admin → Retention page.",
+    None, str, nullable=True, check=_check_retention,
+    label="Keep results, at most", group='storage', placeholder="1year", default_text="No limit.", docs="/docs/storage/deleting-old-data",
   ),
   'storage.price_per_tb_month': Definition(
     "What a terabyte (1000 GB) costs you per month in the storage the server provides, to show projects and people an estimate of what their files cost. Empty: no estimate. Buckets that projects connect have their own price.",

@@ -49,6 +49,7 @@ a whole body. Fields go in the query string of GET and DELETE, else in a JSON bo
 | **A project** (owners) | `POST projects` (or `qa project create`); then its admin pages' tabs, below |
 | Project → Access | `GET project/access?project=<id>`, `POST project/access/visibility` (`public`, `internal`, `private`), `POST project/access/grants` (`{project, subject: {type: user\|group, id}, role: viewer\|developer\|owner}`), `DELETE project/access/grants/<id>`, `POST project/access/requests/<id>` |
 | Project → Quality gate | `GET project/settings?project=<id>`, `qa api project/settings/gate -f project=<id> -F 'gate={"rules": [...]}'` (`null` removes it) |
+| Project → Retention (how long results and artifacts are kept) | `qa api project/settings/retention -f project=<id> -F 'retention={"results": "6months", "artifacts": "forever"}'` (`null` inherits the parent project's), `POST project/settings/retention/preview` says what it would delete. For the server: the settings `retention.default` and `retention.max` (none: no limit). Nothing is deleted without a `garbage_collect` schedule |
 | Project → Storage | `GET project/storage?scope=<id>`, `POST project/storage` with `scope: <id>` (a bucket, below), `GET storage/quotas/project?project=<id>`, `POST storage/quotas/requests` (ask admins for more) |
 | Project → Audit log | `GET project/audit?project=<id>` |
 | Project → milestones (saved references) | `POST milestones` (`{project, commit, batch, filter, label, shared}`), `POST milestones/<id>`, `DELETE milestones/<id>` |

@@ -104,7 +104,7 @@ Line references are to this branch's tree.
 | Tuning | Writes scripts in the batch folder and runs `qa batch` from `ci_commit.artifacts_dir` with `QA_OUTPUTS_COMMIT` (`backend/backend/api/tuning.py:254-279,381-560`). Restores missing artifacts with `qa save-artifacts` from a git worktree (`backend/backend/models/CiCommit.py:160-183`; binaries are not restored) |
 | `qa check-bit-accuracy` | New results are local (`qaboard/bit_accuracy.py:472`). References are read from storage at `outputs_project_root/<ref commit dirs>` (`:527`). Compares manifests when both exist and no custom compare is set (`:259`), else compares files (`:266-273`) |
 | Live logs | `useLogTail` polls `<output_dir_url>/log.txt` every 2 s with HTTP Range (`webapp/src/components/logs/useLogTail.js:20`, `fetchRange.js:30-50`, `RunLogs.jsx:211`). nginx turns gzip off for Range requests (`snippets/qaboard-files.conf:27-32`) |
-| Retention | `backend/backend/clean.py` (`storage.garbage.after` in qaboard.yaml) |
+| Retention | `backend/backend/clean.py` (how long: `backend/backend/retention.py`, the projects' settings) |
 
 ### 1.3 Gaps that matter once ingest is reachable from the internet
 Fine behind a firewall today. They become real once GitHub-hosted runners can reach the server.
@@ -513,7 +513,7 @@ GC reconciles them with a scan of the content store.
   upload root must not be in `QABOARD_FILES_UNIX_PERMISSIONS`: the server owns every file there.
 
 ### 6.5 Retention and garbage collection
-- **Nothing new for runs.** `clean.py` (`storage.garbage.after`) and the delete APIs remove run folders, which only unlinks.
+- **Nothing new for runs.** `clean.py` (the projects' retention) and the delete APIs remove run folders, which only unlinks.
 - **New** `backend/backend/scripts/gc_uploads.py`, run daily by the same scheduler (cron or a Kubernetes CronJob):
   1. **Expired sessions:** free `incoming/`. If their Output is still pending, mark it failed with
      `data.error = "upload expired"`.
