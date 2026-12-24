@@ -85,13 +85,16 @@ describe('the home page', () => {
     expect(requests('/api/v1/batches').find(url => url.searchParams.get('status') === 'pending').searchParams.get('scope')).toBe('mine');
 
     const failed_list = screen.getByRole('list', { name: 'Your batches with failed runs' });
-    expect(within(failed_list).getByText('3 failed')).toBeInTheDocument();
+    expect(within(failed_list).getByText('3 failed').parentElement).toHaveTextContent('3 failed of 7 runs');
     expect(requests('/api/v1/batches').find(url => url.searchParams.get('status') === 'failed').searchParams.get('since_days')).toBe('7');
 
     // finished only, with the default metric
     const recent_list = screen.getByRole('list', { name: 'Your recent batches' });
     expect(within(recent_list).queryByText('sweep')).not.toBeInTheDocument();
     expect(within(recent_list).getByText('denoise-1')).toBeInTheDocument();
+    // plain text: the only color of a row is its icon
+    expect(within(recent_list).getByText('4 runs')).toBeInTheDocument();
+    expect(recent_list.querySelector('.bp6-tag.bp6-intent-success, .bp6-tag.bp6-intent-warning, .bp6-tag.bp6-intent-danger')).toBeNull();
     // the commit's message leads the row and opens the batch, its name next to it
     expect(within(recent_list).getAllByRole('link', { name: 'Faster denoising' }).map(link => link.getAttribute('href')))
       .toContain(`/kitefin/k3/commit/${'b'.repeat(40)}?batch=denoise-1&batch_ref=denoise-1`);

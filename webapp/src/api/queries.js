@@ -378,11 +378,14 @@ export const fileQuery = (url, { is_running = false, responseType } = {}) => que
   staleTime: is_running ? 0 : output_files_stale_time,
 });
 
+export const LISTING = 'manifest.outputs.json';
 export const manifest_url = output => is_running(output)
   ? `/api/v1/output/${run_ref(output)}/manifest/`
-  : `${output?.output_dir_url}/manifest.outputs.json`;
+  : `${output?.output_dir_url}/${LISTING}`;
 
-// The manifest lists all the files created by a run, with their size and hash.
+// The manifest lists all the files created by a run, with their size and hash. It's written after the files are listed, so
+// it doesn't list itself: when we read it from the run's folder we know it's there, and we list it too, without a hash
+// (viewers/bit_accuracy/checked.js:withListingHash compares two of them).
 // Many components need it: the cache lets them share it, and new outputs often share the same reference.
 export const manifestQuery = output => {
   const url = manifest_url(output);
@@ -392,7 +395,7 @@ export const manifestQuery = output => {
       const saved = await http.get(url, { signal }).then(r => r.data, error => {
         if (errorStatus(error) !== 404) throw error;
       });
-      if (saved !== undefined && typeof saved !== 'string') return saved;
+      if (saved !== undefined && typeof saved !== 'string') return { [LISTING]: {}, ...saved };
       // Missing (runs that crashed before saving it) or corrupt (e.g. read while the run writes it): the server lists
       // the run's files. It saves nothing: looking at a run never replaces its manifest, the only one with hashes.
       const { data } = await http.get(`/api/v1/output/${run_ref(output)}/manifest/`, { signal });

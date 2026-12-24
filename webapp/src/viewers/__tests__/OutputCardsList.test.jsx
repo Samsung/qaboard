@@ -147,7 +147,7 @@ describe('OutputCardsList', () => {
     expect(cards(container)).toHaveLength(2);
   });
 
-  it("gives the cards' header its actions, each named, and a line of the run's key facts", async () => {
+  it("gives the cards' header its actions, each named, and leaves the run's time, storage and date to its menu", async () => {
     const outputs = { 1: make_output(1, { configurations: ['base'], metrics: { compute_time: 125 }, data: { storage: 15_000 } }) };
     render_list({ ...props, new_batch: { outputs, filtered: { outputs: [1] } }, ref_batch: { outputs: {} } });
     act(() => mockAllIsIntersecting(true));
@@ -155,12 +155,11 @@ describe('OutputCardsList', () => {
     expect(screen.queryByLabelText('Full screen')).toBeNull();
     expect(screen.getByLabelText('Open the output directory')).toBeInTheDocument();
     expect(screen.getByLabelText('Copy the path of the output directory')).toBeInTheDocument();
-    expect(screen.getByTitle('Compute time')).toHaveTextContent('2min5s');
-    expect(screen.getByTitle('Storage used by its output files')).toHaveTextContent('15.0 kB');
-    expect(screen.getByTitle(/^Created /)).toHaveTextContent(/ago$/);
+    for (const fact of ['2min5s', '15.0 kB']) expect(screen.queryByText(fact)).toBeNull();
     fireEvent.click(screen.getByLabelText('Run actions'));
     expect(await screen.findByText('Input path')).toBeInTheDocument();
     expect(screen.getByText('Redo')).toBeInTheDocument();
+    for (const fact of ['2min5s', '15.0 kB']) expect(screen.getByText(fact)).toBeInTheDocument();
   });
 
   it('shows the run info in the cards\' menus too, like in the logs', async () => {
@@ -259,7 +258,7 @@ describe('OutputCardsList', () => {
     await waitFor(() => expect(image_viewer_props.others[1].manifest).toEqual({}));
     const { others } = image_viewer_props;
     expect(others).toEqual([
-      { id: 'proj/2/default/', key: 'reference-2', number: 2, label: 'ref 2', color: together[0].color, output: runs[2000], manifest: { 'out.png': { md5: '/s/out/2000/manifest.outputs.json' }, 'out.bin': { md5: '1' } }, loading: false },
+      { id: 'proj/2/default/', key: 'reference-2', number: 2, label: 'ref 2', color: together[0].color, output: runs[2000], manifest: { 'manifest.outputs.json': {}, 'out.png': { md5: '/s/out/2000/manifest.outputs.json' }, 'out.bin': { md5: '1' } }, loading: false },
       { id: 'proj/3/default/', key: 'reference-3', number: 3, label: 'ref 3', color: together[1].color, output: runs[3000], manifest: {}, loading: false },
       { id: 'proj/4/default/', key: 'reference-4', number: 4, label: 'ref 4', color: together[2].color, output: undefined, manifest: undefined, loading: true },
       { id: 'proj/5/default/', key: 'reference-5', number: 5, label: 'ref 5', color: together[3].color, output: undefined, manifest: undefined, loading: false },

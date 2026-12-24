@@ -49,7 +49,8 @@ describe('views', () => {
   it('the metrics views, and the views about the new commit only', () => {
     expect(metrics_views).toEqual(['summary', 'metrics-table', 'metrics-diff']);
     expect(shows_reference_bar(['visualizations'])).toBe(true);
-    expect(shows_reference_bar(['logs'])).toBe(false);
+    // people compare a run's log with its reference's
+    expect(shows_reference_bar(['logs'])).toBe(true);
     expect(shows_reference_bar(['test-lists'])).toBe(false);
     expect(shows_reference_bar(['tuning'])).toBe(false);
   });

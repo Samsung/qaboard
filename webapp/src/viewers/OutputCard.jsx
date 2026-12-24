@@ -2,7 +2,6 @@ import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, useState } 
 import { is_running } from "../runStatus";
 import { useInView } from 'react-intersection-observer'
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { DateTime } from "luxon";
 
 import styled from "styled-components";
 import {
@@ -24,13 +23,11 @@ import { MetricsTags, card_metric_keys } from "../components/metrics";
 import { is_test_report } from "./fileTypes";
 import { OutputActions, OutputTags, RunBadges, style_skeleton } from '../components/tags'
 import { StatusTag } from '../components/StatusTag'
-import { runTime } from '../components/RunInfoMenu'
 import { RunName } from '../components/runNames'
 import { runName } from '../utils/runName'
 import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
 import { useCardsFullWidth } from '../stores/prefs'
 import { useContactSheet } from '../layouts/layout'
-import { humanFileSize } from "./bit_accuracy/utils";
 
 import { updateSelected, useReferencesTogether, useSides } from "../hooks";
 import { several_shown } from "../comparison/sides";
@@ -50,7 +47,6 @@ import { Heading, HeadingLevel } from "../components/headings";
 import { Reason } from "../attention/Reason";
 import { useIsCurrentRun } from "../currentRun";
 import { ref as run_ref } from "../publicIds";
-import { toRelative } from '../utils/dates';
 
 
 
@@ -90,6 +86,7 @@ const CardHeader = styled.div`
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  margin-bottom: 6px;
   .output-card-title {
     flex: 1 1 auto;
     min-width: 0;
@@ -101,33 +98,6 @@ const CardHeader = styled.div`
     align-items: center;
   }
 `;
-const facts_style = { fontSize: 12, margin: '2px 0 8px', fontVariantNumeric: 'tabular-nums' };
-
-// The run's key facts, on one muted line: how long it took, the storage of its files, when it was created. The run's
-// menu (…) has them all, with who sent it and its peak memory.
-const run_facts = output => {
-  const facts = [];
-  const runtime = runTime(output);
-  if (runtime) facts.push({ key: 'time', text: runtime, title: 'Compute time' });
-  const storage = output?.data?.storage;
-  if (storage) facts.push({ key: 'storage', text: humanFileSize(storage, true), title: 'Storage used by its output files' });
-  if (output?.created_date) {
-    const created = DateTime.fromISO(output.created_date, { zone: 'utc' });
-    if (created.isValid) facts.push({ key: 'created', text: toRelative(created), title: `Created ${created.toLocal().toFormat('yyyy-LL-dd HH:mm')}` });
-  }
-  return facts;
-};
-
-const RunFacts = ({ output }) => {
-  const facts = run_facts(output);
-  if (facts.length === 0) return null;
-  return <p className={`output-card-facts ${Classes.TEXT_MUTED}`} style={facts_style}>
-    {facts.map((fact, index) => <Fragment key={fact.key}>
-      {index > 0 && ' · '}
-      <span title={fact.title}>{fact.text}</span>
-    </Fragment>)}
-  </p>;
-};
 
 // like the batch Summary's "Logged series" (SeriesComparison.jsx)
 const automatic_heading_style = { margin: "14px 0 4px", fontSize: 14 };
@@ -135,6 +105,7 @@ const automatic_heading_style = { margin: "14px 0 4px", fontSize: 14 };
 // The metrics junit_metrics() gives a report (qaboard/junit.py): in the group "Tests", or "Tests/<report>"
 const is_tests_metric = info => !!info?.group && (info.group === 'Tests' || info.group.startsWith('Tests/'));
 
+// How long the run took, its storage, its memory... are in its menu (…), not here: which one matters depends on who looks
 const OutputHeader = ({ project, commit, output, output_ref, type, manifests, style, prefix, viewable, in_pane }) => {
   const has_badges = (output.params?.badges ?? []).length > 0
   // without the name, its tags aren't a heading
@@ -149,7 +120,6 @@ const OutputHeader = ({ project, commit, output, output_ref, type, manifests, st
       </Title>
       {viewable && <OutputActions output={output} output_ref={output_ref} manifests={manifests} project={project} commit={commit} type={type}/>}
     </CardHeader>
-    {viewable && <RunFacts output={output}/>}
     {has_badges && <p style={{maxWidth: '600px'}}>
       <RunBadges output={output}></RunBadges>
     </p>}

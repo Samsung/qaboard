@@ -6,7 +6,7 @@ import { preloadMonaco } from "../../components/MonacoEditor"
 import { LazyPopover } from "../../components/LazyPopover"
 import { useIsDark } from "../../theme"
 import { getNodeById, forEachNode, visitDepthFirst, copyNodeData, filterNodes, updateMissingFrom, humanFileSize, state_colors } from "./utils"
-import { bitAccuracyChecker, notCheckedReason, markChecked, bitAccuracySummary, withoutQaboardFiles } from "./checked"
+import { LISTING, bitAccuracyChecker, notCheckedReason, markChecked, bitAccuracySummary, withListingHash, withoutQaboardFiles } from "./checked"
 import { previewTree, countStates, countFiles } from "./preview"
 import { match_query, compare_data, is_same_data } from "../../utils"
 import { useLabels } from "../../hooks"
@@ -163,8 +163,8 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
 
     node.icon = <Icon icon={icon} style={{color, ...icon_style}}/>
     let has_size = node.nodeData.st_size !== undefined && node.nodeData.st_size !== null
-    let size_real = has_size ? node.nodeData.st_size.toLocaleString('en') : '?'
-    let size_human = has_size ? humanFileSize(node.nodeData.st_size, true) : '?'
+    let size_real = has_size ? node.nodeData.st_size.toLocaleString('en') : null
+    let size_human = has_size ? humanFileSize(node.nodeData.st_size, true) : null
     
     // Create download menu for files - only show available files
     const downloadMenu = (
@@ -210,7 +210,7 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
             variant="minimal"
             className={Classes.TEXT_MUTED}
             endIcon={<Icon icon="import" size={12} style={{ opacity: 0.6 }} />}
-            aria-label={`Download ${node.id}, ${size_human}`}
+            aria-label={`Download ${node.id}${has_size ? `, ${size_human}` : ''}`}
             title="Download the file"
             style={{ minHeight: 0, padding: '0 4px' }}
           >
@@ -334,8 +334,9 @@ const plural = (count, word) => `${count.toLocaleString('en')} ${word}${count ==
 
 
 const BitAccuracyViewer = props_ => {
-  const { type: _type, files_loading, ...props } = props_;
-  const { manifests, files_filter, show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly, output_new, output_ref, config } = props_;
+  const { type: _type, files_loading, manifests: manifests_, ...props } = props_;
+  const manifests = useMemo(() => withListingHash(manifests_), [manifests_]);
+  const { files_filter, show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly, output_new, output_ref, config } = props_;
   const bit_accuracy = config?.bit_accuracy;
   const [selected, setSelected] = useState([]);
   // folders users expanded (true) or collapsed (false)
@@ -393,6 +394,9 @@ const BitAccuracyViewer = props_ => {
     return <Spinner size={16} aria-label="Loading the files" style={{ justifyContent: 'flex-start', margin: '5px 0' }}/>
 
   const has_files = tree.length !== 0
+  // The list of the files differs as soon as the logs do, so for nearly all runs: when it's the only difference, the run
+  // still counts as one without files
+  const is_hidden = hide_runs_without_files && (!has_files || (!show_all_files && !has_filter && tree.every(node => node.id === LISTING)))
   const empty_message = has_filter ? 'No file matches the filter'
     : show_all_files ? 'No files'
     : 'No differences with the reference. Choose “All files” to see them.'
@@ -405,7 +409,7 @@ const BitAccuracyViewer = props_ => {
   </Tooltip>;
   // with "Collapse runs", it's in the files row: a run takes one line
   const files_row = has_files && collapse_runs;
-  return <div className={(!has_files && hide_runs_without_files) ? "viewer-no-files" : undefined}>
+  return <div className={is_hidden ? "viewer-no-files" : undefined}>
     {bit_accurate && !files_row && <div style={{ marginBottom: '5px' }}>{bit_accurate_tag}</div>}
     {!has_files && <em className={Classes.TEXT_MUTED}>{empty_message}</em>}
     {files_row && <FilesRow
@@ -492,6 +496,7 @@ const BitAccuracyViewer = props_ => {
               path={filename_new}
               path_ref={filename_ref}
               max_lines={30}
+              manifests={manifests}
               {...props}
           />
         </div>

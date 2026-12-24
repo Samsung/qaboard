@@ -74,6 +74,21 @@ Click a run to open its log. **N errors** jumps from one error to the next, and 
 
 </details>
 
+## Compare a run's log with its reference's {/* #compare-logs */}
+It worked before, or it was faster: what does the log say now that it didn't? The commit page's header keeps your references in the
+Logs view, and an open run has a button for each result shown, above its log.
+
+- **It opens on the new run's log.** Click a reference's name to read the log of its run, and **new** to come back. A name is gray when
+  that reference has no run to compare with this one.
+- **Diff with** shows both logs side by side, the reference's on the left, and folds the lines they share. **Next diff** goes from one
+  change to the next.
+- **Ignore timestamps** is on: lines that only differ by the time they were written aren't differences. Durations, like *12 ms*, still
+  count. Turn it off to see the times.
+- **Large logs** are compared on their last 512 KB, unless you click **Compare everything**.
+
+An orange tag like **≠ config** means that the reference's run isn't exactly the same: see
+[How runs are matched](/docs/user-guide/comparing-results#how-runs-are-matched).
+
 ## When the cluster stopped the run: LSF reports {/* #lsf-reports */}
 On LSF, a job that goes over its memory or run time limit is killed by the cluster, often without a word in your own
 log. QA-Board reads LSF's job report, and tags the failed run with the reason, like **LSF: out of memory**.

@@ -32,8 +32,8 @@ export const VIEWS = {
     hint: 'All the files each run created, and which differ from the reference (bit-accuracy).',
   },
   'logs': {
-    label: 'Logs', icon: 'console', results: true, reference_bar: false, destination: true,
-    hint: "The logs of each run, and of the batch's submission: why runs failed.",
+    label: 'Logs', icon: 'console', results: true, destination: true,
+    hint: "The logs of each run, next to its reference's, and of the batch's submission: why runs failed.",
   },
   'artifacts': {
     label: 'Artifacts & configs', icon: 'settings',

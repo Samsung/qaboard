@@ -173,8 +173,8 @@ clip('logs/live-tail', {
     // its log
     await ui.click(ui.page.getByText('profiles/bursty-high.yaml', { exact: true }).first());
     await ui.page.locator('input[placeholder="Search…"]').first().waitFor();
-    // the Logs title right below the commit bar: more of the log shows
-    await ui.page.getByRole('heading', { name: 'Logs', exact: true }).evaluate(h => window.scrollBy(0, h.getBoundingClientRect().top - 100));
+    // the Logs title right below the commit bar and its reference: more of the log shows
+    await ui.page.getByRole('heading', { name: 'Logs', exact: true }).evaluate(h => window.scrollBy(0, h.getBoundingClientRect().top - 136));
     await ui.settle();
     await ui.cursor.moveTo({ x: 1300, y: 860 });
   },
@@ -204,9 +204,9 @@ shot('logs/runs', {
     + 'filters above count the runs of each status.',
   actions: async ui => {
     await ui.page.getByText('LSF: out of memory').first().waitFor();
-    // the Runs title right below the commit bar: the commands and the failed runs' callout above push the eighth run
+    // the Runs title right below the commit bar and its reference: the commands and the failed runs' callout above push the eighth run
     // out of the viewport, and a box isn't scrolled to
-    await ui.page.getByRole('heading', { name: 'Runs', exact: true }).evaluate(h => window.scrollBy(0, h.getBoundingClientRect().top - 100));
+    await ui.page.getByRole('heading', { name: 'Runs', exact: true }).evaluate(h => window.scrollBy(0, h.getBoundingClientRect().top - 136));
     await ui.cursor.moveTo({ x: 1300, y: 880 });
     await ui.settle();
   },

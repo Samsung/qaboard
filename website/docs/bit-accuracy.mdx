@@ -65,7 +65,8 @@ files are hidden by default). Click a file to diff it with the reference's:
 
 Like `qa check-bit-accuracy`, the web app only checks the files selected by `bit_accuracy.patterns`. When all of them
 are identical, the run is tagged **Bit-accurate**. The other files are still listed when they differ, greyed and
-tagged **not checked**: for instance *metrics.json*, which has the run's measured run time. Unlike
+tagged **not checked**: for instance *metrics.json*, which has the run's measured run time, or
+[*manifest.outputs.json*](#input-and-output-manifests), the list of the files and their hashes. Unlike
 `qa check-bit-accuracy` without `--strict`, checked files that exist in only one of the runs also make the web app
 show differences.
 
@@ -83,7 +84,7 @@ bit_accuracy:
   *out.png* and *some/folder/out.png*. `*` also matches `/`.
 - Files whose path starts with one of the `bit_accuracy.ignore` patterns are not checked.
 - Files that change at each run are never checked: *metrics.json* (it has the run time), *run.json*, *log.txt*,
-  *log.lsf.txt* and *manifest.inputs.json* (`qa check-bit-accuracy` compares it on its own, see
+  *log.lsf.txt*, *manifest.outputs.json* and *manifest.inputs.json* (`qa check-bit-accuracy` compares it on its own, see
   [manifests](#input-and-output-manifests)).
 
 The web app's **Output files** and the [quality gate](/docs/quality-gate)'s `require_bit_accuracy` check the same

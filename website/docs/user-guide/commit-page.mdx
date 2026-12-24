@@ -195,6 +195,8 @@ its metadata, to copy.
   caption="Hover a run's name: Trends follows this input over the commits; below, its batch, its input, its metadata, and who sent it, its compute time and its storage."
 />
 
+**How long did it take?** The card's **⋯** menu says it, with the run's peak memory, its storage and when it was created.
+
 At the card's top right, open the run's folder in the [file browser](/docs/user-guide/files), copy its path, or
 [redo or delete the run](/docs/user-guide/running-from-the-webapp#redo-stop-and-clean-up-runs). To gather files from all the runs,
 use [**Export**](/docs/user-guide/sharing#exporting-files), next to the view's title.
@@ -223,7 +225,8 @@ This view compares every file the runs created with the reference run's. Use it 
 />
 
 A run is tagged **Bit-accurate** when all the files your project checks are identical to the reference's. Files tagged **not
-checked** don't count: QA-Board writes them at every run, like *metrics.json*, or the project skips them.
+checked** don't count: QA-Board writes them at every run, like *metrics.json*, or the project skips them. *manifest.outputs.json* is one
+of them: open its diff to see at once the size and hash of every file that changed.
 
 <Anchor id="artifacts--configs" />
 

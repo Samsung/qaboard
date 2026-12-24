@@ -1,12 +1,13 @@
 import React, { memo, useEffect, useMemo, useState } from "react";
 import styled from "styled-components";
 import { useInView } from "react-intersection-observer";
-import { Button, Classes, Collapse, Colors } from "@blueprintjs/core";
+import { Button, Classes, Collapse, Colors, HTMLSelect, Icon, SegmentedControl, Tag } from "@blueprintjs/core";
 
 import { ConfigurationsTags, PlatformTag, RunBadges, RunMenuButton, runName } from "../tags";
 import { StatusTag } from "../StatusTag";
 import { configurationSummary, distinctSummary } from "../../configurations/tokens";
 import { RunName } from "../runNames";
+import { LogDiff } from "./LogDiff";
 import { LogViewer } from "./LogViewer";
 import { LsfReport, LsfTag } from "./LsfReport";
 import { fetchLsfReport, lsfKilled } from "./lsf";
@@ -17,6 +18,9 @@ import { attemptLogs } from "../../utils/attempts";
 import { resourcesDetails, resourcesText } from "../../utils/resources";
 import { OutputViewer } from "../../viewers/OutputViewer";
 import { Heading } from "../headings";
+import { useSides } from "../../hooks";
+import { run_status } from "../../runStatus";
+import { side_runs, side_warning } from "../../comparison/sides";
 
 
 // A list of runs, each with its logs
@@ -182,30 +186,20 @@ const emptyHints = output => ({
 })
 
 
-/**
- * One run, and when expanded, its logs. `onToggle(id)` expands or collapses it.
- * Failed runs show why LSF ended them as soon as they're on screen.
- * Lists can have 100s of runs: keep props stable, so that toggling a run doesn't render the others,
- * and keep the header light: plain text, the same as soon as it renders.
- */
-// `shared`: what the runs listed share (shared_configuration): the row shows the rest
-export const RunLogs = memo(function RunLogs({ id, output, project, commit, expanded, onToggle, title, shared = null }) {
-  const { ref, inView } = useInView({ triggerOnce: true, rootMargin: '300px 0px' })
+// The log files of a run: { lsf: its LSF report, files: [{ name, url }] }. We look for them when the run is `expanded`, and
+// for why LSF ended it as soon as it's on screen (`in_view`) if it failed.
+const useRunLogFiles = (output, { expanded, in_view = false }) => {
   const [lsf, setLsf] = useState({ status: 'unknown', report: null })
   // pending runs look again for log.lsf.txt: each look has a new number
   const [lsf_look, setLsfLook] = useState(0)
   const [other_logs, setOtherLogs] = useState([])
-  const [file, setFile] = useState('log.txt')
-  const [plotted, setPlotted] = useState(false)
   const base = output.output_dir_url
   const is_pending = !!output.is_pending
-  const is_batch = output.output_type === "batch"
-  const summary = useMemo(() => is_batch ? '' : distinctSummary(output, shared), [is_batch, output, shared])
 
   // Is there a log.lsf.txt? For failed runs, what does LSF's report say?
   // We don't care about LSF's report for runs that didn't fail: lists can have 100s of them.
   const is_failed = !!output.is_failed && !is_pending
-  const wants_lsf = !!base && (expanded || (inView && is_failed))
+  const wants_lsf = !!base && (expanded || (in_view && is_failed))
   useEffect(() => {
     if (!wants_lsf) return
     const controller = new AbortController()
@@ -245,6 +239,151 @@ export const RunLogs = memo(function RunLogs({ id, output, project, commit, expa
     // the run was done again: the logs of its earlier attempts, the latest first
     ...attemptLogs(output).map(({ name }) => ({ name, url: `${base}/${name}` })),
   ]
+  return { lsf, files }
+}
+
+
+// What an expanded run shows: why LSF killed it, what it used, its logs
+const RunLogsContent = ({ output, lsf, files, file, onFileChange }) => {
+  const [plotted, setPlotted] = useState(false)
+  return <>
+    {lsfKilled(lsf.report) && <LsfReport report={lsf.report} />}
+    {output.output_type !== "batch" && <RunDetails output={output} plotted={plotted} onPlot={() => setPlotted(!plotted)} />}
+    {plotted && <OutputViewer output_new={output} path={SYSTEM_METRICS_FILE} type="series" />}
+    <LogViewer
+      files={files}
+      file={file}
+      onFileChange={onFileChange}
+      live={!!output.is_pending}
+      emptyHint={emptyHints(output)}
+    />
+  </>
+}
+
+// The same for the run of a reference: we look for its logs only when people open it
+const ReferenceLogsContent = ({ output, ...props }) => {
+  const logs = useRunLogFiles(output, { expanded: true })
+  return <RunLogsContent output={output} {...logs} {...props} />
+}
+
+const RunLogsDiff = ({ side, new_side, files, ...props }) => {
+  const reference_logs = useRunLogFiles(side.output, { expanded: true })
+  const as_side = ({ label, color, output }) => ({ label, color: color.css, url: output.output_dir_url, live: !!output.is_pending })
+  return <LogDiff
+    reference={as_side(side)}
+    current={as_side(new_side)}
+    files={[...new Set([...files, ...reference_logs.files].map(({ name }) => name))]}
+    {...props}
+  />
+}
+
+
+const SidesBar = styled.div`
+  /* several references on a phone */
+  .${Classes.SEGMENTED_CONTROL} { flex-wrap: wrap; max-width: 100%; }
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 8px;
+`
+// More results than this: a select instead of buttons
+const MAX_SIDE_BUTTONS = 5
+
+/**
+ * The logs of an expanded run: the new run's, and one click away, those of the references shown on the page, or their
+ * differences. We always open on the new run's: that's what people come for.
+ */
+const ComparedLogs = ({ output, output_ref, logs, file, onFileChange }) => {
+  const sides = useSides()
+  // the id of a side: r / shift r and people's ticks change which references are shown
+  const [selected, setSelected] = useState('new')
+  const [diff, setDiff] = useState(false)
+  const content = <RunLogsContent output={output} {...logs} file={file} onFileChange={onFileChange} />
+  // references without a run to compare are listed too, disabled: people see that they're still there
+  const runs = sides ? side_runs(sides, output, output_ref) : []
+  const new_side = runs.find(run => run.is_new)
+  const references = runs.filter(run => !run.is_new)
+  const has_logs = run => !!run.output?.output_dir_url && run.output.id !== output.id
+  const available = references.filter(has_logs)
+  if (!output.output_dir_url || references.length === 0) return content
+
+  const default_reference = available.find(run => run.is_compared) ?? available[0]
+  // the reference picked isn't shown anymore: the one compared takes its place
+  const shown = selected === 'new' ? undefined : available.find(run => run.id === selected) ?? default_reference
+  const show = id => {
+    setSelected(id)
+    if (id === 'new') setDiff(false)
+  }
+  const toggleDiff = () => {
+    const next = !diff
+    setDiff(next)
+    setSelected(next ? (shown ?? default_reference).id : 'new')
+  }
+  const why_not = run => run.loading ? `Loading ${run.label}'s runs…`
+    : run.output?.id === output.id ? `${run.label} has the same run`
+    : `${run.label} has no run to compare with this one`
+  const value = shown?.id ?? 'new'
+  const warning = shown && side_warning(shown)
+  const is_diff = diff && !!shown
+  return <>
+    <SidesBar>
+      {runs.length > MAX_SIDE_BUTTONS
+        ? <HTMLSelect
+            minimal
+            aria-label="Whose logs"
+            value={value}
+            onChange={event => show(event.target.value)}
+            options={runs.map(run => ({ value: run.id, label: run.label, disabled: !run.is_new && !has_logs(run) }))}
+          />
+        : <SegmentedControl
+            size="small"
+            aria-label="Whose logs"
+            value={value}
+            onValueChange={show}
+            options={runs.map(run => ({
+              value: run.id,
+              label: run.label,
+              icon: <Icon icon="full-circle" size={8} style={{ color: run.color.css }}/>,
+              disabled: !run.is_new && !has_logs(run),
+              title: run.is_new || has_logs(run) ? `${run.label}'s logs` : why_not(run),
+            }))}
+          />}
+      {!!default_reference && <Button size="small" variant="minimal" icon="comparison" active={is_diff} aria-pressed={is_diff} onClick={toggleDiff}>
+        Diff with {(shown ?? default_reference).label}
+      </Button>}
+      {!!shown && <>
+        {/* quiet when it went fine */}
+        {run_status(shown.output) !== 'succeeded' && <StatusTag output={shown.output} />}
+        {!!warning && <Tag minimal intent="warning" title={`${shown.label}'s run isn't exactly the same as this one`}>{warning}</Tag>}
+        <DirectoryActions url={shown.output.output_dir_url} what={`the output directory of ${shown.label}'s run`} />
+      </>}
+    </SidesBar>
+    {is_diff
+      ? <RunLogsDiff key={shown.output.id} side={shown} new_side={new_side} files={logs.files} file={file} onFileChange={onFileChange} />
+      : shown
+      ? <ReferenceLogsContent key={shown.output.id} output={shown.output} file={file} onFileChange={onFileChange} />
+      : content}
+  </>
+}
+
+
+/**
+ * One run, and when expanded, its logs. `onToggle(id)` expands or collapses it.
+ * Failed runs show why LSF ended them as soon as they're on screen.
+ * Lists can have 100s of runs: keep props stable, so that toggling a run doesn't render the others,
+ * and keep the header light: plain text, the same as soon as it renders.
+ */
+// `shared`: what the runs listed share (shared_configuration): the row shows the rest
+// `output_ref`: its run in the reference compared
+export const RunLogs = memo(function RunLogs({ id, output, output_ref, project, commit, expanded, onToggle, title, shared = null }) {
+  const { ref, inView } = useInView({ triggerOnce: true, rootMargin: '300px 0px' })
+  const [file, setFile] = useState('log.txt')
+  const base = output.output_dir_url
+  const is_batch = output.output_type === "batch"
+  const summary = useMemo(() => is_batch ? '' : distinctSummary(output, shared), [is_batch, output, shared])
+  const logs = useRunLogFiles(output, { expanded, in_view: inView })
+  const { lsf } = logs
 
   const toggle = event => {
     if (event?.target?.closest?.(INTERACTIVE)) return
@@ -282,16 +421,9 @@ export const RunLogs = memo(function RunLogs({ id, output, project, commit, expa
     </Header>
     <Collapse isOpen={expanded} transitionDuration={150}>
       <Content $failed={!!output.is_failed}>
-        {lsfKilled(lsf.report) && <LsfReport report={lsf.report} />}
-        {!is_batch && <RunDetails output={output} plotted={plotted} onPlot={() => setPlotted(!plotted)} />}
-        {plotted && <OutputViewer output_new={output} path={SYSTEM_METRICS_FILE} type="series" />}
-        <LogViewer
-          files={files}
-          file={file}
-          onFileChange={setFile}
-          live={is_pending}
-          emptyHint={emptyHints(output)}
-        />
+        {is_batch
+          ? <RunLogsContent output={output} {...logs} file={file} onFileChange={setFile} />
+          : <ComparedLogs output={output} output_ref={output_ref} logs={logs} file={file} onFileChange={setFile} />}
       </Content>
     </Collapse>
   </div>

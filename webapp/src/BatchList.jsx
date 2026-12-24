@@ -2,7 +2,7 @@
 // status, live progress and the default metric. Two can be compared. Used by the project page (CiCommitList).
 // Comfortable (two lines per batch) or compact (one), like the commits. Batches that had runs and were deleted stay
 // where they were, marked deleted, with a link to run tests on their commit again (backend's models/DeletedBatch.py).
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import { DateTime } from "luxon";
@@ -21,7 +21,7 @@ import { ViewError, ViewLoading, NonIdealState } from "./components/states";
 import { headlineAggregate } from "./metricGroups";
 import { Callout } from "./components/headings";
 import { toRelative, formatDateTime } from './utils/dates';
-import { nb_missed } from "./missed";
+import { missed_text, nb_missed } from "./missed";
 import { MissedCount } from "./components/MissedTags";
 
 
@@ -81,22 +81,55 @@ export const batch_own_name = batch => {
 
 const relative = date => date ? toRelative(DateTime.fromISO(date, { zone: 'utc' })) : null;
 
+// Its progress, while runs wait or run
+const BatchProgress = ({ batch }) => {
+  if (!(batch.pending_outputs > 0)) return null;
+  const total = total_runs(batch);
+  const done = (batch.valid_outputs ?? 0) + (batch.failed_outputs ?? 0);
+  const waiting = batch.pending_outputs - (batch.running_outputs ?? 0);
+  return <Tooltip content={`${batch.running_outputs ?? 0} running, ${waiting} waiting for a runner`}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <ProgressBar value={total ? done / total : 0} intent={Intent.PRIMARY} stripes={batch.running_outputs > 0} style={{ width: 80 }}/>
+      <span className={Classes.TEXT_MUTED}>{done}/{total}</span>
+    </span>
+  </Tooltip>;
+};
+
+const deleted_files_title = batch => `The files of ${batch.deleted_outputs === total_runs(batch) ? 'all its runs' : `${batch.deleted_outputs} of its ${total_runs(batch)} runs`} were deleted: their metrics are kept`;
+
+// The same as BatchStatus, as quiet text, for lists whose rows have an icon that says how the batch went (the home
+// page): "2 failed, 1 missed of 47 runs", "47 runs". `children`: more to say, on the same line.
+export const BatchRecap = ({ batch, children }) => {
+  const total = total_runs(batch);
+  const missed = nb_missed(batch);
+  const problems = [
+    batch.failed_outputs > 0 && <span key="failed">{batch.failed_outputs} failed</span>,
+    missed > 0 && <span key="missed" title={missed_text(missed)}>{missed} missed</span>,
+  ].filter(Boolean);
+  const runs = `${total} run${total === 1 ? '' : 's'}`;
+  return <>
+    <BatchProgress batch={batch}/>
+    <span className={`qa-batch-recap ${Classes.TEXT_MUTED}`}>
+      {/* the progress says how many runs there are */}
+      {(problems.length > 0 || !batch.pending_outputs) && <span>
+        {problems.map((problem, index) => <Fragment key={problem.key}>{index > 0 && ', '}{problem}</Fragment>)}
+        {!batch.pending_outputs && (problems.length > 0 ? ` of ${runs}` : total > 0 ? runs : 'No runs yet')}
+      </span>}
+      {batch.deleted_outputs > 0 && <span title={deleted_files_title(batch)}>{batch.deleted_outputs === total ? 'files deleted' : `${batch.deleted_outputs} deleted`}</span>}
+      {children}
+    </span>
+  </>;
+};
+
 // Its progress while runs wait or run, then how many runs ended well and failed
 export const BatchStatus = ({ batch }) => {
   const total = total_runs(batch);
-  const done = (batch.valid_outputs ?? 0) + (batch.failed_outputs ?? 0);
-  const waiting = (batch.pending_outputs ?? 0) - (batch.running_outputs ?? 0);
   return <>
-    {batch.pending_outputs > 0 && <Tooltip content={`${batch.running_outputs ?? 0} running, ${waiting} waiting for a runner`}>
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-        <ProgressBar value={total ? done / total : 0} intent={Intent.PRIMARY} stripes={batch.running_outputs > 0} style={{ width: 80 }}/>
-        <span className={Classes.TEXT_MUTED}>{done}/{total}</span>
-      </span>
-    </Tooltip>}
+    <BatchProgress batch={batch}/>
     {!batch.pending_outputs && batch.valid_outputs > nb_missed(batch) && <Tag minimal intent={Intent.SUCCESS} icon="tick-circle">{batch.valid_outputs - nb_missed(batch)}</Tag>}
     <MissedCount count={nb_missed(batch)}/>
     {batch.failed_outputs > 0 && <Tag minimal intent={Intent.DANGER} icon="error">{batch.failed_outputs} failed</Tag>}
-    {batch.deleted_outputs > 0 && <Tooltip content={`The files of ${batch.deleted_outputs === total ? 'all its runs' : `${batch.deleted_outputs} of its ${total} runs`} were deleted: their metrics are kept`}>
+    {batch.deleted_outputs > 0 && <Tooltip content={deleted_files_title(batch)}>
       <Tag minimal icon="trash">{batch.deleted_outputs === total ? 'files deleted' : `${batch.deleted_outputs} deleted`}</Tag>
     </Tooltip>}
     {total === 0 && !batch.deleted && <Tag minimal>No runs yet</Tag>}
@@ -120,14 +153,19 @@ const DeletedStatus = ({ project, batch, small }) => <Tooltip content={`${delete
 </Tooltip>;
 
 // The project's default metric, averaged over the batch's finished runs (aggregated by the server, see useBatchesList)
-export const DefaultMetric = ({ batch, qatools_metrics }) => {
+// quiet: as text, without a tag
+export const DefaultMetric = ({ batch, qatools_metrics, quiet = false }) => {
   const { available_metrics = {}, default_metric } = qatools_metrics ?? {};
   if (!default_metric || !batch.valid_outputs) return null;
   const info = metric_info(available_metrics, default_metric);
   const headline = headlineAggregate(info, batch.aggregated_metrics);
   if (!headline) return null;
-  return <Tooltip content={`${info.label ?? info.key}: ${headline.sum ? 'total' : 'average'} over the ${batch.valid_outputs} finished runs`}>
-    <Tag minimal><strong>{format(info.scale * headline.value, { precision: 3 })}{info.suffix}</strong> {headline.sum ? '' : 'avg '}{info.short_label}</Tag>
+  const title = `${info.label ?? info.key}: ${headline.sum ? 'total' : 'average'} over the ${batch.valid_outputs} finished runs`;
+  const value = `${format(info.scale * headline.value, { precision: 3 })}${info.suffix}`;
+  const name = `${headline.sum ? '' : 'avg '}${info.short_label}`;
+  if (quiet) return <span title={title}>{value} {name}</span>;
+  return <Tooltip content={title}>
+    <Tag minimal><strong>{value}</strong> {name}</Tag>
   </Tooltip>;
 };
 

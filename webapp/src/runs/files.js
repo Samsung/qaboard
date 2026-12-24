@@ -13,9 +13,6 @@ const MODEL_FOLDERS = /(^|\/)(checkpoints?|ckpts?|models?|weights)(\/|$)/i;
 // names that say what generic files hold: model.bin, best_model.pkl
 const MODEL_NAMES = /(^|[/_.-])(model|checkpoint|ckpt|weights)[^/]*\.(bin|pkl|pickle|npz)$/i;
 
-// The files QA-Board writes for itself: the list of files itself
-const LISTINGS = new Set(['manifest.outputs.json']);
-
 export const is_checkpoint = path => {
   const extension = path.split('.').pop()?.toLowerCase();
   return MODEL_EXTENSIONS.has(extension) || MODEL_FOLDERS.test(path.split('/').slice(0, -1).join('/')) || MODEL_NAMES.test(path);
@@ -34,7 +31,6 @@ const by_usefulness = (a, b) => (rank(a.path) - rank(b.path)) || b.path.localeCo
 // The manifest's files ({path: {st_size, md5}}) -> the checkpoints, the other files, the total size
 export const run_files = manifest => {
   const files = Object.entries(manifest ?? {})
-    .filter(([path]) => !LISTINGS.has(path))
     .map(([path, info]) => ({ path, size: info?.st_size ?? null }));
   const checkpoints = files.filter(file => is_checkpoint(file.path)).sort(by_usefulness);
   const others = files.filter(file => !is_checkpoint(file.path))

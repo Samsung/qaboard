@@ -71,7 +71,7 @@ const useFileExists = url => {
 /**
  * The logs of all the runs in a batch, and of the commands that started it.
  */
-// `ref_batch`: the reference batch, to compare the batches they ran
+// `ref_batch`: the reference batch, to compare the batches they ran and the logs of their runs
 export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_files, repo_file_url }) => {
   const [filter, setFilter] = useState('all')
   const [expanded, setExpanded] = useState(() => new Set())
@@ -197,6 +197,7 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
             key={output.id}
             id={output.id}
             output={output}
+            output_ref={ref_batch?.outputs?.[output.reference_id]}
             project={project}
             commit={commit}
             expanded={expanded.has(output.id)}

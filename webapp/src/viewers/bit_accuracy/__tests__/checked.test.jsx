@@ -176,6 +176,39 @@ describe('BitAccuracyViewer', () => {
 
 
 describe('notCheckedReason', () => {
+  it("lists the runs' manifests when they differ, never checked: they say what differs", async () => {
+    const manifest = md5 => ({ 'manifest.outputs.json': {}, 'manifest.inputs.json': { md5, st_size: 2 }, 'out.png': { md5: 'same', st_size: 1 } });
+    const runs = { output_new: { id: 1, output_dir_url: '/s/1' }, output_ref: { id: 2, output_dir_url: '/s/2' } };
+    const { rerender } = render(<BitAccuracyViewer {...runs} manifests={{ new: manifest('a'), reference: manifest('b') }}/>);
+    expect(screen.getByText('manifest.outputs.json')).toBeInTheDocument();
+    expect(screen.getByText('manifest.inputs.json')).toBeInTheDocument();
+    expect(screen.getAllByText('not checked')).toHaveLength(2);
+    expect(screen.getByText('Bit-accurate')).toBeInTheDocument();
+    fireEvent.mouseEnter(screen.getAllByText('not checked')[1].closest('.bp6-popover-target'));
+    expect(await screen.findByText(/it's what is compared/)).toBeInTheDocument();
+    // the same files with the same hashes: the same manifest
+    rerender(<BitAccuracyViewer {...runs} manifests={{ new: manifest('a'), reference: manifest('a') }}/>);
+    expect(screen.queryByText('manifest.outputs.json')).toBeNull();
+    // in one run only: it can't be compared
+    rerender(<BitAccuracyViewer {...runs} manifests={{ new: manifest('a'), reference: { 'out.png': { md5: 'same', st_size: 1 } } }}/>);
+    expect(screen.getByText('manifest.outputs.json')).toBeInTheDocument();
+  });
+
+  it('"Hide runs without files" hides the runs where only the manifest differs', () => {
+    const manifest = (log, out) => ({ 'manifest.outputs.json': {}, 'log.txt': { md5: log, st_size: 2 }, 'out.png': { md5: out, st_size: 1 } });
+    const runs = { output_new: { id: 1, output_dir_url: '/s/1' }, output_ref: { id: 2, output_dir_url: '/s/2' }, hide_runs_without_files: true };
+    const { container, rerender } = render(<BitAccuracyViewer {...runs} manifests={{ new: manifest('a', 'same'), reference: manifest('b', 'same') }}/>);
+    const hidden = () => container.querySelector('.viewer-no-files');
+    expect(hidden()).not.toBeNull();
+    rerender(<BitAccuracyViewer {...runs} manifests={{ new: manifest('a', 'c'), reference: manifest('b', 'd') }}/>);
+    expect(hidden()).toBeNull();
+    // people ask for all the files, or for this one
+    rerender(<BitAccuracyViewer {...runs} show_all_files manifests={{ new: manifest('a', 'same'), reference: manifest('b', 'same') }}/>);
+    expect(hidden()).toBeNull();
+    rerender(<BitAccuracyViewer {...runs} files_filter="manifest" manifests={{ new: manifest('a', 'same'), reference: manifest('b', 'same') }}/>);
+    expect(hidden()).toBeNull();
+  });
+
   it("says why each file that isn't checked isn't, like bitAccuracyChecker", () => {
     const bit_accuracy = { patterns: ['*.png', '*.txt'], ignore: ['debug/'] };
     const why = notCheckedReason(bit_accuracy);

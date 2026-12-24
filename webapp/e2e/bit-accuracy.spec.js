@@ -21,12 +21,13 @@ test("lists the files that differ from the reference's, and shows their diff", a
   const card = page.locator('.output-card').first();
   const file = name => card.locator('.bp6-tree-node-content').filter({ has: page.getByText(name, { exact: true }) });
 
-  // the folder with the differences only, closed
+  // the folder with the differences only, closed, and the list of the files, which isn't checked
   await expect(file('frames')).toBeVisible(loading);
-  await expect(card.locator('.bp6-tree-node')).toHaveCount(1);
+  await expect(file('manifest.outputs.json')).toContainText('not checked');
+  await expect(card.locator('.bp6-tree-node')).toHaveCount(2);
   await expect(card.getByText('Bit-accurate')).toHaveCount(0);
   await file('frames').locator('.bp6-tree-node-caret').click();
-  await expect(card.locator('.bp6-tree-node')).toHaveCount(4);
+  await expect(card.locator('.bp6-tree-node')).toHaveCount(5);
   for (const name of ['0.txt', 'new.txt', 'old.txt']) await expect(file(name)).toBeVisible();
 
   // all the files: the identical ones too, and those that aren't checked
@@ -55,6 +56,19 @@ test("lists the files that differ from the reference's, and shows their diff", a
 test('says when a run is bit-accurate', async ({ page }) => {
   // the log isn't checked
   await openCommit(page, { files: { new: { ...reference, 'log.txt': 'done in 2 s\n' }, ref: { ...reference, 'log.txt': 'done in 1 s\n' } }, view: 'output-files' });
+  const card = page.locator('.output-card').first();
+  await expect(card.getByText('Bit-accurate')).toBeVisible(loading);
+  // the log is in the list of the files, with its hash
+  const files = card.locator('.bp6-tree-node');
+  await expect(files).toHaveCount(1);
+  await expect(files).toContainText('manifest.outputs.json');
+  await files.getByText('manifest.outputs.json').click();
+  const diff = card.locator('.monaco-diff-editor');
+  await expect(diff.locator('.editor.modified')).toContainText('log.txt', loading);
+});
+
+test('says when a run has the same files as the reference', async ({ page }) => {
+  await openCommit(page, { files: { new: reference, ref: reference }, view: 'output-files' });
   const card = page.locator('.output-card').first();
   await expect(card.getByText('Bit-accurate')).toBeVisible(loading);
   await expect(card).toContainText('No differences with the reference');

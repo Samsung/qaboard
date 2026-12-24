@@ -85,7 +85,7 @@ test("a run's checkpoints, configuration and links, without setting anything up"
   await expect(panel.getByTestId('checkpoint').first()).toContainText('checkpoints/best.pt');
   await expect(panel.getByRole('button', { name: 'Download' }).first()).toHaveAttribute('download', 'best.pt');
   await expect(panel.getByRole('link', { name: 'eval/predictions.json' })).toBeVisible();
-  await expect(panel.getByText('manifest.outputs.json')).toHaveCount(0);
+  await expect(panel.getByRole('link', { name: 'manifest.outputs.json' })).toBeVisible();
 
   // what it ran with: configs, then what it logged, nested with dots
   await panel.getByRole('tab', { name: 'Configuration' }).click();

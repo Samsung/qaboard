@@ -1,18 +1,18 @@
 // The home page's center: the user's batches that run, that need attention, that ended, then teammates'
+// Rows are quiet: the icon at their start is their only color, the rest is text (BatchRecap).
 import { useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Classes, Collapse, Icon, Intent, Spinner, Tag, Tooltip } from "@blueprintjs/core";
+import { Button, Classes, Collapse, Icon, Intent, Spinner, Tooltip } from "@blueprintjs/core";
 
 import { Link } from "../router";
-import { batch_name, batch_url, BatchStatus, DefaultMetric } from "../BatchList";
+import { batch_name, batch_url, BatchRecap, DefaultMetric } from "../BatchList";
 import { usePrefsStore } from "../stores/prefs";
 import { useUser } from "../hooks";
 import { metrics_fill_defaults } from "../utils";
 import { runningQuery, failedQuery, recentQuery, othersQuery, recent_size, attention_days } from "./api";
 import { is_running, needs_attention } from "./logic";
 import { BatchRow, Empty, LoadError, Rows, Section, SkeletonRows } from "./parts";
-import { nb_missed } from "../missed";
-import { BatchEndIcon, MissedCount } from "../components/MissedTags";
+import { BatchEndIcon } from "../components/MissedTags";
 
 
 const logs_url = batch => {
@@ -38,7 +38,7 @@ export const RunningNow = ({ query }) => {
       ? <LoadError what="your running batches" error={query.error} onRetry={() => query.refetch()}/>
       : <Rows aria-label="Your running batches">
         {running.map(batch => <BatchRow key={batch.id} batch={batch} icon={<Spinner size={16} intent={Intent.PRIMARY}/>}>
-          <BatchStatus batch={batch}/>
+          <BatchRecap batch={batch}/>
           <RowLink to={logs_url(batch)} icon="console" text="Logs" label={`The logs of ${batch_name(batch)}`}/>
         </BatchRow>)}
       </Rows>}
@@ -61,9 +61,7 @@ export const NeedsAttention = ({ query }) => {
       ? <LoadError what="your failed batches" error={query.error} onRetry={() => query.refetch()}/>
       : <Rows aria-label="Your batches with failed runs">
         {batches.map(batch => <BatchRow key={batch.id} batch={batch} icon={<Icon icon="error" intent={Intent.DANGER}/>}>
-          <Tag minimal intent={Intent.DANGER}>{batch.failed_outputs} failed</Tag>
-          <MissedCount count={nb_missed(batch)}/>
-          {batch.valid_outputs > nb_missed(batch) && <Tag minimal intent={Intent.SUCCESS} icon="tick-circle">{batch.valid_outputs - nb_missed(batch)}</Tag>}
+          <BatchRecap batch={batch}/>
           <RowLink to={logs_url(batch)} icon="console" text="Logs" label={`The logs of ${batch_name(batch)}`}/>
           <Tooltip content="Hide it from here. It comes back if it runs again and runs fail." hoverOpenDelay={300}>
             <Button variant="minimal" size="small" icon="cross" aria-label={`Dismiss ${batch_name(batch)}`} onClick={() => dismiss(batch.id, batch.failed_outputs, batch.latest_output_datetime)}/>
@@ -92,8 +90,9 @@ export const Recent = ({ query }) => {
         batch={batch}
         icon={<BatchEndIcon batch={batch}/>}
       >
-        <BatchStatus batch={batch}/>
-        {batch.default_metric && <DefaultMetric batch={batch} qatools_metrics={default_metric_of(batch)}/>}
+        <BatchRecap batch={batch}>
+          {batch.default_metric && <DefaultMetric quiet batch={batch} qatools_metrics={default_metric_of(batch)}/>}
+        </BatchRecap>
       </BatchRow>)}
     </Rows>}
   </Section>;
@@ -128,7 +127,7 @@ export const FromYourProjects = ({ projects }) => {
         {query.data && batches.length === 0 && <Empty>Nobody else ran batches in your projects lately.</Empty>}
         {batches.length > 0 && <Rows aria-label="Your teammates' batches">
           {batches.map(batch => <BatchRow key={batch.id} batch={batch} show_user icon={<Icon icon="person" className={Classes.TEXT_MUTED}/>}>
-            <BatchStatus batch={batch}/>
+            <BatchRecap batch={batch}/>
           </BatchRow>)}
         </Rows>}
       </div>

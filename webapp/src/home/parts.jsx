@@ -78,6 +78,7 @@ export const Row = styled.li`
   /* the branch is cut first, the project only past 45% */
   .qa-home-sub > .qa-home-project { flex-shrink: 0; max-width: 45%; }
   .qa-home-side { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; align-items: center; }
+  .qa-batch-recap { display: inline-flex; flex-wrap: wrap; gap: 0 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
   @media (max-width: 560px) {
     grid-template-columns: 20px minmax(0, 1fr);
     .qa-home-side { grid-column: 2; justify-content: flex-start; }
