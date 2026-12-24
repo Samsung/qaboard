@@ -44,16 +44,27 @@ export const useHighlight = () => {
   const highlighted = useRef(null);
   // a run that isn't plotted, e.g. people clicked it to hide it: the others don't stay faded
   const shown = () => [...plots.current.values()].some(({ data }) => data.some(trace => trace.run === highlighted.current)) ? highlighted.current : null;
-  const restyle = (element, id) => restylePlot(element, highlight_update(element.data, id));
+  // Plotly takes tens of milliseconds to restyle a plot, a little after we ask, and tells register() about each: a plot
+  // waits once, whatever happens meanwhile, for the run under the pointer by then. Else each plot restyled asks again
+  // for those still waiting, some for a run the pointer left, and the page freezes for seconds.
+  const waiting = useRef(new Set());
+  const restyle_all = () => plots.current.forEach(element => {
+    if (waiting.current.has(element) || is_highlighted(element.data, shown())) return;
+    waiting.current.add(element);
+    restylePlot(element, () => {
+      waiting.current.delete(element);
+      return is_highlighted(element.data, shown()) ? null : highlight_update(element.data, shown());
+    });
+  });
   const highlight = id => {
     highlighted.current = id;
-    plots.current.forEach(element => restyle(element, shown()));
+    restyle_all();
   };
   const register = key => element => {
     if (!element) return void plots.current.delete(key);
     plots.current.set(key, element);
     // Plotly tells us when it applied our own changes too: nothing is left to do then
-    plots.current.forEach(element => is_highlighted(element.data, shown()) || restyle(element, shown()));
+    restyle_all();
   };
   return [highlight, register];
 };

@@ -3,7 +3,7 @@
  * component. Run with: cd webapp && npm test -- seriesComparison
  */
 import { useEffect, useRef } from 'react';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 
 import SeriesComparison from '../SeriesComparison';
 import { RUN_COLORS, clean_comparison_choice, comparison_traces, hidden_runs, highlight_update, run_labels, run_params, run_style, run_styles, series_counts, toggle_run, varying_params } from '../series/comparison';
@@ -11,18 +11,25 @@ import { controls_changes, controls_defaults } from '../controls';
 import { renderWithProviders } from '../../test-utils';
 
 // Plotly doesn't run in jsdom: we only check what would be plotted. Like it, the plot keeps the traces it was given,
-// changes them when restyled, and tells us when it drew them or changed them (onUpdate)
-const { restylePlot, on_update } = vi.hoisted(() => {
+// changes them when restyled (a little later, like Plot.jsx), and tells us when it drew them or changed them (onUpdate)
+const { restylePlot, restyled, on_update } = vi.hoisted(() => {
   const on_update = new Map();
-  const restylePlot = vi.fn((element, update) => {
+  // the changes made, [element, change]
+  const restyled = [];
+  const restylePlot = (element, update) => Promise.resolve().then(() => {
+    const change = typeof update === 'function' ? update() : update;
+    if (!change) return;
+    restyled.push([element, change]);
     element.data.forEach((trace, i) => {
-      trace.opacity = update.opacity[i];
-      trace.line.width = update['line.width'][i];
+      trace.opacity = change.opacity[i];
+      trace.line.width = change['line.width'][i];
     });
     on_update.get(element.title)?.({}, element);
   });
-  return { restylePlot, on_update };
+  return { restylePlot, restyled, on_update };
 });
+// once the plots stop changing
+const settled = () => act(() => new Promise(resolve => setTimeout(resolve, 20)));
 let drawn = 0;
 vi.mock('../../components/Plot', () => ({
   restylePlot,
@@ -211,29 +218,50 @@ describe('SeriesComparison', () => {
   it('highlights the run under the pointer without drawing the plots again', async () => {
     render();
     await plot('train/loss');
-    restylePlot.mockClear();
+    await settled();
+    restyled.length = 0;
     const drawn_before = drawn;
     fireEvent.mouseEnter(screen.getByRole('button', { name: 'Hide lr=0.01' }).parentElement);
+    await settled();
     // each drawn plot is restyled: in train/loss, the first run fades and the second gets thicker
-    const [element, update] = restylePlot.mock.calls.find(([element]) => element.title === 'train/loss');
+    const [element, update] = restyled.find(([element]) => element.title === 'train/loss');
     expect(element.data.map(t => t.name)).toEqual(['lr=0.1', 'lr=0.01']);
     expect(update).toEqual({ opacity: [0.12, 1], 'line.width': [2, 3] });
     fireEvent.mouseLeave(screen.getByRole('button', { name: 'Hide lr=0.01' }).parentElement);
-    expect(restylePlot.mock.calls.at(-1)[1].opacity.every(o => o === 1)).toBe(true);
+    await settled();
+    expect(restyled.at(-1)[1].opacity.every(o => o === 1)).toBe(true);
     expect(drawn).toBe(drawn_before);
+  });
+
+  it('restyles each plot once when the pointer crosses several runs, for the last one', async () => {
+    render();
+    await plot('train/loss');
+    await settled();
+    restyled.length = 0;
+    const row = name => screen.getByRole('button', { name }).parentElement;
+    fireEvent.mouseEnter(row('Hide lr=0.1'));
+    fireEvent.mouseLeave(row('Hide lr=0.1'));
+    fireEvent.mouseEnter(row('Hide lr=0.01'));
+    await settled();
+    // Plotly takes tens of milliseconds for each: plots that restyle each other again and again freeze the page
+    expect(restyled.map(([element]) => element.title).sort()).toEqual(['lr (1 of 2 runs)', 'train/loss']);
+    expect(restyled.find(([element]) => element.title === 'train/loss')[1].opacity).toEqual([0.12, 1]);
   });
 
   it('keeps the highlight when the plots are drawn again meanwhile, like when a live run logs more', async () => {
     render();
     await plot('train/loss');
     const row = name => screen.getByRole('button', { name }).parentElement;
-    const last_opacity = () => restylePlot.mock.calls.findLast(([element]) => element.title === 'train/loss')[0].data.map(t => t.opacity);
+    const last_opacity = () => restyled.findLast(([element]) => element.title === 'train/loss')[0].data.map(t => t.opacity);
     fireEvent.mouseEnter(row('Hide lr=0.01'));
-    restylePlot.mockClear();
+    await settled();
+    restyled.length = 0;
     fireEvent.click(screen.getByLabelText('Log scale'));
+    await settled();
     expect(last_opacity()).toEqual([0.12, 1]);
     // the run is hidden under the pointer: the others don't stay faded
     fireEvent.click(screen.getByRole('button', { name: 'Hide lr=0.01' }));
+    await settled();
     expect(last_opacity()).toEqual([1]);
   });
 
