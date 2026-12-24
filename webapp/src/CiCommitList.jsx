@@ -23,7 +23,7 @@ import { ProjectShowcases } from "./explore/ThingsToTry";
 import { groupBy } from "./utils";
 
 import { useBranches, useCommitsList, useProjectData, useSelected, useSiteConfig, useUser, updateSelected } from './hooks'
-import { batchesPagesQuery, branches_limit, commitsQuery } from './api/queries'
+import { anyBatchQuery, branches_limit, commitsQuery } from './api/queries'
 import { Link } from './router'
 import { path_segment } from './selection'
 import { useCommitListDensity, usePrefsStore } from './stores/prefs'
@@ -159,7 +159,7 @@ const CiCommitList = () => {
   const default_view_needed = has_scope && !selected.list_view && !remembered_view && user.is_logged;
   // the same request as the fallback to everyone's (useCommitsListState)
   const { data: my_batches, isPending: finding_my_batches } = useInfiniteQuery({
-    ...batchesPagesQuery({ project, scope: 'mine', viewer: user.user_id ?? null, page_size: 1, with_deleted: true }),
+    ...anyBatchQuery({ project, scope: 'mine', viewer: user.user_id ?? null }),
     enabled: default_view_needed && !!project,
   });
   const default_view = (my_batches?.pages[0]?.batches?.length ?? 0) > 0 ? 'batches' : 'commits';

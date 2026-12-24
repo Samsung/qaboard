@@ -2,14 +2,14 @@
 //   project:
 //     home: runs
 // Docs: /docs/user-guide/runs
-import { lazy, useEffect } from "react";
+import { useEffect } from "react";
 
 import { history } from "../router";
 import { useProjectData, useSelected } from "../hooks";
 import EmptyLoading from "../components/EmptyLoading";
+// not on demand: the page would load after this one, and most projects' home is their commits
+import CiCommitList from "../CiCommitList";
 import { project_home, runs_path } from "./state";
-
-const CiCommitList = lazy(() => import("../CiCommitList"));
 
 const decoded = path => {
   try { return decodeURIComponent(path); } catch { return path; }

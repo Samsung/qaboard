@@ -9,6 +9,8 @@ import { sentryVitePlugin } from '@sentry/vite-plugin'
 import { releaseNotes } from './releaseNotes.js'
 import { with_narrow_window_query } from './src/narrowWindow.js'
 import { blueprintIcons } from './blueprintIcons.js'
+import { fileBrowserApart, firstLoad } from './chunks.js'
+import { earlyLoad } from './earlyLoad.js'
 
 // The JSON schemas of qaboard.yaml and the batch files, shared with the `qa` package and the docs website
 const schemas = fileURLToPath(new URL('../qaboard/schemas', import.meta.url))
@@ -56,6 +58,9 @@ const sentry = () => sentry_upload && sentryVitePlugin({
   // A Sentry server that's down or misconfigured doesn't fail the build: we only lose readable stack traces
   errorHandler: err => console.warn(`WARNING: could not upload the source maps to Sentry: ${err}`),
 })
+
+// The pages Vite builds, as the bundler names them (chunks.js)
+const page = name => fileURLToPath(new URL(`./${name}`, import.meta.url))
 
 // The icons that the app's modules name come with them (blueprintIcons.js)
 const src = fileURLToPath(new URL('./src/', import.meta.url))
@@ -114,6 +119,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     narrowWindow(),
+    earlyLoad(),
     // Automatic memoization of components and hooks https://react.dev/learn/react-compiler
     // Components that break the Rules of React are skipped: `REACT_COMPILER_LOG=1 npm run build` lists them.
     babel({ presets: [reactCompilerPreset({ logger: process.env.REACT_COMPILER_LOG ? compiler_logger : undefined })] }),
@@ -122,6 +128,7 @@ export default defineConfig(({ mode }) => ({
     // the release notes, from website/release-notes/
     releaseNotes(),
     blueprintIcons({ include: has_icons }),
+    fileBrowserApart(),
     // npm run analyze => build/stats.html
     mode === 'analyze' && visualizer({ filename: 'build/stats.html', gzipSize: true }),
     // Last, to upload the final source maps
@@ -175,6 +182,8 @@ export default defineConfig(({ mode }) => ({
             { name: 'blueprint-icons-lazy', test: /^\0virtual:blueprint-icon\// },
             // The others, for names that come from data: by size and first letter, not thousands of files
             { name: id => `blueprint-icons-${/(\d+)px[\\/]paths[\\/](.)/.exec(id)?.slice(1).join('-')}`, test: /@blueprintjs[\\/]icons[\\/]lib[\\/]esm[\\/]generated[\\/]\d+px[\\/]paths[\\/](?!index\.js)/ },
+            // The rest of what the pages load first, in a few files (chunks.js)
+            ...firstLoad({ app: page('index.html'), file_browser: page('files.html') }),
           ],
         },
       },

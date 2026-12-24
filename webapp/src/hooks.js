@@ -7,7 +7,7 @@ import { create } from "zustand";
 import {
   siteConfigQuery, default_site_config, userQuery, logged_out_user,
   projectsQuery, projectQuery, inputBucketsQuery, branchesQuery, commitsQuery, commitsPagesQuery, commits_of, commits_page_size, commitQuery,
-  commitSummaryQuery, findCachedCommit, invalidateCommit, batchesPagesQuery,
+  commitSummaryQuery, findCachedCommit, invalidateCommit, anyBatchQuery,
   branchHeadQuery,
 } from "./api/queries";
 import { provenance, distinct_names } from "./comparison/provenance";
@@ -234,7 +234,7 @@ function useHideCi(selected, has_scope) {
   const applies = route.is_commits || route.is_committer;
   const wants_default = applies && has_scope && selected.hide_ci === null && remembered === undefined;
   const { data, isPending } = useInfiniteQuery({
-    ...batchesPagesQuery({ project, origin: 'webapp,local', page_size: 1, with_deleted: true }),
+    ...anyBatchQuery({ project, origin: 'webapp,local' }),
     enabled: wants_default && !!project,
   });
   if (!applies) return { hide_ci: false, ready: true };
@@ -329,7 +329,7 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
     enabled: own_list_empty,
   });
   const no_own_commits = own_list_empty && own_commits.isSuccess && !own_commits.isPlaceholderData && own_commits.data.length === 0;
-  const own_batches = useInfiniteQuery({ ...batchesPagesQuery({ project, scope: 'mine', viewer: scope_info.user_id, page_size: 1, with_deleted: true }), enabled: no_own_commits });
+  const own_batches = useInfiniteQuery({ ...anyBatchQuery({ project, scope: 'mine', viewer: scope_info.user_id }), enabled: no_own_commits });
   const show_ci = own_list_empty && !!scope_info.may_show_ci && own_commits.isSuccess && !own_commits.isPlaceholderData && own_commits.data.length > 0;
   const show_everyone = no_own_commits && scope_info.is_default && own_batches.data?.pages[0]?.batches?.length === 0;
   if (show_ci || show_everyone)

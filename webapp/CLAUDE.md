@@ -10,7 +10,7 @@ npx vitest run src/viewers/series  # the tests of a folder or a file
 npm test -- --run                  # all of them: ~3 min on 4 idle cores
 npm run lint && npm run typecheck  # oxlint, tsc
 npm run build && npm run e2e       # Playwright smoke tests (e2e/) on the production build, mocked API
-npm run bench                      # performance measurements (e2e/perf/)
+npm run bench                      # performance measurements (e2e/perf/); `-- startup`: over a network, ~1 min
 ```
 While iterating, name the tests' folder: `vitest related` and `--changed` also run every test that renders the app, a
 tenth to half of them for most files.
@@ -28,6 +28,9 @@ what's selected (`src/selection.js`), Blueprint 6, React Router 8, D3, Plotly.js
   (`$isExpanded`): styled-components forwards the others to the DOM.
 - Plots: give each figure a `uirevision` (what it shows), else a redraw (theme, width...) resets people's zoom and 3D view.
   Name the axes in the layout: Plotly forgets the zoom of the others.
+- First load: `chunks.js` puts what the app starts from in a few files, apart from the file browser's (the build fails when
+  one would load the other); `earlyLoad.js` has `index.html` ask for the main pages' files and the commit early. Change
+  the URL `commitQuery` asks and its test fails: keep both the same, else browsers download commits twice.
 - Icons: write their names as literals in the code (`icon="add"`, in any expression or map). A name built at runtime
   (`` `${x}-sign` ``) or read from data shows a moment later (`blueprintIcons.js`). There are no icon fonts.
 

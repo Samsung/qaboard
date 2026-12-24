@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import { get, set, del } from "idb-keyval";
 
-import { applySiteConfig } from "./queries";
+import { applySiteConfig, found_batch } from "./queries";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -18,9 +18,11 @@ export const queryClient = new QueryClient({
 
 // To show the projects list, the user and the site configuration right away when the app starts,
 // we keep them in IndexedDB. They are refreshed in the background.
-// We also keep the projects used recently: lists of commits need their metrics before they can be fetched.
+// We also keep what lists of commits wait for, in the projects used recently: their metrics, and whether people ran
+// something there (only yes: it stays true, while no would show the wrong list to who just ran their first batch).
 const persisted_queries = new Set(['config', 'me', 'projects']);
-const recent_project = query => query.queryKey[0] === 'project' && query.state.dataUpdatedAt > Date.now() - 3 * 24 * 3600 * 1000;
+const recent = query => query.state.dataUpdatedAt > Date.now() - 3 * 24 * 3600 * 1000;
+const recent_project = query => (query.queryKey[0] === 'project' || found_batch(query)) && recent(query);
 
 const storage_persister = createAsyncStoragePersister({
   storage: { getItem: get, setItem: set, removeItem: del },

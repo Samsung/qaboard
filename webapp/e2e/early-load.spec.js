@@ -1,0 +1,37 @@
+// The files the pages start from (chunks.js), and what index.html asks for before the app runs (earlyLoad.js)
+import { expect, test } from '@playwright/test';
+
+const visit = async (page, url) => {
+  const requests = [], warnings = [];
+  page.on('request', request => requests.push(new URL(request.url()).pathname));
+  page.on('console', message => { if (/preload/i.test(message.text())) warnings.push(message.text()); });
+  await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
+  await page.goto(url);
+  return { requests, warnings };
+};
+
+test('what index.html asks for early is what the page uses, downloaded once', async ({ page }) => {
+  const commit = id => ({ id, hexsha: id, branch: 'main', message: `Commit ${id}`, data: {}, authored_datetime: '2026-09-01T10:00:00Z', parents: [], batches: {} });
+  await page.route('**/api/**', route => {
+    const id = /\/api\/v1\/commit\/([0-9a-f]+)/.exec(route.request().url())?.[1];
+    return route.fulfill({ json: id ? commit(id) : {} });
+  });
+  const { requests, warnings } = await visit(page, '/group/repo/commit/0a1b?reference=0c2d');
+  await expect(page.getByText('Commit 0a1b').first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  const times = pathname => requests.filter(asked => asked === pathname).length;
+  expect(times('/api/v1/commit/0a1b')).toBe(1);
+  expect(times('/api/v1/commit/0c2d')).toBe(1);
+  const assets = requests.filter(asked => asked.startsWith('/assets/'));
+  expect(assets.filter((asset, index) => assets.indexOf(asset) !== index)).toEqual([]);
+  // "A preload for ... is found, but is not used because the request credentials mode does not match"
+  expect(warnings).toEqual([]);
+});
+
+test('the file browser shows a folder, without the web app', async ({ page }) => {
+  await page.route('**/api/**', route => route.fulfill({ json: {} }));
+  const { requests } = await visit(page, '/s/outputs/run/');
+  await expect(page.getByRole('link', { name: 'outputs' })).toBeVisible();
+  await expect(page).toHaveTitle('run · QA-Board');
+  expect(requests.filter(asked => asked.startsWith('/assets/main-'))).toEqual([]);
+});

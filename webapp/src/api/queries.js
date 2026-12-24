@@ -275,6 +275,12 @@ export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, vie
   refetchInterval: query => (query.state.data?.pages?.length ?? 0) === 1 && query.state.data.pages[0].batches.some(is_pending) ? pendingRefetchInterval(query) : false,
 });
 
+// Whether people ran something in a project, deleted batches included: at most one batch, any will do. It chooses what
+// lists show first, so they wait for it. Once true it stays true: queryClient.js keeps it for the next visits.
+export const anyBatchQuery = ({ project, scope, origin, viewer }) => batchesPagesQuery({ project, scope, origin, viewer, page_size: 1, with_deleted: true });
+export const found_batch = ({ queryKey: [resource, , filters], state }) =>
+  resource === 'batches' && filters?.page_size === 1 && !!filters.with_deleted && state.data?.pages?.[0]?.batches.length > 0;
+
 // Lists of commits, whether they are paginated or not. Other queries share their key, like the counts: no commits.
 export const commits_of = data => data?.pages ? data.pages.flatMap(page => page.commits ?? []) : Array.isArray(data) ? data : [];
 
