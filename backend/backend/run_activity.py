@@ -457,7 +457,8 @@ def runs(filters: Filters, limit=50, offset=0, sort='status') -> dict:
       FROM ({sql}) r ORDER BY position LIMIT :limit OFFSET :offset
     )
     SELECT r.*, page.total, t.path AS input_path, t.database AS input_database, o.configurations, o.extra_parameters,
-           o.data->'job_options' AS job_options, o.data->>'failed_reason' AS failed_reason
+           o.data->'job_options' AS job_options, o.data->>'failed_reason' AS failed_reason,
+           CASE WHEN r.status = 'done' THEN o.missed END AS missed
     FROM ({sql}) r
     JOIN page ON page.id = r.id
     JOIN outputs o ON o.id = r.id LEFT JOIN test_inputs t ON t.id = r.test_input_id

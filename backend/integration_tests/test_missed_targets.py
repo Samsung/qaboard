@@ -117,6 +117,16 @@ def test_what_reads_the_counts(client, monkeypatch):
   assert listed('missed') == {ids['inputs/under.txt']} and listed('failed') == {ids['inputs/crash.txt']}
   assert listed('finished') == {ids['inputs/under.txt'], ids['inputs/over.txt']}
 
+  # batches by what went wrong, like the home page asks for those with failed runs
+  labels = lambda status: [b['label'] for b in client.get('/api/v1/batches', query_string={"project": PROJECT, "status": status}).get_json()]
+  assert labels('missed') == labels('failed') == ['default'] and labels('pending') == []
+  # the runs of an input, and the counts of experiments
+  [experiment] = client.get('/api/v1/experiments', query_string={"project": PROJECT}).get_json()
+  assert [experiment[key] for key in ('runs', 'failed', 'missed')] == [3, 1, 1]
+  inputs = client.get('/api/v1/inputs', query_string={"project": PROJECT}).get_json()['inputs']
+  runs_on = lambda path: client.get(f"/api/v1/inputs/{next(i['id'] for i in inputs if i['path'] == path)}", query_string={"project": PROJECT}).get_json()['runs']
+  assert [run['missed'] for run in runs_on('inputs/under.txt')] == [[PSNR]] and [run['missed'] for run in runs_on('inputs/over.txt')] == [None]
+
   # the filter box's words, for exports and moved runs, on the Runs page, and in milestones
   kept = lambda query: {o.id for o in filter_outputs(query, list(Output.query.all()))}
   assert kept('status:missed') == {ids['inputs/under.txt']} and kept('status:success') == listed('finished')

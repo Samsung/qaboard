@@ -3,8 +3,6 @@ import {
   Alert,
   AnchorButton,
   Classes,
-  Icon,
-  Spinner,
   Tag,
   Menu,
   MenuItem,
@@ -15,7 +13,6 @@ import {
   Button,
 } from "@blueprintjs/core";
 
-import { run_status } from "../runStatus";
 import { http, errorMessage, isAbort, isArtifactsError } from "../api/http";
 import { useRefreshCommit, useSharedPaths, useSiteConfig, useUser } from "../hooks";
 import { LoginMenuItem } from "./authentication/login";
@@ -47,20 +44,6 @@ const style_skeleton = {
   animation: '1000ms linear infinite alternate skeleton-glow',
 }
 
-
-// A run's status, quiet when it went fine. The same width for all statuses: the names next to it line up.
-const status_style = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', width: 26 };
-const status_icons = {
-  failed: <Tag minimal intent={Intent.DANGER} icon="cross" aria-label="Failed"/>,
-  running: <Spinner size={12} aria-label="Running"/>,
-  pending: <Icon icon="time" size={12} className={Classes.TEXT_MUTED} title="Pending"/>,
-  succeeded: <Icon icon="tick-circle" size={12} intent={Intent.SUCCESS} title="Succeeded"/>,
-};
-const status_titles = { failed: "Failed", running: "Running", pending: "Pending", succeeded: "Succeeded" };
-const StatusTag = ({output, style}) => {
-  const status = run_status(output);
-  return <span title={status_titles[status]} style={{ ...status_style, ...style }}>{status_icons[status]}</span>;
-}
 
 const PlatformTag = ({ platform, inverted }) => {
   if (platform === undefined || platform === null || platform === 'linux') return <span />
@@ -411,4 +394,4 @@ const OutputActions = ({ output, output_ref, manifests, project, commit, type, s
 }
 
 
-export { hidden_keys, RunActionsMenu, RunMenuButton, StatusTag, PlatformTag, ConfigurationsTags, MismatchTags, OutputActions, OutputTags, RunBadge, RunBadges, runName, style_skeleton };
+export { hidden_keys, RunActionsMenu, RunMenuButton, PlatformTag, ConfigurationsTags, MismatchTags, OutputActions, OutputTags, RunBadge, RunBadges, runName, style_skeleton };

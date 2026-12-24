@@ -354,6 +354,8 @@ def serialize_run(row) -> dict:
     'created_date': iso(row['created_date']),
     'deleted': bool(row['deleted']),
     'is_failed': bool(row['is_failed']),
+    # why it misses its targets (backend/missed.py), null when it doesn't: a run that worked can be a bad result
+    'missed': row.get('missed'),
     'is_pending': bool(row.get('is_pending')),
     'is_running': bool(row.get('is_running')),
     'output_dir_url': output_dir_url,

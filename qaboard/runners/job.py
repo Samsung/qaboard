@@ -13,6 +13,7 @@ from typing import Any
 from ..run import RunContext 
 from ..utils import ignored_signals
 from ..api import url_to_dir, get_outputs, get_output, notify_qa_database
+from ..targets import misses
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,25 @@ class Job:
         return failed
       else:
         return self.run_context.is_failed(verbose)
+
+    def metrics_definitions(self) -> dict[str, Any]:
+      """How the run's metrics are defined: the metrics file, and over it what its code declared, when its folder is here"""
+      from ..config import available_metrics
+      from ..metrics import read_definitions_file, with_default_direction
+      known = {**(available_metrics or {})}
+      for key, definition in with_default_direction(read_definitions_file(self.run_context.output_dir), known).items():
+        known[key] = {**(known.get(key) or {}), **definition}
+      return known
+
+    def missed(self) -> list[dict[str, Any]]:
+      """
+      The targets the run misses, once it ended (qaboard/targets.py). What the server saved with it; else, offline or
+      with a server from before it said so, what its folder says, if it is here. Not for failed runs: ask first.
+      """
+      output = self.qaboard_output
+      if output and 'missed' in output and not output.get('is_pending'):
+        return output['missed'] or []
+      return misses(saved_metrics(self.run_context), self.metrics_definitions())
 
 
 

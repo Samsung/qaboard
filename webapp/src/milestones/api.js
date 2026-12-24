@@ -6,6 +6,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 
 import { http } from "../api/http";
+import { misses_targets, missed_text } from "../missed";
 import { commitQuery } from "../api/queries";
 import { path_segment, stringify_query, show_reference, add_reference, is_default_name, other_refs_to_query } from "../selection";
 import { pretty_label, match_query } from "../utils";
@@ -199,11 +200,11 @@ export const importMilestones = async milestones => (await http.post('/api/v1/mi
 
 
 // -- What a milestone's runs used, saved with it (backend/milestones.py, summarize_runs):
-// {count, failed, inputs, databases: [{name, runs}], batches: [{name, runs}], platforms: [{name, runs}]}
-// "120 runs, 3 failed"
+// {count, failed, missed, inputs, databases: [{name, runs}], batches: [{name, runs}], platforms: [{name, runs}]}
+// "120 runs, 3 failed, 2 miss their targets"
 export const runs_count_text = runs => !runs ? null
   : !runs.count ? 'no runs'
-  : `${runs.count} run${runs.count > 1 ? 's' : ''}${runs.failed ? `, ${runs.failed} failed` : ''}`;
+  : `${runs.count} run${runs.count > 1 ? 's' : ''}${runs.failed ? `, ${runs.failed} failed` : ''}${runs.missed ? `, ${missed_text(runs.missed)}` : ''}`;
 
 // "/data/indoor/2024" => "indoor/2024": the end of a database's path says which dataset it is
 export const dataset_label = database => {
@@ -258,6 +259,7 @@ export const summarize_loaded_runs = (outputs, ids) => {
   return {
     count: runs.length,
     failed: runs.filter(o => o.is_failed).length,
+    missed: runs.filter(misses_targets).length,
     databases: counts(o => o.test_input_database),
     batches: counts(o => o.data?.batch),
     platforms: counts(o => o.platform),

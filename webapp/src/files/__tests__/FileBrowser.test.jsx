@@ -322,6 +322,14 @@ describe('runs', () => {
     expect(within(bar).getByText('Results').closest('a').getAttribute('href')).toBe(RUN.url)
   })
 
+  it("says when the run misses its targets", async () => {
+    server.run = { ...RUN, is_failed: false, missed: [{ reason: 'too dark' }] }
+    renderAt('/s/algo/project/outputs/')
+    const bar = await screen.findByRole('region', { name: 'Run' })
+    expect(within(bar).getByText('Misses its targets')).toBeTruthy()
+    expect(within(bar).queryByText('Done')).toBeNull()
+  })
+
   it("doesn't show a run for other folders", async () => {
     server.run = RUN
     renderAt('/s/algo/project/')

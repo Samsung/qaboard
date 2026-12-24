@@ -26,6 +26,7 @@ EXPERIMENT_SQL = f"regexp_replace(b.label, '{USER_PREFIX}', '')"
 HIDDEN_TYPES = ('optim_iteration',)
 # finished: without failing. missed: among them, those that miss their targets (backend/missed.py)
 STATUSES = ('running', 'pending', 'failed', 'finished', 'missed')
+MISSED = "o.is_pending IS NOT TRUE AND o.is_failed IS NOT TRUE AND o.missed IS NOT NULL"
 # A page of the tree. Projects with more experiments in the window see the most recent.
 MAX_EXPERIMENTS = 2000
 
@@ -99,7 +100,7 @@ class RunsFilter:
       elif status == 'finished':
         statuses.append("(o.is_pending IS NOT TRUE AND o.is_failed IS NOT TRUE)")
       elif status == 'missed':
-        statuses.append("(o.is_pending IS NOT TRUE AND o.is_failed IS NOT TRUE AND o.missed IS NOT NULL)")
+        statuses.append(f"({MISSED})")
     if statuses:
       where.append(f"({' OR '.join(statuses)})")
     return where, params
@@ -130,6 +131,7 @@ def experiments_sql(selection: RunsFilter) -> Tuple[str, Dict[str, Any]]:
       count(o.id) FILTER (WHERE o.is_pending AND o.is_running) AS running,
       count(o.id) FILTER (WHERE o.is_pending AND o.is_running IS NOT TRUE) AS pending,
       count(o.id) FILTER (WHERE o.is_failed AND o.is_pending IS NOT TRUE) AS failed,
+      count(o.id) FILTER (WHERE {MISSED}) AS missed,
       bool_or(r.from_code) AS from_code,
       array_agg(DISTINCT r.user_name) FILTER (WHERE r.user_name IS NOT NULL) AS users
     FROM recent r
@@ -144,7 +146,7 @@ def experiments_sql(selection: RunsFilter) -> Tuple[str, Dict[str, Any]]:
 
 
 def experiments(session, selection: RunsFilter) -> Tuple[List[Dict[str, Any]], bool]:
-  """[{experiment, batches, runs, running, pending, failed, latest, from_code, users}], and if there were more"""
+  """[{experiment, batches, runs, running, pending, failed, missed, latest, from_code, users}], and if there were more"""
   sql, params = experiments_sql(selection)
   return experiment_rows(_execute(session, sql, params))
 
@@ -159,8 +161,9 @@ def experiment_rows(result) -> Tuple[List[Dict[str, Any]], bool]:
       'running': row[4],
       'pending': row[5],
       'failed': row[6],
-      'from_code': bool(row[7]),
-      'users': sorted(row[8] or []),
+      'missed': row[7],
+      'from_code': bool(row[8]),
+      'users': sorted(row[9] or []),
     }
     for row in result
   ]

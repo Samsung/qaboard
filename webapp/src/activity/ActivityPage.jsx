@@ -429,7 +429,7 @@ const RunsTable = ({ filters, setFilters, group, item_key, now, live, show_batch
             const results = commitUrl(run, { filter: run.input_path ?? '' });
             return <tr key={run.id} data-testid="run">
               <td>
-                <RunStatus status={run.status}/>
+                <RunStatus status={run.status} missed={run.missed}/>
                 {run.failed_reason && <Tooltip content={run.failed_reason}><Icon icon="info-sign" size={12} className={Classes.TEXT_MUTED} style={{ marginLeft: 4 }} role="img" aria-hidden={false} aria-label={run.failed_reason}/></Tooltip>}
               </td>
               <td style={{ minWidth: 200 }}>

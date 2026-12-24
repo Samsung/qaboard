@@ -1,6 +1,7 @@
 // The metrics tables as tab-separated values, that paste into spreadsheets: the numbers in full, not rounded
 import { diff_cell, is_number } from "../../utils/compare";
 import { configurationSummary } from "../../configurations/tokens";
+import { misses_targets } from "../../missed";
 import { clean_number, raw_value, to_tsv } from "./stats";
 
 
@@ -10,9 +11,11 @@ const column_name = metric => `${metric.label}${metric.suffix?.trim() ? ` [${met
 // rows: [{ output, output_ref }], name(output): the run's name as the table shows it
 const run_columns = rows => {
   const with_configurations = rows.some(({ output }) => configurationSummary(output));
+  // a column more only when some runs miss their targets
+  const with_missed = rows.some(({ output }) => misses_targets(output));
   return {
-    header: ['Run', ...(with_configurations ? ['Configuration'] : []), 'Failed'],
-    cells: (output, name) => [name(output), ...(with_configurations ? [configurationSummary(output)] : []), output.is_failed ? 'yes' : ''],
+    header: ['Run', ...(with_configurations ? ['Configuration'] : []), 'Failed', ...(with_missed ? ['Misses its targets'] : [])],
+    cells: (output, name) => [name(output), ...(with_configurations ? [configurationSummary(output)] : []), output.is_failed ? 'yes' : '', ...(with_missed ? [misses_targets(output) ? 'yes' : ''] : [])],
   };
 };
 

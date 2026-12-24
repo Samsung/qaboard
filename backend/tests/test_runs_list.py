@@ -180,6 +180,7 @@ def test_experiments_and_runs(postgres):
   assert ids(postgres, statuses=['missed']) == [r1]
   assert ids(postgres, statuses=['failed', 'missed']) == [r2, r1]
   assert ids(postgres, statuses=['finished']) == [r1, r5, r6, r7]
+  assert {name: (row['failed'], row['missed']) for name, row in tree(postgres).items() if row['failed'] or row['missed']} == {'backbone/lr-sweep': (1, 1)}
   # the window
   assert ids(postgres, since=NOW - datetime.timedelta(hours=2, minutes=30)) == [r3, r2]
 

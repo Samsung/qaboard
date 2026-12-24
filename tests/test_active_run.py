@@ -386,6 +386,7 @@ with qb.start_run(input="portrait/01.jpg", experiment="faces") as run:
 psnr = {"metric": "psnr", "value": 28.1, "target": 30, "smaller_is_better": False}
 assert run.run.missed == [{"reason": "no face found"}, {"reason": "too dark"}, psnr], run.run.missed
 assert not run.is_failed and "missed" not in run.run.metrics
+assert run.run.status == "missed" and repr(run).endswith("finished, misses its targets>"), repr(run)
 run.missed("too late")
 assert len(run.run.missed) == 3
 """

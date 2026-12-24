@@ -70,7 +70,7 @@ export const make_runs = (now = Date.now()) => {
   const iso = ago_hours => new Date(now - ago_hours * HOUR).toISOString();
   const runs = [];
   let id = 1040;
-  const add = ({ experiment, user, commit, configs, input = 'coco/mini-train', started, hours, running = false, failed = false, series, origin = 'local' }) => {
+  const add = ({ experiment, user, commit, configs, input = 'coco/mini-train', started, hours, running = false, failed = false, missed = null, series, origin = 'local' }) => {
     id += 1;
     const label = origin === 'ci' ? experiment : `@${user}| ${experiment}`;
     runs.push({
@@ -87,7 +87,7 @@ export const make_runs = (now = Date.now()) => {
           ],
         },
       },
-      metrics: metrics_of(series), is_failed: failed, is_pending: running, is_running: running, deleted: false,
+      metrics: metrics_of(series), is_failed: failed, missed, is_pending: running, is_running: running, deleted: false,
       created_date: iso(started).replace('Z', ''), queued_at: null, started_at: iso(started), finished_at: running ? null : iso(started - hours),
       output_dir_url: `/s/mnt/qaboard/${project}/runs/${id}`, test_input_database: '/datasets', test_input_path: input, test_input_metadata: {},
       batch: { id: 500 + Object.keys(commits).indexOf(commit), label, experiment, origin, user_name: user },
@@ -108,7 +108,7 @@ export const make_runs = (now = Date.now()) => {
   });
   [0, 500].forEach((warmup, index) => add({
     experiment: 'detector/lr-sweep/warmup', user: 'bob', commit: 'c2', configs: { lr: 1e-3, seed: 0, batch_size: 64, warmup },
-    started: 3 - index * 0.4, hours: 2.2, series: training({ lr: 1e-3, warmup, seed: 5 + index, quality: warmup ? 0.015 : 0 }),
+    started: 3 - index * 0.4, hours: 2.2, missed: warmup ? null : [{ reason: 'mAP under its baseline without warmup' }], series: training({ lr: 1e-3, warmup, seed: 5 + index, quality: warmup ? 0.015 : 0 }),
   }));
   ['resnet50', 'convnext-t', 'efficientnet-b3'].forEach((backbone, index) => add({
     experiment: 'detector/backbone', user: 'alice', commit: 'c0', configs: { backbone, lr: 1e-3, batch_size: 64 },
@@ -151,7 +151,7 @@ const status_of = run => run.is_running ? 'running' : run.is_pending ? 'pending'
 const select = (runs, params) => runs.filter(run =>
   (params.get('scope') !== 'mine' || run.batch.user_name === 'alice')
   && (!params.get('user') || run.batch.user_name === params.get('user'))
-  && (!params.get('status') || params.get('status').split(',').includes(status_of(run)))
+  && (!params.get('status') || params.get('status').split(',').some(status => status === status_of(run) || (status === 'missed' && run.missed)))
   && (!params.get('origin') || params.get('origin').split(',').includes(run.batch.origin))
   && (!params.get('since_days') || Date.parse(run.started_at) > Date.now() - Number(params.get('since_days')) * 24 * HOUR)
 );
@@ -160,11 +160,12 @@ const experiments_of = runs => {
   const rows = new Map();
   for (const run of runs) {
     const name = run.batch.experiment;
-    if (!rows.has(name)) rows.set(name, { experiment: name, batches: 1, runs: 0, running: 0, pending: 0, failed: 0, latest: null, from_code: true, users: [] });
+    if (!rows.has(name)) rows.set(name, { experiment: name, batches: 1, runs: 0, running: 0, pending: 0, failed: 0, missed: 0, latest: null, from_code: true, users: [] });
     const row = rows.get(name);
     row.runs += 1;
     row.running += run.is_running ? 1 : 0;
     row.failed += run.is_failed ? 1 : 0;
+    row.missed += run.missed ? 1 : 0;
     if (!row.latest || run.started_at > row.latest) row.latest = run.started_at;
     if (!row.users.includes(run.batch.user_name)) row.users.push(run.batch.user_name);
   }

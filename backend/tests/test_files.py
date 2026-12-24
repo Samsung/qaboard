@@ -537,7 +537,7 @@ def fake_output(id, folder, project="group/repo", label="default"):
   from types import SimpleNamespace
   ci_commit = SimpleNamespace(project_id=project, hexsha="a" * 40)
   return SimpleNamespace(
-    id=id, public_id=None, output_dir_override=folder, is_failed=True, is_pending=False, is_running=False, deleted=False,
+    id=id, public_id=None, output_dir_override=folder, is_failed=True, missed=[{"reason": "too dark"}], is_pending=False, is_running=False, deleted=False,
     platform="linux", configurations=["base"], data={"user": "alice"},
     test_input=SimpleNamespace(path=Path("inputs/a b.raw")), batch=SimpleNamespace(label=label, ci_commit=ci_commit),
   )
@@ -566,6 +566,7 @@ def test_run_of_folder(api_files, dummy_app, monkeypatch):
   described = run("/algo/public/batch/run/nested/x")["run"]
   assert described["id"] == 2
   assert described["url"] == f"/group/repo/commit/{'a' * 40}?batch=tuning&filter=inputs%2Fa+b.raw&selected_views=logs"
+  assert described["missed"] == [{"reason": "too dark"}]
   assert described["is_failed"] and described["input"] == "inputs/a b.raw" and described["user"] == "alice"
   # who sent it with a token, not who the run says it is
   assert described["sent_by"] is None

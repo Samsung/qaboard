@@ -306,6 +306,16 @@ describe('Runs activity', () => {
     expect(await screen.findByTestId('run')).toHaveTextContent('Created');
   });
 
+  it("says when a run that is done misses its targets", async () => {
+    mockApi(routes({ routes: {
+      'GET /api/v1/activity/runs': { runs: [run({ status: 'done', missed: [{ reason: 'too dark' }] })], total: 1 },
+    } }));
+    renderAt('/activity?group=runs');
+    const row = await screen.findByTestId('run');
+    expect(within(row).getByTitle('Done, and it misses its targets: too dark')).toHaveTextContent('Missed');
+    expect(within(row).queryByText('Done')).toBeNull();
+  });
+
   it('estimates when older runs ended from how long they computed', async () => {
     mockApi(routes({ routes: {
       'GET /api/v1/activity/runs': { runs: [run({ status: 'done', queued_at: null, started_at: '2026-10-22T09:00:00Z', finished_at: '2026-10-22T09:25:00Z', created_date: '2026-10-22T09:00:00Z', estimated: true })], total: 1 },

@@ -3,7 +3,8 @@ import styled from "styled-components";
 import { useInView } from "react-intersection-observer";
 import { Button, Classes, Collapse, Colors } from "@blueprintjs/core";
 
-import { ConfigurationsTags, PlatformTag, RunBadges, RunMenuButton, StatusTag, runName } from "../tags";
+import { ConfigurationsTags, PlatformTag, RunBadges, RunMenuButton, runName } from "../tags";
+import { StatusTag } from "../StatusTag";
 import { configurationSummary, distinctSummary } from "../../configurations/tokens";
 import { RunName } from "../runNames";
 import { LogViewer } from "./LogViewer";

@@ -393,9 +393,10 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
 - `GET /projects?summary=true`: the projects you can read, by id. `GET /project?project=<project>` for one's
   *qaboard.yaml* and metrics definitions.
 - `GET /batches?project=<project>`: the latest batches, each with its commit; `scope=mine` for yours in every
-  project.
+  project, `status=failed`, `missed` or `pending` for those with such runs.
 - `GET /runs?project=<project>&experiment=<experiment>`: the runs of an experiment and of those under it, whatever
-  their commit, the running first, each with its batch and commit; `since_days=`, `scope=mine`, `status=running,failed`,
+  their commit, the running first, each with its batch and commit; `since_days=`, `scope=mine`, `status=running,failed`
+  (or `missed`, `pending`, `finished`),
   `origin=webapp,local` and `q=` (the web app's filter) narrow them. `GET /experiments?project=<project>`: the
   experiments, with their counts of runs: what the [Runs page](/docs/user-guide/runs) shows.
 

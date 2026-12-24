@@ -11,7 +11,9 @@ import { commitSummaryQuery } from "../api/queries";
 import { compute_config } from "../selectors/batches";
 import { controls_defaults } from "../viewers/controls";
 import { OutputCard } from "../viewers/OutputCard";
-import { StatusTag } from "../components/tags";
+import { StatusTag } from "../components/StatusTag";
+import { missed_reason_text } from "../attention/text";
+import { missed_of, misses_targets } from "../missed";
 import { SectionErrorBoundary } from "../components/ErrorFallback";
 import { copyLink } from "../utils/clipboard";
 import { side_color } from "../sideColors";
@@ -89,10 +91,11 @@ export const RunPanel = ({ project, project_data, run, compare, runs, labels, on
   const links = useRunLinks({ run, commit, batch, project, project_data, user });
   if (!run) return null;
 
+  const available_metrics = config.metrics?.available_metrics;
   const duration = duration_seconds(run);
   const link = `${window.location.origin}${window.location.pathname}${window.location.search}`;
   const title = <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-    <StatusTag output={run}/>
+    <StatusTag output={run} available_metrics={available_metrics}/>
     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{labels?.[run.id] ?? `Run ${run.id}`}</span>
     <RunNamesHelp/>
     {run.is_running && <Tag minimal intent="primary">live</Tag>}
@@ -117,6 +120,8 @@ export const RunPanel = ({ project, project_data, run, compare, runs, labels, on
         </Tooltip>
       </div>
       <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 14px', margin: '0 0 12px', fontSize: 13 }}>
+        {misses_targets(run) && <><dt className={Classes.TEXT_MUTED}>Missed</dt>
+          <dd style={{ margin: 0, color: 'var(--qa-text-warning)' }}>{missed_of(run).map(reason => missed_reason_text(reason, available_metrics)).join(' · ')}</dd></>}
         <dt className={Classes.TEXT_MUTED}>Experiment</dt><dd style={{ margin: 0 }}><code>{run.batch?.experiment}</code></dd>
         <dt className={Classes.TEXT_MUTED}>Commit</dt>
         {is_placeholder_commit(run.commit?.id)

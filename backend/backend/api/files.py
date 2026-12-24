@@ -606,6 +606,7 @@ def describe_run(output) -> dict:
     "public_id": output.public_id,
     "folder": normalize(str(locations.local_path(output.output_dir_override))),
     "is_failed": bool(output.is_failed),
+    "missed": output.missed,
     "is_pending": bool(output.is_pending),
     "is_running": bool(output.is_running),
     "deleted": bool(output.deleted),

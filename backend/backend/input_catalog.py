@@ -1409,13 +1409,13 @@ def input_runs(input_id: int, projects: Sequence[str], limit: int = MAX_RUNS) ->
   return rows_of("""
     SELECT r.id, r.public_id, r.batch, r.commit, r.branch, r.project,
            r.data->>'user' AS "user", coalesce(r.data->>'origin', r.batch_origin) AS origin, r.created_date,
-           r.deleted, r.is_failed, r.is_pending, r.is_running, r.platform, r.configurations, r.output_dir_override,
+           r.deleted, r.is_failed, r.is_pending, r.is_running, r.missed, r.platform, r.configurations, r.output_dir_override,
            r.data->>'input_git' AS input_git
     FROM (
       SELECT o.id, o.public_id, b.label AS batch, c.hexsha AS commit, c.branch, c.project_id AS project, o.data,
              b.origin AS batch_origin, o.created_date, coalesce(o.deleted, false) AS deleted,
              coalesce(o.is_failed, false) AS is_failed, coalesce(o.is_pending, false) AS is_pending,
-             coalesce(o.is_running, false) AS is_running, o.platform, o.configurations, o.output_dir_override
+             coalesce(o.is_running, false) AS is_running, o.missed, o.platform, o.configurations, o.output_dir_override
       FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
       WHERE o.test_input_id = :id AND c.project_id = ANY(:projects)
       ORDER BY o.created_date DESC NULLS LAST, o.id DESC

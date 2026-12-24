@@ -102,8 +102,9 @@ One row per run, the running first, then the latest:
   else guesses it from its name (`loss`, `error`, `mAP`, `accuracy`...): hover the column's name to see which.
   [Declare the metric](/docs/computing-quantitative-metrics) to be sure.
 - **Filter** with words that must all match the run's input, configurations, parameters, experiment, who ran it or
-  its commit: `lr=0.001`, `resnet -failed`, `id:1043`. **Only running**, **Only failed** and **Hide failed** are one
-  click away.
+  its commit: `lr=0.001`, `resnet -failed`, `id:1043`. **Only running**, **Only failed**, **Only missed**
+  (the runs that worked and [miss their targets](/docs/computing-quantitative-metrics#missed-targets), marked in amber:
+  hover the mark to read why) and **Hide failed** are one click away.
 
 ## Open a run, compare two {/* #open-a-run */}
 **Click a row** to open the run on the right: its metrics, its curves, its visualizations and files with every

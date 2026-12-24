@@ -191,7 +191,15 @@ def test_runs(alice, world):
   # what users chose, not what qa sets
   assert run["job_options"] == {"type": "lsf", "queue": "gpu", "project": "isp"}
   assert run["output_dir_url"] and run["queued_at"].endswith('Z') and run["started_at"] is None
-  assert alice.get('/api/v1/activity/runs?status=failed').get_json()["runs"][0]["id"] == ids["failed"]
+  [failed] = alice.get('/api/v1/activity/runs?status=failed').get_json()["runs"]
+  assert failed["id"] == ids["failed"]
+  # "done" isn't always good news
+  from backend.models import Output
+  missed = [{"reason": "too dark"}]
+  world.db.query(Output).filter(Output.id.in_([ids["done"], ids["failed"]])).update({"missed": missed})
+  world.db.commit()
+  assert [r["missed"] for r in alice.get('/api/v1/activity/runs?status=done').get_json()["runs"]] == [missed]
+  assert [r["missed"] for r in alice.get('/api/v1/activity/runs?status=failed').get_json()["runs"]] == [None]
   assert alice.get('/api/v1/activity/runs?group=batch&key=nope').status_code == 400
 
 

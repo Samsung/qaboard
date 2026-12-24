@@ -475,7 +475,8 @@ def get_batches():
     projects the caller can read
   - ?person=ada: of commits whose author's name has it, or started by a user whose name has it. Unlike ?user=, for
     people we only know from git
-  - ?status=pending: with runs that wait or run, failed: with failed runs. ?since_days=7: with runs in the last days.
+  - ?status=pending: with runs that wait or run, failed: with failed runs, missed: with runs that worked and
+    miss their targets. ?since_days=7: with runs in the last days.
   - ?metrics={"name": target}: aggregate those metrics over each batch's runs, like /api/v1/commits.
     ?metrics=default: each project's default metric (qaboard.yaml), its name is the batch's `default_metric`,
     its definition `default_metric_info` (label, unit...): lists across projects don't fetch each project
@@ -498,8 +499,8 @@ def get_batches():
     offset = int_arg('offset', default=0, max_value=10000)
     since_days = int_arg('since_days', min_value=1, max_value=3650)
     status = request.args.get('status') or None
-    if status not in (None, 'pending', 'failed'):
-      raise ValueError(f"Unknown status {status!r}: use pending or failed")
+    if status not in (None, 'pending', 'failed', 'missed'):
+      raise ValueError(f"Unknown status {status!r}: use pending, failed or missed")
     default_metrics = request.args.get('metrics') == 'default'
     metrics_to_aggregate = {} if default_metrics else json.loads(request.args.get('metrics', '{}'))
   except PermissionError as e:
@@ -545,6 +546,9 @@ def get_batches():
     query = query.filter(Batch.outputs.any(Output.is_pending == True))  # noqa: E712
   elif status == 'failed':
     query = query.filter(Batch.outputs.any(and_(Output.is_failed == True, Output.deleted.isnot(True))))  # noqa: E712
+  elif status == 'missed':
+    # they worked, and miss their targets (backend/missed.py)
+    query = query.filter(Batch.outputs.any(and_(Output.missed.isnot(None), Output.is_failed.isnot(True), Output.is_pending.isnot(True), Output.deleted.isnot(True))))
   query = query.order_by(Batch.latest_output_datetime.desc().nulls_last(), Batch.id.desc())
 
   with_deleted = request.args.get('with_deleted') == 'true' and bool(project_id) and not status

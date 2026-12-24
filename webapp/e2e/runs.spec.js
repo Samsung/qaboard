@@ -63,6 +63,11 @@ test('experiments as a tree, their runs across commits, the table driving the pl
   await page.getByRole('button', { name: 'Only failed' }).click();
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('lr=0.01');
+  // those that worked and miss their targets, with why
+  await page.getByRole('button', { name: 'Only missed' }).click();
+  await expect(page).toHaveURL(/status=missed/);
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first().getByTitle(/^Misses its targets: mAP under/)).toBeVisible();
 });
 
 test("a run's checkpoints, configuration and links, without setting anything up", async ({ page }) => {

@@ -228,7 +228,7 @@ def test_an_input_with_its_runs(apis, dummy_app):
   apis.sql.input_runs.return_value = [{
     'id': 9, 'project': 'a/b', 'batch': 'default', 'commit': 'abc', 'branch': 'main', 'user': 'bob', 'origin': 'ci', 'platform': 'linux',
     'configurations': ['base'], 'created_date': DATE, 'deleted': False, 'is_failed': True, 'is_pending': False, 'is_running': False,
-    'output_dir_override': '/storage/run', 'input_git': 'untracked',
+    'missed': [{'reason': 'too dark'}], 'output_dir_override': '/storage/run', 'input_git': 'untracked',
   }]
   apis.sql.input_batches.return_value = [{'batch': 'default', 'project': 'a/b', 'runs': 3, 'last_run_at': DATE, 'commit': 'abc', 'branch': 'main'}]
   apis.sql.input_collections.return_value = [{'id': 4, 'name': 'night', 'project': 'a', 'latest_version': 2, 'versions': 1, 'in_latest': False}]
@@ -242,7 +242,7 @@ def test_an_input_with_its_runs(apis, dummy_app):
   assert (data['runs_count'], data['runs_limit']) == (1, 50)
   assert data['id'] == 1 and data['runs'] == [{
     'id': 9, 'public_id': None, 'project': 'a/b', 'batch': 'default', 'commit': 'abc', 'branch': 'main', 'user': 'bob', 'origin': 'ci', 'platform': 'linux',
-    'configurations': ['base'], 'created_date': "2026-11-20T10:30:00Z", 'deleted': False, 'is_failed': True, 'is_pending': False,
+    'configurations': ['base'], 'created_date': "2026-11-20T10:30:00Z", 'deleted': False, 'is_failed': True, 'missed': [{'reason': 'too dark'}], 'is_pending': False,
     'is_running': False, 'output_dir_url': '/s/storage/run',
     # its input is in the repository, and its commit doesn't have it: it can't be reproduced from it
     'input_git': 'untracked',

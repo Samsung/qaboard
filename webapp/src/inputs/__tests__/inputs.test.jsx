@@ -1468,7 +1468,7 @@ describe('the viewer', () => {
   });
 
   test('what uses the input: its collections, the batches that ran it, and its latest runs, said to be partial', async () => {
-    const run = n => ({ id: n, project: 'p', batch: 'nightly', commit: `abcdef12345${n}`, branch: 'main', user: 'bob', origin: 'ci', created_date: '2026-11-01T10:00:00Z', deleted: false, is_failed: false });
+    const run = n => ({ id: n, project: 'p', batch: 'nightly', commit: `abcdef12345${n}`, branch: 'main', user: 'bob', origin: 'ci', created_date: '2026-11-01T10:00:00Z', deleted: false, is_failed: false, missed: n === 1 ? [{ reason: 'too dark' }] : null });
     stubApi({ 'GET /api/v1/inputs/1': {
       ...input(1), runs: [run(1), run(2)], runs_count: 1234, runs_limit: 50,
       batches: [{ batch: 'nightly', project: 'p', runs: 1200, last_run_at: '2026-11-01T10:00:00Z', commit: 'abcdef123451', branch: 'main' }, { batch: 'tune', project: 'p/sub', runs: 34, last_run_at: '2026-10-01T10:00:00Z', commit: 'fedcba', branch: 'dev' }],
@@ -1481,6 +1481,8 @@ describe('the viewer', () => {
     expect(about).toHaveTextContent('/data/captures/night/street/IMG_0001.raw');
     expect(within(about).getByText('Recent runs')).toBeInTheDocument();
     expect(await within(about).findByText('The 2 latest of 1,234 runs.')).toBeInTheDocument();
+    // the one that isn't good enough stands out, amber
+    expect(within(about).getByTitle('Misses its targets: too dark')).toHaveTextContent('Missed');
     const batches = within(about).getByRole('list', { name: 'Batches that ran it' });
     expect(within(batches).getByRole('link', { name: /nightly.*1,200 runs/ })).toHaveAttribute('href', '/p/commit/abcdef123451?batch=nightly&filter=night%2Fstreet%2FIMG_0001.raw');
     expect(within(batches).getByRole('link', { name: /tune.*p\/sub.*34 runs/ })).toHaveAttribute('href', expect.stringContaining('/p/sub/commit/fedcba'));

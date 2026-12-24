@@ -1,6 +1,6 @@
 # RFC: say that a run misses its targets
 
-Status: accepted, being implemented.
+Status: accepted, implemented.
 
 ## Why
 A run can go wrong in two ways, and people want to say both:
@@ -76,6 +76,9 @@ the question "why?".
 | Filters | `status:failed` | also `status:missed` |
 | `qa gate` | `max_failed_runs` | also `max_missed_runs`: none by default, so that no gate starts failing |
 | Notifications, `qa mcp` | failed runs | both counts |
+| `qa runs`, `qa batch` | ok, or failed | a status `missed` and why; `qa batch` ends with the runs that miss their targets, and says so in the commit's status on the git host, which stays green |
+| Python and JSON | `state`, `is_failed` | `Run.status`, one word: `missed` too. `missed` in `qa batch --json` |
+| Runs page, Logs, Activity, an input's runs, folders, milestones | done, or failed | an amber mark with the reason, and a filter where there is one for failed runs |
 
 ## How
 **Computed when results arrive, stored with the run** (`outputs.missed: [{metric, value, target, smaller_is_better} |
@@ -90,6 +93,10 @@ In steps, each useful alone:
 1. `target_passfail`, and `missed` from `run()` and the SDK: computed on the server, counted per batch, in the API.
 2. Shown in lists, header, home, order and cards.
 3. `max_missed_runs` in the gate, `status:missed`, notifications.
+4. Everywhere else people and scripts read how a run went: `qa`, `Run`, the API's lists, the Runs page.
+
+Left as they are, because they're about crashes, not results: what `qa redo`, retries and "do the failed runs again" pick,
+the servers' monitoring, storage, the audit log, and what counts as "Needs attention" on the home page.
 
 The rules are in `qaboard/targets.py`, for `qa` (which says it in the terminal) and the server
 (`backend/backend/missed.py`). Test reports give `failed` and `errors` pass/fail targets of 0. A `missed` that is a number

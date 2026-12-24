@@ -481,6 +481,7 @@ function RunBar({ run, path, user, config, reloads, navigate, onSignIn, onDone }
     : run.is_failed ? ['Failed', Intent.DANGER]
     : run.is_running ? ['Running', Intent.PRIMARY]
     : run.is_pending ? ['Pending', Intent.WARNING]
+    : run.missed?.length ? ['Misses its targets', Intent.WARNING]
     : ['Done', Intent.SUCCESS]
   const actions = run.is_pending ? ['mark-failed', 'delete'] : run.deleted ? ['redo'] : ['redo', 'delete']
 

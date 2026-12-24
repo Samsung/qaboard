@@ -59,6 +59,7 @@ describe('the address', () => {
   });
 
   it('ignores what makes no sense', () => {
+    expect(runs_state('?status=missed').status).toEqual(['missed']);
     expect(runs_state('?days=-3&status=done&run=abc&smoothing=2&scope=team')).toMatchObject({ days: DEFAULT_DAYS, status: [], run: null, scope: 'all', series: { smoothing: 0 } });
   });
 
@@ -71,7 +72,7 @@ describe('the address', () => {
 
 describe('the tree of experiments', () => {
   const rows = [
-    { experiment: 'backbone/lr-sweep', runs: 6, running: 1, failed: 1, batches: 2, latest: '2026-11-17T10:00:00Z', users: ['alice', 'bob'] },
+    { experiment: 'backbone/lr-sweep', runs: 6, running: 1, failed: 1, missed: 2, batches: 2, latest: '2026-11-17T10:00:00Z', users: ['alice', 'bob'] },
     { experiment: 'backbone/lr-sweep/warmup', runs: 2, running: 0, failed: 0, batches: 1, latest: '2026-11-17T11:00:00Z', users: ['bob'] },
     { experiment: 'backbone/resnet', runs: 3, batches: 1, latest: '2026-11-10T10:00:00Z', users: ['alice'] },
     { experiment: 'quantization/int8/calibration', runs: 2, batches: 1, latest: '2026-11-12T10:00:00Z', users: ['carol'] },
@@ -82,7 +83,7 @@ describe('the tree of experiments', () => {
   it('folds names by their slashes, with the counts of everything under each level', () => {
     expect(tree.totals.runs).toBe(14);
     const backbone = find_node(tree, 'backbone');
-    expect(backbone.totals).toMatchObject({ runs: 11, running: 1, failed: 1, latest: '2026-11-17T11:00:00Z' });
+    expect(backbone.totals).toMatchObject({ runs: 11, running: 1, failed: 1, missed: 2, latest: '2026-11-17T11:00:00Z' });
     expect([...backbone.totals.users]).toEqual(['alice', 'bob']);
     // the latest first
     expect(backbone.children.map(node => node.name)).toEqual(['lr-sweep', 'resnet']);
@@ -127,7 +128,7 @@ describe('the table', () => {
   const runs = [
     run(1, { lr: 0.1 }, { 'val/loss': 0.5, 'val/mAP': 0.3, lr: 0, 'train/loss': 0.4, 'system/gpu': 10 }),
     run(2, { lr: 0.01 }, { 'val/loss': 0.4, 'val/mAP': 0.35, lr: 0, 'train/loss': 0.45 }),
-    run(3, { lr: 0.001 }, { 'val/loss': 0.6, 'val/mAP': 0.2, lr: 0 }, { is_running: true, finished_at: null }),
+    run(3, { lr: 0.001 }, { 'val/loss': 0.6, 'val/mAP': 0.2, lr: 0 }, { is_pending: true, is_running: true, finished_at: null }),
   ];
 
   it('shows the metrics people look at first', () => {
@@ -153,6 +154,8 @@ describe('the table', () => {
     expect(sort_runs(runs, { key: 'metrics.train/loss', desc: true }).map(r => r.id)).toEqual([2, 1, 3]);
     expect(sort_runs(runs, { key: 'params.lr', desc: false }).map(r => r.id)).toEqual([3, 2, 1]);
     expect(sort_runs(runs, { key: 'status', desc: false }).map(r => r.id)).toEqual([3, 1, 2]);
+    // a run that misses its targets is between those that went fine and the failed
+    expect(sort_runs([...runs, { id: 4, is_failed: true }, { id: 5, missed: [{ reason: 'too dark' }] }], { key: 'status', desc: true }).map(r => r.id)).toEqual([4, 5, 1, 2, 3]);
     expect(first_sort('metrics.val/mAP')).toEqual({ key: 'metrics.val/mAP', desc: true });
     expect(first_sort('name')).toEqual({ key: 'name', desc: false });
   });

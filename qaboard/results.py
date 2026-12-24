@@ -235,7 +235,7 @@ class Run:
   is_pending: bool = True
   is_running: bool = False
   is_failed: bool = False
-  missed: list[dict[str, Any]] = field(default_factory=list)  # the targets it misses: {metric, value, target...}, or {reason}
+  missed: list[dict[str, Any]] = field(default_factory=list)  # the targets it misses: {metric, value, target...}, or {reason}. Empty too from servers that don't say
   deleted: bool = False                        # its files were deleted
   input_metadata: Mapping[str, Any] = field(default_factory=dict)
   data: Mapping[str, Any] = field(default_factory=dict)    # what else the server knows: who ran it, where...
@@ -297,10 +297,20 @@ class Run:
 
   @property
   def state(self) -> str:
-    """`pending` (not started), `running`, or `finished` (see `is_failed`)"""
+    """`pending` (not started), `running`, or `finished`, however it went: `status` says it"""
     if self.is_running:
       return 'running'
     return 'pending' if self.is_pending else 'finished'
+
+  @property
+  def status(self) -> str:
+    """
+    How the run goes, or went, in one word, as `runs(status=...)` takes them: `pending`, `running`, `failed`, `missed`
+    (it worked and misses its targets: `missed` says which, or why), else `finished`.
+    """
+    if self.state != 'finished':
+      return self.state
+    return 'failed' if self.is_failed else 'missed' if self.missed else 'finished'
 
   @property
   def input_path(self) -> Path | None:
@@ -470,12 +480,18 @@ class Run:
     d = {f.name: _plain(getattr(self, f.name)) for f in fields(self)}
     d['output_dir'] = str(self.output_dir) if self.output_dir else None
     d['state'] = self.state
+    d['status'] = self.status
     d['url'] = self.url
     return d
 
   def __repr__(self) -> str:
     where = f" id={self.id}" if self.id is not None else ''
-    return f"<Run{where} {self.input} {list(self.configs)} {self.state}{' failed' if self.is_failed else ''}>".replace('  ', ' ')
+    return f"<Run{where} {self.input} {list(self.configs)} {self.state}{outcome_text(self)}>".replace('  ', ' ')
+
+
+def outcome_text(run: Run) -> str:
+  """After a run's state, for people: " failed", ", misses its targets", or nothing"""
+  return ' failed' if run.is_failed else ', misses its targets' if run.status == 'missed' else ''
 
 
 class Runs(list):

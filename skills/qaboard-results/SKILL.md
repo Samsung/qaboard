@@ -21,7 +21,7 @@ for run in qb.runs(url):
     run.params           # the mappings of configs merged, plus what the run reported: like context.params
     run.metrics          # {'map': 0.31, 'latency_ms': 21.3, 'is_failed': False, ...}
     run.output_dir       # Path to its files (shared storage); None if deleted
-    run.state            # 'pending' | 'running' | 'finished'; run.is_failed
+    run.status           # 'pending' | 'running' | 'failed' | 'missed' (worked, misses its targets) | 'finished'
     run.missed           # why it misses its targets: [{'reason': 'no face found'}, {'metric': 'psnr', 'value': 28.1, 'target': 30, ...}], [] if it doesn't
     run.id (the public id on servers that hide integer ids), run.public_id (what links use, random; None on older servers. `qa` and `start_run()` choose it for the runs they create, a run done again keeps its own), run.commit, run.batch, run.project, run.url, run.input_metadata, run.data, run.created_at
 ```

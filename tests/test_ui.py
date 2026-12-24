@@ -368,6 +368,30 @@ class TestCli(unittest.TestCase):
       self.assertEqual(out.returncode, 0, out.stderr)
       self.assertEqual(out.stderr.strip().splitlines()[-1], '2 runs passed')
 
+  def test_batch_summary_of_runs_that_miss_their_targets(self):
+    """They didn't fail, and "2 runs passed" would hide them. Offline, qa reads what the runs saved"""
+    missed = "def run(context):\n  return {'is_failed': %s, 'psnr': Metric(28, smaller_is_better=False, target=30, target_passfail=True), %s}\n"
+    with tempfile.TemporaryDirectory() as tmp:
+      root = self.project(tmp)
+      (root / 'main.py').write_text("from qaboard import Metric\n" + missed % ("False", "**({'missed': 'too dark'} if context.input_path.name == 'b' else {})"))
+      out = self.batch('images', '--json', cwd=root)
+      self.assertEqual(out.returncode, 0, out.stderr)
+      self.assertNotIn('passed', out.stderr)
+      lines = out.stderr.strip().splitlines()[-3:]
+      self.assertEqual(lines[0], 'warning: 2 of 2 runs miss their targets, none failed')
+      self.assertEqual([line.split(maxsplit=2) for line in lines[1:]], [['a', '-', 'psnr 28 (target ≥ 30)'], ['b', '-', 'too dark, psnr 28 (target ≥ 30)']])
+      import json
+      summary = json.loads(out.stdout)
+      self.assertEqual((summary['ok'], summary['counts']), (True, {'runs': 2, 'skipped': 0, 'missed': 2}))
+      self.assertEqual([[m.get('reason', m.get('metric')) for m in run['missed']] for run in summary['runs']], [['psnr'], ['too dark', 'psnr']])
+      # a failed run is only failed
+      (root / 'main.py').write_text("from qaboard import Metric\n" + missed % ("context.input_path.name == 'b'", ""))
+      out = self.batch('images', cwd=root)
+      self.assertEqual(out.returncode, 1, out.stderr)
+      lines = out.stderr.strip().splitlines()
+      self.assertIn('warning: 1 of 2 runs misses its targets', lines)
+      self.assertEqual(lines[-1], 'error: 1 of 2 runs failed')
+
   def test_unknown_batch(self):
     """It's not a batch: said first, before the input we looked for instead"""
     with tempfile.TemporaryDirectory() as tmp:

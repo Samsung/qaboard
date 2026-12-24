@@ -109,6 +109,13 @@ describe('column statistics', () => {
       ['a.png', '', '32', '31', '', '500', '', ''],
     ]);
   });
+
+  it('says which runs miss their targets, when some do', () => {
+    const run = (path, status) => ({ output: { test_input_path: path, configurations: [], metrics: {}, ...status }, runs: [] });
+    const missed = [{ reason: 'too dark' }];
+    const tsv = sides_tsv({ rows: [run('a.png', { missed }), run('b.png', { missed, is_failed: true }), run('c.png')], metrics: [], sides: [], name: o => o.test_input_path });
+    expect(tsv.split('\n')).toEqual(['Run\tFailed\tMisses its targets', 'a.png\t\tyes', 'b.png\tyes\t', 'c.png\t\t']);
+  });
 });
 
 

@@ -50,7 +50,7 @@ def db(request, monkeypatch):
       CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, public_id varchar(32) UNIQUE, ci_commit_id integer, label text, origin text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE outputs (
         id serial PRIMARY KEY, public_id varchar(32) UNIQUE, batch_id integer, test_input_id integer, created_date timestamp, deleted boolean,
-        is_failed boolean, is_pending boolean, is_running boolean, platform text, configurations jsonb NOT NULL DEFAULT '[]',
+        is_failed boolean, is_pending boolean, is_running boolean, missed jsonb, platform text, configurations jsonb NOT NULL DEFAULT '[]',
         output_dir_override text, data json NOT NULL DEFAULT '{}'
       ) ON COMMIT DROP;
       CREATE INDEX ON outputs (test_input_id);

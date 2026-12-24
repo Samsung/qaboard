@@ -7,7 +7,7 @@ import { screen, fireEvent, waitFor, within, renderHook, act } from '@testing-li
 import { QueryClientProvider } from '@tanstack/react-query';
 
 import {
-  index_milestones, milestones_of, milestone_name, milestone_path, milestone_id_from_path, milestone_location,
+  index_milestones, milestones_of, milestone_name, milestone_path, milestone_id_from_path, milestone_location, runs_count_text,
 } from '../api';
 import { MilestonesPanel } from '../MilestonesPanel';
 import { ManageMilestones } from '../ManageMilestones';
@@ -625,7 +625,11 @@ describe('datasets', () => {
       2: { test_input_database: '/data/night', data: { batch: 'nightly' }, platform: 'linux', is_failed: true },
       3: { output_type: 'optim_iteration' },
     };
-    expect(summarize_loaded_runs(outputs, ['2'])).toEqual({ count: 1, failed: 1, databases: [{ name: '/data/night', runs: 1 }], batches: [{ name: 'nightly', runs: 1 }], platforms: [{ name: 'linux', runs: 1 }] });
+    expect(summarize_loaded_runs(outputs, ['2'])).toEqual({ count: 1, failed: 1, missed: 0, databases: [{ name: '/data/night', runs: 1 }], batches: [{ name: 'nightly', runs: 1 }], platforms: [{ name: 'linux', runs: 1 }] });
+    const missing = { ...outputs, 4: { missed: [{ reason: 'too dark' }] } };
+    expect(runs_count_text(summarize_loaded_runs(missing, ['1', '2', '4']))).toBe('3 runs, 1 failed, 1 misses its targets');
+    // milestones saved before it was counted
+    expect(runs_count_text({ count: 3, failed: 0 })).toBe('3 runs');
     renderWithProviders(<>
       <CommitMilestoneButton project="p" commit={{ id: SHA, branch: 'main' }} batch={{ label: 'default', outputs, filtered: { outputs: ['1', '2'] } }} filter="indoor|night" runs={2}/>
       <MilestoneDialogHost/>

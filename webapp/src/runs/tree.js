@@ -1,14 +1,16 @@
 // Experiments as a tree, folded by the slashes of their names: "backbone/lr-sweep" is under "backbone".
-// Rows come from GET /api/v1/experiments: { experiment, runs, running, pending, failed, batches, latest, users }.
+// Rows come from GET /api/v1/experiments: { experiment, runs, running, pending, failed, missed, batches, latest, users }.
 // Pure, tested in __tests__/runs.test.js.
 
-const empty_totals = () => ({ runs: 0, running: 0, pending: 0, failed: 0, batches: 0, latest: null, users: new Set(), from_code: false });
+const empty_totals = () => ({ runs: 0, running: 0, pending: 0, failed: 0, missed: 0, batches: 0, latest: null, users: new Set(), from_code: false });
 
 const add = (totals, row) => {
   totals.runs += row.runs ?? 0;
   totals.running += row.running ?? 0;
   totals.pending += row.pending ?? 0;
   totals.failed += row.failed ?? 0;
+  // among those that finished without failing. Servers from before December 2026 don't say
+  totals.missed += row.missed ?? 0;
   totals.batches += row.batches ?? 0;
   if (row.latest && (!totals.latest || row.latest > totals.latest)) totals.latest = row.latest;
   for (const user of row.users ?? []) totals.users.add(user);

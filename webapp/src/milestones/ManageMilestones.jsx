@@ -29,6 +29,7 @@ import { updateSelected, useSelected } from "../selection";
 import { Link } from "../router";
 import { useUser, useComparison } from "../hooks";
 import { match_query, pretty_label } from "../utils";
+import { missed_text } from "../missed";
 import { copyWithToast } from "../utils/clipboard";
 import {
   milestone_name, milestone_url, milestone_path, owner_name, relative_date, results_project, milestone_location,
@@ -163,7 +164,7 @@ const RunsCell = ({ runs, matched }) => {
   chips.sort((a, b) => Number(is_matched(b.kind, b.name)) - Number(is_matched(a.kind, a.name)));
   const shown = chips.slice(0, 3);
   return <div className="qa-runs">
-    <span className="qa-runs-count"><strong>{runs.count}</strong> run{runs.count > 1 ? 's' : ''}{runs.failed ? <span style={{ color: Colors.RED3 }}>, {runs.failed} failed</span> : ''}</span>
+    <span className="qa-runs-count"><strong>{runs.count}</strong> run{runs.count > 1 ? 's' : ''}{runs.failed ? <span style={{ color: Colors.RED3 }}>, {runs.failed} failed</span> : ''}{runs.missed ? <span style={{ color: 'var(--qa-text-warning)' }}>, {missed_text(runs.missed)}</span> : ''}</span>
     <div className="qa-chips">
       {shown.map(c => <Tag key={`${c.kind}-${c.name}`} minimal round icon={c.icon} intent={is_matched(c.kind, c.name) ? Intent.PRIMARY : undefined} title={`${c.kind}: ${c.name} (${c.runs} runs)`}>{c.label}</Tag>)}
       {chips.length > shown.length && <Tooltip content={<div style={{ maxWidth: 320 }}>{chips.slice(3).map(c => <div key={`${c.kind}-${c.name}`}>{c.kind}: {c.name} ({c.runs} runs)</div>)}</div>}>

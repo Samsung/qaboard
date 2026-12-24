@@ -12,7 +12,7 @@ import { Button, Checkbox, Classes, HTMLTable, Icon, Intent, Tag, Tooltip } from
 import { RunNamesHelp } from "./help";
 
 import { Link } from "../router";
-import { StatusTag } from "../components/tags";
+import { StatusTag } from "../components/StatusTag";
 import { commit_message, format, is_placeholder_commit, metric_info, placeholder_hint, placeholder_title } from "../utils";
 import { run_params } from "../viewers/series/comparison";
 import { started_from_code } from "../viewers/runView";
@@ -124,7 +124,7 @@ const Row = ({ run, project, label, node, style, plotted, hidden, selected, open
       </Tooltip>
       <span style={swatch(style, plotted && !hidden)}/>
     </td>
-    <td style={{ width: 24 }}><StatusTag output={run}/></td>
+    <td style={{ width: 24 }}><StatusTag output={run} available_metrics={available_metrics}/></td>
     <td><div className="qa-name" title={label}>{label}</div></td>
     {node !== null && <td><div className="qa-experiment" title={run.batch?.label}>{experiment || <span className={Classes.TEXT_MUTED}>—</span>}</div></td>}
     {metrics.map(metric => <td key={metric} className="qa-number">

@@ -88,6 +88,7 @@ const MAX_DAYS_WITH_CI = 90;
 const STATUS_CHIPS = [
   { key: 'running', label: 'Only running', icon: 'refresh', status: ['running', 'pending'], title: 'Runs that wait or run now' },
   { key: 'failed', label: 'Only failed', icon: 'error', status: ['failed'], title: 'Runs that failed: why did they crash?' },
+  { key: 'missed', label: 'Only missed', icon: 'warning-sign', status: ['missed'], title: "Runs that worked and miss their targets: which, and by how much?" },
   { key: 'hide-failed', label: 'Hide failed', icon: 'eye-off', status: ['running', 'pending', 'finished'], title: 'Leave out the runs that failed' },
 ];
 const same_list = (a, b) => a.length === b.length && a.every(item => b.includes(item));

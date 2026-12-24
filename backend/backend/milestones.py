@@ -251,6 +251,8 @@ def summarize_runs(runs: Iterable[dict], filter_: str = '') -> dict:
   return {
     'count': len(runs),
     'failed': sum(1 for r in runs if r.get('is_failed')),
+    # among the others, those that worked and miss their targets (backend/missed.py)
+    'missed': sum(1 for r in runs if r.get('missed') and not r.get('is_failed') and not r.get('is_pending')),
     'inputs': len({(r.get('database'), r.get('path')) for r in runs}),
     'databases': counts('database'),
     'batches': counts('batch'),

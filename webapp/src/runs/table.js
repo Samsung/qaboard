@@ -3,6 +3,7 @@
 import { path_segment, stringify_query } from "../selection";
 import { run_labels, run_params } from "../viewers/series/comparison";
 import { sorted_keys } from "../viewers/series/series";
+import { run_status } from "../runStatus";
 import { value_text } from "./format";
 
 // Run statuses and bookkeeping, not metrics to show
@@ -118,6 +119,8 @@ export const format_duration = seconds => {
 // When the run started, else when the server first heard of it
 export const started = run => run.started_at ?? (run.created_date ? `${run.created_date}${/Z|[+-]\d\d:?\d\d$/.test(run.created_date) ? '' : 'Z'}` : null);
 
+const status_order = ['running', 'pending', 'succeeded', 'missed', 'failed'];
+
 // What a column sorts by. Missing values last, whatever the direction.
 const sort_value = (run, key, labels) => {
   if (key === 'name') return labels[run.id] ?? '';
@@ -126,7 +129,7 @@ const sort_value = (run, key, labels) => {
   if (key === 'started') return started(run) ?? '';
   if (key === 'duration') return duration_seconds(run);
   if (key === 'commit') return run.commit?.authored_datetime ?? '';
-  if (key === 'status') return run.is_running ? 0 : run.is_pending ? 1 : run.is_failed ? 3 : 2;
+  if (key === 'status') return status_order.indexOf(run_status(run));
   if (key.startsWith('metrics.')) return run.metrics?.[key.slice('metrics.'.length)];
   if (key.startsWith('params.')) return run_params(run)[key.slice('params.'.length)];
   return undefined;

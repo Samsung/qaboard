@@ -624,7 +624,7 @@ def postprocess(metrics, context):
     assert 'what runs print' not in result.stdout and 'what runs print' in result.stderr
     assert {k: summary[k] for k in ('ok', 'exit_code', 'batch_label', 'label', 'shared', 'url', 'waited', 'dryrun')} == \
       {'ok': True, 'exit_code': 0, 'batch_label': 'default', 'label': 'default', 'shared': False, 'url': None, 'waited': True, 'dryrun': False}
-    assert summary['counts'] == {'runs': 3, 'skipped': 0}
+    assert summary['counts'] == {'runs': 3, 'skipped': 0, 'missed': 0}
     assert sorted(Path(run['input_path']).name for run in summary['runs']) == ['a.jpg', 'b.jpg', 'c.jpg']
     assert {'output_dir', 'configurations', 'platform', 'skipped'} <= set(summary['runs'][0])
     # what each run returned

@@ -17,6 +17,7 @@ import { CopyPathButtons } from "./CopyPaths";
 import { thumbnail_retry, attempt_url, retry_delay_ms, no_preview_words, not_read_here } from "./InputGrid";
 import { ref } from '../publicIds';
 import { NonIdealState } from "../components/states";
+import { MissedTag } from "../components/MissedTags";
 import { useSharedPaths } from "../hooks";
 import { toRelative, formatDateTime } from '../utils/dates';
 
@@ -482,6 +483,7 @@ const Runs = ({ project, input, onNavigate }) => {
           <code>{String(run.commit ?? '').slice(0, 8)}</code>
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{run.batch || 'default'}</span>
           {run.is_failed && <Tag minimal intent="danger">failed</Tag>}
+          <MissedTag output={run}/>
           {run.deleted && <Tag minimal>deleted</Tag>}
           {!!input_git_labels[run.input_git] && <Tag minimal intent="warning" title={`${input_git_labels[run.input_git][1]} This run can't be reproduced from its commit.`}>{input_git_labels[run.input_git][0]}</Tag>}
         </span>

@@ -949,15 +949,13 @@ def print_metrics(metrics: dict, definitions: dict | None = None) -> None:
     ui.error('The run has failed.')
   else:
     from .config import available_metrics
-    from .targets import KEY, as_reasons, describe, missed_targets
+    from .targets import KEY, as_reasons, describe, misses
     known = {**(available_metrics or {})}
     for key, definition in (definitions or {}).items():
       known[key] = {**(known.get(key) or {}), **definition}
-    reasons = as_reasons(metrics.get(KEY))
-    if reasons is None and KEY in metrics and isinstance(metrics[KEY], (bool, list)):
+    if as_reasons(metrics.get(KEY)) is None and KEY in metrics and isinstance(metrics[KEY], (bool, list)):
       ui.warning(f"`{KEY}` says why the run misses its targets, it can't be {json.dumps(metric_value(metrics[KEY]))}: return a text, e.g. {{\"{KEY}\": \"no face found\"}}, or a list of them.")
-    missed = [*({'reason': reason} for reason in reasons or []), *missed_targets(metrics, known)]
-    if missed:
+    if missed := misses(metrics, known):
       ui.warning(f"The run misses its targets: {describe(missed, known)}")
   # NaN and infinities as null, as they're sent: strict JSON, that `jq` and `JSON.parse` read
   ui.echo(json.dumps(metric_value(metrics), sort_keys=True), err=False)
@@ -1408,7 +1406,7 @@ def batch_json_output(command):
       "url": results_url(ctx.obj) if (shared or is_ci) and not ctx.obj.get('dryrun') else None,
       "waited": not kwargs.get('no_wait'),
       "dryrun": bool(ctx.obj.get('dryrun')),
-      "counts": {"runs": len(runs), "skipped": sum(1 for run in runs if run.get('skipped'))},
+      "counts": {"runs": len(runs), "skipped": sum(1 for run in runs if run.get('skipped')), "missed": sum(1 for run in runs if run.get('missed'))},
       "runs": runs,
     })
     if exit_code:
@@ -1423,7 +1421,7 @@ def check_storage(ctx):
 
 
 def print_batch_summary(jobs):
-  """How the runs of `qa batch` went, on stderr: one line, or a table of the failed runs on terminals."""
+  """How the runs of `qa batch` went, on stderr: one line, then those that failed or miss their targets (a table on terminals)."""
   failed = getattr(jobs, 'failed_jobs', None)
   if failed is None or not len(jobs):
     return
@@ -1438,24 +1436,43 @@ def print_batch_summary(jobs):
       *(f"  {job.run_context.rel_input_path}  {serialize_config(job.run_context.configurations)}  {what}".rstrip() for job, what in unsent[:20]),
       *([f"  ... and {len(unsent) - 20} more"] if len(unsent) > 20 else []),
     ]), hint="Each run said why above, or in its log.")
+  # failures last: they're why it exits with 1
+  missed = [(job, missed) for job in jobs if job not in failed and (missed := job.missed())]
+  if missed:
+    from .targets import describe
+    ui.warning(f"{len(missed)} of {plural(total)} {'misses its targets' if len(missed) == 1 else 'miss their targets'}{'' if failed else ', none failed'}")
+    print_jobs('misses its targets', [(job, describe(why, job.metrics_definitions())) for job, why in missed], style='yellow')
   if not failed:
-    (ui.echo if unsent else ui.success)(f"{plural(total)} passed")
+    if not missed:
+      (ui.echo if unsent else ui.success)(f"{plural(total)} passed")
     return
   ui.error(f"{len(failed)} of {plural(total)} failed")
   # those that didn't say already where their log is
   failed = [job for job in failed if job not in getattr(jobs, 'explained_jobs', [])]
-  if not failed:
-    return
+  if failed:
+    print_jobs('log', [(job, str(job.run_context.output_dir / 'log.txt')) for job in failed])
+
+
+def print_jobs(column, jobs, style=None, limit=20):
+  """Runs of a batch on stderr, each with what `column` says about it: a table on terminals"""
   if ui.rich_output(sys.stderr):
-    ui.print_table(['input', 'configurations', 'log'], [
-      [str(job.run_context.rel_input_path), serialize_config(job.run_context.configurations) or '-', str(job.run_context.output_dir / 'log.txt')]
-      for job in failed[:20]
-    ], stream=sys.stderr)
+    ui.print_table(['input', 'configurations', column], [
+      [str(job.run_context.rel_input_path), serialize_config(job.run_context.configurations) or '-', text]
+      for job, text in jobs[:limit]
+    ], stream=sys.stderr, styles=[style] * min(len(jobs), limit))
   else:
-    for job in failed[:20]:
-      click.echo(f"  {job.run_context.rel_input_path}  {serialize_config(job.run_context.configurations)}  {job.run_context.output_dir / 'log.txt'}", err=True)
-  if len(failed) > 20:
-    click.echo(f"  ... and {len(failed) - 20} more", err=True)
+    for job, text in jobs[:limit]:
+      click.echo(f"  {job.run_context.rel_input_path}  {serialize_config(job.run_context.configurations)}  {text}", err=True)
+  if len(jobs) > limit:
+    click.echo(f"  ... and {len(jobs) - limit} more", err=True)
+
+
+def results_text(jobs) -> str:
+  """What a commit's status says on the git host, next to its color: "12 results, 1 failed, 2 miss their targets" """
+  from .targets import count_text
+  failed = getattr(jobs, 'failed_jobs', None) or []
+  missed = sum(1 for job in jobs if job not in failed and job.missed())
+  return ', '.join([f"{len(jobs)} results", *([f"{len(failed)} failed"] if failed else []), *([count_text(missed)] if missed else [])])
 
 
 def split_batch_names(batch_names) -> tuple[list[str], list[str] | None]:
@@ -1499,6 +1516,7 @@ def listed_runs(listed) -> list[dict]:
         metrics = json.loads(metrics_file.read_text(encoding='utf-8'))
         if isinstance(metrics, dict):
           run['is_failed'] = bool(metrics.get('is_failed'))
+          run['missed'] = [] if run['is_failed'] else item.missed()
           run['metrics'] = metrics
       except (OSError, ValueError):
         pass
@@ -2093,7 +2111,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
         state='failed' if is_failed else 'success',
         name=name,
         target_url=target_url,
-        description=f"{len(jobs)} results",
+        description=results_text(jobs),
       )
 
     exit_if_results_refused()
@@ -2369,11 +2387,14 @@ def runs_command(url, project, commit, batch, filter_, side, server, as_json, in
         ui.warning("No run matches.")
     if found and ui.rich_output(sys.stdout):
       # on terminals, a table. Piped, the folders, one per line, for scripts
-      ui.print_table(['input', 'configurations', 'status', 'folder'], [
-        [run.input, serialize_config(list(run.configs)) or '-', 'running' if run.is_running else 'pending' if run.is_pending else 'failed' if run.is_failed else 'ok',
+      from .targets import describe
+      some_missed = any(run.status == 'missed' for run in found)
+      ui.print_table(['input', 'configurations', 'status', *(['misses its targets'] if some_missed else []), 'folder'], [
+        [run.input, serialize_config(list(run.configs)) or '-', 'ok' if run.status == 'finished' else run.status,
+         *([describe(run.missed) if run.status == 'missed' else ''] if some_missed else []),
          str(run.output_dir) if run.output_dir else '(no folder)']
         for run in found
-      ], styles=['red' if run.is_failed and not run.is_pending else None for run in found])
+      ], styles=[{'failed': 'red', 'missed': 'yellow'}.get(run.status) for run in found])
       return
     for run in found:
       if run.output_dir:

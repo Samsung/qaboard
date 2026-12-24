@@ -14,6 +14,7 @@ import { fileExists } from './logs/fetchRange'
 import { NonIdealState } from "./states";
 import { HeadingLevel } from "./headings";
 import { shared_configuration } from "../configurations/tokens";
+import { misses_targets, missed_text } from "../missed";
 
 // where it was defined before
 export { commandLogs } from './logs/BatchCommands'
@@ -88,6 +89,7 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
   const failed = useMemo(() => outputs.filter(output => output.is_failed), [outputs])
   const pending = useMemo(() => outputs.filter(output => output.is_pending), [outputs])
   const successful = useMemo(() => outputs.filter(o => !o.is_failed && !o.is_pending && !o.is_running), [outputs])
+  const missed = useMemo(() => outputs.filter(misses_targets), [outputs])
   const toggle = useCallback(id => setExpanded(expanded => {
     const next = new Set(expanded)
     if (next.has(id)) next.delete(id)
@@ -98,7 +100,7 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
   if (batch === null || batch === undefined || batch.batch_dir_url === undefined)
     return null
 
-  const shown = { failed, pending, successful }[filter] ?? outputs
+  const shown = { failed, missed, pending, successful }[filter] ?? outputs
   const has_runs = Object.keys(batch.outputs ?? {}).length > 0
   // not when we can't read it: it's an old batch's, it would only show an error
   const has_batch_log = batch_log === true
@@ -169,6 +171,8 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
         options={[
           { value: 'all', label: `All · ${outputs.length}` },
           { value: 'failed', label: `Failed · ${failed.length}`, disabled: !failed.length && filter !== 'failed' },
+          // among the successful ones: they worked. A button more only when there are some
+          ...(missed.length > 0 || filter === 'missed' ? [{ value: 'missed', label: `Missed · ${missed.length}`, title: `${missed_text(missed.length)}: they worked, so they're among the successful ones too`, disabled: false }] : []),
           { value: 'pending', label: `Running · ${pending.length}`, disabled: !pending.length && filter !== 'pending' },
           { value: 'successful', label: `Successful · ${successful.length}`, disabled: !successful.length && filter !== 'successful' },
         ]}
@@ -202,7 +206,7 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
         </RunList>
       : <NonIdealState
           icon={filter === 'failed' ? "tick-circle" : (filter === 'successful' ? "endorsed" : "search")}
-          title={filter === 'failed' ? "No failed runs" : (filter === 'pending' ? "Nothing running" : (filter === 'successful' ? "No successful runs" : (has_filtered_out ? "No run matches the filter" : "No runs yet")))}
+          title={filter === 'failed' ? "No failed runs" : (filter === 'missed' ? "No run misses its targets" : filter === 'pending' ? "Nothing running" : (filter === 'successful' ? "No successful runs" : (has_filtered_out ? "No run matches the filter" : "No runs yet")))}
           layout="horizontal"
         />
     }

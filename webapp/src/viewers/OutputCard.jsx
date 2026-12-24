@@ -22,7 +22,8 @@ import { is_visualization_shown, run_shown, with_run_files } from "./runView";
 import { added_view, suggest_views } from "./addedViews";
 import { MetricsTags, card_metric_keys } from "../components/metrics";
 import { is_test_report } from "./fileTypes";
-import { OutputActions, OutputTags, StatusTag, RunBadges, style_skeleton } from '../components/tags'
+import { OutputActions, OutputTags, RunBadges, style_skeleton } from '../components/tags'
+import { StatusTag } from '../components/StatusTag'
 import { runTime } from '../components/RunInfoMenu'
 import { RunName } from '../components/runNames'
 import { runName } from '../utils/runName'

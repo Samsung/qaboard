@@ -200,10 +200,10 @@ qa run -i a.jpg | tail -n 1 | jq .loss    # qa run and qa postprocess end with t
 
 | Command | Prints |
 |---|---|
-| `qa batch <batch> --json` | `ok`, `exit_code`, `batch_label` (as saved: `@you\| <label>` from your computer), `label` (as given to `qa --label`), `commit`, `platform`, `shared`, `url` (the batch's page), `waited`, `dryrun`, `counts` (`runs`, `skipped`), and `runs`, as `--list` describes them (`id`, `input_path`, `configurations`, `output_dir`, `skipped`...), with `local_output_dir` when the files were sent to the server, and `is_failed` and `metrics` once done. With `--commit`: `started`, `url`, `error`, `try_later`. |
+| `qa batch <batch> --json` | `ok`, `exit_code`, `batch_label` (as saved: `@you\| <label>` from your computer), `label` (as given to `qa --label`), `commit`, `platform`, `shared`, `url` (the batch's page), `waited`, `dryrun`, `counts` (`runs`, `skipped`, `missed`), and `runs`, as `--list` describes them (`id`, `input_path`, `configurations`, `output_dir`, `skipped`...), with `local_output_dir` when the files were sent to the server, and `is_failed`, `missed` (why it [misses its targets](/docs/computing-quantitative-metrics#missed-targets), `[]` when it doesn't) and `metrics` once done. With `--commit`: `started`, `url`, `error`, `try_later`. |
 | `qa batch --list <batch>` | The runs the batch would do (already JSON, no need for `--json`). |
 | `qa batch --list-batches --json` | `batches`: `name`, `kind` (`batch` or `alias`), `file`. |
-| `qa runs <url> --json` | The runs of a web app page: input, configurations, parameters, metrics, `output_dir`... ([Runs in scripts](/docs/apis#runs-in-scripts)). |
+| `qa runs <url> --json` | The runs of a web app page: input, configurations, parameters, metrics, `status`, `missed`, `output_dir`... ([Runs in scripts](/docs/apis#runs-in-scripts)). |
 | `qa gate --json` | The verdict and each check ([Quality gate](/docs/quality-gate)). |
 | `qa doctor --json` | `ok`, `exit_code`, `errors`, `warnings`, `next_step`, `runner`, `offline`, and `checks`: `section`, `name`, `status` (`ok`, `warning`, `error`, `skipped`), `message`, `fix`. |
 | `qa auth status --json` | `server`, `server_from`, `signed_in`, `token_from`, `user` (`user_name`, `full_name`), `token` (`name`, `prefix`, `scopes`, `projects`, `expires_at`...), `error`, `reason`, `fix`, `other_logins`, `admin` (the sign-in of `qa auth login --scope admin`: `user`, `expires_at`, `expired`). |

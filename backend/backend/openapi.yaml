@@ -494,8 +494,8 @@ paths:
           example: lovelace
         - name: status
           in: query
-          description: "`pending`: with runs that wait or run; `failed`: with failed runs."
-          schema: {type: string, enum: [pending, failed]}
+          description: "`pending`: with runs that wait or run; `failed`: with failed runs; `missed`: with runs that worked and miss their targets."
+          schema: {type: string, enum: [pending, failed, missed]}
         - name: since_days
           in: query
           description: Only batches with runs in the last days.
@@ -560,6 +560,7 @@ paths:
                     running: {type: integer}
                     pending: {type: integer, description: Waiting to start.}
                     failed: {type: integer}
+                    missed: {type: integer, description: "Among those that finished without failing, the runs that miss their targets."}
                     latest: {type: string, format: date-time, nullable: true}
                     from_code: {type: boolean, description: "Has runs started with `qaboard.start_run()`."}
                     users: {type: array, items: {type: string}}
@@ -688,7 +689,12 @@ paths:
                 is_pending: {type: boolean}
                 is_running: {type: boolean}
                 is_failed: {type: boolean}
-                metrics: {type: object, additionalProperties: true}
+                metrics:
+                  type: object
+                  description: >-
+                    A run that worked and misses its targets says why in `missed`: a text, or a list of texts. The server
+                    also checks the metrics that have a pass/fail target, and answers with all of it in the run's `missed`.
+                  additionalProperties: true
                 public_id:
                   type: string
                   pattern: "^[a-z2-7]{16}$"
@@ -8891,20 +8897,7 @@ components:
         is_pending: {type: boolean, description: The run waits or runs.}
         is_running: {type: boolean}
         is_failed: {type: boolean}
-        missed:
-          type: [array, "null"]
-          description: >-
-            Why the run misses its targets, null when it doesn't: the reasons it gave (`reason`), and the metrics with
-            a pass/fail target it doesn't reach (`metric`, `value`, `target`, `smaller_is_better`). Set when its results
-            arrive: changing a target later doesn't change it. Null too for runs from before QA-Board saved it.
-          items:
-            type: object
-            properties:
-              reason: {type: string}
-              metric: {type: string}
-              value: {type: number}
-              target: {type: number}
-              smaller_is_better: {type: boolean}
+        missed: {$ref: "#/components/schemas/Missed"}
         deleted: {type: [boolean, "null"], description: The run's files were deleted.}
         data:
           type: object
@@ -8923,6 +8916,22 @@ components:
         output_dir_url:
           type: string
           description: "The run's folder, as a path on the server: download files from `<server><output_dir_url>/<file>`."
+
+    Missed:
+      type: [array, "null"]
+      description: >-
+        Why the run misses its targets, null when it doesn't: the reasons it gave (`reason`), and the metrics with
+        a pass/fail target it doesn't reach (`metric`, `value`, `target`, `smaller_is_better`). It worked: a run that
+        failed (`is_failed`) is only failed, whatever this says. Set when its results arrive: changing a target later
+        doesn't change it. Null too for runs from before QA-Board saved it.
+      items:
+        type: object
+        properties:
+          reason: {type: string}
+          metric: {type: string}
+          value: {type: number}
+          target: {type: number}
+          smaller_is_better: {type: boolean}
 
     AddedMetric:
       type: object
@@ -9209,6 +9218,7 @@ components:
         created_date: {type: [string, "null"], format: date-time}
         deleted: {type: boolean}
         is_failed: {type: boolean}
+        missed: {$ref: "#/components/schemas/Missed"}
         is_pending: {type: boolean}
         is_running: {type: boolean}
         output_dir_url: {type: [string, "null"]}

@@ -1,5 +1,5 @@
 // The experiments of a project as a tree, folded by the slashes of their names. Clicking a level shows its runs
-// and everything under it. Each level says how many runs it has, how many run or failed, and when it last ran.
+// and everything under it. Each level says how many runs it has, how many run, failed or miss their targets, and when it last ran.
 import { useState } from "react";
 import styled from "styled-components";
 import { Button, Classes, Icon, InputGroup, Menu, MenuItem, PopoverNext, Spinner, Tooltip } from "@blueprintjs/core";
@@ -7,6 +7,7 @@ import { Button, Classes, Icon, InputGroup, Menu, MenuItem, PopoverNext, Spinner
 import { ExperimentsHelp } from "./help";
 
 import { Link } from "../router";
+import { missed_text } from "../missed";
 import { copyLink, copyWithToast } from "../utils/clipboard";
 import { ancestors, path_parts } from "./tree";
 import { runs_path } from "./state";
@@ -50,6 +51,7 @@ export const describe = totals => [
   totals.running > 0 && `${totals.running} running`,
   totals.pending > 0 && `${totals.pending} waiting`,
   totals.failed > 0 && `${totals.failed} failed`,
+  totals.missed > 0 && missed_text(totals.missed),
   totals.users.size > 0 && `by ${[...totals.users].slice(0, 3).join(', ')}${totals.users.size > 3 ? ` and ${totals.users.size - 3} more` : ''}`,
   totals.latest && `last ${relative(totals.latest)}`,
 ].filter(Boolean).join(' · ');
@@ -61,8 +63,13 @@ export const Counts = ({ totals }) => <span className="qa-tree-counts">
     </span>
   </Tooltip>}
   {totals.failed > 0 && <Tooltip content={`${totals.failed} failed`} hoverOpenDelay={300}>
-    <span style={{ color: 'var(--qa-intent-danger)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+    <span style={{ color: 'var(--qa-text-danger)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
       <Icon icon="cross" size={11}/>{totals.failed}
+    </span>
+  </Tooltip>}
+  {totals.missed > 0 && <Tooltip content={missed_text(totals.missed)} hoverOpenDelay={300}>
+    <span style={{ color: 'var(--qa-text-warning)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+      <Icon icon="warning-sign" size={10}/>{totals.missed}
     </span>
   </Tooltip>}
   <span className={Classes.TEXT_MUTED}>{totals.runs}</span>

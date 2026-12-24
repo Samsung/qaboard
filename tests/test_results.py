@@ -120,6 +120,21 @@ class TestRuns(unittest.TestCase):
     self.assertEqual(kitchen.extra_parameters, {})
     self.assertEqual(kitchen.params, {'gain': 2, 'isp': {'awb': 'auto'}})
 
+  def test_how_a_run_went(self):
+    run = lambda **kwargs: Run(**{'project': 'g/repo', 'commit': None, 'batch': 'default', 'input': 'a.jpg', 'is_pending': False, **kwargs})
+    missed = [{'reason': 'no face found'}]
+    for kwargs, status, text in (
+      ({}, 'finished', '<Run a.jpg [] finished>'),
+      ({'missed': missed}, 'missed', '<Run a.jpg [] finished, misses its targets>'),
+      # it's failed, whatever it misses
+      ({'missed': missed, 'is_failed': True}, 'failed', '<Run a.jpg [] finished failed>'),
+      ({'is_pending': True}, 'pending', '<Run a.jpg [] pending>'),
+      ({'is_pending': True, 'is_running': True}, 'running', '<Run a.jpg [] running>'),
+    ):
+      with self.subTest(status=status):
+        self.assertEqual((run(**kwargs).status, repr(run(**kwargs))), (status, text))
+        self.assertEqual(run(**kwargs).to_dict()['status'], status)
+
   def test_effective_parameters_over_tuning_parameters(self):
     with mock_get(commit_response()):
       run, = runs('https://qaboard/g/repo/commit/abc?batch=ci&filter=id:4')
@@ -252,7 +267,7 @@ class TestRunContract(unittest.TestCase):
   """
   JSON_KEYS = {'project', 'commit', 'batch', 'input', 'database', 'platform', 'configs', 'extra_parameters', 'params',
                'metrics', 'type', 'id', 'public_id', 'output_dir', 'is_pending', 'is_running', 'is_failed', 'missed', 'deleted', 'input_metadata', 'data',
-               'created_at', 'finished_at', 'server', 'state', 'url'}
+               'created_at', 'finished_at', 'server', 'state', 'status', 'url'}
 
   def test_same_object_from_the_server_and_from_code(self):
     from_server = Run.from_api(FIXTURE['outputs']['1'], project='g/repo', commit=COMMIT, batch='ci', server='https://qaboard')
@@ -633,6 +648,28 @@ class TestCli(unittest.TestCase):
     self.assertEqual(run['extra_parameters'], {})
     self.assertEqual(run['state'], 'finished')
     self.assertTrue(run['output_dir'].endswith('4'))
+
+  def test_table_of_what_went_wrong(self):
+    """On terminals: failed runs, those that worked and miss their targets, and why"""
+    response = commit_response()
+    outputs = {str(o['id']): o for o in response['batches']['ci']['outputs'].values()}
+    outputs['1']['missed'] = [{'reason': 'no face found'}, {'metric': 'psnr', 'value': 28.1, 'target': 30, 'smaller_is_better': False}]
+    outputs['2']['missed'] = [{'reason': 'it failed too'}]
+    with mock_get(response), mock.patch('qaboard.ui.rich_output', return_value=True), mock.patch('qaboard.ui.print_table') as table:
+      result = self.invoke('https://qaboard/g/repo/commit/abc?batch=ci')
+    self.assertEqual(result.exit_code, 0, result.output)
+    columns, rows = table.call_args.args
+    self.assertEqual(columns, ['input', 'configurations', 'status', 'misses its targets', 'folder'])
+    self.assertEqual([row[2:4] for row in rows], [['missed', 'no face found, psnr 28.1 (target ≥ 30)'], ['failed', ''], ['running', ''], ['missed', 'psnr 28.1 (target ≥ 30)']])
+    self.assertEqual(table.call_args.kwargs['styles'], ['yellow', 'red', None, 'yellow'])
+    # servers from before December 2026 don't say: as before
+    for output in outputs.values():
+      output.pop('missed', None)
+    with mock_get(response), mock.patch('qaboard.ui.rich_output', return_value=True), mock.patch('qaboard.ui.print_table') as table:
+      self.invoke('https://qaboard/g/repo/commit/abc?batch=ci')
+    columns, rows = table.call_args.args
+    self.assertEqual(columns, ['input', 'configurations', 'status', 'folder'])
+    self.assertEqual([row[2] for row in rows], ['ok', 'failed', 'running', 'ok'])
 
   def test_reference_side(self):
     with mock_get(commit_response(batches=('nightly',))) as get:

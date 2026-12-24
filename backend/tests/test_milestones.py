@@ -300,6 +300,8 @@ def test_summarize_runs():
   assert summary['databases'] == [{'name': '/data/indoor', 'runs': 2}, {'name': '/data/night', 'runs': 1}]
   assert summary['batches'] == [{'name': 'nightly', 'runs': 2}, {'name': 'night-set', 'runs': 1}]
   assert summary['platforms'] == [{'name': 'linux', 'runs': 2}, {'name': 'arm', 'runs': 1}]
+  # they worked and miss their targets: not those that failed, whatever they miss
+  assert (summary['missed'], summarize_runs([{**run, 'missed': [{'reason': 'too dark'}]} for run in RUNS])['missed']) == (0, 2)
   # with the milestone's filter
   filtered = summarize_runs(RUNS, 'gain:3')
   assert filtered['count'] == 2

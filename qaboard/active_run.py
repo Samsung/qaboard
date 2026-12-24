@@ -49,8 +49,8 @@ from .metrics import DEFINITIONS_FILE, clean_definition, declared_metrics, read_
 from .payloads import results_payload, serialize_path
 from .public_ids import new_public_id, is_public_id
 from .http_client import FINAL_RETRY_DELAYS
-from .results import ResultsError, Run, _request, _script_source
-from .targets import KEY as MISSED, as_reasons, describe, missed_targets, split_reasons
+from .results import ResultsError, Run, outcome_text, _request, _script_source
+from .targets import KEY as MISSED, as_reasons, describe, misses, split_reasons
 from .series import NOT_AXES, Point, SeriesWriter, as_number, flatten, read_series
 from . import media as media_module
 from .reporting import RunReporter
@@ -830,7 +830,7 @@ class ActiveRun:
 
   def __repr__(self) -> str:
     where = f" id={self.id}" if self.id is not None else ''
-    return f"<ActiveRun{where} {self.input} {list(self.configs)} {self.state}{' failed' if self.is_failed else ''}>"
+    return f"<ActiveRun{where} {self.input} {list(self.configs)} {self.state}{outcome_text(self.run)}>"
 
   # --- logging -----------------------------------------------------------------------------------------------------
   def log(self, values: Mapping[str, Any], step: int | None = None) -> int:
@@ -1203,7 +1203,7 @@ class ActiveRun:
 
   def _misses(self, metrics: Mapping[str, Any]) -> list[dict[str, Any]]:
     """What the server will say the run misses (qaboard/targets.py)"""
-    return [*({'reason': reason} for reason in self._missed), *missed_targets(metrics, self._all_definitions(metrics))]
+    return misses({**metrics, MISSED: self._missed} if self._missed else metrics, self._all_definitions(metrics))
 
   def _all_definitions(self, metrics: Mapping[str, Any]) -> dict[str, Any]:
     in_file = self._setup.available_metrics or {}

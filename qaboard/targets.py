@@ -60,6 +60,15 @@ def missed_targets(metrics: Mapping[str, Any], definitions: Mapping[str, Any] | 
   return missed
 
 
+def misses(metrics: Mapping[str, Any], definitions: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+  """
+  What a run that returned these metrics misses, reasons first: what the server saves with it (backend/backend/missed.py)
+  and what its API calls `missed`. A run that failed can have some: say only that it failed.
+  """
+  values, reasons = split_reasons(metrics)
+  return [*({'reason': reason} for reason in reasons), *missed_targets(values, definitions)]
+
+
 def count_text(runs: int) -> str:
   """After a number of runs: "3 failed, 1 misses its targets" """
   return f"{runs:,} {'misses its targets' if runs == 1 else 'miss their targets'}"

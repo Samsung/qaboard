@@ -10,7 +10,7 @@ import { parse_ref } from "../publicIds";
 // The time windows offered, in days. Any number in the URL works.
 export const WINDOWS = [1, 7, 30, 90, 365];
 export const DEFAULT_DAYS = 30;
-export const STATUSES = ['running', 'pending', 'failed', 'finished'];
+export const STATUSES = ['running', 'pending', 'failed', 'finished', 'missed'];
 
 // runs, by their public id (or integer id, on servers and rows from before them): what src/runs/api.js calls `id`
 const ids = value => String(value ?? '').split(',').map(s => parse_ref(s.trim())).filter(id => id !== null);

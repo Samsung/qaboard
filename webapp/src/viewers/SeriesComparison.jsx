@@ -14,6 +14,7 @@ import { Callout, Heading } from "../components/headings";
 import { Link } from "../router";
 import { runs_path } from "../runs/state";
 import { experiment_of } from "../runs/tree";
+import { misses_targets } from "../missed";
 
 // More lines than that can't be told apart, and each run is a request: people filter the runs
 export const MAX_RUNS = 40;
@@ -112,6 +113,7 @@ const SeriesComparison = ({ project, new_batch, ref_batch, controls, onControlsC
         <span style={{ ...label_style, opacity: is_shown ? 1 : 0.5, textDecoration: is_shown ? 'none' : 'line-through' }}>{run.label}</span>
         {run.output.is_running && <Tag minimal intent="primary" style={{ marginLeft: 4 }}>live</Tag>}
         {run.output.is_failed && <Tag minimal intent="danger" style={{ marginLeft: 4 }}>failed</Tag>}
+        {misses_targets(run.output) && <Tag minimal intent="warning" title="Misses its targets" style={{ marginLeft: 4 }}>missed</Tag>}
       </button>
       <Button
         size="small" variant="minimal" className={Classes.TEXT_MUTED}

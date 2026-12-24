@@ -321,7 +321,8 @@ These runs come right after the failed ones on the [commit page](/docs/user-guid
   caption="An object detector says it in words: on the indoor slice, its int8 model hardly finds people. The run worked, so its metrics still count."
 />
 
-`qa run` prints what is missed, and exits with 0. To decide which results can be merged, use a
+`qa run` prints what is missed, `qa batch` ends with the list of the runs that miss their targets and why, and
+`qa runs` says it for a page's runs. All exit with 0. To decide which results can be merged, use a
 [quality gate](/docs/quality-gate): its `max_missed_runs` limits how many runs may miss their targets.
 
 - A `target` without `target_passfail` is a goal: it colors values, and runs that don't reach it miss nothing.
