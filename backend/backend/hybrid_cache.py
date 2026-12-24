@@ -60,6 +60,39 @@ class LocalCache:
             self.entries.popitem(last=False)
 
 
+def get_many(keys) -> dict:
+    """{key: value} of the keys the processes share in Redis, in one round-trip. Empty if Redis is down."""
+    if not keys or not redis_available():
+        return {}
+    try:
+        saved = redis_client.mget(keys)
+    except redis.RedisError:
+        redis_failed()
+        return {}
+    values = {}
+    for key, value in zip(keys, saved):
+        try:
+            found, value = cache_values.loads(key, value)
+        except Exception:  # e.g. pickled by another version
+            continue
+        if found:
+            values[key] = value
+    return values
+
+
+def set_many(values: dict, ttl) -> None:
+    """Shares {key: value} in Redis for `ttl` seconds, in one round-trip. Redis is only a cache: this never fails."""
+    if not values or not redis_available():
+        return
+    try:
+        pipeline = redis_client.pipeline(transaction=False)
+        for key, value in values.items():
+            pipeline.set(key, cache_values.dumps(key, value), ex=ttl)
+        pipeline.execute()
+    except redis.RedisError:
+        redis_failed()
+
+
 def hybrid_cache(ttl=60, maxsize=128):
     """Hybrid cache: thread-local (fast, at most `maxsize` entries per function and thread) + Redis (shared).
     Both keep results for `ttl` seconds."""

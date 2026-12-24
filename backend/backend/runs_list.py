@@ -197,12 +197,17 @@ def mark_runs_from_code(session, batch_id: int, project: str) -> None:
   once marked, nothing is written again.
   """
   from sqlalchemy import text
-  session.execute(text("""
+  from .database import end_transaction
+  marked_batch = session.execute(text("""
     UPDATE batches SET data = coalesce(data, '{}'::jsonb) || '{"sdk": true}'::jsonb
     WHERE id = :batch AND NOT (coalesce(data, '{}'::jsonb) ? 'sdk')
   """), {'batch': batch_id})
-  session.execute(text("""
+  marked_project = session.execute(text("""
     UPDATE projects SET data = coalesce(data, '{}'::jsonb) || '{"has_runs_from_code": true}'::jsonb
     WHERE id = :project AND NOT (coalesce(data, '{}'::jsonb) ? 'has_runs_from_code')
   """), {'project': project})
-  session.commit()
+  if marked_batch.rowcount or marked_project.rowcount:
+    session.commit()
+  else:
+    # nearly always: what the session loaded is still right, no need to read it again
+    end_transaction(session)

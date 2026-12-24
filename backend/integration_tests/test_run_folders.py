@@ -191,11 +191,14 @@ def test_folders_are_found_whatever_their_name(world, storage):  # noqa: F811
 
 def test_the_index_is_used(world, storage):  # noqa: F811
   from sqlalchemy import text
-  world.db.execute(text("SET LOCAL enable_seqscan = off"))
+  # With enough runs, and statistics about them: on a nearly empty table all the indexes cost the same, and which ones
+  # PostgreSQL picks depends on what the previous tests and autovacuum left
+  world.db.execute(text("INSERT INTO outputs (output_dir_override, deleted) SELECT '/runs/' || i, i % 2 = 0 FROM generate_series(1, 5000) i"))
+  world.db.execute(text("ANALYZE outputs"))
   plan = '\n'.join(row[0] for row in world.db.execute(text(
     "EXPLAIN SELECT id FROM outputs WHERE deleted IS NOT TRUE AND (output_dir_override = '/a' OR output_dir_override LIKE '//a//' || '%' ESCAPE '/')")))
   world.db.rollback()
-  assert plan.count('idx_outputs_live_folder') == 2 and 'Seq Scan' not in plan
+  assert plan.count('idx_outputs_live_folder') == 2 and 'Seq Scan' not in plan, plan
 
 
 @pytest.mark.parametrize('kind', ['delete_artifacts', 'garbage_collect'])

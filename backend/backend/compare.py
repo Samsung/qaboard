@@ -86,6 +86,41 @@ def matching_output(output: Dict, ref_outputs: List[Dict]) -> Tuple[Optional[Dic
   return ref, {key: (ref.get(key) if is_different else None) for key, is_different in differs.items()}
 
 
+class ReferenceRuns:
+  """
+  The reference's runs by what matching_output() wants in common with a run, so that it only looks at the few that can
+  match: comparing each run to each run of the reference takes seconds for batches of thousands of runs.
+  """
+  def __init__(self, ref_outputs: List[Dict]):
+    self.outputs = ref_outputs
+    self.by_key: Dict[Tuple, List[int]] = {}
+    # metadata is anything people write: an id can be a list or an object. Those are always candidates
+    self.unhashable: List[int] = []
+    for position, output in enumerate(ref_outputs):
+      try:
+        for key in self.keys(output):
+          self.by_key.setdefault(key, []).append(position)
+      except TypeError:
+        self.unhashable.append(position)
+
+  @staticmethod
+  def keys(output: Dict) -> List[Tuple]:
+    keys = [('input_path', output['input_path']), ('test_input_path', output.get('test_input_path'))]
+    if id := output['test_input_metadata'].get('id'):
+      keys.append(('id', id))
+    return keys
+
+  def candidates(self, output: Dict) -> List[Dict]:
+    """All the runs that can match, and maybe others, in the order of `ref_outputs` (it decides ties)"""
+    positions = set(self.unhashable)
+    try:
+      for key in self.keys(output):
+        positions.update(self.by_key.get(key, ()))
+    except TypeError:
+      return self.outputs
+    return [self.outputs[position] for position in sorted(positions)]
+
+
 # ---------------------------------------------------------------------------- numbers
 
 def is_number(value) -> bool:
@@ -223,8 +258,9 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
     }
 
   tests = []
+  reference_runs = ReferenceRuns(ref_all)
   for o in new:
-    output_ref, mismatch = matching_output(o, ref_all)
+    output_ref, mismatch = matching_output(o, reference_runs.candidates(o))
     ref_metrics = (output_ref or {}).get('metrics') or {}
     cells = {}
     for key in keys:

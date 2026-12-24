@@ -9,12 +9,13 @@ import json
 import datetime
 import importlib.util
 from pathlib import Path
+from random import Random
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
-from backend.compare import compare_outputs, js_stringify, compare_manifests, run_counts, metrics_info
+from backend.compare import compare_outputs, js_stringify, compare_manifests, run_counts, metrics_info, matching_output, prepare_output, ReferenceRuns
 
 
 FIXTURE = json.loads((Path(__file__).resolve().parents[2] / 'tests' / 'fixtures' / 'metrics-compare.json').read_text())
@@ -168,6 +169,28 @@ def test_files_without_hashes_are_never_the_same():
   assert compare_manifests({'out.png': {'st_size': 1}}, {'out.png': {'st_size': 2, 'md5': 'a'}}) == (['out.png'], [])
 
 
+def test_only_the_runs_that_can_match_are_looked_at():
+  """ReferenceRuns finds the same reference run as looking at all of them, ties included"""
+  random = Random(0)
+  ids = [None, 'a', 'b', 1, True, '', ['odd', 'id'], {'odd': 'id'}]
+  def runs(n):
+    return [prepare_output({
+      'id': id, 'is_pending': random.random() < 0.2, 'platform': random.choice(['linux', 'windows']),
+      'test_input_database': random.choice(['/db', '/db2']), 'test_input_path': random.choice(['x', 'y', 'z', None]),
+      'test_input_metadata': random.choice([None, {'id': random.choice(ids)}]),
+      'configurations': random.choice([[], ['base'], ['base', {'gain': 2}]]), 'extra_parameters': random.choice([{}, {'k': 1}]),
+    }) for id in range(n)]
+  for _ in range(20):
+    references = runs(30)
+    index = ReferenceRuns(references)
+    for run in runs(30):
+      assert matching_output(run, index.candidates(run)) == matching_output(run, references)
+  # and few of them
+  references = [prepare_output({'id': id, 'test_input_path': f'{id}.raw'}) for id in range(1000)]
+  run = prepare_output({'id': 1, 'test_input_path': '7.raw'})
+  assert [o['id'] for o in ReferenceRuns(references).candidates(run)] == [7]
+
+
 # ==========================================
 # The endpoint
 # ==========================================
@@ -181,7 +204,7 @@ def make_commit(hexsha, batches, branch='main', data=None, project=None, id=1):
     id=id, hexsha=hexsha, branch=branch, message='message', committer_name='adaeze',
     authored_datetime=datetime.datetime(2026, 10, 1, 12, 0, tzinfo=datetime.timezone.utc),
     data=data or {}, project=project or SimpleNamespace(id='kitefin/camera-isp', data={}), project_id='kitefin/camera-isp',
-    batches=[SimpleNamespace(label=label, data={}, outputs=[make_output(o) for o in outputs]) for label, outputs in batches.items()],
+    batches=[SimpleNamespace(id=(hexsha, label), label=label, data={}, outputs=[make_output(o) for o in outputs]) for label, outputs in batches.items()],
   )
   return commit
 
@@ -196,6 +219,7 @@ def compare_api(monkeypatch):
   module = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(module)
   module.milestones_of = lambda project_id, milestone_id=None: []
+  module.runs_of = lambda batches: {b.id: [o.to_dict() for o in b.outputs] for b in batches}
   # the rules the project's owners set in the web app: none
   module.gate_settings = lambda session, project_id: None
   return module

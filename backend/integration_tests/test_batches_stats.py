@@ -2,6 +2,10 @@
 batches_stats: the runs' counts and aggregated metrics on the commits list, the batches list and the commit page.
 One run's huge value must not take down the other batches' aggregates, computed in the same query.
 """
+import sys
+
+import pytest
+
 from .test_ingest import output_payload
 
 
@@ -64,3 +68,87 @@ def test_huge_values_dont_hide_other_batches_metrics(client, caplog):
   assert response.status_code == 200, response.get_data(as_text=True)
   by_label = {b['label']: b['aggregated_metrics'] for b in response.get_json()}
   assert by_label['normal'] == {'loss_median': 2.5, 'loss_average': 4.0, 'loss_sum': 16.0}
+
+
+class FakeRedis:
+  """CI's tests share a Redis: this one is the test's"""
+  def __init__(self):
+    self.values = {}
+  def mget(self, keys):
+    return [self.values.get(key) for key in keys]
+  def pipeline(self, transaction=True):
+    return self
+  def set(self, key, value, ex=None):
+    assert ex
+    self.values[key] = value
+  def execute(self):
+    pass
+  def scan_iter(self, match):
+    return []
+
+
+@pytest.fixture
+def aggregated_batches(monkeypatch):
+  """The batches' ids whose metrics were computed, call by call, rather than read from the cache"""
+  # the package exports the class Batch, not the module
+  module = sys.modules['backend.models.Batch']
+  from backend import hybrid_cache
+  monkeypatch.setattr(hybrid_cache, 'redis_client', FakeRedis())
+  monkeypatch.setattr(hybrid_cache, 'redis_down_until', [0.0])
+  computed, aggregate = [], module._aggregate
+  def spy(session, batch_ids, metrics):
+    computed.append(sorted(batch_ids))
+    return aggregate(session, batch_ids, metrics)
+  monkeypatch.setattr(module, '_aggregate', spy)
+  return computed
+
+
+def test_metrics_are_aggregated_again_only_when_runs_change(client, aggregated_batches):
+  from sqlalchemy import text
+  from backend.database import db_session
+  run(client, 'a', {"loss": 1}, 'inputs/a.txt')
+  run(client, 'a', {"loss": 3}, 'inputs/b.txt')
+  run(client, 'b', {"loss": 10}, 'inputs/a.txt')
+  run(client, 'no metrics', {}, 'inputs/a.txt')
+  first = stats({"loss": None})
+  assert first['a'] == {'loss_median': 2.0, 'loss_average': 2.0, 'loss_sum': 4.0} and first['no metrics'] == {}
+  ids = {label: id for id, label in db_session.execute(text("SELECT id, label FROM batches"))}
+  assert aggregated_batches.pop() == sorted(ids.values())
+  assert stats({"loss": None}) == first
+  assert not aggregated_batches
+
+  # whatever changes them: the API, with a new run or the same again...
+  run(client, 'a', {"loss": 5}, 'inputs/c.txt')
+  assert stats({"loss": None})['a']['loss_sum'] == 9.0
+  assert aggregated_batches.pop() == [ids['a']]
+  run(client, 'a', {"loss": 6}, 'inputs/c.txt')
+  assert stats({"loss": None})['a']['loss_sum'] == 10.0
+  assert aggregated_batches.pop() == [ids['a']]
+  # ... or SQL the backend knows nothing about
+  for change, total in [
+    ("UPDATE outputs SET metrics = '{\"loss\": 7}' WHERE metrics ->> 'loss' = '6'", 11.0),
+    ("UPDATE outputs SET deleted = true WHERE metrics ->> 'loss' = '7'", 4.0),
+    ("DELETE FROM outputs WHERE metrics ->> 'loss' = '3'", 1.0),
+  ]:
+    db_session.execute(text(change))
+    db_session.commit()
+    assert stats({"loss": None}) == {**first, 'a': {'loss_median': total if total == 1 else {11.0: 3.0, 4.0: 2.0}[total], 'loss_average': total / {11.0: 3, 4.0: 2, 1.0: 1}[total], 'loss_sum': total}}
+    assert aggregated_batches.pop() == [ids['a']]
+  assert not aggregated_batches
+
+  # other metrics aren't those we know
+  assert stats({"recall": None})['b'] == {}
+  assert aggregated_batches.pop() == sorted(ids.values())
+
+
+def test_metrics_without_redis(client, aggregated_batches, monkeypatch):
+  import redis
+  from backend import hybrid_cache
+  class Down:
+    def __getattr__(self, name):
+      raise redis.ConnectionError("down")
+  monkeypatch.setattr(hybrid_cache, 'redis_client', Down())
+  run(client, 'a', {"loss": 1}, 'inputs/a.txt')
+  for _ in range(2):
+    assert stats({"loss": None})['a']['loss_sum'] == 1.0
+  assert len(aggregated_batches) == 2

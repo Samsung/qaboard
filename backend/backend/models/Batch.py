@@ -2,8 +2,10 @@
 Represents runs belonging to the same commit.
 It might by a CI job, or tuning experiments.
 """
+import hashlib
 import logging
 from backend import clock
+from backend import hybrid_cache
 from pathlib import Path
 
 from sqlalchemy import ForeignKey, Integer, String, DateTime, Float, Numeric, text, literal_column
@@ -109,19 +111,23 @@ class Batch(Base):
 
   @property
   def batch_dir(self):
+    return self.batch_dir_in()
+
+  def batch_dir_in(self, outputs_dir=None):
+    """`outputs_dir`: the commit's, when we have it already"""
     if self.batch_dir_override:
       return Path(self.batch_dir_override)
-    else:
-      return self.ci_commit.outputs_dir / batch_folder_name(self.label)
+    return (outputs_dir or self.ci_commit.outputs_dir) / batch_folder_name(self.label)
 
 
-  def to_dict(self, session, with_outputs=False, with_aggregation=None, stats=None, outputs=None):
+  def to_dict(self, session, with_outputs=False, with_aggregation=None, stats=None, outputs=None, outputs_dir=None):
     """
     `stats` are the batch's counts of outputs and aggregated metrics, from batches_stats().
     When serializing many batches, compute them all at once and pass them here.
     `outputs`: with `with_outputs`, the serialized outputs, from outputs_of_batches(). Read here if not given.
+    `outputs_dir`: the commit's, when serializing all its batches: each needs it, and it depends on many settings.
     """
-    batch_dir = self.batch_dir
+    batch_dir = self.batch_dir_in(outputs_dir)
     if with_outputs:
       if outputs is None:
         outputs = outputs_of_batches(session, [self])[self.id]
@@ -265,68 +271,121 @@ max_aggregated_metrics = 20
 
 def batches_stats(session, batch_ids, metrics_to_aggregate=None):
   """
-  In one query for many batches: their number of outputs per status, and the median, average
+  For many batches at once: their number of outputs per status, and the median, average
   and sum of some metrics over their valid outputs (`metrics_to_aggregate`: {name: target}).
   Returns {batch_id: {'valid_outputs': 10, ..., 'aggregated_metrics': {'loss_median': 0.1, 'loss_average': 0.2, 'loss_sum': 2}}}
   Batches without outputs are missing.
+
+  Aggregating metrics costs several times more than counting, and most batches don't change anymore: the processes share
+  the aggregates in Redis, saved with a fingerprint of the batch's rows that we read with the counts. Whatever changes
+  a run (the API, a job, SQL by hand...) changes the fingerprint, so nothing has to invalidate them.
   """
   if not batch_ids:
     return {}
   # e.g. {"loss": 0.1}, a list of names, or anything clients send
   metrics = metric_names(metrics_to_aggregate)[:max_aggregated_metrics]
+  is_valid = and_(~Output.is_failed, ~Output.is_pending)
+  def count(condition):
+    return func.count().filter(condition)
+  rows = (session
+    .query(
+      Output.batch_id,
+      count(is_valid), count(Output.is_pending), count(Output.is_running), count(Output.is_failed),
+      # among the valid ones: failed runs are failed
+      count(and_(is_valid, Output.missed.isnot(None))),
+      count(Output.deleted),
+      *(fingerprint_columns() if metrics else []),
+    )
+    .filter(Output.batch_id.in_(batch_ids))
+    .group_by(Output.batch_id)
+    .all()
+  )
+  stats, fingerprints = {}, {}
+  for batch_id, valid, pending, running, failed, missed, deleted, *fingerprint in rows:
+    stats[batch_id] = {
+      'aggregated_metrics': {},
+      'valid_outputs': valid,
+      'pending_outputs': pending,
+      'running_outputs': running,
+      'failed_outputs': failed,
+      'missed_outputs': missed,
+      'deleted_outputs': deleted,
+    }
+    fingerprints[batch_id] = fingerprint
+  if metrics:
+    for batch_id, aggregated in _cached_aggregates(session, fingerprints, metrics).items():
+      stats[batch_id]['aggregated_metrics'] = aggregated
+  return stats
+
+
+# Fingerprints say when aggregates are outdated: this only bounds what Redis keeps
+AGGREGATES_TTL = 24 * 3600
+
+
+def fingerprint_columns():
+  """
+  Changes whenever a batch's runs do. `xmin` is the transaction that wrote a row's current version: each update or
+  insert gives a row one it never had. Hashed, as sums of consecutive numbers could be equal.
+  It doesn't tell apart two updates of a run in the same transaction: a transaction that changes runs must commit before
+  it asks for its batches' stats.
+  """
+  return [func.count(), func.sum(func.hashtext(literal_column('outputs.xmin::text')))]
+
+
+def _cached_aggregates(session, fingerprints, metrics):
+  """{batch_id: aggregated metrics}, computed only for the batches ({batch_id: fingerprint}) whose runs changed"""
+  # the ids, transactions and metrics are those of this database: others may use the same Redis
+  of = hashlib.sha256(repr((str(session.get_bind().url), metrics)).encode()).hexdigest()
+  keys = {batch_id: f"batch-aggregates:{of}:{batch_id}:{':'.join(map(str, fingerprint))}" for batch_id, fingerprint in fingerprints.items()}
+  cached = hybrid_cache.get_many(list(keys.values()))
+  aggregates = {batch_id: cached[key] for batch_id, key in keys.items() if key in cached}
+  outdated = [batch_id for batch_id in keys if batch_id not in aggregates]
+  if outdated:
+    computed = _aggregate(session, outdated, metrics)
+    if computed is not None:
+      # Runs may have changed since we read the fingerprints: these aggregates are then newer than their key, but no one
+      # asks for it anymore. Batches without valid runs have no row: that's cached too.
+      computed = {batch_id: computed.get(batch_id, {}) for batch_id in outdated}
+      hybrid_cache.set_many({keys[batch_id]: aggregated for batch_id, aggregated in computed.items()}, ttl=AGGREGATES_TTL)
+      aggregates.update(computed)
+  return aggregates
+
+
+def _aggregate(session, batch_ids, metrics):
+  """{batch_id: {'loss_median': 0.1, 'loss_average': 0.2, 'loss_sum': 2}} in one query, None if it fails"""
   # Output.metrics is JSONB. While a rolling deploy still has it as JSON (text), the cast parses it, once per output.
   # We read each metric once per output too: OFFSET 0 keeps postgres from inlining subqueries, it would read them
   # again for each use.
   rows = (session
-    .query(
-      Output.batch_id,
-      and_(~Output.is_failed, ~Output.is_pending).label('is_valid'),
+    .query(Output.batch_id, cast(Output.metrics, JSONB).label('metrics'))
+    .filter(
+      Output.batch_id.in_(batch_ids),
       # The metrics of runs from old clients, with NULL statuses, count. Deleted runs' don't.
-      and_(Output.is_failed.isnot(True), Output.is_pending.isnot(True), Output.deleted.isnot(True)).label('is_aggregated'),
-      Output.is_pending, Output.is_running, Output.is_failed, Output.deleted,
-      Output.missed.isnot(None).label('is_missed'),
-      *([cast(Output.metrics, JSONB).label('metrics')] if metrics else []),
+      Output.is_failed.isnot(True), Output.is_pending.isnot(True), Output.deleted.isnot(True),
     )
-    .filter(Output.batch_id.in_(batch_ids))
     .offset(0)
     .subquery()
   )
   outputs = (session
-    .query(
-      rows.c.batch_id, rows.c.is_valid, rows.c.is_aggregated,
-      rows.c.is_pending, rows.c.is_running, rows.c.is_failed, rows.c.deleted, rows.c.is_missed,
-      *[rows.c.metrics[metric].label(f'metric_{index}') for index, metric in enumerate(metrics)],
-    )
+    .query(rows.c.batch_id, *[rows.c.metrics[metric].label(f'metric_{index}') for index, metric in enumerate(metrics)])
     .offset(0)
     .subquery()
-  ) if metrics else rows
+  )
   # We only aggregate numbers (not strings, booleans...), from valid outputs (not failed, pending or deleted),
   # well within floats: one value whose sum overflows would fail the query, and every batch would lose its metrics.
   # Below 1e300, sums overflow only past 1e8 values, and medians stay finite. jsonb can't hold Infinity or NaN.
-  # Aggregates ignore NULLs. Like backend/metrics_aggregation.py, in the same query as the counts.
+  # Aggregates ignore NULLs. Like backend/metrics_aggregation.py.
   def as_float(value):
     # jsonb numbers cast to numeric directly: through text, it costs a third of the query's time
     number = cast(value, Numeric)
     # nested CASEs: postgres evaluates them in order, but not the terms of AND
     return case((func.jsonb_typeof(value) == 'number', case((func.abs(number) < literal_column('1e300::numeric'), cast(number, Float)))))
   values = (session
-    .query(
-      outputs,
-      *[case((outputs.c.is_aggregated, as_float(outputs.c[f'metric_{index}']))).label(f'value_{index}') for index in range(len(metrics))],
-    )
+    .query(outputs.c.batch_id, *[as_float(outputs.c[f'metric_{index}']).label(f'value_{index}') for index in range(len(metrics))])
     .offset(0)
     .subquery()
   )
-  columns = [
-    values.c.batch_id,
-    func.sum(case((values.c.is_valid, 1), else_=0)),
-    func.sum(case((values.c.is_pending, 1), else_=0)),
-    func.sum(case((values.c.is_running, 1), else_=0)),
-    func.sum(case((values.c.is_failed, 1), else_=0)),
-    # among the valid ones: failed runs are failed
-    func.sum(case((and_(values.c.is_valid, values.c.is_missed), 1), else_=0)),
-    func.sum(case((values.c.deleted, 1), else_=0)),
-  ]
+  columns = [values.c.batch_id]
   for index in range(len(metrics)):
     value = values.c[f'value_{index}']
     columns.append(func.percentile_cont(0.5).within_group(value))
@@ -334,36 +393,23 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
     # adds them in the same order as avg(): the same float.
     columns.append(func.sum(value) / cast(func.count(value), Float))
     columns.append(func.sum(value))
-  query = session.query(*columns).group_by(values.c.batch_id)
-  if metrics:
-    try:
-      # if anything still fails: we'd rather show batches without metrics than an error
-      with session.begin_nested():
-        rows = query.all()
-    except DataError as e:
-      logger.warning("Could not aggregate %s: %s", metrics, e)
-      return batches_stats(session, batch_ids)
-  else:
-    rows = query.all()
+  try:
+    # if anything still fails: we'd rather show batches without metrics than an error
+    with session.begin_nested():
+      rows = session.query(*columns).group_by(values.c.batch_id).all()
+  except DataError as e:
+    logger.warning("Could not aggregate %s: %s", metrics, e)
+    return None
 
-  stats = {}
-  for batch_id, valid, pending, running, failed, missed, deleted, *aggregates in rows:
-    aggregated = {}
+  aggregates = {}
+  for batch_id, *numbers in rows:
+    aggregated = aggregates[batch_id] = {}
     for index, metric in enumerate(metrics):
-      median, average, total = aggregates[3 * index:3 * index + 3]
+      median, average, total = numbers[3 * index:3 * index + 3]
       if median is not None:
         aggregated[f'{metric}_median'] = median
       if average is not None:
         aggregated[f'{metric}_average'] = average
       if total is not None:
         aggregated[f'{metric}_sum'] = total
-    stats[batch_id] = {
-      'aggregated_metrics': aggregated,
-      'valid_outputs': valid or 0,
-      'pending_outputs': pending or 0,
-      'running_outputs': running or 0,
-      'failed_outputs': failed or 0,
-      'missed_outputs': missed or 0,
-      'deleted_outputs': deleted or 0,
-    }
-  return stats
+  return aggregates

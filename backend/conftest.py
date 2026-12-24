@@ -118,6 +118,11 @@ def pytest_configure():
     for name in ('InputProject', 'Collection', 'CollectionVersion', 'CollectionMember', 'CollectionFavorite', 'CollectionPin'):
         setattr(models_mod, name, MagicMock())
     sys.modules['backend.models'] = models_mod
+    # Mock 'backend.database': the real one connects when it's imported
+    database_mod = types.ModuleType('backend.database')
+    database_mod.db_session = backend_mod.db_session
+    database_mod.end_transaction = lambda session: session.commit()
+    sys.modules['backend.database'] = database_mod
     sys.modules['backend.backend'] = types.ModuleType('backend.backend')
 
     # Mock SQLAlchemy

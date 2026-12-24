@@ -668,7 +668,8 @@ def ingest_access(project_id: str, require_token: bool = False):
   # inputs shared per namespace: anonymous results could name any project, hence any namespace's inputs
   mode = 'token' if require_token or input_scopes.per_namespace() else setting('ingest.auth')
   actor = g.get('actor')
-  project = _existing_project(project_id)
+  # kept for the request: the session forgets objects nobody refers to, and the endpoints would read it again
+  project = g.ingest_project = _existing_project(project_id)
   # projects.hide_from_outsiders: who can't see the project is refused like for a project that doesn't exist
   hidden = project is not None and projects.hidden_from(actor, project_id)
   if project is not None and project.archived_at is not None and not hidden:

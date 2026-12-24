@@ -115,10 +115,16 @@ class CiCommit(Base):
       self.data = {}
 
   def get_or_create_batch(self, label):
-    matching_batches = [b for b in self.batches if b.label == label]
-    if matching_batches: return matching_batches[0]
     session = orm.object_session(self)
-    if session is None or self.id is None:
+    is_saved = session is not None and self.id is not None
+    # Each result `qa` sends asks for its batch: we don't load the others (tunings can make hundreds, with their data)
+    if is_saved and 'batches' in orm.attributes.instance_state(self).unloaded:
+      matching_batch = session.query(Batch).filter(Batch.ci_commit_id == self.id, Batch.label == label).one_or_none()
+    else:
+      matching_batch = next((b for b in self.batches if b.label == label), None)
+    if matching_batch is not None:
+      return matching_batch
+    if not is_saved:
       return Batch(ci_commit=self, label=label)
     # Requests often create the same batch at the same time (CI jobs starting `qa batch` together, the first runs of
     # a batch): checking then inserting would fail one of them on the (ci_commit_id, label) unique constraint.
@@ -130,7 +136,7 @@ class CiCommit(Base):
       .on_conflict_do_nothing(index_elements=['ci_commit_id', 'label'])
     )
     batch = session.query(Batch).filter(Batch.ci_commit_id == self.id, Batch.label == label).one()
-    if batch not in self.batches:
+    if 'batches' not in orm.attributes.instance_state(self).unloaded and batch not in self.batches:
       self.batches.append(batch)
     return batch
 
@@ -719,6 +725,7 @@ class CiCommit(Base):
       cache[avatar_key] = self._get_avatar_url()
     repo_artifacts_url = self.repo_artifacts_url
     artifacts_url = self.artifacts_url
+    outputs_dir = self.outputs_dir
     out = {
         'id': self.hexsha,
         # 'type': self.commit_type,
@@ -736,14 +743,14 @@ class CiCommit(Base):
         # the former name, for older clients
         'deleted': self.artifacts_deleted,
         "data": self.data,
-        'outputs_url': dir_to_url(self.outputs_dir),
+        'outputs_url': dir_to_url(outputs_dir),
         'artifacts_url': artifacts_url,
         'repo_artifacts_url': repo_artifacts_url,
         'commit_dir_url': artifacts_url,           # backward compat for a while if projects using QA-Board rely on the API...
         'repo_commit_dir_url': repo_artifacts_url, # idem
         'batches': {
           b.label: b.to_dict(db_session, with_outputs=with_outputs, with_aggregation=with_aggregation, stats=batch_stats.get(b.id, no_stats),
-                             outputs=outputs.get(b.id, {}) if with_outputs else None)
+                             outputs=outputs.get(b.id, {}) if with_outputs else None, outputs_dir=outputs_dir)
           for b in batches
         },
     }

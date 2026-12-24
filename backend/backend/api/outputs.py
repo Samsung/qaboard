@@ -20,6 +20,7 @@ from qaboard.conventions import deserialize_config, Reason
 from qaboard.utils import outputs_manifest
 
 from backend import app, db_session
+from backend.database import end_transaction
 from ..models import TestInput, CiCommit, Output
 from ..origins import run_origin, run_user, claim_batch
 from ..storage import check_storage_path, UnsafePathError, shared_folders, shared_paths, NO_SHARED_FOLDERS
@@ -464,9 +465,9 @@ def report_output_progress(output_id):
   # only now the lock: callers we refuse don't hold up the run's own updates
   try:
     # only the run's row: Output.test_input is loaded with an outer join, which PostgreSQL can't lock
-    output = Output.query.filter(Output.id==found.id).with_for_update(of=Output).one()
-    # the session may hold the run from the access check above: read it again, now that it's locked
-    db_session.refresh(output)
+    # the session holds the run since the access check above: populate_existing reads it again, now that it's locked
+    batch = found.batch  # (kept: else its commit and project are read again too)
+    output = Output.query.filter(Output.id==found.id).with_for_update(of=Output).populate_existing().one()
   except NoResultFound:
     return run_not_found(output_id)
   # a run we failed because it was silent is running again (backend/heartbeats.py)
@@ -491,11 +492,12 @@ def report_output_progress(output_id):
     output.data['resources'] = resources
     flag_modified(output, "data")
   db_session.add(output)
-  db_session.commit()
+  # keeps what we loaded: reading the run, its batch, commit and project again only to answer costs 4 queries
+  end_transaction(db_session)
 
   definitions = data.get('metrics_definitions')
   if isinstance(definitions, dict) and definitions:
-    ci_commit = output.batch.ci_commit
+    ci_commit = batch.ci_commit
     definitions = {k: v for k, v in definitions.items() if k in metrics}
     project_data = getattr(ci_commit.project, 'data', None)
     project_config = project_data.get('qatools_config') if isinstance(project_data, dict) else None
@@ -1222,7 +1224,9 @@ def save_output(data):
     if refused := limits.count_new_run(sender):
       db_session.rollback()
       return refused
-  db_session.commit()
+  # keeps what we loaded: reading the run, its batch, commit and project again to answer costs 4 queries. What follows
+  # and changes them reads them again first, locked (save_metrics_definitions), or is SQL (mark_runs_from_code)
+  end_transaction(db_session)
   if input_metadata_changed or input_file_back:
     # the Inputs page's cached facets (input_catalog.facets_version), those of every project: they share inputs
     input_metadata_changed_in(ci_commit.project_id)

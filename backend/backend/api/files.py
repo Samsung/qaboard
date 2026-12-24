@@ -118,7 +118,11 @@ def check_read_access(path: str, missing=None):
     return check_bucket_input_access(path, missing)
   # Through symlinks users could reach restricted files from public folders
   real_path = os.path.realpath(path)
-  applicable = [r for r in (file_restriction(path), file_restriction(real_path)) if r]
+  applicable = []
+  for restriction in (file_restriction(path), file_restriction(real_path)):
+    # nearly always the same: nginx asks for each file, and a folder can belong to hundreds of projects
+    if restriction and restriction not in applicable:
+      applicable.append(restriction)
   unix_root = longest_prefix(real_path, {root: root for root in files_unix_permissions_roots})
   if not applicable and not unix_root:
     # Without a storage shared with runs (storage.shared_folders), every file the server stored has its project:

@@ -22,7 +22,7 @@ from flask import request, jsonify
 
 from backend import app, db_session
 from .auth import is_authorized_user, forbidden_project
-from ..models import CiCommit, Batch, Milestone
+from ..models import CiCommit, Batch, Milestone, Output, outputs_of_batches
 from ..reference_branch import reference_branch_of
 from ..compare import compare_outputs, run_counts, compare_manifests
 from ..missed import definitions_of
@@ -58,7 +58,17 @@ def find_commit(project_id: str, hexsha: str):
 
 def has_results(batch) -> bool:
   """Runs that finished without failing, or still running"""
-  return any(o.is_pending or not o.is_failed for o in batch.outputs)
+  from sqlalchemy import or_
+  return db_session.query(
+    db_session.query(Output.id)
+    .filter(Output.batch_id == batch.id, or_(Output.is_pending.is_(True), Output.is_failed.isnot(True)))
+    .exists()
+  ).scalar()
+
+
+def runs_of(batches) -> dict:
+  """{batch.id: its runs, as the API sends them}, read together"""
+  return {batch_id: list(outputs.values()) for batch_id, outputs in outputs_of_batches(db_session, batches).items()}
 
 
 def find_branch_commit(project_id: str, branch: str, label: str, commit):
@@ -181,8 +191,9 @@ def compare_bit_accuracy(tests, new_outputs, ref_outputs, config) -> dict:
   for test in tests:
     if test['reference_id'] is None:
       continue
-    manifest_new = read_manifest(by_id[test['id']])
-    manifest_ref = read_manifest(by_id[test['reference_id']])
+    # (.get: a run can be deleted while we compare)
+    manifest_new = read_manifest(by_id.get(test['id']))
+    manifest_ref = read_manifest(by_id.get(test['reference_id']))
     if manifest_new is None or manifest_ref is None:
       counts['unavailable'] += 1
       continue
@@ -221,10 +232,6 @@ def compare_commit(commit_id):
 
   messages = []
   batch = find_batch(commit, label)
-  new_outputs = [o for o in batch.outputs] if batch else []
-  if not new_outputs:
-    messages.append(f'No runs in the batch "{label}" of this commit.')
-
   ref_commit, ref_info = resolve_reference(commit, reference, ref_label)
   # warnings that don't make the comparison incomplete
   notes = []
@@ -234,19 +241,21 @@ def compare_commit(commit_id):
     if ref_info['milestone_filter']:
       notes.append(f'The filter of the milestone "{reference}" ({ref_info["milestone_filter"]}) is not applied: all the runs of its batch are compared.')
   ref_batch = find_batch(ref_commit, ref_label) if ref_commit else None
-  ref_outputs = [o for o in ref_batch.outputs] if ref_batch else []
+  runs = runs_of([b for b in (batch, ref_batch) if b])
+  new_dicts = runs[batch.id] if batch else []
+  ref_dicts = runs[ref_batch.id] if ref_batch else []
+  if not new_dicts:
+    messages.append(f'No runs in the batch "{label}" of this commit.')
   if not ref_commit:
     if ref_info['type'] == 'milestone':
       messages.append(f'The commit of the milestone "{reference}" has no results.')
     else:
       messages.append(f'No reference: "{reference}" is no milestone or commit, and no commit on the branch "{reference}" has runs in the batch "{ref_label}".')
-  elif not ref_outputs:
+  elif not ref_dicts:
     messages.append(f'No runs in the batch "{ref_label}" of the reference.')
-  elif not has_results(ref_batch):
+  elif not any(o['is_pending'] or not o['is_failed'] for o in ref_dicts):
     messages.append(f'All the runs failed in the batch "{ref_label}" of the reference.')
 
-  new_dicts = [o.to_dict() for o in new_outputs]
-  ref_dicts = [o.to_dict() for o in ref_outputs]
   # Tuning iterations aren't runs of the batch, in the reference neither: one still running made the comparison,
   # and `qa gate`, wait for it
   new_counts = run_counts([o for o in new_dicts if o.get('output_type') != 'optim_iteration'])
@@ -264,7 +273,7 @@ def compare_commit(commit_id):
 
   bit_accuracy = None
   if request.args.get('bit_accuracy', '').lower() in ('1', 'true', 'yes'):
-    bit_accuracy = compare_bit_accuracy(comparison['tests'], new_outputs, ref_outputs, commit_config(commit))
+    bit_accuracy = compare_bit_accuracy(comparison['tests'], batch.outputs if batch else [], ref_batch.outputs if ref_batch else [], commit_config(commit))
 
   # Runs that were done again: reviewers want to know when a result took several attempts (backend/attempts.py)
   compared_dicts = [o for o in new_dicts if o.get('output_type') != 'optim_iteration']

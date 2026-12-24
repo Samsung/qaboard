@@ -26,11 +26,6 @@ change with it.
   "pending" for a build that ended, and only knows the queue item, which Jenkins forgets ~5 minutes after the build
   starts; batch tokens can't check queue items, `batch_token_jenkins_status_limits`), and `recreate_artifacts`, which
   keeps the build's page as its link. [M]
-- **Aggregated metrics are the main cost of the commit lists**: in bench_api.py, "commits: last 3 days + metrics"
-  (327 commits, 187k runs, 4 metrics) takes 1.2 s, 1.55 s on the table the migration left bloated (2-2.2 s while
-  `outputs.metrics` was JSON text, before d3f5b7c9e1a4). ~0.9 s are `batches_stats`'s query: reading the 4 keys from
-  the JSONB (~0.3 s), converting them to numbers (~0.25 s), the medians (~0.15 s). Aggregates computed once when a
-  batch's runs end, kept in the batch, would remove it. [L]
 - The analysis of image values (`backend/image_analysis.py`, `/api/v1/output/image/analysis` and `/highlight`) reads the
   whole view in the request: ~1 s and a few hundred MB of temporaries per 100 MP of 16-bit values, in a uWSGI worker,
   uncached (panning back computes it again). No cap on the view's size yet: sample rows past N pixels, or cache by
@@ -45,8 +40,9 @@ change with it.
   them as deleted. It keeps whole commits with a milestone, but not the runs outside their commit's folder. Skip the
   folders with tracked runs (`run_folders.other_runs_in`), mark them, or remove the command: scans find untracked runs?
 - **History page with outputs** is ~1.4 s and 20 MB for 25k outputs (backend/benchmarks/bench_api.py, 2.5 s before
-  outputs were serialized from SQL rows, `outputs_of_batches` in models/Output.py). What's left: aggregating 6 metrics
-  (~0.7 s, see "Aggregated metrics" in **To fix**), serializing (~0.4 s) and `ujson.dumps` (~0.15 s). Trimming what's sent, or
+  outputs were serialized from SQL rows, `outputs_of_batches` in models/Output.py). What's left: serializing
+  (~0.4 s) and `ujson.dumps` (~0.15 s), and ~0.7 s to aggregate 6 metrics the first time (then only for batches whose
+  runs changed: `_cached_aggregates` in models/Batch.py). Trimming what's sent, or
   paginating outputs, needs the web app's history to change. [M, API]
 - Project ids and clones are not qualified by host: two hosts with the same `group/repo` share a project. Tokens are
   shared by all users (no per-user OAuth). See docs/git-hosts-roadmap.md. [L, behaviour]

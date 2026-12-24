@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import login, new_token, bearer
+from .conftest import login, new_token, bearer, make_projects
 
 
 PROJECT = 'group/secret'
@@ -533,3 +533,50 @@ def test_the_yaml_restrictions_still_apply(client, logged_in, monkeypatch):
 def test_changes_are_audited(team):
   actions = [e["action"] for e in team['root'].get(f'/api/v1/admin/audit?project={PROJECT}').get_json()["events"]]
   assert "visibility.update" in actions and actions.count("grant.create") == 3
+
+
+def test_projects_no_rule_names_are_decided_once(app, make_user, monkeypatch):
+  """role_of decides once per request for them: it must say what deciding for each project says"""
+  from backend import access, settings
+  from backend.access.grants import changed, set_visibility
+  from backend.actor import Actor
+  from backend.api import auth
+  from backend.database import db_session
+  from backend.models import Group, GroupMember, RoleGrant
+  make_projects('open/a', 'open/a/sub', 'open/ab', 'team/x', 'team/y/z', 'hidden/p', 'inside/q')
+  alice, bob = make_user('alice'), make_user('bob')
+  admin = make_user('root', is_admin=True)
+  group = Group(name='team')
+  db_session.add(group)
+  db_session.flush()
+  db_session.add_all([
+    GroupMember(group_id=group.id, user_id=alice.id),
+    RoleGrant(subject_type='group', subject_id=group.id, resource_type='project', resource_id='team', role='developer'),
+    RoleGrant(subject_type='user', subject_id=bob.id, resource_type='project', resource_id='open/a', role='owner'),
+  ])
+  set_visibility(Actor(user=admin), 'hidden', 'private')
+  set_visibility(Actor(user=admin), 'inside', 'internal')
+  db_session.commit()
+  projects = [None, '', 'open/a', 'open/a/sub', 'open/ab', 'open', 'team', 'team/x', 'team/y/z', 'teams', 'hidden/p', 'hidden', 'inside/q', 'nowhere/b', 'a/../b', 'open/a/']
+
+  def check():
+    with app.test_request_context('/'):
+      changed()
+      decided = {(user and user.user_name, project): access.role_of(user, project) for user in (None, alice, bob, admin) for project in projects}
+      for (name, project), role in decided.items():
+        user = {None: None, 'alice': alice, 'bob': bob, 'root': admin}[name]
+        expected = (None, None) if project in ('', 'a/../b') else access._role_of(user, project)
+        assert role == expected, (name, project)
+      return decided
+
+  roles = check()
+  assert roles['alice', 'team/x'] == ('developer', 'group') and roles['alice', 'teams'] != roles['alice', 'team/x']
+  assert roles['bob', 'open/a/sub'] == ('owner', 'grant') and roles['bob', 'open/ab'][0] != 'owner'
+  assert roles[None, 'open/ab'] == ('viewer', 'visibility') and roles[None, 'hidden/p'] == (None, None)
+  # projects that don't exist are then private, and the YAML's keys match the start of ids
+  with monkeypatch.context() as patch:
+    patch.setitem(settings.DEFINITIONS, 'projects.hide_from_outsiders', settings.DEFINITIONS['projects.hide_from_outsiders']._replace(default=True))
+    assert check()[None, 'nowhere/b'] == (None, None)
+  monkeypatch.setattr(auth, 'is_login_restricted', True)
+  monkeypatch.setitem(auth.users_restrict_config, 'projects', {'open/a': {'user_name': ['alice']}})
+  assert check()[None, 'open/ab'] == (None, None)

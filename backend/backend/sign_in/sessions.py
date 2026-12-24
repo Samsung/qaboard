@@ -67,11 +67,12 @@ def status(row, now=None) -> str:
 def current():
   """The session row of the request's cookie, if it's still valid. Else None, and the cookie forgets it."""
   from backend import db_session
+  from sqlalchemy.orm import joinedload
   from ..models import UserSession
   secret = session.get('sid')
   if not secret:
     return None
-  row = UserSession.query.filter(UserSession.id_hash == hash_token(secret)).one_or_none()
+  row = UserSession.query.options(joinedload(UserSession.user)).filter(UserSession.id_hash == hash_token(secret)).one_or_none()
   if row is None or status(row) != 'active':
     session.pop('sid', None)
     if row is not None and status(row) in ('expired', 'idle'):

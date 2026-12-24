@@ -357,3 +357,38 @@ def test_batch_deletions_are_audited(logged_in, make_client):
   assert alice.delete(f'/api/v1/batch/{batch_id}/').status_code == 200
   event = AuditEvent.query.filter_by(action='batch.delete').one()
   assert (event.actor_label, event.target_id, event.project_id, event.meta["commit"]) == ("alice", str(batch_id), PROJECT, SHA)
+
+
+def test_results_read_each_row_once(client):
+  """`qa` sends results for every run, and heartbeats: committing must not make the server read everything again to answer"""
+  import re
+  from collections import Counter
+  from sqlalchemy import event
+  from backend.database import engine, db_session
+  run = client.post('/api/v1/output/', json=output_payload(is_pending=True, is_running=True)).get_json()
+  read = Counter()
+  def count(connection, cursor, statement, *args):
+    # whole rows: we also read a run's `data` alone, to lock it
+    if table := re.match(r'SELECT (\w+)\.id\b.*\sFROM \1\b', statement, re.DOTALL):
+      read[table[1]] += 1
+  event.listen(engine, 'before_cursor_execute', count)
+  try:
+    for send in [
+      lambda: client.patch(f"/api/v1/output/{run['id']}/progress", json={"metrics": {"loss": 1}}),
+      lambda: client.post('/api/v1/output/', json=output_payload(metrics={"loss": 2})),
+    ]:
+      db_session.remove()
+      read.clear()
+      response = send()
+      assert response.status_code == 200, response.get_data(as_text=True)
+      assert response.get_json()['id'] == run['id']
+      assert {table: read[table] for table in ('projects', 'ci_commits', 'batches')} == {'projects': 1, 'ci_commits': 1, 'batches': 1}, read
+      # to check who can send it, then again once it's locked
+      assert 1 <= read['outputs'] <= 2, read
+  finally:
+    event.remove(engine, 'before_cursor_execute', count)
+  # what we answer without reading it again is what's saved
+  answer = response.get_json()
+  answer.pop('local_changes_level')
+  saved = client.get(f"/api/v1/output/{run['id']}").get_json()
+  assert answer == {key: saved[key] for key in answer}

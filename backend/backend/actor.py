@@ -250,10 +250,11 @@ def bearer_token() -> Optional[str]:
 
 def resolve_token(token_str: str):
   """(token, None) or (None, error response)"""
+  from sqlalchemy.orm import joinedload
   from .models import Token
   if not tokens_lib.is_well_formed(token_str):
     return None, error(401, 'token_invalid', "This token is not valid.")
-  token = Token.query.filter(Token.token_hash == tokens_lib.hash_token(token_str)).one_or_none()
+  token = Token.query.options(joinedload(Token.user)).filter(Token.token_hash == tokens_lib.hash_token(token_str)).one_or_none()
   if token is None:
     return None, error(401, 'token_invalid', "This token is unknown: it was deleted, or it's mistyped.")
   token_status = tokens_lib.status(token)

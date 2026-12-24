@@ -6,7 +6,9 @@ rolled back: set QABOARD_TEST_DATABASE_URL (postgresql://user:password@host/db).
 """
 import os
 import re
+import sys
 import datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -199,7 +201,7 @@ def test_old_runs_done_again_and_stale_flags(postgres):
   assert tree(postgres)['sweep']['running'] == 0
 
 
-def test_runs_from_code_are_marked_once(postgres):
+def test_runs_from_code_are_marked_once(postgres, monkeypatch):
   from backend.runs_list import mark_runs_from_code
   data = Data(postgres)
   batch = data.batch('@alice| sweep', sdk=False)
@@ -208,11 +210,16 @@ def test_runs_from_code_are_marked_once(postgres):
   class Session:
     def execute(self, statement, params):
       sql = str(getattr(statement, 'text', statement))
-      return execute_only(postgres, sql, params)
+      execute_only(postgres, sql, params)
+      return SimpleNamespace(rowcount=postgres.rowcount)
     def commit(self):
-      pass
+      commits.append('commit')
+  # the session reads its objects again only when we changed them behind its back
+  commits = []
+  monkeypatch.setattr(sys.modules['backend.database'], 'end_transaction', lambda session: commits.append('end_transaction'))
   for _ in range(2):
     mark_runs_from_code(Session(), batch, 'kitefin/detector')
+  assert commits == ['commit', 'end_transaction']
   postgres.execute("SELECT data FROM batches WHERE id = %s", (batch,))
   assert postgres.fetchone()[0] == {'sdk': True}
   postgres.execute("SELECT data FROM projects WHERE id = 'kitefin/detector'")

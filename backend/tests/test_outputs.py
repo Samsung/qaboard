@@ -181,6 +181,7 @@ def added_metrics_env(outputs_api, monkeypatch):
   output.batch.ci_commit.project.data = {"qatools_config": {"project": {"reference_branch": "main"}}}
   output.to_dict = lambda: {"metrics": output.metrics, "data": output.data}
   outputs_api.Output.query.filter.return_value.with_for_update.return_value.one.return_value = output
+  outputs_api.Output.query.filter.return_value.with_for_update.return_value.populate_existing.return_value.one.return_value = output
   outputs_api.Output.query.filter.return_value.one.return_value = output
   return output
 
