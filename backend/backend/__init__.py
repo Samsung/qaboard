@@ -137,6 +137,8 @@ import backend.api.admin_data_folders
 import backend.api.admin_jobs
 import backend.api.storage
 import backend.api.admin_storage
+import backend.api.admin_database
+import backend.api.admin_projects
 import backend.api.admin_services
 import backend.api.admin_smart_search
 import backend.api.activity

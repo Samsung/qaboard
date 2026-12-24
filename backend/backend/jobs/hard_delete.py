@@ -64,9 +64,9 @@ def describe(params: dict) -> str:
     'missing_files': 'the runs whose files are gone',
     'both': 'the deleted runs, and those whose files are gone,',
   }[params.get('runs') or 'deleted']
-  what = f"Hard-delete {which} of {', '.join(params['projects'])}"
+  what = f"Hard-delete {which} of {p.in_words(params['projects'])}"
   if params.get('exclude_projects'):
-    what += f" except {', '.join(params['exclude_projects'])}"
+    what += f" except {p.in_words(params['exclude_projects'])}"
   if params.get('created_before'):
     what += f", created before {params['created_before']}"
   if params.get('created_after'):

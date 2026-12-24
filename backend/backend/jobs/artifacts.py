@@ -44,9 +44,9 @@ def validate(params: dict) -> dict:
 
 
 def describe(params: dict) -> str:
-  what = f"Delete the artifacts of {', '.join(params['projects'])}"
+  what = f"Delete the artifacts of {p.in_words(params['projects'])}"
   if params.get('exclude_projects'):
-    what += f" except {', '.join(params['exclude_projects'])}"
+    what += f" except {p.in_words(params['exclude_projects'])}"
   what += f", for commits without runs for {params['older_than']}"
   if params.get('keep'):
     what += f", keeping {', '.join(params['keep'])}"

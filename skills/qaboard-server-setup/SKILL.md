@@ -55,7 +55,7 @@ a whole body. Fields go in the query string of GET and DELETE, else in a JSON bo
 | Where runs are saved | `POST admin/storage-locations` (s3:// and other URLs runs use), `POST admin/data-folders` (read-only datasets) |
 | A bucket for a project, a group (`team/`) or everyone (`*`) | `qa api project/storage --input bucket.json -F dry_run=true` first: 422 says which step failed (write, read, list, delete). Then without `dry_run`. `POST project/storage/preview` gives the IAM policy and the role's trust policy to give the cloud admin |
 | Storage quotas | `POST storage/quotas`, `GET admin/storage/quotas` |
-| Clean-ups and schedules | `POST admin/jobs` with `dry_run: true` first, then `POST admin/jobs/<id>/retry` with `dry_run: false`; `POST admin/job-schedules` |
+| Clean-ups and schedules | `POST admin/jobs` with `dry_run: true` first, then `POST admin/jobs/<id>/retry` with `dry_run: false`; `POST admin/job-schedules`. Which projects to clean: `GET admin/projects` (runs, `deleted_percent`, bytes). What takes space in the database: `GET admin/database`, then the job `clean_history` |
 
 ## 4. Rules
 - **Secrets** (bucket keys, OIDC client secrets, SMTP passwords): never echo them, never put them on the command line

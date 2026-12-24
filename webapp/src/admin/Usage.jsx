@@ -375,7 +375,7 @@ const statuses = {
   quiet: { label: 'Quiet', intent: Intent.NONE, title: 'No runs and no views in this period, some in the period before' },
   new: { label: 'New', intent: Intent.PRIMARY, title: 'Its first events are in this period' },
 };
-const Status = ({ status }) => {
+export const Status = ({ status }) => {
   const s = statuses[status] ?? { label: status, intent: Intent.NONE };
   return <Tooltip content={s.title} disabled={!s.title}><Tag minimal intent={s.intent}>{s.label}</Tag></Tooltip>;
 };

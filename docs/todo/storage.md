@@ -28,6 +28,8 @@ What each section means: [README.md](README.md).
   own a project (groups with the owner role aren't expanded). No Prometheus metric. [S]
 
 ## To decide
+- **Should old scans and jobs be deleted by default?** Admins choose: a schedule of `clean_history`, offered in Admin → Storage →
+  Database. Without it, scans' rows (`storage_scan_entries`) and jobs still pile up on servers nobody looks at.
 
 ### Results sent over HTTP
 - `qa sync --input` sends a run's *metrics.json*, not its files: for a run the server never heard of, it makes a run that
@@ -44,6 +46,9 @@ What each section means: [README.md](README.md).
   right. [S, docs]
 
 ## To check
+- **Giving the space back after deleting old scans** (`clean_history` with `compact`, `VACUUM FULL`) was tried on a database of
+  174 MB only: how long it locks the scans' and jobs' tables with tens of GB isn't known, nor how long Admin → Projects takes to
+  count the inputs and commits of a server with millions.
 
 ### Buckets projects bring
 - **Tested on moto only** (in the tests, and through the real nginx configuration by hand): never on AWS, R2, MinIO

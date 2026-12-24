@@ -13,6 +13,7 @@ import { jobsQuery, scansQuery, deleteScan, pendingRequestsQuery } from "./api";
 import { JobStatus, number, formatBytes, kindsOf } from "./jobs";
 import { KindsBar } from "./ScanExplorer";
 import { JobCards, JobsTable, ShowButton, Workers } from "./Jobs";
+import { Database } from "./Database";
 import { StorageLocations } from "./StorageLocations";
 import { DataFolders } from "./DataFolders";
 import { Buckets } from "./Buckets";
@@ -80,10 +81,11 @@ const Scans = () => {
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
       <Heading look={4} style={{ margin: 0 }}>Scans</Heading>
       {scans.length > LATEST_SCANS && <ShowButton shown={all} onClick={() => setAll(!all)} what={`the ${scans.length - LATEST_SCANS} older scans`}/>}
+      {scans.length > 1 && <Link to="/admin/storage/database">Delete old scans</Link>}
     </div>
     <div style={{ overflowX: 'auto' }}>
       <HTMLTable compact interactive style={{ width: '100%' }} aria-label="Scans">
-        <thead><tr><th>Scan</th><th>Status</th><th>On disk</th><th>Not tracked</th><th>Files</th><th>Errors</th><th>Finished</th><th><span className={Classes.TEXT_MUTED}>Actions</span></th></tr></thead>
+        <thead><tr><th>Scan</th><th>Status</th><th>On disk</th><th>Not tracked</th><th>Files</th><th>Errors</th><th title="Roughly what its results take in QA-Board's database">In the database</th><th>Finished</th><th><span className={Classes.TEXT_MUTED}>Actions</span></th></tr></thead>
         <tbody>
           {shown.map(scan => {
             const running = scan.status === 'running' || ['queued', 'running'].includes(scan.job?.status);
@@ -97,6 +99,7 @@ const Scans = () => {
               <td><strong>{formatBytes(scan.untracked_bytes)}</strong></td>
               <td>{number(scan.files)}</td>
               <td>{scan.errors ? <Tag minimal intent={Intent.DANGER} round>{number(scan.errors)}</Tag> : <span className={Classes.TEXT_MUTED}>—</span>}</td>
+              <td>{scan.database ? <span title={`About ${number(scan.database.rows)} rows`}>~{formatBytes(scan.database.bytes)}</span> : <span className={Classes.TEXT_MUTED}>—</span>}</td>
               <td><Time iso={scan.finished_at} never="—"/></td>
               <td>
                 <Tooltip content={running ? 'Cancel its job first' : 'Delete what it found (not the files)'} hoverOpenDelay={300}>
@@ -157,6 +160,7 @@ export const storage_tabs = [
   { id: 'clean-up', title: 'Clean up', icon: 'clean' },
   { id: 'quotas', title: 'Quotas', icon: 'pie-chart' },
   { id: 'locations', title: 'Where files go', icon: 'folder-open' },
+  { id: 'database', title: 'Database', icon: 'database' },
   { id: 'jobs', title: 'Jobs', icon: 'automatic-updates', to: storage_jobs },
 ];
 
@@ -167,6 +171,7 @@ export const Storage = () => {
   return <>
     <AdminTabs section="storage" tabs={tabs} selected={tab} label="Storage">
       {tab.id === 'clean-up' && <CleanUp/>}
+      {tab.id === 'database' && <Database/>}
       {tab.id === 'quotas' && <AdminQuotas/>}
       {tab.id === 'locations' && <>
         <StorageLocations/>

@@ -27,6 +27,7 @@ export const kind_labels = {
   fail_stuck_runs: 'Fail stuck runs',
   index_inputs: 'Index inputs for smart search',
   input_dates: 'Read the dates of inputs',
+  clean_history: 'Delete old scans and jobs',
 };
 
 // A job's page. Older links, /admin/storage/jobs/<id> (in emails...), open it too
@@ -37,7 +38,7 @@ export const jobUrl = job => `/admin/jobs/${typeof job === 'object' ? ref(job) :
 export const job_groups = {
   storage: {
     label: 'Storage',
-    kinds: ['hard_delete', 'garbage_collect', 'delete_artifacts', 'storage_usage', 'delete_runs', 'measure_deleted', 'scan_storage', 'delete_paths', 'delete_exports', 'import_runs'],
+    kinds: ['hard_delete', 'garbage_collect', 'delete_artifacts', 'storage_usage', 'delete_runs', 'measure_deleted', 'scan_storage', 'delete_paths', 'delete_exports', 'import_runs', 'clean_history'],
   },
 };
 // what /api/v1/admin/jobs's `kind` reads: kinds separated by commas
@@ -103,6 +104,9 @@ export const progressSummary = job => {
     parts.push(`${plural(progress.inputs_checked ?? 0, 'input')} checked`);
     if (progress.inputs_changed) parts.push(`${number(progress.inputs_changed)} with new dates`);
     if (progress.inputs_left) parts.push(`${number(progress.inputs_left)} left`);
+  } else if (job.kind === 'clean_history') {
+    parts.push(`${plural(progress.scans_deleted ?? 0, 'scan')} and ${plural(progress.jobs_deleted ?? 0, 'job')} ${job.dry_run ? 'to delete' : 'deleted'}`);
+    if (progress.database_bytes_freed) parts.push(`the database is ${formatBytes(progress.database_bytes_freed)} smaller`);
   } else if (job.kind === 'sync_groups' && progress.users !== undefined) {
     parts.push(`${plural(progress.users_changed ?? 0, 'user')} changed groups`);
   }
@@ -199,6 +203,14 @@ export const counters = {
     { key: 'inputs_changed', label: 'With new dates', main: true },
     { key: 'inputs_not_read', label: 'Not read', hint: "The server doesn't see their file: without a date in their metadata, they have their first run's." },
     { key: 'inputs_left', label: 'Left to check', main: true, hint: "When the run ended: the next runs go on." },
+  ],
+  clean_history: [
+    { key: 'database_bytes_freed', measured: true, label: "Smaller database", main: true, format: 'bytes', hint: "What its files on disk lost. Without \"Give the space back to the disk\", they rarely shrink: new rows reuse the space of the deleted ones." },
+    { key: 'bytes_after', measured: true, label: 'Scans and jobs, now', format: 'bytes' },
+    { key: 'scans_deleted', label: 'Scans deleted', dry: 'Scans to delete', main: true },
+    { key: 'scan_rows', label: 'Rows of those scans', hint: "The folders and files they found, one row each in the database." },
+    { key: 'jobs_deleted', label: 'Jobs deleted, with their logs', dry: 'Jobs to delete, with their logs', main: true },
+    { key: 'job_errors', label: 'Errors of those jobs' },
   ],
   garbage_collect: [
     { key: 'bytes_deleted', measured: true, label: 'Freed', dry: 'To free, at most', main: true, format: 'bytes', hint: "The runs' sizes, as recorded when they ended, less what soft deletes keep (manifests...), and the artifacts' files measured before deleting them." },

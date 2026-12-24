@@ -72,6 +72,16 @@ const api = {
   '/api/v1/commit/ref': commits.ref,
   '/api/v1/commit': commits.new,
   '/api/v1/storage/overview': { updated_at: '2026-09-01T10:00:00Z', totals: { bytes: 2e9, runs: 2, batches: 2, commits: 2, projects: 1 }, projects: [{ project_id: project, bytes: 2e9, runs: 2 }] },
+  '/api/v1/admin/projects': {
+    updated_at: '2026-09-01T10:00:00Z', totals: { runs: 2, deleted_runs: 6, deleted_percent: 75, bytes: 2e9, deleted_bytes: 2e6, deleted_unmeasured: 1, batches: 2, commits: 2, inputs: 4 },
+    projects: [{ project_id: project, runs: 2, deleted_runs: 6, deleted_percent: 75, bytes: 2e9, deleted_bytes: 2e6, deleted_unmeasured: 1, batches: 2, commits: 2, inputs: 4, people: 1, last_run_at: '2026-09-01T10:00:00Z', archived_at: '2026-09-02T10:00:00Z' }],
+  },
+  '/api/v1/admin/usage/projects': { projects: [{ project_id: project, people: 0, ci_runs: 2, people_runs: 0, status: 'ci_only' }] },
+  '/api/v1/admin/database': {
+    bytes: 1e10, areas: { scans: 6e9, jobs: 1e9, runs: 2e9, inputs: 1e8 }, schedule: null, last_job: null,
+    tables: [{ name: 'storage_scan_entries', area: 'scans', bytes: 6e9, index_bytes: 4e9, rows: 9e6, dead_rows: 0 }],
+  },
+  '/api/v1/admin/jobs/estimate': { scans: 7, scan_rows: 8e6, scan_bytes: 5e9, jobs: 20, job_errors: 30, timeout: false },
   '/api/v1/admin/storage-locations': {
     storage_roots: ['/mnt/qaboard'],
     default: { path: '/mnt/qaboard/default', reachable: true },
@@ -121,19 +131,21 @@ const pages = [
   // a code snippet's comment, links in a list and muted text on a callout
   { name: 'commit page, tuning', path: `/${project}/commit/new?reference=ref&selected_views=tuning`, ready: page => page.getByText('How servers run batches') },
   { name: 'admin, storage', path: '/admin/storage/locations', ready: page => page.getByRole('table', { name: 'Storage locations' }) },
+  { name: 'admin, projects', path: '/admin/projects', open: page => page.getByRole('checkbox', { name: `Select ${project}` }).click({ force: true }), header: page => page.getByRole('table', { name: 'Projects' }), ready: page => page.getByRole('button', { name: 'Purge deleted runs…' }) },
+  { name: 'admin, database', path: '/admin/storage/database', ready: page => page.getByText('7 old scans') },
   // the header's pickers: a row's commit part opens its branch's commits, its person part recent batches
   { name: 'commit page, commit picker', path: `/${project}/commit/new?reference=ref`, open: page => page.locator('.qa-pick-commit').first().click(), ready: page => page.getByRole('option', { name: /Release 1.0/ }) },
   { name: 'commit page, batches picker', path: `/${project}/commit/new?reference=ref`, open: page => page.locator('.qa-pick-batches').first().click(), ready: page => page.getByRole('combobox', { name: 'Filter the batches' }) },
 ];
 
 for (const theme of ['light', 'dark']) {
-  for (const { name, path, ready, open, rules = [] } of pages) {
+  for (const { name, path, ready, open, header = page => page.locator('.qa-comparison-header'), rules = [] } of pages) {
     test(`${name} (${theme})`, async ({ page }) => {
       // the theme follows the system's by default
       await page.emulateMedia({ colorScheme: theme });
       await page.goto(path);
       if (open) {
-        await expect(page.locator('.qa-comparison-header')).toBeVisible();
+        await expect(header(page)).toBeVisible();
         await open(page);
       }
       await expect(ready(page)).toBeVisible();

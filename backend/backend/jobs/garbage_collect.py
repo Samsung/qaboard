@@ -32,9 +32,9 @@ def validate(params: dict) -> dict:
 
 
 def describe(params: dict) -> str:
-  what = f"Delete the old results of {', '.join(params['projects'])}"
+  what = f"Delete the old results of {p.in_words(params['projects'])}"
   if params.get('exclude_projects'):
-    what += f" except {', '.join(params['exclude_projects'])}"
+    what += f" except {p.in_words(params['exclude_projects'])}"
   if params.get('older_than'):
     what += f", older than {params['older_than']}"
   else:

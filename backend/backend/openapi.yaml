@@ -4996,10 +4996,10 @@ paths:
     post:
       tags: [Administration]
       operationId: estimateJob
-      summary: Count what a hard delete would look at
+      summary: Count what a hard delete or a cleanup would delete
       description: >-
-        Only for `hard_delete`: how many runs it would look at, by project. On big databases counting can time out:
-        `timeout: true`, start a dry run instead. Changes nothing.
+        For `hard_delete`, how many runs it would look at, by project. For `clean_history`, the scans and jobs it would
+        delete. On big databases counting can time out: `timeout: true`, start a dry run instead. Changes nothing.
       requestBody:
         required: true
         content:
@@ -5008,8 +5008,11 @@ paths:
               type: object
               required: [kind]
               properties:
-                kind: {type: string, const: hard_delete}
-                params: {$ref: "#/components/schemas/HardDeleteParams"}
+                kind: {type: string, enum: [hard_delete, clean_history]}
+                params:
+                  anyOf:
+                    - {$ref: "#/components/schemas/HardDeleteParams"}
+                    - {$ref: "#/components/schemas/CleanHistoryParams"}
       responses:
         "200":
           description: The count.
@@ -5020,6 +5023,11 @@ paths:
                 properties:
                   total: {type: [integer, "null"]}
                   projects: {type: object, additionalProperties: {type: integer}, description: Runs by project.}
+                  scans: {type: integer, description: "`clean_history`: the scans it would delete."}
+                  scan_rows: {type: integer, description: Roughly how many rows they have in the database.}
+                  scan_bytes: {type: integer, description: Roughly what they take in the database.}
+                  jobs: {type: integer, description: "`clean_history`: the jobs it would delete, with their logs."}
+                  job_errors: {type: integer, description: The errors of those jobs.}
                   timeout: {type: boolean}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -5066,6 +5074,28 @@ paths:
                   - type: object
                     properties:
                       workers: {$ref: "#/components/schemas/JobWorkers"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    delete:
+      tags: [Administration]
+      operationId: deleteJob
+      summary: Delete a finished job, with its log and errors
+      description: >-
+        What the job did isn't undone. Refused (400) while it's active: cancel it first. For many, start a
+        `clean_history` job. Recorded in the audit log (`job.delete`).
+      parameters:
+        - {name: job_id, in: path, required: true, schema: {type: integer}}
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: {type: integer, description: The job's id.}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
@@ -5324,6 +5354,69 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {description: "A job of the same kind is queued or running: `job` is it.", content: {application/json: {schema: {$ref: "#/components/schemas/JobBusy"}}}}
 
+  /admin/projects:
+    get:
+      tags: [Administration]
+      operationId: getProjectsOverview
+      summary: Every project's runs, deleted runs, storage and inputs
+      description: >-
+        To find what to clean and which projects are alive. The runs are a few minutes late. Deleted runs are those
+        still in the database: hard deletes remove them. In the web app, **Admin → Projects**.
+      parameters:
+        - {name: format, in: query, description: A CSV file instead., schema: {type: string, enum: [csv]}}
+      responses:
+        "200":
+          description: The projects, those with the most runs first.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  projects: {type: array, items: {$ref: "#/components/schemas/ProjectOverview"}}
+                  totals:
+                    type: object
+                    additionalProperties: {type: [number, "null"]}
+                    description: The sums of the projects. `inputs` counts once those that several projects use.
+                  updated_at: {type: [string, "null"], format: date-time, description: When the runs were last counted.}
+            text/csv:
+              schema: {type: string}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /admin/database:
+    get:
+      tags: [Administration]
+      operationId: getDatabaseSize
+      summary: What takes space in QA-Board's database
+      description: >-
+        Its tables, the biggest first, and what each area takes. The `clean_history` job deletes old scans and jobs. In
+        the web app, **Admin → Storage → Database**.
+      responses:
+        "200":
+          description: The database.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  bytes: {type: integer, description: The whole database.}
+                  areas: {type: object, additionalProperties: {type: integer}, description: "Bytes by area: `scans`, `jobs`, `runs`, `inputs`, `search`, `usage`, `other`."}
+                  tables:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        area: {type: string}
+                        bytes: {type: integer, description: With its indexes.}
+                        index_bytes: {type: integer}
+                        rows: {type: integer, description: PostgreSQL's estimate.}
+                        dead_rows: {type: integer, description: Deleted rows whose space wasn't made reusable yet.}
+                  schedule: {oneOf: [{$ref: "#/components/schemas/JobSchedule"}, {type: "null"}], description: The schedule that deletes old scans and jobs.}
+                  last_job: {oneOf: [{$ref: "#/components/schemas/Job"}, {type: "null"}]}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
   /admin/scans:
     get:
       tags: [Administration]
@@ -5341,6 +5434,7 @@ paths:
                 type: object
                 properties:
                   scans: {type: array, items: {$ref: "#/components/schemas/Scan"}}
+                  total: {type: integer, description: How many scans there are.}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
@@ -9919,7 +10013,7 @@ components:
     JobKind:
       type: string
       enum: [hard_delete, garbage_collect, delete_artifacts, storage_usage, delete_runs, sync_groups, measure_deleted,
-             scan_storage, delete_paths, delete_exports, import_runs, fail_stuck_runs]
+             scan_storage, delete_paths, delete_exports, import_runs, fail_stuck_runs, clean_history]
     Job:
       type: object
       properties:
@@ -10004,6 +10098,7 @@ components:
         - $ref: "#/components/schemas/MeasureDeletedParams"
         - $ref: "#/components/schemas/ScanStorageParams"
         - $ref: "#/components/schemas/FailStuckRunsParams"
+        - $ref: "#/components/schemas/CleanHistoryParams"
         - $ref: "#/components/schemas/DeletePathsParams"
         - $ref: "#/components/schemas/DeleteExportsParams"
         - $ref: "#/components/schemas/ImportRunsParams"
@@ -10095,6 +10190,25 @@ components:
         older_than: {type: string, default: 1week}
         only_running: {type: boolean, default: false}
         dry_run: {type: boolean, default: false}
+    CleanHistoryParams:
+      type: object
+      title: clean_history
+      description: >-
+        Deletes old scans of the storage and old jobs, with their logs and errors, from the database. Never files, runs
+        or results. Keeps what's in use, and the latest job of each kind and status.
+      additionalProperties: false
+      properties:
+        delete_scans: {type: boolean, default: true}
+        keep_scans: {type: integer, minimum: 1, maximum: 1000, default: 1, description: How many of the latest finished scans to keep.}
+        delete_jobs: {type: boolean, default: true}
+        jobs_older_than: {type: string, default: 3months, description: Since the job ended.}
+        compact:
+          type: boolean
+          default: false
+          description: >-
+            Gives the space back to the disk (`VACUUM FULL`). Scans and jobs can't be read meanwhile, and the disk needs
+            free space for the rows that stay. Without it, new rows reuse the space.
+        dry_run: {type: boolean, default: false}
     DeletePathsParams:
       type: object
       title: delete_paths
@@ -10151,6 +10265,24 @@ components:
         last_message: {type: [string, "null"], description: "Why the last run was skipped, e.g. a job of the kind was running."}
         updated_at: {type: [string, "null"], format: date-time}
 
+    ProjectOverview:
+      type: object
+      properties:
+        project_id: {type: string}
+        runs: {type: integer, description: Without the deleted ones.}
+        deleted_runs: {type: integer}
+        deleted_percent: {type: [number, "null"], description: "`null` without runs."}
+        bytes: {type: integer, description: What its runs take.}
+        deleted_bytes: {type: integer, description: What deleted runs left on disk.}
+        deleted_unmeasured: {type: integer, description: Deleted runs whose leftovers weren't measured (job `measure_deleted`).}
+        batches: {type: integer}
+        commits: {type: integer}
+        inputs: {type: integer}
+        inputs_all_deleted: {type: integer, description: Inputs whose runs were all deleted.}
+        people: {type: integer, description: People who have runs.}
+        last_run_at: {type: [string, "null"], format: date-time}
+        created_at: {type: [string, "null"], format: date-time}
+        archived_at: {type: [string, "null"], format: date-time}
     Scan:
       type: object
       properties:
@@ -10167,6 +10299,12 @@ components:
         errors: {type: integer}
         by_kind: {type: object, additionalProperties: {type: integer}, description: Bytes by kind of entry.}
         untracked_bytes: {type: integer, description: What QA-Board doesn't track.}
+        database:
+          type: [object, "null"]
+          description: Roughly what the scan takes in the database, in the list of scans. `null` until PostgreSQL has statistics.
+          properties:
+            rows: {type: integer}
+            bytes: {type: integer}
     ScanEntry:
       type: object
       properties:

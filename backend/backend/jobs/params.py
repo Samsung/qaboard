@@ -15,7 +15,8 @@ class ParamsError(ValueError):
   pass
 
 
-MAX_PATTERNS = 100
+# Admin > Projects sends the projects people selected, one pattern each
+MAX_PATTERNS = 1000
 
 
 def globs(value, name: str, default: Optional[List[str]] = None) -> List[str]:
@@ -34,6 +35,19 @@ def globs(value, name: str, default: Optional[List[str]] = None) -> List[str]:
 
 def matches(project_id: str, include: List[str], exclude: List[str]) -> bool:
   return any(fnmatch.fnmatchcase(project_id, p) for p in include) and not any(fnmatch.fnmatchcase(project_id, p) for p in exclude)
+
+
+def exactly(project_id: str) -> str:
+  """The pattern that selects only this project: ids can have the characters of patterns"""
+  return re.sub(r'([*?[])', r'[\1]', project_id)
+
+
+def in_words(patterns: List[str], limit: int = 5) -> str:
+  """The projects, for a job's description: admins can select hundreds"""
+  names = [re.sub(r'\[([*?[])\]', r'\1', pattern) for pattern in patterns]
+  if len(names) <= limit + 1:
+    return ', '.join(names)
+  return f"{', '.join(names[:limit])} and {len(names) - limit} more"
 
 
 def duration(value, name: str) -> Optional[str]:

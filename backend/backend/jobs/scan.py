@@ -15,7 +15,8 @@ Runs, exports and artifacts aren't detailed: their size is all we need.
 
 What QA-Board knows is looked up as we find folders: commits by the <2 hex>/<14 hex> folders of QA-Board's layout,
 then their batches' and runs' folders, and runs with their own folder (output_dir_override) by their path.
-Entries smaller than `min_size_mb` are summed up in their parent. Hard links count once. It runs on several threads:
+Entries smaller than `min_size_mb` are summed up in their parent, but for what admins can delete: untracked runs, what
+deleted runs left, exports... have their own entry whatever their size. Hard links count once. It runs on several threads:
 the storage (NFS...) answers slowly, but in parallel. An interrupted scan resumes with the root folders it didn't finish.
 Cancelling stops the threads at the next folder they read, even deep in a huge folder: only a folder whose storage
 doesn't answer at all (a hung mount) can't be stopped, admins then force the job to stop (api/admin_jobs.py).
@@ -49,6 +50,9 @@ PARAMS = ('roots', 'projects', 'exclude_projects', 'exclude_paths', 'min_size_mb
 LEAVES = {'run', 'deleted_run', 'untracked_run', 'artifacts', 'deleted_artifacts', 'export', 'untracked_export'}
 # what admins can delete from a scan: never what QA-Board tracks and uses
 DELETABLE = {'deleted_run', 'untracked_run', 'deleted_artifacts', 'untracked_export', 'export', 'untracked_files', 'file', 'folder'}
+# QA-Board uses them, admins can't delete them from a scan. Small ones have no entry: with one per run of the server, each
+# scan added millions of rows to the database
+TRACKED_LEAVES = {'run', 'artifacts'}
 UNTRACKED = {'deleted_run', 'untracked_run', 'deleted_artifacts', 'untracked_export', 'untracked_files'}
 FLUSH_EVERY = 2000
 PROGRESS_EVERY = 2  # seconds: how often the folders explored are reported, and cancelling is checked
@@ -88,7 +92,7 @@ def validate(params: dict) -> dict:
 def describe(params: dict) -> str:
   what = []
   if params['projects']:
-    what.append(f"the storage of {', '.join(params['projects'])}{' except ' + ', '.join(params['exclude_projects']) if params['exclude_projects'] else ''}")
+    what.append(f"the storage of {p.in_words(params['projects'])}{' except ' + p.in_words(params['exclude_projects']) if params['exclude_projects'] else ''}")
   if params['roots']:
     what.append(', '.join(params['roots']))
   return f"Scan {' and '.join(what)}"
@@ -439,7 +443,8 @@ class Scanner:
         if export_id is not None:
           totals.relabel('untracked_export', 'export')
           kind, ref = 'export', {"export_id": export_id}
-      self.entry(path, parent, depth, True, kind, totals, own.st_uid, ref)
+      if kind not in TRACKED_LEAVES or depth <= 1 or totals.bytes >= self.min_bytes:
+        self.entry(path, parent, depth, True, kind, totals, own.st_uid, ref)
       return totals
     if kind == 'batch':
       batch = (ref['batch_id'], ref['project_id'])

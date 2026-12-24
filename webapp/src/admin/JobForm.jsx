@@ -33,7 +33,9 @@ const defaults = {
   scan_storage: { projects: '*', exclude_projects: '', roots: '', min_size_mb: '50', threads: '8' },
   measure_deleted: { projects: '*', exclude_projects: '' },
   fail_stuck_runs: { projects: '*', exclude_projects: '', older_than: '1week', only_running: false, dry_run: true },
+  clean_history: { delete_scans: true, keep_scans: '1', delete_jobs: true, jobs_older_than: '3months', compact: false, dry_run: true },
 };
+const hasProjects = kind => 'projects' in (defaults[kind] ?? {});
 
 // The server's params => the form
 export const fromParams = (kind, params = {}) => {
@@ -51,7 +53,7 @@ export const toParams = (kind, form) => {
   for (const key of Object.keys(defaults[kind])) {
     const value = form[key];
     if (key === 'projects' || key === 'exclude_projects' || key === 'keep' || key === 'roots') params[key] = splitPatterns(value);
-    else if (key === 'min_size_mb' || key === 'threads') params[key] = Number(value);
+    else if (key === 'min_size_mb' || key === 'threads' || key === 'keep_scans') params[key] = Number(value);
     else if (typeof value === 'boolean') params[key] = value;
     else if (typeof value === 'string' && value.trim()) params[key] = value.trim();
   }
@@ -65,7 +67,7 @@ const duration = /^((\d+(\.\d+)?) *(y(ears?)?|m(onths?)?|w(eeks?)?|d(ays?)?|h(ou
 // => {field: "a sentence"}
 export const validateParams = (kind, form) => {
   const errors = {};
-  if (splitPatterns(form.projects).length === 0 && !(kind === 'scan_storage' && splitPatterns(form.roots).length)) errors.projects = "Which projects? * for all of them.";
+  if (hasProjects(kind) && splitPatterns(form.projects).length === 0 && !(kind === 'scan_storage' && splitPatterns(form.roots).length)) errors.projects = "Which projects? * for all of them.";
   if (kind === 'scan_storage') {
     if (splitPatterns(form.roots).some(root => !root.startsWith('/'))) errors.roots = "Absolute paths, e.g. /algo/project/outputs";
     if (!(Number(form.min_size_mb) >= 0)) errors.min_size_mb = "A number of MB, e.g. 50";
@@ -75,7 +77,12 @@ export const validateParams = (kind, form) => {
     if (kind === 'hard_delete' && form[key]?.trim() && !date_or_duration.test(form[key].trim()))
       errors[key] = "A date like 2026-01-31, or a duration like 3months or 2weeks.";
   }
-  for (const key of ['older_than', 'default_older_than']) {
+  if (kind === 'clean_history') {
+    if (!(Number.isInteger(Number(form.keep_scans)) && Number(form.keep_scans) >= 1)) errors.keep_scans = "At least 1: users find their untracked files in the latest scan.";
+    if (form.delete_jobs && !form.jobs_older_than?.trim()) errors.jobs_older_than = "How long since they ended, e.g. 3months.";
+    if (!form.delete_scans && !form.delete_jobs && !form.compact) errors.delete_scans = "Choose what to clean.";
+  }
+  for (const key of ['older_than', 'default_older_than', 'jobs_older_than']) {
     if (kind !== 'hard_delete' && form[key]?.trim() && !duration.test(form[key].trim()))
       errors[key] = "A duration like 1month, 2weeks or 1year.";
   }
@@ -141,6 +148,14 @@ const run_options = [
   { value: 'both', label: 'Both' },
 ];
 
+export const CompactSwitch = ({ checked, onChange }) => <Switch checked={checked} onChange={onChange} labelElement={<span>
+  Give the space back to the disk
+  <span className={Classes.TEXT_MUTED} style={{ display: 'block', fontSize: 12 }}>
+    Else new scans and jobs reuse it. Rewrites their tables (VACUUM FULL): pages about scans and jobs wait meanwhile,
+    minutes on big databases, and the database's disk needs free space for what stays.
+  </span>
+</span>}/>;
+
 // The fields of a job's parameters
 export const JobParamsFields = ({ kind, form, set, errors, id_prefix = 'job' }) => {
   const group = (key, helper) => ({
@@ -156,7 +171,7 @@ export const JobParamsFields = ({ kind, form, set, errors, id_prefix = 'job' }) 
     spellCheck: false,
   });
   return <>
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', columnGap: 16 }}>
+    {hasProjects(kind) && <><div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', columnGap: 16 }}>
       <FormGroup label="Projects" {...group('projects', <>Patterns, comma-separated: <code>*</code> matches anything, e.g. <code>group/repo*</code> is a project and its subprojects.</>)}>
         <InputGroup {...text('projects')} className={Classes.MONOSPACE_TEXT} placeholder="*"/>
       </FormGroup>
@@ -164,7 +179,7 @@ export const JobParamsFields = ({ kind, form, set, errors, id_prefix = 'job' }) 
         <InputGroup {...text('exclude_projects')} className={Classes.MONOSPACE_TEXT} placeholder="None"/>
       </FormGroup>
     </div>
-    <div style={{ marginTop: -8, marginBottom: 12 }}><MatchingProjects projects={form.projects} exclude_projects={form.exclude_projects}/></div>
+    <div style={{ marginTop: -8, marginBottom: 12 }}><MatchingProjects projects={form.projects} exclude_projects={form.exclude_projects}/></div></>}
 
     {kind === 'hard_delete' && <FormGroup label="Which runs" labelFor={`${id_prefix}-runs`}>
       <RadioGroup selectedValue={form.runs} onChange={e => set({ runs: e.target.value })} aria-label="Which runs">
@@ -233,6 +248,19 @@ export const JobParamsFields = ({ kind, form, set, errors, id_prefix = 'job' }) 
       <Switch checked={form.only_running} onChange={() => set({ only_running: !form.only_running })} label="Only runs that started (leave the runs still waiting in a queue)"/>
     </>}
 
+    {kind === 'clean_history' && <>
+      <Switch checked={form.delete_scans} onChange={() => set({ delete_scans: !form.delete_scans })} label="Delete what old scans of the storage found"/>
+      {errors.delete_scans && <p className={Classes.INTENT_DANGER} role="alert">{errors.delete_scans}</p>}
+      {form.delete_scans && <FormGroup label="Keep the latest" {...group('keep_scans', "Finished scans. Those that failed or were cancelled before them are deleted too.")}>
+        <InputGroup {...text('keep_scans')} type="number" min={1} style={{ maxWidth: 240 }}/>
+      </FormGroup>}
+      <Switch checked={form.delete_jobs} onChange={() => set({ delete_jobs: !form.delete_jobs })} label="Delete old jobs, with their logs and errors"/>
+      {form.delete_jobs && <FormGroup label="Ended over" {...group('jobs_older_than', "Ago, e.g. 3months. The latest job of each kind stays, and those of schedules, exports and scans that exist.")}>
+        <InputGroup {...text('jobs_older_than')} placeholder="3months" style={{ maxWidth: 240 }}/>
+      </FormGroup>}
+      <CompactSwitch checked={form.compact} onChange={() => set({ compact: !form.compact })}/>
+    </>}
+
     <Estimate kind={kind} form={form}/>
     {'dry_run' in (defaults[kind] ?? {}) && <Switch
       checked={form.dry_run}
@@ -249,11 +277,12 @@ const what_is_kept = {
   scan_storage: "Walks the projects' folders on disk, and finds what QA-Board doesn't track: runs it doesn't know, exports, what deleted runs and artifacts left, other files, with who owns them. Nothing is deleted: explore the scan, and choose what to delete. It can take hours on big storage.",
   measure_deleted: "Measures what the runs deleted before QA-Board measured it left on disk (manifests, files their manifests don't list): users see it in Storage usage. Nothing is deleted.",
   fail_stuck_runs: "Marks as failed the runs waiting or running for too long: their job died without telling QA-Board (killed by LSF, a machine that rebooted…). Users stop seeing them as running, and can redo them. Their jobs aren't stopped, nothing is deleted: a run that still runs saves its results when it ends.",
+  clean_history: "Deletes from QA-Board's database what old scans of the storage found, and old jobs with their logs and errors: nothing else deletes them, and scans can have millions of rows. No file, run or result is deleted.",
 };
 
 
 // Start a job now
-export const kind_icons = { hard_delete: 'trash', garbage_collect: 'clean', delete_artifacts: 'box', scan_storage: 'search', measure_deleted: 'calculator', fail_stuck_runs: 'outdated' };
+export const kind_icons = { hard_delete: 'trash', garbage_collect: 'clean', delete_artifacts: 'box', scan_storage: 'search', measure_deleted: 'calculator', fail_stuck_runs: 'outdated', clean_history: 'eraser' };
 
 export const JobDialog = ({ kind, isOpen, onClose, initial, title }) => {
   const queryClient = useQueryClient();
@@ -290,7 +319,7 @@ export const JobDialog = ({ kind, isOpen, onClose, initial, title }) => {
         <p className={Classes.TEXT_MUTED}>{what_is_kept[kind]}</p>
         <JobParamsFields kind={kind} form={form} set={set} errors={errors}/>
         {'dry_run' in defaults[kind] && !form.dry_run && <Callout intent={Intent.WARNING} icon="warning-sign" style={{ marginTop: 12 }}>
-          This is not a dry run: {kind === 'hard_delete' ? 'the runs will be deleted for good.' : kind === 'delete_artifacts' ? 'the artifacts will be deleted.' : kind === 'fail_stuck_runs' ? 'the runs will be marked as failed.' : 'files will be deleted.'} Errors don't stop the job: they're listed on its page.
+          This is not a dry run: {kind === 'hard_delete' ? 'the runs will be deleted for good.' : kind === 'delete_artifacts' ? 'the artifacts will be deleted.' : kind === 'fail_stuck_runs' ? 'the runs will be marked as failed.' : kind === 'clean_history' ? "what these scans found and these jobs' logs will be deleted." : 'files will be deleted.'} Errors don't stop the job: they're listed on its page.
         </Callout>}
       </DialogBody>
       <DialogFooter actions={<>

@@ -28,7 +28,7 @@ def validate(params: dict) -> dict:
 
 
 def describe(params: dict) -> str:
-  return f"Measure what the deleted runs of {', '.join(params['projects'])}{' except ' + ', '.join(params['exclude_projects']) if params['exclude_projects'] else ''} left on disk"
+  return f"Measure what the deleted runs of {p.in_words(params['projects'])}{' except ' + p.in_words(params['exclude_projects']) if params['exclude_projects'] else ''} left on disk"
 
 
 def run(params: dict, report: Reporter):

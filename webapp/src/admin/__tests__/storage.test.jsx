@@ -69,7 +69,7 @@ describe('Storage', () => {
     const fetch = mockApi({});
     renderAt('/admin/storage', <Storage/>);
     expect(await screen.findByRole('region', { name: 'Clean the storage' })).toBeInTheDocument();
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Clean up', 'Quotas', 'Where files go', 'Jobs']);
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Clean up', 'Quotas', 'Where files go', 'Database', 'Jobs']);
     // the other tabs ask nothing before they show
     expect(calls(fetch, 'GET', '/api/v1/admin/storage-locations')).toEqual([]);
     fireEvent.click(screen.getByRole('tab', { name: 'Where files go' }));

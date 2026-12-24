@@ -32,8 +32,8 @@ def validate(params: dict) -> dict:
 
 def describe(params: dict) -> str:
   which = 'running' if params.get('only_running') else 'waiting or running'
-  projects = ', '.join(params['projects'])
-  excluded = f" except {', '.join(params['exclude_projects'])}" if params['exclude_projects'] else ''
+  projects = p.in_words(params['projects'])
+  excluded = f" except {p.in_words(params['exclude_projects'])}" if params['exclude_projects'] else ''
   return f"Mark as failed the runs of {projects}{excluded} {which} for over {params['older_than']}"
 
 

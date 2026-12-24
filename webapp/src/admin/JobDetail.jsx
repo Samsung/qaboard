@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AnchorButton, Button, Card, Classes, Colors, HTMLTable, Intent, ProgressBar, Tag, Tooltip,
+  Alert, AnchorButton, Button, Card, Classes, Colors, HTMLTable, Intent, ProgressBar, Tag, Tooltip,
 } from "@blueprintjs/core";
 import styled from "styled-components";
 
@@ -13,7 +13,7 @@ import { history, Link } from "../router";
 import { Time, parseDate } from "../settings/format";
 import { Loading, NonIdealState } from "../components/states";
 import { AdminCannotShow, AdminError } from "./states";
-import { jobQuery, jobErrorsQuery, job_errors_page_size, cancelJob, retryJob, isActiveJob } from "./api";
+import { jobQuery, jobErrorsQuery, job_errors_page_size, cancelJob, deleteJob, retryJob, isActiveJob } from "./api";
 import { Pager } from "./Users";
 import {
   JobStatus, counters, error_kinds, errorKindLabel, nbErrors, number, formatBytes, formatDuration, jobDuration, isStale, kind_labels, jobUrl,
@@ -122,6 +122,7 @@ export const JobDetail = ({ id }) => {
   const queryClient = useQueryClient();
   const { data: job, isPending, error, refetch } = useQuery(jobQuery(id));
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   if (isPending) return <Loading label="Loading the job"/>;
   if (error) return <AdminCannotShow error={error} refetch={refetch} kind="job" name={`#${id}`} list={{ to: '/admin/jobs', text: 'All jobs' }}/>;
 
@@ -137,6 +138,11 @@ export const JobDetail = ({ id }) => {
   const again = changes => act(retryJob(queryClient, ref(job), changes)).then(new_job => new_job && history.push(jobUrl(new_job)));
   const cancel = () => act(cancelJob(queryClient, ref(job))).then(job => job && toaster.show({ message: job.status === 'cancelled' ? 'Cancelled' : 'It stops in a few seconds', intent: Intent.SUCCESS, timeout: 3000 }));
   const forceCancel = () => act(cancelJob(queryClient, ref(job), { force: true })).then(job => job && toaster.show({ message: 'Cancelled', intent: Intent.SUCCESS, timeout: 3000 }));
+
+  const remove = () => act(deleteJob(queryClient, ref(job))).then(deleted => {
+    setDeleting(false);
+    if (deleted) history.push('/admin/jobs');
+  });
 
   const progress = job.progress ?? {};
   const active = isActiveJob(job);
@@ -156,8 +162,12 @@ export const JobDetail = ({ id }) => {
         </Tooltip>}
         {!active && job.dry_run && <Button icon="trash" text="Run it for real" intent={Intent.DANGER} onClick={() => again({ dry_run: false })} loading={busy}/>}
         {!active && <Button icon="refresh" text="Run again" onClick={() => again()} loading={busy}/>}
+        {!active && <Tooltip content="Delete this job, its log and errors" hoverOpenDelay={300}><Button icon="trash" variant="minimal" aria-label="Delete this job" onClick={() => setDeleting(true)}/></Tooltip>}
       </span>
     </div>
+    <Alert isOpen={deleting} intent={Intent.DANGER} icon="trash" confirmButtonText="Delete the job" cancelButtonText="Cancel" loading={busy} onConfirm={remove} onCancel={() => setDeleting(false)}>
+      <p>Delete job #{ref(job)}, its log and its errors? What it did isn't undone. To delete all the old ones, see <Link to="/admin/storage/database">Storage → Database</Link>.</p>
+    </Alert>
     <p style={{ marginTop: 8 }}>{job.description}{job.dry_run ? ' — dry run: nothing is deleted' : ''}</p>
     <p className={Classes.TEXT_MUTED} style={{ fontSize: 13 }}>
       Started by {job.created_by ?? 'unknown'}{job.schedule_id ? ' (a schedule)' : ''}, <Time iso={job.created_at}/>
