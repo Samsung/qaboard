@@ -210,7 +210,7 @@ without their database.
       input whose runs were all deleted is hidden a request late (a new run still shows its input at once). One
       process refreshes per generation (`claim_refresh`, in Redis), not each of them.
     Each `/api/v1/inputs` answer says where its time went in `Server-Timing` (`backend/server_timing.py`: `version`,
-    `page`, `matches`, `store`, `count`, and `facets` with cached, computed or stale), like every answer its `total`.
+    `folders`, `page`, `matches`, `store`, `count`, and `facets` with cached, computed or stale), like every answer its `total`.
     What's left for an unfiltered first load after a change is `matches` (~0.25 s for 67k inputs): reading the scope.
   - The live filter, measured again with a year of CI: 20k inputs, 6,000 batches and 2.6M runs in the project (70%
     deleted), 4.8M runs in all, on PostgreSQL 12 and 16 (the alpine images, `services/db/qaboard.conf`'s settings).

@@ -18,9 +18,9 @@ in a service of its own. The rest of this page is directions, not decisions.
 - **Storage**: `input_embeddings (test_input_id, model, embedding bytea float16, source, error, computed_at)`. A new
   model is new rows: switching models re-indexes without losing the old vectors until someone deletes them.
 - **Search** (`GET /api/v1/inputs?ask=` / `similar=`, `backend/embeddings.py`): the filters (folder, metadata,
-  path search, live...) select candidates in SQL as usual, then they're ranked by cosine similarity against a
-  matrix in each process (int8 codes with a scale per row, from the database's float16), refreshed incrementally
-  (`computed_at`). The page's count is the number ranked;
+  path search, live...) select candidates in SQL as usual, then they're ranked by cosine similarity in the process
+  that answers, with their vectors read from the database, or for big projects from a matrix it keeps (int8 codes with
+  a scale per row), refreshed incrementally (`computed_at`). The page's count is the number ranked;
   the metadata facets stay those of every match.
 - **Web app**: a **Smart** toggle in the Inputs search box (`?ask=`), **Find similar** in the viewer (`?similar=`),
   "N matches not indexed yet".
@@ -29,15 +29,24 @@ in a service of its own. The rest of this page is directions, not decisions.
 It would be the natural choice, but it's an extension: the compose image (`postgres:*-alpine`) doesn't have it, and
 sites with a managed or IT-run PostgreSQL often can't install it (SIRC and DSK run PostgreSQL 12: pgvector 0.8 dropped
 it, 0.7.x is the last). Brute force in numpy is enough at QA-Board's sizes: a project's inputs (typically up to ~30k),
-already narrowed by filters. Measured on one core, 512 dimensions, ranking 30k candidates: ~20 ms whether the
-process holds 30k or 1M vectors (int8 codes; float16 converted on the fly was ~55 ms). Scores are within ~0.002 of
-float32's. The costs:
-- memory: each process holds every model vector of the server (~550 bytes per input at 512 dimensions), e.g. 55 MB
-  per uWSGI process for 100k inputs, 540 MB for 1M;
-- a cold first smart search in each process (loading 1M rows took ~8 s); later ones only read the new rows;
-- the candidates' query (the same as "Select all matching") comes first, in SQL, before ranking.
+already narrowed by filters. Where the vectors come from depends on how many inputs the filters keep (`embeddings.rank`):
+- up to 5,000 (`DIRECT_MAX`): read from the database for each search, ~15 ms for 1,000, ~40 ms for 5,000 (512
+  dimensions). Nothing to load or keep in memory;
+- more: from a matrix of every input's vectors in each process (int8 codes; scores within ~0.002 of float32's), ~20 ms
+  for 30k candidates whether it holds 30k or 1M vectors. ~550 bytes per input at 512 dimensions: 55 MB per uWSGI
+  process for 100k inputs, 540 MB for 1M. It's loaded in the background (~4 s for 200k, ~8 s for 1M), and until it's
+  there the vectors are read from the database: ~0.25 s for 20k, ~0.5 s for 50k. Above 50k, the search waits for it.
 
-What pgvector would bring: no memory per process nor cold load, filters, ranking and paging in one SQL query (`ORDER BY
+Every search used the matrix at first. uWSGI replaces its processes every hour, so the first searches in each one loaded
+the whole server's vectors, twice (the page and its counts are two requests), for projects of 1,000 inputs.
+
+The candidates' query (the same as "Select all matching") comes first, in SQL. The page's counts (`facets=folders`) only
+count the candidates with an embedding: they don't embed the text nor rank.
+
+The model is the other cost: a text takes 50-80 ms on 4 CPU cores. The service embeds one batch of images at a time, and
+texts don't wait for it: they did, and a batch of 16 images takes 0.7 s with ViT-B-32, 9 s with ViT-L-14.
+
+What pgvector would bring: no memory per process, filters, ranking and paging in one SQL query (`ORDER BY
 embedding <=> :q LIMIT 50`), and HNSW indexes for millions of rows. At ~30k per project, latency would barely change
 (HNSW with filters is approximate and needs care: `hnsw.iterative_scan` in 0.8). The step when it's needed: the table
 already has the right shape (`ALTER COLUMN embedding TYPE vector(512)` or `halfvec`), or one shared index in the

@@ -133,8 +133,10 @@ def test_the_job_indexes_inputs_and_search_ranks_them(client, logged_in, inputs,
   # the filters still apply
   status, found = search(alice, ask='green', q='blue')
   assert [i['path'] for i in found['inputs']] == ['blue.png'] and found['smart']['matches'] == 1
-  # the page's count and folders, with the same ranking
-  status, folders = search(alice, ask='green', facets='folders')
+  # the page's count and folders: as many as are ranked, without asking the model for the text
+  service.clear()
+  status, folders = search(alice, ask='green lens flare', facets='folders')
+  assert '/embed/texts' not in service
   assert folders['total'] == 3 and folders['inputs'] == [] and folders['folders'] is not None
   # every ranked id, for "Select all matching"
   status, ids = search(alice, ask='red', fields='id')

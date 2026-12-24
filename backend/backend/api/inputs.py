@@ -46,6 +46,7 @@ from ..audit import audit
 from .. import bucket_inputs, buckets, input_dates, input_files, input_folders, input_previews
 from .auth import get_current_user, require_project_access, login_required, ingest_access
 from .files import readable_file, check_read_access
+from ..server_timing import timed
 from ..public_ids import resolves, ref_of
 from ..models import TestInput
 
@@ -88,12 +89,6 @@ def own_folders() -> List[str]:
   return [folder.replace('{user}', user_name).rstrip('/') for folder in HOME_FOLDERS]
 
 
-def readable_folders() -> List[str]:
-  """The folders the server reads (the storage, the data folders): inputs outside are out of its reach"""
-  from ..files import is_readable
-  return [folder for folder in input_files.server_folders() if is_readable(folder)]
-
-
 def filters_from_args() -> catalog.InputFilters:
   """
   The Inputs tab's filters, from the query string: q, folder, database, live, meta, missing, unreachable, recorded, modified
@@ -106,6 +101,8 @@ def filters_from_args() -> catalog.InputFilters:
   reach = request.args.get('unreachable') or 'show'
   if reach not in catalog.REACH_FILTERS:
     raise CollectionError(f"`unreachable` is one of: {', '.join(catalog.REACH_FILTERS)}")
+  with timed('folders'):
+    readable, unreachable = input_files.readable_folders(), input_files.unreachable_folders()
   return catalog.InputFilters(
     tokens=search_tokens(request.args.get('q')),
     folder=normalize_folder(request.args.get('folder')),
@@ -116,8 +113,8 @@ def filters_from_args() -> catalog.InputFilters:
     exclude=clean_match(request.args.get('exclude'), 'exclude'),
     missing=clean_missing(request.args.get('missing')),
     reach=reach,
-    readable=readable_folders(),
-    unreachable=input_files.unreachable_folders(),
+    readable=readable,
+    unreachable=unreachable,
     own=own_folders(),
     dates={kind: days for kind in input_dates.KINDS if (days := input_dates.clean_days(request.args.get(kind), kind))},
     tz=input_dates.clean_timezone(request.args.get('tz')),
@@ -212,24 +209,37 @@ def smart_search(project_id: str, filters, ask: str, similar: Optional[int], lim
   """
   from .. import embeddings
   scope = readable_scope(project_id)
+  query = None
   try:
-    if similar is not None:
+    if only_folders:
+      # how many are ranked doesn't depend on what's asked: the text isn't embedded, nor anything ranked, twice per search
+      model = embeddings.info()['model']
+    elif similar is not None:
       row, _ = input_seen_from(similar, project_id, scope)
       if row is None:
         return input_not_found(project_id)
       model = embeddings.info()['model']
-      query = embeddings.index_of(model).vector(similar)
+      query = embeddings.vector_of(model, similar)
       if query is None:
         return jsonify({"error": "This input isn't indexed for smart search yet: the server indexes inputs in the background.",
                         "reason": "not_indexed"}), 409
     else:
-      model, query = embeddings.embed_text(ask)
+      with timed('embed'):
+        model, query = embeddings.embed_text(ask)
   except embeddings.Unavailable as e:
     logger.warning("smart search: %s", e)
     return jsonify({"error": f"Smart search is unavailable: {e}", "reason": "smart_search_unavailable"}), 503
-  candidates = catalog.matching_input_ids(scope, filters, MAX_SMART_CANDIDATES)
-  ids, scores = embeddings.index_of(model).rank(candidates, query)
-  smart = {"model": model, "ranked": int(len(ids)), "matches": len(candidates), "capped": len(candidates) >= MAX_SMART_CANDIDATES}
+  with timed('candidates'):
+    candidates = catalog.matching_input_ids(scope, filters, MAX_SMART_CANDIDATES)
+  smart = {"model": model, "ranked": 0, "matches": len(candidates), "capped": len(candidates) >= MAX_SMART_CANDIDATES}
+  if only_folders:
+    with timed('rank'):
+      smart["ranked"] = embeddings.count(model, candidates)
+    found = catalog.list_inputs(scope, filters, with_facets=True, with_metadata=False, with_page=False, cached=True)
+    return jsonify({**found, "total": smart["ranked"], "inputs": [], "limit": limit, "offset": offset, "smart": smart})
+  with timed('rank') as span:
+    ids, scores, span['desc'] = embeddings.rank(model, candidates, query)
+  smart["ranked"] = int(len(ids))
   if fields == 'id':
     from ..integer_ids import hidden
     kept = ids[:MAX_INPUTS]
@@ -239,9 +249,6 @@ def smart_search(project_id: str, filters, ask: str, similar: Optional[int], lim
     else:
       kept = kept.tolist()
     return jsonify({"ids": kept, "total": len(kept), "too_many": False, "max": MAX_INPUTS, "smart": smart})
-  if only_folders:
-    found = catalog.list_inputs(scope, filters, with_facets=True, with_metadata=False, with_page=False, cached=True)
-    return jsonify({**found, "total": int(len(ids)), "inputs": [], "limit": limit, "offset": offset, "smart": smart})
   page_ids = ids[offset:offset + limit].tolist()
   score_of = dict(zip(page_ids, scores[offset:offset + limit].tolist()))
   rows = catalog.inputs_by_ids(scope, page_ids)

@@ -19,14 +19,22 @@ every folder (users' home folders, with an automounter) would otherwise list tho
 Which folder: the deepest folder that exists on the way to the file when it is empty (an empty mount point), else
 the first one that doesn't exist, when that is the input's database or above it, or right under one of the folders
 the server reads (the storage roots, the data folders: /home/alice under /home, an automounted home). Otherwise the
-file was deleted (MISSING). A folder is forgotten as soon as a file is found under it or it is back (checked again
-at most every RECHECK_S seconds per process, before the page hides anything with it).
+file was deleted (MISSING). A folder is forgotten as soon as a file is found under it or it is back.
+
+**The Inputs page's requests never look at the disk**: folders that aren't mounted are the slowest to ask about (an
+automounter tries to mount each one, for seconds), and every request of the page and every smart search needs to know
+them. They use what's remembered (unreachable_folders, readable_folders), and ask for it to be checked in the
+background, at most every RECHECK_S for the whole server: the next requests see what changed.
 """
+import logging
 import os
 import stat
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Sequence
+
+logger = logging.getLogger(__name__)
 
 FOUND, MISSING, UNKNOWN, UNREACHABLE = 'found', 'missing', 'unknown', 'unreachable'
 
@@ -50,8 +58,8 @@ def is_dir(path: str) -> bool:
     return False
 
 
-def server_folders() -> List[str]:
-  """The folders the server reads, as configured and symlinks resolved: storage roots, storage locations, data folders"""
+def configured_folders() -> List[str]:
+  """The folders the server reads, as configured (the disk isn't read): storage roots, storage locations, data folders"""
   from . import config, data_folders, locations
   folders = [str(root) for root in config.storage_roots]
   for more in (locations.paths, data_folders.paths):
@@ -59,8 +67,13 @@ def server_folders() -> List[str]:
       folders += [str(folder) for folder in more()]
     except Exception:  # e.g. no database
       pass
+  return folders
+
+
+def server_folders(configured: Optional[Sequence[str]] = None) -> List[str]:
+  """The folders the server reads, as configured and symlinks resolved"""
   out: List[str] = []
-  for folder in folders:
+  for folder in configured_folders() if configured is None else configured:
     for variant in (os.path.normpath(folder), os.path.realpath(folder)):
       if variant not in out and variant != '/':
         out.append(variant)
@@ -231,9 +244,9 @@ def summary(states: Dict[int, str]) -> Dict[str, int]:
 
 # The unreachable folders (table unreachable_folders)
 
-# A remembered folder is looked at again at most this often per process, before the page hides inputs with it
+# Remembered folders are looked at again at most this often, by one of the server's processes
 RECHECK_S = 60
-_rechecked: Dict[str, tuple] = {}
+_rechecked: dict = {"at": None}
 
 
 def is_back(folder: str, reach: Optional[Reachability] = None) -> bool:
@@ -252,7 +265,6 @@ def remember_unreachable(folders: Iterable[str], now=None) -> int:
   added = 0
   _known["at"] = None
   for folder in folders:
-    _rechecked.pop(folder, None)
     row = execute("""
       INSERT INTO unreachable_folders (folder, since, checked_at) VALUES (:folder, :now, :now)
       ON CONFLICT (folder) DO UPDATE SET checked_at = EXCLUDED.checked_at
@@ -282,8 +294,6 @@ def forget(folders: Iterable[str]) -> int:
   if not folders:
     return 0
   _known["at"] = None
-  for folder in folders:
-    _rechecked.pop(folder, None)
   return int(execute("DELETE FROM unreachable_folders WHERE folder = ANY(:folders)", {"folders": folders}).rowcount or 0)
 
 
@@ -296,7 +306,6 @@ def known_unreachable(cached: bool = False) -> List[dict]:
   [{folder, since, checked_at}]: the unreachable folders remembered, back or not. `cached`: read at most every
   KNOWN_TTL_S seconds per process (the Inputs page's requests, the thumbnails)
   """
-  import time
   if cached and _known["at"] is not None and time.monotonic() - _known["at"] < KNOWN_TTL_S:
     return _known["rows"]
   rows = _read_unreachable()
@@ -321,28 +330,121 @@ def under_unreachable(path: str) -> bool:
 
 
 def reset_caches():
-  """Forgets what this process keeps of the unreachable folders (tests)"""
+  """Forgets what this process keeps of the server's folders (tests)"""
   _known.update(at=None, rows=[])
-  _rechecked.clear()
+  _rechecked["at"] = None
+  _readable.update(configured=None, at=0.0, folders=[])
 
 
 def unreachable_folders() -> List[str]:
   """
-  The folders whose inputs the Inputs page hides: those remembered, minus those that are back (looked at again at most
-  every RECHECK_S seconds per process; "Check files" and the thumbnails forget them in the database)
+  The folders whose inputs the Inputs page hides: those remembered. Never waits for the disk: whether they're back is
+  checked in the background (forget_those_back_now), and the requests that follow show their inputs.
   """
-  import time
+  folders = [row['folder'] for row in known_unreachable(cached=True)]
   now = time.monotonic()
-  out = []
-  for row in known_unreachable(cached=True):
-    folder = row['folder']
-    checked = _rechecked.get(folder)
-    if checked is None or now - checked[0] > RECHECK_S:
-      checked = (now, is_back(folder))
-      _rechecked[folder] = checked
-    if not checked[1]:
-      out.append(folder)
-  return out
+  if folders and (_rechecked["at"] is None or now - _rechecked["at"] > RECHECK_S):
+    from . import background
+    _rechecked["at"] = now
+    background.submit('inputs-folders-back', lambda: forget_those_back_now(folders), lane='disk')
+  return folders
+
+
+# Which process looks at the remembered folders: with an automounter, each look tries to mount them all
+RECHECK_CLAIM = "qaboard:inputs:folders-rechecked"
+# folders looked at at once: one that doesn't answer for long doesn't hold the others
+RECHECK_THREADS = 8
+
+
+def forget_those_back_now(folders: Sequence[str]) -> List[str]:
+  """In the background: forgets those of the remembered `folders` that are back, for every process, and commits"""
+  from .hybrid_cache import redis_client, redis_available, redis_failed
+  if redis_available():
+    try:
+      if not redis_client.set(RECHECK_CLAIM, 1, nx=True, ex=max(1, RECHECK_S)):
+        return []
+    except Exception:
+      redis_failed()
+  # no session is open here: the disk may take long to answer
+  with ThreadPoolExecutor(max_workers=min(RECHECK_THREADS, len(folders))) as pool:
+    back = [folder for folder, is_there in zip(folders, pool.map(is_back, folders)) if is_there]
+  if back:
+    from backend import db_session
+    forget(back)
+    db_session.commit()
+    # read again by the next request, not what one read before the commit
+    _known["at"] = None
+  return back
+
+
+# The configured folders the server can read, of {configured}: checked again in the background after READABLE_TTL_S
+_readable: dict = {"configured": None, "at": 0.0, "folders": []}
+READABLE_TTL_S = 60
+# shared with the other processes: those that just started (uwsgi replaces them every hour) don't look at the disk
+READABLE_SHARED = "qaboard:inputs:readable-folders"
+READABLE_SHARED_TTL_S = 24 * 3600
+
+
+def readable_folders() -> List[str]:
+  """
+  The folders the server reads (the storage, the data folders), symlinks resolved too: inputs outside are out of its
+  reach. For what the Inputs page lists, not for who reads what: files are checked one by one (files.is_readable).
+  Resolving them reads the disk, for each folder and each of the others: only when the configured folders changed (or no
+  process did it yet), else in the background.
+  """
+  configured = configured_folders()
+  if _readable["configured"] == configured:
+    if time.monotonic() - _readable["at"] > READABLE_TTL_S:
+      from . import background
+      _readable["at"] = time.monotonic()
+      background.submit('inputs-readable-folders', resolve_readable_again, lane='disk')
+    return _readable["folders"]
+  shared = shared_readable(configured)
+  if shared is not None:
+    # as old as a day: checked in the background by the next request
+    _readable.update(configured=configured, at=time.monotonic() - READABLE_TTL_S - 1, folders=shared)
+    return shared
+  return resolve_readable(configured)
+
+
+def resolve_readable(configured: List[str]) -> List[str]:
+  """readable_folders, read from the disk now, and kept for this process and the others"""
+  import json
+  from .files import is_readable
+  from .hybrid_cache import redis_client, redis_available, redis_failed
+  folders = [folder for folder in server_folders(configured) if is_readable(folder)]
+  _readable.update(configured=configured, at=time.monotonic(), folders=folders)
+  if redis_available():
+    try:
+      redis_client.set(READABLE_SHARED, json.dumps({"configured": configured, "folders": folders}), ex=READABLE_SHARED_TTL_S)
+    except Exception:
+      redis_failed()
+  return folders
+
+
+def resolve_readable_again():
+  """In the background: the folders and what decides who reads them come from the database, then no transaction is open"""
+  from backend import db_session
+  from .database import end_transaction
+  configured = configured_folders()
+  end_transaction(db_session)
+  resolve_readable(configured)
+
+
+def shared_readable(configured: List[str]) -> Optional[List[str]]:
+  """What another process found for the same configured folders, None if none did"""
+  import json
+  from .hybrid_cache import redis_client, redis_available, redis_failed
+  if not redis_available():
+    return None
+  try:
+    saved = json.loads(redis_client.get(READABLE_SHARED) or 'null')
+  except ValueError:
+    return None
+  except Exception:
+    redis_failed()
+    return None
+  return saved['folders'] if saved and saved.get('configured') == configured else None
 
 
 def forget_those_back() -> List[str]:
@@ -355,5 +457,5 @@ def forget_those_back() -> List[str]:
 __all__: List[str] = [
   'FOUND', 'MISSING', 'UNKNOWN', 'UNREACHABLE', 'Reachability', 'file_state', 'check', 'save', 'unmark', 'resolver',
   'summary', 'server_folders', 'remember_unreachable', 'forget', 'forget_folders_of', 'unreachable_folders',
-  'forget_those_back', 'known_unreachable', 'reset_caches',
+  'readable_folders', 'forget_those_back', 'known_unreachable', 'reset_caches',
 ]

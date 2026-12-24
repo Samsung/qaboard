@@ -114,6 +114,10 @@ What each section means: [README.md](README.md).
 - Inputs' dates (`backend/input_dates.py`): raw formats' headers, videos' creation time and the EXIF of objects in
   buckets aren't read (Recorded is then the file's date, unless the metadata has one); site decoders could give a date with the thumbnail. PNGs whose
   EXIF is after the pixels are skipped: Pillow decodes them to read it. `qaboard.inputs.find()` can't filter by date. [S, behaviour]
+- Folders of the "not on the server" filter are checked in the background, at most once a minute for the server
+  (`input_files.unreachable_folders`): a folder mounted again shows its inputs a request or two late. A share that never
+  answers holds that check in its process (not the page), so the folders it was checking stay hidden until one of their
+  files is found. [S, behaviour]
 - "Not on the server" is learned as thumbnails and "Check files" find unmounted folders: until then, a new
   unmounted home lists its inputs (placeholders say why). A folder deleted right under a storage root counts as
   unmounted, not as deleted files: hidden either way. [S, behaviour]

@@ -21,12 +21,12 @@ def main():
   from backend import app  # noqa: F401  (configures the database)
   from backend import input_catalog as catalog, input_files
   from backend.database import db_session
-  from backend.api.inputs import readable_folders, HOME_FOLDERS
+  from backend.api.inputs import HOME_FOLDERS
 
   projects = catalog.scope_projects(args.project)
   own = [f.replace('{user}', args.user).rstrip('/') for f in HOME_FOLDERS] if args.user else []
   # like the web app's first load: live=1, unreachable=hide, sort=last_run
-  filters = catalog.InputFilters(live=True, reach='hide', readable=readable_folders(),
+  filters = catalog.InputFilters(live=True, reach='hide', readable=input_files.readable_folders(),
                                  unreachable=input_files.unreachable_folders(), own=own)
   params = {**catalog.projects_params(projects), **filters.params()}
   scope = catalog.scope_sql(projects)

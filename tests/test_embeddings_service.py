@@ -12,6 +12,7 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import MagicMock
 
 from PIL import Image
 
@@ -82,6 +83,31 @@ class TestEmbeddingsService(unittest.TestCase):
     self.assertEqual(self.call('/embed/texts', raw=b'{')[0], 400)
     self.assertEqual(self.call('/embed/other', {"texts": ["a"]})[0], 404)
     self.assertEqual(self.call('/other')[0], 404)
+
+
+class TestTextsDontWaitForImages(unittest.TestCase):
+  def test_a_search_is_answered_while_images_are_embedded(self):
+    # OpenClip without open_clip: its model blocks on images until the text is embedded
+    text_done, waited = threading.Event(), []
+    result = MagicMock()
+    result.float.return_value.cpu.return_value.numpy.return_value.tolist.return_value = [[1.0]]
+    clip = service.OpenClip.__new__(service.OpenClip)
+    clip.torch, clip.device, clip.tokenizer, clip.preprocess, clip.model = MagicMock(), 'cpu', MagicMock(), MagicMock(), MagicMock()
+    clip.images_lock, clip.texts_lock = threading.Lock(), threading.Lock()
+    started = threading.Event()
+    def encode_image(batch):
+      started.set()
+      waited.append(text_done.wait(5))
+      return result
+    clip.model.encode_image.side_effect = encode_image
+    clip.model.encode_text.return_value = result
+    images = threading.Thread(target=lambda: clip.images([Image.new('RGB', (4, 4))]))
+    images.start()
+    self.assertTrue(started.wait(5))
+    clip.texts(['a tree'])
+    text_done.set()
+    images.join()
+    self.assertEqual(waited, [True])
 
 
 if __name__ == '__main__':

@@ -15,8 +15,11 @@ from backend import embeddings
 
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
+  # texts' vectors are also cached in Redis, which parallel tests share
+  from backend import hybrid_cache
+  monkeypatch.setattr(hybrid_cache, 'redis_available', lambda: False)
   monkeypatch.setattr(embeddings, '_info', {"at": 0.0, "value": None, "error": None})
-  embeddings._embed_text.cache_clear()
+  hybrid_cache.thread_local.caches = {}
   embeddings._indexes.clear()
 
 
@@ -149,6 +152,40 @@ def test_one_model_in_memory_at_a_time(monkeypatch):
   assert embeddings.index_of('a') is first
   embeddings.index_of('b')
   assert list(embeddings._indexes) == ['b']
+
+
+def test_small_projects_never_load_every_input_s_vectors(monkeypatch):
+  """Loading the server's vectors made each process's first search wait for seconds, for a project of 1,000 inputs"""
+  from backend import background
+  submitted, reads = [], []
+  stored = {i: row(i, [1, i]) for i in range(1, 11)}
+
+  def read_index(model, ids):
+    reads.append(len(ids))
+    index = embeddings.Index(model)
+    index.add([stored[i] for i in ids if i in stored])
+    return index
+  monkeypatch.setattr(embeddings, 'read_index', read_index)
+  monkeypatch.setattr(embeddings, 'project_patterns', lambda: ((), ()))
+  monkeypatch.setattr(embeddings.Index, 'read_since', lambda self, since: list(stored.values()) if since is None else [])
+  monkeypatch.setattr(background, 'submit', lambda key, work, lane='main': submitted.append(work))
+  monkeypatch.setattr(embeddings, 'DIRECT_MAX', 3)
+  monkeypatch.setattr(embeddings, 'DIRECT_MAX_WITHOUT_INDEX', 5)
+  query = np.array([1, 0], dtype=np.float32)
+
+  ids, scores, where = embeddings.rank('clip', [3, 1, 99], query)
+  assert ids.tolist() == [1, 3] and where == 'database' and submitted == [] and not embeddings._indexes
+  # more: still at once, and the index loads in the background, for the next ones
+  ids, few, where = embeddings.rank('clip', [4, 3, 2, 1], query)
+  assert ids.tolist() == [1, 2, 3, 4] and where == 'database, loading the index' and reads == [3, 4]
+  submitted.pop()()
+  ids, same, where = embeddings.rank('clip', [4, 3, 2, 1], query)
+  assert where == 'memory' and reads == [3, 4]
+  # the same scores, wherever they come from: the pages of a search may be served by different processes
+  assert same.tolist() == few.tolist()
+  # too many to read each time: the search waits for the index
+  embeddings._indexes.clear()
+  assert embeddings.rank('clip', list(range(1, 11)), query)[2] == 'loaded the index'
 
 
 @pytest.fixture
