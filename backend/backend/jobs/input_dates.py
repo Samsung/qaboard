@@ -64,12 +64,12 @@ def left(recheck_before: datetime.datetime) -> int:
 
 def in_bucket(path: str) -> Optional[dates.Located]:
   """An object's upload date (a folder's: its first image's). Its EXIF isn't read: that would download it"""
-  from .. import bucket_inputs
+  from .. import bucket_inputs, input_folders
   try:
     info = bucket_inputs.stat(path)
     if info is not None and info['is_folder']:
-      cover = bucket_inputs.folder_cover(path)
-      info = bucket_inputs.stat(cover) if cover else None
+      first = input_folders.first_file(input_folders.source_of(path))
+      info = bucket_inputs.stat(first) if first else None
   except Exception:  # the bucket doesn't answer, or refuses
     return None
   if not info or not info.get('modified'):

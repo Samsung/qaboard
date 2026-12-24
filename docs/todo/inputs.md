@@ -132,11 +132,18 @@ What each section means: [README.md](README.md).
   doesn't reach Redis. Each process refreshes a project once per change: N processes, N refreshes. [S, behaviour]
 - Previews that runs send of inputs the server doesn't read (`backend/input_previews.py`, `qaboard/input_previews.py`):
   only for files that Pillow or the site's thumbnail decoders read where the run is (the site package must be
-  installed there; no hook for one project's own formats); a folder input's is its first image; audio, text and
+  installed there; no hook for one project's own formats); a folder input's is one image, without the frames its tile goes through elsewhere; audio, text and
   other files in a repository have nothing to open (the server never reads them; runs could upload small ones);
   kept in the thumbnails' cache, so the least recently shown are lost until their input runs again; never replaced
   when the file's content changes (one per project and input, until pruned); inputs added with `qa inputs add`
   have none before their first run. [M, behaviour]
+
+- Folder inputs (`qaboard/input_folders.py`): what they are is guessed from names, then a look at two pictures. Cameras in
+  folders nobody names so (`a/`, `b/`) are "views" or folders; two unrelated sets of numbered photos that look alike pass
+  for a sequence. At most 20,000 names are read per folder, in the order of the file system: past that, the "middle"
+  is that of the names read. A file replaced in place in a subfolder isn't seen before its folder changes. In
+  buckets, 5,000 names, listed again after an hour. Existing embeddings of folders stay those of their first image
+  until the model changes. [M, behaviour]
 
 ### Inputs in buckets
 - **The cache trusts sizes and modification times** (not ETags: multipart ETags aren't hashes); with servers that

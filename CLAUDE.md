@@ -97,6 +97,9 @@ Pieces in different directories that must agree. The modules' docstrings say wha
 - **Inputs in buckets**: the path the server names them by, `/qaboard-bucket-inputs/<bucket>/<key>`, is also built or read
   by `input_file_path` (`webapp/src/utils/paths.js`) and `docs-media/demo/local-stack/fileserver.py`; `qaboard/bucket_inputs.py`
   calls `backend/backend/api/input_buckets.py`. Design: `docs/design/bucket-inputs.md`.
+- **What a folder input is** (240 frames, 4 cameras) and the picture that shows it: `qaboard/input_folders.py`, for the
+  server (`backend/backend/input_folders.py`: disks and buckets) and the previews `qa` sends (`qaboard/input_previews.py`).
+  Said to the web app in the thumbnails' `X-QABoard-Folder` header: `webapp/src/inputs/folders.js` has a word per kind.
 - **Tiles from the images' values**: `backend/backend/api/value_tiles.py` / `webapp/src/image-viewer/serverTiles.js` (tile
   size, codes of differences), `metrics.js` (`AGGREGATIONS`), `adjustments.js` (the same tone, in the same order).
 - **People's pages** (`/~alice`): `webapp/src/route_paths.js` / `is_valid_project_id` in `backend/backend/access/policy.py`,

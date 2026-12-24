@@ -58,7 +58,7 @@ Inputs open in the viewer of their kind:
 | Input | Its tile | Full screen |
 |---|---|---|
 | An image | Its thumbnail; raw formats need your site's [decoders](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, histograms |
-| A folder (`use_parent_folder`): a sequence, a slice of a test set | Its first image, by name | Its files, one at a time (the first 200): pick one above the viewer |
+| A folder (`use_parent_folder`): a sequence, several cameras, a slice of a test set | [What's in it](#folders), and how many | Its files, one at a time: a slider goes through the frames, buttons switch between cameras |
 | Audio: `.wav`, `.flac`, `.mp3`... | **Audio** | The [audio viewer](/docs/user-guide/other-viewers#audio): waveform and spectrogram, to play |
 | Video: `.mp4`, `.mov`, `.webm`... | Its first frame | The browser's player |
 | Text: `.json`, `.yaml`, `.csv`, `.txt`... | **Text** | The text, highlighted, up to 5 MB |
@@ -109,9 +109,23 @@ files are.
 **With a server in the cloud**, your inputs are usually out of its reach. That's expected: they are all shown, with the small
 previews their runs sent. To open the files themselves, the project keeps its [inputs in a bucket](/docs/inputs-in-buckets).
 
+### Folders of images {/* #folders */}
+A folder's tile has a stacked edge, and says what's in it: **240 frames**, **4 cameras**, **24 images**. QA-Board tells from the
+files' names, and a look at a few of them:
+- **A sequence** (`frame_1.png`, `frame_2.png`...) shows a frame from its middle, or another one when that one is black or blank.
+- **Several cameras** (`cam0/`, `cam1/`, or `left_001.png`, `right_001.png`) show side by side, at the same moment.
+- **Images that have nothing in common**, folders of them, and videos show four, spread over the folder.
+
+Masks, depth maps, labels and calibration images are left out when there are other images. **To choose the picture yourself**, put an
+image named `cover`, `thumbnail` or `preview` in the folder, e.g. `cover.jpg`.
+
+Move the pointer across the tile to see a few of the frames, or cameras. Open the folder to see them all: `,` and `.` go to the
+previous and next frame, and the zoom stays. Of folders with more than 1,000 files, it opens 1,000, evenly spaced. **20,000+ frames**
+means QA-Board stopped counting there.
+
 ### Previews sent by runs {/* #previews-sent-by-runs */}
 When the server can't read an input, QA-Board asks the run for a small preview when it starts. `qa run`, `qa batch` and
-`qaboard.start_run()` send it by themselves, without slowing the run: for images, the first image of folders, and the formats your
+`qaboard.start_run()` send it by themselves, without slowing the run: for images, a picture of folders, and the formats your
 site's [thumbnail decoders](/docs/backend-admin/thumbnails) read, when they're installed where runs run.
 
 To send none, set `inputs.previews: false` in *qaboard.yaml*, or `QA_INPUT_PREVIEWS=0`. Administrators can
@@ -134,7 +148,7 @@ inputs needs the [developer role](/docs/user-guide/project-access). When runs us
 <summary>Why an input shows a placeholder instead of a thumbnail</summary>
 
 Hover the placeholder for the reason. What to do about it:
-- **No preview**: QA-Board reads the image formats of browsers and Pillow, videos' first frames, and folders' first images. Raw
+- **No preview**: QA-Board reads the image formats of browsers and Pillow, videos' frames, and folders with images. Raw
   sensor files need a small plugin your administrators install ([thumbnail decoders](/docs/backend-admin/thumbnails)).
 - **Folder not readable**: administrators add your data's folder in **Admin → Storage → Data folders**
   ([data folders](/docs/backend-admin/storage#data-folders)).

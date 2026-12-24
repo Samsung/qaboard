@@ -275,6 +275,20 @@ archived, latest_version, size, favorite, pinned_for, ref}` (`ref`: `name` or `p
 Limits: 50,000 inputs per version (413 above), names 200 characters, descriptions and notes 20,000.
 
 ### Thumbnails
+**Folder inputs**: `qaboard/input_folders.py` says what a folder is (sequence, cameras, views, folders, images, videos, files) and
+which picture shows it, for the server's disks, buckets (`backend/backend/input_folders.py`: `Disk`, `Bucket`) and the previews
+runs send. `describe()` reads names only, bounded (20,000 per folder, 40 folders, no stat for known extensions);
+`choose()` looks at a few small pictures: is the middle frame blank, do two neighbours look alike (else they are photos,
+not frames). Cost of a tile, folders of 10 / 1,000 / 100,000 files: 23 / 24 / 46 file system calls the first time, 5
+afterwards (what was found is kept with the thumbnails, until the folder's or a listed subfolder's modification time changes).
+- `GET /inputs/<id>/thumbnail` of a folder: one picture, or several side by side (cameras, unrelated images), with what
+  the folder is in the `X-QABoard-Folder` header: the web app reads it from the browser's cache once the image loaded, no
+  request more per tile. `&frame=<n>` is the place of a picture in the folder's `frames` (9 at most), never a path;
+  each file is checked where it is served, links resolved.
+- Dates use the first picture by name (when the recording starts), smart search the one picture that shows the folder.
+- Upgrades: thumbnails are made as people see the tiles, nothing is decoded in bulk. Embeddings and previews already
+  there are kept.
+
 Files the server doesn't read (a relative database, a storage it doesn't mount) get the preview their runs sent:
 `backend/backend/input_previews.py`, `qaboard/input_previews.py`. The answer to a run's start asks for it
 (`input_preview: {input_id}`), `qa` and the SDK PUT a small image to `/inputs/<id>/preview?project=` from a thread,
@@ -330,7 +344,7 @@ rules): we don't tell whether those exist.
 "What did we record last week", "the images from about a year ago": `backend/backend/input_dates.py`, in four columns of
 `test_inputs` (migration f3a5c7d9e1b4: nullable, no rewrite).
 - `recorded_at`: from the metadata (the first of `METADATA_KEYS`), else EXIF. The clock's time where it was recorded:
-  no time zone, as cameras don't write one. For a folder input, its first image's.
+  no time zone, as cameras don't write one. For a folder input, its first image's (`input_folders.first_file`).
 - Without it, the filter, its counts and the sort take `file_created_at`, else the first run in the project
   (`recorded_sql`): a rough date finds more than none. The page says how many are such estimates (`estimated`), and
   `recorded_at` stays what was read.

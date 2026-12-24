@@ -352,61 +352,8 @@ def forget_those_back() -> List[str]:
   return back
 
 
-# Folder inputs (`use_parent_folder` in qaboard.yaml: a sequence, a slice of a test set, a test suite) have no format of
-# their own: the Inputs page shows them by their first image (qaboard.input_previews.folder_image, which runs use for
-# the previews they send), and lists their files, which the viewers open.
-# Bounded: a folder of 100k frames is read in name order, at most SCAN_ENTRIES entries per folder.
-SCAN_ENTRIES = 2000
-
-
-def _entries(folder: str):
-  """(name, is_dir, size) of a folder's first SCAN_ENTRIES entries, by name, hidden ones left out; [] if unreadable"""
-  out = []
-  try:
-    with os.scandir(folder) as it:
-      for entry in it:
-        if entry.name.startswith('.'):
-          continue
-        try:
-          is_dir = entry.is_dir()
-          size = 0 if is_dir else entry.stat().st_size
-        except OSError:
-          continue
-        out.append((entry.name, is_dir, size))
-        if len(out) >= SCAN_ENTRIES:
-          break
-  except OSError:
-    return []
-  return sorted(out)
-
-
-def folder_cover(folder: str) -> Optional[str]:
-  """The first image of a folder input, by name: in the folder, else in its first subfolders. None without one."""
-  from qaboard.input_previews import folder_image
-  image = folder_image(folder)
-  return str(image) if image else None
-
-
-def folder_files(folder: str, limit: int) -> tuple:
-  """
-  ([(path from the folder, size)], truncated): a folder input's files, those right in it first, then those of its
-  subfolders one level down, by name, at most `limit`
-  """
-  entries = _entries(folder)
-  files = [(name, size) for name, is_dir, size in entries if not is_dir]
-  truncated = len(entries) >= SCAN_ENTRIES
-  for name, is_dir, _ in entries:
-    if len(files) > limit:
-      break
-    if is_dir:
-      sub = _entries(os.path.join(folder, name))
-      truncated = truncated or len(sub) >= SCAN_ENTRIES or any(d for _, d, _ in sub)
-      files += [(f"{name}/{sub_name}", size) for sub_name, sub_is_dir, size in sub if not sub_is_dir]
-  return files[:limit], truncated or len(files) > limit
-
-
 __all__: List[str] = [
   'FOUND', 'MISSING', 'UNKNOWN', 'UNREACHABLE', 'Reachability', 'file_state', 'check', 'save', 'unmark', 'resolver',
   'summary', 'server_folders', 'remember_unreachable', 'forget', 'forget_folders_of', 'unreachable_folders',
-  'forget_those_back', 'known_unreachable', 'reset_caches', 'folder_cover', 'folder_files',
+  'forget_those_back', 'known_unreachable', 'reset_caches',
 ]

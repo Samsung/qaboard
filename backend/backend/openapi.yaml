@@ -1900,6 +1900,35 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "413": {description: "More than 10,000 inputs, or metadata that is too big."}
 
+  /inputs/{input_id}/thumbnail:
+    get:
+      tags: [Inputs]
+      operationId: getInputThumbnail
+      summary: A small image of an input
+      description: >-
+        Of a folder input (a sequence, several cameras, a slice of a test set): the picture that shows it best, or
+        several side by side for cameras and sets of images. The `X-QABoard-Folder` header then says what the folder is,
+        as JSON: `kind` (`sequence`, `cameras`, `views`, `folders`, `images`, `videos`, `files`, `empty`, `unreadable`),
+        `count` (of frames, cameras...; `truncated` when there are more), and `frames`, the names of the pictures that
+        `frame` gives. Answers without an image have it as `folder`.
+      parameters:
+        - {name: input_id, in: path, required: true, schema: {type: string}, description: "The input's `public_id`, or its id."}
+        - {name: project, in: query, required: true, schema: {type: string}, description: A project that has the input.}
+        - {name: size, in: query, schema: {type: integer, default: 256}, description: "Its width and height at most: 64, 128, 256, 512 or 1024, the first that is enough (several pictures side by side: twice as much, 1024 at most)."}
+        - {name: frame, in: query, schema: {type: integer, minimum: 0}, description: "Of a folder input: a picture of its `frames`, by its place in the list."}
+      responses:
+        "200":
+          description: The image.
+          headers:
+            X-QABoard-Folder: {description: "What a folder input is, as JSON.", schema: {type: string}}
+          content:
+            image/jpeg: {schema: {type: string, format: binary}}
+        "304": {description: The browser has it already.}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: "No such input or frame, no file, or no decoder reads it (`reason`: `input_not_found`, `missing_file`, `no_thumbnail`...)."}
+        "422": {description: "A decoder failed on the file (`thumbnail_failed`)."}
+        "503": {description: "Too many thumbnails are being made: try again (`Retry-After`)."}
   /inputs/metadata-values:
     get:
       tags: [Inputs]

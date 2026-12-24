@@ -5,8 +5,8 @@ title: Thumbnails of inputs
 description: "Show thumbnails of inputs in formats only your site reads, like raw sensor files, with a thumbnail decoder: a small Python function."
 ---
 The [Inputs page](/docs/user-guide/inputs-and-collections) shows thumbnails of the inputs. Out of the box, QA-Board
-makes them for the image formats Pillow reads, for videos' first frames, and for folder inputs from their first image
-(by name: PNG, JPEG, TIFF...). For other formats, like raw sensor files,
+makes them for the image formats Pillow reads, for videos, and for [folder inputs](/docs/user-guide/inputs-and-collections#folders)
+from a few of their images. For other formats, like raw sensor files,
 install a **thumbnail decoder**: a Python function, in a package installed with the backend, that reads your format.
 
 ## Write a decoder

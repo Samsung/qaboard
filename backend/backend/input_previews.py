@@ -8,11 +8,13 @@ machines that run only, in a storage it doesn't mount), the Inputs page shows wh
   people don't read the same files (backend/input_scopes.py): a preview is content of the file.
 - What is sent is decoded and encoded again here (Pillow: JPEG, PNG or WebP, at most MAX_BYTES and MAX_PIXELS), at
   SIZES: the server never serves bytes a client chose.
+- For a folder input, the run also says what the folder is (`X-QABoard-Folder`, clean_folder): "240 frames" on its tile.
 - Kept in the thumbnails' folder (backend/thumbnails.py DiskCache), under its cap, the least recently used pruned
   first: a preview that was pruned is asked again by the next run of its input. Without that folder, no previews.
 """
 import hashlib
 import io
+import json
 import logging
 from pathlib import Path
 from typing import Optional
@@ -25,6 +27,8 @@ MAX_PIXELS = 4096 * 4096
 FORMATS = ('JPEG', 'PNG', 'WEBP')
 # the grid's, and the viewer's
 SIZES = (256, 1024)
+# next to them, what a folder input is
+FOLDER = 0
 
 
 class InvalidPreview(ValueError):
@@ -70,7 +74,8 @@ def server_reads(database, path) -> bool:
   if absolute is not None and bucket_inputs.is_virtual(absolute):
     # in a bucket connected for inputs: read from there (not checked here: a request per run that starts)
     return True
-  return absolute is not None and os.path.isfile(absolute)
+  # a folder input too (input_folders.py)
+  return absolute is not None and os.path.exists(absolute)
 
 
 def wanted(project_id: str, test_input) -> bool:
@@ -111,7 +116,31 @@ def encode(data: bytes) -> dict:
   return encoded
 
 
-def store(project_id: str, input_id: int, data: bytes) -> bool:
+def clean_folder(header: Optional[str]) -> Optional[dict]:
+  """What a run says a folder input is, for the web app (input_folders.Shown.info): only what we know. None when it's nothing, or wrong"""
+  from qaboard.input_folders import CAMERAS, FOLDERS, IMAGES, SEQUENCE, VIDEOS, VIEWS
+  if not header or len(header) > 1000:
+    return None
+  try:
+    sent = json.loads(header)
+    kind, count, each = sent['kind'], sent['count'], sent.get('each') or 0
+    if kind not in (SEQUENCE, CAMERAS, VIEWS, FOLDERS, IMAGES, VIDEOS) or type(count) is not int or type(each) is not int:
+      return None
+    return {"kind": kind, "count": max(0, min(count, 10 ** 7)), **({"truncated": True} if sent.get('truncated') is True else {}),
+            **({"each": min(each, 10 ** 7)} if each > 0 else {}), **({"format": str(sent['format'])[:10]} if sent.get('format') else {}), "frames": []}
+  except (ValueError, KeyError, TypeError, AttributeError):
+    return None
+
+
+def folder_of(project_id: str, input_id: int) -> Optional[dict]:
+  """What the run that sent the preview says the folder input is, or None"""
+  from .thumbnails import disk_cache
+  cache = disk_cache()
+  hit, data = cache.get(_file(cache, project_id, input_id, FOLDER)) if cache is not None else (False, None)
+  return json.loads(data) if hit and isinstance(data, bytes) else None
+
+
+def store(project_id: str, input_id: int, data: bytes, folder: Optional[dict] = None) -> bool:
   """Keeps the preview. False when the server keeps none (no thumbnails folder). Raises InvalidPreview."""
   from .thumbnails import disk_cache
   cache = disk_cache()
@@ -119,4 +148,6 @@ def store(project_id: str, input_id: int, data: bytes) -> bool:
     return False
   for size, jpeg in encode(data).items():
     cache.put(_file(cache, project_id, input_id, size), jpeg)
+  if folder is not None:
+    cache.put(_file(cache, project_id, input_id, FOLDER), json.dumps(folder).encode())
   return True

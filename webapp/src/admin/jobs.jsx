@@ -187,7 +187,7 @@ export const counters = {
     { key: 'indexed_from_previews', label: 'from previews runs sent', hint: "Inputs the server doesn't read: their runs sent a preview." },
     { key: 'inputs_without_image', label: 'Without an image', hint: "Not sent to the model. Files that aren't images aren't tried again: Admin → Settings → Smart search." },
     { key: 'skipped_no_thumbnail', label: 'not images', hint: "No decoder reads their format (tables, text, archives...)." },
-    { key: 'skipped_folder', label: 'folders without images', hint: "Folder inputs are indexed by their first image, like the Inputs page shows them: these have none." },
+    { key: 'skipped_folder', label: 'folders without images', hint: "Folder inputs are indexed by one image, the one that shows them best: these have none." },
     { key: 'skipped_thumbnail_failed', label: 'unreadable', hint: "A decoder reads their format, but failed on the file." },
     { key: 'skipped_not_on_server', label: 'not on the server', hint: "The server can't read their file, and no run sent a preview: tried again later." },
     { key: 'skipped_missing_file', label: 'missing files' },

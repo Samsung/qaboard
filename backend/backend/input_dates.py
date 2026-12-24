@@ -12,7 +12,8 @@ When inputs were recorded, and when their file was last modified, for the Inputs
   creation time but often keeps the modification time, and many network shares don't give the creation time at all.
 - **Modified**: the file's modification time, an instant (UTC). Copies often keep it (`cp -p`, `rsync -a`, Windows'
   Explorer), so it's often close to when a raw was recorded. Of an object in a bucket: when it was uploaded.
-A folder input has the dates of its first image (what the Inputs page shows it by), else the folder's.
+A folder input has the dates of its first image, by name: when a sequence starts (its tile shows another, from the middle:
+input_folders.py). Without images, the folder's.
 """
 import ctypes
 import datetime
@@ -146,14 +147,14 @@ def dates_of_file(path: str, stat: os.stat_result) -> dict:
 
 def locate(path: str) -> Optional[Located]:
   """None when there's no file, or it can't be read"""
-  from .input_files import folder_cover
+  from .input_folders import Disk, first_file
   try:
     stat = os.stat(path)
     if not stat_lib.S_ISDIR(stat.st_mode):
       return Located(path, **dates_of_file(path, stat))
-    cover = folder_cover(path)
-    if cover:
-      return Located(cover, **dates_of_file(cover, os.stat(cover)), is_cover=True)
+    first = first_file(Disk(path))
+    if first:
+      return Located(first, **dates_of_file(first, os.stat(first)), is_cover=True)
     return Located(path, **dates_of_file(path, stat), is_folder=True)
   except OSError:
     return None

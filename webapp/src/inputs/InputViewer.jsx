@@ -4,7 +4,7 @@
 import { Fragment, Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
-import { AnchorButton, Button, Checkbox, Classes, Colors, HTMLSelect, Icon, Intent, Overlay2, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
+import { AnchorButton, Button, Checkbox, Classes, Colors, Icon, Intent, Overlay2, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
 import { DateTime } from "luxon";
 
 import { Link } from "../router";
@@ -16,6 +16,7 @@ import { recorded_of } from "./dates";
 import { CopyPathButtons } from "./CopyPaths";
 import { thumbnail_retry, attempt_url, retry_delay_ms, no_preview_words, not_read_here } from "./InputGrid";
 import { ref } from '../publicIds';
+import FolderFiles from "./FolderFiles";
 import { NonIdealState } from "../components/states";
 import { MissedTag } from "../components/MissedTags";
 import { useSharedPaths } from "../hooks";
@@ -96,22 +97,6 @@ const Shell = styled.div`
     align-items: center;
     gap: 8px;
     min-height: 0;
-  }
-  .qa-viewer-folder {
-    width: 100%;
-    height: 100%;
-  }
-  .qa-viewer-folder-file {
-    flex: 1;
-    min-height: 0;
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-  }
-  .qa-viewer-folder-file > * {
-    width: 100%;
   }
   .qa-viewer-file {
     width: 100%;
@@ -287,11 +272,11 @@ const the_input = '';
 const max_text_bytes = 5 * 1024 ** 2;
 
 // A file the server serves (its file browser's URL), in the viewer of its kind: audio, video, text, image
-const FileView = ({ name, url, size }) => {
+const FileView = ({ name, url, size, syncKey }) => {
   const kind = file_kind(name);
   const link = <a href={url} target="_blank" rel="noopener noreferrer">Open the file</a>;
   if (kind === 'image') return <Suspense fallback={<Spinner size={32}/>}>
-    <InputImage key={url} image={{ url, label: name, href: url }}/>
+    <InputImage key={syncKey ?? url} syncKey={syncKey} image={{ url, label: name, href: url }}/>
   </Suspense>;
   if (kind === 'audio') return <div className="qa-viewer-file">
     <Suspense fallback={<Spinner size={32}/>}>
@@ -313,30 +298,9 @@ const FileView = ({ name, url, size }) => {
   />;
 };
 
-// A folder input (a sequence, a slice of a test set): its files, one at a time, the first image first
-const FolderFiles = ({ data }) => {
-  const files = data.files ?? [];
-  const first = files.find(file => file_kind(file.name) === 'image') ?? files.find(file => file_kind(file.name)) ?? files[0];
-  const [shown, setShown] = useState(first?.name);
-  const file = files.find(file => file.name === shown) ?? first;
-  if (!file) return <NonIdealState className={Classes.DARK} icon="folder-open" title="An empty folder"/>;
-  return <div className="qa-viewer-pictures qa-viewer-folder">
-    <HTMLSelect
-      aria-label="File shown"
-      value={file.name}
-      onChange={event => setShown(event.currentTarget.value)}
-      options={files.map(file => ({ value: file.name, label: file.name }))}
-    />
-    {data.files_truncated && <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>The first {files.length} files</span>}
-    <div className="qa-viewer-folder-file">
-      <FileView key={file.url} name={file.name} url={file.url} size={file.size}/>
-    </div>
-  </div>;
-};
-
 const InputPicture = ({ project, input }) => {
   const { data } = useQuery(inputQuery(project, ref(input)));
-  if (data?.is_folder) return <FolderFiles data={data}/>;
+  if (data?.is_folder) return <FolderFiles project={project} input={input} data={data} FileView={FileView}/>;
   const kind = file_kind(input.path);
   if (kind && kind !== 'image') {
     if (data?.file_url) return <FileView name={input_name(input)} url={data.file_url} size={data.size}/>;
@@ -529,6 +493,8 @@ const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 // `selected` / `onToggleSelected`: to (un)select it from here.
 export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexChange, onClose, selected, onToggleSelected, context, onFindSimilar }) => {
   const input = item_at(index);
+  const { data } = useQuery({ ...inputQuery(project, input ? ref(input) : null), enabled: !!input });
+  const is_empty = data?.is_folder && data.files?.length === 0;
   // where people don't open the server's folders, it doesn't read their inputs: no file to open
   const shared_paths = useSharedPaths();
   const has_previous = index > 0;
@@ -545,7 +511,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   });
   useEffect(() => {
     const onKeyDown = event => {
-      if (event.defaultPrevented || is_typing(event.target) || event.target.closest?.('[role="slider"], [role="menu"], [role="listbox"]')) return;
+      if (event.defaultPrevented || is_typing(event.target) || event.target.closest?.('input[type="range"], [role="slider"], [role="menu"], [role="listbox"]')) return;
       if (event.key === 'ArrowLeft' && !event.altKey && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
         previous();
@@ -596,7 +562,8 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
           </div>
           <div className={`qa-viewer-keys ${Classes.TEXT_MUTED}`}>
             <span><Key>←</Key> <Key>→</Key> previous / next</span>
-            {input && (file_kind(input.path) ?? 'image') === 'image' && <span><Key>f</Key> full screen, <Key>+</Key> <Key>−</Key> zoom, <Key>a</Key> histogram</span>}
+            {input && !is_empty && (file_kind(input.path) ?? 'image') === 'image' && <span><Key>f</Key> full screen, <Key>+</Key> <Key>−</Key> zoom, <Key>a</Key> histogram</span>}
+            {data?.is_folder && data.files?.length > 1 && <span><Key>,</Key> <Key>.</Key> previous / next frame</span>}
             <span><Key>Esc</Key> back to the grid</span>
           </div>
         </div>

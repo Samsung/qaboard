@@ -14,6 +14,8 @@ import { Link } from "../router";
 import { useUser, useSiteConfig, useSharedPaths } from "../hooks";
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection } from "./gridSelection";
 import { input_name, thumbnail_url, full_path, in_repository, file_kind } from "./api";
+import { folder_words, folder_details } from "./folders";
+import FolderPicture, { useFolder } from "./FolderPicture";
 import { Callout } from "../components/headings";
 
 
@@ -67,6 +69,29 @@ const Grid = styled.div`
   .qa-input-tile[aria-selected="true"] {
     box-shadow: 0 0 0 2px ${Colors.BLUE3};
     background: rgba(45, 114, 210, 0.1);
+  }
+  /* a folder: the edges of the pictures under the first one */
+  .qa-input-tile:has([data-folder]:not([data-folder="empty"]))::before,
+  .qa-input-tile:has([data-folder]:not([data-folder="empty"]))::after {
+    content: '';
+    position: absolute;
+    top: -3px;
+    left: 5px;
+    right: 5px;
+    height: 2px;
+    border-radius: 3px 3px 0 0;
+    background: var(--qa-tile-edge, ${Colors.LIGHT_GRAY1});
+    box-shadow: 0 0 0 1px rgba(17, 20, 24, 0.14);
+    clip-path: inset(-1px -1px 0 -1px);
+  }
+  .qa-input-tile:has([data-folder]:not([data-folder="empty"]))::after {
+    top: -6px;
+    left: 10px;
+    right: 10px;
+    opacity: 0.7;
+  }
+  .${Classes.DARK} & .qa-input-tile, &.${Classes.DARK} .qa-input-tile {
+    --qa-tile-edge: ${Colors.DARK_GRAY5};
   }
   .qa-input-tile.qa-removed {
     opacity: 0.45;
@@ -198,7 +223,7 @@ export const thumbnail_retry = async (url, attempt, max_attempts = 4) => {
       retry: false,
       reason: body?.reason ?? (response.status === 403 ? 'forbidden' : 'unknown'),
       detail: body?.detail ?? null,
-      ...(body?.is_folder === true ? { is_folder: true } : {}),
+      ...(body?.is_folder === true ? { is_folder: true, ...(body.folder?.kind ? { folder: body.folder } : {}) } : {}),
       error: typeof body?.error === 'string' ? body.error : null,
       status: response.status,
     };
@@ -248,11 +273,14 @@ const extension = path => /\.([A-Za-z0-9]+)$/.exec(path ?? '')?.[1];
 // When the server is busy (503), it tries again a few times, a bit later each time.
 // `project`: the one the input is seen from (the server checks it sees the input).
 // `onProblem(input, problem)`: told why, {reason, detail, error, status}, when there is no preview.
-export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem }) => {
+// `about_folder`: for folder inputs, says what the folder is and goes through its frames (false where it's too small).
+export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem, about_folder = true, badge_id }) => {
   const shared_paths = useSharedPaths();
   const [failed, setFailed] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState(false);
   const url = thumbnail_url(project, input, size);
+  const folder = useFolder(attempt_url(url, attempt), about_folder && loaded && !file_kind(input?.path));
   const onError = async () => {
     const { retry, ...problem } = await thumbnail_retry(url, attempt);
     if (retry) {
@@ -268,9 +296,20 @@ export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem }) =
     const not_read = not_read_here(failed, { shared_paths });
     const format = reason === 'no_thumbnail' && extension(input?.path);
     // files the viewer opens though there's no picture of them: what they are, not a problem
-    const kind = reason === 'no_thumbnail' && (failed.is_folder ? 'folder' : file_kind(input?.path));
+    if (reason === 'no_thumbnail' && failed.is_folder) {
+      // frames without a decoder, files, nothing: what the folder is, all the same
+      const { folder } = failed;
+      const frames = !['files', 'empty', 'unreadable'].includes(folder?.kind) && folder?.format;
+      return <span
+        id={badge_id} className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} data-reason={reason} data-kind="folder" data-folder={folder?.kind ?? 'files'}
+        title={!folder ? 'A folder without images: open it to see its files.' : frames ? `${folder_details(folder)}. The server has no decoder for ${frames}: admins can add one.` : folder_details(folder)}
+      >
+        <Icon icon={folder?.kind === 'empty' ? 'folder-open' : 'folder-close'} size={20}/>
+        {(folder && folder_words(folder)) ?? 'Folder'}{frames ? ` · ${frames}` : ''}
+      </span>;
+    }
+    const kind = reason === 'no_thumbnail' && file_kind(input?.path);
     const kinds = {
-      folder: ['folder-close', 'Folder', 'A folder without images: open it to see its files.'],
       audio: ['music', 'Audio', 'Open it to listen to it, with its waveform and spectrogram.'],
       video: ['video', 'Video', 'Open it to play it.'],
       text: ['document', 'Text', 'Open it to read it.'],
@@ -287,7 +326,10 @@ export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem }) =
       {format ? `No preview for .${format}` : text}
     </span>;
   }
-  return <img src={attempt_url(url, attempt)} alt={alt} loading="lazy" decoding="async" draggable={false} onError={onError}/>;
+  // the same element in both cases: a folder's picture doesn't load again once we know that it's one
+  const image = <img src={attempt_url(url, attempt)} alt={alt} loading="lazy" decoding="async" draggable={false} onError={onError} onLoad={() => setLoaded(true)}/>;
+  if (!about_folder) return image;
+  return <FolderPicture url={url} folder={folder} badge_id={badge_id}>{image}</FolderPicture>;
 };
 
 // The server's setup, in words, when it didn't say (an older server, a proxy's error page)
@@ -368,14 +410,14 @@ export const missing_badge = input => input.file_missing_since
   : null;
 
 // "/data/captures/night/street/1.raw" => "night/street": the end of its folder says where an input is
-const folder_label = input => full_path(input).split('/').slice(0, -1).filter(Boolean).slice(-2).join('/');
+const location_label = input => full_path(input).split('/').slice(0, -1).filter(Boolean).slice(-2).join('/');
 // `folder: false`: without where it is (the page says it another way)
 export const default_input_meta = (input, { folder = true } = {}) => [
   // relative paths: people don't guess they're in the project's repository
   in_repository(input) ? 'in the repository' : null,
   // inputs added before any run: `qa inputs add`
   input.runs === 0 ? 'no runs yet' : input.runs !== undefined && input.runs !== null ? `${input.runs} run${input.runs === 1 ? '' : 's'}` : null,
-  folder ? folder_label(input) : null,
+  folder ? location_label(input) : null,
 ].filter(Boolean).join(' · ');
 
 // `count`: how many inputs (some may not be loaded yet), `item_at(index)`: an input, undefined until loaded.
@@ -543,8 +585,8 @@ export const InputGrid = ({
             aria-colindex={column + 1}
             aria-selected={selectable ? is_selected : undefined}
             aria-label={`${name}${is_removed ? ', removed' : ''}`}
-            // the rest of what it shows: its runs and folder, and e.g. that its file is missing
-            aria-describedby={`${tile_id}-meta${tile_badge && !is_removed ? ` ${tile_id}-badge` : ''}`}
+            // the rest of what it shows: what a folder has, its runs and folder, and e.g. that its file is missing
+            aria-describedby={`${tile_id}-folder ${tile_id}-meta${tile_badge && !is_removed ? ` ${tile_id}-badge` : ''}`}
             tabIndex={index === focus_index ? 0 : -1}
             className={`qa-input-tile${is_removed ? ' qa-removed' : ''}`}
             title={input.path}
@@ -553,7 +595,7 @@ export const InputGrid = ({
             onFocus={() => setFocused(index)}
           >
             <div className="qa-input-thumb" style={{ height: Math.round(tile * 0.75) }}>
-              <Thumbnail project={project} input={input} onProblem={onProblem}/>
+              <Thumbnail project={project} input={input} onProblem={onProblem} badge_id={`${tile_id}-folder`}/>
               {/* its clicks don't reach the tile: they add or remove it, like ctrl+click */}
               {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only stops clicks, the checkbox inside is the control */}
               {selectable && <span className="qa-input-pick" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>

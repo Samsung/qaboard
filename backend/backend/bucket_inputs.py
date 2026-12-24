@@ -330,49 +330,11 @@ def stat(path) -> Optional[dict]:
   return {"size": 0, "is_folder": True} if under is not None else None
 
 
-def folder_files(path, limit: int) -> Tuple[List[Tuple[str, int]], bool]:
-  """([(name, size)] of the files right in a virtual folder, whether there are more), like input_files.folder_files"""
-  found = find(path)
-  if found is None:
-    return [], False
-  prefix = f"{found.key}/"
-  files, truncated = [], False
-  for item in buckets.list_objects(found.bucket, prefix, delimiter='/', limit=limit + 1):
-    if 'key' not in item or item['key'].endswith('/'):
-      continue
-    if len(files) >= limit:
-      truncated = True
-      break
-    files.append((item['key'][len(prefix):], item['size']))
-  return sorted(files), truncated
-
-
-IMAGE_NAMES = re.compile(r'\.(jpe?g|png|gif|webp|bmp|tiff?|avif)$', re.IGNORECASE)
-
-
-def folder_cover(path) -> Optional[str]:
-  """The virtual path of a folder input's first image by name (right in it, else one level down), like input_files.folder_cover"""
-  found = find(path)
-  if found is None:
-    return None
-  prefix = f"{found.key}/"
-  below = None
-  # like the server's folders: the first entries only, a folder of 100k frames isn't listed whole
-  for item in objects(found.bucket, prefix, 2000):
-    name = item['key'][len(prefix):]
-    if not IMAGE_NAMES.search(name) or any(part.startswith('.') for part in name.split('/')):
-      continue
-    if '/' not in name:
-      return f"{str(path).rstrip('/')}/{name}"
-    if below is None and name.count('/') == 1:
-      below = name
-  return f"{str(path).rstrip('/')}/{below}" if below else None
-
-
 def image_copy(path) -> Tuple[Optional[str], Optional[dict]]:
   """
   (a copy on the server of the image that shows an input in a bucket, its stat), to make its thumbnail: the file, or
-  a folder input's first image. (None, stat) for a folder without an image, (None, None) when nothing is there.
+  the picture that shows a folder input (input_folders.py). (None, stat) for a folder without one, (None, None) when
+  nothing is there.
   Raises BucketError (the bucket refuses, the file is too big to copy).
   """
   from . import bucket_files
@@ -380,7 +342,8 @@ def image_copy(path) -> Tuple[Optional[str], Optional[dict]]:
   if info is None:
     return None, None
   if info['is_folder']:
-    path = folder_cover(path)
+    from . import input_folders
+    path = input_folders.cover_of(input_folders.source_of(path))
     if path is None:
       return None, info
   copy = bucket_files.local_copy(str(path))

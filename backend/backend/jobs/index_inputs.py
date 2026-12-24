@@ -34,7 +34,7 @@ BUSY_WAIT_S = 30.0
 # Why an input has no embedding (input_embeddings.error): the code, then what admins read
 REASONS = {
   'no_thumbnail': "Not an image",  # no decoder reads the file (text, tables, archives...)
-  'folder': "A folder without images",  # a folder input without an image in it (the Inputs page shows folders by their first)
+  'folder': "A folder without images",  # a folder input without an image in it
   'thumbnail_failed': "Unreadable",  # a decoder reads the format, but failed on the file (stored as thumbnail_failed: <why>)
   'not_on_server': "Not on the server",  # the server can't read the file, and no run sent a preview
   'missing_file': "Missing file",
@@ -146,9 +146,13 @@ def image_of(row: dict):
     except OSError:
       stat = None
     if stat is not None and stat_lib.S_ISDIR(stat.st_mode):
-      # a folder input (a sequence, a slice of a test set): its first image, like the Inputs page shows it
-      from ..input_files import folder_cover
-      cover = folder_cover(absolute)
+      # a folder input (a sequence, a slice of a test set): one picture that shows it (several side by side, like the
+      # Inputs page has for cameras, look like nothing the model knows)
+      from ..input_folders import Disk, cover_of
+      try:
+        cover = cover_of(Disk(absolute))
+      except DecodeFailed as e:
+        return None, None, None, f"thumbnail_failed: {e.decoder}: {e.error}"[:300]
       try:
         stat = os.stat(cover) if cover and is_readable(cover) else None
       except OSError:

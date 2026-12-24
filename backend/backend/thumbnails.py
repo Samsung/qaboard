@@ -16,7 +16,7 @@ Decoders are tried in order, the first that returns an image wins:
    (qaboard_site_sirc.thumbnails, in the qaboard-site-sirc repository). Runs use the same decoders for the previews they send
    (qaboard/input_previews.py);
 2. Pillow, for the image formats it opens;
-3. the first frame of videos, with PyAV.
+3. the first frame of videos, or a later one when it's black, with PyAV.
 
 Thumbnails are JPEGs, made once: they're kept on the server's own volume (DiskCache: QABOARD_THUMBNAILS_DIR, by
 default $QABOARD_DATA_DIR/thumbnails), keyed by (path, mtime, size, the decoders installed), every size. A hit is a
@@ -121,10 +121,20 @@ def with_av(path: str, size: int):
   except ImportError:
     return None  # not installed: no decoder reads videos
   from .ffmpeg import open_media
+  from qaboard.input_folders import interest
   with open_media(path) as container:
-    for frame in container.decode(video=0):
-      return frame.to_image()
-  return None
+    first = next((frame.to_image() for frame in container.decode(video=0)), None)
+    if first is None or not container.duration:
+      return first
+    if interest(first)[0]:
+      return first
+    # recordings often start on black: a frame from the first quarter then, if there's more to see
+    try:
+      container.seek(container.duration // 4)
+      later = next((frame.to_image() for frame in container.decode(video=0)), None)
+    except Exception:  # a truncated file, a format without an index
+      return first
+    return later if later is not None and interest(later)[0] else first
 
 
 def decoders() -> List[Tuple[str, Callable]]:
@@ -369,18 +379,33 @@ def warm(paths: List[str], size: int = WARM_SIZE) -> int:
   return len(paths)
 
 
+def make_in_background(path: str, size: int) -> Optional[bytes]:
+  """The file's thumbnail, kept: made out of the requests' slots, for warm() only. Raises when a decoder failed (not remembered)"""
+  cache = disk_cache()
+  stat = os.stat(path)
+  file = cache.key(path, stat.st_mtime_ns, size)
+  hit, data = cache.get(file)
+  if hit:
+    if isinstance(data, DecodeFailed):
+      raise data
+    return data
+  # big files wait for their turn, like the requests' (alone), but never for a slot (decode_slots.py)
+  if is_big(path):
+    with alone:
+      data = decode_thumbnail(path, size)
+  else:
+    data = decode_thumbnail(path, size)
+  cache.put(file, data)
+  return data
+
+
 def _warm_one(path: str, size: int):
   try:
-    cache = disk_cache()
-    stat = os.stat(path)
-    file = cache.key(path, stat.st_mtime_ns, size)
-    if not cache.get(file)[0]:
-      # big files wait for their turn, like the requests' (alone), but never for a slot (decode_slots.py)
-      if is_big(path):
-        with alone:
-          cache.put(file, decode_thumbnail(path, size))
-      else:
-        cache.put(file, decode_thumbnail(path, size))
+    if os.path.isdir(path):
+      from . import input_folders
+      input_folders.warm(path)
+    else:
+      make_in_background(path, size)
   except Exception:
     pass  # missing, unreadable, a decoder failed: tried again when asked (failures aren't remembered from here)
   finally:

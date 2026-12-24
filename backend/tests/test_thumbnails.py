@@ -167,6 +167,27 @@ def test_first_frame_of_videos(tmp_path):
   assert image.size == (32, 24) and image.getpixel((10, 10))[0] > 200
 
 
+def test_videos_that_start_on_black(tmp_path):
+  av = pytest.importorskip('av')
+  import numpy as np
+  path = str(tmp_path / 'a.mp4')
+  scene = np.zeros((48, 64, 3), dtype=np.uint8)
+  scene[:, 32:] = 250
+  try:
+    with av.open(path, mode='w') as container:
+      stream = container.add_stream('mpeg4', rate=5)
+      stream.width, stream.height, stream.pix_fmt, stream.gop_size = 64, 48, 'yuv420p', 2
+      for i in range(20):
+        for packet in stream.encode(av.VideoFrame.from_ndarray(np.zeros_like(scene) if i < 2 else scene, format='rgb24')):
+          container.mux(packet)
+      for packet in stream.encode():
+        container.mux(packet)
+  except Exception as e:
+    pytest.skip(f"PyAV can't encode a test video here: {e}")
+  image = decoded(thumbnails.make_thumbnail(path, 64))
+  assert image.getpixel((55, 20))[0] > 200 and image.getpixel((8, 20))[0] < 50
+
+
 def test_extensions():
   assert thumbnails.extension('/a/b.MP4') == '.mp4'
   assert thumbnails.extension('/a.b/c') == ''
