@@ -53,12 +53,28 @@ applies the new order ("6 new results: reorder"). Filtering never reorders.
 - Tiles, Rows and the metrics tables open the run in **the run pane**, docked on the right: the same card as in Cards,
   with every viewer. The list gets narrower and the run clicked stays at the same height under the pointer. We
   tried to reserve the pane's room from the start: half of the page stays empty for people who only look at the tiles.
-- Tiles and Rows list the files of the runs on screen only, and get small images from the image server. Their covers are the
-  first image shown that the run has (`webapp/src/layouts/cover.js`).
+- Tiles and Rows list the files of the runs on screen only, and get small images from the image server.
 - Rows aren't the metrics tables: they don't compare values between runs. They have as many of the main metrics as fit.
 - A layout chosen is the browser's preference. `?layout=` is for links to another one. Output files and By parameters
   have none.
 - The View options stay where they are. The pane is on their left; when both don't fit, opening one closes the other.
+
+## Covers
+`webapp/src/layouts/cover.js`: the image that stands for a run in Tiles and Rows. The first image of the first visualization, as
+at first, was often the input (the same whatever the code does) or a black frame.
+- **One choice for the list, not one per run**: tiles are for scanning, so they show the same thing. The images are ordered once, for
+  all the runs, and each run shows the first one it has.
+- **`cover: true`** on a visualization decides. Without it: results before masks, inputs, ground truths, debug images and plots, by the
+  names (`coverNames.js`), then images before videos, what most runs have, and the project's order.
+- **An image that is the reference's in every run, while others change, is an input** whatever its name. Hashes say it, so we need
+  files before the first cover shows: those of 6 runs, half of them changed, and of their reference runs (`useCoverFacts.js`), 2 s at
+  most. It's decided once per batch: scrolling, sorting or filtering don't change the pictures. Nothing is listed for the many
+  projects that declare one image.
+- **Frames**: the middle one, the last one of what progresses (steps, epochs, stages), the first one of what is only numbered (cameras,
+  images), and never one that compresses to much less than the others: it's blank. Cards show the last one: they have a slider.
+- **No image**: a frame of the video, drawn by the browser, else the input's picture, paler and labeled, also behind the icon of runs
+  that failed: people find the test they look for. Else its metrics.
+- No picker on the page: hiding a visualization in the View options goes to the next image.
 
 ## Keyboard
 `j` / `k`: next and previous run, in every layout and table; `Shift` + `j` / `k`: next and previous section. Arrows in

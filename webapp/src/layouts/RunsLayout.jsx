@@ -7,12 +7,12 @@ import { distinctSummary } from "../configurations/tokens";
 import { useSharedConfiguration } from "../configurations/ConfigurationsTags";
 import { moveCursor, openRun, run_element, shown_now, useCurrentRunStore } from "../currentRun";
 import { is_named } from "../publicIds";
-import { is_image } from "../viewers/images/utils";
-import { config_visualizations } from "../viewers/controls";
+import { has_covers } from "./cover";
 import { fitting_metrics, grid_step, narrow_below, two_lines_below } from "./grid";
 import { list_metrics, metric_width } from "./metrics";
 import { Tile } from "./Tile";
 import { Row, RowsHeader } from "./Row";
+import { useCoverFacts } from "./useCoverFacts";
 import styles from "./layouts.module.css";
 
 // what all the runs of the list share
@@ -92,10 +92,10 @@ const step_from_header = event => {
 
 /**
  * layout: 'tiles' or 'rows'. runs: all the runs people can go through, [[id, output]], in their order: not those of
- * folded sections. onReveal(id): shows a run that isn't, e.g. in a folded section. children: the sections, each with
+ * folded sections. batch_id: theirs. onReveal(id): shows a run that isn't, e.g. in a folded section. children: the sections, each with
  * a <RunsList/>. The rest is OutputCardsList's.
  */
-export const RunsLayout = ({ layout, runs, all_runs, onReveal, top, ref_batch, attention, metrics, config, controls, onRegisterOutputOptions, labels, children }) => {
+export const RunsLayout = ({ layout, project, batch_id, runs, all_runs, onReveal, top, ref_batch, attention, metrics, config, controls, onRegisterOutputOptions, labels, children }) => {
   const [ref, width] = useWidth();
   const { table_props: { onKeyDown, ...list_props }, reach: reachRef } = useOpenRuns({ outputs: runs, stickyTop: top, view: layout === 'tiles' ? tiles_view : rows_view });
 
@@ -116,17 +116,18 @@ export const RunsLayout = ({ layout, runs, all_runs, onReveal, top, ref_batch, a
   const all_metrics = useMemo(() => list_metrics({ metrics, outputs }), [metrics, outputs]);
   const widths = useMemo(() => layout === 'rows' ? all_metrics.map(metric => metric_width(metric, outputs)) : [], [layout, all_metrics, outputs]);
   // without images in the project, no room for them. Runs started from code show theirs without any declared
-  const has_images = config_visualizations(config?.outputs).some(is_image);
+  const has_images = has_covers(config);
   const nb_metrics = layout === 'rows' ? fitting_metrics({ width, widths, thumbnail: has_images }) : 0;
   const shared = useSharedConfiguration();
   // on tiles, the settings that tell runs apart, on one line that all tiles have or none
   const has_settings = useMemo(() => layout === 'tiles' && outputs.some(output => distinctSummary(output, shared) !== ''), [layout, outputs, shared]);
 
+  const facts = useCoverFacts({ batch: batch_id, outputs, ref_batch, attention, config, controls });
   const list = useMemo(() => ({
-    layout, ref_batch, attention, available_metrics: metrics?.available_metrics, config, controls, onRegisterOutputOptions, labels,
+    layout, project, cover_facts: facts, ref_batch, attention, available_metrics: metrics?.available_metrics, config, controls, onRegisterOutputOptions, labels,
     has_images, has_settings, shared,
     metrics: layout === 'rows' ? all_metrics.slice(0, nb_metrics) : all_metrics,
-  }), [layout, ref_batch, attention, metrics, config, controls, onRegisterOutputOptions, labels, has_images, has_settings, shared, all_metrics, nb_metrics]);
+  }), [layout, project, facts, ref_batch, attention, metrics, config, controls, onRegisterOutputOptions, labels, has_images, has_settings, shared, all_metrics, nb_metrics]);
 
   const two_lines = layout === 'rows' && width < two_lines_below;
   // there even when no metric fits: opening the pane doesn't move the rows up

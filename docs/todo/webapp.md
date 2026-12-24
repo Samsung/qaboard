@@ -97,6 +97,9 @@ What each section means: [README.md](README.md).
 ## Known limits
 
 ### Pages and viewers
+- Tiles' covers (`layouts/cover.js`) read names in English: a project whose images are called otherwise gets its first
+  image that isn't the reference's everywhere, or writes `cover: true`. Rows have thumbnails only when *qaboard.yaml*
+  declares images, not for media that runs log. A tile shows the middle frame, its card the last one.
 - **An option of the View options lists the values of every visualization that uses it**, also those hidden: with
   `a/:frame.png` hidden and `b/:frame.png` shown, frames only `a` has are offered, and cards show the closest one.
   [S, behaviour]

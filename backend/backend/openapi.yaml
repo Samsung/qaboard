@@ -8910,6 +8910,7 @@ components:
         output_type:
           type: string
           description: "`optim_iteration` for the evaluations of automated tunings, else usually empty."
+        test_input_id: {type: integer, description: "The input's id: `/inputs/{input_id}`, its thumbnail."}
         test_input_database: {type: string, description: "The input's database, e.g. a dataset's folder."}
         test_input_path: {type: string, description: The input's path, relative to its database.}
         test_input_metadata: {type: object, description: The input's metadata, from the batch definition., additionalProperties: true}

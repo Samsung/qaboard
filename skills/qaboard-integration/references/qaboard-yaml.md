@@ -40,7 +40,7 @@ groups runs by it.
 | Key | Meaning |
 |---|---|
 | `metrics` | A metrics file (`qa/metrics.yaml`): `default_metric`, `summary_metrics`, `main_metrics`, optional `available_metrics` with definitions. Not required: declared metrics in code are enough. |
-| `visualizations` | A list of `{name, path, type?, default_hidden?, side_by_side?, ...}`. `path` is relative to the run's output folder; `:name` parts make a slider/select. |
+| `visualizations` | A list of `{name, path, type?, default_hidden?, cover?, side_by_side?, ...}`. `path` is relative to the run's output folder; `:name` parts make a slider/select. `cover: true`: the image that stands for the run in the Tiles layout; without it, the web app picks a result by its name (not an input, mask, debug image or plot). |
 | `style` | CSS for the run cards, e.g. `{width: 840px}`. |
 | `controls` | Toggles the UI passes to all viewers (`{type: toggle, name: show_debug, default: false}`). |
 | `action_on_existing` | What `qa batch` does for runs that already have results: `run` (default), `postprocess`, `sync`, `skip`. |

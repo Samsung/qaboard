@@ -60,6 +60,8 @@ SERIALIZED_COLUMNS = (
   'data',
   'deleted',
   'missed',
+  # for its thumbnail, on runs without images (webapp/src/layouts/)
+  'test_input_id',
 )
 # and what else it needs to serialize them
 READ_COLUMNS = (*SERIALIZED_COLUMNS, 'created_date', 'queued_at', 'started_at', 'finished_at', 'output_dir_override')
@@ -122,14 +124,14 @@ def outputs_of_batches(session, batches):
       batch_dirs[batch_id] = by_id[batch_id].batch_dir
     return batch_dirs[batch_id]
   outputs = Output.__table__
-  names = (*READ_COLUMNS, 'batch_id', 'test_input_id')
+  names = (*READ_COLUMNS, 'batch_id')
   rows = session.execute(
     select(*[outputs.c[name] for name in names])
     .where(outputs.c.batch_id == any_(bindparam('batch_ids', list(by_id), type_=ARRAY(Integer))))
   ).all()
   # runs of different batches share their inputs: we read each once
   test_inputs = TestInput.__table__
-  test_input_ids = list({row[-1] for row in rows})
+  test_input_ids = list({row.test_input_id for row in rows})
   infos = {id: input_info(database, path, data) for id, database, path, data in session.execute(
     select(test_inputs.c.id, test_inputs.c.database, test_inputs.c.path, test_inputs.c.data)
     .where(test_inputs.c.id == any_(bindparam('test_input_ids', test_input_ids, type_=ARRAY(Integer))))

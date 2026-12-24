@@ -9,6 +9,7 @@ import { distinctSummary } from "../configurations/tokens";
 import { RunName, runLabel, useRunNameShown } from "../components/runNames";
 import { metric_cell } from "./metrics";
 import { OpenButton, Why } from "./parts";
+import { InputCover } from "./InputCover";
 import { RunCover } from "./RunCover";
 import styles from "./layouts.module.css";
 
@@ -22,12 +23,13 @@ const State = ({ icon, text, danger }) => <div className={styles.state} data-dan
   {text && <span>{text}</span>}
 </div>;
 
-// A run without images: its state, else its metrics
-const NoCover = ({ output, output_ref, metrics, reference }) => {
-  // the caption says it
-  if (output.is_failed) return <State icon="error" danger/>;
-  if (is_running(output)) return <State icon="play" text="Running"/>;
-  if (output.is_pending) return <State icon="time" text="Waiting to start"/>;
+const state_of = output => output.is_failed ? <State icon="error" danger/> // the caption says it
+  : is_running(output) ? <State icon="play" text="Running"/>
+  : output.is_pending ? <State icon="time" text="Waiting to start"/>
+  : null;
+
+// A run without any image, nor a picture of its input: its metrics
+const Facts = ({ output, output_ref, metrics, reference }) => {
   const cells = metrics.map(metric => [metric, metric_cell(output, output_ref, metric, reference)]).filter(([, cell]) => cell).slice(0, max_facts);
   if (cells.length === 0) return <State icon="media" text="No image"/>;
   return <dl className={styles.facts}>
@@ -47,7 +49,9 @@ export const Tile = memo(function Tile({ list, output, output_ref, attention, in
   const [hovered, setHovered] = useState(false);
   const settings = list.has_settings ? distinctSummary(output, list.shared) : '';
   const reference = list.labels?.reference;
-  const no_cover = <NoCover output={output} output_ref={output_ref} metrics={list.metrics} reference={reference}/>;
+  const no_cover = <InputCover {...{ output, side, ratio }} project={list.project} state={state_of(output)}>
+    <Facts output={output} output_ref={output_ref} metrics={list.metrics} reference={reference}/>
+  </InputCover>;
   return <li
     className={`qa-kind ${styles.tile}`}
     data-kind={attention?.kind}
@@ -61,7 +65,7 @@ export const Tile = memo(function Tile({ list, output, output_ref, attention, in
     <RunCover
       className={styles.cover}
       {...{ output, output_ref, side, ratio, hovered }}
-      config={list.config} controls={list.controls} labels={list.labels} onRegisterOutputOptions={list.onRegisterOutputOptions}
+      config={list.config} facts={list.cover_facts} controls={list.controls} labels={list.labels} onRegisterOutputOptions={list.onRegisterOutputOptions}
       fallback={no_cover}
     />
     <div className={styles.caption}>

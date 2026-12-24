@@ -163,7 +163,8 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
       }
       {dense
         ? <RunsLayout
-            {...{ layout, attention, metrics, config, controls, onRegisterOutputOptions, labels, ref_batch, top }}
+            {...{ layout, project, attention, metrics, config, controls, onRegisterOutputOptions, labels, ref_batch, top }}
+            batch_id={new_batch?.id}
             runs={shown}
             all_runs={outputs}
             onReveal={reveal}

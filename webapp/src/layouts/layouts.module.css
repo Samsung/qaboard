@@ -56,8 +56,8 @@
   /* the edge: what changed, seen from afar */
   border-bottom: 3px solid var(--kind);
 }
-.cover img,
-.thumbnail img {
+.cover :is(img, canvas),
+.thumbnail :is(img, canvas) {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -66,15 +66,18 @@
   opacity: 0;
   transition: opacity 120ms ease-out;
 }
-.cover img[data-fit="cover"],
-.thumbnail img[data-fit="cover"] { object-fit: cover; }
-.cover img[data-fit]:not(.reference),
-.thumbnail img[data-fit] { opacity: 1; }
+.cover [data-fit="cover"],
+.thumbnail [data-fit="cover"] { object-fit: cover; }
+.cover [data-fit]:not(.reference),
+.thumbnail [data-fit] { opacity: 1; }
+/* the picture of the input, for runs without images: quieter than an output */
+.cover .input[data-fit] { opacity: 0.6; filter: saturate(0.5); }
+.cover .input[data-fit][data-behind] { opacity: 0.22; }
 .cover .reference { background: var(--qa-surface-alt); transition-duration: 80ms; }
 .cover .reference[data-shown] { opacity: 1; }
 /* like the names on the images of the viewers */
 .flip,
-.same {
+.chip {
   position: absolute;
   top: 0;
   left: 0;
@@ -101,6 +104,7 @@
   border-radius: 50%;
   background: var(--side);
 }
+.chip[data-quiet] { background: rgba(17, 20, 24, 0.55); }
 /* a larger target than it looks */
 .flip::after { content: ""; position: absolute; inset: -6px; }
 .flip[data-shown] { background: var(--side); color: var(--side-text); }
@@ -310,7 +314,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .tile,
-  .cover img,
+  .cover :is(img, canvas),
   .cover .reference,
-  .thumbnail img { transition: none; }
+  .thumbnail :is(img, canvas) { transition: none; }
 }

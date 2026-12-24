@@ -97,6 +97,24 @@ outputs:
 Give each visualization a `name`: the View options list it by its name (or by its `label`, if you give one), and the
 web app shows and hides visualizations by name. Visualizations without a name are shown and hidden together.
 
+## Choose the image that stands for a run {/* #cover */}
+[Tiles and rows](/docs/user-guide/commit-page#layouts) show one small image per run. QA-Board
+[picks it](/docs/user-guide/commit-page#covers) from the names of your visualizations: a result rather than an input, a mask or a plot.
+When it picks the wrong one, say which with `cover: true`:
+
+```yaml title="qaboard.yaml" {7}
+outputs:
+  visualizations:
+    - name: Photo
+      path: photo.jpg
+    - name: Contours
+      path: contours.png
+      cover: true
+```
+
+It can be an image, a video or a [pattern](#dynamic-visualizations). To make an image for the tiles only, e.g. a crop of what
+matters, give it `default_hidden: true` too: it stays out of the cards.
+
 ## Show each test what matters for it {/* #per-test-views */}
 A batch often mixes tests that each have their own thing to look at: a histogram for one, a debug image for another,
 the profile across an edge for a third. A run can say what its card opens on, with a `view` mapping. It goes in the
@@ -384,6 +402,7 @@ video's frame rate, `point_size` a point cloud's. Each viewer's options are in
 | `path` | The file, relative to the run's output directory, or a [pattern](#dynamic-visualizations). |
 | `type` | The viewer, when the extension doesn't say it: see [the table](#available-file-viewers). |
 | `default_hidden` | `true` to start hidden. |
+| `cover` | `true` for the image that [stands for the run](#cover) in tiles and rows. |
 | `display` | With a pattern: `single` (default) shows the file picked in the View options, `all` every matching file, `viewer` gives the pattern to the viewer. |
 | `style` | CSS for the viewer, e.g. `width`. |
 | Other keys | Options of the viewer: see [Viewers and file formats](/docs/viewers). |

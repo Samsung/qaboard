@@ -208,6 +208,7 @@
             "examples": ["image/*", "video/*", "plotly/json", "plotly/html", "text/plain", "text/html", "flame/json", "6dof/txt", "pointcloud/pcd", "pointcloud/txt", "recording", "files/bit-accuracy"]
           },
           "default_hidden": {"type": "boolean"},
+          "cover": {"type": "boolean", "description": "The image or video that stands for each run in the Tiles and Rows layouts, instead of the one picked from the names. It can have `default_hidden: true`."},
           "display": {"enum": ["single", "all", "viewer"]},
           "style": {"type": "object", "description": "CSS for this visualization's container."}
         },

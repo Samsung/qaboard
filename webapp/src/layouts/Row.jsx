@@ -44,7 +44,7 @@ export const Row = memo(function Row({ list, output, output_ref, attention, in_k
     {list.has_images && <RunCover
       className={styles.thumbnail}
       {...{ output, side, ratio }}
-      config={list.config} controls={list.controls} onRegisterOutputOptions={list.onRegisterOutputOptions}
+      config={list.config} facts={list.cover_facts} controls={list.controls} onRegisterOutputOptions={list.onRegisterOutputOptions}
       fallback={icon && <Icon icon={icon} size={14} aria-hidden/>}
     />}
     {/* without the menu of the run's name, that would open over the rows people go through: the pane has it */}

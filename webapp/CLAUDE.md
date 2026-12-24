@@ -69,7 +69,8 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
   Design: `docs/design/exploring-runs.md`.
 - **Layouts of the runs** in Visualizations (Cards, Sheet, Tiles, Rows): `src/layouts/layout.js` says which one shows
   (`?layout=`, else the preference `runsLayout`) and where each makes sense; images ask `useContactSheet()`. Tiles and rows
-  render by the thousand: no component that measures itself, like Blueprint's `Tag` or `Text`.
+  render by the thousand: no component that measures itself, like Blueprint's `Tag` or `Text`. Which image stands for a run
+  (its cover): `layouts/cover.js` and `coverNames.js`, one choice for all the runs of the page.
 - **Server paths** (copy a folder's path, its Windows path): only through `useSharedPaths()` (`hooks.js`) and
   `components/logs/DirectoryActions.jsx`. Where people don't open the server's folders, offer links.
 - **File types** the viewers recognize: `viewers/fileTypes.js`.

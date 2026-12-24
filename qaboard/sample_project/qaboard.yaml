@@ -81,6 +81,8 @@ outputs:
   #   #
   #   ## You can hide by default your debug/heavy outputs
   #   # default_hidden: false
+  #   ## The image that stands for each run when they show as tiles
+  #   # cover: true
   #
   #   ## If you add parameters, they will be passed down to the viewer
   #   ## For instance, you may want to adjust optional displays, styling, etc.

@@ -33,7 +33,8 @@ const metrics = {
 // a 2x2 image: the run's, and another for the reference's
 const svg = color => `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="${color}"/></svg>`;
 
-const mock = async (page, { config = images } = {}) => {
+// files: a run's files besides its report, by default those `images` shows
+const mock = async (page, { config = images, files = id => config === images ? { 'photo.png': { md5: id, st_size: 9 } } : {} } = {}) => {
   const listed = [];
   const data = { qatools_config: config, qatools_metrics: metrics };
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
@@ -43,7 +44,7 @@ const mock = async (page, { config = images } = {}) => {
     const id = pathname.split('/')[2];
     if (!pathname.includes('manifest')) return route.fulfill({ body: 'ok' });
     listed.push(id);
-    return route.fulfill({ json: { 'report.txt': { md5: 'r', st_size: 2 }, ...(config === images ? { 'photo.png': { md5: id, st_size: 9 } } : {}) } });
+    return route.fulfill({ json: { 'report.txt': { md5: 'r', st_size: 2 }, ...files(id) } });
   });
   await page.route('**/api/**', route => {
     const { pathname } = new URL(route.request().url());
@@ -112,6 +113,21 @@ test('tiles show a cover and why each run is there, and list the files of the ru
   expect(listed.filter(id => +id > 100)).toEqual(['102']);
   await flip.hover();
   await expect(flip).toHaveAttribute('data-shown', 'true');
+});
+
+test('tiles show the same image for every run: not the input, that never changes', async ({ page }) => {
+  await mock(page, {
+    config: { outputs: { visualizations: [{ name: 'Photo', path: 'photo.png' }, { name: 'Contours', path: 'contours.png' }] } },
+    files: id => ({ 'photo.png': { md5: 'photo', st_size: 9 }, ...(id === '3' ? {} : { 'contours.png': { md5: id, st_size: 9 } }) }),
+  });
+  await page.goto(`${url}&layout=tiles`);
+  await expect(item(page, 2).getByTestId('run-cover')).toHaveAttribute('src', /contours\.png/);
+  await expect(item(page, 4).getByTestId('run-cover')).toHaveAttribute('src', /contours\.png/);
+  // a run without it: the best it has
+  await expect(item(page, 3).getByTestId('run-cover')).toHaveAttribute('src', /photo\.png/);
+  // hiding a visualization in the View options goes to the next one
+  await page.goto(`${url}&layout=tiles&controls=${encodeURIComponent(JSON.stringify({ show: { Contours: false } }))}`);
+  await expect(item(page, 2).getByTestId('run-cover')).toHaveAttribute('src', /photo\.png/);
 });
 
 test('a tile opens its run next to the grid, and stays where it is', async ({ page }) => {
