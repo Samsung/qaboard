@@ -330,8 +330,8 @@ These runs come right after the failed ones on the [commit page](/docs/user-guid
 - QA-Board decides when a run's results arrive: if you change a target, past runs keep what they said.
 - `missed` with a number is a metric like any other, e.g. a count of missed detections.
 
-In code that [starts its own runs](/docs/log-from-code), call `run.missed("no face found")`. This needs an up-to-date
-`qa` and QA-Board server.
+In code that [starts its own runs](/docs/log-from-code), call `run.missed("no face found")`. This needs `qa` and
+a QA-Board server from version 2.1.0.
 
 ## Failed runs {/* #failed-runs */}
 Return `"is_failed": True` when a run didn't work: it crashed, or its output is unusable. For a result that isn't good

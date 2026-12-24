@@ -1,7 +1,7 @@
 
 [project]
 name = "qaboard"
-version = "2.0.0"
+version = "2.1.0"
 description = "Self-hosted quality tracking for people and coding agents: every commit's outputs and metrics next to a reference's, with tuning."
 readme = "README.md"
 authors = [

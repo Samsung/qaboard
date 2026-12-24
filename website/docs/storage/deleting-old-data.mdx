@@ -48,7 +48,7 @@ Data is deleted when admins run or schedule *Delete old results* in **Admin → 
 :::
 
 ### Coming from qaboard.yaml {/* #qaboard-yaml */}
-Until June 2027, `storage.garbage` in *qaboard.yaml* said how long to keep results. Servers copy it to the project's
+Before QA-Board 2.1.0, `storage.garbage` in *qaboard.yaml* said how long to keep results. Servers copy it to the project's
 settings when they are upgraded, and for a project created later, at its first cleanup. After that, only the web app
 counts, and you can remove `storage.garbage` from *qaboard.yaml*. If a project's *qaboard.yaml* can't be read then,
 nothing is deleted until its owners choose.
