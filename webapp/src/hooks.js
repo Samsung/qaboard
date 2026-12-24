@@ -199,24 +199,30 @@ const unique_commits = commits => {
 // On lists of commits they come in pages (fetchNextPage, hasNextPage...), and the `search` from the URL
 // Whose commits the project's pages list: the URL says, else what users last picked in this project, else theirs
 // ("mine") if they're signed in. Branch and committer pages, and Trends, are about everyone's.
-// {scope, is_default}: the default falls back to everyone's when users have nothing in the project.
+// {scope, is_default}: the default falls back to everyone's when users have nothing in the project, and theirs show
+// the CI's results when they have nothing else (useOwnResults).
 // `ready`: we know who the user is, lists wait for it rather than show everyone's, then theirs.
 export function useListScope(selected) {
   const { data: user_data, isPending: user_pending } = useQuery(userQuery);
   const user = user_data ?? logged_out_user;
   const remembered = usePrefsStore(state => state.listScope?.[selected.project]);
-  const fallen_back = useFallbacks(state => !!state.keys[`${user.user_id}|${selected.project}`]);
+  const own_results = useOwnResults(state => state.keys[`${user.user_id}|${selected.project}`]);
   const { route, branch } = selected;
   const has_scope = route.is_commits && !branch;
   const hide_ci_info = useHideCi(selected, has_scope);
   const info = { has_scope, ready: !user_pending && hide_ci_info.ready, user_id: user.user_id ?? null, hide_ci: hide_ci_info.hide_ci, user: null };
+  // without them, their list would be empty
+  const hide_ci = info.hide_ci && !(hide_ci_info.is_default && own_results === 'ci');
+  const mine = { ...info, scope: 'mine', hide_ci, may_show_ci: hide_ci && hide_ci_info.is_default };
   if (!has_scope) return { ...info, scope: 'all', is_default: true };
   // ?user=alice: alice's work, as "mine" is the user's (links from people's pages). Signed-in users only, like the pages.
   if (selected.user && user.is_logged && selected.user !== user.user_name) return { ...info, scope: 'mine', user: selected.user, is_default: false };
-  if (selected.scope) return { ...info, scope: !user.is_logged ? 'all' : selected.scope, is_default: false };
+  if (selected.scope === 'mine' && user.is_logged) return { ...mine, is_default: false };
+  if (selected.scope) return { ...info, scope: 'all', is_default: false };
   if (!user.is_logged) return { ...info, scope: 'all', is_default: true };
-  const scope = remembered ?? 'mine';
-  return { ...info, scope: scope === 'mine' && fallen_back ? 'all' : scope, is_default: true, fell_back: scope === 'mine' && fallen_back };
+  if ((remembered ?? 'mine') !== 'mine') return { ...info, scope: remembered, is_default: true };
+  if (own_results === 'none') return { ...info, scope: 'all', is_default: true, fell_back: true };
+  return { ...mine, is_default: true };
 }
 
 // Whether lists of commits leave out the CI's batches: the URL says, else, on the project's page, what users last
@@ -237,13 +243,14 @@ function useHideCi(selected, has_scope) {
   if (remembered !== undefined) return { hide_ci: remembered, ready: true };
   // servers that don't know this endpoint answer with something else: we show the CI's
   const batches = data?.pages[0]?.batches;
-  return { hide_ci: Array.isArray(batches) && batches.length > 0, ready: !isPending || !project };
+  return { hide_ci: Array.isArray(batches) && batches.length > 0, is_default: true, ready: !isPending || !project };
 }
 
-// The projects where users have nothing, for the session: they see everyone's. Shared by the page and the sidebar.
-const useFallbacks = create(set => ({
+// What users have in the projects where their list was empty, for the session: 'ci', commits that only the CI ran:
+// their list shows the CI's results, or 'none': they see everyone's. Shared by the page and the sidebar.
+const useOwnResults = create(set => ({
   keys: {},
-  add: key => set(state => ({ keys: { ...state.keys, [key]: true } })),
+  add: (key, results) => set(state => ({ keys: { ...state.keys, [key]: results } })),
 }));
 
 // searches all the commits on the server. `ignore_search` gives the list without the search,
@@ -267,7 +274,7 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   // only mine, without the CI's (see useListScope)
   const scope_info = useListScope(selected);
   const { fell_back } = scope_info;
-  const addFallback = useFallbacks(state => state.add);
+  const addOwnResults = useOwnResults(state => state.add);
   // Searches look at all the commits, whoever ran them and wherever from: e.g. a commit found by its id, whose
   // batches were deleted
   const { scope, hide_ci, user: someone } = scope_info;
@@ -312,12 +319,22 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   if (latest_metrics && branch_metrics.key !== list_key)
     setBranchMetrics({ key: list_key, qatools_metrics: latest_metrics });
   const qatools_metrics = latest_metrics ?? known_branch_metrics ?? project_metrics;
-  // users with nothing in the project see everyone's, unless they asked for theirs: no commits of theirs
-  // (the server looks further back than the dates when there are none in them) and no batches
-  const may_fall_back = scope === 'mine' && scope_info.is_default && !search && query.isSuccess && !isPlaceholderData && (data?.length ?? 0) === 0;
-  const { data: my_batches } = useInfiniteQuery({ ...batchesPagesQuery({ project, scope: 'mine', viewer: scope_info.user_id, page_size: 1, with_deleted: true }), enabled: may_fall_back });
-  if (may_fall_back && my_batches && my_batches.pages[0]?.batches?.length === 0)
-    addFallback(`${scope_info.user_id}|${project}`);
+  // Users' own list is empty: do they have commits here, whatever the dates and with the CI's results? Then we show
+  // them, unless they chose to hide the CI's. Without commits nor batches they see everyone's, unless they asked for
+  // theirs. Until we know, the list is still loading: we don't say that there is nothing.
+  const own_list = paginated && scope === 'mine' && !someone && !search;
+  const own_list_empty = own_list && query.isSuccess && !isPlaceholderData && (data?.length ?? 0) === 0;
+  const own_commits = useQuery({
+    ...commitsQuery({ project, scope: 'mine', viewer: scope_info.user_id, from: new Date(0).toISOString(), metrics: {}, limit: 1 }),
+    enabled: own_list_empty,
+  });
+  const no_own_commits = own_list_empty && own_commits.isSuccess && !own_commits.isPlaceholderData && own_commits.data.length === 0;
+  const own_batches = useInfiniteQuery({ ...batchesPagesQuery({ project, scope: 'mine', viewer: scope_info.user_id, page_size: 1, with_deleted: true }), enabled: no_own_commits });
+  const show_ci = own_list_empty && !!scope_info.may_show_ci && own_commits.isSuccess && !own_commits.isPlaceholderData && own_commits.data.length > 0;
+  const show_everyone = no_own_commits && scope_info.is_default && own_batches.data?.pages[0]?.batches?.length === 0;
+  if (show_ci || show_everyone)
+    addOwnResults(`${scope_info.user_id}|${project}`, show_ci ? 'ci' : 'none');
+  const finding_own = own_list_empty && (own_commits.isLoading || (no_own_commits && own_batches.isLoading) || show_ci || show_everyone);
   // Thanks to TanStack Query's structural sharing, refetches that bring nothing new keep the same arrays
   const derived = useMemo(() => {
     const all = data ?? [];
@@ -344,7 +361,9 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
 
   // Only what pages use: TanStack Query re-renders components when the fields they read change, and spreading
   // the whole query would read them all (dataUpdatedAt, isStale, failureCount...)
-  const { error, refetch, isPending, isSuccess, isFetching, hasNextPage, fetchNextPage, isFetchingNextPage } = query;
+  const { error, refetch, isFetching, hasNextPage, fetchNextPage, isFetchingNextPage } = query;
+  const isPending = query.isPending || finding_own;
+  const isSuccess = query.isSuccess && !finding_own;
   const has_scope = scope_info.has_scope;
   // whose and whether the CI is hidden are known: lists that depend on them wait for it, rather than show another list first
   const ready = scope_info.ready;

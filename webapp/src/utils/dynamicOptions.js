@@ -267,6 +267,7 @@ export const optionLabel = name => {
 
 // The options in the visualizations' paths (e.g. :frame/output.jpg), and their values in the manifest. The views are
 // the project's, and those the app adds to runs created from code (with_run_files: their images by :frame...)
+// `views` and `paths` of an option are those that use it: they have files here, and show one picked with it.
 export const compute_options = (views, manifest) => {
   if (!manifest) return { options: {}, parse_errors: [], should_register: false };
   const manifest_paths = Object.keys(manifest);
@@ -276,12 +277,23 @@ export const compute_options = (views, manifest) => {
     return { options: {}, parse_errors: [], should_register: views.some(view => view.path) };
 
   const { options, parseErrors } = parseVisualizationOptions(views);
+  // the others show every file, or their viewer gets the pattern (generateViewPaths)
+  const picks_file = new Set(views.filter(view => (view.display ?? 'single') === 'single').map(view => view.name));
   const configured = {};
   for (const [name, option] of Object.entries(options)) {
     try {
-      const values = calculateOptionValues(option, manifest_paths);
-      if (values.length > 0)
-        configured[name] = configureOption(option, values);
+      const values = new Set();
+      const used_by = { views: [], paths: [] };
+      option.paths.forEach((path, idx) => {
+        if (!picks_file.has(option.views[idx])) return;
+        const view_values = calculateOptionValues({ ...option, paths: [path] }, manifest_paths);
+        if (view_values.length === 0) return;
+        view_values.forEach(value => values.add(value));
+        used_by.views.push(option.views[idx]);
+        used_by.paths.push(path);
+      });
+      if (values.size > 0)
+        configured[name] = configureOption({ ...option, ...used_by }, [...values].sort(by_value));
     } catch (error) {
       console.warn(`Failed to configure option ${name}:`, error);
     }

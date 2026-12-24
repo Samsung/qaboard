@@ -13,7 +13,7 @@ import {
   Tooltip,
 } from "@blueprintjs/core";
 import { is_image } from "../viewers/images/utils";
-import { has_run_view, run_shown } from "../viewers/runView";
+import { has_run_view, is_visualization_shown, run_shown } from "../viewers/runView";
 import { DEFAULT_MODE, MODES } from "../image-viewer/modes";
 import DynamicOptionControl from "./DynamicOptionControl";
 import { defaultRule, optionLabel, resolveOptionValue } from "../utils/dynamicOptions";
@@ -208,9 +208,14 @@ const ViewOptionsPanel = ({
 
   // with the app's own, e.g. the frames of a run's images (their :frame slider)
   const visualizations_by_name = new Map([...automatic, ...visualizations].map(v => [v.name, v]));
+  // shown on a card at least: runs can ask for their own (viewers/runView.js)
+  const asked_by_runs = Object.values(new_batch.outputs ?? {}).map(run => run_shown(run, visualizations));
+  const is_on_a_card = view => view.automatic || asked_by_runs.length === 0
+    ? isVisualizationEnabled(view)
+    : asked_by_runs.some(asked => is_visualization_shown(view, controls, asked));
   const isForDisplayedVisualization = option => option.views?.some(viewName => {
     const view = visualizations_by_name.get(viewName);
-    return !!view && isVisualizationEnabled(view);
+    return !!view && is_on_a_card(view);
   });
   // Options for the visualizations shown (or for none in particular)
   const shown_options = Object.entries(dynamic_options || {})

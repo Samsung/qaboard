@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { yAxisSuffix, hasAllMetrics, queryFlag, sum, commitsInOrder, commitTicks, commitHoverText, testName } from "../evolutionAxis";
+import { yAxisSuffix, hasAllMetrics, queryFlag, sum, commitsInOrder, commitTicks, commitHoverText, testName, rangeWithoutEarlyOutliers } from "../evolutionAxis";
 
 describe("the y axis of a metric over commits", () => {
   it("shows the metric's unit", () => {
@@ -91,5 +91,65 @@ describe("the x axis of a metric over commits", () => {
     expect(testName("chart.txt", ["base"])).toBe("chart.txt (base)");
     expect(testName("a.jpg", ["base", { strength: 2 }])).toBe('a.jpg (base {"strength":2})');
     expect(testName("a.jpg", [])).toBe("a.jpg");
+  });
+});
+
+describe("the y axis when the first commits have extreme values", () => {
+  const series = values => values.map((value, position) => [position, value]);
+  const steady = Array.from({ length: 30 }, (_, i) => 3 + (i % 5) * 0.4); // 3 to 4.6
+  const range_of = values => rangeWithoutEarlyOutliers([series(values)])?.range ?? null;
+
+  it("leaves out one or two early outliers, that would flatten the rest", () => {
+    const [low, high] = range_of([1240, 900, ...steady]);
+    expect(low).toBeCloseTo(2.84);
+    expect(high).toBeCloseTo(4.76);
+    // an outlier in the first commits, not the very first
+    expect(range_of([3.2, 1240, ...steady])[1]).toBeCloseTo(4.76);
+    // one far above the other
+    expect(range_of([1240, 40, ...steady])[1]).toBeCloseTo(4.76);
+    // below too: a score that was broken at first
+    expect(range_of([0, ...Array.from({ length: 30 }, (_, i) => 94 + (i % 4) * 0.5)])[0]).toBeCloseTo(93.85);
+  });
+
+  it("never leaves out a spike after the first commits", () => {
+    expect(range_of([...steady, 1240])).toBe(null);
+    expect(range_of([...steady, 1240, 3.4])).toBe(null);
+    expect(range_of([...steady.slice(0, 10), 1240, ...steady.slice(10)])).toBe(null);
+    // it comes back to where it was at first: both are shown
+    expect(range_of([1240, ...steady, 1240])).toBe(null);
+    // an early outlier and a smaller spike: the spike decides the range
+    expect(range_of([1240, ...steady, 30])[1]).toBeCloseTo(32.7);
+  });
+
+  it("keeps the automatic range of what reads well with it", () => {
+    expect(range_of(steady)).toBe(null);
+    expect(range_of(Array(30).fill(4))).toBe(null);
+    // nothing to read in the rest
+    expect(range_of([1240, ...Array(30).fill(4)])).toBe(null);
+    // slow at first, for a while: an improvement, not outliers
+    expect(range_of([...Array(8).fill(1240), ...steady])).toBe(null);
+    // a trend
+    expect(range_of(Array.from({ length: 30 }, (_, i) => 1000 / (i + 1)))).toBe(null);
+    // too few commits to tell
+    expect(range_of([1240, 3, 4, 3, 5])).toBe(null);
+    expect(range_of([])).toBe(null);
+    expect(range_of([1240, null, NaN, ...steady])[1]).toBeCloseTo(4.76);
+  });
+
+  it("works with negative values, and keeps 0 at the bottom of those that can't be", () => {
+    const [low, high] = range_of([-800, ...Array.from({ length: 30 }, (_, i) => -2 + (i % 5))]);
+    expect([low, high]).toEqual([-2.4, 2.4]);
+    expect(range_of([500, ...Array.from({ length: 30 }, (_, i) => i % 5)])).toEqual([0, 4.4]);
+  });
+
+  it("looks at every line of the chart, by commit", () => {
+    // another batch's or test's line has other values, and starts later
+    const other = Array.from({ length: 25 }, (_, i) => [i + 5, 20 + (i % 3)]);
+    const { range, left_out } = rangeWithoutEarlyOutliers([series([1240, 900, ...steady]), other]);
+    expect(range[1]).toBeCloseTo(22 + 1.9);
+    expect(left_out).toEqual({ commits: 2, value: 1240 });
+    // the target stays in the range
+    expect(rangeWithoutEarlyOutliers([series([1240, 900, ...steady])], [10]).range[1]).toBeCloseTo(10.7);
+    expect(rangeWithoutEarlyOutliers([series([1240, 900, ...steady])], [1000])).toBe(null);
   });
 });

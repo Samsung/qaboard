@@ -64,6 +64,42 @@ test("until users pick a value, options say that each run shows its own default"
   expect(onUpdateDynamicOption).toHaveBeenCalledWith('frame', '2');
 });
 
+describe("an option shows with the visualizations that use it", () => {
+  const visualizations = [{ name: 'Out', path: ':frame/out.png' }, { name: 'Histogram', path: 'histogram.png' }];
+  const outputs_with = view => ({ 1: { id: 1, configurations: [{ view }] }, 2: { id: 2, configurations: [{ view }] } });
+  const shows_frame = () => screen.queryByRole('combobox', { name: 'Frame' }) !== null;
+  const props = { visualizations, dynamic_options: { frame } };
+
+  test("not when they're hidden, and it comes back with its value", () => {
+    const { unmount } = panel({ show: { Out: false }, dynamic_options: { frame: ['2'] } }, props);
+    expect(shows_frame()).toBe(false);
+    expect(screen.queryByText('Files to show')).not.toBeInTheDocument();
+    unmount();
+    panel({ show: { Out: true }, dynamic_options: { frame: ['2'] } }, props);
+    expect(screen.getByRole('combobox', { name: 'Frame' })).toHaveValue('2');
+  });
+
+  test("not when no run shows them, as their own view says", () => {
+    const new_batch = { used_metrics: [], outputs: outputs_with({ show: ['Histogram'] }) };
+    const { unmount } = panel({}, { ...props, new_batch });
+    expect(shows_frame()).toBe(false);
+    unmount();
+    // without the runs' own views, they show it
+    panel({ run_views: false }, { ...props, new_batch });
+    expect(shows_frame()).toBe(true);
+  });
+
+  test("when a run asks for one that the others hide", () => {
+    const hidden = [{ ...visualizations[0], default_hidden: true }, visualizations[1]];
+    const outputs = { ...outputs_with({ show: ['Out'] }), 3: { id: 3, configurations: [] } };
+    const { unmount } = panel({}, { ...props, visualizations: hidden, new_batch: { used_metrics: [], outputs } });
+    expect(shows_frame()).toBe(true);
+    unmount();
+    panel({}, { ...props, visualizations: hidden, new_batch: { used_metrics: [], outputs: { 3: outputs[3] } } });
+    expect(shows_frame()).toBe(false);
+  });
+});
+
 test('a picked value can be reset to the default', () => {
   const onResetDynamicOption = vi.fn();
   panel({ dynamic_options: { frame: ['2'] } }, { onResetDynamicOption });

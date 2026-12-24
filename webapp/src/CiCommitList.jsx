@@ -166,6 +166,8 @@ const CiCommitList = () => {
   const view_known = !default_view_needed || !finding_my_batches;
   const view = has_scope ? (selected.list_view ?? remembered_view ?? (user.is_logged ? default_view : 'commits')) : null;
   const show_batches = view === 'batches' && !search;
+  // the user's own, not everyone's nor someone else's
+  const own_list = scope === 'mine' && !someone;
   // new results are on their way (background refreshes don't count)
   const loading = isPending || isPlaceholderData;
   const [now] = useState(() => new Date());
@@ -205,6 +207,7 @@ const CiCommitList = () => {
   }, [is_branch, some_commits_loaded, commits, project_data]);
 
   const show_everyone = () => updateSelected({ scope: 'all', user: null });
+  const show_commits = () => updateSelected({ list_view: 'commits' });
   const show_ci = () => updateSelected({ hide_ci: false }, { replace: true });
 
   // Nothing to show on a branch: does it have results at all? The branches whose name contains its name tell us,
@@ -232,7 +235,8 @@ const CiCommitList = () => {
       {!view_known && <ViewLoading label="Loading"/>}
       {view_known && <>
       {show_batches && !list.ready && <ViewLoading label="Loading the batches"/>}
-      {show_batches && list.ready && <BatchList key={`${scope}|${someone}|${hide_ci}`} project={project} project_data={project_data} branch={branch} scope={scope} hide_ci={hide_ci} user={someone} density={density} onShowEveryone={show_everyone} onShowCi={show_ci}/>}
+      {show_batches && list.ready && <BatchList key={`${scope}|${someone}|${hide_ci}`} project={project} project_data={project_data} branch={branch} scope={scope} hide_ci={hide_ci} user={someone} density={density} onShowEveryone={show_everyone} onShowCi={show_ci}
+        waiting={own_list && loading} onShowCommits={own_list && some_commits_loaded ? show_commits : undefined}/>}
       {!show_batches && <>
       {/* the branch's trends, in a card closed by default: tests and benchmarks' numbers, else a metric's chart */}
       {show_metrics_over_time && <BranchTrends

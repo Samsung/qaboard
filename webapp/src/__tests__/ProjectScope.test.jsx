@@ -3,7 +3,7 @@
  * default. Whose, hiding the CI and batches or commits are independent choices.
  * Run with: cd webapp && npm test -- ProjectScope
  */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 import CiCommitList from '../CiCommitList';
@@ -27,6 +27,7 @@ const everyone = [
   commit('b'.repeat(40), 'Alice tunes', [batch('default'), batch('sweep', { origin: 'webapp', user_name: 'alice' })]),
 ];
 const mine = [everyone[1]];
+const ci_only = commit('e'.repeat(40), 'Alice fixes', [batch('default')]);
 const my_batches = [
   { ...batch('sweep', { origin: 'webapp', user_name: 'alice', pending_outputs: 3, running_outputs: 1 }), project, commit: { id: 'b'.repeat(40), branch: 'feature', message: 'Alice tunes', committer_name: 'Alice' } },
   { ...batch('@alice| try', { id: 99, origin: 'local', user_name: 'alice' }), project, commit: { id: 'c'.repeat(40), branch: 'feature', message: 'Alice tries', committer_name: 'Alice' } },
@@ -38,6 +39,8 @@ let has_mine = true;
 let has_my_commits = true;
 // whether anyone ran anything outside the CI
 let has_others = true;
+// her commits only have batches from the CI
+let only_ci = false;
 let with_deleted = [];
 const fetchMock = vi.fn(async url => {
   const { pathname, searchParams } = new URL(url, 'http://localhost');
@@ -45,11 +48,11 @@ const fetchMock = vi.fn(async url => {
   if (pathname === '/api/v1/batches') {
     if (searchParams.get('scope') !== 'mine') return json(has_others ? my_batches : [], { 'X-Has-More': 'false' });
     const deleted = searchParams.get('with_deleted') === 'true' ? with_deleted : [];
-    return json(has_mine ? [...my_batches, ...deleted] : [], { 'X-Has-More': 'false' });
+    return json(has_mine && !only_ci ? [...my_batches, ...deleted] : [], { 'X-Has-More': 'false' });
   }
   if (pathname.startsWith('/api/v1/commits')) {
     if (pathname === '/api/v1/commits/master') return json([everyone[0]]);
-    const list = searchParams.get('scope') === 'mine' ? (has_mine && has_my_commits ? mine : []) : everyone;
+    const list = searchParams.get('scope') === 'mine' ? (has_mine && has_my_commits ? (only_ci ? [ci_only] : mine) : []) : everyone;
     return json(searchParams.get('origin') ? list.filter(c => Object.values(c.batches).some(b => b.origin !== 'ci')) : list, { 'X-Has-More': 'false' });
   }
   if (pathname === '/api/v1/project')
@@ -72,6 +75,7 @@ describe('the project page for signed-in users', () => {
     has_mine = true;
     has_my_commits = true;
     has_others = true;
+    only_ci = false;
     with_deleted = [];
     fetchMock.mockClear();
     vi.stubGlobal('fetch', fetchMock);
@@ -130,6 +134,52 @@ describe('the project page for signed-in users', () => {
     expect(await screen.findByText(/You have no commits or batches in this project yet/)).toBeInTheDocument();
     expect(await screen.findByText('Bob on master')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Everyone/ })).toBeChecked();
+  });
+
+  it("shows theirs with the CI's when only the CI ran their commits", async () => {
+    only_ci = true;
+    const seen = [];
+    const observer = new MutationObserver(() => seen.push(document.body.textContent));
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    renderPage(`/${project}`);
+    expect(await screen.findByText('Alice fixes')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('Your 1 commit')).toBeInTheDocument());
+    observer.disconnect();
+    expect(screen.getByRole('radio', { name: /Yours/ })).toBeChecked();
+    expect(screen.getByLabelText('Hide the CI')).not.toBeChecked();
+    // nothing false, nor another list, before it
+    expect(seen.filter(text => /You have no commits|None of your commits|Alice tunes/.test(text))).toEqual([]);
+    // it isn't their choice: it isn't remembered, nor in the address
+    expect(usePrefsStore.getState().listHideCi).toEqual({});
+    expect(history.push).not.toHaveBeenCalled();
+  });
+
+  it("asks nothing more when they have results outside the CI", async () => {
+    renderPage(`/${project}?view=commits`);
+    expect(await screen.findByText('Alice tunes')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/Your 1 commit/)).toBeInTheDocument());
+    expect(requests('/api/v1/commits/').filter(url => url.searchParams.get('scope') === 'mine').every(url => url.searchParams.get('origin') === 'webapp,local')).toBe(true);
+  });
+
+  it("keeps the CI hidden when they chose to, and says why the list is empty", async () => {
+    only_ci = true;
+    usePrefsStore.setState({ listHideCi: { [project]: true } });
+    renderPage(`/${project}?view=commits`);
+    expect(await screen.findByText(/^None of your commits with results.* outside the CI$/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: "Show the CI's" })).toBeInTheDocument();
+    await act(() => new Promise(resolve => setTimeout(resolve, 100)));
+    expect(screen.queryByText(/You have no commits/)).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Yours/ })).toBeChecked();
+  });
+
+  it("in the list of batches, says they ran nothing and leads to their commits", async () => {
+    only_ci = true;
+    usePrefsStore.setState({ listView: 'batches' });
+    renderPage(`/${project}`);
+    expect(await screen.findByText("You haven't run anything here yet")).toBeInTheDocument();
+    expect(screen.queryByText(/You have no commits/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show your commits' }));
+    expect(history.push).toHaveBeenCalled();
   });
 
   it("shows everyone's commits when the link says so, and remembers what users pick", async () => {

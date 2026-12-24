@@ -291,7 +291,7 @@ const PlainList = styled.ul`
 
 const BatchListRow = ({ density, ...props }) => density === 'compact' ? <CompactBatchRow {...props}/> : <BatchRow {...props}/>;
 
-export const BatchList = ({ project, project_data, branch, scope, hide_ci, user, density = 'comfortable', onShowEveryone, onShowCi }) => {
+export const BatchList = ({ project, project_data, branch, scope, hide_ci, user, density = 'comfortable', onShowEveryone, onShowCi, onShowCommits, waiting = false }) => {
   const { query, batches, qatools_metrics } = useBatchesList({ project, project_data, branch, scope, hide_ci, user });
   // ids of the batches users picked to compare, in the order they picked them
   const [picked, setPicked] = useState([]);
@@ -299,7 +299,8 @@ export const BatchList = ({ project, project_data, branch, scope, hide_ci, user,
   const List = density === 'compact' ? CompactList : PlainList;
   const picked_batches = picked.map(id => batches.find(b => b.id === id)).filter(Boolean);
 
-  if (query.isPending)
+  // waiting: we don't know yet whose batches this page is about
+  if (query.isPending || (waiting && !query.error && batches.length === 0))
     return <ViewLoading label="Loading the batches"/>;
   if (query.error)
     return <ViewError error={query.error} refetch={query.refetch} what="the batches"/>;
@@ -310,9 +311,10 @@ export const BatchList = ({ project, project_data, branch, scope, hide_ci, user,
         ? `${user ? `${user} hasn't` : "You haven't"} run anything here yet${hide_ci ? ' outside the CI' : ''}`
         : hide_ci ? 'Nobody ran anything here outside the CI' : 'No batches yet'}
       description={scope === 'mine' && !user ? 'Start a batch from a commit\'s "Run tests / tuning" page, or with qa batch.' : undefined}
-      action={(scope === 'mine' && onShowEveryone) || (hide_ci && onShowCi) ? <span style={{ display: 'flex', gap: 8 }}>
+      action={(scope === 'mine' && onShowEveryone) || (hide_ci && onShowCi) || onShowCommits ? <span style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+        {onShowCommits && <Button icon="git-commit" text="Show your commits" onClick={onShowCommits}/>}
         {scope === 'mine' && onShowEveryone && <Button icon="people" text="Show everyone's" onClick={onShowEveryone}/>}
-        {hide_ci && onShowCi && <Button icon="build" text="Show the CI's" onClick={onShowCi}/>}
+        {hide_ci && onShowCi && !onShowCommits && <Button icon="build" text="Show the CI's" onClick={onShowCi}/>}
       </span> : undefined}
     />;
 

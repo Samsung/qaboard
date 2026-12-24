@@ -97,6 +97,12 @@ What each section means: [README.md](README.md).
 ## Known limits
 
 ### Pages and viewers
+- **An option of the View options lists the values of every visualization that uses it**, also those hidden: with
+  `a/:frame.png` hidden and `b/:frame.png` shown, frames only `a` has are offered, and cards show the closest one.
+  [S, behaviour]
+- **The charts of a metric over commits leave out early extreme values only** (`rangeWithoutEarlyOutliers` in
+  `webapp/src/evolutionAxis.js`): at most the first 5 commits shown, when the others would have less than a fifth of the
+  height. A spike later on still flattens the rest, on purpose: it's what people look for. [S, behaviour]
 - "How far apart" in the image viewer is the mean difference of the displayed views (8-bit, at screen resolution), not
   of the files: a guide, not a bit-accuracy check. Images with another aspect ratio than the anchor's are compared at
   the same width, so their bottoms don't match. [M, behaviour]

@@ -21,7 +21,7 @@ import { useViewerControls, config_visualizations } from "./viewers/controls";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
 import { hash_color, average, median, metric_info, make_output_filter } from "./utils";
 import { matching_output } from "./matching/match";
-import { yAxisSuffix, hasAllMetrics, sum, commitsInOrder, commitTicks, commitHoverText, short_date, testName } from "./evolutionAxis";
+import { yAxisSuffix, hasAllMetrics, sum, commitsInOrder, commitTicks, commitHoverText, short_date, testName, rangeWithoutEarlyOutliers } from "./evolutionAxis";
 import { Link } from "./router";
 import { listMetricKeys } from "./metricGroups";
 import { Callout } from "./components/headings";
@@ -92,7 +92,7 @@ const traces_per_batch = ({ commits, position, metrics, aggregation, available_m
               .map(outputs => aggregation_func(outputs.map(o => o.metrics[metric.key])))
       }
       // remove NaN
-      y = y.map(x => (x === undefined || x === null || isNaN(x)) ? null : x)
+      y = y.map(x => (x === undefined || x === null || isNaN(x)) ? null : x * metric.scale)
       traces.push({
         name: `${label} ${metrics.length > 1 ? metric.label : ""}`.trim(),
         type: "scatter",
@@ -176,11 +176,16 @@ const commit_line = (x, color) => ({
 const NEW_LINE = "rgba(217, 130, 43, 0.6)";
 const REF_LINE = "rgba(19, 124, 189, 0.6)";
 
-const make_layout = ({ metric = {}, aggregation, relative, sorted, position, shown_commit, shown_commit_ref }) => {
-  const threshold = metric.target * metric.scale;
+// The target's line, null without one. It's each run's: it means nothing for a sum over the runs
+const target_line = ({ metric, aggregation, relative }) => {
+  const target = metric.target * metric.scale;
+  return !relative && !!target && aggregation !== 'sum' ? target : null;
+};
+
+const make_layout = ({ metric = {}, aggregation, relative, sorted, position, shown_commit, shown_commit_ref, y_range }) => {
+  const threshold = target_line({ metric, aggregation, relative });
   const shapes = [];
-  // a target is each run's: it means nothing for a sum over the runs
-  if (!relative && !!threshold && aggregation !== 'sum')
+  if (threshold !== null)
     shapes.push({
       type: "line",
       layer: "below",
@@ -201,7 +206,7 @@ const make_layout = ({ metric = {}, aggregation, relative, sorted, position, sho
   return {
     ...default_layout,
     // plotly keeps the user's zoom and pan while the uirevision doesn't change
-    uirevision: 'evolution',
+    uirevision: `evolution ${y_range ? 'zoomed' : ''}`,
     height: !!aggregation ? 180 : 250,
     xaxis: {
       // commit after commit, oldest on the left
@@ -214,9 +219,11 @@ const make_layout = ({ metric = {}, aggregation, relative, sorted, position, sho
     },
     yaxis: {
       ...default_layout.yaxis,
-      ticksuffix: yAxisSuffix(metric, relative),
+      // only the tests' lines are relative
+      ticksuffix: yAxisSuffix(metric, relative && !aggregation),
       showticksuffix: 'last',
       type: metric.plot_scale || 'linear',
+      ...(y_range ? { range: y_range } : {}),
     },
     shapes,
   };
@@ -245,6 +252,16 @@ const Evolution = styled.div`
     overflow-y: auto;
   }
   .qa-evolution-legend li { cursor: default; }
+  .qa-evolution-outliers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 4px;
+    min-height: 24px;
+    margin-bottom: 4px;
+    font-size: 12px;
+  }
+  .qa-evolution-outliers button { font-size: inherit; }
   .qa-evolution-preview {
     margin-top: 16px;
     padding-top: 12px;
@@ -305,6 +322,19 @@ const TestsLegend = ({ items, highlighted, previewed, onHighlight }) => {
 };
 
 
+// Says which commits are out of the chart (rangeWithoutEarlyOutliers), and shows them
+const OutliersNote = ({ range, left_out: { commits, value }, unit, shown, onToggle }) => {
+  const above = value > range[1];
+  const text = `${Number(value.toPrecision(4)).toLocaleString('en')}${unit}`;
+  return <div className={`qa-evolution-outliers ${Classes.TEXT_MUTED}`}>
+    {!shown && <span>
+      <Icon icon={above ? 'arrow-up' : 'arrow-down'} size={12} style={{ marginRight: 6 }}/>
+      {commits === 1 ? 'One of the first commits is' : `${commits} of the first commits are`} off the chart, {commits === 1 ? 'at' : above ? 'up to' : 'down to'} {text}
+    </span>}
+    <Button variant="minimal" size="small" intent="primary" onClick={onToggle} text={shown ? 'Zoom on the others' : commits === 1 ? 'Show it' : 'Show them'}/>
+  </div>;
+};
+
 const CommitsEvolutionPerTest = props => {
   const {
     project,
@@ -350,9 +380,18 @@ const CommitsEvolutionPerTest = props => {
 
   const shown_commit = preview?.commit ?? new_commit;
   const shown_commit_ref = preview ? preview.ref : ref_commit;
+  const metric = useMemo(() => metrics[0] ? metric_info(available_metrics, metrics[0]) : undefined, [available_metrics, metrics]);
+  // the first commits' extreme values would flatten the others: they're out of the chart until people ask for them
+  const readable = useMemo(() => {
+    if (!metric || (metric.plot_scale || 'linear') !== 'linear') return null;
+    const target = target_line({ metric, aggregation, relative });
+    return rangeWithoutEarlyOutliers(traces.map(trace => trace.x.map((x, i) => [x, trace.y[i]])), target === null ? [] : [target]);
+  }, [traces, metric, aggregation, relative]);
+  const [show_outliers, setShowOutliers] = useState(false);
+  const y_range = show_outliers ? undefined : readable?.range;
   const layout = useMemo(
-    () => make_layout({ metric: metrics[0] ? metric_info(available_metrics, metrics[0]) : undefined, aggregation, relative, sorted, position, shown_commit, shown_commit_ref }),
-    [available_metrics, metrics, aggregation, relative, sorted, position, shown_commit, shown_commit_ref],
+    () => make_layout({ metric, aggregation, relative, sorted, position, shown_commit, shown_commit_ref, y_range }),
+    [metric, aggregation, relative, sorted, position, shown_commit, shown_commit_ref, y_range],
   );
 
   // the commits of a line, latest first
@@ -489,6 +528,12 @@ const CommitsEvolutionPerTest = props => {
 
   return (
     <Evolution>
+      {readable && <OutliersNote
+        {...readable}
+        unit={yAxisSuffix(metric, relative && !aggregation)}
+        shown={show_outliers}
+        onToggle={() => setShowOutliers(!show_outliers)}
+      />}
       <Plot
         data={shown_traces}
         layout={layout}
@@ -568,7 +613,8 @@ const CommitsEvolution = ({ project, project_data, commits = [], new_commit, ref
           onChange={update("selected_metric")}
           minimal
         >
-          {offered_metrics.map(m => (
+          {/* a link can name another metric: the plot shows it, under its name */}
+          {(offered_metrics.includes(selected_metric) ? offered_metrics : [selected_metric, ...offered_metrics]).map(m => (
             <option key={m} value={m}>
               {available_metrics[m]?.label ?? m}
             </option>
