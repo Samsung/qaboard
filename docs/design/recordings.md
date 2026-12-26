@@ -1,0 +1,144 @@
+# Design: from a robot's log to an answer
+
+**Goal.** `qa upload log.mcap` gives a list of what went wrong and when, compared with the reference, next to the two
+recordings. Three lines of qaboard.yaml add plots and metrics of the topics you name.
+
+Written in December 2026, not built yet. It comes from a study of Rerun, Foxglove and SignalFlag.
+**Checked** means read in the code or tried. The experiments used small made-up files on a machine without a GPU.
+
+## What a person sees
+```
+Events                               2 new · 1 gone · 6 in both                 [ ] Warnings (41)
+  00:12.4   ERROR   collision        with pallet_3                     new
+  00:31.0   ERROR   planner          no path found (x14, 3.2 s)        new
+  00:40.2   ERROR   lidar            timeout (1.0 s)                   gone
+  Show the 6 in both
+Recording     [ new, at 00:12.4 ]  [ reference, at 00:12.4 ]
+Topics        speed ───╱╲──│────   cross-track error ──╱──│───         │ = 00:12.4
+```
+- New and gone come first, then by time. What is in both is folded. Warnings are counted and hidden, behind the only control.
+- A click moves both recordings and the topics' plots. The time goes in the page's link.
+- "No errors in the log" shows only when the recording has log messages or diagnostics. Without them, nothing is said and no metric is sent: a count
+  of 0 would claim something nobody measured. Same for a reference without events: nothing is "new" then.
+
+## Piece 1. Events: the file
+One JSON object per line, in `events.jsonl` or `<name>.events.jsonl`. Projects may have a file of that name for something else: a file
+whose lines have no numeric `time` and no `name` isn't one of ours, and opens as text.
+```json
+{"time": 12.4, "name": "collision", "severity": "error", "text": "with pallet_3"}
+{"time": 31.0, "duration": 3.2, "count": 14, "name": "planner", "severity": "error", "text": "no path found"}
+```
+- `time`: seconds since the start of the recording. `name` is required too. `severity`: `info` (default), `warning`, `error`.
+- Readers skip fields and lines they don't know, like `series.jsonl`. People can write this file from any language.
+
+**Read from an MCAP without configuration** (checked with a prototype, on a file with each of these):
+
+| In the MCAP | Becomes |
+|---|---|
+| Log messages: `rcl_interfaces/Log`, `rosgraph_msgs/Log`, `foxglove.Log`, at warning or above | `name`: the node. Fatal and critical are `error` |
+| `diagnostic_msgs/DiagnosticArray` | One event from the first bad status to the next change, with its duration |
+| `foxglove.Event` | `name`, `severity` and `text` from its metadata, else the first pair as the name |
+
+The same message repeated within a second is one event with a `count`. Numbers in the text are ignored to compare it.
+A file keeps 1,000 events, errors first; the metrics count all of them.
+
+A `.rrd` isn't read: Python needs `rerun-sdk` for it, a download of 160 MB or more. Its users write the file above.
+
+**New or gone.** Per name and severity, pair the events closest in time; what is left on a side is new or gone. No
+threshold to tune: a pair far apart shows "was at 00:19.1".
+
+**Metrics.** `events/errors` and `events/warnings`, zeros included, when the recording has log messages, diagnostics or events. Also `events/<name>` for names listed in
+qaboard.yaml, zeros included. `Metric(n, aggregation="sum", smaller_is_better=True)` is enough (checked). In the gate:
+```yaml
+rules:
+  - {metric: events/collision, max: 0, aggregate: max}
+```
+`aggregate: max` matters. Checked with `check_rule`: with the default, the median, one run in three with a collision
+passes, with a note. A metric that is missing fails the rule, which is why we send zeros.
+
+## Piece 2. Topics: series and metrics
+```yaml
+outputs:
+  recordings:
+    events: [collision, disengagement]        # always counted, even when there are none
+    topics:
+      speed: /odom.twist.twist.linear.x        # a plot
+      cross-track error:                       # a plot and three metrics
+        topic: /control/debug.cross_track_error
+        metrics: [max, p95, {time_over: 0.5}]
+```
+- Gives `<name>.series.json` for the series viewer (checked: `SeriesWriter` can start its clock with the recording), and `cross-track error/max`, `/p95`, `/time over 0.5` (seconds).
+  Units and directions stay in the metrics file, as for any metric.
+- A path is a topic, its fields, and `[0]`. No arithmetic, filters or units. For more, the SDK, same function:
+```python
+rec = qaboard.read_recording("log.mcap", topics={"speed": "/odom.twist.twist.linear.x"})
+rec.events, rec.metrics                     # to return from run()
+times, values = rec.values("speed")          # for your own computation
+```
+- **Where**: in `qa`, on the machine that has the file. The server never decodes logs. It runs in `qa upload`, and at the
+  end of `qa run` when `outputs.recordings` is there. So a project gets it without code changes.
+- **Cost** (checked): 1 GB of messages, 0.5 GB on disk, read in under a second with 30 MB of memory. Cached disk and
+  repeated data: expect slower on real logs. `--no-read` turns it off.
+- **Install**: `pip install "qaboard[recordings]"`: `mcap`, `mcap-ros2-support`, `mcap-protobuf-support` (MIT), and
+  `rosbags` (Apache 2.0). About 40 MB installed, on top of the numpy that `qa` already brings. Without it, `qa upload`
+  still sends the file, and prints that command.
+
+**`.bag` and `.db3`**: converted by `rosbags` when the extra is there, and the MCAP is what we save (both conversions
+checked; the one from `.bag` opened in the viewer). The original isn't uploaded; the run's log says so. Old `.db3` files don't
+hold their message types: custom types should then fail (not tried), and we print the `rosbags-convert` command to finish by hand.
+
+**Runs already on the server**: `qa recordings read <url>` downloads each run's file, computes, and adds the metrics
+(`run.log_metrics`, checked: it works over HTTP, and says who added them). It can't add the events or the plots on
+servers without a shared storage: `run.log_artifact` writes to a folder, and the server takes files of running runs only
+(`docs/no-shared-storage-audit.md`).
+
+## Piece 3. One time for the card
+A new control, `moment: {run, time}`, next to `media_step`. It moves only the card of that run. It can't be called
+`time`: controls are spread over the viewers' options, and the recording's own `time` would be replaced (checked).
+
+| Viewer | Follows a click | How |
+|---|---|---|
+| Recording | Yes | New method `seek(seconds)`: start of `message_log_time` (`log_time` in an .rrd) + time, through `setTime`. The reference follows with the sync we have |
+| Topics | Yes, and a click on a plot sets the time | The cursor of `media_step`, on the time axis. The file has to say that its axis is time: `SeriesWriter` refuses that today, a few lines in A |
+| Videos, Plotly figures, CSV, trajectories | No | We don't know that their time is this one, and we don't guess. An option could say it later, if people ask |
+
+**Clicks move everything; playing doesn't.** While a recording plays, the plots' cursor stays. Each `setTime` took 65 to
+100 ms here, so a live cursor would stutter. Pausing the recording could move the cursor later, if people ask.
+
+## How it fails
+| Case | What happens |
+|---|---|
+| No clock (a timeline of steps, or an .rrd without `log_time`) | Events show, clicks don't move the recording, and the list says why |
+| Two clocks (simulated time in headers, wall time in the log) | We use the log time everywhere. Pairs are by name, so a slower simulation doesn't make everything new |
+| Recordings that start at different points of the scenario | The panes are off by that much, as today. Pairs still show both times |
+| A topic missing in the new run | No metric, a warning in `qa` and in the run's log. The gate then fails: "no values of..." |
+| A topic missing in the reference | The plot shows the new run alone |
+| Thousands of log messages | Repeats are merged, then the 1,000 limit. The list says "1,000 of 12,345" |
+| A file cut by a crash | Read up to the cut (checked: the messages before it come out). An event at the end says so |
+| A click while the file loads | `setTime` accepts a time that isn't loaded yet. `seek` must not clamp to the timeline's end, as `initialTime` does |
+
+## Left out on purpose
+A query language. Editing or commenting events. A lane of events drawn inside Rerun (its API has no call for it). Clips
+around an event. Decoding on the server. Foxglove's API. Offsets moved by hand.
+
+## The work
+| | A. `qa` reads recordings | B. The list | C. One time |
+|---|---|---|---|
+| Files | new `qaboard/recordings.py`; `series.py`, `upload_command.py`, `qa.py` (`postprocess_`), `pyproject.toml`, the schema, `tests/fixtures/events/`, `file-types.json`, docs, skills | new `webapp/src/viewers/events/`; `fileTypes.js`, `runView.js`, `OutputViewer.jsx`, `qaboard/evidence_outputs.py` | `OutputCard.jsx`, `series.jsx`, `series/series.js`, `recording-viewer.jsx`, `rerun/RecordingViewer.jsx`, `rerun/sync.js` |
+| Size | Medium | Small to medium | Medium |
+| Main risk | Real logs with types we didn't try | A wall of warnings from noisy stacks | It edits the files of `claude/recording-viewer` |
+
+**For B**: files are recognized without configuration only for runs of `qa upload` and the SDK (`with_run_files`). Show events for
+`qa run` too, when the file reads as events.
+
+**Order.** The format and its fixtures first (this document, `tests/fixtures/events/`). Then A and B in any order. C last, after the recording
+viewer's own changes: it needs `seek(seconds)` there. B is useful without C: a click already sets the time in the link.
+
+**Before A is done**, try it on three public logs: a Nav2 one, a ROS 1 `.bag`, a Foxglove one. We only used made-up files.
+
+## Choices to confirm
+1. **"Events"**, the word robotics teams, Foxglove and SignalFlag use, rather than a word of ours.
+2. **An optional install.** It adds protobuf, which many robots' environments pin. `qa` prints the command.
+3. **Errors in a log don't fail the gate by default.** We show the count, and the project writes the rule.
+4. **`.bag` and `.db3` are converted**, and only the MCAP is saved: the viewer can't open the original.
+5. **Events and plots on past runs, without a shared storage**: later, with re-scoring (`docs/evals-and-reviews-plan.md`). Metrics alone answer most of it now.
