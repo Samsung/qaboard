@@ -188,8 +188,7 @@
                             "description": "Metrics of its values, named <name>/max, <name>/p95...",
                             "items": {
                               "anyOf": [
-                                {"enum": ["min", "max", "mean", "rms", "last"]},
-                                {"type": "string", "pattern": "^p[0-9]{1,2}(\\.[0-9]+)?$", "description": "A percentile: p95"},
+                                {"type": "string", "description": "min, max, mean, rms, last, or a percentile: p95"},
                                 {
                                   "type": "object",
                                   "properties": {
@@ -197,7 +196,6 @@
                                     "time_under": {"type": "number", "description": "How many seconds its value is under this one"}
                                   },
                                   "minProperties": 1,
-                                  "maxProperties": 1,
                                   "additionalProperties": false
                                 }
                               ]
@@ -205,7 +203,6 @@
                           },
                           "abs": {"type": "boolean", "description": "Metrics of the absolute values, for errors with a sign. Default: false."}
                         },
-                        "required": ["topic"],
                         "additionalProperties": false
                       }
                     ]
