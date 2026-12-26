@@ -20,6 +20,8 @@ const is_mcap = src => !/\.rrd$/i.test((src ?? '').split(/[?#]/)[0]);
 const FOOTER = 1 + 8 + 20 + 8; // record type, length, content, and the magic bytes that end the file
 const MAGIC = [0x89, 0x4d, 0x43, 0x41, 0x50, 0x30, 0x0d, 0x0a];
 const TAIL = 256 * 1024;
+// below, whatever they compress, they fit
+const SMALL = 5e6;
 const LARGEST_INDEX = 32 * MiB;
 
 const viewOf = bytes => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -62,7 +64,7 @@ const readRange = async (src, range, signal) => {
 // What we can know of a recording before opening it: { size, uncompressed }, in bytes, each undefined if we can't
 export const measure = async (src, { size, signal } = {}) => {
   // what the server's list of files says is enough for small files and for .rrd files
-  if (size !== undefined && (size < TAIL || !is_mcap(src))) return { size };
+  if (size !== undefined && (size < SMALL || !is_mcap(src))) return { size };
   try {
     const tail = await readRange(src, `-${TAIL}`, signal);
     const total = tail.size ?? size;
