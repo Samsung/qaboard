@@ -339,9 +339,9 @@ class TestFailures(FakeServer):
 class TestOutputs(FakeServer):
   def test_files(self):
     answer = evidence.look_at_output(self.api, 2)
-    self.assertIn('10 changed, 1 identical, 0 only in this run, 0 only in the reference.', answer.text)
+    self.assertIn('11 changed, 1 identical, 0 only in this run, 0 only in the reference.', answer.text)
     # changed first, with their type: what look_at_output can compare
-    self.assertIn('- `detections.json` (100 B, text, changed)\n- `figure.plotly.json` (200 B, Plotly figure, changed)', answer.text)
+    self.assertIn('- `detections.json` (100 B, text, changed)\n- `drive.events.jsonl` (600 B, events, changed)\n- `figure.plotly.json` (200 B, Plotly figure, changed)', answer.text)
     self.assertIn('- `output.png` (1.0 kB, image, changed)', answer.text)
     self.assertTrue(answer.text.split('\nAlso')[0].endswith('- `same.txt` (10 B, text, identical)'))
     # the type qaboard.yaml gives it
@@ -349,7 +349,7 @@ class TestOutputs(FakeServer):
     self.assertIn(f'`reference_run_id={self.REF_RUN}`', answer.text)
     self.assertEqual(answer.data['view'], 'files')
     types = {f['path']: f['type'] for f in answer.data['files']}
-    self.assertEqual(types, {'cpu.folded': 'flame', 'detections.json': 'text', 'figure.plotly.json': 'plotly', 'junit.xml': 'junit',
+    self.assertEqual(types, {'cpu.folded': 'flame', 'detections.json': 'text', 'drive.events.jsonl': 'events', 'figure.plotly.json': 'plotly', 'junit.xml': 'junit',
                              'kitefin.benchmarks.json': 'benchmarks', 'media.jsonl': 'media', 'output.png': 'image', 'profile.speedscope.json': 'flame',
                              'same.txt': 'text', 'series.json': 'series', 'timings.txt': 'benchmarks'})
 
@@ -443,6 +443,35 @@ class TestOutputs(FakeServer):
     self.assertIn('| `recall` | scatter | 3 → 3 | 0.65 | 0.7 | +7.69% |', answer.text)
     self.assertEqual(answer.data['charts'][0], {'name': 'recall', 'new': [[0, 0.5], [1, 0.6], [2, 0.7]], 'reference': [[0, 0.5], [1, 0.6], [2, 0.65]]})
 
+  def test_events(self):
+    answer = evidence.look_at_output(self.api, 2, 'drive.events.jsonl')
+    self.assertIn("3 new, 1 gone, 1 in both (`docked`), warnings aside.\nWarnings: 1 in both.", answer.text)
+    self.assertEqual([row['cells'] for row in answer.data['rows']], [
+      ['collision', '00:12.4', 'error', 'new', '`with pallet_3`', ''],
+      ['planner', '00:31.0', 'error', 'new', '`no path found`', '×14, 3.2 s'],
+      ['lidar', '00:40.2', 'error', 'gone', '`timeout`', '1 s'],
+      ['lidar', '00:41.5', 'info', 'new', '`a severity from the future`', '']])
+    self.assertEqual([row['verdict'] for row in answer.data['rows']], ['worse', 'worse', 'better', 'changed'])
+    # without the reference: what happened, and nothing said to be new
+    answer = evidence.look_at_output(self.api, 2, 'drive.events.jsonl', compare_with_reference=False)
+    self.assertIn("4 events, warnings aside. Without a reference's, nothing says which are new.\nWarnings (1): `planner`.", answer.text)
+    self.assertEqual([row['cells'][0] for row in answer.data['rows']], ['collision', 'docked', 'planner', 'lidar'])
+
+  def test_events_that_repeat_share_a_row(self):
+    failing = [{'time': 20 + i, 'name': 'planner', 'severity': 'error', 'text': f'no path to C-{i}', 'count': 2} for i in range(100)]
+    new = '\n'.join(map(json.dumps, [*failing, {'time': 60, 'name': 'collision', 'severity': 'error'}]))
+    with mock.patch.dict(fake.TEXTS, {'drive.events.jsonl': (new, '')}):
+      answer = evidence.look_at_output(self.api, 2, 'drive.events.jsonl')
+    self.assertEqual([row['cells'] for row in answer.data['rows']],
+                     [['planner', '00:20.0', 'error', 'new', '`no path to C-0`', '×200, until 01:59.0'], ['collision', '01:00.0', 'error', 'new', '', '']])
+
+  def test_files_named_like_events_that_arent(self):
+    other = (fake.FIXTURES / 'events' / 'not-ours.events.jsonl').read_text()
+    with mock.patch.dict(fake.TEXTS, {'drive.events.jsonl': (other, other)}):
+      answer = evidence.look_at_output(self.api, 2, 'drive.events.jsonl')
+    self.assertIn("isn't an events file", answer.text)
+    self.assertIn("Same text as the reference's.", answer.text)
+
   def test_logged_media(self):
     answer = evidence.look_at_output(self.api, 2, 'media.jsonl')
     self.assertIn('15 items logged under 8 keys; the reference logged 9 under 5.', answer.text)
@@ -477,6 +506,8 @@ class TestOutputs(FakeServer):
       'junit.xml': ['<testsuite><testcase time="x"/><testsuite><testcase classname="c"><failure/></testcase></testsuite></testsuite>', '<testcase/>'],
       'figure.plotly.json': [{'data': [5, {'name': {}, 'y': 'abc', 'x': {'dtype': 'f8', 'bdata': 5}}, {'y': [1, 'x', None], 'type': {}}], 'layout': 'x'},
                              {'data': [{'y': [[1]], 'x': ['a']}], 'layout': {'title': 5}}],
+      'drive.events.jsonl': ['{"time": {}, "name": 5}', '{"time": 1, "name": "a", "severity": [], "text": {}, "duration": "x", "count": -1}\n5\nnull',
+                             '{"time": NaN, "name": "a"}\n{"time": 1e999, "name": "a"}\n{"time": 1' + '0' * 400 + ', "name": "b"}\n' + '[' * 100_000, ''],
       'media.jsonl': ['{"kind": "image", "key": "a", "_step": 1, "path": 5}\n[]\n{"kind": "table", "key": 5, "_step": 1.5}\n'],
     }
     for name, contents in garbage.items():
@@ -617,8 +648,8 @@ class TestOutputTypes(unittest.TestCase):
     return evidence_outputs.output_type(path, visualizations).kind
 
   def test_by_name(self):
-    self.assertEqual([self.kind(p) for p in ('a.tiff', 'x.plotly.json', 'cpu.folded.gz', 'TEST-a.xml', 'pytest.benchmarks.json', 'train.series.jsonl', 'media.jsonl', 'a.yaml', 'a.bin')],
-                     ['image', 'plotly', 'flame', 'junit', 'benchmarks', 'series', 'media', 'text', 'binary'])
+    self.assertEqual([self.kind(p) for p in ('a.tiff', 'x.plotly.json', 'cpu.folded.gz', 'TEST-a.xml', 'pytest.benchmarks.json', 'train.series.jsonl', 'media.jsonl', 'drive.events.jsonl', 'a.yaml', 'a.bin')],
+                     ['image', 'plotly', 'flame', 'junit', 'benchmarks', 'series', 'media', 'events', 'text', 'binary'])
     # bench.json was a name projects used before the benchmark viewer
     self.assertEqual(self.kind('bench.json'), 'text')
 

@@ -101,7 +101,10 @@ def run(context):
   what shows first, moments to loop as `roi: [{label, start, end}]` in seconds in the input's metadata:
   https://samsung.github.io/qaboard/docs/viewers#audio). Robotics recordings: `.mcap` (ROS 2 or Foxglove messages, e.g. written with
   the `foxglove-sdk` package) or Rerun's `.rrd`, shown in the Rerun viewer next to the reference's
-  (`target_frame`, `time: end`, `camera: above`: https://samsung.github.io/qaboard/docs/viewers#recordings).
+  (`target_frame`, `time: end`, `camera: above`: https://samsung.github.io/qaboard/docs/viewers#recordings). Events, like collisions
+  and errors: `events.jsonl` or `*.events.jsonl`, a line each with `time` (seconds since the start) and `name`, and optionally `severity`
+  (`error`, `warning`, `info`), `text`, `duration` and `count`. Keep names stable, and write the file even when nothing happened:
+  https://samsung.github.io/qaboard/docs/viewers#events.
 - Formats and viewer options: https://samsung.github.io/qaboard/docs/viewers
 
 ## Another language or process

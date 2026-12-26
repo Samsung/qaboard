@@ -205,7 +205,7 @@
           "type": {
             "type": "string",
             "description": "The viewer. Default: guessed from the extension.",
-            "examples": ["image/*", "video/*", "plotly/json", "plotly/html", "text", "text/html", "flame/json", "6dof/txt", "pointcloud/pcd", "pointcloud/txt", "recording", "csv", "field", "files/bit-accuracy"]
+            "examples": ["image/*", "video/*", "plotly/json", "plotly/html", "text", "text/html", "flame/json", "6dof/txt", "pointcloud/pcd", "pointcloud/txt", "recording", "events", "csv", "field", "files/bit-accuracy"]
           },
           "default_hidden": {"type": "boolean"},
           "cover": {"type": "boolean", "description": "The image or video that stands for each run in the Tiles and Rows layouts, instead of the one picked from the names. It can have `default_hidden: true`."},

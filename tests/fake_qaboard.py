@@ -132,6 +132,7 @@ FILES = {
   'series.json': {'st_size': 1200, 'md5': 'fff'},
   'junit.xml': {'st_size': 1000, 'md5': 'ggg'},
   'media.jsonl': {'st_size': 3000, 'md5': 'hhh'},
+  'drive.events.jsonl': {'st_size': 600, 'md5': 'kkk'},
   'figure.plotly.json': {'st_size': 200, 'md5': 'iii'},
   # a type given in qaboard.yaml (PROJECT_DATA)
   'timings.txt': {'st_size': 700, 'md5': 'jjj'},
@@ -148,6 +149,7 @@ TEXTS = {
   'junit.xml': (fixture('junit/junit.xml'), JUNIT_REFERENCE),
   # the reference logged fewer steps
   'media.jsonl': (fixture('media/run/media.jsonl'), ''.join(line for line in fixture('media/run/media.jsonl').splitlines(True) if '"_step":20' not in line)),
+  'drive.events.jsonl': (fixture('events/new.events.jsonl'), fixture('events/reference.events.jsonl')),
   'figure.plotly.json': (figure([0.5, 0.6, 0.7]), figure([0.5, 0.6, 0.65])),
   'timings.txt': (fixture('benchmarks/go-bench.txt'),) * 2,
 }

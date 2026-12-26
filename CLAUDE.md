@@ -72,6 +72,7 @@ Pieces in different directories that must agree. The modules' docstrings say wha
   | `qaboard/benchmarks.py` | `benchmarks/parse.js` | `benchmarks/` |
   | `qaboard/series.py` | `series/series.js` | `series/` |
   | `qaboard/media.py` | `media/media.js` | `media/` |
+  | `qaboard/events.py` | `events/events.js` | `events/` |
   | `qaboard/junit.py`, `test_reports.py` | `junit/parse.js`, `formats.js` | `junit/`, `test-reports/` |
   | the file names they read metrics from | `fileTypes.js` | `file-types.json` |
 - **The metrics shown first**: `qaboard/key_metrics.py` (emails, lists of batches, `qa mcp`) / `webapp/src/keyMetrics.js`,

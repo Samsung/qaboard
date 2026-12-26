@@ -1,16 +1,17 @@
 """
 What `look_at_output` (qaboard/evidence.py) says of outputs that the web app's viewers read by their format rather
-than as images or text: benchmarks, profiles (flame graphs), series, test reports (JUnit XML, go test -json, TRX, CTRF, TAP), Plotly figures, logged media.
+than as images or text: benchmarks, profiles (flame graphs), series, test reports (JUnit XML, go test -json, TRX, CTRF, TAP), Plotly figures,
+logged media, events.
 Each answer compares a run's file with the reference run's, compactly: the counts, then what moved most.
 
 Types are recognized the way the web app picks a viewer (webapp/src/viewers/OutputViewer.jsx): images by their
 extension, then the `type` of the qaboard.yaml visualization whose `path` matches the file, then the file's name. The
-names' rules live next to the parsers (is_benchmarks, is_test_report, is_flame_graph, is_series), tested on the same names
+names' rules live next to the parsers (is_benchmarks, is_test_report, is_flame_graph, is_series, is_events), tested on the same names
 as the web app's (tests/fixtures/file-types.json). Nothing here knows what a metric or a test means: what the outputs
 are about comes from the files and from qaboard.yaml.
 
 Files are read with the parsers the web app's formats share (qaboard/benchmarks.py, flamegraphs.py, series.py,
-junit.py, media.py): never another reading of their format. Plotly figures are Plotly's own JSON.
+junit.py, media.py, events.py): never another reading of their format. Plotly figures are Plotly's own JSON.
 
 The answers' `data` is one view for all types, "table" (the app renders it: webapp/src/mcp-app/outputs.jsx): a title, summary lines,
 `columns` and `rows` ({cells, verdict}), and `charts`, curves of [x, y] points, new and reference.
@@ -30,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .benchmarks import Benchmark, Benchmarks, DISPLAY_UNITS, is_benchmarks, parse_benchmarks
+from .events import Event, compare_events as paired_events, is_events, parse_events
 from .flamegraphs import Profile, detect_format, is_flame_graph, read_profile
 from .junit import FAILING
 from .test_reports import is_test_report, parse_test_report
@@ -78,7 +80,7 @@ def declared_kind(declared: str) -> str:
     return 'flame'
   if declared == 'benchmarks' or declared.startswith('benchmarks/'):
     return 'benchmarks'
-  kinds = {'plotly/json': 'plotly', 'junit/xml': 'junit', 'series': 'series', 'media': 'media',
+  kinds = {'plotly/json': 'plotly', 'junit/xml': 'junit', 'series': 'series', 'media': 'media', 'events': 'events',
            'text': 'text', 'text/plain': 'text', 'text/html': 'text', 'csv': 'text', 'text/csv': 'text', 'plotly/html': 'text'}
   # audio, video, point clouds, bit-accuracy...: viewers of the web app, nothing a model reads here
   return kinds.get(declared, 'other')
@@ -89,7 +91,7 @@ def declared_kind(declared: str) -> str:
 VIEWER_TYPES = (
   'image/*', 'video/*', 'text', 'text/plain', 'text/html', 'csv', 'text/csv', 'plotly/json', 'plotly/html', 'flame/json',
   'junit/xml',
-  'benchmarks', 'series', 'media', 'transcript', 'audio', 'recording', 'volume/nifti', 'field',
+  'benchmarks', 'series', 'media', 'events', 'transcript', 'audio', 'recording', 'volume/nifti', 'field',
   'pointcloud/pcd', 'pointcloud/ply', 'pointcloud/las', 'pointcloud/txt', '6dof/txt', 'files/bit-accuracy',
 )
 VIEWER_TYPES_PREFIXES = ('image', 'video', 'flame', 'audio/', 'volume/', 'benchmarks/', 'transcript/', 'recording/')
@@ -114,6 +116,7 @@ NAMED_LIKE: Tuple[Tuple[str, Callable[[str], bool]], ...] = (
   ('flame', is_flame_graph),
   ('junit', is_test_report),
   ('benchmarks', is_benchmarks),
+  ('events', is_events),
   ('series', is_series),
   # the "Logged media" of runs (webapp/src/viewers/runView.js)
   ('media', lambda path: path == MEDIA_INDEX),
@@ -228,7 +231,8 @@ def look_at(api: Api, kind: OutputType, run: Dict[str, Any], ref_run: Optional[D
   try:
     new = parsed(api, form, run, context)
   except ValueError as e:
-    raise Unreadable(f"{code(path)} isn't a {form.label} file QA-Board reads ({one_line(str(e), 200)})") from e
+    article = 'an' if form.label[0] in 'aeiou' else 'a'
+    raise Unreadable(f"{code(path)} isn't {article} {form.label} file QA-Board reads ({one_line(str(e), 200)})") from e
   ref = None
   if ref_run:
     try:
@@ -684,6 +688,79 @@ def compare_media(new: List[Dict[str, Any]], ref: Optional[List[Dict[str, Any]]]
   return Table('logged media', summary, columns, rows, footer)
 
 
+# ---------------------------------------------------------------------------- events
+
+def parse_events_file(content: bytes, context: Context) -> List[Event]:
+  events = parse_events(content.decode('utf-8', errors='replace'))
+  if events is None:
+    raise ValueError('none of its lines has a time and a name')
+  return events
+
+
+# The same name more often than this is one row, as in the web app's list: a planner that fails a hundred times doesn't
+# hide the collision
+MAX_REPEATS = 3
+
+
+def clock(seconds: float) -> str:
+  """00:12.4, like the web app's list (format_time, webapp/src/viewers/events/events.js)"""
+  tenths = math.floor(abs(seconds) * 10 + 0.5)
+  minutes, rest = divmod(tenths, 600)
+  hours, minutes = divmod(minutes, 60)
+  return ('-' if seconds < 0 and tenths else '') + (f"{hours}:" if hours else '') + f"{minutes:02}:{rest // 10:02}.{rest % 10}"
+
+
+def event_rows(events: Sequence[Tuple[Event, Optional[str]]]) -> List[Row]:
+  """A row per event and what changed for it, by time. Those that repeat share a row."""
+  groups: Dict[Tuple[str, str, Optional[str]], List[Event]] = {}
+  for event, change in events:
+    groups.setdefault((event['name'], event['severity'], change), []).append(event)
+  timed = []
+  for (name, severity, change), same in groups.items():
+    for part in [same] if len(same) > MAX_REPEATS else [[event] for event in same]:
+      first = part[0]
+      facts = [f"×{sum(e.get('count', 1) for e in part)}" if len(part) > 1 or 'count' in first else '',
+               f"until {clock(part[-1]['time'])}" if len(part) > 1 else f"{first['duration']:.3g} s" if 'duration' in first else '']
+      cells = [name, clock(first['time']), severity, *([change] if change else []),
+               code(one_line(first['text'], 160)) if 'text' in first else '', ', '.join(filter(None, facts))]
+      color = {'new': 'worse', 'gone': 'better'}.get(change or '', 'changed') if severity != 'info' else 'changed' if change else None
+      timed.append((first['time'], Row(cells, color)))
+  return [row for _, row in sorted(timed, key=lambda item: item[0])]
+
+
+def names_with_counts(events: Sequence[Event]) -> str:
+  """`amcl` ×12, `controller_server` ×3: the most frequent first"""
+  counts: Dict[str, int] = {}
+  for event in events:
+    counts[event['name']] = counts.get(event['name'], 0) + 1
+  ranked = sorted(counts.items(), key=lambda item: -item[1])
+  more = len(ranked) - MAX_NAMES
+  return ', '.join(code(name) + (f" ×{n}" if n > 1 else '') for name, n in ranked[:MAX_NAMES]) + (f", … and {more} more" if more > 0 else '')
+
+
+def compare_events(new: List[Event], ref: Optional[List[Event]], context: Context) -> Table:
+  """What is new and gone, a row each. Stacks warn a lot: warnings are only counted, by name."""
+  def split(events: Sequence[Event]) -> Tuple[List[Event], List[Event]]:
+    return [e for e in events if e['severity'] != 'warning'], [e for e in events if e['severity'] == 'warning']
+  main, warnings = split(new)
+  if ref is None:
+    summary = [f"{len(main)} events, warnings aside. Without a reference's, nothing says which are new."]
+    if warnings:
+      summary.append(f"Warnings ({len(warnings)}): {names_with_counts(warnings)}.")
+    return Table('events', summary, ['event', 'time', 'severity', 'text', 'repeats, duration'], event_rows([(e, None) for e in main]))
+  added, gone, pairs = paired_events(new, ref)
+  (added, added_warnings), (gone, gone_warnings) = split(added), split(gone)
+  both, both_warnings = split([event for event, _ in pairs])
+  summary = [f"{len(added)} new, {len(gone)} gone, {len(both)} in both" + (f" ({names_with_counts(both)})" if both else '') + ', warnings aside.']
+  if warnings or gone_warnings:
+    changed = [f"{len(events)} {word} ({names_with_counts(events)})" for word, events in (('new', added_warnings), ('gone', gone_warnings)) if events]
+    summary.append(f"Warnings: {', '.join([*changed, f'{len(both_warnings)} in both'])}.")
+  rows = event_rows([*((event, 'new') for event in added), *((event, 'gone') for event in gone)])
+  if rows:
+    summary.append("Times since the start of each run: the reference's for what is gone.")
+  return Table('events', summary, ['event', 'time', 'severity', 'change', 'text', 'repeats, duration'], rows)
+
+
 FORMATS: Dict[str, Format] = {
   'benchmarks': Format('benchmarks', parse_benchmark_file, compare_benchmarks),
   'flame': Format('flame graph', parse_profile, compare_profiles),
@@ -691,4 +768,5 @@ FORMATS: Dict[str, Format] = {
   'junit': Format('test report', parse_report, compare_reports),
   'plotly': Format('Plotly figure', parse_figure, compare_figures),
   'media': Format('logged media', parse_media, compare_media),
+  'events': Format('events', parse_events_file, compare_events),
 }

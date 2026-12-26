@@ -12,7 +12,7 @@
 // When several hints apply: the input's metadata first, then the configurations in order. The last wins, key by
 // key, and lists of regions add up. Docs: /docs/visualizations#per-test-views
 
-import { is_flame_graph, is_test_report, is_benchmarks, is_transcript, is_recording, is_surely_volume, is_volume } from "./fileTypes";
+import { is_flame_graph, is_test_report, is_benchmarks, is_transcript, is_recording, is_events, is_surely_volume, is_volume } from "./fileTypes";
 import { suggest_views } from "./addedViews";
 
 const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -88,6 +88,7 @@ export const is_visualization_shown = (view, controls, shown_by_run) => {
 // - what they used of their machine: memory, CPU, GPUs (qaboard/system_metrics.py). `qa run` writes it too: projects
 //   list it in their visualizations to see it, e.g. hidden by default
 // - the files viewers recognize by their name: test reports, benchmark files, profiles, robotics recordings
+// - what happened and when (events.jsonl), above the rest: also for the runs of `qa run`, see event_views
 // - 3D volumes (run.log_volume(), qaboard/volumes.py), with the label map and the ground truth next to them drawn over: volume_views
 // - when qaboard.yaml lists no visualization: the images, videos, plots, fields of numbers and HTML pages they saved (`qa upload <folder>`,
 //   run.log_artifact()), see run_file_views
@@ -145,7 +146,22 @@ const volume_views = paths => {
   const alone = files.filter(file => file.map && !used.has(file.path) && !scans.some(scan => scan.folder === file.folder));
   return [...views, ...alone.map(({ path }) => ({ path }))];
 };
-export const with_run_files = (views, manifest, output) => {
+// The run's files of events (collisions, errors...: events/events.js), before everything else: they say what to look at in the
+// rest. All runs have them, those of `qa run` too: `qa` writes these files from the recordings it reads.
+export const EVENTS_VIEW_NAME = 'Events';
+export const event_views = (views, manifest) => {
+  if (!manifest || views.some(view => view.type === 'events' || is_events(view.path))) return [];
+  const files = Object.keys(manifest).filter(is_events).sort().slice(0, MAX_RECOGNIZED_FILES);
+  return files.map(path => ({ name: files.length > 1 ? `${EVENTS_VIEW_NAME}: ${path}` : EVENTS_VIEW_NAME, path, automatic: true }));
+};
+
+// not_events: the paths of files named like events that are something else, for who read them (useEventFiles.js)
+export const with_run_files = (views, manifest, output, not_events = []) => {
+  const events = event_views(views, manifest).filter(view => !not_events.includes(view.path));
+  const others = with_files_from_code(views, manifest, output);
+  return events.length > 0 ? [...events, ...others] : others;
+};
+const with_files_from_code = (views, manifest, output) => {
   // other projects' runs can have a series.json of their own, that isn't ours
   if (!manifest || !started_from_code(output))
     return views;

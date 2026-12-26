@@ -3,7 +3,7 @@
 **Goal.** `qa upload log.mcap` gives a list of what went wrong and when, compared with the reference, next to the two
 recordings. Three lines of qaboard.yaml add plots and metrics of the topics you name.
 
-Written in December 2026, not built yet. It comes from a study of Rerun, Foxglove and SignalFlag.
+Written in December 2026. The list of events (B) is built; the rest isn't yet. It comes from a study of Rerun, Foxglove and SignalFlag.
 **Checked** means read in the code or tried. The experiments used small made-up files on a machine without a GPU.
 
 ## What a person sees
@@ -18,6 +18,8 @@ Topics        speed ───╱╲──│────   cross-track error ─
 ```
 - New and gone come first, then by time. What is in both is folded. Warnings are counted and hidden, behind the only control.
 - A click moves both recordings and the topics' plots. The time goes in the page's link.
+- As built, an icon says the severity instead of a word, what is gone is struck through, and an event that repeats more than three times
+  is one line that opens. A click marks the event and puts it in the link; nothing else follows it before C.
 - "No errors in the log" shows only when the recording has log messages or diagnostics. Without them, nothing is said and no metric is sent: a count
   of 0 would claim something nobody measured. Same for a reference without events: nothing is "new" then.
 
@@ -45,7 +47,7 @@ A file keeps 1,000 events, errors first; the metrics count all of them.
 A `.rrd` isn't read: Python needs `rerun-sdk` for it, a download of 160 MB or more. Its users write the file above.
 
 **New or gone.** Per name and severity, pair the events closest in time; what is left on a side is new or gone. No
-threshold to tune: a pair far apart shows "was at 00:19.1".
+threshold to tune: a pair a second or more apart shows "was at 00:19.1", once what is in both is unfolded.
 
 **Metrics.** `events/errors` and `events/warnings`, zeros included, when the recording has log messages, diagnostics or events. Also `events/<name>` for names listed in
 qaboard.yaml, zeros included. `Metric(n, aggregation="sum", smaller_is_better=True)` is enough (checked). In the gate:
@@ -113,7 +115,7 @@ A new control, `moment: {run, time}`, next to `media_step`. It moves only the ca
 | Recordings that start at different points of the scenario | The panes are off by that much, as today. Pairs still show both times |
 | A topic missing in the new run | No metric, a warning in `qa` and in the run's log. The gate then fails: "no values of..." |
 | A topic missing in the reference | The plot shows the new run alone |
-| Thousands of log messages | Repeats are merged, then the 1,000 limit. The list says "1,000 of 12,345" |
+| Thousands of log messages | Repeats are merged, then the 1,000 limit. The list can't say "1,000 of 12,345": the format has no place for the total. A would have to add it |
 | A file cut by a crash | Read up to the cut (checked: the messages before it come out). An event at the end says so |
 | A click while the file loads | `setTime` accepts a time that isn't loaded yet. `seek` must not clamp to the timeline's end, as `initialTime` does |
 
@@ -129,7 +131,7 @@ around an event. Decoding on the server. Foxglove's API. Offsets moved by hand.
 | Main risk | Real logs with types we didn't try | A wall of warnings from noisy stacks | It edits the files of `claude/recording-viewer` |
 
 **For B**: files are recognized without configuration only for runs of `qa upload` and the SDK (`with_run_files`). Show events for
-`qa run` too, when the file reads as events.
+`qa run` too, when the file reads as events: done, the card reads the file first (`useEventFiles.js`).
 
 **Order.** The format and its fixtures first (this document, `tests/fixtures/events/`). Then A and B in any order. C last, after the recording
 viewer's own changes: it needs `seek(seconds)` there. B is useful without C: a click already sets the time in the link.
