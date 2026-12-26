@@ -11,7 +11,8 @@ reports, benchmark files, profiles, coverage, logs.
 It is `qaboard.start_run()` from the shell (qaboard/active_run.py): the run has the same identity as any run (project,
 commit, batch, input, configurations), so the web app compares it with the reference's. The files are saved in the
 storage shared with the server, or sent to it without one (qaboard/upload.py). Test reports and benchmark files
-give the run its metrics (qaboard/junit.py, qaboard/benchmarks.py), read like the web app's viewers read them.
+give the run its metrics (qaboard/junit.py, qaboard/benchmarks.py), read like the web app's viewers read them. Robots' recordings
+(.mcap, .bag, .db3) give the events in their logs, plots and metrics (qaboard/recordings.py).
 """
 import functools
 import glob
@@ -314,7 +315,7 @@ def default_input(paths: list[Path]) -> str:
 @click.option('-m', '--metric', 'metric_pairs', multiple=True, metavar='NAME=VALUE', help="A metric of the run. Repeat it for more.")
 @click.option('--metrics', 'metrics_file', type=click.Path(exists=True, dir_okay=False), help="A JSON file with metrics of the run, like {\"accuracy\": 0.93}, or the metrics.json of a `qa run`.")
 @click.option('--metadata', 'metadata_pairs', multiple=True, metavar='NAME=VALUE', help="What describes the input, e.g. --metadata device=watch-6, to group runs in the web app. Repeat it for more. It doesn't identify the run: all the runs of the input show it.")
-@click.option('--no-read', is_flag=True, help="Don't read metrics from the test reports and benchmark files.")
+@click.option('--no-read', is_flag=True, help="Save the files as they are: don't read metrics from test reports and benchmark files, nor events from recordings.")
 @click.option('--failed', is_flag=True, help="The run failed: what made these files couldn't finish.")
 @click.option('--project', help="The project, like group/repo. Default: the qaboard.yaml's, or in CI the repository's.")
 @click.option('--commit', help="The commit the files are about. Default: the git HEAD, or the CI's commit.")
@@ -334,6 +335,7 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
   name picks, next to the reference run's: junit.xml, *.trx, go-test.json, ctrf-report.json and *.tap are test reports, *.benchmarks.json benchmark
   files, *.folded flame graphs... Test reports and benchmark files also give the run its metrics. Allure's
   allure-results/ folder is saved with its results in one file too, allure-results.json, that the test viewer opens.
+  Robots' recordings (.mcap, .bag, .db3) give the errors and warnings in their logs.
   promptfoo's results (`promptfoo eval -o results.json`) become a run per test, with its conversation.
 
   The run is identified like those of `qa run`: the project, the commit, the batch (`qa --label`), its input (--input)
@@ -348,6 +350,7 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
   from .ui import fail
   from .credentials import default_server, which_server
   from .promptfoo import is_promptfoo, read_runs
+  from .recordings import read_recordings
   # (not `from . import config`: the package has the project's configuration under that name)
   config = import_module('qaboard.config')
   # the options of the `qa` group (qa.py): --label, --configuration and --platform mean what they mean for `qa run`
@@ -395,7 +398,9 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
 
   # everything is checked before anything is sent
   runs: list[RunToSend] = []
-  # Allure's results in one file, until the runs are sent
+  # what we said of each run's recordings, for its log
+  said: dict[str, list[str]] = {}
+  # Allure's results in one file, and what we read from recordings, until the runs are sent
   combined = Path(ctx.with_resource(tempfile.TemporaryDirectory(prefix='qa-upload-')))
   for index, run_paths in enumerate([[path] for path in found] if each else [found]):
     # promptfoo's results: a run per test, unless they are to be saved as a file
@@ -410,7 +415,11 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
         runs.append(RunToSend(name, {'transcript.json': transcript}, {**as_the_project_says(test.metrics, config.available_metrics), **metrics}, [test.configuration] if test.configuration else [], test.metadata, test.error))
       continue
     files = with_allure_results(files_of(run_paths, rename, skipped=local_runs), combined / str(index))
-    runs.append(RunToSend(input_name or default_input(run_paths), files, {**({} if no_read else as_the_project_says(read_metrics(files), config.available_metrics)), **metrics}))
+    name, read = input_name or default_input(run_paths), {}
+    if not no_read:
+      files, read, said[name] = read_recordings(files, combined / str(index), ((config.config or {}).get('outputs') or {}).get('recordings'))
+      read = as_the_project_says({**read_metrics(files), **read}, config.available_metrics)
+    runs.append(RunToSend(name, files, {**read, **metrics}))
   if len({(run.name, json.dumps(run.configurations)) for run in runs}) != len(runs):
     raise click.UsageError("--each names each run after its path, without its extension: some of these paths would be the same run. Upload them one by one, with --input.")
   if dryrun:
@@ -463,7 +472,7 @@ def upload(ctx, paths, input_name, each, each_row, input_from, config_from, meta
         run.log_artifact(file_name, file)
       if 'log.txt' not in files:
         # what the web app's Logs view shows: how the run was made
-        log = [f"qa {' '.join(shlex.quote(arg) for arg in sys.argv[1:])}", *(f"{file_name}  ({file.stat().st_size} bytes)" for file_name, file in files.items())]
+        log = [f"qa {' '.join(shlex.quote(arg) for arg in sys.argv[1:])}", *(f"{file_name}  ({file.stat().st_size} bytes)" for file_name, file in files.items()), *said.get(name, [])]
         run.log_artifact('log.txt', ('\n'.join(log) + '\n').encode())
       if run_metrics:
         run.log_metrics(run_metrics)

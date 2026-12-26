@@ -55,6 +55,8 @@ _LAZY = {
   'Metric': ('.metrics', 'Metric'),
   # media that runs log at a step: run.log({"samples": [qaboard.Image(x)]}, step=step)
   **{name: ('.media', name) for name in ('Image', 'Audio', 'Video', 'Table', 'Histogram', 'Text', 'Html', 'Plotly', 'File')},
+  # robots' recordings (MCAP): their events, and the values of their topics
+  'read_recording': ('.recordings', 'read_recording'),
   'define_metric': ('.metrics', 'define_metric'),
   'config': ('.config', 'config'),
   'is_ci': ('.config', 'is_ci'),

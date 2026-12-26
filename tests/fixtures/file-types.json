@@ -1,5 +1,5 @@
 {
-  "_": "Files recognized by their names, by the web app's viewers (webapp/src/viewers/fileTypes.js, is_series in viewers/series/series.js) and by Python (`qa upload`: qaboard/junit.py, qaboard/benchmarks.py; `qa mcp`: also qaboard/flamegraphs.py, qaboard/series.py): both are tested on these names.",
+  "_": "Files recognized by their names, by the web app's viewers (webapp/src/viewers/fileTypes.js, is_series in viewers/series/series.js) and by Python (`qa upload`: qaboard/junit.py, qaboard/benchmarks.py; `qa mcp`: also qaboard/flamegraphs.py, qaboard/series.py, qaboard/events.py): both are tested on these names.",
   "junit": {
     "yes": [
       "junit.xml",
@@ -154,6 +154,22 @@
       "series.json.bak",
       "timeseries.csv",
       "series"
+    ]
+  },
+  "events": {
+    "yes": [
+      "events.jsonl",
+      "drive.events.jsonl",
+      "out/2026-12-01.log.events.jsonl",
+      "Events.JSONL"
+    ],
+    "no": [
+      "events.json",
+      "myevents.jsonl",
+      "user-events.jsonl",
+      "events.jsonl.bak",
+      ".events.jsonl",
+      "events"
     ]
   },
   "viewer_type": {

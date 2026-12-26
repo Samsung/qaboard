@@ -102,6 +102,13 @@ def run(context):
   https://samsung.github.io/qaboard/docs/viewers#audio). Robotics recordings: `.mcap` (ROS 2 or Foxglove messages, e.g. written with
   the `foxglove-sdk` package) or Rerun's `.rrd`, shown in the Rerun viewer next to the reference's
   (`target_frame`, `time: end`, `camera: above`: https://samsung.github.io/qaboard/docs/viewers#recordings).
+- What went wrong in a robot's recording (`.mcap`, `.bag`, `.db3`; `pip install "qaboard[recordings]"`): `qa upload drive.mcap` gives the
+  metrics `events/errors` and `events/warnings` of its log and diagnostics, and lists them in `drive.events.jsonl`. `qa run` does it for
+  the recordings under `output_dir` with `outputs: {recordings: true}`; `recordings: {events: [collision], topics: {error: {topic:
+  /control/debug.cross_track_error, metrics: [max, p95, {time_over: 0.5}]}}}` adds always-present counts, plots and metrics. No log in the
+  recording: no count. Simulators can write `events.jsonl` themselves, a line per event: `{"time": 12.4, "name": "collision", "severity":
+  "error", "text": "with pallet_3"}`. For more, `qaboard.read_recording(path, topics={...}).values(name)`:
+  https://samsung.github.io/qaboard/docs/robot-recordings.
 - Formats and viewer options: https://samsung.github.io/qaboard/docs/viewers
 
 ## Another language or process

@@ -66,7 +66,7 @@ says how to send it later with `qa sync`. In a project, the copy is in its *outp
 
 ## What you can upload {/* #files */}
 Any file. The web app opens each with the viewer its name picks ([viewers and file formats](/docs/viewers)).
-These show on the run's card without anything in *qaboard.yaml*, and three give the run its metrics:
+These show on the run's card without anything in *qaboard.yaml*, and four give the run its metrics:
 
 | Files | Named like | On the card | Metrics |
 |---|---|---|---|
@@ -75,6 +75,7 @@ These show on the run's card without anything in *qaboard.yaml*, and three give 
 | [Profiles](/docs/flame-graphs) | *\*.folded*, *\*.speedscope.json*, *\*.pb.gz*, *\*.cpuprofile* | A differential flame graph | |
 | [Fields of numbers](/docs/viewers#fields) | *\*.npy*, *\*.npz*, *\*.nc*, *\*.fits*, when *qaboard.yaml* has no visualization | Their values as colors, next to the reference's, and their difference |
 | [3D volumes](/docs/viewers#volumes) | *\*.nii*, *\*.nii.gz*, with their label map (*\*label\**, *\*seg\**) and ground truth (*\*truth\**) next to them | Slices, next to the reference's, with the maps over them | |
+| [Robots' recordings](/docs/robot-recordings) | *\*.mcap*, *\*.bag*, *\*.db3*, and *events.jsonl* | The recording, next to the reference's | The errors and warnings of their logs |
 | [promptfoo's results](#promptfoo) | Any *.json* name | A run per test, with its conversation | The pass rate, score, cost, latency and tokens |
 | Images, videos, plots, HTML pages | *.png*, *.jpg*, *.tif*, *.mp4*, *.webp*, *\*.plotly.json*, *.html*... ([viewers](/docs/visualizations#available-file-viewers)) | Each next to the reference's, until [*qaboard.yaml* lists visualizations](/docs/visualizations) | |
 | Anything else | | In **Output files**; on the card if [*qaboard.yaml* lists it](/docs/visualizations) | |

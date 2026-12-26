@@ -74,6 +74,14 @@ What each section means: [README.md](README.md).
   `/usr/lib/postgresql`, `/mnt/qaboard`), and its ports and defaults are repeated in its scripts: a non-root path
   (`pg_ctl` on `PATH`, results under the stack folder) and one `stack.json` that `stack.py up` writes. [S, no change]
 
+### Robots' recordings
+Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
+- `qa recordings read <url>`: reads the recordings of runs that are already on the server, and adds their metrics with
+  `run.log_metrics` (it works over HTTP). Their events and plots need a server that takes files of finished runs
+  (`docs/no-shared-storage-audit.md`). [M, behaviour]
+- The plots of topics (`drive.series.json`) only show on the runs' cards when qaboard.yaml lists the file: the web app adds *series.json* by
+  itself, not `<name>.series.json` (`with_run_files` in `webapp/src/viewers/runView.js`). [S, behaviour]
+
 ## To decide
 
 ### Quality gate
@@ -146,6 +154,10 @@ What each section means: [README.md](README.md).
   Jupyter, checked by hand (November 2026: `jupyter nbconvert --execute`, ipykernel 7.4, against the tests' fake
   server): a cell run twice ends the first run, a run left running ends with the kernel, each cell's output shows
   under it. Not on Windows, or with a site package. [M, no change]
+
+### Robots' recordings
+- Read so far: real ROS 2 logs (Nav2 in simulation, drones, a mobile manipulator) and ROS 1 bags with diagnostics. We didn't find a public recording
+  with `foxglove.Log` or `foxglove.Event` messages, or with ROS 1's `/rosout`: these are tested on files we made, with Foxglove's SDK too.
 
 ## Waiting
 
@@ -278,6 +290,14 @@ What each section means: [README.md](README.md).
   (`qaboard.metrics.define_metric`), given to each metric the run logs that matches, a name over patterns: a later
   run in the process with the same names gets them too. `hidden=True` is said, not kept: W&B hides the series from
   its automatic charts only, and keeps it in the summary, so it stays a metric here. [S, behaviour]
+
+### Robots' recordings
+- A `.bag` or `.db3` is converted in the temporary folder, which needs as much free space as the bag, and reads slower than an MCAP: every
+  message goes through `rosbags`, in Python.
+- The recorder's clock is the only one we use. When it's set while recording (a robot that starts in 1970), the times are wrong and `qa`
+  says so.
+- Some nodes log at the wrong level (`Subscribed to event...` as a warning). There is no option to ignore a node: errors and warnings have
+  their own metric, and a rule on `events/<name>` only looks at one name.
 
 ### Local changes
 - Runs of a local `qa batch` that start more than 5 seconds after its capture (`FRESH_BATCH_SECONDS`) run `git status`

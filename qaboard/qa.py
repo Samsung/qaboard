@@ -1032,6 +1032,12 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
       ui.warning("The result of the `postprocess` function misses a key `is_failed` (bool): the run is taken as successful.")
     metrics['is_failed'] = False
 
+  recordings_config = (config.get('outputs') or {}).get('recordings')
+  # also of runs that failed: their robot's log says why
+  if recordings_config not in (None, False) and (not skip or metrics['is_failed']):
+    from .recordings import read_run_recordings
+    metrics = {**read_run_recordings(run_context.output_dir, recordings_config), **metrics}
+
   # The run's metrics are final: save their values, and how to show them, e.g. Metric(12.3, suffix=" ms") or
   # define_metric, only for the metrics the run returned. See qaboard/metrics.py
   metrics, inline_definitions = normalize(metrics)
