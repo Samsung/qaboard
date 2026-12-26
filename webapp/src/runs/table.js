@@ -3,6 +3,7 @@
 import { path_segment, stringify_query } from "../selection";
 import { run_labels, run_params } from "../viewers/series/comparison";
 import { chosen_metrics, key_metrics } from "../keyMetrics";
+import { guessed_direction } from "../metricDirections";
 import { run_status } from "../runStatus";
 import { value_text } from "./format";
 
@@ -47,12 +48,14 @@ export const metric_columns = (runs, { chosen, metrics, params = [] } = {}) => {
 };
 
 // Lower is better? From the metric's definition, else guessed from its name, so that the best run stands out even
-// for metrics nobody declared. { smaller: true | false | null, guessed }
+// for metrics nobody declared: from more names than elsewhere (metricDirections.js), as it only puts a value in bold. { smaller: true | false | null, guessed }
 const SMALLER = /(^|[/_.\- ])(loss|err|error|errors|mse|mae|rmse|nll|perplexity|ppl|latency|time|duration|wer|cer|fid|epe|fpr|fnr|miss)([/_.\- ]|$)/i;
 const LARGER = /(^|[/_.\- ])(acc|accuracy|map|ap|ap50|ap75|auc|f1|precision|recall|iou|miou|dice|psnr|ssim|bleu|rouge|score|top1|top5|tpr|throughput|fps)([/_.\- @]|$)/i;
 export const metric_direction = (key, info) => {
   if (info && info.smaller_is_better !== null && info.smaller_is_better !== undefined && info.declared !== false)
-    return { smaller: !!info.smaller_is_better, guessed: false };
+    return { smaller: !!info.smaller_is_better, guessed: !!info.direction_guessed };
+  const known = guessed_direction(key);
+  if (known !== null) return { smaller: known, guessed: true };
   if (SMALLER.test(key)) return { smaller: true, guessed: true };
   if (LARGER.test(key)) return { smaller: false, guessed: true };
   return { smaller: null, guessed: true };

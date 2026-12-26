@@ -580,7 +580,7 @@ def defaults_chosen(plan: RunPlan) -> list[str]:
   if not setup.has_qaboard_yaml and plan.share:
     # the web app's views of runs without a project configuration: webapp/src/viewers/runView.js with_run_files
     compared = ", compared with your repository's default branch" if in_git else ''
-    lines.append("without a qaboard.yaml, the web app shows the run's metrics, files and logs, plots what it logged, and opens its images, 3D volumes, test reports, benchmarks and profiles"
+    lines.append("without a qaboard.yaml, the web app shows the run's metrics, files and logs, plots what it logged, and opens its images, trajectories, 3D volumes, test reports, benchmarks and profiles"
                  f"{compared}. Milestones and the quality gate need a qaboard.yaml in the project.")
   return lines
 

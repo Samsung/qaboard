@@ -6,6 +6,7 @@ import { repo_url } from "./git";
 import { ref } from './publicIds';
 import { fill_template } from './templates';
 import { misses_targets } from "./missed";
+import { guessed_direction } from "./metricDirections";
 
 
 const calendarStrings = {
@@ -462,12 +463,15 @@ const metrics_fill_defaults = available_metrics => {
   return filled;
 }
 
-// Metrics that were not declared are shown as they are, in neutral colors: we don't know which way is better.
+// Metrics that were not declared are shown as they are, in neutral colors: we don't know which way is better, unless their
+// name says it (metricDirections.js). Then `direction_guessed` is true, and what shows the direction says it's a guess.
 // The same object for the same key, so that memoized components don't re-render.
 const undeclared_metrics = new Map();
 const undeclared_metric = key => {
-  if (!undeclared_metrics.has(key))
-    undeclared_metrics.set(key, { key, label: key, short_label: key, scale: 1.0, suffix: '', smaller_is_better: null, declared: false });
+  if (!undeclared_metrics.has(key)) {
+    const smaller_is_better = guessed_direction(key);
+    undeclared_metrics.set(key, { key, label: key, short_label: key, scale: 1.0, suffix: '', smaller_is_better, declared: false, ...(smaller_is_better === null ? {} : { direction_guessed: true }) });
+  }
   return undeclared_metrics.get(key);
 };
 

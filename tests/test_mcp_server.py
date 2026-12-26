@@ -168,6 +168,15 @@ class TestCompare(FakeServer):
     self.assertNotIn('Reruns', text)  # none only passed after another attempt
     self.assertEqual(data['view'], 'compare')
 
+  def test_directions_guessed_from_names(self):
+    compared = fake.compare_answer()
+    self.assertNotIn('a guess from the name', evidence.compare(self.api, self.selection()).text)
+    compared['metrics']['psnr'].update(declared=False, direction_guessed=True)
+    with mock.patch.object(fake, 'compare_answer', return_value=compared):
+      answer = evidence.compare(self.api, self.selection())
+    self.assertIn("Which way is better is a guess from the name for psnr: the project doesn't declare it (`smaller_is_better`).", answer.text)
+    self.assertEqual([m['direction_guessed'] for m in answer.data['metrics']], [True, False])
+
   def test_changes_the_project_tolerates(self):
     def answer_with(tolerance):
       compared = fake.compare_answer()

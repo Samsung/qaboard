@@ -67,7 +67,7 @@ The extension picks the viewer. Set `type` when it doesn't say, e.g. `type: 6dof
 | *.pcd*, *.ply*, *.las* | `pointcloud/pcd` | **Point cloud** in 3D, with the reference's and a ground truth | [Point clouds](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
 | *.npy*, *.npz*, *.nc*, *.fits*, *.tif* with floats or elevations | `field` | **Field of numbers**: the values as colors, the same as the reference's, and their difference in their own unit | [Fields](/docs/user-guide/other-viewers#fields) |
 | *.nii*, *.mrc*, *.map*, gzipped too | `volume` | **Volume**: slices of a 3D scan or map, with the reference's, label maps and a ground truth | [Volumes](/docs/user-guide/other-viewers#volumes) |
-| any, e.g. *.tsv* | `6dof/txt` | **6DoF trajectory**, with the reference's and the ground truth | [Trajectories](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
+| *.tum*, others with the `type` | `6dof/txt` | **6DoF trajectory**, with the reference's and the ground truth | [Trajectories](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
 | any | `pointcloud/txt` | A time-of-flight camera's frames: point clouds and depth maps (legacy layout) | |
 | anything else: *.txt*, *.json*, *.log*... | `text` | **Text**, diffed with the reference's | [Text](/docs/user-guide/other-viewers#text) |
 

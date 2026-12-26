@@ -73,7 +73,7 @@ export function History({ series, points, data }) {
   const tip_step = tip && steps.find(s => s.commit === tip.p.commit);
   return <div className="qa-chart" ref={ref}>
     <div className="qa-row qa-spread"><strong>{text(series.metric)}</strong>
-      <span className="qa-muted">{series.smaller_is_better === true ? "lower is better" : series.smaller_is_better === false ? "higher is better" : ""}</span></div>
+      <span className="qa-muted">{series.smaller_is_better === true ? "lower is better" : series.smaller_is_better === false ? "higher is better" : ""}{series.direction_guessed === true && " (a guess)"}</span></div>
     {values.length === 0 ? <div className="qa-empty">No values</div> : <svg role="img" aria-label={`${text(series.metric)} over commits`} viewBox={`0 0 ${width} ${HEIGHT}`}>
       <Grid width={width} y={y} ticks={[lo, (lo + hi) / 2, hi]}/>
       {finite(series.target) && <line x1={PAD.l} x2={width - PAD.r} y1={y(series.target)} y2={y(series.target)} stroke="var(--qa-accent)" strokeDasharray="4 3" strokeWidth={1}/>}

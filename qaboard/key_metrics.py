@@ -10,6 +10,8 @@ import re
 from collections.abc import Collection, Mapping
 from typing import Any
 
+from .metric_directions import guessed_direction, undeclared_definition
+
 # every run has them: they say nothing about its results
 AUTOMATIC_METRICS = ('is_failed', 'compute_time')
 
@@ -72,7 +74,9 @@ def _interest(key: str) -> int:
 
 
 def _order(tiers: Mapping[str, int]):
-  return lambda key: (tiers.get(key, UNDECLARED), _interest(key), key.split('/')[0] if '/' in key else '', key)
+  # among undeclared ones, those whose name says which way is better: evo's `rmse` before its `max` and `mean`
+  unknown = lambda key: tiers.get(key, UNDECLARED) == UNDECLARED and guessed_direction(key) is None  # noqa: E731
+  return lambda key: (tiers.get(key, UNDECLARED), unknown(key), _interest(key), key.split('/')[0] if '/' in key else '', key)
 
 
 # What the project's owners decide about a metric, on its Quality page
@@ -87,7 +91,9 @@ def with_owners_definitions(definitions: Mapping[str, Any] | None, settings: Map
     decided = {field: definition[field] for field in OWNERS_FIELDS if field in definition} if isinstance(definition, Mapping) else {}
     if decided:
       # leaving the direction out would say "smaller is better": a tolerance alone doesn't
-      known = {'smaller_is_better': None} if definitions.get(key) is None else definitions[key]
+      known = undeclared_definition(key) if definitions.get(key) is None else definitions[key]
+      if 'smaller_is_better' in decided:
+        known = {field: value for field, value in known.items() if field != 'direction_guessed'}
       definitions[key] = {**known, **decided}
   return definitions
 

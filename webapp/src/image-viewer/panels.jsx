@@ -72,9 +72,8 @@ export const ImageValues = ({ label, pixel, display, image, base, intent }) => {
 
 // The pixel under the pointer, in the order the images show (order: ['a', 'b'] or ['b', 'a']), named by `names`, e.g.
 // A and B during a blind test (neutral: no colors that tell new from reference).
-// unavailable: why the image's own values aren't shown, if the app says so
 // labeled: the tiles' labels already say the images' sizes, the line doesn't repeat them
-export const Readout = ({ controller, tiles, images, comparing, names, order, neutral, diff, base, onToggleBase, sizes, labeled = false, unavailable, pinHint = 'click a pixel to pin it', hint }) => {
+export const Readout = ({ controller, tiles, images, comparing, names, order, neutral, diff, base, onToggleBase, sizes, labeled = false, pinHint = 'click a pixel to pin it', hint }) => {
   // It reads the viewers (what's under the pointer, the colors drawn) as it renders: nothing to memoize
   'use no memo';
   const pointer = useSyncExternalStore(controller.subscribePointer, controller.getPointer);
@@ -104,12 +103,11 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
   const intent = name => neutral ? 'neutral' : name === 'a' ? 'primary' : 'warning';
 
   if (!point) {
-    // Until a pixel is hovered: the sizes when they tell something (one image, or sizes that differ), and what can't
-    // be shown. The gestures are in the tooltips and the shortcuts, but on touch screens, which have no tooltips.
+    // Until a pixel is hovered: the sizes when they tell something (one image, or sizes that differ). The gestures are in the tooltips and the shortcuts, but on touch screens, which have no tooltips.
     const show_sizes = !labeled && (!comparing || sizesDiffer(sizes.a, sizes.b));
     return <div className="qiv-readout qiv-muted">
       {show_sizes && <span>{shown.map(name => comparing ? `${names[name]} ${formatSize(sizes[name]) ?? '…'}` : formatSize(sizes[name]) ?? '…').join(' · ')}</span>}
-      {(hint || unavailable) && <span className="qiv-readout-hint">{hint}{hint && unavailable && ' · '}{unavailable && <span className="qiv-warning-text">{unavailable}</span>}</span>}
+      {hint && <span className="qiv-readout-hint">{hint}</span>}
     </div>;
   }
   const { method } = normalizeDiff(diff);
