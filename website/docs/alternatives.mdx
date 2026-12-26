@@ -23,6 +23,7 @@ Most teams end up with QA-Board next to one of them, not instead of it.
 | How does our LLM app behave with real users? | An LLM observability platform: Langfuse, LangSmith, Arize Phoenix | Before release: your eval suite, task by task, on every commit. |
 | Which of our 50,000 tests are flaky? | Test analytics: ReportPortal, Develocity, your CI's test insights | Suites next to your other metrics, tests against the reference's, a gate on deleted tests, retries on record. |
 | Is this function 3% slower? | Continuous benchmarking: CodSpeed, Bencher, asv | Your harness's files against the reference's, within its spread or not; end to end, latency under load and flame graph diffs. |
+| Can't our coding agent build us a page for this? | Your own page, for one project and a few people | The comparison, the viewers and the gate, with your metrics, plots and scripts on top. [What to build, and on what](#in-house). |
 | Is production healthy right now? | Monitoring and APM | Not QA-Board's job: it catches regressions before they ship. |
 
 ## What QA-Board does differently
@@ -214,8 +215,8 @@ Rerun and Foxglove are built to explore what a robot recorded, and do it better 
 - Images, point clouds, transforms, time series and video on one timeline, in 3D and 2D views you arrange, live from
   a running robot or simulation, or from a recording.
 - **Rerun** logs from Python, Rust or C++ to *.rrd* files that you also query as dataframes, and opens MCAP and LeRobot
-  data. Its SDK and viewer are open source (MIT or Apache 2.0); Rerun Hub, its commercial backend, keeps a catalog of
-  recordings in your object storage. Its viewer shows one recording at a time.
+  data. Its SDK and viewer are open source (MIT or Apache 2.0); Rerun DB, its commercial database, keeps a catalog of
+  recordings in your object storage, which you query from Python or browse as a table or cards.
 - **Foxglove** reads ROS 1, ROS 2 and MCAP, has more than 20 panels, overlays several recordings on one timeline in
   its comparison mode (paid plans), and manages a fleet's recordings. It has a free plan; running its data plane in
   your own cluster takes the Enterprise plan. Its app has been closed source since 2024; MCAP stays open source.
@@ -288,9 +289,30 @@ and doesn't estimate noise from past runs: that's the harness's job, and those t
 A notebook answers a new question in an afternoon, and nothing replaces that. Then results get pasted into a
 spreadsheet, screenshots into a chat thread, and someone maintains a dashboard for one project. QA-Board is what
 those tools become after years of use on dozens of projects: one place, the same for every project, for everyone on
-the team. Notebooks stay useful next to it: `qaboard.runs(url)` gives a script or a notebook the runs a page shows
-(see [runs in scripts](/docs/apis#runs-in-scripts)), and `qaboard.start_run()` saves what a notebook computes as a
-run (experimental).
+the team.
+
+### Can't a coding agent build it? {/* #build-your-own */}
+It can write a first version in a day, that fits your data exactly. For one project and a few people, that may be all you
+need. When a whole team relies on it, it becomes a product: it needs an owner with time for it, and doing it well takes
+longer than it looks. A wrong number, for instance, looks like any other result. We fixed these in
+QA-Board itself, [after years of daily use](/release-notes/2026-10): a metric without a value counted as 0 in the
+median, a change in % had the wrong sign for negative metrics, and a CI job passed when the server had refused its results.
+
+That time is better spent on your own product. Have your agent write what only your team knows, on top of QA-Board:
+
+| Your agent writes | QA-Board has it |
+|---|---|
+| Your [metrics](/docs/computing-quantitative-metrics), in your code | The comparison with the reference, run by run, with targets and [tolerances](/docs/computing-quantitative-metrics#tolerance) |
+| Your own plots and [HTML reports](/docs/viewers#html-reports) | [Viewers](/docs/viewers) that show them, and images, videos, 3D, flame graphs and tests, next to the reference's |
+| Scripts and pages that read the runs: [`qaboard.runs(url)`](/docs/apis#runs-in-scripts), the [HTTP API](/docs/http-api) | Storage, [access per project](/docs/backend-admin/project-access), [retention](/docs/storage/deleting-old-data), upgrades |
+| The limits of your [quality gate](/docs/quality-gate) (experimental) | The check in CI, with [rules a commit can't change](/docs/quality-gate#project-rules) |
+
+If you still want your own, have your agent fork [QA-Board](https://github.com/Samsung/qaboard): it's open source, under
+Apache 2.0, and pull requests are welcome. If you start from scratch, store a row per input and not only averages, show how many inputs a number comes from, fail when
+results are missing, and keep the limits out of reach of the changes they check.
+
+Notebooks stay useful next to QA-Board: `qaboard.runs(url)` gives them the runs a page shows, and `qaboard.start_run()` saves
+what they compute as a run (experimental).
 
 ## What QA-Board doesn't do {/* #non-features */}
 - **CI.** Call `qa` from the CI you have: GitHub Actions, GitLab CI, Jenkins (see [CI integration](/docs/ci-integration)).
