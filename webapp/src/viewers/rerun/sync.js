@@ -12,9 +12,11 @@ const big = value => {
   return Number.isFinite(number) ? BigInt(Math.round(number)) : undefined;
 };
 
+const activeRecording = state => state?.recordings?.find(r => r.storeId === state.activeStoreId) ?? state?.recordings?.[0];
+
 // The timelines of a viewer's active recording: { name: { type, start, end } }, from getState()
 export const timelinesOf = state => {
-  const recording = state?.recordings?.find(r => r.storeId === state.activeStoreId) ?? state?.recordings?.[0];
+  const recording = activeRecording(state);
   return Object.fromEntries((recording?.timelines ?? []).map(t => {
     const range = t.timeRange ?? t.time_range;
     return [t.name, { type: t.timeType ?? t.time_type ?? 'sequence', start: big(range?.start), end: big(range?.end) }];
@@ -22,10 +24,7 @@ export const timelinesOf = state => {
 };
 
 // The active timeline's name, from getState()
-export const activeTimelineOf = state => {
-  const recording = state?.recordings?.find(r => r.storeId === state.activeStoreId) ?? state?.recordings?.[0];
-  return recording?.currentTime?.timeline;
-};
+export const activeTimelineOf = state => activeRecording(state)?.currentTime?.timeline;
 
 // Where `time` on the leader's timeline is on the follower's, as setTime()'s options, or undefined if the follower
 // doesn't have that timeline.
@@ -119,14 +118,39 @@ export const initialTime = (timelines, timeline, at) => {
   return { timeline, [key]: value, playState: 'paused' };
 };
 
-// Keeps the viewers of the new and reference recordings at the same time. The leader is the viewer people last used:
-// its time and timeline are sent to the other, which stays paused and follows it, while it plays too. Its own updates,
-// caused by us, are ignored.
+// The timeline of the time messages were logged at: in MCAP files as Rerun reads them, and in Rerun's own .rrd
+const LOG_TIMELINES = ['message_log_time', 'log_time'];
+
+// `seconds` after the start of a recording, as setTime()'s options, on its log time (else its active timeline).
+// undefined as long as we don't know where it starts. Not limited to its end: while a file loads, its timelines end at
+// what has arrived, and Rerun accepts later times.
+export const secondsAfterStart = (timelines, active, seconds) => {
+  const timeline = LOG_TIMELINES.find(name => timelines?.[name]) ?? active;
+  const { type, start } = timelines?.[timeline] ?? {};
+  if (start === undefined || !Number.isFinite(seconds) || type === 'sequence') return undefined;
+  return { timeline, [TIME_KEYS[type]]: start + BigInt(Math.round(Math.max(0, seconds) * 1e9)), playState: 'paused' };
+};
+
+// Do the two recordings share timestamps, without starting at the same one? Then "the same time" can mean two things:
+// since the start of each, or the same timestamps (two replays of a log).
+export const canAlignTimestamps = (a, b, timeline) => {
+  const [x, y] = [a?.[timeline], b?.[timeline]];
+  if ([x?.start, x?.end, y?.start, y?.end].includes(undefined)) return false;
+  return x.start !== y.start && x.start <= y.end && y.start <= x.end;
+};
+
+// Keeps the viewers of the new and reference recordings at the same time. The leader's time and timeline are sent to
+// the other, which stays paused and follows it, while it plays too. The follower takes the lead when people change its
+// time or play it, not when they only use it (touch): moving its camera doesn't stop what plays. Its updates caused by
+// us are ignored.
+// While the leader plays, the follower gets the time the leader will have once the follower has drawn it: sent as is,
+// it would always be a few frames late.
 // viewers: { new: WebViewer, reference: WebViewer }, each attached once it's ready
 export class TimeSync {
-  constructor({ align = 'start', enabled = true } = {}) {
+  constructor({ align = 'start', enabled = true, now = () => performance.now() } = {}) {
     this.align = align;
     this.enabled = enabled;
+    this.now = now;
     this.leader = 'new';
     this.viewers = {};
     this.timelines = {};
@@ -134,7 +158,20 @@ export class TimeSync {
     this.unsubscribe = {};
     this.pending = {};
     this.sending = {};
+    // the last viewer people used, and the last times we gave each
+    this.touched = undefined;
+    this.given = { new: [], reference: [] };
     this.refreshing = null;
+    // how fast the leader's time goes while it plays (its units per ms, 0 when it doesn't), and how long the follower
+    // takes to draw a time we give it (ms)
+    this.playing = false;
+    this.rate = 0;
+    this.seen = undefined;
+    this.latency = 0;
+    this.sent = undefined;
+    // seek() before the recording said where it starts
+    this.wanted = undefined;
+    this.sought = false;
   }
 
   other(side) {
@@ -147,6 +184,7 @@ export class TimeSync {
     const state = await viewer.getState();
     this.timelines[side] = timelinesOf(state);
     this.timeline[side] = activeTimelineOf(state) ?? this.timeline[side];
+    if (side === this.leader) this.playing = activeRecording(state)?.playState === 'playing';
   }
 
   // Timelines and their ranges grow while recordings load: read them again, at most one at a time
@@ -172,36 +210,109 @@ export class TimeSync {
     const offs = [
       viewer.on('time_update', event => this.onTime(side, event?.time ?? event)),
       viewer.on('timeline_change', event => this.onTimeline(side, event)),
+      viewer.on('play', () => {
+        if (side !== this.leader && side === this.touched) this.lead(side);
+        if (side === this.leader) this.playing = true;
+      }),
+      viewer.on('pause', () => this.onPause(side)),
     ];
     this.unsubscribe[side] = () => offs.forEach(off => typeof off === 'function' && off());
     // the follower joins the leader where it is
     const leader = this.viewers[this.leader];
     if (leader && this.leader !== side) {
       await this.refresh(this.leader);
-      const time = (await leader.getState())?.recordings?.find(Boolean)?.currentTime?.time;
+      const time = activeRecording(await leader.getState())?.currentTime?.time;
       if (time !== undefined) this.send(this.leader, time);
     }
   }
 
-  // Once a recording is loaded, its timelines are complete: the follower goes again where the leader is
-  async resync() {
-    await this.refreshAll();
-    const leader = this.viewers[this.leader];
-    if (!leader) return;
-    const state = await leader.getState();
-    const time = state?.recordings?.find(r => r.storeId === state.activeStoreId)?.currentTime?.time;
-    if (time !== undefined) this.send(this.leader, time);
+  // Once a recording is loaded, its timelines are complete (`state`: its getState()). Returns where it starts, as
+  // setTime()'s options: where seek() asked, or where the other one is, once `others` are loaded.
+  async loaded(side, state, others) {
+    this.timelines[side] = timelinesOf(state);
+    this.timeline[side] = activeTimelineOf(state);
+    const leader = this.other(side);
+    if (others && this.enabled) {
+      this.leader = leader;
+      const time = activeRecording(await this.viewers[leader].getState())?.currentTime?.time;
+      const options = followerTime({ time, timeline: this.timeline[leader], leader: this.timelines[leader], follower: this.timelines[side], align: this.align });
+      return options && { ...options, playState: 'paused' };
+    }
+    this.leader = side;
+    const options = secondsAfterStart(this.timelines[side], this.timeline[side], this.wanted ?? NaN);
+    this.wanted = undefined;
+    if (options) this.timeline[side] = options.timeline;
+    return options;
+  }
+
+  // Goes to `seconds` after the start of the new recording (the reference's when it's open alone), paused, and the other
+  // follows. Before the recording is loaded, it goes there once it is. Returns whether it's there now.
+  async seek(seconds) {
+    this.wanted = seconds;
+    this.sought = true;
+    const side = this.viewers.new ? 'new' : 'reference';
+    const viewer = this.viewers[side];
+    if (!viewer) return false;
+    if (!Object.keys(this.timelines[side] ?? {}).length) await this.refresh(side).catch(() => undefined);
+    const options = secondsAfterStart(this.timelines[side], this.timeline[side], seconds);
+    // or another seek() came meanwhile
+    if (!options || this.wanted !== seconds) return false;
+    this.wanted = undefined;
+    this.lead(side);
+    this.playing = false;
+    this.timeline[side] = options.timeline;
+    await viewer.setTime(options);
+    this.send(side, options.timestampNanos ?? options.durationNanos);
+    return true;
+  }
+
+  // Goes there once the recording is loaded, unless someone asked for another time
+  resumeAt(seconds) {
+    this.wanted ??= seconds;
+  }
+
+  // How long after the start of its recording the leader is, in seconds, for seek()
+  async position() {
+    const viewer = this.viewers[this.leader] ?? this.viewers[this.other(this.leader)];
+    const state = await viewer?.getState();
+    const { timeline, time } = activeRecording(state)?.currentTime ?? {};
+    const { type, start } = timelinesOf(state)[timeline] ?? {};
+    return time === undefined || start === undefined || type === 'sequence' ? undefined : Number(big(time) - start) / 1e9;
+  }
+
+  async pause() {
+    if (this.playing) await this.viewers[this.leader]?.setTime({ playState: 'paused' });
+  }
+
+  // From the start, both together
+  async play() {
+    const side = this.leader;
+    const { type, start } = this.timelines[side]?.[this.timeline[side]] ?? {};
+    if (start !== undefined) await this.viewers[side]?.setTime({ timeline: this.timeline[side], [TIME_KEYS[type]]: start, playState: 'playing' });
   }
 
   detach(side) {
     this.unsubscribe[side]?.();
     delete this.unsubscribe[side];
     delete this.viewers[side];
+    delete this.timelines[side];
+    delete this.timeline[side];
   }
 
-  setLeader(side) {
+  // Someone uses this viewer (pointer, wheel, keys)
+  touch(side) {
+    this.touched = side;
+  }
+
+  lead(side) {
     if (side === this.leader || !this.viewers[side]) return;
+    const before = this.viewers[this.leader];
     this.leader = side;
+    this.playing = false;
+    this.rate = 0;
+    this.seen = undefined;
+    delete this.pending[side];
+    if (this.enabled) before?.setTime({ playState: 'paused' }).catch(() => undefined);
   }
 
   setEnabled(enabled) {
@@ -213,6 +324,7 @@ export class TimeSync {
   }
 
   async onTimeline(side, event) {
+    if (side !== this.leader && side === this.touched && event?.timeline !== this.timeline[this.leader]) this.lead(side);
     if (side !== this.leader) return;
     this.timeline[side] = event?.timeline ?? this.timeline[side];
     // newer data may have arrived since: their ranges
@@ -221,8 +333,48 @@ export class TimeSync {
   }
 
   onTime(side, time) {
-    if (side !== this.leader) return;
+    // events say times as doubles: rounded
+    const ours = this.given[side].some(given => Math.abs(Number(given) - Number(time)) <= 0.5 + 1e-15 * Math.abs(Number(given)));
+    if (side !== this.leader && side === this.touched && !ours) this.lead(side);
+    if (side !== this.leader) {
+      // it draws it: usually one frame after we asked
+      if (ours && this.sent !== undefined) {
+        const took = this.now() - this.sent;
+        this.latency = this.latency ? 0.7 * this.latency + 0.3 * took : took;
+      }
+      this.sent = undefined;
+      return;
+    }
+    this.measureRate(Number(time));
     this.send(side, time);
+  }
+
+  // The follower may be a little ahead: it goes where the leader stopped
+  async onPause(side) {
+    if (side !== this.leader) return;
+    this.playing = false;
+    this.rate = 0;
+    this.seen = undefined;
+    const time = activeRecording(await this.viewers[side]?.getState())?.currentTime?.time;
+    if (time !== undefined && !this.playing) this.send(side, time);
+  }
+
+  measureRate(time) {
+    const at = this.now();
+    const elapsed = at - (this.seen?.at ?? at);
+    const rate = elapsed > 0 ? (time - this.seen.time) / elapsed : 0;
+    this.seen = { time, at };
+    // back to the start (it loops), or moved by hand
+    const smooth = rate > 0 && this.rate > 0 && rate < 4 * this.rate;
+    this.rate = rate <= 0 ? 0 : smooth ? 0.7 * this.rate + 0.3 * rate : rate;
+  }
+
+  // Where the leader will be once the follower has drawn it
+  ahead(time) {
+    if (!this.playing || !this.rate || !this.seen) return time;
+    const { end } = this.timelines[this.leader]?.[this.timeline[this.leader]] ?? {};
+    const later = big(Number(time) + this.rate * Math.min(this.now() - this.seen.at + this.latency, 1000));
+    return end !== undefined && later > end ? end : later;
   }
 
   // One setTime() at a time per follower: the latest time waits for the one sent before
@@ -231,15 +383,15 @@ export class TimeSync {
     const viewer = this.viewers[follower];
     if (!this.enabled || !viewer) return;
     const timeline = this.timeline[side];
-    const options = followerTime({ time, timeline, leader: this.timelines[side], follower: this.timelines[follower], align: this.align });
-    if (!options) {
+    const optionsAt = t => followerTime({ time: t, timeline, leader: this.timelines[side], follower: this.timelines[follower], align: this.align });
+    if (!optionsAt(time)) {
       // what we know of the timelines is older than the data
       if (!this.refreshing) this.refreshAll().then(() => {
         if (this.timeline[side] && this.timelines[follower]?.[this.timeline[side]]) this.send(side, time);
       });
       return;
     }
-    this.pending[follower] = { ...options, playState: 'paused' };
+    this.pending[follower] = () => ({ ...optionsAt(this.ahead(time)), playState: 'paused' });
     if (this.sending[follower]) return;
     const next = async () => {
       const call = this.pending[follower];
@@ -250,7 +402,11 @@ export class TimeSync {
       delete this.pending[follower];
       this.sending[follower] = true;
       try {
-        await viewer.setTime(call);
+        const options = call();
+        const given = options.timestampNanos ?? options.durationNanos ?? options.sequence;
+        this.given[follower] = [...this.given[follower].slice(-9), given];
+        this.sent = this.playing ? this.sent ?? this.now() : undefined;
+        await viewer.setTime(options);
       } catch {
         // e.g. the timeline isn't in its data yet: the next update will tell
       }
@@ -264,7 +420,8 @@ export class TimeSync {
   }
 }
 
-// The box around 3D points ([x, y, z] arrays), without the farthest 1% on each side: stray points don't zoom out
+// The box around 3D points ([x, y, z] arrays). Points farther out than a third of the box of the others (98% of them, on
+// each axis) are left out: a few stray points don't zoom out.
 export const boundsOf = clouds => {
   const axes = [[], [], []];
   for (const points of clouds) {
@@ -276,24 +433,42 @@ export const boundsOf = clouds => {
     }
   }
   if (!axes[0].length) return undefined;
-  const quantile = (values, q) => values[Math.min(values.length - 1, Math.max(0, Math.round(q * (values.length - 1))))];
-  const sorted = axes.map(values => Float64Array.from(values).sort());
-  return { min: sorted.map(v => quantile(v, 0.01)), max: sorted.map(v => quantile(v, 0.99)) };
+  const ranges = axes.map(axis => {
+    const values = Float64Array.from(axis).sort();
+    const at = q => values[Math.round(q * (values.length - 1))];
+    const [low, high] = [at(0.01), at(0.99)];
+    const margin = (high - low) / 3;
+    return [Math.max(values[0], low - margin), Math.min(values.at(-1), high + margin)];
+  });
+  return { min: ranges.map(r => r[0]), max: ranges.map(r => r[1]) };
 };
 
-// A camera above the box, looking down at its center, z up (ROS' convention), seeing all of it with Rerun's 3D field
-// of view. It leans a little to the south: straight down, "up" would be undefined.
-export const eyeAbove = ({ min, max }) => {
-  const center = [0, 1, 2].map(a => (min[a] + max[a]) / 2);
-  const extent = Math.max(max[0] - min[0], max[1] - min[1], 1e-3);
-  const height = extent * 1.05;
-  return {
-    kind: 'Orbital',
-    position: [center[0], center[1] - height * 0.12, max[2] + height],
-    look_target: [center[0], center[1], min[2]],
-    eye_up: [0, 0, 1],
-  };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const normalize = a => a.map(x => x / Math.hypot(...a));
+
+// Where cameras look, z up (ROS' convention). Above: it leans a little, straight down, "up" would be undefined.
+// Otherwise like Rerun's first view.
+const DIRECTIONS = { above: [0, 0.12, -1], default: [0.25, 0.75, -0.25] };
+// Rerun's 3D views, vertically (Eye::DEFAULT_FOV_Y)
+const HALF_HEIGHT = Math.tan((55 / 2) * Math.PI / 180);
+
+// The camera that sees the whole box in a view of this shape (width / height), with a little room around it
+export const eyeSeeing = ({ min, max }, { aspect = 1, camera } = {}) => {
+  const target = [0, 1, 2].map(a => (min[a] + max[a]) / 2);
+  const forward = normalize(DIRECTIONS[camera] ?? DIRECTIONS.default);
+  const right = normalize(cross(forward, [0, 0, 1]));
+  const up = cross(right, forward);
+  let distance = 0.5;
+  for (let corner = 0; corner < 8; corner++) {
+    const p = [0, 1, 2].map(a => (corner >> a & 1 ? max[a] : min[a]) - target[a]);
+    const half = Math.max(Math.abs(dot(p, right)) / aspect, Math.abs(dot(p, up)));
+    distance = Math.max(distance, 1.06 * half / HALF_HEIGHT - dot(p, forward));
+  }
+  return { kind: 'Orbital', position: target.map((t, a) => t - distance * forward[a]), look_target: target, eye_up: [0, 0, 1] };
 };
+
+const views3dOf = state => (state?.views ?? []).filter(v => v.class === '3D');
 
 // The blueprint, with these 3D views seen from `eye`
 export const withEye = (blueprint, views, eye) => {
@@ -305,35 +480,107 @@ export const withEye = (blueprint, views, eye) => {
   return patched;
 };
 
-// The 3D views' points, as far as they're shown at the time cursor
-const pointsOfView = async (viewer, viewId) => {
-  const schema = await viewer.getRecordingSchema();
-  const entities = (schema?.entities ?? [])
-    .filter(e => (e.components ?? []).some(c => (c.component ?? c.descriptor) === 'Points3D:positions'))
-    .map(e => e.entityPath);
-  const context = viewer.viewContext(viewId);
-  const clouds = await Promise.all(entities.map(path => context.latestAt(path, ['Points3D:positions'])
-    .then(r => r?.components?.['Points3D:positions'] ?? []).catch(() => [])));
-  return clouds;
+// Transforms, as getTransformGraph() gives them: rows of [r r r t]
+const applied = (m, p) => m.slice(0, 3).map(row => dot(row, p) + row[3]);
+const product = (a, b) => a.slice(0, 3).map(row => [0, 1, 2, 3].map(j => row[0] * b[0][j] + row[1] * b[1][j] + row[2] * b[2][j] + (j === 3 ? row[3] : 0)));
+const inverse = m => {
+  const [a, b, c] = m;
+  const det = dot(a, cross(b, c));
+  if (!det) return undefined;
+  const columns = [cross(b, c), cross(c, a), cross(a, b)].map(column => column.map(x => x / det));
+  const t = [a[3], b[3], c[3]];
+  return [0, 1, 2].map(i => { const row = columns.map(column => column[i]); return [...row, -dot(row, t)]; });
+};
+const IDENTITY = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]];
+
+// The transform from a frame to another, or undefined when nothing links them (Rerun doesn't draw it either)
+export const transformBetween = (graph, frame, target) => {
+  if (frame === target) return IDENTITY;
+  const parents = new Map((graph?.edges ?? []).map(edge => [edge.child, edge]));
+  // each frame above this one, and the transform to it
+  const above = from => {
+    const found = new Map([[from, IDENTITY]]);
+    let transform = IDENTITY;
+    for (let edge = parents.get(from); edge && !found.has(edge.parent); edge = parents.get(edge.parent)) {
+      // entities are where their parent is, unless a transform was logged
+      const next = edge.source?.kind === 'implicit_hierarchy' ? IDENTITY : edge.source?.parent_from_child;
+      if (!next) break;
+      transform = product(next, transform);
+      found.set(edge.parent, transform);
+    }
+    return found;
+  };
+  const [ours, theirs] = [above(frame), above(target)];
+  for (const [common, transform] of ours) {
+    if (!theirs.has(common)) continue;
+    const back = inverse(theirs.get(common));
+    return back && product(back, transform);
+  }
+  return undefined;
 };
 
-// The box around the points of a viewer's 3D views, at its time cursor
-export const pointBounds = async viewer => {
-  const state = await viewer.getState();
-  const views = (state?.views ?? []).filter(v => v.class === '3D');
-  return boundsOf((await Promise.all(views.map(v => pointsOfView(viewer, v.viewId)))).flat());
+const SHAPES = ['Points3D:positions', 'LineStrips3D:strips'];
+const POSE = ['CoordinateFrame:frame', 'InstancePoses3D:translations'];
+
+// The box around what a viewer's 3D views show, at its time cursor and at the end of the recording: maps grow.
+// undefined when it has no points or lines (we'd rather leave Rerun's own first view)
+export const sceneBounds = async viewer => {
+  const [state, schema, { graph }, { blueprint }] = await Promise.all([
+    viewer.getState(), viewer.getRecordingSchema(), viewer.getTransformGraph({ frameFilter: 'all', includeTransforms: true }), viewer.getBlueprint({ kind: 'recording' }),
+  ]);
+  const view = views3dOf(state)[0];
+  if (!view) return undefined;
+  const context = viewer.viewContext(view.viewId);
+  const read = async (path, names, at) => (await context.latestAt(path, names, at).catch(() => undefined))?.components ?? {};
+  const entities = await Promise.all((schema?.entities ?? [])
+    .map(({ entityPath: path, components = [] }) => ({ path, names: components.map(c => c.component) }))
+    .filter(({ names }) => SHAPES.some(shape => names.includes(shape)))
+    .map(async ({ path, names }) => {
+      const now = await read(path, [...SHAPES, ...POSE].filter(name => names.includes(name)));
+      return { path, names, now, frame: now[POSE[0]]?.[0] ?? `tf#${path}`, offset: now[POSE[1]]?.[0] ?? [0, 0, 0] };
+    }));
+  // the frame the view shows: like Rerun, its origin's when it links to the data, else the data's root frame
+  const targets = [blueprint?.[`/view/${view.viewId}/SpatialInformation`]?.SpatialInformation?.target_frame, `tf#${view.origin}`, ...rootFrames(graph)];
+  const target = targets.find(to => to && entities.some(({ frame }) => transformBetween(graph, frame, to)));
+  if (!target) return undefined;
+
+  const timeline = activeTimelineOf(state);
+  const { type, end } = timelinesOf(state)[timeline] ?? {};
+  const now = activeRecording(state)?.currentTime?.time;
+  const at_end = end !== undefined && now !== undefined && big(now) !== end ? { timeline, [TIME_KEYS[type]]: end } : undefined;
+  const clouds = await Promise.all(entities.map(async ({ path, names, now: shape_now, frame, offset }) => {
+    const transform = transformBetween(graph, frame, target);
+    if (!transform) return [];
+    // we know the frames where they are now: that's also where they end if they don't move
+    const same = transform.every((row, i) => row.every((x, j) => x === IDENTITY[i][j]));
+    const shapes = [shape_now, ...at_end && same ? [await read(path, SHAPES.filter(name => names.includes(name)), at_end)] : []];
+    const points = shapes.flatMap(shape => [...shape[SHAPES[0]] ?? [], ...(shape[SHAPES[1]] ?? []).flat()]);
+    return same && !offset.some(Boolean) ? points : points.map(p => applied(transform, offset.map((x, a) => x + p[a])));
+  }));
+  return boundsOf(clouds);
 };
 
-// Sees the 3D views from above `bounds` (the same for both recordings: they're seen from the same place), else
-// their own points. Returns the bounds it used.
-export const viewFromAbove = async (viewer, bounds) => {
+// The shape of a viewer's 3D view (width / height): only a screenshot says it, whatever the layout
+export const aspectOf = async viewer => {
+  const view = views3dOf(await viewer.getState())[0];
+  if (!view) return undefined;
+  const png = await viewer.takeScreenshot({ viewId: view.viewId, maxSize: 256 });
+  const header = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  return header.getUint32(16) / header.getUint32(20) || undefined;
+};
+
+// Sees the 3D views of a viewer from `eye`. Returns whether it has any.
+export const lookFrom = async (viewer, eye) => {
   const [state, { blueprint }] = await Promise.all([viewer.getState(), viewer.getBlueprint({ kind: 'recording' })]);
-  const views = (state?.views ?? []).filter(v => v.class === '3D');
-  if (!views.length) return undefined;
-  const box = bounds ?? await pointBounds(viewer);
-  if (!box) return undefined;
-  await viewer.setBlueprint(withEye(blueprint, views, eyeAbove(box)), { kind: 'recording' });
-  return box;
+  const views = views3dOf(state);
+  if (views.length) await viewer.setBlueprint(withEye(blueprint, views, eye), { kind: 'recording' });
+  return views.length > 0;
+};
+
+// Where a viewer's first 3D view is seen from. undefined for Rerun's first view, that nobody moved yet
+export const eyeOf = async viewer => {
+  const [state, { blueprint }] = await Promise.all([viewer.getState(), viewer.getBlueprint({ kind: 'recording' })]);
+  return eyesOf(blueprint, views3dOf(state))[0];
 };
 
 // The union of two boxes
@@ -365,13 +612,18 @@ export const withMain3D = (blueprint, state, newId) => {
   return patched;
 };
 
-// The layout of withMain3D in a viewer, if it applies. Returns whether it changed.
-export const showMain3D = async viewer => {
-  const [state, { blueprint }] = await Promise.all([viewer.getState(), viewer.getBlueprint({ kind: 'recording' })]);
-  const patched = withMain3D(blueprint, state, globalThis.crypto?.randomUUID?.() ?? '6f1f6f9e-0000-4000-8000-000000000001');
-  if (!patched) return false;
-  await viewer.setBlueprint(patched, { kind: 'recording' });
-  return true;
+// Once a recording is loaded: withMain3D's layout unless its blueprint says one (`main3d`), and the data's frames
+// (showDataFrames), written together: with CPU rendering, each call to the viewer takes a frame, 0.1 to 0.5 s.
+export const layOut = async (viewer, { target_frame, main3d = true } = {}) => {
+  const [state, { blueprint }, { graph }] = await Promise.all([
+    viewer.getState(), viewer.getBlueprint({ kind: 'recording' }), viewer.getTransformGraph({ frameFilter: 'named' }),
+  ]);
+  const laid_out = main3d ? withMain3D(blueprint, state, globalThis.crypto?.randomUUID?.() ?? '6f1f6f9e-0000-4000-8000-000000000001') : undefined;
+  const missing = viewsMissingFrame(state, blueprint);
+  const frame = missing.length ? target_frame ?? rootFrames(graph)[0] : undefined;
+  if (!laid_out && !frame) return;
+  const patched = laid_out ?? blueprint;
+  await viewer.setBlueprint(frame ? withTargetFrame(patched, missing, frame) : patched, { kind: 'recording' });
 };
 
 // Cameras ------------------------------------------------------------------------------------------------------------
@@ -380,7 +632,6 @@ export const showMain3D = async viewer => {
 // blueprint a few times per second and gives the other viewer's 3D views the same cameras, with setBlueprint(): it
 // replaces the whole blueprint, the other's own with only its cameras changed. The 3D views are paired in order.
 
-const views3dOf = state => (state?.views ?? []).filter(v => v.class === '3D');
 const eyeKey = view => `/view/${view.viewId}/EyeControls3D`;
 
 // The cameras of these 3D views, in order: undefined for a view nobody moved yet (Rerun's default)
@@ -479,14 +730,39 @@ export class CameraSync {
   async run() {
     // views can change between two uses (layouts people edit): read them again
     this.views = {};
-    while (this.enabled && (this.down || this.now() < this.until)) {
+    // After the last input, until both agree: Rerun eases the wheel's zoom over many frames, and the slower it draws
+    // the longer it takes. `checks`: so that we stop even if a viewer refuses a camera.
+    for (let checks = 0; this.enabled && checks < 30;) {
+      const used = this.down || this.now() < this.until;
+      checks = used ? 0 : checks + 1;
       try {
-        await this.step();
+        if (used) await this.step();
+        else if (await this.agree()) return;
       } catch {
         // a viewer stopped, or isn't ready
       }
       await this.sleep(this.interval);
     }
+  }
+
+  // Whether the leader's cameras stopped moving and the follower has the same. Else it's sent them.
+  async agree() {
+    const [side, follower] = [this.leader, this.other(this.leader)];
+    if (!this.viewers[side] || !this.viewers[follower]) return true;
+    await this.sending[follower];
+    const read = async s => {
+      const [views, { blueprint }] = await Promise.all([this.viewsOf(s), this.viewers[s].getBlueprint({ kind: 'recording' })]);
+      return eyesOf(blueprint, views);
+    };
+    const [eyes, theirs] = await Promise.all([read(side), read(follower)]);
+    if (!eyes.some(Boolean)) return true;
+    const key = JSON.stringify(eyes);
+    const still = key === this.last;
+    this.last = key;
+    // views they don't both have can't agree
+    const same = eyes.every((eye, i) => !eye || i >= this.views[follower].length || sameEye({ ...theirs[i], ...eye }, theirs[i]));
+    if (!same) this.send(follower, eyes);
+    return still && same;
   }
 
   async step() {
