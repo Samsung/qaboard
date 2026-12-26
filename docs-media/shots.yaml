@@ -873,7 +873,7 @@ shots:
       dark: standins/commit/events-dark.webp
       width: 960
       height: 267
-      alt: "The list of a mission's events, 3 new and 2 gone vs main. A lidar timeout, struck through, is gone. The planner found no path to C-04, 14 times in 3.2 seconds, at 1:58; at 2:01 the robot hit pallet_3, the line that is selected, and its safety stop lasted 22.5 seconds: these are new. It didn't dock: gone. 4 events in both are folded, and 38 warnings are hidden, one of them new."
+      alt: "The list of a mission's events, 3 new and 2 gone vs main. A lidar timeout, struck through, is gone. The planner found no path to C-04, 14 times in 3.2 seconds, at 1:58; at 2:01 the robot hit pallet_3, the line that is selected, and its safety stop lasted 22.5 seconds: these are new. It didn't dock: gone. 4 events in both, one an error, are folded, and 38 warnings are hidden, one of them new."
       caption: "After a change of the planner, the robot hit a pallet: what is new and what is gone, by time."
   - id: commit/trajectory-6dof
     kind: still

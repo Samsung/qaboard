@@ -169,7 +169,8 @@ What each section means: [README.md](README.md).
   around it. [M, behaviour]
 ### Pages and viewers
 - **Events** (`viewers/events/`): events of the same name and severity are paired however far apart, so a collision at 0:10 and another at 5:00
-  are "in both". It says when it *was* once unfolded. A threshold would call slower runs' events new.
+  are "in both" when they say the same. It says when it *was* once unfolded. A threshold would call slower runs' events new. Only numbers are
+  ignored in texts: errors that quote a hexadecimal id are "changed" at each run.
 - **CSV files** (`viewers/csv/`): the first 64 MB are read (`MAX_BYTES`). Curves keep the lowest and highest value of 2,000
   steps, and zooming doesn't read more points. A table compares with one reference. The filter above the table is for up to
   200,000 rows; the columns' own filters have no limit. Sorting a million rows freezes the page for a few seconds. The columns' menus can't list values nor group rows: AG Grid sells these.

@@ -2,12 +2,12 @@
 import fs from 'fs';
 import path from 'path';
 
-import { compare_events, format_duration, format_time, is_events_file, parse_events, with_repeats_folded } from '../events/events';
+import { compare_events, format_duration, format_time, is_changed, is_events_file, parse_events, with_repeats_folded } from '../events/events';
 
 const folder = path.join(import.meta.dirname, '../../../../tests/fixtures/events');
 const read = name => fs.readFileSync(path.join(folder, name), 'utf8');
 const expected = JSON.parse(read('expected.json'));
-const event = (time, name = 'planner', severity = 'error') => ({ time, name, severity });
+const event = (time, name = 'planner', severity = 'error', text) => ({ time, name, severity, ...(text && { text }) });
 
 describe('files of events', () => {
   it.each(Object.entries(expected.events))('%s', (name, events) => {
@@ -35,6 +35,15 @@ describe('compared with the reference', () => {
     expect(compared.pairs.map(([e, was]) => [e.time, was.time, e.name])).toEqual(expected.compare.pairs);
   });
 
+  it.each(expected.compare_texts.map(data => [data.case, data]))('texts, like Python: %s', (_, data) => {
+    const [added, reference] = [data.new, data.reference].map(events => events.map(([time, text]) => event(time, 'collision', data.severity, text)));
+    const compared = compare_events(added, reference);
+    const times = pairs => pairs.map(pair => pair.map(e => e.time));
+    expect(times(compared.pairs)).toEqual(data.pairs);
+    expect(times(compared.pairs.filter(pair => is_changed(...pair)))).toEqual(data.changed);
+    expect([compared.new.map(e => e.time), compared.gone.map(e => e.time)]).toEqual([data.added ?? [], data.gone ?? []]);
+  });
+
   it('pairs the closest first, whatever their number', () => {
     const { new: added, gone, pairs } = compare_events([event(10), event(50), event(90)], [event(52)]);
     expect([added.map(e => e.time), gone, pairs.map(pair => pair.map(e => e.time))]).toEqual([[10, 90], [], [[50, 52]]]);
@@ -60,8 +69,9 @@ describe('compared with the reference', () => {
     }
   });
 
-  it('thousands of the same name', () => {
-    const { pairs, gone } = compare_events(Array.from({ length: 20000 }, (_, i) => event(i)), Array.from({ length: 20001 }, (_, i) => event(i + 0.4)));
+  it.each([['without a text', () => undefined], ['with a few', i => 'abc'[i % 3]], ['with one each', i => String.fromCharCode(0x4e00 + i)]])('thousands of the same name, %s', (_, text_of) => {
+    const make = (length, shift, next) => Array.from({ length }, (_, i) => event(i + shift, 'planner', 'error', text_of(i + next)));
+    const { pairs, gone } = compare_events(make(20000, 0, 0), make(20001, 0.4, 1));
     expect([pairs.length, gone.length]).toEqual([20000, 1]);
   });
 });

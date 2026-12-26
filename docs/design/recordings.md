@@ -16,7 +16,8 @@ Events                               2 new · 1 gone · 6 in both               
 Recording     [ new, at 00:12.4 ]  [ reference, at 00:12.4 ]
 Topics        speed ───╱╲──│────   cross-track error ──╱──│───         │ = 00:12.4
 ```
-- New and gone come first, then by time. What is in both is folded. Warnings are counted and hidden, behind the only control.
+- New and gone come first, by time, with the errors that changed: a collision with a person isn't the reference's with a pallet. What is in both is
+  folded, and its errors are counted in the header: "nothing new" alone would say that all is well. Warnings are counted and hidden, behind the only control.
 - A click moves both recordings and the topics' plots. The time goes in the page's link.
 - As built, an icon says the severity instead of a word, what is gone is struck through, and an event that repeats more than three times
   is one line that opens. A click marks the event and puts it in the link; nothing else follows it before C.
@@ -46,7 +47,8 @@ A file keeps 1,000 events, errors first; the metrics count all of them.
 
 A `.rrd` isn't read: Python needs `rerun-sdk` for it, a download of 160 MB or more. Its users write the file above.
 
-**New or gone.** Per name and severity, pair the events closest in time; what is left on a side is new or gone. No
+**New, gone or changed.** Per name and severity, pair the events with the same text (numbers aside), then the others, the closest in time
+first; what is left on a side is new or gone. A pair of errors with different texts is "changed", also when only one has a text. No
 threshold to tune: a pair a second or more apart shows "was at 00:19.1", once what is in both is unfolded.
 
 **Metrics.** `events/errors` and `events/warnings`, zeros included, when the recording has log messages, diagnostics or events. Also `events/<name>` for names listed in

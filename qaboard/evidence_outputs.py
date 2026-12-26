@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from .benchmarks import Benchmark, Benchmarks, DISPLAY_UNITS, is_benchmarks, parse_benchmarks
-from .events import Event, compare_events as paired_events, is_events, parse_events
+from .events import Event, compare_events as paired_events, is_changed, is_events, parse_events, words_of
 from .flamegraphs import Profile, detect_format, is_flame_graph, read_profile
 from .junit import FAILING
 from .test_reports import is_test_report, parse_test_report
@@ -710,19 +710,37 @@ def clock(seconds: float) -> str:
   return ('-' if seconds < 0 and tenths else '') + (f"{hours}:" if hours else '') + f"{minutes:02}:{rest // 10:02}.{rest % 10}"
 
 
-def event_rows(events: Sequence[Tuple[Event, Optional[str]]]) -> List[Row]:
-  """A row per event and what changed for it, by time. Those that repeat share a row."""
-  groups: Dict[Tuple[str, str, Optional[str]], List[Event]] = {}
-  for event, change in events:
-    groups.setdefault((event['name'], event['severity'], change), []).append(event)
+# Of the texts of the events that share a row
+MAX_TEXTS = 3
+
+
+def event_texts(events: Sequence[Event]) -> str:
+  """What they say, once each: numbers aside"""
+  by_words: Dict[str, str] = {}
+  for event in events:
+    if 'text' in event:
+      by_words.setdefault(words_of(event), code(one_line(event['text'], 160)))
+  texts = list(by_words.values())
+  return ', '.join(texts[:MAX_TEXTS]) + (f", … and {len(texts) - MAX_TEXTS} more" if len(texts) > MAX_TEXTS else '')
+
+
+def event_rows(events: Sequence[Tuple[Event, Optional[str], Optional[Event]]]) -> List[Row]:
+  """A row per event, what changed for it and what it was if it's another error, by time. Those that repeat share a row."""
+  groups: Dict[Tuple[str, str, Optional[str]], List[Tuple[Event, Optional[Event]]]] = {}
+  for event, change, was in events:
+    groups.setdefault((event['name'], event['severity'], change), []).append((event, was))
   timed = []
   for (name, severity, change), same in groups.items():
-    for part in [same] if len(same) > MAX_REPEATS else [[event] for event in same]:
+    for shared in [same] if len(same) > MAX_REPEATS else [[one] for one in same]:
+      part, before = [event for event, _ in shared], [was for _, was in shared if was]
       first = part[0]
+      text = event_texts(part)
+      if before:
+        text = ', '.join(filter(None, [text, f"was {event_texts(before) or 'without a text'}" + (f" at {clock(before[0]['time'])}" if len(before) == 1 else '')]))
       facts = [f"×{sum(e.get('count', 1) for e in part)}" if len(part) > 1 or 'count' in first else '',
                f"until {clock(part[-1]['time'])}" if len(part) > 1 else f"{first['duration']:.3g} s" if 'duration' in first else '']
       cells = [name, clock(first['time']), severity, *([change] if change else []),
-               code(one_line(first['text'], 160)) if 'text' in first else '', ', '.join(filter(None, facts))]
+               text, ', '.join(filter(None, facts))]
       color = {'new': 'worse', 'gone': 'better'}.get(change or '', 'changed') if severity != 'info' else 'changed' if change else None
       timed.append((first['time'], Row(cells, color)))
   return [row for _, row in sorted(timed, key=lambda item: item[0])]
@@ -739,7 +757,7 @@ def names_with_counts(events: Sequence[Event]) -> str:
 
 
 def compare_events(new: List[Event], ref: Optional[List[Event]], context: Context) -> Table:
-  """What is new and gone, a row each. Stacks warn a lot: warnings are only counted, by name."""
+  """What is new, gone, and the errors that aren't the same ones, a row each. Stacks warn a lot: warnings are only counted, by name."""
   def split(events: Sequence[Event]) -> Tuple[List[Event], List[Event]]:
     return [e for e in events if e['severity'] != 'warning'], [e for e in events if e['severity'] == 'warning']
   main, warnings = split(new)
@@ -747,17 +765,22 @@ def compare_events(new: List[Event], ref: Optional[List[Event]], context: Contex
     summary = [f"{len(main)} events, warnings aside. Without a reference's, nothing says which are new."]
     if warnings:
       summary.append(f"Warnings ({len(warnings)}): {names_with_counts(warnings)}.")
-    return Table('events', summary, ['event', 'time', 'severity', 'text', 'repeats, duration'], event_rows([(e, None) for e in main]))
+    return Table('events', summary, ['event', 'time', 'severity', 'text', 'repeats, duration'], event_rows([(e, None, None) for e in main]))
   added, gone, pairs = paired_events(new, ref)
   (added, added_warnings), (gone, gone_warnings) = split(added), split(gone)
-  both, both_warnings = split([event for event, _ in pairs])
-  summary = [f"{len(added)} new, {len(gone)} gone, {len(both)} in both" + (f" ({names_with_counts(both)})" if both else '') + ', warnings aside.']
+  others = [(event, 'changed', was) for event, was in pairs if is_changed(event, was)]
+  both, both_warnings = split([event for event, was in pairs if not is_changed(event, was)])
+  errors = [event for event in both if event['severity'] == 'error']
+  summary = [f"{len(added)} new, {f'{len(others)} changed, ' if others else ''}{len(gone)} gone, {len(both)} in both"
+             + (f" ({names_with_counts(both)})" if both else '') + ', warnings aside.']
+  if errors:
+    summary.append(f"Errors in both: {len(errors)} ({names_with_counts(errors)}).")
   if warnings or gone_warnings:
     changed = [f"{len(events)} {word} ({names_with_counts(events)})" for word, events in (('new', added_warnings), ('gone', gone_warnings)) if events]
     summary.append(f"Warnings: {', '.join([*changed, f'{len(both_warnings)} in both'])}.")
-  rows = event_rows([*((event, 'new') for event in added), *((event, 'gone') for event in gone)])
+  rows = event_rows([*((event, 'new', None) for event in added), *((event, 'gone', None) for event in gone), *others])
   if rows:
-    summary.append("Times since the start of each run: the reference's for what is gone.")
+    summary.append("Times since the start of each run: the reference's for what is gone" + (' and what it was.' if others else '.'))
   return Table('events', summary, ['event', 'time', 'severity', 'change', 'text', 'repeats, duration'], rows)
 
 

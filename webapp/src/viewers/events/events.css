@@ -74,16 +74,18 @@
 .qa-events-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qa-events-text:empty { display: none; }
 .qa-events-facts { flex: none; color: var(--events-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qa-events-was { grid-column: 4 / -1; grid-row: 2; min-width: 0; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--events-muted); }
 .qa-events-caret { flex: none; align-self: center; color: var(--events-muted); }
 .qa-events-change { grid-column: 5; }
 .qa-events-change .qa-events-dot { margin-right: 5px; }
+.qa-events-change .qa-events-dot + .qa-events-dot { margin-left: -2px; }
 /* it didn't happen this time: quieter than what is new, like the tests that were removed */
 .qa-events-gone, .qa-events-gone .qa-events-severity { color: var(--events-muted); }
 .qa-events-gone .qa-events-name { text-decoration: line-through; }
 /* under the line of events folded together: their name is there. Screen readers say it */
 .qa-events-inside .qa-events-severity, .qa-events-inside .qa-events-name { opacity: 0; }
 /* the event people picked says all it has to say */
-.qa-events-marked .qa-events-name, .qa-events-marked .qa-events-text { white-space: normal; overflow-wrap: anywhere; }
+.qa-events-marked .qa-events-name, .qa-events-marked .qa-events-text, .qa-events-marked .qa-events-was { white-space: normal; overflow-wrap: anywhere; }
 .qa-events-both { grid-column: 1 / -1; justify-self: start; margin: 2px 4px; font-size: 13px; }
 
 /* Narrow cards, phones: what an event says goes under its name */
@@ -91,6 +93,7 @@
   .qa-events-list { grid-template-columns: auto auto minmax(0, 1fr) auto; }
   .qa-events-change { grid-column: 4; grid-row: 1; }
   .qa-events-what { grid-column: 3 / -1; }
+  .qa-events-was { grid-column: 3 / -1; grid-row: auto; }
   .qa-events-inside .qa-events-name { display: none; }
   .qa-events-what:empty { display: none; }
 }

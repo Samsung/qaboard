@@ -10,7 +10,7 @@ import time
 import unittest
 from pathlib import Path
 
-from qaboard.events import compare_events, is_events, parse_events
+from qaboard.events import compare_events, is_changed, is_events, parse_events
 
 FIXTURES = Path(__file__).parent / 'fixtures'
 EXPECTED = json.loads((FIXTURES / 'events' / 'expected.json').read_text(encoding='utf-8'))
@@ -20,8 +20,8 @@ def read(name):
   return parse_events((FIXTURES / 'events' / name).read_text(encoding='utf-8'))
 
 
-def event(time, name='planner', severity='error'):
-  return {'time': time, 'name': name, 'severity': severity}
+def event(time, name='planner', severity='error', text=None):
+  return {'time': time, 'name': name, 'severity': severity, **({'text': text} if text else {})}
 
 
 class TestParse(unittest.TestCase):
@@ -52,6 +52,14 @@ class TestCompare(unittest.TestCase):
     self.assertEqual([[e['time'], e['name']] for e in gone], EXPECTED['compare']['gone'])
     self.assertEqual([[e['time'], r['time'], e['name']] for e, r in pairs], EXPECTED['compare']['pairs'])
 
+  def test_texts_like_the_web_app(self):
+    for case in EXPECTED['compare_texts']:
+      with self.subTest(case['case']):
+        new, gone, pairs = compare_events(*([event(time, 'collision', case['severity'], text) for time, text in case[side]] for side in ('new', 'reference')))
+        self.assertEqual([[e['time'], r['time']] for e, r in pairs], case['pairs'])
+        self.assertEqual([[e['time'], r['time']] for e, r in pairs if is_changed(e, r)], case['changed'])
+        self.assertEqual(([e['time'] for e in new], [e['time'] for e in gone]), (case.get('added', []), case.get('gone', [])))
+
   def test_the_closest_first_whatever_their_number(self):
     new, gone, pairs = compare_events([event(10), event(50), event(90)], [event(52)])
     self.assertEqual(([e['time'] for e in new], gone, [(e['time'], r['time']) for e, r in pairs]), ([10, 90], [], [(50, 52)]))
@@ -75,8 +83,10 @@ class TestCompare(unittest.TestCase):
 
   def test_thousands_of_the_same_name(self):
     start = time.monotonic()
-    _, gone, pairs = compare_events([event(i) for i in range(20_000)], [event(i + .4) for i in range(20_001)])
-    self.assertEqual((len(pairs), len(gone)), (20_000, 1))
+    # without a text, with a few, with one each
+    for text_of in (lambda i: None, lambda i: 'abc'[i % 3], lambda i: chr(0x4e00 + i)):
+      _, gone, pairs = compare_events([event(i, text=text_of(i)) for i in range(20_000)], [event(i + .4, text=text_of(i + 1)) for i in range(20_001)])
+      self.assertEqual((len(pairs), len(gone)), (20_000, 1))
     self.assertLess(time.monotonic() - start, 10)  # trying all the pairs would take minutes
 
 

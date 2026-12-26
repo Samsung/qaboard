@@ -1,11 +1,11 @@
 // The events of a run (collisions, planner's errors, timeouts...) against the reference's: what is new and what is gone,
-// by time, what both have folded under them. Clicking an event picks its moment of the run.
+// by time, with the errors that aren't the same ones; what both have is folded under them. Clicking an event picks its moment of the run.
 // Standalone, like the test reports' viewer: it imports only third-party packages and its own files. events-viewer.jsx is its
 // adapter in QA-Board.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, Icon, Switch, Tag } from "@blueprintjs/core";
 
-import { HOUR, compare_events, format_duration, format_time, group_by, parse_events, with_repeats_folded } from "./events";
+import { HOUR, compare_events, format_duration, format_time, group_by, is_changed, parse_events, with_repeats_folded, words_of } from "./events";
 import "./events.css";
 
 // each has its shape: severity isn't said by the color alone
@@ -24,9 +24,7 @@ const plural = (n, one) => `${number(n)} ${one}${n === 1 ? '' : 's'}`;
 const Dot = ({ color }) => <span className="qa-events-dot" style={{ background: color?.css }}/>;
 
 // "with pallet_3", or for events folded together what they say, without repeating what only differs by its numbers
-const text_of = ({ event, rows }) => rows
-  ? [...group_by(rows.filter(row => row.event.text), row => row.event.text.replace(/\d+/g, '0')).values()].slice(0, 20).map(([row]) => row.event.text).join(' · ')
-  : event.text;
+const text_of = events => [...group_by(events.filter(event => event.text), words_of).values()].slice(0, 20).map(([event]) => event.text).join(' · ');
 
 const Row = ({ row, open, marked, inside, with_hours, labels, focusable, onClick, onKeyDown }) => {
   const { event, change, was, rows } = row;
@@ -35,9 +33,10 @@ const Row = ({ row, open, marked, inside, with_hours, labels, focusable, onClick
   const facts = [
     count > 1 && `×${number(count)}`,
     rows ? `until ${format_time(rows.at(-1).event.time, with_hours)}` : event.duration && format_duration(event.duration),
-    was && Math.abs(was.time - event.time) >= MOVED && `was at ${format_time(was.time, with_hours)}`,
+    was && change !== 'changed' && Math.abs(was.time - event.time) >= MOVED && `was at ${format_time(was.time, with_hours)}`,
   ].filter(Boolean);
-  const text = text_of(row);
+  const text = text_of((rows ?? [row]).map(row => row.event));
+  const text_was = change === 'changed' && text_of((rows ?? [row]).map(row => row.was));
   return <li className="qa-events-item">
     <button
       type="button" onClick={onClick} onKeyDown={onKeyDown} tabIndex={focusable ? 0 : -1} data-row
@@ -52,7 +51,12 @@ const Row = ({ row, open, marked, inside, with_hours, labels, focusable, onClick
         {facts.length > 0 && <span className="qa-events-facts">{facts.join(' · ')}</span>}
         {rows && <Icon icon={open ? 'chevron-up' : 'chevron-down'} size={14} className="qa-events-caret"/>}
       </span>
-      {change && !inside && <Tag minimal className="qa-events-change"><Dot color={labels?.colors?.[change === 'new' ? 'new' : 'reference']}/>{change}</Tag>}
+      {change === 'changed' && <span className="qa-events-was" title={marked ? undefined : text_was}>
+        was{!rows && ` at ${format_time(was.time, with_hours)}`}{text_was ? `: ${text_was}` : ', without a text'}
+      </span>}
+      {change && !inside && <Tag minimal className="qa-events-change">
+        {change !== 'gone' && <Dot color={labels?.colors?.new}/>}{change !== 'new' && <Dot color={labels?.colors?.reference}/>}{change}
+      </Tag>}
     </button>
   </li>;
 };
@@ -68,11 +72,12 @@ export function EventsList({ text, ref_text, labels, moment, onMoment, missing_r
 
   const rows = useMemo(() => {
     if (!compared) return { shown: (events ?? []).map(event => ({ event })), both: [] };
+    const pairs = compared.pairs.map(([event, was]) => is_changed(event, was) ? { event, was, change: 'changed' } : { event, was });
     return {
-      // what is new and what is gone, together, by time
-      shown: [...compared.new.map(event => ({ event, change: 'new' })), ...compared.gone.map(event => ({ event, change: 'gone' }))]
+      // what is new, what is gone and the errors that changed, together, by time
+      shown: [...compared.new.map(event => ({ event, change: 'new' })), ...compared.gone.map(event => ({ event, change: 'gone' })), ...pairs.filter(row => row.change)]
         .sort((a, b) => a.event.time - b.event.time),
-      both: compared.pairs.map(([event, was]) => ({ event, was })),
+      both: pairs.filter(row => !row.change),
     };
   }, [events, compared]);
 
@@ -103,7 +108,9 @@ export function EventsList({ text, ref_text, labels, moment, onMoment, missing_r
   const warnings_gone = compared ? compared.gone.filter(event => event.severity === 'warning').length : 0;
   const warnings_new = compared ? compared.new.filter(event => event.severity === 'warning').length : 0;
   const count_of = change => shown.filter(row => row.change === change).length;
-  const [nb_new, nb_gone] = [count_of('new'), count_of('gone')];
+  const [nb_new, nb_gone, nb_other] = [count_of('new'), count_of('gone'), count_of('changed')];
+  // "Nothing new" alone would say that all is well
+  const errors_in_both = both.filter(row => row.event.severity === 'error').length;
   const with_hours = [...events, ...(events_ref ?? [])].some(event => Math.abs(event.time) >= HOUR);
 
   // the lines of the list, in their order, with those of the groups that are open
@@ -151,8 +158,9 @@ export function EventsList({ text, ref_text, labels, moment, onMoment, missing_r
         {compared && events.length + events_ref.length === 0 ? <><strong>No events</strong><span className="qa-events-muted">, like {reference}</span></>
         : compared ? <>
           <strong>{nb_new > 0 ? plural(nb_new, 'new event') : 'Nothing new'}</strong>
+          {nb_other > 0 && <>, <strong>{number(nb_other)} changed</strong></>}
           {nb_gone > 0 && <>, <strong>{number(nb_gone)} gone</strong></>}
-          {' '}<span className="qa-events-muted">vs {reference}</span>
+          {' '}<span className="qa-events-muted">vs {reference}{errors_in_both > 0 && `, ${plural(errors_in_both, 'error')} in both`}</span>
         </> : <>
           <strong>{nb_quiet > 0 ? plural(nb_quiet, 'event') : events.length > 0 ? 'Only warnings' : 'No events'}</strong>
           {missing_reference && <span className="qa-events-muted">, nothing to compare with in {reference}</span>}
@@ -164,7 +172,7 @@ export function EventsList({ text, ref_text, labels, moment, onMoment, missing_r
       />}
     </div>
     {(visible.length > 0 || both.length > 0) && <div ref={list} className="qa-events-list" style={{ maxHeight: height }}>
-      {nb_changed > 0 && <ul aria-label={compared ? 'New and gone events' : 'Events'}>{visible.slice(0, nb_changed).map(row_of)}</ul>}
+      {nb_changed > 0 && <ul aria-label={compared ? 'New, changed and gone events' : 'Events'}>{visible.slice(0, nb_changed).map(row_of)}</ul>}
       {both.length > 0 && <Button
         size="small" variant="minimal" className="qa-events-both" icon={with_both ? 'chevron-down' : 'chevron-right'} aria-expanded={with_both}
         onClick={() => setBoth(!with_both)}

@@ -36,7 +36,7 @@ const card = (output_new, output_ref, { controls = { show: {} }, config = {}, on
 );
 // the rows' texts: "02:01.7 collision with pallet_3 new"
 const rows = () => [...document.querySelectorAll('[data-row]')].map(row => [...row.querySelectorAll('span')]
-  .filter(span => span.className.match(/qa-events-(time|name|text|facts|change)\b/)).map(span => span.textContent).filter(Boolean).join(' '));
+  .filter(span => span.className.match(/qa-events-(time|name|text|facts|was|change)\b/)).map(span => span.textContent).filter(Boolean).join(' '));
 
 test('shows what is new and gone, by time, for runs of `qa run` too, and folds the rest', async () => {
   card(run(1, { 'events.jsonl': after }), run(2, { 'events.jsonl': before }));
@@ -51,6 +51,21 @@ test('shows what is new and gone, by time, for runs of `qa run` too, and folds t
   expect(rows()).toContain('00:20.0 wheel_odometry slip new');
   // severity is said, not only colored
   expect(screen.getAllByRole('button', { name: /Error.*collision/ })).toHaveLength(1);
+});
+
+test("an error that isn't the reference's shows what it was, and those in both are counted", async () => {
+  const error = (time, text, name = 'collision') => ({ time, name, severity: 'error', text });
+  const reference = run(2, { 'events.jsonl': jsonl(error(10, 'with pallet_3'), error(20, 'no vacuum on cup 3', 'gripper')) });
+  const { unmount } = card(run(1, { 'events.jsonl': jsonl(error(300, 'with a person'), error(60, 'no vacuum on cup 4', 'gripper')) }), reference);
+  expect((await screen.findByText('Nothing new')).parentElement).toHaveTextContent('Nothing new, 1 changed vs main, 1 error in both');
+  expect(rows()).toEqual(['05:00.0 collision with a person was at 00:10.0: with pallet_3 changed']);
+  fireEvent.click(screen.getByRole('button', { name: '1 in both' }));
+  expect(rows().at(-1)).toBe('01:00.0 gripper no vacuum on cup 4 was at 00:20.0');
+  unmount();
+  // without a text now, and more than three share a row
+  card(run(3, { 'events.jsonl': jsonl(...[1, 2, 3, 4].map(time => error(time))) }), run(4, { 'events.jsonl': jsonl(...[1, 2, 3, 4].map(time => error(time, `with pallet_${time}`))) }));
+  expect((await screen.findByText('Nothing new')).parentElement).toHaveTextContent('Nothing new, 4 changed vs main');
+  expect(rows()).toEqual(['00:01.0 collision ×4 · until 00:04.0 was: with pallet_1 changed']);
 });
 
 test('without a reference, or when it has no events file, nothing is said to be new', async () => {

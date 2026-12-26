@@ -17,6 +17,7 @@ Event = Dict[str, Any]
 
 # How bad, the worst first
 SEVERITIES = ('error', 'warning', 'info')
+NUMBERS = re.compile(r'[0-9]+(\.[0-9]+)*')
 FILE_PATTERN = re.compile(r'(^|/)([^/]+\.)?events\.jsonl$', re.IGNORECASE)
 
 
@@ -107,10 +108,42 @@ def _pair_closest(new: Sequence[Event], ref: Sequence[Event]) -> Compared:
           [event for (event, is_new), left in zip(nodes, alone) if left and not is_new], pairs)
 
 
+def words_of(event: Event) -> str:
+  """What an event says without its numbers, 3 or 3.2: which error it is"""
+  return NUMBERS.sub('0', event.get('text', ''))
+
+
+def is_changed(new: Event, ref: Event) -> bool:
+  """
+  Whether a pair is another error than the reference's: a collision with a person, not with a pallet. Their numbers can
+  differ. A text only one has is a change. Warnings and infos never are.
+  """
+  return new['severity'] == 'error' and words_of(new) != words_of(ref)
+
+
+def _pair(new: Sequence[Event], ref: Sequence[Event]) -> Compared:
+  """Pairs events that say the same first, then what is left"""
+  texts: Dict[str, Tuple[List[Event], List[Event]]] = {}
+  for side, events in enumerate((new, ref)):
+    for event in events:
+      texts.setdefault(words_of(event), ([], []))[side].append(event)
+  left_new: List[Event] = []
+  left_ref: List[Event] = []
+  pairs: List[Tuple[Event, Event]] = []
+  for of_new, of_ref in texts.values():
+    only_new, only_ref, both = _pair_closest(of_new, of_ref)
+    left_new += only_new
+    left_ref += only_ref
+    pairs += both
+  only_new, only_ref, both = _pair_closest(left_new, left_ref)
+  return only_new, only_ref, pairs + both
+
+
 def compare_events(new: Sequence[Event], ref: Sequence[Event]) -> Compared:
   """
   (new, gone, pairs of the new run's event and the reference's), each by time. Events of the same name and severity are
-  paired, the closest in time first. No limit on how far apart: a slower run doesn't make everything new.
+  paired: first those with the same text, numbers aside, then the others, the closest in time first. No limit on how far
+  apart: a slower run doesn't make everything new. A pair can be another error: is_changed.
   """
   kinds: Dict[Tuple[str, str], Tuple[List[Event], List[Event]]] = {}
   for side, events in enumerate((new, ref)):
@@ -120,7 +153,7 @@ def compare_events(new: Sequence[Event], ref: Sequence[Event]) -> Compared:
   gone: List[Event] = []
   pairs: List[Tuple[Event, Event]] = []
   for of_new, of_ref in kinds.values():
-    only_new, only_ref, both = _pair_closest(of_new, of_ref)
+    only_new, only_ref, both = _pair(of_new, of_ref)
     added += only_new
     gone += only_ref
     pairs += both

@@ -465,6 +465,24 @@ class TestOutputs(FakeServer):
     self.assertEqual([row['cells'] for row in answer.data['rows']],
                      [['planner', '00:20.0', 'error', 'new', '`no path to C-0`', '×200, until 01:59.0'], ['collision', '01:00.0', 'error', 'new', '', '']])
 
+  def test_events_with_another_error(self):
+    def lines(*events):
+      return '\n'.join(json.dumps({'time': time, 'name': name, 'severity': 'error', **({'text': text} if text else {})}) for time, name, text in events)
+    new = lines((300, 'collision', 'with a person'), (20, 'gripper', 'no vacuum on cup 3'), (40, 'planner', None))
+    with mock.patch.dict(fake.TEXTS, {'drive.events.jsonl': (new, lines((10, 'collision', 'with pallet_3'), (21, 'gripper', 'no vacuum on cup 4'), (41, 'planner', 'no path')))}):
+      answer = evidence.look_at_output(self.api, 2, 'drive.events.jsonl')
+    self.assertIn("0 new, 2 changed, 0 gone, 1 in both (`gripper`), warnings aside.\nErrors in both: 1 (`gripper`).\n"
+                  "Times since the start of each run: the reference's for what is gone and what it was.", answer.text)
+    self.assertEqual([row['cells'] for row in answer.data['rows']], [
+      ['planner', '00:40.0', 'error', 'changed', 'was `no path` at 00:41.0', ''],
+      ['collision', '05:00.0', 'error', 'changed', '`with a person`, was `with pallet_3` at 00:10.0', '']])
+    # those that share a row say each text once
+    new, ref = (lines(*((i, 'collision', f'with {text} {i}') for i, text in enumerate(texts))) for texts in (['a person', 'a dog', 'a person', 'a door', 'a cat'], ['a shelf'] * 5))
+    with mock.patch.dict(fake.TEXTS, {'drive.events.jsonl': (new, ref)}):
+      answer = evidence.look_at_output(self.api, 2, 'drive.events.jsonl')
+    self.assertEqual([row['cells'] for row in answer.data['rows']], [
+      ['collision', '00:00.0', 'error', 'changed', '`with a person 0`, `with a dog 1`, `with a door 3`, … and 1 more, was `with a shelf 0`', '×5, until 00:04.0']])
+
   def test_files_named_like_events_that_arent(self):
     other = (fake.FIXTURES / 'events' / 'not-ours.events.jsonl').read_text()
     with mock.patch.dict(fake.TEXTS, {'drive.events.jsonl': (other, other)}):

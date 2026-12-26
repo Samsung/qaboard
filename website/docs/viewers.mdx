@@ -879,7 +879,7 @@ write_volume("volume.nii.gz", image.get_fdata(), spacing=image.header.get_zooms(
 **Files:** *events.jsonl*, *\*.events.jsonl*, or any file with `type: events`.
 
 What happened during a run, and when: collisions, a planner's errors, timeouts, a robot that docked. The card lists what is
-[new and gone](/docs/user-guide/other-viewers#events) against the reference, without anything in *qaboard.yaml*. Write a line of
+[new, gone or changed](/docs/user-guide/other-viewers#events) against the reference, without anything in *qaboard.yaml*. Write a line of
 JSON per event, from any language:
 
 ```json title="drive.events.jsonl"
@@ -891,9 +891,9 @@ JSON per event, from any language:
 | Field | |
 |---|---|
 | `time` | Required. Seconds since the start of the run, or of its recording. |
-| `name` | Required. What happened, or what it happened to. Events are matched with the reference's by name: keep names stable, and put what varies in `text`. |
+| `name` | Required. What happened, or what it happened to. Events are matched with the reference's by name and severity: keep names stable, and put what varies in `text`. |
 | `severity` | `error`, `warning` or `info` (default). Warnings are hidden until people ask for them. |
-| `text` | A sentence, e.g. the message in the log. |
+| `text` | A sentence, e.g. the message in the log. When an error's differs from the reference's by more than its numbers, the error shows as changed: leave out random ids. |
 | `duration` | How long it lasted, in seconds. |
 | `count` | How many times it happened, when you write a repeated message once. |
 

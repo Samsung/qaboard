@@ -447,7 +447,7 @@ reads (NIfTI, MRC) and their largest size.
 
 ## Events {/* #events */}
 When a run says what happened and when, like a robot's collisions, its planner's errors or a lidar's timeouts, its card starts
-with what changed: the events that are **new**, and those that are **gone** since the reference.
+with what changed: the events that are **new**, those that are **gone** since the reference, and the errors that **changed**.
 
 <Shot
   id="commit/events"
@@ -455,8 +455,10 @@ with what changed: the events that are **new**, and those that are **gone** sinc
 />
 
 - **Click an event** to mark it and read all its text. The page's link keeps it: send it to show someone what you mean.
-- **In both** has the events the reference also has. Events of the same name and severity are paired, the closest in time first: when
-  one moved by a second or more, it says when it *was*.
+- **Changed** is an error of the same name that says something else: a collision with a person, where the reference's was with a pallet.
+  What it was is under it, with its time. Texts that differ only by their numbers are the same.
+- **In both** has the events the reference also has, and the line above the list says how many are errors. Events of the same name and
+  severity are paired, those with the same text first, then the closest in time: when one moved by a second or more, it says when it *was*.
 - **Warnings** are counted, and hidden until you switch them on: robots log many.
 - **An event that repeats** more than three times is one line, with how many times (×14) and until when. Click it to see each.
 

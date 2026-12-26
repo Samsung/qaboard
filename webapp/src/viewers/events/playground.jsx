@@ -1,7 +1,7 @@
 // A page with the list of events alone, for its development: npm start, then open /events-viewer.html
 // Two missions of a warehouse robot, before and after a change of its planner. ?case=
 // - (none): a new collision and what it caused, a timeout that is gone, and a stack that warns a lot
-// - same: nothing changed. fewer: only better. single: no reference. missing: the reference has no such file
+// - changed: an error of the same name isn't the same one, and another says the same. same: nothing changed. fewer: only better. single: no reference. missing: the reference has no such file
 // - empty: no events. warnings: only warnings. repeats: the planner fails 100 times. many: 1,000 new events
 // - long: long names and texts, a mission of hours. text: another file of this name
 // ?dark for the dark theme, ?width=420 for a narrow run card, ?moment=48.2 for a link to an event, ?warnings to click it,
@@ -58,6 +58,10 @@ const after = [
 ];
 
 const CASES = {
+  changed: () => [
+    [...mission(0.8, 7), event(121.7, 'error', 'collision', 'with a person, front left bumper')],
+    [...mission(0, 7), event(58.2, 'error', 'collision', 'with pallet_3, front left bumper')],
+  ],
   same: () => [mission(0.8, 7), mission(0, 7)],
   fewer: () => [mission(0.8, 7), reference],
   single: () => [after, null],

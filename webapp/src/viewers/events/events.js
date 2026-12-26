@@ -109,22 +109,41 @@ export const group_by = (items, key_of) => {
   return groups;
 };
 
-// { new, gone, pairs: [[new, reference]] }, each by time. Events of the same name and severity are paired, the closest in
-// time first. No limit on how far apart: a slower run doesn't make everything new.
-export const compare_events = (events_new, events_ref) => {
-  const [kinds_new, kinds_ref] = [group_by(events_new, kind_of), group_by(events_ref, kind_of)];
+// What an event says without its numbers, 3 or 3.2: which error it is
+export const words_of = ({ text = '' }) => text.replace(/[0-9]+(\.[0-9]+)*/g, '0');
+// Whether a pair is another error than the reference's: a collision with a person, not with a pallet. Their numbers can
+// differ. A text only one has is a change. Warnings and infos never are.
+export const is_changed = (event, was) => event.severity === 'error' && words_of(event) !== words_of(was);
+
+// Pairs events [new, reference] by groups of the same key: { new, gone, pairs }
+const pair_by = (key_of, pair, events_new, events_ref) => {
+  const [groups_new, groups_ref] = [group_by(events_new, key_of), group_by(events_ref, key_of)];
   const compared = { new: [], gone: [], pairs: [] };
-  for (const kind of new Set([...kinds_new.keys(), ...kinds_ref.keys()])) {
-    const found = pair_closest(kinds_new.get(kind) ?? [], kinds_ref.get(kind) ?? []);
-    for (const key of Object.keys(compared)) compared[key].push(...found[key]);
+  for (const key of new Set([...groups_new.keys(), ...groups_ref.keys()])) {
+    const found = pair(groups_new.get(key) ?? [], groups_ref.get(key) ?? []);
+    for (const side of Object.keys(compared)) for (const item of found[side]) compared[side].push(item);
   }
+  return compared;
+};
+// Those that say the same first, then what is left
+const pair_same_kind = (events_new, events_ref) => {
+  const same = pair_by(words_of, pair_closest, events_new, events_ref);
+  const others = pair_closest(same.new, same.gone);
+  return { ...others, pairs: [...same.pairs, ...others.pairs] };
+};
+
+// { new, gone, pairs: [[new, reference]] }, each by time. Events of the same name and severity are paired: first those with
+// the same text, numbers aside, then the others, the closest in time first. No limit on how far apart: a slower run
+// doesn't make everything new. A pair can be another error: is_changed.
+export const compare_events = (events_new, events_ref) => {
+  const compared = pair_by(kind_of, pair_same_kind, events_new, events_ref);
   compared.new.sort((a, b) => a.time - b.time);
   compared.gone.sort((a, b) => a.time - b.time);
   compared.pairs.sort(([a], [b]) => a.time - b.time);
   return compared;
 };
 
-// What the list shows: a row per event, { event, change?: 'new' | 'gone', was?: the reference's }. Events that repeat are
+// What the list shows: a row per event, { event, change?: 'new' | 'gone' | 'changed', was?: the reference's }. Events that repeat are
 // one row, that opens on its `rows`: a planner that fails a hundred times doesn't hide the collision.
 const MAX_REPEATS = 3;
 export const with_repeats_folded = rows => {
