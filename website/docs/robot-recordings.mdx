@@ -119,7 +119,8 @@ def run(context):
 - **Lists.** A path gives one number per message: `/scan.ranges[0]` works, the smallest of the ranges doesn't. Use Python.
 - **More than 1,000 events.** The file keeps 1,000, errors first. The metrics count them all.
 
-Reading is on the machine that has the file, and takes memory for the values you ask, not for the file.
+Reading is on the machine that has the file, and takes memory for the values you ask, not for the file. A field of a message that is a
+long list of objects, like some LiDARs' points, is slow to read: the whole message is decoded.
 
 <Cards>
   <Card title="Replay the recordings" to="/docs/viewers#recordings">The viewer's options: the frame, the layout, the camera.</Card>
