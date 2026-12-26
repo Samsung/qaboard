@@ -86,8 +86,12 @@ times, values = rec.values("speed")          # for your own computation
   still sends the file, and prints that command.
 
 **`.bag` and `.db3`**: converted by `rosbags` when the extra is there, and the MCAP is what we save (both conversions
-checked; the one from `.bag` opened in the viewer). The original isn't uploaded; the run's log says so. Old `.db3` files don't
-hold their message types: the topics with custom types are left out, and `qa` names them.
+checked; the one from `.bag` opened in the viewer). Old `.db3` files don't hold their message types: the topics with custom types are
+left out, and `qa` names them. What happens to the original:
+- `qa upload` doesn't send it, unless topics were left out: then the run has both files.
+- `qa run` never deletes or moves it: it can be a link to the input, or a file that the project's code reads later. When the run's files
+  are sent to the server, it isn't sent, nor in the manifest (`qaboard/left_out.py`), unless topics were left out or `outputs.live` lists it.
+  In a storage shared with the server, the run has both files. The run's log says which it is.
 
 **Runs already on the server**: `qa recordings read <url>` downloads each run's file, computes, and adds the metrics
 (`run.log_metrics`, checked: it works over HTTP, and says who added them). It can't add the events or the plots on
@@ -142,5 +146,5 @@ viewer's own changes: it needs `seek(seconds)` there. B is useful without C: a c
 1. **"Events"**, the word robotics teams, Foxglove and SignalFlag use, rather than a word of ours.
 2. **An optional install.** It adds protobuf, which many robots' environments pin. `qa` prints the command.
 3. **Errors in a log don't fail the gate by default.** We show the count, and the project writes the rule.
-4. **`.bag` and `.db3` are converted**, and only the MCAP is saved: the viewer can't open the original.
+4. **`.bag` and `.db3` are converted**, and only the MCAP is sent: the viewer can't open the original. With a shared storage, `qa run` leaves both.
 5. **Events and plots on past runs, without a shared storage**: later, with re-scoring (`docs/evals-and-reviews-plan.md`). Metrics alone answer most of it now.

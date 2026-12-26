@@ -8,9 +8,11 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from qaboard import events, recordings
 from qaboard.recordings import EventLog, RecordingError
+from qaboard.upload import Uploader
 from tests.test_upload_command import QaTestCase, ROOT
 
 FIXTURES = Path(__file__).parent / 'fixtures'
@@ -358,39 +360,45 @@ class TestReading(Case):
     self.assertEqual((series['axis'], series['x'][:3], series['time'][:3]), ('time', [0, 1, 2], [0, 1, 2]))
 
 
+def write_bag(path):
+  """A ROS 1 .bag or a ROS 2 .db3, with a log and a custom type"""
+  from rosbags.rosbag1 import Writer as Bag
+  from rosbags.rosbag2 import StoragePlugin, Writer as Folder
+  with Robot(path.parent / 'unused.mcap', ros1=path.suffix == '.bag') as robot:
+    log = robot.make(ROS1_LOG, header=robot.header(), level=8, name='/planner', msg='no path', file='', function='', line=0, topics=[]) if robot.ros1 else \
+          robot.make(LOG, stamp=robot.header().stamp, level=40, name='planner', msg='no path', file='', function='', line=0)
+    debug = robot.make('my_robot/msg/Debug', cross_track_error=2.0, wheels=[])
+    messages = [('/rosout', ROS1_LOG if robot.ros1 else LOG, log), ('/control/debug', 'my_robot/msg/Debug', debug)]
+    with (Bag(path) if robot.ros1 else Folder(path.parent / 'bag', version=9, storage_plugin=StoragePlugin.SQLITE3)) as writer:
+      for topic, type, message in messages:
+        connection = writer.add_connection(topic, type, typestore=robot.store)
+        writer.write(connection, START, robot.store.serialize_ros1(message, type) if robot.ros1 else robot.store.serialize_cdr(message, type))
+  if path.suffix != '.bag':
+    (path.parent / 'bag' / 'bag.db3').rename(path)
+
+
+def forget_types(path):
+  """Makes a .db3 like the old ones, that don't have the definitions of their messages"""
+  import sqlite3
+  with sqlite3.connect(path) as db:
+    db.execute('DROP TABLE IF EXISTS message_definitions')
+    db.execute('UPDATE schema SET schema_version = 3')
+  db.close()
+
+
 @installed
 class TestConversion(Case):
-  def bag(self, path):
-    """A ROS 1 .bag or a ROS 2 .db3, with a log and a custom type"""
-    from rosbags.rosbag1 import Writer as Bag
-    from rosbags.rosbag2 import StoragePlugin, Writer as Folder
-    with Robot(self.folder / 'unused.mcap', ros1=path.suffix == '.bag') as robot:
-      log = robot.make(ROS1_LOG, header=robot.header(), level=8, name='/planner', msg='no path', file='', function='', line=0, topics=[]) if robot.ros1 else \
-            robot.make(LOG, stamp=robot.header().stamp, level=40, name='planner', msg='no path', file='', function='', line=0)
-      debug = robot.make('my_robot/msg/Debug', cross_track_error=2.0, wheels=[])
-      messages = [('/rosout', ROS1_LOG if robot.ros1 else LOG, log), ('/control/debug', 'my_robot/msg/Debug', debug)]
-      with (Bag(path) if robot.ros1 else Folder(self.folder / 'bag', version=9, storage_plugin=StoragePlugin.SQLITE3)) as writer:
-        for topic, type, message in messages:
-          connection = writer.add_connection(topic, type, typestore=robot.store)
-          writer.write(connection, START, robot.store.serialize_ros1(message, type) if robot.ros1 else robot.store.serialize_cdr(message, type))
-    if path.suffix != '.bag':
-      (self.folder / 'bag' / 'bag.db3').rename(path)
-
   def test_bags(self):
     for name in ('log.bag', 'log.db3'):
       with self.subTest(name):
-        self.bag(self.folder / name)
+        write_bag(self.folder / name)
         recording = self.read(name, topics={'error': '/control/debug.cross_track_error'})
         self.assertEqual(brief(recording.events), [(0.0, 'error', 'planner', 'no path')])
         self.assertEqual((recording.values('error')[1].tolist(), recording.warnings, recording.path), ([2.0], [], self.folder / name))
 
   def test_an_old_db3_without_its_types(self):
-    import sqlite3
-    self.bag(self.folder / 'log.db3')
-    with sqlite3.connect(self.folder / 'log.db3') as db:
-      db.execute('DROP TABLE IF EXISTS message_definitions')
-      db.execute('UPDATE schema SET schema_version = 3')
-    db.close()
+    write_bag(self.folder / 'log.db3')
+    forget_types(self.folder / 'log.db3')
     recording = self.read('log.db3')
     self.assertEqual(len(recording.events), 1)
     self.assertIn('left out: /control/debug', recording.warnings[0])
@@ -456,6 +464,24 @@ class TestQaUpload(QaTestCase):
     metrics = server.outputs()[-1]['metrics']
     self.assertEqual({key: metrics.get(key) for key in ('events/collision', 'error/max', 'speed/max')}, {'events/collision': 0, 'error/max': 0.5, 'speed/max': None})
     self.assertEqual(list(json.loads(server.files['log.series.json'])['series']), ['error'])
+
+  @installed
+  def test_a_bag_is_saved_as_mcap(self):
+    write_bag(self.work / 'log.db3')
+    server = self.server()
+    result = self.qa('upload', 'log.db3', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual({name for name in server.files if name.startswith('log.') and name != 'log.txt'}, {'log.mcap', 'log.events.jsonl'})
+
+    # the MCAP misses some topics: the original has them
+    forget_types(self.work / 'log.db3')
+    server = self.server()
+    result = self.qa('upload', 'log.db3', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn('left out: /control/debug', result.stderr)
+    self.assertIn("log.db3 is saved too: it has what the MCAP doesn't", server.files['log.txt'].decode())
+    self.assertEqual(server.files['log.db3'], (self.work / 'log.db3').read_bytes())
+    self.assertIn('log.mcap', server.files)
 
   def test_without_the_optional_install(self):
     (self.work / 'log.mcap').write_bytes(b'\x89MCAP0\r\n')
@@ -527,6 +553,12 @@ class TestReadingARunsFiles(Case):
     self.assertIn('warning: qaboard.yaml: outputs.recordings.topics: give a name to each', read.said[0])
     self.assertEqual(float(read.metrics['events/errors']), 1)
 
+  @installed
+  def test_a_bag_is_kept_when_its_mcap_cannot_be_read(self):
+    write_bag(self.folder / 'log.bag')
+    with mock.patch.object(recordings, 'read_recording', side_effect=RecordingError('cut')):
+      self.assertIn('log.bag', self.read_files('log.bag').files)
+
   def test_false_reads_nothing(self):
     self.assertEqual(self.read_files('log.mcap', config=False).metrics, {})
 
@@ -568,6 +600,67 @@ class TestQaRun(QaTestCase):
     ''')
     self.assertEqual(metrics.get('events/errors'), 1, result.stderr)
     self.assertTrue((folder / 'log.events.jsonl').exists())
+
+  def run_a_bag(self, name='log.bag', outputs='{recordings: true}', storage='', code=''):
+    """A run that writes a bag. Returns its server, folder, log and the files of its manifest"""
+    write_bag(self.work / name)
+    if code == 'old':
+      forget_types(self.work / name)
+    (self.work / 'qaboard.yaml').write_text(f"project: {{name: kitefin/planner, entrypoint: main.py}}\n{storage}\ninputs: {{database: /}}\noutputs: {outputs}\n")
+    # a link to the input, like some projects make
+    (self.work / 'main.py').write_text(f"def run(ctx):\n  (ctx.output_dir / '{name}').symlink_to(ctx.input_path)\n  return {{'is_failed': False}}\n" if code == 'link' else
+                                       f"import shutil\ndef run(ctx):\n  shutil.copy(ctx.input_path, ctx.output_dir / '{name}')\n  return {{'is_failed': False}}\n")
+    server = self.server()
+    result = self.qa('run', '--input-path', str(self.work / name), server=server, NO_COLOR='1')
+    self.assertEqual(result.returncode, 0, result.stderr)
+    folder = next(self.work.parent.rglob('manifest.outputs.json')).parent
+    self.assertTrue((folder / name).exists())  # we never delete it
+    self.assertTrue((self.work / name).exists())
+    return server, folder, (folder / 'log.txt').read_text(), json.loads((folder / 'manifest.outputs.json').read_text())
+
+  @installed
+  def test_a_bag_is_not_sent_when_its_mcap_has_it_all(self):
+    server, folder, log, manifest = self.run_a_bag()
+    self.assertIn('log.mcap', server.files)
+    self.assertNotIn('log.bag', server.files)
+    self.assertIn('log.mcap', manifest)
+    self.assertNotIn('log.bag', manifest)
+    self.assertIn("log.bag isn't sent to QA-Board: its MCAP has all its messages", log)
+    self.assertIn("log.bag isn't sent", server.files['log.txt'].decode())
+    self.assertEqual([name for name in server.files if name.startswith('.qaboard/')], [])
+    # what `qa sync` would send later: the same, unless the bag isn't the one we converted anymore
+    self.assertNotIn('log.bag', dict(Uploader('', 1, folder)._files(final=True)))
+    with (folder / 'log.bag').open('ab') as f:
+      f.write(b'more')
+    self.assertIn('log.bag', dict(Uploader('', 1, folder)._files(final=True)))
+
+  @installed
+  def test_a_link_to_a_bag(self):
+    server, folder, log, _ = self.run_a_bag(code='link')
+    self.assertTrue((folder / 'log.bag').is_symlink())
+    self.assertIn('log.mcap', server.files)
+    self.assertNotIn('Not sending links', log)
+
+  @installed
+  def test_a_bag_is_sent_when_its_mcap_misses_topics(self):
+    server, _, log, manifest = self.run_a_bag('log.db3', code='old')
+    self.assertLessEqual({'log.db3', 'log.mcap'}, set(server.files))
+    self.assertLessEqual({'log.db3', 'log.mcap'}, set(manifest))
+    self.assertIn("log.db3 is saved too: it has what the MCAP doesn't", log)
+
+  @installed
+  def test_a_bag_is_sent_when_outputs_live_asks_for_it(self):
+    server, _, log, manifest = self.run_a_bag(outputs='{recordings: true, live: "*.bag"}')
+    self.assertIn('log.bag', server.files)
+    self.assertIn('log.bag', manifest)
+    self.assertIn('log.bag is saved too', log)
+
+  @installed
+  def test_a_shared_storage_has_both(self):
+    server, _, log, manifest = self.run_a_bag(storage=f"storage: {self.work.parent / 'shared'}")
+    self.assertEqual(server.files, {})
+    self.assertLessEqual({'log.bag', 'log.mcap'}, set(manifest))
+    self.assertIn("log.bag is saved too, next to its MCAP. To save only the MCAP, write the bag outside the run's folder", log)
 
 
 if __name__ == '__main__':

@@ -33,7 +33,7 @@ The first time, `qa upload` needs a [server and a token](/docs/upload-results#qu
 - ***drive.events.jsonl***, with each event and its time.
 
 It reads MCAP files with ROS 1, ROS 2, protobuf or JSON messages. ROS bags (*.bag*, *.db3*) are converted to MCAP, that the web app
-can open: the run has the MCAP, not the bag.
+can open: `qa upload` sends the MCAP, not the bag.
 
 ## What counts as an event {/* #events */}
 | In the recording | Becomes |
@@ -75,6 +75,10 @@ outputs:
 With `outputs.recordings`, `qa run` also reads the recordings your code writes in the run's folder. `recordings: true` is enough for the
 events, and `false` turns everything off. `qa upload --no-read` saves the files as they are.
 
+`qa run` never deletes a bag it converted. When the run's files are [sent to the server](/docs/storage/uploads), the bag isn't sent,
+unless `outputs.live` lists it. In a [shared storage](/docs/storage/where-is-the-data#set-the-results-storage), the run has both files:
+to save only one, write MCAP, or write the bag outside the run's folder. The run's log says which it is.
+
 ## Fail the CI on a collision {/* #gate */}
 Errors in a log don't fail anything until you say so, in the [quality gate](/docs/quality-gate):
 
@@ -113,8 +117,8 @@ def run(context):
 
 ## What isn't read {/* #limits */}
 - **Rerun's *.rrd* files.** They [replay in the web app](/docs/viewers#recordings), without events or metrics.
-- **Messages without their type.** Old *.db3* files don't say what custom messages are. `qa` leaves these topics out, and says which. To
-  keep them, convert the bag where the types are installed, with `ros2 bag convert`.
+- **Messages without their type.** Old *.db3* files don't say what custom messages are. `qa` leaves these topics out of the MCAP, says which,
+  and saves the bag too. To see them, convert the bag where the types are installed, with `ros2 bag convert`.
 - **A bag that was cut.** An MCAP file cut by a crash is read until the cut. A *.bag* needs `rosbag reindex` first.
 - **Lists.** A path gives one number per message: `/scan.ranges[0]` works, the smallest of the ranges doesn't. Use Python.
 - **More than 1,000 events.** The file keeps 1,000, errors first. The metrics count them all.

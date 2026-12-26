@@ -294,6 +294,8 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 ### Robots' recordings
 - A `.bag` or `.db3` is converted in the temporary folder, which needs as much free space as the bag, and reads slower than an MCAP: every
   message goes through `rosbags`, in Python.
+- `qa run` in a shared storage saves a `.bag` and the MCAP made from it: we never delete the project's files, and the server counts both. The
+  run's log and the docs say how to avoid it.
 - A field is read by decoding its whole message. For one that is a list of thousands of objects (a LiDAR's custom points), it takes 16 ms or
   more per message: a 1.2 GB recording took 2 minutes with such a topic, 2 seconds without.
 - The recorder's clock is the only one we use. When it's set while recording (a robot that starts in 1970), the times are wrong and `qa`

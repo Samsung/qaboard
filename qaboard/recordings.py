@@ -7,7 +7,8 @@ qaboard.yaml (qa.py), read the recordings among a run's files. Design: docs/desi
                    metrics            events/errors, events/warnings, and those asked of the topics
 
 - MCAP files with ROS 1, ROS 2, protobuf or JSON messages. ROS bags (.bag, .db3) are converted to MCAP first: the viewer
-  only opens that, so it's what the run saves.
+  only opens that, so it's what the run saves. The bag too when its MCAP misses some topics, or when `qa run` writes in a
+  storage shared with the server: we never delete it (qaboard/left_out.py).
 - Times are the recorder's (`log_time`), in seconds since the recording's first message, like in the recording viewer.
 - Counts are only given for what was recorded: without a log, diagnostics or events, there is no `events/errors`, not 0.
 - The same message again and again is one event, with a `count`: see `EventLog`.
@@ -29,9 +30,11 @@ import re
 import tempfile
 from array import array
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from . import left_out
 from .events import Event, is_events, parse_events
 from .metrics import Metric
 
@@ -735,6 +738,7 @@ def read_recordings(files: Mapping[str, Path], folder: Path, config: Any = None,
   what we make of them, under the same names. `config`: `outputs.recordings` of qaboard.yaml, False
   reads nothing. Says what it finds on stderr. Never fails: what can't be read is said, and the files are saved as they are.
   - A file of the user's wins over ours: log.events.jsonl next to log.mcap has the recording's events.
+  - A bag we converted isn't in the run's files anymore, unless the MCAP misses some of its topics.
   - overwrite: the plots there may be ours, from an earlier time.
   """
   from . import ui
@@ -766,19 +770,26 @@ def read_recordings(files: Mapping[str, Path], folder: Path, config: Any = None,
     mcap_name, events_name, plots_name = f"{stem}.mcap", f"{stem}.events.jsonl", f"{stem}.series.json"
     if not is_recording(name) or (name != mcap_name and mcap_name in kept):
       continue
+    converted = None
     try:
       _check_installed()
       (folder / name).parent.mkdir(parents=True, exist_ok=True)
       if not name.lower().endswith('.mcap'):
         tell(f"qaboard: converting {name} to MCAP, for the viewer ({file.stat().st_size / 1e6:,.0f} MB)", dim=True)
-        for note in convert_recording(file, folder / mcap_name):
+        notes = convert_recording(file, folder / mcap_name)
+        for note in notes:
           warn(note)
-        del kept[name]
+        if notes:
+          tell(f"{name} is saved too: it has what the MCAP doesn't")
+        else:
+          converted = name
         kept[mcap_name] = file = folder / mcap_name
         name = mcap_name
       if (size := file.stat().st_size) > LARGE_FILE:
         ui.echo(f"qaboard: reading {name} ({size / 1e6:,.0f} MB)", dim=True)
       recording = read_recording(file, config.get('topics') if topics else None, names)
+      if converted:  # the MCAP has it all, and we could read it
+        del kept[converted]
       if (own := written.pop(events_name, None)) is not None and own != kept_events(recording.events):
         recording.events, recording.sources = own, [events_name]
       elif recording.sources and own is None and events_name not in kept:
@@ -836,6 +847,27 @@ def _iter_output_files(output_dir: Path) -> Iterator[tuple[str, Path]]:
       yield name, path
 
 
-def read_run_recordings(output_dir: Path, config: Any) -> dict[str, Metric]:
-  """At the end of `qa run`, with `outputs.recordings`: writes the events and plots next to the recordings, returns the metrics"""
-  return read_recordings(dict(_iter_output_files(output_dir)), output_dir, config, overwrite=True).metrics
+def read_run_recordings(output_dir: Path, outputs: Mapping[str, Any], *, sends_files: bool = False) -> dict[str, Metric]:
+  """
+  At the end of `qa run`, with `outputs.recordings`: writes the events and plots next to the recordings, returns the metrics.
+  `sends_files`: the run's files are sent to the server. Then the bags we converted aren't, unless `outputs.live` asks for them.
+  """
+  from . import ui
+  files = dict(_iter_output_files(output_dir))
+  stats = {name: left_out.stat_of(file) for name, file in files.items()}
+  read = read_recordings(files, output_dir, outputs.get('recordings'), overwrite=True)
+  converted = [name for name in files if name not in read.files]
+  live = outputs.get('live') or ()
+  live = (live,) if isinstance(live, str) else live
+  not_sent = [name for name in converted if sends_files and not any(fnmatchcase(name, str(pattern)) for pattern in live)]
+  if not_sent:
+    try:
+      left_out.save(output_dir, {name: stats[name] for name in not_sent})
+    except OSError:
+      not_sent = []
+  for name in converted:
+    if name in not_sent:
+      ui.echo(f"qaboard: {name} isn't sent to QA-Board: its MCAP has all its messages", dim=True)
+    else:
+      ui.echo(f"qaboard: {name} is saved too, next to its MCAP. To save only the MCAP, write the bag outside the run's folder", dim=True)
+  return read.metrics
