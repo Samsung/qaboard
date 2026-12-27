@@ -196,6 +196,10 @@ class TestNames(unittest.TestCase):
     self.assertEqual(self.names([{**MEDIAN, 'label': ['default', 'nightly-*']}]), ['psnr [for the label default or nightly-*]'])
     # rules that only their limit tells apart
     self.assertEqual(self.names([MEDIAN, {'metric': 'psnr', 'max_regression': '1 dB'}]), ['psnr [limit 1%]', 'psnr [limit 1 dB]'])
+    # ...or how many tests may be over
+    each_test = {'metric': 'psnr', 'per_test_max_regression': '1%'}
+    self.assertEqual(self.names([each_test, {**each_test, 'allowed_tests': 2}, {**each_test, 'allowed_tests': '5%'}]),
+                     ['psnr [each test, limit 1%]', 'psnr [each test, limit 1% on 2 tests]', 'psnr [each test, limit 1% on 5% of tests]'])
     # one that only warns isn't accepted
     self.assertEqual(self.names([MEDIAN, {**MEDIAN, 'max_regression': '0%', 'on_fail': 'warn'}]), ['psnr'])
 

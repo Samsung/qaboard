@@ -112,11 +112,16 @@ class NamedCheck:
 
 
 def limit_name(check: Mapping[str, Any]) -> str:
-  limit = check.get('limit')
+  """The limit of the rule, and how many tests may be over: `1%`, `1% on 2 tests`, `1% on 5% of tests`"""
+  limit, allowed = check.get('limit'), check.get('allowed_tests')
   if not isinstance(limit, (int, float)):
-    return str(limit)
-  # once checked, limits are as runs return the metric: `unit` says that the rule has another one
-  return format_percent(limit) if is_relative(check) else f"{limit * abs(scale_of(check)) if check.get('unit') else limit:.6g} {check.get('unit') or ''}".strip()
+    text = str(limit)
+  elif is_relative(check):
+    text = format_percent(limit)
+  else:
+    # once checked, limits are as runs return the metric: `unit` says that the rule has another one
+    text = f"{limit * abs(scale_of(check)) if check.get('unit') else limit:.6g} {check.get('unit') or ''}".strip()
+  return f"{text} on {f'{allowed} of tests' if isinstance(allowed, str) else plural(allowed, 'test')}" if allowed else text
 
 
 def check_names(result: Mapping[str, Any], subproject: str = '') -> list[NamedCheck]:
