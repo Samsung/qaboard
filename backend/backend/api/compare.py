@@ -31,7 +31,7 @@ from ..commit_ids import id_filter
 from ..git_refs import on_branch, is_on_branch
 from ..models import CiCommit, Batch, Milestone, Output, outputs_of_batches
 from ..reference_branch import reference_branch_of
-from ..compare import compare_outputs, metrics_info, run_counts, compare_manifests, one_sided_files, target_changes
+from ..compare import compare_outputs, metrics_info, run_counts, compare_manifests, is_number, one_sided_files, pass_fail_target, target_changes
 from ..missed import definitions_of
 from ..storage import is_storage_path
 from ..milestone_numbers import find as find_by_ref
@@ -323,9 +323,14 @@ def compare_commit(commit_id):
     # ...and its unit: with a `scale` 1000 times smaller, a limit of `1 dB` is 1000 times higher
     metric['reference_unit'] = {field: ref_info_of[key][field] for field in ('suffix', 'scale')} if ref_info_of[key]['declared'] else None
   # ...and which of its targets the runs miss: `missed` was saved with the commit's own, which it can lower
-  metrics_by_id = {o['id']: o.get('metrics') or {} for o in new_dicts}
+  # A run that doesn't return a metric can't miss its target: those that its reference run returns (`targets_not_returned`)
+  metrics_by_id, ref_metrics_by_id = [{o['id']: o.get('metrics') or {} for o in dicts} for dicts in (new_dicts, ref_dicts)]
+  targets = [key for key, definition in ref_definitions.items() if pass_fail_target(definition)]
   for test in comparison['tests']:
-    test['missed_by_reference'] = missed_targets(metrics_by_id[test['id']], ref_definitions) or None
+    values, ref_values = metrics_by_id[test['id']], ref_metrics_by_id.get(test['reference_id'], {})
+    test['missed_by_reference'] = missed_targets(values, ref_definitions) or None
+    if gone := [key for key in targets if not test['is_failed'] and is_number(ref_values.get(key)) and not is_number(values.get(key))]:
+      test['targets_not_returned'] = gone
 
   bit_accuracy = None
   if request.args.get('bit_accuracy', '').lower() in ('1', 'true', 'yes'):

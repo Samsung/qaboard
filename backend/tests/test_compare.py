@@ -542,6 +542,14 @@ def test_compare_says_what_misses_the_references_targets(compare_api, dummy_app)
   assert compared(target(1000, target_passfail=False), target(1000))['target_changes'][0]['commit'] is None
   assert compared({}, target(1000))['target_changes'][0]['commit'] is None
   assert compared(target(1000), target(1000))['target_changes'] == []
+  # a run that doesn't return the metric can't miss its target: said where its reference run does
+  assert not any('targets_not_returned' in t for t in data['tests'])
+  # (the fixture is shared)
+  outputs[:] = json.loads(json.dumps(outputs))
+  lost = {o['id']: o for o in outputs}[data['tests'][0]['id']]
+  assert isinstance(lost['metrics'].pop('psnr'), (int, float))
+  data = compared(target(1), target(1000))
+  assert {t['id']: t['targets_not_returned'] for t in data['tests'] if 'targets_not_returned' in t} == {lost['id']: ['psnr']}
   data = compared(target(1), {})
   assert data['target_changes'] == [] and not any(t['missed_by_reference'] for t in data['tests'])
 

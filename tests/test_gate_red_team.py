@@ -163,3 +163,22 @@ class TestCrashes(RedTeam):
         g.parse_config({'gate': {'rules': [{'metric': 'psnr', kind: 10**400}]}})
     for project in ('kitefin', ['kitefin'], 3):
       self.assertIsNone(g.parse_config({'project': project, 'gate': {}}).reference)
+
+
+class TestValuesThatAreGone(RedTeam):
+  def test_ignored_ones_are_said(self):
+    """`missing_values: ignore` is for metrics that some runs only return: how many stopped to is for reviewers"""
+    new = [{**r, 'metrics': {}} if r['configurations'] == ['hard'] else r for r in changed(self.ref)]
+    for rule in (MEDIAN, EACH):
+      result = check(new, self.ref, [{**rule, 'missing_values': 'ignore'}])
+      self.assertEqual(result['verdict'], 'pass')
+      self.assertIn('3 runs lost their value, ignored by the rule: street.jpg (linux, hard), ', gate_module().render(result, 'markdown'))
+    self.assertNotIn('note', checks_of(check(changed(self.ref), self.ref, [{**MEDIAN, 'missing_values': 'ignore'}]))[0])
+
+  def test_runs_that_cant_miss_their_target(self):
+    g = gate_module()
+    data = {'commit': {'runs': {'total': 2, 'missed': 0}}, 'tests': [{'id': 1, 'test_input_path': 'a', 'targets_not_returned': ['psnr']}, {'id': 2, 'test_input_path': 'b'}], 'status': 'complete'}
+    for gate in ({'max_missed_runs': 0}, {'project': {'max_missed_runs': 0}}):
+      config = g.parse_config({'gate': {k: v for k, v in gate.items() if k != 'project'}})
+      g.apply_project_gate(config, gate.get('project'))
+      self.assertIn("1 run can't miss the target of psnr: its reference run returns it, it doesn't (a)", [c.get('note') for c in g.evaluate_batch(data, config, {})['checks']])

@@ -622,6 +622,9 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], 
     check['lost_values'] = {'count': len(lost), 'tests': named(lost, all_tests, ref=reference_value)}
     if ended := diverged_tests(rule, lost):
       check['lost_values']['diverged'] = len(ended)
+  if rule.missing_values == 'ignore' and rule.needs_reference and (ignored := lost_tests(rule, tests, data)[0]):
+    add_note(check, f"{len(ignored)} run{'s' if len(ignored) > 1 else ''} lost {'their' if len(ignored) > 1 else 'its'} value, ignored by the rule: "
+                    f"{names_text([name_of_test(t, all_tests) for t in ignored[:3]], len(ignored))}")
   if not rule.needs_reference:
     check = check_values(rule, check, counted, data, all_tests)
     if diverged:
@@ -906,6 +909,11 @@ def check_missed_runs(limit: int, data: dict[str, Any], definitions: dict[str, A
     return {**check, 'status': 'unknown', 'message': "QA-Board's server doesn't say which runs miss their targets: upgrade it to check max_missed_runs"}
   tests = data.get('tests') or []
   valid = [t for t in tests if not t.get('is_failed')]
+  if gone := [t for t in valid if t.get('targets_not_returned')]:
+    # they can't miss it: a result that got too bad to be measured, or that a commit hides
+    metrics = list(dict.fromkeys(metric for t in gone for metric in t['targets_not_returned']))
+    add_note(check, f"{len(gone)} run{'s' if len(gone) > 1 else ''} can't miss the target of {names_text(metrics)}: {'their' if len(gone) > 1 else 'its'} reference run{'s return' if len(gone) > 1 else ' returns'} "
+                    f"it, {'they don' if len(gone) > 1 else 'it doesn'}'t ({names_text([name_of_test(t, tests) for t in gone[:3]], len(gone))})")
   if from_project:
     # `missed` counts the runs with misses of their own
     by_reference = sum(1 for t in valid if not t.get('missed') and missed_by_reference_only(t))
