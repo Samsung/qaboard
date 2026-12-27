@@ -220,7 +220,7 @@ const GroupRow = ({ group, group_by, project, metrics, params, shows_code, node,
   const { value, runs, style } = group;
   const [first] = runs;
   const ids = runs.map(run => run.id);
-  const nb_selected = ids.filter(id => selected.includes(id)).length;
+  const nb_selected = ids.filter(id => selected.has(id)).length;
   const title = group_title(group_by, value, first);
   const failed = runs.filter(run => run.is_failed && !run.is_pending).length;
   const running = runs.filter(run => run.is_pending).length;
@@ -296,8 +296,8 @@ export const RunsTable = props => {
   // quiet when every run ran its commit
   const shows_code = runs.some(run => run_code(run).dirty === true);
   const codes = shows_code ? code_texts(runs) : {};
-  const all_selected = runs.length > 0 && runs.every(run => selected.includes(run.id));
-  const some_selected = selected.length > 0 && !all_selected;
+  const all_selected = runs.length > 0 && runs.every(run => selected.has(run.id));
+  const some_selected = selected.size > 0 && !all_selected;
   const row = run => <Row
     {...props}
     key={run.id}
@@ -309,7 +309,7 @@ export const RunsTable = props => {
     style={styles[run.id]}
     plotted={plotted.has(run.id)}
     hidden={hidden.has(run.id)}
-    selected={selected.includes(run.id)}
+    selected={selected.has(run.id)}
     open={open_id === run.id}
   />;
   return <div style={{ overflow: 'auto', maxHeight: max_height }} data-testid="runs-scroll">

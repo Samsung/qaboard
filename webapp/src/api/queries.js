@@ -9,6 +9,7 @@ import { is_running } from "../runStatus";
 import { http, errorMessage, errorReason, errorStatus } from "./http";
 import { normalize_projects, normalize_project, normalize_commit } from "./normalize";
 import { setPathMappings, setDefaultGitHostname, run_ref } from "../utils";
+import { run_file_url } from "../utils/paths";
 import { isStarting } from "../components/logs/submissions";
 import { experiment_of } from "../runs/tree";
 
@@ -423,7 +424,7 @@ export const fileQuery = (url, { is_running = false, responseType } = {}) => que
 export const LISTING = 'manifest.outputs.json';
 export const manifest_url = output => is_running(output)
   ? `/api/v1/output/${run_ref(output)}/manifest/`
-  : `${output?.output_dir_url}/${LISTING}`;
+  : run_file_url(output, LISTING);
 
 // The manifest lists all the files created by a run, with their size and hash. It's written after the files are listed, so
 // it doesn't list itself: when we read it from the run's folder we know it's there, and we list it too, without a hash

@@ -10,8 +10,6 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### Pages and viewers
-- **Runs page**: the ids of the rows ticked are in the address. Over about 400, it's longer than nginx takes (8 KB) and the
-  page can't be reloaded, nor its link shared: keep them elsewhere from some number on. [S, behaviour]
 - **Runs that diverged** (`data.not_finite`, sent by `start_run()`): only the Runs page and its sort know them. The commit
   page's metrics, Trends, `qa gate` and `qa mcp` still take the last finite value as the run's result. [M, behaviour]
 - **The commit page's header** (December 2026, reviews by four personas), left to do:
@@ -29,8 +27,6 @@ What each section means: [README.md](README.md).
   measure an error: a gap people see may not be in the metric. An **Align** switch would tell. [M]
 - The Quality page shows how much metrics move between commits, not the spread that benchmark files report for the same
   code, a better hint for a tolerance: `benchmark_metrics()` knows it and doesn't send it. [M, format]
-- The chart of a metric over a branch's commits doesn't draw the target: `relative` is on by default, and hides it
-  (`target_line`, CommitsEvolution.jsx), though only the tests' lines are relative. [S, behaviour]
 - **The Summary shows medians of metrics that add up** (`aggregation: sum`, e.g. failed tests): Trends and the lists of commits
   sum them. Its picks, and Trends', are lost on reload, unlike the tables' (`?selected_metrics=`). [M, behaviour]
 - Since Together is the default, each stacked reference that stays ticked loads all its runs (slow for commits with
@@ -42,7 +38,6 @@ What each section means: [README.md](README.md).
   Blueprint's menus ignore ↑ ↓, in the whole app. Phones: with several references a row shows a few letters of its
   commit. [M, behaviour]
 - **Names of results cut in the middle** (`SideLabel.jsx`) are two boxes: text copied from the Summary or a card's matrices has a line break in long names. [S]
-- **ToF viewer, small leftovers**: pressing <kbd>G</kbd> throws when the frame has no ground truth point cloud (`pointcloud_gt.visible` in `keyboard`, `viewers/tof/TofOutputCard.jsx`), and the run cards' tags show its `frames` metric, a list, as JSON with "NaN%" next to it (`MetricsTags` in `components/metrics.jsx`).
 - **Phones, what's left** (December 2026; pages fit 412 and 320 px wide since then: the sidebar opens from a menu button, `max-width: 640px` rules in `App.css`, `layout.js`'s `Section`, `TableScroller`, `metrics.jsx`). The commit page's **View options** open from a floating button at the bottom, as a sheet (`SidePanel.jsx`, no rail on phones); the commits list's and Trends' bars (`AppNavbar.jsx`) fit one row down to 360 px (search and filter are an icon that opens over the bar). Compact commit rows are two lines under 480 px of list (grid areas in `CommitRow.jsx`), without the copy-hash button. The commit page's header drops the commit's message (its branch, or why it's there, stays) and its milestone, link, reload and "+ Reference" buttons on phones, its ≠ tags too (the row's ⋯ menu saves milestones), and the batches' names (never how many runs failed): a second row per side would need the pages' top offsets to follow it. Wide metrics tables scroll in their box at every width (`TableScroller`). Plotly figures have no mode bar on phones (`plotConfig` in `PlotlyPlot.jsx`); figures that set a width in pixels in their layout (users' Plotly JSON) are still cut at the card's edge. Touch targets under 32 px are left in the commit page's header (the sides' names, 22 px; the batch pickers' carets) and the failed runs' list (a tag's menu caret, the locate button). The feedback button floats over the bottom right of drawers (What's new). Run cards clip what's wider than the screen on phones (`overflow-x: clip` in `App.css`, so logged media's timeline still sticks): content that needs it should scroll in its own box, like `TableScroller`. Not checked on a real phone: iOS Safari (OpenSeadragon's cooperative gestures, `touchFirst` in `image-viewer/comparison.js`, were only checked with Chrome's touch emulation), the feedback button over cards' bottom right. To look: the dev server (skill `dev-server`) and a Playwright context with `devices['Pixel 7']`; `minimum-scale=1` (`index.html`) keeps the layout viewport at the phone's width, so check `window.innerWidth` stays the device's: a page wider than the screen used to zoom out, and turned the phone rules off.
 - **Image viewer, full screen: zooming keeps the empty bands** above and under the images (their panes keep the images'
   aspect ratio, `pane_height` in `ImageViewer.jsx`). The video viewer's panes grow with the zoom since December 2026
@@ -52,9 +47,10 @@ What each section means: [README.md](README.md).
   `change_direction` in `utils/compare.js`): their unit has no scale to color by until metrics say which change matters. [S]
 - **Logged series**: the Smoothing slider is under **Log scale** (`viewers/series/SeriesOptions.jsx`): Blueprint's sliders
   are at least 150px wide, like the point clouds' was. [S, no change]
-- **Runs page, from two reviews**: a filter on a metric (`val/mAP>0.5`) finds nothing instead of saying that it only reads parameters. A
-  constant series (a fixed learning rate) is drawn on an axis from -1 to 1, and reads as 0. The panel's Configuration doesn't show the other
-  run's when two are compared. [S each, behaviour]
+- **Runs page, from two reviews**: a constant series (a fixed learning rate) is drawn on an axis from -1 to 1, and reads as 0. The
+  panel's Configuration doesn't show the other run's when two are compared. [S each, behaviour]
+- **Runs page: excluding by a metric does nothing, silently** (`-val/mAP<0.5`): filters only read parameters, and the page only says
+  so when nothing matches (`MetricFilterHint`, `runs/notices.jsx`). [S, behaviour]
 - **Tuning analysis ranks by `compute_time`** and asks which way is better, in projects without main metrics, when others have a known
   direction (`keyMetrics.js`, `metricDirections.js`). The commit page also says "doesn't know" where the Runs page guesses. [S, behaviour]
 - **Local batches read as the commit's author's work** in the lists of batches: the commit's title and "by <author>" come first, nothing says
@@ -86,9 +82,6 @@ What each section means: [README.md](README.md).
 - **One class component is left** (besides `ErrorBoundary`): `TofOutputCard` (`src/viewers/tof/`, three.js). Convert it when someone can check it visually. The upgrade to three.js 0.188 (December 2026) left it as is, so that before/after screenshots had one cause of change; they used synthetic frames and software WebGL. Its `PointerLockControls.js` is an old copy with a yaw/pitch rig that `setControls` relies on: three.js's own turns the camera itself.
 - The React Compiler skips 36 components/hooks in 30 files (December 2026, `REACT_COMPILER_LOG=1 npm run build`, a line per reason; it was 60 in 53). They render as before, unmemoized. By cause: `'use no memo'` on purpose (10: `VirtualTbody`, `InputGrid`, `loadable`, the image and video viewers' panels; three of them are logged with another reason, before the directive is read), `finally` or a `try` without `catch` (10, mostly dialogs that save: `CollectionDialogs.jsx`, `CollectionPage.jsx`, `InputsPage.jsx`, `CheckFiles.jsx`, `Feedback.jsx`, `SecretsPage.jsx`, `FileBrowser.jsx`, `BatchPicker.jsx`, `RecordingViewer.jsx`), existing `useMemo`s it can't preserve (5: `metrics.jsx`, `runNames.jsx`, `OutputCard.jsx`, `useCrops.js`, `RegionsTriage.jsx`), libraries it won't touch (4: TanStack Table/Virtual in `JunitReport`, `BenchmarksReport`, `TableView`, `EvolutionStrip`), conditions inside try/catch (4: `useLogTail.js`, `LegacyTuningForm.jsx`, `ExportDialog.jsx`, `analysisPanel.jsx`), `import()` (1: `RecordingViewer.jsx`). Check these before turning them on, memoizing could make them stale: `Profiles` in `analysisPanel.jsx` reads the viewer's zoom from its controller as it renders, `ParametersTable.jsx` numbers its rows from a module counter as it renders, `VideoCompare.jsx` (an arrow function as a default value) renders the `'use no memo'` panels. Rewrite the hot ones (`OutputCard.jsx`, `metrics.jsx` on the commit page) when profiling shows them; revisit the rest with newer compiler versions.
 - styled-components is in maintenance mode: prefer CSS modules for new code. The v5 prop-forwarding layer (`StyleSheetManager` in `src/App.jsx`) is gone: new styled components must use transient props (`$isExpanded`, checked by `src/__tests__/styledProps.test.js`).
-- **A `%`, `#` or `?` in the name of a run's file** (inputs, ground truths, images and videos are fine): plots, point clouds,
-  volumes and the text viewers build its URL without encoding it (`${output_dir_url}/${path}`), and don't find it. One helper
-  should write these URLs, like `fileUrl` of the videos. [S]
 
 - **Experiments and their reference**: the page picks an experiment's previous runs when it opens (`comparison/defaultReference.js`). Picking
   another batch of the commit in the header keeps that reference, the other experiment's: it could follow. [S, behaviour]

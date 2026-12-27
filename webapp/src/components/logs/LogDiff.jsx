@@ -8,6 +8,7 @@ import { NonIdealState } from "../states";
 import { formatBytes } from "./LogViewer";
 import { hideTimestamps, plainLog } from "./logText";
 import { useLogTail } from "./useLogTail";
+import { file_url } from "../../utils/paths";
 
 
 const LINE_HEIGHT = 18
@@ -40,8 +41,8 @@ const Unreadable = ({ log, side, file }) => {
  */
 export const LogDiff = ({ reference, current, files, file: asked_file, onFileChange }) => {
   const file = files.includes(asked_file) ? asked_file : files[0]
-  const before = useLogTail(`${reference.url}/${file}`, { live: reference.live })
-  const after = useLogTail(`${current.url}/${file}`, { live: current.live })
+  const before = useLogTail(file_url(reference.url, file), { live: reference.live })
+  const after = useLogTail(file_url(current.url, file), { live: current.live })
   const [ignore_times, setIgnoreTimes] = useState(true)
   // on phones, a side is a few words wide
   const [side_by_side, setSideBySide] = useState(() => !isPhone())

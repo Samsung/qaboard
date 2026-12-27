@@ -814,6 +814,18 @@ class TestRunsPageUrl(unittest.TestCase):
       found = runs(url.replace('&run=11', ''))
     self.assertEqual([r.id for r in found], [11, 12])
 
+  def test_a_link_without_the_runs_selected(self):
+    # too many for an address (webapp/src/runs/state.js): not every run of the page in their place
+    url = "https://qaboard/kitefin/detector/runs/x?q=lr&nb_selected=512"
+    with mock_get(project_runs_page([11, 12])) as get:
+      with self.assertRaisesRegex(ValueError, "512 runs were selected.*doesn't name them.*nb_selected"):
+        runs(url)
+      get.assert_not_called()
+      # the run open in the page is known
+      self.assertEqual([r.id for r in runs(f"{url}&run=11")], [11])
+      # runs hidden from the plots are listed, like in the page
+      self.assertEqual([r.id for r in runs(url.replace('nb_selected', 'nb_hidden'))], [11, 12])
+
   def test_public_ids(self):
     # the web app names runs by their public id (webapp/src/runs/api.js), links from before by their integer id
     page = [{**row, 'public_id': f"{'abcdefghijklmno'}{'pqr'[i]}"} for i, row in enumerate(project_runs_page([11, 12, 14]))]

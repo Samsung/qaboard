@@ -7,6 +7,7 @@ import { Button, Classes, InputGroup, Tag } from "@blueprintjs/core";
 
 import Plot from "../components/Plot";
 import { fileQuery } from "../api/queries";
+import { run_file_url } from "../utils/paths";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { STEP_CURSOR_COLOR, plot_colors } from "../sideColors";
 import { useIsDark } from "../theme";
@@ -102,8 +103,8 @@ const SeriesViewer = ({ output_new, output_ref, path, path_ref, labels: labels_,
   const [filter, setFilter] = useState('');
   const [show_all, setShowAll] = useState(false);
 
-  const url_new = output_new?.output_dir_url && path ? `${output_new.output_dir_url}/${path}` : undefined;
-  const url_ref = url_new && output_ref?.output_dir_url ? `${output_ref.output_dir_url}/${path_ref ?? path}` : undefined;
+  const url_new = run_file_url(output_new, path);
+  const url_ref = url_new && run_file_url(output_ref, path_ref ?? path);
   const query_new = useQuery({
     ...fileQuery(url_new, { is_running: is_running(output_new), responseType: 'text' }),
     refetchInterval: is_running(output_new) ? REFRESH_INTERVAL : false,

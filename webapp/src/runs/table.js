@@ -99,6 +99,10 @@ export const best_values = (runs, keys, available_metrics) => {
 const SHOWN_PARAMS = 3;
 // The parameters a filter is about, "lr>0.001 seed=0": they stay in the names, also when it leaves one value
 export const filtered_params = q => [...(q ?? '').matchAll(/(?:^|\s)([\w./-]+?)(?:<=|>=|[=<>:])/g)].map(match => match[1]).filter(key => !key.startsWith('-'));
+// What the server writes for every run, as key:value: searched_text in qaboard/filters.py and backend/backend/api/runs.py
+export const FILTER_FIELDS = new Set(['id', 'status', 'changes', 'experiment', 'user', 'commit', 'branch']);
+// The names a filter compares that can only be parameters: it finds nothing for a metric's
+export const compared_names = q => filtered_params(q).filter(name => !FILTER_FIELDS.has(name.toLowerCase()));
 export const display_labels = (runs, { q } = {}) => {
   const labels = run_labels(runs);
   // the same configuration on several commits: named by them, rather than by the runs' ids

@@ -1,5 +1,6 @@
 import { prefill_form } from '../tuning/prefill'
 import { model_from_parameters } from '../tuning/model'
+import { file_url } from '../../utils/paths'
 
 // How to run a `qa batch` again: its command, the snapshot of the batches it ran (qaboard/batch_snapshot.py),
 // the commands to run it again from a terminal, and what to fill in Run tests / tuning.
@@ -57,7 +58,7 @@ export function runSpec(entry, batch) {
       platform: request.platform ?? null,
       tuning_search: request.tuning_search ?? null,
       overwrite: request.overwrite ?? null,
-      snapshot: snapshot && submission.log_dir_url ? { ...snapshot, url: `${submission.log_dir_url}/${snapshot.path ?? 'batches.yaml'}` } : null,
+      snapshot: snapshot && submission.log_dir_url ? { ...snapshot, url: file_url(submission.log_dir_url, snapshot.path ?? 'batches.yaml') } : null,
       argv: null,
       search_type: request.tuning_search?.search_type ?? (/ optimize /.test(submission.command ?? '') ? 'optimize' : 'grid'),
     }

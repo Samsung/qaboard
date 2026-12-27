@@ -138,6 +138,15 @@ its commit. The **?** in the box reminds you of these:
 | `user:alice branch:main` | Who ran it, its branch. Also `experiment:`, `commit:` and `id:` |
 | `status:failed` | Failed runs. Also `status:success` and `status:missed` |
 
+Filters don't read metrics: `val/mAP>0.5` looks for a parameter named `val/mAP`. To find the best runs, click the title of
+the metric's column.
+
+### Share what you see {/* #share */}
+The page's address has all of it: the filters, the columns, the runs ticked and those hidden from the plots. Above about 300
+runs ticked or hidden, their ids don't fit in an address: your tab keeps them, also when you reload it, and the page
+says that a link to it won't have them. Whoever opens that link is told how many runs were chosen, and sees every run
+that matches the filters. To share many runs, filter them, or name their experiment.
+
 ### Delete runs {/* #delete */}
 Delete what you don't need, like the runs of a typo or a sweep that crashed:
 
@@ -203,7 +212,7 @@ best = max(runs, key=lambda run: run.metrics.get("val/mAP", 0))
 print(best.params, best.output_dir, best.series("val/loss")[-1])
 ```
 
-The page's address works too: `qb.runs("<the page's address>")` gives what it shows, down to the ticked rows, or
+The page's address works too: `qb.runs("<the page's address>")` gives what it shows, down to the ticked rows (when they are [too many for an address](#share), it fails and says so; `qa` 2.2 and older read every run), or
 the run open in it, and `qa runs "<address>" --json` from a shell. To load a checkpoint of the run you look at:
 
 ```python

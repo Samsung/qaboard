@@ -39,9 +39,6 @@ export const run_files = manifest => {
   return { checkpoints, others, total_size, count: files.length };
 };
 
-// The URL of a file of the run, from its folder's: each part of the path is encoded, not the slashes
-export const file_url = (output_dir_url, path) => `${output_dir_url}/${path.split('/').map(encodeURIComponent).join('/')}`;
-
 // How to get a file from Python, from the address of this page, which opens the run. run.local_path() (qaboard/results.py)
 // gives the file in the run's folder where the storage is mounted, else downloads it once: run.output_dir is only there
 // on machines that mount it, not on servers whose runs send their files over HTTP

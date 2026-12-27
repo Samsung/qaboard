@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { fileQuery } from "../../api/queries";
+import { run_file_url } from "../../utils/paths";
 import { toaster } from "../../toaster";
 import { useLabels } from "../../hooks";
 import { ViewerError, ViewerLoading } from "../ViewerStates";
@@ -15,8 +16,8 @@ export const JunitReport = ({ labels, ...props }) => <Report {...props} labels={
 
 // The visualization: the run's report, and the reference run's
 const JunitViewer = ({ output_new, output_ref, path, labels, height }) => {
-  const url_new = output_new?.output_dir_url && path ? `${output_new.output_dir_url}/${path}` : undefined;
-  const url_ref = url_new && output_ref?.output_dir_url ? `${output_ref.output_dir_url}/${path}` : undefined;
+  const url_new = run_file_url(output_new, path);
+  const url_ref = url_new && run_file_url(output_ref, path);
   const query_new = useQuery(fileQuery(url_new, { is_running: output_new?.is_running, responseType: 'text' }));
   // without the reference's report, we show the new one alone
   const query_ref = useQuery(fileQuery(url_ref, { is_running: output_ref?.is_running, responseType: 'text' }));
