@@ -86,6 +86,8 @@ def test_each_test_says_its_batch():
   batches = {t['test_input_path']: t['batch'] for t in comparison['tests']}
   assert batches['photos/night.jpg'] == 'perf' and batches['charts/edge.png'] is None
   assert all('batch' in t for t in comparison['tests'])
+  # the reference run's, when it's another one
+  assert {t['test_input_path'].split('/')[0]: t['reference_batch'] for t in comparison['tests'] if 'reference_batch' in t} == {'photos': None}
   # the numbers don't change
   check_summary(comparison['metrics'], FIXTURE['expected']['summary'])
   check_diff(comparison['tests'], FIXTURE['expected']['diff'])

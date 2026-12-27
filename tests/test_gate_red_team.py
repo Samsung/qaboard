@@ -89,3 +89,26 @@ class TestDefinitions(RedTeam):
     reversed = {**DEFINITIONS, 'psnr': {'smaller_is_better': True}}
     result = check(self.worse, self.ref, [], reversed, DEFINITIONS, project={'rules': [{**MEDIAN, 'reference': 'v1'}]}, references={'v1': (self.ref, {})})
     self.assertEqual((result['verdict'], said(result)), ('fail', [("psnr: larger is better → smaller is better, project rules keep the reference's", True)]))
+
+
+class TestScopes(RedTeam):
+  def test_runs_that_leave_a_rules_scope(self):
+    """Matched with a run of the reference that the rule checked, they aren't missing tests either"""
+    g = gate_module()
+    # only the hard runs of two scenes are worse
+    bad = lambda r: r['configurations'] == ['hard'] and r['test_input_path'] != 'street.jpg'
+    new = [{**r, 'metrics': {'psnr': 5.}} if bad(r) else r for r in changed(self.ref)]
+    for scope, renamed in (({'configuration': 'hard'}, {'configurations': ['hard-v2']}), ({'platform': 'linux'}, {'platform': 'linux2'}), ({'batch': 'ci'}, {'data': {'batch': 'misc'}})):
+      for rule in ({**EACH, **scope}, {**MEDIAN, 'aggregate': 'mean', **scope}, {'metric': 'psnr', 'per_test_min': 10, **scope}):
+        with self.subTest(rule=rule):
+          self.assertEqual(check(new, self.ref, [rule])['verdict'], 'fail')
+          result = check([{**r, **renamed} if bad(r) else r for r in new], self.ref, [], project={'rules': [rule]})
+          self.assertEqual((result['verdict'], checks_of(result)[0]['moved_tests']['count']), ('pass', 2))
+          for output in ('text', 'markdown'):
+            self.assertIn("2 runs aren't checked anymore, their reference runs are ", g.render(result, output))
+    # the reference run is still checked, by the run that is the same test: the other one is a new test
+    added = [*changed(self.ref), *({**r, 'id': r['id'] + 5000, 'configurations': ['hard-v2']} for r in new if bad(r))]
+    self.assertNotIn('moved_tests', checks_of(check(added, self.ref, [{**EACH, 'configuration': 'hard'}]))[0])
+    # all of them: the gate can't decide, and says why
+    result = check([{**r, 'configurations': ['hard-v2']} if r['configurations'] == ['hard'] else r for r in new], self.ref, [{**EACH, 'configuration': 'hard'}])
+    self.assertEqual((result['verdict'], checks_of(result)[0]['moved_tests']['count']), ('undecidable', 3))

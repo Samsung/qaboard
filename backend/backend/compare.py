@@ -444,6 +444,8 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       'reference_public_id': output_ref.get('public_id') if output_ref else None,
       'reference_mismatch': mismatch,
       **test_fields(o),
+      # only when it's another one: a rule of the gate on some batches checked the reference run there
+      **({'reference_batch': test_fields(output_ref)['batch']} if output_ref and test_fields(output_ref)['batch'] != test_fields(o)['batch'] else {}),
       'is_failed': bool(o.get('is_failed')),
       'reference_is_failed': bool(output_ref.get('is_failed')) if output_ref else None,
       # the targets it misses, and its reference run's (backend/missed.py): null for none

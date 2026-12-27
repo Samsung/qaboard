@@ -546,6 +546,23 @@ def add_note(check: dict[str, Any], text: str) -> None:
     check['note'] = f"{check['note']}; {text}" if check.get('note') else text
 
 
+def moved_tests(rule: Rule, tests: list[dict[str, Any]], data: dict[str, Any]) -> list[dict[str, Any]]:
+  """
+  The runs that aren't in the rule's scope, while the reference run they're matched with is, and returns the metric: their
+  configuration, platform, batch or input was renamed. The rule doesn't check them anymore, and they aren't missing tests.
+  `tests`: those in its scope. A reference run that one of them is matched with is checked.
+  """
+  checked = {test.get('reference_id') for test in tests}
+  def moved(test: dict[str, Any]) -> bool:
+    mismatch = {key: value for key, value in (test.get('reference_mismatch') or {}).items() if value is not None}
+    if not (mismatch or 'reference_batch' in test) or test.get('reference_id') in checked or rule.checks_run(test):
+      return False
+    if rule.metric not in (test.get('lost_metrics') or {}) and ((test.get('metrics') or {}).get(rule.metric) or {}).get('ref') is None:
+      return False
+    return rule.checks_run({**test, **mismatch, 'batch': test.get('reference_batch', test.get('batch'))})
+  return [test for test in data.get('tests') or [] if moved(test)]
+
+
 def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], from_project: bool = False) -> dict[str, Any]:
   """
   `data`: the comparison with the rule's reference.
@@ -560,6 +577,10 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], 
       return {**check, 'status': 'unknown', 'message': upgrade_server(f"rules for {batches_text(rule.batch)}")}
     tests = [t for t in all_tests if rule.checks_run(t)]
     check['tests_matched'] = len(tests)
+    if moved := moved_tests(rule, tests, data):
+      check['moved_tests'] = {'count': len(moved), 'tests': named(moved, all_tests)}
+      add_note(check, f"{len(moved)} run{'s are' if len(moved) > 1 else ' is'}n't checked anymore, {'their' if len(moved) > 1 else 'its'} reference run{'s are' if len(moved) > 1 else ' is'} "
+                      f"{runs_text(rule)}: {names_text([name_of_test(t, all_tests) for t in moved[:3]], len(moved))}")
     if not tests:
       return {**check, 'status': 'unknown', 'message': f"no runs {runs_text(rule)} yet"}
   if rule.needs_reference and only_reference_missing(data):
