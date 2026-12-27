@@ -6,6 +6,8 @@ The language and its reasons: docs/rfcs/gate-like-with-like.md. See gate.py for 
 import re
 import json
 import math
+from collections.abc import Collection
+from difflib import get_close_matches
 from fnmatch import fnmatchcase
 from dataclasses import dataclass, field
 from typing import Any
@@ -34,10 +36,13 @@ RULE_OPTIONS = ('aggregate', 'allowed_tests', 'missing_values', 'reference', 'on
 MISSING_VALUES = ('fail', 'ignore')
 # What a broken rule does: fails the gate, or is only said
 ON_FAIL = ('fail', 'warn')
+# `require_bit_accuracy`, from the loosest
+BIT_ACCURACY = (False, True, 'strict')
 # How the rules on all the runs (min, max, max_regression) aggregate them. The server gives medians, the others are
 # computed from each test's values: e.g. `max` for 0/1 metrics that no test may have.
 # Percentiles too: p99, p5, p99.9 (parse_percentile).
 AGGREGATES = ('median', 'mean', 'geomean', 'sum', 'min', 'max')
+RULE_KEYS = ('metric', *RULE_KINDS, *RULE_OPTIONS, *RULE_SCOPES)
 # Floating point noise should not decide a verdict: a 10.0000000001% regression is a 10% regression
 EPSILON = 1e-9
 
@@ -177,12 +182,15 @@ class GateConfig:
   max_missed_runs: int | None = None
   # tests of the reference that the commit didn't run. None: said, not checked, as people remove tests for good reasons
   max_missing_tests: int | None = None
-  require_bit_accuracy: bool = False
+  # True, or 'strict': the reference's files that a run doesn't write anymore fail too
+  require_bit_accuracy: bool | str = False
   # `gate.reference` and `gate.labels` as qaboard.yaml has them, whatever `qa gate --reference` or `--label` ask, and the
   # reference without `gate.reference`: to say when a commit changes them (rules_changes)
   yaml_reference: str | None = None
   yaml_labels: list[str] = field(default_factory=lambda: ['default'])
   default_reference: str | None = None
+  # `project.reference_branch` in our qaboard.yaml, None when it's left out
+  yaml_reference_branch: str | None = None
   # What the project's owners set in the web app (docs/rfcs/project-admin.md), learned from the server with the
   # numbers: rules checked on top of ours, that no commit can change. None until we know, or if they set none.
   project: 'GateConfig | None' = None
@@ -223,7 +231,15 @@ class GateConfig:
 
   @property
   def needs_bit_accuracy(self) -> bool:
-    return self.require_bit_accuracy or bool(self.project and self.project.require_bit_accuracy)
+    return bool(self.bit_accuracy[0])
+
+  @property
+  def bit_accuracy(self) -> tuple[bool | str, str | None]:
+    """What we ask of the output files: the stricter of ours and the project's, and 'project' when it's the project's"""
+    project = self.project.require_bit_accuracy if self.project else False
+    if BIT_ACCURACY.index(project) > BIT_ACCURACY.index(self.require_bit_accuracy):
+      return project, 'project'
+    return self.require_bit_accuracy, None
 
   @property
   def failed_runs_limit(self) -> tuple[int | None, str | None]:
@@ -271,7 +287,7 @@ def apply_project_gate(gate: GateConfig, project_gate: Any) -> bool:
       'max_failed_runs': project_gate.get('max_failed_runs'),
       'max_missed_runs': project_gate.get('max_missed_runs'),
       'max_missing_tests': project_gate.get('max_missing_tests'),
-      'require_bit_accuracy': bool(project_gate.get('require_bit_accuracy')),
+      'require_bit_accuracy': project_gate.get('require_bit_accuracy') or False,
       'expect_batches': project_gate.get('expect_batches'),
     }})
   except GateConfigError as e:
@@ -317,6 +333,29 @@ def parse_percentile(aggregate: Any) -> float | None:
   return float(match.group(1)) or None if match else None
 
 
+def did_you_mean(name: str, known: Collection[str]) -> str | None:
+  """The name they probably meant, None when nothing is like it"""
+  return next(iter(get_close_matches(name, known, n=1, cutoff=0.7)), None)
+
+
+def unknown_keys(where: str, unknown: Collection[Any], known: Collection[str], elsewhere: Collection[str], where_else: str) -> str:
+  """
+  What to say of keys we don't know: what they probably are, else those there are.
+  `elsewhere`: the keys of the other level of `gate:`, and how to say where it is
+  """
+  names = sorted(map(str, unknown))
+  hints, all_known = [], True
+  for name in names:
+    if name in elsewhere:
+      hints.append(f"{name} goes {where_else}")
+    elif close := did_you_mean(name, known):
+      hints.append(f"Did you mean {close}{f' for {name}' if len(names) > 1 else ''}?")
+    else:
+      all_known = False
+  hints = [hint if hint.endswith('?') else f"{hint}." for hint in hints] + ([] if all_known else [f"Use: {', '.join(known)}"])
+  return f"{where}: unknown keys {', '.join(names)}. {' '.join(hints)}"
+
+
 def parse_config(config: dict[str, Any]) -> GateConfig:
   """The `gate:` section of qaboard.yaml"""
   gate = config.get('gate')
@@ -326,7 +365,7 @@ def parse_config(config: dict[str, Any]) -> GateConfig:
     raise GateConfigError("gate: expected a mapping, with `rules:`...")
   unknown = set(gate) - GATE_KEYS
   if unknown:
-    raise GateConfigError(f"gate: unknown keys {', '.join(sorted(unknown))}. Use: {', '.join(sorted(GATE_KEYS))}")
+    raise GateConfigError(unknown_keys('gate', unknown, sorted(GATE_KEYS), RULE_KEYS, "in a rule, under `rules:`"))
 
   yaml_reference = str(gate['reference']) if gate.get('reference') else None
   default_reference = str((config.get('project') or {}).get('reference_branch') or '') or None
@@ -353,12 +392,13 @@ def parse_config(config: dict[str, Any]) -> GateConfig:
     if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 0):
       raise GateConfigError(f"gate.{key}: expected a number of {'tests' if key == 'max_missing_tests' else 'runs'}, got {limit!r}")
   require_bit_accuracy = gate.get('require_bit_accuracy', False)
-  if not isinstance(require_bit_accuracy, bool):
-    raise GateConfigError(f"gate.require_bit_accuracy: expected true or false, got {require_bit_accuracy!r}")
+  if not isinstance(require_bit_accuracy, bool) and require_bit_accuracy != 'strict':
+    raise GateConfigError(f"gate.require_bit_accuracy: expected true, false or strict, got {require_bit_accuracy!r}")
   return GateConfig(
     reference=yaml_reference or default_reference,
     yaml_reference=yaml_reference,
     default_reference=default_reference,
+    yaml_reference_branch=default_reference,
     labels=[str(b) for b in labels],
     yaml_labels=[str(b) for b in labels],
     rules=rules,
@@ -374,9 +414,9 @@ def parse_rule(rule: Any, where: str) -> list[Rule]:
   """An item of `rules:`: a rule per metric and limit"""
   if not isinstance(rule, dict) or not rule.get('metric'):
     raise GateConfigError(f"{where}: expected a mapping with a `metric`, e.g. {{metric: psnr, max_regression: 1%}}")
-  unknown = set(rule) - {'metric', *RULE_KINDS, *RULE_OPTIONS, *RULE_SCOPES}
+  unknown = set(rule) - set(RULE_KEYS)
   if unknown:
-    raise GateConfigError(f"{where}: unknown keys {', '.join(sorted(map(str, unknown)))}. Use: metric, {', '.join([*RULE_KINDS, *RULE_OPTIONS, *RULE_SCOPES])}")
+    raise GateConfigError(unknown_keys(where, unknown, RULE_KEYS, sorted(GATE_KEYS), "in `gate:`, next to `rules:`"))
   metrics = list(dict.fromkeys(parse_names(rule['metric'], f"{where}.metric", 'latency_*')))
   # as they'd be written, for the examples of the errors
   name = metrics[0] if len(metrics) == 1 else f"[{', '.join(metrics)}]"

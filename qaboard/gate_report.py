@@ -147,7 +147,8 @@ def format_regression(regression: float | None, check: dict[str, Any]) -> str:
 def format_in_unit(value: float, check: dict[str, Any]) -> str:
   """How much it changed, in the metric's unit: `4.7 dB`, `2 pts` for percentages"""
   suffix = ' pts' if (check.get('suffix') or '').strip() == '%' else check.get('suffix')
-  return format_value(abs(value), {**check, 'suffix': suffix})
+  text = format_value(abs(value), {**check, 'suffix': suffix})
+  return '1 pt' if text == '1 pts' else text
 
 
 def format_change(change: float | None) -> str:
@@ -225,7 +226,7 @@ def limit_text(check: dict[str, Any]) -> str:
     return "not looser than the reference's"
   if kind == 'expect_batches':
     return f"runs from {', '.join(check['limit'])}"
-  return 'identical outputs'
+  return 'identical outputs, none missing' if check.get('strict') else 'identical outputs'
 
 
 def check_new(check: dict[str, Any]) -> str:
@@ -237,7 +238,7 @@ def check_new(check: dict[str, Any]) -> str:
   if check['kind'] == 'require_bit_accuracy':
     if check['status'] == 'unknown':
       return f"{check.get('unavailable', '?')} runs not compared"
-    return f"{check.get('mismatched', 0)} of {check.get('checked', 0)} runs differ"
+    return f"{check.get('differing', check.get('mismatched', 0))} of {check.get('checked', 0)} runs differ"
   value = format_value(check.get('new'), check)
   run = check.get('new_run')
   # which run broke the rule. Not when it passes: any run may have the value, like the 0 of a 0/1 metric
@@ -273,6 +274,8 @@ def lost_text(check: dict[str, Any]) -> str:
   # limits on values only say it (note_lines): they're about the commit alone
   if not lost or check['kind'] in ABSOLUTE_KINDS:
     return ''
+  if lost.get('diverged') == lost['count']:
+    return f"{lost['count']} run{'s' if lost['count'] > 1 else ''} ended NaN or infinite"
   return f"{lost['count']} run{'s' if lost['count'] > 1 else ''} lost {'their' if lost['count'] > 1 else 'its'} value"
 
 
@@ -338,7 +341,12 @@ def lost_values_lines(checks: list[dict[str, Any]]) -> list[str]:
       continue
     runs = [f"{test['test']} (was {format_value(test['ref'], check)})" if test.get('ref') is not None else test['test'] for test in lost['tests']]
     more = f" and {lost['count'] - len(runs)} more" if lost['count'] > len(runs) else ''
-    what = f"{check['metric']}{scope_marker(check)}: missing, NaN or infinite on {', '.join(runs)}{more}"
+    diverged = lost.get('diverged') == lost['count']
+    what = f"{check['metric']}{scope_marker(check)}: {'ended' if diverged else 'missing,'} NaN or infinite on {', '.join(runs)}{more}"
+    if diverged:
+      # not something to ignore
+      lines.setdefault(what, what)
+      continue
     then = "Limits on values don't check them" if check['kind'] in ABSOLUTE_KINDS else 'If some runs may not return it, write `missing_values: ignore` in the rule'
     lines.setdefault(what, f"{what}. {then}")
   return list(lines.values())
@@ -354,6 +362,8 @@ def note_lines(checks: list[dict[str, Any]]) -> list[str]:
     check = about[0]
     if len(about) > 1 or note.startswith(f"{check['metric']}:"):
       return note
+    if check['metric'] is None:
+      return f"{check_label(check)}: {note}"
     return f"{check['metric']}, {'each test' if check['kind'] in PER_TEST_KINDS else check.get('aggregate') or 'median'}{scope_marker(check)}: {note}"
   lines = [line(note, about) for note, about in notes.items()]
   # rules on the same runs compare about the same ones, those that have the metric: said once, for the most runs
@@ -394,6 +404,9 @@ def details_lines(batch: dict[str, Any]) -> list[str]:
       lines += over_limit_lines(check)
     lines += [f"{test['test']}: {', '.join(test['files'] or [])}" for test in check.get('differing_tests') or []]
     lines += missed_tests_lines(check)
+    if failed := check.get('failed_tests'):
+      more = f" and {check['new'] - len(failed)} more" if check['new'] > len(failed) else ''
+      lines.append(f"failed: {', '.join(test['test'] for test in failed)}{more}")
   return [*lines, *note_lines(checks)]
 
 

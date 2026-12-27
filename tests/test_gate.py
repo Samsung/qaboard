@@ -461,7 +461,7 @@ class TestGateRules(unittest.TestCase):
     comparison['tests'][0].update(bit_accurate=False, bit_accuracy_mismatch=['out.png'])
     evaluation = evaluate([], comparison, require_bit_accuracy=True)
     self.assertEqual(evaluation['verdict'], 'fail')
-    self.assertEqual(evaluation['checks'][0]['differing_tests'], [{'test': 'charts/edge.png', 'files': ['out.png']}])
+    self.assertEqual([(t['test'], t['files']) for t in evaluation['checks'][0]['differing_tests']], [('charts/edge.png', ['out.png'])])
 
 
 def comparison_with(metric, values, smaller_is_better=True):
@@ -1985,6 +1985,8 @@ class FakeServer:
   def __init__(self):
     self.responses = []   # (status code, body) of the next GET requests, the last one repeats
     self.requests = []
+    # what other endpoints answer: {the end of their path: a function of the query that returns (status code, body)}
+    self.routes = {}
     self.statuses = []
     # GitHub: the open pull requests of the commit, their comments, and what was posted
     self.pulls = []
@@ -2010,7 +2012,11 @@ class FakeServer:
         if '/issues/comments/' in url.path:
           comment_id = int(url.path.rsplit('/', 1)[1])
           return self.send(200, next(c for c in server.comments if c['id'] == comment_id))
-        server.requests.append((url.path, {k: v[0] for k, v in parse_qs(url.query).items()}))
+        query = {k: v[0] for k, v in parse_qs(url.query).items()}
+        server.requests.append((url.path, query))
+        for end, answer in server.routes.items():
+          if url.path.endswith(end):
+            return self.send(*answer(query))
         code, body = server.responses.pop(0) if len(server.responses) > 1 else server.responses[0]
         self.send(code, body)
       def do_POST(self):

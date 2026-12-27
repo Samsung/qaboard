@@ -10,6 +10,10 @@ def test_clean_gate():
   gate = {"rules": [{"metric": "psnr", "max_regression": "1%", "min": 30}], "max_failed_runs": 0, "require_bit_accuracy": True, "on_looser_rules": "fail"}
   # stored as written: the page shows what its owner typed
   assert clean_gate(gate) == gate
+  # missing files fail too: not only `true`
+  assert clean_gate({"require_bit_accuracy": "strict"})["require_bit_accuracy"] == "strict"
+  with pytest.raises(SettingsError, match="expected true, false or strict"):
+    clean_gate({"require_bit_accuracy": "very"})
   # rules for some batches or labels, and the batches the gate waits for: as written
   scoped = {"rules": [{"metric": "latency", "max_regression": "10%", "batch": "perf"}, {"metric": "accuracy", "min": 0.9, "label": ["nightly"]}],
             "max_failed_runs": None, "require_bit_accuracy": False, "expect_batches": {"default": ["ci", "perf"]}, "on_looser_rules": "warn"}

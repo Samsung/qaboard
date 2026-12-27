@@ -11,7 +11,7 @@ from dataclasses import replace
 from difflib import get_close_matches
 from typing import Any
 
-from .gate_config import CHANGE_KINDS, EPSILON, FLOOR_KINDS, GATE_KEYS, PER_TEST_KINDS, RULE_SCOPES, GateConfig, GateConfigError, Rule, \
+from .gate_config import BIT_ACCURACY, CHANGE_KINDS, EPSILON, FLOOR_KINDS, GATE_KEYS, PER_TEST_KINDS, RULE_SCOPES, GateConfig, GateConfigError, Rule, \
   batches_text, is_pattern, matches, names_of_label, parse_config, parse_percentile, \
   runs_text, section_label
 from .gate_report import format_percent, format_value, rule_label, rule_limit, rule_settings, scope_text
@@ -230,6 +230,31 @@ def pairs_of(tests: list[dict[str, Any]], metric: str) -> list[dict[str, Any]]:
   return [test for test in tests if is_pair(test)]
 
 
+def without_diverged_values(data: dict[str, Any]) -> dict[str, Any]:
+  """
+  The comparison without the values that aren't results: when a run's series ends NaN or infinite, its metric is the last finite
+  value, and the server says so (`not_finite`, `reference_not_finite`: {metric: since which step}). The rules don't see them.
+  """
+  if not any(test.get('not_finite') or test.get('reference_not_finite') for test in data.get('tests') or []):
+    return data
+  def clean(test: dict[str, Any]) -> dict[str, Any]:
+    new, ref = test.get('not_finite') or {}, test.get('reference_not_finite') or {}
+    cells = {metric: {**cell, 'ref': None, 'delta': None, 'delta_relative': None} if metric in ref else cell
+             for metric, cell in (test.get('metrics') or {}).items() if metric not in new}
+    return {**test, 'metrics': cells}
+  return {**data, 'tests': [clean(test) for test in data['tests']]}
+
+
+def diverged_tests(rule: Rule, tests: list[dict[str, Any]]) -> list[dict[str, Any]]:
+  """The runs that worked and whose metric ended NaN or infinite, whatever their reference run has"""
+  return [t for t in tests if not t.get('is_failed') and rule.metric in (t.get('not_finite') or {})]
+
+
+def ended_not_finite(rule: Rule, diverged: list[dict[str, Any]], all_tests: list[dict[str, Any]]) -> str:
+  names = [name_of_test(t, all_tests) for t in diverged[:3]]
+  return f"{rule.metric} ended NaN or infinite in {len(diverged)} run{'s' if len(diverged) > 1 else ''}: {names_text(names, len(diverged))}"
+
+
 def lost_tests(rule: Rule, tests: list[dict[str, Any]], data: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
   """
   The runs that worked and have no number for the metric (not returned, NaN, infinite), while their reference run has one: a
@@ -286,6 +311,8 @@ def no_values(rule: Rule, where: str, tests: list[dict[str, Any]], counted: list
   metric, text = rule.metric, f"no values of {rule.metric} in {where}"
   if len(counted) < len(tests) and tests_values(tests, metric)[0]:
     return f"{text}, but those of failed runs, that don't count"
+  if diverged := diverged_tests(rule, tests):
+    return f"{text}: {ended_not_finite(rule, diverged, data.get('tests') or [])}"
   if lost := [t for t in tests if metric in (t.get('lost_metrics') or {})]:
     names = [name_of_test(t, data.get('tests') or []) for t in lost[:3]]
     return f"{text}. The reference has some, e.g. on {names_text(names, len(lost))}"
@@ -427,7 +454,7 @@ def expand_rule(rule: Rule, data: dict[str, Any]) -> list[Rule]:
   if not is_pattern(rule.metric):
     return [rule]
   tests = [t for t in data.get('tests') or [] if rule.checks_run(t)]
-  returned = {metric for t in tests for metrics in (t.get('metrics'), t.get('lost_metrics')) for metric in metrics or {}}
+  returned = {metric for t in tests for metrics in (t.get('metrics'), t.get('lost_metrics'), t.get('not_finite')) for metric in metrics or {}}
   returned.update(metric for t in data.get('reference_only') or [] if rule.checks_run(t) for metric in t.get('metrics') or {})
   if not rule.only_some_runs:
     returned.update(reference_metrics(data))
@@ -496,11 +523,25 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], 
   if not tests_values(counted, rule.metric)[0]:
     return {**check, 'status': 'fail', 'message': no_values(rule, where, tests, counted, data)}
   lost, maybe_lost = lost_tests(rule, tests, data) if rule.missing_values == 'fail' else ([], 0)
+  # limits on values are about the commit alone: a run that diverged breaks them, whether its reference run did or not
+  diverged = diverged_tests(rule, tests) if rule.missing_values == 'fail' and not rule.needs_reference else []
+  if diverged:
+    lost = [t for t in lost if rule.metric not in (t.get('not_finite') or {})]
   if lost:
     reference_value = lambda t: (t.get('lost_metrics') or {}).get(rule.metric)
     check['lost_values'] = {'count': len(lost), 'tests': named(lost, all_tests, ref=reference_value)}
+    if ended := diverged_tests(rule, lost):
+      check['lost_values']['diverged'] = len(ended)
   if not rule.needs_reference:
-    return check_values(rule, check, counted, data, all_tests)
+    check = check_values(rule, check, counted, data, all_tests)
+    if diverged:
+      check['diverged'] = {'count': len(diverged), 'tests': named(diverged, all_tests, step=lambda t: t['not_finite'][rule.metric])}
+      text = ended_not_finite(rule, diverged, all_tests)
+      if check['status'] == 'fail':
+        add_note(check, text)
+      else:
+        check.update(status='fail', message=text)
+    return check
 
   check = check_changes(rule, check, counted, tests, data, local_metrics, from_project)
   if maybe_lost:
@@ -520,7 +561,10 @@ def upgrade_server_short(what: str) -> str:
 
 
 def check_values(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any]], data: dict[str, Any], all_tests: list[dict[str, Any]]) -> dict[str, Any]:
-  """`min`, `max`, `per_test_min` and `per_test_max`: they're about the commit alone, and don't fail for its lost values"""
+  """
+  `min`, `max`, `per_test_min` and `per_test_max`: they're about the commit alone, and don't fail for its lost values, but for the
+  runs that diverged (check_rule)
+  """
   new_values, ref_values = tests_values(counted, rule.metric)
   if rule.kind in PER_TEST_KINDS:
     over = runs_over_limit(rule, counted, all_tests)
@@ -777,8 +821,53 @@ def check_missed_runs(limit: int, data: dict[str, Any], definitions: dict[str, A
     own, theirs = test.get('missed') or [], missed_by_reference_only(test) if from_project else []
     if own or theirs:
       reasons = [*([describe(own, definitions)] if own else []), *([f"by the reference's targets: {describe(theirs, definitions)}"] if theirs else [])]
-      missed_tests.append({'test': name_of_test(test, tests), 'missed': own, 'reason': ', '.join(reasons), **({'missed_by_reference': theirs} if theirs else {})})
+      missed_tests.append({**named([test], tests)[0], 'missed': own, 'reason': ', '.join(reasons), **({'missed_by_reference': theirs} if theirs else {})})
   return {**check, 'status': 'fail', 'missed_tests': missed_tests[:MAX_LISTED]}
+
+
+def check_bit_accuracy(data: dict[str, Any], required: bool | str, source: str | None) -> dict[str, Any]:
+  """
+  Whether the runs write the same files as their reference run. Files that only one of them has don't fail the check, they're
+  noted: with `strict`, those that the reference's run has and ours doesn't do. New files never do: `qa check-bit-accuracy --strict`,
+  that people run on their own changes, is stricter.
+  """
+  strict, counts, tests = required == 'strict', data.get('bit_accuracy') or {}, data.get('tests') or []
+  check: dict[str, Any] = {'kind': 'require_bit_accuracy', 'metric': None, 'limit': None, **counts, 'message': '',
+                           **({'strict': True} if strict else {}), **({'source': source} if source else {})}
+  if only_reference_missing(data):
+    return {**check, 'status': 'unknown', 'message': NO_REFERENCE}
+  missing = [t for t in tests if t.get('bit_accuracy_missing')]
+  # (false too when none of the reference's files is left)
+  differ = [t for t in tests if t.get('bit_accurate') is False or (strict and t.get('bit_accuracy_missing'))]
+  if differ:
+    def files(test: dict[str, Any]) -> list[str]:
+      changed, gone = test.get('bit_accuracy_mismatch') or [], [f"{name} (missing)" for name in test.get('bit_accuracy_missing') or []]
+      return [*changed, *gone] if strict or not changed else changed
+    check.update(status='fail', differing=len(differ), differing_tests=named(differ, tests, files=files))
+  elif counts.get('mismatched'):
+    # a server that doesn't say which
+    check['status'] = 'fail'
+  elif counts.get('unavailable') or not counts:
+    check.update(status='unknown', message="some runs have no manifest.outputs.json to compare, or it has no hashes for some files (e.g. the run was killed)")
+  elif not counts.get('checked'):
+    # e.g. every input was renamed: nothing differs, as nothing was compared
+    check.update(status='unknown', message="no test in common with the reference")
+  elif strict and 'missing_files' not in counts:
+    check.update(status='unknown', message=upgrade_server_short("some files are missing"))
+  else:
+    check['status'] = 'pass'
+
+  def runs_text(only: list[dict[str, Any]], key: str) -> str:
+    # the server gives 20 files at most, and one is enough to know what it's about
+    names = [f"{name_of_test(t, tests)}: {t[key][0]}{f' and {len(t[key]) - 1} more' if len(t[key]) > 1 else ''}" for t in only[:MAX_WORST]]
+    return f"{', '.join(names)}{f', and {len(only) - MAX_WORST} more runs' if len(only) > MAX_WORST else ''}"
+  runs = lambda only, one, several: f"1 run {one}" if len(only) == 1 else f"{len(only)} runs {several}"
+  if not strict and (unseen := [t for t in missing if t not in differ]):
+    add_note(check, f"{runs(unseen, 'does', 'do')}n't write files that {'its' if len(unseen) == 1 else 'their'} reference run has ({runs_text(unseen, 'bit_accuracy_missing')}). "
+                    "`require_bit_accuracy: strict` fails for them")
+  if added := [t for t in tests if t.get('bit_accuracy_added')]:
+    add_note(check, f"{runs(added, 'writes', 'write')} files that {'its' if len(added) == 1 else 'their'} reference run doesn't have ({runs_text(added, 'bit_accuracy_added')})")
+  return check
 
 
 def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[str, Any], changes: list[dict[str, Any]] | None = None,
@@ -792,6 +881,7 @@ def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[s
   `label`: the label as the gate was asked to check it. Rules for other labels are left out.
   `references`: the comparisons with the references that some rules have of their own, by name.
   """
+  data = without_diverged_values(data)
   names = names_of_label(label, (data.get('commit') or {}).get('batch'))
   def checks_of(rules: list[Rule], from_project: bool = False) -> list[dict[str, Any]]:
     checks = []
@@ -805,7 +895,7 @@ def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[s
         if problem or comparison is None or comparison[0] is None:
           checks.append({**new_check(rule, data), 'status': 'unknown', 'message': problem})
           continue
-        compared = comparison[0]
+        compared = without_diverged_values(comparison[0])
       checks += check_rules(rule, compared, local_metrics, from_project)
     return checks
   checks = checks_of(gate.rules)
@@ -824,6 +914,7 @@ def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[s
       'ref': ((data.get('reference') or {}).get('runs') or {}).get('failed'),
       'status': 'pass' if failed <= max_failed_runs else 'fail', 'message': '',
       **({'source': max_failed_runs_source} if max_failed_runs_source else {}),
+      **({'failed_tests': named([t for t in data.get('tests') or [] if t.get('is_failed')], data.get('tests') or [])} if failed > max_failed_runs else {}),
     })
   max_missing_tests, max_missing_tests_source = gate.missing_tests_limit
   if max_missing_tests is not None:
@@ -847,22 +938,7 @@ def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[s
       check['status'] = 'fail' if looser else 'pass'
     checks.append(check)
   if gate.needs_bit_accuracy:
-    counts = data.get('bit_accuracy') or {}
-    check = {'kind': 'require_bit_accuracy', 'metric': None, 'limit': None, **counts, 'message': '',
-             **({'source': 'project'} if not gate.require_bit_accuracy else {})}
-    if only_reference_missing(data):
-      check.update(status='unknown', message=NO_REFERENCE)
-    elif counts.get('mismatched'):
-      differ = [t for t in data.get('tests') or [] if t.get('bit_accurate') is False]
-      check.update(status='fail', differing_tests=[{'test': name_of_test(t, data['tests']), 'files': t.get('bit_accuracy_mismatch')} for t in differ[:10]])
-    elif counts.get('unavailable') or not counts:
-      check.update(status='unknown', message="some runs have no manifest.outputs.json to compare, or it has no hashes for some files (e.g. the run was killed)")
-    elif not counts.get('checked'):
-      # e.g. every input was renamed: nothing differs, as nothing was compared
-      check.update(status='unknown', message="no test in common with the reference")
-    else:
-      check['status'] = 'pass'
-    checks.append(check)
+    checks.append(check_bit_accuracy(data, *gate.bit_accuracy))
 
   if data.get('status') != 'complete' and not only_reference_missing(data):
     verdict = 'undecidable'
@@ -967,11 +1043,39 @@ def now_in_a_pattern(old: Rule, new_rules: list[Rule]) -> Rule | None:
                and replace(new, metric=old.metric).identity == old.identity and not settings_changes(old, new)[1]), None)
 
 
-def rules_changes(gate: GateConfig, reference_gate: dict[str, Any] | None) -> list[dict[str, Any]]:
+def branch_name(name: str) -> str:
+  return name.removeprefix('refs/heads/').removeprefix('origin/')
+
+
+def reference_change(before: GateConfig, gate: GateConfig, branches: Mapping[str, Any]) -> tuple[str, str] | None:
+  """
+  What the commit is compared with, before and now, when its qaboard.yaml changes it: `gate.reference`, else
+  `project.reference_branch`, else the repository's default branch. `before`: the gate at the reference.
+  `branches`: what the server knows (backend/api/compare.py, reference_branches): None, or missing, is unknown.
+  No change is reported without being sure: e.g. writing down the branch that was used anyway, or a CI's clone that doesn't say
+  which branch is the default one.
+  """
+  ours, theirs, project = gate.yaml_reference_branch, branches.get('reference_branch'), branches.get('project_reference_branch')
+  # what applies when nothing is written. Without `project.reference_branch`, `default_reference` is what git says
+  defaults = [name for name in (branches.get('default_branch'), gate.default_reference if ours is None else None) if name]
+  written_before, written = before.yaml_reference or theirs, gate.yaml_reference or ours
+  # (the project's is the latest the server knows: before, never now)
+  was = [written_before] if written_before else [name for name in (*defaults, project) if name] or [ours or 'main']
+  now = [written] if written else defaults or ['main']
+  if (written or written_before) and not {branch_name(name) for name in was} & {branch_name(name) for name in now}:
+    return was[0], now[0]
+  # A commit that points at its own branch is compared with a qaboard.yaml that says the same
+  if ours and project and not gate.yaml_reference and not before.yaml_reference and branch_name(ours) != branch_name(project):
+    return project, ours
+  return None
+
+
+def rules_changes(gate: GateConfig, reference_gate: dict[str, Any] | None, branches: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
   """
   How the gate's rules differ from those of the reference's qaboard.yaml: [{'text', 'looser'}].
   Loosening a rule is a legitimate change, and the cheapest way to turn a red gate green: reviewers should see it.
   [] when the server doesn't have the reference's configuration, or can't be read as rules: see reference_rules_known.
+  `branches`: the comparison's `reference`, that says which branches are the project's (reference_change).
   """
   if not reference_rules_known(reference_gate):
     return []
@@ -993,12 +1097,12 @@ def rules_changes(gate: GateConfig, reference_gate: dict[str, Any] | None) -> li
 
   changes: list[dict[str, Any]] = []
   # A gate that starts has nothing to loosen
+  # (nor does it have a reference to change, but the project's rules did)
+  compared_before = bool(reference_gate) or (branches is not None and not gate.yaml_reference)
+  if moved := reference_change(before, gate, branches or {}) if compared_before else None:
+    # A worse commit is easy to beat: reviewers should look
+    changes.append({'text': f"compared with: {moved[0]} → {moved[1]}", 'looser': True})
   if reference_gate:
-    # `gate.reference` left out is the project's
-    old_reference, new_reference = before.yaml_reference or gate.default_reference, gate.yaml_reference or gate.default_reference
-    if old_reference != new_reference:
-      # A worse commit is easy to beat: reviewers should look
-      changes.append({'text': f"compared with: {old_reference or 'the reference branch'} → {new_reference or 'the reference branch'}", 'looser': True})
     old_labels, new_labels = [list(dict.fromkeys(section_label(label) for label in labels)) for labels in (before.yaml_labels, gate.yaml_labels)]
     if set(old_labels) != set(new_labels):
       changes.append({'text': f"labels checked: {', '.join(old_labels)} → {', '.join(new_labels)}", 'looser': not set(old_labels) <= set(new_labels)})
@@ -1041,8 +1145,9 @@ def rules_changes(gate: GateConfig, reference_gate: dict[str, Any] | None) -> li
       changes.append({'text': f"{what}: {show(old_limit)} → {show(new_limit)}",
                       'looser': new_limit is None or (old_limit is not None and new_limit > old_limit)})
   if before.require_bit_accuracy != gate.require_bit_accuracy:
-    changes.append({'text': f"bit accuracy required: {'yes' if before.require_bit_accuracy else 'no'} → {'yes' if gate.require_bit_accuracy else 'no'}",
-                    'looser': not gate.require_bit_accuracy})
+    show = lambda value: {True: 'yes', False: 'no'}.get(value, str(value))
+    changes.append({'text': f"bit accuracy required: {show(before.require_bit_accuracy)} → {show(gate.require_bit_accuracy)}",
+                    'looser': BIT_ACCURACY.index(gate.require_bit_accuracy) < BIT_ACCURACY.index(before.require_bit_accuracy)})
   return changes
 
 

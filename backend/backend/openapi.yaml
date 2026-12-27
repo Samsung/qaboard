@@ -11073,7 +11073,7 @@ components:
         max_failed_runs: {type: [integer, "null"], description: "`null`: the commit's own limit applies."}
         max_missed_runs: {type: [integer, "null"], minimum: 0, description: "How many runs may miss their targets. Absent or `null`: the commit's own limit applies, if it has one."}
         max_missing_tests: {type: [integer, "null"], minimum: 0, description: "How many tests of the reference may not run (`reference_only` of the comparison). Absent or `null`: the commit's own limit applies, if it has one."}
-        require_bit_accuracy: {type: boolean, default: false}
+        require_bit_accuracy: {enum: [false, true, strict], default: false, description: "`true`: the files both runs have must be identical. `strict`: and none of the reference's may be missing."}
         on_looser_rules:
           type: string
           enum: [warn, fail]
@@ -11262,7 +11262,7 @@ components:
             max_failed_runs: {type: [integer, "null"]}
             max_missed_runs: {type: [integer, "null"], description: "How many runs may miss their targets, `null`: not checked."}
             max_missing_tests: {type: [integer, "null"], description: "How many tests of its reference a commit may not run, `null`: not checked."}
-            require_bit_accuracy: {type: boolean}
+            require_bit_accuracy: {enum: [false, true, strict]}
             reference: {type: [string, "null"]}
             labels: {type: array, items: {type: string}}
             batches: {type: array, items: {type: string}, description: "`labels`, by its older name."}

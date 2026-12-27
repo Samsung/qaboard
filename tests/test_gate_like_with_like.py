@@ -13,6 +13,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from qaboard.gate_report import note_lines
+
 from .test_gate import SHA, REF_SHA, FakeServer, TestGateCommand as GateCommand, gate_module
 
 # not a test case of this module: we use its helpers
@@ -261,6 +263,168 @@ class TestPairs(unittest.TestCase):
     new.append({**run(13, 'd.jpg', psnr=1.), 'data': {'batch': 'perf'}})
     result = check_gate(new, ref, [{**MEDIAN, 'batch': 'perf'}])
     self.assertEqual((result['verdict'], checks_of(result)[0]['message']), ('pass', 'the reference has no values of psnr in the runs from `qa batch perf`'))
+
+
+class TestDivergedRuns(unittest.TestCase):
+  """The series of a training ended NaN: the SDK sends the last finite value as the metric, and `data.not_finite`"""
+  def setUp(self):
+    self.ref = reference_runs()
+
+  def diverged(self, runs, *positions, metric='psnr'):
+    return [{**r, 'data': {**r['data'], 'not_finite': {metric: 120}}} if i in positions else r for i, r in enumerate(runs)]
+
+  def test_a_diverged_run_lost_its_value(self):
+    # its last finite value is as good as the reference's
+    new = self.diverged(changed(self.ref), 1)
+    for rule in (MEDIAN, EACH, {'metric': 'psnr', 'max_change': '1%'}, {'metric': 'ps*', 'max_regression': '1%'}):
+      check = checks_of(check_gate(new, self.ref, [rule]))[0]
+      self.assertEqual((check['status'], check['lost_values']['count'], check['lost_values']['tests'][0]['ref']), ('fail', 1, 20.), rule)
+      self.assertEqual(checks_of(check_gate(new, self.ref, [{**rule, 'missing_values': 'ignore'}]))[0]['status'], 'pass', rule)
+    # its last value doesn't count either: a bad one says nothing more
+    worse = [{**r, 'metrics': {'psnr': 1.}} if i == 1 else r for i, r in enumerate(new)]
+    check = checks_of(check_gate(worse, self.ref, [{**EACH, 'missing_values': 'ignore'}]))[0]
+    self.assertEqual((check['status'], check['tests_compared']), ('pass', 5))
+    # ignoring it isn't what to do: the runs that don't return it anymore are told so
+    g = gate_module()
+    result = check_gate(new, self.ref, [MEDIAN])
+    self.assertEqual(g.describe_check(checks_of(result)[0]), 'psnr, median: 1 run ended NaN or infinite')
+    self.assertIn('    psnr: ended NaN or infinite on street.jpg (linux, hard) (was 20 dB)\n', g.render_text(result))
+    # a run that failed is counted with the failed runs
+    failed = [{**r, 'is_failed': True} if i == 1 else r for i, r in enumerate(new)]
+    self.assertEqual([c['status'] for c in checks_of(check_gate(failed, self.ref, [MEDIAN]))], ['pass', 'fail'])
+
+  def test_limits_on_values_need_no_reference(self):
+    g = gate_module()
+    new = self.diverged(changed(self.ref), 1)
+    limits = [{'metric': 'psnr', 'min': 10}, {'metric': 'psnr', 'max': 50, 'aggregate': 'max'}, {'metric': 'psnr', 'per_test_min': 10}]
+    for ref in (self.ref, self.diverged(self.ref, 1), [{**r, 'metrics': {}} for r in self.ref], []):
+      for check in checks_of(check_gate(new, ref, limits))[:3]:
+        self.assertEqual((check['status'], check['diverged']['count'], check['diverged']['tests'][0]['step']), ('fail', 1, 120))
+        self.assertNotIn('lost_values', check)
+        self.assertEqual(g.describe_check(check), "psnr ended NaN or infinite in 1 run: street.jpg (linux, hard)")
+    self.assertEqual({c['status'] for c in checks_of(check_gate(new, self.ref, [{**limit, 'missing_values': 'ignore'} for limit in limits]))}, {'pass'})
+    # the limit is broken too: both are said
+    check = checks_of(check_gate(new, self.ref, [{'metric': 'psnr', 'min': 100}]))[0]
+    self.assertEqual((check['status'], check['message']), ('fail', ''))
+    self.assertIn('ended NaN or infinite in 1 run', check['note'])
+
+  def test_every_run_diverged(self):
+    new = self.diverged(changed(self.ref), *range(6))
+    for rule in (MEDIAN, {'metric': 'psnr', 'min': 10}):
+      check = checks_of(check_gate(new, self.ref, [rule]))[0]
+      self.assertEqual(check['status'], 'fail')
+      self.assertIn('no values of psnr in the new runs: psnr ended NaN or infinite in 6 runs', check['message'])
+
+  def test_a_reference_that_diverged_is_no_reference(self):
+    # its last finite value was excellent: not something to regress from
+    ref = self.diverged([{**r, 'metrics': {'psnr': 99.}} if i == 1 else r for i, r in enumerate(self.ref)], 1)
+    check = checks_of(check_gate(changed(self.ref), ref, [EACH]))[0]
+    self.assertEqual((check['status'], check['tests_compared']), ('pass', 5))
+    # both diverged: nothing got worse
+    self.assertEqual(checks_of(check_gate(self.diverged(changed(self.ref), 1), ref, [MEDIAN]))[0]['status'], 'pass')
+    # all of it: like a metric it doesn't have
+    self.assertEqual(checks_of(check_gate(changed(self.ref), self.diverged(self.ref, *range(6)), [MEDIAN]))[0]['status'], 'skip')
+
+  def test_a_rules_own_reference(self):
+    result = check_gate(self.diverged(changed(self.ref), 1), self.ref, [{**MEDIAN, 'reference': 'last-release'}], references={'last-release': self.ref})
+    self.assertEqual(checks_of(result)[0]['lost_values']['count'], 1)
+
+
+class TestBitAccuracy(unittest.TestCase):
+  def test_a_run_that_writes_none_of_its_references_files(self):
+    ref = reference_runs()
+    data = comparison(changed(ref), ref, bit_accuracy={'checked': 6, 'mismatched': 1, 'unavailable': 0, 'missing_files': 1, 'added_files': 0})
+    data['tests'][0].update(bit_accurate=False, bit_accuracy_mismatch=[], bit_accuracy_missing=['out.png'])
+    g = gate_module()
+    check = g.evaluate_batch(data, g.parse_config({'gate': {'require_bit_accuracy': True}}), {})['checks'][-1]
+    self.assertEqual((check['status'], [(t['test'], t['files']) for t in check['differing_tests']]), ('fail', [('street.jpg (linux, easy)', ['out.png (missing)'])]))
+
+  def bit_accuracy(self, required, project=None, counts=None, changes=None):
+    ref = reference_runs()
+    counts = {'checked': 6, 'mismatched': 0, 'unavailable': 0, 'missing_files': 0, 'added_files': 0, **(counts or {})}
+    data = comparison(changed(ref), ref, bit_accuracy={k: v for k, v in counts.items() if v is not None})
+    for index, change in (changes or {}).items():
+      data['tests'][index].update({'bit_accurate': True, 'bit_accuracy_mismatch': [], **change})
+    g = gate_module()
+    config = g.parse_config({'gate': {'require_bit_accuracy': required}})
+    g.apply_project_gate(config, {'rules': [], 'require_bit_accuracy': project} if project is not None else None)
+    check = g.evaluate_batch(data, config, {})['checks'][-1]
+    return check, g.table_rows({'checks': [check]})[0], note_lines([check])
+
+  def test_missing_files_are_noted_and_strict_fails_on_them(self):
+    counts, changes = {'missing_files': 2, 'added_files': 1}, {0: {'bit_accuracy_missing': ['out.png', 'mask.png']}, 1: {'bit_accuracy_missing': ['out.png'], 'bit_accuracy_added': ['new.png']}}
+    check, row, notes = self.bit_accuracy(True, counts=counts, changes=changes)
+    self.assertEqual((check['status'], row[1], row[4]), ('pass', '0 of 6 runs differ', 'identical outputs'))
+    self.assertEqual(notes, ["bit accuracy: 2 runs don't write files that their reference run has (street.jpg (linux, easy): out.png and 1 more, street.jpg (linux, hard): out.png). "
+                             "`require_bit_accuracy: strict` fails for them; 1 run writes files that its reference run doesn't have (street.jpg (linux, hard): new.png)"])
+    check, row, notes = self.bit_accuracy('strict', counts=counts, changes=changes)
+    self.assertEqual((check['status'], row[1], row[4]), ('fail', '2 of 6 runs differ', 'identical outputs, none missing'))
+    self.assertEqual([t['files'] for t in check['differing_tests']], [['out.png (missing)', 'mask.png (missing)'], ['out.png (missing)']])
+    self.assertEqual(len(notes), 1)
+    # new files never fail it
+    self.assertEqual(self.bit_accuracy('strict', counts={'added_files': 1}, changes={0: {'bit_accuracy_added': ['new.png']}})[0]['status'], 'pass')
+
+  def test_strict_with_an_older_server(self):
+    check, _, _ = self.bit_accuracy('strict', counts={'missing_files': None, 'added_files': None})
+    self.assertEqual((check['status'], check['message']), ('unknown', "QA-Board's server is too old to say if some files are missing, upgrade it"))
+    self.assertEqual(self.bit_accuracy(True, counts={'missing_files': None, 'added_files': None})[0]['status'], 'pass')
+
+  def test_the_stricter_of_the_commits_and_the_projects(self):
+    missing = {'counts': {'missing_files': 1}, 'changes': {0: {'bit_accuracy_missing': ['out.png']}}}
+    for ours, project, status, source in ((True, 'strict', 'fail', 'project'), ('strict', True, 'fail', None), (False, 'strict', 'fail', 'project'), (True, True, 'pass', None)):
+      check, _, _ = self.bit_accuracy(ours, project, **missing)
+      self.assertEqual((check['status'], check.get('source')), (status, source), (ours, project))
+
+  def test_loosening_it_is_said(self):
+    g = gate_module()
+    changes = lambda old, new: [(c['text'], c['looser']) for c in g.rules_changes(g.parse_config({'gate': {'require_bit_accuracy': new}}), {'require_bit_accuracy': old})]
+    self.assertEqual(changes('strict', True), [('bit accuracy required: strict → yes', True)])
+    self.assertEqual(changes(True, 'strict'), [('bit accuracy required: yes → strict', False)])
+    self.assertEqual(changes('strict', False), [('bit accuracy required: strict → no', True)])
+    with self.assertRaisesRegex(g.GateConfigError, "expected true, false or strict, got 'strictly'"):
+      g.parse_config({'gate': {'require_bit_accuracy': 'strictly'}})
+
+
+class TestWhatItsComparedWith(unittest.TestCase):
+  """A commit chooses what it's compared with: reviewers should see when that changes, and only then"""
+  def change(self, gate=None, branch=None, reference_gate=None, detected='main', **server):
+    g = gate_module()
+    config = g.parse_config({'gate': gate or {}, 'project': {'reference_branch': branch} if branch else {}})
+    # as the command does, from git
+    config.default_reference = config.default_reference or detected
+    known = {'reference_branch': None, 'default_branch': 'main', 'project_reference_branch': 'main', **server}
+    return [c['text'] for c in g.rules_changes(config, reference_gate or {}, {k: v for k, v in known.items() if v != 'unsaid'}) if c['looser']]
+
+  def test_writing_down_the_branch_that_was_used_is_no_change(self):
+    for name in ('main', 'origin/main'):
+      self.assertEqual(self.change({'reference': name}, reference_gate={'max_failed_runs': 0}), [])
+      self.assertEqual(self.change({}, reference_gate={'reference': name}), [])
+      self.assertEqual(self.change(branch=name), [])
+      self.assertEqual(self.change(branch='main', reference_branch=name), [])
+      # the CI's clone says another branch is the default one
+      self.assertEqual(self.change({'reference': name}, reference_gate={'max_failed_runs': 0}, detected='feature'), [])
+
+  def test_another_branch(self):
+    self.assertEqual(self.change({'reference': 'old'}, reference_gate={'reference': 'main'}), ['compared with: main → old'])
+    self.assertEqual(self.change({'reference': 'old'}, reference_gate={'max_failed_runs': 0}), ['compared with: main → old'])
+    self.assertEqual(self.change(branch='old'), ['compared with: main → old'])
+    self.assertEqual(self.change(branch='old', reference_branch='develop', project_reference_branch='develop'), ['compared with: develop → old'])
+    # removed: it's the default branch again
+    self.assertEqual(self.change(reference_branch='release', project_reference_branch='release'), ['compared with: release → main'])
+    self.assertEqual(self.change(reference_branch='release'), ['compared with: release → main'])
+
+  def test_a_commit_that_points_at_its_own_branch(self):
+    # its reference is on that branch, and its qaboard.yaml says the same
+    self.assertEqual(self.change(branch='mine', reference_branch='mine'), ['compared with: main → mine'])
+    self.assertEqual(self.change(branch='develop', reference_branch='develop', project_reference_branch='develop'), [])
+
+  def test_gate_reference_wins(self):
+    self.assertEqual(self.change({'reference': 'v1'}, branch='old', reference_gate={'reference': 'v1'}), [])
+
+  def test_unknown_is_not_a_change(self):
+    unknown = {'default_branch': None, 'project_reference_branch': None}
+    self.assertEqual(self.change(branch='mine', **unknown), [])
+    self.assertEqual(self.change(branch='mine', **dict.fromkeys(('reference_branch', 'default_branch', 'project_reference_branch'), 'unsaid')), [])
 
 
 class TestMissingTests(unittest.TestCase):

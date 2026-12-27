@@ -5,12 +5,14 @@ The rules are in the `gate:` section of qaboard.yaml. The numbers come from the 
 (GET /api/v1/commit/<sha>/compare), and are the ones the web app's Summary and Metrics diff show.
 
 Exit codes: 0 pass, 1 fail (a rule failed, or the gate's configuration has an error),
-2 undecidable (the reference or the runs are missing or still running, the server can't be reached).
+2 undecidable (the reference or the runs are missing or still running, the server can't be reached), or 0 with --allow-undecidable.
 
 - gate_config.py: the rules, and how they're written
 - gate_checks.py: checks them on the comparison
 - gate_report.py: what people read
+- gate_junit.py: a JUnit report for CIs
 - gate_forges.py: commit statuses and comments on pull requests
+- gate_setup.py: --init, --explain and --backtest, that help people write the rules
 Here: asking the server, and the command.
 """
 import os
@@ -36,6 +38,7 @@ from .gate_forges import MAX_COMMENT_LENGTH, RETRY_DELAY, comment_body, comment_
 from .gate_report import check_change, check_label, check_limit, describe_check, describe_reruns, describe_rules_changes, format_change, \
   markdown_text, over_limit_lines, render, render_markdown, render_text, status_description, table_rows, undecidable_reasons  # noqa: F401
 from .http_client import LOG_HOOKS
+from .ui import SectionedCommand
 
 
 def metrics_diff_url(qaboard_url: str, project: str, commit: str, reference: str | None, batch: str, reference_batch: str) -> str:
@@ -63,7 +66,7 @@ def fetch_comparison(api_prefix: str, project: str, commit: str, reference: str 
   try:
     from .credentials import check_destination
     check_destination(url)
-    r = requests.get(url, params=params, headers=headers, verify=verify, timeout=300, hooks=LOG_HOOKS)
+    r = requests.get(url, params=params, headers=headers, verify=verify, timeout=(10, 300), hooks=LOG_HOOKS)
   except requests.RequestException as e:
     # e.g. requests' InvalidHeader quotes the header, with the token
     from .ui import request_problem, is_connection_error
@@ -201,7 +204,7 @@ def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[..., C
     names = names_of_label(label, new_label)
     references = {name: fetch(label, name) for name in gate.other_references(names)}
     reference = data.get('reference') or {}
-    changes = rules_changes(gate, reference.get('gate')) if reference_rules_known(reference.get('gate')) else None
+    changes = rules_changes(gate, reference.get('gate'), reference) if reference_rules_known(reference.get('gate')) else None
     definition_changes = [*direction_changes(data, gate, local_metrics, label), *target_changes(data, gate)]
     evaluation = evaluate_batch(data, gate, local_metrics, changes, label=label, definition_changes=definition_changes, references=references)
     text = plain_limits_warning(gate, data, local_metrics)
@@ -250,40 +253,88 @@ def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[..., C
   return result
 
 
-@click.command()
+# The commands of gate_setup.py, and the options they have a use for besides --server
+SETUP_OPTIONS = {
+  'init': ('--init', ('reference', 'labels', 'batches', 'commit')),
+  'explain': ('--explain', ('reference', 'labels', 'batches', 'commit', 'as_json', 'output_format')),
+  'backtest': ('--backtest', ('reference', 'labels', 'batches', 'as_json', 'output_format')),
+}
+HELP_SECTIONS = [
+  ('What to check', ['reference', 'labels', 'reference_label', 'commit', 'server']),
+  ('Set the rules up', ['init', 'explain', 'backtest'], "They only read: nothing is posted, and what they print on stdout can be redirected."),
+  ('In CI', ['wait', 'timeout', 'interval', 'post_status', 'comment_on', 'allow_undecidable']),
+  ('Output', ['output_format', 'as_json', 'junit']),
+]
+
+
+def setup_mode(ctx: click.Context) -> str | None:
+  """`init`, `explain` or `backtest` when it's asked, None to check the commit. Raises a UsageError for options that don't go together"""
+  from click.core import ParameterSource
+  def given(name: str) -> bool:
+    return ctx.get_parameter_source(name) not in (ParameterSource.DEFAULT, None) and ctx.params.get(name) not in (None, False, ())
+  modes = [name for name in SETUP_OPTIONS if given(name)]
+  if not modes:
+    return None
+  mode, (option, allowed) = modes[0], SETUP_OPTIONS[modes[0]]
+  if len(modes) > 1:
+    raise click.UsageError(f"{' and '.join(SETUP_OPTIONS[name][0] for name in modes)} are different commands: use one at a time.")
+  # those that CI sets for every command (QA_GATE_WAIT=1) aren't a mistake
+  others = [param.opts[0] for param in ctx.command.params
+            if param.name and param.name not in (*allowed, mode, 'server') and ctx.get_parameter_source(param.name) == ParameterSource.COMMANDLINE and given(param.name)]
+  if others:
+    raise click.UsageError(f"{option} doesn't go with {', '.join(others)}: {'it writes YAML' if mode == 'init' else 'it checks no commit for the CI'}, and posts nothing.")
+  if ctx.params['output_format'] == 'markdown' and 'output_format' in allowed:
+    raise click.UsageError(f"{option} has no Markdown output: use --json, or its text.")
+  return mode
+
+
+@click.command(cls=SectionedCommand, sections=HELP_SECTIONS)
 @click.option('--reference', help="Compare with this branch, milestone (its name, or #<number> from its link) or commit. Default: gate.reference in qaboard.yaml, else project.reference_branch.")
-@click.option('--label', 'labels', multiple=True, help="The label of the results to check, as `qa --label` sets it (repeat for several). Default: gate.labels, else the CI's (default).")
-@click.option('--batch', '-b', 'batches', multiple=True, help="Same as --label, its older name.")
-@click.option('--reference-label', help="The label of the reference's results, when it differs, e.g. `default` (the CI's). Default: the same label.")
-@click.option('--commit', 'commit', help="The commit to check. Default: the current commit.")
-@click.option('--format', 'output_format', type=click.Choice(['text', 'markdown', 'json']), default='text', show_default=True, help="Output format.")
-@click.option('--json', 'as_json', is_flag=True, help="Same as --format json.")
+@click.option('--label', 'labels', multiple=True, help="The label of the results, as `qa --label` sets it (repeat for several). Default: gate.labels, else the CI's (default).")
+@click.option('--batch', '-b', 'batches', multiple=True, hidden=True, help="Same as --label, its older name.")
+@click.option('--reference-label', help="The label of the reference's results, when it differs, e.g. `default` (the CI's).")
+@click.option('--commit', 'commit', help="Default: the current commit.")
+@click.option('--init', is_flag=True, help="Write a first `gate:` section from your results: qa gate --init >> qaboard.yaml")
+@click.option('--explain', is_flag=True, help="Say what each rule does, and what's wrong with it. Works offline. Exits with 1 if there are errors.")
+@click.option('--backtest', type=click.IntRange(min=1), metavar='N', help="Try the rules on the reference branch's last N commits, each against the one before, to choose limits.")
 @click.option('--wait', is_flag=True, help="While the verdict is undecidable (e.g. the reference is still running), check again until --timeout.")
 @click.option('--timeout', type=float, default=1800, show_default=True, help="With --wait, give up after this many seconds.")
 @click.option('--interval', type=float, default=30, show_default=True, help="With --wait, seconds between checks.")
 @click.option('--post-status', type=click.Choice(['github', 'gitlab']), help="Post a commit status that links to the Metrics diff.")
-@click.option('--post-comment', 'comment_on', type=click.Choice(['github', 'gitlab']), help="Post the result as a comment on the commit's open pull request (merge request), or update the one posted before.")
+@click.option('--post-comment', 'comment_on', type=click.Choice(['github', 'gitlab']), help="Comment on the commit's open pull request (merge request), or update the comment posted before.")
+@click.option('--allow-undecidable', is_flag=True, help="Exit with 0 when it can't decide (no reference yet, server down...). The verdict still says undecidable.")
+@click.option('--format', 'output_format', type=click.Choice(['text', 'markdown', 'json']), default='text', show_default=True)
+@click.option('--json', 'as_json', is_flag=True, help="Same as --format json.")
+@click.option('--junit', type=click.Path(dir_okay=False), metavar='FILE', help="Also write a JUnit XML report, for your CI's tests page: a test per check.")
 @click.option('--server', help="The QA-Board URL, e.g. http://localhost:5151. Default: from QABOARD_URL or your site's settings.")
 @click.pass_context
-def gate(ctx, reference, labels, batches, reference_label, commit, output_format, as_json, wait, timeout, interval, post_status, comment_on, server):
+def gate(ctx, reference, labels, batches, reference_label, commit, init, explain, backtest, wait, timeout, interval, post_status, comment_on,
+         allow_undecidable, output_format, as_json, junit, server):
   """
-  Fail when quality regresses vs a reference (experimental). Exit codes: 0 pass, 1 fail, 2 undecidable.
+  Fail when quality regresses vs a reference (experimental).
+
+  Exit codes: 0 pass, 1 fail, 2 undecidable. The rules are under `gate:` in qaboard.yaml.
 
   \b
-  Examples:
+  Start:
+    qa gate --init >> qaboard.yaml           # rules from your results
+    qa gate --explain                        # what they do, what's wrong with them
+    qa gate --backtest 20                    # which of the last commits they'd have failed
+
+  \b
+  Check:
     qa gate                                  # this commit's results vs the reference branch's
-    qa gate --reference v1.2 --label nightly
-    qa gate --label my-change --reference-label default   # your own runs vs the reference branch's CI
+    qa gate --label my-change --reference-label default   # your own runs vs the CI's
     qa gate --wait --post-comment github     # in CI, once the batches ran
     qa gate --format markdown >> report.md
-
-  The rules (metrics, thresholds) are under `gate:` in qaboard.yaml.
   """
   from .config import config, available_metrics, commit_id, project, project_root, subproject, default_batch_label, user, is_ci
   from . import api
   from .credentials import resolve_token
   from .ui import fail, warning
-  warning(EXPERIMENTAL_NOTICE)
+  mode = setup_mode(ctx)
+  if mode is None:
+    warning(EXPERIMENTAL_NOTICE)
   output_format = 'json' if as_json else output_format
   obj = ctx.obj or {}
   dryrun = bool(obj.get('dryrun'))
@@ -291,10 +342,54 @@ def gate(ctx, reference, labels, batches, reference_label, commit, output_format
   top_label = obj.get('raw_batch_label')
   labels = [*labels, *batches] or ([top_label] if top_label and top_label != default_batch_label else [])
 
+  qaboard_url = server.rstrip('/') if server else api.qaboard_url
+  api_prefix = f"{qaboard_url}/api/v1" if server else api.api_prefix
+  # the token qa uses for another server, if any
+  headers = api.headers_for(qaboard_url) if server else api.headers
+  token_source = resolve_token(qaboard_url)[1] if server else api.qa_token_source
+  explicit_commit, commit = commit is not None, commit or commit_id
+  if commit and commit.startswith('<local'):
+    commit = None
+  project_name = Path(project).as_posix() if project else None
+  # outside CI, `qa --label X batch` labels its results `@<user>| X` (qa.py)
+  personal_prefix = None if is_ci else f"@{user}| "
+
+  def configuration_error(error: GateConfigError):
+    if junit:
+      from .gate_junit import config_error_report, write_junit
+      if problem := write_junit(junit, config_error_report(str(error))):
+        warning(problem)
+    fail(str(error), hint="Fix `gate:` in qaboard.yaml: `qa gate --explain` lists everything that's wrong.", code=EXIT_CODES['fail'])
+
+  if mode is not None:
+    if not project_name:
+      fail(f"qa gate {SETUP_OPTIONS[mode][0]} needs a project (qaboard.yaml).", hint="Run it in your project's folder. `qa init` creates one.", code=EXIT_CODES['undecidable'])
+    from . import gate_setup
+    from .config import _metrics, reference_branch
+    from .gate_results import Server
+    def compare(sha, compared_with, label, metrics=None, bit_accuracy=False, ref_label=None):
+      return fetch_comparison(api_prefix, project_name, sha, compared_with, label, metrics or [], bit_accuracy, headers, api.api_verify, token_source, reference_batch=ref_label)
+    def fetch_ours(label, compared_with):
+      return with_personal_fallback(lambda label, ref_label: compare(commit, compared_with, label, ref_label=ref_label), label, None, personal_prefix)
+    setup = gate_setup.Setup(
+      config=config, local_metrics=available_metrics, local_file=_metrics or {}, server=Server(api_prefix, project_name, headers, api.api_verify, token_source),
+      commit=commit, explicit_commit=explicit_commit, labels=list(dict.fromkeys(labels)), reference=reference, as_json=output_format == 'json',
+      default_reference=str((config.get('project') or {}).get('reference_branch') or '') or reference_branch(), fetch=fetch_ours, compare=compare,
+      diff_url=lambda sha, compared_with, label: metrics_diff_url(qaboard_url, project_name, sha, compared_with, label, label),
+    )
+    if mode == 'init':
+      sys.exit(gate_setup.run_init(setup))
+    if mode == 'explain':
+      sys.exit(gate_setup.run_explain(setup))
+    try:
+      sys.exit(gate_setup.run_backtest(setup, backtest))
+    except GateConfigError as e:
+      configuration_error(e)
+
   try:
     gate_config = parse_config(config)
   except GateConfigError as e:
-    fail(str(e), hint="Fix `gate:` in qaboard.yaml.", code=EXIT_CODES['fail'])
+    configuration_error(e)
   if not gate_config.default_reference:
     from .config import reference_branch
     gate_config.default_reference = reference_branch()
@@ -302,22 +397,13 @@ def gate(ctx, reference, labels, batches, reference_label, commit, output_format
   if labels:
     gate_config.labels = list(dict.fromkeys(labels))
 
-  commit = commit or commit_id
-  project_name = Path(project).as_posix() if project else None
-  if not commit or not project_name or commit.startswith('<local'):
+  if not commit or not project_name:
     fail("qa gate needs a project (qaboard.yaml) and a git commit.", hint="Run it in your project's git repository, or give --commit.", code=EXIT_CODES['undecidable'])
 
-  qaboard_url = server.rstrip('/') if server else api.qaboard_url
-  api_prefix = f"{qaboard_url}/api/v1" if server else api.api_prefix
-  # the token qa uses for another server, if any
-  headers = api.headers_for(qaboard_url) if server else api.headers
-  token_source = resolve_token(qaboard_url)[1] if server else api.qa_token_source
   def fetch_labels(label, ref_label, rule_reference=None):
     # what the gate needs now: after the first answer, also for the project's rules. Files are compared with the gate's reference
     return fetch_comparison(api_prefix, project_name, commit, rule_reference or gate_config.reference, label, gate_config.metrics,
                             gate_config.needs_bit_accuracy and not rule_reference, headers, api.api_verify, token_source, reference_batch=ref_label)
-  # outside CI, `qa --label X batch` labels its results `@<user>| X` (qa.py)
-  personal_prefix = None if is_ci else f"@{user}| "
   def fetch(label, rule_reference=None):
     return with_personal_fallback(partial(fetch_labels, rule_reference=rule_reference), label, reference_label, personal_prefix)
 
@@ -326,7 +412,7 @@ def gate(ctx, reference, labels, batches, reference_label, commit, output_format
     try:
       result = run_gate(gate_config, project_name, commit, fetch, available_metrics, qaboard_url)
     except GateConfigError as e:
-      fail(str(e), hint="Fix `gate:` in qaboard.yaml.", code=EXIT_CODES['fail'])
+      configuration_error(e)
     if result['verdict'] != 'undecidable' or not wait or time.monotonic() + interval > deadline:
       break
     # e.g. a batch the gate expects has no runs yet
@@ -339,7 +425,15 @@ def gate(ctx, reference, labels, batches, reference_label, commit, output_format
       batch['glance'] = glance
   for text in result.get('warnings') or []:
     warning(text)
+  if allow_undecidable and result['verdict'] == 'undecidable':
+    result['exit_code'] = 0
   click.echo(render(result, output_format))
+  if allow_undecidable and result['verdict'] == 'undecidable':
+    click.secho("Undecidable, and --allow-undecidable: exits with 0.", dim=True, err=True)
+  if junit:
+    from .gate_junit import junit_report, write_junit
+    if problem := write_junit(junit, junit_report(result, qaboard_url)):
+      warning(problem)
   step_summary = os.environ.get('GITHUB_STEP_SUMMARY')
   if step_summary:
     try:

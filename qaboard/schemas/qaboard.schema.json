@@ -430,7 +430,7 @@
         "max_failed_runs": {"type": ["integer", "null"], "description": "How many runs may fail. Default: 0. null: not checked."},
         "max_missed_runs": {"type": ["integer", "null"], "description": "How many runs may miss their targets (metrics with target_passfail, or `missed`). Default: not checked."},
         "max_missing_tests": {"type": ["integer", "null"], "minimum": 0, "description": "How many tests of the reference may not run in the new commit. Default: not checked, but always listed."},
-        "require_bit_accuracy": {"type": "boolean"}
+        "require_bit_accuracy": {"enum": [true, false, "strict"], "description": "true: fail when a run's output files differ from its reference run's. strict: also when some of the reference's files are missing."}
       },
       "additionalProperties": false
     },
