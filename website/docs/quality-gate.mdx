@@ -300,13 +300,16 @@ The other keys of the `gate:` section:
 <summary>Which numbers the gate compares</summary>
 
 The gate compares the same runs as the commit page:
-- **Medians**, unless the rule has an [`aggregate`](#aggregates): over the commit's finished runs, including failed runs
-  that returned the metric (its tuning iterations are left out), and over all the reference's runs on the same inputs, whatever
+- **Medians**, unless the rule has an [`aggregate`](#aggregates): over the commit's runs that worked (its tuning iterations are
+  left out), and over all the reference's runs that worked on the same inputs, whatever
   their configuration. The **Summary** shows averages by default, input by input: each run against the reference run it's matched with.
   For the numbers closest to it, set `aggregate: mean` in the rule.
 - **The other aggregates, and rules with `batch` or `input`**: over the tests that have both a run and a reference run,
   so a scoped median can differ from the Summary's.
-- **Each test**, as in the **Metrics diff**: each run is compared with the reference run that matches it best (the
+- **Failed runs** don't count in these numbers, nor do failed reference runs: `max_failed_runs` is about them. The project's owners can
+  [count them](/docs/user-guide/project-gate#count-failed-runs), with the metrics they returned before they failed. It needs a server and a `qa`
+  from August 2027: before, they always count.
+- **Each test**, as in the **Metrics diff**, failed runs included: each run is compared with the reference run that matches it best (the
   same input, then the closest configuration and tuning parameters, then the same platform).
 - The table shows each check's values, and how much worse or better they are.
 

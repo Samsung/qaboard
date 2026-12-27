@@ -4,10 +4,10 @@ import { test, expect } from '@playwright/test';
 
 const project = 'group/repo';
 const qatools_metrics = { available_metrics: { psnr: { label: 'PSNR', smaller_is_better: false, suffix: 'dB', target: 30 } }, summary_metrics: ['psnr'] };
-const output = (id, input, psnr, configuration = 'base') => ({
+const output = (id, input, psnr, configuration = 'base', more = {}) => ({
   id, platform: 'linux', configurations: [configuration], extra_parameters: {}, metrics: { psnr }, data: {},
   is_failed: false, is_pending: false, is_running: false, deleted: false, created_date: '2026-09-01T10:00:00Z', output_dir_url: `/s/mnt/qaboard/${id}/output`,
-  test_input_database: '/mnt/database', test_input_path: `images/${input}.png`, test_input_metadata: {},
+  test_input_database: '/mnt/database', test_input_path: `images/${input}.png`, test_input_metadata: {}, ...more,
 });
 const commit = (hexsha, branch, runs) => ({
   id: hexsha, hexsha, project_id: project, branch, committer_name: 'Alice', message: `On ${branch}`,
@@ -18,13 +18,15 @@ const commit = (hexsha, branch, runs) => ({
     outputs: Object.fromEntries(runs.map(run => [run.id, run])),
   } },
 });
-const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(letter => letter.repeat(40));
+const [a, b, c, d, e] = ['a', 'b', 'c', 'd', 'e'].map(letter => letter.repeat(40));
 const commits = {
   [a]: commit(a, 'feat/denoise', [output(1, 'day', 40), output(2, 'dusk', 36)]),
   // two inputs more than the new results
   [b]: commit(b, 'master', [output(11, 'day', 38), output(12, 'dusk', 34), output(13, 'night', 24), output(14, 'fog', 20)]),
   // a sweep on day, and an input that master doesn't have: each run is its reference's
   [d]: commit(d, 'sweep', [output(31, 'day', 38, 'x1'), output(32, 'day', 38, 'x2'), output(33, 'day', 38, 'x3'), output(34, 'fog', 20), output(35, 'rain', 90)]),
+  // night crashed after it sent a first value
+  [e]: commit(e, 'crash', [output(41, 'day', 40), output(42, 'dusk', 36), output(43, 'night', 2, 'base', { is_failed: true })]),
   [c]: commit(c, 'tuning', [output(21, 'day', 39), output(22, 'dusk', 35), output(23, 'night', 25)]),
 };
 
@@ -110,4 +112,21 @@ test('with several references, the Summary counts all their runs if asked', asyn
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: test.info().outputPath('phone.png') });
   await page.waitForLoadState('networkidle');
+});
+
+test('the Summary leaves failed runs out, and counts them if asked', async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 700 });
+  await page.goto(`/${project}/commit/${e}?reference=${b}&selected_views=summary`);
+  await expect(page.getByText('Leaves out a failed run (1 of new).')).toBeVisible();
+  await expect(average_of(page, 'new')).toHaveText('38dB');
+  // nor its reference's run
+  await expect(average_of(page, 'master')).toHaveText('36dB');
+  await page.getByText('Count failed runs').click();
+  await expect(average_of(page, 'new')).toHaveText('26dB');
+  await expect(average_of(page, 'master')).toHaveText('32dB');
+  await expect(page).toHaveURL(/summary_failed/);
+  await page.reload();
+  await expect(average_of(page, 'new')).toHaveText('26dB');
+  await page.getByText('Count failed runs').click();
+  await expect(page).not.toHaveURL(/summary_failed/);
 });

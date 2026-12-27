@@ -85,7 +85,9 @@ describe('the rows', () => {
     expect(problems('1%', '0.2 dB')).toEqual([]);
     expect(problems('0.3 dB', '2 ms')).toHaveLength(1);
     const saved = { key: [], definitions: { psnr: { tolerance: 0.05 }, runtime: { smaller_is_better: true, tolerance: '2%' } } };
-    expect(form_from_metrics(saved)).toEqual({ key: null, directions: { runtime: true }, tolerances: { psnr: '0.05', runtime: '2%' } });
+    expect(form_from_metrics(saved)).toEqual({ key: null, directions: { runtime: true }, tolerances: { psnr: '0.05', runtime: '2%' }, count_failed_runs: false });
+    const counting = { ...saved, count_failed_runs: true };
+    expect(metrics_from_form(form_from_metrics(counting))).toEqual(counting);
     expect(metrics_from_form(form_from_metrics(saved))).toEqual(saved);
     expect(metrics_from_form(set_tolerance(form_from_metrics(saved), 'psnr', ' '))).toEqual({ key: [], definitions: { runtime: saved.definitions.runtime } });
     expect(usual_change_text({ relative: 0.00837, absolute: 0.1 }, {})).toBe('0.84%');
@@ -176,6 +178,13 @@ describe('the table', () => {
     await waitFor(() => expect(sent).toEqual([['/api/v1/project/settings/metrics', { project, metrics: { key: ['psnr', 'frames'], definitions: { frames: { smaller_is_better: false } } } }]]));
     await waitFor(() => expect(toaster.show).toHaveBeenCalled());
     expect(save).toBeDisabled();
+  });
+
+  it('owners choose whether failed runs count', async () => {
+    const sent = renderPage(settings());
+    fireEvent.click(await screen.findByLabelText(/Count failed runs/));
+    fireEvent.click(screen.getByRole('button', { name: 'Save the metrics' }));
+    await waitFor(() => expect(sent).toEqual([['/api/v1/project/settings/metrics', { project, metrics: { key: [], definitions: {}, count_failed_runs: true } }]]));
   });
 
   it('owners choose how much change is tolerated', async () => {

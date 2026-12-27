@@ -46,6 +46,13 @@ describe("what the project's owners choose", () => {
     expect(with_key_metrics(metrics, settings, metrics)).toMatchObject({ main_metrics: ['psnr'], new_key_metrics: [] });
   });
 
+  test('only the owners say that failed runs count', () => {
+    const plain = filled({ available_metrics: { a: {} } });
+    expect(with_key_metrics(plain, { count_failed_runs: true })).toMatchObject({ count_failed_runs: true });
+    expect(with_key_metrics(undefined, { count_failed_runs: true })).toMatchObject({ count_failed_runs: true });
+    expect(with_key_metrics({ ...plain, count_failed_runs: true }, null)).not.toHaveProperty('count_failed_runs');
+  });
+
   test('nothing set changes nothing', () => {
     const plain = filled({ main_metrics: ['a'], available_metrics: { a: {} } });
     expect(with_key_metrics(plain)).toBe(plain);

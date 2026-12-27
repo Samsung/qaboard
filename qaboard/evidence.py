@@ -343,6 +343,9 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   order = metric_order(infos, api.project(project), metrics)
   # one test per metric and direction: correct for testing several metrics (Bonferroni)
   tested = len([m for m in order[:max_metrics] if infos[m].get('smaller_is_better') is not None]) or 1
+  # failed runs are left out of the averages by the server, unless the project counts them. Older servers don't say, and count them
+  counts_failed = data.get('count_failed_runs') is not False
+  counted = [t for t in tests if counts_failed or not (t.get('is_failed') or t.get('reference_is_failed'))]
   rows: List[Dict[str, Any]] = []
   for name in order:
     info = infos[name]
@@ -351,7 +354,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     # in the metric's unit, for dB, temperatures... (`change: absolute`)
     absolute = info.get('change') == 'absolute'
     changes, deltas = [], []
-    for test in tests:
+    for test in counted:
       cell = (test.get('metrics') or {}).get(name) or {}
       change = change_of(cell.get('new'), cell.get('ref'))
       if change is None:
@@ -398,7 +401,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   movers = []
   for row in [r for r in rows if r['smaller_is_better'] is not None][:3]:
     scored = []
-    for test in tests:
+    for test in counted:
       cell = (test.get('metrics') or {}).get(row['metric'])
       gain = improvement(cell, row['smaller_is_better']) if cell else None
       if cell and gain is not None and abs(gain) > EPSILON and cell.get('within_tolerance') is not True:
@@ -510,8 +513,8 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       lines.append(f"Which way is better is a guess from the name for {', '.join(guessed)}: the project doesn't declare it (`smaller_is_better`).")
     if unknown:
       lines.append(f"QA-Board doesn't know which way is better for {', '.join(unknown)}: the project doesn't declare it (`smaller_is_better`).")
-    lines.append("Reference and new are averages over the runs, unless the metric says otherwise.")
-    lines.append(f"Per-test columns count the tests with a value in both runs: failed runs and tests without a reference run are left out. "
+    lines.append(f"Reference and new are averages over the runs{'' if counts_failed else ' that worked'}, unless the metric says otherwise.")
+    lines.append(f"Per-test columns count the tests with a value in both runs: {'' if counts_failed else 'failed runs and '}tests without a reference run are left out. "
                  f"\"Tests moved\" is a sign test, corrected for the {tested} metric(s) tested; with fewer than {MIN_SIGN_TEST} tests it can't say anything.")
   for mover in movers:
     if mover['regressions'] or mover['improvements']:

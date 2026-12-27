@@ -27,6 +27,12 @@ one their runs have. As an owner:
    in the metric's unit. A number alone is a value like those the code returns. Smaller changes are neither better nor worse, and don't make a run regress.
 5. **Save the metrics.**
 
+<Anchor id="count-failed-runs" />
+
+**Count failed runs**, under the table, is off: comparisons (the [Summary](/docs/user-guide/metrics#summary), `qa mcp`) and the gate's rules on all
+the runs leave out failed runs, the commit's and the reference's. Turn it on to count them, with the metrics they returned before they failed.
+Trends, the lists of commits and emails always leave them out.
+
 To help you choose a tolerance, the page says how much each metric usually **moves by** between commits: the median of
 its changes over the reference branch's last 20 finished commits. It includes real changes, so it's a hint and not a measure of
 noise. It needs 5 commits with as many runs, and covers the first 20 metrics.

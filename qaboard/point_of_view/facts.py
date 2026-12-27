@@ -219,7 +219,7 @@ def changes_of(tests: Sequence[Dict[str, Any]], key: str, info: Dict[str, Any], 
   for test in tests:
     cell = (test.get('metrics') or {}).get(key) or {}
     gain = evidence.improvement(cell, bool(info['smaller_is_better']))
-    if gain is None or test.get('is_failed'):
+    if gain is None or test.get('is_failed') or test.get('reference_is_failed'):
       continue
     changes.append(Change(test, cell['new'], cell['ref'], gain, size_of(cell['new'], cell['ref'], info), is_small(cell['new'], cell['ref'], info, threshold), traits[test['id']]))
   return changes

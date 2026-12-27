@@ -32,7 +32,7 @@ from ..missed import definitions_of
 from ..storage import is_storage_path
 from ..milestone_numbers import find as find_by_ref
 from ..attempts import reruns_of, rerun_counts
-from ..project_settings import gate_settings
+from ..project_settings import gate_settings, metrics_settings
 
 
 def is_ci_alias(label: str) -> bool:
@@ -272,7 +272,10 @@ def compare_commit(commit_id):
 
   definitions = definitions_of(batch, commit)
   ref_definitions = definitions_of(ref_batch, ref_commit) if ref_commit else {}
-  comparison = compare_outputs(new_dicts, ref_dicts, definitions, metrics)
+  # Failed runs are left out of the numbers, unless the project's owners count them, or the request says
+  asked = request.args.get('count_failed_runs', '').lower()
+  count_failed_runs = asked in ('1', 'true', 'yes') if asked else (metrics_settings(db_session, project_id) or {}).get('count_failed_runs') is True
+  comparison = compare_outputs(new_dicts, ref_dicts, definitions, metrics, count_failed_runs)
   # Which way was better at the reference: a commit that says otherwise doesn't change how `qa gate` checks the
   # project's rules. null when the reference doesn't declare the metric: a guess wouldn't win over what the commit declares.
   ref_info_of = metrics_info(ref_definitions, comparison['metrics'])
@@ -309,6 +312,8 @@ def compare_commit(commit_id):
       'gate': own_gate_config(ref_commit),
     },
     'metrics': comparison['metrics'],
+    # `qa gate` and `qa mcp` compute other numbers from `tests`: they count the same runs
+    'count_failed_runs': count_failed_runs,
     'target_changes': target_changes([o for o in new_dicts if o.get('output_type') != 'optim_iteration'], definitions, ref_definitions),
     'tests': comparison['tests'],
     'bit_accuracy': bit_accuracy,

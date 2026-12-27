@@ -111,11 +111,15 @@ def with_key_metrics(metrics: Mapping[str, Any] | None, settings: Mapping[str, A
   """
   The metrics file with those declared in code, as the project's owners set it: the metrics they chose, else those the
   code marks, replace all the file's lists, so that what reads these needs no other rule.
-  - settings: {key: [metrics, in order], definitions: {metric: {smaller_is_better, tolerance}}}, None when they set nothing
+  - settings: {key: [metrics, in order], definitions: {metric: {smaller_is_better, tolerance}}, count_failed_runs: true}, None when they set nothing
   """
   metrics = dict(metrics) if isinstance(metrics, Mapping) else {}
   available = metrics.get('available_metrics')
   metrics['available_metrics'] = with_owners_definitions(available if isinstance(available, Mapping) else {}, settings)
+  # only the owners say it: a commit can't change what the gate counts
+  metrics.pop('count_failed_runs', None)
+  if isinstance(settings, Mapping) and settings.get('count_failed_runs') is True:
+    metrics['count_failed_runs'] = True
   keys = _names(settings.get('key')) if isinstance(settings, Mapping) else []
   keys = keys or marked_metrics(metrics['available_metrics'])
   if keys:

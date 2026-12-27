@@ -540,6 +540,35 @@ def aggregate_of(values: list[float], how: str) -> float | None:
   return statistics.median(values)
 
 
+def counts_failed_runs(data: dict[str, Any]) -> bool:
+  """
+  Whether the numbers over all the runs count those that failed, with what they returned before: when the project's owners
+  ask for it, and with servers from before August 2027, whose medians always do.
+  """
+  return data.get('count_failed_runs') is not False
+
+
+def counted_tests(tests: list[dict[str, Any]], metric: str, data: dict[str, Any]) -> list[dict[str, Any]]:
+  """The tests whose value counts in the rules on all the runs: without failed runs, nor the values of failed reference runs"""
+  if counts_failed_runs(data):
+    return tests
+  counted = []
+  for test in tests:
+    if test.get('is_failed'):
+      continue
+    cell = (test.get('metrics') or {}).get(metric)
+    if test.get('reference_is_failed') and cell:
+      test = {**test, 'metrics': {metric: {**cell, 'ref': None, 'delta': None, 'delta_relative': None}}}
+    counted.append(test)
+  return counted
+
+
+def no_values(metric: str, where: str, tests: list[dict[str, Any]], counted: list[dict[str, Any]]) -> str:
+  if len(counted) < len(tests) and tests_values(tests, metric)[0]:
+    return f"no values of {metric} in {where}, but those of failed runs, that don't count"
+  return f"no values of {metric} in {where}"
+
+
 def tests_values(tests: list[dict[str, Any]], metric: str) -> tuple[list[float], list[float]]:
   """
   The metric's values in each new run, and in the reference runs they're compared with (the Metrics diff's).
@@ -650,8 +679,11 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], 
     if not tests:
       return {**check, 'status': 'unknown', 'message': f"no runs {runs_text(rule)} yet"}
   where = f"the runs {runs_text(rule)}" if scoped else "the new runs"
-  if not info or not info['new']['count']:
-    return {**check, 'status': 'fail', 'message': f"no values of {rule.metric} in {where}"}
+  # the rules on each test check failed runs too: what they returned can already be too bad
+  counted = counted_tests(tests, rule.metric, data) if rule.kind not in PER_TEST_KINDS else tests
+  has_values = bool(info) and (info['new']['count'] or (rule.kind in PER_TEST_KINDS and tests_values(tests, rule.metric)[0]))
+  if not info or not has_values:
+    return {**check, 'status': 'fail', 'message': no_values(rule.metric, where, tests, counted)}
   # Medians of all the runs are the server's numbers, those of the Summary. Other aggregates, and the aggregates
   # of some runs only, come from each test's values, as the Metrics diff shows them.
   aggregate = rule.aggregate or 'median'
@@ -659,15 +691,15 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], 
     check['new'] = info['new']['median']
     check['ref'] = info['ref']['median']
   else:
-    new_values, ref_values = tests_values(tests, rule.metric)
+    new_values, ref_values = tests_values(counted, rule.metric)
     if not new_values:
-      return {**check, 'status': 'fail', 'message': f"no values of {rule.metric} in {where}"}
+      return {**check, 'status': 'fail', 'message': no_values(rule.metric, where, tests, counted)}
     check['new'] = aggregate_of(new_values, aggregate)
     check['ref'] = aggregate_of(ref_values, aggregate) if ref_values else None
     if check['new'] is None:
-      return {**check, 'status': 'fail', 'message': no_geomean(rule.metric, tests, 'new', all_tests)}
+      return {**check, 'status': 'fail', 'message': no_geomean(rule.metric, counted, 'new', all_tests)}
     if aggregate in ('min', 'max'):
-      check['new_run'] = run_with_value(tests, rule.metric, check['new'], all_tests)
+      check['new_run'] = run_with_value(counted, rule.metric, check['new'], all_tests)
     if aggregate == 'sum':
       note = runs_counts_differ(rule, data, info, new_values, ref_values)
       if note:
@@ -677,12 +709,12 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], 
     if within_limit(rule, check['new']):
       # a trap: the median, the default, says nothing of the runs over the limit. Those who choose a mean or a percentile
       # accept some.
-      over = runs_over_limit(rule, tests, all_tests) if aggregate == 'median' else {}
+      over = runs_over_limit(rule, counted, all_tests) if aggregate == 'median' else {}
       if over.get('over_limit'):
         check.update(over, note=over_limit_note(rule, over, check))
       return {**check, 'status': 'pass'}
     if aggregate == rule.kind:
-      check.update(runs_over_limit(rule, tests, all_tests))
+      check.update(runs_over_limit(rule, counted, all_tests))
     return {**check, 'status': 'fail'}
 
   both_ways = rule.kind in CHANGE_KINDS
@@ -712,7 +744,7 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], 
   if rule.kind not in PER_TEST_KINDS:
     if check['ref'] is None and aggregate == 'geomean' and ref_values:
       # skipped, not failed: the commit that removes the zeros must be able to pass
-      return {**check, 'status': 'skip', 'message': no_geomean(rule.metric, tests, 'ref', all_tests)}
+      return {**check, 'status': 'skip', 'message': no_geomean(rule.metric, counted, 'ref', all_tests)}
     if check['ref'] is None or (not scoped and not info['ref']['count']):
       return {**check, 'status': 'skip', 'message': f"the reference has no values of {rule.metric}"}
     if aggregate == 'median' and not scoped:

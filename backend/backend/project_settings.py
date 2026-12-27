@@ -7,7 +7,7 @@ project's rules on top of the commit's own: a commit can't change them.
 
 The metrics' settings (the Quality page's table, docs/rfcs/metrics.md) say which metrics come first on every page, and
 which way is better and how much change is tolerated where the owners decide it rather than the code: {"key": ["psnr",
-"runtime"], "definitions": {"psnr": {"smaller_is_better": false, "tolerance": "1%"}}}. They win over what commits declare: qaboard/key_metrics.py applies them.
+"runtime"], "definitions": {"psnr": {"smaller_is_better": false, "tolerance": "1%"}}, "count_failed_runs": true}. They win over what commits declare: qaboard/key_metrics.py applies them.
 """
 import json
 from typing import Any, Dict, Optional, Tuple
@@ -25,7 +25,8 @@ MAX_GATE_BYTES = 64 * 1024
 # "Key" metrics are the few people look at first. The server aggregates 20 at once in lists (max_aggregated_metrics)
 MAX_KEY_METRICS = 20
 MAX_METRIC_DEFINITIONS = 500
-METRICS_KEYS = ('key', 'definitions')
+# count_failed_runs: comparisons and the gate's rules on all the runs leave failed runs out, unless it's true (compare.py)
+METRICS_KEYS = ('key', 'definitions', 'count_failed_runs')
 
 
 class SettingsError(ValueError):
@@ -135,6 +136,9 @@ def clean_metrics(metrics: Any) -> Optional[Dict[str, Any]]:
     raise SettingsError("metrics.definitions: expected an object, {metric: {smaller_is_better, tolerance}}")
   if len(definitions) > MAX_METRIC_DEFINITIONS:
     raise SettingsError(f"metrics.definitions: at most {MAX_METRIC_DEFINITIONS} metrics")
+  count_failed_runs = metrics.get('count_failed_runs')
+  if not isinstance(count_failed_runs, (bool, type(None))):
+    raise SettingsError("metrics.count_failed_runs: expected true or false")
   cleaned = {}
   for name, definition in definitions.items():
     _metric_name(name, 'metrics.definitions')
@@ -147,9 +151,10 @@ def clean_metrics(metrics: Any) -> Optional[Dict[str, Any]]:
       cleaned[name]['tolerance'] = clean_tolerance(definition['tolerance'])
       if cleaned[name]['tolerance'] is None:
         raise SettingsError(f"metrics.definitions.{name}.tolerance: expected a percentage of the reference's value, like \"2%\", or a number in the metric's unit, like \"0.1 dB\" or 0.05, got {str(definition['tolerance'])[:50]!r}")
-  if not key and not cleaned:
+  if not key and not cleaned and not count_failed_runs:
     return None
-  return {'key': key, 'definitions': cleaned}
+  # only when set, like in the settings saved before it existed
+  return {'key': key, 'definitions': cleaned, **({'count_failed_runs': True} if count_failed_runs else {})}
 
 
 def get_settings(session, project_id: str):
@@ -165,7 +170,7 @@ def gate_settings(session, project_id: str) -> Optional[Dict[str, Any]]:
 
 
 def metrics_settings(session, project_id: str) -> Optional[Dict[str, Any]]:
-  """What the project's owners set about its metrics, {key, definitions}, None if nothing"""
+  """What the project's owners set about its metrics, {key, definitions, count_failed_runs}, None if nothing"""
   settings = get_settings(session, project_id)
   metrics = (settings.data or {}).get('metrics') if settings is not None else None
   return metrics if isinstance(metrics, dict) else None

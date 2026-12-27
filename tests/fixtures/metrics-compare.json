@@ -46,6 +46,26 @@
   "expected": {
     "summary": {
       "psnr": {
+        "compared": 5,
+        "new": {"value": 31.0, "median": 31.0, "count": 5, "pass_rate": 0.8},
+        "ref": {"value": 30.8, "median": 30.0, "count": 5, "pass_rate": 0.6, "matched": 5},
+        "delta": 1.0, "delta_relative": 0.03333333333333333
+      },
+      "latency_p99": {
+        "compared": 5,
+        "new": {"value": 11.6, "median": 11.5, "count": 6, "pass_rate": 0.6666666666666666},
+        "ref": {"value": 10.6, "median": 11.0, "count": 4, "pass_rate": 0.8, "matched": 5},
+        "delta": 0.5, "delta_relative": 0.045454545454545456
+      },
+      "runtime": {
+        "compared": 2,
+        "new": {"value": 2.5, "median": 2.0, "count": 3, "pass_rate": null},
+        "ref": {"value": 2.5, "median": 2.5, "count": 3, "pass_rate": null, "matched": 3},
+        "delta": -0.5, "delta_relative": -0.2
+      }
+    },
+    "summary_with_failed": {
+      "psnr": {
         "compared": 6,
         "new": {"value": 29.166666666666668, "median": 30.5, "count": 6, "pass_rate": 0.6666666666666666},
         "ref": {"value": 29.833333333333332, "median": 29.75, "count": 6, "pass_rate": 0.5, "matched": 6},

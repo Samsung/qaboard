@@ -195,7 +195,7 @@ def compare_answer(reference=None):
     tests.append({'id': id, 'reference_id': pairs[id], 'public_id': o['public_id'], 'reference_public_id': ref['public_id'],
                   'reference_mismatch': None, 'test_input_path': o['test_input_path'],
                   'test_input_database': '/data', 'label': None, 'platform': 'linux', 'configurations': o['configurations'],
-                  'extra_parameters': {}, 'is_failed': o['is_failed'], 'missed': o['missed'], 'reference_missed': ref['missed'], 'batch': 'ci', 'metrics': cells, 'bit_accurate': None})
+                  'extra_parameters': {}, 'is_failed': o['is_failed'], 'reference_is_failed': ref['is_failed'], 'missed': o['missed'], 'reference_missed': ref['missed'], 'batch': 'ci', 'metrics': cells, 'bit_accurate': None})
   return {
     'project': PROJECT, 'status': 'complete', 'messages': [],
     'commit': {'id': NEW, 'message': 'Faster denoiser\n\nbody', 'committer_name': 'agent', 'branch': 'feature', 'batch': 'default',
@@ -212,7 +212,7 @@ def compare_answer(reference=None):
                      'new': {'value': 9.75, 'median': 9.75, 'count': 4, 'pass_rate': None}, 'ref': {'value': 9.75, 'median': 9.75, 'count': 4, 'pass_rate': None},
                      'delta': 0.0, 'delta_relative': 0.0},
     },
-    'tests': tests, 'bit_accuracy': None, 'project_gate': None,
+    'tests': tests, 'bit_accuracy': None, 'project_gate': None, 'count_failed_runs': False,
   }
 
 

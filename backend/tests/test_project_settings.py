@@ -80,8 +80,11 @@ def test_clean_metrics():
   assert clean_metrics({"key": ["psnr"]}) == {"key": ["psnr"], "definitions": {}}
   tolerances = {"psnr": {"tolerance": 0.05}, "runtime": {"tolerance": " 2.0 %", "smaller_is_better": True}}
   assert clean_metrics({"definitions": tolerances})["definitions"] == {"psnr": {"tolerance": 0.05}, "runtime": {"tolerance": "2%", "smaller_is_better": True}}
+  assert clean_metrics({"count_failed_runs": True}) == {"key": [], "definitions": {}, "count_failed_runs": True}
+  assert clean_metrics({"count_failed_runs": False}) is None
   for bad, message in [
     ([], "expected an object"),
+    ({"count_failed_runs": "no"}, "metrics.count_failed_runs: expected"),
     ({"keys": ["psnr"]}, "unknown keys keys"),
     ({"key": "psnr"}, "metrics.key: expected a list"),
     ({"key": ["psnr", 3]}, "metrics.key: expected the name of a metric"),
@@ -99,3 +102,4 @@ def test_clean_metrics():
       clean_metrics(bad)
     assert message in str(error.value), bad
   assert gate_changes(None, clean_metrics({"key": ["psnr"]}), METRICS_KEYS) == {"key": {"from": None, "to": ["psnr"]}, "definitions": {"from": None, "to": {}}}
+  assert gate_changes(clean_metrics({"key": ["psnr"]}), clean_metrics({"key": ["psnr"], "count_failed_runs": True}), METRICS_KEYS) == {"count_failed_runs": {"from": None, "to": True}}
