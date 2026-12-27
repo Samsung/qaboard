@@ -42,6 +42,8 @@ qa inputs add 'night/*.raw'         # or paths, with globs, relative to the data
 qa --dryrun inputs add 'night/*.raw'   # only lists them
 ```
 
+They come with [what your entrypoint's `metadata()` says of them](#describe), as if they had run.
+
 ```python
 import qaboard
 qaboard.inputs.add(["night/0001.raw", "night/0002.raw"], database="/mnt/data", metadata={"sensor": "imx766"})
@@ -67,7 +69,7 @@ doesn't read, like those in your repository, show the preview their runs sent.
 Optional. Metadata is what you know about an input: the scene, the sensor, the ISO, tags. Without it, you still
 search inputs by their path and pick their folders. It comes from:
 
-- your entrypoint's `metadata()`, sent with each run ([input metadata](/docs/metadata-integration-external-databases));
+- your entrypoint's `metadata()`, sent with each run and by `qa inputs add` ([input metadata](/docs/metadata-integration-external-databases));
 - `metadata=` when you register inputs from Python;
 - files next to the input, like `0001.metadata.yaml`, that your `metadata()` reads. QA-Board also lists these
   [sidecar files](/docs/backend-admin/thumbnails#sidecars) with the input.

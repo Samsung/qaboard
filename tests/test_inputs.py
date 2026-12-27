@@ -114,6 +114,15 @@ class TestAdd(FakeServerTestCase):
     self.assertEqual([len(r['json']['inputs']) for r in server.requests], [2, 2, 1])
     self.assertEqual(added.added, 5)
 
+  def test_chunks_by_size(self):
+    # metadata makes requests large: the proxy in front of the server refuses those over 10 MB
+    import qaboard
+    server = self.serve()
+    with mock.patch('qaboard.inputs.CHUNK_SIZE', 1000):
+      added = qaboard.inputs.add([f'{i}.raw' for i in range(5)], database='/d', project='group/repo', metadata={"notes": "x" * 400})
+    self.assertEqual([len(r['json']['inputs']) for r in server.requests], [2, 2, 1])
+    self.assertEqual(added.added, 5)
+
   def test_refused(self):
     import qaboard
     from qaboard.input_collections import CollectionError
@@ -167,6 +176,59 @@ class TestCommand(FakeServerTestCase):
       {"database": str(self.database), "path": path, "metadata": None} for path in ('night/1.raw', 'night/2.raw', 'day/3.raw')
     ])
     self.assertIn("user/sample_project: 3 inputs added, 0 it already had.", click.unstyle(result.stderr))
+
+  def entrypoint(self, code):
+    """The project's entrypoint, None without one"""
+    from qaboard.config import config
+    path = None
+    if code is not None:
+      path = self.database / 'entrypoint.py'
+      path.write_text(code)
+    patch = mock.patch.dict(config['project'], {'entrypoint': str(path) if path else None})
+    patch.start()
+    self.addCleanup(patch.stop)
+
+  def sent_metadata(self):
+    return {i['path']: i['metadata'] for r in self.server.requests for i in r['json']['inputs']}
+
+  def test_metadata_of_the_entrypoint(self):
+    self.entrypoint("""
+from pathlib import Path
+def metadata(context):
+  if context.input_path.stem == '2':
+    raise ValueError('unreadable')
+  return {"iso": 800, "folder": context.rel_input_path.parent, "file": context.input_path.is_file(), "noise": float('nan'), "_changed": True}
+""")
+    result = self.qa('inputs', 'add', '*/*.raw')
+    self.assertEqual(result.exit_code, 0, result.output)
+    # like runs send it: no paths, nothing that starts with _. An input whose metadata() fails is added without
+    self.assertEqual(self.sent_metadata(), {
+      'day/3.raw': {"iso": 800, "folder": "day", "file": True, "noise": None},
+      'night/1.raw': {"iso": 800, "folder": "night", "file": True, "noise": None},
+      'night/2.raw': None,
+    })
+    self.assertIn('unreadable', result.stderr)
+    self.assertIn('3 inputs added', result.stderr)
+    self.assertEqual(result.stdout, '')
+
+  def test_no_metadata(self):
+    self.entrypoint("def metadata(context):\n  raise SystemExit('called')\n")
+    result = self.qa('inputs', 'add', '--no-metadata', 'night/*.raw')
+    self.assertEqual(result.exit_code, 0, result.output)
+    self.assertEqual(self.sent_metadata(), {'night/1.raw': None, 'night/2.raw': None})
+
+  def test_too_much_metadata_doesnt_stop_the_others(self):
+    self.entrypoint("def metadata(context):\n  return {'notes': 'x' * (30_000 if context.input_path.stem == '1' else 3)}\n")
+    result = self.qa('inputs', 'add', 'night/*.raw')
+    self.assertEqual(result.exit_code, 0, result.output)
+    self.assertEqual(self.sent_metadata(), {'night/1.raw': None, 'night/2.raw': {"notes": "xxx"}})
+    self.assertIn('night/1.raw is added without its metadata', result.stderr)
+
+  def test_metadata_needs_an_entrypoint(self):
+    from qaboard.inputs import entrypoint_metadata
+    with mock.patch('qaboard.ui.error') as error:
+      self.assertEqual(entrypoint_metadata([mock.Mock(), mock.Mock()], {'project': {'name': 'group/repo'}}), [{}, {}])
+    error.assert_not_called()
 
   def test_dryrun_only_prints(self):
     import qaboard
