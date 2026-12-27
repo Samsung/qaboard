@@ -194,3 +194,11 @@ class TestReports(RedTeam):
     self.assertIn('…the rest is in the Metrics diff.', comment)
     self.assertIn("4 tests of the reference didn't run", comment)
     self.assertLess(len(comment), 65536)
+
+  def test_junit_agrees_when_runs_are_still_to_come(self):
+    from qaboard.gate_junit import junit_report
+    result = check(self.worse, self.ref, [MEDIAN], status='partial', messages=['2 runs are still running'])
+    self.assertEqual((result['verdict'], checks_of(result)[0]['status']), ('undecidable', 'fail'))
+    report = junit_report(result).decode()
+    self.assertIn('failures="0"', report)
+    self.assertIn('undecidable, so far: ', report)

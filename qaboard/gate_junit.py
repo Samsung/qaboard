@@ -68,7 +68,11 @@ def junit_report(result: dict[str, Any], qaboard_url: str = '') -> bytes:
       element = case(name)
       message = describe_check(check)
       more = [*details_lines({'checks': [check]}), *runs_to_open(check, run_url), *([f"Metrics diff: {batch['url']}"] if batch.get('url') else [])]
-      if check['status'] == 'fail':
+      if check['status'] == 'fail' and batch['verdict'] == 'undecidable':
+        # Some runs are still to come: a red report next to a verdict that isn't `fail` would be read as one
+        counts['skipped'] += 1
+        ET.SubElement(element, 'skipped', message=clean(f"undecidable, so far: {message}"))
+      elif check['status'] == 'fail':
         counts['failures'] += 1
         ET.SubElement(element, 'failure', message=clean(message), type=check['kind']).text = clean('\n'.join([message, *more]))
       elif check['status'] in ('skip', 'unknown'):
