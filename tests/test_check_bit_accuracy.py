@@ -242,6 +242,31 @@ class TestIsBitAccurate(unittest.TestCase):
     self.assertTrue(self.check())
     self.assertFalse(self.check(strict=True))
 
+  def test_reference_whose_manifest_lists_nothing(self):
+    """Nothing tells that the run's files are the same: it isn't a pass"""
+    write_manifests(self.new, {'out.txt': 'a'})
+    write_manifests(self.ref, {})
+    with mock.patch('qaboard.bit_accuracy.ui.error') as error:
+      self.assertFalse(self.check())
+    self.assertIn("the reference's manifest.outputs.json lists no file", error.call_args.args[0])
+    # runs that make no files to check are the same
+    write_manifests(self.new, {'debug/x': '1', 'log.txt': 'a'})
+    self.assertTrue(self.check())
+    write_manifests(self.new, {})
+    self.assertTrue(self.check())
+    # the reference lists files, none of them the run's: compared only with --strict, as before
+    write_manifests(self.new, {'out.txt': 'a'})
+    write_manifests(self.ref, {'run.json': 'a'})
+    self.assertTrue(self.check())
+    self.assertFalse(self.check(strict=True))
+
+  def test_no_inputs_listed(self):
+    """Runs may list no input: only an empty list of outputs is a failure"""
+    write_manifests(self.new, {'out.txt': 'a'})
+    write_manifests(self.ref, {'out.txt': 'a'})
+    (self.ref / 'manifest.inputs.json').write_text('{}')
+    self.assertTrue(self.check(manifest_name='manifest.inputs.json'))
+
   def test_missing_runs(self):
     write_manifests(self.new, {'out.txt': 'a'})
     self.assertFalse(self.check())

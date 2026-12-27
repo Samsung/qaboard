@@ -514,7 +514,8 @@ def is_bit_accurate(dir_new, dir_ref, run_context: RunContext, strict=False, man
       reason = "QA_BITACCURACY_CMP compares files" if custom_cmp else f"both runs need their {manifest_name}"
       ui.error(f"{run_identifier}: the reference's files are on the QA-Board server, qa compares only manifests, and {reason}.")
       return False
-    if (dir_new / manifest_name).exists() and (dir_ref / manifest_name).exists() and not custom_cmp:
+    from_manifests = (dir_new / manifest_name).exists() and (dir_ref / manifest_name).exists() and not custom_cmp
+    if from_manifests:
       comparison = cmpmanifests(
         manifest_path_1 = dir_new / manifest_name,
         manifest_path_2 = dir_ref / manifest_name,
@@ -536,6 +537,11 @@ def is_bit_accurate(dir_new, dir_ref, run_context: RunContext, strict=False, man
     run_identifier = f"{run_identifier}  @{manifest_name}"
 
     bit_accurate = True
+    # The reference's list of files is empty (it was interrupted, or its files went) and this run made some: nothing says
+    # they are the same. backend/backend/compare.py compare_manifests does the same
+    if from_manifests and manifest_name == 'manifest.outputs.json' and comparison['only_in_1'] and not json.loads((dir_ref / manifest_name).read_text()):
+      ui.error(f"{run_identifier}: the reference's {manifest_name} lists no file, can't compare the {len(comparison['only_in_1'])} file(s) of this run\nin {dir_ref}\nRun the reference again.")
+      return False
     if strict:
       if comparison['only_in_1']:
         ui.error(f"{run_identifier}: {len(comparison['only_in_1'])} file(s) are not in the reference run\nin {dir_new}")

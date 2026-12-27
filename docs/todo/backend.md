@@ -34,8 +34,6 @@ change with it.
   Fixed in `hard_delete`, `delete_runs` (one run at a time: `Output.delete` still reads, then deletes), `measure_deleted`
   and `artifacts` (one commit at a time). Not checked: `delete_paths`, `delete_exports`, `index_inputs`, and the requests that
   read or write files after a query. The migrations' logs now name them ("waits for a lock held by session"). [M]
-- An empty *manifest.outputs.json* (`{}`) as the reference makes `qa check-bit-accuracy` pass without `--strict`, with
-  "0 files compared" (`is_bit_accurate`), and the server's comparison too: a missing folder fails. [S]
 - `trigger_jenkins_build` holds a uwsgi worker for 5-30 s (sleeps, then polls Jenkins' queue), but for clients that send
   `wait: false` and follow the queue item (the web app). Left: the windows runner, once per run (in qaboard 1.2 it takes
   "pending" for a build that ended, and only knows the queue item, which Jenkins forgets ~5 minutes after the build
@@ -59,6 +57,11 @@ change with it.
   (~0.4 s) and `ujson.dumps` (~0.15 s), and ~0.7 s to aggregate 6 metrics the first time (then only for batches whose
   runs changed: `_cached_aggregates` in models/Batch.py). Trimming what's sent, or
   paginating outputs, needs the web app's history to change. [M, API]
+- **Bit accuracy with nothing to compare**: a reference whose *manifest.outputs.json* lists no file fails
+  `qa check-bit-accuracy` (undecidable for the gate). These still pass without `--strict`, with "0 files compared": the
+  reference lists only files that aren't checked (*run.json*: a run that crashed before it made any), the new run's
+  manifest is the empty one, or the folders are compared without manifests and one is empty. Failing them also fails
+  commits that add their first checked file, or remove the last. [S, behaviour]
 - Project ids and clones are not qualified by host: two hosts with the same `group/repo` share a project. Tokens are
   shared by all users (no per-user OAuth). See docs/git-hosts-roadmap.md. [L, behaviour]
 - **Namespaces aren't tied to the git host's groups**: whoever first creates `group/repo` in QA-Board has the server clone

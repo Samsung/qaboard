@@ -9677,12 +9677,13 @@ components:
                 type: array
                 items: {type: string}
                 description: >-
-                  The files that can't be compared: a run's manifest has no hash for them, e.g. because it was killed.
+                  The files that can't be compared: a run's manifest has no hash for them, e.g. because it was killed,
+                  or the reference's manifest lists no file.
         bit_accuracy:
           type: [object, "null"]
           description: >-
             With `bit_accuracy=true`: how many runs were checked, mismatched, or couldn't be checked (`unavailable`: a
-            run has no manifest, or it lists files without their hash).
+            run has no manifest, or it lists files without their hash, or the reference's lists no file).
           properties:
             checked: {type: integer}
             mismatched: {type: integer}
