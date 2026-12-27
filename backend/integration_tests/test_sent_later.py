@@ -133,6 +133,20 @@ def test_a_run_that_replaces_an_older_attempt_keeps_its_trace(client):
   assert previous["metrics"] == {"loss": 9.0}
 
 
+def test_a_run_from_before_public_ids_isnt_the_attempt_that_brings_one(client):
+  # it takes the id of the one `qa sync` sends: that doesn't make them the same attempt
+  from backend.database import db_session
+  from backend.models import Output
+  ingest(client, metrics={"loss": 9.0})
+  Output.query.update({"public_id": None})
+  db_session.commit()
+  sent = {"started_at": ago(seconds=-5), "ended_at": ago(seconds=-60)}
+  assert ingest(client, public_id=CHOSEN, sent_later=sent, is_pending=True, is_running=True).status_code == 200
+  run = saved()
+  assert run.public_id == CHOSEN
+  assert [attempt["metrics"] for attempt in run.data["previous_attempts"]] == [{"loss": 9.0}]
+
+
 @pytest.mark.parametrize("sent", [None, "yesterday", {}, {"started_at": "yesterday"}, {"started_at": 12}, {"started_at": "0001-01-01T00:00:00+14:00"}])
 def test_dates_we_cant_read_are_ignored(client, sent):
   ingest(client)
