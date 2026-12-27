@@ -1997,6 +1997,21 @@
         "context_settings": {},
         "hidden": false,
         "params": {
+          "folders": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_MCP_FOLDERS",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": true,
+            "nargs": 1,
+            "opts": [
+              "--files"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
           "host": {
             "choices": null,
             "count": false,

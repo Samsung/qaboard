@@ -5,13 +5,15 @@
 // - the image server of QA-Board, tile by tile, like in the web app, when the app can reach it: the server gives a
 //   token that reads these two images and nothing else (the tool `image_access`), and the host must let the frame
 //   reach QA-Board (the app declares it; hosts under HTTPS refuse a QA-Board served over HTTP). We try once, and
-//   keep the images that were sent when it fails.
+//   keep the images that were sent when it fails;
+// - for the images of `compare_files`, the tool `read_files` answers like `image_access` when QA-Board has them, else
+//   it sends the files themselves, when browsers show them.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ImageViewer } from "../image-viewer";
 
 import { callTool, isDark, useHost, useLooking } from "./host";
-import { isRunId, quoted, text } from "./format";
+import { isRunId, quoted, shortNames, text } from "./format";
 
 // new, reference, new, reference...: pairs, the whole image first, then where they differ
 export function pairs(images) {
@@ -29,21 +31,29 @@ const NO_REGIONS = [];
 // The token expires: asked again a little before
 const RENEW_BEFORE = 2 * 60 * 1000;
 
-// [stream, trying]: { new, reference, headers } once the image server answers the app, null when it can't; `trying`
-// until we know
+// An image file as a data: URL, null for anything else
+const as_url = file => /^image\/(png|jpeg|webp|gif|bmp|avif)$/.test(file?.mime) && typeof file.data === "string" && /^[A-Za-z0-9+/]+=*$/.test(file.data)
+  ? `data:${file.mime};base64,${file.data}` : null;
+
+// [stream, trying]: { new, reference, headers } once the image server answers the app, or { files: { new, reference } },
+// the files' URLs; null when we have neither. `trying` until we know
 function useStream(data, wanted) {
   const [state, setState] = useState({ stream: null, trying: wanted });
   const token = useRef(null);
-  const { run_id, reference_run_id, path } = data;
+  // a string: effects compare what they depend on
+  const request = JSON.stringify(data.compared ? ["read_files", data.compared]
+    : ["image_access", { run_id: data.run_id, path: data.path, ...(data.reference_run_id ? { reference_run_id: data.reference_run_id } : {}) }]);
   useEffect(() => {
     if (!wanted) return undefined;
     let current = true;
     let timer = null;
-    const args = { run_id, path, ...(reference_run_id ? { reference_run_id } : {}) };
+    const [tool, args] = JSON.parse(request);
     const ask = async first => {
       let stream = null;
       try {
-        const access = (await callTool("image_access", args, { fresh: !first })).structuredContent || {};
+        const access = (await callTool(tool, args, { fresh: !first })).structuredContent || {};
+        const files = access.view === "image_files" && { new: as_url(access.new), reference: as_url(access.reference) };
+        if (current && files && files.new && files.reference) return void (stream = { files });
         if (!current || typeof access.token !== "string" || typeof access.new !== "string") return;
         token.current = access.token;
         // the same request the viewer makes: through the host's policy, to the server, with the token
@@ -63,7 +73,7 @@ function useStream(data, wanted) {
       current = false;
       clearTimeout(timer);
     };
-  }, [wanted, run_id, reference_run_id, path]);
+  }, [wanted, request]);
   // the viewer asks for each request: the token of the moment
   const headers = useCallback(() => ({ Authorization: `Bearer ${token.current}` }), []);
   return [state.stream && { ...state.stream, headers }, state.trying];
@@ -79,8 +89,9 @@ export function Images({ images, data }) {
   const pair = all[Math.min(shown, all.length - 1)];
   // the whole image streams; a region the tool was asked for, or a file the image server can't read, doesn't
   const whole = all[0]?.what === "whole image";
-  const [stream, trying] = useStream(data, whole && !!capabilities.serverTools && isRunId(data.run_id) && typeof data.path === "string");
-  const streamed = !!stream && shown === 0;
+  const [stream, trying] = useStream(data, whole && !!capabilities.serverTools && (!!data.compared || isRunId(data.run_id)) && typeof data.path === "string");
+  const full = !!stream && shown === 0;  // the image's own pixels, not a preview
+  const streamed = full && !stream.files;
 
   // Where they differ, outlined on the whole image: the regions are in the image's own pixels
   const [image_width, image_height] = Array.isArray(data.size) && data.size.every(Number.isFinite) ? data.size : [];
@@ -89,22 +100,23 @@ export function Images({ images, data }) {
       .filter(r => r && [r.x, r.y, r.w, r.h].every(Number.isFinite))
       .map((r, i) => ({ x: r.x, y: r.y, w: r.w, h: r.h, label: `#${i + 1}`, imageWidth: image_width, imageHeight: image_height }));
     // without the image's size, only on the image itself: the one that streams
-    return regions.length && (image_width || streamed) ? [{ id: "differences", label: "Where they differ", overview: true, announce: true, noun: "differences", regions }] : NO_REGIONS;
-  }, [data.regions, image_width, image_height, streamed]);
+    return regions.length && (image_width || full) ? [{ id: "differences", label: "Where they differ", overview: true, announce: true, noun: "differences", regions }] : NO_REGIONS;
+  }, [data.regions, image_width, image_height, full]);
 
-  const side = (image, service, label, run) => image && {
-    ...(streamed && service ? { iiif: service, headers: stream.headers } : {}), url: image.src,
-    label: run ? `${label} · run ${text(run)}` : label,
+  const names = data.names && shortNames(data.names);
+  const side = (image, which, run) => image && {
+    ...(streamed && stream[which] ? { iiif: stream[which], headers: stream.headers } : {}), url: full && stream.files ? stream.files[which] : image.src,
+    label: names ? `${which} · ${names[which]}` : run ? `${which} · run ${text(run)}` : which,
   };
-  const image = side(pair?.new, stream?.new, "new", data.run_id);
-  const reference = side(pair?.reference, stream?.reference, "reference", data.reference_run_id);
+  const image = side(pair?.new, "new", data.run_id);
+  const reference = side(pair?.reference, "reference", data.reference_run_id);
 
   const onViewChange = useCallback(next => setView(next), []);
-  const zoomed = streamed && view && (view.w < view.width * 0.98 || view.h < view.height * 0.98);
+  const zoomed = full && view && (view.w < view.width * 0.98 || view.h < view.height * 0.98);
   useLooking(3, [
     reference ? `the images ${{ "side-by-side": "side by side", wipe: "with a wipe", single: "one at a time", difference: "and their difference" }[mode] ?? ""}` : "",
-    !streamed && shown > 0 ? quoted(pair.what) : "",
-    zoomed ? `zoomed on the region x=${view.x} y=${view.y} ${view.w}x${view.h} of the ${view.width}x${view.height} image (look_at_output's region=[${view.x}, ${view.y}, ${view.w}, ${view.h}] shows it)` : "",
+    !full && shown > 0 ? quoted(pair.what) : "",
+    zoomed ? `zoomed on the region x=${view.x} y=${view.y} ${view.w}x${view.h} of the ${view.width}x${view.height} image (${names ? "compare_files" : "look_at_output"}'s region=[${view.x}, ${view.y}, ${view.w}, ${view.h}] shows it)` : "",
   ].filter(Boolean).join(", "));
 
   if (!pair) return null;
@@ -130,7 +142,8 @@ export function Images({ images, data }) {
     />
     <div className="qa-muted qa-small qa-images-note">{trying ? "\u00a0" : streamed
       ? "The full image, streamed from QA-Board: zoom in to its pixels. Values are the display's, 8-bit."
-      : "A preview, as it was sent to the chat (scaled down, 8-bit). For the image's pixels and its own values, open it in QA-Board's image viewer."}</div>
+      : full ? "The files themselves: zoom in to their pixels. Values are the display's, 8-bit."
+        : `A preview, as it was sent to the chat (scaled down, 8-bit).${names ? "" : " For the image's pixels and its own values, open it in QA-Board's image viewer."}`}</div>
   </div>;
 }
 

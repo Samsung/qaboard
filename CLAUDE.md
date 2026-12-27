@@ -100,7 +100,7 @@ Pieces in different directories that must agree. The modules' docstrings say wha
 - **Exports agents write**: `qaboard/export_agent.py` / `backend/backend/export_agents.py` and `api/export_agents.py`.
 - **`qa api`** lists endpoints from `backend/backend/openapi.yaml`: a new admin or settings endpoint is documented there,
   and in `skills/qaboard-server-setup/` when it changes how a server is set up.
-- **The app of `qa mcp`** (`webapp/src/mcp-app/`) shows what `qaboard/evidence.py` answers (`data.view`, `read_output`).
+- **The app of `qa mcp`** (`webapp/src/mcp-app/`) shows what `qaboard/evidence.py` and `evidence_files.py` answer (`data.view`, `read_output`, `read_files`).
   The server gives the app and people install `qa`, so their versions differ: the app shows what it doesn't know as text.
 - **`/api/v1/config`'s `storage` and `exports`** (do people share the server's folders, where can they export):
   `backend/backend/storage.py` and `offered()` in `export_destinations/` / `useSharedPaths` and `useExportDestinations`

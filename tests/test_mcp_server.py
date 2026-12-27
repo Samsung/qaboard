@@ -972,12 +972,12 @@ class TestMcp(FakeServer):
   def test_tools(self):
     tools = self.run_client(lambda c: c.list_tools()).tools
     names = {t.name: t for t in tools}
-    self.assertEqual(set(names), {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate', 'read_output', 'image_access'})
+    self.assertEqual(set(names), {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate', 'compare_files', 'read_output', 'image_access', 'read_files'})
     self.assertTrue(all(t.annotations.read_only_hint for t in tools))
     with_app = {t.name for t in tools if (t.meta or {}).get('ui', {}).get('resourceUri') == 'ui://qaboard/results.html'}
-    self.assertEqual(with_app, {'compare', 'look_at_output', 'metric_history', 'read_output', 'image_access'})
+    self.assertEqual(with_app, {'compare', 'look_at_output', 'metric_history', 'compare_files', 'read_output', 'image_access', 'read_files'})
     # whole files and the images' streams are for the app's viewers: hosts don't offer these tools to models
-    self.assertEqual({t.name for t in tools if (t.meta or {}).get('ui', {}).get('visibility') == ['app']}, {'read_output', 'image_access'})
+    self.assertEqual({t.name for t in tools if (t.meta or {}).get('ui', {}).get('visibility') == ['app']}, {'read_output', 'image_access', 'read_files'})
 
   def test_app(self):
     # the app is the web app's: asked from the server, without a token (a static file)
@@ -996,7 +996,7 @@ class TestMcp(FakeServer):
     with self.assertLogs('qaboard.mcp_server', 'INFO') as logs:
       tools = self.run_client(lambda c: c.list_tools()).tools
     self.assertIn("isn't QA-Board's app for MCP clients", logs.output[0])
-    self.assertEqual({t.name for t in tools}, {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate'})
+    self.assertEqual({t.name for t in tools}, {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate', 'compare_files'})
     self.assertFalse([t.name for t in tools if (t.meta or {}).get('ui')])
     self.assertEqual(self.run_client(lambda c: c.list_resources()).resources, [])
     result = self.run_client(lambda c: c.call_tool('compare', {'url': f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}"}))
@@ -1036,6 +1036,20 @@ class TestMcp(FakeServer):
     self.assertEqual(len(result.content), 1)
     self.assertIn('call `look_at_output`', result.content[0].text)
     self.assertNotIn('<testsuite', result.content[0].text)
+
+  def test_two_files_of_this_computer(self):
+    from mcp import Client
+    from qaboard.mcp_server import create_server
+    fixtures = Path(__file__).parent / 'fixtures'
+    arguments = {'new': 'junit/junit.xml', 'reference': str(fixtures / 'junit' / 'junit.xml')}
+    async def main():
+      async with Client(create_server(self.url, folders=[fixtures])) as client:
+        return await client.call_tool('compare_files', arguments), await client.call_tool('read_files', arguments)
+    compared, read = asyncio.run(main())
+    self.assertFalse(compared.is_error, compared.content[0].text)
+    self.assertEqual((compared.structured_content['kind'], compared.structured_content['compared']), ('junit', arguments))
+    self.assertIn('<testsuite', read.structured_content['new'])
+    self.assertNotIn('<testsuite', read.content[0].text)
 
   def test_my_work_and_prepare_tuning(self):
     result = self.run_client(lambda c: c.call_tool('my_work', {}))
