@@ -1157,6 +1157,17 @@ def branch_name(name: str) -> str:
   return name.removeprefix('refs/heads/').removeprefix('origin/')
 
 
+def chosen_reference(data: dict[str, Any], gate: GateConfig) -> str | None:
+  """
+  What the commit's qaboard.yaml says to compare with, when it isn't the project's reference branch. Nor what the CI's job says
+  (`qa gate --reference`), that the commit doesn't choose. None when we can't tell: older servers.
+  """
+  written, project_branch = gate.yaml_reference or gate.yaml_reference_branch, (data.get('reference') or {}).get('project_reference_branch')
+  if not written or not project_branch or gate.reference != written or branch_name(written) == branch_name(str(project_branch)):
+    return None
+  return branch_name(written)
+
+
 def own_branch(data: dict[str, Any]) -> dict[str, str] | None:
   """
   {branch, reference_branch} when the commit is compared with earlier ones of its own branch, which isn't the project's reference

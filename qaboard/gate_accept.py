@@ -65,10 +65,16 @@ def where_qualifiers(label: str, subproject: str) -> list[str]:
   return [*([f"label {quoted_name(label)}"] if section_label(label) != 'default' else []), *([f"subproject {quoted_name(subproject)}"] if subproject else [])]
 
 
-def check_qualifiers(check: Mapping[str, Any], label: str, subproject: str) -> list[str]:
+def needs_reference(check: Mapping[str, Any]) -> bool:
+  return check['kind'] not in ABSOLUTE_KINDS and check['kind'] not in ('max_failed_runs', 'max_missed_runs')
+
+
+def check_qualifiers(check: Mapping[str, Any], label: str, subproject: str, chosen_reference: str | None = None) -> list[str]:
   """
   What a check's name says besides its metric, when it isn't the usual: `each test`, `p99`, `platform jetson-*`, `vs last-release`,
   `project rule`. All that makes it another check is there, so that names don't depend on the other rules, nor on results.
+  `chosen_reference`: what the commit is compared with, when its qaboard.yaml says something else than the project's reference branch.
+  5% worse than main isn't 5% worse than a bad commit.
   """
   kind, aggregate = check['kind'], check.get('aggregate') or 'median'
   names = lambda values: ' or '.join(quoted_name(str(value)) for value in values)
@@ -85,8 +91,8 @@ def check_qualifiers(check: Mapping[str, Any], label: str, subproject: str) -> l
   qualifiers += [f"{scope} {names(check[scope])}" for scope in ('batch', 'input', 'configuration', 'platform') if check.get(scope)]
   if check.get('scope_label'):
     qualifiers.append(f"for the label {names(check['scope_label'])}")
-  if check.get('reference'):
-    qualifiers.append(f"vs {names([check['reference']])}")
+  if reference := check.get('reference') or (chosen_reference if needs_reference(check) else None):
+    qualifiers.append(f"vs {names([reference])}")
   if check.get('source') == 'project':
     qualifiers.append('project rule')
   return qualifiers + where_qualifiers(label, subproject)
@@ -124,7 +130,7 @@ def check_names(result: Mapping[str, Any], subproject: str = '') -> list[NamedCh
       if check.get('on_fail') == 'warn' or not (check['kind'] in COUNT_NAMES or check.get('metric')):
         continue
       name = COUNT_NAMES.get(check['kind']) or quoted_name(str(check['metric']))
-      qualifiers = check_qualifiers(check, str(batch['batch']), subproject)
+      qualifiers = check_qualifiers(check, str(batch['batch']), subproject, batch.get('chosen_reference'))
       named.append((check, batch, name, qualifiers))
   short_names = [with_qualifiers(name, qualifiers) for _, _, name, qualifiers in named]
   return [NamedCheck(check, batch, with_qualifiers(name, [*qualifiers, f"limit {quoted_name(limit_name(check))}"]) if short_names.count(short) > 1 else short, short)
@@ -495,7 +501,7 @@ def is_drifting(named: NamedCheck) -> bool:
   would then be accepted again for each commit, each worse than the one before.
   """
   check, batch = named.check, named.batch
-  if check['kind'] in ABSOLUTE_KINDS or check['kind'] in ('max_failed_runs', 'max_missed_runs'):
+  if not needs_reference(check):
     return False
   compared = (batch.get('references') or {}).get(check.get('reference')) or batch
   return bool(compared.get('own_branch'))
@@ -577,7 +583,8 @@ def apply_acceptances(result: dict[str, Any], gate: GateConfig, discussion: Disc
     if not about:
       if not is_for_us(command.name, result, subproject):
         return None
-      close = get_close_matches(command.name, [named.name for named in failed], n=1, cutoff=0.5)
+      names = [named.name for named in failed]
+      close = [name for name in names if name.startswith(f"{command.name} [")] or get_close_matches(command.name, names, n=1, cutoff=0.5)
       raise CannotAccept(f"no check is named {plain_text(command.name, 100)}{f'. Did you mean {plain_text(close[0], 100)}?' if close else ''}")
     if not any(named in failed for named in about):
       # it passes, or isn't known yet

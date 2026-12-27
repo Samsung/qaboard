@@ -29,6 +29,8 @@ forge or to lose. An acceptance is a limit for this pull request only: it never 
 - **Limits on each test**: the bound is for the worst test, and how many are over: `up to 12% on 3 tests`.
 - **Limits on values** say the value: `down to 28.1 dB` for a `min`. **From a reference of 0** there's no percentage: `up to 0.5 ms from 0`.
 - **A metric with a scale has both numbers**, `up to 3.2 ms (0.0032)`: else a commit could change the scale, and 3.2 ms would be 3.2 s.
+- **Another reference is another check**: when the commit's qaboard.yaml says to compare with something else than the project's reference branch,
+  names have it, `psnr [vs develop]`. 5% worse than main isn't 5% worse than a bad commit.
 - **Not against the commit's own branch**: 5% would be accepted again for each commit. The gate always says when it compares so.
 - **Both a bound and a reason are required.** Without: not accepted, and the comment says what to write.
 - **What can't be accepted**: an undecidable gate, a commit that loosens its rules when the project fails those, a configuration error.

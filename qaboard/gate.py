@@ -28,8 +28,8 @@ from urllib.parse import quote, urlencode
 import click
 
 # The server, `qa mcp`, `qa optimize` and the tests import the gate from here: some of these names are for them
-from .gate_checks import MAX_LISTED, Comparison, aggregate_of, checked_files_changes, direction_changes, evaluate_batch, knows_lost_values, \
-  missing_tests_summary, name_of_test, new_tests_summary, over_limit_note, overall_verdict, own_branch, plain_limits_warning, \
+from .gate_checks import MAX_LISTED, Comparison, aggregate_of, checked_files_changes, chosen_reference, direction_changes, evaluate_batch, \
+  knows_lost_values, missing_tests_summary, name_of_test, new_tests_summary, over_limit_note, overall_verdict, own_branch, plain_limits_warning, \
   reference_rules_known, regression_of, relative_change, reruns_summary, rules_changes, run_total, smaller_is_better, target_changes, \
   tests_values, unit_changes  # noqa: F401
 from .gate_config import EXIT_CODES, EXPERIMENTAL_NOTICE, ON_LOOSER_RULES, PROJECT_GATE_KEYS, GateConfig, GateConfigError, Rule, \
@@ -250,6 +250,8 @@ def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[..., C
     })
     if own := own_branch(data):
       result['batches'][-1]['own_branch'] = own
+    elif chosen := chosen_reference(data, gate):
+      result['batches'][-1]['chosen_reference'] = chosen
     if references:
       result['batches'][-1]['references'] = {name: describe_reference(comparison, diff_url) for name, comparison in references.items()}
     # the reference is the same for every batch, but each has its metrics
