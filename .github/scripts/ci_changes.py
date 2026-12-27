@@ -53,6 +53,7 @@ JOBS: Dict[str, List[str]] = {
     "!charts/**", "charts/qaboard/values.yaml", "charts/qaboard/files/**",
     "!website/**", "website/docs/**", "website/release-notes/**", "website/media.json",
     "!.github/**", ".github/scripts/check_migrations.py", ".github/scripts/shuffled_tests.py",
+    ".github/scripts/validate_chart.py",
   ],
   # vite bundles the release notes and the schemas, the viewers' tests read the shared fixtures; the job also runs the
   # app of `qa mcp` in an MCP Apps host, with the tools of `qa mcp` on the tests' fake QA-Board (tests/mcp_app/)

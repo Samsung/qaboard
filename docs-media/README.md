@@ -65,7 +65,8 @@ website/
   Inputs and Collections pages).
   The area is where the shot is taken in the app (or `cli`/`quickstart`/`ci` for terminals and CI), not the doc page.
 - The subject names what's shown, not how: `commit/flame-diff`, not `commit/flame-graph-2`.
-- An id is permanent. If what it shows changes meaning, retire it (`status: retired` in `shots.yaml`) and pick a new id.
+- An id is permanent. If what it shows changes meaning, retire it and pick a new id. To retire a shot, also when no page uses it
+  anymore: `status: retired` in `shots.yaml`, and remove it from `website/media.json` and from its spec.
 - The id is the Playwright test title, the `out/` folder, the R2 prefix and the manifest key.
 
 ## The demo stack and its data
@@ -430,7 +431,7 @@ shot('commit/pixel-tooltip', {
   fonts it really draws the app's stacks with.
 - **Page state:** every page starts with this `localStorage`, plus `options.storage`:
   - `qaboard.release-notes.last-seen`: the slug of the newest release note whose period ended before T0 (a
-    `YYYY-MM-DD` date works too), so What's new doesn't pop up (except in `whats-new/*`);
+    `YYYY-MM-DD` date works too), so What's new doesn't pop up;
   - `controls-panel-expanded`: `false` unless the shot needs the panel;
   - `qaboard-prefs`: the Feedback button hidden (`feedbackButton: false`), else it sits at every capture's bottom right;
   - no redux-persist state (favorites and date ranges come from the URL or the actions).
@@ -621,8 +622,8 @@ tooling and contributors only: it never appears in a page.
 - **Build checks** (a remark plugin collects literal `id`/`before`/`after` props from MDX, plus a scan of
   `website/src/**/*.{tsx,js}`):
   - an id that is neither in `media.json` nor in `docs-media/shots.yaml` fails the build (typo);
-  - an id in `shots.yaml` but not yet in `media.json` renders a placeholder; strict builds (`QABOARD_MEDIA_STRICT=1`:
-    release tags and the monthly refresh) fail instead;
+  - an id in `shots.yaml` but not yet in `media.json` renders a placeholder; strict builds (`QABOARD_MEDIA_STRICT=1`,
+    run by hand: no workflow sets it) fail instead;
   - a `media.json` entry no page uses is a warning, an error in strict builds;
   - a component with the wrong kind (`<Shot>` of a clip), a non-literal id, or a `<Compare>` of two sizes fails;
   - a callout `anchor` must be listed under the shot's `anchors` in `shots.yaml`, then recorded in `media.json`
