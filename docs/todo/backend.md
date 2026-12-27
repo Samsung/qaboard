@@ -52,9 +52,6 @@ change with it.
   (image, region, layout). Floats' percentiles come from 65536 bins (exact for 8/16-bit integers). Without the site's
   reader, 16-bit color PNGs are read by FFmpeg (PyAV) and color TIFFs by tifffile (`backend/images.py`); whether the
   site's reader keeps 16-bit color PNGs/TIFFs wasn't checked. [M, performance]
-- **`integration_tests/test_inputs_live.py::test_deleted_runs_hide_their_inputs` fails now and then in CI** (on master, December 2026): an input
-  whose runs were all deleted was still listed just after. The live filter is refreshed by what changed since the last time: look for a
-  deletion saved in between, that no refresh sees. [S, behaviour]
 
 ## To decide
 

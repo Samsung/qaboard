@@ -86,7 +86,8 @@ export const best_values = (runs, keys, available_metrics) => {
   for (const key of keys) {
     const { smaller } = metric_direction(key, available_metrics?.[key]);
     if (smaller === null) continue;
-    const values = runs.map(run => metric_value(run, key)).filter(is_number);
+    // a run that failed has no result: what it logged before isn't the best (group_metric)
+    const values = runs.filter(run => !run.is_failed).map(run => metric_value(run, key)).filter(is_number);
     if (values.length < 2) continue;
     best[key] = smaller ? Math.min(...values) : Math.max(...values);
   }

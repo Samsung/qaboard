@@ -97,3 +97,31 @@ test('when the server refuses, as before', async () => {
   await compared(`${focal} vs ${other}`);
   await waitFor(() => expect(query().get('reference')).toBe(b));
 });
+
+describe('links to a batch, that ask for the same batch of the reference', () => {
+  const link_to = label => `${page_of(label)}&batch_ref=${encodeURIComponent(label)}`;
+
+  test("on the reference commit, it's compared with the CI's results, not with itself", async () => {
+    await show(link_to(focal), { commits: { [a]: ['default', focal] }, latest: a });
+    await compared(`${focal} vs default`);
+    expect(asked).toEqual([]);
+  });
+
+  test("it's compared with the reference's, also when the CI has results", async () => {
+    await show(link_to('nightly'), { commits: { [a]: ['default', 'nightly'], [b]: ['default', 'nightly'] }, latest: b });
+    await compared('nightly vs nightly');
+    expect(query().get('batch_ref')).toBe('nightly');
+  });
+
+  test("an experiment is compared with its previous runs, never with another experiment", async () => {
+    await show(link_to(focal), { commits: { [a]: [focal], [b]: [other], [c]: [bobs] }, latest: b, batches: [[a, focal], [c, bobs]] });
+    await compared(`${focal} vs ${bobs}`);
+    expect(query().get('reference')).toBe(c);
+  });
+
+  test("or with nothing", async () => {
+    await show(link_to(focal), { commits: { [a]: [focal], [b]: [other] }, latest: b, batches: [[a, focal]] });
+    await compared(`${focal} vs nothing`);
+    expect(query().get('reference')).toBe('');
+  });
+});

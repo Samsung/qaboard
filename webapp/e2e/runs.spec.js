@@ -117,6 +117,30 @@ test('runs grouped by a parameter: the mean and range of each group', async ({ p
   await expect(loss.locator('.scatterlayer .trace')).toHaveCount(11);
 });
 
+test("groups' means are over every run, whatever the order", async ({ page }) => {
+  await mockRunsApi(page);
+  // pages of 3 runs
+  let pages = 0;
+  await page.route(url => url.pathname === '/api/v1/runs' && url.searchParams.has('limit'), route => {
+    pages += 1;
+    const url = new URL(route.request().url());
+    url.searchParams.set('limit', '3');
+    return route.fallback({ url: url.toString() });
+  });
+  const groups = page.locator('tr.qa-group');
+  const means = () => groups.evaluateAll(rows => Object.fromEntries(rows.map(row =>
+    [row.getAttribute('aria-label'), [...row.querySelectorAll('td.qa-number')].map(cell => cell.innerText)])));
+  await page.goto(`/${project}/runs/detector/lr-sweep?group_by=lr`);
+  await expect(groups).toHaveCount(5);
+  await expect(page.getByRole('note')).toHaveCount(0);
+  expect(pages).toBeGreaterThan(3);
+  const by_date = await means();
+  await page.goto(`/${project}/runs/detector/lr-sweep?group_by=lr&sort=metrics.val/loss`);
+  await expect(groups).toHaveCount(5);
+  await expect(page.getByRole('note')).toHaveCount(0);
+  expect(await means()).toEqual(by_date);
+});
+
 test('a project opens on its runs when the CI never sent any, or as people left it', async ({ page }) => {
   await mockRunsApi(page);
   await page.goto(`/${project}`);

@@ -177,6 +177,11 @@ describe('the table', () => {
     expect(first_sort('name')).toEqual({ key: 'name', desc: false });
   });
 
+  it('never says that a run that failed is the best', () => {
+    const runs = [{ id: 'a', metrics: { loss: 0.1 }, is_failed: true }, { id: 'b', metrics: { loss: 0.3 } }, { id: 'c', metrics: { loss: 0.2 } }];
+    expect(best_values(runs, ['loss'])).toEqual({ loss: 0.2 });
+  });
+
   it('never says that a run that diverged is the best, nor first', () => {
     const run = (id, loss, not_finite) => ({ id, metrics: { loss }, data: { not_finite } });
     const diverged = run('a', 0.01, { loss: 120 });

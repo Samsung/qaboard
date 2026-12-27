@@ -10,11 +10,15 @@ import { available_batch } from "../selectors/batches";
 import { updateSelected } from "../selection";
 
 // null: compare with ref_commit, the default. { batch }: with this batch of it, else { experiment, before }: with its previous runs
-export const other_reference = ({ new_commit, new_label, ref_commit }) => {
+// same_label: links to a batch ask for the same batch of the reference (?batch_ref=), e.g. nightly tests with nightly tests.
+// When there is none, the page falls back on the CI's results, but on the reference commit itself it would be the page's own batch.
+export const other_reference = ({ new_commit, new_label, ref_commit, same_label = false }) => {
   const label = available_batch(new_commit, new_label);
   const batch = new_commit?.batches?.[label];
   // the CI's results are compared with the reference's, a batch with the CI's
-  if (!batch || label === 'default' || ref_commit?.batches?.default) return null;
+  if (!batch || label === 'default') return null;
+  if (same_label && ref_commit?.id !== new_commit.id && ref_commit?.batches?.[label]) return null;
+  if (ref_commit?.batches?.default) return same_label ? { batch: 'default' } : null;
   const experiment = experiment_of(label);
   if (ref_commit?.id !== new_commit.id) {
     const labels = Object.keys(ref_commit?.batches ?? {});
@@ -40,13 +44,13 @@ const waiting = { batches: {}, is_loaded: false };
 export function useDefaultReference({ selected, new_commit, ref_commit, enabled }) {
   const { references, new_project, ref_project, selected_batch_new, selected_batch_ref } = selected;
   const is_default = enabled && selected.ref_commit_id === null && references.length === 1
-    && selected_batch_ref === 'default' && !selected.filter_batch_ref && ref_project === new_project;
+    && (selected_batch_ref === 'default' || selected_batch_ref === selected_batch_new) && !selected.filter_batch_ref && ref_project === new_project;
   // (we could not load one of them: the page says so)
   const failed = !!new_commit?.error || !!ref_commit?.error;
   const known = !!new_commit?.is_loaded && !!ref_commit?.is_loaded;
   const other = useMemo(
-    () => is_default && known && !failed ? other_reference({ new_commit, new_label: selected_batch_new, ref_commit }) : null,
-    [is_default, known, failed, new_commit, selected_batch_new, ref_commit],
+    () => is_default && known && !failed ? other_reference({ new_commit, new_label: selected_batch_new, ref_commit, same_label: selected_batch_ref !== 'default' }) : null,
+    [is_default, known, failed, new_commit, selected_batch_new, selected_batch_ref, ref_commit],
   );
   const { data: batches, isError } = useQuery({
     ...previousBatchesQuery({ project: new_project, experiment: other?.experiment, before: other?.before }),

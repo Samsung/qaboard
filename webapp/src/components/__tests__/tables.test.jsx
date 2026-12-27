@@ -323,6 +323,17 @@ describe('MetricsSummary', () => {
     expect(screen.getByText('No finished run to summarize yet')).toBeInTheDocument();
   });
 
+  it('says when its numbers count failed runs', () => {
+    const metrics = { available_metrics, summary_metrics: ['loss'] };
+    const failing = { ...new_batch, outputs: { ...new_batch.outputs, b: { ...new_batch.outputs.b, is_failed: true } } };
+    const { container, unmount } = renderWithProviders(<MetricsSummary metrics={metrics} new_batch={failing} ref_batch={ref_a}/>);
+    expect(container).toHaveTextContent('count failed runs (1 of new)');
+    unmount();
+    // one that sent no metric before it failed isn't in the numbers
+    const silent = { ...new_batch, outputs: { ...new_batch.outputs, b: { ...new_batch.outputs.b, is_failed: true, metrics: {} } } };
+    expect(renderWithProviders(<MetricsSummary metrics={metrics} new_batch={silent} ref_batch={ref_a}/>).container).not.toHaveTextContent('failed runs');
+  });
+
   it('names the reference after what we compare, in its color', () => {
     const metrics = { available_metrics, summary_metrics: ['loss'] };
     // the summary compares runs on the same inputs
