@@ -1158,6 +1158,85 @@ def folder_to_send_to(output, data, ci_commit, platform: str, configurations, su
   return output_directory, storage_url, None
 
 
+def set_run_data(output, data, submitted_by, uploads_files: bool) -> None:
+  """What the run says of itself (`output.data`), and what we know of who sends it"""
+  if not output.data:
+    output.data = {}
+  if "data" in data: # e.g. storage, job_options, batch name
+    update_run_data(output, data['data'])
+    # The `qa batch` command that started the run: the first one when they are nested, e.g. in pipelines.
+    # Older clients only send the command of their own `qa batch`. Used to know when batches end (backend/notifications/)
+    job_options = data['data'].get('job_options') if isinstance(data['data'].get('job_options'), dict) else {}
+    root_command_id = data['data'].get('root_command_id') or job_options.get('command_id')
+    if root_command_id:
+      output.data['root_command_id'] = str(root_command_id)
+    flag_modified(output, "data")
+  if data.get('is_pending') or data.get('is_running'):
+    # what an earlier attempt, or its earlier end, couldn't send: we'll know once it ends
+    output.data.pop('files_missing', None)
+  output.data["user"] = data['user']
+  # the changes below are in place: tell SQLAlchemy, also when the client sent no `data`
+  flag_modified(output, "data")
+  # who really sent it, `user` is who it claims to be
+  if submitted_by:
+    output.data["submitted_by"] = submitted_by
+  else:
+    output.data.pop("submitted_by", None)
+  # only runs that asked for it, with a token, send us files (upload_output_file)
+  if uploads_files:
+    output.data["uploads_files"] = True
+  else:
+    output.data.pop("uploads_files", None)
+  # we can only trust CI outputs to run on the exact code from the commit
+  output.data["ci"] = data['job_type'] == 'ci'
+
+
+def set_run_status(output, data, now) -> None:
+  """Whether the run is pending, running or ended, and since when"""
+  # A run the server ended (stuck, silent, its batch stopped) that reports anyway: what it says replaces the server's guess
+  ended_by_server = not output.is_pending and 'failed_reason' in output.data
+  output.set_status(data.get('is_pending', False), data.get('is_running', False))
+  output.data.pop('failed_reason', None)
+  if sent_later := sent_later_of(data.get('sent_later')):
+    output.data[SENT_LATER] = sent_later
+  elif output.is_pending:
+    output.data.pop(SENT_LATER, None)
+  if ended_by_server and not output.is_pending:
+    # it ends now, not when the server gave up on it: Activity's durations
+    output.finished_at = now
+  # runs that report at least every few minutes while they run: failed if they stay silent
+  heartbeats.started(output, data)
+
+
+def set_run_results(output, data, sent_data: dict) -> None:
+  """Its metrics, whether it failed and why. `sent_data`: what the run says of itself (data['data'])"""
+  # A run that starts again (redo, qa batch...) is not failed anymore, until it says so when it ends.
+  # Else re-runs of failed runs show as failed (and count as failed) while they are pending or running.
+  if output.is_pending:
+    output.is_failed = False
+  # We save the output's metrics
+  else:
+    metrics = data.get('metrics') or {}
+    # the metrics scripts added to a previous run of this test stay, unless the run now computes them
+    output.metrics = with_added_metrics(output, metrics, current_data(output))
+    # False when the metrics don't say: batches count NULL as neither valid nor failed
+    output.is_failed = bool(data.get('is_failed', False) or metrics.get('is_failed'))
+  # why the run says it was stopped (qaboard/stopped.py), shown on its card: only what this end says
+  # ...the error it failed with, in a line, and its metrics that ended NaN or infinite: {name: since which step}
+  # (qaboard/active_run.py, qa.py)
+  for key in ('stopped', 'error', 'not_finite'):
+    output.data.pop(key, None)
+  error, not_finite = sent_data.get('error'), sent_data.get('not_finite')
+  if output.is_failed and isinstance(error, str) and error.strip():
+    output.data['error'] = error.strip()[:MAX_STOPPED_TEXT]
+  if isinstance(not_finite, dict) and not_finite:
+    output.data['not_finite'] = {str(name)[:MAX_KEY_LENGTH]: step for name, step in list(not_finite.items())[:100]
+                                 if isinstance(step, int) and not isinstance(step, bool)}
+  why = sent_data.get('stopped')
+  if output.is_failed and isinstance(why, str) and why.strip():
+    output.data['stopped'] = why.strip()[:MAX_STOPPED_TEXT]
+
+
 @app.route('/api/v1/output', methods=['POST'])
 @app.route('/api/v1/output/', methods=['POST'])
 def new_output_webhook():
@@ -1281,35 +1360,7 @@ def save_output(data):
   # A run that is done again, in a new directory or in place: we remember the attempt it replaces
   record_attempt(output, output_directory, is_pending=bool(data.get('is_pending') or data.get('is_running')), same_attempt=same_attempt)
 
-  if not output.data:
-    output.data = {}
-  if "data" in data: # e.g. storage, job_options, batch name
-    update_run_data(output, data['data'])
-    # The `qa batch` command that started the run: the first one when they are nested, e.g. in pipelines.
-    # Older clients only send the command of their own `qa batch`. Used to know when batches end (backend/notifications/)
-    job_options = data['data'].get('job_options') if isinstance(data['data'].get('job_options'), dict) else {}
-    root_command_id = data['data'].get('root_command_id') or job_options.get('command_id')
-    if root_command_id:
-      output.data['root_command_id'] = str(root_command_id)
-    flag_modified(output, "data")
-  if data.get('is_pending') or data.get('is_running'):
-    # what an earlier attempt, or its earlier end, couldn't send: we'll know once it ends
-    output.data.pop('files_missing', None)
-  output.data["user"] = data['user']
-  # the changes below are in place: tell SQLAlchemy, also when the client sent no `data`
-  flag_modified(output, "data")
-  # who really sent it, `user` is who it claims to be
-  if submitted_by:
-    output.data["submitted_by"] = submitted_by
-  else:
-    output.data.pop("submitted_by", None)
-  # only runs that asked for it, with a token, send us files (upload_output_file)
-  if uploads_files:
-    output.data["uploads_files"] = True
-  else:
-    output.data.pop("uploads_files", None)
-  # we can only trust CI outputs to run on the exact code from the commit
-  output.data["ci"] = data['job_type'] == 'ci'
+  set_run_data(output, data, submitted_by, uploads_files)
   # where it comes from, and the batch's if it's new (backend/origins.py)
   sent_data = data.get('data') if isinstance(data.get('data'), dict) else {}
   sent_job_options = sent_data.get('job_options') if isinstance(sent_data.get('job_options'), dict) else {}
@@ -1328,46 +1379,8 @@ def save_output(data):
   output.output_dir_override = output_directory
   output.storage_url = storage_url
 
-  # We update the output's status
-  # A run the server ended (stuck, silent, its batch stopped) that reports anyway: what it says replaces the server's guess
-  ended_by_server = not output.is_pending and 'failed_reason' in output.data
-  output.set_status(data.get('is_pending', False), data.get('is_running', False))
-  output.data.pop('failed_reason', None)
-  if sent_later := sent_later_of(data.get('sent_later')):
-    output.data[SENT_LATER] = sent_later
-  elif output.is_pending:
-    output.data.pop(SENT_LATER, None)
-  if ended_by_server and not output.is_pending:
-    # it ends now, not when the server gave up on it: Activity's durations
-    output.finished_at = now
-  # runs that report at least every few minutes while they run: failed if they stay silent
-  heartbeats.started(output, data)
-
-  # A run that starts again (redo, qa batch...) is not failed anymore, until it says so when it ends.
-  # Else re-runs of failed runs show as failed (and count as failed) while they are pending or running.
-  if output.is_pending:
-    output.is_failed = False
-  # We save the output's metrics
-  else:
-    metrics = data.get('metrics') or {}
-    # the metrics scripts added to a previous run of this test stay, unless the run now computes them
-    output.metrics = with_added_metrics(output, metrics, current_data(output))
-    # False when the metrics don't say: batches count NULL as neither valid nor failed
-    output.is_failed = bool(data.get('is_failed', False) or metrics.get('is_failed'))
-  # why the run says it was stopped (qaboard/stopped.py), shown on its card: only what this end says
-  # ...the error it failed with, in a line, and its metrics that ended NaN or infinite: {name: since which step}
-  # (qaboard/active_run.py, qa.py)
-  for key in ('stopped', 'error', 'not_finite'):
-    output.data.pop(key, None)
-  error, not_finite = sent_data.get('error'), sent_data.get('not_finite')
-  if output.is_failed and isinstance(error, str) and error.strip():
-    output.data['error'] = error.strip()[:MAX_STOPPED_TEXT]
-  if isinstance(not_finite, dict) and not_finite:
-    output.data['not_finite'] = {str(name)[:MAX_KEY_LENGTH]: step for name, step in list(not_finite.items())[:100]
-                                 if isinstance(step, int) and not isinstance(step, bool)}
-  why = sent_data.get('stopped')
-  if output.is_failed and isinstance(why, str) and why.strip():
-    output.data['stopped'] = why.strip()[:MAX_STOPPED_TEXT]
+  set_run_status(output, data, now)
+  set_run_results(output, data, sent_data)
   # and whether it misses its targets, by the definitions it comes with: they're saved below
   save_missed(output, batch, ci_commit, declared=data.get('metrics_definitions'))
 
