@@ -3,7 +3,7 @@ import { common_aggregation, summary_cells, summary_sides } from '../summary';
 const psnr = { key: 'psnr', label: 'PSNR', smaller_is_better: false };
 // a result: each run's metrics, in the order of new's runs. undefined: no run
 const side = (key, runs, more) => ({ key, label: key, ...of(runs.map(metrics => metrics && { metrics })), ...more });
-const of = runs => ({ runs, counted: [...new Set(runs.filter(Boolean))], nb_matched: runs.filter(Boolean).length });
+const of = runs => ({ runs, counted: [...new Set(runs.filter(Boolean))], compared: runs.filter(Boolean), nb_matched: runs.filter(Boolean).length });
 const psnrs = values => values.map(value => value === undefined ? undefined : { psnr: value });
 
 test('each result has one number: the best says so, the others their change vs the baseline', () => {
@@ -36,6 +36,16 @@ test('a run that several new runs match counts once: a sum is the one that resul
   const sides = [side('new', [{ total: 1 }, { total: 2 }]), { key: 'main', label: 'main', is_base: true, ...of([only, only]) }];
   // ...and it isn't missing runs
   expect(summary_cells(sides, total)[1]).toMatchObject({ value: 5, count: 1, is_partial: false });
+});
+
+test("a sweep's runs that equal their reference didn't change, whichever inputs have more of them", () => {
+  const easy = { metrics: { psnr: 40 } }, hard = { metrics: { psnr: 20 } };
+  const sides = [side('new', psnrs([40, 40, 40, 20])), { key: 'main', label: 'main', is_base: true, ...of([easy, easy, easy, hard]) }];
+  const [on_new, main] = summary_cells(sides, psnr);
+  expect(on_new).toMatchObject({ value: 35, change: 'same' });
+  expect(main).toMatchObject({ value: 35, count: 2 });
+  const [geomean] = summary_cells([side('new', psnrs([1, 100])), sides[1]], { ...psnr, aggregation: 'geomean' });
+  expect(geomean.value).toBeCloseTo(10);
 });
 
 test('the metric says how to make one number, and what its target is', () => {

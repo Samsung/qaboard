@@ -302,7 +302,7 @@ The other keys of the `gate:` section:
 The gate compares the same runs as the commit page:
 - **Medians**, unless the rule has an [`aggregate`](#aggregates): over the commit's finished runs, including failed runs
   that returned the metric (its tuning iterations are left out), and over all the reference's runs on the same inputs, whatever
-  their configuration. The **Summary** shows averages by default, and only counts the reference runs matched with the commit's.
+  their configuration. The **Summary** shows averages by default, input by input: each run against the reference run it's matched with.
   For the numbers closest to it, set `aggregate: mean` in the rule.
 - **The other aggregates, and rules with `batch` or `input`**: over the tests that have both a run and a reference run,
   so a scoped median can differ from the Summary's.

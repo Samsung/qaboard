@@ -198,7 +198,7 @@ def is_small(m: MetricFacts) -> bool:
 
 
 def aggregation_name(m: MetricFacts) -> str:
-  return {'sum': 'total', 'mean': 'average'}.get(m.aggregation, m.aggregation)
+  return {'sum': 'total', 'mean': 'average', 'geomean': 'geometric mean'}.get(m.aggregation, m.aggregation)
 
 
 def run_with(facts: Facts, key: str) -> Optional[str]:

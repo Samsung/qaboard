@@ -95,7 +95,7 @@ const has_capitals = text => /\p{Lu}/u.test(text);
 const capitalized = sentence => /[\p{Lu}\d]/u.test(sentence.split(' ')[0].slice(1)) ? sentence : sentence[0].toUpperCase() + sentence.slice(1);
 const after_but = sentence => has_capitals(sentence.split(' ')[0].slice(1)) ? sentence : sentence[0].toLowerCase() + sentence.slice(1);
 
-const aggregation_name = m => ({ sum: 'total', mean: 'average' })[m.aggregation] ?? m.aggregation;
+const aggregation_name = m => ({ sum: 'total', mean: 'average', geomean: 'geometric mean' })[m.aggregation] ?? m.aggregation;
 const misses_text = facts => `${plural(facts.new_misses, 'run')} now ${facts.new_misses === 1 ? 'misses its' : 'miss their'} targets`;
 // A time that noise could move that much: less than half as much again
 const is_small_time = m => m.time && /^[+-]\d+%$/.test(m.worst_change ?? '') && Math.abs(parseInt(m.worst_change, 10)) < 50;

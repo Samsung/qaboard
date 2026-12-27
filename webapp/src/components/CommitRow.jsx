@@ -337,8 +337,8 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
                 </strong>{" "}
                 avg {default_metric_info.short_label}
               </Tag></LazyTooltip>}
-              {/* more than the main metric's median, average and sum */}
-              {Object.keys(ci_batch.aggregated_metrics).length > 3 && <LazyTooltip content={<>
+              {/* more than the main metric's median, average, sum and geometric mean */}
+              {Object.keys(ci_batch.aggregated_metrics).length > 4 && <LazyTooltip content={<>
                 <strong>All aggregated metrics</strong>
                 <ul className={Classes.LIST}>
                   {Object.entries(ci_batch.aggregated_metrics || {}).map(([k, v]) => (
@@ -817,7 +817,7 @@ const CompactCommitResults = ({ project, project_data = {}, commit, default_batc
         <li>average: {value(average)}{average_target && `, ${average_target.text}`}</li>
       </ul>
     </>}
-    {nb_aggregated_metrics > 2 && <>
+    {nb_aggregated_metrics > 4 && <>
       <strong>All aggregated metrics</strong>
       <ul className={Classes.LIST}>
         {Object.entries(aggregated_metrics).map(([k, v]) => <li key={k}><strong>{k}:</strong> {format(v, { precision: 3 })}</li>)}

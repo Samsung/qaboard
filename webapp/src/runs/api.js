@@ -23,24 +23,26 @@ export const selection_params = ({ project, state }) => ({
   origin: state.ci ? undefined : 'webapp,local',
   user: state.user || undefined,
 });
-const experiments_params = ({ project, state }) => ({
+const experiments_params = ({ project, state, experiment }) => ({
   ...selection_params({ project, state }),
   // the tree counts the runs the table shows. (The text filter reads the runs one by one: the tree doesn't follow it)
   status: state.status.length > 0 ? state.status.join(',') : undefined,
+  experiment: experiment || undefined,
 });
 
 // While runs go on, the page follows them
 const LIVE_INTERVAL = 15 * 1000;
 
-export const experimentsQuery = ({ project, state }) => queryOptions({
-  queryKey: ['experiments', experiments_params({ project, state })],
+// experiment: only this one and those under it
+export const experimentsQuery = ({ project, state, experiment, enabled = true }) => queryOptions({
+  queryKey: ['experiments', experiments_params({ project, state, experiment })],
   queryFn: async ({ signal }) => {
-    const { data, headers } = await http.get('/api/v1/experiments', { params: experiments_params({ project, state }), signal });
+    const { data, headers } = await http.get('/api/v1/experiments', { params: experiments_params({ project, state, experiment }), signal });
     return { experiments: data, has_more: headers?.get('X-Has-More') === 'true' };
   },
-  enabled: !!project,
+  enabled: enabled && !!project,
   staleTime: 15 * 1000,
-  placeholderData: (previous, previous_query) => previous_query?.queryKey[1]?.project === project ? previous : undefined,
+  placeholderData: (previous, previous_query) => previous_query?.queryKey[1]?.project === project && previous_query.queryKey[1].experiment === (experiment || undefined) ? previous : undefined,
   refetchInterval: query => query.state.data?.experiments?.some(e => e.running > 0 || e.pending > 0) ? LIVE_INTERVAL : false,
 });
 

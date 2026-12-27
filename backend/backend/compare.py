@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from qaboard.matching import config_distance
 from qaboard.metric_directions import undeclared_definition
-from qaboard.metrics import aggregation_of
+from qaboard.metrics import aggregate, aggregation_of
 from qaboard.same_content import same_content
 from qaboard.tolerance import tolerance_of, within_tolerance
 
@@ -144,15 +144,6 @@ def median(values: List[float]) -> Optional[float]:
   return statistics.median(values) if values else None
 
 
-# How the Summary makes one number of a metric's values: aggregation_of. Like `summary_aggregation` in
-# `webapp/src/utils/compare.js`.
-AGGREGATIONS = {
-  'median': statistics.median,
-  'average': lambda values: sum(values) / len(values),
-  'sum': sum,
-}
-
-
 def pass_rate(values: List[float], metric: Dict) -> Optional[float]:
   """The share of runs that meet the metric's target, like the Summary's success bar"""
   target = metric.get('target')
@@ -242,11 +233,30 @@ def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict]) -> Tuple[L
   return new, ref
 
 
+def number_of(output: Optional[Dict], key: str) -> Optional[float]:
+  value = ((output or {}).get('metrics') or {}).get(key)
+  return value if is_number(value) else None
+
+
+def compared_values(new_values: List[float], matched_values: List[float], paired: List[Tuple], aggregation: str) -> Tuple[List[float], List[float]]:
+  """
+  The values that the Summary's numbers are over (`compared_values` in `webapp/src/utils/compare.js`): input by input, each
+  new run and the reference run it's matched with. When a sweep has more runs on some inputs, the reference's count as often:
+  if each run equals its reference, nothing changed. New runs without one are left out, unless none has one.
+  Totals are over all the runs, each once: counts of tests add up.
+  """
+  if aggregation == 'sum':
+    return new_values, matched_values
+  if not paired:
+    return new_values, []
+  return [new for new, _ in paired], [ref for _, ref in paired]
+
+
 def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_metrics: Optional[Dict] = None, metrics: Optional[List[str]] = None) -> Dict[str, Any]:
   """
   Per metric, {value, median, count, pass_rate} of the new and reference runs.
-  - `value`, `pass_rate`: the Summary's, over the reference runs matched with the new ones, each once. `aggregation` says how
-    `value` is computed.
+  - `value`: the Summary's, by `aggregation`. Each new run counts against the reference run it's matched with (`compared`: how
+    many): see compared_values. `pass_rate`: over all the new runs, and the reference runs matched, each once.
   - `median`, `count`, and the medians' `delta` and `delta_relative`: for `qa gate`, over all the reference's runs on the same
     inputs. They decide merges: they didn't change when the Summary's did.
   Per run, the Metrics diff's: its reference run, how they differ, and the change of each metric.
@@ -275,12 +285,15 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
     matched_values = [o['metrics'][key] for o in matched if is_number((o.get('metrics') or {}).get(key))]
     new_median, ref_median = median(new_values), median(ref_values)
     aggregation = aggregation_of(m)
-    aggregate = AGGREGATIONS[aggregation]
+    paired = [pair for pair in ((number_of(o, key), number_of(output_ref, key)) for o, (output_ref, _) in zip(new, matches)) if None not in pair]
+    new_compared, ref_compared = compared_values(new_values, matched_values, paired, aggregation)
+    new_value, ref_value = aggregate(new_compared, aggregation), aggregate(ref_compared, aggregation)
     summary[key] = {
       **m,
       'aggregation': aggregation,
-      'new': {'value': finite(aggregate(new_values)) if new_values else None, 'median': new_median, 'count': len(new_values), 'pass_rate': pass_rate(new_values, m)},
-      'ref': {'value': finite(aggregate(matched_values)) if matched_values else None, 'median': ref_median, 'count': len(ref_values), 'pass_rate': pass_rate(matched_values, m)},
+      'compared': len(paired),
+      'new': {'value': finite(new_value), 'median': new_median, 'count': len(new_values), 'pass_rate': pass_rate(new_values, m)},
+      'ref': {'value': finite(ref_value), 'median': ref_median, 'count': len(ref_values), 'pass_rate': pass_rate(matched_values, m)},
       'delta': finite(new_median - ref_median) if new_median is not None and ref_median is not None else None,
       'delta_relative': finite(relative_change(new_median, ref_median)),
       # neither better nor worse: too small to matter to the project. The gate's limits don't depend on it

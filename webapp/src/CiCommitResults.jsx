@@ -558,6 +558,8 @@ const CiCommitResults = () => {
                   sides={comparison.sides}
                   counts_all={controls.summary_runs === 'all'}
                   onCountsAll={all => updateControls({ summary_runs: all ? 'all' : undefined })}
+                  aggregation={controls.summary_aggregation}
+                  onAggregation={aggregation => updateControls({ summary_aggregation: aggregation })}
                 />
               </Card>}
               {/* what the runs logged while they ran (qaboard.start_run()): all the runs on the same plots */}

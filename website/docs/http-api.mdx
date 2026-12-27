@@ -173,7 +173,7 @@ Get a run's metrics with `.batches.default.outputs[] | {test_input_path, metrics
 
 :::tip[Big commits]
 A batch can have thousands of runs. `with_outputs=false` leaves them out: you get the batches' counts, and with
-`metrics={"mAP": 0.5}`, each batch's median, average and sum of these metrics (`aggregated_metrics.mAP_median`).
+`metrics={"mAP": 0.5}`, each batch's median, average, sum and geometric mean of these metrics (`aggregated_metrics.mAP_median`).
 :::
 
 ### 2. List a run's files {/* #run-files */}
@@ -207,7 +207,7 @@ On the machines that mount the storage, the same file is at the path after `/s`:
 
 ### 4. Compare with the reference {/* #compare */}
 The numbers of the **Summary** and **Metrics diff** views: each metric's average (or its
-[`aggregation`](/docs/computing-quantitative-metrics#fields), here the median) against the reference's, and each run
+[`aggregation`](/docs/computing-quantitative-metrics#fields), here the median) against the reference's, input by input, and each run
 against the reference run of the same test. [`qa gate`](/docs/quality-gate) decides from them.
 
 ```bash
@@ -358,7 +358,7 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
 | `origin`, `user_name` | Where it was started (`ci`, `webapp` or `local`), and by whom. |
 | `valid_outputs`, `pending_outputs`, `running_outputs`, `failed_outputs`, `deleted_outputs` | How many runs succeeded, wait or run, run, failed, had their files deleted. |
 | `missed_outputs` | Among those that succeeded, how many miss their targets. |
-| `aggregated_metrics` | With `metrics={"<name>": <target>}`: `<name>_median`, `<name>_average`, `<name>_sum` over its successful runs. |
+| `aggregated_metrics` | With `metrics={"<name>": <target>}`: `<name>_median`, `<name>_average`, `<name>_sum`, and `<name>_geomean` if its values are all above 0, over its successful runs. |
 | `outputs` | Its runs, by id, when you ask for them. |
 | `batch_dir_url` | Where its runs are saved, as a path on the server. |
 | `created_date`, `latest_output_datetime` | When it was created, and got its latest run. |

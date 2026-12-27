@@ -34,7 +34,8 @@ Docs: /docs/computing-quantitative-metrics
 import decimal
 import json
 import math
-from collections.abc import Callable, Iterable, Mapping
+import statistics
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, Literal, get_args
@@ -50,7 +51,7 @@ FIELDS = (
   'group', 'aggregation', 'part_of', 'intent',
   'key',
 )
-Aggregation = Literal['sum', 'average', 'median']
+Aggregation = Literal['sum', 'average', 'median', 'geomean']
 Change = Literal['relative', 'absolute']
 Intent = Literal['success', 'warning', 'danger', 'none']
 AGGREGATIONS = get_args(Aggregation)
@@ -74,6 +75,21 @@ def aggregation_of(definition: Mapping[str, Any] | None) -> str:
   """How the values of a metric over some runs make one number: its definition's `aggregation`, else the average"""
   aggregation = definition.get('aggregation') if isinstance(definition, Mapping) else None
   return aggregation if isinstance(aggregation, str) and aggregation in AGGREGATIONS else DEFAULT_AGGREGATION
+
+
+def aggregate(values: Sequence[float], aggregation: str = DEFAULT_AGGREGATION) -> float | None:
+  """
+  The numbers as one. None without any, and for the geometric mean of values that aren't all above 0: it has no meaning.
+  Like `aggregations` in webapp/src/utils/compare.js, and the SQL of backend/backend/models/Batch.py.
+  """
+  if not values:
+    return None
+  if aggregation == 'geomean':
+    return math.exp(math.fsum(math.log(value) for value in values) / len(values)) if min(values) > 0 else None
+  if aggregation == 'median':
+    return statistics.median(values)
+  total = sum(values)
+  return total if aggregation == 'sum' else total / len(values)
 
 
 def _plain(value: Any) -> Any:

@@ -137,11 +137,6 @@ What each section means: [README.md](README.md).
 - **Failed runs count in averages** with the metrics they sent before they failed: in the Summary (it says so), `qa mcp` and the gate's medians
   (`backend/backend/compare.py`). The Runs page and the tuning analysis leave them out. To leave them out everywhere, change all of them
   together: verdicts of the gate can change.
-- **A sweep's average against the CI's** weighs inputs differently: a reference run matched with several new ones counts once
-  (`summary_outputs`), so more runs on easy inputs look like an improvement when each run equals its reference. Count it once per match?
-- **The reference branch's own commits** are compared with its latest one: the latest with itself, older ones with a newer one, so that changes
-  read backwards. Compare them with the commit before?
-- **An experiment people open shows the last 30 days**: "6 older aren't shown", and a sweep's other seeds may be among them. All its runs instead?
 
 ### The app of qa mcp
 - **Series, Plotly figures and logged media show a table and thinned curves**, not their viewers, which draw with
@@ -199,6 +194,10 @@ What each section means: [README.md](README.md).
   When only one of two files says its unit, they're still subtracted. Zoomed out in the difference, a value only one side has hides the differences
   around it. [M, behaviour]
 ### Pages and viewers
+- **The reference branch's own commits** are compared with its latest one: the latest with itself, older ones with a newer one, so that changes
+  read backwards. Decided in December 2026: not for now. Pick the commit before as the reference.
+- **The gate's medians aren't input by input** (`compare_outputs` in `backend/backend/compare.py`): they are over all the reference's runs on the
+  same inputs, unlike the Summary. A sweep with more runs on some inputs can move them. CI batches run each input as often.
 - **Local changes** (`components/LocalChanges/`): what differs between two runs' code leaves out what changed between their commits, and
   their unpushed commits: we only have patches, not the files. A version of the code without a saved patch can't be compared.
   Patches over 256 KB wait for a click. Which files matter is guessed from their names: a project can't say it. `/api/v1/runs` sends each run's list of

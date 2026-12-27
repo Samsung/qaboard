@@ -56,10 +56,11 @@ def test_huge_values_dont_hide_other_batches_metrics(client, caplog):
     aggregated = stats({"loss": None, "recall": None})
   assert not [r for r in caplog.records if 'Could not aggregate' in r.getMessage()]
   assert aggregated['normal'] == {
-    'loss_median': 2.5, 'loss_average': 4.0, 'loss_sum': 16.0,
+    'loss_median': 2.5, 'loss_average': 4.0, 'loss_sum': 16.0, 'loss_geomean': pytest.approx(60 ** 0.25),
+    # no geometric mean: a run has 0
     'recall_median': 0.375, 'recall_average': 0.375, 'recall_sum': 1.5,
   }
-  assert aggregated['huge'] == {'loss_median': 1e200, 'loss_average': 2e200 / 3, 'loss_sum': 2e200}
+  assert aggregated['huge'] == {'loss_median': 1e200, 'loss_average': 2e200 / 3, 'loss_sum': 2e200, 'loss_geomean': pytest.approx(4 ** (1 / 3) * 1e200 ** (2 / 3))}
   assert aggregated['too big'] == {'loss_median': 0.0, 'loss_average': 0.0, 'loss_sum': 0.0}
   assert aggregated['only huge'] == {}
 
@@ -67,7 +68,7 @@ def test_huge_values_dont_hide_other_batches_metrics(client, caplog):
   response = client.get('/api/v1/batches', query_string={"project": output_payload()['project'], "metrics": '{"loss": 1}'})
   assert response.status_code == 200, response.get_data(as_text=True)
   by_label = {b['label']: b['aggregated_metrics'] for b in response.get_json()}
-  assert by_label['normal'] == {'loss_median': 2.5, 'loss_average': 4.0, 'loss_sum': 16.0}
+  assert by_label['normal'] == {'loss_median': 2.5, 'loss_average': 4.0, 'loss_sum': 16.0, 'loss_geomean': pytest.approx(60 ** 0.25)}
 
 
 class FakeRedis:
@@ -111,7 +112,7 @@ def test_metrics_are_aggregated_again_only_when_runs_change(client, aggregated_b
   run(client, 'b', {"loss": 10}, 'inputs/a.txt')
   run(client, 'no metrics', {}, 'inputs/a.txt')
   first = stats({"loss": None})
-  assert first['a'] == {'loss_median': 2.0, 'loss_average': 2.0, 'loss_sum': 4.0} and first['no metrics'] == {}
+  assert first['a'] == {'loss_median': 2.0, 'loss_average': 2.0, 'loss_sum': 4.0, 'loss_geomean': pytest.approx(3 ** 0.5)} and first['no metrics'] == {}
   ids = {label: id for id, label in db_session.execute(text("SELECT id, label FROM batches"))}
   assert aggregated_batches.pop() == sorted(ids.values())
   assert stats({"loss": None}) == first
@@ -132,7 +133,7 @@ def test_metrics_are_aggregated_again_only_when_runs_change(client, aggregated_b
   ]:
     db_session.execute(text(change))
     db_session.commit()
-    assert stats({"loss": None}) == {**first, 'a': {'loss_median': total if total == 1 else {11.0: 3.0, 4.0: 2.0}[total], 'loss_average': total / {11.0: 3, 4.0: 2, 1.0: 1}[total], 'loss_sum': total}}
+    assert stats({"loss": None}) == {**first, 'a': {'loss_median': total if total == 1 else {11.0: 3.0, 4.0: 2.0}[total], 'loss_average': total / {11.0: 3, 4.0: 2, 1.0: 1}[total], 'loss_sum': total, 'loss_geomean': pytest.approx({11.0: 21 ** (1 / 3), 4.0: 3 ** 0.5, 1.0: 1}[total])}}
     assert aggregated_batches.pop() == [ids['a']]
   assert not aggregated_batches
 

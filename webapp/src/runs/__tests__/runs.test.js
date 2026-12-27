@@ -3,7 +3,7 @@
  * groups' mean and range. Run with: cd webapp && npm test -- runs
  */
 import { DEFAULT_DAYS, has_runs_page, level_search, remembered_query, runs_home_url, runs_path, runs_state, runs_url } from '../state';
-import { ancestors, build_tree, experiment_of, find_node, relative_experiment } from '../tree';
+import { ancestors, build_tree, experiment_of, find_node, relative_experiment, with_opened } from '../tree';
 import {
   best_groups, best_values, by_interest, code_hint, code_text, code_texts, commit_page_url, run_code, display_labels, duration_seconds, first_sort, format_duration, group_metric, group_runs, group_title, ids_between, metric_columns,
   metric_direction, metric_keys, python_snippet, sort_runs,
@@ -18,6 +18,21 @@ describe('the address', () => {
     expect(runs_url({ pathname: '/a/runs', search: '' }, { scope: 'all', days: DEFAULT_DAYS, ci: false, hidden: [], lines: 'runs' }).search).toBe('');
     // each series by its own axis, else by step
     expect(state.series.x).toBeUndefined();
+  });
+
+  it("shows all the runs of an experiment, and a project's latest, unless people choose", () => {
+    expect(runs_state('', 'backbone/lr-sweep')).toMatchObject({ days: 3650, has_days: false });
+    // with the CI's, what the server gives
+    expect(runs_state('?ci=1', 'backbone/lr-sweep').days).toBe(90);
+    expect(runs_state('?days=30', 'backbone/lr-sweep')).toMatchObject({ days: 30, has_days: true });
+    const at = (pathname, search = '') => ({ pathname, search });
+    // links say what isn't the default of their level
+    expect(runs_url(at('/a/runs/x'), { days: 30 }).search).toBe('?days=30');
+    expect(runs_url(at('/a/runs/x', '?days=7'), { days: 3650 }).search).toBe('');
+    expect(runs_url(at('/a/runs'), { days: 3650 }).search).toBe('?days=3650');
+    expect(runs_url(at('/group/runs/repo/runs/', '?days=7'), { days: 30 }).search).toBe('');
+    // the days of one experiment aren't the project's
+    expect(remembered_query({ days: 7, scope: 'mine' }, 'x')).toEqual({ scope: 'mine' });
   });
 
   it('keeps the horizontal axis chosen: step, time or a series', () => {
@@ -309,6 +324,17 @@ describe('the table', () => {
     const dates = python_snippet({ project: 'p', experiment: '', state: runs_state('?from=2026-12-01&to=2026-12-05') });
     expect(dates).toContain('import datetime');
     expect(dates).toContain('since=datetime.date(2026, 12, 1), until=datetime.date(2026, 12, 5)');
+  });
+});
+
+describe('the experiment opened, in the tree', () => {
+  it('has the counts of all its runs, also when the tree only has the latest', () => {
+    const rows = [{ experiment: 'a/x', runs: 1 }, { experiment: 'a/x/y', runs: 1 }, { experiment: 'a/xy', runs: 4 }];
+    const opened = [{ experiment: 'a/x', runs: 10 }, { experiment: 'a/x/z', runs: 5 }];
+    expect(with_opened(rows, opened, 'a/x')).toEqual([rows[2], ...opened]);
+    // not known yet, or deleted
+    expect(with_opened(rows, undefined, 'a/x')).toEqual(rows);
+    expect(with_opened(undefined, null, '')).toEqual([]);
   });
 });
 

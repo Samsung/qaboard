@@ -23,6 +23,14 @@ export const experiment_of = label => String(label ?? 'default').replace(/^@[^|]
 // Only slashes fold: names with "|" or spaces show as they are. Empty parts ("a//b") are ignored.
 export const path_parts = experiment => String(experiment ?? '').split('/').filter(part => part !== '');
 
+// The tree's rows, with those of the experiment opened as its page counts them: over all its runs, when the tree only has
+// the project's latest. rows, opened: GET /api/v1/experiments
+export const with_opened = (rows, opened, experiment) => {
+  const path = path_parts(experiment).join('/');
+  const is_under = row => `${path_parts(row.experiment).join('/')}/`.startsWith(`${path}/`);
+  return opened?.length > 0 && path ? [...(rows ?? []).filter(row => !is_under(row)), ...opened] : rows ?? [];
+};
+
 // { name, path, children: [nodes], own: the row of this exact experiment or null, totals: own and everything under it }
 // Siblings: the latest first. A level with a single child and no runs of its own is merged with it, like folders in
 // code editors ("detector/backbone" rather than two levels to open), unless `compact` is false.

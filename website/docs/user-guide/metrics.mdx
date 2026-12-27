@@ -53,21 +53,26 @@ The verdict: int8 isn't ready to ship. The next commits fix the indoor slice: se
 [detection use case](/docs/use-cases/detection-eval).
 
 ## Summary {/* #summary */}
-One row per metric: the average over the new runs, its change vs the reference's, how many runs miss the [target](#targets), and the
+One row per metric: the average over the runs, its change vs the reference's, how many runs miss the [target](#targets), and the
 distribution of both. Hover anything for the exact numbers.
 
 An average isn't always the right number: counts add up, and one slow run can move the average of a latency. The Summary shows the
-sum or the median of metrics that [ask for it](/docs/computing-quantitative-metrics#grouping-metrics). The header, or a word next to
-the number, says which. Trends, the lists of commits and emails show the same number.
+sum, the median or the geometric mean of metrics that [ask for it](/docs/computing-quantitative-metrics#grouping-metrics). The header, or a word next to
+the number, says which. Trends, the lists of commits and emails use the same.
 
-- **It compares like with like**: it only uses the finished runs, and the reference run
-  [each is matched with](/docs/user-guide/comparing-results#how-runs-are-matched). A reference's run that matches several, e.g. a
-  tuning's, counts once. New runs without a reference run still count.
+**To try another**, use the menu above the table: **Average**, **Median**, **Geometric mean** or **Sum**, for every metric. The link keeps
+it. The geometric mean suits runs of very different sizes, like a suite of small and large problems: 10% faster counts the same on
+each. It needs values above 0, and shows *–* otherwise.
+
+- **It compares input by input**: each finished run counts against the reference run
+  [it's matched with](/docs/user-guide/comparing-results#how-runs-are-matched). If a sweep ran 20 settings on an easy input and 5 on a hard
+  one, the reference's runs weigh the same: when no run changed, the average doesn't either. A line above the table says how
+  many of your runs have no reference run, and are left out. Totals are over all the runs, each once.
 - **Failed runs count**, with the metrics they sent before they failed: a line above the table says how many. Filter them out to
   compare the others.
-- **All the reference's runs, if you want them**: when some match none of your commit's, a line above the table says how many are
-  left out. Pick **All runs** there to count them, e.g. to read a release's own average. The change then also
-  comes from tests your commit didn't run. The link keeps your choice.
+- **All the runs, if you want them**: when some of the reference's match none of your commit's, or the reverse, the same line says how
+  many are left out. Pick **All runs** there to count them, e.g. to read a release's own average. The change then also
+  comes from tests that only one of them ran. The link keeps your choice.
 - **Failed runs count only for the metrics they saved.** Check the **N failed** message above the views before you trust an average.
 - **A metric you don't see can still get worse.** A line under the table names those that changed: **Show them** adds them.
 - **When the project doesn't choose its metrics**, you see up to 8: those with targets first, those that say
