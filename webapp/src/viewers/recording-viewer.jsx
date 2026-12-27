@@ -9,15 +9,22 @@
 // The recordings go to the moment people pick on the card, an event or a point of a plot (moment.js), which comes before `time`.
 import { useEffect, useRef } from "react";
 
+import { track } from "../analytics";
 import { useLabels } from "../hooks";
 import { RecordingViewer } from "./rerun/RecordingViewer";
+import { sizeRange } from "./rerun/files";
 import { run_file_url } from "./media/context";
 import { moment_of } from "./moment";
 
 const px = value => value ? parseInt(String(value), 10) || undefined : undefined;
 
-const RecordingFileViewer = ({ output_new, output_ref, path, path_ref, labels, style, height, manifests, target_frame, blueprint, align, time, camera, moment }) => {
+const RecordingFileViewer = ({ project, output_new, output_ref, path, path_ref, labels, style, height, manifests, target_frame, blueprint, align, time, camera, moment }) => {
   const resolved_labels = useLabels(labels);
+  // Usage analytics: whether people have recordings too large for the viewer. Neither their names nor their exact sizes
+  const onOutcome = ({ side, size, outcome, anyway }) => {
+    const file = side === 'new' ? path : path_ref ?? path;
+    track('recording_open', { outcome, format: /\.rrd$/i.test(file) ? 'rrd' : 'mcap', size: sizeRange(size), reference: side === 'reference', anyway }, { project_id: project });
+  };
   const recordings = useRef(null);
   const picked = moment_of(moment, { output: output_new, path });
   useEffect(() => { if (picked) recordings.current?.seek(picked.time, picked.side); }, [picked]);
@@ -38,6 +45,7 @@ const RecordingFileViewer = ({ output_new, output_ref, path, path_ref, labels, s
     align={align === 'same' ? 'same' : 'start'}
     time={time === undefined || time === null ? undefined : String(time)}
     camera={camera === 'above' ? 'above' : undefined}
+    onOutcome={onOutcome}
   />;
 };
 

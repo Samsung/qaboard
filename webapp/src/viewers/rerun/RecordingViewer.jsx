@@ -13,7 +13,7 @@ import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from
 import { Button, ButtonGroup, Classes, Intent, Tooltip } from '@blueprintjs/core';
 
 import './recording.css';
-import { MEMORY, formatMemory, measure, planFor } from './files';
+import { MEMORY, formatMemory, heldBack, measure, planFor } from './files';
 import { SIDES, colorOf, formatSize, nameOf } from './format';
 import { openCards } from './openCards';
 import { RerunPane } from './RerunPane';
@@ -96,8 +96,10 @@ const Ask = ({ plan, labels, side, over, onOpen }) => {
 // - camera: 'above' to see the 3D views from above, both from the same place. Else Rerun's default
 // - ref: { seek(seconds, side) }: goes to this time since the start of the new recording (or of side: 'reference'),
 //   paused, once it's loaded. It opens nothing by itself
+// - onOutcome: ({ side, size, outcome, anyway }) => {}, once per recording and outcome: opened, failed, crashed, out_of_memory, or
+//   what heldBack (files.js) says. anyway: people opened it although it may not fit
 // - loader: () => import('@rerun-io/web-viewer'), for tests
-export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, target_frame, blueprint, blueprint_ref, align: align_ = 'start', time, camera, loader, ref }) => {
+export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, target_frame, blueprint, blueprint_ref, align: align_ = 'start', time, camera, onOutcome, loader, ref }) => {
   const root = useRef(null);
   const panes = useRef(null);
   const dark = useDark(root);
@@ -119,6 +121,18 @@ export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, tar
   if (visible && freed) setFreed(false);
   const open = !!plan && (!plan.ask || accepted === pair) && !freed;
   const alone = plan?.mode === 'alone';
+
+  const told = useRef(new Set());
+  const tell = (side, outcome) => {
+    const key = `${side} ${side === 'new' ? src : src_ref} ${outcome}`;
+    if (!outcome || told.current.has(key)) return;
+    told.current.add(key);
+    onOutcome?.({ side, size: plan?.files[side]?.size, outcome, anyway: anyway.includes(side) });
+  };
+  const held = plan && shown.map(side => heldBack(plan, side, { accepted: accepted === pair }) ?? '').join();
+  const onHeld = useEffectEvent(() => held.split(',').forEach((outcome, i) => tell(shown[i], outcome)));
+  useEffect(() => { if (held) onHeld(); }, [held, pair]);
+
   // two viewers to keep together
   const both = !single && !alone && !Object.values(plan?.files ?? {}).some(file => file.too_large);
 
@@ -245,8 +259,12 @@ export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, tar
     await within((place.current?.eye ? lookFrom(viewer, place.current.eye) : showAll()).catch(() => undefined), FIRST_VIEW_TIMEOUT);
     setCanAlign(canAlignTimestamps(sync.timelines.new, sync.timelines.reference, sync.timeline.new));
     setDone(d => ({ ...d, [side]: true }));
+    tell(side, 'opened');
   };
-  const onFailed = side => setDone(d => ({ ...d, [side]: false }));
+  const onFailed = (side, outcome) => {
+    setDone(d => ({ ...d, [side]: false }));
+    tell(side, outcome);
+  };
   const onStopped = side => {
     sync.detach(side);
     cameras.detach(side);
@@ -361,7 +379,7 @@ export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, tar
         onReady={viewer => onReady(side, viewer)}
         startAt={state => startAt(side, state)}
         onLoaded={viewer => onLoaded(side, viewer)}
-        onFailed={() => onFailed(side)}
+        onFailed={outcome => onFailed(side, outcome)}
         onStopped={() => onStopped(side)}
         onOpenAnyway={() => openAnyway(side)}
         onUse={options => { sync.touch(side); if (!single) cameras.touch(side, options); }}

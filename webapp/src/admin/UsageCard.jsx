@@ -26,6 +26,7 @@ export const event_labels = {
   commit_compare: 'Comparisons',
   output_open: 'Outputs opened',
   image_viewer_use: 'Image viewer features',
+  recording_open: 'Recordings shown',
   batch_start: 'Batches started',
   batch_stop: 'Batches stopped',
   batch_delete: 'Batches deleted',
