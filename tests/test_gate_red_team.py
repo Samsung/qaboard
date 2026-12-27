@@ -182,3 +182,15 @@ class TestValuesThatAreGone(RedTeam):
       config = g.parse_config({'gate': {k: v for k, v in gate.items() if k != 'project'}})
       g.apply_project_gate(config, gate.get('project'))
       self.assertIn("1 run can't miss the target of psnr: its reference run returns it, it doesn't (a)", [c.get('note') for c in g.evaluate_batch(data, config, {})['checks']])
+
+
+class TestReports(RedTeam):
+  def test_long_comments_keep_what_reviewers_should_know(self):
+    """The table was cut, and what's after it: a commit that returns many metrics that a pattern matches hid that most tests didn't run"""
+    names = [f"m{i}_{'x' * 100}" for i in range(600)]
+    ref = [{**r, 'metrics': {**r['metrics'], **dict.fromkeys(names, 30.)}} for r in self.ref]
+    result = check(changed(ref)[:2], ref, [{'metric': 'm*', 'max_regression': '1%'}], {name: {'smaller_is_better': False} for name in names})
+    comment = gate_module().comment_body(result, 'qaboard/gate')
+    self.assertIn('…the rest is in the Metrics diff.', comment)
+    self.assertIn("4 tests of the reference didn't run", comment)
+    self.assertLess(len(comment), 65536)
