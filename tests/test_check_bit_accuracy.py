@@ -249,6 +249,12 @@ class TestIsBitAccurate(unittest.TestCase):
     with mock.patch('qaboard.bit_accuracy.ui.error') as error:
       self.assertFalse(self.check())
     self.assertIn("the reference's manifest.outputs.json lists no file", error.call_args.args[0])
+    self.assertIn("Run the reference again", error.call_args.args[0])
+    # `qa check-bit-accuracy-manifest`: no run to do again, the manifest was saved next to the input
+    with mock.patch('qaboard.bit_accuracy.ui.error') as error:
+      self.assertFalse(self.check(reference_fix="Save it again"))
+    self.assertIn("Save it again", error.call_args.args[0])
+    self.assertNotIn("Run the reference", error.call_args.args[0])
     # runs that make no files to check are the same
     write_manifests(self.new, {'debug/x': '1', 'log.txt': 'a'})
     self.assertTrue(self.check())
