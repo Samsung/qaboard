@@ -9,6 +9,9 @@ change with it.
 ## To fix
 
 ### Server
+- **The app of `qa mcp` can't open images with `%`, `#` or `?` in their name** (from reading the code, not tried): `image_access`
+  (`api/image.py`) joins `output_dir_url`, which is encoded, with the file's path, which isn't, before `path_from_url` decodes
+  both: the token is for another file. Encode the path first. [S]
 - **The project's configuration isn't updated when the server already knows the commit** (`CiCommit.get_or_create` only does
   it for new commits): after a fast-forward merge, or when a developer's runs came before the CI's, the project keeps the
   old *qaboard.yaml*, gate and metrics file until the next commit. Update it from the reference branch's latest commit
