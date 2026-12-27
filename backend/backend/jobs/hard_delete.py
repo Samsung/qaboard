@@ -30,7 +30,7 @@ from ..storage import check_storage_path
 from ..fs_utils import rmtree, rm_empty_parents
 from ..attempts import forget_attempts
 from ..run_folders import SharedFolderError, other_runs_in
-from ..clean import recorded_size
+from ..clean import GarbageEvent, recorded_size
 from . import params as p
 from .common import matching_projects, quiet, Folders, StorageUnavailable, Protection
 from .report import Reporter, utcnow
@@ -134,6 +134,8 @@ class HardDelete:
     now = utcnow()
     self.before = p.to_datetime(params['created_before'], now)
     self.after = p.to_datetime(params['created_after'], now)
+    # what the current project's audit log says (storage.hard_delete)
+    self.event = None
 
   def run(self):
     report = self.report
@@ -160,6 +162,19 @@ class HardDelete:
 
   def project(self, project_id: str) -> bool:
     """Returns whether we went through all the project, else we were asked to stop"""
+    self.event = GarbageEvent(project_id, {
+      "which": self.runs, "created_before": self.params['created_before'], "created_after": self.params['created_after'],
+      **({"job_id": self.report.job_id} if getattr(self.report, 'job_id', None) else {}),
+    }, action='storage.hard_delete', label='hard delete', counts=("runs", "batches", "runs_with_files", "bytes"))
+    try:
+      return self._project(project_id)
+    finally:
+      # also when asked to stop
+      if self.event.event is not None:
+        self.event.finish()
+        db_session.commit()
+
+  def _project(self, project_id: str) -> bool:
     report = self.report
     project = db_session.query(Project).filter(Project.id == project_id).one_or_none()
     if project is None:
@@ -235,6 +250,7 @@ class HardDelete:
 
     runs = candidate_runs(db_session.query(Output).filter(Output.batch_id == batch.id), self.runs, self.before, self.after)
     to_delete = []
+    files_before = {key: report.progress.get(key, 0) for key in ('runs_with_files', 'bytes_deleted')}
     # Fast path: the runs saved in the batch's folder, when it's missing
     in_batch_dir = runs.filter(Output.output_dir_override.is_(None))
     try:
@@ -272,7 +288,13 @@ class HardDelete:
         batch_deleted = True
         # lists still say people ran there (models/DeletedBatch.py): all its runs were in to_delete
         deleted_batches.record(db_session, deleted_batches.snapshot(db_session, batch, runs=len(to_delete)))
-      db_session.commit()
+      with self.event.undone_on_error():
+        self.event.add(
+          runs=len(to_delete), batches=1 if batch_deleted else 0,
+          runs_with_files=report.progress.get('runs_with_files', 0) - files_before['runs_with_files'],
+          bytes=report.progress.get('bytes_deleted', 0) - files_before['bytes_deleted'],
+        )
+        db_session.commit()
     except Exception as e:
       db_session.rollback()
       report.error('database', f"Could not delete the runs of batch {batch.label} of commit {commit.hexsha[:8]}: {e}", **context)

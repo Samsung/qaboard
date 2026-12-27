@@ -12,9 +12,13 @@ import json
 from backend import clock
 from pathlib import Path
 
+from sqlalchemy import text
+
+from ..audit import capped
 from ..database import db_session
 from ..models import Export, Output, TestInput, StorageScanEntry, Batch
 from ..storage import check_storage_path
+from ..clean import GarbageEvent
 from ..fs_utils import rmtree, rm_empty_parents
 from qaboard.attempts import split as split_attempt, latest_attempt
 from .. import input_scopes, locations, storage_usage, accounts
@@ -23,10 +27,12 @@ from ..missed import save_missed
 from . import params as p
 from .common import quiet
 from .report import Reporter, utcnow
-from .scan import DELETABLE, live_run_in
+from .scan import DELETABLE, LEAVES, live_run_in
 
 
 MAX_ITEMS = 10_000
+# in an audit event
+MAX_PATHS = 50
 
 
 def ids_or_paths(params, key, kind):
@@ -44,6 +50,32 @@ def deletable(entry: StorageScanEntry) -> bool:
     return False
   kinds = {k for k, size in (entry.kinds or {}).items() if size}
   return kinds <= DELETABLE | {'untracked_files', 'deleted_run', 'deleted_artifacts', 'untracked_run', 'untracked_export', 'export'}
+
+
+def in_projects(entry: StorageScanEntry) -> dict:
+  """What a scan's folder has of projects: {project: [(path, bytes)]}, the biggest first. Files outside of any aren't in it."""
+  # (from folder to folder: their index is on the parent)
+  found = db_session.execute(text("""
+    WITH RECURSIVE inside AS (
+      SELECT path, kind, bytes, ref FROM storage_scan_entries WHERE scan_id = :scan_id AND path = :path
+      UNION ALL
+      SELECT e.path, e.kind, e.bytes, e.ref FROM inside JOIN storage_scan_entries e ON e.scan_id = :scan_id AND e.parent = inside.path
+      WHERE e.action IS NULL
+    )
+    SELECT inside.path, inside.bytes, COALESCE(inside.ref ->> 'project_id', exports.project_id, ci_commits.project_id) AS project_id
+    FROM inside
+    LEFT JOIN exports ON exports.id = CAST(inside.ref ->> 'export_id' AS integer)
+    LEFT JOIN outputs ON outputs.id = CAST(inside.ref ->> 'output_id' AS integer)
+    LEFT JOIN batches ON batches.id = COALESCE(outputs.batch_id, CAST(inside.ref ->> 'batch_id' AS integer))
+    LEFT JOIN ci_commits ON ci_commits.id = batches.ci_commit_id
+    WHERE inside.kind = ANY(:kinds)
+    ORDER BY inside.bytes DESC, inside.path
+  """), {"scan_id": entry.scan_id, "path": entry.path, "kinds": list(LEAVES)})
+  projects: dict = {}
+  for path, size, project_id in found:
+    if project_id:
+      projects.setdefault(project_id, []).append((path, size or 0))
+  return projects
 
 
 class DeletePaths:
@@ -65,6 +97,30 @@ class DeletePaths:
 
   @staticmethod
   def run(params, report: Reporter):
+    events = {}
+    try:
+      DeletePaths.delete(params, report, events)
+    finally:
+      # also when asked to stop
+      for event in events.values():
+        event.finish()
+      db_session.commit()
+
+  @staticmethod
+  def record(events: dict, projects: dict, params, report: Reporter):
+    """In the audit log of each project it had files of, for people who look for them. An event per project and job."""
+    for project_id, paths in projects.items():
+      if project_id not in events:
+        events[project_id] = GarbageEvent(project_id, {
+          "paths": [], "scan_id": params['scan_id'], "requested_by": params.get('requested_by'),
+          **({"job_id": report.job_id} if getattr(report, 'job_id', None) else {}),
+        }, action='storage.delete_paths', label='storage cleanup', counts=("deleted", "bytes"))
+      event = events[project_id]
+      event.settings = {**event.settings, "paths": [*event.settings["paths"], *(capped(path) for path, _ in paths)][:MAX_PATHS]}
+      event.add(deleted=len(paths), bytes=sum(size for _, size in paths))
+
+  @staticmethod
+  def delete(params, report: Reporter, events: dict):
     done = set(report.progress.get('paths_finished') or [])
     report.set(paths_total=len(params['paths']))
     for path in params['paths']:
@@ -83,6 +139,7 @@ class DeletePaths:
         report.error('other', f"{path} has files of a run, in {run_folder}: it's not deleted. Scan the storage again.", path=path)
         report.add(paths_failed=1)
         continue
+      projects = in_projects(entry)
       try:
         check_storage_path(path)
         with quiet():
@@ -93,6 +150,7 @@ class DeletePaths:
         report.add(paths_failed=1)
         continue
       entry.action = 'deleted'
+      DeletePaths.record(events, projects, params, report)
       report.add(paths_deleted=1, bytes_deleted=entry.bytes or 0)
       ref = entry.ref or {}
       if ref.get('export_id'):

@@ -24,6 +24,7 @@ import logging
 import re
 import glob
 import datetime
+from contextlib import contextmanager
 from backend import clock
 from pathlib import Path
 from typing import NamedTuple, Optional
@@ -193,14 +194,16 @@ def clean_untracked_outputs(project_id, excluded, roots, older_than):
 
 class GarbageEvent:
   """
-  One audit event per project per pass (storage.garbage_collect, storage.delete_artifacts), recorded with its first
-  deletion, then counting as it goes: each commit's deletion is committed with the counts so far. Dry runs record
-  nothing: they change nothing, and roll back.
+  One audit event per project per pass (storage.garbage_collect, storage.delete_artifacts, storage.hard_delete,
+  storage.delete_paths), recorded with its first deletion, then counting as it goes: each commit's deletion is committed
+  with the counts so far. Dry runs record nothing: they change nothing, and roll back.
   """
-  def __init__(self, project_id, settings, action='storage.garbage_collect', label='garbage collection'):
+  COUNTS = ("runs", "commits", "commits_deleted", "artifacts", "artifacts_files", "bytes")
+
+  def __init__(self, project_id, settings, action='storage.garbage_collect', label='garbage collection', counts=COUNTS):
     self.project_id, self.settings, self.event = project_id, settings, None
     self.action, self.label = action, label
-    self.counts = {"runs": 0, "commits": 0, "commits_deleted": 0, "artifacts": 0, "artifacts_files": 0, "bytes": 0}
+    self.counts = dict.fromkeys(counts, 0)
 
   def add(self, **counts):
     for k, v in counts.items():
@@ -216,6 +219,16 @@ class GarbageEvent:
       self.event.meta = meta
       # QABOARD_AUDIT_STDOUT prints the counts once, when the project is done (finish)
       self.event.audit_quiet = True
+
+  @contextmanager
+  def undone_on_error(self):
+    """Around `add` and the commit, for jobs that go on after a deletion the database refused: it isn't counted"""
+    event, counts = self.event, dict(self.counts)
+    try:
+      yield
+    except Exception:
+      self.event, self.counts = event, counts
+      raise
 
   def finish(self):
     if self.event is not None:

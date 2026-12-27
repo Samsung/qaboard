@@ -24,7 +24,8 @@ redone or deleted...
 - **Running code**: batches and tunings started from the web app (with the runner, the commit and the parameters),
   runs redone, batches stopped, and CI jobs started from the web app (GitLab, GitHub Actions, Jenkins).
 - **Deleting**: batches, runs, milestones, files deleted from **Storage usage** or by the cleanup jobs, and old results
-  deleted by the projects' [retention](/docs/storage/deleting-old-data) (one event per project and cleanup).
+  deleted by the projects' [retention](/docs/storage/deleting-old-data) (one event per project and cleanup). Hard deletes, and
+  deletions from a storage scan, are also in the audit log of each project they deleted something of.
 - **Changing results**: runs marked as failed, or whose metrics or status were edited, with their old and new values.
   Renamed and moved batches, and milestones.
 - **Access**: sign-ins (and failed ones), tokens, `qa auth login` approvals, [apps](/docs/backend-admin/mcp-clients) registered, allowed or revoked, users, groups, roles on projects,

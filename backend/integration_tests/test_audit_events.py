@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from .test_access import ingest, ids, PROJECT, SHA
-from .test_jobs import World, storage  # noqa: F401 (fixtures)
+from .test_jobs import World, admin, storage  # noqa: F401 (fixtures)
 
 
 @pytest.fixture
@@ -187,6 +187,93 @@ def test_garbage_collection_records_one_event_per_project(world, storage, monkey
   assert (event.project_id, event.target_type, event.target_id, event.actor_kind) == ('proj', 'project', 'proj', 'system')
   assert event.meta["runs"] == 4 and event.meta["commits"] == 2 and event.meta["commits_deleted"] == 0
   assert event.meta["older_than"] == "1month" and event.meta["older_than_source"] == "default" and event.meta["dry_run"] is False
+
+
+def test_hard_deletes_record_one_event_per_project(admin, world, storage):  # noqa: F811
+  """People who look for their files find that they're gone, in their project's audit log"""
+  from .test_jobs import start, run_jobs
+  batch, emptied = world.batch('proj/a'), world.batch('proj/a', label='emptied')
+  world.run(batch, deleted=False, files=True)
+  world.run(batch)
+  world.run(emptied, files=True)
+  world.run(emptied, files=True)
+  world.run(world.batch('proj/b'))
+  world.run(world.batch('proj/c'), deleted=False, files=True)
+  world.commit()
+  start(admin, projects=['proj/*'], dry_run=True)
+  run_jobs()
+  assert not events('storage.hard_delete'), "dry runs change nothing"
+  answer = start(admin, projects=['proj/*'], created_before='1month')
+  run_jobs()
+  recorded = {event.project_id: event for event in events('storage.hard_delete')}
+  assert set(recorded) == {'proj/a', 'proj/b'} and len(events('storage.hard_delete')) == 2
+  event = recorded['proj/a']
+  assert (event.target_type, event.target_id, event.actor_kind) == ('project', 'proj/a', 'system')
+  assert event.meta["runs"] == 3 and event.meta["batches"] == 1 and event.meta["runs_with_files"] == 2
+  assert event.meta["which"] == 'deleted' and event.meta["created_before"] == '1month' and event.meta["job_id"] == answer["id"]
+  assert recorded['proj/b'].meta["runs"] == 1 and recorded['proj/b'].meta["runs_with_files"] == 0
+  # what their members see
+  listed = admin.get('/api/v1/project/audit', query_string={"project": "proj/a", "action": "storage.hard_delete"}).get_json()["events"]
+  assert [e["meta"]["runs"] for e in listed] == [3]
+
+
+def test_hard_deletes_that_fail_arent_recorded(admin, world, storage, monkeypatch):  # noqa: F811
+  from backend import deleted_batches
+  from .test_jobs import start, run_jobs
+  world.run(world.batch('proj', label='fails'))
+  world.run(world.batch('proj', label='works'))
+  world.commit()
+  real = deleted_batches.snapshot
+
+  def snapshot(session, batch, runs):
+    if batch.label == 'fails':
+      raise RuntimeError("no")
+    return real(session, batch, runs=runs)
+  monkeypatch.setattr(deleted_batches, 'snapshot', snapshot)
+  start(admin, projects=['proj'])
+  run_jobs()
+  [event] = events('storage.hard_delete')
+  assert event.meta["runs"] == 1 and event.meta["batches"] == 1
+
+
+def test_deleting_what_a_scan_found_is_recorded_in_its_projects(admin, world, storage):  # noqa: F811
+  from .test_jobs import start, run_jobs
+  from .test_storage_scan import scan, write
+  a, b = world.batch('proj/a'), world.batch('proj/b')
+  deleted = world.run(a, files=True)
+  world.run(b, deleted=False, files=True)
+  world.commit()
+  untracked = [write(a.batch_dir / f'untracked-{i}', name='run.json') for i in range(60)]
+  other = write(b.batch_dir / 'untracked', name='run.json')
+  junk = write(storage / 'junk')
+  paths = [str(path) for path in [deleted.output_dir, *untracked, other, junk]]
+  result = scan(admin, storage)
+  answer = start(admin, kind='delete_paths', scan_id=result["id"], paths=paths, requested_by='root')
+  run_jobs()
+  assert not junk.exists() and not other.exists()
+  recorded = {event.project_id: event for event in events('storage.delete_paths')}
+  assert set(recorded) == {'proj/a', 'proj/b'} and len(events('storage.delete_paths')) == 2
+  event = recorded['proj/a']
+  assert (event.target_type, event.target_id, event.actor_kind) == ('project', 'proj/a', 'system')
+  assert event.meta["deleted"] == 61 and event.meta["bytes"] > 600 and event.meta["requested_by"] == 'root' and event.meta["job_id"] == answer["id"]
+  # not all of them: events stay small
+  assert len(event.meta["paths"]) == 50 and event.meta["paths"][0] == str(deleted.output_dir)
+  assert recorded['proj/b'].meta["paths"] == [str(other)]
+
+
+def test_deleting_a_folder_is_recorded_in_the_projects_it_has_files_of(admin, world, storage):  # noqa: F811
+  from .test_jobs import start, run_jobs
+  from .test_storage_scan import scan
+  runs = [world.run(world.batch(project_id), override=storage / 'old_[1]%' / project_id / 'run', files=True) for project_id in ('proj/a', 'proj/b')]
+  beside = world.run(world.batch('proj/c'), override=storage / 'old_[1]% beside' / 'run', files=True)
+  world.commit()
+  folder = storage / 'old_[1]%'
+  result = scan(admin, storage)
+  start(admin, kind='delete_paths', scan_id=result["id"], paths=[str(folder)])
+  run_jobs()
+  assert not folder.exists() and beside.output_dir.exists() and len(runs) == 2
+  assert {(e.project_id, e.meta["deleted"], e.meta["bytes"], *e.meta["paths"]) for e in events('storage.delete_paths')} == {
+    ('proj/a', 1, 2, str(runs[0].output_dir)), ('proj/b', 1, 2, str(runs[1].output_dir))}
 
 
 def test_restoring_artifacts(world, monkeypatch):

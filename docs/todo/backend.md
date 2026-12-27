@@ -22,8 +22,6 @@ change with it.
   that arrive on the same branch (foreign key). [S]
 - Lists of commits aggregate at most 20 metrics (`max_aggregated_metrics`, models/Batch.py) and drop the others without
   saying so: the charts of a project with more are empty for some. Say which ones in the answer. [S, API]
-- **`hard_delete` and `delete_paths` don't say in the projects' audit logs what they deleted**: only `job.create`, on no
-  project, so people looking for lost files see nothing. Record an event per project, like `storage.garbage_collect`. [S]
 - **Transactions open during slow work** block the migrations of the tables they read (`end_transaction`, `backend/database.py`).
   Fixed in `hard_delete`, `delete_runs` (one run at a time: `Output.delete` still reads, then deletes), `measure_deleted`
   and `artifacts` (one commit at a time). Not checked: `delete_paths`, `delete_exports`, `index_inputs`, and the requests that
