@@ -14,7 +14,8 @@
 #   anchors   names the spec must record with ui.anchor(), because pages use them in <Shot callouts>
 #             (the docs build checks callouts against this list, then against the manifest's anchors)
 #   phase     1 (vertical slice), 2 or 3
-#   status    planned | captured | published | retired
+#   status    planned (not in website/media.json) | captured | published | retired. The docs build only reads `retired`:
+#             no page can use the shot, and it leaves website/media.json (tests/test_shots.py)
 #   experimental  true when it shows an experimental feature
 
 version: 1
@@ -123,7 +124,7 @@ shots:
     shows: '`qa doctor` in the camera ISP''s folder: every check passes (qa and qaboard.yaml, the server, the results storage, the local runner); then `qa doctor --runner lsf` fails, bsub not on the PATH, with how to fix it.'
     pages: [doctor]
     phase: 3
-    status: planned
+    status: published
   - id: ci/step-summary
     kind: still
     project: serving-latency
@@ -207,7 +208,7 @@ shots:
     pages: [user-guide/trends, user-guide/finding-results]
     features: [trends]
     phase: 3
-    status: planned
+    status: published
   - id: commits/trends-open
     kind: still
     project: software-quality
@@ -216,7 +217,7 @@ shots:
     features: [trends]
     needs: crc-table, and the benchmarks run with the codec and client suites
     phase: 3
-    status: planned
+    status: published
   - id: commits/filter
     kind: still
     project: serving-latency
@@ -257,7 +258,7 @@ shots:
     pages: [triggering-third-party-tools]
     needs: integrations.spec.ts replaces the commit's integrations with the docs' example, in the page only
     phase: 3
-    status: planned
+    status: published
   - id: commit/summary
     kind: still
     project: detection-eval
@@ -289,7 +290,7 @@ shots:
     features: [run-pane, missed-targets]
     needs: merge-bilateral vs isp-4-1; overshoot's target_passfail (examples/image-quality/qa/measures.py)
     phase: 3
-    status: planned
+    status: published
   - id: commit/compare-tour
     kind: clip
     project: detection-eval
@@ -329,7 +330,7 @@ shots:
     shows: 'The reference picker of the facade photo''s linux run (merge-bilateral against isp-4.1), opened from the run''s menu, set to All runs like this: Same input lists the linux run in use, the hw-model run (hovered) and the low-light run with their PSNR; the hint says every run will prefer reference runs with platform = hw-model.'
     pages: [user-guide/reference-runs]
     phase: 3
-    status: planned
+    status: published
   - id: commit/reference-tabs
     kind: still
     project: image-quality
@@ -347,7 +348,7 @@ shots:
     features: [reference-rows]
     needs: merge-bilateral vs isp-4-1 and chroma-low-light
     phase: 3
-    status: planned
+    status: published
   - id: commit/stack-reference
     kind: still
     project: image-quality
@@ -434,7 +435,7 @@ shots:
     features: [needs-a-look, runs-layouts, missed-targets]
     needs: merge-bilateral vs isp-4-1; overshoot's target_passfail (examples/image-quality/qa/measures.py)
     phase: 3
-    status: planned
+    status: published
   - id: commit/rows
     kind: still
     project: detection-eval
@@ -443,7 +444,7 @@ shots:
     features: [needs-a-look, runs-layouts, missed-targets]
     needs: int8-minmax vs kd-1-2; `missed` returned by examples/detection-eval/qa/main.py
     phase: 3
-    status: planned
+    status: published
   - id: commit/controls-panel
     kind: still
     project: image-quality
@@ -618,7 +619,7 @@ shots:
     features: [image-fullscreen, image-analysis]
     needs: merge-bilateral vs isp-4-1
     phase: 3
-    status: published
+    status: retired
   - id: commit/video-compare
     kind: clip
     project: image-quality
@@ -708,18 +709,16 @@ shots:
     kind: still
     project: serving-latency
     shows: A differential flame graph where the response rendering under the shared cache's lock is new (orange), the skipped model work blue.
-    # Published from the viewer before November 2026 (no toolbar, legend or table): the pages show
-    # commit/flame-top-functions until it's captured again. The spec below targets the new viewer.
-    pages: []
+    pages: [use-cases/overview]   # where the Top functions table isn't the point: commit/flame-top-functions has it
     features: [flame-diff]
     needs: cache-shared vs batch-overflow-fix
     phase: 2
-    status: captured
+    status: published
   - id: commit/flame-top-functions
     kind: still
     project: serving-latency
     shows: The steady-high run's flame graph diff with the shared cache, rooted at "all", and its Top functions table under it, the biggest increase of share first.
-    pages: [landing, user-guide/other-viewers, flame-graphs, use-cases/overview, use-cases/serving-latency]
+    pages: [landing, user-guide/other-viewers, flame-graphs, use-cases/serving-latency]
     features: [flame-diff]
     needs: cache-shared vs batch-overflow-fix
     phase: 3
@@ -1008,7 +1007,7 @@ shots:
     features: [trends]
     needs: sdk-tests to assign-docs
     phase: 3
-    status: planned
+    status: published
   - id: history/trends-each-test
     kind: still
     project: software-quality
@@ -1017,7 +1016,7 @@ shots:
     features: [trends]
     needs: closest-robot
     phase: 3
-    status: planned
+    status: published
   - id: history/trends-benchmarks
     kind: still
     project: software-quality
@@ -1026,7 +1025,7 @@ shots:
     features: [trends]
     needs: "crc-table (story check: the CRC table makes decoding frames much faster)"
     phase: 3
-    status: planned
+    status: published
   - id: history/performance-over-time
     kind: still
     project: serving-latency
@@ -1139,7 +1138,7 @@ shots:
     features: [by-parameters, image-diff]
     needs: bilateral-denoise (tune-denoise)
     phase: 3
-    status: planned
+    status: published
   - id: tuning/parallel-coordinates
     kind: still
     project: image-quality
@@ -1148,7 +1147,7 @@ shots:
     features: [tuning-analysis]
     needs: bilateral-denoise (tune-denoise)
     phase: 3
-    status: planned
+    status: published
 
   # Files and global
   - id: files/browser
@@ -1190,7 +1189,7 @@ shots:
     pages: []   # the page became an answer of Tips & FAQ
     features: [whats-new]
     phase: 2
-    status: captured
+    status: retired
   - id: whats-new/drawer
     kind: still
     project: null
@@ -1198,7 +1197,7 @@ shots:
     pages: []   # the page became an answer of Tips & FAQ
     features: [whats-new]
     phase: 2
-    status: captured
+    status: retired
   - id: auth/login
     kind: still
     project: null
@@ -1316,7 +1315,7 @@ shots:
     shows: Settings → Preferences, under the other Settings tabs. The theme, Comfortable or Compact lists of commits and run cards, the values written on the pixels and the runs' settings, all saved in the account.
     pages: [user-guide/account]
     phase: 3
-    status: planned
+    status: published
   - id: account/cli-sign-in
     kind: still
     project: null
@@ -1324,7 +1323,7 @@ shots:
     pages: [user-guide/account, installation]
     needs: account.spec.ts starts the sign-in through the API and denies it afterwards
     phase: 3
-    status: planned
+    status: published
   - id: access/members
     kind: still
     project: detection-eval
@@ -1348,7 +1347,7 @@ shots:
     pages: [user-guide/project-access, ci-integration, backend-admin/managing-users]
     needs: access.spec.ts creates the service account and its trust as the project's owner, and removes them afterwards
     phase: 3
-    status: planned
+    status: published
   - id: admin/overview
     kind: still
     project: null
@@ -1400,7 +1399,7 @@ shots:
     needs: the trainings of docs-media/demo/training_runs.py
     anchors: [tree, plots]
     phase: 3
-    status: planned
+    status: published
   - id: runs/mean-and-range
     kind: still
     project: detection-eval
@@ -1408,7 +1407,7 @@ shots:
     pages: [user-guide/runs, use-cases/detection-eval, deep-learning, landing]
     needs: the trainings of docs-media/demo/training_runs.py
     phase: 3
-    status: planned
+    status: published
   - id: runs/hover-curves
     kind: still
     project: detection-eval
@@ -1416,7 +1415,7 @@ shots:
     pages: [user-guide/runs, landing]
     needs: the trainings of docs-media/demo/training_runs.py
     phase: 3
-    status: planned
+    status: published
   - id: runs/compare
     kind: still
     project: detection-eval
@@ -1424,7 +1423,7 @@ shots:
     pages: [user-guide/runs, use-cases/detection-eval]
     needs: the trainings of docs-media/demo/training_runs.py
     phase: 3
-    status: planned
+    status: published
   - id: runs/checkpoints
     kind: still
     project: detection-eval
@@ -1432,7 +1431,7 @@ shots:
     pages: [user-guide/runs, log-from-code]
     needs: the trainings of docs-media/demo/training_runs.py
     phase: 3
-    status: planned
+    status: published
   - id: runs/logged-media
     kind: still
     project: detection-eval
@@ -1440,7 +1439,7 @@ shots:
     pages: [user-guide/other-viewers, log-from-code]
     needs: the trainings of docs-media/demo/training_runs.py (their media)
     phase: 3
-    status: planned
+    status: published
   - id: runs/media-evolution
     kind: still
     project: detection-eval
@@ -1448,7 +1447,7 @@ shots:
     pages: [user-guide/other-viewers, user-guide/runs, use-cases/detection-eval]
     needs: the trainings of docs-media/demo/training_runs.py (their media)
     phase: 3
-    status: planned
+    status: published
   - id: runs/by-epoch
     kind: still
     project: detection-eval
@@ -1473,7 +1472,7 @@ shots:
     shows: The Add a sign-in provider dialog, OpenID Connect chosen, filled in for the demo world's Keycloak (Kitefin SSO, https://sso.kitefin.example/realms/kitefin), not saved. The client secret stored encrypted (or read from an environment variable) and how existing accounts are matched.
     pages: [backend-admin/sign-in]
     phase: 3
-    status: planned
+    status: published
   - id: admin/sign-in-methods
     kind: still
     project: null
@@ -1481,7 +1480,7 @@ shots:
     pages: [backend-admin/sign-in]
     needs: admin.spec.ts saves the provider before the shot and deletes it after
     phase: 3
-    status: planned
+    status: published
   - id: admin/groups
     kind: still
     project: null
@@ -1489,7 +1488,7 @@ shots:
     pages: [backend-admin/project-access]
     needs: admin.spec.ts creates the groups before the shot and deletes them after
     phase: 3
-    status: planned
+    status: published
   - id: admin/group-rules
     kind: still
     project: null
@@ -1497,7 +1496,7 @@ shots:
     pages: [backend-admin/project-access]
     needs: admin.spec.ts creates the groups before the shot and deletes them after
     phase: 3
-    status: planned
+    status: published
   - id: admin/service-accounts
     kind: still
     project: null
@@ -1505,7 +1504,7 @@ shots:
     pages: [backend-admin/managing-users]
     needs: admin.spec.ts creates the account before the shot and deletes it after (it stays, disabled)
     phase: 3
-    status: planned
+    status: published
   - id: admin/scheduled-job
     kind: still
     project: null
@@ -1513,7 +1512,7 @@ shots:
     pages: [backend-admin/storage]
     needs: the next runs are computed from T0 (the server computes them from its own clock), see admin.spec.ts
     phase: 3
-    status: planned
+    status: published
   - id: project-admin/gate
     kind: still
     project: serving-latency
@@ -1531,4 +1530,4 @@ shots:
     features: [input-filters]
     needs: the photos' and charts' metadata (examples/image-quality/inputs/photos/*.metadata.yaml, qa/make_charts.py)
     phase: 3
-    status: planned
+    status: published
