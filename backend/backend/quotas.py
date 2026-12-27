@@ -14,7 +14,9 @@ A file is admitted when every subject above it has room: the member, the user, t
 Usage is storage_usage (ended runs, what deleted runs left) plus what running runs were allowed to send
 (storage_admissions): exact sizes, known before the first byte. Once a run ended, what it was allowed to send moves to
 storage_received (settle), and storage_usage counts the run for at least that much, whatever size it says: its
-data.storage is the client's to write.
+data.storage is the client's to write. A run done again stops counting for what its previous attempt stored as soon as
+its files are deleted (starts_again): `measure` counts its batch from its runs until storage_usage did. Reading a batch's
+runs is slower, so files that fit without it are admitted without it: storage_usage only ever counts too much for them.
 - PUT /api/v1/output/<id>/files/<path>: the server's own storage (Content-Length, checked by save_file)
 - POST /api/v1/output/<id>/upload-plan: the project's bucket (the size is signed in the URL: the storage refuses another)
 - a commit's artifacts, the same two ways (api/commit_artifacts.py): refused over quota, but not counted (no size is
@@ -180,10 +182,53 @@ def groups_of(project_id: str, rows=None) -> List[Quota]:
 
 # ==========================================
 # Usage
-USED = """
-  SELECT coalesce(sum(greatest(bytes - bucket_bytes, 0) + deleted_bytes), 0), coalesce(sum(bucket_bytes + deleted_bucket_bytes), 0)
-  FROM storage_usage WHERE {where}"""
-IN_FLIGHT = "SELECT coalesce(sum(server_bytes), 0), coalesce(sum(bucket_bytes), 0) FROM storage_admissions WHERE {where}"
+COUNTED = """
+  SELECT project_id, user_name, greatest(bytes - bucket_bytes, 0) + deleted_bytes AS server, bucket_bytes + deleted_bucket_bytes AS bucket
+  FROM {table} WHERE ({where})"""
+IN_FLIGHT = "SELECT project_id, user_name, server_bytes, bucket_bytes FROM storage_admissions WHERE ({where})"
+# The batches storage_usage may count too much for: a run of theirs was done again. It's in both tables from its start
+# (starts_again) until storage_usage counts it (settle). Runs' `data` would tell too, but reading it for every running
+# run is slow.
+DONE_AGAIN = """
+  SELECT DISTINCT batch_id FROM storage_usage WHERE ({where}) AND batch_id IN (
+    SELECT o.batch_id FROM storage_admissions a JOIN storage_received r ON r.output_id = a.output_id JOIN outputs o ON o.id = a.output_id)"""
+# What storage_usage will have for these batches once the jobs worker counted them again, like `settle` then its own
+# query: the CTE stands for the table of the same name, plus what ended runs were let store and that isn't there yet
+COUNTED_AGAIN = """
+  WITH storage_received AS (
+    SELECT output_id, sum(server_bytes) AS server_bytes, sum(bucket_bytes) AS bucket_bytes FROM (
+      SELECT r.output_id, r.server_bytes, r.bucket_bytes FROM storage_received r JOIN outputs o ON o.id = r.output_id WHERE o.batch_id = ANY(:batches)
+      UNION ALL
+      SELECT a.output_id, a.server_bytes, a.bucket_bytes FROM storage_admissions a JOIN outputs o ON o.id = a.output_id
+      WHERE o.batch_id = ANY(:batches) AND o.is_pending IS NOT TRUE
+    ) every GROUP BY output_id),
+  counted AS (
+    SELECT c.project_id, runs.user_name, runs.bytes, runs.bucket_bytes, runs.deleted_bytes, runs.deleted_bucket_bytes
+    FROM ({aggregate}) runs JOIN batches b ON b.id = runs.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id)
+"""
+
+
+def _usage_rows(connection, where: str, params: dict, batch_id: Optional[int] = None, quick: bool = False) -> Tuple[str, str, dict]:
+  """
+  What is stored, as rows (project_id, user_name, server, bucket) to sum: the only place that knows how to count.
+  `where` is on project_id and user_name. Returns (the CTEs to put first, the rows' SQL, their parameters).
+  Batches with runs done again, and `batch_id`, are counted from their runs instead of read in storage_usage: nothing is
+  ever subtracted, and it's one statement, so what it sees of a batch is from before or after the jobs worker counts it.
+  `quick`: without reading runs. What was deleted of runs done again may still count: enough to say that there is room.
+  """
+  batches = set() if batch_id is None else {batch_id}
+  if not quick:
+    batches.update(id for (id,) in connection.execute(text(DONE_AGAIN.format(where=where)), params))
+  if not batches:
+    return '', f"{COUNTED} UNION ALL {IN_FLIGHT}".format(table='storage_usage', where=where), params
+  from . import buckets
+  from .storage_usage import AGGREGATE
+  rows = f"""{COUNTED.format(table='storage_usage', where=where)} AND batch_id <> ALL(:batches)
+    UNION ALL {IN_FLIGHT.format(where=where)} AND NOT EXISTS (
+      SELECT 1 FROM outputs o WHERE o.id = output_id AND o.batch_id = ANY(:batches) AND o.is_pending IS NOT TRUE)
+    UNION ALL {COUNTED.format(table='counted', where=where)}"""
+  return (COUNTED_AGAIN.format(aggregate=AGGREGATE.format(where="o.batch_id = ANY(:batches)")), rows,
+          {**params, "batches": sorted(batches), "own_buckets": [b.url for b in buckets.buckets() if is_own_bucket(b)]})
 
 
 def _where(subject: str, scope: str, user_name: str) -> Tuple[str, dict]:
@@ -199,15 +244,18 @@ def _where(subject: str, scope: str, user_name: str) -> Tuple[str, dict]:
   return "project_id LIKE :prefix ESCAPE '\\'", {"prefix": like_escape(scope) + '%'}
 
 
-def measure(connection, subject: str, scope: str = '', user_name: str = '') -> Usage:
-  where, params = _where(subject, scope, user_name)
-  counted = connection.execute(text(USED.format(where=where)), params).one()
-  sending = connection.execute(text(IN_FLIGHT.format(where=where)), params).one()
-  return Usage(int(counted[0]) + int(sending[0]), int(counted[1]) + int(sending[1]))
+def measure(connection, subject: str, scope: str = '', user_name: str = '', batch_id: Optional[int] = None, quick: bool = False) -> Usage:
+  first, rows, params = _usage_rows(connection, *_where(subject, scope, user_name), batch_id, quick)
+  server, bucket = connection.execute(text(f"{first} SELECT coalesce(sum(server), 0), coalesce(sum(bucket), 0) FROM ({rows}) stored"), params).one()
+  return Usage(int(server), int(bucket))
 
 
-def used(subject: str, scope: str = '', user_name: str = '', fresh: bool = False) -> Usage:
-  """What a subject stores, with what this process admitted since it last looked"""
+def used(subject: str, scope: str = '', user_name: str = '', fresh: bool = False, batch_id: Optional[int] = None, quick: bool = False) -> Usage:
+  """
+  What a subject stores, with what this process admitted since it last looked. `batch_id`: a batch whose runs just
+  ended, whose sizes storage_usage doesn't have yet (with `fresh`). `quick`: may be too much, to look again before
+  saying that a limit is full.
+  """
   key = (subject, scope, user_name)
   now = time.monotonic()
   cached = _usage.get(key)
@@ -215,7 +263,7 @@ def used(subject: str, scope: str = '', user_name: str = '', fresh: bool = False
     return cached[1]
   flush(force=True)
   with _engine().connect() as connection:
-    usage = measure(connection, subject, scope, user_name)
+    usage = measure(connection, subject, scope, user_name, batch_id, quick)
   with _lock:
     if len(_usage) > 20_000:
       _usage.clear()
@@ -296,8 +344,8 @@ def settle(where: str, params: dict):
 def measured(session, output_id: Optional[int], size: Optional[int]):
   """
   The server measured what a run stores now: after it deleted some or all of the run's files (Output.measure_left),
-  or emptied its folder for a new attempt (0). That replaces what the run was allowed to send before. In the caller's
-  transaction.
+  or emptied its folder for a new attempt (starts_again). That replaces what the run was allowed to send before. In the
+  caller's transaction.
   """
   if output_id is None:
     return
@@ -311,6 +359,24 @@ def measured(session, output_id: Optional[int], size: Optional[int]):
       {"id": output_id, "size": int(size)})
   else:
     session.execute(text("DELETE FROM storage_received WHERE output_id = :id"), {"id": output_id})
+
+
+def starts_again(session, output_id: Optional[int], project_id: str, user_name: Optional[str], left: int):
+  """
+  A run is done again, and the server deleted what its previous attempt stored, but `left`. storage_usage still counts
+  that attempt: the run gets its rows now, before it sends anything, for `measure` to know (DONE_AGAIN). In the caller's
+  transaction.
+  """
+  if output_id is None:
+    return
+  measured(session, output_id, left)
+  session.execute(text("""
+    INSERT INTO storage_received (output_id, server_bytes, bucket_bytes, updated_at) VALUES (:id, 0, 0, now())
+    ON CONFLICT (output_id) DO NOTHING"""), {"id": output_id})
+  session.execute(text("""
+    INSERT INTO storage_admissions (output_id, project_id, user_name, server_bytes, bucket_bytes, updated_at)
+    VALUES (:id, :project, :user, 0, 0, now()) ON CONFLICT (output_id) DO NOTHING"""),
+    {"id": output_id, "project": project_id, "user": user_name or ''})
 
 
 # ==========================================
@@ -347,14 +413,15 @@ def checks(project_id: str, user_name: Optional[str], place: str, rows=None) -> 
   return [found_row for found_row in found if found_row[2].limit is not None]
 
 
-def usage_of(scope: str, project_id: str, user_name: Optional[str], row: Quota, fresh: bool = False) -> Usage:
+def usage_of(scope: str, project_id: str, user_name: Optional[str], row: Quota, **how) -> Usage:
+  """`how`: like used()"""
   if scope == 'member':
-    return used('member', project_id, user_name or '', fresh)
+    return used('member', project_id, user_name or '', **how)
   if scope == 'user':
-    return used('user', '', user_name or '', fresh)
+    return used('user', '', user_name or '', **how)
   if scope == 'project':
-    return used('project', project_id, '', fresh)
-  return used('group', row.scope, '', fresh)
+    return used('project', project_id, '', **how)
+  return used('group', row.scope, '', **how)
 
 
 def public_url() -> str:
@@ -412,9 +479,9 @@ def admit(project_id: str, user_name: Optional[str], size: int, where: str, buck
   size = max(0, int(size or 0))
   try:
     for scope, subject_id, row in checks(project_id, user_name, place, rows):
-      usage = usage_of(scope, project_id, user_name, row).of(place)
+      usage = usage_of(scope, project_id, user_name, row, quick=True).of(place)
       if usage + size > row.limit:
-        # before refusing, look again: runs may have been deleted since
+        # before refusing, look again: runs may have been deleted since, or done again
         usage = usage_of(scope, project_id, user_name, row, fresh=True).of(place)
       if usage + size > row.limit:
         details = {"scope": scope, "id": subject_id, "place": place, "limit": row.limit, "used": usage, "needed": size}
@@ -443,46 +510,6 @@ def release(project_id: str, user_name: Optional[str], size: int, where: str, bu
 
 # ==========================================
 # What is left, once a run's files were sent
-# What storage_usage will have for a batch once the jobs worker counted it again, like `settle` then its own query: the
-# CTE stands for the table of the same name, plus what ended runs were let store and that isn't there yet
-COUNTED_AGAIN = """
-  WITH storage_received AS (
-    SELECT output_id, sum(server_bytes) AS server_bytes, sum(bucket_bytes) AS bucket_bytes FROM (
-      SELECT r.output_id, r.server_bytes, r.bucket_bytes FROM storage_received r JOIN outputs o ON o.id = r.output_id WHERE o.batch_id = :batch_id
-      UNION ALL
-      SELECT a.output_id, a.server_bytes, a.bucket_bytes FROM storage_admissions a JOIN outputs o ON o.id = a.output_id
-      WHERE o.batch_id = :batch_id AND o.is_pending IS NOT TRUE
-    ) every GROUP BY output_id)
-"""
-
-
-def _not_counted(connection, batch_id: int) -> Dict[str, Usage]:
-  """
-  By user, what `measure` misses of a batch whose runs just ended (or counts twice, if negative), until the jobs worker
-  counts it again, minutes later: what other processes received and didn't write yet (FLUSH_EVERY), the size the runs
-  say, and what the previous attempts of runs done again stored.
-  """
-  from . import buckets
-  from .storage_usage import AGGREGATE
-  own_buckets = [b.url for b in buckets.buckets() if is_own_bucket(b)]
-  found: Dict[str, List[int]] = {}
-  def add(user_name, server, bucket, sign):
-    total = found.setdefault(user_name or '', [0, 0])
-    total[0] += sign * int(server)
-    total[1] += sign * int(bucket)
-  params = {"batch_id": batch_id}
-  for row in connection.execute(text(COUNTED_AGAIN + AGGREGATE.format(where="o.batch_id = :batch_id")), {**params, "own_buckets": own_buckets}).mappings():
-    add(row["user_name"], max(row["bytes"] - row["bucket_bytes"], 0) + row["deleted_bytes"], row["bucket_bytes"] + row["deleted_bucket_bytes"], 1)
-  for user_name, server, bucket in connection.execute(text(
-      "SELECT user_name, greatest(bytes - bucket_bytes, 0) + deleted_bytes, bucket_bytes + deleted_bucket_bytes FROM storage_usage WHERE batch_id = :batch_id"), params):
-    add(user_name, server, bucket, -1)
-  for user_name, server, bucket in connection.execute(text("""
-      SELECT a.user_name, a.server_bytes, a.bucket_bytes FROM storage_admissions a JOIN outputs o ON o.id = a.output_id
-      WHERE o.batch_id = :batch_id AND o.is_pending IS NOT TRUE"""), params):
-    add(user_name, server, bucket, -1)
-  return {user_name: Usage(*total) for user_name, total in found.items()}
-
-
 def left(project_id: str, user_name: Optional[str], where: str, bucket=None, batch_id: Optional[int] = None, size: Optional[int] = None) -> Optional[dict]:
   """
   For who just sent the files of a run of this batch: the limit with the least room left among those that apply to them
@@ -498,21 +525,13 @@ def left(project_id: str, user_name: Optional[str], where: str, bucket=None, bat
     return None
   try:
     place = place_of(where, bucket)
-    threshold, nearly_full, not_counted = warn_at(), [], None
+    threshold, nearly_full = warn_at(), []
     for limited, scope, subject_id, row in [(p, *check) for p in dict.fromkeys((place, 'server')) for check in checks(project_id, user_name, p, rows)]:
       nearly = threshold * row.limit
-      usage = usage_of(scope, project_id, user_name, row, fresh=scope != 'group').of(limited)
-      if size is not None and usage + size < nearly:
+      if size is not None and usage_of(scope, project_id, user_name, row, fresh=scope != 'group', quick=True).of(limited) + size < nearly:
         # most runs: the batch isn't read
         continue
-      if not_counted is None:
-        flush(force=True)
-        with _engine().connect() as connection:
-          not_counted = _not_counted(connection, batch_id) if batch_id is not None else {}
-      more = sum(late.of(limited) for name, late in not_counted.items() if scope in ('project', 'group') or name == (user_name or ''))
-      if scope == 'group' and usage + more >= nearly:
-        usage = usage_of(scope, project_id, user_name, row, fresh=True).of(limited)
-      usage = max(0, usage + more)
+      usage = usage_of(scope, project_id, user_name, row, fresh=True, batch_id=batch_id).of(limited)
       state = meter(scope, subject_id, limited, usage, row)["state"]
       if state in ('warning', 'over'):
         nearly_full.append((row.limit - usage, limited, scope, subject_id, row, usage, state))
@@ -584,13 +603,10 @@ def usage_by(column: str, where: str, params: dict, limit: int = 500) -> List[Tu
   """Usage per project or per user (`column`), the biggest first, with what running runs sent"""
   assert column in ('project_id', 'user_name')
   from .database import db_session
-  rows = db_session.execute(text(f"""
-    SELECT key, sum(server)::bigint, sum(bucket)::bigint FROM (
-      SELECT {column} AS key, greatest(bytes - bucket_bytes, 0) + deleted_bytes AS server, bucket_bytes + deleted_bucket_bytes AS bucket
-      FROM storage_usage WHERE {where}
-      UNION ALL
-      SELECT {column}, server_bytes, bucket_bytes FROM storage_admissions WHERE {where}
-    ) both_sources GROUP BY key ORDER BY sum(server) + sum(bucket) DESC LIMIT :limit"""), {**params, "limit": limit}).all()
+  first, stored, params = _usage_rows(db_session, where, params)
+  rows = db_session.execute(text(f"""{first}
+    SELECT {column}, sum(server)::bigint, sum(bucket)::bigint FROM ({stored}) stored
+    GROUP BY {column} ORDER BY sum(server) + sum(bucket) DESC LIMIT :limit"""), {**params, "limit": limit}).all()
   return [(key, Usage(int(server), int(bucket))) for key, server, bucket in rows]
 
 

@@ -80,8 +80,6 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 - `qa recordings read <url>`: reads the recordings of runs that are already on the server, and adds their metrics with
   `run.log_metrics` (it works over HTTP). Their events and plots need a server that takes files of finished runs
   (`docs/no-shared-storage-audit.md`). [M, behaviour]
-- The plots of topics (`drive.series.json`) only show on the runs' cards when qaboard.yaml lists the file: the web app adds *series.json* by
-  itself, not `<name>.series.json` (`with_run_files` in `webapp/src/viewers/runView.js`). [S, behaviour]
 
 ## To decide
 

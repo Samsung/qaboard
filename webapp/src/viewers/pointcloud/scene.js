@@ -96,10 +96,12 @@ export class PointCloudScene {
     this.placing = false; // the camera moves because we place it, not people
     this.controls.addEventListener('change', () => {
       this.render();
+      if (!this.placing) this.placed = null;
       if (!this.placing && last_turned === this) onMove?.();
     });
     this.controls.addEventListener('start', () => { last_turned = this; });
     this.first_camera = null;
+    this.placed = null;   // the view() we show, until people move it
     this.layers = {};     // key: { points, positions, colors }
     this.helpers = new THREE.Group();
     this.scene.add(this.helpers);
@@ -158,9 +160,11 @@ export class PointCloudScene {
     camera.updateProjectionMatrix();
   }
 
+  // Our own views still show everything, e.g. when people turn their phone. Theirs stay where they are
   setSize(width, height) {
     this.size = { width, height };
     this.renderer.setSize(width, height, false);
+    if (this.placed) this.view(this.placed);
     this.render();
   }
 
@@ -291,6 +295,7 @@ export class PointCloudScene {
   // home: the 3D view, in perspective; top, front, side: orthographic
   view(name = 'home') {
     if (!this.bounds) return;
+    this.placed = name;
     const { center, radius } = this.bounds;
     const aspect = (this.sides ? this.size.width / 2 : this.size.width) / this.size.height;
     const direction = new THREE.Vector3(...DIRECTIONS[name]).normalize();
@@ -368,6 +373,7 @@ export class PointCloudScene {
     this.controls.target.copy(target);
     this.camera.position.copy(target).add(offset);
     this.camera.updateProjectionMatrix();
+    this.placed = null;
     this.place();
     this.render();
   }

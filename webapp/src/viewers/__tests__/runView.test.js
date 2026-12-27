@@ -170,6 +170,23 @@ describe('with_run_files: events', () => {
   });
 });
 
+describe("with_run_files: the plots of recordings' topics", () => {
+  const shown = (files, output = { data: {} }, views = []) => with_run_files(views, Object.fromEntries(files.map(path => [path, {}])), output).map(view => view.name);
+
+  it('shows those next to a recording, after it, for the runs of `qa run` too', () => {
+    const files = ['drive.mcap', 'drive.series.json', 'drive.events.jsonl', 'eval.series.json', 'system.series.json'];
+    expect(shown(files, { data: { sdk: {} } })).toEqual(['Events', 'System metrics', 'Recording', 'Topics']);
+    expect(shown(files)).toEqual(['Events', 'Topics']);
+    expect(shown(['a.mcap', 'log/b.rrd', 'a.series.json', 'log/b.series.json', 'b.series.json'])).toEqual(['Topics: a.series.json', 'Topics: log/b.series.json']);
+  });
+
+  it('leaves them to projects that list them', () => {
+    expect(shown(['drive.mcap', 'drive.series.json'], { data: { sdk: {} } }, [{ name: 'Speed', path: 'drive.series.json' }])).toEqual(['Recording', 'Speed']);
+    // other plots aren't these
+    expect(shown(['drive.mcap', 'drive.series.json'], undefined, [{ name: 'Machine', path: 'system.series.json' }])).toEqual(['Topics', 'Machine']);
+  });
+});
+
 describe('with_run_files: trajectories', () => {
   const from_code = { data: { sdk: '1.0' } };
   const manifest = names => Object.fromEntries(names.map(name => [name, {}]));
