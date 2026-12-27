@@ -34,6 +34,7 @@ from sqlalchemy import Numeric, and_, case, cast, false, func, not_, or_
 from sqlalchemy.dialects.postgresql import JSONB
 
 from . import retention
+from .commit_ids import id_filter
 from .database import db_session
 from .models import Project, CiCommit, Batch, Output
 from .models.Project import protected_ref_commits_cache
@@ -51,7 +52,7 @@ def mark_artifacts_deleted(hexsha, project_prefix, deleted_dir, by):
     """Marks as deleted the artifacts of a commit in the projects of a repository whose artifacts were in a folder we deleted."""
     db_session.expunge_all() # don't save the helper CiCommit objects
     commits = (db_session.query(CiCommit)
-               .filter(CiCommit.hexsha.startswith(hexsha))
+               .filter(id_filter(CiCommit.hexsha, hexsha))
                .filter(or_(CiCommit.project_id == project_prefix, CiCommit.project_id.startswith(f"{project_prefix}/"))))
     for commit in commits:
         try:

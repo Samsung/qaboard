@@ -347,6 +347,7 @@ def batches_setup(tmp_path, monkeypatch):
     ci_commit = MagicMock()
     ci_commit.query.filter.return_value.one.return_value = commit
     monkeypatch.setattr(tuning, "CiCommit", ci_commit)
+    monkeypatch.setattr(tuning, "id_filter", MagicMock()) # tested on a database, integration_tests/test_commit_ids.py
     monkeypatch.setattr(tuning, "Project", MagicMock(get_or_create=MagicMock(return_value=project)))
     monkeypatch.setattr(tuning, "qaboard_data_shared_dir", tmp_path / "shared")
     # listing tests needs the developer role (tested in integration_tests/test_access.py)
@@ -933,6 +934,7 @@ def lookup(monkeypatch, hexshas, exact=None):
     ci_commit.query.filter.return_value.first.return_value = SimpleNamespace(hexsha=exact) if exact else None
     ci_commit.query.filter.return_value.order_by.return_value.limit.return_value.all.return_value = [SimpleNamespace(hexsha=h) for h in hexshas]
     monkeypatch.setattr(tuning, "CiCommit", ci_commit)
+    monkeypatch.setattr(tuning, "id_filter", MagicMock()) # tested on a database, integration_tests/test_commit_ids.py
     return tuning.lookup_commit("group/repo", "abc")
 
 

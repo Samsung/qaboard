@@ -140,6 +140,8 @@ bit_accuracy: {}
   #   - '*.txt'
   # ignore:
   #  - XXXX
+  # we compare with the commit of the reference branch you started from. To compare with its latest commit instead:
+  # compare_with: latest
   # if the CI for commit you compare against failed, you can decide to compare against its first parent
   # on_reference_failed_ci: compare-first-parent
   # after that many "replacement commits", fail

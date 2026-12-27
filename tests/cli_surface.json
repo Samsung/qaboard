@@ -1239,6 +1239,24 @@
             "required": false,
             "secondary_opts": []
           },
+          "compare_with": {
+            "choices": [
+              "merge-base",
+              "latest"
+            ],
+            "count": false,
+            "envvar": "QA_CHECK_BIT_ACCURACY_COMPARE_WITH",
+            "hidden": false,
+            "is_flag": false,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--compare-with"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
           "reference": {
             "choices": null,
             "count": false,

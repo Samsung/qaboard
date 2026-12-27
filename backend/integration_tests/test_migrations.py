@@ -556,3 +556,19 @@ def test_migrations_release_their_locks_before_the_next_one(alembic):
       migrations.join(30)
   assert not errors
   assert sql("SELECT 1 FROM information_schema.columns WHERE table_name = 'outputs' AND column_name = 'missed'")
+
+
+def test_branches_of_commits(alembic):
+  """a4c6e8b0d2f5: the previous version's commits, and those it creates during the upgrade, are left to the worker"""
+  from backend import git_refs
+  from backend.database import db_session
+  alembic('downgrade', '928ba1f0b313')
+  sql("INSERT INTO projects (id, data) VALUES ('group/repo', '{}')")
+  insert = "INSERT INTO ci_commits (hexsha, project_id, branch, authored_datetime, data) VALUES (:sha, 'group/repo', 'main', now(), '{}')"
+  sql(insert, sha='a' * 40)
+  alembic('upgrade', 'head')
+  sql(insert, sha='b' * 40)
+  assert not git_refs.all_saved(db_session, ['group/repo'])
+  assert git_refs.fill(db_session) == 2 and git_refs.fill(db_session) == 0
+  assert git_refs.all_saved(db_session, ['group/repo'])
+  assert [tuple(r) for r in sql("SELECT r.repo, r.kind, r.name, count(*) FROM git_refs r JOIN commit_refs c ON c.ref_id = r.id GROUP BY 1, 2, 3")] == [('group/repo', 'branch', 'main', 2)]
