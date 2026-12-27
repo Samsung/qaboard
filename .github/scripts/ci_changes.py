@@ -53,6 +53,7 @@ JOBS: Dict[str, List[str]] = {
     "!charts/**", "charts/qaboard/values.yaml", "charts/qaboard/files/**",
     "!website/**", "website/docs/**", "website/release-notes/**", "website/media.json",
     "!.github/**", ".github/scripts/check_migrations.py", ".github/scripts/shuffled_tests.py",
+    ".github/scripts/validate_chart.py",
   ],
   # vite bundles the release notes and the schemas, the viewers' tests read the shared fixtures; the job also runs the
   # app of `qa mcp` in an MCP Apps host, with the tools of `qa mcp` on the tests' fake QA-Board (tests/mcp_app/)
@@ -75,7 +76,7 @@ JOBS: Dict[str, List[str]] = {
     "website/package.json", "website/yarn.lock", "website/release-notes/**",
     "deployments/*", "deployments/example/**", *DOCKERFILES, ".github/site-directory.docker-bake.hcl",
   ],
-  "helm": ["charts/**", "deployments/example/values.yaml"],
+  "helm": ["charts/**", "deployments/example/values.yaml", ".github/scripts/validate_chart.py"],
   # E2E: the Docker Compose quickstart, with its demo data
   "quickstart": ["deployments/quickstart/**", *DEMO_DATA, *DOCKERFILES],
   # E2E: the chart on kind, demo data, `qa batch` in the cluster, batches the server starts on Kubernetes, smart search

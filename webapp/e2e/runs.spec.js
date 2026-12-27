@@ -1,7 +1,7 @@
 // The Runs page: a project's runs across commits, by experiment, their curves on the same plots, driven by the
 // table, and a run opened in place. Against a mocked API (fixtures/runs.js).
 import { test, expect } from '@playwright/test';
-import { mockRunsApi, project } from './fixtures/runs.js';
+import { make_runs, mockRunsApi, project } from './fixtures/runs.js';
 
 const errors = [];
 test.beforeEach(async ({ page }) => {
@@ -359,4 +359,35 @@ test('runs that ran their commit: nothing about their code', async ({ page }) =>
   const table = page.getByRole('table', { name: 'Runs' });
   await expect(table.locator('tbody tr.qa-run')).toHaveCount(3);
   await expect(table.getByRole('columnheader', { name: 'Changes' })).toHaveCount(0);
+});
+
+test("many runs ticked stay after a reload, and the page says that its link doesn't have them", async ({ page }) => {
+  const run = make_runs().find(run => !run.is_running && !run.is_failed);
+  // their ids are as long as public ids: 345 fit in a link, once
+  const runs = Array.from({ length: 345 }, (_, i) => ({ ...run, id: 1e15 + i }));
+  await mockRunsApi(page, { runs });
+  await page.goto(`/${project}/runs?selected=${runs.map(run => run.id).join(',')}`);
+  const selection = page.getByRole('group', { name: 'Selected runs' });
+  await expect(selection).toContainText('345 selected');
+  await page.getByRole('checkbox', { name: /^Select / }).nth(1).click({ force: true });
+  await expect(page).toHaveURL(/runs\?nb_selected=344$/);
+  await expect(page.getByRole('note').filter({ hasText: "A link to this page won't have the 344 runs ticked" })).toBeVisible();
+  await page.reload();
+  await expect(selection).toContainText('344 selected');
+
+  // the same link in another tab
+  const other = await page.context().newPage();
+  await mockRunsApi(other, { runs });
+  await other.goto(page.url());
+  await expect(other.getByText("This link doesn't say which runs were chosen")).toBeVisible();
+  await expect(other.getByText('The page had 344 runs ticked')).toBeVisible();
+  await other.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(other).toHaveURL(new RegExp(`/${project}/runs$`));
+});
+
+test('a filter on a metric says that filters only read parameters', async ({ page }) => {
+  await mockRunsApi(page);
+  await page.goto(`/${project}/runs?q=${encodeURIComponent('val/mAP>0.5')}`);
+  await expect(page.getByText('No run matches the filters')).toBeVisible();
+  await expect(page.getByText('val/mAP was looked for among the parameters')).toBeVisible();
 });

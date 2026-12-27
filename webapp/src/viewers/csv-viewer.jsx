@@ -16,6 +16,7 @@ import { useIsDark } from "../theme";
 import { useLabels } from "../hooks";
 import { loadable } from "../utils/loadable";
 import { humanFileSize } from "./bit_accuracy/utils";
+import { run_file_url } from "../utils/paths";
 import { Callout } from "../components/headings";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { px, useRoom } from "./room";
@@ -207,13 +208,13 @@ const CsvViewer = ({ csv, onControlsChange, fallback_to_text, ...props }) => {
     onControlsChange({ csv: { ...csv, [id]: { ...csv?.[id], ...change } } });
   };
 
-  const url_new = output_new?.output_dir_url && path ? `${output_new.output_dir_url}/${path}` : undefined;
+  const url_new = run_file_url(output_new, path);
   const is_compared = !!url_new && !!output_ref?.output_dir_url && output_ref.id !== output_new?.id;
-  const url_ref = is_compared ? `${output_ref.output_dir_url}/${path_ref}` : undefined;
+  const url_ref = is_compared ? run_file_url(output_ref, path_ref) : undefined;
   const query_new = useQuery(tableQuery(url_new, path, { is_running: is_running(output_new) }));
   // without the reference's file, we show the new one alone
   const query_ref = useQuery(tableQuery(url_ref, path_ref, { is_running: is_running(output_ref) }));
-  const url_other = other => other.output?.output_dir_url && other.manifest?.[path] && url_new ? `${other.output.output_dir_url}/${path}` : undefined;
+  const url_other = other => other.manifest?.[path] && url_new ? run_file_url(other.output, path) : undefined;
   const tables_others = useQueries({
     combine: tables_of,
     queries: others.map(other => tableQuery(url_other(other), path, { is_running: is_running(other.output) })),
@@ -225,7 +226,7 @@ const CsvViewer = ({ csv, onControlsChange, fallback_to_text, ...props }) => {
     { id: 'new', label: labels.new, color: plot_color(labels.colors.new, is_dark), table, url: url_new },
     ...(ref_table ? [{ id: 'reference', label: labels.reference, color: plot_color(labels.colors.reference, is_dark), table: ref_table, url: url_ref }] : []),
     ...others.flatMap((other, i) => tables_others[i]?.table
-      ? [{ id: `reference ${other.id ?? other.key}`, label: other.label, color: plot_color(other.color, is_dark), table: tables_others[i].table, url: `${other.output.output_dir_url}/${path}` }]
+      ? [{ id: `reference ${other.id ?? other.key}`, label: other.label, color: plot_color(other.color, is_dark), table: tables_others[i].table, url: run_file_url(other.output, path) }]
       : []),
   ] : [], [labels, is_dark, table, ref_table, others, tables_others, url_new, url_ref, path]);
   // the same arrays while qaboard.yaml says the same

@@ -66,6 +66,57 @@ describe('the address', () => {
     expect(level_search({ pathname: '/p/runs/a', search: '?q=lr&run=4&vs=5&selected=1,2&hidden=3&days=7' })).toBe('?q=lr&days=7');
   });
 
+  // nginx takes 8 KB for the method, the path and the query
+  const many = (n, letter = 'a') => Array.from({ length: n }, (_, i) => `${letter}${String(i).padStart(15, 'x').replace(/[0189]/g, d => 'opqr'['0189'.indexOf(d)])}`);
+  const go = (location, changes) => { const { state, ...url } = runs_url(location, changes); return { ...url, state }; };
+  const read = ({ search, state }) => runs_state(search, '', state);
+
+  it("keeps the ids of many runs out of the link, which then says how many it doesn't name", () => {
+    const few = go({ pathname: '/p/runs', search: '?q=lr' }, { selected: many(200) });
+    expect(few.state).toBeUndefined();
+    expect(runs_state(few.search)).toMatchObject({ selected: many(200), not_in_link: { selected: 0, hidden: 0 }, lost: { selected: 0, hidden: 0 } });
+
+    const lots = go(few, { selected: many(5000) });
+    expect(lots.search).toBe('?q=lr&nb_selected=5000');
+    // the browser keeps them for this tab: reloads and Back find them
+    expect(read(JSON.parse(JSON.stringify(lots)))).toMatchObject({ selected: many(5000), not_in_link: { selected: 5000, hidden: 0 }, lost: { selected: 0, hidden: 0 } });
+    // the link opened elsewhere
+    expect(runs_state(lots.search)).toMatchObject({ selected: [], lost: { selected: 5000, hidden: 0 } });
+
+    // whatever changes next, they stay, and come back to the link once they fit
+    const smoothed = go(lots, { lines: 'mean' });
+    expect(read(smoothed)).toMatchObject({ selected: many(5000), lines: 'mean' });
+    const ticked_off = go(smoothed, { selected: many(3) });
+    expect(ticked_off).toEqual({ pathname: '/p/runs', search: `?q=lr&lines=mean&selected=${many(3).join('%2C')}`, state: undefined });
+  });
+
+  it('moves only the ids that are too many, of the rows ticked and of the runs hidden', () => {
+    const both = go({ pathname: '/p/runs', search: '' }, { selected: many(10), hidden: many(900, 'b') });
+    expect(both.search).toBe(`?selected=${many(10).join('%2C')}&nb_hidden=900`);
+    expect([...read(both).hidden]).toEqual(many(900, 'b'));
+    const all = go(both, { selected: many(800) });
+    expect(all.search).toBe('?nb_hidden=900&nb_selected=800');
+    expect(read(all)).toMatchObject({ selected: many(800), hidden: new Set(many(900, 'b')) });
+    // none of them is about another level
+    expect(level_search({ ...all, search: `${all.search}&q=lr` })).toBe('?q=lr');
+  });
+
+  it("still says what a link doesn't name after other changes, until people choose runs", () => {
+    const opened = { pathname: '/p/runs', search: '?nb_selected=5000&nb_hidden=400' };
+    const filtered = go(opened, { q: 'lr' });
+    expect(read(filtered).lost).toEqual({ selected: 5000, hidden: 400 });
+    expect(read(go(filtered, { selected: many(1) })).lost).toEqual({ selected: 0, hidden: 400 });
+    expect(go(filtered, { selected: [], hidden: [] }).search).toBe('?q=lr');
+    expect(runs_state('?nb_selected=many').lost).toEqual({ selected: 0, hidden: 0 });
+  });
+
+  it('keeps the address under what servers take, with links from before', () => {
+    const before = { pathname: '/p/runs', search: `?selected=${many(350).join(',')}` };
+    expect(read(before).selected).toHaveLength(350);
+    for (const n of [250, 300, 320, 400, 450])
+      expect(runs_url(before, { selected: many(n), hidden: many(n, 'b') }).search.length).toBeLessThanOrEqual(6000);
+  });
+
   it('says which projects have the page', () => {
     expect(has_runs_page({ data: { has_runs_from_code: true } })).toBe(true);
     expect(has_runs_page({ data: {} })).toBe(false);

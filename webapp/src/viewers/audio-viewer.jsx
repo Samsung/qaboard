@@ -7,7 +7,7 @@ import { AudioViewer } from "./audio/AudioViewer";
 import { isRegion } from "./audio/regions";
 import { file_state, state_of_file } from "./fileState";
 import { usePrefsStore } from "../stores/prefs";
-import { run_file_url } from "./media/context";
+import { run_file_url } from "../utils/paths";
 import { is_time_region, run_view } from "./runView";
 
 // what people chose, for all the sounds

@@ -9,6 +9,7 @@ import { http } from "../api/http";
 import { fileQuery } from "../api/queries";
 import { loadable } from "../utils/loadable";
 import { is_running } from "../runStatus";
+import { run_file_url } from "../utils/paths";
 import { ViewerLoading } from "./ViewerStates";
 import { HEADER_BYTES, is_tiff_field } from "./fields/tiff_kind";
 
@@ -54,7 +55,7 @@ const isFieldQuery = (url, options) => ({
 const TiffViewer = ({ other, ...props }) => {
   const { output_new, path, style } = props;
   const [as_image, setAsImage] = useState(false);
-  const url = output_new?.output_dir_url && path ? `${output_new.output_dir_url}/${path.split('/').map(encodeURIComponent).join('/')}` : undefined;
+  const url = run_file_url(output_new, path);
   const { data, isLoading } = useQuery(isFieldQuery(url, { is_running: is_running(output_new) }));
   if (isLoading) return <ViewerLoading height={style?.height}/>;
   if (!data) return other;

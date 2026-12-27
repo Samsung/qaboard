@@ -73,6 +73,7 @@ class TestDecide(unittest.TestCase):
     self.assertEqual(runs(["deployments/example/values.yaml"])[1], {"python", "docker", "site-directory", "helm"})
 
   def test_chart(self):
+    self.assertEqual(runs([".github/scripts/validate_chart.py"])[1], {"python", "helm"})
     self.assertEqual(runs(["charts/qaboard/templates/backend.yaml"])[1], {"helm", "helm-e2e"})
     # the Python tests check the chart's nginx config and values
     self.assertEqual(runs(["charts/qaboard/values.yaml"])[1], {"python", "helm", "helm-e2e"})

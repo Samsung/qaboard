@@ -22,7 +22,7 @@ const commit = (id, date, tests, base = 0) => ({
   id, message: id, authored_datetime: date,
   batches: { default: { label: 'default', outputs: Object.fromEntries(Array.from({ length: tests }, (_, i) => [i, output(base + i, `input-${i}.jpg`, 40 + i)])) } },
 });
-const project_data = { data: { qatools_metrics: { available_metrics: { psnr: { key: 'psnr', label: 'PSNR', suffix: ' dB', scale: 1 } }, main_metrics: ['psnr'] } } };
+const project_data = { data: { qatools_metrics: { available_metrics: { psnr: { key: 'psnr', label: 'PSNR', suffix: ' dB', scale: 1, target: 41 } }, main_metrics: ['psnr'] } } };
 
 const commits = tests => [commit('cccccccc3', '2026-12-09T10:00:00Z', tests, 200), commit('bbbbbbbb2', '2026-12-08T10:00:00Z', tests, 100), commit('aaaaaaaa1', '2026-12-07T10:00:00Z', tests, 1)];
 const renderChart = (tests, onSelect, url = '/p/trends') => renderWithProviders(
@@ -94,14 +94,14 @@ describe('a metric over commits, a line per test', () => {
 describe("a branch's chart: a metric over its commits, aggregated", () => {
   const available_metrics = { p99: { key: 'p99', label: 'p99 latency', suffix: ' ms', scale: 1000, smaller_is_better: true } };
   // in seconds, oldest first
-  const renderBranch = (values, definition = {}, search = '') => renderWithProviders(
+  const renderBranch = (values, definition = {}, search = '', batch = {}) => renderWithProviders(
     <MemoryRouter initialEntries={[`/p/commits/main${search}`]}>
       <CommitsEvolution
         project="p"
         project_data={{ data: { qatools_metrics: { available_metrics: { p99: { ...available_metrics.p99, ...definition } }, main_metrics: ['p99'] } } }}
         commits={values.map((p99, i) => ({
           id: `${i}`.padStart(9, 'c'), message: `commit ${i}`, authored_datetime: new Date(Date.UTC(2026, 10, 1 + i)).toISOString(),
-          batches: { default: { label: 'default', outputs: {}, aggregated_metrics: { p99_median: p99, p99_average: p99 } } },
+          batches: { default: { label: 'default', outputs: {}, aggregated_metrics: { p99_median: p99, p99_average: p99 }, ...batch } },
         })).reverse()}
         shown_batches={['default']}
       />
@@ -125,6 +125,42 @@ describe("a branch's chart: a metric over its commits, aggregated", () => {
     expect(JSON.stringify(plot.props.layout.shapes)).toContain('"y0":0');
   });
 
+  it("shows the target: relative, on by default, is about the tests' lines, which don't have it", async () => {
+    const { unmount } = renderBranch([0.004, 0.005], { target: 0.003 });
+    await screen.findByTestId('plot');
+    expect(plot.props.layout.shapes).toEqual([expect.objectContaining({ y0: 3, y1: 3 })]);
+    unmount();
+    // a line per test
+    const tests = renderChart(1);
+    await screen.findByTestId('plot');
+    expect(plot.props.layout.shapes).toEqual([expect.objectContaining({ y0: 41 })]);
+    tests.unmount();
+    renderChart(1, undefined, '/p/trends?relative=true');
+    await screen.findByTestId('plot');
+    expect(plot.props.data[0].y).toEqual([100, 100, 100]);
+    expect(plot.props.layout.shapes).toEqual([]);
+  });
+
+  it("doesn't flatten the values for a target far from them: it says where it is", async () => {
+    // plotly's range has room for the shapes
+    const { unmount } = renderBranch([1.18, 1.24, 1.2], { target: 0.01 });
+    expect(await screen.findByText('The target, 10 ms, is off the chart')).toBeInTheDocument();
+    expect(plot.props.layout.shapes).toEqual([]);
+    unmount();
+    // the first commits' extreme values don't make room for it
+    const early = renderBranch([1.24, 0.9, ...steady], { target: 1 });
+    expect(await screen.findByText('The target, 1,000 ms, is off the chart')).toBeInTheDocument();
+    expect(yaxis().range[1]).toBeCloseTo(4.76);
+    // unless they are shown
+    fireEvent.click(screen.getByRole('button', { name: 'Show them' }));
+    expect(plot.props.layout.shapes).toEqual([expect.objectContaining({ y0: 1000 })]);
+    early.unmount();
+    // values that don't change have nothing to flatten
+    renderBranch([1.2, 1.2], { target: 0.01 });
+    await screen.findByTestId('plot');
+    expect(plot.props.layout.shapes).toEqual([expect.objectContaining({ y0: 10 })]);
+  });
+
   it("keeps the first commits' extreme values out of its scale, says so, and shows them on demand", async () => {
     renderBranch([1.24, 0.9, ...steady]);
     expect(await screen.findByText(/2 of the first commits are off the chart, up to 1,240 ms/)).toBeInTheDocument();
@@ -133,6 +169,13 @@ describe("a branch's chart: a metric over its commits, aggregated", () => {
     expect(yaxis().range).toBeUndefined();
     fireEvent.click(screen.getByRole('button', { name: 'Zoom on the others' }));
     expect(yaxis().range[1]).toBeCloseTo(4.76);
+  });
+
+  it('says when the server left the metric out, not that no commit has it', async () => {
+    renderBranch([0.004, 0.005], {}, '', { aggregated_metrics: { loss_average: 1 }, metrics_not_aggregated: ['p99'] });
+    expect(await screen.findByText(/QA-Board only sums up the project's first metrics here/)).toBeInTheDocument();
+    expect(screen.queryByText(/No commit in this range has/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('plot')).not.toBeInTheDocument();
   });
 
   it('shows a recent spike in full', async () => {

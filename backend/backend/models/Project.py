@@ -3,6 +3,7 @@ Describes a project
 """
 import logging
 import os
+import posixpath
 import re
 import json
 import yaml
@@ -397,8 +398,13 @@ def update_project(data, db_session):
     config_paths.sort(key=lambda p: len(str(p)))
 
     qatools_config = {}
+    # what paths in the configuration are relative to: the folder of the top qaboard.yaml (find_configs, qaboard/config.py)
+    config_root = config_paths[0].parent
     for config_path in config_paths:
       config = parsed_content(commit_id, config_path)
+      if isinstance(config, dict) and config.get('root'):
+        # `root: true`: the qaboard.yaml above it don't count
+        qatools_config, config_root = {}, config_path.parent
       if config is not None and not isinstance(config, dict):
         logger.warning("Ignoring %s in %s@%s: not a YAML mapping", config_path, root_project_id, commit_id)
         continue
@@ -423,7 +429,7 @@ def update_project(data, db_session):
 
     metrics_path = qatools_config.get('outputs', {}).get('metrics')
     if metrics_path:
-      metrics = parsed_content(commit_id, metrics_path)
+      metrics = parsed_content(commit_id, posixpath.normpath(config_root / metrics_path))
       if metrics:
         # ci_commit.data.update({'qatools_metrics': metrics})
         # flag_modified(ci_commit, "data")
