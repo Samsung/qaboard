@@ -20,6 +20,10 @@ change with it.
 - The web app shows one branch per commit and no tags; the search's `branch:` only looks at that branch (`search.py`). [S]
 - `git_refs` keeps the names of branches whose commits were all deleted. Deleting them must not race with results
   that arrive on the same branch (foreign key). [S]
+- **Files deleted from a scan outside of batches' folders aren't in any project's audit log** (`in_projects`,
+  jobs/storage_actions.py): folders next to the commits' in a project's storage, or in a commit's folder but not in a batch's.
+  Projects can share a storage root, and sub-projects are in their parents' folders, so their path isn't enough to say
+  whose they are. Say it when only one project saves there. Smaller folders than the scan's `min_size_mb` aren't known either. [S]
 - **Transactions open during slow work** block the migrations of the tables they read (`end_transaction`, `backend/database.py`).
   Fixed in `hard_delete`, `delete_runs` (one run at a time: `Output.delete` still reads, then deletes), `measure_deleted`
   and `artifacts` (one commit at a time). Not checked: `delete_paths`, `delete_exports`, `index_inputs`, and the requests that
@@ -133,7 +137,9 @@ change with it.
 - **The project's configuration follows the commit the server saw last on the reference branch** (`backend/project_config.py`),
   not git's order: the server has no clone to ask. An old commit tested for the first time on the reference branch (a bisect in
   the CI) brings its *qaboard.yaml* until the next commit, and so do late results after a push webhook brought a newer one. A
-  commit first tested, on another branch, before one the project already follows isn't followed. Projects without any
+  commit first tested, on another branch, before one the project already follows isn't followed. On a project that didn't
+  follow any commit yet, a commit someone made on their own reference branch and didn't push can count as the latest:
+  the CI's older ones aren't followed, the next new one is. Projects without any
   configuration only take their first from a commit the server didn't know. [M, behaviour]
 - **Milestones the cleanups can't see**: personal milestones that versions before the milestones table kept in
   browsers are moved to the database (`POST /api/v1/milestones/import`) only once their owner opens the web app in that

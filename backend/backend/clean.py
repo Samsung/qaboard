@@ -244,6 +244,29 @@ def recorded_size(data, key: str):
   return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else None
 
 
+@contextmanager
+def finishing(events: list):
+  """
+  Around a job's deletions: finishes the GarbageEvents of `events`, also when it stops or fails in the middle. What it
+  deleted until then is recorded, and its error stays the one people see.
+  """
+  def finish():
+    for event in events:
+      event.finish()
+    db_session.commit()
+  try:
+    yield
+  except BaseException:
+    try:
+      db_session.rollback()  # after an error of the database, nothing else works
+      finish()
+    except Exception:
+      db_session.rollback()
+      logger.exception("Could not record in the audit log what a job deleted before it failed")
+    raise
+  finish()
+
+
 class Limits(NamedTuple):
   """What a cleanup deletes in a project: the commits without new runs since these dates (None: whatever their age, nothing)"""
   results: Optional[datetime.datetime]

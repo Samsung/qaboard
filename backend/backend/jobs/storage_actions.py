@@ -26,7 +26,7 @@ from ..missed import save_missed
 from . import params as p
 from .common import quiet
 from .report import Reporter, utcnow
-from .scan import DELETABLE, LEAVES, live_run_in
+from .scan import DELETABLE, live_run_in
 
 
 MAX_ITEMS = 10_000
@@ -51,29 +51,65 @@ def deletable(entry: StorageScanEntry) -> bool:
   return kinds <= DELETABLE | {'untracked_files', 'deleted_run', 'deleted_artifacts', 'untracked_run', 'untracked_export', 'export'}
 
 
+def folder_deleted(entry: StorageScanEntry) -> bool:
+  """Whether a folder it's in was deleted from the scan already: its files went, and were counted, with it"""
+  parents = [str(parent) for parent in Path(entry.path).parents]
+  return (db_session.query(StorageScanEntry.path)
+          .filter(StorageScanEntry.scan_id == entry.scan_id, StorageScanEntry.path.in_(parents), StorageScanEntry.action == 'deleted')
+          .first()) is not None
+
+
 def in_projects(entry: StorageScanEntry) -> dict:
-  """What a scan's folder has of projects: {project: [(path, bytes)]}, the biggest first. Files outside of any aren't in it."""
-  # (from folder to folder: their index is on the parent)
+  """
+  What projects have in a scan's folder: {project: [(path, bytes)]}, the biggest first. Their runs, artifacts and exports,
+  and whatever is in their batches' folders. The other files aren't there: nothing says for sure whose they are.
+  """
+  # the batch whose folder it's in
+  project_id = db_session.execute(text("""
+    WITH RECURSIVE above AS (
+      SELECT parent, ref FROM storage_scan_entries WHERE scan_id = :scan_id AND path = :path
+      UNION ALL
+      SELECT e.parent, e.ref FROM above JOIN storage_scan_entries e ON e.scan_id = :scan_id AND e.path = above.parent
+      WHERE above.ref ->> 'project_id' IS NULL
+    )
+    SELECT ref ->> 'project_id' FROM above WHERE ref ->> 'project_id' IS NOT NULL
+  """), {"scan_id": entry.scan_id, "path": entry.path}).scalar()
+  # from folder to folder, parents first (their index is on the parent)
   found = db_session.execute(text("""
     WITH RECURSIVE inside AS (
-      SELECT path, kind, bytes, ref FROM storage_scan_entries WHERE scan_id = :scan_id AND path = :path
+      SELECT path, parent, bytes, ref, action, 0 AS level FROM storage_scan_entries WHERE scan_id = :scan_id AND path = :path
       UNION ALL
-      SELECT e.path, e.kind, e.bytes, e.ref FROM inside JOIN storage_scan_entries e ON e.scan_id = :scan_id AND e.parent = inside.path
-      WHERE e.action IS NULL
+      SELECT e.path, e.parent, e.bytes, e.ref, e.action, inside.level + 1
+      FROM inside JOIN storage_scan_entries e ON e.scan_id = :scan_id AND e.parent = inside.path
+      WHERE inside.action IS DISTINCT FROM 'deleted'
     )
-    SELECT inside.path, inside.bytes, COALESCE(inside.ref ->> 'project_id', exports.project_id, ci_commits.project_id) AS project_id
+    SELECT inside.path, inside.parent, inside.bytes, inside.action = 'deleted' AS deleted,
+           COALESCE(inside.ref ->> 'project_id', exports.project_id, ci_commits.project_id) AS project_id
     FROM inside
     LEFT JOIN exports ON exports.id = CAST(inside.ref ->> 'export_id' AS integer)
     LEFT JOIN outputs ON outputs.id = CAST(inside.ref ->> 'output_id' AS integer)
     LEFT JOIN batches ON batches.id = COALESCE(outputs.batch_id, CAST(inside.ref ->> 'batch_id' AS integer))
     LEFT JOIN ci_commits ON ci_commits.id = batches.ci_commit_id
-    WHERE inside.kind = ANY(:kinds)
-    ORDER BY inside.bytes DESC, inside.path
-  """), {"scan_id": entry.scan_id, "path": entry.path, "kinds": list(LEAVES)})
+    ORDER BY inside.level, inside.path
+  """), {"scan_id": entry.scan_id, "path": entry.path})
+  # each file counts once, in the innermost folder that says whose it is: {path: [project, bytes]}
+  folders: dict = {}
+  folder_of = {}
+  for path, parent, size, deleted, owner_id in found:
+    outer = folder_of.get(parent)
+    owner_id = owner_id or (folders[outer][0] if outer else project_id)
+    inherited = outer is not None and folders[outer][0] == owner_id
+    if outer and (deleted or not inherited):
+      folders[outer][1] -= size or 0
+    if deleted:
+      continue
+    if owner_id and not inherited:
+      folders[path] = [owner_id, size or 0]
+      outer = path
+    folder_of[path] = outer
   projects: dict = {}
-  for path, size, project_id in found:
-    if project_id:
-      projects.setdefault(project_id, []).append((path, size or 0))
+  for path, (owner_id, size) in sorted(folders.items(), key=lambda item: (-item[1][1], item[0])):
+    projects.setdefault(owner_id, []).append((path, max(size, 0)))
   return projects
 
 
@@ -96,34 +132,32 @@ class DeletePaths:
 
   @staticmethod
   def run(params, report: Reporter):
-    events = {}
-    try:
+    from ..clean import finishing
+    events = []
+    with finishing(events):
       DeletePaths.delete(params, report, events)
-    finally:
-      # also when asked to stop
-      for event in events.values():
-        event.finish()
-      db_session.commit()
 
   @staticmethod
-  def record(events: dict, projects: dict, params, report: Reporter):
+  def record(events: list, projects: dict, params, report: Reporter):
     """In the audit log of each project it had files of, for people who look for them. An event per project and job."""
     from ..clean import GarbageEvent
     for project_id, paths in projects.items():
-      if project_id not in events:
-        events[project_id] = GarbageEvent(project_id, {
+      event = next((e for e in events if e.project_id == project_id), None)
+      if event is None:
+        event = GarbageEvent(project_id, {
           "paths": [], "scan_id": params['scan_id'], "requested_by": params.get('requested_by'),
           **({"job_id": report.job_id} if getattr(report, 'job_id', None) else {}),
         }, action='storage.delete_paths', label='storage cleanup', counts=("deleted", "bytes"))
-      event = events[project_id]
+        events.append(event)
       event.settings = {**event.settings, "paths": [*event.settings["paths"], *(capped(path) for path, _ in paths)][:MAX_PATHS]}
       event.add(deleted=len(paths), bytes=sum(size for _, size in paths))
 
   @staticmethod
-  def delete(params, report: Reporter, events: dict):
+  def delete(params, report: Reporter, events: list):
     done = set(report.progress.get('paths_finished') or [])
     report.set(paths_total=len(params['paths']))
-    for path in params['paths']:
+    # folders before what is inside them, when both were selected
+    for path in sorted(params['paths']):
       if path in done:
         continue
       if report.should_stop():
@@ -139,7 +173,8 @@ class DeletePaths:
         report.error('other', f"{path} has files of a run, in {run_folder}: it's not deleted. Scan the storage again.", path=path)
         report.add(paths_failed=1)
         continue
-      projects = in_projects(entry)
+      already_counted = folder_deleted(entry)
+      projects = in_projects(entry) if not already_counted else {}
       try:
         check_storage_path(path)
         with quiet():
@@ -151,7 +186,7 @@ class DeletePaths:
         continue
       entry.action = 'deleted'
       DeletePaths.record(events, projects, params, report)
-      report.add(paths_deleted=1, bytes_deleted=entry.bytes or 0)
+      report.add(paths_deleted=1, bytes_deleted=0 if already_counted else entry.bytes or 0)
       ref = entry.ref or {}
       if ref.get('export_id'):
         export = db_session.get(Export, ref['export_id'])

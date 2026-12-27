@@ -257,7 +257,7 @@ def test_deleting_what_a_scan_found_is_recorded_in_its_projects(admin, world, st
   assert (event.target_type, event.target_id, event.actor_kind) == ('project', 'proj/a', 'system')
   assert event.meta["deleted"] == 61 and event.meta["bytes"] > 600 and event.meta["requested_by"] == 'root' and event.meta["job_id"] == answer["id"]
   # not all of them: events stay small
-  assert len(event.meta["paths"]) == 50 and event.meta["paths"][0] == str(deleted.output_dir)
+  assert len(event.meta["paths"]) == 50 and set(event.meta["paths"]) < set(paths)
   assert recorded['proj/b'].meta["paths"] == [str(other)]
 
 
@@ -274,6 +274,110 @@ def test_deleting_a_folder_is_recorded_in_the_projects_it_has_files_of(admin, wo
   assert not folder.exists() and beside.output_dir.exists() and len(runs) == 2
   assert {(e.project_id, e.meta["deleted"], e.meta["bytes"], *e.meta["paths"]) for e in events('storage.delete_paths')} == {
     ('proj/a', 1, 2, str(runs[0].output_dir)), ('proj/b', 1, 2, str(runs[1].output_dir))}
+
+
+def deleted_paths(admin, storage, paths):  # noqa: F811
+  """Deletes what a scan found: {project: (number, bytes, paths)} in the projects' audit logs"""
+  from .test_jobs import start, run_jobs, job
+  from .test_storage_scan import scan
+  result = scan(admin, storage)
+  answer = start(admin, kind='delete_paths', scan_id=result["id"], paths=[str(path) for path in paths])
+  run_jobs()
+  progress = job(admin, answer["id"])["progress"]
+  return progress, {e.project_id: (e.meta["deleted"], e.meta["bytes"], sorted(e.meta["paths"])) for e in events('storage.delete_paths')}
+
+
+def test_files_in_a_batchs_folder_are_its_projects(admin, world, storage):  # noqa: F811
+  """Not only runs: notes, or a folder of some script. Elsewhere, no one says whose they are"""
+  from .test_storage_scan import write
+  batch, nested = world.batch('proj/a'), world.batch('proj/a/nested')
+  world.run(batch, deleted=False, files=True)
+  world.run(nested, deleted=False, files=True)
+  world.commit()
+  notes, deep = write(batch.batch_dir / 'notes', size=100), write(nested.batch_dir / 'x' / 'y', size=10)
+  # beside the batches: maybe of a project whose name starts the same
+  beside = write(storage / 'proj' / 'a' / 'stuff', size=1000)
+  _, recorded = deleted_paths(admin, storage, [notes, deep, beside])
+  assert not notes.exists() and not deep.exists() and not beside.exists()
+  assert recorded == {'proj/a': (1, 100, [str(notes)]), 'proj/a/nested': (1, 10, [str(deep)])}
+
+
+@pytest.mark.parametrize('inner_first', [True, False])
+def test_a_folder_and_what_is_inside_count_once(admin, world, storage, inner_first):  # noqa: F811
+  from .test_storage_scan import write
+  batch = world.batch('proj')
+  world.run(batch, deleted=False, files=True)
+  world.commit()
+  untracked = write(batch.batch_dir / 'x' / 'untracked', size=100, name='run.json')
+  paths = [untracked, untracked.parent] if inner_first else [untracked.parent, untracked]
+  progress, recorded = deleted_paths(admin, storage, paths)
+  assert not untracked.parent.exists()
+  assert recorded == {'proj': (1, 100, [str(untracked.parent)])}
+  assert progress["bytes_deleted"] == 100 and progress["paths_deleted"] == 2
+
+
+def test_a_folder_after_what_was_inside(admin, world, storage):  # noqa: F811
+  """Of the same scan, in two times: the folder's size was measured before"""
+  from .test_jobs import start, run_jobs
+  from .test_storage_scan import scan, write
+  batch = world.batch('proj')
+  world.run(batch, deleted=False, files=True)
+  world.commit()
+  untracked = write(batch.batch_dir / 'x' / 'untracked', size=100, name='run.json')
+  write(batch.batch_dir / 'x', size=5)
+  scan_id = scan(admin, storage)["id"]
+  for path in (untracked, untracked.parent):
+    start(admin, kind='delete_paths', scan_id=scan_id, paths=[str(path)])
+    run_jobs()
+  assert [(e.meta["deleted"], e.meta["bytes"]) for e in events('storage.delete_paths')] == [(1, 100), (1, 5)]
+
+
+def test_the_error_of_a_job_isnt_hidden_by_its_events(admin, world, storage, monkeypatch):  # noqa: F811
+  """The database fails in the middle: the job says that error, and what it had deleted is recorded"""
+  from sqlalchemy import text
+  from backend.database import db_session
+  from backend.jobs import hard_delete, storage_actions
+  from .test_jobs import start, run_jobs, job
+  from .test_storage_scan import scan, write
+  first, second = world.batch('proj', label='first'), world.batch('proj', label='second')
+  world.run(first)
+  world.run(second)
+  world.commit()
+  paths = [write(first.batch_dir / name, size=100, name='run.json') for name in ('a', 'b')]
+  world.run(first, deleted=False, files=True)
+  world.commit()
+  scan_id = scan(admin, storage)["id"]
+
+  def fails_at(real, time):
+    calls = []
+    def call(*args, **kwargs):
+      calls.append(args)
+      if len(calls) == time:
+        db_session.execute(text("SELECT nothing FROM nowhere"))
+      return real(*args, **kwargs)
+    return call
+  with monkeypatch.context() as patched:
+    patched.setattr(hard_delete.HardDelete, 'batch', fails_at(hard_delete.HardDelete.batch, 2))
+    answer = start(admin, projects=['proj'])
+    run_jobs()
+  failed = job(admin, answer["id"])
+  assert failed["status"] == 'failed' and 'nowhere' in failed["error"], failed["error"]
+  assert [e.meta["runs"] for e in events('storage.hard_delete')] == [1]
+
+  with monkeypatch.context() as patched:
+    # its files are gone, the database didn't save it: the event does
+    real = storage_actions.DeletePaths.record
+
+    def record(*args):
+      real(*args)
+      db_session.execute(text("SELECT nothing FROM nowhere"))
+    patched.setattr(storage_actions.DeletePaths, 'record', staticmethod(record))
+    answer = start(admin, kind='delete_paths', scan_id=scan_id, paths=[str(path) for path in paths])
+    run_jobs()
+  failed = job(admin, answer["id"])
+  assert failed["status"] == 'failed' and 'nowhere' in failed["error"], failed["error"]
+  assert not paths[0].exists() and paths[1].exists()
+  assert [(e.meta["deleted"], e.meta["paths"]) for e in events('storage.delete_paths')] == [(1, [str(paths[0])])]
 
 
 def test_restoring_artifacts(world, monkeypatch):

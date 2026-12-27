@@ -30,7 +30,7 @@ from ..storage import check_storage_path
 from ..fs_utils import rmtree, rm_empty_parents
 from ..attempts import forget_attempts
 from ..run_folders import SharedFolderError, other_runs_in
-from ..clean import GarbageEvent, recorded_size
+from ..clean import GarbageEvent, finishing, recorded_size
 from . import params as p
 from .common import matching_projects, quiet, Folders, StorageUnavailable, Protection
 from .report import Reporter, utcnow
@@ -166,13 +166,8 @@ class HardDelete:
       "which": self.runs, "created_before": self.params['created_before'], "created_after": self.params['created_after'],
       **({"job_id": self.report.job_id} if getattr(self.report, 'job_id', None) else {}),
     }, action='storage.hard_delete', label='hard delete', counts=("runs", "batches", "runs_with_files", "bytes"))
-    try:
+    with finishing([self.event]):
       return self._project(project_id)
-    finally:
-      # also when asked to stop
-      if self.event.event is not None:
-        self.event.finish()
-        db_session.commit()
 
   def _project(self, project_id: str) -> bool:
     report = self.report
