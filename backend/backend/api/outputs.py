@@ -1237,6 +1237,33 @@ def set_run_results(output, data, sent_data: dict) -> None:
     output.data['stopped'] = why.strip()[:MAX_STOPPED_TEXT]
 
 
+def after_saved(output, ci_commit, hexsha: str, data, input_changed: bool) -> None:
+  """What follows once the run is saved, in transactions of their own"""
+  if input_changed:
+    # the Inputs page's cached facets (input_catalog.facets_version), those of every project: they share inputs
+    input_metadata_changed_in(ci_commit.project_id)
+  # Runs started from code (qaboard.start_run()): their batch says so, and their project gets the Runs page
+  if isinstance(data.get('data'), dict) and data['data'].get('sdk'):
+    batch = output.batch
+    try:
+      mark_runs_from_code(db_session, batch.id, ci_commit.project_id)
+    except Exception as e:
+      db_session.rollback()
+      logger.warning("Could not mark the batch %s as having runs from code: %s", batch.id, e)
+  if not output.is_pending:
+    # maybe the batch's last run: users may want to know
+    on_run_ended(db_session, output.data.get('root_command_id'))
+    # and its token soon no longer needed (tokens.mint_for_batch)
+    end_batch_token(db_session, output.data.get('root_command_id'))
+  # The metrics the run's code declared, e.g. qaboard.Metric(12.3, suffix="ms")
+  if data.get('metrics_definitions'):
+    try:
+      save_metrics_definitions(db_session, ci_commit, data, trust_branch=not is_batch_request())
+    except Exception as e:
+      db_session.rollback()
+      logger.warning("Could not save the metrics definitions of a run of %s: %s", hexsha, e)
+
+
 @app.route('/api/v1/output', methods=['POST'])
 @app.route('/api/v1/output/', methods=['POST'])
 def new_output_webhook():
@@ -1399,28 +1426,7 @@ def save_output(data):
   # keeps what we loaded: reading the run, its batch, commit and project again to answer costs 4 queries. What follows
   # and changes them reads them again first, locked (save_metrics_definitions), or is SQL (mark_runs_from_code)
   end_transaction(db_session)
-  if input_changed:
-    # the Inputs page's cached facets (input_catalog.facets_version), those of every project: they share inputs
-    input_metadata_changed_in(ci_commit.project_id)
-  # Runs started from code (qaboard.start_run()): their batch says so, and their project gets the Runs page
-  if isinstance(data.get('data'), dict) and data['data'].get('sdk'):
-    try:
-      mark_runs_from_code(db_session, batch.id, ci_commit.project_id)
-    except Exception as e:
-      db_session.rollback()
-      logger.warning("Could not mark the batch %s as having runs from code: %s", batch.id, e)
-  if not output.is_pending:
-    # maybe the batch's last run: users may want to know
-    on_run_ended(db_session, output.data.get('root_command_id'))
-    # and its token soon no longer needed (tokens.mint_for_batch)
-    end_batch_token(db_session, output.data.get('root_command_id'))
-  # The metrics the run's code declared, e.g. qaboard.Metric(12.3, suffix="ms")
-  if data.get('metrics_definitions'):
-    try:
-      save_metrics_definitions(db_session, ci_commit, data, trust_branch=not from_batch)
-    except Exception as e:
-      db_session.rollback()
-      logger.warning("Could not save the metrics definitions of a run of %s: %s", hexsha, e)
+  after_saved(output, ci_commit, hexsha, data, input_changed)
   # the most the run may record of its local changes: runs in a storage shared with us don't write more
   answer = {**output.to_dict(), "local_changes_level": local_changes.level()}
   # a run that starts on an input whose file we don't read: its side sends a preview (backend/input_previews.py)
