@@ -24,7 +24,7 @@ every candidate with the model you ship, slice by slice, class by class, down to
   (experimental) fails CI when a model regresses.
 - **Next to your training stack.** Each run links to the model it evaluated: its model card, its training run. See
   [deep learning](/docs/deep-learning).
-- **Trainings too, across commits.** Experimental: training code that logs with `qaboard.start_run()` gets the
+- **Trainings too, across commits.** Training code that logs with `qaboard.start_run()` gets the
   project's [Runs page](/docs/user-guide/runs): experiments as a tree, every run's curves together, the best run and
   its checkpoints one click away.
 
@@ -64,7 +64,7 @@ compared with it.
 <Shot id="commit/milestone" />
 
 ### Train the next one, and pick it on the Runs page {/* #trainings */}
-Experimental. The next model starts with trainings. The training script logs each one with `qaboard.start_run()`:
+The next model starts with trainings. The training script logs each one with `qaboard.start_run()`:
 its loss and validation mAP at each step, its predictions on a few validation photos, its parameters, its
 checkpoints. The project's **Runs** page lists them by experiment, whoever ran them and whatever their commit, with
 their curves on the same plots.

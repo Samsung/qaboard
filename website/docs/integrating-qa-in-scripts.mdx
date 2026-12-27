@@ -18,7 +18,7 @@ over HTTP. Pick the way in that fits what you have:
 | Run a batch on a pushed commit, as the web app does, from a script, CI job or agent | `qa --label <name> batch --commit <sha> <batch>`, `/api/v1/commit/<sha>/batch` | [Start batches from a terminal](/docs/tuning-from-the-webapp#from-the-command-line), [HTTP API](/docs/http-api#start-a-batch) |
 | Know whether a commit regressed against its reference | `qa gate --json`, `/api/v1/commit/<sha>/compare` | [Quality gate](/docs/quality-gate#from-scripts-and-agents), [HTTP API](/docs/http-api#compare) |
 | Everything else, from any language: commits, branches, projects, a run's files, milestones | the HTTP API at `/api/v1` | [HTTP API](/docs/http-api) |
-| Create runs from a training loop or a notebook, without `qa run`, and log while they run | `qaboard.start_run()` (Python, experimental) | [Log from your code](/docs/log-from-code) |
+| Create runs from a training loop or a notebook, without `qa run`, and log while they run | `qaboard.start_run()` (Python) | [Log from your code](/docs/log-from-code) |
 
 Coding agents get the same, packaged as [skills](/docs/agents).
 
@@ -180,7 +180,7 @@ model.load_state_dict(torch.load(run.local_path("checkpoints/last.pt")))
 - You need to be signed in (`qa auth login` or `QABOARD_TOKEN`) with read access to the project.
 
 To create runs from your own code (training loops, notebooks), with values logged at each step, use
-`qaboard.start_run()` (experimental): see [log from your code](/docs/log-from-code).
+`qaboard.start_run()`: see [log from your code](/docs/log-from-code).
 
 
 ## Find where runs save their outputs {/* #cli-api */}
