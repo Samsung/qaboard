@@ -20,6 +20,7 @@ up: an input shows as soon as a run uses it. When you want everyone to run on th
 | Night scenes, high ISO, one sensor | **Metadata**, sent by runs or when you [add inputs](#add-inputs) |
 | What an image shows, e.g. *a pedestrian at night* | [Smart search](#smart-search), if your server has it |
 | The inputs used the most, or the most recently | **Sort** |
+| Whose files they are | **Sort** by **File owner**: see [who owns a file](#owner) |
 
 In **Metadata**, tick values to keep them, or click ⊘ to leave them out. Filters on several keys keep the inputs that match them
 all. When each input has its own value, like a capture id, search it. The page's link keeps your filters: copy it to share what you see.
@@ -46,6 +47,14 @@ Many raw formats have no EXIF. If their files were copied or edited since, send 
 
 A background job reads the dates every 15 minutes (admins find it in **Admin → Jobs**, *Dates of inputs*): until then, a new input has the date of its first run. So do files
 the server can't read, like those in your repository, unless their metadata has a date.
+
+### Who owns a file {/* #owner */}
+**Sort** by **File owner** groups the inputs by the account that owns their file on the server's disk, by name. When you open an
+input, its details say the **Owner**. For a folder, it's the folder's owner, not that of the files in it. An owner is often who copied the
+file there, not who recorded it.
+
+The job that reads dates reads owners too. Inputs without a known owner come last: those in a [bucket](/docs/inputs-in-buckets),
+those the server can't read, like those in your repository, and those it hasn't read yet.
 
 ### Open an input {/* #open-an-input */}
 Double-click an input to open it full screen, next to what uses it: the collections that have it, the batches that ran it, and

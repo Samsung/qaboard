@@ -44,7 +44,7 @@ def db(request, monkeypatch):
         UNIQUE (scope, database, path),
         meta jsonb GENERATED ALWAYS AS (CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END) STORED,
         full_path text GENERATED ALWAYS AS (CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END) STORED,
-        file_missing_since timestamp, recorded_at timestamp, file_created_at timestamp, file_modified_at timestamp, dates_checked_at timestamp
+        file_missing_since timestamp, recorded_at timestamp, file_created_at timestamp, file_modified_at timestamp, dates_checked_at timestamp, file_owner text
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE ci_commits (id serial PRIMARY KEY, hexsha text, project_id text REFERENCES projects (id), branch text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, public_id varchar(32) UNIQUE, ci_commit_id integer, label text, origin text) ON COMMIT DROP;
@@ -613,6 +613,10 @@ def test_sorts(db, inputs):
   # a key nobody has, or that looks like SQL: a parameter, every input by path
   assert names("meta:x' OR 1=1 --") == names('path')
   assert catalog.list_input_ids(['sorted'], InputFilters(), sort='meta_desc:iso')['total'] == 5
+  # by owner, each one's latest used first, then those whose owner isn't known: nobody could tell, or not read yet
+  for path, owner in (('b/2.png', 'bob'), ('a/9.png', 'alice'), ('c/1.png', 'bob'), ('e/3.png', '')):
+    c.execute("UPDATE test_inputs SET file_owner = %s WHERE path = %s", (owner, path))
+  assert names('owner') == ['a/9.png', 'c/1.png', 'b/2.png', 'e/3.png', 'd/5.png']
 
 
 def test_only_the_metadata(db, inputs):

@@ -1,12 +1,13 @@
 """
 Reads when inputs were recorded, and when their file was created and last modified (backend/input_dates.py), for the date filters of
-the Inputs page. The worker schedules it every 15 minutes (jobs/worker.py), on every server.
+the Inputs page, and who owns it, to sort by. The worker schedules it every 15 minutes (jobs/worker.py), on every server.
 
 First the inputs it never looked at, or whose metadata changed since (dates_checked_at is null), the newest first; then
-those checked more than `recheck_after_days` ago: files change. For at most `minutes`: the maintenance lane has other
-jobs, and the next run goes on. A file costs a stat, and reading its headers for its EXIF, not again while it doesn't
-change: a few ms each on a network share, THREADS at a time.
-What it can't read keeps the dates it had: a folder that isn't mounted today isn't a file without dates.
+those whose owner it never looked for (file_owner is null: checked before it read owners); then those checked more than
+`recheck_after_days` ago: files change. For at most `minutes`: the maintenance lane has other jobs, and the next run
+goes on. A file costs a stat, and reading its headers for its EXIF, not again while it doesn't change: a few ms each on
+a network share, THREADS at a time.
+What it can't read keeps the dates and owner it had: a folder that isn't mounted today isn't a file without dates.
 """
 import datetime
 import time
@@ -44,13 +45,14 @@ def describe(params: dict) -> str:
 
 DATES = ('recorded_at', 'file_created_at', 'file_modified_at')
 NEW = "dates_checked_at IS NULL"
+WITHOUT_OWNER = "file_owner IS NULL"
 OLD = "dates_checked_at < :recheck_before"
 
 
 def to_do(which: str, recheck_before: datetime.datetime, below: Optional[int], limit: int) -> List[dict]:
   """The next inputs, by id under `below`: each page continues on the primary key, without reading those done again"""
   rows = db_session.execute(text(f"""
-    SELECT id, database, path, meta, recorded_at, file_created_at, file_modified_at, dates_checked_at FROM test_inputs
+    SELECT id, database, path, meta, recorded_at, file_created_at, file_modified_at, file_owner, dates_checked_at FROM test_inputs
     WHERE file_missing_since IS NULL AND {which} {"AND id < :below" if below is not None else ""}
     ORDER BY id DESC LIMIT :limit
   """), {"limit": limit, **({"below": below} if below is not None else {}), **({"recheck_before": recheck_before} if which == OLD else {})})
@@ -58,7 +60,7 @@ def to_do(which: str, recheck_before: datetime.datetime, below: Optional[int], l
 
 
 def left(recheck_before: datetime.datetime) -> int:
-  return int(db_session.execute(text(f"SELECT count(*) FROM test_inputs WHERE file_missing_since IS NULL AND ({NEW} OR {OLD})"),
+  return int(db_session.execute(text(f"SELECT count(*) FROM test_inputs WHERE file_missing_since IS NULL AND ({NEW} OR {WITHOUT_OWNER} OR {OLD})"),
                                 {"recheck_before": recheck_before}).scalar() or 0)
 
 
@@ -87,8 +89,9 @@ def exif_of(path: str) -> tuple:
 
 
 def read(rows: List[dict], pool: ThreadPoolExecutor) -> List[dict]:
-  """[{id, recorded_at, file_created_at, file_modified_at, read}] of the inputs. The rules on files read the database: in this thread, only the disk in the others"""
+  """[{id, recorded_at, file_created_at, file_modified_at, file_owner, read}] of the inputs. The rules on files read the database: in this thread, only the disk in the others"""
   from .. import bucket_inputs
+  from ..accounts import owner_name
   from ..files import is_readable
   from ..input_collections import input_file
   paths: Dict[int, str] = {}
@@ -109,11 +112,14 @@ def read(rows: List[dict], pool: ThreadPoolExecutor) -> List[dict]:
     if file is not None and file.is_cover and not is_readable(file.path):  # a link out of the folders the server reads
       file = None
     answer = {"id": row['id'], "recorded_at": dates.date_of_metadata(row['meta']),
-              "file_created_at": row['file_created_at'], "file_modified_at": row['file_modified_at'], "read": file is not None}
+              "file_created_at": row['file_created_at'], "file_modified_at": row['file_modified_at'],
+              "file_owner": row['file_owner'] or '', "read": file is not None}
     if file is not None:
       # the same file as last time: its EXIF too. Never checked, or its metadata changed: read again
       same = row['dates_checked_at'] is not None and file.modified == row['file_modified_at']
       answer['file_modified_at'] = file.modified
+      if file.uid is not None:  # objects in buckets have no owner
+        answer['file_owner'] = owner_name(file.uid)
       # the earliest we saw: a file copied back, or saved again as a new one, isn't newer
       answer['file_created_at'] = min((date for date in (file.created, row['file_created_at']) if date), default=None)
       if answer['recorded_at'] is None and not file.is_folder and not same:
@@ -134,11 +140,14 @@ def read(rows: List[dict], pool: ThreadPoolExecutor) -> List[dict]:
 
 def save(answers: List[dict], now: datetime.datetime):
   db_session.execute(text("""
-    UPDATE test_inputs t SET recorded_at = v.recorded_at, file_created_at = v.file_created_at, file_modified_at = v.file_modified_at, dates_checked_at = :now
-    FROM unnest(CAST(:ids AS integer[]), CAST(:recorded AS timestamp[]), CAST(:created AS timestamp[]), CAST(:modified AS timestamp[])) AS v(id, recorded_at, file_created_at, file_modified_at)
+    UPDATE test_inputs t SET recorded_at = v.recorded_at, file_created_at = v.file_created_at, file_modified_at = v.file_modified_at,
+      file_owner = v.file_owner, dates_checked_at = :now
+    FROM unnest(CAST(:ids AS integer[]), CAST(:recorded AS timestamp[]), CAST(:created AS timestamp[]), CAST(:modified AS timestamp[]), CAST(:owners AS text[]))
+      AS v(id, recorded_at, file_created_at, file_modified_at, file_owner)
     WHERE t.id = v.id
   """), {"now": now, "ids": [a['id'] for a in answers], "recorded": [a['recorded_at'] for a in answers],
-         "created": [a['file_created_at'] for a in answers], "modified": [a['file_modified_at'] for a in answers]})
+         "created": [a['file_created_at'] for a in answers], "modified": [a['file_modified_at'] for a in answers],
+         "owners": [a['file_owner'] for a in answers]})
   db_session.commit()
 
 
@@ -149,7 +158,7 @@ def run(params: dict, report: Reporter):
   checked = changed = 0
   stopped = None
   with ThreadPoolExecutor(max_workers=THREADS) as pool:
-    for which in (NEW, OLD):
+    for which in (NEW, WITHOUT_OWNER, OLD):
       below = None
       while stopped is None:
         if report.should_stop():
