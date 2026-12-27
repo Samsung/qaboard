@@ -425,7 +425,7 @@ const input_badges = input => {
   return badges.length ? <>{badges.map((badge, i) => <span key={i} style={{ marginLeft: i ? 4 : 0 }}>{badge}</span>)}</> : null;
 };
 export const annotations_badge = input => input?.facts > 0
-  ? <Tag round intent={Intent.PRIMARY} icon="draw" title={`${plural(input.facts, 'annotation')} in the sets shown`}>{input.facts.toLocaleString()}</Tag>
+  ? <Tag round intent={Intent.PRIMARY} icon="draw" title={`${plural(input.facts, 'annotation')} in the sets shown`}>{input.facts.toLocaleString('en')}</Tag>
   : null;
 
 // Where the inputs are: a tree of the folders of their full paths, from the folder every input is in. The arrow opens a
@@ -516,7 +516,7 @@ const FacetRow = ({ name, count, pressed, onClick, icon, title }) => <li>
   <button type="button" className="qa-facet-row" aria-pressed={pressed} onClick={onClick} title={title}>
     {icon && <Icon icon={icon} size={12} className={Classes.TEXT_MUTED}/>}
     <span className="qa-facet-name">{name}</span>
-    {count !== undefined && <span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{count.toLocaleString()}</span>}
+    {count !== undefined && <span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{count.toLocaleString('en')}</span>}
   </button>
 </li>;
 
@@ -846,7 +846,7 @@ const InputsPage = () => {
           {filters.origin === 'runs' && <Tag minimal icon="export" onRemove={() => setOrigin('')} title="Only the inputs made from runs: runs' files exported as a collection">from runs</Tag>}
           {!filters.origin && from_runs_count > 0 && <Button
             variant="minimal" size="small" icon="export" onClick={() => setOrigin('runs')}
-            text={`${from_runs_count.toLocaleString()} from runs`}
+            text={`${from_runs_count.toLocaleString('en')} from runs`}
             title="Show only the inputs made from runs: runs' files exported as a collection, each knows its run"
           />}
           {filtered && <Button variant="minimal" size="small" icon="filter-remove" text="Clear filters" onClick={clearFilters}/>}

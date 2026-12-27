@@ -14,6 +14,7 @@ import {
   InputGroup, Intent, Switch, Tag, TagInput, TextArea, Tooltip,
 } from "@blueprintjs/core";
 import { DateTime } from "luxon";
+import { formatDateTime, toRelative } from "../utils/dates";
 
 import { errorMessage } from "../api/http";
 import { Callout } from "../components/headings";
@@ -182,9 +183,9 @@ const Panel = styled.section`
   }
 `;
 
-const full_date = date => date ? DateTime.fromISO(date).toLocaleString(DateTime.DATETIME_MED) : '';
-const relative = date => date ? DateTime.fromISO(date).toRelative() : '';
-const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+const full_date = date => date ? formatDateTime(DateTime.fromISO(date)) : '';
+const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
+const plural = (n, word) => `${n.toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`;
 const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 // annotations listed under each group, then "and N more": an input can have thousands
 const MAX_LISTED = 50;
