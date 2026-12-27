@@ -49,8 +49,10 @@ def follow_reference(session, ci_commit, data) -> None:
   project = ci_commit.project
   if not config or project is None or not (project.data or {}).get('qatools_config') or project.data.get(FROM_COMMIT) == ci_commit.hexsha:
     return
-  reference_branch = reference_branch_of(project.data, config)
-  if data.get('commit_branch') != reference_branch or not from_ci(data):
+  # the project's, whatever this qaboard.yaml says: else any branch names itself. Jobs of tags send their tag as their branch
+  reference_branch = reference_branch_of(project.data)
+  branch = data.get('commit_branch')
+  if branch != reference_branch or branch == data.get('commit_tag') or not from_ci(data):
     return
   newer = newer_commit(session, project, ci_commit, reference_branch)
   if newer and newer == project.data.get(FROM_COMMIT):

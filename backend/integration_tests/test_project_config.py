@@ -108,6 +108,10 @@ def test_what_isnt_the_reference_branchs_ci(client, ci):
   # batches started from the web app run in a CI's environment
   send(client, NEW, "theirs", token=ci, run_context={"origin": "webapp"})
   send(client, NEW, "new", branch="other", token=ci)
+  # which one is the reference: the project says, not a commit of another branch
+  send(client, NEW, "new", branch="other", token=ci, qaboard_config={"project": {"name": PROJECT, "reference_branch": "other"}, "version": "new"})
+  # jobs of tags send their tag as their branch
+  send(client, NEW, "new", token=ci, commit_tag="master")
   assert version() == "old"
 
 
