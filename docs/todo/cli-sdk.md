@@ -16,6 +16,8 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### CLI
+- `qa upload estimate.tum ate.json` counts the files it uploads as uncommitted changes when git doesn't ignore them ("6 files, +803"): on a
+  first try, the commit page starts with a banner about them. [S, behaviour]
 - Reruns' directories (qaboard/attempts.py): `qa batch` writes *latest_attempt.txt* when it reserves a new attempt
   (`reserve_or_keep`), before the job starts. While the job waits in a queue (LSF...), or for good if it never starts
   (batch killed, job lost), `latest_dir()` and its readers (`qa batch --list-output-dirs`, `qa get output_dir`,

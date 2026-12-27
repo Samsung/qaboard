@@ -9450,6 +9450,7 @@ components:
                   rules this way, whatever the commit declares.
               scale: {type: number}
               smaller_is_better: {type: [boolean, "null"], description: "null: QA-Board doesn't know which way is better."}
+              direction_guessed: {type: boolean, description: "Nobody said which way is better: `smaller_is_better` is a guess from the metric's name, e.g. `rmse`."}
               target: {type: [number, "null"]}
               tolerance: {type: [number, string, "null"], description: "How much the metric may change before it matters: `2%` of the reference's value, `0.1 dB` in the unit QA-Board shows, or a number, a value like those runs return."}
               within_tolerance: {type: boolean, description: "The change of the medians is within `tolerance`: neither better nor worse. The gate's limits don't use it."}

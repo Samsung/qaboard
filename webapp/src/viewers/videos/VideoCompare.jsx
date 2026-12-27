@@ -121,6 +121,8 @@ export const VideoCompare = ({
   regionSets = [],
   infoLoading = false,
   infoError = null,
+  // why there's no info, when nothing failed: e.g. visitors have to sign in
+  infoUnavailable,
   maxHeight = window_height => window_height - 300,
   notice,
   className = '',
@@ -926,7 +928,7 @@ export const VideoCompare = ({
             title="What's in the files: codec, pixel format, color range, frame rate… and what your browser does with them"
             className={infoError ? 'qiv-warning' : SECONDARY}
           />}>
-            <InfoPanel infos={infos} names={names} comparing={comparing && !hidden} loading={infoLoading} error={infoError} elements={elements} />
+            <InfoPanel infos={infos} names={names} comparing={comparing && !hidden} loading={infoLoading} error={infoError} unavailable={infoUnavailable} elements={elements} />
           </Popover>}
           {regionSets.length > 0 && !animation && <Popover align="end" button={props => <Button
             {...props}
@@ -984,7 +986,6 @@ export const VideoCompare = ({
         sizes={sizes}
         frames={frames}
         why={why_not_decoded}
-        unavailable={getPixels ? null : decodedUnavailable}
         order={order}
         comparing={comparing}
         names={names}
@@ -1072,7 +1073,8 @@ export const VideoCompare = ({
         icon="timeline-bar-chart"
         text={differences.loading ? 'Comparing…' : 'Differences'}
         title={differences.error ?? 'Compare the decoded frames of the videos on the server: how much they differ, frame by frame, and where'}
-        className={differences.error ? 'qiv-warning' : ''}
+        // it failed: not that it can't be asked, e.g. by visitors who didn't sign in
+        className={differences.error && differences.load ? 'qiv-warning' : ''}
         disabled={differences.loading || !differences.load}
         onClick={() => differences.load?.()}
       />}

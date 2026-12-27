@@ -19,6 +19,10 @@ What each section means: [README.md](README.md).
   - On other commits, references named after their batch are called "9f5dcb0 · denoise strength 2": cut, they read the same.
 - **Metrics**: labels as real values, metrics of several numbers.
   Accepted: steps 6 and 7 of [docs/rfcs/metrics.md](../rfcs/metrics.md) are left. [L, behaviour]
+- **First results sent from a laptop**, two commits on `main`: the second is compared with itself ("the same runs as new"),
+  not with the commit before it. [M, behaviour]
+- **Trajectories**: the viewer draws them as in the files. evo and others align the estimate with the ground truth before they
+  measure an error: a gap people see may not be in the metric. An **Align** switch would tell. [M]
 - The Quality page shows how much metrics move between commits, not the spread that benchmark files report for the same
   code, a better hint for a tolerance: `benchmark_metrics()` knows it and doesn't send it. [M, format]
 - The chart of a metric over a branch's commits doesn't draw the target: `relative` is on by default, and hides it

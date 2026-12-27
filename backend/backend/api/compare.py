@@ -274,10 +274,10 @@ def compare_commit(commit_id):
   ref_definitions = definitions_of(ref_batch, ref_commit) if ref_commit else {}
   comparison = compare_outputs(new_dicts, ref_dicts, definitions, metrics)
   # Which way was better at the reference: a commit that says otherwise doesn't change how `qa gate` checks the
-  # project's rules. null when the reference doesn't declare the metric.
+  # project's rules. null when the reference doesn't declare the metric: a guess wouldn't win over what the commit declares.
   ref_info_of = metrics_info(ref_definitions, comparison['metrics'])
   for key, metric in comparison['metrics'].items():
-    metric['reference_smaller_is_better'] = ref_info_of[key]['smaller_is_better']
+    metric['reference_smaller_is_better'] = None if ref_info_of[key]['direction_guessed'] else ref_info_of[key]['smaller_is_better']
   # ...and which of its targets the runs miss: `missed` was saved with the commit's own, which it can lower
   metrics_by_id = {o['id']: o.get('metrics') or {} for o in new_dicts}
   for test in comparison['tests']:

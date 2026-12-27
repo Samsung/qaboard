@@ -88,7 +88,7 @@ const ValueRow = ({ entry, number, point, tiles, base, anchorDisplay, anchorSize
 
 // entries: [{ index, name, color, textColor, image, controller, anchor }], one per image, in order
 // main: the anchor's viewer: it knows where the pointer is, in every tile
-export const ComparePanel = ({ entries, main, tiles, base, onToggleBase, distances, onPair, unavailable }) => {
+export const ComparePanel = ({ entries, main, tiles, base, onToggleBase, distances, onPair }) => {
   'use no memo';
   const pointer = useSyncExternalStore(main.subscribePointer, main.getPointer);
   const [, redraw] = useState(0);
@@ -108,7 +108,6 @@ export const ComparePanel = ({ entries, main, tiles, base, onToggleBase, distanc
         <span>Under the pointer</span>
         {anchor_pixel && <span className="qiv-coordinates">x {anchor_pixel.x} y {anchor_pixel.y}</span>}
         {pinned && <PinnedTag onUnpin={() => main.unpin()} />}
-        {!point && unavailable && <span className="qiv-warning-text">{unavailable}</span>}
         {point && <BaseToggle base={base} onToggle={onToggleBase} />}
       </div>
       {entries.map((entry, i) => <ValueRow key={entry.index} entry={entry} number={i + 1} point={point} tiles={tiles} base={base} anchorDisplay={anchor_display} anchorSize={anchor?.controller?.getSnapshot().a} />)}
