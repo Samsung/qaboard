@@ -9,10 +9,6 @@ change with it.
 ## To fix
 
 ### Server
-- **The project's configuration isn't updated when the server already knows the commit** (`CiCommit.get_or_create` only does
-  it for new commits): after a fast-forward merge, or when a developer's runs came before the CI's, the project keeps the
-  old *qaboard.yaml*, gate and metrics file until the next commit. Update it from the reference branch's latest commit
-  only: re-running an old commit must not bring its old configuration back. [M, behaviour]
 - **Read the branches of commits only from `commit_refs`** (`backend/git_refs.py`): the release after the one with migration
   a4c6e8b0d2f5, once every server's worker has filled the history (`refs_saved` is null for no commit). Drop the fallback to
   `ci_commits.branch` in `on_branch`, `branches_query` and `outside_protected_branches`. Keep the column: it's the branch
@@ -138,6 +134,11 @@ change with it.
   page are). [M, behaviour]
 - Commit search uses `ILIKE` over the project's commits (~40 ms for 5k commits). For projects with 100k+ commits, add
   `pg_trgm` GIN indexes on `message`/`branch` (needs `CREATE EXTENSION pg_trgm`). [S]
+- **The project's configuration follows the commit the server saw last on the reference branch** (`backend/project_config.py`),
+  not git's order: the server has no clone to ask. An old commit tested for the first time on the reference branch (a bisect in
+  the CI) brings its *qaboard.yaml* until the next commit, and so do late results after a push webhook brought a newer one. A
+  commit first tested, on another branch, before one the project already follows isn't followed. Projects without any
+  configuration only take their first from a commit the server didn't know. [M, behaviour]
 - **Milestones the cleanups can't see**: personal milestones that versions before the milestones table kept in
   browsers are moved to the database (`POST /api/v1/milestones/import`) only once their owner opens the web app in that
   browser: until then, *Delete old results* doesn't know them. Deleting a user leaves their personal milestones without
