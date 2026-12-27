@@ -25,6 +25,7 @@ from qaboard.sentry_utils import traces_sample_rate
 from backend import app, db_session
 from ..models import Project, CiCommit, Batch, Output, ProjectSettings, ProjectView, DeletedBatch, batches_stats, outputs_of_batches
 from ..search import parse_query, commits_search_filter, escape_like
+from ..git_refs import on_branch, branches_query
 from ..metrics_aggregation import parse_metrics_arg
 from ..metrics_definitions import available_metrics
 from .auth import is_authorized_user, get_current_user, forbidden_project
@@ -320,7 +321,7 @@ def get_commits(branch=None):
   def in_scope(query):
     query = query.filter(CiCommit.project_id == project_id)
     if branch:
-      query = query.filter(CiCommit.branch.in_([branch, f'origin/{branch}']))
+      query = query.filter(on_branch(db_session, branch, project_id))
     if committer_name:
       query = query.filter(CiCommit.committer_name == committer_name)
     if identity:
@@ -452,7 +453,7 @@ def get_commits_counts():
   query = db_session.query(CiCommit.id).filter(CiCommit.project_id == project_id, commit_is_listed())
   branch = (request.args.get('branch') or '').replace('origin/', '')
   if branch:
-    query = query.filter(CiCommit.branch.in_([branch, f'origin/{branch}']))
+    query = query.filter(on_branch(db_session, branch, project_id))
   if request.args.get('committer'):
     query = query.filter(CiCommit.committer_name == request.args['committer'])
   query = query.filter(CiCommit.authored_datetime >= from_date, CiCommit.authored_datetime <= to_date)
@@ -538,7 +539,7 @@ def get_batches():
     query = query.filter(batch_origin_in(origins))
   branch = (request.args.get('branch') or '').replace('origin/', '')
   if branch:
-    query = query.filter(CiCommit.branch.in_([branch, f'origin/{branch}']))
+    query = query.filter(on_branch(db_session, branch, project_id or project_ids or None))
   person = (request.args.get('person') or '').strip()
   if person:
     query = query.filter(batch_is_by(person))
@@ -668,7 +669,7 @@ def deleted_batches_query(project_id, identity, origins, branch, since_days, per
   if origins:
     query = query.filter(batch_origin_in(origins, DeletedBatch))
   if branch:
-    query = query.filter(CiCommit.branch.in_([branch, f'origin/{branch}']))
+    query = query.filter(on_branch(db_session, branch, project_id))
   if person:
     query = query.filter(batch_is_by(person, DeletedBatch))
   if since_days:
@@ -709,26 +710,15 @@ def get_branches():
   except ValueError as e:
     return jsonify({"error": f"Invalid limit: {e}"}), 400
 
+  branches, name = branches_query(db_session, project_id)
   if search is None and limit is None:
-    branches = (db_session
-                .query(CiCommit.branch)
-                .filter(CiCommit.project_id==project_id)
-                .distinct()
-                .order_by(CiCommit.branch)
-               )
-    # Commits from clients that don't know their branch have none
-    return jsonify([b[0] for b in branches.yield_per(1000) if b[0]])
+    return jsonify([b for b, _ in branches.order_by(name).yield_per(1000)])
 
-  name = func.regexp_replace(CiCommit.branch, '^origin/', '')
-  latest = func.max(CiCommit.authored_datetime)
-  branches = (db_session
-              .query(name, latest)
-              .filter(CiCommit.project_id==project_id, CiCommit.branch.isnot(None))
-             )
   if search:
     # what we show: names without origin/
     branches = branches.filter(name.ilike(f'%{escape_like(search)}%', escape='\\'))
-  branches = branches.group_by(name).order_by(latest.desc().nulls_last(), name).limit(limit or 50)
+  latest = func.max(CiCommit.authored_datetime)
+  branches = branches.order_by(latest.desc().nulls_last(), name).limit(limit or 50)
   return jsonify([b for b, _ in branches])
 
 

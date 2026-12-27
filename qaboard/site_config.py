@@ -18,6 +18,7 @@ Set QABOARD_IGNORE_SITE=1 to ignore the installed site packages' defaults and ru
 """
 import os
 import json
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -117,6 +118,20 @@ def as_requests_verify(value):
     if value.lower() in ('0', 'false', 'no', 'off'):
         return False
     return value
+
+
+def tls_warnings() -> bool:
+    """
+    QABOARD_TLS_WARNINGS=false: say nothing about the TLS certificates that aren't checked. For sites that turned the
+    checks off (QABOARD_API_VERIFY, QABOARD_SENTRY_VERIFY): their users can't do anything about it.
+    """
+    return as_requests_verify(site_config('QABOARD_TLS_WARNINGS')) is not False
+
+
+if not tls_warnings():
+    # urllib3's InsecureRequestWarning, whatever the host: behind a proxy, it names the proxy. By its message: importing
+    # urllib3 for its class is slow
+    warnings.filterwarnings('ignore', message='Unverified HTTPS request')
 
 
 # Locations can be specified as a path, {linux, windows}, {outputs, artifacts}...

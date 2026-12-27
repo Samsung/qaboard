@@ -19,6 +19,7 @@ from backend import app, db_session
 from backend.models import Project, Milestone, MilestoneFavorite, MilestoneGroupFavorite, CiCommit, Batch, Output, TestInput
 from backend.milestones import summarize_runs, normalize_group, clean_fields, from_legacy, same_results, can_edit, serialize
 from backend.audit import audit, capped, diff
+from backend.commit_ids import id_filter
 from backend.milestone_numbers import find, next_number, link_ref
 from .auth import get_current_user, require_project_access, is_authorized_user, login_required, forbidden_project, hidden_refusal
 
@@ -82,7 +83,7 @@ def compute_runs(milestone):
   if not is_authorized_user(None, milestone.results_project_id):
     return
   hexsha = milestone.commit_hexsha
-  commit_filter = CiCommit.hexsha == hexsha if len(hexsha) >= 40 else CiCommit.hexsha.startswith(hexsha)
+  commit_filter = id_filter(CiCommit.hexsha, hexsha)
   rows = (db_session
           .query(Output.id, Output.output_type, Output.platform, Output.configurations, Output.extra_parameters, Output.data,
                  Output.is_failed, Output.is_pending, Output.is_running, Output.missed, TestInput.path, TestInput.database, TestInput.data)

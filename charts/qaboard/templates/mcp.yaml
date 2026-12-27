@@ -32,6 +32,9 @@ spec:
             - --port={{ .Values.mcp.port }}
             - --server=http://{{ include "qaboard.fullname" . }}-proxy
             - --public-url={{ include "qaboard.publicUrl" . }}
+          {{- with .Values.mcp.urlHosts }}
+          env: [{name: QABOARD_MCP_URL_HOSTS, value: {{ join "," . | quote }}}]
+          {{- end }}
           ports: [{name: http, containerPort: {{ .Values.mcp.port }}}]
           readinessProbe:
             httpGet: {path: /health, port: http}

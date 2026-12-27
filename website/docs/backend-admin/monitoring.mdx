@@ -201,7 +201,7 @@ If the upload fails, the build still succeeds, with a warning: only the stack tr
 If your Sentry server uses a certificate signed by your company's CA, the backend needs that CA:
 - The backend image trusts the CA you install with the `CA_CERT_URL` build argument: when admins add CAs to the system (`/usr/local/share/ca-certificates`), QA-Board uses the system's CA bundle for Sentry, instead of the one that comes with the Sentry SDK.
 - Otherwise, set `SENTRY_CA_CERTS` to the path of a CA bundle (or `SSL_CERT_FILE`/`REQUESTS_CA_BUNDLE`, that the SDK also reads).
-- `SENTRY_CA_CERTS=false` doesn't check the certificate. Avoid it: the backend logs a warning when it starts.
+- `SENTRY_CA_CERTS=false` doesn't check the certificate. Avoid it: the backend logs a warning when it starts, unless you set `QABOARD_TLS_WARNINGS=false`.
 
 The web app is loaded by your users' browsers: they need to trust your Sentry server's certificate too.
 

@@ -200,7 +200,7 @@ export const counters = {
     { key: 'inputs_indexed_total', label: 'Indexed in all', main: true },
   ],
   input_dates: [
-    { key: 'inputs_checked', label: 'Inputs checked', main: true, hint: "When they were recorded (metadata, EXIF) and when their file was modified: people find inputs by date." },
+    { key: 'inputs_checked', label: 'Inputs checked', main: true, hint: "When they were recorded (metadata, EXIF) and when their file was modified: people find inputs by date. Also who owns it, to sort by." },
     { key: 'inputs_changed', label: 'With new dates', main: true },
     { key: 'inputs_not_read', label: 'Not read', hint: "The server doesn't see their file: without a date in their metadata, they have their first run's." },
     { key: 'inputs_left', label: 'Left to check', main: true, hint: "When the run ended: the next runs go on." },

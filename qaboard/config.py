@@ -9,9 +9,10 @@ The project `qa` runs in: its configuration (qaboard.yaml), its commit, where it
 - What only depends on the environment is a constant: `user`, `is_ci`, `on_windows`, `platform`.
 """
 import os
-import json
+import re
 import logging
 import datetime
+import subprocess
 from getpass import getuser
 from pathlib import Path
 from functools import cached_property
@@ -21,8 +22,9 @@ from typing import Any
 import yaml
 import click
 
-from .utils import merge, getenvs
-from .git import git_head, git_show, _Repo, _Commit
+from .utils import merge
+from .ci_commit import commit_of_ci
+from .git import git_head, git_remotes, git_show, _Repo, _Commit
 from .conventions import slugify, get_commit_dirs, location_from_spec, batches_files, sends_files, namespace_for
 from .iterators import flatten
 from .site_config import site_config, site_qaboard_config, without_locations_from
@@ -46,11 +48,13 @@ default_batch_label = 'default'
 
 # This flag identifies runs that happen within the CI or tuning experiments
 ci_env_variables = (
-    # Set by most CI tools (GitlabCI, CircleCI, TravisCI, Github Actions...) except Jenkins,
+    # Set by most CI tools (GitlabCI, CircleCI, TravisCI, Github Actions...) except Jenkins and Azure Pipelines,
     # and by the web application during tuning runs
     'CI',
     # set by Jenkins' git plugin
     'GIT_COMMIT',
+    # Azure Pipelines
+    'TF_BUILD',
 )
 is_ci = any([v in os.environ for v in ci_env_variables])
 
@@ -106,7 +110,8 @@ class Project:
   # Where git is: the closest parent of the project's folder with a .git, else the project's folder
   repo_root: Path = Path()
   is_in_git_repo: bool = False
-  # The commit and branch: what the CI says, else the git HEAD, else local_commit_placeholder
+  # The commit and branch: what the CI says (ci_commit.py), else the git HEAD, else local_commit_placeholder.
+  # The branch is '' when nothing says it, e.g. a detached HEAD
   commit_id: str = local_commit_placeholder
   commit_branch: str = local_commit_placeholder
   commit_tag: str | None = None
@@ -606,17 +611,6 @@ def run_context(environ=os.environ) -> dict:
   return {k: v for k, v in context.items() if v}
 
 
-def github_pull_request_head() -> str | None:
-  """In Github Actions workflows triggered by pull requests, the last commit of the pull request."""
-  if not os.environ.get('GITHUB_EVENT_NAME', '').startswith('pull_request'):
-    return None
-  try:
-    with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as f:
-      return json.load(f)['pull_request']['head']['sha']
-  except (KeyError, OSError, ValueError, TypeError):
-    return None
-
-
 def _git_head_or_placeholder(p: Project) -> tuple[str, str]:
   """The (branch, commit) of the git HEAD, or placeholders outside git or if the HEAD can't be read."""
   if p.is_in_git_repo:
@@ -640,6 +634,13 @@ def read_commit(commit_id: str) -> dict[str, Any]:
   }
 
 
+def _remotes(p: Project) -> list[str]:
+  try:
+    return git_remotes(p.repo_root) if p.is_in_git_repo else []
+  except (OSError, subprocess.CalledProcessError):
+    return []
+
+
 def _find_commit(p: Project) -> None:
   """The commit we run: what the CI says, and what git knows about it"""
   # TODO: refactor in git.py, consider calling git directly...
@@ -657,46 +658,20 @@ def _find_commit(p: Project) -> None:
   commit_id = commit_branch = None
   if is_ci:
     p.commit_type = p.config.get('project', {}).get('type', 'git')
-    # Different CI tools use different environment variables to tell us
-    # what commit and branch we're running on
-    commit_sha_variables = (
-        'CI_COMMIT_SHA', # GitlabCI
-        'GIT_COMMIT',    # Jenkins, git plugin
-        'CIRCLE_SHA1',   # CircleCI
-        'TRAVIS_COMMIT', # TravisCI
-        'GITHUB_SHA'     # Github Actions
-    )
-    # For pull requests, Github Actions' GITHUB_SHA is a temporary merge commit: we use the PR's last commit
-    commit_id = github_pull_request_head() or getenvs(commit_sha_variables)
-
-    branch_env_variables = (
-        'CI_COMMIT_TAG',      # GitlabCI, only when building tags
-        'CI_COMMIT_REF_NAME', # GitlabCI
-        'GIT_BRANCH',         # Jenkins
-        'gitlabBranch',       # Jenkins gitlab plugin
-        'CIRCLE_BRANCH',      # CircleCI
-        'TRAVIS_BRANCH',      # TravisCI
-        'GITHUB_HEAD_REF',    # Github Actions, the source branch of pull requests
-        'GITHUB_REF_NAME',    # Github Actions, the branch or tag
-        'GITHUB_REF'          # Github Actions
-    )
-    commit_branch = getenvs(branch_env_variables)
-    if commit_branch:
-      commit_branch = commit_branch.replace('origin/', '').replace('refs/heads/', '').replace('refs/tags/', '')
-
-    tag_env_variables = (
-        'CI_COMMIT_TAG',      # GitlabCI
-        'GIT_TAG_NAME',       # Jenkins git plugin
-        'CIRCLE_TAG',         # CircleCI
-        'TRAVIS_TAG',         # TravisCI
-    )
-    p.commit_tag = getenvs(tag_env_variables)
-    if not p.commit_tag and os.environ.get('GITHUB_REF_TYPE') == 'tag':
-      p.commit_tag = os.environ.get('GITHUB_REF_NAME')
-  if not commit_id or not commit_branch:
-    fallback_branch, fallback_id = _git_head_or_placeholder(p)
-    commit_branch = commit_branch or fallback_branch
-    commit_id = commit_id or fallback_id
+    ci_commit = commit_of_ci(os.environ, remotes=lambda: _remotes(p))
+    commit_id, commit_branch, p.commit_tag = ci_commit
+    if commit_id and p.is_in_git_repo and re.fullmatch(r'[0-9a-f]{4,39}', commit_id):
+      # e.g. GIT_COMMIT=$(git rev-parse --short HEAD): the server would create another commit for the short id
+      try:
+        commit_id = git_show('%H', f"{commit_id}^{{commit}}")
+      except (OSError, subprocess.CalledProcessError) as e:
+        logger.info("git doesn't know the commit %s: %s", commit_id, e)
+  if not commit_id or commit_branch is None:
+    head_branch, head_id = _git_head_or_placeholder(p)
+    commit_id = commit_id or head_id
+    if commit_branch is None:
+      # the checkout can be on another commit than the one we're told
+      commit_branch = head_branch if commit_id == head_id else ''
   p.commit_id, p.commit_branch = commit_id, commit_branch
 
   p.commit_authored_datetime = os.environ.get("GIT_AUTHORED_DATETIME") or ''
@@ -721,7 +696,7 @@ def _find_commit(p: Project) -> None:
 def _find_commit_folders(p: Project) -> None:
   """Where the commit's results and artifacts are"""
   if p.artifacts_project_root:
-    p.artifacts_branch_root = p.artifacts_project_root / 'branches' / slugify(p.commit_branch) / p.subproject_for_artifacts
+    p.artifacts_branch_root = p.artifacts_project_root / 'branches' / slugify(p.commit_branch or p.commit_id) / p.subproject_for_artifacts
     p.artifacts_branch = p.artifacts_branch_root / p.subproject
 
   if p.root_qatools_config and p.uploads_files:
@@ -765,7 +740,7 @@ def commit_data() -> dict[str, Any]:
   """What we tell QA-Board about the commit, with results: enough for it to create a commit it doesn't know."""
   p = current()
   return {
-    'commit_branch': p.commit_branch,
+    'commit_branch': p.commit_branch or None,
     'commit_tag': p.commit_tag,
     'commit_committer_name': p.commit_committer_name,
     'commit_committer_email': p.commit_committer_email,

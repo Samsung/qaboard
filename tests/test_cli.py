@@ -979,10 +979,11 @@ def postprocess(metrics, context):
   def check_bit_accuracy(self, *qa_args, args=(), runs_known_by_qaboard=None, with_batch=True):
     import sys
     from unittest import mock
+    from qaboard.git import Reference
     reset_process_state()
     known_runs = {'return_value': runs_known_by_qaboard} if runs_known_by_qaboard is not None else {'side_effect': AssertionError('QA-Board was asked')}
     with mock.patch('qaboard.config.is_in_git_repo', True), \
-         mock.patch('qaboard.git.latest_commit', return_value=self.REFERENCE), \
+         mock.patch('qaboard.git.find_reference', return_value=Reference(self.REFERENCE)), \
          mock.patch('qaboard.git_hosts.lastest_successful_ci_commit', side_effect=lambda commit: commit), \
          mock.patch('qaboard.bit_accuracy.runs_known_by_qaboard', **known_runs):
       batch = ['--batches-file', 'image.batches.yaml', '--batch', 'images'] if with_batch else []

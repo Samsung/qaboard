@@ -359,7 +359,7 @@ class _Setup:
     head = self._head() if not commit else None
     if head and head[1] != self.commit:
       self._use_commit(head[1], outputs_project_root)
-      self.commit_data['commit_branch'] = head[0]
+      self.commit_data['commit_branch'] = head[0] or None
     elif commit and commit != self.commit:
       self._use_commit(commit, outputs_project_root)
     elif not self.has_qaboard_yaml and outputs_project_root:

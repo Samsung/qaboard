@@ -335,7 +335,7 @@ def check_git(is_in_git_repo: bool, commit_id: str | None, commit_branch: str | 
     return Check(name, WARNING, f"The git repository has no commit yet: QA-Board can't tell which commit results come from (they're all \"{placeholder}\").",
                  fix="git add -A && git commit -m \"First commit\"")
   where = " (from the CI)" if is_ci else ''
-  return Check(name, OK, f"{commit_id[:10]} on {commit_branch}{where}")
+  return Check(name, OK, f"{commit_id[:10]}{f' on {commit_branch}' if commit_branch else ', on no branch'}{where}")
 
 
 ###############################################################################

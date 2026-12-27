@@ -136,7 +136,7 @@ HIDDEN = "coalesce(hidden_runs = runs AND runs > 0, false)"
 # before keeping the scope's: the cost grew with the whole server's inputs, not the project's (~100 ms for 220k).
 SCOPE_INPUTS = """s CROSS JOIN LATERAL (
   SELECT t.id, t.public_id, t.database, t.path, t.data, t.meta, t.full_path, t.file_missing_since,
-         t.recorded_at, t.file_created_at, t.file_modified_at, coalesce(t.file_created_at, s.first_run_at) AS seen_at
+         t.recorded_at, t.file_created_at, t.file_modified_at, t.file_owner, coalesce(t.file_created_at, s.first_run_at) AS seen_at
   FROM test_inputs t WHERE t.id = s.test_input_id OFFSET 0
 ) ti"""
 
@@ -656,7 +656,7 @@ def common_folder(first: Optional[str], last: Optional[str]) -> str:
   return '' if re.match(r'^[a-z][a-z0-9+.-]*:/*$', folder) else folder
 
 
-INPUT_COLUMNS = "ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at, s.first_run_at, s.last_run_at, s.runs"
+INPUT_COLUMNS = "ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at, ti.file_owner, s.first_run_at, s.last_run_at, s.runs"
 # Ties are broken by s.test_input_id, the same as ti.id: by ti.id, the latest batch's inputs (who share their last run's
 # time) were all looked up in test_inputs and sorted before the page; by input_projects' own column, its index
 # (project_id, last_run_at DESC, test_input_id DESC) gives the page's order, and the query stops after the page.
@@ -671,6 +671,8 @@ ORDERS = {
   # the latest first, then those without a date
   'recorded': "coalesce(ti.recorded_at, ti.seen_at) DESC NULLS LAST, s.last_run_at DESC, s.test_input_id DESC",
   'modified': "ti.file_modified_at DESC NULLS LAST, s.last_run_at DESC, s.test_input_id DESC",
+  # by name, each owner's latest used first, then those without a known owner ('' or not read yet)
+  'owner': "nullif(ti.file_owner, '') NULLS LAST, s.last_run_at DESC, s.test_input_id DESC",
 }
 # `meta:<key>` and `meta_desc:<key>`: by a key of the metadata
 META_SORTS = {'meta': 'ASC', 'meta_desc': 'DESC'}
@@ -1373,7 +1375,7 @@ def add_inputs(project_id: str, inputs: Sequence[dict], now: Optional[datetime.d
 
 
 def input_by_id(input_id: int) -> Optional[dict]:
-  return one_of("SELECT id, public_id, database, path, data, file_missing_since, recorded_at, file_created_at, file_modified_at FROM test_inputs WHERE id = :id", {"id": input_id})
+  return one_of("SELECT id, public_id, database, path, data, file_missing_since, recorded_at, file_created_at, file_modified_at, file_owner FROM test_inputs WHERE id = :id", {"id": input_id})
 
 
 def input_in_scope(input_id: int, projects: Sequence[str]) -> Optional[dict]:
@@ -1635,9 +1637,9 @@ def members(version_id: int, projects: Sequence[str], tokens: Iterable[str] = ()
   search = "".join(f" AND {full_path_sql()} ILIKE :token_{i} ESCAPE '\\'" for i in range(len(tokens)))
   # the page first, then its runs: the total counts members, not their runs (versions have up to MAX_MEMBERS)
   rows = rows_of(f"""
-    SELECT p.position, p.id, p.public_id, p.database, p.path, p.data, p.file_missing_since, p.recorded_at, p.file_created_at, p.file_modified_at, s.first_run_at, s.last_run_at, coalesce(s.runs, 0) AS runs, p.total
+    SELECT p.position, p.id, p.public_id, p.database, p.path, p.data, p.file_missing_since, p.recorded_at, p.file_created_at, p.file_modified_at, p.file_owner, s.first_run_at, s.last_run_at, coalesce(s.runs, 0) AS runs, p.total
     FROM (
-      SELECT m.position, ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at, count(*) OVER () AS total
+      SELECT m.position, ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.recorded_at, ti.file_created_at, ti.file_modified_at, ti.file_owner, count(*) OVER () AS total
       FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
       WHERE m.version_id = :version_id{search}
       ORDER BY m.position
