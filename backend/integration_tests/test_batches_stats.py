@@ -81,6 +81,9 @@ class FakeRedis:
   def set(self, key, value, ex=None):
     assert ex
     self.values[key] = value
+  def delete(self, *keys):
+    for key in keys:
+      self.values.pop(key, None)
   def execute(self):
     pass
   def scan_iter(self, match):

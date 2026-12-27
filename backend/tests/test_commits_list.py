@@ -267,7 +267,7 @@ class TestBranches:
   """The query itself is tested on a database: integration_tests/test_git_refs.py"""
   def mock_branches(self, monkeypatch, api, results):
     query, name = query_chain(results), MagicMock()
-    monkeypatch.setattr(api, 'branches_query', MagicMock(return_value=(query, name)))
+    monkeypatch.setattr(api, 'branches_query', MagicMock(return_value=(query, name, MagicMock())))
     return query, name
 
   def test_all_branches_by_default(self, dummy_app, api, monkeypatch):

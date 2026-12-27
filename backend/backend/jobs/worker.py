@@ -213,6 +213,7 @@ class Worker:
         self.refs_at = time.monotonic()
         break
     if filled:
+      git_refs.analyze(db_session)
       logger.info("worker %s: saved the branches of %d commits%s", self.id, filled, '' if self.refs_at is None else ': all of them are', extra={"commits": filled})
 
   def housekeeping(self):

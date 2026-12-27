@@ -230,7 +230,7 @@ def test_branches(api, dummy_app, monkeypatch):
   """Commits without a branch are skipped by the query: integration_tests/test_git_refs.py"""
   query = MagicMock()
   query.order_by.return_value.yield_per.return_value = [("develop", None), ("feature", None)]
-  monkeypatch.setattr(api, "branches_query", lambda session, project_id: (query, MagicMock()))
+  monkeypatch.setattr(api, "branches_query", lambda session, project_id: (query, MagicMock(), MagicMock()))
   with dummy_app.test_request_context("/api/v1/project/branches?project=group/project"):
     assert api.get_branches().get_json() == ["develop", "feature"]
 

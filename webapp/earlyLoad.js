@@ -30,6 +30,8 @@ export function load_early(files, { pathname, search } = window.location) {
   for (const commit of new Set([id, query.get('reference')]))
     if (/^[0-9a-f]+$/.test(commit ?? ''))
       ask(`/api/v1/commit/${commit}?${project_query}`)
+  // the page waits for its reference too: without one in the link, the latest of the reference branch (`?reference=`: none)
+  if (!query.has('reference')) ask(`/api/v1/commit/?${project_query}`)
 }
 
 /** The files to load for a page's module, without those index.html loads already */
