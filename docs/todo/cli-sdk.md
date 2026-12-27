@@ -15,6 +15,14 @@ What each section means: [README.md](README.md).
 
 ## To fix
 
+### Quality gate
+- **GitLab's `/qa accept`**: read the merge request's notes and the members' access level, and retry the job. GitHub has it
+  (`docs/rfcs/gate-accept.md`). [M, behaviour]
+- The first commit with a `gate:` section lists all its rules under "This commit changes the gate's rules": one line would do. [S, behaviour]
+- `qa gate --explain` says that a metric is "0 or 1" when it's 0 everywhere, even a percentage like dropped requests, and then proposes
+  its mean (`gate_explain.py`). [S, behaviour]
+- A limit on each test that passes names a "worst" test, even when all have the same value (*dropped, each test (worst: ...)*: 0). [S, behaviour]
+
 ### CLI
 - `qa upload estimate.tum ate.json` counts the files it uploads as uncommitted changes when git doesn't ignore them ("6 files, +803"): on a
   first try, the commit page starts with a banner about them. [S, behaviour]
@@ -83,27 +91,6 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 
 ## To decide
 
-### Quality gate
-- **A commit that changes which tests run can pass a gate it should fail**: people do it by accident, a coding agent told
-  to get CI green may do it on purpose. The default medians are over all the commit's runs, vs all the reference's runs on
-  the same inputs (`median` in `backend/backend/compare.py`). With 3 inputs, an easy and a hard configuration, and every test
-  5% worse, `max_regression: 1%`:
-
-  | The commit also... | Today | Medians of matched runs |
-  |---|---|---|
-  | changes nothing else | -5%, fails | -5%, fails |
-  | drops the hard configurations | +27%, passes | -5%, fails |
-  | adds easy inputs | +50%, passes | -5%, fails |
-  | (only the hard tests are worse) drops them | +33%, passes | 0%, passes |
-
-  Two questions:
-  1. Medians over matched runs, as the Summary, the other aggregates and scoped rules do? It closes the first two holes,
-     and changes verdicts for commits that run other configurations than their reference. Announce it, or put it behind a setting.
-  2. No median sees the last one: say which of the reference's tests the commit didn't run, and what then: a line in the
-     comment, a rule (`max_missing_tests: 0`), or undecidable by default? People remove tests for good reasons, and jobs
-     that run a part of the tests would fail: a project's owners could allow it (`project_settings.gate`, that commits
-     can't change). `expect_batches` only sees whole batches. The recommendation: both, the second as a rule owners set. [M, behaviour]
-
 ### CLI
 - `qa check-bit-accuracy --batch <batch>` warns and passes when the batch exists but none of its inputs do ("There are
   no runs to compare"), like `qa batch` does. Failing would break the CI jobs that pass this way today. [S, behaviour]
@@ -147,6 +134,10 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 
 ## To check
 
+### Quality gate
+- GitLab: the statuses of `--post-status gitlab` count in the pipeline. Try on a real GitLab that `--allow-undecidable` keeps it green, and that
+  **Pipelines must succeed** blocks on a gate that fails.
+
 ### CI
 - The branch, tag and commit of Azure Pipelines, Buildkite, Bitbucket Pipelines, Travis CI, Jenkins multibranch and GitLab's
   merged results come from their documentation (`qaboard/ci_commit.py`), never from a real job.
@@ -166,14 +157,28 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 
 ## Waiting
 
+### Quality gate
+- `/compare` still sends each metric's `median`, `count`, `delta` and `delta_relative` over all the reference's runs on the same inputs
+  (`backend/backend/compare.py`), for `qa` from before August 2027. Nothing else should read them: remove them with a major version. [S, API]
+
 ### Metrics
-- `plain_limits_warning` in `qaboard/gate.py` warns about limits on changes written as plain numbers under 1, that were
-  fractions until June 2027. Remove it, and its note in `quality-gate.mdx`, by mid 2028: it also shows for people who mean 0.05
+- `plain_limits_warning` in `qaboard/gate_checks.py` warns about limits on changes written as plain numbers under 1, that were
+  fractions until June 2027. Remove it, and its note in `quality-gate-reference.mdx`, by mid 2028: it also shows for people who mean 0.05
   in the metric's unit, and metrics without a unit can't say it otherwise. [S, cleanup]
 - `qa doctor` could suggest to move off a metrics file: definitions in code, `key=True` instead of its lists
   (`website/docs/metrics-file.mdx` says how). Once the version that has them is released, or its advice breaks older `qa`. [S, behaviour]
 
 ## Known limits
+
+### Quality gate
+- **A value returned as NaN arrives as `null`**: a rule with only `min` or `max` says that the run lost its value, and doesn't fail for it.
+  A limit on changes does, and so does a logged series that ended NaN.
+- **Matching doesn't prefer the same database** (`matching_output` in `backend/backend/compare.py`): with the same path in two databases, a
+  run can be compared with the other's.
+- **A rule's own `reference` that changes isn't "looser"** (`rules_changes`): it's listed, and doesn't fail projects that refuse looser rules.
+- **A new configuration is compared with the closest one of the reference**, e.g. int8 with fp32: a rule can fail on the commit that adds it.
+  The gate says how many runs are.
+- **`qa gate` trusts its CI job and the code it checks**: a commit can remove the step, add `--reference`, or measure otherwise.
 
 ### CLI
 - Tests and `qa`'s process-wide state: what a run keeps for the process is reset by `qaboard/_testing.py`

@@ -47,7 +47,24 @@ commit.
 
 `qa check-bit-accuracy` also compares the runs' input files (see [manifests](#input-and-output-manifests)), so it
 tells you when a change comes from the inputs. To fail on metrics instead of files, see the
-[quality gate](/docs/quality-gate), whose `require_bit_accuracy` checks the same files.
+[quality gate](/docs/quality-gate), that can [check files too](#in-the-gate).
+
+### In the quality gate {/* #in-the-gate */}
+If you use the [quality gate](/docs/quality-gate), it can check files next to your metrics, on the runs it already compares:
+
+```yaml title="qaboard.yaml"
+gate:
+  require_bit_accuracy: strict
+```
+
+| | `true` | `strict` |
+|---|---|---|
+| A file that both runs have differs | fails | fails |
+| A file of the reference's run is missing | says it, and fails when none is left | fails |
+| A new file | says it | says it |
+
+`strict` needs `qa` and a server from August 2027. It isn't quite `qa check-bit-accuracy --strict`, which also fails for new files. The
+gate's reference is the latest commit of the reference branch, and `qa check-bit-accuracy`'s [the one you started from](#which-reference).
 
 ## See which files changed {/* #soft-bit-accuracy-checks-from-the-ui */}
 The commit page's **Output files** view lists the files of each run that differ from the reference run's (identical

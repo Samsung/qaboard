@@ -93,6 +93,7 @@ When you measure time, most of the noise comes from the machine, not the harness
   renamed benchmark starts a new history.
 - **Change one thing at a time**: a compiler or dependency upgrade moves every benchmark; land it in its own commit.
 - **Set gate limits above the noise**: a [quality gate](/docs/quality-gate) rule compares values, not their spread.
+  `qa gate --backtest 20` says how often a limit would have failed on past commits.
 
 <Cards>
   <Card title="Benchmark suites" to="/docs/benchmarks">Show a suite's results next to the reference's, and each benchmark as a metric.</Card>

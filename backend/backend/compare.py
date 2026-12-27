@@ -281,7 +281,7 @@ def finished_outputs(outputs: List[Dict]) -> List[Dict]:
 
 def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], count_failed: bool = False) -> Tuple[List[Dict], List[Dict]]:
   """
-  The runs `qa gate`'s medians are over: finished runs, and all the reference's runs on the same inputs. Not those that
+  The runs `median` and `count` are over, for `qa` from before August 2027: finished runs, and all the reference's runs on the same inputs. Not those that
   failed, whose metrics are what they sent before, unless the project counts them.
   """
   counts = lambda o: not o.get('is_pending') and (count_failed or not o.get('is_failed'))  # noqa: E731
@@ -366,7 +366,7 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   Per metric, {value, median, count, pass_rate} of the new and reference runs.
   - `value`: the Summary's, by `aggregation`. Each new run counts against the reference run it's matched with (`compared`: how
     many): see compared_values. `pass_rate`: over all the new runs, and the reference runs matched, each once.
-  - `median`, `count`, and the medians' `delta` and `delta_relative`: for `qa gate`, over all the reference's runs on the same
+  - `median`, `count`, and the medians' `delta` and `delta_relative`: for older `qa gate`, over all the reference's runs on the same
     inputs.
   Failed runs aren't in those numbers, unless `count_failed` (`count_failed_runs` in the project's settings). They are in `tests`.
   Per run, the Metrics diff's: its reference run, how they differ, and the change of each metric. `lost_metrics`, only when

@@ -84,7 +84,10 @@ Pieces in different directories that must agree. The modules' docstrings say wha
   `webapp/src/utils/tolerance.js`, tested on `tests/fixtures/tolerance.json`.
 - **How runs make one number** (a metric's `aggregation`, else the average): `aggregation_of` in `qaboard/metrics.py` /
   `summary_aggregation` in `webapp/src/utils/compare.js` and `webapp/src/trends/model.js`, tested on
-  `tests/fixtures/metrics-compare.json`. The gate's own default is the median (`aggregate`, `qaboard/gate.py`).
+  `tests/fixtures/metrics-compare.json`. The gate's own default is the median (`aggregate_of`, `qaboard/gate_checks.py`).
+- **What a gate rule says and which keys it has**: `qaboard/gate_config.py` (`qa gate`, and the server's checks of the owners' rules) and
+  `gate_sentences.py` (`--explain`) / `webapp/src/projectAdmin/rules.js`, tested on `tests/fixtures/gate-sentences.json`. A new key also goes in
+  `qaboard/schemas/`, `openapi.yaml`, `website/docs/quality-gate-reference.mdx` and `skills/`. Design: `docs/rfcs/gate-like-with-like.md`.
 - **Reference branch** (`project.reference_branch`, else the repo's default branch sent as `git.default_branch`, else
   `main`): `backend/backend/reference_branch.py`, `reference_branch_of` in `webapp/src/defaults.js`,
   `reference_branch()` in `qaboard/config.py`.

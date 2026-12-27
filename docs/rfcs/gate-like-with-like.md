@@ -1,6 +1,7 @@
 # RFC: a gate that compares like with like, and is easy to set up
 
-Status: being built, December 2026 (`qaboard/gate*.py`, `backend/backend/compare.py`, the Quality page). Extends
+Status: built, December 2026 (`qaboard/gate*.py`, `backend/backend/compare.py`, the Quality page). Where the code decided otherwise:
+["As built"](#as-built). Docs: `website/docs/quality-gate.mdx` and `quality-gate-reference.mdx`. Extends
 `docs/rfcs/gate-scopes-and-comments.md` and `docs/rfcs/project-admin.md`. Not here: keeping verdicts on the server, noise
 measured from history (`docs/quality-ledger-plan.md`).
 
@@ -92,3 +93,18 @@ gate:
 - Older `qa`, new server: unchanged, all it reads is still there.
 - **Verdicts change**: commits that run other tests than their reference, lose values, or return NaN can fail where they passed; those
   whose reference had other tests can pass where they failed. In the release notes.
+
+## As built
+What the code does that the sections above don't say, or say otherwise:
+- **Limits on values** (`min`, `max`, `per_test_*`) don't fail for lost values: they're said. They fail for runs whose logged series ended NaN or
+  infinite (`not_finite` in `/compare`), whatever the last finite value.
+- **`missing_values: ignore`** and no run with a value on both sides: `unknown`, not a pass.
+- **New tests** are said too, with how many (`new_tests` in the JSON).
+- **`require_bit_accuracy: strict`**: also fails when one of the reference's files is missing. `true` only says it, unless none is left. New files
+  never fail.
+- **Looser**: a changed `project.reference_branch` counts like `gate.reference`. A rule that goes because a pattern as strict covers its metric
+  doesn't.
+- **An `unknown` check of a rule with `on_fail: warn`** doesn't make the gate undecidable.
+- **`--init`** falls back to the reference branch's latest results, takes at most 8 key metrics (4 when nobody chose them), and writes
+  `max_missing_tests` as a comment: it can't know if every CI job runs all the tests.
+- **`--backtest`** leaves out rules with their own `reference`: we don't know what the release was then.

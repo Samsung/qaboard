@@ -1,0 +1,247 @@
+---
+id: quality-gate-reference
+title: Gate rules and options
+sidebar_label: Rules and options
+description: Every limit, option and key of the gate section in qaboard.yaml, the options of qa gate, its JUnit report, and its JSON for scripts and agents.
+---
+import StatusBadge from '@site/src/components/StatusBadge';
+
+<StatusBadge status="experimental" />
+
+Look up what a rule can say, and what `qa gate` takes and prints. To set a gate up, or for examples by need, start with
+[Quality gate](/docs/quality-gate).
+
+:::caution[Experimental]
+`qa gate` and the `gate:` section of *qaboard.yaml* may change without notice: their names, defaults and output.
+:::
+
+A rule names a `metric`, one or more [limits](#limits), and optionally how to [aggregate the runs](#aggregates),
+[which runs](#scopes) it checks, and [other options](#rule-options). `qa gate --explain` says what yours do.
+
+`metric` takes a name, a list, or shell patterns: `latency_p99`, `[psnr, ssim]`, `"latency_*"`. Each metric they match is checked on
+its own. A name or a pattern that no run returns fails.
+
+## Limits {/* #limits */}
+
+| Limit | Fails when |
+|---|---|
+| `max_regression: 5%` | The runs' median is more than 5% worse than the reference's. |
+| `per_test_max_regression: 10%` | A run is more than 10% worse than its reference run. |
+| `max_change: 0.1%` | The runs' median moved by more than 0.1%, up or down. |
+| `per_test_max_change: 0.1%` | A run moved by more than 0.1% from its reference run, up or down. |
+| `min: 0.42`, `max: 12` | The runs' median is under 0.42, or over 12. |
+| `per_test_min: 0.2`, `per_test_max: 0` | A run is under 0.2, or over 0. |
+
+A rule can have several: `{metric: psnr, max_regression: 1%, per_test_max_regression: 5%}`. The first four are limits on
+changes, over the runs [paired with a reference run](/docs/quality-gate#what-it-compares). The others are about the commit's
+runs alone, and don't need a reference.
+
+- **Percentages** are relative to the size of the reference's value. From a reference of 0, any change for the worse
+  fails, and any change at all for `max_change`.
+- **In the metric's unit**, its `suffix`, when a percentage means nothing, as for decibels or temperatures: `max_regression: 1 dB`,
+  `per_test_max_change: 0.5 K`, or `2 pts` for a metric in `%`.
+- **Plain numbers** are values like those the runs return, before `scale` is applied: `max_regression: 0.05`, `min: 0.42`. They
+  are never percentages.
+- **Which way is better** comes from your metrics' [definitions](/docs/computing-quantitative-metrics#declaring-metrics), or from
+  what the project's owners [chose in the web app](/docs/user-guide/project-gate#metrics). Limits on regressions fail with an error when
+  nothing says it, but for a few [well-known names](/docs/computing-quantitative-metrics#guessed), like `rmse`: the report then
+  says it's a guess. In a metrics file, metrics without `smaller_is_better` are "smaller is better". The other limits don't need it.
+- **A metric's [tolerance](/docs/computing-quantitative-metrics#tolerance)** doesn't change the verdict: a commit could raise it to
+  pass. The gate only says that a change is *within tolerance*.
+
+:::warning[`0.05` was 5%]
+Until June 2027, `max_regression: 0.05` meant 5%, unless the metric had `change: absolute`. Write `5%` instead. `qa gate` warns
+about plain numbers under 1 in limits on changes, as they may have been written before.
+:::
+
+## Aggregates {/* #aggregates */}
+`max_regression`, `max_change`, `min` and `max` check the median over the runs, even for metrics that the web app averages. Choose
+something else with `aggregate`:
+
+```yaml title="qaboard.yaml"
+gate:
+  rules:
+    - {metric: impact_speed, max: 6, aggregate: p99}                # 99% of the simulated landings under 6 m/s
+    - {metric: solve_time, max_regression: 5%, aggregate: geomean}  # over a suite of small and large problems
+    - {metric: exceedances, max: 28, aggregate: sum}                # over all the periods of a backtest
+    - {metric: passed, max_regression: 2 pts, aggregate: mean}      # a pass rate
+```
+
+| `aggregate` | |
+|---|---|
+| `median` | The default: half of the runs are better, half are worse. |
+| `mean` | The average. For 0/1 metrics, it's a rate. |
+| `geomean` | The geometric mean: a run that takes twice as long counts the same whether it's 1 second or 1 hour. Every value must be above 0. |
+| `sum` | The total, for what adds up: counts, errors, costs. |
+| `min`, `max` | The smallest and the largest value. For a limit on each run, `per_test_min` and `per_test_max` are clearer. |
+| `p99`, `p5`, `p99.9`... | A percentile: 99% of the runs have a smaller value than `p99`. When smaller values are worse, use a low one, like `p1`. |
+
+- **Percentiles** are interpolated between the two closest runs, like NumPy's. They need enough runs: with 20, `p99` is
+  almost the largest value.
+- **A geometric mean with a zero or a negative value** can't be computed. The rule fails, and names the run. When only the
+  reference has such a value, a limit on changes is skipped and says why.
+- **When a median passes and runs are over a `max` or under a `min`**, the gate still passes and names them: use `per_test_max` to
+  fail for them.
+- The per-test limits don't aggregate: a rule with one can't have an `aggregate`. Write two rules.
+
+## Which runs {/* #scopes */}
+Without these keys, a rule checks every run of every label. Each takes a name, a list, or patterns, where `*` matches anything:
+
+| Key | Checks only the runs... |
+|---|---|
+| `batch: perf` | of `qa batch perf`. |
+| `label: nightly` | under this `qa --label`: the rule is left out when the gate checks another one. |
+| `input: metals/*` | on these inputs, by their path in the database or their label. Case doesn't matter. |
+| `configuration: low-light` | with this configuration: its name, or `"key=value"` for those that are objects. |
+| `platform: "jetson-*"` | on this platform. |
+
+- **Without a run to check**, the rule is *unknown* and the gate [undecidable](/docs/quality-gate#undecidable), except for `label`. If
+  only some batches run an input, add `batch` or `label` to the rule.
+- **Rules don't replace each other**: a run that two rules are about must respect both.
+- `max_failed_runs`, `max_missed_runs`, `max_missing_tests` and `require_bit_accuracy` are about all the runs of a label.
+
+## Other options of a rule {/* #rule-options */}
+
+| Key | Default | |
+|---|---|---|
+| `allowed_tests` | `0` | How many runs may be over a per-test limit: `2`, or `5%` of the runs compared, rounded down. |
+| `missing_values` | `fail` | What happens when a run returns no value, NaN or infinity where its reference run has a value. `ignore` compares the runs that have one. |
+| `reference` | the gate's | Compare with this branch, shared milestone or commit. Only for limits on changes. `qa gate --reference` doesn't change it. |
+| `on_fail` | `fail` | `warn`: say that the limit is broken, and don't fail. |
+
+Limits on values, like `max`, don't fail when a run lost its value: they say it. They do fail when a logged series ended NaN or infinite.
+
+## Keys of the gate {/* #set-the-rules */}
+
+| Key | Default | Meaning |
+|---|---|---|
+| `rules` | none | The rules above. Without any, *pass* only means that no run failed. |
+| `reference` | `project.reference_branch`, else your repository's default branch, else `main` | What to compare with: the name of a shared [milestone](/docs/references-and-milestones) (or `#12` for the milestone whose link is `/<project>/milestone/12-...`), a commit's sha, or a branch. A branch means its latest commit with runs with the same label, other than the commit you check. If that commit is on the same branch, the latest one before it. |
+| `labels` | `[default]` | The labels of the results to check, as `qa --label` sets them. The CI's label is `default`, and the web app shows it as **CI**: `ci` names it too. Each label is compared with the reference's results that have the same label. `batches` is its older name, still accepted (not both). |
+| `expect_batches` | none | The batches, as named after `qa batch`, that must have at least one run before the gate decides: e.g. `[ci, perf]`, when a job runs the gate between `qa batch ci` and `qa batch perf`. Until then the gate is undecidable, and `--wait` waits. Per label: `{default: [ci, perf], nightly: [all]}`. |
+| `max_failed_runs` | `0` | How many runs may fail in each label's results. `null` doesn't check. |
+| `max_missed_runs` | none | How many runs may [miss their targets](/docs/computing-quantitative-metrics#missed-targets) in each label's results: they worked, and the result isn't good enough. Failed runs don't count here. Without it, the gate says how many there are and doesn't fail for them. |
+| `max_missing_tests` | none | How many of the reference's tests the commit may not run. Without it, the gate says which ones and doesn't fail for them. |
+| `require_bit_accuracy` | `false` | `true`: fail when an output file that a run and its reference run both have [differs](/docs/bit-accuracy#in-the-gate). `strict`: also when one of the reference's files is missing. New files don't fail. |
+
+**In the web app**, a project's owners can set `rules`, the limits on runs and tests, `require_bit_accuracy` and
+`expect_batches` too, and what happens when a commit loosens its rules: see
+[Set a project's gate rules](/docs/user-guide/project-gate).
+
+<details>
+<summary>Which numbers the gate compares</summary>
+
+- **Limits on changes** are over the runs that return the metric and are paired with a reference run that has it: the same
+  input, then the closest configuration and tuning parameters, then the same platform. When several runs are paired with one reference run,
+  it counts as often. The **Summary** pairs runs the same way, and shows averages: for its numbers, use `aggregate: mean`.
+- **`min`, `max` and the other limits on values** are over all the commit's runs, with or without a reference run.
+- **Failed runs** don't count in medians and other aggregates: `max_failed_runs` is about them. The project's owners can
+  [count them](/docs/user-guide/project-gate#count-failed-runs), with the metrics they returned before they failed. The per-test limits
+  always check them.
+- **Tuning iterations** are left out.
+
+</details>
+
+## Which rule changes are looser {/* #looser-rules */}
+The gate compares the rules of a commit with those of the reference's *qaboard.yaml*, and lists what changed. Reviewers should look
+at what's *looser*, and a project's owners can [make the gate fail for it](/docs/user-guide/project-gate#looser-rules):
+- a rule that is gone, a higher limit (a lower one for `min`), a limit in another unit;
+- `on_fail: warn`, `missing_values: ignore`, more `allowed_tests`, or fewer runs checked;
+- another `gate.reference` or `project.reference_branch`: a worse commit is easier to beat. A rule's own `reference` is listed,
+  and doesn't count as looser;
+- a label no longer checked, a batch no longer waited for, more failed runs, missed targets or missing tests allowed, a looser bit accuracy;
+- a lower target when missed targets are limited, or another direction for a metric with a limit on regressions.
+
+## Options of qa gate {/* #options */}
+
+| Option | Meaning |
+|---|---|
+| `--reference <ref>` | Compare with this branch, milestone or commit instead of `gate.reference`. |
+| `--label <label>` | Check the results with this label instead of `gate.labels`. Repeat it for several labels. `qa --label <label> gate` does the same. |
+| `--reference-label <label>` | Compare with the reference's results that have this label, e.g. `default` (its CI's), instead of the same label. |
+| `--commit <sha>` | Check this commit instead of the current one. |
+| `--server <url>` | The QA-Board server, instead of `QABOARD_URL` or your site's settings. |
+| `--init` | Print a first `gate:` section, from the commit's results, else the reference branch's latest ones. It exits with 1 when *qaboard.yaml* already has one, and 2 without results. |
+| `--explain` | Say what each rule does and what's wrong with it, the project's rules too. It works offline, and says more with results. It exits with 1 on errors. |
+| `--backtest <N>` | Check today's rules on the last N commits of the reference branch, each against the one before. Rules with their own `reference` are left out. It exits with 0 when it could read the results, whatever the verdicts. |
+| `--wait`, `--timeout`, `--interval` | Check again while undecidable, see [exit codes](/docs/quality-gate#exit-codes). |
+| `--allow-undecidable` | Exit with 0 when the gate can't decide. |
+| `--post-status github\|gitlab` | Post a commit status, see [commit statuses](/docs/quality-gate-pull-requests#commit-statuses). |
+| `--post-comment github\|gitlab` | Post or update a comment on the commit's pull request, see [the gate on pull requests](/docs/quality-gate-pull-requests). |
+| `--format text\|markdown\|json`, `--json` | The output: a table (default), a Markdown table, or JSON for scripts and agents. |
+| `--junit <file>` | Also write a [JUnit report](#junit). |
+| `qa --dryrun gate ...` | Print the comment and status instead of posting them, see [try it without posting](/docs/quality-gate-pull-requests#dry-run). |
+
+`qa gate` prints a reminder that it's experimental on stderr: stdout only has the result.
+
+## A JUnit report for your CI {/* #junit */}
+`qa gate --junit gate.xml` writes each check as a test, for the pages that GitLab, Jenkins and others make of
+JUnit reports on merge requests. Checks that can't be made or have nothing to compare with are skipped tests, and rules with
+`on_fail: warn` pass, with what they say as output. In GitLab CI:
+
+```yaml title=".gitlab-ci.yml"
+quality-gate:
+  script:
+    - qa gate --junit gate.xml
+  artifacts:
+    when: always
+    reports:
+      junit: gate.xml
+```
+
+## From scripts and agents {/* #from-scripts-and-agents */}
+`qa gate --json` prints the verdict, each check with its values, and the link to the Metrics diff:
+
+| Key | What it has |
+|---|---|
+| `verdict`, `exit_code`, `errors` | *pass*, *fail* or *undecidable*. |
+| `labels`, `batches` | The labels checked, and an entry with the results of each. |
+| `rules`, `project_rules` | The commit's rules, and the owners' when there are some. |
+| `rules_changes` | How the rules, directions and targets differ from the reference's, each with `looser`. |
+
+Each entry of `batches` has its `verdict`, `messages`, `url` (the Metrics diff), `glance` (what changed), and:
+- **`checks`**, each with a `status`: *pass*, *fail*, *warn* (a broken rule with `on_fail: warn`), *skip* (nothing to compare with) or
+  *unknown* (can't tell yet).
+- **`missing_tests`** and **`new_tests`**: a `count` and the first `tests`.
+- **`references`**: for rules with their own reference, its commit and its Metrics diff.
+- **`reruns`**: how many runs were done again, how many passed after a failed attempt, and which.
+- **`commit.runs.missed`**: how many runs miss their targets, with or without a limit.
+
+<details>
+<summary>What a check has</summary>
+
+- `new` and `ref`: the values compared, as your runs return them, before `scale`. `tests_compared`: over how many pairs of runs.
+- `regression` for limits on regressions, `change` (signed) for those on changes: fractions, or in the metric's unit for checks with
+  `"absolute": true`. `null` when the reference is 0 and the value isn't.
+- `worst`, for per-test limits: the run it comes from. `new_run`: the same for `aggregate: max` and `min`.
+- `over_limit` and `over_limit_tests`: how many runs break a per-test limit, and the 10 worst. `allowed_count`: how many may.
+- `worst_tests`, when a median or another aggregate fails: the runs to open first.
+- `lost_values`: the runs that no longer return the metric, `count` and `tests`. `diverged`: those whose series ended NaN or infinite.
+- `compared_with_others`: how many runs are paired with a run that has other settings.
+- `batch`, `label`, `input`, `configuration`, `platform`, `reference`, `pattern`: from the rule, when it has them.
+- `"source": "project"`: the rule is the [project's](/docs/quality-gate#project-rules).
+- `missed_tests`, when `max_missed_runs` fails: the first 10 runs that miss their targets, each with its `reason`. For the
+  project's limit, `by_reference` is how many more miss only the reference's targets.
+- `missing`, for `expect_batches`: the batches without runs.
+- `note`: what the check says and that doesn't change its status.
+
+</details>
+
+The numbers come from the server's comparison, `/api/v1/commit/<sha>/compare`, that scripts can read too: see
+[Compare with the reference](/docs/http-api#compare).
+
+## Known limitations {/* #known-limitations */}
+- Tags can't be references yet: use the tagged commit's sha.
+- A branch's commits are those QA-Board first saw on that branch. A commit pushed to a feature branch, then
+  fast-forwarded to `main`, stays on the feature branch.
+- Milestones must be shared to be found by name (`#<number>` finds any). The gate compares with the runs of the
+  milestone's label, but doesn't apply the milestone's filter: all those runs are compared.
+- A rule with only limits on values, like `max`, says that a run returned NaN and doesn't fail for it: add a limit on changes.
+- Results from before December 2026 don't say which runs miss their targets: `max_missed_runs` counts none for them.
+  Run the batch again to check them.
+
+## Where to go next
+<Cards>
+  <Card title="Quality gate" to="/docs/quality-gate">Set a gate up, and examples by need.</Card>
+  <Card title="The gate on pull requests" to="/docs/quality-gate-pull-requests">The comment, the commit status, and how to block the merge.</Card>
+</Cards>

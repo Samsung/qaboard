@@ -74,14 +74,23 @@ What `qa save-artifacts` stores per commit so that runs can be started from the 
 files): `{build: {glob: 'build/*.so'}}`. https://samsung.github.io/qaboard/docs/storage/artifacts
 
 ## gate (experimental)
-`reference` (branch, commit or shared milestone), `labels` (the results to check, as `qa --label` sets them; the
-CI's is `default`; `batches` is its older name), `expect_batches` (the `qa batch` names that must have runs before
-the gate decides: a list, or a list per label), `rules` (`metric` with `max_regression`, `per_test_max_regression`,
-`max_change` and `per_test_max_change` (up or down, for results that shouldn't move), each as `5%`, or `1 dB` in the metric's unit,
-`min`, `max`, `aggregate`: median (default), mean, geomean, sum, min, max or a percentile like p99; and optionally `batch`, `label` and `input`: a name, a list or patterns, to check only those runs),
-`max_failed_runs` (default 0; failed runs aren't in the medians and other aggregates, unless the project's owners turn on **Count failed runs** in
-**Admin → Quality**), `max_missed_runs` (runs that miss their targets: not checked by default, and needs a
-server from December 2026), `require_bit_accuracy`. https://samsung.github.io/qaboard/docs/quality-gate
+Start with `qa gate --init >> qaboard.yaml`, check with `qa gate --explain`, choose limits with `qa gate --backtest 20`.
+- `rules`: each has a `metric` (a name, a list, or a pattern like `"latency_*"`) and limits, on the median over the tests:
+  `max_regression`, `max_change` (up or down, for results that shouldn't move), `min`, `max`; or on each test: `per_test_max_regression`,
+  `per_test_max_change`, `per_test_min`, `per_test_max`. Changes are `5%`, or `1 dB` in the metric's unit.
+- A rule's options: `aggregate` (not with per-test limits): median (default), mean, geomean, sum, min, max or a percentile like p99;
+  `allowed_tests` (per-test limits: how many may be over, `2` or `5%`); `missing_values: ignore` (by default, a test that stops
+  returning a metric fails its rules on changes); `reference` (another one for this rule, e.g. the last release); `on_fail: warn`.
+- A rule can check only some runs: `batch`, `label`, `input`, `configuration`, `platform`: a name, a list or patterns.
+- `reference` (branch, commit or shared milestone), `labels` (the results to check, as `qa --label` sets them; the CI's is
+  `default`; `batches` is its older name), `expect_batches` (the `qa batch` names that must have runs before the gate decides: a
+  list, or a list per label).
+- `max_failed_runs` (default 0; failed runs aren't in the medians and other aggregates, unless the project's owners turn on
+  **Count failed runs** in **Admin → Quality**), `max_missed_runs` (runs that miss their targets), `max_missing_tests` (tests of
+  the reference that didn't run): not checked by default. `require_bit_accuracy`: true, or `strict` when no file may be missing.
+
+What isn't in https://samsung.github.io/qaboard/docs/quality-gate is in https://samsung.github.io/qaboard/docs/quality-gate-reference
+(`qa` from before August 2027 knows fewer of these keys, and stops with an error for the others).
 
 ## bit_accuracy
 Which output files `qa check-bit-accuracy` compares byte for byte with the reference's: `patterns`, `ignore`,

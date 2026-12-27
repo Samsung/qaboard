@@ -1582,8 +1582,8 @@ paths:
         The numbers of the commit page's **Summary** and **Metrics diff**: each metric's average (or its `aggregation`) against the
         reference's, and each run against its reference run. `qa gate` uses it.
 
-        The reference's `value` and `pass_rate` are over its runs matched with the commit's, its `median` and `count` over all its
-        runs on the same inputs. Failed runs aren't in these numbers, unless `count_failed_runs`: they are in `tests`.
+        The reference's `value` and `pass_rate` are over its runs matched with the commit's, its `median` and `count` (for `qa` from
+        before August 2027) over all its runs on the same inputs. Failed runs aren't in these numbers, unless `count_failed_runs`: they are in `tests`.
 
         Numbers can hide what's gone: `reference_only` lists the reference's tests that didn't run, and `lost_metrics`, in
         `tests`, the values the reference run has and the commit's run doesn't.

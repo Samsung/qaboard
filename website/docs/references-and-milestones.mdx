@@ -58,7 +58,8 @@ and a filter. They're shared with everyone on the project, or private. See
 
 For integrators:
 - **Gate on a release:** `qa gate --reference kd-1.2`, or `gate.reference: kd-1.2` in *qaboard.yaml*, compares with a
-  shared milestone, by its name (see [Quality gate](/docs/quality-gate#set-the-rules)). `#12` names the
+  shared milestone, by its name (see [the gate's keys](/docs/quality-gate-reference#set-the-rules)). A rule can have its own `reference`,
+  to check a commit against `main` and the last release ([slow drift](/docs/quality-gate#drift)). `#12` names the
   milestone whose link is `/<project>/milestone/12-...`, shared or not: its number in the project.
 - **Read them from scripts:** `GET /api/v1/milestones?project=<project>` lists the shared milestones (and yours, with
   your [API token](/docs/http-api#authentication)): each with its `label`, `group`, `notes`, `commit`, `batch` and
