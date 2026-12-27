@@ -18,7 +18,7 @@ from .tolerance import split_unit
 EXIT_CODES = {'pass': 0, 'fail': 1, 'undecidable': 2}
 EXPERIMENTAL_NOTICE = "qa gate is experimental: its configuration and output may change without notice."
 # `labels` was named `batches`, which reads like `qa batch <name>`: still accepted
-GATE_KEYS = {'reference', 'labels', 'batches', 'expect_batches', 'rules', 'max_failed_runs', 'max_missed_runs', 'max_missing_tests', 'require_bit_accuracy'}
+GATE_KEYS = {'reference', 'labels', 'batches', 'expect_batches', 'rules', 'max_failed_runs', 'max_missed_runs', 'max_missing_tests', 'require_bit_accuracy', 'accept'}
 RULE_KINDS = ('max_regression', 'per_test_max_regression', 'max_change', 'per_test_max_change', 'min', 'max', 'per_test_min', 'per_test_max')
 # Limits on the commit alone: they need no reference
 ABSOLUTE_KINDS = ('min', 'max', 'per_test_min', 'per_test_max')
@@ -38,6 +38,9 @@ MISSING_VALUES = ('fail', 'ignore')
 ON_FAIL = ('fail', 'warn')
 # `require_bit_accuracy`, from the loosest
 BIT_ACCURACY = (False, True, 'strict')
+# `accept`, who may accept a regression from the pull request (gate_accept.py), from the loosest: those who can write to the
+# repository, those of them who didn't open the pull request, nobody
+ACCEPT = ('write', 'others', 'never')
 # How the rules on all the runs (min, max, max_regression) aggregate them. The server gives medians, the others are
 # computed from each test's values: e.g. `max` for 0/1 metrics that no test may have.
 # Percentiles too: p99, p5, p99.9 (parse_percentile).
@@ -184,6 +187,8 @@ class GateConfig:
   max_missing_tests: int | None = None
   # True, or 'strict': the reference's files that a run doesn't write anymore fail too
   require_bit_accuracy: bool | str = False
+  # one of ACCEPT. None: not set, see who_may_accept (gate_accept.py)
+  accept: str | None = None
   # `gate.reference` and `gate.labels` as qaboard.yaml has them, whatever `qa gate --reference` or `--label` ask, and the
   # reference without `gate.reference`: to say when a commit changes them (rules_changes)
   yaml_reference: str | None = None
@@ -266,7 +271,7 @@ def stricter_limit(ours: int | None, project: int | None) -> tuple[int | None, s
 ON_LOOSER_RULES = ('warn', 'fail')
 # What the project's settings can have (the server validates them with this module: one list). Not `reference` or
 # `labels`: those say what a commit is compared with.
-PROJECT_GATE_KEYS = ('rules', 'max_failed_runs', 'max_missed_runs', 'max_missing_tests', 'require_bit_accuracy', 'on_looser_rules', 'expect_batches')
+PROJECT_GATE_KEYS = ('rules', 'max_failed_runs', 'max_missed_runs', 'max_missing_tests', 'require_bit_accuracy', 'on_looser_rules', 'expect_batches', 'accept')
 
 
 def apply_project_gate(gate: GateConfig, project_gate: Any) -> bool:
@@ -289,6 +294,7 @@ def apply_project_gate(gate: GateConfig, project_gate: Any) -> bool:
       'max_missing_tests': project_gate.get('max_missing_tests'),
       'require_bit_accuracy': project_gate.get('require_bit_accuracy') or False,
       'expect_batches': project_gate.get('expect_batches'),
+      'accept': project_gate.get('accept'),
     }})
   except GateConfigError as e:
     # the server accepted them with its own version of parse_config
@@ -394,6 +400,9 @@ def parse_config(config: dict[str, Any]) -> GateConfig:
   require_bit_accuracy = gate.get('require_bit_accuracy', False)
   if not isinstance(require_bit_accuracy, bool) and require_bit_accuracy != 'strict':
     raise GateConfigError(f"gate.require_bit_accuracy: expected true, false or strict, got {require_bit_accuracy!r}")
+  accept = gate.get('accept')
+  if accept is not None and accept not in ACCEPT:
+    raise GateConfigError(f"gate.accept: expected {', '.join(ACCEPT[:-1])} or {ACCEPT[-1]}, got {accept!r}")
   return GateConfig(
     reference=yaml_reference or default_reference,
     yaml_reference=yaml_reference,
@@ -407,6 +416,7 @@ def parse_config(config: dict[str, Any]) -> GateConfig:
     max_missed_runs=max_missed_runs,
     max_missing_tests=max_missing_tests,
     require_bit_accuracy=require_bit_accuracy,
+    accept=accept,
   )
 
 

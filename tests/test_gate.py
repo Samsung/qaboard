@@ -260,6 +260,16 @@ class TestGateRules(unittest.TestCase):
     # the hw-model and linux runs of photos/street.jpg are told apart
     self.assertEqual(gate_module().name_of_test(fixture_comparison()['tests'][4], fixture_comparison()['tests']), 'photos/street.jpg (hw-model, base)')
 
+  def test_no_worst_test_when_they_are_all_the_same(self):
+    from .test_gate_like_with_like import checks_of, check_gate, run
+    runs = lambda values: [run(i, f'{i}.jpg', unsafe=value) for i, value in enumerate(values)]
+    each, change = {'metric': 'unsafe', 'per_test_max': 1}, {'metric': 'unsafe', 'per_test_max_regression': '1%'}
+    for new, ref, has_worst in (([0, 0, 0], [0, 0, 0], False), ([0, 1, 0], [0, 1.1, 0], True), ([0], [0], True), ([2, 2], [1, 1], True)):
+      checks = checks_of(check_gate(runs(new), runs(ref), [each, change]))
+      self.assertEqual(['worst' in check for check in checks if check['metric']], [has_worst] * 2, new)
+    passing = checks_of(check_gate(runs([0, 0]), runs([0, 0]), [each, change]))
+    self.assertEqual([gate_module().check_label(check) for check in passing if check['metric']], ['unsafe, each test'] * 2)
+
   def test_per_test_on_tiny_metrics(self):
     # a bit error rate that doubles is 100% worse, as for any other metric
     comparison = comparison_with('ber', [(1e-6, 1e-6), (2e-6, 1e-6), (4e-7, 5e-7)])

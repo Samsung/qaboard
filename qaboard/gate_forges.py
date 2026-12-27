@@ -1,6 +1,7 @@
 """
 Posts the quality gate's result on GitHub and GitLab: a commit status, and one comment per pull request that each `qa gate` of
-the commit updates (docs/rfcs/gate-scopes-and-comments.md).
+the commit updates (docs/rfcs/gate-scopes-and-comments.md). On GitHub, also reads the comments that accept a regression, and who can
+(read_acceptances, docs/rfcs/gate-accept.md).
 """
 import os
 import re
@@ -10,9 +11,10 @@ from typing import Any
 from collections.abc import Callable, Mapping
 from urllib.parse import quote
 
-from .gate_checks import overall_verdict
-from .gate_config import EXIT_CODES, EXPERIMENTAL_NOTICE, section_label
-from .gate_report import markdown_rules_changes, markdown_section, markdown_text, status_description
+from .gate_accept import Discussion, apply_acceptances, find_commands
+from .gate_checks import overall_verdict, verdict_of
+from .gate_config import EXIT_CODES, EXPERIMENTAL_NOTICE, GateConfig, section_label
+from .gate_report import count_accepted, markdown_refused, markdown_rules_changes, markdown_section, markdown_text, status_description, verdict_title
 from .http_client import LOG_HOOKS, credentials_stay_on_host
 
 
@@ -46,13 +48,15 @@ def post_commit_status(forge: str, result: dict[str, Any], context: str, project
     target_url = result['batches'][0].get('url')
   description = status_description(result)
   sha = result['commit']
+  # --allow-undecidable: a status that's required must not block. The description says that nothing was decided
+  allowed = verdict == 'undecidable' and result.get('exit_code') == 0
   try:
     if forge == 'github':
       token, repository = forge_token('github'), os.environ.get('GITHUB_REPOSITORY')
       if not token or not repository:
         return "--post-status github needs GITHUB_TOKEN and GITHUB_REPOSITORY (set by GitHub Actions)"
       api = os.environ.get('GITHUB_API_URL', 'https://api.github.com').rstrip('/')
-      state = {'pass': 'success', 'fail': 'failure', 'undecidable': 'error'}[verdict]
+      state = {'pass': 'success', 'fail': 'failure', 'undecidable': 'success' if allowed else 'error'}[verdict]
       r = with_retry(lambda: requests.post(
         f"{api}/repos/{repository}/statuses/{sha}",
         json={'state': state, 'target_url': target_url, 'description': description, 'context': context},
@@ -65,7 +69,7 @@ def post_commit_status(forge: str, result: dict[str, Any], context: str, project
         return "--post-status gitlab needs a token with the `api` scope in GITLAB_ACCESS_TOKEN"
       api = os.environ.get('CI_API_V4_URL') or f"{site_config('GITLAB_HOST', 'https://gitlab.com').rstrip('/')}/api/v4"
       project_id = os.environ.get('CI_PROJECT_ID') or quote(project_root, safe='')
-      state = {'pass': 'success', 'fail': 'failed', 'undecidable': 'failed'}[verdict]
+      state = {'pass': 'success', 'fail': 'failed', 'undecidable': 'success' if allowed else 'failed'}[verdict]
       payload = {'state': state, 'name': context, 'target_url': target_url, 'description': description}
       if os.environ.get('CI_PIPELINE_ID'):
         payload['pipeline_id'] = os.environ['CI_PIPELINE_ID']
@@ -94,23 +98,23 @@ MAX_PULL_REQUESTS = 3
 MAX_COMMENT_PAGES = 20
 
 
-def section_marker(context: str, label: str, verdict: str, commit: str) -> str:
+def section_marker(context: str, label: str, verdict: str, commit: str, accepted: int = 0) -> str:
   """
   Where a label's section starts, and what it says: other `qa gate` runs of the commit keep it. Values are
-  percent-encoded, with `-` too: HTML comments can't have `--`.
+  percent-encoded, with `-` too: HTML comments can't have `--`. `accepted`: how many regressions people accepted
   """
   def encode(value: str) -> str:
     return quote(str(value), safe='').replace('-', '%2D')
-  return f"<!-- {context} section label={encode(label)} verdict={encode(verdict)} commit={encode(commit)} -->"
+  return f"<!-- {context} section label={encode(label)} verdict={encode(verdict)} commit={encode(commit)}{f' accepted={accepted}' if accepted else ''} -->"
 
 
 def section_end(context: str) -> str:
   return f"<!-- {context} end -->"
 
 
-def comment_sections(body: str | None, context: str) -> list[dict[str, str]]:
+def comment_sections(body: str | None, context: str) -> list[dict[str, Any]]:
   """
-  The sections of a comment we wrote: [{label, verdict, commit, body}]. Markers are lines of their own: what we
+  The sections of a comment we wrote: [{label, verdict, commit, body}], and `accepted` when there are some. Markers are lines of their own: what we
   write inside sections can't start a line with `<!--` (see markdown_text). Comments edited in the forges' web
   pages come back with Windows' line ends.
   """
@@ -124,7 +128,9 @@ def comment_sections(body: str | None, context: str) -> list[dict[str, str]]:
     attrs = dict(part.split('=', 1) for part in match.group('attrs').split() if '=' in part)
     if not {'label', 'verdict', 'commit'} <= set(attrs):
       continue
-    section = {key: unquote(attrs[key]) for key in ('label', 'verdict', 'commit')}
+    section: dict[str, Any] = {key: unquote(attrs[key]) for key in ('label', 'verdict', 'commit')}
+    if re.fullmatch(r'[0-9]{1,6}', attrs.get('accepted', '')):
+      section['accepted'] = int(attrs['accepted'])
     if section['verdict'] not in EXIT_CODES:
       continue
     sections.append({**section, 'body': match.group('body')})
@@ -135,7 +141,12 @@ def cut_text(text: str, length: int) -> str:
   """At most about `length` characters, cut at a line"""
   if len(text) <= length:
     return text
-  return text[:max(length, 0)].rsplit('\n', 1)[0] + '\n\n…the rest is in the Metrics diff.\n\n'
+  kept = text[:max(length, 0)].rsplit('\n', 1)[0]
+  # the lines to copy are in code blocks: one left open would take the rest of the comment
+  fence = ''
+  for ticks in re.findall(r'^(`{3,})$', kept, re.M):
+    fence = '' if ticks == fence else fence or ticks
+  return kept + (f'\n{fence}' if fence else '') + '\n\n…the rest is in the Metrics diff.\n\n'
 
 
 def comment_body(result: dict[str, Any], context: str, existing: str | None = None) -> str:
@@ -146,7 +157,7 @@ def comment_body(result: dict[str, Any], context: str, existing: str | None = No
   """
   sha = str(result.get('commit') or '')
   project = result.get('project') or ''
-  ours = [{'label': section_label(b['batch']), 'verdict': b['verdict'], 'commit': sha, 'batch': b} for b in result['batches']]
+  ours = [{'label': section_label(b['batch']), 'verdict': b['verdict'], 'commit': sha, 'batch': b, 'accepted': count_accepted([b])} for b in result['batches']]
   our_labels = {s['label'] for s in ours}
   kept = [s for s in comment_sections(existing, context) if s['commit'] == sha and section_label(s['label']) not in our_labels]
   # the same order whichever job writes: CI first
@@ -154,16 +165,16 @@ def comment_body(result: dict[str, Any], context: str, existing: str | None = No
   verdict = overall_verdict([s['verdict'] for s in sections])
 
   # the marker comes first: it's how we tell our comment from those that quote it (find_comments)
-  head = [comment_marker(context), f"### Quality gate: {verdict}", '']
+  head = [comment_marker(context), f"### Quality gate: {verdict_title(verdict, sum(s.get('accepted', 0) for s in sections))}", '']
   if len(sections) > 1:
     head += [' · '.join(f"**{markdown_text('CI' if s['label'] == 'default' else s['label'])}**: {s['verdict']}" for s in sections), '']
-  tail = [*markdown_rules_changes(result), f"<sub>{EXPERIMENTAL_NOTICE}</sub>", '',
+  tail = [*markdown_refused(result), *markdown_rules_changes(result), f"<sub>{EXPERIMENTAL_NOTICE}</sub>", '',
           f"<sub>For commit {markdown_text(sha[:10])}. `qa gate` updates this comment when new results come in.</sub>"]
 
   def render(details: bool) -> list[str]:
     return [s['body'] if 'body' in s else '\n'.join(markdown_section(s['batch'], project, details=details)) + '\n' for s in sections]
   bodies = render(details=True)
-  markers = sum(len(section_marker(context, s['label'], s['verdict'], s['commit'])) + len(section_end(context)) + 2 for s in sections)
+  markers = sum(len(section_marker(context, s['label'], s['verdict'], s['commit'], s.get('accepted', 0))) + len(section_end(context)) + 2 for s in sections)
   budget = MAX_COMMENT_LENGTH - len('\n'.join(head + tail)) - markers - 100
   if sum(len(b) for b in bodies) > budget:
     # too long: first without the lists of tests, then each section gets its share, so that none disappears
@@ -179,7 +190,7 @@ def comment_body(result: dict[str, Any], context: str, existing: str | None = No
     bodies = [cut_text(b, share) for b in bodies]
   lines = head
   for section, text in zip(sections, bodies):
-    lines += [section_marker(context, section['label'], section['verdict'], section['commit']), text.rstrip('\n') + '\n', section_end(context), '']
+    lines += [section_marker(context, section['label'], section['verdict'], section['commit'], section.get('accepted', 0)), text.rstrip('\n') + '\n', section_end(context), '']
   return '\n'.join(lines + tail) + '\n'
 
 
@@ -344,7 +355,13 @@ def github_pull_requests(forge: Forge, sha: str) -> list[int]:
   # the merged one that brought it). Draft pull requests are open.
   r = forge.request('GET', f"{forge.api}/repos/{forge.repository}/commits/{sha}/pulls", params={'per_page': 100})
   r.raise_for_status()
-  return [pull['number'] for pull in r.json() if pull.get('state') == 'open'][:MAX_PULL_REQUESTS]
+  return [pull['number'] for pull in r.json() if pull.get('state') == 'open' and is_ours(pull, forge)][:MAX_PULL_REQUESTS]
+
+
+def is_ours(pull: dict[str, Any], forge: Forge) -> bool:
+  """A commit of a fork can be in pull requests of other repositories: their numbers are others' here"""
+  repository = ((pull.get('base') or {}).get('repo') or {}).get('full_name')
+  return repository is None or str(repository).lower() == forge.repository.lower()
 
 
 def gitlab_merge_requests(forge: Forge, sha: str) -> list[int]:
@@ -361,7 +378,17 @@ def is_our_comment(body: Any, marker: str) -> bool:
 
 
 def find_comments(forge: Forge, url: str, marker: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-  """The comments with our marker among those `url` lists, page by page: by the Link header's next page when there is one"""
+  """The comments with our marker among those `url` lists"""
+  # GitLab's notes include those it writes itself ("added 1 commit"). Ours start with the marker: someone who
+  # quotes it, or pastes it in a longer comment, keeps their comment (a maintainer's token could edit it)
+  return [c for c in list_comments(forge, url, params)[0] if not c.get('system') and is_our_comment(c.get('body'), marker)]
+
+
+def list_comments(forge: Forge, url: str, params: dict[str, Any] | None = None) -> tuple[list[dict[str, Any]], bool]:
+  """
+  The comments that `url` lists, page by page: by the Link header's next page when there is one. And whether they're all there: we don't
+  read more than MAX_COMMENT_PAGES
+  """
   found: list[dict[str, Any]] = []
   next_url: str | None = url
   next_params: dict[str, Any] | None = {**(params or {}), 'per_page': 100, 'page': 1}
@@ -370,18 +397,135 @@ def find_comments(forge: Forge, url: str, marker: str, params: dict[str, Any] | 
     r = forge.request('GET', next_url, params=next_params)
     r.raise_for_status()
     comments = r.json()
-    # GitLab's notes include those it writes itself ("added 1 commit"). Ours start with the marker: someone who
-    # quotes it, or pastes it in a longer comment, keeps their comment (a maintainer's token could edit it)
-    found += [c for c in comments if isinstance(c, dict) and not c.get('system') and is_our_comment(c.get('body'), marker)]
+    found += [c for c in comments if isinstance(c, dict)]
     links = getattr(r, 'links', None)
     link = links.get('next', {}).get('url') if isinstance(links, dict) else None
     if link:
       next_url, next_params = link, None
     elif len(comments) < 100:
-      break
+      return found, True
     else:
       next_url, next_params = url, {**(params or {}), 'per_page': 100, 'page': page + 1}
-  return found
+  return found, False
+
+
+# ---------------------------------------------------------------------------- /qa accept (gate_accept.py)
+
+# Anyone can comment: how many people we ask GitHub about, those it says are of the repository first
+MAX_PEOPLE = 20
+ASSOCIATIONS = ('OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR')
+
+
+def github_discussed_pulls(forge: Forge, sha: str) -> list[dict[str, Any]]:
+  """
+  The pull requests whose comments can accept a regression of the commit, as GitHub describes them now: the one of the workflow's event or
+  of the merge queue, else the open ones that the commit is the last of, else the merged one that brought it to its branch.
+  """
+  number, ref = None, os.environ.get('GITHUB_REF', '')
+  if (pull := github_event_pull_request()) is not None:
+    number = pull['number']
+  elif match := re.match(r'refs/pull/(\d+)/', ref):
+    number = int(match[1])
+  elif os.environ.get('GITHUB_EVENT_NAME') == 'merge_group' and (match := re.fullmatch(r'refs/heads/gh-readonly-queue/.+/pr-(\d+)-[0-9a-f]{40,64}', ref)):
+    # a group can have those before it in the queue too: what was accepted for them isn't read
+    number = int(match[1])
+  if number is not None:
+    r = forge.request('GET', f"{forge.api}/repos/{forge.repository}/pulls/{number}")
+    r.raise_for_status()
+    return [r.json()]
+  pulls = github_pulls_of(forge, sha)
+  same = lambda value: isinstance(value, str) and len(sha) >= 7 and value.startswith(sha)
+  # open ones have a merge commit too, that GitHub made to test them
+  merged = [pull for pull in pulls if pull.get('merged_at') and same(pull.get('merge_commit_sha'))]
+  is_open = [pull for pull in pulls if pull.get('state') == 'open']
+  return (merged or [pull for pull in is_open if same((pull.get('head') or {}).get('sha'))] or is_open)[:MAX_PULL_REQUESTS]
+
+
+def github_pulls_of(forge: Forge, sha: str) -> list[dict[str, Any]]:
+  """The repository's pull requests with this commit: the open ones, and on the default branch the merged one that brought it"""
+  r = forge.request('GET', f"{forge.api}/repos/{forge.repository}/commits/{sha}/pulls", params={'per_page': 100})
+  if r.status_code in (404, 422):
+    # not a commit of this repository
+    return []
+  r.raise_for_status()
+  return [pull for pull in r.json() if isinstance(pull.get('number'), int) and is_ours(pull, forge)]
+
+
+def github_discussion(forge: Forge, sha: str) -> Discussion:
+  """The comments of the commit's pull requests, and who can write. Raises when GitHub doesn't say"""
+  pulls = github_discussed_pulls(forge, sha)
+  comments: list[dict[str, Any]] = []
+  for pull in pulls:
+    some, is_all = list_comments(forge, forge.comments_url(pull['number']))
+    if not is_all:
+      # the last ones can lower what was accepted before
+      raise ValueError(f"#{pull['number']} has more than {len(some)} comments, too many to read")
+    comments += some
+  comments.sort(key=lambda c: (str(c.get('created_at')), c.get('id') if isinstance(c.get('id'), int) else 0))
+
+  id_of = lambda user: user.get('id') if isinstance(user, Mapping) and isinstance(user.get('id'), int) else None
+  rank = lambda c: ASSOCIATIONS.index(c['author_association']) if c.get('author_association') in ASSOCIATIONS else len(ASSOCIATIONS)
+  asking = [id_of(c.get('user')) for c in sorted(comments, key=rank) if find_commands(c.get('body'))]
+  asked = list(dict.fromkeys(person for person in asking if person is not None))[:MAX_PEOPLE]
+  known: dict[int, bool] = {}
+  def can_write(user: Mapping[str, Any]) -> bool | None:
+    person, login = id_of(user), user.get('login')
+    if person is None or not isinstance(login, str):
+      return False
+    if person not in asked:
+      return None
+    if person not in known:
+      r = forge.request('GET', f"{forge.api}/repos/{forge.repository}/collaborators/{quote(login, safe='')}/permission")
+      if r.status_code == 404:
+        known[person] = False
+      else:
+        r.raise_for_status()
+        answer = r.json()
+        # someone else can have taken the name since. `permission` is GitHub's own level, for custom roles too: maintain is `write`
+        known[person] = answer.get('permission') in ('admin', 'write') and id_of(answer.get('user')) in (person, None)
+    return known[person]
+
+  authors_known: list[set[int] | None] = []
+  def authors() -> set[int] | None:
+    """
+    Also those of the other open pull requests with this commit: the checks of a commit are the same for all of them, and anyone can
+    open another one with someone's commit
+    """
+    if not authors_known:
+      ids = [id_of(pull.get('user')) for pull in [*pulls, *(pull for pull in github_pulls_of(forge, sha) if pull.get('state') == 'open')]]
+      authors_known.append(None if None in ids else {person for person in ids if person is not None})
+    return authors_known[0]
+  return Discussion(pull_requests=[f"#{pull['number']}" for pull in pulls], comments=comments, can_write=can_write, authors=authors)
+
+
+def read_acceptances(result: dict[str, Any], gate: GateConfig, project_root: str, subproject: str = '') -> None:
+  """
+  Turns what people accepted in the comments of the commit's pull request from `fail` to `accepted`, and decides the verdict again. In
+  result['acceptances']: which commands weren't accepted, or why nothing could be read, and then nothing is accepted.
+  """
+  # nothing to accept: nothing to ask
+  if not any(check['status'] == 'fail' for batch in result['batches'] if batch['verdict'] == 'fail' for check in batch['checks']):
+    return
+  client, _ = make_forge('github', project_root)
+  if client is None:
+    # post_comment says it
+    return
+  try:
+    discussion = github_discussion(client, result['commit'])
+    if not discussion.pull_requests:
+      return
+    apply_acceptances(result, gate, discussion, subproject)
+  except Exception as e:
+    status = getattr(getattr(e, 'response', None), 'status_code', None)
+    hint = '. The workflow needs `pull-requests: read`' if status in (401, 403) else ''
+    result['acceptances'] = {'pull_requests': [], 'refused': [], 'refused_count': 0,
+                             'error': redact(f"GitHub didn't say what people commented, or who can write to the repository: {e}{hint}", forge_token('github'))}
+    return
+  for batch in result['batches']:
+    if batch['verdict'] == 'fail':
+      batch['verdict'] = verdict_of(batch['checks'])
+  result['verdict'] = overall_verdict([batch['verdict'] for batch in result['batches']])
+  result['exit_code'] = EXIT_CODES[result['verdict']]
 
 
 def post_comment(forge: str, result: dict[str, Any], context: str, project_root: str,

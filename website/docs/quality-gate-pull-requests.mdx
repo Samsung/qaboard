@@ -84,12 +84,10 @@ An undecidable gate blocks too: the job exits with 2, and the status is an error
 With `--allow-undecidable`, for projects that don't have a reference yet, both pass, and the status says that nothing was decided.
 
 ## Accept a regression {/* #accept */}
-{/* TODO, with `/qa accept` (docs/rfcs/gate-accept.md): show the workflow (website/snippets/ci/github-actions-accept.yml), and a real
-    comment with an accepted check, once they exist. Then check this section against the code. */}
 Some regressions are worth it: 2% slower for a much better image. On GitHub, someone who can write to the repository accepts one in a
 comment on the pull request, with how far it may go and why. The rules don't change, and the next pull request is checked as before.
 
-1. **Copy the line** that ends the gate's comment, for the check that failed.
+1. **Copy the line** for the check that failed, under its table in the gate's comment.
 2. **Post it as a new comment**, with your reason:
 
    ```text
@@ -98,19 +96,35 @@ comment on the pull request, with how far it may go and why. The rules don't cha
 
    The bound and the reason are both required. Write one line per check, several in a comment if you like. For a limit on each
    test, the bound is for the worst one, with how many are over: `up to 12% on 3 tests`.
-3. **The gate runs again**, reads the comments, and passes. It says what was accepted, up to where, by whom and why: the check is
-   *accepted*, not *pass*.
+3. **The gate runs again**, reads the comments, and passes. The title says *pass, with 1 regression accepted*, and the table what was
+   accepted, up to where, by whom and why.
 
-When a later commit makes it worse than what was accepted, the gate fails again, with a new line to copy.
+When a later commit makes it worse than what was accepted, the gate fails again, with a new line to copy. After the merge, the gate of
+your main branch reads the comments of the pull request that the commit comes from.
+
+**Set it up.** `qa gate --post-comment github` reads the comments each time it runs. To have it run when someone comments:
+
+1. Give the gate its own job, named `gate`, like in the [quality gate's example](/docs/quality-gate#quick-start): it can then run again
+   without the tests.
+2. Add this workflow to your default branch, where GitHub looks for those that comments start:
+
+   <RepoFile path="website/snippets/ci/github-actions-accept.yml" title=".github/workflows/qaboard-accept.yml" untested />
+
+   `WORKFLOW` is the file of the workflow that runs the gate.
+
+Without it, run the gate's job again from the **Actions** tab, or push.
 
 **Who can.** People who can write to the repository when the gate runs. Not bots or apps, including an agent that comments through an
 app on your behalf. An agent that uses a person's own token can't be told from that person: don't give agents one that can write
-if people must decide. The `accept` key of the gate's settings goes further: `write` (the default), `others` (not the author of the
-pull request) or `never`. The [project's rules](/docs/quality-gate#project-rules) can't be accepted unless the owners allow it.
+if people must decide. The [`accept` key](/docs/quality-gate-reference#set-the-rules) of the gate's settings goes further: `write` (the
+default), `others` (not the author of the pull request) or `never`. The [project's rules](/docs/quality-gate#project-rules) can't be
+accepted unless the owners allow it: `accept` in the project's gate settings, which only the API sets for now.
 
 **What it doesn't do:**
 - It can't accept a gate that is undecidable, a `gate:` section with an error, or a commit that loosens its rules when the project
-  fails those.
+  fails those. Nor a metric that no run returns anymore: there's nothing to put a bound on.
+- It can't accept a change against an earlier commit of the same branch: each commit could be a bit worse than the one before.
+- What's accepted for a rule doesn't count for another one: a commit that changes the rule, not only its limit, needs a new line.
 - Edited comments don't count, as someone else could have changed them: write a new one. Nor do quotes and code blocks.
 - QA-Board doesn't record the decision: it's the comment on the pull request.
 - When the comments or the permissions can't be read, nothing is accepted, and the output says why.
@@ -127,6 +141,9 @@ GitHub Actions job summary. It also says what a reviewer should know and that do
   [run cards](/docs/user-guide/commit-page#run-cards)).
 - **Tests that differ.** Which of the reference's tests didn't run, how many are new, and which runs lost their value. Only a
   [limit](/docs/quality-gate#missing-tests) makes missing tests fail the gate.
+- **An unusual reference.** "Compared with earlier commits of develop, not with main", when the gate's reference is the commit's own
+  branch: small regressions can then add up.
+- **Commands that didn't count.** Which `/qa accept` weren't accepted, and why.
 - **Warnings.** Rules with `on_fail: warn` whose limit is broken say *warning* in the table.
 - **Rules that changed.** When the commit's `gate:` rules differ from those of the reference's *qaboard.yaml*, the
   comment lists them, e.g. `psnr, median, max regression: 1% → 5% (looser)`. Loosening a rule can be the right
@@ -154,6 +171,7 @@ keeps the others.
 
 - **GitHub:** `success`, `failure`, or `error` when the gate can't decide.
 - **GitLab:** `success`, or `failed`.
+- With `--allow-undecidable`, a gate that can't decide posts `success`, with a description that starts with *Undecided*.
 
 :::note
 With `on: pull_request`, GitHub Actions runs on a temporary merge commit (`GITHUB_SHA`): `qa` uses the pull request's
@@ -174,7 +192,8 @@ it prints the comment, and says why it couldn't look the pull request up.
   GitHub Actions sets (GitHub Enterprise included). With `on: pull_request` (or `pull_request_target`), the comment
   goes to the event's pull request; with `on: push`, to the open pull requests GitHub lists for the commit, drafts
   included, three at most. Pull requests from forks get a read-only token: `qa gate` warns, and the table is still in
-  the job's summary.
+  the job's summary. `/qa accept` works the same: the comments read are those of these pull requests, or of the merged one for a commit
+  of the default branch.
 - **GitLab:** in GitLab CI, `qa gate` uses `CI_API_V4_URL` and `CI_PROJECT_ID`. Elsewhere it uses `GITLAB_HOST`
   (default `https://gitlab.com`) and the project's name from *qaboard.yaml*. In merge request pipelines the comment
   goes to that merge request (`CI_MERGE_REQUEST_IID`), in the project it targets when the pipeline runs in a fork;

@@ -11079,6 +11079,10 @@ components:
           enum: [warn, fail]
           default: warn
           description: "When a commit's own rules are looser than the reference's: say so, or fail the gate."
+        accept:
+          type: [string, "null"]
+          enum: [write, others, never, null]
+          description: "Who may accept a regression with `/qa accept` on the pull request: people who can write to the repository, those of them who didn't open the pull request, nobody. Absent or `null`: nobody can accept what breaks the project's rules, and commits decide for their own."
         expect_batches:
           description: "The batches that must have runs: a list, or a list per label (`*` for all)."
           oneOf:
@@ -11263,6 +11267,7 @@ components:
             max_missed_runs: {type: [integer, "null"], description: "How many runs may miss their targets, `null`: not checked."}
             max_missing_tests: {type: [integer, "null"], description: "How many tests of its reference a commit may not run, `null`: not checked."}
             require_bit_accuracy: {enum: [false, true, strict]}
+            accept: {type: [string, "null"], enum: [write, others, never, null], description: "Who may accept a regression from the pull request, `null`: not set, people who can write to the repository."}
             reference: {type: [string, "null"]}
             labels: {type: array, items: {type: string}}
             batches: {type: array, items: {type: string}, description: "`labels`, by its older name."}

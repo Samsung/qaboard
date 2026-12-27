@@ -11,7 +11,7 @@ from dataclasses import replace
 from difflib import get_close_matches
 from typing import Any
 
-from .gate_config import BIT_ACCURACY, CHANGE_KINDS, EPSILON, FLOOR_KINDS, GATE_KEYS, PER_TEST_KINDS, RULE_SCOPES, GateConfig, GateConfigError, Rule, \
+from .gate_config import ACCEPT, BIT_ACCURACY, CHANGE_KINDS, EPSILON, FLOOR_KINDS, GATE_KEYS, PER_TEST_KINDS, RULE_SCOPES, GateConfig, GateConfigError, Rule, \
   batches_text, is_pattern, matches, names_of_label, parse_config, parse_percentile, \
   runs_text, section_label
 from .gate_report import format_percent, format_value, rule_label, rule_limit, rule_settings, scope_text
@@ -540,7 +540,7 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], 
       if check['status'] == 'fail':
         add_note(check, text)
       else:
-        check.update(status='fail', message=text)
+        check.update(limit_exceeded=False, status='fail', message=text)
     return check
 
   check = check_changes(rule, check, counted, tests, data, local_metrics, from_project)
@@ -571,8 +571,10 @@ def check_values(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any]
     value_of = lambda t: ((t.get('metrics') or {}).get(rule.metric) or {}).get('new')
     extreme = min(new_values) if rule.kind in FLOOR_KINDS else max(new_values)
     worst = next(t for t in counted if value_of(t) == extreme)
-    check.update(new=extreme, worst={'id': worst.get('id'), 'reference_id': worst.get('reference_id'), 'test': name_of_test(worst, all_tests)},
-                 tests_compared=len(new_values), **over)
+    check.update(new=extreme, tests_compared=len(new_values), **over)
+    # when it passes with the same value everywhere, e.g. 0, no test is the worst
+    if over['over_limit'] or len(new_values) == 1 or any(value != extreme for value in new_values):
+      check['worst'] = {'id': worst.get('id'), 'reference_id': worst.get('reference_id'), 'test': name_of_test(worst, all_tests)}
     return with_allowed_tests(rule, check)
 
   aggregate = rule.aggregate or 'median'
@@ -738,10 +740,16 @@ def check_changes(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any
   over = [r for r in regressions if r[0] > limit + tolerance]
   check.update(
     how_much, new=cell['new'], ref=cell['ref'],
-    worst={'id': worst.get('id'), 'reference_id': worst.get('reference_id'), 'test': name_of_test(worst, all_tests)},
     within_tolerance=within_tolerance(cell['new'], cell['ref'], info),
     over_limit=len(over), over_limit_tests=listed(over[:MAX_LISTED]),
   )
+  # when it passes and all the tests changed as much, e.g. not at all, none is the worst
+  if over or len(regressions) == 1 or regressions[0][0] != regressions[-1][0]:
+    check['worst'] = {'id': worst.get('id'), 'reference_id': worst.get('reference_id'), 'test': name_of_test(worst, all_tests)}
+  if from_zero := [r for r in over if math.isinf(r[0])]:
+    # no percentage says how much they moved: what a person who accepts it must know (limit_needed, gate_accept.py)
+    check['from_zero'] = {'delta': max(abs(cell['new'] - cell['ref']) for _, _, _, cell in from_zero),
+                          'others': next((moved for moved, *_ in over if not math.isinf(moved)), None)}
   return with_allowed_tests(rule, check)
 
 
@@ -940,16 +948,18 @@ def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[s
   if gate.needs_bit_accuracy:
     checks.append(check_bit_accuracy(data, *gate.bit_accuracy))
 
-  if data.get('status') != 'complete' and not only_reference_missing(data):
-    verdict = 'undecidable'
-  elif any(c['status'] == 'fail' for c in checks):
-    verdict = 'fail'
+  is_done = data.get('status') == 'complete' or only_reference_missing(data)
+  return {'verdict': verdict_of(checks) if is_done else 'undecidable', 'checks': checks}
+
+
+def verdict_of(checks: list[dict[str, Any]]) -> str:
+  """The verdict of a label's checks, once all its runs are there"""
+  if any(c['status'] == 'fail' for c in checks):
+    return 'fail'
   # a rule that only warns doesn't block when it can't be checked either
-  elif any(c['status'] == 'unknown' and c.get('on_fail') != 'warn' for c in checks):
-    verdict = 'undecidable'
-  else:
-    verdict = 'pass'
-  return {'verdict': verdict, 'checks': checks}
+  if any(c['status'] == 'unknown' and c.get('on_fail') != 'warn' for c in checks):
+    return 'undecidable'
+  return 'pass'
 
 
 # How many runs we name when we list them
@@ -1045,6 +1055,22 @@ def now_in_a_pattern(old: Rule, new_rules: list[Rule]) -> Rule | None:
 
 def branch_name(name: str) -> str:
   return name.removeprefix('refs/heads/').removeprefix('origin/')
+
+
+def own_branch(data: dict[str, Any]) -> dict[str, str] | None:
+  """
+  {branch, reference_branch} when the commit is compared with earlier ones of its own branch, which isn't the project's reference
+  branch. rules_changes says when a commit starts to, not for the next ones, whose reference does the same. Develop branches do it on
+  purpose, but each commit can be a little worse than the one before. None when we can't tell: older servers.
+  """
+  branch, reference = (data.get('commit') or {}).get('branch'), data.get('reference') or {}
+  project_branch, requested = reference.get('project_reference_branch'), reference.get('requested')
+  if not branch or not project_branch or not requested or reference.get('type') != 'branch':
+    return None
+  branch, project_branch = branch_name(str(branch)), branch_name(str(project_branch))
+  if branch != branch_name(str(requested)) or branch == project_branch:
+    return None
+  return {'branch': branch, 'reference_branch': project_branch}
 
 
 def reference_change(before: GateConfig, gate: GateConfig, branches: Mapping[str, Any]) -> tuple[str, str] | None:
@@ -1148,6 +1174,10 @@ def rules_changes(gate: GateConfig, reference_gate: dict[str, Any] | None, branc
     show = lambda value: {True: 'yes', False: 'no'}.get(value, str(value))
     changes.append({'text': f"bit accuracy required: {show(before.require_bit_accuracy)} → {show(gate.require_bit_accuracy)}",
                     'looser': BIT_ACCURACY.index(gate.require_bit_accuracy) < BIT_ACCURACY.index(before.require_bit_accuracy)})
+  could, can = before.accept or ACCEPT[0], gate.accept or ACCEPT[0]
+  if could != can:
+    words = {'write': 'people who can write', 'others': "people who can write, but not the pull request's author", 'never': 'nobody'}
+    changes.append({'text': f"who may accept a regression: {words[could]} → {words[can]}", 'looser': ACCEPT.index(can) < ACCEPT.index(could)})
   return changes
 
 

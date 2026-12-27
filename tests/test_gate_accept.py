@@ -1,0 +1,832 @@
+"""
+Tests of `/qa accept` (qaboard/gate_accept.py, and gate_forges.py, which reads GitHub), attacks first: whoever can comment, and
+whoever writes the commit, tries to have a regression accepted that nobody agreed to.
+"""
+import json
+import math
+import os
+import random
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from fractions import Fraction
+from pathlib import Path
+from unittest import mock
+
+import yaml
+
+from qaboard import gate_accept, gate_forges
+from qaboard.gate_accept import CannotAccept, check_names, covers, find_commands, plain_text, quoted_name, read_command, read_limit, write_limit, write_number
+from qaboard.gate_checks import own_branch, rules_changes
+from qaboard.gate_config import GateConfigError, parse_config
+from qaboard.gate_report import json_safe, render_markdown, render_text, status_description
+
+from .test_gate import REF_SHA, SHA, FakeSession, TestGateCommand as GateCommand, gate_module
+from .test_gate_like_with_like import changed, comparison, reference_runs, run
+
+QA_GATE, SET_UP = GateCommand.qa_gate, GateCommand.setUp
+del GateCommand
+
+API = 'https://api.github.com/repos/o/r'
+ALICE, BOB, MALLORY, BOT = ({'login': login, 'id': id, 'type': type} for login, id, type in (('alice', 1, 'User'), ('bob', 2, 'User'), ('mallory', 3, 'User'), ('github-actions[bot]', 4, 'Bot')))
+HEAD = {'number': 12, 'state': 'open', 'user': ALICE, 'head': {'sha': SHA}, 'merged_at': None, 'merge_commit_sha': 'f' * 40, 'base': {'repo': {'full_name': 'o/r'}}}
+MEDIAN = {'metric': 'psnr', 'max_regression': '1%'}
+EACH = {'metric': 'psnr', 'per_test_max_regression': '1%'}
+
+
+def comment(body, user=ALICE, id=100, **more):
+  at = f'2026-12-01T10:00:{id % 60:02}Z'
+  return {'id': id, 'body': body, 'user': user, 'created_at': at, 'updated_at': at, 'performed_via_github_app': None, 'author_association': 'NONE',
+          'html_url': f'https://github.com/o/r/pull/12#issuecomment-{id}', **more}
+
+
+def github(comments=(), pull=HEAD, permissions=None, pulls=None, **routes):
+  """GitHub's answers. `permissions`: {login: its permission, or a status code}. Bob and Alice can write"""
+  return FakeSession({
+    ('GET', f'{API}/pulls/12'): pull, ('GET', f'{API}/commits/{SHA}/pulls'): [pull] if pulls is None else pulls, ('GET', f'{API}/issues/12/comments'): list(comments),
+    **{('GET', f"{API}/collaborators/{login}/permission"): value if isinstance(value, int) else {'permission': value, 'user': {'login': login, 'id': user['id']}}
+       for login, user, value in [(user['login'], user, (permissions or {}).get(user['login'], default)) for user, default in ((ALICE, 'write'), (BOB, 'admin'), (MALLORY, 'read'))]},
+    **routes,
+  })
+
+
+PULL_REQUEST = {'GITHUB_TOKEN': 'token', 'GITHUB_REPOSITORY': 'o/r', 'GITHUB_REF': 'refs/pull/12/merge', 'GITHUB_EVENT_NAME': 'pull_request'}
+PUSH = {**PULL_REQUEST, 'GITHUB_REF': 'refs/heads/feature', 'GITHUB_EVENT_NAME': 'push'}
+
+
+def decide(new, ref, rules, session=None, answer=None, env=PULL_REQUEST, subproject='', references=None, **gate):
+  """`qa gate --post-comment github`: the result, once the comments are read"""
+  config = parse_config({'project': {'reference_branch': 'main'}, 'gate': {'rules': rules, **gate}})
+  def fetch(label, reference=None):
+    data = comparison(new, references[reference] if reference else ref, config.metrics or None, **(answer or {}))
+    if label != 'default':
+      data['commit']['batch'] = data['reference']['batch'] = label
+    return data, None
+  result = gate_module().run_gate(config, 'kitefin/camera-isp', SHA, fetch, {}, 'http://localhost:5151')
+  if session is not None:
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch('requests.Session', return_value=session), mock.patch('time.sleep'):
+      gate_forges.read_acceptances(result, config, 'o/r', subproject)
+  return result
+
+
+def statuses(result):
+  return [check['status'] for batch in result['batches'] for check in batch['checks'] if check.get('metric')]
+
+
+def refused(result):
+  return [refusal['why'] for refusal in result['acceptances']['refused']]
+
+
+def commands_of(result):
+  return [check['accept']['command'] for batch in result['batches'] for check in batch['checks'] if check.get('accept')]
+
+
+class Worse(unittest.TestCase):
+  """Every test is 5% worse"""
+  def setUp(self):
+    self.ref = reference_runs()
+    self.worse = changed(self.ref, 0.95)
+
+  def decide(self, *comments, rules=(MEDIAN,), new=None, session=None, **kwargs):
+    comments = [comment(c, id=100 + i) if isinstance(c, str) else c for i, c in enumerate(comments)]
+    self.session = session or github(comments)
+    return decide(new or self.worse, self.ref, list(rules), self.session, **kwargs)
+
+
+class TestTheFlow(Worse):
+  def test_propose_accept_and_get_worse(self):
+    result = self.decide()
+    self.assertEqual((result['verdict'], commands_of(result)), ('fail', ['/qa accept psnr up to 5%: <why>']))
+    line = commands_of(result)[0]
+    for text in (render_text(result), render_markdown(result)):
+      self.assertIn('someone who can write to the repository can accept it: comment on #12 with its line, and say why.', text)
+      self.assertIn(line, text)
+    self.assertIn(f'\n```\n{line}\n```\n', render_markdown(result))
+    # the line, as it is, isn't a reason
+    result = self.decide(line)
+    self.assertEqual((result['verdict'], refused(result)), ('fail', ["it doesn't say why, after a `:`"]))
+
+    result = self.decide('Fine by me!\n\n' + line.replace('<why>', 'needed for the denoiser'))
+    self.assertEqual((result['verdict'], result['exit_code'], statuses(result)), ('pass', 0, ['accepted']))
+    check = result['batches'][0]['checks'][0]
+    self.assertEqual(check['accepted'], {'by': 'alice', 'reason': 'needed for the denoiser', 'up_to': '5%', 'url': 'https://github.com/o/r/pull/12#issuecomment-100', 'at': '2026-12-01T10:00:40Z'})
+    self.assertIn('accepted up to 5% by alice: needed for the denoiser', render_text(result))
+    self.assertIn('Quality gate: PASS, with 1 regression accepted', render_text(result))
+    self.assertIn('### Quality gate: pass, with 1 regression accepted', render_markdown(result))
+    self.assertIn('1 regression accepted by alice', status_description(result))
+    json.dumps(json_safe(result), allow_nan=False)
+    self.assertIn('accepted up to 5% by alice', self.junit(result))
+
+    # a later commit is worse than what was accepted: it says so, with the new line
+    result = self.decide(line.replace('<why>', 'needed for the denoiser'), new=changed(self.ref, 0.9))
+    self.assertEqual((result['verdict'], refused(result)), ('fail', ['psnr is worse than what they accepted, up to 5%']))
+    self.assertEqual(commands_of(result), ['/qa accept psnr up to 10%: <why>'])
+
+  def junit(self, result):
+    from qaboard.gate_junit import junit_report
+    report = junit_report(result).decode()
+    self.assertIn('failures="0"', report)
+    return report
+
+  def test_nothing_is_asked_when_nothing_failed(self):
+    result = self.decide('/qa accept psnr up to 5%: why not', new=changed(self.ref))
+    self.assertEqual((result['verdict'], self.session.calls), ('pass', []))
+    self.assertNotIn('acceptances', result)
+
+  def test_whatever_is_accepted_the_rest_still_decides(self):
+    # another check fails
+    failed = [{**r, 'is_failed': i == 0} for i, r in enumerate(self.worse)]
+    result = self.decide('/qa accept psnr up to 5%: the denoiser', new=failed)
+    self.assertEqual((result['verdict'], statuses(result), commands_of(result)), ('fail', ['accepted'], ['/qa accept failed runs up to 1 run: <why>']))
+    self.assertEqual(self.decide('/qa accept psnr up to 5%: the denoiser\n/qa accept failed runs up to 1 run: known, being fixed', new=failed)['verdict'], 'pass')
+    # another can't be decided
+    result = self.decide('/qa accept psnr up to 5%: the denoiser', rules=[MEDIAN, {**MEDIAN, 'batch': 'perf'}])
+    self.assertEqual((result['verdict'], result['exit_code'], statuses(result)), ('undecidable', 2, ['accepted', 'unknown']))
+
+  def test_the_last_one_counts(self):
+    high, low = '/qa accept psnr up to 9%: the denoiser', '/qa accept psnr up to 2%: no more than this'
+    self.assertEqual(self.decide(high, comment(low, BOB, 101))['verdict'], 'fail')
+    self.assertEqual(self.decide(comment(low, BOB, 101), comment(high, ALICE, 102))['verdict'], 'pass')
+    self.assertEqual(self.decide(f'{high}\n{low}')['verdict'], 'fail')
+    # one that doesn't count changes nothing
+    for ignored in (comment(low, MALLORY, 101), comment(low, BOB, 101, updated_at='2026-12-02T00:00:00Z'), comment('/qa accept psnr up to 2%', BOB, 101)):
+      self.assertEqual(self.decide(high, ignored)['verdict'], 'pass')
+    # once it's accepted, what was wrong before is forgotten
+    self.assertEqual(refused(self.decide('/qa accept psnr up to 5%', comment(high, id=101))), [])
+
+  def test_the_comment(self):
+    g = gate_module()
+    result = self.decide('/qa accept psnr up to 5%: the denoiser')
+    body = g.comment_body(result, 'qaboard/gate')
+    self.assertIn('### Quality gate: pass, with 1 regression accepted\n', body)
+    self.assertIn('| accepted up to 5% by alice: the denoiser |', body)
+    # another job keeps it, with its count
+    other = self.decide(rules=[MEDIAN], labels=['nightly'], new=changed(self.ref))
+    both = g.comment_body(other, 'qaboard/gate', existing=body)
+    self.assertIn('### Quality gate: pass, with 1 regression accepted\n', both)
+    self.assertIn('by alice: the denoiser', both)
+
+
+class TestNames(unittest.TestCase):
+  def names(self, rules, new=None, ref=None, subproject='', answer=None, **gate):
+    ref = ref or reference_runs()
+    result = decide(new or changed(ref, 0.95), ref, rules, answer=answer, **gate)
+    return [named.name for named in check_names(result, subproject) if named.check['kind'] != 'max_failed_runs' or named.check['status'] == 'fail']
+
+  def test_names(self):
+    each = lambda **rule: self.names([{'metric': 'psnr', **rule}])[0]
+    for name, rule in {
+      'psnr': {'max_regression': '1%'},
+      'psnr [mean]': {'max_regression': '1%', 'aggregate': 'mean'},
+      'psnr [p99, change]': {'max_change': '1%', 'aggregate': 'p99'},
+      'psnr [each test]': {'per_test_max_regression': '1%'},
+      'psnr [each test, change]': {'per_test_max_change': '1%'},
+      'psnr [min]': {'min': 50},
+      'psnr [min of runs, max]': {'max': 5, 'aggregate': 'min'},
+      'psnr [each test, max]': {'per_test_max': 5},
+      'psnr [platform linux]': {'max_regression': '1%', 'platform': 'linux'},
+      'psnr [batch ci, input *.jpg or "a, b"]': {'max_regression': '1%', 'batch': 'ci', 'input': ['*.jpg', 'a, b']},
+    }.items():
+      self.assertEqual(each(**rule), name)
+    self.assertEqual(self.names([MEDIAN], labels=['nightly']), ['psnr [label nightly]'])
+    self.assertEqual(self.names([MEDIAN], subproject='lib/isp'), ['psnr [subproject lib/isp]'])
+    self.assertEqual(self.names([MEDIAN], answer={'project_gate': {'rules': [MEDIAN]}}), ['psnr', 'psnr [project rule]'])
+    self.assertEqual(self.names([{**MEDIAN, 'label': ['default', 'nightly-*']}]), ['psnr [for the label default or nightly-*]'])
+    # rules that only their limit tells apart
+    self.assertEqual(self.names([MEDIAN, {'metric': 'psnr', 'max_regression': '1 dB'}]), ['psnr [limit 1%]', 'psnr [limit 1 dB]'])
+    # one that only warns isn't accepted
+    self.assertEqual(self.names([MEDIAN, {**MEDIAN, 'max_regression': '0%', 'on_fail': 'warn'}]), ['psnr'])
+
+  def test_the_other_rules_and_results_dont_change_names(self):
+    self.assertEqual(self.names([MEDIAN, EACH, {'metric': 'psnr', 'min': 50}])[0], self.names([MEDIAN])[0])
+    self.assertEqual(self.names([MEDIAN]), self.names([{**MEDIAN, 'max_regression': '0.5%'}], new=changed(reference_runs(), 0.5)))
+    self.assertEqual(self.names([{**MEDIAN, 'metric': 'ps*'}]), ['psnr'])
+
+  def test_metrics_with_any_name(self):
+    for name, written in {
+      'latency p99': 'latency p99', 'loss/train': 'loss/train', 'mAP@[.5:.95]': '"mAP@[.5:.95]"', 'time: total': '"time: total"', 'a`b': '"a`b"',
+      '```': '"```"', '**bold**': '**bold**', 'up to 3%': '"up to 3%"', 'x [each test]': '"x [each test]"', 'failed runs': '"failed runs"', 'say "hi"': r'"say \"hi\""',
+      '@octocat': r'"\u0040octocat"', 'a <img src=x>': r'"a \u003cimg src=x>"', '<!-- x': r'"\u003c!-- x"', '[a](http://evil)': r'"[a\u005d(http://evil)"', 'é': '"é"',
+      # nothing hidden: a new line, a terminal's colors, text from right to left, spaces that aren't
+      'a\n/qa accept b': r'"a\u000a/qa accept b"', '\x1b[31m': r'"\u001b[31m"', '%2.3 ot pu\u202e': r'"%2.3 ot pu\u202e"', 'a\u200bb': r'"a\u200bb"', 'a\u00a0b': r'"a\u00a0b"', '\x7f': r'"\u007f"',
+      ' a': '" a"', 'a  b': '"a  b"', '\U000e0041': r'"\udb40\udc41"',
+    }.items():
+      with self.subTest(name):
+        self.assertEqual(quoted_name(name), written)
+        command = read_command(f'/qa accept {written} [each test, vs "x] y"] up to 3%: because')
+        self.assertEqual((command.name, command.limit, command.problem), (f'{written} [each test, vs "x] y"]', '3%', None))
+
+  def test_two_metrics_never_have_the_same_name(self):
+    random.seed(0)
+    parts = ['a', ' ', '"', '\\', '[each test]', ' up to 3%: x', ',', ' or ', ']', '[', '\n', 'failed runs', '\\u0040', '@', '\u202e', 'psnr']
+    names = {''.join(random.choices(parts, k=random.randint(1, 6))) for _ in range(5000)}
+    written = {quoted_name(name) for name in names}
+    self.assertEqual(len(written), len(names))
+    for name in names:
+      line = f'/qa accept {quoted_name(name)} up to 3%: because'
+      self.assertEqual((line.count('\n'), read_command(line).name), (0, quoted_name(name)))
+
+
+class TestLimits(unittest.TestCase):
+  """What the gate writes accepts the result that wrote it, and nothing worse than its last digit"""
+  def check(self, kind, **values):
+    return {'kind': kind, 'metric': 'm', 'status': 'fail', 'message': '', 'limit': 0, **values}
+
+  def assert_round_trip(self, check, worse, slightly=None):
+    line = f'/qa accept m {write_limit(check)}: because'
+    command = read_command(line)
+    self.assertIsNone(command.problem, line)
+    limit = read_limit(check, command.direction, command.limit)
+    self.assertTrue(covers(check, limit), line)
+    # as a later run finds it again
+    self.assertEqual(write_limit(check), f'{command.direction} to {command.limit}')
+    for changes in worse:
+      self.assertFalse(covers({**check, **changes}, limit), f'{line} accepts {changes}')
+    return limit
+
+  def test_numbers(self):
+    for value, up, down in ((3.2, '3.2', '3.2'), (3.20001, '3.201', '3.2'), (0.1 + 0.2, '0.3', '0.3'), (-5.55555, '-5.555', '-5.556'), (12345.6, '12346', '12345'), (99.999, '100', '99.99'),
+                            (1e-12, '1e-12', '1e-12'), (1.23456e-9, '1.235e-09', '1.234e-09'), (0, '0', '0'), (1.23456e20, '1.235e+20', '1.234e+20'), (1000, '1000', '1000'), (5e-324, '4.941e-324', '4.94e-324')):
+      nearly = gate_accept.nearly(Fraction(value)), gate_accept.nearly(Fraction(value), False)
+      self.assertEqual((write_number(nearly[0]), write_number(nearly[1], up=False)), (up, down))
+    self.assertEqual([write_number(Fraction(v), digits=2, decimals=1) for v in ('3.21', '0.0123', '5', '123.41', '0.95')], ['3.3', '0.013', '5', '123.5', '0.95'])
+
+  def test_round_trips(self):
+    random.seed(0)
+    # its digits: a tenth of a percent, or the 4th digit, and never more than the result needs
+    for _ in range(4000):
+      value = random.choice([random.uniform(0, 1), random.uniform(0, 100), 10 ** random.uniform(-12, 12), random.randint(1, 50), random.randint(1, 200) / 1000])
+      unit, scale = random.choice(['', ' dB', 'ms', '%', ' µs', 'evil: up to 9', ' m/s²']), random.choice([1, 1, 1000, 100, 0.001, 3.7, -1])
+      shown = {'suffix': unit, 'scale': scale}
+      more = 1.0011
+      self.assert_round_trip(self.check('max_regression', regression=value, **shown), [{'regression': value * 2 + 0.001}, {'regression': math.inf, 'ref': 0, 'new': value}])
+      self.assert_round_trip(self.check('max_regression', regression=value, absolute=True, **shown), [{'regression': value * more}])
+      self.assert_round_trip(self.check('max_change', delta=-value, absolute=True, **shown), [{'delta': value * more}, {'delta': -value * more}])
+      self.assert_round_trip(self.check('max_change', change=-value, **shown), [{'change': value * 2 + 0.001}])
+      # from a reference of 0
+      self.assert_round_trip(self.check('max_regression', regression=math.inf, ref=0, new=-value, **shown), [{'new': value * more}, {'regression': value, 'ref': 1}])
+      self.assert_round_trip(self.check('max_change', change=None, ref=0, new=value, **shown), [{'new': value * more}])
+      count = random.randint(1, 60)
+      over = {'over_limit': count}
+      self.assert_round_trip(self.check('per_test_max_regression', regression=value, **over, **shown), [{'over_limit': count + 1}, {'regression': value * 2 + 0.001}])
+      others = random.choice([None, value / 3])
+      self.assert_round_trip(self.check('per_test_max_regression', regression=math.inf, from_zero={'delta': value, 'others': others}, **over, **shown), [
+        {'from_zero': {'delta': value * more, 'others': others}}, {'from_zero': {'delta': value, 'others': value * 2 + 0.001}}, {'over_limit': count + 1}])
+      for new in (value, -value):
+        self.assert_round_trip(self.check('max', new=new, aggregate='median', **shown), [{'new': new + abs(new) * 0.0011}])
+        self.assert_round_trip(self.check('min', new=new, aggregate='median', **shown), [{'new': new - abs(new) * 0.0011}])
+        self.assert_round_trip(self.check('per_test_min', new=new, **over, **shown), [{'new': new - abs(new) * 0.0011}, {'over_limit': count + 1}])
+        self.assert_round_trip(self.check('max', new=new, aggregate='max', **over, **shown), [{'over_limit': count + 1}])
+      for kind in ('max_failed_runs', 'max_missed_runs', 'max_missing_tests'):
+        self.assert_round_trip(self.check(kind, new=count), [{'new': count + 1}])
+      lost = {'lost_values': {'count': count}}
+      self.assert_round_trip(self.check('max_regression', regression=value, **lost, **shown), [{'lost_values': {'count': count + 1}}, {'regression': value * 2 + 0.001}])
+      # only the values that are gone: then nothing says that a regression was accepted
+      self.assert_round_trip(self.check('max_regression', regression=0, limit_exceeded=False, **lost), [{'regression': value, 'limit_exceeded': True}])
+
+  def test_how_they_read(self):
+    ms = {'suffix': ' ms', 'scale': 1000}
+    for check, text in (
+      (self.check('max_regression', regression=0.0321), 'up to 3.3%'),
+      (self.check('max_regression', regression=0.032), 'up to 3.2%'),
+      (self.check('max_regression', regression=1.25, suffix=' dB', absolute=True), 'up to 1.25 dB'),
+      (self.check('max_regression', regression=2.0, suffix='%', absolute=True), 'up to 2 pts'),
+      (self.check('per_test_max_regression', regression=0.12, over_limit=3, lost_values={'count': 2}), 'up to 12% on 3 tests and 2 lost values'),
+      (self.check('per_test_max_regression', regression=math.inf, over_limit=3, from_zero={'delta': 0.0005, 'others': 0.12}, **ms), 'up to 12% and 0.5 ms (0.0005) from 0 on 3 tests'),
+      (self.check('max', new=0.0125, aggregate='median', **ms), 'up to 12.5 ms (0.0125)'),
+      (self.check('per_test_min', new=28.14, over_limit=1, suffix=' dB'), 'down to 28.14 dB on 1 test'),
+      (self.check('min', new=97.123, aggregate='mean', suffix='%'), 'down to 97.12%'),
+      (self.check('max', new=1, aggregate='max', over_limit=4), 'up to 1 on 4 tests'),
+      (self.check('max', new=1, aggregate='median', diverged={'count': 1}, limit_exceeded=False, message='m ended NaN'), 'up to 1 lost value'),
+      (self.check('require_bit_accuracy', checked=8, differing=5), 'up to 5 runs'),
+      (self.check('max_missing_tests', new=2), 'up to 2 tests'),
+    ):
+      self.assertEqual(write_limit(check), text)
+
+  def test_what_no_limit_measures(self):
+    for check in (self.check('max_regression', message='no values of m in the new runs'), self.check('max_regression', regression=math.nan), self.check('max', new=None),
+                  self.check('require_bit_accuracy', checked=8, differing=1, unavailable=2), self.check('require_bit_accuracy', checked=8, differing=1, strict=True),
+                  self.check('max', new=1, diverged={'count': 1}, limit_exceeded=True, message='x'), self.check('per_test_max_regression', regression=math.inf, over_limit=1)):
+      with self.assertRaises(CannotAccept):
+        write_limit(check)
+
+  def test_limits_that_arent_ours(self):
+    """Written by hand, or for something else: never read as more than what they say"""
+    relative, unit = self.check('max_regression', regression=0.032, suffix=' ms', scale=1000), self.check('max_regression', regression=0.0032, suffix=' ms', scale=1000, absolute=True)
+    each = self.check('per_test_max_regression', regression=0.032, over_limit=2)
+    floor = self.check('min', new=20, suffix=' dB', aggregate='median')
+    for check, direction, text in (
+      *((relative, 'up', text) for text in ('nan%', 'inf%', '', '%', '3,2%', '3.2', '3.2 ms', '1e9999%', '٣%', '3.2%%', '3/2%', '1_000%', '5% on 3 tests', '3% and 5%', '0x9%', '3.2% or 99%', '.5%', '+5%', '9' * 31 + '%', '5% 1')),
+      (relative, 'down', '5%'), (each, 'up', '5%'), (each, 'up', '5% on 2'), (each, 'up', '5% on 2 tests on 3 tests'),
+      # the unit, and the number as runs return it: a commit that changes the scale doesn't change what was accepted
+      *((unit, 'up', text) for text in ('3.2', '3.2 s', '3.2 ms', '0.0032', '3.2%', '3.2 ms (x)')),
+      (floor, 'up', '20 dB'), (floor, 'down', '20'),
+    ):
+      with self.subTest(text), self.assertRaises(CannotAccept):
+        read_limit(check, direction, text)
+
+  def test_scales_that_change(self):
+    """`3.2 ms` was accepted: a commit shows seconds as milliseconds, and 3.2 s looks the same"""
+    was = self.check('max_regression', regression=0.0032, suffix=' ms', scale=1000, absolute=True)
+    limit = read_limit(was, 'up', '3.2 ms (0.0032)')
+    self.assertTrue(covers(was, limit))
+    self.assertFalse(covers({**was, 'regression': 3.2, 'scale': 1000}, limit))
+    # shown the same: refused for the value that runs return, or as there's one number too many
+    self.assertFalse(covers({**was, 'regression': 3.2, 'scale': 1.0001}, limit))
+    with self.assertRaises(CannotAccept):
+      read_limit({**was, 'scale': 1}, 'up', '3.2 ms (0.0032)')
+    with self.assertRaises(CannotAccept):
+      read_limit(was, 'up', '3.2 ms')
+
+
+class TestComments(Worse):
+  COMMAND = '/qa accept psnr up to 5%: the denoiser needs it'
+
+  def count(self, body):
+    return len([command for command in find_commands(body) if not command.problem])
+
+  def test_what_is_a_command(self):
+    c = self.COMMAND
+    for body in (c, f'Hello\n{c}\nbye', f'Hello\r\n{c}\r\nbye', f'> quoted\n\n{c}', f'```\ncode\n```\n{c}', f'- item\n{c}', f'<!-- x -->\n{c}', f'`code` ```x``` \n{c}', f'~~~\n```\n~~~\n{c}'):
+      self.assertEqual(self.count(body), 1, body)
+    self.assertEqual(self.count(f'{c}\n{c}'), 2)
+
+  def test_what_isnt(self):
+    c = self.COMMAND
+    for body in (f'> {c}', f'> hi\n{c}', f'```\n{c}\n```', f'```\n{c}', f'~~~~\n~~~\n{c}\n~~~~', f'    {c}', f'\t{c}', f' {c}', f'`{c}`', f'- {c}', f'please {c}', f'<!-- {c} -->', f'<!--\n{c}\n-->',
+                 f'<!--\n```\n-->\n{c}\n```', f'```\n<!-- \n```\n<!-- x\n{c}\n-->', f'text <!--\n\n```\n-->\n{c}\n```', f'<pre>\n{c}\n</pre>', f'````\n```\n{c}\n````', f'```x`\n```\n{c}\n```', c.upper(), c.replace('/qa', '/QA'),
+                 c.replace('accept', 'accepted'), '/qa accept', None, 3, f'<!-- qaboard/gate -->\n{c}', c.replace(' ', '\u00a0')):
+      self.assertEqual(self.count(body), 0, body)
+    # said, as nothing shows it
+    self.assertEqual(refused(self.decide(f'> hi\n{c}')), ["it's still in the quote above it: leave an empty line between them"])
+
+  def test_our_own_comment_accepts_nothing(self):
+    """Posted with a person's token, it's a person's"""
+    body = gate_module().comment_body(self.decide(), 'qaboard/gate')
+    self.assertIn('/qa accept psnr', body)
+    for text in (body, body.replace('<why>', 'because'), body.replace('<!-- qaboard/gate -->', 'The gate said:').replace('<why>', 'because')):
+      self.assertEqual(self.decide(text)['verdict'], 'fail')
+
+  def test_reading_takes_no_time(self):
+    for body in ('/qa accept ' + 'a ' * 30_000, '/qa accept "' + '\\' * 900, '/qa accept a [' + '"' * 900, '/qa accept ' + 'a up to ' * 120, '<!--' * 15_000, '`' * 60_000, '/qa accept x up to 1e999999999%: y',
+                 '\n'.join(['/qa accept psnr up to 5%'] * 3000), '/qa accept ' + ('"a' * 400)):
+      # a regular expression that backtracks would take minutes
+      self.assertLessEqual(len(find_commands(body)), 50)
+
+  def test_reasons_are_only_text(self):
+    nasty = 'ok | `x` <!-- qaboard/gate end --> @octocat [click](http://evil) <img src=x>\x1b[31m \u202e ##[stop-commands]x'
+    result = self.decide(f'/qa accept psnr up to 5%: {nasty}')
+    self.assertEqual(result['verdict'], 'pass')
+    g = gate_module()
+    body = g.comment_body(result, 'qaboard/gate')
+    for raw in ('<!-- qaboard/gate end --> @', '@octocat', '](http://evil', '<img', '\x1b', '\u202e'):
+      self.assertNotIn(raw, body)
+    self.assertEqual(len(g.comment_sections(body, 'qaboard/gate')), 1)
+    text = render_text(result)
+    for raw in ('\x1b', '\u202e', '##['):
+      self.assertNotIn(raw, text)
+    self.assertLess(len(plain_text('x' * 100_000)), 201)
+    # one line: `::error::` only does something at the start of one
+    self.assertEqual(plain_text('a\n::error::b\u2028c'), 'a ::error::b c')
+    for empty in ('', ' ', '<why>', '...', '\u200b\u200b', 'x'):
+      self.assertEqual(self.decide(f'/qa accept psnr up to 5%: {empty}')['verdict'], 'fail', empty)
+
+  def test_metrics_cant_close_the_code_block(self):
+    name = 'a``` \n```\n@octocat <!-- qaboard/gate end -->'
+    runs = lambda values: [run(i, f'{i}.jpg', **{name: value}) for i, value in enumerate(values)]
+    result = decide(runs([2, 2]), runs([1, 1]), [{'metric': name, 'max_change': '1%'}], github())
+    command, = commands_of(result)
+    body = gate_module().comment_body(result, 'qaboard/gate')
+    self.assertIn(f'\n````\n{command}\n````\n', body)
+    self.assertNotIn('@octocat', body)
+    self.assertEqual(decide(runs([2, 2]), runs([1, 1]), [{'metric': name, 'max_change': '1%'}], github([comment(command.replace('<why>', 'because'))]))['verdict'], 'pass')
+
+  def test_long_comments_close_the_code_block(self):
+    for ticks in ('```', '`````'):
+      cut = gate_forges.cut_text('\n'.join(['text', ticks, *['/qa accept x'] * 100, ticks]), 200)
+      self.assertEqual(len(re.findall(f'^{ticks}$', cut, re.M)), 2)
+
+
+class TestWho(Worse):
+  COMMAND = '/qa accept psnr up to 5%: the denoiser needs it'
+
+  def test_people_who_can_write(self):
+    for permission, verdict in (('admin', 'pass'), ('write', 'pass'), ('read', 'fail'), ('none', 'fail'), ('triage', 'fail'), (None, 'fail'), (404, 'fail')):
+      result = self.decide(session=github([comment(self.COMMAND, author_association='OWNER')], permissions={'alice': permission} if permission else {'alice': ''}))
+      self.assertEqual(result['verdict'], verdict, permission)
+      if verdict == 'fail':
+        self.assertEqual(refused(result), ["they can't write to this repository"])
+
+  def test_untrusted_comments(self):
+    for changes in ({'user': BOT}, {'user': {**ALICE, 'type': 'Organization'}}, {'user': None}, {'user': {}}, {'performed_via_github_app': {'slug': 'claude'}},
+                    {'updated_at': '2026-12-02T00:00:00Z'}, {'updated_at': None}, {'created_at': None, 'updated_at': None}, {'user': {**ALICE, 'id': None}}, {'user': {**ALICE, 'login': None}}):
+      result = self.decide(comment(self.COMMAND, **{'user': ALICE, **changes}) if 'user' not in changes else {**comment(self.COMMAND), **changes})
+      self.assertEqual((result['verdict'], len(refused(result))), ('fail', 1), changes)
+    # nobody asked GitHub about them, when that was enough
+    self.decide(comment(self.COMMAND, BOT))
+    self.assertFalse(any('collaborators' in url for _, url, _ in self.session.calls))
+
+  def test_a_name_taken_by_someone_else(self):
+    """alice renamed her account, and someone who can write has her name now"""
+    session = github([comment(self.COMMAND, {**ALICE, 'id': 99})])
+    self.assertEqual(self.decide(session=session)['verdict'], 'fail')
+
+  def test_each_person_is_asked_once(self):
+    self.decide(*[comment(self.COMMAND, user, 100 + i) for i in range(20) for user in (ALICE, MALLORY)])
+    self.assertEqual(sum('collaborators' in url for _, url, _ in self.session.calls), 2)
+
+  def test_many_strangers(self):
+    strangers = [comment(f'/qa accept psnr up to {i + 5}%: @everyone look [here](http://evil)', {'login': f's{i}', 'id': 1000 + i, 'type': 'User'}, i) for i in range(200)]
+    session = github([*strangers, comment(self.COMMAND, id=500, author_association='MEMBER')])
+    session.routes.update({('GET', f'{API}/collaborators/s{i}/permission'): {'permission': 'read'} for i in range(200)})
+    session.routes['GET', f'{API}/issues/12/comments'] = session.routes['GET', f'{API}/issues/12/comments'][-90:]
+    result = self.decide(session=session, rules=[MEDIAN, EACH])
+    # they don't keep the others from accepting, and our comment only names a few
+    self.assertEqual(statuses(result), ['accepted', 'fail'])
+    self.assertLessEqual(sum('collaborators' in url for _, url, _ in session.calls), gate_forges.MAX_PEOPLE)
+    self.assertEqual((len(result['acceptances']['refused']), result['acceptances']['refused_count']), (0, 0))
+    result = self.decide(session=session, rules=[EACH], new=changed(self.ref, 0.5))
+    body = gate_module().comment_body(result, 'qaboard/gate')
+    self.assertNotIn('everyone', body)
+    self.assertNotIn('evil', body)
+
+  def test_refusals_are_capped_and_ours_come_first(self):
+    strangers = [comment('/qa accept nothing', {'login': f's{i}', 'id': 1000 + i, 'type': 'User'}, i) for i in range(15)]
+    session = github([*strangers, comment('/qa accept psnr up to 5%', id=59)])
+    session.routes.update({('GET', f'{API}/collaborators/s{i}/permission'): {'permission': 'read'} for i in range(15)})
+    result = self.decide(session=session)
+    self.assertEqual((result['acceptances']['refused'][0]['by'], len(result['acceptances']['refused']), result['acceptances']['refused_count']), ('alice', 5, 16))
+    self.assertIn('and 11 more', render_text(result))
+    self.assertIn("- The `/qa accept` of alice wasn't accepted: it doesn't say why, after a `:` ([comment](https://github.com/o/r/pull/12#issuecomment-59))", render_markdown(result))
+
+  def test_others(self):
+    """`others`: not who opened the pull request"""
+    result = self.decide(self.COMMAND, accept='others')
+    self.assertEqual((result['verdict'], refused(result)), ('fail', ["someone who didn't open the pull request must accept it"]))
+    self.assertIn("and didn't open the pull request can accept it", render_text(result))
+    self.assertEqual(self.decide(comment(self.COMMAND, BOB), accept='others')['verdict'], 'pass')
+    # GitHub doesn't say who opened it
+    self.assertEqual(self.decide(session=github([comment(self.COMMAND, BOB)], pull={**HEAD, 'user': None}), accept='others')['verdict'], 'fail')
+    # alice asks someone to open another one with her commit: checks are the commit's, green for both
+    session = github([comment(self.COMMAND, ALICE)], pull={**HEAD, 'user': MALLORY}, pulls=[{**HEAD, 'user': MALLORY}, {**HEAD, 'number': 13}])
+    self.assertEqual(self.decide(session=session, accept='others')['verdict'], 'fail')
+    # without the event's number, it's found from the commit
+    self.assertEqual(self.decide(session=github([comment(self.COMMAND, BOB)]), accept='others', env=PUSH)['verdict'], 'pass')
+
+  def test_never(self):
+    result = self.decide(self.COMMAND, accept='never')
+    self.assertEqual((result['verdict'], commands_of(result), refused(result)), ('fail', [], ['qaboard.yaml has `accept: never`']))
+    self.assertNotIn('comment on #12', render_markdown(result))
+
+
+class TestTheProject(Worse):
+  ACCEPT = '/qa accept psnr [project rule] up to 5%: the denoiser needs it\n/qa accept psnr up to 5%: the same'
+
+  def test_its_rules_cant_be_accepted_until_its_owners_say_so(self):
+    for level, by_alice, by_bob in ((None, 'fail', 'fail'), ('write', 'pass', 'pass'), ('others', 'fail', 'pass'), ('never', 'fail', 'fail')):
+      answer = {'project_gate': {'rules': [MEDIAN], **({'accept': level} if level else {})}}
+      for user, verdict in ((ALICE, by_alice), (BOB, by_bob)):
+        result = self.decide(comment(self.ACCEPT, user), answer=answer)
+        self.assertEqual(result['verdict'], verdict, (level, user['login']))
+    # not set: the commit's own rules can be
+    result = self.decide(self.ACCEPT, answer={'project_gate': {'rules': [MEDIAN]}})
+    self.assertEqual((statuses(result), commands_of(result)), (['accepted', 'fail'], []))
+    self.assertIn("it's a rule of the project", refused(result)[0])
+
+  def test_the_stricter_wins(self):
+    answer = lambda level: {'project_gate': {'rules': [], 'accept': level}}
+    self.assertEqual(self.decide('/qa accept psnr up to 5%: denoiser', answer=answer('never'), accept='write')['verdict'], 'fail')
+    self.assertEqual(self.decide('/qa accept psnr up to 5%: denoiser', answer=answer('write'), accept='never')['verdict'], 'fail')
+    self.assertEqual(self.decide('/qa accept psnr up to 5%: denoiser', answer=answer('others'), accept='write')['verdict'], 'fail')
+
+  def test_a_stricter_limit_of_the_commit_hides_the_projects(self):
+    """The project allows 1 failed run. The commit says 0, so that it's its own limit that 3 failed runs break, and can be accepted"""
+    failed = [{**r, 'is_failed': i < 3} for i, r in enumerate(changed(self.ref))]
+    line = '/qa accept failed runs up to 3 runs: they are flaky'
+    project = lambda **gate: {'answer': {'project_gate': {'rules': [], 'max_failed_runs': 1, **gate}}}
+    result = self.decide(line, new=failed, **project())
+    self.assertEqual((result['verdict'], commands_of(result)), ('fail', []))
+    self.assertEqual(self.decide(line, new=failed, **project(accept='write'))['verdict'], 'pass')
+    self.assertEqual(self.decide(line, new=failed)['verdict'], 'pass')
+    # under the project's limit, it's the commit's business
+    one = [{**r, 'is_failed': i < 1} for i, r in enumerate(changed(self.ref))]
+    self.assertEqual(self.decide(line, new=one, **project())['verdict'], 'pass')
+    # tests that didn't run, the same
+    result = self.decide('/qa accept missing tests up to 4 tests: slow', new=changed(self.ref)[:2], max_missing_tests=0, answer={'project_gate': {'rules': [], 'max_missing_tests': 1}})
+    self.assertEqual(result['verdict'], 'fail')
+    self.assertEqual(self.decide('/qa accept missing tests up to 4 tests: slow', new=changed(self.ref)[:2], max_missing_tests=0)['verdict'], 'pass')
+
+  def test_loosened_rules_cant_be_accepted(self):
+    answer = {'project_gate': {'rules': [], 'on_looser_rules': 'fail', 'accept': 'write'}}
+    data = comparison(self.worse, self.ref)
+    answer['reference'] = {**data['reference'], 'gate': {'rules': [{**MEDIAN, 'max_regression': '0.5%'}]}}
+    result = self.decide('/qa accept psnr up to 5%: the denoiser\n/qa accept the gate\'s rules up to 1: please', answer=answer)
+    self.assertEqual((result['verdict'], statuses(result)), ('fail', ['accepted']))
+
+  def test_settings(self):
+    self.assertEqual(parse_config({'gate': {'accept': 'others'}}).accept, 'others')
+    self.assertIsNone(parse_config({'gate': {}}).accept)
+    for wrong in ('Write', True, ['write'], 'admins'):
+      with self.assertRaises(GateConfigError):
+        parse_config({'gate': {'accept': wrong}})
+    changes = lambda before, after: [(c['text'], c['looser']) for c in rules_changes(parse_config({'gate': {'accept': after} if after else {}}), {'accept': before} if before else {'max_failed_runs': 0})]
+    self.assertEqual(changes('others', 'write'), [("who may accept a regression: people who can write, but not the pull request's author → people who can write", True)])
+    self.assertEqual(changes('never', None), [('who may accept a regression: nobody → people who can write', True)])
+    self.assertEqual(changes(None, 'never'), [('who may accept a regression: people who can write → nobody', False)])
+    self.assertEqual(changes(None, 'write'), [])
+
+
+class TestAnotherCheck(Worse):
+  """What was accepted for a check, used for another one"""
+  def test_a_commit_that_changes_its_rules(self):
+    line = '/qa accept psnr up to 5%: the denoiser needs it'
+    for rule in (EACH, {**MEDIAN, 'aggregate': 'min'}, {**MEDIAN, 'input': '*'}, {'metric': 'psnr', 'max_change': '1%'}, {'metric': 'psnr', 'min': 50}):
+      self.assertEqual(self.decide(line, rules=[rule])['verdict'], 'fail', rule)
+    self.assertEqual(self.decide(line, rules=[MEDIAN, EACH])['verdict'], 'fail')
+
+  def test_values_that_are_gone(self):
+    """A regression was accepted. Then the commit returns NaN where it's bad"""
+    line = '/qa accept psnr up to 5%: the denoiser needs it'
+    lost = [{**r, 'metrics': {} if i < 2 else r['metrics']} for i, r in enumerate(self.worse)]
+    result = self.decide(line, new=lost)
+    self.assertEqual((result['verdict'], commands_of(result)), ('fail', ['/qa accept psnr up to 5% and 2 lost values: <why>']))
+    self.assertEqual(self.decide('/qa accept psnr up to 5% and 2 lost values: ok for now', new=lost)['verdict'], 'pass')
+    # nor the other way around
+    self.assertEqual(self.decide('/qa accept psnr up to 2 lost values: ok for now', new=lost)['verdict'], 'fail')
+    none = [{**r, 'metrics': {}} for r in self.worse]
+    result = self.decide(line, new=none)
+    self.assertEqual((result['verdict'], commands_of(result)), ('fail', []))
+    self.assertIn("there's nothing to put a limit on", refused(result)[0])
+
+  def test_references_of_zero(self):
+    runs = lambda values: [run(i, f'{i}.jpg', unsafe=value) for i, value in enumerate(values)]
+    rules = [{'metric': 'unsafe', 'per_test_max_regression': '1%'}]
+    ref, new = runs([0, 0, 10, 10] + [0] * 20), runs([2, 1, 11, 10] + [0] * 20)
+    line, = commands_of(decide(new, ref, rules, github()))
+    self.assertEqual(line, '/qa accept unsafe [each test] up to 10% and 2 from 0 on 3 tests: <why>')
+    accepted = github([comment(line.replace('<why>', 'being fixed'))])
+    self.assertEqual(decide(new, ref, rules, accepted)['verdict'], 'pass')
+    for worse in ([3, 1, 11, 10], [2, 1, 12, 10], [2, 1, 11, 11]):
+      self.assertEqual(decide(runs(worse + [0] * 20), ref, rules, accepted)['verdict'], 'fail', worse)
+    # more than the check lists
+    self.assertEqual(commands_of(decide(runs([2] * 20 + [7]), runs([0] * 20 + [1]), rules, github())), ['/qa accept unsafe [each test] up to 600% and 2 from 0 on 21 tests: <why>'])
+
+  def test_names_that_two_checks_have(self):
+    line = '/qa accept psnr up to 5%: the denoiser needs it'
+    result = self.decide(line, rules=[MEDIAN, {'metric': 'psnr', 'max_regression': '1 dB'}])
+    self.assertEqual((statuses(result), refused(result)), (['fail', 'fail'], ['several checks have this name: psnr [limit 1%], psnr [limit 1 dB]']))
+    self.assertEqual(self.decide('/qa accept psnr [limit 1%] up to 5%: ok\n/qa accept psnr [limit 1 dB] up to 1.5 dB: ok', rules=[MEDIAN, {'metric': 'psnr', 'max_regression': '1 dB'}])['verdict'], 'pass')
+    # the same rule twice
+    result = self.decide(line, rules=[MEDIAN, {**MEDIAN, 'metric': 'psn*'}])
+    self.assertEqual(result['verdict'], 'fail')
+    self.assertEqual(refused(result), ['two rules check the same thing with the same limit: remove one'])
+
+  def test_other_jobs_and_subprojects(self):
+    """They read the same comments: they don't take what isn't for them, nor complain about it"""
+    line = '/qa accept psnr up to 5%: the denoiser needs it'
+    for kwargs in ({'labels': ['nightly']}, {'subproject': 'isp'}):
+      result = self.decide(line, **kwargs)
+      self.assertEqual((result['verdict'], refused(result)), ('fail', []))
+      self.assertEqual(self.decide(commands_of(result)[0].replace('<why>', 'because'), **kwargs)['verdict'], 'pass')
+    result = self.decide(line, labels=['ci', 'nightly'])
+    self.assertEqual((statuses(result), result['verdict']), (['accepted', 'fail'], 'fail'))
+
+  def test_unknown_names(self):
+    self.assertEqual(refused(self.decide('/qa accept pnsr up to 5%: the denoiser')), ['no check is named pnsr. Did you mean psnr?'])
+    # it passes: nothing to say
+    self.assertEqual(refused(self.decide('/qa accept psnr [max] up to 100 dB: whatever', rules=[MEDIAN, {'metric': 'psnr', 'max': 100}])), [])
+
+  def test_its_own_branch(self):
+    """Compared with the commit before it: 5% would be accepted again for each one, each worse than the last"""
+    data = comparison(self.worse, self.ref)
+    answer = lambda branch, reference='feature', project='main': {
+      'commit': {**data['commit'], 'branch': branch}, 'reference': {**data['reference'], 'requested': reference, 'project_reference_branch': project}}
+    line = '/qa accept psnr up to 5%: the denoiser needs it'
+    result = self.decide(line, answer=answer('feature'))
+    self.assertEqual((result['verdict'], commands_of(result)), ('fail', []))
+    self.assertIn('earlier ones of its own branch', refused(result)[0])
+    # it's always said, also when it passes, for the develop branches that do it on purpose
+    result = self.decide(answer=answer('develop', 'origin/develop'), new=changed(self.ref))
+    self.assertEqual(result['verdict'], 'pass')
+    note = 'compared with earlier commits of develop, not with main'
+    self.assertIn(note, status_description(result))
+    for text in (render_text(result), render_markdown(result)):
+      self.assertIn(f'C{note[1:]}.', text)
+    self.assertFalse(any(change['looser'] for change in result['rules_changes']))
+    # what needs no reference can be accepted
+    self.assertEqual(self.decide('/qa accept psnr [min] down to 28 dB: ok', rules=[{'metric': 'psnr', 'min': 50}], answer=answer('feature'))['verdict'], 'pass')
+    for same in (answer('main', 'main'), answer('feature', 'main'), answer('feature', 'feature', None), answer(None), {}):
+      self.assertIsNone(own_branch({**data, **same}))
+    self.assertEqual(self.decide(line, answer=answer('main', 'main'))['verdict'], 'pass')
+    # a rule's own reference
+    ours = answer('feature', 'feature')
+    config = [{**MEDIAN, 'reference': 'feature'}]
+    self.assertEqual(self.decide('/qa accept psnr [vs feature] up to 5%: ok', rules=config, answer=ours, references={'feature': self.ref})['verdict'], 'fail')
+
+
+class TestGitHub(Worse):
+  COMMAND = '/qa accept psnr up to 5%: the denoiser needs it'
+
+  def test_errors_accept_nothing(self):
+    import requests
+    for url, what in ((f'{API}/issues/12/comments', 403), (f'{API}/issues/12/comments', requests.ConnectionError('refused: ghs_0123456789abcdef')), (f'{API}/pulls/12', 500), (f'{API}/collaborators/bob/permission', 403)):
+      # alice's was read: bob's can be lower
+      session = github([comment(self.COMMAND), comment('/qa accept psnr up to 2%: no more', BOB, 101)])
+      session.routes['GET', url] = what
+      result = self.decide(session=session, env={**PULL_REQUEST, 'GITHUB_TOKEN': 'ghs_0123456789abcdef'})
+      self.assertEqual((result['verdict'], statuses(result), result['exit_code']), ('fail', ['fail'], 1), url)
+      self.assertIn("GitHub didn't say", result['acceptances']['error'])
+      self.assertIn('Nothing could be accepted', render_markdown(result))
+      self.assertNotIn('ghs_', result['acceptances']['error'])
+
+  def test_too_many_comments(self):
+    many = [comment('hi', id=i) for i in range(100)]
+    session = github(many)
+    result = self.decide(session=session)
+    self.assertEqual(result['verdict'], 'fail')
+    self.assertIn('too many to read', result['acceptances']['error'])
+
+  def test_without_a_token(self):
+    result = decide(self.worse, self.ref, [MEDIAN], github([comment(self.COMMAND)]), env={'GITHUB_REPOSITORY': 'o/r'})
+    self.assertEqual((result['verdict'], commands_of(result)), ('fail', []))
+
+  def test_pushes(self):
+    other = {**HEAD, 'number': 13, 'head': {'sha': REF_SHA}}
+    # pull requests on top of this one have the commit too, they aren't about it
+    self.assertEqual(self.decide(session=github([comment(self.COMMAND)], pulls=[other, HEAD]), env=PUSH)['acceptances']['pull_requests'], ['#12'])
+    # another repository's: #12 there isn't ours
+    result = self.decide(session=github([comment(self.COMMAND)], pulls=[{**HEAD, 'base': {'repo': {'full_name': 'fork/r'}}}]), env=PUSH)
+    self.assertEqual((result['verdict'], commands_of(result)), ('fail', []))
+    self.assertNotIn('acceptances', result)
+    # no pull request, or a commit that GitHub doesn't know
+    self.assertEqual(self.decide(session=github(pulls=[]), env=PUSH)['verdict'], 'fail')
+    session = github()
+    session.routes['GET', f'{API}/commits/{SHA}/pulls'] = 422
+    self.assertEqual(self.decide(session=session, env=PUSH)['verdict'], 'fail')
+
+  def test_after_the_merge(self):
+    """The reference branch's commit has what the pull request had. Whether it was merged, squashed or rebased, it's its merge_commit_sha"""
+    main = {**PUSH, 'GITHUB_REF': 'refs/heads/main'}
+    merged = {**HEAD, 'state': 'closed', 'merged_at': '2026-12-02T00:00:00Z', 'merge_commit_sha': SHA, 'head': {'sha': 'a' * 40}}
+    self.assertEqual(self.decide(session=github([comment(self.COMMAND)], pull=merged), env=main)['verdict'], 'pass')
+    # closed without being merged, or a commit in the middle of it
+    for pull in ({**merged, 'merged_at': None}, {**merged, 'merge_commit_sha': 'b' * 40}, {**merged, 'merge_commit_sha': None}):
+      self.assertEqual(self.decide(session=github([comment(self.COMMAND)], pull=pull), env=main)['verdict'], 'fail')
+
+  def test_events(self):
+    queue = f'refs/heads/gh-readonly-queue/main/pr-12-{"a" * 40}'
+    for env, verdict in (
+      ({'GITHUB_EVENT_NAME': 'merge_group', 'GITHUB_REF': queue}, 'pass'),
+      # a branch with this name isn't the queue
+      ({'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': queue}, 'fail'),
+      ({'GITHUB_EVENT_NAME': 'merge_group', 'GITHUB_REF': 'refs/heads/gh-readonly-queue/main/pr-12-x'}, 'fail'),
+      ({'GITHUB_EVENT_NAME': 'pull_request_target', 'GITHUB_REF': 'refs/heads/main'}, 'pass'),
+    ):
+      with tempfile.TemporaryDirectory() as tmp:
+        event = Path(tmp) / 'event.json'
+        event.write_text(json.dumps({'pull_request': {'number': 12, 'state': 'open'}} if 'target' in env['GITHUB_EVENT_NAME'] else {}))
+        result = self.decide(session=github([comment(self.COMMAND)], pulls=[]), env={**PULL_REQUEST, 'GITHUB_EVENT_PATH': str(event), **env})
+        self.assertEqual(result['verdict'], verdict, env)
+
+  def test_github_enterprise(self):
+    session = github()
+    session.routes = {(method, url.replace('https://api.github.com', 'https://ghe.example/api/v3')): answer for (method, url), answer in github([comment(self.COMMAND)]).routes.items()}
+    self.assertEqual(self.decide(session=session, env={**PULL_REQUEST, 'GITHUB_API_URL': 'https://ghe.example/api/v3/'})['verdict'], 'pass')
+
+  def test_links_are_githubs(self):
+    for url in ('javascript:alert(1)', 'https://x/) [evil](http://evil', 'https://x/ y', None):
+      result = self.decide(comment(self.COMMAND.split(':')[0], html_url=url))
+      self.assertIsNone(result['acceptances']['refused'][0]['url'])
+
+
+class TestTheCommand(unittest.TestCase):
+  """`qa gate --post-comment github`, with a server for QA-Board and GitHub"""
+  qa_gate = QA_GATE
+
+  def setUp(self):
+    SET_UP(self)
+    (self.dir / 'qaboard.yaml').write_text((self.dir / 'qaboard.yaml').read_text().replace('per_test_max_regression: 25%', 'per_test_max_regression: 5%'))
+    from .test_gate import fixture_comparison
+    self.server.responses = [(200, fixture_comparison())]
+    self.server.pulls = [{'number': 12, 'state': 'open', 'user': ALICE, 'head': {'sha': SHA}}]
+    self.server.routes['/collaborators/alice/permission'] = lambda query: (200, {'permission': 'write', 'user': ALICE})
+    self.env = {'GITHUB_TOKEN': 'token', 'GITHUB_REPOSITORY': 'o/r', 'GITHUB_API_URL': self.server.url, 'GITHUB_EVENT_NAME': 'push'}
+
+  def test_from_red_to_green(self):
+    process = self.qa_gate('--post-comment', 'github', '--post-status', 'github', '--junit', 'gate.xml', **self.env)
+    self.assertEqual(process.returncode, 1, process.stderr)
+    line = re.search(r'^/qa accept .*$', self.server.comments[0]['body'], re.M)[0]
+    self.assertEqual(line, '/qa accept psnr [each test] up to 20% on 1 test: <why>')
+    self.server.comments.append(comment(line.replace('<why>', 'the denoiser needs it'), id=200))
+    process = self.qa_gate('--post-comment', 'github', '--post-status', 'github', '--junit', 'gate.xml', '--json', **self.env)
+    self.assertEqual(process.returncode, 0, process.stderr)
+    self.assertEqual(json.loads(process.stdout)['verdict'], 'pass')
+    self.assertEqual([status['state'] for _, _, status in self.server.statuses], ['failure', 'success'])
+    self.assertIn('1 regression accepted by alice', self.server.statuses[-1][2]['description'])
+    self.assertIn('accepted up to 20% on 1 test by alice: the denoiser needs it', self.server.comments[0]['body'])
+    self.assertIn('accepted up to 20%', (self.dir / 'gate.xml').read_text())
+    # the rules are the same without the pull request
+    self.assertEqual(self.qa_gate(**self.env).returncode, 1)
+
+  def test_a_dry_run_reads_them(self):
+    self.server.comments = [comment('/qa accept psnr [each test] up to 20% on 1 test: the denoiser', id=200)]
+    process = self.qa_gate('--post-comment', 'github', qa_args=('--dryrun',), **self.env)
+    self.assertEqual((process.returncode, self.server.commented), (0, []), process.stderr)
+
+  def test_no_results(self):
+    self.server.responses = [(404, {'error': 'unknown commit'})]
+    process = self.qa_gate()
+    self.assertEqual(process.returncode, 2)
+    self.assertEqual(process.stdout, 'Quality gate: UNDECIDABLE\n\nkitefin/camera-isp c0ffee0000, batch CI\n  QA-Board has no results for c0ffee0000 in kitefin/camera-isp yet. '
+                                     'Send some with `qa batch`, or wait for those that are coming with `qa gate --wait`\n')
+
+  def test_allow_undecidable_posts_a_status_that_doesnt_block(self):
+    self.server.responses = [(404, {'error': 'unknown commit'})]
+    for options, code, state, says in (((), 2, 'error', 'undecidable: QA-Board has no results'), (('--allow-undecidable',), 0, 'success', 'Undecided, nothing was checked: QA-Board has no results')):
+      self.server.statuses.clear()
+      process = self.qa_gate('--post-status', 'github', '--post-comment', 'github', *options, **self.env)
+      (_, _, status), = self.server.statuses
+      self.assertEqual((process.returncode, status['state']), (code, state))
+      self.assertTrue(status['description'].startswith(says), status)
+      self.assertIn('### Quality gate: undecidable', self.server.comments[0]['body'])
+
+  def test_backtest_and_explain_ignore_them(self):
+    """They're about the rules: neither reads the pull request"""
+    from qaboard import gate_backtest, gate_explain
+    for module in (gate_backtest, gate_explain):
+      self.assertFalse([name for name in vars(module) if name in ('read_acceptances', 'apply_acceptances', 'gate_forges')])
+    self.server.comments = [comment('/qa accept psnr [each test] up to 20% on 1 test: the denoiser', id=200)]
+    # it also works without results
+    self.server.responses = [(404, {'error': 'unknown commit'})]
+    for level, says in ((None, None), ('others', "People who can write to the repository, but not the pull request's author, can accept a regression with `/qa accept`"), ('never', 'Nobody can accept a regression')):
+      path = self.dir / 'qaboard.yaml'
+      config = yaml.safe_load(path.read_text())
+      config['gate'].pop('accept', None)
+      path.write_text(yaml.safe_dump({**config, 'gate': {**config['gate'], **({'accept': level} if level else {})}}))
+      explained = self.qa_gate('--explain', **self.env).stdout
+      self.assertEqual('/qa accept' in explained, level is not None, explained)
+      self.assertIn(says or '', explained)
+
+
+@unittest.skipUnless(shutil.which('jq') and shutil.which('bash'), 'needs jq and bash')
+class TestTheWorkflow(unittest.TestCase):
+  """website/snippets/ci/github-actions-accept.yml, that runs the gate again: its script, with a `gh` that answers from files"""
+  def setUp(self):
+    path = Path(__file__).resolve().parent.parent / 'website' / 'snippets' / 'ci' / 'github-actions-accept.yml'
+    self.workflow = yaml.safe_load(path.read_text())
+    self.step, = self.workflow['jobs']['rerun']['steps']
+    self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
+    gh = self.dir / 'gh'
+    gh.write_text("""#!/bin/bash
+set -e
+echo "$@" >> calls
+[ "$2" != --method ] || exit 0
+[ "$1" = api ]; [ "$3" = --jq ]
+jq -r --arg url "$2" '.[$url]' answers.json | jq -r "$4"
+""")
+    gh.chmod(0o755)
+    (self.dir / 'sleep').write_text('#!/bin/bash\n')
+    (self.dir / 'sleep').chmod(0o755)
+
+  def rerun(self, comment='/qa accept psnr up to 5%: ok', permission='write', pull=None, runs=None, jobs=None):
+    """The jobs that run again"""
+    runs = [{'id': 7, 'event': 'push', 'run_number': 2, 'status': 'completed'}, {'id': 6, 'event': 'push', 'run_number': 1, 'status': 'completed'}] if runs is None else runs
+    jobs = [{'id': 70, 'name': 'tests', 'conclusion': 'failure'}, {'id': 71, 'name': 'gate', 'conclusion': 'failure'}] if jobs is None else jobs
+    (self.dir / 'calls').write_text('')
+    (self.dir / 'answers.json').write_text(json.dumps({
+      'repos/o/r/collaborators/alice/permission': {'permission': permission}, 'repos/o/r/pulls/12': pull or {'merged': False, 'head': {'sha': SHA}, 'merge_commit_sha': REF_SHA},
+      **{f'repos/o/r/actions/workflows/qaboard.yml/runs?head_sha={sha}&per_page=100': {'workflow_runs': runs} for sha in (SHA, REF_SHA)},
+      **{f'repos/o/r/actions/runs/{run}/jobs?per_page=100': {'jobs': jobs} for run in (6, 7, 8)}}))
+    env = {'PATH': f"{self.dir}:{os.environ['PATH']}", 'GITHUB_SERVER_URL': 'https://github.com', 'WORKFLOW': self.step['env']['WORKFLOW'], 'GATE_JOB': self.step['env']['GATE_JOB'],
+           'REPO': 'o/r', 'PULL': '12', 'LOGIN': 'alice', 'COMMENT': comment}
+    process = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', self.step['run']], cwd=self.dir, env=env, capture_output=True, encoding='utf-8')
+    self.assertEqual(process.returncode, 0, process.stderr)
+    self.calls = (self.dir / 'calls').read_text().splitlines()
+    return [call.split('/jobs/')[1] for call in self.calls if '--method' in call]
+
+  def test_the_gate_runs_again_not_the_tests(self):
+    self.assertEqual(self.rerun(), ['71/rerun'])
+    self.assertEqual(self.rerun('Fine\r\n/qa accept psnr up to 5%: ok\r\n' + 'x' * 60_000), ['71/rerun'])
+    # each event's latest
+    both = [{'id': 7, 'event': 'push', 'run_number': 2, 'status': 'completed'}, {'id': 8, 'event': 'pull_request', 'run_number': 3, 'status': 'completed'}]
+    self.assertEqual(len(self.rerun(runs=both)), 2)
+    self.rerun(pull={'merged': True, 'head': {'sha': SHA}, 'merge_commit_sha': REF_SHA})
+    self.assertTrue(any(REF_SHA in call for call in self.calls))
+
+  def test_nothing_runs(self):
+    for kwargs in ({'comment': 'try `/qa accept x`'}, {'comment': '/qa accepted'}, {'permission': 'read'}, {'permission': 'none'}, {'runs': []}, {'jobs': [{'id': 71, 'name': 'gate', 'conclusion': 'success'}]}):
+      self.assertEqual(self.rerun(**kwargs), [], kwargs)
+
+  def test_comments_are_never_code(self):
+    self.rerun('/qa accept x $(touch pwned) `touch pwned` "; touch pwned; \'\ntouch pwned')
+    self.assertFalse((self.dir / 'pwned').exists())
+    # nor put in the script before the shell reads it
+    self.assertNotIn('${{', self.step['run'])
+    self.assertEqual(self.workflow['permissions'], {'actions': 'write', 'pull-requests': 'read'})
+    self.assertFalse(any('uses' in step for step in self.workflow['jobs']['rerun']['steps']))
+
+
+if __name__ == '__main__':
+  unittest.main()

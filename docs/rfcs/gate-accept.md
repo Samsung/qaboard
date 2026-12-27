@@ -8,7 +8,7 @@ Some regressions are wanted: 2% slower for a much better image. Today people loo
 put it back, or an admin merges over a red check. Neither says what was accepted, by whom, or why.
 
 ## The flow
-1. The gate fails. Its comment ends with the line to copy, for each check that failed:
+1. The gate fails. Under each label's table, its comment has the line to copy for each check that failed:
    ```
    /qa accept latency_p99 up to 3.2%: <why>
    ```
@@ -20,9 +20,16 @@ put it back, or an admin merges over a red check. Neither says what was accepted
 forge or to lose. An acceptance is a limit for this pull request only: it never changes the rules, nor the next pull request's.
 
 ## Rules
-- **A check has a name** that is readable, unique in the result, and doesn't change between commits: `latency_p99`, and more when a
-  metric has several rules. Checks that count (failed runs, missing tests, lost values, bit accuracy) take a count.
+- **A check has a name** that is readable, unique in the result, and doesn't change between commits: the metric, then all that makes the check
+  unusual: `latency_p99`, `psnr [each test]`, `latency [p99, max, platform jetson-*]`, `"mAP@[.5:.95]" [vs last-release, project rule]`,
+  `latency_p99 [label nightly, subproject isp]`, `failed runs`. It depends on nothing but its rule: adding another rule, or a commit's results, don't
+  change it. Only rules that nothing else tells apart have their limit in their names, `psnr [limit 1 dB]`. Other names are JSON strings, with what's
+  hidden or would do something in a comment escaped.
+- **Checks that count** (failed runs, missing tests, bit accuracy) take a count, `up to 2 runs`. Lost values are apart: `up to 5% and 2 lost values`.
 - **Limits on each test**: the bound is for the worst test, and how many are over: `up to 12% on 3 tests`.
+- **Limits on values** say the value: `down to 28.1 dB` for a `min`. **From a reference of 0** there's no percentage: `up to 0.5 ms from 0`.
+- **A metric with a scale has both numbers**, `up to 3.2 ms (0.0032)`: else a commit could change the scale, and 3.2 ms would be 3.2 s.
+- **Not against the commit's own branch**: 5% would be accepted again for each commit. The gate always says when it compares so.
 - **Both a bound and a reason are required.** Without: not accepted, and the comment says what to write.
 - **What can't be accepted**: an undecidable gate, a commit that loosens its rules when the project fails those, a configuration error.
 - **Shown everywhere**: the check's status is `accepted`, never `pass`; the commit status, the table, the JSON (`accepted: {by, reason, up_to,
@@ -37,18 +44,26 @@ forge or to lose. An acceptance is a limit for this pull request only: it never 
 - **`accept`**, in the gate's settings: `write` (anyone who can write, the default for the commit's own rules, which they can edit
   anyway), `others` (not the pull request's author), `never`. The stricter of the commit's and the project's wins.
 - **Project rules** can't be accepted unless the owners set `accept` in the project's settings: they hold "whatever the commit says", and an
-  upgrade must not weaken them silently.
+  upgrade must not weaken them silently. That goes for a commit's own stricter limit on failed runs too, when the owners' is also broken: only
+  one of them is checked.
+- **`others`** leaves out whoever opened any open pull request with the commit. Like GitHub's own approvals, it doesn't stop two accounts.
 
 ## Running again
 `qa gate --post-comment github` reads the comments each time. A small workflow on `issue_comment` runs the failed gate job again
-(`actions: write`): it checks out nothing and runs none of the pull request's code, as it has a token that can write. The gate is best in its own
-job, so that the tests don't run again.
+(`actions: write`): it checks out nothing and runs none of the pull request's code, as it has a token that can write. It runs only the gate's job
+again, not all the failed ones: when a run failed, the tests' job did too. So the gate needs its own job.
 
 After the merge, the gate of the default branch's commit reads the acceptances of the pull request that brought it, or `main` would go red
 for what people accepted.
 
 ## Failing safely
-When comments or permissions can't be read, nothing is accepted, and the output says why. Rate limits: ask for each person once.
+When comments or permissions can't be read, nothing is accepted, and the output says why. Rate limits: ask for each person once, and for 20 at most, those that GitHub says are of the repository first. One answer that's missing accepts nothing: it
+could be about a later, stricter command.
+
+## What it doesn't stop
+- An edit in the same second as the comment: REST's times are in seconds.
+- A commit that changes the workflow, or what `qa gate` runs: required reviews of these files do.
+- A merge queue's group reads only the comments of the pull request that its branch names.
 
 ## Later
 GitLab (notes, members' access level, retry the job). An **Accept** button in the web app, with the ledger.

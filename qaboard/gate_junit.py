@@ -2,7 +2,7 @@
 `qa gate --junit gate.xml`: the gate's checks as a JUnit report, for the pages GitLab, Jenkins, Azure DevOps... make of them on pull requests.
 
 A test suite per label, a test case per check: failed with its message and the runs to open, skipped when it can't be checked or has
-nothing to compare with. Warnings pass, with what they say as their output.
+nothing to compare with. Warnings pass, with what they say as their output, and so do regressions that people accepted.
 CIs find a test in earlier reports by its class and name, to say which ones are new failures: names have no value, limit or run.
 Text goes in the elements' content: GitLab doesn't show the `message` attribute.
 """
@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 from .gate_config import section_label
-from .gate_report import by_status, check_label, check_limit, describe_check, details_lines, undecidable_reasons
+from .gate_report import accepted_text, by_status, check_label, check_limit, describe_check, details_lines, undecidable_reasons
 
 # What XML 1.0 can't have, even escaped
 NOT_XML = re.compile('[^\\t\\n\\r\\x20-\\ud7ff\\ue000-\\ufffd\\U00010000-\\U0010ffff]')
@@ -76,6 +76,8 @@ def junit_report(result: dict[str, Any], qaboard_url: str = '') -> bytes:
         ET.SubElement(element, 'skipped', message=clean(message))
       elif check['status'] == 'warn':
         ET.SubElement(element, 'system-out').text = clean('\n'.join([f"Warning: {message}", *more]))
+      elif check['status'] == 'accepted':
+        ET.SubElement(element, 'system-out').text = clean('\n'.join([f"{message}, {accepted_text(check)}", *([check['accepted']['url']] if check['accepted']['url'] else []), *more]))
     # e.g. no results: a report without tests would look like nothing was checked
     if batch['verdict'] == 'undecidable' and not any(check['status'] == 'unknown' for check in checks):
       counts['skipped'] += 1

@@ -12,6 +12,7 @@ Exit codes: 0 pass, 1 fail (a rule failed, or the gate's configuration has an er
 - gate_report.py: what people read
 - gate_junit.py: a JUnit report for CIs
 - gate_forges.py: commit statuses and comments on pull requests
+- gate_accept.py: `/qa accept`, how people accept a regression from the pull request
 - gate_setup.py: --init, --explain and --backtest, that help people write the rules
 Here: asking the server, and the command.
 """
@@ -28,13 +29,13 @@ import click
 
 # The server, `qa mcp`, `qa optimize` and the tests import the gate from here: some of these names are for them
 from .gate_checks import MAX_LISTED, Comparison, aggregate_of, direction_changes, evaluate_batch, knows_lost_values, \
-  missing_tests_summary, name_of_test, new_tests_summary, over_limit_note, overall_verdict, plain_limits_warning, \
+  missing_tests_summary, name_of_test, new_tests_summary, over_limit_note, overall_verdict, own_branch, plain_limits_warning, \
   reference_rules_known, regression_of, relative_change, reruns_summary, rules_changes, run_total, smaller_is_better, target_changes, \
   tests_values  # noqa: F401
 from .gate_config import EXIT_CODES, EXPERIMENTAL_NOTICE, ON_LOOSER_RULES, PROJECT_GATE_KEYS, GateConfig, GateConfigError, Rule, \
   apply_project_gate, is_pattern, names_of_label, parse_config, section_label  # noqa: F401
 from .gate_forges import MAX_COMMENT_LENGTH, RETRY_DELAY, comment_body, comment_sections, make_forge, post_comment, post_commit_status, \
-  redact, retry_delay, should_retry, with_retry  # noqa: F401
+  read_acceptances, redact, retry_delay, should_retry, with_retry  # noqa: F401
 from .gate_report import check_change, check_label, check_limit, describe_check, describe_reruns, describe_rules_changes, format_change, \
   markdown_text, over_limit_lines, render, render_markdown, render_text, status_description, table_rows, undecidable_reasons  # noqa: F401
 from .http_client import LOG_HOOKS
@@ -46,6 +47,10 @@ def metrics_diff_url(qaboard_url: str, project: str, commit: str, reference: str
   params = {'reference': reference} if reference else {}
   params.update({'batch': batch, 'batch_ref': reference_batch, 'selected_views': 'table-compare'})
   return f"{qaboard_url}/{quote(project, safe='/')}/commit/{commit}?{urlencode(params)}"
+
+
+def no_results(commit: str, project: str) -> str:
+  return f"QA-Board has no results for {commit[:10]} in {project} yet"
 
 
 def fetch_comparison(api_prefix: str, project: str, commit: str, reference: str | None, batch: str, metrics: list[str],
@@ -81,7 +86,7 @@ def fetch_comparison(api_prefix: str, project: str, commit: str, reference: str 
       knows_compare = False
     if not knows_compare:
       return None, f"QA-Board's server at {api_prefix} doesn't have the comparisons qa gate needs: upgrade it"
-    return None, f"QA-Board has no results for {commit[:10]} in {project} yet"
+    return None, no_results(commit, project)
   try:
     r.raise_for_status()
     return r.json(), None
@@ -169,7 +174,9 @@ def describe_reference(comparison: Comparison, diff_url: Callable[[dict[str, Any
   if data is None:
     return {'id': None, 'type': None, 'runs': None, 'status': 'missing', 'url': None, 'error': error}
   reference = data.get('reference') or {}
-  return {'id': reference.get('id'), 'type': reference.get('type'), 'runs': reference.get('runs'), 'status': data.get('status'), 'url': diff_url(data)}
+  own = own_branch(data)
+  return {'id': reference.get('id'), 'type': reference.get('type'), 'runs': reference.get('runs'), 'status': data.get('status'), 'url': diff_url(data),
+          **({'own_branch': own} if own else {})}
 
 
 def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[..., Comparison],
@@ -197,8 +204,10 @@ def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[..., C
     if data is not None and gate.project is None and apply_project_gate(gate, data.get('project_gate')):
       data, error = fetch(label)
     if data is None:
+      if error == no_results(commit, project):
+        error = f"{error}. Send some with `qa batch`, or wait for those that are coming with `qa gate --wait`"
       result['errors'].append(error)
-      result['batches'].append({'batch': label, 'label': label, 'verdict': 'undecidable', 'status': 'missing', 'messages': [error], 'checks': [], 'url': None})
+      result['batches'].append({'batch': label, 'label': label, 'verdict': 'undecidable', 'status': 'missing', 'messages': [error], 'commit': {'id': commit}, 'checks': [], 'url': None})
       continue
     new_label = (data.get('commit') or {}).get('batch') or label
     names = names_of_label(label, new_label)
@@ -239,6 +248,8 @@ def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[..., C
       'new_tests': new_tests_summary(data),
       'url': diff_url(data),
     })
+    if own := own_branch(data):
+      result['batches'][-1]['own_branch'] = own
     if references:
       result['batches'][-1]['references'] = {name: describe_reference(comparison, diff_url) for name, comparison in references.items()}
     # the reference is the same for every batch, but each has its metrics
@@ -351,6 +362,7 @@ def gate(ctx, reference, labels, batches, reference_label, commit, init, explain
   if commit and commit.startswith('<local'):
     commit = None
   project_name = Path(project).as_posix() if project else None
+  subproject_name = Path(subproject).as_posix() if subproject and Path(subproject) != Path('.') else ''
   # outside CI, `qa --label X batch` labels its results `@<user>| X` (qa.py)
   personal_prefix = None if is_ci else f"@{user}| "
 
@@ -420,6 +432,11 @@ def gate(ctx, reference, labels, batches, reference_label, commit, init, explain
     click.secho(f"Waiting {interval:g}s: {' '.join(reasons)}", dim=True, err=True)
     time.sleep(interval)
 
+  if comment_on == 'github':
+    # what people accepted on the pull request since: the gate runs again for it
+    read_acceptances(result, gate_config, Path(project_root).as_posix() if project_root else project_name, subproject_name)
+    if error := (result.get('acceptances') or {}).get('error'):
+      warning(f"Nothing could be accepted. {error}")
   for batch in result['batches']:
     if glance := fetch_glance(api_prefix, project_name, batch, headers, api.api_verify):
       batch['glance'] = glance
@@ -441,7 +458,7 @@ def gate(ctx, reference, labels, batches, reference_label, commit, init, explain
         f.write(render_markdown(result))
     except OSError as e:
       warning(f"Could not write the job summary: {e}")
-  context = 'qaboard/gate' + (f"/{Path(subproject).as_posix()}" if subproject and Path(subproject) != Path('.') else '')
+  context = 'qaboard/gate' + (f"/{subproject_name}" if subproject_name else '')
   forge_project = Path(project_root).as_posix() if project_root else project_name
   if post_status and dryrun:
     click.secho(f"Dry run: would post the commit status {context} on {post_status}: {status_description(result)}", err=True)

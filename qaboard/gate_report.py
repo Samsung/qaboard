@@ -8,8 +8,12 @@ import math
 from typing import Any
 from collections.abc import Mapping
 
-from .gate_config import ABSOLUTE_KINDS, CHANGE_KINDS, EXPERIMENTAL_NOTICE, FLOOR_KINDS, PER_TEST_KINDS, Rule, batches_text
+from .gate_config import ABSOLUTE_KINDS, CHANGE_KINDS, EXPERIMENTAL_NOTICE, FLOOR_KINDS, PER_TEST_KINDS, Rule, batches_text, section_label
 from .targets import count_text
+
+
+def plural(count: int, noun: str) -> str:
+  return f"{count} {noun}{'' if count == 1 else 's'}"
 
 
 def describe_reruns(reruns: dict[str, Any] | None) -> list[str]:
@@ -101,20 +105,36 @@ def undecidable_reasons(batch: dict[str, Any]) -> list[str]:
 def status_description(result: dict[str, Any]) -> str:
   """One line for a commit status (GitHub keeps 140 characters)"""
   verdict = result['verdict']
+  if verdict == 'undecidable' and result.get('exit_code') == 0:
+    # --allow-undecidable: a green status must not look like the results are good
+    return f"Undecided, nothing was checked: {undecided_why(result)}"[:140]
   for batch in result['batches']:
     failed = [c for c in batch['checks'] if c['status'] == 'fail']
     if verdict == 'fail' and failed:
       return f"fail: {describe_check(failed[0])}"[:140]
-    if verdict == 'undecidable' and batch['verdict'] == 'undecidable':
-      reason = (undecidable_reasons(batch) or ['the reference or the runs are missing'])[0]
-      return f"undecidable: {reason}"[:140]
-  if result.get('errors'):
-    return f"undecidable: {result['errors'][0]}"[:140]
+  if verdict == 'undecidable':
+    return f"undecidable: {undecided_why(result)}"[:140]
   checks = sum(len(b['checks']) for b in result['batches'])
   missing = sum((b.get('missing_tests') or {}).get('count') or 0 for b in result['batches'])
-  more = [f"{missing} test{'s' if missing > 1 else ''} of the reference didn't run"] if missing else []
+  # what green alone would hide
+  more = [text for text in (accepted_count(result), *(own_branch_note(b) for b in result['batches'])) if text]
+  more += [f"{missing} test{'s' if missing > 1 else ''} of the reference didn't run"] if missing else []
   more += [f"warning: {describe_check(c)}" for b in result['batches'] for c in b['checks'] if c['status'] == 'warn'][:1]
   return ', '.join([f"pass: {checks} checks vs {result['reference'] or 'the reference'}", *more])[:140]
+
+
+def undecided_why(result: dict[str, Any]) -> str:
+  reasons = [reason for batch in result['batches'] if batch['verdict'] == 'undecidable' for reason in undecidable_reasons(batch)]
+  return [*reasons, *(result.get('errors') or []), 'the reference or the runs are missing'][0]
+
+
+def own_branch_note(compared: Mapping[str, Any]) -> str:
+  """
+  `compared with earlier commits of my-branch, not with main`, '' otherwise (own_branch, gate_checks.py). Never left out: the results
+  can then drift away from the reference branch's while every commit passes.
+  """
+  own = compared.get('own_branch')
+  return f"compared with earlier commits of {own['branch']}, not with {own['reference_branch']}" if own else ''
 
 
 def format_value(value: float | None, check: dict[str, Any]) -> str:
@@ -242,7 +262,7 @@ def check_new(check: dict[str, Any]) -> str:
   value = format_value(check.get('new'), check)
   run = check.get('new_run')
   # which run broke the rule. Not when it passes: any run may have the value, like the 0 of a 0/1 metric
-  if not run or check['status'] != 'fail':
+  if not run or check['status'] not in ('fail', 'accepted'):
     return value
   others = f" and {run['others']} other{'s' if run['others'] > 1 else ''}" if run.get('others') else ''
   return f"{value} ({run['test']}{others})"
@@ -250,7 +270,7 @@ def check_new(check: dict[str, Any]) -> str:
 
 def limit_exceeded(check: dict[str, Any]) -> bool:
   """Whether the numbers break the limit. Checks also fail for the values that are gone (`lost_values`)"""
-  return check.get('limit_exceeded', check['status'] in ('fail', 'warn'))
+  return check.get('limit_exceeded', check['status'] in ('fail', 'warn', 'accepted'))
 
 
 def describe_check(check: dict[str, Any]) -> str:
@@ -280,7 +300,7 @@ def lost_text(check: dict[str, Any]) -> str:
 
 
 # What to read first
-STATUS_ORDER = ('fail', 'warn', 'unknown', 'skip', 'pass')
+STATUS_ORDER = ('fail', 'warn', 'unknown', 'accepted', 'skip', 'pass')
 
 
 def by_status(checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -291,13 +311,15 @@ def by_status(checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def table_rows(batch: dict[str, Any]) -> list[list[str]]:
   rows = []
   for check in by_status(batch['checks']):
-    result = {'pass': 'pass', 'fail': 'FAIL', 'warn': 'warning', 'skip': 'skipped', 'unknown': 'unknown'}[check['status']]
+    result = {'pass': 'pass', 'fail': 'FAIL', 'warn': 'warning', 'skip': 'skipped', 'unknown': 'unknown', 'accepted': 'accepted'}[check['status']]
+    if check['status'] == 'accepted':
+      result = accepted_text(check)
     reasons = [check['message']] if check.get('message') else []
     if check['kind'] in PER_TEST_KINDS and (check.get('over_limit') or 0) > 1:
       reasons.append(f"{check['over_limit']} of {check['tests_compared']} tests are over")
     reasons += [text for text in [lost_text(check)] if text]
     if reasons:
-      result = f"{result}: {', '.join(reasons)}"
+      result = f"{', '.join(reasons)}. {result[0].upper()}{result[1:]}" if check['status'] == 'accepted' else f"{result}: {', '.join(reasons)}"
     ref = '' if check['kind'] in (*ABSOLUTE_KINDS, 'require_bit_accuracy', 'rules', 'expect_batches') else format_value(check.get('ref'), check)
     rows.append([check_label(check), check_new(check), ref, check_change(check), check_limit(check), result])
   return rows
@@ -417,13 +439,73 @@ def missed_tests_lines(check: dict[str, Any]) -> list[str]:
   return [*[f"{test['test']}: {test['reason']}" for test in tests], *([f"and {more} more"] if tests and more > 0 else [])]
 
 
+# ---------------------------------------------------------------------------- what people accepted (gate_accept.py)
+
+def accepted_text(check: Mapping[str, Any]) -> str:
+  """`accepted up to 3.2% by alice: needed for the denoiser`"""
+  accepted = check['accepted']
+  return f"accepted {accepted.get('direction', 'up')} to {accepted['up_to']} by {accepted['by']}: {accepted['reason']}"
+
+
+def accepted_count(result: Mapping[str, Any]) -> str:
+  """`1 regression accepted by alice`, '' without any"""
+  checks = [check for batch in result['batches'] for check in batch['checks'] if check['status'] == 'accepted']
+  people = list(dict.fromkeys(check['accepted']['by'] for check in checks))
+  return f"{plural(len(checks), 'regression')} accepted by {', '.join(people[:3])}{' and others' if len(people) > 3 else ''}" if checks else ''
+
+
+def verdict_title(verdict: str, accepted: int) -> str:
+  """`pass, with 1 regression accepted`"""
+  return f"{verdict}, with {plural(accepted, 'regression')} accepted" if accepted else verdict
+
+
+def count_accepted(batches: list[dict[str, Any]]) -> int:
+  return sum(check['status'] == 'accepted' for batch in batches for check in batch['checks'])
+
+
+def refused_lines(result: Mapping[str, Any]) -> list[tuple[str, str | None]]:
+  """Which `/qa accept` weren't accepted and why, with the link to each"""
+  acceptances = result.get('acceptances') or {}
+  if acceptances.get('error'):
+    return [(f"Nothing could be accepted: {acceptances['error']}", None)]
+  lines = [(f"The `/qa accept` of {refusal['by']} wasn't accepted: {refusal['why']}", refusal['url']) for refusal in acceptances.get('refused') or []]
+  more = (acceptances.get('refused_count') or 0) - len(lines)
+  return [*lines, *([(f"and {more} more", None)] if more > 0 else [])]
+
+
+# Lines to copy, per label
+MAX_PROPOSED = 20
+
+
+def proposals(batch: Mapping[str, Any]) -> list[tuple[str, list[str]]]:
+  """The lines that accept what failed, for people to copy: [(who can, lines)]"""
+  groups = []
+  for who, whose in (('write', ''), ('others', " and didn't open the pull request")):
+    accept = [check['accept'] for check in batch['checks'] if (check.get('accept') or {}).get('who') == who]
+    commands = list(dict.fromkeys(a['command'] for a in accept))
+    if commands:
+      more = f" ({len(commands) - MAX_PROPOSED} more aren't shown)" if len(commands) > MAX_PROPOSED else ''
+      groups.append((f"If it's worth it, someone who can write to the repository{whose} can accept {'it' if len(commands) == 1 else 'each'}: "
+                     f"comment on {' or '.join(accept[0]['on'])} with its line, and say why{more}.", commands[:MAX_PROPOSED]))
+  return groups
+
+
+def markdown_code_block(lines: list[str]) -> list[str]:
+  """...that what's in it can't close"""
+  fence = '`' * max(3, 1 + max((len(ticks) for line in lines for ticks in re.findall('`+', line)), default=0))
+  return [fence, *lines, fence]
+
+
 HEADER = ['Check', 'New', 'Reference', 'Change', 'Limit', 'Result']
 
 
 def batch_title(batch: dict[str, Any], project: str) -> str:
   commit = batch.get('commit') or {}
   reference = batch.get('reference') or {}
-  label = 'CI' if batch['batch'] == 'default' else batch['batch']
+  label = 'CI' if section_label(batch['batch']) == 'default' else batch['batch']
+  if batch.get('status') == 'missing' and not reference and not commit.get('runs'):
+    # we have no comparison: its message says why
+    return f"{project} {(commit.get('id') or '')[:10]}, batch {label}"
   requested = reference.get('requested') or ''
   if reference.get('id'):
     ref = reference['id'][:10] if reference.get('type') == 'commit' else f"{requested} ({reference['id'][:10]})"
@@ -435,12 +517,28 @@ def batch_title(batch: dict[str, Any], project: str) -> str:
   return f"{project} {(commit.get('id') or '')[:10]} vs {ref}, batch {label}: {runs.get('total', 0)} runs, {runs.get('failed', 0)} failed{missed}"
 
 
+def other_errors(result: dict[str, Any]) -> list[str]:
+  """The errors that no label's results say"""
+  said = {message for batch in result['batches'] for message in batch.get('messages') or []}
+  return [error for error in result.get('errors') or [] if error not in said]
+
+
+def branch_notes(batch: dict[str, Any]) -> list[str]:
+  """What the label's results are compared with, when it isn't what people expect, then the references that rules have of their own"""
+  others = [f"rules vs {name}: {note}" for name, reference in (batch.get('references') or {}).items() if (note := own_branch_note(reference))]
+  return [note for note in (own_branch_note(batch), *others) if note]
+
+
+def sentence(text: str) -> str:
+  return f"{text[:1].upper()}{text[1:]}."
+
+
 def render_text(result: dict[str, Any]) -> str:
-  lines = [f"Quality gate: {result['verdict'].upper()}"]
-  for error in result.get('errors') or []:
-    lines.append(f"  {error}")
+  lines = [f"Quality gate: {verdict_title(result['verdict'].upper(), count_accepted(result['batches']))}"]
+  lines += [f"  {error}" for error in other_errors(result)]
   for batch in result['batches']:
     lines += ['', batch_title(batch, result['project'])]
+    lines += [f"  {sentence(note)}" for note in branch_notes(batch)]
     lines += [f"  {message}" for message in batch.get('messages') or []]
     if batch.get('glance'):
       lines.append(f"  What changed: {batch['glance']}")
@@ -451,6 +549,8 @@ def render_text(result: dict[str, Any]) -> str:
         lines.append('  ' + '  '.join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
     lines += [f"    {line}" for line in details_lines(batch)]
     lines += [f"  {line}" for line in tests_lines(batch)]
+    for who, commands in proposals(batch):
+      lines += [f"  {who}", *[f"    {command}" for command in commands]]
     reruns = describe_reruns(batch.get('reruns'))
     if reruns:
       lines += [f"  {reruns[0]}", *[f"    {line}" for line in reruns[1:]]]
@@ -460,6 +560,8 @@ def render_text(result: dict[str, Any]) -> str:
   changes = describe_rules_changes(result.get('rules_changes') or [])
   if changes:
     lines += ['', changes[0], *[f"  {line}" for line in changes[1:]]]
+  if refused := refused_lines(result):
+    lines += ['', *[f"{text}{f' ({url})' if url else ''}" for text, url in refused]]
   return '\n'.join(lines)
 
 
@@ -508,6 +610,8 @@ def markdown_section(batch: dict[str, Any], project: str, details: bool = True) 
   links = [f"[Metrics diff]({batch['url']})"] if batch.get('url') else []
   links += [f"[vs {markdown_text(name)}]({reference['url']})" for name, reference in (batch.get('references') or {}).items() if reference.get('url')]
   lines = [' · '.join([f"**{markdown_text(title)}**", *links]), '']
+  for note in branch_notes(batch):
+    lines += [markdown_text(sentence(note)), '']
   lines += [f"- {markdown_text(message)}" for message in batch.get('messages') or []]
   if batch.get('messages'):
     lines.append('')
@@ -530,6 +634,8 @@ def markdown_section(batch: dict[str, Any], project: str, details: bool = True) 
   reruns = describe_reruns(batch.get('reruns'))
   if reruns:
     lines += [f"🔁 {markdown_text(reruns[0])}", *([f"- {markdown_text(line)}" for line in reruns[1:]] if details else []), '']
+  for who, commands in proposals(batch):
+    lines += [markdown_text(who), *markdown_code_block(commands), '']
   return lines
 
 
@@ -540,13 +646,18 @@ def markdown_rules_changes(result: dict[str, Any]) -> list[str]:
   return [f"⚠️ **{markdown_text(changes[0])}**", *[f"- {markdown_text(line)}" for line in changes[1:]], '']
 
 
+def markdown_refused(result: dict[str, Any]) -> list[str]:
+  """`url` was checked when it was read: comment_url (gate_accept.py)"""
+  lines = [f"- {markdown_text(text)}{f' ([comment]({url}))' if url else ''}" for text, url in refused_lines(result)]
+  return [*lines, ''] if lines else []
+
+
 def render_markdown(result: dict[str, Any]) -> str:
-  lines = [f"### Quality gate: {result['verdict']}", '']
-  for error in result.get('errors') or []:
-    lines.append(f"- {markdown_text(error)}")
+  lines = [f"### Quality gate: {verdict_title(result['verdict'], count_accepted(result['batches']))}", '']
+  lines += [f"- {markdown_text(error)}" for error in other_errors(result)]
   for batch in result['batches']:
     lines += markdown_section(batch, result['project'])
-  lines += markdown_rules_changes(result)
+  lines += [*markdown_refused(result), *markdown_rules_changes(result)]
   lines.append(f"<sub>{EXPERIMENTAL_NOTICE}</sub>")
   return '\n'.join(lines) + '\n'
 

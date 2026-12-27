@@ -25,6 +25,9 @@ def test_clean_gate():
   assert "max_missed_runs" not in clean_gate({"max_missed_runs": None})
   assert clean_gate({"max_missing_tests": 0})["max_missing_tests"] == 0
   assert "max_missing_tests" not in clean_gate({"max_missing_tests": None}) and "max_missing_tests" not in clean_gate({})
+  # who may accept what breaks the rules, from a pull request: nobody until owners say so (qaboard/gate_accept.py)
+  assert clean_gate({"accept": "others"})["accept"] == "others"
+  assert "accept" not in clean_gate({"accept": None}) and "accept" not in clean_gate({})
   # docs/rfcs/gate-like-with-like.md: as written too
   rules = [{"metric": ["psnr", "latency_*"], "per_test_max_regression": "5%", "allowed_tests": "5%", "configuration": "low-light", "platform": ["jetson-*"],
             "missing_values": "ignore", "reference": "last-release", "on_fail": "warn"}, {"metric": "unsafe", "per_test_max": 0, "allowed_tests": 1}]
@@ -33,6 +36,8 @@ def test_clean_gate():
     ({"max_missed_runs": -1}, "gate.max_missed_runs"),
     ({"max_missed_runs": "a few"}, "gate.max_missed_runs"),
     ({"max_missing_tests": -1}, "gate.max_missing_tests"),
+    ({"accept": "everyone"}, "gate.accept: expected write, others or never"),
+    ({"accept": True}, "gate.accept"),
     ({"max_missing_tests": True}, "gate.max_missing_tests"),
     ({"rules": [{"metric": "psnr", "max_regression": "1%", "allowed_tests": 2}]}, "gate.rules[0].allowed_tests"),
     ({"rules": [{"metric": "psnr", "min": 1, "on_fail": "shout"}]}, "gate.rules[0].on_fail: expected fail or warn"),
@@ -70,6 +75,7 @@ def test_describe_yaml_gate():
   assert described["max_missed_runs"] is None
   assert describe_yaml_gate({"gate": {"max_missed_runs": 4}})["max_missed_runs"] == 4
   assert (described["max_missing_tests"], describe_yaml_gate({"gate": {"max_missing_tests": 0}})["max_missing_tests"]) == (None, 0)
+  assert (described["accept"], describe_yaml_gate({"gate": {"accept": "never"}})["accept"]) == (None, "never")
   # a row per metric, with what the rule says of itself
   described = describe_yaml_gate({"gate": {"rules": [
     {"metric": ["psnr", "ssim_*"], "max_change": "1%", "per_test_max_change": 0.5, "allowed_tests": "5%", "configuration": "low-light", "platform": "jetson-*",

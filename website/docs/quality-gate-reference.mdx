@@ -123,6 +123,7 @@ Limits on values, like `max`, don't fail when a run lost its value: they say it.
 | `max_missed_runs` | none | How many runs may [miss their targets](/docs/computing-quantitative-metrics#missed-targets) in each label's results: they worked, and the result isn't good enough. Failed runs don't count here. Without it, the gate says how many there are and doesn't fail for them. |
 | `max_missing_tests` | none | How many of the reference's tests the commit may not run. Without it, the gate says which ones and doesn't fail for them. |
 | `require_bit_accuracy` | `false` | `true`: fail when an output file that a run and its reference run both have [differs](/docs/bit-accuracy#in-the-gate). `strict`: also when one of the reference's files is missing. New files don't fail. |
+| `accept` | `write` | Who may [accept a regression](/docs/quality-gate-pull-requests#accept) with `/qa accept` on the pull request. `write`: people who can write to the repository. `others`: those of them who didn't open the pull request. `never`: nobody. The stricter of this and the project's settings wins, and nobody can accept what breaks the project's rules until its settings have it. |
 
 **In the web app**, a project's owners can set `rules`, the limits on runs and tests, `require_bit_accuracy` and
 `expect_batches` too, and what happens when a commit loosens its rules: see
@@ -149,7 +150,7 @@ at what's *looser*, and a project's owners can [make the gate fail for it](/docs
 - `on_fail: warn`, `missing_values: ignore`, more `allowed_tests`, or fewer runs checked;
 - another `gate.reference` or `project.reference_branch`: a worse commit is easier to beat. A rule's own `reference` is listed,
   and doesn't count as looser;
-- a label no longer checked, a batch no longer waited for, more failed runs, missed targets or missing tests allowed, a looser bit accuracy;
+- a label no longer checked, a batch no longer waited for, more failed runs, missed targets or missing tests allowed, a looser bit accuracy, more people in `accept`;
 - a lower target when missed targets are limited, or another direction for a metric with a limit on regressions.
 
 ## Options of qa gate {/* #options */}
@@ -165,7 +166,7 @@ at what's *looser*, and a project's owners can [make the gate fail for it](/docs
 | `--explain` | Say what each rule does and what's wrong with it, the project's rules too. It works offline, and says more with results. It exits with 1 on errors. |
 | `--backtest <N>` | Check today's rules on the last N commits of the reference branch, each against the one before. Rules with their own `reference` are left out. It exits with 0 when it could read the results, whatever the verdicts. |
 | `--wait`, `--timeout`, `--interval` | Check again while undecidable, see [exit codes](/docs/quality-gate#exit-codes). |
-| `--allow-undecidable` | Exit with 0 when the gate can't decide. |
+| `--allow-undecidable` | Exit with 0 when the gate can't decide, and post a status that doesn't block. |
 | `--post-status github\|gitlab` | Post a commit status, see [commit statuses](/docs/quality-gate-pull-requests#commit-statuses). |
 | `--post-comment github\|gitlab` | Post or update a comment on the commit's pull request, see [the gate on pull requests](/docs/quality-gate-pull-requests). |
 | `--format text\|markdown\|json`, `--json` | The output: a table (default), a Markdown table, or JSON for scripts and agents. |
@@ -177,7 +178,7 @@ at what's *looser*, and a project's owners can [make the gate fail for it](/docs
 ## A JUnit report for your CI {/* #junit */}
 `qa gate --junit gate.xml` writes each check as a test, for the pages that GitLab, Jenkins and others make of
 JUnit reports on merge requests. Checks that can't be made or have nothing to compare with are skipped tests, and rules with
-`on_fail: warn` pass, with what they say as output. In GitLab CI:
+`on_fail: warn` pass, with what they say as output, like regressions that people accepted. In GitLab CI:
 
 ```yaml title=".gitlab-ci.yml"
 quality-gate:
@@ -198,10 +199,13 @@ quality-gate:
 | `labels`, `batches` | The labels checked, and an entry with the results of each. |
 | `rules`, `project_rules` | The commit's rules, and the owners' when there are some. |
 | `rules_changes` | How the rules, directions and targets differ from the reference's, each with `looser`. |
+| `acceptances` | With `--post-comment github`, when a check fails: the `pull_requests` whose comments were read, which `/qa accept` were `refused` and why, or the `error` that kept us from reading them. |
 
 Each entry of `batches` has its `verdict`, `messages`, `url` (the Metrics diff), `glance` (what changed), and:
-- **`checks`**, each with a `status`: *pass*, *fail*, *warn* (a broken rule with `on_fail: warn`), *skip* (nothing to compare with) or
-  *unknown* (can't tell yet).
+- **`checks`**, each with a `status`: *pass*, *fail*, *warn* (a broken rule with `on_fail: warn`), *skip* (nothing to compare with),
+  *unknown* (can't tell yet) or *accepted*: over its limit, and [someone accepted it](/docs/quality-gate-pull-requests#accept). `accepted` then
+  has `by`, `up_to`, `reason`, `url` and `at`. A failed check that can be accepted has the line to post in `accept.command`: it's for people.
+- **`own_branch`**: there when the commit is compared with earlier ones of its own `branch`, and not with the project's `reference_branch`.
 - **`missing_tests`** and **`new_tests`**: a `count` and the first `tests`.
 - **`references`**: for rules with their own reference, its commit and its Metrics diff.
 - **`reruns`**: how many runs were done again, how many passed after a failed attempt, and which.

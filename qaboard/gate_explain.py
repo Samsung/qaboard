@@ -25,6 +25,12 @@ from .metric_directions import guessed_direction
 OFTEN = 0.75
 # How many names we give when nothing is like the one that's wrong
 MAX_NAMES = 6
+# `accept`, when it's set: a comment on the pull request accepts a regression (gate_accept.py)
+ACCEPT_SENTENCES = {
+  'write': "People who can write to the repository can accept a regression, with `/qa accept` on the pull request (accept: write).",
+  'others': "People who can write to the repository, but not the pull request's author, can accept a regression with `/qa accept` (accept: others).",
+  'never': "Nobody can accept a regression with `/qa accept` (accept: never).",
+}
 
 
 @dataclass
@@ -259,6 +265,8 @@ def explain(config: dict[str, Any], default_reference: str, known: Known, refere
   reference = gate.reference or default_reference
   rules = explain_rules(items, 'gate.rules', 'qaboard.yaml', gate, known, references or {})
   checks = [{'source': 'qaboard.yaml', 'sentence': sentence} for sentence in other_checks(section, 0)] if not problems else []
+  if gate.accept:
+    checks.append({'source': 'qaboard.yaml', 'sentence': ACCEPT_SENTENCES[gate.accept]})
   problems += [p for batches in gate.expect_batches.values() for p in batch_problems(batches, known) if p not in problems]
 
   project_gate = (known.data or {}).get('project_gate')
@@ -267,6 +275,8 @@ def explain(config: dict[str, Any], default_reference: str, known: Known, refere
     checks += [{'source': 'project', 'sentence': sentence} for sentence in other_checks(project_gate)]
     if project_gate.get('on_looser_rules') == 'fail':
       checks.append({'source': 'project', 'sentence': 'Fails when a commit loosens the rules of qaboard.yaml.'})
+    if project_gate.get('accept') in ACCEPT_SENTENCES:
+      checks.append({'source': 'project', 'sentence': ACCEPT_SENTENCES[project_gate['accept']]})
   if known.data is not None:
     # only once all the rules can be read
     if not any(p['level'] == 'error' for rule in rules for p in rule['problems']) and not problems and isinstance(items, list):

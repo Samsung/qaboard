@@ -64,6 +64,9 @@ def clean_gate(gate: Any) -> Optional[Dict[str, Any]]:
   for limit in ('max_missed_runs', 'max_missing_tests'):
     if gate.get(limit) is not None:
       cleaned[limit] = gate[limit]
+  # who may accept what breaks the project's rules, from the pull request. Not set: nobody
+  if gate.get('accept') is not None:
+    cleaned['accept'] = gate['accept']
   try:
     parse_config({'gate': cleaned})
   except GateConfigError as e:
@@ -94,7 +97,7 @@ def describe_yaml_gate(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
   `has_config`: whether we have a configuration at all (projects that never sent results don't).
   """
   # `batches`: the labels checked, by their older name. `expect_batches`: {label or pattern, '*' for all: [batches]}
-  empty = {'rules': [], 'max_failed_runs': None, 'max_missed_runs': None, 'max_missing_tests': None, 'require_bit_accuracy': False, 'reference': None, 'labels': [], 'batches': [],
+  empty = {'rules': [], 'max_failed_runs': None, 'max_missed_runs': None, 'max_missing_tests': None, 'require_bit_accuracy': False, 'accept': None, 'reference': None, 'labels': [], 'batches': [],
            'expect_batches': {}, 'error': None}
   if not isinstance(config, dict):
     return {'has_config': False, 'has_gate': False, **empty}
@@ -111,6 +114,7 @@ def describe_yaml_gate(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     max_missed_runs=parsed.max_missed_runs,
     max_missing_tests=parsed.max_missing_tests,
     require_bit_accuracy=parsed.require_bit_accuracy,
+    accept=parsed.accept,
     reference=parsed.reference,
     labels=parsed.labels,
     batches=parsed.labels,

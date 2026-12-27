@@ -21,7 +21,8 @@ What each section means: [README.md](README.md).
 - The first commit with a `gate:` section lists all its rules under "This commit changes the gate's rules": one line would do. [S, behaviour]
 - `qa gate --explain` says that a metric is "0 or 1" when it's 0 everywhere, even a percentage like dropped requests, and then proposes
   its mean (`gate_explain.py`). [S, behaviour]
-- A limit on each test that passes names a "worst" test, even when all have the same value (*dropped, each test (worst: ...)*: 0). [S, behaviour]
+
+- The web app's gate settings keep the project's `accept` and don't show it: only the API sets it (`webapp/src/projectAdmin/rules.js`). [S, behaviour]
 
 ### CLI
 - `qa upload estimate.tum ate.json` counts the files it uploads as uncommitted changes when git doesn't ignore them ("6 files, +803"): on a
@@ -135,6 +136,9 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 ## To check
 
 ### Quality gate
+- `/qa accept` on GitHub (`docs/rfcs/gate-accept.md`), only tried on fake answers: that `GITHUB_TOKEN` may read people's permission (with a fork's
+  read-only token too), that comments from GitHub's mobile app and `gh` don't have `performed_via_github_app`, what `commits/{sha}/pulls` answers after each
+  kind of merge and in a merge queue, `updated_at` when a comment is hidden or gets a reaction, running the job again, GitHub Enterprise.
 - GitLab: the statuses of `--post-status gitlab` count in the pipeline. Try on a real GitLab that `--allow-undecidable` keeps it green, and that
   **Pipelines must succeed** blocks on a gate that fails.
 
@@ -178,6 +182,7 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 - **A rule's own `reference` that changes isn't "looser"** (`rules_changes`): it's listed, and doesn't fail projects that refuse looser rules.
 - **A new configuration is compared with the closest one of the reference**, e.g. int8 with fp32: a rule can fail on the commit that adds it.
   The gate says how many runs are.
+- **What `/qa accept` doesn't stop**: `docs/rfcs/gate-accept.md`, "What it doesn't stop".
 - **`qa gate` trusts its CI job and the code it checks**: a commit can remove the step, add `--reference`, or measure otherwise.
 
 ### CLI
