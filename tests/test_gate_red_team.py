@@ -112,3 +112,15 @@ class TestScopes(RedTeam):
     # all of them: the gate can't decide, and says why
     result = check([{**r, 'configurations': ['hard-v2']} if r['configurations'] == ['hard'] else r for r in new], self.ref, [{**EACH, 'configuration': 'hard'}])
     self.assertEqual((result['verdict'], checks_of(result)[0]['moved_tests']['count']), ('undecidable', 3))
+
+
+class TestPatterns(RedTeam):
+  def test_a_metric_named_like_the_pattern(self):
+    named = lambda runs: [{**r, 'metrics': {**r['metrics'], 'ps*': 50.}} for r in runs]
+    definitions = {**DEFINITIONS, 'ps*': {'smaller_is_better': False}}
+    for limit in ({'max_regression': '1%'}, {'per_test_min': 19.5}):
+      result = check(named(self.worse), self.ref, [], definitions, DEFINITIONS, project={'rules': [{'metric': 'ps*', **limit}]})
+      self.assertEqual({c['metric']: c['status'] for c in checks_of(result) if c['metric']}['psnr'], 'fail', limit)
+    # the reference has it: it's a name
+    result = check(named(self.worse), named(self.ref), [{'metric': 'ps*', 'max_regression': '1%'}], definitions)
+    self.assertEqual([(c['metric'], c['status']) for c in checks_of(result) if c['metric']], [('ps*', 'pass')])

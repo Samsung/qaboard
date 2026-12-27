@@ -506,11 +506,14 @@ def expand_rule(rule: Rule, data: dict[str, Any]) -> list[Rule]:
   returned.update(metric for t in data.get('reference_only') or [] if rule.checks_run(t) for metric in t.get('metrics') or {})
   if not rule.only_some_runs:
     returned.update(reference_metrics(data))
-  if rule.metric in returned:
-    return [rule]
   # in the server's order: the runs'
   known = dict.fromkeys([*(metric for metric in data.get('metrics') or {} if metric in returned), *sorted(returned)])
-  return [replace(rule, metric=metric, pattern=rule.metric) for metric in known if matches(metric, [rule.metric])]
+  matching = [metric for metric in known if matches(metric, [rule.metric])]
+  # A name that looks like a pattern, `mAP@[.5:.95]`. When it's new and the pattern matches others, it's still a pattern: a commit
+  # that returns a metric named `latency_*` doesn't switch the rule off for the others
+  if rule.metric in returned and (matching == [rule.metric] or rule.metric in reference_metrics(data)):
+    return [rule]
+  return [replace(rule, metric=metric, pattern=rule.metric) for metric in matching]
 
 
 def check_rules(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], from_project: bool = False) -> list[dict[str, Any]]:
