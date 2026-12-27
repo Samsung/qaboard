@@ -151,6 +151,7 @@ def provider_fields(body: dict, existing=None):
 
 def describe_row(row):
   provider = providers_lib.get(row.id)
+  assert provider is not None  # its row was just saved
   return {**provider.describe(), "redirect_uri": callback_url(provider)}
 
 

@@ -14,11 +14,15 @@ import datetime
 from backend import clock
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Optional, List
+from typing import TYPE_CHECKING, Optional, List
 
 from flask import g, has_request_context, jsonify
 
 from .policy import ROLES, VISIBILITIES, RESTRICTIVENESS, required_role, required_scope, highest, allows, prefixes, applies_to, is_valid_project_id
+
+if TYPE_CHECKING:
+  from ..models import User
+  from .refresh import Refreshed
 
 
 @dataclass
@@ -33,14 +37,14 @@ class Decision:
   reason: Optional[str] = None
   required: Optional[str] = None
   # refusals: what reading the user's groups again found (access/refresh.py), once `groups_checked`
-  groups: Optional[object] = None
+  groups: Optional["Refreshed"] = None
   groups_checked: bool = False
 
 
 @dataclass
 class Context:
   """What we need to know about a user to decide, loaded once per request"""
-  user: Optional[object]
+  user: Optional["User"]
   is_admin: bool = False
   # (resource_type, resource_id, role, via)
   grants: list = field(default_factory=list)
@@ -101,7 +105,7 @@ def visibility_rules() -> dict:
   return cache['visibility']
 
 
-def yaml_key(project_id: str) -> Optional[str]:
+def yaml_key(project_id: Optional[str]) -> Optional[str]:
   """The key of QABOARD_LOGIN_RESTRICTED_YAML's projects that restricts the project, if it has rules"""
   from ..api.auth import is_login_restricted, restricted_project_key, restrictions
   if not is_login_restricted or not project_id:
@@ -110,7 +114,7 @@ def yaml_key(project_id: str) -> Optional[str]:
   return key if key is not None and restrictions('projects').get(key) else None
 
 
-def effective_visibility(project_id: str) -> dict:
+def effective_visibility(project_id: Optional[str]) -> dict:
   """{effective, own, inherited_from, default, parent}: the most restrictive of the rules on the project and its prefixes"""
   from ..settings import setting
   rules = visibility_rules()
@@ -130,7 +134,7 @@ def effective_visibility(project_id: str) -> dict:
   return {"effective": visibility, "own": own, "inherited_from": inherited_from, "default": default, "parent": parent}
 
 
-def role_of(user, project_id: str):
+def role_of(user, project_id: Optional[str]):
   """(role, via) of a user (None: anonymous) on a project"""
   if project_id is not None and not is_valid_project_id(project_id):
     return None, None

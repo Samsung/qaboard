@@ -56,9 +56,9 @@ def strict_identity_of(user) -> Optional[Identity]:
   emails they typed in their preferences when no other account has them: anyone can type a colleague's email. Not
   their full name (homonyms). Their own lists of "mine" use identity_of: there a wrong match only shows them more.
   """
-  if user is None:
-    return None
   identity = identity_of(user)
+  if user is None or identity is None:
+    return None
   own = {user.email.strip().lower()} & identity.emails if user.email else set()
   typed = identity.emails - own
   emails = own | (typed - contested_emails(user, typed))
@@ -82,10 +82,8 @@ def identity_named(name: str) -> Identity:
   name, else by email. Without an account, the unverified batches `qa` sent as that user name (QA_USER, $USER).
   It reveals nothing the lists don't already show: they're filtered to the projects the caller can read.
   """
-  user = user_named(name)
-  if user is None:
-    return Identity(user_name=name.strip())
-  return strict_identity_of(user)
+  identity = strict_identity_of(user_named(name))
+  return identity if identity is not None else Identity(user_name=name.strip())
 
 
 def batch_is_mine(identity: Identity, batches=None):

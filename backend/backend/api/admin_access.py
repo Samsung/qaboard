@@ -194,7 +194,7 @@ def admin_add_group_rule(group_id):
   if error:
     return error
   body = request.get_json(silent=True) or {}
-  claim = body.get('claim').strip() if isinstance(body.get('claim'), str) else ''
+  claim = value.strip() if isinstance(value := body.get('claim'), str) else ''
   values = body.get('values')
   if isinstance(values, str):
     values = [v.strip() for v in values.split(',')]

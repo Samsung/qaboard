@@ -42,7 +42,7 @@ def run_origin(data: dict, batch_data=None, submitted_by=None, command_ids=()) -
   `data`: what `qa` sent (run_context, job_type...), `batch_data`: the batch's data, `command_ids`: the ids of the
   `qa batch` commands that sent it (root_command_id, or the ids in `command`).
   """
-  context = data.get('run_context') if isinstance(data.get('run_context'), dict) else {}
+  context = value if isinstance(value := data.get('run_context'), dict) else {}
   submissions = submission_ids(batch_data)
   if context.get('origin') == 'webapp' or any(str(i) in submissions for i in command_ids if i):
     return 'webapp'
