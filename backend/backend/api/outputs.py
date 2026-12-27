@@ -1068,6 +1068,41 @@ def folders_it_says(data):
   return output_directory, artifacts_commit, None
 
 
+# How often the dates of the latest results of a project, a commit and a batch are written: a crude debouncing, to avoid
+# keeping locks on the tables too long
+LATEST_OUTPUT_EVERY = datetime.timedelta(seconds=5)
+
+
+def note_latest_output(ci_commit, now) -> None:
+  """Updates the last_output times of the commit and its project"""
+  # the column may be read back as timezone-aware (e.g. on fresh databases
+  # created from the model's DateTime(timezone=True), unlike legacy
+  # alembic-migrated databases), while `now` is naive: normalize before
+  # subtracting to avoid TypeError
+  def _naive(dt):
+    return dt.replace(tzinfo=None) if dt is not None else dt
+  if not ci_commit.project.latest_output_datetime or now - _naive(ci_commit.project.latest_output_datetime) > LATEST_OUTPUT_EVERY:
+      ci_commit.project.latest_output_datetime = now
+  if not ci_commit.latest_output_datetime or now - _naive(ci_commit.latest_output_datetime) > LATEST_OUTPUT_EVERY:
+      ci_commit.latest_output_datetime = now
+
+
+def update_input(test_input, metadata) -> bool:
+  """What a run says of its input, by running on it. Whether something changed: the Inputs page's facets then do too"""
+  # A run on it: its file is back (the Inputs page hid it, backend/input_files.py). A write only when it was marked
+  file_back = test_input.file_missing_since is not None
+  if file_back:
+    test_input.file_missing_since = None
+  # Runs send their input's metadata every time: written only when it changes (else a write, and a dead row, per run)
+  metadata_changed = bool(metadata) and (test_input.data or {}).get('metadata') != metadata
+  if metadata_changed:
+    test_input.data['metadata'] = metadata
+    flag_modified(test_input, "data")
+    # it may say when the input was recorded (backend/input_dates.py)
+    test_input.dates_checked_at = None
+  return metadata_changed or file_back
+
+
 @app.route('/api/v1/output', methods=['POST'])
 @app.route('/api/v1/output/', methods=['POST'])
 def new_output_webhook():
@@ -1133,20 +1168,8 @@ def save_output(data):
   except Exception as e:
     return jsonify({"error": f"Could not find your commit ({hexsha}). {e}"}), 404
 
-  # update the last_output times, with a crude debouncing to avoid
-  # keeping locks on the tables too long
   now = clock.utcnow()
-  threshold = datetime.timedelta(seconds=5)
-  # the column may be read back as timezone-aware (e.g. on fresh databases
-  # created from the model's DateTime(timezone=True), unlike legacy
-  # alembic-migrated databases), while `now` is naive: normalize before
-  # subtracting to avoid TypeError
-  def _naive(dt):
-    return dt.replace(tzinfo=None) if dt is not None else dt
-  if not ci_commit.project.latest_output_datetime or now - _naive(ci_commit.project.latest_output_datetime) > threshold:
-      ci_commit.project.latest_output_datetime = now
-  if not ci_commit.latest_output_datetime or now - _naive(ci_commit.latest_output_datetime) > threshold:
-      ci_commit.latest_output_datetime = now
+  note_latest_output(ci_commit, now)
 
   # We make sure the Test on which we ran exists in the database 
   test_input_path = data.get('rel_input_path', data.get('input_path'))
@@ -1159,17 +1182,7 @@ def save_output(data):
     autocommit=True,
     scope=input_scopes.scope_of(ci_commit.project_id, data['database']),
   )
-  # A run on it: its file is back (the Inputs page hid it, backend/input_files.py). A write only when it was marked
-  input_file_back = test_input.file_missing_since is not None
-  if input_file_back:
-    test_input.file_missing_since = None
-  # Runs send their input's metadata every time: written only when it changes (else a write, and a dead row, per run)
-  input_metadata_changed = bool(data.get('input_metadata')) and (test_input.data or {}).get('metadata') != data['input_metadata']
-  if input_metadata_changed:
-    test_input.data['metadata'] = data['input_metadata']
-    flag_modified(test_input, "data")
-    # it may say when the input was recorded (backend/input_dates.py)
-    test_input.dates_checked_at = None
+  input_changed = update_input(test_input, data.get('input_metadata'))
 
   # We save the basic information about our result
   batch = ci_commit.get_or_create_batch(data['batch_label'])
@@ -1283,7 +1296,7 @@ def save_output(data):
   origin = run_origin(data, batch.data, submitted_by, [sent_data.get('root_command_id'), sent_job_options.get('command_id')])
   output.data["origin"] = origin
   claim_batch(batch, origin, run_user(data, submitted_by), (submitted_by or {}).get('user_id'))
-  if not isinstance(batch.latest_output_datetime, datetime.datetime) or now - batch.latest_output_datetime > threshold:
+  if not isinstance(batch.latest_output_datetime, datetime.datetime) or now - batch.latest_output_datetime > LATEST_OUTPUT_EVERY:
     batch.latest_output_datetime = now
   if data.get('batch'):
     output.data["batch"] = data["batch"]
@@ -1353,7 +1366,7 @@ def save_output(data):
   # keeps what we loaded: reading the run, its batch, commit and project again to answer costs 4 queries. What follows
   # and changes them reads them again first, locked (save_metrics_definitions), or is SQL (mark_runs_from_code)
   end_transaction(db_session)
-  if input_metadata_changed or input_file_back:
+  if input_changed:
     # the Inputs page's cached facets (input_catalog.facets_version), those of every project: they share inputs
     input_metadata_changed_in(ci_commit.project_id)
   # Runs started from code (qaboard.start_run()): their batch says so, and their project gets the Runs page
