@@ -15,6 +15,7 @@ from .gate_config import ACCEPT, BIT_ACCURACY, CHANGE_KINDS, EPSILON, FLOOR_KIND
   batches_text, is_pattern, matches, names_of_label, parse_config, parse_percentile, \
   runs_text, section_label
 from .gate_report import format_percent, format_value, rule_label, rule_limit, rule_settings, scope_text
+from .metric_directions import guessed_direction
 from .targets import describe
 from .tolerance import in_own_unit, within_tolerance
 
@@ -87,10 +88,27 @@ def direction_changes(data: dict[str, Any], gate: GateConfig, local_metrics: dic
     before = reference_direction(info)
     # a commit that stops declaring it is said, even when the metric's name says the same
     now = None if is_guessed(metric, local_metrics, info) else smaller_is_better(metric, local_metrics, info)
+    if before is None and now is not None and metric in reference_metrics(data):
+      # The reference's rules relied on the name. It's what they'd have checked, but the commit's word wins over a guess
+      guess = guessed_direction(metric)
+      if guess is not None and now != guess:
+        changes.append({'text': f"{metric}: {words[guess]}, as its name says → {words[now]}", 'looser': True})
     if before is not None and now != before:
       kept = ", project rules keep the reference's" if metric in project_metrics else ''
       changes.append({'text': f"{metric}: {words[before]} → {words[now]}{kept}", 'looser': True})
   return changes
+
+
+def with_known_definitions(data: dict[str, Any], gate_data: dict[str, Any]) -> dict[str, Any]:
+  """
+  The comparison with a rule's own reference, for the project's rules. When that one doesn't declare a metric, e.g. an old release,
+  the definition they keep is the one of the gate's reference: else it would be the commit's.
+  """
+  metrics = dict(data.get('metrics') or {})
+  for metric, info in metrics.items():
+    known = (gate_data.get('metrics') or {}).get(metric) or {}
+    metrics[metric] = {**info, **{key: known[key] for key in ('reference_smaller_is_better', 'reference_unit') if info.get(key) is None and known.get(key) is not None}}
+  return {**data, 'metrics': metrics}
 
 
 def unit_changes(data: dict[str, Any], gate: GateConfig, label: str | None = None) -> list[dict[str, Any]]:
@@ -934,6 +952,8 @@ def evaluate_batch(data: dict[str, Any], gate: GateConfig, local_metrics: dict[s
           checks.append({**new_check(rule, data), 'status': 'unknown', 'message': problem})
           continue
         compared = without_diverged_values(comparison[0])
+        if from_project:
+          compared = with_known_definitions(compared, data)
       checks += check_rules(rule, compared, local_metrics, from_project)
     return checks
   checks = checks_of(gate.rules)

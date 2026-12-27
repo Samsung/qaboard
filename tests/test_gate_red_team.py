@@ -70,3 +70,22 @@ class TestDefinitions(RedTeam):
     # limits that don't depend on it: nothing to say. Nor for a metric the reference doesn't declare
     self.assertEqual(said(check(self.worse, self.ref, [MEDIAN, {'metric': 'psnr', 'max_change': 0.1}, {'metric': 'psnr', 'min': 3}], scaled)), [])
     self.assertEqual(said(check(self.worse, self.ref, [rule], scaled, reference_definitions={'psnr': {'smaller_is_better': False}})), [])
+
+  def test_a_direction_that_was_a_guess(self):
+    undeclared = {metric: definition for metric, definition in DEFINITIONS.items() if metric != 'psnr'}
+    reversed = {**DEFINITIONS, 'psnr': {'smaller_is_better': True}}
+    self.assertEqual(check(self.worse, self.ref, [MEDIAN], undeclared)['verdict'], 'fail')
+    result = check(self.worse, self.ref, [MEDIAN], reversed, undeclared)
+    self.assertEqual((result['verdict'], said(result)), ('pass', [('psnr: larger is better, as its name says → smaller is better', True)]))
+    self.assertEqual(check(self.worse, self.ref, [], reversed, undeclared, project={'rules': [EACH], 'on_looser_rules': 'fail'})['verdict'], 'fail')
+    # declaring what the name says changes nothing
+    self.assertEqual(said(check(self.worse, self.ref, [MEDIAN], DEFINITIONS, undeclared)), [])
+    # nor does a metric that the reference doesn't have
+    new = [{**r, 'metrics': {**r['metrics'], 'rmse': 3.}} for r in self.worse]
+    self.assertEqual(said(check(new, self.ref, [{'metric': 'rmse', 'max_regression': '1%'}], {**DEFINITIONS, 'rmse': {'smaller_is_better': False}}, DEFINITIONS)), [])
+
+  def test_a_rules_own_reference_that_declares_nothing(self):
+    """An old release doesn't say which way is better: the project's rules keep what the gate's reference says"""
+    reversed = {**DEFINITIONS, 'psnr': {'smaller_is_better': True}}
+    result = check(self.worse, self.ref, [], reversed, DEFINITIONS, project={'rules': [{**MEDIAN, 'reference': 'v1'}]}, references={'v1': (self.ref, {})})
+    self.assertEqual((result['verdict'], said(result)), ('fail', [("psnr: larger is better → smaller is better, project rules keep the reference's", True)]))
