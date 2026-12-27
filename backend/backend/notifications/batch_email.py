@@ -8,6 +8,7 @@ bgcolor attributes, no flexbox, grid, CSS variables, background images or web fo
 import math
 import json
 from pathlib import Path
+from typing import Optional
 from urllib.parse import quote, urlencode
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -140,7 +141,7 @@ def summarize(runs, metrics_config=None) -> dict:
   shown_metrics = key_metrics({**metrics_config, 'available_metrics': available}, used)[:MAX_METRICS]
   metrics = []
   for name in shown_metrics:
-    info = available.get(name) if isinstance(available.get(name), dict) else {}
+    info = value if isinstance(value := available.get(name), dict) else {}
     aggregation = aggregation_of(info)
     value = aggregate(values(name), aggregation)
     # targets are for a run's value, not for a total over the runs
@@ -169,7 +170,7 @@ def summarize(runs, metrics_config=None) -> dict:
     info = definition_of(name)
     # not totals: combinations may not have as many successful runs
     aggregation = aggregation_of(info) if aggregation_of(info) != 'sum' else 'average'
-    rows = []
+    rows: list[dict] = []
     for key, combination_runs in combinations.items():
       ok = [r for r in combination_runs if not r.get('is_failed')]
       value = aggregate(values(name, ok), aggregation)
@@ -322,7 +323,7 @@ def email_content(summary, info) -> dict:
     preheader.append('· ' + ', '.join(f"{m['label']} {m['value']}" for m in summary['metrics'][:3]))
 
   source = 'the web app' if info.get('source') == 'webapp' else 'the terminal'
-  details = [
+  details: list[tuple[str, str, Optional[str]]] = [
     ('Project', info['project_name'], None),
     ('Commit', ' · '.join(x for x in (info['hexsha'][:8], info.get('branch'), info.get('commit_message')) if x), links['commit']),
     ('Batch', label, links['results']),

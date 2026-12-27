@@ -138,6 +138,8 @@ def _clean_untracked(kind, project_id, excluded, roots, older_than, by):
                 commit = None
                 logger.info("The commit %s isn't in the git repository", hexsha)
             try:
+                if commit is None:
+                    raise LookupError(hexsha)
                 created_datetime = commit.authored_datetime
             except Exception:
                 ctime = commit_dir.stat().st_ctime
@@ -304,7 +306,7 @@ def preview(project_id, keeps, now) -> dict:
   result = {"commits": 0, "runs": 0, "bytes": 0, "runs_unmeasured": 0, "artifacts": 0, "milestone_batches_kept": 0, "newest": None}
   if limits.results is None and limits.artifacts is None:
     return result
-  protection = Protection(db_session.get(Project, project_id))
+  protection = Protection(db_session.get_one(Project, project_id))
   commits = old_commits(project_id, protection, limits, can_delete_reference_branch=keeps.reference_branch)
   found = commits.order_by(None).with_entities(
     CiCommit.id, CiCommit.hexsha, func.coalesce(CiCommit.latest_output_datetime, CiCommit.authored_datetime),
@@ -452,7 +454,7 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
       report.add(outputs=nb_outputs_deleted)
 
       deleted_artifacts = not artifacts_left(commit)
-      summary = {"nb_deleted": 0, "errors": []}
+      summary: dict = {"nb_deleted": 0, "errors": []}
       # pending runs may use the commit's build: its artifacts go with them, next time
       nb_pending = nb_pending or (0 if old_results and can_delete_outputs else outputs.filter(Output.is_pending).count())
       if old_artifacts and not kept_batches and not nb_pending and artifacts_left(commit):

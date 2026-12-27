@@ -191,7 +191,7 @@ def reruns_of(output: Dict[str, Any]) -> Optional[Dict[str, Any]]:
   """
   data = output.get('data') or {}
   previous = [a for a in data.get('previous_attempts') or [] if isinstance(a, dict)]
-  attempt = data.get('attempt') if isinstance(data.get('attempt'), int) else 1
+  attempt = value if isinstance(value := data.get('attempt'), int) else 1
   if attempt <= 1 and not previous:
     return None
   return {

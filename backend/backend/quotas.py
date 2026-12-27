@@ -479,6 +479,8 @@ def admit(project_id: str, user_name: Optional[str], size: int, where: str, buck
   size = max(0, int(size or 0))
   try:
     for scope, subject_id, row in checks(project_id, user_name, place, rows):
+      if row.limit is None:  # checks() has none
+        continue
       usage = usage_of(scope, project_id, user_name, row, quick=True).of(place)
       if usage + size > row.limit:
         # before refusing, look again: runs may have been deleted since, or done again
@@ -527,6 +529,8 @@ def left(project_id: str, user_name: Optional[str], where: str, bucket=None, bat
     place = place_of(where, bucket)
     threshold, nearly_full = warn_at(), []
     for limited, scope, subject_id, row in [(p, *check) for p in dict.fromkeys((place, 'server')) for check in checks(project_id, user_name, p, rows)]:
+      if row.limit is None:  # checks() has none
+        continue
       nearly = threshold * row.limit
       if size is not None and usage_of(scope, project_id, user_name, row, fresh=scope != 'group', quick=True).of(limited) + size < nearly:
         # most runs: the batch isn't read
@@ -549,10 +553,11 @@ def left(project_id: str, user_name: Optional[str], where: str, bucket=None, bat
 
 def left_message(scope: str, project_id: str, user_name: Optional[str], row: Quota, place: str, usage: int, enforced: bool) -> str:
   what, free, ask = _in_words(scope, project_id, user_name, row, place, usage)
-  room = row.limit - usage
+  limit = row.limit or 0  # never None here: checks()
+  room = limit - usage
   if room > 0:
     # rounded down: nearly full isn't full
-    said = f"{what} ({min(99, int(100 * usage / row.limit))}%), {human(room)} left"
+    said = f"{what} ({min(99, int(100 * usage / limit))}%), {human(room)} left"
   elif enforced:
     said = f"{what}: it's full, new files will be refused"
   else:
@@ -566,7 +571,7 @@ def meter(scope: str, subject_id: str, place: str, usage: int, row: Optional[Quo
   """A usage and its limit, as the web app shows them. `own`: the limit is this subject's, not a default."""
   limit = row.limit if row is not None else None
   ratio = (usage / limit if limit else (1.0 if usage > 0 else 0.0)) if limit is not None else None
-  state = 'unlimited' if limit is None else 'over' if usage >= limit else 'warning' if ratio >= warn_at() else 'ok'
+  state = 'unlimited' if limit is None or ratio is None else 'over' if usage >= limit else 'warning' if ratio >= warn_at() else 'ok'
   return {
     "subject": scope, "id": subject_id, "place": place, "used": int(usage), "limit": limit, "ratio": ratio, "state": state,
     "source": None if row is None else {"id": row.id, "public_id": row.public_id, "subject": row.subject, "scope": row.scope, "user_name": row.user_name, "default": not own,

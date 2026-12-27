@@ -585,7 +585,7 @@ def run(params: dict, report: Reporter):
     scanner.engine.dispose()
     if scanner.tracked:
       report.log(f"Tracked {scanner.tracked} exports QA-Board didn't track: their owners see them in Storage usage → Exports")
-  scan = db_session.get(StorageScan, scan_id)
+  scan = db_session.get_one(StorageScan, scan_id)
   db_session.refresh(scan)
   if not finished:
     # the worker stopping (deploys) resumes it later: only a cancelled scan is over
@@ -595,10 +595,11 @@ def run(params: dict, report: Reporter):
     return
   scan.status = 'done'
   scan.finished_at = utcnow()
-  scan.totals = {**(scan.totals or {}), "errors": scanner.errors}
+  totals: dict = {**(scan.totals or {}), "errors": scanner.errors}
+  scan.totals = totals
   db_session.commit()
-  untracked = sum(size for kind, size in (scan.totals.get('by_kind') or {}).items() if kind in UNTRACKED)
-  report.log(f"Done: {_human(scan.totals.get('bytes', 0))} in {scan.totals.get('files', 0)} files, {_human(untracked)} QA-Board doesn't track")
+  untracked = sum(size for kind, size in (totals.get('by_kind') or {}).items() if kind in UNTRACKED)
+  report.log(f"Done: {_human(totals.get('bytes', 0))} in {totals.get('files', 0)} files, {_human(untracked)} QA-Board doesn't track")
 
 
 def scan_roots(roots: list, scan_id: int, scanner: Scanner, params: dict, report: Reporter) -> bool:
@@ -686,7 +687,8 @@ def scan_roots(roots: list, scan_id: int, scanner: Scanner, params: dict, report
 
 
 def _human(size) -> str:
-  for unit in ('B', 'KB', 'MB', 'GB', 'TB', 'PB'):
-    if size < 1000 or unit == 'PB':
+  for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
+    if size < 1000:
       return f"{size:.1f} {unit}"
     size /= 1000
+  return f"{size:.1f} PB"

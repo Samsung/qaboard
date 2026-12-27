@@ -197,6 +197,7 @@ def job(monkeypatch):
   database = types.ModuleType('backend.database')
   database.db_session = MagicMock(name='db_session')
   database.engine = MagicMock(name='engine')
+  database.rows_changed = lambda result: result.rowcount
   monkeypatch.setitem(sys.modules, 'backend.database', database)
   spec = importlib.util.spec_from_file_location('backend.jobs._index_inputs_under_test', Path(embeddings.__file__).parent / 'jobs' / 'index_inputs.py')
   module = importlib.util.module_from_spec(spec)
