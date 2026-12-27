@@ -201,12 +201,17 @@ def trigger(settings: Dict, ci_commit, user: Optional[Dict] = None) -> Dict:
 
 
 def _trigger_gitlab(spec, ci_commit) -> Optional[str]:
-  from .api.integrations import api_host, gitlab_job_named
+  from .api.integrations import gitlab_job_named
+  from .git_hosts import git_hosts
   require('ci_jobs')
-  git_data = ci_commit.project.data.get('git', {}) or {}
-  # api_host only returns hosts configured on the server (QABOARD_GIT_HOSTS): tokens never go anywhere else
-  gitlab_host = spec.get('gitlab_host') or git_data.get('host') or ('/'.join(git_data['web_url'].split('/')[:3]) if git_data.get('web_url') else None)
-  host = api_host(gitlab_host, 'gitlab')
+  project_data = ci_commit.project.data or {}
+  config = project_data.get('qatools_config') or {}
+  # only hosts configured on the server (QABOARD_GIT_HOSTS): tokens never go anywhere else
+  host = git_hosts.for_repo(project_data.get('git'), (config.get('project') or {}).get('url'))
+  if host.type != 'gitlab':
+    raise ValueError(f"The repository of {ci_commit.project.id} is on {host.url}, not on GitLab")
+  if not host.token:
+    raise ValueError(f"Missing a token for {host.url}: set it in QABOARD_GIT_HOSTS (or GITLAB_ACCESS_TOKEN)")
   project_id = quote(str(ci_commit.project.id_git), safe='')
   # the latest job with this name in the commit's last pipeline
   job = gitlab_job_named(host, project_id, ci_commit.hexsha, spec['job_name'])
