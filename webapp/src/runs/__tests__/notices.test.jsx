@@ -57,7 +57,7 @@ describe('a filter that finds nothing', () => {
   it('says that it only reads parameters', () => {
     expect(said('resnet val/mAP>0.5', ['val/mAP'])).toMatch(/^val\/mAP is a metric: filters only read parameters\. To find the best runs/);
     // metrics that aren't declared: we don't know which it is
-    expect(said('val/mAP>0.5')).toMatch(/^Filters only read parameters, not metrics: nothing has a parameter that matches val\/mAP\./);
+    expect(said('val/mAP>0.5')).toMatch(/^Filters only read parameters, not metrics: val\/mAP was looked for among the parameters\./);
   });
   it("doesn't when it compares nothing, or what every run has", () => {
     expect(said('resnet -warmup')).toBe('');

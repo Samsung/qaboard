@@ -1,4 +1,5 @@
 import { file_url } from "../../utils/paths";
+
 // Get the right IIIF endpoint for a file based on its extension.
 // imageServers is a mapping like { "default": "/iiif/2/", "raw,hex,dng": "/iiif/cde/" }
 export const getIiifEndpoint = (filePath, imageServers) => {
