@@ -21,6 +21,14 @@ logger = logging.getLogger(__name__)
 FROM_COMMIT = 'qatools_config_commit'
 
 
+def is_usable(config) -> bool:
+  """
+  Whether a qaboard.yaml that a client sent is one we can read: `qa` refuses to load the others (unloadable_config,
+  qaboard/config.py). Saved, they would break the project's pages.
+  """
+  return isinstance(config, dict) and isinstance(config.get('project') or {}, dict)
+
+
 def newer_commit(session, project, ci_commit, reference_branch: str):
   """The sha of the reference branch's commit that is newer than this one, None if this one is the latest"""
   from . import git_refs
@@ -63,7 +71,8 @@ def follow_reference(session, ci_commit, data) -> None:
     return
   # Other results may do the same at the same time: we lock the project, only it and for as little as possible, and look again
   end_transaction(session)
-  session.refresh(project, with_for_update=True)
+  # (key_share: without waiting for the transactions that insert its commits)
+  session.refresh(project, with_for_update={"key_share": True})
   newer = newer_commit(session, project, ci_commit, reference_branch)
   if not newer:
     project.data['qatools_config'] = config

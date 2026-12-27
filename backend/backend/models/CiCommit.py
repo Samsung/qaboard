@@ -592,6 +592,9 @@ class CiCommit(Base):
       if ci_commit.data is None:
         ci_commit.data = {}
       return ci_commit
+    if data and data.get('qaboard_config') and not project_config.is_usable(data['qaboard_config']):
+      logger.warning("Ignoring the configuration sent with %s of %s: it isn't a qaboard.yaml", hexsha, project_id)
+      data = {key: value for key, value in data.items() if key not in ('qaboard_config', 'qaboard_metrics')}
     try:
       ci_commit =(session.query(CiCommit)
                          .filter(

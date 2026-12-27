@@ -141,7 +141,7 @@ def test_the_results_that_follow_cost_nothing(client, ci):
     send(client, NEW, "new", token=ci)
   finally:
     event.remove(engine, 'before_cursor_execute', listener)
-  assert not [s for s in statements if 'projects' in s and 'FOR UPDATE' in s]
+  assert not [s for s in statements if 'projects' in s and 'UPDATE' in s.split('WHERE')[-1]]
   assert version() == "new"
 
 
@@ -165,3 +165,37 @@ def test_results_of_two_commits_at_once(make_client, client, ci):
     thread.join()
   assert not errors, errors
   assert version() == "newer"
+
+
+@pytest.mark.parametrize('config', ["oops", ["oops"], {"project": "oops"}, {"project": ["name"]}])
+@pytest.mark.parametrize('sha', [NEW, NEWER])
+def test_configurations_that_arent_one(client, team, ci, config, sha):
+  """From other clients than `qa`, which refuses to load them. The results are saved, and the project's pages still work"""
+  from backend.models import CiCommit
+  send(client, OLD, "old", token=ci)
+  send(client, NEW, "new", branch="feature", token=ci)
+  send(client, sha, "new", token=ci, qaboard_config=config)
+  assert version() == "old"
+  assert not CiCommit.query.filter(CiCommit.hexsha == NEWER, CiCommit.data['qatools_config'].astext.like('%oops%')).count()
+  for url in ('projects', f'commits?project={PROJECT}', f'project?project={PROJECT}', f'commit/{sha}?project={PROJECT}'):
+    assert team['root'].get(f'/api/v1/{url}').status_code == 200, url
+  # and the next ones are read
+  send(client, 'f' * 40, "next", token=ci)
+  assert version() == "next"
+
+
+def test_results_dont_wait_for_new_commits(client, ci):
+  """Inserting a commit locks its project's key until the transaction ends: following the project doesn't change its key"""
+  from sqlalchemy import text
+  from backend.database import engine
+  send(client, OLD, "old", token=ci)
+  send(client, NEW, "new", branch="feature", token=ci)
+  with engine.connect() as connection, connection.begin():
+    connection.execute(text("SELECT 1 FROM projects WHERE id = :id FOR KEY SHARE"), {"id": PROJECT})
+    results = threading.Thread(target=send, args=(client, NEW, "new"), kwargs={"token": ci})
+    results.start()
+    results.join(timeout=5)
+    waited = results.is_alive()
+  results.join()
+  assert not waited
+  assert version() == "new"
