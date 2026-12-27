@@ -47,6 +47,24 @@ test('the default reference is asked early too, once', async ({ page }) => {
   expect(warnings).toEqual([]);
 });
 
+test('lists of commits: what they wait for is asked early, once', async ({ page }) => {
+  await page.route('**/api/**', route => {
+    const { pathname } = new URL(route.request().url());
+    const json = pathname === '/api/v1/user/me/' ? { is_authenticated: true, is_logged: true, user_id: 1, user_name: 'alice' } : /batches|commits/.test(pathname) ? [] : {};
+    return route.fulfill({ json });
+  });
+  const asked = [];
+  page.on('request', request => asked.push([request.resourceType(), request.url().replace(/^https?:\/\/[^/]+/, '')]));
+  const { warnings } = await visit(page, '/group/repo');
+  await page.waitForLoadState('networkidle');
+  const early = asked.filter(([type, url]) => type !== 'fetch' && url.startsWith('/api/')).map(([, url]) => url);
+  expect(early).toHaveLength(5);
+  // the app used them: it didn't ask again
+  expect(asked.filter(([type, url]) => type === 'fetch' && early.includes(url))).toEqual([]);
+  expect(asked.some(([type, url]) => type === 'fetch' && url.startsWith('/api/v1/commits/'))).toBe(true);
+  expect(warnings).toEqual([]);
+});
+
 test('the file browser shows a folder, without the web app', async ({ page }) => {
   await page.route('**/api/**', route => route.fulfill({ json: {} }));
   const { requests } = await visit(page, '/s/outputs/run/');

@@ -5,25 +5,43 @@
 // Not with `npm start`: the pages have no files of their own, and Vite compiles the app for seconds.
 
 // The pages opened most from links, by the module src/routes.js loads for them
-const PAGES = { commits: 'src/CiCommitList.jsx', commit: 'src/CiCommitResults.jsx' }
+const PAGES = { project: 'src/runs/ProjectHome.jsx', commits: 'src/CiCommitList.jsx', commit: 'src/CiCommitResults.jsx' }
 
 // Runs in index.html, before the app: its source is written there, so it uses nothing from this module.
 // A hint must match the request it stands for, else browsers download twice: the URLs are exactly those the app
-// asks (siteConfigQuery, projectQuery and commitQuery in src/api/queries.js), and `crossOrigin` is how Vite and fetch() ask.
+// asks (siteConfigQuery, userQuery, projectQuery, anyBatchQuery and commitQuery in src/api/queries.js), and `crossOrigin` is how Vite and fetch() ask.
 // Checked by src/__tests__/earlyLoad.test.js, and in Chromium by e2e/early-load.spec.js
 export function load_early(files, { pathname, search } = window.location) {
   const hint = attributes => document.head.append(Object.assign(document.createElement('link'), attributes))
-  const [, project, page, id] = /^\/(.+?)\/(commits?)(?:\/(.*))?$/.exec(pathname) ?? []
+  const [, listed, listed_page, id] = /^\/(.+?)\/(commits?)(?:\/(.*))?$/.exec(pathname) ?? []
+  // a project's home, /<project>: not the app's pages, people's, nor the projects' other pages (src/route_paths.js). Those
+  // of groups look the same: the app asks for the project too, to know
+  const home = /^\/(?!(?:settings|admin|storage|activity|login|setup|verify-email|signup|reset-password|device|oauth|projects|~[^/]*|%7E[^/]*)(?:\/|$))(.+?)\/*$/i.exec(pathname)?.[1]
+  const is_home = !listed_page && home && !/\/(committer|dashboard|trends|history|milestone|admin|access|inputs|collections|runs)(\/|$)/.test(home)
+  const page = listed_page ?? (is_home ? 'project' : undefined), project = listed ?? home
   if (!page) return
   for (const href of files[page] ?? [])
     hint(href.endsWith('.css') ? { rel: 'preload', as: 'style', crossOrigin: 'anonymous', href } : { rel: 'modulepreload', href })
-  if (page !== 'commit') return
-  const project_query = new URLSearchParams({ project: decodeURIComponent(project) })
+  const project_id = decodeURIComponent(project)
+  const project_query = new URLSearchParams({ project: project_id })
   const ask = href => hint({ rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href })
-  // the page waits for them to show its results: which buttons the server offers, the metrics' names, the visualizations
+  // the pages wait for them: which buttons the server offers, the metrics' names, the visualizations
   ask('/api/v1/config')
   ask(`/api/v1/project?${project_query}`)
   const query = new URLSearchParams(search)
+  if (page !== 'commit') {
+    // lists wait to know whose commits to show
+    ask('/api/v1/user/me/')
+    if (id) return // a branch's: everyone's
+    // and, unless the link or people's preferences say it, whether they ran something there: to show batches or commits
+    // (useListView in src/hooks.js), with the CI's or not (useHideCi). Signed out, the server says no at once
+    let prefs = {}
+    try { prefs = JSON.parse(localStorage.getItem('qaboard-prefs') ?? '{}').state ?? {} } catch { /* the defaults */ }
+    const ran = filters => ask(`/api/v1/batches?${new URLSearchParams({ project: project_id, scope: 'mine', ...filters, limit: 1, offset: 0, with_deleted: true })}`)
+    if (!prefs.listView && !['batches', 'commits'].includes(query.get('view'))) ran({})
+    if (prefs.listHideCi?.[project_id] === undefined && !/^([01]|true|false)$/.test(query.get('hide_ci'))) ran({ origin: 'webapp,local' })
+    return
+  }
   // comparisons between projects are rare: the app asks for them
   if (query.has('new_project') || query.has('ref_project')) return
   // by their hash only: branches and tags are written in several ways
