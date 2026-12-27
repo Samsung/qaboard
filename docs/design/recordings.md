@@ -3,7 +3,7 @@
 **Goal.** `qa upload log.mcap` gives a list of what went wrong and when, compared with the reference, next to the two
 recordings. Three lines of qaboard.yaml add plots and metrics of the topics you name.
 
-Written in December 2026. A (`qa` reads recordings, in `qaboard/recordings.py`, but for `qa recordings read`) and B (the list of events) are built; C isn't yet. It comes from a study of Rerun, Foxglove and SignalFlag.
+Written in December 2026. A (`qa` reads recordings, in `qaboard/recordings.py`, but for `qa recordings read`), B (the list of events) and C (one time for the card) are built. It comes from a study of Rerun, Foxglove and SignalFlag.
 **Checked** means read in the code or tried. The experiments used small made-up files on a machine without a GPU.
 
 ## What a person sees
@@ -20,7 +20,9 @@ Topics        speed ───╱╲──│────   cross-track error ─
   folded, and its errors are counted in the header: "nothing new" alone would say that all is well. Warnings are counted and hidden, behind the only control.
 - A click moves both recordings and the topics' plots. The time goes in the page's link.
 - As built, an icon says the severity instead of a word, what is gone is struck through, and an event that repeats more than three times
-  is one line that opens. A click marks the event and puts it in the link; nothing else follows it before C.
+  is one line that opens. A click marks the event. With a recording on the card, a second click goes back there, instead of forgetting the
+  event: people play from an event, then want to see it again. Logs have several events at the same time ("goal failed", and a warning that says it's
+  aborting): the link marks the most serious.
 - "No errors in the log" shows only when the recording has log messages or diagnostics. Without them, nothing is said and no metric is sent: a count
   of 0 would claim something nobody measured. Same for a reference without events: nothing is "new" then.
 
@@ -103,13 +105,17 @@ servers without a shared storage: `run.log_artifact` writes to a folder, and the
 (`docs/no-shared-storage-audit.md`).
 
 ## Piece 3. One time for the card
-A new control, `moment: {run, time}`, next to `media_step`. It moves only the card of that run. It can't be called
+A control, `moment: {run, time, side?, recording?}` (`viewers/moment.js`), next to `media_step`. It moves only the card of that run. It can't be called
 `time`: controls are spread over the viewers' options, and the recording's own `time` would be replaced (checked).
+- `side: reference` for an event that is gone: its time is in the reference's recording. It goes there, and the new one to the same time
+  since its start, or to the same timestamp when people picked **Same timestamps**. A/B shows the reference.
+- `recording`, for runs with several: `drive` for *drive.mcap*, *drive.events.jsonl* and *drive.series.json*. Their times start with each file.
+- An event in both that moved: both recordings go to the new run's time, as they are synced. The list says when it *was*.
 
 | Viewer | Follows a click | How |
 |---|---|---|
-| Recording | Yes | New method `seek(seconds)`: start of `message_log_time` (`log_time` in an .rrd) + time, through `setTime`. The reference follows with the sync we have |
-| Topics | Yes, and a click on a plot sets the time | The cursor of `media_step`, on the time axis. The file has to say that its axis is time: `SeriesWriter` refuses that today, a few lines in A |
+| Recording | Yes | `seek(seconds, side)`: start of `message_log_time` (`log_time` in an .rrd) + time, through `setTime`. The reference follows with the sync we have |
+| Topics | Yes, and a click on a plot sets the time | The cursor of `media_step`, on the time axis, for series that say that their axis is time (`by_time_since` of `SeriesWriter`). The card shows `<name>.series.json` next to `<name>.mcap` without configuration, for the runs of `qa run` too: qaboard.yaml names the topics |
 | Videos, Plotly figures, CSV, trajectories | No | We don't know that their time is this one, and we don't guess. An option could say it later, if people ask |
 
 **Clicks move everything; playing doesn't.** While a recording plays, the plots' cursor stays. Each `setTime` took 65 to
@@ -118,14 +124,14 @@ A new control, `moment: {run, time}`, next to `media_step`. It moves only the ca
 ## How it fails
 | Case | What happens |
 |---|---|
-| No clock (a timeline of steps, or an .rrd without `log_time`) | Events show, clicks don't move the recording, and the list says why |
+| No clock (a timeline of steps, or an .rrd without `log_time`) | Events show, clicks don't move the recording. Nothing says why: MCAP files always have one, and Rerun's SDK writes `log_time` unless it's told not to |
 | Two clocks (simulated time in headers, wall time in the log) | We use the log time everywhere. Pairs are by name, so a slower simulation doesn't make everything new |
 | Recordings that start at different points of the scenario | The panes are off by that much, as today. Pairs still show both times |
 | A topic missing in the new run | No metric, a warning in `qa` and in the run's log. The gate then fails: "no values of..." |
 | A topic missing in the reference | The plot shows the new run alone |
 | Thousands of log messages | Repeats are merged, then the 1,000 limit. The list can't say "1,000 of 12,345": the format has no place for the total. A would have to add it |
 | A file cut by a crash | Read up to the cut (checked: the messages before it come out). An event at the end says so |
-| A click while the file loads | `setTime` accepts a time that isn't loaded yet. `seek` must not clamp to the timeline's end, as `initialTime` does |
+| A click while the file loads | `setTime` accepts a time that isn't loaded yet. `seek` doesn't clamp to the timeline's end, as `initialTime` does. It waits for the file, also when people must open it or when it's closed off screen, and never opens it |
 
 ## Left out on purpose
 A query language. Editing or commenting events. A lane of events drawn inside Rerun (its API has no call for it). Clips
@@ -134,15 +140,14 @@ around an event. Decoding on the server. Foxglove's API. Offsets moved by hand.
 ## The work
 | | A. `qa` reads recordings | B. The list | C. One time |
 |---|---|---|---|
-| Files | new `qaboard/recordings.py`; `series.py`, `upload_command.py`, `qa.py` (`postprocess_`), `pyproject.toml`, the schema, `tests/fixtures/events/`, `file-types.json`, docs, skills | new `webapp/src/viewers/events/`; `fileTypes.js`, `runView.js`, `OutputViewer.jsx`, `qaboard/evidence_outputs.py` | `OutputCard.jsx`, `series.jsx`, `series/series.js`, `recording-viewer.jsx`, `rerun/RecordingViewer.jsx`, `rerun/sync.js` |
+| Files | new `qaboard/recordings.py`; `series.py`, `upload_command.py`, `qa.py` (`postprocess_`), `pyproject.toml`, the schema, `tests/fixtures/events/`, `file-types.json`, docs, skills | new `webapp/src/viewers/events/`; `fileTypes.js`, `runView.js`, `OutputViewer.jsx`, `qaboard/evidence_outputs.py` | new `viewers/moment.js`; `events-viewer.jsx`, `events/EventsList.jsx`, `runView.js`, `series.jsx`, `recording-viewer.jsx`, `rerun/RecordingViewer.jsx`, `rerun/sync.js` |
 | Size | Medium | Small to medium | Medium |
 | Main risk | Real logs with types we didn't try | A wall of warnings from noisy stacks | It edits the files of `claude/recording-viewer` |
 
 **For B**: files are recognized without configuration only for runs of `qa upload` and the SDK (`with_run_files`). Show events for
 `qa run` too, when the file reads as events: done, the card reads the file first (`useEventFiles.js`).
 
-**Order.** The format and its fixtures first (this document, `tests/fixtures/events/`). Then A and B in any order. C last, after the recording
-viewer's own changes: it needs `seek(seconds)` there. B is useful without C: a click already sets the time in the link.
+**C was tried** on two simulated Nav2 runs with their `/rosout`, in Chromium with CPU rendering.
 
 **A was tried** on public logs: Nav2 in simulation, drones, a mobile manipulator (ROS 2), three ROS 1 bags. See `docs/todo/cli-sdk.md` for what wasn't.
 

@@ -11,7 +11,9 @@ import { renderWithProviders } from '../../test-utils';
 
 // Plotly doesn't run in jsdom: we only check what would be plotted
 vi.mock('../../components/Plot', () => ({
-  default: ({ data, layout }) => <div
+  default: ({ data, layout, onClick }) => <button
+    type="button" aria-label={layout.title.text}
+    onClick={() => onClick?.({ points: [{ x: data[0].x[1] }] })}
     data-testid="plot"
     data-title={layout.title.text}
     data-yaxis={layout.yaxis.type}
@@ -38,6 +40,8 @@ const files = {
     'val/loss': { points: 2, step: [3, 7], time: [3, 7], value: [1.4, 0.9] },
     epoch: { points: 2, step: [3, 7], time: [3, 7], value: [1, 2] },
   }),
+  // the topics of a recording (qaboard/recordings.py)
+  '/s/new/drive.series.json': summary({ speed: { points: 3, step: [0, 1, 2], time: [0, 1.25, 2.5], value: [0, 1, 2], axis: 'time', x: [0, 1.25, 2.5] } }),
   '/s/new/eval.series.json': '{"model": "resnet50", "series": "not ours"}',
   '/s/new/media.jsonl': '{"_step":0,"key":"a","kind":"text","path":"a0.txt"}\n{"_step":10,"key":"a","kind":"text","path":"a10.txt"}\n',
 };
@@ -181,6 +185,29 @@ describe('OutputViewer', () => {
   it("shows files named like series that aren't as text, like before the viewer", async () => {
     renderWithProviders(<OutputViewer path="eval.series.json" output_new={output_new}/>);
     expect(await screen.findByText(/Not a series file the viewer reads/)).toBeInTheDocument();
+  });
+
+  it("marks the moment people picked on a recording's topics, and a click picks another", async () => {
+    const onControlsChange = vi.fn();
+    const props = { path: 'drive.series.json', output_new, onControlsChange, manifests: { new: { 'drive.mcap': {} } } };
+    const plot = async () => (await screen.findAllByTestId('plot'))[0];
+    const { rerender } = renderWithProviders(<SeriesViewer {...props} moment={{ run: 1, time: 2.1 }}/>);
+    expect((await plot()).dataset.cursor).toBe('2.1');
+    fireEvent.click(await plot());
+    expect(onControlsChange).toHaveBeenLastCalledWith({ moment: { run: 1, time: 1.25 } });
+    // another run's, and another axis than the time
+    rerender(<SeriesViewer {...props} moment={{ run: 9, time: 2.1 }}/>);
+    expect((await plot()).dataset.cursor).toBeUndefined();
+    onControlsChange.mockClear();
+    rerender(<SeriesViewer {...props} moment={{ run: 1, time: 2.1 }} series={{ x: 'step' }}/>);
+    expect((await plot()).dataset.cursor).toBeUndefined();
+    fireEvent.click(await plot());
+    expect(onControlsChange).not.toHaveBeenCalled();
+  });
+
+  it("the time a run logged its series at isn't a recording's", async () => {
+    renderWithProviders(<SeriesViewer path="series.json" output_new={output_new} series={{ x: 'time' }} moment={{ run: 1, time: 2 }} onControlsChange={() => {}}/>);
+    expect((await screen.findAllByTestId('plot'))[0].dataset.cursor).toBeUndefined();
   });
 
   it('marks the step the media show: the last one by default, the one before the chosen step', async () => {

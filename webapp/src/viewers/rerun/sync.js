@@ -169,9 +169,11 @@ export class TimeSync {
     this.seen = undefined;
     this.latency = 0;
     this.sent = undefined;
-    // seek() before the recording said where it starts
+    // where seek() asked to go, until the recording is loaded: { seconds, side }
     this.wanted = undefined;
     this.sought = false;
+    // the sides whose recording is loaded
+    this.settled = {};
   }
 
   other(side) {
@@ -231,44 +233,57 @@ export class TimeSync {
   async loaded(side, state, others) {
     this.timelines[side] = timelinesOf(state);
     this.timeline[side] = activeTimelineOf(state);
+    this.settled[side] = true;
     const leader = this.other(side);
-    if (others && this.enabled) {
+    if (others && this.enabled && this.wanted?.side !== side) {
       this.leader = leader;
       const time = activeRecording(await this.viewers[leader].getState())?.currentTime?.time;
       const options = followerTime({ time, timeline: this.timeline[leader], leader: this.timelines[leader], follower: this.timelines[side], align: this.align });
       return options && { ...options, playState: 'paused' };
     }
     this.leader = side;
-    const options = secondsAfterStart(this.timelines[side], this.timeline[side], this.wanted ?? NaN);
-    this.wanted = undefined;
-    if (options) this.timeline[side] = options.timeline;
+    const options = secondsAfterStart(this.timelines[side], this.timeline[side], this.wanted?.seconds ?? NaN);
+    this.arrived(side);
+    if (!options) return undefined;
+    this.timeline[side] = options.timeline;
+    if (others) this.send(side, options.timestampNanos ?? options.durationNanos);
     return options;
   }
 
-  // Goes to `seconds` after the start of the new recording (the reference's when it's open alone), paused, and the other
-  // follows. Before the recording is loaded, it goes there once it is. Returns whether it's there now.
-  async seek(seconds) {
-    this.wanted = seconds;
+  // Goes to `seconds` after the start of the recording of `side`, paused, and the other follows. When only the other is
+  // open, it goes to `seconds` after its own start. Before they are loaded, they go there once they are. Returns whether
+  // it's there now.
+  async seek(seconds, side = 'new') {
+    const wanted = this.wanted = { seconds, side };
     this.sought = true;
-    const side = this.viewers.new ? 'new' : 'reference';
-    const viewer = this.viewers[side];
-    if (!viewer) return false;
-    if (!Object.keys(this.timelines[side] ?? {}).length) await this.refresh(side).catch(() => undefined);
-    const options = secondsAfterStart(this.timelines[side], this.timeline[side], seconds);
-    // or another seek() came meanwhile
-    if (!options || this.wanted !== seconds) return false;
-    this.wanted = undefined;
-    this.lead(side);
+    const sides = [side, this.other(side)];
+    const at = sides.find(s => this.settled[s]) ?? sides.find(s => this.viewers[s]);
+    if (!at) return false;
+    if (!Object.keys(this.timelines[at] ?? {}).length) await this.refresh(at).catch(() => undefined);
+    // another seek() came meanwhile, or it was closed
+    if (this.wanted !== wanted || !this.viewers[at]) return false;
+    const options = secondsAfterStart(this.timelines[at], this.timeline[at], seconds);
+    if (this.settled[at]) this.arrived(at);
+    if (!options) return false;
+    this.lead(at);
     this.playing = false;
-    this.timeline[side] = options.timeline;
-    await viewer.setTime(options);
-    this.send(side, options.timestampNanos ?? options.durationNanos);
+    this.timeline[at] = options.timeline;
+    await this.viewers[at].setTime(options);
+    this.send(at, options.timestampNanos ?? options.durationNanos);
     return true;
+  }
+
+  // The recording of `side` is where seek() asked. With the same timestamps, the other one knows better where the time
+  // of its own events is: it's still wanted there once it's loaded.
+  arrived(side) {
+    const { side: wanted } = this.wanted ?? {};
+    if (this.align === 'same' && wanted && wanted !== side && this.viewers[wanted]) return;
+    this.wanted = undefined;
   }
 
   // Goes there once the recording is loaded, unless someone asked for another time
   resumeAt(seconds) {
-    this.wanted ??= seconds;
+    this.wanted ??= { seconds };
   }
 
   // How long after the start of its recording the leader is, in seconds, for seek()
@@ -297,6 +312,7 @@ export class TimeSync {
     delete this.viewers[side];
     delete this.timelines[side];
     delete this.timeline[side];
+    delete this.settled[side];
   }
 
   // Someone uses this viewer (pointer, wheel, keys)

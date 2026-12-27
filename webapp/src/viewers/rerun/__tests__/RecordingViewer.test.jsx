@@ -134,6 +134,35 @@ describe('the recording viewer', () => {
     expect(started[0].viewer.setTime).toHaveBeenLastCalledWith({ timeline: 'log_time', timestampNanos: 1_500_000_000n, playState: 'paused' });
   });
 
+  it("goes there once people open it, and doesn't open it", async () => {
+    const { loader, started } = fakeRerun();
+    const ref = createRef();
+    const { container } = render(<RecordingViewer {...pair} ref={ref} sizes={{ new: 113e6, reference: 120e6 }} loader={loader}/>);
+    const button = await screen.findByRole('button', { name: 'Open both' });
+    await act(async () => { expect(await ref.current.seek(1.5)).toBe(false); });
+    expect(started).toHaveLength(0);
+    fireEvent.click(button);
+    await settled(container);
+    const calls = started.map(({ viewer }) => viewer.setTime.mock.calls.map(([options]) => options));
+    expect(calls[0]).toContainEqual({ timeline: 'log_time', timestampNanos: 1_500_000_000n, playState: 'paused' });
+    // it stays there
+    expect(calls.flat().filter(options => options.playState === 'playing')).toEqual([]);
+  });
+
+  it('A/B shows the side whose time it is', async () => {
+    const { loader } = fakeRerun();
+    const ref = createRef();
+    const { container } = render(<RecordingViewer {...pair} ref={ref} loader={loader}/>);
+    await settled(container);
+    fireEvent.click(screen.getByRole('button', { name: 'A/B' }));
+    const hidden = () => ['feature', 'main'].filter(name => container.querySelector(`section[aria-label="${name}: recording.mcap"]`).getAttribute('aria-hidden') === 'true');
+    expect(hidden()).toEqual(['main']);
+    await act(async () => { await ref.current.seek(1, 'reference'); });
+    expect(hidden()).toEqual(['feature']);
+    await act(async () => { await ref.current.seek(1); });
+    expect(hidden()).toEqual(['main']);
+  });
+
   it('asks before opening large recordings', async () => {
     const { loader, started } = fakeRerun();
     render(<RecordingViewer {...pair} sizes={{ new: 113e6, reference: 120e6 }} loader={loader}/>);

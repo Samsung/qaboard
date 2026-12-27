@@ -928,6 +928,8 @@ def run(context):
   Without the file, nothing is called new.
 - **Lines and fields it doesn't know are skipped.** A file where no line has a `time` and a `name` is shown as text.
 - **Keep it readable**: the list shows up to 1,000 lines, where events that repeat take one.
+- **Next to a recording**, clicking an event goes to its time in it. With several recordings, *drive.events.jsonl* is for *drive.mcap*, and
+  *events.jsonl* for all.
 - To name the list, or show a file with another name, add it to *qaboard.yaml*:
 
 ```yaml title="qaboard.yaml"
@@ -947,7 +949,7 @@ files with ROS 2 messages (CDR) or Foxglove's schemas: point clouds, transforms,
 calibrations, compressed video, GPS fixes, logs. ROS 1 bags and ROS 2 *.db3* files need converting first: `qa upload` does it.
 
 `qa` also reads the errors in a recording's log, and makes plots and metrics of its topics: see
-[robots' recordings](/docs/robot-recordings).
+[robots' recordings](/docs/robot-recordings). Clicking an error or a plot goes to that time in the recordings.
 
 ```yaml title="qaboard.yaml"
 outputs:

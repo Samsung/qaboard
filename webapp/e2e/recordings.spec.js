@@ -50,7 +50,7 @@ const recordings = {
   ref: readFileSync(new URL('../../tests/fixtures/recordings/reference.mcap', import.meta.url)),
 };
 
-const setup = async (page, { manifests, missing = [] }) => {
+const setup = async (page, { manifests, missing = [], texts = {} }) => {
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   await page.route('**/api/**', route => {
     const { pathname } = new URL(route.request().url());
@@ -67,7 +67,8 @@ const setup = async (page, { manifests, missing = [] }) => {
       requested.push(hexsha);
       return route.fulfill({ body: recordings[hexsha], contentType: 'application/octet-stream' });
     }
-    return route.fulfill({ status: 404, body: '' });
+    const text = texts[hexsha]?.[pathname.split('/').at(-1)];
+    return text === undefined ? route.fulfill({ status: 404, body: '' }) : route.fulfill({ body: text, contentType: 'text/plain' });
   });
   // the viewer is offline: no usage data, no update checks
   const outside = [];
@@ -178,4 +179,42 @@ test("doesn't open a recording too large for a browser, and offers it to other t
   await expect(viewer.getByRole('button', { name: 'Download 2.0 GB' })).toBeVisible();
   await expect(viewer.getByRole('button', { name: 'Open anyway' })).toHaveCount(0);
   await expect(viewer.locator('canvas')).toHaveCount(0);
+});
+
+test('clicking an event moves both recordings there, and the topics\' plots', async ({ page }) => {
+  const event = (time, name) => JSON.stringify({ time, name, severity: 'error' });
+  const texts = {
+    new: {
+      'recording.events.jsonl': `${event(0.5, 'collision')}\n${event(1.2, 'planner')}`,
+      'recording.series.json': JSON.stringify({ format: 'qaboard-series', version: 1, started_at: 0, series: {
+        speed: { points: 3, step: [0, 1, 2], time: [0, 1, 2], value: [1, 2, 3], axis: 'time', x: [0, 1, 2] },
+      } }),
+    },
+    ref: { 'recording.events.jsonl': event(0.8, 'lidar') },
+  };
+  const listed = hexsha => ({ ...manifest(recordings[hexsha], hexsha), ...Object.fromEntries(Object.keys(texts[hexsha]).map(path => [path, { st_size: 1, md5: `${hexsha}-${path}` }])) });
+  await setup(page, { manifests: { new: listed('new'), ref: listed('ref') }, texts });
+  const viewer = page.locator('.qa-recording');
+  // how long after the start of each recording they are, in seconds
+  const times = () => viewer.evaluate(async root => Promise.all(['new', 'reference'].map(async side => {
+    const recording = (await root.rerunViewers[side].getState()).recordings[0];
+    const { timeline, time } = recording.currentTime;
+    const { timeRange } = recording.timelines.find(({ name }) => name === timeline);
+    return [recording.playState, Math.round((Number(time) - Number(timeRange.start)) / 1e7) / 100];
+  })));
+  // before they are loaded: they start there, although qaboard.yaml says at the end
+  await page.getByRole('button', { name: /collision/ }).click();
+  await expect(viewer).toHaveAttribute('data-loaded', 'true', { timeout: 100_000 });
+  await expect.poll(times).toEqual([['paused', 0.5], ['paused', 0.5]]);
+  expect(decodeURIComponent(page.url())).toContain('"moment":{"run":1,"time":0.5}');
+  // the reference's own
+  await page.getByRole('button', { name: /lidar/ }).click();
+  await expect.poll(times).toEqual([['paused', 0.8], ['paused', 0.8]]);
+  const cursor = page.getByTestId('series-viewer').locator('.shapelayer path');
+  await expect(cursor).toHaveCount(1);
+  const place = async () => (await cursor.boundingBox()).x;
+  const before = await place();
+  await page.getByRole('button', { name: /planner/ }).click();
+  await expect.poll(times).toEqual([['paused', 1.2], ['paused', 1.2]]);
+  await expect.poll(place).toBeGreaterThan(before);
 });
