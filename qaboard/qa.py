@@ -44,7 +44,8 @@ notify_qa_database = lazy_function('.api', 'notify_qa_database')
 notify_runs = lazy_function('.api', 'notify_runs')
 exit_if_results_refused = lazy_function('.api', 'exit_if_results_refused')
 print_auth_error = lazy_function('.api', 'print_auth_error')
-from .iterators import iter_inputs, iter_parameters, load_runs_file, iter_runs, rerun_job_options, local_job_options
+from .iterators import iter_inputs, iter_parameters, load_runs_file, iter_runs, rerun_job_options
+from .runner_options import batch_job_options, given, lsf_settings, overrides_of_runs, runner_by_default, stop_target
 from .payloads import RUN_DATA_FIELDS
 from . import disk_full
 from .batch_logs import saves_logs, batch_log
@@ -1334,26 +1335,6 @@ def wait(ctx, output_id):
   sys.exit(0 if not output["is_failed"] else 1)
 
 
-def lsf_settings(config: dict) -> dict:
-  # `runners:` or `runners.lsf:` left empty in qaboard.yaml are None
-  return (config['lsf'] if 'lsf' in config else (config.get('runners') or {}).get('lsf')) or {}
-
-
-def runner_by_default(config: dict) -> str:
-  """The runner of `qa batch` without --runner"""
-  runners_config = config.get('runners') or {}
-  if 'default' in runners_config:
-    default_runner = runners_config['default']
-  else:
-    task_runners = [r for r in runners_config if r not in ['default', 'local']]
-    default_runner = task_runners[0] if task_runners else 'local'
-  if 'lsf' in config:
-    default_runner = 'lsf'
-  if default_runner ==  'lsf' and os.name=='nt':
-    default_runner = 'local'
-  return default_runner
-
-
 def default_options(command: str | None) -> dict:
   """The options of a command whose defaults are in qaboard.yaml: Click's default_map, use_project sets it"""
   from .config import config, default_batches_files
@@ -1382,12 +1363,6 @@ def default_options(command: str | None) -> dict:
     'action_on_existing': config.get('outputs', {}).get('action_on_existing', "run"),
     'action_on_pending': config.get('outputs', {}).get('action_on_pending', "wait"),
   }
-
-
-def given(ctx, option: str) -> bool:
-  """Whether an option was given, on the command line or as QA_BATCH_<OPTION>, even with its default value."""
-  from click.core import ParameterSource
-  return ctx.get_parameter_source(option) not in (ParameterSource.DEFAULT, ParameterSource.DEFAULT_MAP)
 
 
 def shell_value(value) -> str:
@@ -1650,7 +1625,7 @@ BATCH_HELP_SECTIONS = [
 @click.pass_context
 @batch_json_output
 @saves_logs
-def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict, tuning_search_file, no_wait, list_contexts, list_output_dirs, save_runs, list_inputs, runner, local_concurrency, local_timeout, lsf_max_threads, lsf_max_memory, lsf_queue, lsf_resources, lsf_priority, lsf_options, lsf_concurrency, dask_concurrency, action_on_existing, action_on_pending, prefix_outputs_path, batch_names):
+def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict, tuning_search_file, no_wait, list_contexts, list_output_dirs, save_runs, list_inputs, runner, action_on_existing, action_on_pending, prefix_outputs_path, batch_names, **runner_params):
   """
   Run your code on the inputs of batches, with a runner (local, LSF, Celery, Kubernetes...).
 
@@ -1665,9 +1640,8 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
 
   Exits with 1 if a run failed. Batches: https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs
   """
-  from .config import config, project, subproject, commit_id, outputs_commit, repo_root, uploads_files, default_input_type
+  from .config import config, project, subproject, commit_id, outputs_commit, uploads_files, default_input_type
   from .runners import runners
-  default_runner, lsf_config, dask_config = runner_by_default(config), lsf_settings(config), (config.get('runners') or {}).get('dask') or {}
   if on_commit is not None:
     if save_runs:
       raise click.UsageError("--save-runs can't be used with --commit: QA-Board starts the batch, the runs aren't known here.")
@@ -1705,7 +1679,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
   # How the runs were started. Some options are for the whole batch, e.g. the concurrency
   runs_job_options = next((run['job_options'] for run in runs or [] if run.get('job_options')), {})
   # Unless asked otherwise, runs are done again with the runner they were started with
-  keeps_runs_runner = runs is not None and runner == default_runner
+  keeps_runs_runner = runs is not None and runner == runner_by_default(config)
   if keeps_runs_runner and runs_job_options.get('type'):
     runner = runs_job_options['type']
   if runner not in runners:
@@ -1794,25 +1768,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
       )
       if snapshot:
         command_data['batches_snapshot'] = snapshot
-    if runner == 'dask':
-      # so that the backend can stop the batch
-      scheduler_address = runs_job_options.get('scheduler_address', dask_config.get('scheduler_address'))
-      if scheduler_address:
-        command_data['scheduler_address'] = scheduler_address
-      dask_cluster = runs_job_options.get('cluster', dask_config.get('cluster')) or {}
-      command_data['cluster_type'] = dask_cluster.get('type', 'lsf')
-      if command_data['cluster_type'] == 'kubernetes':
-        from .runners.dask_runner import kubernetes_namespace
-        kubernetes_config = runs_job_options.get('kubernetes', (config.get('runners') or {}).get('kubernetes')) or {}
-        command_data['kubernetes'] = {
-          # Resolved: the server doesn't have our kubeconfig's default namespace
-          "namespace": kubernetes_namespace(dask_cluster.get('namespace') or kubernetes_config.get('namespace'), kubernetes_config.get('context')),
-          "context": kubernetes_config.get('context'),
-        }
-    if runner == 'kubernetes':
-      # so that the backend can stop the batch: it deletes its Jobs there
-      from .runners.kubernetes import batch_target
-      command_data.update(batch_target({**((config.get('runners') or {}).get('kubernetes') or {}), **runs_job_options}))
+    command_data.update(stop_target(runner, runs_job_options))
     job_url = getenvs(('BUILD_URL', 'CI_JOB_URL', 'CIRCLE_BUILD_URL', 'TRAVIS_BUILD_WEB_URL')) # jenkins, gitlabCI, circleCI, travisCI
     if job_url:
       command_data['job_url'] = job_url
@@ -1829,103 +1785,8 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
   if tuning_search_dict or tuning_search_file:
     analytics.note(tuning=True)
   
-  # Separate base configuration from CLI overrides
-  base_runner_options = {
-    "command_id": command_id,
-    "type": default_runner,
-  }
-  cli_runner_overrides = {
-    "type": runner,  # CLI --runner flag should have highest priority
-  }
-  
-  # Collect CLI overrides (only non-None values that were explicitly provided)
-  # Each runner should add what it cares about...
-  # TODO: Having --runner-X prefixes makes it all a mess, but still the help text is useful
-  # TODO: It would be nice to generate the CLI help depending on the runner that's chosen, then we could use
-  if runner == 'lsf':
-    if given(ctx, 'lsf_queue'):
-      cli_runner_overrides["queue"] = lsf_queue
-    else:
-      base_runner_options["queue"] = lsf_queue
-    if given(ctx, 'lsf_priority'):
-      cli_runner_overrides['priority'] = lsf_priority
-    else:
-      base_runner_options['priority'] = lsf_priority
-    if given(ctx, 'lsf_max_threads'):
-      cli_runner_overrides["max_threads"] = lsf_max_threads
-    else:
-      base_runner_options["max_threads"] = lsf_max_threads
-    if given(ctx, 'lsf_max_memory'):
-      cli_runner_overrides["max_memory"] = lsf_max_memory
-    else:
-      base_runner_options["max_memory"] = lsf_max_memory
-    if given(ctx, 'lsf_resources'):
-      cli_runner_overrides['resources'] = lsf_resources
-    else:
-      base_runner_options['resources'] = lsf_resources
-    if given(ctx, 'lsf_options'):
-      cli_runner_overrides['options'] = lsf_options
-    else:
-      base_runner_options['options'] = lsf_options
-    if given(ctx, 'lsf_concurrency'):
-      cli_runner_overrides['concurrency'] = lsf_concurrency
-    else:
-      base_runner_options['concurrency'] = lsf_concurrency
-    if 'concurrency_strategy' in lsf_config:
-      base_runner_options['concurrency_strategy'] = lsf_config['concurrency_strategy']
-    # Job arrays keep some bookkeeping there
-    base_runner_options['batch_dir'] = str(ctx.obj['batch_dir'])
-
-    # These are always set for LSF
-    cli_runner_overrides.update({
-      "project": lsf_config.get('project', str(project) if project else "qaboard"),
-      "user": ctx.obj['user'],
-    })
-    
-  if runner == "local":
-    if given(ctx, 'local_concurrency'):
-      cli_runner_overrides["concurrency"] = local_concurrency
-    else:
-      base_runner_options['concurrency'] = local_concurrency
-    if given(ctx, 'local_timeout'):
-      cli_runner_overrides["timeout"] = local_timeout
-    else:
-      base_runner_options['timeout'] = local_timeout
-
-  if runner == 'dask':
-    # scheduler_address, cluster (its type and kwargs for its class, e.g. dask_jobqueue.LSFCluster)...
-    base_runner_options.update(dask_config)
-    # By default dask workers are LSF jobs, sent with the same queue/project... as the LSF runner
-    base_runner_options['lsf'] = {
-      "project": lsf_config.get('project', str(project) if project else "qaboard"),
-      **{k: v for k, v in lsf_config.items() if k in ('queue', 'project', 'resources', 'max_memory', 'options')},
-    }
-    # On Kubernetes, the workers' pods (and the --no-wait driver) are like the kubernetes runner's
-    if (dask_config.get('cluster') or {}).get('type') == 'kubernetes':
-      from .runners.dask_runner import kubernetes_defaults
-      # The project labels the DaskCluster and driver Job: the server stops the batch by command id and project
-      base_runner_options['kubernetes'] = {**kubernetes_defaults(config), **({"project": project.as_posix()} if project else {}), "commit": commit_id}
-    # We save logs there
-    base_runner_options['batch_dir'] = str(ctx.obj['batch_dir'])
-    if given(ctx, 'dask_concurrency'):
-      cli_runner_overrides["concurrency"] = dask_concurrency
-
-  if runner == 'kubernetes':
-    # namespace, image, mounts, run_as... (see qaboard/runners/kubernetes.py)
-    base_runner_options.update((config.get('runners') or {}).get('kubernetes') or {})
-    base_runner_options['batch_dir'] = str(ctx.obj['batch_dir'])
-    # Labels on the Jobs, e.g. for quotas and dashboards per user or project
-    cli_runner_overrides.update({
-      "user": ctx.obj['user'],
-      "project": project.as_posix() if project else None,
-      # {commit} in the image, and where the repository is: `workdir` in images with the code
-      "commit": commit_id,
-      "repo_root": str(repo_root),
-    })
-
-  if runner == 'local' or runner == 'celery':
-    cli_runner_overrides["cwd"] = ctx.obj['previous_cwd'] if 'previous_cwd' in ctx.obj else os.getcwd()
-
+  # What a batch's own settings replace, and what replaces them
+  base_runner_options, cli_runner_overrides = batch_job_options(ctx, runner, runner_params, command_id)
   # For backward compatibility, combine for JobGroup
   default_runner_options = {**base_runner_options, **cli_runner_overrides}
 
@@ -1933,10 +1794,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
     jobs = JobGroup(job_options=default_runner_options)
     inputs_iter = iter_inputs(batches, batches_files, ctx.obj['database'], ctx.obj['configurations'], ctx.obj['platform'], base_runner_options, config, ctx.obj['inputs_settings'], cli_runner_overrides=cli_runner_overrides, fail_if_unknown=True)
   else:
-    # The runs keep the job options they were started with, except those we were explicitly given
-    explicit_runner_overrides = {k: v for k, v in cli_runner_overrides.items() if k not in (*local_job_options, 'type', 'project')}
-    if not keeps_runs_runner:
-      explicit_runner_overrides['type'] = runner
+    explicit_runner_overrides = overrides_of_runs(cli_runner_overrides, keeps_runner=keeps_runs_runner)
     inputs_iter = iter_runs(runs, default_input_type, ctx.obj['platform'], default_runner_options, explicit_runner_overrides)
     # They start together, with the options of the first run, e.g. its concurrency
     jobs = JobGroup(job_options=rerun_job_options(runs_job_options, default_runner_options, explicit_runner_overrides), split_by_job_options=False)
