@@ -480,8 +480,10 @@ def within_limit(rule: Rule, value: float) -> bool:
 
 def name_of_test(test: dict[str, Any], tests: list[dict[str, Any]]) -> str:
   name = test.get('label') or test.get('test_input_path') or str(test.get('id'))
-  same_name = [t for t in tests if (t.get('label') or t.get('test_input_path')) == (test.get('label') or test.get('test_input_path'))]
-  if len(same_name) > 1:
+  own = test.get('label') or test.get('test_input_path')
+  # stops at the second one: called for each test we name, for each check
+  same_name = (t for t in tests if (t.get('label') or t.get('test_input_path')) == own)
+  if next(same_name, None) is not None and next(same_name, None) is not None:
     details = [str(test.get('platform'))] + [json.dumps(c) if not isinstance(c, str) else c for c in test.get('configurations') or []]
     name = f"{name} ({', '.join(details)})"
   return name
@@ -543,7 +545,9 @@ def check_rules(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any],
     message = f"no metric matches `{rule.metric}`" + (f": the new runs return {names_text(returned, shown=5)}" if returned else '')
     checks = [{**new_check(rule, data), 'status': 'fail', 'message': message}]
   else:
-    checks = [check_rule(r, data, local_metrics, from_project) for r in expanded or [rule]]
+    # the same runs for each metric of a pattern
+    tests = [t for t in data.get('tests') or [] if rule.checks_run(t)] if rule.only_some_runs else None
+    checks = [check_rule(r, data, local_metrics, from_project, tests) for r in expanded or [rule]]
   # a rule that's being tried doesn't block: we say what it found
   return [{**c, 'status': 'warn'} if c['status'] == 'fail' and rule.on_fail == 'warn' else c for c in checks]
 
@@ -584,9 +588,9 @@ def moved_tests(rule: Rule, tests: list[dict[str, Any]], data: dict[str, Any]) -
   return [test for test in data.get('tests') or [] if moved(test)]
 
 
-def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], from_project: bool = False) -> dict[str, Any]:
+def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], from_project: bool = False, scoped: list[dict[str, Any]] | None = None) -> dict[str, Any]:
   """
-  `data`: the comparison with the rule's reference.
+  `data`: the comparison with the rule's reference. `scoped`: the runs in the rule's scope, when it's only some.
   `from_project`: a rule of the project's owners. No commit changes it, nor which way is better: the reference says it
   """
   check = new_check(rule, data)
@@ -596,7 +600,7 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any], 
     # Only the runs of some `qa batch`, or on some inputs: until they're there, the gate can't decide
     if rule.batch is not None and all_tests and not knows_batches(all_tests):
       return {**check, 'status': 'unknown', 'message': upgrade_server(f"rules for {batches_text(rule.batch)}")}
-    tests = [t for t in all_tests if rule.checks_run(t)]
+    tests = [t for t in all_tests if rule.checks_run(t)] if scoped is None else scoped
     check['tests_matched'] = len(tests)
     if moved := moved_tests(rule, tests, data):
       check['moved_tests'] = {'count': len(moved), 'tests': named(moved, all_tests)}

@@ -202,3 +202,15 @@ class TestReports(RedTeam):
     report = junit_report(result).decode()
     self.assertIn('failures="0"', report)
     self.assertIn('undecidable, so far: ', report)
+
+  def test_many_runs_and_rules(self):
+    """Counted rather than timed: finding a rule's runs once per rule, not once per metric that its pattern matches"""
+    from unittest import mock
+    from qaboard.gate_config import Rule
+    names = [f'm{i}' for i in range(30)]
+    ref = [{**r, 'metrics': {**r['metrics'], **dict.fromkeys(names, 30.)}} for r in self.ref]
+    calls, checks_run = [], Rule.checks_run
+    with mock.patch.object(Rule, 'checks_run', lambda rule, test: calls.append(1) or checks_run(rule, test)):
+      result = check(changed(ref), ref, [{'metric': 'm*', 'max_regression': '1%', 'configuration': 'hard'}], {name: {'smaller_is_better': False} for name in names})
+    self.assertEqual(len([c for c in checks_of(result) if c['metric']]), 30)
+    self.assertLess(len(calls), 30 * len(ref))
