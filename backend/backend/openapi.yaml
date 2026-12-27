@@ -9386,7 +9386,7 @@ components:
         metrics_not_aggregated:
           type: array
           items: {type: string}
-          description: "Those of the `metrics` parameter that aren't in `aggregated_metrics`, because it has more than 20. Missing when all are."
+          description: "Those of the `metrics` parameter that aren't in `aggregated_metrics`, because there are more than 20."
         outputs:
           type: object
           description: The runs, by id. Only when runs are asked for.

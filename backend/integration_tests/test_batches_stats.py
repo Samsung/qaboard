@@ -86,7 +86,7 @@ def test_the_metrics_we_dont_aggregate_are_named(client):
   for batch in batches(names):
     assert batch['metrics_not_aggregated'] == names[20:]
     assert 'm19_average' in batch['aggregated_metrics'] and 'm20_average' not in batch['aggregated_metrics']
-  assert all('metrics_not_aggregated' not in batch for batch in batches(names[:20]))
+  assert all(batch['metrics_not_aggregated'] == [] for batch in batches(names[:20]))
 
 
 class FakeRedis:

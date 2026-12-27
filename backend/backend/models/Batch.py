@@ -258,6 +258,7 @@ class Batch(Base):
 
 no_stats = {
   'aggregated_metrics': {},
+  'metrics_not_aggregated': [],
   'valid_outputs': 0,
   'pending_outputs': 0,
   'running_outputs': 0,
@@ -305,7 +306,7 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
   for batch_id, valid, pending, running, failed, missed, deleted, *fingerprint in rows:
     stats[batch_id] = {
       'aggregated_metrics': {},
-      **({'metrics_not_aggregated': not_aggregated} if not_aggregated else {}),
+      'metrics_not_aggregated': not_aggregated,
       'valid_outputs': valid,
       'pending_outputs': pending,
       'running_outputs': running,
