@@ -1130,6 +1130,34 @@ def run_refusal(output, data, project_id: str, submitted_by, sender):
   return None
 
 
+def input_path_of(data):
+  return data.get('rel_input_path', data.get('input_path'))
+
+
+def folder_to_send_to(output, data, ci_commit, platform: str, configurations, submitted_by):
+  """
+  Where the files of a run that sends them go: (its folder, its URL in the project's bucket or None, None), or
+  (None, None, the answer) when it can't have one. When the run starts, empties them.
+  """
+  starts = bool(data.get('is_running') and not data.get('keep_previous'))
+  current = output.output_dir_override if (output.data or {}).get('uploads_files') else None
+  if current and not starts and uploads.is_run_dir(locations.local_path(current), ci_commit.project_id):
+    # a run that goes on or ends stays where it sent its files, even if the project's new runs now go elsewhere
+    return current, output.storage_url, None
+  try:
+    upload_dir = uploads.run_dir(ci_commit.project_id, ci_commit.hexsha, data['batch_label'], platform, configurations, data['extra_parameters'], input_path_of(data), database=data['database'])
+  except uploads.UploadError as e:
+    return None, None, (jsonify({"error": str(e), "reason": e.reason}), e.status)
+  # the run stores its location in full: a URL when it's in a storage location, e.g. s3://... (backend/locations.py)
+  output_directory = locations.location_of(upload_dir)
+  # The run starts: what its previous attempt uploaded goes, like `qa run` cleans the folder it starts in.
+  # Not when `qa batch` only says the run is pending, nor for runs that continue (--keep-previous, resume=True)
+  storage_url = bucket_url_for(ci_commit.project_id, upload_dir)
+  if starts:
+    empty_for_new_attempt(output, ci_commit.project_id, upload_dir, storage_url, (submitted_by or {}).get('user_name'))
+  return output_directory, storage_url, None
+
+
 @app.route('/api/v1/output', methods=['POST'])
 @app.route('/api/v1/output/', methods=['POST'])
 def new_output_webhook():
@@ -1199,7 +1227,7 @@ def save_output(data):
   note_latest_output(ci_commit, now)
 
   # We make sure the Test on which we ran exists in the database 
-  test_input_path = data.get('rel_input_path', data.get('input_path'))
+  test_input_path = input_path_of(data)
   if not test_input_path:
     return jsonify({"error": "the input path was not provided"}), 400
   test_input = TestInput.get_or_create(
@@ -1246,25 +1274,10 @@ def save_output(data):
   # where the files the server doesn't keep go: the project's bucket, if it connected one (backend/buckets.py)
   storage_url = None
   if uploads_files:
-    starts = bool(data.get('is_running') and not data.get('keep_previous'))
-    current = output.output_dir_override if (output.data or {}).get('uploads_files') else None
-    if current and not starts and uploads.is_run_dir(locations.local_path(current), ci_commit.project_id):
-      # a run that goes on or ends stays where it sent its files, even if the project's new runs now go elsewhere
-      output_directory = current
-      storage_url = output.storage_url
-    else:
-      try:
-        upload_dir = uploads.run_dir(ci_commit.project_id, ci_commit.hexsha, batch.label, platform, configurations, data['extra_parameters'], test_input_path, database=data['database'])
-      except uploads.UploadError as e:
-        db_session.rollback()
-        return jsonify({"error": str(e), "reason": e.reason}), e.status
-      # the run stores its location in full: a URL when it's in a storage location, e.g. s3://... (backend/locations.py)
-      output_directory = locations.location_of(upload_dir)
-      # The run starts: what its previous attempt uploaded goes, like `qa run` cleans the folder it starts in.
-      # Not when `qa batch` only says the run is pending, nor for runs that continue (--keep-previous, resume=True)
-      storage_url = bucket_url_for(ci_commit.project_id, upload_dir)
-      if starts:
-        empty_for_new_attempt(output, ci_commit.project_id, upload_dir, storage_url, (submitted_by or {}).get('user_name'))
+    output_directory, storage_url, refused = folder_to_send_to(output, data, ci_commit, platform, configurations, submitted_by)
+    if refused:
+      db_session.rollback()
+      return refused
   # A run that is done again, in a new directory or in place: we remember the attempt it replaces
   record_attempt(output, output_directory, is_pending=bool(data.get('is_pending') or data.get('is_running')), same_attempt=same_attempt)
 
