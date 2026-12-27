@@ -27,13 +27,14 @@ FiftyOne, next to QA-Board (data plan, "Annotation tools: host them, don't rebui
 ## What ships
 - **Rectangles on inputs**, drawn and labelled in the Inputs viewer, saved in QA-Board's database, in **the input's own
   pixels, as the image is shown (EXIF orientation applied)**: `x, y, w, h`, integers, `w, h > 0`, inside the image.
+  Regions are typed (`type: bbox`, the only one for now): others, for sounds, videos or texts, need no migration.
   They show on the input and on every image made from it (runs' outputs), scaled from the input's size.
 - **Sets**: every box is in one set, named like collections (`review/flare`). A set belongs to a project (its
   subprojects see it); it's personal until its creator shares it with the project.
 - **Editing with history**: move, resize, relabel, delete (hidden, never lost), restore. Every change is kept (who,
   when, before, after) and shown per annotation. Edits send the version they saw: 409 when someone changed it.
 - **Labels and a note**: one fact per box: its main label in `key` (`''` for a box without labels), the other labels
-  and a note in `value` (`{labels, note}`, null without either), because people draw, move and delete boxes as one
+  and a note in `value` (`{labels, note, attributes}`, null without any; `attributes`: what tools and scripts say, any JSON), because people draw, move and delete boxes as one
   thing. Labels are autocompleted from the set's. How it was made: `manual`, `script`, `model:<name>`, `import`.
 - **Search**: the Inputs page filters by set, label (a key or a value's label) and "has annotations", with counts;
   thumbnails show how many boxes an input has in the sets shown.
@@ -89,7 +90,7 @@ facts
   id bigserial, public_id varchar(32) unique
   set_id        int FK fact_sets.id ON DELETE CASCADE
   input_id      int FK test_inputs.id ON DELETE CASCADE
-  region        jsonb null      null: the whole input; a box: {x, y, w, h, image_width?, image_height?}, integers in
+  region        jsonb null      null: the whole input; a box: {type: bbox, x, y, w, h, image_width?, image_height?}, integers in
                                 the input's pixels as shown (the API checks them)
   key           text            a box's main label, '' without labels
   value         jsonb null      a box: {labels: [the others], note}, null without either
@@ -104,7 +105,7 @@ fact_changes              the history: one row per change, never updated, no pub
   before, after: {region, key, value, method}
 
 test_inputs.image_width, image_height   int null   the input's size as shown (above)
-collection_members.region               jsonb null (milestone 1's) {x, y, w, h, image_width, image_height, fact?}
+collection_members.region               jsonb null (milestone 1's) {type: bbox, x, y, w, h, image_width, image_height, fact?}
 ```
 New tables, empty: no backfill. Public ids like every other object (`backend/public_ids.py` `TABLES`): sets and facts
 get theirs on insert; `fact_set_id`, `set_id`, `fact_id` are in `integer_ids.FOREIGN_KEYS`.
@@ -165,7 +166,7 @@ active (the sets seen are per user).
 - The web app keys members by `member_key` (`<id>@x,y,w,h`) for selection and editing, sends them back with
   `member_of` (`{input, region}`), and shows a crop by an SVG viewBox over the input's thumbnail (the 1024 px one when
   the region is small), clipped to the region: no server work, no new endpoint.
-- **Runs**: `qa batch` gives a crop's run its region as the extra parameter `input_region` (`{x, y, w, h}`), read with
+- **Runs**: `qa batch` gives a crop's run its region as the extra parameter `input_region` (`{type: 'bbox', x, y, w, h}`), read with
   `RunContext.input_region`. Being a parameter, it makes another run (folder, identity on the server) than the whole
   input's or another region's, survives redo and runners, and the tuning analysis treats it as describing the input.
 

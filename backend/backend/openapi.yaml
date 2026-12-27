@@ -10295,6 +10295,7 @@ components:
       description: "A box in the input's pixels, as the image is shown (EXIF orientation applied): integers."
       required: [x, y, w, h]
       properties:
+        type: {type: string, enum: [bbox], default: bbox, description: "What the region is: always in answers. Skip those you don't know: others may come (an interval of a sound, frames of a video)."}
         x: {type: integer, minimum: 0}
         y: {type: integer, minimum: 0}
         w: {type: integer, minimum: 1}
@@ -10309,11 +10310,12 @@ components:
 
     FactValue:
       type: [object, "null"]
-      description: "A box's other labels and its note; null without either. Labels are trimmed, without duplicates (50 at most, the key included)."
+      description: "A box's other labels, its note and attributes; null without any. Labels are trimmed, without duplicates (50 at most, the key included)."
       additionalProperties: false
       properties:
         labels: {type: array, maxItems: 49, items: {type: string, maxLength: 100}}
         note: {type: string, maxLength: 10000}
+        attributes: {type: object, maxProperties: 50, additionalProperties: true, description: "What a tool or a script says besides, e.g. `{occluded: true, score: 0.9}`: any JSON, 10,000 characters at most. The web app keeps them."}
 
     FactChange:
       type: object
@@ -10332,6 +10334,7 @@ components:
         a region of another size is refused (`image_size_mismatch`), one without a size gets the input's.
       required: [x, y, w, h]
       properties:
+        type: {type: string, enum: [bbox], default: bbox, description: "What the region is: always in answers. Skip those you don't know."}
         x: {type: integer, minimum: 0}
         y: {type: integer, minimum: 0}
         w: {type: integer, minimum: 1}

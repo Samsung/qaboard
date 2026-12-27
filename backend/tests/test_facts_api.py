@@ -13,7 +13,7 @@ import pytest
 from .test_collections_api import Permissions, call
 
 DATE = datetime.datetime(2026, 11, 26, 10, 30)
-REGION = {'x': 10, 'y': 20, 'w': 30, 'h': 40, 'image_width': 640, 'image_height': 480}
+REGION = {'type': 'bbox', 'x': 10, 'y': 20, 'w': 30, 'h': 40, 'image_width': 640, 'image_height': 480}
 
 
 def set_row(**kwargs):
@@ -115,7 +115,7 @@ def test_set_names():
 
 def test_regions():
   from backend.input_facts import clean_region, with_input_size, FactError
-  assert clean_region({'x': 0, 'y': 1, 'w': 2, 'h': 3.0}) == {'x': 0, 'y': 1, 'w': 2, 'h': 3}
+  assert clean_region({'x': 0, 'y': 1, 'w': 2, 'h': 3.0}) == {'type': 'bbox', 'x': 0, 'y': 1, 'w': 2, 'h': 3}
   assert clean_region({'x': 0, 'y': 0, 'w': 640, 'h': 480, 'image_width': 640, 'image_height': 480})['image_width'] == 640
   for region in ({'x': 0, 'y': 0, 'w': 0, 'h': 1}, {'x': -1, 'y': 0, 'w': 1, 'h': 1}, {'x': 0.5, 'y': 0, 'w': 1, 'h': 1},
                  {'x': True, 'y': 0, 'w': 1, 'h': 1}, {'x': '1', 'y': 0, 'w': 1, 'h': 1}, {'y': 0, 'w': 1, 'h': 1},
@@ -130,7 +130,7 @@ def test_regions():
   with pytest.raises(FactError, match='out of the image'):
     clean_region({'x': 611}, current)
   assert clean_region({'w': 5, 'image_width': 10, 'image_height': 10}, current) == {**REGION, 'w': 5}
-  assert clean_region({'x': 10**6 - 10}, {'x': 0, 'y': 0, 'w': 1, 'h': 1}) == {'x': 10**6 - 10, 'y': 0, 'w': 1, 'h': 1}
+  assert clean_region({'x': 10**6 - 10}, {'x': 0, 'y': 0, 'w': 1, 'h': 1}) == {'type': 'bbox', 'x': 10**6 - 10, 'y': 0, 'w': 1, 'h': 1}
   # the input's size, as the server recorded it
   assert with_input_size({'x': 0, 'y': 0, 'w': 1, 'h': 1}, 640, 480) == {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'image_width': 640, 'image_height': 480}
   assert with_input_size({'x': 0, 'y': 0, 'w': 1, 'h': 1}, None, None) == {'x': 0, 'y': 0, 'w': 1, 'h': 1}
@@ -140,6 +140,36 @@ def test_regions():
   with pytest.raises(FactError) as e:
     with_input_size({'x': 630, 'y': 0, 'w': 20, 'h': 1}, 640, 480)
   assert e.value.reason == 'invalid_region'
+
+
+def test_regions_are_typed():
+  """Every region says what it is, a box when clients don't say; the others are refused by name until we have them"""
+  from backend.input_facts import clean_region, FactError
+  from backend.input_collections import clean_region as clean_member_region, CollectionError
+  box = {'x': 0, 'y': 1, 'w': 2, 'h': 3}
+  for sent in (box, {**box, 'type': 'bbox'}):
+    assert clean_region(sent) == clean_member_region(sent) == {'type': 'bbox', **box}
+  assert clean_region({'x': 5}, {'type': 'bbox', **box}) == {'type': 'bbox', **box, 'x': 5}
+  with pytest.raises(FactError) as e:
+    clean_region({'type': 'interval', 'start': 1, 'end': 2.5})
+  assert e.value.reason == 'unknown_region_type'
+  for clean, error in ((clean_region, FactError), (clean_member_region, CollectionError)):
+    for kind in ('polygon', ['bbox'], 1):
+      with pytest.raises(error) as e:
+        clean({**box, 'type': kind})
+      assert e.value.reason == 'unknown_region_type'
+
+
+def test_attributes():
+  """What tools and scripts say besides labels and a note: kept as sent"""
+  from backend.input_facts import clean_key_value, FactError
+  attributes = {'occluded': True, 'score': 0.9, 'track': {'id': 7}, 'note': 'été'}
+  assert clean_key_value('car', {'attributes': attributes, 'note': 'n'}) == ('car', {'note': 'n', 'attributes': attributes})
+  assert clean_key_value('car', {'attributes': {}}) == clean_key_value('car', {'attributes': None}) == ('car', None)
+  for bad in ([1], 'x', {'': 1}, {'a' * 101: 1}, {'a': float('nan')}, {'a': '\x00'}, {'a': '\ud800'},
+              {f'a{i}': i for i in range(51)}, {'a': 'x' * 10_001}):
+    with pytest.raises(FactError):
+      clean_key_value('car', {'attributes': bad})
 
 
 def test_labels_notes_methods():
@@ -470,7 +500,7 @@ def test_moved_boxes_are_checked_against_the_inputs_size(apis, dummy_app):
   # drawn without a size: it gets the input's, and stays inside it
   apis.facts.fact_by_id.return_value = fact_row(region={'x': 10, 'y': 20, 'w': 30, 'h': 40})
   assert edit(dummy_app, apis, {'version': 3, 'region': {'x': 12}}).status_code == 200
-  assert apis.facts.change_fact.call_args[0][2]['region'] == {'x': 12, 'y': 20, 'w': 30, 'h': 40, 'image_width': 640, 'image_height': 480}
+  assert apis.facts.change_fact.call_args[0][2]['region'] == {'type': 'bbox', 'x': 12, 'y': 20, 'w': 30, 'h': 40, 'image_width': 640, 'image_height': 480}
   response = edit(dummy_app, apis, {'version': 3, 'region': {'x': 620}})
   assert (response.status_code, response.get_json()['reason']) == (400, 'invalid_region')
   # drawn on another size than the input's now

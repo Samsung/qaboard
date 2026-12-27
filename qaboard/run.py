@@ -94,7 +94,7 @@ class RunContext:
     @property
     def input_region(self) -> dict | None:
         """
-        The region of the input the run is about, {x, y, w, h} in the input's pixels (as shown: EXIF orientation
+        The region of the input the run is about, {type: 'bbox', x, y, w, h} in the input's pixels (as shown: EXIF orientation
         applied), when the batch ran on a collection's member about a region of its input (a crop), else None.
         `qa batch` gives it in the run's extra parameters, `input_region` (INPUT_REGION): it's in `params` too, and
         makes it another run than the whole input's, or another region's.

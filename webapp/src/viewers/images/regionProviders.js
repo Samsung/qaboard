@@ -179,7 +179,7 @@ const qaboard_annotations = {
 // Boxes are in the input's pixels: their own size, else the input's (`image_width`, `image_height` of the answer).
 // Without either they aren't drawn: the image shown may be any size. A box's labels: its key, then its value's.
 export const qaboardAnnotationsToRegions = ({ facts = [], sets = [], image_width, image_height } = {}, { project, input_id } = {}) => {
-  const boxes = facts.filter(f => f?.region)
+  const boxes = facts.filter(f => (f?.region?.type ?? (f?.region ? 'bbox' : null)) === 'bbox')
     .map(f => ({ ...f, ...f.region, group: f.set_id, labels: [f.key, ...(f.value?.labels ?? [])].filter(Boolean), note: f.value?.note }))
     .filter(a => (a.image_width && a.image_height) || (image_width && image_height));
   const counts = {};

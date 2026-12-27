@@ -314,10 +314,10 @@ class TestBatches(FakeServerTestCase):
     self.serve({('group/repo/sub', 'crops'): (200, answer)})
     runs = self.runs('my-batch:\n  collections: crops\n')
     self.assertEqual([(r.rel_input_path.as_posix(), r.input_region) for r in runs], [
-      ('a.txt', {'x': 1, 'y': 2, 'w': 3, 'h': 4}), ('a.txt', {'x': 5, 'y': 5, 'w': 5, 'h': 5}), ('b.txt', None)])
+      ('a.txt', {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4}), ('a.txt', {'type': 'bbox', 'x': 5, 'y': 5, 'w': 5, 'h': 5}), ('b.txt', None)])
     # in the run's parameters: another run folder than the whole input's, or another region's
-    self.assertEqual(runs[0].extra_parameters, {'input_region': {'x': 1, 'y': 2, 'w': 3, 'h': 4}})
-    self.assertEqual(runs[0].params['input_region'], {'x': 1, 'y': 2, 'w': 3, 'h': 4})
+    self.assertEqual(runs[0].extra_parameters, {'input_region': {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4}})
+    self.assertEqual(runs[0].params['input_region'], {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4})
     self.assertEqual(runs[2].extra_parameters, {})
     from qaboard.conventions import run_dir_in_commit
     dirs = {run_dir_in_commit('b', r.platform, r.configurations, r.extra_parameters, r.rel_input_path, r.database, {}) for r in runs}

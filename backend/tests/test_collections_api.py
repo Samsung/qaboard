@@ -738,7 +738,7 @@ def test_resolve(apis, dummy_app):
 def test_crops_are_members_with_a_region(apis, dummy_app):
   """A member is an input, or a region of it (a crop): the same input with two regions is two members"""
   apis.sql.create_collection.return_value = 3
-  left, right = {'x': 0, 'y': 0, 'w': 10, 'h': 10}, {'x': 20, 'y': 5, 'w': 10, 'h': 10, 'image_width': 100, 'image_height': 80}
+  left, right = {'type': 'bbox', 'x': 0, 'y': 0, 'w': 10, 'h': 10}, {'type': 'bbox', 'x': 20, 'y': 5, 'w': 10, 'h': 10, 'image_width': 100, 'image_height': 80}
   def create(inputs, name='crops'):
     return call(dummy_app, apis.collections.create_collection, url='/api/v1/collections', method='POST', json={'project': 'a', 'name': name, 'inputs': inputs})
   response = create([{'input': 5, 'region': left}, {'input': 5, 'region': right}, 5, {'input': 5, 'region': dict(left)}, 6,
@@ -798,7 +798,7 @@ def test_new_versions_check_the_crops_they_add_only(apis, dummy_app):
   apis.sql.member_regions.return_value = [{'test_input_id': 5, 'region': old}]
   # the input is now smaller: the old crop goes out of it
   apis.sql.image_sizes_of.return_value = [{'id': 5, 'image_width': 60, 'image_height': 60}]
-  new = {'x': 0, 'y': 0, 'w': 10, 'h': 10}
+  new = {'type': 'bbox', 'x': 0, 'y': 0, 'w': 10, 'h': 10}
   # sent back as the page shows it (maybe without its size), and a new crop
   response = call(dummy_app, apis.collections.save_version, 3, url='/api/v1/collections/3/versions', method='POST',
                   json={'base_version': 2, 'inputs': [{'input': 5, 'region': {k: old[k] for k in 'xywh'}}, {'input': 5, 'region': new}]})
@@ -820,7 +820,7 @@ def test_crops_say_which_box_they_came_from(apis, dummy_app):
   box = {'id': 40, 'public_id': 'abcdefghijklmnop', 'set_id': 7, 'input_id': 5, 'deleted_at': None}
   apis.sql.facts_facts_by_ref.return_value = [box]
   apis.sql.facts_set_by_id.return_value = {'id': 7, 'project_id': 'a', 'shared': True, 'created_by_id': 1}
-  region = {'x': 0, 'y': 0, 'w': 10, 'h': 10}
+  region = {'type': 'bbox', 'x': 0, 'y': 0, 'w': 10, 'h': 10}
   # by its integer or public id: stored by its public id
   for ref in (40, 'abcdefghijklmnop'):
     assert create({**region, 'fact': ref}).status_code == 201

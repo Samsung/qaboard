@@ -447,12 +447,13 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
 
 
 def region_of(collection_input) -> dict | None:
-  """A collection member's region, {x, y, w, h} (the input's pixels), as runs get it; None for a whole input"""
+  """A collection member's region, {type: 'bbox', x, y, w, h} (the input's pixels), as runs get it; None for a whole input"""
   region = getattr(collection_input, 'region', None)
   if not isinstance(region, dict):
     return None
   try:
-    return {k: int(region[k]) for k in ('x', 'y', 'w', 'h')}
+    # the type is part of the run's parameters, so of its identity: said from the start, for when there are others
+    return {'type': region.get('type') or 'bbox', **{k: int(region[k]) for k in ('x', 'y', 'w', 'h')}}
   except (KeyError, TypeError, ValueError):
     return None
 

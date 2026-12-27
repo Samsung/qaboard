@@ -244,9 +244,9 @@ for item in collection:
 
 Each `item` has the input's `id`, `database` and `path`, its `metadata`, and `absolute_path`: where the machine
 that runs the script finds the file (on Windows, the share's path). For [crops](#crops), `item.region` is the region,
-`{x, y, w, h, image_width, image_height}` in the input's pixels (rotated by its EXIF orientation), else `None`.
+`{type: 'bbox', x, y, w, h, image_width, image_height}` in the input's pixels (rotated by its EXIF orientation), else `None`.
 
-In a batch, a crop's run gets its region as `context.input_region` (`{x, y, w, h}`, also in `context.params`): crop the
+In a batch, a crop's run gets its region as `context.input_region` (`{type: 'bbox', x, y, w, h}`, also in `context.params`): crop the
 input there in your `run()`. It's another run than the whole input's, or another region's:
 
 ```python title="qa/main.py"

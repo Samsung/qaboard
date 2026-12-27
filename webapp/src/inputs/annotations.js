@@ -18,6 +18,9 @@ import { max_name_length } from "./api";
 // A box's labels: its key (the main one), then its value's
 const labels_of_fact = fact => [fact?.key, ...(Array.isArray(fact?.value?.labels) ? fact.value.labels : [])].filter(Boolean);
 
+// Regions are typed: this app draws boxes, and skips the types it doesn't know (a newer server's)
+export const is_box = fact => !!fact?.region && (fact.region.type ?? 'bbox') === 'bbox';
+
 // The server's fact => the app's annotation. Its set and input are named by `set_id` and `input_id` (with their public
 // ids next to them; servers that hide integer ids send the public ones there, as the sets' `id`).
 export const from_fact = fact => {
@@ -40,10 +43,11 @@ export const normalize_annotation = from_fact;
 export const from_set = set => set && typeof set === 'object' ? { ...set, personal: set.shared === false } : set;
 
 // An annotation's labels and note => the fact's key and value: the first label is the key ('' without labels)
-export const key_value = ({ labels = [], note = '' } = {}) => {
+// `attributes`: what tools and scripts said about it, that the app doesn't edit: kept
+export const key_value = ({ labels = [], note = '', attributes } = {}) => {
   const [key = '', ...rest] = clean_labels(labels);
   const text = String(note ?? '').trim();
-  const value = { ...(rest.length ? { labels: rest } : {}), ...(text ? { note: text } : {}) };
+  const value = { ...(rest.length ? { labels: rest } : {}), ...(text ? { note: text } : {}), ...(attributes ? { attributes } : {}) };
   return { key, value: Object.keys(value).length ? value : null };
 };
 
@@ -54,7 +58,7 @@ export const fact_changes = (changes, base = {}) => {
   const region = Object.fromEntries(['x', 'y', 'w', 'h'].filter(k => k in changes).map(k => [k, changes[k]]));
   if (Object.keys(region).length) body.region = region;
   if ('labels' in changes || 'note' in changes) {
-    Object.assign(body, key_value({ labels: changes.labels ?? base.labels ?? [], note: 'note' in changes ? changes.note : base.note ?? '' }));
+    Object.assign(body, key_value({ labels: changes.labels ?? base.labels ?? [], note: 'note' in changes ? changes.note : base.note ?? '', attributes: base.value?.attributes }));
   }
   return body;
 };
@@ -83,7 +87,7 @@ export const inputAnnotationsQuery = (input_id, project) => queryOptions({
     const data = (await http.get(`/api/v1/inputs/${input_id}/facts`, { params: { project }, signal })).data;
     return {
       // boxes only: facts about the whole input (later) aren't drawn
-      annotations: (data?.facts ?? []).filter(f => f?.region).map(from_fact), groups: (data?.sets ?? []).map(from_set),
+      annotations: (data?.facts ?? []).filter(is_box).map(from_fact), groups: (data?.sets ?? []).map(from_set),
       image_width: data?.image_width ?? null, image_height: data?.image_height ?? null,
     };
   },

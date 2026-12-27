@@ -7,6 +7,7 @@ Annotations of other apps (read-only sources a site installs) are backend/annota
 Step 1 writes boxes only: a fact with a region, its main label in `key` ('' for a box without labels), the other
 labels and a note in `value` ({labels, note}, null without either).
 """
+import json
 import re
 from typing import Optional, List, Tuple
 
@@ -31,7 +32,13 @@ MAX_LABELS_LISTED = 200
 MAX_LABEL_QUERY = 100
 # what the history keeps, before and after each change
 SNAPSHOT = ('region', 'key', 'value', 'method')
+# What a region is, `type` in every region: so that clients skip those they don't know when others come (an `interval`
+# of seconds in a sound, `frames` of a video, a `span` of a text). Each type has its own keys: a box's are below
+REGION_TYPES = ('bbox',)
 REGION_COORDINATES = ('x', 'y', 'w', 'h')
+# facts of tools and scripts can say more: {occluded: true, score: 0.9}
+MAX_ATTRIBUTES = 50
+MAX_ATTRIBUTES_SIZE = 10_000
 REGION_SIZE = ('image_width', 'image_height')
 
 
@@ -97,6 +104,14 @@ def integer(value, name: str, minimum: int) -> int:
   return value
 
 
+def region_type(value: dict) -> str:
+  """A region's type, `bbox` when it isn't said. Raises FactError for those we don't know"""
+  kind = value.get('type') or 'bbox'
+  if kind not in REGION_TYPES:
+    raise FactError(f"`region.type` is one of: {', '.join(REGION_TYPES)}", reason='unknown_region_type')
+  return kind
+
+
 def inside(region: dict, width: Optional[int], height: Optional[int]):
   if width is not None and height is not None and (region['x'] + region['w'] > width or region['y'] + region['h'] > height):
     raise FactError(f"The box goes out of the image ({width}x{height}): x + w and y + h are at most its width and height", reason='invalid_region')
@@ -104,16 +119,17 @@ def inside(region: dict, width: Optional[int], height: Optional[int]):
 
 def clean_region(value, current: Optional[dict] = None) -> dict:
   """
-  {x, y, w, h} (integers, w, h > 0) and {image_width, image_height} (both or none) from `value`: all of x, y, w, h,
+  {type: 'bbox', x, y, w, h} (integers, w, h > 0) and {image_width, image_height} (both or none) from `value`: all of x, y, w, h,
   or with `current` (the region edited) those sent; edits keep the size it was drawn on. Inside the image when its
   size is known.
   """
   if not isinstance(value, dict):
     raise FactError("`region` must be {x, y, w, h} in the input's pixels: boxes have one", reason='invalid_region')
-  unknown = [str(k) for k in value if k not in (*REGION_COORDINATES, *REGION_SIZE)]
+  kind = region_type(value)
+  unknown = [str(k) for k in value if k not in ('type', *REGION_COORDINATES, *REGION_SIZE)]
   if unknown:
     raise FactError(f"`region` has unknown keys: {', '.join(unknown[:5])}", reason='invalid_region')
-  region = {}
+  region: dict = {'type': kind}
   for key, minimum in (('x', 0), ('y', 0), ('w', 1), ('h', 1)):
     if value.get(key) is not None:
       region[key] = integer(value[key], key, minimum)
@@ -161,11 +177,30 @@ def clean_label(item) -> str:
   return label
 
 
+def clean_attributes(value) -> dict:
+  """{name: any JSON value}: what a tool or a script says besides labels, e.g. {occluded: true, score: 0.9}"""
+  if value is None:
+    return {}
+  if not isinstance(value, dict) or not all(key.strip() and len(key) <= MAX_LABEL for key in value):
+    raise FactError(f"`value.attributes` is an object, its names of at most {MAX_LABEL} characters", reason='invalid_attributes')
+  try:
+    # PostgreSQL's JSON has neither NaN, null characters nor lone surrogates
+    text = json.dumps(value, allow_nan=False, ensure_ascii=False)
+    text.encode()
+  except ValueError:
+    raise FactError("`value.attributes` must be valid JSON, without NaN nor infinite numbers", reason='invalid_attributes')
+  if '\\u0000' in text:
+    raise FactError("`value.attributes` can't have null characters", reason='invalid_attributes')
+  if len(value) > MAX_ATTRIBUTES or len(text) > MAX_ATTRIBUTES_SIZE:
+    raise FactError(f"`value.attributes` has at most {MAX_ATTRIBUTES} names, and {MAX_ATTRIBUTES_SIZE:,} characters as JSON", status=413, reason='too_long')
+  return value
+
+
 def clean_key_value(key, value) -> Tuple[str, Optional[dict]]:
   """
   A box's (key, value): its labels, the main one first, in `key` and value's `labels`; a note in value's `note`.
   Labels are trimmed, without empty ones nor duplicates; the first becomes the key ('' when there's none); value is
-  {labels?, note?} with what's left, null when nothing is.
+  {labels?, note?, attributes?} with what's left, null when nothing is. `attributes`: whatever tools say, kept as sent.
   """
   if key is None:
     key = ''
@@ -173,9 +208,9 @@ def clean_key_value(key, value) -> Tuple[str, Optional[dict]]:
     value = {}
   if not isinstance(value, dict):
     raise FactError("`value` is {labels: [...], note: \"...\"} for boxes, or null", reason='invalid_value')
-  unknown = [str(k) for k in value if k not in ('labels', 'note')]
+  unknown = [str(k) for k in value if k not in ('labels', 'note', 'attributes')]
   if unknown:
-    raise FactError(f"`value` has unknown keys: {', '.join(unknown[:5])}. Boxes have labels and a note", reason='invalid_value')
+    raise FactError(f"`value` has unknown keys: {', '.join(unknown[:5])}. They have labels, a note and attributes", reason='invalid_value')
   extra = value.get('labels') or []
   if not isinstance(extra, list):
     raise FactError("`value.labels` must be a list of strings", reason='invalid_labels')
@@ -194,7 +229,8 @@ def clean_key_value(key, value) -> Tuple[str, Optional[dict]]:
   note = note.replace('\x00', '').strip()
   if len(note) > MAX_NOTE:
     raise FactError(f"Notes have at most {MAX_NOTE:,} characters", status=413, reason='too_long')
-  cleaned = {**({'labels': labels[1:]} if labels[1:] else {}), **({'note': note} if note else {})}
+  attributes = clean_attributes(value.get('attributes'))
+  cleaned = {**({'labels': labels[1:]} if labels[1:] else {}), **({'note': note} if note else {}), **({'attributes': attributes} if attributes else {})}
   return (labels[0] if labels else ''), (cleaned or None)
 
 

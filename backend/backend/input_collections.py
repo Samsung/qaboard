@@ -85,11 +85,11 @@ def clean_text(value, max_length: int, name: str) -> str:
 # A member of a version: an input's integer id, and the region of it the member is about (a crop), or None
 Member = Tuple[int, Optional[dict]]
 
-# A region's keys: x, y, w, h in the input's pixels (as shown: EXIF orientation applied), the input's size they're in,
+# A region's keys: `type` (`bbox`, the only one for now, like facts': input_facts.REGION_TYPES), x, y, w, h in the input's pixels (as shown: EXIF orientation applied), the input's size they're in,
 # and the box it came from (`fact`: a fact's id, sent as an integer or public id, stored as its public id once the API
 # checked that the user sees it: api/collections.py check_regions)
 REGION_COORDINATES = ('x', 'y', 'w', 'h')
-REGION_KEYS = (*REGION_COORDINATES, 'image_width', 'image_height', 'fact')
+REGION_KEYS = ('type', *REGION_COORDINATES, 'image_width', 'image_height', 'fact')
 MAX_COORDINATE = 1_000_000
 
 
@@ -103,10 +103,14 @@ def clean_region(value, where: str = 'region') -> Optional[dict]:
     return None
   if not isinstance(value, dict):
     raise CollectionError(f"`{where}` must be {{x, y, w, h}} in the input's pixels", reason='invalid_region')
+  from .input_facts import REGION_TYPES
+  kind = value.get('type') or 'bbox'
+  if kind not in REGION_TYPES:
+    raise CollectionError(f"`{where}.type` is one of: {', '.join(REGION_TYPES)}", reason='unknown_region_type')
   unknown = [str(k) for k in value if k not in REGION_KEYS]
   if unknown:
     raise CollectionError(f"`{where}` has unknown keys: {', '.join(unknown[:5])}. It has {', '.join(REGION_KEYS)}", reason='invalid_region')
-  region: dict = {}
+  region: dict = {'type': kind}
   for key in (*REGION_COORDINATES, 'image_width', 'image_height'):
     item = value.get(key)
     if item is None:

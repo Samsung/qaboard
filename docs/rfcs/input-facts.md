@@ -47,7 +47,7 @@ facts
   id
   set_id         FK fact_sets
   input_id       FK test_inputs
-  region         null for the whole input; else {x, y, w, h, image_width, image_height} in the input's pixels
+  region         null for the whole input; else {type: bbox, x, y, w, h, image_width, image_height} in the input's pixels
   key            a label ("flare"), or a metadata key ("white_balance") in step 2
   value          jsonb: null for a bare label/tag, a note's text, a number, a list...
   method         manual | script | model:<name> | import:<tool>
@@ -62,6 +62,11 @@ fact_changes     one row per change: fact_id, version, action, before, after, by
 - **Coordinates are integers in the input's own pixels**, in the image as shown (EXIF orientation applied). The
   server records each input's full size when it decodes it for thumbnails; the web app converts from previews and
   refuses to draw when the size isn't known.
+- **Regions are typed**: every region says its `type`, only `bbox` for now. An `interval` of a sound, `frames` of a
+  video or a `span` of a text come later as new types with their own keys, in the same column: no migration, and
+  clients skip the types they don't know. The type is also in the region runs get, which is part of their identity.
+- **`attributes`** in `value`: what a tool or a script says besides labels and a note, any JSON
+  (`{"occluded": true, "score": 0.9}`), so that imports from COCO or CVAT lose nothing. The web app keeps them.
 - **History**: edits are optimistic (`version`, 409 when stale), deleting hides, and every change is kept with who
   and when. This is also the data plan's cheapest answer to reproducibility (challenge 3).
 

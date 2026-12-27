@@ -63,12 +63,12 @@ class Fact(Base):
   public_id = public_id_column()
   set_id = Column(Integer, ForeignKey('fact_sets.id', ondelete='CASCADE'), nullable=False)
   input_id = Column(Integer, ForeignKey('test_inputs.id', ondelete='CASCADE'), nullable=False)
-  # null: about the whole input. Else {x, y, w, h, image_width, image_height}: integers in the input's pixels, as the
+  # null: about the whole input. Else {type: 'bbox', x, y, w, h, image_width, image_height}: integers in the input's pixels, as the
   # image is shown (EXIF orientation applied), and the input's size when it was drawn
   region = Column(JSONB(), nullable=True)
   # a label ("flare"); '' for a box without labels. Metadata keys in step 2
   key = Column(Text(), nullable=False, default='', server_default='')
-  # boxes: {labels: [...], note: "..."} (the labels after the first), null without either
+  # {labels: [...], note: "...", attributes: {...}} (the labels after the first; what tools say), null without any
   value = Column(JSONB(), nullable=True)
   # manual | script | import | model:<name>
   method = Column(String(), nullable=False, default='manual', server_default='manual')
