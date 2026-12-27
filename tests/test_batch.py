@@ -4,6 +4,7 @@ tells QA-Board and when, which runs it starts with which command and runner opti
 
 The runs aren't started, and there is no server: tests/test_cli.py, test_upload_command.py and the runners' tests do it for real.
 """
+import inspect
 import os
 import json
 import shlex
@@ -20,6 +21,7 @@ import yaml
 from click.testing import CliRunner
 
 import qaboard
+from qaboard import runner_options
 from qaboard._testing import reset_process_state
 from tests.environment import on_a_laptop
 from tests.sample_project import forget_runs, sample_project_class_fixture, source
@@ -29,7 +31,7 @@ config_module = import_module('qaboard.config')
 
 INPUTS = ['cli_tests/a.jpg', 'cli_tests/b.jpg', 'cli_tests/dir/c.jpg']
 images = {"globs": ['*.jpg'], "inputs": ['cli_tests']}
-BATCHES = {'images': images, 'configured': {**images, 'configurations': ['base', {'x': 1}]}}
+BATCHES = {'images': images, 'configured': {**images, 'configurations': ['base', {'x': 1}]}, 'one': {'inputs': [INPUTS[0]]}}
 
 
 def exit_if_results_refused():
@@ -288,8 +290,11 @@ class TestSteps(QaBatchTestCase):
     self.assertEqual(seen, {'QA_BATCH_COMMAND_ID': None, 'QA_BATCH_ROOT_COMMAND_ID': 'from-qaboard'})
 
   def test_too_many_runs(self):
-    tuning = json.dumps({'parameter_search': {'a': list(range(400))}})
-    outcome = self.batch('--runner=local', '--tuning-search', tuning, env={'QA_BATCH_QUIET': '1'})
+    def tuning(runs):
+      return self.batch('--runner=local', '--tuning-search', json.dumps({'parameter_search': {'a': list(range(runs))}}), name='one', env={'QA_BATCH_QUIET': '1'})
+    outcome = tuning(1000)
+    self.assertEqual((outcome.exit_code, len(outcome.jobs)), (0, 1000), outcome.stderr)
+    outcome = tuning(1001)
     self.assertEqual(outcome.exit_code, 1)
     self.assertIsInstance(outcome.exception, ValueError)
     self.assertIn('too many runs', str(outcome.exception))
@@ -469,6 +474,12 @@ class TestKnownRuns(QaBatchTestCase):
         self.assertEqual(len(outcome.of('reserve a folder')), sum(' run ' in f' {command}' for command in expected.values()))
         self.assertEqual([run['rel_input_path'] for run in outcome.of('tell QA-Board: output')], list(expected))
 
+  def test_keep_the_previous_files(self):
+    known = self.known_runs({}, {}, {})
+    outcome = self.batch('--runner=local', '--action-on-existing=run', known=known, env={'QABOARD_RUN_KEEP': '1'})
+    self.assertEqual(len(self.commands(outcome)), 3)
+    self.assertNotIn('reserve a folder', outcome.names())
+
   def test_assert_exists(self):
     outcome = self.batch('--runner=local', '--action-on-existing=assert-exists', known=self.known_runs({}, {}))
     self.assertEqual(outcome.exit_code, 1)
@@ -566,6 +577,12 @@ class TestWhatQaboardIsTold(QaBatchTestCase):
     # only asked for in a dry run: nothing to say
     self.assertNotIn('QA_NOTIFY', self.batch('--list', env={'QA_NOTIFY': 'email'}, offline=True).stderr)
 
+  def test_no_notification_without_runs(self):
+    outcome = self.batch('--runner=local', '--action-on-existing=skip', known=self.known_runs({}, {}, {}), env={'QA_NOTIFY': 'email'},
+                         answers=lambda *_: {'notification': {'recipient': 'me@example.com'}})
+    self.assertEqual((outcome.exit_code, outcome.jobs), (0, []), outcome.stderr)
+    self.assertNotIn('will email', outcome.stderr)
+
   def test_hidden_batches(self):
     """QA_BATCH_COMMAND_HIDE_LOGS, for `qa optimize`: QA-Board is told of the runs only"""
     outcome = self.batch('--runner=local', env={'QA_BATCH_COMMAND_HIDE_LOGS': '1'})
@@ -605,6 +622,14 @@ class TestRunnerOptions(QaBatchTestCase):
     if 'batch_dir' in options:
       self.assertTrue(Path(options.pop('batch_dir')).is_absolute())
     return options
+
+  def test_every_option_of_a_runner_is_used(self):
+    """`batch` takes them as **runner_params: one that runner_options.py doesn't know would be ignored"""
+    used = {*runner_options.LOCAL_OPTIONS, *runner_options.LSF_OPTIONS, *runner_options.DASK_OPTIONS}
+    of_batch = inspect.signature(qa_module.batch.callback).parameters
+    of_decorators = {'as_json', 'list_batches', 'run_on'}
+    self.assertEqual({param.name for param in qa_module.batch.params} - {*of_batch, *of_decorators}, used)
+    self.assertEqual({option for title, options, *_ in qa_module.BATCH_HELP_SECTIONS if '(--runner ' in title for option in options}, used)
 
   def test_local(self):
     here = str(self.project_dir)

@@ -19,6 +19,7 @@ LSF_OPTIONS = {
   'lsf_options': 'options',
   'lsf_concurrency': 'concurrency',
 }
+DASK_OPTIONS = {'dask_concurrency': 'concurrency'}
 
 JobOptions = dict[str, Any]
 
@@ -119,7 +120,7 @@ def dask_options(ctx, params: dict[str, Any]) -> tuple[JobOptions, JobOptions]:
   # We save logs there
   base['batch_dir'] = str(ctx.obj['batch_dir'])
   # its default is in dask_config
-  _, overrides = by_source(ctx, params, {'dask_concurrency': 'concurrency'})
+  _, overrides = by_source(ctx, params, DASK_OPTIONS)
   return base, overrides
 
 

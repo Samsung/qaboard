@@ -1103,13 +1103,14 @@ def update_input(test_input, metadata) -> bool:
   return metadata_changed or file_back
 
 
-def run_refusal(output, data, project_id: str, submitted_by, sender):
+def run_refusal(output, data, project_id: str, submitted_by, sender, from_batch: bool, is_new: bool):
   """
-  None, or why a run (`output`, maybe not saved yet) can't be what `data` says, once we know which run it is. Changes
+  None, or why a run (`output`, not saved yet if `is_new`) can't be what `data` says, once we know which run it is. Changes
   nothing: the caller undoes the transaction. `sender`: the user who sends it, verified, for the limits.
+  `from_batch`: is_batch_request().
   """
   # a redo's token only changes the runs it does again
-  if is_batch_request() and not tokens.run_allowed(g.actor.token, output):
+  if from_batch and not tokens.run_allowed(g.actor.token, output):
     return batch_token_refused("send the results of runs it doesn't do again")
   # the run is found by what anyone can say about it: without a token, no one replaces a run that sent its files
   if not submitted_by and (output.data or {}).get('uploads_files'):
@@ -1119,7 +1120,7 @@ def run_refusal(output, data, project_id: str, submitted_by, sender):
   if newer := newer_attempt(output, data.get('sent_later'), requested_public_id):
     return jsonify({"error": f"A newer attempt of this run started on {newer:%Y-%m-%d at %H:%M} UTC: QA-Board keeps its results.", "reason": Reason.NEWER_ATTEMPT}), 409
   # the most runs the server, the person who sends it and the project create, when admins set them (backend/limits.py)
-  if getattr(output, "id", None) is None and (refused := limits.new_run_refusal(project_id, sender)):
+  if is_new and (refused := limits.new_run_refusal(project_id, sender)):
     return refused
   if requested_public_id is not None and output.public_id != requested_public_id:
     # it's free, or this run's: the unique index checks again when we save (new_output_webhook)
@@ -1369,9 +1370,10 @@ def save_output(data):
   # who sends it, verified (never data['user']). Batch tokens are the person's who started the batch
   sender = getattr(g.get('actor'), 'user', None) if submitted_by else None
   # before anything changes: a run that starts empties its folder
-  if refused := run_refusal(output, data, ci_commit.project_id, submitted_by, sender):
+  if refused := run_refusal(output, data, ci_commit.project_id, submitted_by, sender, from_batch=from_batch, is_new=is_new_output):
     db_session.rollback()
     return refused
+  # before the run takes the public id it's sent with: having it already is how we know the attempt
   same_attempt = is_same_attempt(output, data.get('sent_later'), requested_public_id)
   # runs created before public ids have none until the public_ids job: they take the client's
   if requested_public_id is not None and (is_new_output or output.public_id is None):
