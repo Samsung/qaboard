@@ -61,9 +61,20 @@ export const is_maybe_field = path => /\.nc$/i.test(path || '');
 // Images, or numbers (elevations, float arrays): the header says which (tiff-viewer.jsx)
 export const is_tiff = path => /\.tiff?$/i.test(path || '');
 
+// Trajectories in TUM's format, what most SLAM tools write, shown by the 6-DoF viewer (slam/). It reads others with
+// `type: 6dof/txt` (slam/poses.js). Also is_trajectory in qaboard/trajectories.py
+export const is_trajectory = path => /\.tum$/i.test(path || '');
+// Ground truths go with a trajectory: truth.tum, stamped_groundtruth.txt, loop_gt.tum, GT_final.txt
+export const is_groundtruth_name = path => /ground[-_. ]?truth|(^|[^a-z])(truth|gt)([^a-z]|$)/i.test(path?.split('/').at(-1) || '');
+
 // Robotics recordings, shown by the recording viewer (rerun/RecordingViewer.jsx, the Rerun viewer): MCAP (ROS 2,
 // Foxglove's schemas) and Rerun's .rrd. ROS 1 bags and ROS 2's .db3 aren't read: convert them with `mcap convert`.
 export const is_recording = path => /\.(mcap|rrd)$/i.test(path || '');
+
+// What happened during a run, a robot's collisions, its planner's errors...: events.jsonl, drive.events.jsonl, shown by the list
+// of events (events/EventsList.jsx). Projects had files of that name for something else: the list shows as text those that
+// aren't ours. The same names as is_events in qaboard/events.py.
+export const is_events = path => /(^|\/)([^/]+\.)?events\.jsonl$/i.test(path || '');
 
 // Tables saved as text, shown by the CSV viewer (csv-viewer.jsx), as curves or as a table: CSV, TSV, and GROMACS's .xvg.
 // Other names need `type: csv`. Files that aren't tables are shown as text.

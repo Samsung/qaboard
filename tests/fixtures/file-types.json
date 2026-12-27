@@ -1,5 +1,5 @@
 {
-  "_": "Files recognized by their names, by the web app's viewers (webapp/src/viewers/fileTypes.js, is_series in viewers/series/series.js) and by Python (`qa upload`: qaboard/junit.py, qaboard/benchmarks.py; `qa mcp`: also qaboard/flamegraphs.py, qaboard/series.py): both are tested on these names.",
+  "_": "Files recognized by their names, by the web app's viewers (webapp/src/viewers/fileTypes.js, is_series in viewers/series/series.js) and by Python (`qa upload`: qaboard/junit.py, qaboard/benchmarks.py; `qa mcp`: also qaboard/flamegraphs.py, qaboard/series.py, qaboard/events.py): both are tested on these names.",
   "junit": {
     "yes": [
       "junit.xml",
@@ -156,6 +156,22 @@
       "series"
     ]
   },
+  "events": {
+    "yes": [
+      "events.jsonl",
+      "drive.events.jsonl",
+      "out/2026-12-01.log.events.jsonl",
+      "Events.JSONL"
+    ],
+    "no": [
+      "events.json",
+      "myevents.jsonl",
+      "user-events.jsonl",
+      "events.jsonl.bak",
+      ".events.jsonl",
+      "events"
+    ]
+  },
   "viewer_type": {
     "_": "Not names of files: the `type` of qaboard.yaml's visualizations. webapp/src/viewers/OutputViewer.jsx opens a viewer for them, qaboard/evidence_outputs.py has_viewer",
     "yes": [
@@ -176,6 +192,7 @@
       "benchmarks",
       "benchmarks/jmh",
       "series",
+      "events",
       "media",
       "transcript",
       "transcript/inspect",
@@ -204,6 +221,22 @@
       "6dof",
       "text/markdown",
       "Text"
+    ]
+  },
+  "trajectory": {
+    "yes": [
+      "estimate.tum",
+      "out/run.TUM",
+      "KeyFrameTrajectory.tum"
+    ],
+    "no": [
+      "estimate.tum.json",
+      "tum.txt",
+      "tum",
+      "poses.txt",
+      "poses.tsv",
+      "KITTI/00.txt",
+      ""
     ]
   }
 }

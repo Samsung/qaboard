@@ -223,7 +223,11 @@ def get_output(output_id):
     return error
   # Where the run is: from a run's id alone, scripts and agents find its batch, commit and the reference's run
   batch = output.batch
+  # `qa batch` asks once its runs ended: what is left for who asks, after the files they sent with this batch
+  caller = getattr(g.get('actor'), 'user', None)
+  quota = storage_quota(output, batch.ci_commit.project_id, caller.user_name, whole_batch=True) if request.args.get('storage_quota') and caller is not None else None
   return jsonify({
+    **({"storage_quota": quota} if quota else {}),
     **output.to_dict(),
     'project': batch.ci_commit.project_id,
     'commit_id': batch.ci_commit.hexsha,
@@ -231,6 +235,19 @@ def get_output(output_id):
     'batch_public_id': batch.public_id,
     'batch_label': batch.label,
   })
+
+
+def storage_quota(output, project_id: str, user_name: Optional[str], whole_batch: bool = False) -> Optional[dict]:
+  """
+  What `qa` prints once a run's files are sent (quotas.left): the limit nearly full where they went, if any. None for runs
+  that don't send files. `whole_batch`: after the files of all the batch's runs, not only this one's.
+  """
+  if not (output.data or {}).get('uploads_files'):
+    return None
+  bucket = buckets.of_url(output.storage_url, project_id) if output.storage_url else None
+  said = output.data.get('storage')
+  size = None if whole_batch or not isinstance(said, (int, float)) else int(said)
+  return quotas.left(project_id, user_name, 'bucket' if bucket is not None else 'server', bucket=bucket, batch_id=output.batch_id, size=size)
 
 
 def run_label(output) -> str:
@@ -604,7 +621,7 @@ def upload_output_file(output_id, path):
     return jsonify({"error": f"The bucket this run's files go to isn't connected anymore ({output.storage_url}): ask the project's owners (Admin → Storage).", "reason": Reason.BUCKET_REFUSED}), 409
   # a client that doesn't ask where files go (older `qa`) gets the bucket's limit here, before we receive the file
   if bucket is not None and offset is None and request.content_length > bucket.max_file_size and buckets.goes_to_bucket(bucket, path, request.content_length):
-    return jsonify({"error": buckets.too_large_message(path, request.content_length, bucket.max_file_size), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}), 413
+    return jsonify({"error": buckets.too_large_message(path, request.content_length, bucket.max_file_size, bucket), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}), 413
   # older `qa` send big files here, and we pass them on to the bucket: they count where they end up
   relayed = bucket is not None and buckets.goes_to_bucket(bucket, path, request.content_length)
   admitted = dict(project_id=project_id, user_name=(submitted_by or {}).get('user_name'), size=request.content_length,
@@ -613,7 +630,7 @@ def upload_output_file(output_id, path):
     return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
   started = time.monotonic()
   try:
-    size = uploads.save_file(Path(directory), path, request.stream, request.content_length, sha256=request.headers.get('X-Content-SHA256'), offset=offset)
+    size = uploads.save_file(Path(directory), path, request.stream, request.content_length, sha256=request.headers.get('X-Content-SHA256'), offset=offset, relayed=relayed)
   except uploads.UploadError as e:
     # nothing was saved: the run counts for what it stores (storage_received)
     quotas.release(**admitted)
@@ -656,6 +673,16 @@ def clean_bucket_files(project_id: str, storage_urls) -> None:
       logger.warning("Could not remove the previous files in %s: %s", storage_url, e)
 
 
+def too_large_files(body) -> dict:
+  """Among the files of a plan's request, those the server itself doesn't take, with why: {path: {"error", "reason", "max_file_size"}}"""
+  files, limit = body.get('files') if isinstance(body, dict) else None, uploads.config.upload_max_file_size
+  return {
+    file['path']: {"error": uploads.too_large_message(file['path'], file['size']), "reason": Reason.TOO_LARGE, "max_file_size": limit}
+    for file in (files[:buckets.MAX_PLANNED_FILES] if isinstance(files, list) else [])
+    if isinstance(file, dict) and isinstance(file.get('path'), str) and isinstance(file.get('size'), int) and file['size'] > limit
+  }
+
+
 @app.route("/api/v1/output/<ref:output_id>/upload-plan", methods=['POST'])
 @app.route("/api/v1/output/<ref:output_id>/upload-plan/", methods=['POST'])
 def plan_upload(output_id):
@@ -665,7 +692,9 @@ def plan_upload(output_id):
     {"direct": true, "min_size": 1048576, "expires_in": 3600,
      "files": {"<path>": {"url": "https://...", "headers": {...}}}}
   The files it doesn't list are sent to the server (PUT .../files/<path>), like the files that grow.
-  {"direct": false} when the project has no bucket: nothing to ask again for this run.
+  {"direct": false, "max_file_size": ...} when the project has no bucket: all go to the server. Clients ask again for
+  the files over that size only, to hear why they are `refused` before they send them: a proxy in front of us would
+  refuse them first, without our words.
   With "parts": true (clients that send files in parts), files from buckets.MULTIPART_MIN get an upload in parts
   instead of a URL: {"upload_id", "size", "part_size", "parts_count", "token", "parts": [{"number", "url", "headers"}]},
   the first parts' URLs; the next ones, completing and aborting: plan_upload_parts, complete_upload_parts,
@@ -690,7 +719,8 @@ def plan_upload(output_id):
   if bucket is None:
     if output.storage_url:
       return jsonify({"error": f"The bucket this run's files go to isn't connected anymore ({output.storage_url}): ask the project's owners (Admin → Storage).", "reason": Reason.BUCKET_REFUSED}), 409
-    return jsonify({"direct": False})
+    refused_files = too_large_files(request.get_json(silent=True))
+    return jsonify({"direct": False, "max_file_size": uploads.config.upload_max_file_size, **({"refused": refused_files} if refused_files else {})})
   body = request.get_json(silent=True) or {}
   files = body.get('files')
   if not isinstance(files, list) or len(files) > buckets.MAX_PLANNED_FILES:
@@ -707,7 +737,7 @@ def plan_upload(output_id):
       if not buckets.goes_to_bucket(bucket, relative, size) or local_changes.refuses_file(relative):
         continue
       if size > bucket.max_file_size:
-        refused_files[path] = {"error": buckets.too_large_message(path, size, bucket.max_file_size), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}
+        refused_files[path] = {"error": buckets.too_large_message(path, size, bucket.max_file_size, bucket), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}
         continue
       if size > buckets.SINGLE_PUT_MAX and body.get('parts') is not True:
         refused_files[path] = {"error": f"{path} is {buckets.human_size(size)}: this version of qa sends files up to {buckets.human_size(buckets.SINGLE_PUT_MAX)} to buckets. Update qaboard (pip install -U qaboard).",
@@ -1262,6 +1292,9 @@ def save_output(data):
   # a run that starts on an input whose file we don't read: its side sends a preview (backend/input_previews.py)
   if data.get('is_running') and input_previews.wanted(ci_commit.project_id, test_input):
     answer["input_preview"] = {"input_id": test_input.id}
+  # it ended, all its files are here: `qa` says when a storage quota is nearly full
+  if not output.is_pending and (quota := storage_quota(output, ci_commit.project_id, (submitted_by or {}).get('user_name'))):
+    answer["storage_quota"] = quota
   return jsonify(answer)
 
 

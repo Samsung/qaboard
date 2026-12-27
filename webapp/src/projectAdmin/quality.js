@@ -148,6 +148,7 @@ const problems_of = ({ measured, complete, starred_by, rank, code, direction, is
  * - tolerance: the owners', else the code's: undefined without one, null when what they typed isn't one.
  *   code_tolerance: the code's, or null
  * - code: the direction the code says (true: lower is better), null when it doesn't. is_set: the owners decide it.
+ *   guess: when nobody says it, what QA-Board guesses from its name, else null
  * - rules: the gate's about it, as in rule_rows, with their `source`: 'project' or 'yaml'
  */
 export const quality_rows = ({ recap, form, gate, reference }) => {
@@ -162,15 +163,16 @@ export const quality_rows = ({ recap, form, gate, reference }) => {
   // without results, or with more metrics than the server lists, we don't know which are missing
   const complete = !!recap.batch && recap.total <= recap.metrics.length;
   return [...names].filter(metric => metric !== '').map(metric => {
-    const code = metric_info(definitions, metric).smaller_is_better;
+    const { smaller_is_better, direction_guessed } = metric_info(definitions, metric);
+    const [code, guess] = direction_guessed ? [null, smaller_is_better] : [smaller_is_better, null];
     const is_set = form.directions[metric] !== undefined;
-    const direction = is_set ? form.directions[metric] : code;
+    const direction = is_set ? form.directions[metric] : smaller_is_better;
     const code_tolerance = clean_tolerance(metric_info(definitions, metric).tolerance);
     const typed = form.tolerances[metric];
     const tolerance = typed === undefined ? code_tolerance ?? undefined : clean_tolerance(typed);
     const row = {
-      metric, code, is_set, direction, tolerance, code_tolerance,
-      info: { ...metric_info(definitions, metric), smaller_is_better: direction, tolerance: tolerance ?? undefined },
+      metric, code, guess, is_set, direction, tolerance, code_tolerance,
+      info: { ...metric_info(definitions, metric), smaller_is_better: direction, tolerance: tolerance ?? undefined, ...(is_set ? { direction_guessed: undefined } : {}) },
       rank: stars.includes(metric) ? stars.indexOf(metric) : null,
       measured: measured.get(metric) ?? null,
       rules: rules.filter(rule => rule.metric === metric),

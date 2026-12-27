@@ -6,7 +6,7 @@ import {
 import { useComparison, useSiteConfig } from "../hooks";
 import { is_image } from "./images/utils"
 import { is_series } from "./series/series"
-import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_volume, is_maybe_volume, is_field, is_maybe_field, is_tiff, is_csv, is_touchstone, is_maybe_spice } from "./fileTypes"
+import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_trajectory, is_events, is_volume, is_maybe_volume, is_field, is_maybe_field, is_tiff, is_csv, is_touchstone, is_maybe_spice } from "./fileTypes"
 import { LoadingRoom, is_plot } from "./loadingRoom"
 import { ErrorBoundary } from "../components/ErrorBoundary"
 import { ViewerErrorFallback } from "../components/ErrorFallback"
@@ -43,6 +43,8 @@ const LoadableAudioViewer = viewer(() => import('./audio-viewer'));
 const LoadableTranscriptViewer = viewer(() => import('./transcript-viewer'));
 // Robotics recordings (MCAP, .rrd) in the Rerun viewer (WebAssembly, loaded when the card is on screen)
 const LoadableRecordingViewer = viewer(() => import('./recording-viewer'));
+// What happened during the run and when, against the reference (events.jsonl)
+const LoadableEventsViewer = viewer(() => import('./events-viewer'));
 
 // What runs logged while they ran, e.g. a training's loss per step: series.json (written by run.log() in Python, see
 // qaboard/series.py), series.jsonl, train.series.json... Other names need `type: series`. Files picked by their name
@@ -130,6 +132,8 @@ const OutputViewer = props_ => {
         shown = <LoadableTranscriptViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === 'recording' || type.startsWith('recording/'))  // recording/mcap, recording/rrd
         shown = <LoadableRecordingViewer {...props} output_ref={maybe_output_ref}/>
+      else if (type === 'events')
+        shown = <LoadableEventsViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === 'series')
         shown = <LoadableSeriesViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === 'field')
@@ -149,6 +153,8 @@ const OutputViewer = props_ => {
         shown = <LoadablePlotlyViewer {...props} type={type} output_ref={maybe_output_ref} others={maybe_others}/>
       } else if (/\.(pcd|ply|las)$/i.test(path)) {
         shown = <LoadablePointCloudViewer {...props} output_ref={maybe_output_ref}/>
+      } else if (is_trajectory(path)) {
+        shown = <LoadableSlamViewer {...props} output_ref={maybe_output_ref} fallback_to_text/>
       } else if (is_volume(path)) {
         shown = <LoadableVolumeViewer {...props} output_ref={maybe_output_ref} fallback_to_text={is_maybe_volume(path)}/>
       } else if (is_field(path)) {
@@ -163,6 +169,8 @@ const OutputViewer = props_ => {
         shown = <LoadableTranscriptViewer {...props} output_ref={maybe_output_ref} fallback_to_text/>
       } else if (is_recording(path)) {
         shown = <LoadableRecordingViewer {...props} output_ref={maybe_output_ref}/>
+      } else if (is_events(path)) {
+        shown = <LoadableEventsViewer {...props} output_ref={maybe_output_ref} fallback_to_text/>
       } else if (is_series(path)) {
         shown = <LoadableSeriesViewer {...props} output_ref={maybe_output_ref} fallback_to_text/>
       } else if (is_csv(path)) {

@@ -77,12 +77,42 @@ def human_size(size: int) -> str:
   return f"{size} bytes"
 
 
-def too_large_message(path: str, size: int, limit: int) -> str:
-  """Why a file isn't kept, for whoever ran the run: most files this big are there by mistake"""
-  raise_it = (f" If it belongs with the results, a project owner can raise the limit in Admin → Storage (up to {human_size(MAX_OBJECT_SIZE)})."
-              if limit < MAX_OBJECT_SIZE else "")
-  return (f"{path} is {human_size(size)}: the project's bucket takes files up to {human_size(limit)}, so it wasn't kept. "
-          f"Files this big are often there by mistake (a core dump, a cache): remove it or write it outside the run's folder.{raise_it}")
+def docs_url() -> str:
+  """The docs on buckets, as this server gives them"""
+  from .quotas import public_url
+  try:
+    from .settings import setting
+    root = (setting('web.docs_root') or '/').rstrip('/')
+  except Exception:
+    root = ''
+  return f"{root if '://' in root else public_url() + root}/docs/storage/buckets"
+
+
+def by_mistake(artifact: bool = False) -> str:
+  """What to do about a file that is too large: most are there by mistake. `artifact`: one of a commit's artifacts"""
+  return ("If it's there by mistake, leave it out of `artifacts` in qaboard.yaml." if artifact else
+          "Files this big are often there by mistake (a core dump, a cache): remove it or write it outside the run's folder.")
+
+
+def too_large_message(path: str, size: int, limit: int, bucket: 'Bucket', artifact: bool = False) -> str:
+  """Why a file isn't kept in a bucket, for whoever sent it, and who can change that on this server"""
+  from .quotas import is_own_bucket
+  own, owners_connect = is_own_bucket(bucket), policy() == 'owners'
+  whose = "the project's bucket" if own else "the bucket this server gives the project"
+  up_to = f"(up to {human_size(MAX_OBJECT_SIZE)})"
+  if limit >= MAX_OBJECT_SIZE:
+    ways = []
+  elif own and owners_connect:
+    ways = [f"a project owner can raise the limit in Admin → Storage {up_to}"]
+  else:
+    # the buckets of groups and of all projects are the admins', like all of them with QABOARD_PROJECT_BUCKETS=admins
+    ways = [f"QA-Board's administrators can raise the bucket's limit {up_to}"]
+    if owners_connect:
+      ways.append(f"a project owner can connect the project's own bucket ({docs_url()})")
+  keep = f" If it belongs with the results, {', or '.join(ways)}." if ways else ""
+  return f"{path} is {human_size(size)}: {whose} takes files up to {human_size(limit)}, so it wasn't kept. {by_mistake(artifact)}{keep}"
+
+
 # How many files one request plans
 MAX_PLANNED_FILES = 1000
 # Files the server keeps while runs go on, at the root of a run's folder: what it reads to show runs, compare them and

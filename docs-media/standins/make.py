@@ -11,6 +11,7 @@ its story, then takes pictures of the web app's playground for the viewer on the
   uv run docs-media/standins/make.py commit/recording    # one of them
   uv run docs-media/standins/make.py --reuse             # only the pictures, from the last measurements
 
+- commit/events: the list of a mission's events, on the playground's own data.
 - commit/recording: the robot's recording.mcap on the fast figure-8 (examples/robotics-3d), when loop closure landed
   and at the firmware before, in the recording viewer (the Rerun viewer, WebGL on the CPU: about 1 minute a picture).
 
@@ -41,6 +42,8 @@ OUT = HERE.parent / 'out' / 'standins'
 PORT = 5199
 
 STANDINS = {
+  # without a project: the playground's own data
+  'commit/events': dict(page='events-viewer.html', width=960, max_height=900, query={'moment': '121.7'}, ready='.qa-events-row', settle=500),
   'commit/recording': dict(
     project='robotics-3d', new='merge-loop-closure', ref='fw-26-08',
     page='recording-viewer.html', file='recording.mcap', title='recording.mcap',
@@ -131,7 +134,7 @@ def pictures(shot_id: str, standin: dict, labels: dict):
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
   try:
     # in a folder per side: the viewers show the files' names, the runs' names
-    for side in ('new', 'ref'):
+    for side in ('new', 'ref') if labels else ():
       (public / side).mkdir()
       shutil.copyfile(OUT / shot_id / f"{side}-{standin['file']}", public / side / standin['file'])
     for _ in range(60):
@@ -142,7 +145,7 @@ def pictures(shot_id: str, standin: dict, labels: dict):
         time.sleep(1)
     else:
       raise SystemExit("vite didn't start: run `npm ci` in webapp/")
-    query = urlencode({
+    query = urlencode(standin['query'] if not labels else {
       'new': f"/_standin/new/{standin['file']}", 'ref': f"/_standin/ref/{standin['file']}", 'name': standin['title'],
       'new_label': labels['new'], 'ref_label': labels['ref'], **standin.get('query', {}),
     })
@@ -171,9 +174,12 @@ def main():
   args = parser.parse_args()
   for shot_id in args.shots or STANDINS:
     standin = STANDINS[shot_id]
+    (OUT / shot_id).mkdir(parents=True, exist_ok=True)
+    if 'project' not in standin:
+      pictures(shot_id, standin, {})
+      continue
     story = story_of(standin['project'])
     example = EXAMPLES / standin['project']
-    (OUT / shot_id).mkdir(parents=True, exist_ok=True)
     labels = {}
     for side in ('ref', 'new'):
       commit = story.commits[standin[side]]

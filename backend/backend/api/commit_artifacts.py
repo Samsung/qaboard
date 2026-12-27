@@ -347,7 +347,7 @@ def plan_commit_artifacts(commit_id):
       limit = min(bucket.max_file_size, buckets.SINGLE_PUT_MAX)
       if size > limit:
         # raising the bucket's limit can't help above one request's
-        message = (buckets.too_large_message(path, size, limit) if limit < buckets.SINGLE_PUT_MAX else
+        message = (buckets.too_large_message(path, size, limit, bucket, artifact=True) if limit < buckets.SINGLE_PUT_MAX else
                    f"{path} is {buckets.human_size(size)}: artifacts are sent in one request, at most {buckets.human_size(limit)} each. "
                    "Leave it out of `artifacts` in qaboard.yaml, or split it.")
         refused_files[path] = {"error": message, "reason": Reason.TOO_LARGE, "max_file_size": limit}
@@ -401,7 +401,7 @@ def upload_commit_artifact(commit_id, path):
   to_bucket = bucket is not None and not server_keeps(ci_commit, relative) and request.content_length >= bucket.inline_max
   if to_bucket and request.content_length > bucket.max_file_size:
     db_session.rollback()
-    return jsonify({"error": buckets.too_large_message(path, request.content_length, bucket.max_file_size), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}), 413
+    return jsonify({"error": buckets.too_large_message(path, request.content_length, bucket.max_file_size, bucket, artifact=True), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}), 413
   if refusal := quotas.admit(project_id, submitted_by, request.content_length, 'bucket' if to_bucket else 'server', bucket=bucket if to_bucket else None):
     db_session.rollback()
     return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
@@ -412,7 +412,7 @@ def upload_commit_artifact(commit_id, path):
     if directory is None:
       directory = uploads.commit_artifacts_dir(project_id, commit_id)
     started = time.monotonic()
-    size = uploads.save_file(directory, path, request.stream, request.content_length, sha256=sha256)
+    size = uploads.save_file(directory, path, request.stream, request.content_length, sha256=sha256, artifact=True, relayed=to_bucket)
   except uploads.UploadError as e:
     db_session.rollback()
     return jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status

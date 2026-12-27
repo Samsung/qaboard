@@ -37,8 +37,9 @@ const select = changes => updateSelected(changes, { defaults: url_defaults, repl
 const other_second = { goal2: undefined, scale2: undefined, limit2: undefined };
 const other_metric = { goal: undefined, scale: undefined, scale2: undefined, limit2: undefined };
 
-// which way is better: what the project declares, else what the user says
-const declared_goal = info => info?.smaller_is_better === true ? 'min' : info?.smaller_is_better === false ? 'max' : null;
+// which way is better: what the project declares, else what the user says, else what the metric's name says
+const known_goal = info => info?.smaller_is_better === true ? 'min' : info?.smaller_is_better === false ? 'max' : null;
+const declared_goal = info => info?.direction_guessed ? null : known_goal(info);
 
 const TestTable = styled(HTMLTable)`
   && td, && th { white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -227,7 +228,7 @@ const ParameterEffect = ({ parameter, comparison, y_title, scale, suffix, import
 };
 
 
-// Under a gain: how many tests agree, when it's too few to rule out luck
+// Under a gain: how many tests agree, when they don't enough to rule out luck
 const TestsAgree = ({ best, other, metric, goal }) => {
   const { better, worse } = against(best, other, metric, goal);
   return could_be_chance(better, worse) && <div className={`detail ${Classes.TEXT_MUTED}`} data-testid="tests-agree">
@@ -496,7 +497,7 @@ const TuningReport = ({ batch, commit, outputs, project, commit_id, available_me
   const metric = metrics.includes(query.selected_metric) ? query.selected_metric : metrics[0];
   const second = metrics.includes(query.selected_metric2) && query.selected_metric2 !== metric ? query.selected_metric2 : metrics.find(m => m !== metric);
   const said = goal => ['min', 'max'].includes(goal) ? goal : null;
-  const goal_of = key => declared_goal(info_of(key)) ?? said(key === metric ? query.goal : key === second ? query.goal2 : null);
+  const goal_of = key => declared_goal(info_of(key)) ?? said(key === metric ? query.goal : key === second ? query.goal2 : null) ?? known_goal(info_of(key));
   const goal = metric ? goal_of(metric) : null;
   const comparison = useMemo(() => ({ ...compare(analysis, metric, goal), parameters: analysis.parameters }), [analysis, metric, goal]);
   const second_goal = second ? goal_of(second) : null;
@@ -533,7 +534,7 @@ const TuningReport = ({ batch, commit, outputs, project, commit_id, available_me
     const columns = [
       ...shown_metrics.map(m => {
         const m_info = metric_info(available_metrics, m);
-        const m_goal = declared_goal(m_info) ?? (m === metric ? goal : null);
+        const m_goal = m === metric ? goal : known_goal(m_info);
         return { key: `metric:${m}`, label: m_info.short_label ?? m_info.label ?? m, group: 'Metrics', suffix: m_info.suffix ?? '', better: m_goal === 'max' ? 'higher' : m_goal === 'min' ? 'lower' : undefined };
       }),
       ...analysis.parameters.map(p => ({ key: `param:${p.name}`, label: p.name, group: 'Parameters', type: p.type === 'categorical' ? 'category' : 'number', log: p.log || undefined, categoryLabels: category_labels(p) })),
@@ -608,6 +609,7 @@ const TuningReport = ({ batch, commit, outputs, project, commit_id, available_me
       {declared_goal(info)
         ? <span className={Classes.TEXT_MUTED}><Icon icon={goal === 'max' ? 'arrow-up' : 'arrow-down'} size={12}/> {goal === 'max' ? 'higher' : 'lower'} is better</span>
         : <SegmentedControl size="small" aria-label={`Which way is better for ${info.label}`} options={goal_options} value={goal ?? ''} intent={goal ? Intent.NONE : Intent.PRIMARY} onValueChange={g => select({ goal: g })}/>}
+      {info.direction_guessed && !said(query.goal) && <span className={Classes.TEXT_MUTED}>a guess from its name</span>}
       <span style={{ flex: 1 }}/>
       <span className={Classes.TEXT_MUTED}>over each set's tests:</span>
       <HTMLSelect aria-label="How to combine a parameter set's tests" value={aggregation} onChange={e => select({ aggregation: e.target.value })} options={[{ value: 'average', label: 'Average' }, { value: 'median', label: 'Median' }]}/>

@@ -135,8 +135,7 @@ const VideoViewer = ({
 
   const query_new = useQuery({ ...infoQuery(file_new), enabled: signed_in && !animation });
   const query_ref = useQuery({ ...infoQuery(file_ref), enabled: signed_in && !animation && comparing });
-  const info_error = !signed_in ? SIGN_IN.info
-    : [query_new, query_ref].map(q => q.error && !isAbort(q.error) ? errorMessage(q.error) : null).find(Boolean);
+  const info_error = [query_new, query_ref].map(q => q.error && !isAbort(q.error) ? errorMessage(q.error) : null).find(Boolean);
   // the server can decode them
   const decodable = signed_in && !!query_new.data?.times;
 
@@ -250,6 +249,7 @@ const VideoViewer = ({
     regionSets={region_sets}
     infoLoading={query_new.isLoading || (comparing && query_ref.isLoading)}
     infoError={info_error}
+    infoUnavailable={signed_in ? undefined : SIGN_IN.info}
     maxHeight={height => height - (fullscreen ? 130 : 300)}
     // many viewers on a page: their tools show on hover, like the image viewer's
     quietToolbar

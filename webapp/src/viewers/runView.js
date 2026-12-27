@@ -12,7 +12,7 @@
 // When several hints apply: the input's metadata first, then the configurations in order. The last wins, key by
 // key, and lists of regions add up. Docs: /docs/visualizations#per-test-views
 
-import { is_flame_graph, is_test_report, is_benchmarks, is_transcript, is_recording, is_surely_volume, is_volume } from "./fileTypes";
+import { is_flame_graph, is_test_report, is_benchmarks, is_transcript, is_recording, is_trajectory, is_events, is_groundtruth_name, is_surely_volume, is_volume } from "./fileTypes";
 import { suggest_views } from "./addedViews";
 
 const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -87,7 +87,8 @@ export const is_visualization_shown = (view, controls, shown_by_run) => {
 // - the media they logged at their steps (images, audio, tables, histograms...: qaboard/media.py), with a step slider
 // - what they used of their machine: memory, CPU, GPUs (qaboard/system_metrics.py). `qa run` writes it too: projects
 //   list it in their visualizations to see it, e.g. hidden by default
-// - the files viewers recognize by their name: test reports, benchmark files, profiles, robotics recordings
+// - the files viewers recognize by their name: test reports, benchmark files, profiles, robotics recordings, trajectories
+// - what happened and when (events.jsonl), above the rest: also for the runs of `qa run`, see event_views
 // - 3D volumes (run.log_volume(), qaboard/volumes.py), with the label map and the ground truth next to them drawn over: volume_views
 // - when qaboard.yaml lists no visualization: the images, videos, plots, fields of numbers and HTML pages they saved (`qa upload <folder>`,
 //   run.log_artifact()), see run_file_views
@@ -104,6 +105,12 @@ const RECOGNIZED_FILES = [
   { name: 'Flame graph', is: is_flame_graph, types: ['flame'] },
   { name: 'Transcript', is: is_transcript, types: ['transcript'] },
   { name: 'Recording', is: is_recording, types: ['recording'] },
+  // the viewer draws the ground truth with the trajectories next to it
+  { name: 'Trajectory', is: is_trajectory, types: ['6dof'], select: paths => {
+    const folder_of = path => path.slice(0, path.lastIndexOf('/') + 1);
+    const estimates = paths.filter(path => !is_groundtruth_name(path)), folders = new Set(estimates.map(folder_of));
+    return paths.filter(path => !is_groundtruth_name(path) || !folders.has(folder_of(path)));
+  } },
 ];
 // a run with a report per test class has hundreds: the rest is in the output files
 const MAX_RECOGNIZED_FILES = 4;
@@ -145,7 +152,22 @@ const volume_views = paths => {
   const alone = files.filter(file => file.map && !used.has(file.path) && !scans.some(scan => scan.folder === file.folder));
   return [...views, ...alone.map(({ path }) => ({ path }))];
 };
-export const with_run_files = (views, manifest, output) => {
+// The run's files of events (collisions, errors...: events/events.js), before everything else: they say what to look at in the
+// rest. All runs have them, those of `qa run` too: `qa` writes these files from the recordings it reads.
+export const EVENTS_VIEW_NAME = 'Events';
+export const event_views = (views, manifest) => {
+  if (!manifest || views.some(view => view.type === 'events' || is_events(view.path))) return [];
+  const files = Object.keys(manifest).filter(is_events).sort().slice(0, MAX_RECOGNIZED_FILES);
+  return files.map(path => ({ name: files.length > 1 ? `${EVENTS_VIEW_NAME}: ${path}` : EVENTS_VIEW_NAME, path, automatic: true }));
+};
+
+// not_events: the paths of files named like events that are something else, for who read them (useEventFiles.js)
+export const with_run_files = (views, manifest, output, not_events = []) => {
+  const events = event_views(views, manifest).filter(view => !not_events.includes(view.path));
+  const others = with_files_from_code(views, manifest, output);
+  return events.length > 0 ? [...events, ...others] : others;
+};
+const with_files_from_code = (views, manifest, output) => {
   // other projects' runs can have a series.json of their own, that isn't ours
   if (!manifest || !started_from_code(output))
     return views;
@@ -159,10 +181,10 @@ export const with_run_files = (views, manifest, output) => {
   if (manifest[SYSTEM_METRICS_FILE] && !views.some(view => view.path === SYSTEM_METRICS_FILE))
     added.push({ name: SYSTEM_METRICS_VIEW_NAME, path: SYSTEM_METRICS_FILE, type: 'series', automatic: true });
   const paths = Object.keys(manifest).sort();
-  for (const { name, is, types } of RECOGNIZED_FILES) {
+  for (const { name, is, types, select = found => found } of RECOGNIZED_FILES) {
     if (views.some(view => is(view.path) || types.some(type => view.type === type || view.type?.startsWith(`${type}/`))))
       continue;
-    const files = paths.filter(is).slice(0, MAX_RECOGNIZED_FILES);
+    const files = select(paths.filter(is)).slice(0, MAX_RECOGNIZED_FILES);
     files.forEach(path => added.push({ name: files.length > 1 ? `${name}: ${path}` : name, path, automatic: true }));
   }
   if (!views.some(view => is_volume(view.path) || view.type === 'volume' || view.type?.startsWith('volume/'))) {

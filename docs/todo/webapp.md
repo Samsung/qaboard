@@ -19,6 +19,10 @@ What each section means: [README.md](README.md).
   - On other commits, references named after their batch are called "9f5dcb0 · denoise strength 2": cut, they read the same.
 - **Metrics**: labels as real values, metrics of several numbers.
   Accepted: steps 6 and 7 of [docs/rfcs/metrics.md](../rfcs/metrics.md) are left. [L, behaviour]
+- **First results sent from a laptop**, two commits on `main`: the second is compared with itself ("the same runs as new"),
+  not with the commit before it. [M, behaviour]
+- **Trajectories**: the viewer draws them as in the files. evo and others align the estimate with the ground truth before they
+  measure an error: a gap people see may not be in the metric. An **Align** switch would tell. [M]
 - The Quality page shows how much metrics move between commits, not the spread that benchmark files report for the same
   code, a better hint for a tolerance: `benchmark_metrics()` knows it and doesn't send it. [M, format]
 - The chart of a metric over a branch's commits doesn't draw the target: `relative` is on by default, and hides it
@@ -136,6 +140,7 @@ What each section means: [README.md](README.md).
   browser's locale and time zone.
 - **Check the viewers on staging after the state migration**: images (OpenSeadragon/IIIF, auto-ROIs, crops), ToF point clouds, SLAM, flame graphs, bit-accuracy trees, the tuning forms. They now fetch files with TanStack Query and `fetch` instead of axios, and most were rewritten as function components. Unit tests cover their logic, not their rendering. The ToF viewer also draws on demand since October 2026, checked with synthetic point clouds in Chromium only: try orbiting (it keeps moving a little after a drag), zooming, changing frames, the mesh/points switch and reopening.
 - **Lazy tooltips** (`src/components/LazyPopover.jsx`, the commit lists' rows): checked in Chromium only. Check in Firefox and Safari that a tooltip created under the pointer closes when it leaves, and on a real touch screen that tapping a tag shows its tooltip.
+- **List of events** (`src/viewers/events/`): checked in Chromium with made-up missions only. Try it on a real robot's log, with a screen reader, and in Firefox and Safari (its columns use `subgrid`).
 - **Recording viewer** (`src/viewers/rerun/`): its loading, sizes and first view were only tried in Chromium, with CPU rendering (SwiftShader). Try a real GPU, Firefox and Safari: the sizes in `files.js` (when it asks, what's too large) were measured in Chromium on Linux, with point clouds, raw images and JPEG images. In CI, `takeScreenshot` never answers (not reproduced elsewhere, cause unknown): after 5 s `aspectOf` (`sync.js`) estimates the view's shape. See if it happens in people's browsers. **S**
 
 ### Accessibility
@@ -167,6 +172,9 @@ What each section means: [README.md](README.md).
   When only one of two files says its unit, they're still subtracted. Zoomed out in the difference, a value only one side has hides the differences
   around it. [M, behaviour]
 ### Pages and viewers
+- **Events** (`viewers/events/`): events of the same name and severity are paired however far apart, so a collision at 0:10 and another at 5:00
+  are "in both" when they say the same. It says when it *was* once unfolded. A threshold would call slower runs' events new. Only numbers are
+  ignored in texts: errors that quote a hexadecimal id are "changed" at each run.
 - **CSV files** (`viewers/csv/`): the first 64 MB are read (`MAX_BYTES`). Curves keep the lowest and highest value of 2,000
   steps, and zooming doesn't read more points. A table compares with one reference. The filter above the table is for up to
   200,000 rows; the columns' own filters have no limit. Sorting a million rows freezes the page for a few seconds. The columns' menus can't list values nor group rows: AG Grid sells these.

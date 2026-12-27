@@ -18,6 +18,7 @@ import statistics
 from typing import Any, Dict, List, Optional, Tuple
 
 from qaboard.matching import config_distance
+from qaboard.metric_directions import undeclared_definition
 from qaboard.metrics import aggregation_of
 from qaboard.same_content import same_content
 from qaboard.tolerance import tolerance_of, within_tolerance
@@ -205,20 +206,22 @@ def smaller_is_better(definition: Optional[Dict]) -> Optional[bool]:
 def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
   """
   The metrics' definitions, with the web app's defaults (`metrics_fill_defaults` in `webapp/src/utils.js`).
-  Metrics that were not declared are shown too: `smaller_is_better` is None, QA-Board doesn't know which way is better.
+  Metrics that were not declared are shown too: `smaller_is_better` is None, QA-Board doesn't know which way is better,
+  unless their name says it (qaboard/metric_directions.py): then `direction_guessed` is true.
   """
   available_metrics = available_metrics or {}
   info = {}
   for key in keys:
     declared = key in available_metrics
-    m = available_metrics.get(key) or {}
+    m = (available_metrics.get(key) or {}) if declared else undeclared_definition(key)
     label = m.get('label') or key
     info[key] = {
       'label': label,
       'short_label': m.get('short_label') or label,
       'suffix': m.get('suffix') or '',
       'scale': m.get('scale') or 1.0,
-      'smaller_is_better': smaller_is_better(m) if declared else None,
+      'smaller_is_better': smaller_is_better(m),
+      'direction_guessed': m.get('direction_guessed') is True,
       'target': m.get('target'),
       'tolerance': tolerance_of(m),
       'aggregation': m.get('aggregation'),

@@ -151,9 +151,13 @@ Files of 100 MB or more are sent in parts, several at once: a part that fails is
 need a recent `qaboard`: older versions are told to upgrade.
 
 ```
-core.12345: core.12345 is 7.2 GB: the project's bucket takes files up to 5 GB, so it wasn't kept. Files this big
-are often there by mistake (a core dump, a cache): remove it or write it outside the run's folder.
+core.12345 is 7.2 GB: the project's bucket takes files up to 5 GB, so it wasn't kept. Files this big are often there by
+mistake (a core dump, a cache): remove it or write it outside the run's folder. If it belongs with the results, a project
+owner can raise the limit in Admin → Storage (up to 5 TB).
 ```
+
+When the bucket is one the server's administrators gave to a group of projects, or to all, they are the ones who raise
+its limit: the message says so, and that owners can connect the project's own bucket if the server allows it.
 
 In CI, a run whose files weren't all kept fails its job, like any file that couldn't be sent.
 

@@ -61,13 +61,14 @@ The extension picks the viewer. Set `type` when it doesn't say, e.g. `type: 6dof
 | *.folded*, *.collapsed*, *.stacks.txt*, *.speedscope.json*, *.pb.gz*, *.pprof*, *.cpuprofile*, *.flame.json* ([from your profiler](/docs/flame-graphs)) | any `flame/...` | **Flame graph**, differential, with the top functions | [Flame graphs](/docs/user-guide/other-viewers#flame-graphs) |
 | *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json*, *locust_stats.csv*... ([from your harness, or your load test](/docs/benchmarks)) | `benchmarks` | **Benchmarks**, each against the reference's, beyond noise or within it | [Benchmarks](/docs/user-guide/other-viewers#benchmarks) |
 | *series.json*, *series.jsonl*, *\*.series.json* ([logged from your code](/docs/log-from-code)) | `series` | **Logged series**: one plot per series, the reference's on the same axes | [Logged series](/docs/user-guide/other-viewers#logged-series) |
+| *events.jsonl*, *\*.events.jsonl* | `events` | **Events**: what went wrong and when, new and gone against the reference | [Events](/docs/user-guide/other-viewers#events) |
 | *transcript.json*, *\*.transcript.json*, *.jsonl* | `transcript` | **Transcript**: a conversation with an LLM, its tool calls and scores, aligned with the reference's | [Conversations with LLMs](/docs/user-guide/other-viewers#transcripts) |
 | *junit.xml*, *\*.junit.xml*, *TEST-\*.xml*, *go-test.json*, *\*.trx*, *ctrf-report.json*, *\*.tap*, *allure-results.json* | `junit/xml` | **Test report**: new failures, fixed, flaky tests | [Test reports](/docs/user-guide/other-viewers#test-reports) |
 | *.html* | `text/html` | **HTML**, in a frame, without scripts | [HTML reports](/docs/user-guide/other-viewers#html-reports) |
 | *.pcd*, *.ply*, *.las* | `pointcloud/pcd` | **Point cloud** in 3D, with the reference's and a ground truth | [Point clouds](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
 | *.npy*, *.npz*, *.nc*, *.fits*, *.tif* with floats or elevations | `field` | **Field of numbers**: the values as colors, the same as the reference's, and their difference in their own unit | [Fields](/docs/user-guide/other-viewers#fields) |
 | *.nii*, *.mrc*, *.map*, gzipped too | `volume` | **Volume**: slices of a 3D scan or map, with the reference's, label maps and a ground truth | [Volumes](/docs/user-guide/other-viewers#volumes) |
-| any, e.g. *.tsv* | `6dof/txt` | **6DoF trajectory**, with the reference's and the ground truth | [Trajectories](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
+| *.tum*, others with the `type` | `6dof/txt` | **6DoF trajectory**, with the reference's and the ground truth | [Trajectories](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
 | any | `pointcloud/txt` | A time-of-flight camera's frames: point clouds and depth maps (legacy layout) | |
 | anything else: *.txt*, *.json*, *.log*... | `text` | **Text**, diffed with the reference's | [Text](/docs/user-guide/other-viewers#text) |
 

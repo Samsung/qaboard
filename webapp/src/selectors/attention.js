@@ -4,6 +4,7 @@
 import { change_direction, diff_cell, is_number } from "../utils/compare";
 import { automatic_metrics } from "../keyMetrics";
 import { missed_of } from "../missed";
+import { metric_info } from "../utils";
 
 // From what needs a look to what can be skipped. `folded`: starts folded on the page. `run_label`: for one run.
 export const attention_kinds = {
@@ -65,7 +66,7 @@ export const metric_change = (key, value, ref_value, info) => {
 };
 
 const changes_of = (output, output_ref, keys, available_metrics) => keys
-  .map(key => metric_change(key, output.metrics?.[key], output_ref.metrics?.[key], available_metrics[key]))
+  .map(key => metric_change(key, output.metrics?.[key], output_ref.metrics?.[key], metric_info(available_metrics, key)))
   .filter(change => change !== null);
 
 const largest_first = changes => changes.toSorted((a, b) => a.size === b.size ? 0 : b.size - a.size);

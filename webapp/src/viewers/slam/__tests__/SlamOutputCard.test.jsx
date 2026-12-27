@@ -2,13 +2,15 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 
 import { renderWithProviders } from "../../../test-utils";
-import SlamOutputCard, { scene3d } from "../SlamOutputCard";
+import SlamOutputCard, { groundtruth_path, scene3d } from "../SlamOutputCard";
 
 // Plotly doesn't run in jsdom: we only check what would be plotted
 vi.mock("../../../components/Plot", () => ({
   usePreloadPlotly: () => {},
   default: ({ data, config, layout }) => <div data-testid="plot" data-traces={data.map(t => t.name).join(",")} data-cloud={String(!!config.showSendToCloud)} data-width={layout.width} data-layout={JSON.stringify(layout)} data-legend={data.filter(t => t.showlegend).length} />,
 }));
+
+vi.mock("../../textViewer", () => ({ default: ({ path }) => <div>{path} as text</div> }));
 
 const poses = "t\tx\ty\tz\n0\t0\t0\t0\n1\t1\t1\t1\n2\t2\t2\t2\n";
 
@@ -94,6 +96,40 @@ describe("SlamOutputCard", () => {
     />);
     await waitFor(() => expect(screen.getAllByTestId("plot")).toHaveLength(2));
     expect(screen.getAllByTestId("plot")[1].dataset.traces).toBe("v1.4,ISP v2");
+  });
+
+  it("opens .tum files with the ground truth next to them, or as text when they aren't trajectories", async () => {
+    const tum = "# timestamp tx ty tz qx qy qz qw\n1403636580 0 0 0 0 0 0 1\n1403636581 1 0 0 0 0 0 1\n";
+    const fetch = vi.fn(async () => new Response(tum));
+    vi.stubGlobal("fetch", fetch);
+    const props = {
+      path: "estimate.tum", path_ref: "old.tum", fallback_to_text: true,
+      output_new: { output_dir_url: "/s/new", metrics: {} }, output_ref: { output_dir_url: "/s/ref", metrics: {} },
+      manifests: { new: { "estimate.tum": {}, "truth.tum": {} } },
+    };
+    const { unmount } = renderWithProviders(<SlamOutputCard {...props}/>);
+    await waitFor(() => expect(screen.getAllByTestId("plot")).toHaveLength(2));
+    expect(screen.getAllByTestId("plot")[1].dataset.traces).toBe("groundtruth,reference,new");
+    expect(fetch.mock.calls.map(([url]) => url).sort()).toEqual(["/s/new/estimate.tum", "/s/new/truth.tum", "/s/ref/old.tum"]);
+    unmount();
+
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("Notes about Munich")));
+    renderWithProviders(<SlamOutputCard {...props} output_new={{ output_dir_url: "/s/other", metrics: {} }} output_ref={undefined}/>);
+    expect(await screen.findByText("estimate.tum as text")).toBeInTheDocument();
+    expect(screen.queryByTestId("plot")).not.toBeInTheDocument();
+  });
+
+  it("finds the ground truth", () => {
+    const files = Object.fromEntries(["a/estimate.tum", "a/gt.txt", "a/loop_gt.tum", "b/estimate.tum", "b/growth.tum", "b/more/truth.tum", "GT_final.txt"].map(name => [name, {}]));
+    const of = (path, options) => groundtruth_path({ path, files, ...options });
+    expect(of("a/estimate.tum")).toBe("a/loop_gt.tum");
+    expect(of("a/loop_gt.tum")).toBeUndefined();
+    expect(of("b/estimate.tum")).toBe("GT_final.txt");
+    expect(of("a/estimate.tum", { path_groundtruth: "a/gt.txt" })).toBe("a/gt.txt");
+    expect(of("a/estimate.tum", { path_groundtruth: "nowhere.txt" })).toBeUndefined();
+    expect(groundtruth_path({ path: "poses.tsv", files: { "poses.tsv": {} } })).toBeUndefined();
+    // the list of files isn't there
+    expect(groundtruth_path({ path: "poses.tsv" })).toBe("GT_final.txt");
   });
 
   it("still shows the new poses when the other files are missing", async () => {

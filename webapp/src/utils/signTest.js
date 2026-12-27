@@ -18,5 +18,10 @@ export const sign_test = (better, worse) => {
   return Math.min(1, 2 * tail);
 };
 
-// Whether to say that a split could be chance. A single test that moved isn't a split.
-export const could_be_chance = (better, worse) => better + worse > 1 && sign_test(better, worse) >= 0.05;
+// Fewer tests that moved than this can't say anything: even 5 to 0, coin tosses do 6% of the time. MIN_SIGN_TEST in
+// qaboard/evidence_base.py
+export const min_sign_test = 6;
+
+// Whether to say that a split could be chance: only when the test could have said the opposite. With fewer tests it always
+// could, so saying it tells nothing, and next to an error 13 times larger it reads as "this is noise".
+export const could_be_chance = (better, worse) => better + worse >= min_sign_test && sign_test(better, worse) >= 0.05;

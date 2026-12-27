@@ -3,18 +3,19 @@
 // Sizes don't have to be exact: a few dozen pixels off is barely seen, a viewer that opens from 100px to 600px is.
 import { useContactSheet } from "../layouts/layout";
 import { at_most, is_same_data } from "../utils";
+import { is_trajectory } from "./fileTypes";
 import { is_image } from "./images/utils";
 import { ViewerLoading } from "./ViewerStates";
 
 // OutputViewer.jsx picks the viewers by the same rules
 export const is_plot = ({ type, path }) => type ? type === 'plotly/json' : !!path?.endsWith('plotly.json');
-const is_trajectory = ({ type }) => type === '6dof/txt';
+const shows_trajectory = ({ type, path }) => type ? type === '6dof/txt' : is_trajectory(path);
 
 // a figure's usual height, and the row of buttons above it (plotly/PlotComparison.jsx)
 const plot_toolbar = 32;
 export const plot_height = layout => (typeof layout?.height === 'number' ? layout.height : 380) + plot_toolbar;
-// make_layout() of slam/SlamOutputCard.jsx: 6 axes
-export const trajectory_height = 610;
+// make_layout() of slam/SlamOutputCard.jsx: 7 axes in .tum files, else about 6
+export const room_of_trajectory = path => is_trajectory(path) ? 695 : 610;
 
 // Like image-viewer/ImageViewer.jsx sizes images: as wide as the card, side by side or one, no higher than the window
 // allows (QaboardImageViewer.jsx's maxHeight), and 4:3 until it knows their size. Above them, its toolbar.
@@ -34,6 +35,6 @@ const ImageLoading = ({ path, path_ref = path, manifests, output_ref, image_mode
 export const LoadingRoom = view => {
   if (is_image(view)) return <ImageLoading {...view}/>;
   if (is_plot(view)) return <ViewerLoading height={plot_height(view.layout)}/>;
-  if (is_trajectory(view)) return <ViewerLoading height={trajectory_height}/>;
+  if (shows_trajectory(view)) return <ViewerLoading height={room_of_trajectory(view.path)}/>;
   return <ViewerLoading height={view.style?.height}/>;
 };

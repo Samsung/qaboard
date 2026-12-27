@@ -150,6 +150,39 @@ describe('with_run_files: images and other files', () => {
   });
 });
 
+describe('with_run_files: events', () => {
+  const names = (views, files, output, not_events) => with_run_files(views, Object.fromEntries(files.map(path => [path, {}])), output, not_events).map(view => view.name ?? view.path);
+
+  it('shows them first, for the runs of `qa run` too', () => {
+    const views = [{ name: 'Map', path: 'map.png' }];
+    expect(names(views, ['map.png', 'drive.events.jsonl'], { data: {} })).toEqual(['Events', 'Map']);
+  });
+
+  it('names each file when there are several, at most four', () => {
+    const files = ['e', 'd', 'c', 'b', 'a'].map(name => `${name}.events.jsonl`);
+    expect(names([], files, { data: {} })).toEqual(['a', 'b', 'c', 'd'].map(name => `Events: ${name}.events.jsonl`));
+  });
+
+  it("leaves them to projects that list them, and leaves out files that aren't events", () => {
+    const views = [{ name: 'Faults', path: 'log/faults.jsonl', type: 'events' }];
+    expect(names(views, ['drive.events.jsonl', 'log/faults.jsonl'], { data: {} })).toEqual(['Faults']);
+    expect(names([], ['events.jsonl'], { data: {} }, ['events.jsonl'])).toEqual([]);
+  });
+});
+
+describe('with_run_files: trajectories', () => {
+  const from_code = { data: { sdk: '1.0' } };
+  const manifest = names => Object.fromEntries(names.map(name => [name, {}]));
+  const shown = (files, views = []) => with_run_files(views, manifest(files), from_code).map(view => view.path);
+  it('are shown without configuration, without the ground truths drawn with them', () => {
+    expect(with_run_files([], manifest(['ate.json', 'estimate.tum', 'truth.tum']), from_code)).toEqual([{ name: 'Trajectory', path: 'estimate.tum', automatic: true }]);
+    expect(shown(['a/estimate.tum', 'a/gt.tum', 'b/truth.tum'])).toEqual(['a/estimate.tum', 'b/truth.tum']);
+  });
+  it("not when the project says how to show them", () => {
+    expect(shown(['estimate.tum'], [{ name: 'Poses', path: 'poses.tsv', type: '6dof/txt' }])).toEqual(['poses.tsv']);
+  });
+});
+
 describe('with_run_files: 3D volumes', () => {
   const from_code = { data: { sdk: {} } };
   const shown = (paths, views = []) => with_run_files(views, Object.fromEntries(paths.map(path => [path, {}])), from_code)
