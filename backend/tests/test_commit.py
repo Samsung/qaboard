@@ -165,6 +165,7 @@ class TestCommitLookup:
         monkeypatch.setattr(commit_api, 'Project', MagicMock())
         # tested on a database, integration_tests/test_commit_ids.py
         monkeypatch.setattr(commit_api, 'id_filter', MagicMock())
+        monkeypatch.setattr(commit_api, 'on_branch', MagicMock()) # integration_tests/test_git_refs.py
         return commit_api
 
     def results(self, api, *found):

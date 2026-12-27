@@ -136,6 +136,12 @@ def pytest_configure():
         sa_mod.or_ = MagicMock()
     if not hasattr(sa_mod, 'insert'):
         sa_mod.insert = MagicMock()
+    # backend/git_refs.py, tested on a database (integration_tests/test_git_refs.py)
+    for name in ('and_', 'exists', 'false', 'func', 'not_', 'select'):
+        if not hasattr(sa_mod, name):
+            setattr(sa_mod, name, MagicMock())
+    if not hasattr(sa_mod, 'text'):
+        sa_mod.text = lambda sql: sql
 
     sa_attrs = types.ModuleType('sqlalchemy.orm.attributes')
     sa_attrs.flag_modified = MagicMock()

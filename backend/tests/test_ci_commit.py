@@ -49,6 +49,7 @@ def ci_commit_model(monkeypatch):
   spec.loader.exec_module(module)
   # avatars are looked up on the git hosts
   monkeypatch.setattr(module, "committer_avatar_url", lambda name, git=None, project_url=None: "")
+  monkeypatch.setattr(module, "git_refs", MagicMock()) # tested on a database, integration_tests/test_git_refs.py
   return module
 
 
@@ -120,7 +121,7 @@ def test_only_reference_branch_updates_project_config(ci_commit_model, branch, c
   ({"qatools_config": NEW_CONFIG}, NEW_CONFIG),
 ])
 def test_existing_commit_gets_its_config_once(ci_commit_model, stored, kept):
-  existing = SimpleNamespace(hexsha=HEXSHA, data=dict(stored), update_branch=lambda data: None)
+  existing = SimpleNamespace(hexsha=HEXSHA, branch="feature", data=dict(stored), update_branch=lambda data: None)
   session = MagicMock()
   session.query.return_value.filter.return_value.one.return_value = existing
   ci_commit = ci_commit_model.CiCommit.get_or_create(session=session, hexsha=HEXSHA, project_id="group/project", data=cli_data())
@@ -133,7 +134,7 @@ def test_existing_commit_gets_its_config_once(ci_commit_model, stored, kept):
   ({"qatools_config": CONFIG, "qatools_metrics": {"old": True}}, {"old": True}),
 ])
 def test_existing_commit_gets_its_metrics_file_once(ci_commit_model, stored, kept):
-  existing = SimpleNamespace(hexsha=HEXSHA, data=dict(stored), update_branch=lambda data: None)
+  existing = SimpleNamespace(hexsha=HEXSHA, branch="feature", data=dict(stored), update_branch=lambda data: None)
   session = MagicMock()
   session.query.return_value.filter.return_value.one.return_value = existing
   ci_commit = ci_commit_model.CiCommit.get_or_create(session=session, hexsha=HEXSHA, project_id="group/project", data=cli_data())
@@ -225,9 +226,11 @@ def api(monkeypatch):
   return module
 
 
-def test_branches_skip_commits_without_branch(api, dummy_app):
-  query = api.db_session.query.return_value.filter.return_value.distinct.return_value.order_by.return_value
-  query.yield_per.return_value = [("develop",), ("feature",), (None,)]
+def test_branches(api, dummy_app, monkeypatch):
+  """Commits without a branch are skipped by the query: integration_tests/test_git_refs.py"""
+  query = MagicMock()
+  query.order_by.return_value.yield_per.return_value = [("develop", None), ("feature", None)]
+  monkeypatch.setattr(api, "branches_query", lambda session, project_id: (query, MagicMock()))
   with dummy_app.test_request_context("/api/v1/project/branches?project=group/project"):
     assert api.get_branches().get_json() == ["develop", "feature"]
 

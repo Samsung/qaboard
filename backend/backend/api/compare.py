@@ -24,6 +24,7 @@ from qaboard.targets import missed_targets
 from backend import app, db_session
 from .auth import is_authorized_user, forbidden_project
 from ..commit_ids import id_filter
+from ..git_refs import on_branch, is_on_branch
 from ..models import CiCommit, Batch, Milestone, Output, outputs_of_batches
 from ..reference_branch import reference_branch_of
 from ..compare import compare_outputs, metrics_info, run_counts, compare_manifests, target_changes
@@ -78,19 +79,17 @@ def find_branch_commit(project_id: str, branch: str, label: str, commit):
   The latest commit on the branch with runs in the batch, other than `commit`.
   When `commit` is itself on that branch, the latest one before it.
   """
-  from sqlalchemy import or_
-  branches = [branch, f'origin/{branch}']
   labels = [label, 'default'] if is_ci_alias(label) else [label]
   query = (db_session
            .query(CiCommit)
            .join(Batch, Batch.ci_commit_id == CiCommit.id)
            .filter(
              CiCommit.project_id == project_id,
-             or_(*[CiCommit.branch == b for b in branches]),
+             on_branch(db_session, branch, project_id),
              Batch.label.in_(labels),
              CiCommit.id != commit.id,
            ))
-  if commit.branch in branches and commit.authored_datetime:
+  if commit.authored_datetime and is_on_branch(db_session, commit, branch):
     query = query.filter(CiCommit.authored_datetime <= commit.authored_datetime)
   for candidate in query.order_by(CiCommit.authored_datetime.desc()).limit(50):
     batch = find_batch(candidate, label)

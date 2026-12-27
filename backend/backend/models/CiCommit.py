@@ -31,7 +31,7 @@ from ..git_utils import find_branch, named_after
 from ..reference_branch import reference_branch_of
 from ..artifacts import UPLOADED_ARTIFACTS, MAX_CHECKED_FILES, artifacts_status, protected_by_siblings, is_kept, read_manifest, rmtree_except, ArtifactsUnavailable
 from ..artifacts import normalize as normalize_path
-from .. import recreate_artifacts, locations, uploads
+from .. import git_refs, recreate_artifacts, locations, uploads
 
 logger = logging.getLogger(__name__)
 
@@ -77,8 +77,11 @@ class CiCommit(Base):
   author_email = Column(String())
   message = Column(String())
   # The first branch the commit was seen on, or the project's reference branch once the CI ran there (update_branch).
-  # For commits first seen in a tag's CI job, the tag. TODO: store all the branches and tags we saw it on.
+  # For commits first seen in a tag's CI job, the tag. All of them are in commit_refs: look for a branch's commits with
+  # git_refs.on_branch()
   branch = Column(String(), index=True)
+  # Whether commit_refs has its branch. None: not yet, the worker will save it (git_refs.fill)
+  refs_saved = Column(Boolean(), nullable=True)
 
   __table_args__ = (
     UniqueConstraint('project_id', 'hexsha', name='_project_hexsha'),
@@ -88,6 +91,8 @@ class CiCommit(Base):
     Index('ix_ci_commits_project_id_branch_authored_datetime', 'project_id', 'branch', authored_datetime.desc()),
     # The commits with new runs, whose storage usage must be updated (backend/storage_usage.py)
     Index('ix_ci_commits_latest_output_datetime', 'latest_output_datetime'),
+    # Those whose branch isn't in commit_refs yet: none, but for a while after an upgrade (git_refs.py)
+    Index('ix_ci_commits_refs_not_saved', 'project_id', 'id', postgresql_where=text('refs_saved IS NULL')),
     # Users' commits, created by the migration e9b1c3d5f7a2
     Index('ix_ci_commits_author_email', 'author_email'),
     # commits from before we saved emails are matched by name
@@ -694,7 +699,9 @@ class CiCommit(Base):
         raise ValueError(error)
     if not ci_commit.data:
       ci_commit.data = {}
+    branch_before = ci_commit.branch
     ci_commit.update_branch(data)
+    git_refs.save(session, ci_commit, data, branch_before)
     # The commit may have been created without its configuration (e.g. opened in the web app before `qa` ran on it).
     # Without it, QA-Board can't find its batch files.
     if data and data.get('qaboard_config') and not ci_commit.data.get('qatools_config'):
@@ -722,9 +729,8 @@ class CiCommit(Base):
 
   def update_branch(self, data):
     """
-    A commit keeps the first branch it was seen on, but takes the reference branch once the CI ran there: after a
-    fast-forward merge, or from a merge queue, it's the same commit. References, trends and cleanups find the
-    reference branch's commits by their branch.
+    The branch we show for the commit, among those it was seen on (git_refs.py): the first one, then the reference branch
+    once the CI ran there: after a fast-forward merge, or from a merge queue, it's the same commit.
     """
     branch = known_branch((data or {}).get('commit_branch'), self.hexsha)
     # (jobs of tags send their tag as their branch)
@@ -814,8 +820,7 @@ def latest_successful_commit(session, project_id, branch, batch_label=None, with
                    )
   # without a branch we fallback to "any" commit with results
   if branch:
-    # we try to be accomodating with the usual remote branch name
-    latest_commits = latest_commits.filter(or_(CiCommit.branch==branch, CiCommit.branch==f'origin/{branch}'))
+    latest_commits = latest_commits.filter(git_refs.on_branch(session, branch, project_id))
   latest_commits = latest_commits.order_by(CiCommit.authored_datetime.desc()).limit(within_last)
   valid_outputs = (session
                    .query(Output.id)

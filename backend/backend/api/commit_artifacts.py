@@ -39,6 +39,7 @@ from ..access import invalid_project
 from .auth import is_authorized_user, ingest_access, forbidden_project
 from ..actor import batch_token_refused
 from ..commit_ids import id_filter
+from ..git_refs import on_branch
 from ..models import CiCommit
 from ..artifacts import CONFIG_NAMES, UPLOADED_ARTIFACTS, ARTIFACTS_SENT_BY, manifests, read_manifest, saved_files
 from .. import sender_trust
@@ -597,8 +598,8 @@ def get_project_artifacts():
       return absent(f"The artifacts of {ci_commit.hexsha[:8]} of {ci_commit.project_id} {what}: run `qa save-artifacts` on this commit (the CI usually does).",
                     Reason.DELETED if ci_commit.artifacts_deleted else Reason.NOT_UPLOADED)
   else:
-    on_branch = CiCommit.query.filter(CiCommit.project_id == project_id, CiCommit.branch.in_([name, f'origin/{name}']))
-    commits = on_branch.order_by(CiCommit.authored_datetime.desc()).limit(MAX_BRANCH_COMMITS).all()
+    query = CiCommit.query.filter(CiCommit.project_id == project_id, on_branch(db_session, name, project_id))
+    commits = query.order_by(CiCommit.authored_datetime.desc()).limit(MAX_BRANCH_COMMITS).all()
     if not commits:
       return absent(f"{project_id} has no commit, branch or shared milestone named {name} on QA-Board.", Reason.UNKNOWN_COMMIT)
     for ci_commit in commits:

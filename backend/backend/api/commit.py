@@ -13,6 +13,7 @@ from backend import app, db_session
 from ..access import invalid_project
 from .auth import is_authorized_user, login_required, require_project_access, ingest_access, forbidden_project
 from ..commit_ids import id_filter
+from ..git_refs import on_branch
 from ..models import Project, CiCommit, latest_successful_commit
 from ..reference_branch import reference_branch_of
 from ..storage import UnsafePathError
@@ -123,8 +124,8 @@ def api_ci_commit(commit_id=None):
     # fixme: some commits appear twice, one with a short hash...
     ci_commit = find(id_filter(CiCommit.hexsha, commit_id))
     if not ci_commit:
-      # Check if the user provided a branch name instead of a commit ID
-      ci_commit = find(CiCommit.branch==commit_id)
+      # Check if the user provided a branch or tag instead of a commit ID
+      ci_commit = find(on_branch(db_session, commit_id, project_id))
     if not ci_commit:
       # if the user provided what looks like a commit ID, we want to fail fast
       # otherwise the code below is super slow
@@ -132,7 +133,7 @@ def api_ci_commit(commit_id=None):
       #  cloning the repository for each link someone mistyped. Only digits may be a tag, e.g. 20261201)
       if re.fullmatch(r'[0-9a-fA-F]{7,40}', commit_id) and re.search(r'[a-fA-F]', commit_id):
         return jsonify({'error': f'Sorry, we could not find any data on commit ID {commit_id} in project {project_id}.'}), 404
-      # A tag, or a branch whose latest results we saw on another branch: git knows its commit.
+      # A tag or branch we got no results on: git may know its commit.
       # It's a GET: we only look for that commit's results, we don't create it.
       hexsha = git_ref_hexsha(project_id, commit_id)
       ci_commit = find(CiCommit.hexsha==hexsha) if hexsha else None

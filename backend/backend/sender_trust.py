@@ -15,8 +15,8 @@ milestones: taken from the commits of its reference branch). For those, a develo
 Only trusted senders replace artifacts. For the configuration, admins choose (`projects.configuration_from`): many
 servers' CIs run as people, with their tokens, and "anyone" keeps those projects' configuration up to date.
 
-Which commits are on the reference branch is less: it doesn't change what runs. Any CI job says it, from its environment
-variables (CiCommit.update_branch), unless its token shows that it ran elsewhere (`ran_elsewhere`).
+Which commits are on the reference branch, or tagged, is less: it doesn't change what runs. Any CI job says it, from its
+environment variables (CiCommit.update_branch, git_refs.py), unless its token shows that it ran elsewhere (`ran_elsewhere`).
 
 Design: docs/todo/security.md said what this closes.
 """
@@ -62,17 +62,17 @@ def verified_branch(actor=None) -> Optional[str]:
   return ref
 
 
-def ran_elsewhere(branch: Optional[str], actor=None) -> bool:
-  """Whether the sender is a CI job whose token shows that it didn't run on this branch, whatever it says"""
+def ran_elsewhere(name: Optional[str], actor=None, tag: bool = False) -> bool:
+  """Whether the sender is a CI job whose token shows that it didn't run on this branch (or this tag), whatever it says"""
   actor = actor if actor is not None else current_actor()
   token = getattr(actor, 'token', None)
   if token is None or getattr(token, 'kind', None) != 'ci':
     return False
   # (CI tokens whose provider says no ref, e.g. other OIDC issuers: the policy's conditions are what was checked)
   ref = (token.data or {}).get('ref')
-  if not ref or verified_branch(actor) == branch:
+  if not ref or (ref in (name, f'refs/tags/{name}') if tag else verified_branch(actor) == name):
     return False
-  logger.info("A CI job that ran on %s doesn't speak for %s", ref, branch)
+  logger.info("A CI job that ran on %s doesn't speak for %s", ref, name)
   return True
 
 

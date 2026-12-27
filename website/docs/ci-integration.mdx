@@ -159,14 +159,18 @@ qa:
 ## Which branch a commit is on {/* #branches */}
 QA-Board finds the [reference](/docs/references-and-milestones)'s results, a branch's trends and the commits that
 [cleanups](/docs/storage/deleting-old-data) keep by the branch of each commit:
-- It's the first branch the commit was tested on. When the CI tests the same commit on the reference branch, for
-  instance after a fast-forward merge, it becomes the reference branch. The job's environment variables
-  say the branch, with anyone's token. Only a job that [signs in as itself](#ci-without-secrets) can't name a branch it
-  didn't run on.
+- A commit can be on many branches: each one your CI tests it on. After a fast-forward merge, it's on its feature
+  branch and on the reference branch once the CI tested it there. Runs from people's computers only give a branch
+  to commits that don't have one yet.
+- The branch shown next to a commit is the first one, then the reference branch.
+- The job's environment variables say the branch and the tag, with anyone's token. Only a job that
+  [signs in as itself](#ci-without-secrets) can't name one it didn't run on.
 - Pull requests from a fork are on `owner:branch`: a fork's `main` isn't your `main`.
 - When nothing says the branch, there is none. That's the case in GitHub's merge queues, until the CI runs on the target branch.
-- In a tag's pipeline, a commit that QA-Board doesn't know yet gets the tag as its branch, and you can open it by the
-  tag's name. A commit already tested on a branch stays on it: open it by its id.
+- When your CI runs `qa` in a tag's pipeline, you can open the commit by the tag's name, like `/commit/v1.2`.
+
+QA-Board learns all this from the results `qa` sends: it doesn't need access to your repository, and knows nothing of
+the branches and tags without results.
 
 ## GitHub Actions {/* #example-with-github-actions */}
 `qa` reads the commit from `GITHUB_SHA`, and the branch from `GITHUB_HEAD_REF` or `GITHUB_REF_NAME`. It calls the API at `GITHUB_API_URL` (else derived from `GITHUB_SERVER_URL`) for the repository
