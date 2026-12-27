@@ -21,3 +21,6 @@ npm run check                            # Playwright (the web app's); screensho
 ```
 CI runs it in the `webapp` job, after the web app's build. The app's own views are also tested without a host:
 `cd webapp && npm test -- mcp-app`.
+
+To see files of yours in the app: `MCP_APP_FILES=<folder>` for `harness.py`, then
+http://127.0.0.1:5199/host.html?tool=compare_files&args={"new":"after.png","reference":"before.png"}
