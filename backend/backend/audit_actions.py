@@ -172,7 +172,8 @@ ACTIONS = {
   'storage.start_export': Action("Started an export", 'storage', project=True),
   # an agent took an export to write into a folder of its machine (backend/export_agents.py)
   'storage.claim_export': Action("An agent took an export to write", 'storage', project=True),
-  'storage.delete_paths': Action("Deleted untracked files", 'storage'),
+  # when it's asked, on the job; then what was deleted of each project (jobs/storage_actions.py)
+  'storage.delete_paths': Action("Deleted untracked files", 'storage', project=True),
   'storage.delete_scan': Action("Deleted a storage scan", 'storage'),
   'storage.import_runs': Action("Imported runs from a scan", 'storage'),
   'quota.set': Action("Set a storage quota", 'storage', project=True),
@@ -182,6 +183,7 @@ ACTIONS = {
   'quota_request.denied': Action("Denied a storage quota request", 'storage', project=True),
   'quota_request.cancelled': Action("Cancelled a storage quota request", 'storage', project=True),
   'storage.garbage_collect': Action("Deleted old results", 'storage', project=True),
+  'storage.hard_delete': Action("Deleted runs for good", 'storage', project=True),
   'storage.delete_artifacts': Action("Deleted old artifacts", 'storage', project=True),
   'storage_location.create': Action("Added a storage location", 'storage'),
   'storage_location.update': Action("Changed a storage location", 'storage'),

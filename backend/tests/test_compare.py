@@ -601,3 +601,15 @@ def test_bit_accuracy(compare_api, dummy_app, tmp_path, monkeypatch):
   assert data['bit_accuracy'] == {'checked': 4, 'mismatched': 1, 'unavailable': 2}
   tests = {t['id']: t for t in data['tests']}
   assert (tests[103]['bit_accurate'], tests[103]['bit_accuracy_unknown']) == (None, ['out.png'])
+
+  # the reference's manifest lists no file: nothing says the run is the same
+  (tmp_path / '103' / 'manifest.outputs.json').write_text(json.dumps({'out.png': {'md5': 'same'}}))
+  (tmp_path / str(tests[103]['reference_id']) / 'manifest.outputs.json').write_text('{}')
+  data = call(compare_api, dummy_app, {HEXSHA: new}, 'project=p&bit_accuracy=true', branch_commit=ref).get_json()
+  tests = {t['id']: t for t in data['tests']}
+  assert (tests[103]['bit_accurate'], tests[103]['bit_accuracy_unknown']) == (None, ['out.png'])
+  assert data['bit_accuracy']['unavailable'] >= 2
+  # neither made files: the same
+  (tmp_path / '103' / 'manifest.outputs.json').write_text('{}')
+  data = call(compare_api, dummy_app, {HEXSHA: new}, 'project=p&bit_accuracy=true', branch_commit=ref).get_json()
+  assert {t['id']: t for t in data['tests']}[103]['bit_accurate'] is True

@@ -13,6 +13,7 @@ import { is_image, run_image_urls } from "../viewers/images/utils";
 import { compute_options, parseVisualizationOptions, resolveOptionValue } from "../utils/dynamicOptions";
 import { matchPath } from "../router";
 import { is_same_data } from "../utils";
+import { run_file_url } from "../utils/paths";
 import { pick_frame, role_of, roles } from "./coverNames";
 
 // The same file in a run: projects that changed the format of their images still show them, like the cards do
@@ -182,7 +183,7 @@ export const cover_sources = ({ output, path, kind = 'image' }, manifest, image_
   if (kind === 'video') {
     const poster = same_stem.map(extension => path.replace(/\.[^./]+$/, extension)).find(file => manifest?.[file]);
     if (poster) return cover_sources({ output, path: poster }, manifest, image_servers, side);
-    return { urls: [], video: `${output.output_dir_url}/${path.split('/').map(encodeURIComponent).join('/')}` };
+    return { urls: [], video: run_file_url(output, path) };
   }
   const { iiif, url } = run_image_urls(output.output_dir_url, path, manifest, image_servers);
   const size = manifest?.[path]?.st_size ?? 0;

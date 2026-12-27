@@ -13,6 +13,7 @@ import { useLabels } from "../../hooks";
 import { is_running } from "../../runStatus";
 import { at_most, is_same_data } from "../../utils";
 import { loadable } from "../../utils/loadable";
+import { run_file_url } from "../../utils/paths";
 import { ViewerError, ViewerLoading } from "../ViewerStates";
 import { get_values, load_tile, useFieldFile, usePlanes } from "./client";
 import { DEFAULT_COLORMAP, DIVERGING, known_colormap } from "./colors";
@@ -46,10 +47,9 @@ const FieldViewer = ({
   const enabled = size <= ASK_ABOVE || accepted;
   // identical files: one is enough, the card says it
   const identical = is_same_data(path, manifests?.new?.[path], manifests?.reference?.[path_ref]);
-  const url = (output, file) => (output?.output_dir_url ? `${output.output_dir_url}/${file.split('/').map(encodeURIComponent).join('/')}` : undefined);
   const has_reference = !!output_ref && !identical && has_file(manifests?.reference, path_ref);
-  const file_new = useFieldFile(url(output_new, path), { is_running: is_running(output_new), enabled });
-  const file_ref = useFieldFile(has_reference ? url(output_ref, path_ref) : undefined, { is_running: is_running(output_ref), enabled });
+  const file_new = useFieldFile(run_file_url(output_new, path), { is_running: is_running(output_new), enabled });
+  const file_ref = useFieldFile(has_reference ? run_file_url(output_ref, path_ref) : undefined, { is_running: is_running(output_ref), enabled });
 
   const [variable_chosen, setVariable] = useState(initial_variable ?? null);
   // by variable: the indices of its steps
@@ -111,8 +111,8 @@ const FieldViewer = ({
     <ImageViewer
       className="qaboard-image-viewer"
       style={{ width: fullscreen ? '100%' : at_most(style?.width), maxWidth: '100%' }}
-      image={image(first, names.first, labels?.colors?.new, url(output_new, path))}
-      reference={second ? image(second, names.second, labels?.colors?.reference, url(output_ref, path_ref)) : null}
+      image={image(first, names.first, labels?.colors?.new, run_file_url(output_new, path))}
+      reference={second ? image(second, names.second, labels?.colors?.reference, run_file_url(output_ref, path_ref)) : null}
       quietToolbar
       mode={(onControlsChange ? image_mode : local_mode) ?? 'side-by-side'}
       onModeChange={value => (onControlsChange ? onControlsChange({ image_mode: value, diff: undefined }) : setLocalMode(value))}

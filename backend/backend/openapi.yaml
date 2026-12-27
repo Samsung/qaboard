@@ -8722,7 +8722,7 @@ components:
       in: query
       description: >-
         Metrics to aggregate over each batch's valid runs, as JSON `{"<metric>": <target>}`: each batch's
-        `aggregated_metrics` gets `<metric>_median`, `<metric>_average`, `<metric>_sum`, and `<metric>_geomean` (the geometric mean) if its values are all above 0. At most 20.
+        `aggregated_metrics` gets `<metric>_median`, `<metric>_average`, `<metric>_sum`, and `<metric>_geomean` (the geometric mean) if its values are all above 0. At most 20: `metrics_not_aggregated` names the others.
       schema: {type: string}
       example: '{"mAP": 0.5}'
     scope:
@@ -9383,6 +9383,10 @@ components:
           type: object
           description: "With the `metrics` parameter: `<metric>_median`, `<metric>_average`, `<metric>_sum` and `<metric>_geomean`."
           additionalProperties: {type: number}
+        metrics_not_aggregated:
+          type: array
+          items: {type: string}
+          description: "Those of the `metrics` parameter that aren't in `aggregated_metrics`, because there are more than 20."
         outputs:
           type: object
           description: The runs, by id. Only when runs are asked for.
@@ -9677,12 +9681,13 @@ components:
                 type: array
                 items: {type: string}
                 description: >-
-                  The files that can't be compared: a run's manifest has no hash for them, e.g. because it was killed.
+                  The files that can't be compared: a run's manifest has no hash for them, e.g. because it was killed,
+                  or the reference's manifest lists no file.
         bit_accuracy:
           type: [object, "null"]
           description: >-
             With `bit_accuracy=true`: how many runs were checked, mismatched, or couldn't be checked (`unavailable`: a
-            run has no manifest, or it lists files without their hash).
+            run has no manifest, or it lists files without their hash, or the reference's lists no file).
           properties:
             checked: {type: integer}
             mismatched: {type: integer}

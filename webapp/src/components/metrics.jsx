@@ -112,7 +112,7 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
       const title = `vs the reference run${change.tolerated ? `, within the tolerance of ${tolerance_text(metric_info)}` : ''}`;
       compare_tag = <Tag round minimal intent={change_intent(change, metric_info)} htmlTitle={title}>{text}</Tag>;
     }
-  } else if (value_ref && !is_same_value(value, value_ref)) {
+  } else if (value_ref && has_value(metrics_ref, metric_info.key) && !is_same_value(value, value_ref)) {
     // strings, badges... changed: we can't say by how much, nor if it's for the better
     compare_tag = <Tag round minimal htmlTitle="The reference run's value">was {badge_text(value_ref)}</Tag>;
   }
@@ -133,8 +133,12 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
 };
 
 
-// null: the run could not compute it, e.g. NaN
-const has_value = (metrics, key) => metrics[key] !== undefined && metrics[key] !== null;
+// What fits in a tag: numbers, texts, badges ({text}). Not null (the run could not compute it, e.g. NaN), nor data that
+// some viewers read from the metrics, like a value per frame
+const has_value = (metrics, key) => {
+  const value = metrics?.[key];
+  return typeof value === 'object' ? !!value?.text : value !== undefined && value !== '';
+};
 
 // The metrics run cards show: those the project chose, else the run's first few, declared or not
 const card_metric_keys = (metrics, metrics_new) => shown_metric_keys(metrics, new Set(Object.keys(metrics_new).filter(key => has_value(metrics_new, key))), 6);

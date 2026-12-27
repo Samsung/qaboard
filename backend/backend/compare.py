@@ -403,7 +403,8 @@ IGNORED_FILES = ['manifest.inputs.json', 'manifest.outputs.json', 'run.json', 'l
 def compare_manifests(manifest_new: Dict, manifest_ref: Dict, bit_accuracy_config: Optional[Dict] = None) -> Tuple[List[str], List[str]]:
   """
   The files that differ between two output manifests, and those they can't compare: a manifest lists them without a
-  hash (e.g. the run was killed). Files in only one of them are not compared.
+  hash (e.g. the run was killed), or the reference's lists no file at all. Else files in only one of them are not
+  compared. Like `qa check-bit-accuracy` (is_bit_accurate, qaboard/bit_accuracy.py).
   """
   config = bit_accuracy_config or {}
   patterns = config.get('patterns') or ['*']
@@ -416,6 +417,8 @@ def compare_manifests(manifest_new: Dict, manifest_ref: Dict, bit_accuracy_confi
       if not fnmatch.fnmatch(filename, f'*{pattern}') or any(fnmatch.fnmatch(filename, f'{i}*') for i in ignore):
         continue
       if filename not in manifest_ref:
+        if not manifest_ref:
+          unknown.add(filename)
         continue
       is_same = same_content(filename, meta, manifest_ref[filename])
       if is_same is None:

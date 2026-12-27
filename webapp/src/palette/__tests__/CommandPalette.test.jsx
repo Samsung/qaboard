@@ -3,6 +3,7 @@
  * Run with: cd webapp && npm test -- CommandPalette
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { flushSync } from 'react-dom';
 import { MemoryRouter, useLocation } from 'react-router';
 
 import { CommandPaletteProvider, PaletteButton, current_project } from '../CommandPalette';
@@ -110,6 +111,43 @@ describe('the command palette', () => {
     enter(input);
     expect(location()).toBe('/kitefin/k3');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('opens the best match of what people typed, also when they press Enter before the list follows', async () => {
+    renderApp();
+    press('k', { ctrlKey: true });
+    const input = await screen.findByRole('combobox');
+    await screen.findByRole('group', { name: 'Projects' });
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('kitefin/k5');
+    act(() => {
+      // the text is drawn at once, the list later (useDeferredValue): a slow machine has the time to get Enter in between
+      flushSync(() => { fireEvent.change(input, { target: { value: 'tonemap' } }); });
+      expect(input).toHaveValue('tonemap');
+      expect(screen.getAllByRole('option')[0]).toHaveTextContent('kitefin/k5');
+      enter(input);
+    });
+    expect(location()).toBe('/hdr/tonemap');
+  });
+
+  it('makes the best match active as results arrive, unless people picked another', async () => {
+    let answer;
+    fetchMock.mockImplementationOnce(() => new Promise(resolve => { answer = () => resolve(json({ 'group/repo': { data: {} } })); }));
+    renderApp('/', { user: { ...alice, is_logged: false } });
+    press('k', { ctrlKey: true });
+    const input = await screen.findByRole('combobox');
+    fireEvent.change(input, { target: { value: 'repo' } });
+    // "report a bug"
+    await waitFor(() => expect(screen.getAllByRole('option')[0]).toHaveTextContent('Send feedback'));
+    await act(async () => answer());
+    const best = await screen.findByRole('option', { name: /group\/repo/ });
+    expect(screen.getAllByRole('option')[0]).toBe(best);
+    expect(best).toHaveAttribute('aria-selected', 'true');
+    fireEvent.mouseMove(screen.getByRole('option', { name: /Send feedback/ }));
+    expect(screen.getByRole('option', { name: /Send feedback/ })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(best).toHaveAttribute('aria-selected', 'true');
+    enter(input);
+    expect(location()).toBe('/group/repo');
   });
 
   it('offers what the page can do, first', async () => {

@@ -9,6 +9,9 @@ describe('html_base_url', () => {
       .toBe('http://localhost:5151/s/mnt/qaboard/kitefin/detector/23/9f/output/x/slices-indoor/');
     expect(html_base_url('/s/out/', 'reports/run.html', location)).toBe('http://localhost:5151/s/out/reports/');
   });
+  it("encodes the file's folder, not the output's, which is encoded already", () => {
+    expect(html_base_url('/s/a%20b', '50% #1?/run.html', location)).toBe('http://localhost:5151/s/a%20b/50%25%20%231%3F/');
+  });
 });
 
 describe('html_with_base', () => {

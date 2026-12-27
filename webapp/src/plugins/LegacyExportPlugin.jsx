@@ -62,8 +62,7 @@ const LegacyExport = props => {
     body: `What do you miss in the new Export?\n\n\n--\nPage: ${window.location.href}`,
   });
   const path = edited_path ?? default_path(config, props.path);
-  const batch_dir = (batch_dir_url ?? '').slice(2);
-  const batch_output_fs = extract_drive_and_folder(linux_to_windows(batch_dir));
+  const batch_output_fs = extract_drive_and_folder(linux_to_windows(batch_dir_url ?? ''));
   const export_dir_is_same_fs = !!export_dir && are_on_same_filesystem(linux_to_windows(export_dir), batch_output_fs);
   // links only work on the same filesystem
   const effective_export_type = (edit_export_dir && !export_dir_is_same_fs) ? "copy" : export_type;

@@ -16,6 +16,7 @@ import { useLabels } from "../hooks";
 import { loadable } from "../utils/loadable";
 import { Callout } from "../components/headings";
 import { humanFileSize } from "./bit_accuracy/utils";
+import { run_file_url } from "../utils/paths";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { Curves } from "./csv-viewer";
 import { px, useRoom } from "./room";
@@ -95,13 +96,13 @@ const SignalsViewer = ({ signals: choices, onControlsChange, format, ...props })
   };
 
   const too_large = is_too_large(manifests?.new, path);
-  const url_new = output_new?.output_dir_url && path && !too_large ? `${output_new.output_dir_url}/${path}` : undefined;
+  const url_new = too_large ? undefined : run_file_url(output_new, path);
   const is_compared = !!url_new && !!output_ref?.output_dir_url && output_ref.id !== output_new?.id;
-  const url_ref = is_compared && !is_too_large(manifests?.reference, path_ref) ? `${output_ref.output_dir_url}/${path_ref}` : undefined;
+  const url_ref = is_compared && !is_too_large(manifests?.reference, path_ref) ? run_file_url(output_ref, path_ref) : undefined;
   const query_new = useQuery(signalsQuery(url_new, path, format, { is_running: is_running(output_new) }));
   // without the reference's file, we show the new one alone
   const query_ref = useQuery(signalsQuery(url_ref, path_ref, format, { is_running: is_running(output_ref) }));
-  const url_other = other => other.output?.output_dir_url && other.manifest?.[path] && !is_too_large(other.manifest, path) && url_new ? `${other.output.output_dir_url}/${path}` : undefined;
+  const url_other = other => other.manifest?.[path] && !is_too_large(other.manifest, path) && url_new ? run_file_url(other.output, path) : undefined;
   const files_others = useQueries({
     combine: plots_of,
     queries: others.map(other => signalsQuery(url_other(other), path, format, { is_running: is_running(other.output) })),
@@ -120,7 +121,7 @@ const SignalsViewer = ({ signals: choices, onControlsChange, format, ...props })
     return [
       ...side('new', labels.new, labels.colors.new, plot, url_new),
       ...side('reference', labels.reference, labels.colors.reference, same(plots_ref), url_ref),
-      ...others.flatMap((other, i) => side(`reference ${other.id ?? other.key}`, other.label, other.color, same(files_others[i]?.plots), `${other.output?.output_dir_url}/${path}`)),
+      ...others.flatMap((other, i) => side(`reference ${other.id ?? other.key}`, other.label, other.color, same(files_others[i]?.plots), run_file_url(other.output, path))),
     ];
   }, [plot, index, quantity, plots_ref, others, files_others, labels, is_dark, url_new, url_ref, path]);
   const x_axis = useMemo(() => plot && plot.length > 0 ? axis_style(plot.x) : undefined, [plot]);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { yAxisSuffix, hasAllMetrics, queryFlag, sum, commitsInOrder, commitTicks, commitHoverText, testName, rangeWithoutEarlyOutliers } from "../evolutionAxis";
+import { yAxisSuffix, hasAllMetrics, queryFlag, sum, commitsInOrder, commitTicks, commitHoverText, testName, rangeWithoutEarlyOutliers, targetFits } from "../evolutionAxis";
 
 describe("the y axis of a metric over commits", () => {
   it("shows the metric's unit", () => {
@@ -156,5 +156,26 @@ describe("the y axis when the first commits have extreme values", () => {
     // the target stays in the range
     expect(rangeWithoutEarlyOutliers([series([1240, 900, ...steady])], [10]).range[1]).toBeCloseTo(10.7);
     expect(rangeWithoutEarlyOutliers([series([1240, 900, ...steady])], [1000])).toBe(null);
+  });
+});
+
+describe('targetFits', () => {
+  const values = [[[0, 1180], [1, 1240], [2, null]]];
+  it('leaves the values a fifth of the height', () => {
+    expect(targetFits(values, 1200)).toBe(true);
+    expect(targetFits(values, 1000)).toBe(true);
+    expect(targetFits(values, 930)).toBe(false);
+    expect(targetFits(values, 10)).toBe(false);
+  });
+  it('reads distances like the scale does', () => {
+    const orders = [[[0, 1], [1, 100]]];
+    expect(targetFits(orders, 5000)).toBe(false);
+    expect(targetFits(orders, 5000, { is_log: true })).toBe(true);
+    // a log scale can't show it
+    expect(targetFits(orders, 0, { is_log: true })).toBe(false);
+  });
+  it('fits with values that are all the same, or without any', () => {
+    expect(targetFits([[[0, 1200], [1, 1200]]], 10)).toBe(true);
+    expect(targetFits([], 10)).toBe(true);
   });
 });

@@ -16,6 +16,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import NoResultFound
 
+from qaboard.api import json_ready
 from qaboard.conventions import deserialize_config, Reason
 from qaboard.utils import outputs_manifest
 
@@ -1030,50 +1031,29 @@ def is_public_id_conflict(error: IntegrityError) -> bool:
   return 'public_id' in str(constraint or error.orig)
 
 
-@app.route('/api/v1/output', methods=['POST'])
-@app.route('/api/v1/output/', methods=['POST'])
-def new_output_webhook():
-  """Updates the database when we get new results."""
-  data = request.get_json()
-  try:
-    return save_output(data)
-  except IntegrityError as e:
-    # a request for the same run, with the same public id, created it meanwhile (e.g. a retry after a timeout):
-    # we find it now, by what it ran on, and update it. Another run with this id: refused, like any id we don't take
-    if not (isinstance(data, dict) and data.get('public_id') is not None and is_public_id_conflict(e)):
-      raise
-    db_session.rollback()
-    return save_output(data)
-
-
-def save_output(data):
-  """new_output_webhook. Raises IntegrityError when another request just gave the run's public id to a run"""
-  # git_commit_sha for backward-compatibility
-  hexsha = data.get('commit_sha') or data.get('git_commit_sha')
-  if not hexsha:
-    return jsonify({"error": "the commit (commit_sha) was not provided"}), 400
-  # The run's public id, chosen by the client (qaboard/public_ids.py), so that it knows the run's link before we
-  # answer. New runs take it; a run we know keeps its own (docs/design/public-ids.md). Older clients send none: we choose
-  requested_public_id = data.get('public_id')
-  if requested_public_id is not None and not is_public_id(requested_public_id):
-    return invalid_public_id()
-
-  # Runs without a storage shared with us send their files after this request: we choose their folder (backend/uploads.py)
-  uploads_files = data.get('storage') == 'upload'
-  if uploads_files and not uploads.enabled(str(data.get('project') or '')):
+def uploads_refusal(project_id):
+  """None, or the 400 for a run that will send its files when we don't take those of its project"""
+  if not uploads.enabled(str(project_id or '')):
     return jsonify({"error": uploads.disabled_message(), "reason": Reason.UPLOADS_DISABLED}), 400
-  if uploads_files and not uploads.supports_project(str(data.get('project'))):
+  if not uploads.supports_project(str(project_id)):
     return jsonify({"error": f"Projects with a folder named \"{uploads.RUNS_FOLDER}\" can't upload their files.", "reason": Reason.UPLOADS_UNSUPPORTED_PROJECT}), 400
+  return None
 
+
+def folders_it_says(data):
+  """
+  Where a run that doesn't send its files says they are, and its commit's artifacts: (output_directory, artifacts_commit,
+  None), each None when it doesn't say. Or (None, None, the 400) when it's a folder we don't take.
+  """
   # Servers without a storage shared with runs (storage.shared_folders): a run that says where it saved its files
   # would show none. `qa` says where they are even when it uploads them: then we choose, as always.
-  if not uploads_files and data.get('output_directory') and not shared_folders():
-    return jsonify({"error": NO_SHARED_FOLDERS, "reason": Reason.NO_SHARED_STORAGE}), 400
+  if data.get('output_directory') and not shared_folders():
+    return None, None, (jsonify({"error": NO_SHARED_FOLDERS, "reason": Reason.NO_SHARED_STORAGE}), 400)
 
   # The server will write, delete and run code in those folders
-  output_directory = data.get('output_directory') if not uploads_files else None
+  output_directory = data.get('output_directory')
   # prefix_output_dir for backward-compatibility
-  artifacts_commit = data.get('artifacts_commit', data.get('commit_ci_dir')) if not uploads_files else None
+  artifacts_commit = data.get('artifacts_commit', data.get('commit_ci_dir'))
   if not artifacts_commit or not artifacts_commit.startswith('/'): # or "some-protocol://"
     artifacts_commit = None # just ignore...
   try:
@@ -1082,154 +1062,108 @@ def save_output(data):
     if artifacts_commit:
       check_storage_path(artifacts_commit)
   except UnsafePathError as e:
-    return jsonify({"error": f"{e}"}), 400
+    return None, None, (jsonify({"error": f"{e}"}), 400)
   # the folders of uploaded runs are the server's to choose: no client says its results (or artifacts) are there, or
   # above them, else deleting its run would delete them
   for folder in (output_directory, artifacts_commit):
     if folder and uploads.overlaps_uploads(folder, project_ids=all_project_ids):
-      return jsonify({"error": f"{folder} is where the server saves the files runs send it: results can't be saved there directly.", "reason": Reason.UPLOADS_FOLDER}), 400
+      return None, None, (jsonify({"error": f"{folder} is where the server saves the files runs send it: results can't be saved there directly.", "reason": Reason.UPLOADS_FOLDER}), 400)
+  return output_directory, artifacts_commit, None
 
-  if error := invalid_project(data.get('project')):
-    return error
-  # files are always sent with a token, whatever ingest.auth says: say it when the run starts, not at its first file
-  submitted_by, error = ingest_access(data.get('project'), require_token=uploads_files)
-  if error:
-    return error
-  if refused := batch_token_limits(data.get('project'), hexsha, data.get('batch_label')):
-    return refused
-  # its commit exists, and stays as it is: where its artifacts are, its config, the project's...
-  from_batch = is_batch_request()
-  # on a shared storage, its runs stay in the folder the server gave the batch: the server deletes their folders with them
-  if from_batch and not tokens.output_dir_allowed(g.actor.token, output_directory):
-    return batch_token_refused(f"save runs outside of the folder of its batch ({output_directory})")
 
-  # We get a handle on the Commit object related to our new output
-  try:
-    ci_commit = CiCommit.get_or_create(
-      session=db_session,
-      hexsha=hexsha,
-      project_id=data['project'],
-      data=data,
-      existing_only=from_batch,
-    )
-  except Exception as e:
-    return jsonify({"error": f"Could not find your commit ({hexsha}). {e}"}), 404
+# How often the dates of the latest results of a project, a commit and a batch are written: a crude debouncing, to avoid
+# keeping locks on the tables too long
+LATEST_OUTPUT_EVERY = datetime.timedelta(seconds=5)
 
-  # update the last_output times, with a crude debouncing to avoid
-  # keeping locks on the tables too long
-  now = clock.utcnow()
-  threshold = datetime.timedelta(seconds=5)
+
+def note_latest_output(ci_commit, now) -> None:
+  """Updates the last_output times of the commit and its project"""
   # the column may be read back as timezone-aware (e.g. on fresh databases
   # created from the model's DateTime(timezone=True), unlike legacy
   # alembic-migrated databases), while `now` is naive: normalize before
   # subtracting to avoid TypeError
   def _naive(dt):
     return dt.replace(tzinfo=None) if dt is not None else dt
-  if not ci_commit.project.latest_output_datetime or now - _naive(ci_commit.project.latest_output_datetime) > threshold:
+  if not ci_commit.project.latest_output_datetime or now - _naive(ci_commit.project.latest_output_datetime) > LATEST_OUTPUT_EVERY:
       ci_commit.project.latest_output_datetime = now
-  if not ci_commit.latest_output_datetime or now - _naive(ci_commit.latest_output_datetime) > threshold:
+  if not ci_commit.latest_output_datetime or now - _naive(ci_commit.latest_output_datetime) > LATEST_OUTPUT_EVERY:
       ci_commit.latest_output_datetime = now
 
-  # We make sure the Test on which we ran exists in the database 
-  test_input_path = data.get('rel_input_path', data.get('input_path'))
-  if not test_input_path:
-    return jsonify({"error": "the input path was not provided"}), 400
-  test_input = TestInput.get_or_create(
-    db_session,
-    path=test_input_path,
-    database=data['database'],
-    autocommit=True,
-    scope=input_scopes.scope_of(ci_commit.project_id, data['database']),
-  )
+
+def update_input(test_input, metadata) -> bool:
+  """What a run says of its input, by running on it. Whether something changed: the Inputs page's facets then do too"""
   # A run on it: its file is back (the Inputs page hid it, backend/input_files.py). A write only when it was marked
-  input_file_back = test_input.file_missing_since is not None
-  if input_file_back:
+  file_back = test_input.file_missing_since is not None
+  if file_back:
     test_input.file_missing_since = None
   # Runs send their input's metadata every time: written only when it changes (else a write, and a dead row, per run)
-  input_metadata_changed = bool(data.get('input_metadata')) and (test_input.data or {}).get('metadata') != data['input_metadata']
-  if input_metadata_changed:
-    test_input.data['metadata'] = data['input_metadata']
+  metadata_changed = bool(metadata) and (test_input.data or {}).get('metadata') != metadata
+  if metadata_changed:
+    test_input.data['metadata'] = metadata
     flag_modified(test_input, "data")
     # it may say when the input was recorded (backend/input_dates.py)
     test_input.dates_checked_at = None
+  return metadata_changed or file_back
 
-  # We save the basic information about our result
-  batch = ci_commit.get_or_create_batch(data['batch_label'])
-  if not batch.data:
-    batch.data = {}
-  batch.data.update({"type": data['job_type']})
 
-  platform = data['platform']
-  # for backward-compat with old clients
-  if platform == 'lsf':
-    platform = 'linux'
-
-  configurations = deserialize_config(data['configuration']) if 'configuration' in data else data['configurations']
-  output = Output.get_or_create(db_session,
-                                         batch=batch,
-                                         platform=platform,
-                                         configurations=configurations,
-                                         extra_parameters=data['extra_parameters'],
-                                         test_input=test_input,
-                                        )
+def run_refusal(output, data, project_id: str, submitted_by, sender, from_batch: bool, is_new: bool):
+  """
+  None, or why a run (`output`, not saved yet if `is_new`) can't be what `data` says, once we know which run it is. Changes
+  nothing: the caller undoes the transaction. `sender`: the user who sends it, verified, for the limits.
+  `from_batch`: is_batch_request().
+  """
   # a redo's token only changes the runs it does again
   if from_batch and not tokens.run_allowed(g.actor.token, output):
-    db_session.rollback()
     return batch_token_refused("send the results of runs it doesn't do again")
   # the run is found by what anyone can say about it: without a token, no one replaces a run that sent its files
   if not submitted_by and (output.data or {}).get('uploads_files'):
-    db_session.rollback()
     return jsonify({"error": "This run's files were sent to the server with a token: send it with a token too.", "reason": "ingest_token_required"}), 403
-  # not saved yet: a new run of the input (input_projects counts them)
-  is_new_output = getattr(output, "id", None) is None
-  # `qa sync` sends a run that ended a while ago: an attempt that started since is what people want to see. Before
-  # anything changes: a run that starts empties its folder
+  requested_public_id = data.get('public_id')
+  # `qa sync` sends a run that ended a while ago: an attempt that started since is what people want to see
   if newer := newer_attempt(output, data.get('sent_later'), requested_public_id):
-    db_session.rollback()
     return jsonify({"error": f"A newer attempt of this run started on {newer:%Y-%m-%d at %H:%M} UTC: QA-Board keeps its results.", "reason": Reason.NEWER_ATTEMPT}), 409
-  same_attempt = is_same_attempt(output, data.get('sent_later'), requested_public_id)
-  # the most runs the server, the person who sends it (verified: never data['user']) and the project create, when
-  # admins set them (backend/limits.py). Batch tokens are the person's who started the batch.
-  sender = getattr(g.get('actor'), 'user', None) if submitted_by else None
-  if is_new_output and (refused := limits.new_run_refusal(ci_commit.project_id, sender)):
-    db_session.rollback()
+  # the most runs the server, the person who sends it and the project create, when admins set them (backend/limits.py)
+  if is_new and (refused := limits.new_run_refusal(project_id, sender)):
     return refused
   if requested_public_id is not None and output.public_id != requested_public_id:
     # it's free, or this run's: the unique index checks again when we save (new_output_webhook)
     with db_session.no_autoflush:
       taken = Output.query.with_entities(Output.id).filter(Output.public_id == requested_public_id).first()
     if taken is not None:
-      db_session.rollback()
       return invalid_public_id()
-    # runs created before public ids have none until the public_ids job: they take the client's
-    if is_new_output or output.public_id is None:
-      output.public_id = requested_public_id
-  output.output_type = data.get('input_type', '')
-  # where the files the server doesn't keep go: the project's bucket, if it connected one (backend/buckets.py)
-  storage_url = None
-  if uploads_files:
-    starts = bool(data.get('is_running') and not data.get('keep_previous'))
-    current = output.output_dir_override if (output.data or {}).get('uploads_files') else None
-    if current and not starts and uploads.is_run_dir(locations.local_path(current), ci_commit.project_id):
-      # a run that goes on or ends stays where it sent its files, even if the project's new runs now go elsewhere
-      output_directory = current
-      storage_url = output.storage_url
-    else:
-      try:
-        upload_dir = uploads.run_dir(ci_commit.project_id, ci_commit.hexsha, batch.label, platform, configurations, data['extra_parameters'], test_input_path, database=data['database'])
-      except uploads.UploadError as e:
-        db_session.rollback()
-        return jsonify({"error": str(e), "reason": e.reason}), e.status
-      # the run stores its location in full: a URL when it's in a storage location, e.g. s3://... (backend/locations.py)
-      output_directory = locations.location_of(upload_dir)
-      # The run starts: what its previous attempt uploaded goes, like `qa run` cleans the folder it starts in.
-      # Not when `qa batch` only says the run is pending, nor for runs that continue (--keep-previous, resume=True)
-      storage_url = bucket_url_for(ci_commit.project_id, upload_dir)
-      if starts:
-        empty_for_new_attempt(output, ci_commit.project_id, upload_dir, storage_url, (submitted_by or {}).get('user_name'))
-  # A run that is done again, in a new directory or in place: we remember the attempt it replaces
-  record_attempt(output, output_directory, is_pending=bool(data.get('is_pending') or data.get('is_running')), same_attempt=same_attempt)
+  return None
 
+
+def input_path_of(data):
+  return data.get('rel_input_path', data.get('input_path'))
+
+
+def folder_to_send_to(output, data, ci_commit, platform: str, configurations, submitted_by):
+  """
+  Where the files of a run that sends them go: (its folder, its URL in the project's bucket or None, None), or
+  (None, None, the answer) when it can't have one. When the run starts, empties them.
+  """
+  starts = bool(data.get('is_running') and not data.get('keep_previous'))
+  current = output.output_dir_override if (output.data or {}).get('uploads_files') else None
+  if current and not starts and uploads.is_run_dir(locations.local_path(current), ci_commit.project_id):
+    # a run that goes on or ends stays where it sent its files, even if the project's new runs now go elsewhere
+    return current, output.storage_url, None
+  try:
+    upload_dir = uploads.run_dir(ci_commit.project_id, ci_commit.hexsha, data['batch_label'], platform, configurations, data['extra_parameters'], input_path_of(data), database=data['database'])
+  except uploads.UploadError as e:
+    return None, None, (jsonify({"error": str(e), "reason": e.reason}), e.status)
+  # the run stores its location in full: a URL when it's in a storage location, e.g. s3://... (backend/locations.py)
+  output_directory = locations.location_of(upload_dir)
+  # The run starts: what its previous attempt uploaded goes, like `qa run` cleans the folder it starts in.
+  # Not when `qa batch` only says the run is pending, nor for runs that continue (--keep-previous, resume=True)
+  storage_url = bucket_url_for(ci_commit.project_id, upload_dir)
+  if starts:
+    empty_for_new_attempt(output, ci_commit.project_id, upload_dir, storage_url, (submitted_by or {}).get('user_name'))
+  return output_directory, storage_url, None
+
+
+def set_run_data(output, data, submitted_by, uploads_files: bool) -> None:
+  """What the run says of itself (`output.data`), and what we know of who sends it"""
   if not output.data:
     output.data = {}
   if "data" in data: # e.g. storage, job_options, batch name
@@ -1259,25 +1193,10 @@ def save_output(data):
     output.data.pop("uploads_files", None)
   # we can only trust CI outputs to run on the exact code from the commit
   output.data["ci"] = data['job_type'] == 'ci'
-  # where it comes from, and the batch's if it's new (backend/origins.py)
-  sent_data = value if isinstance(value := data.get('data'), dict) else {}
-  sent_job_options = value if isinstance(value := sent_data.get('job_options'), dict) else {}
-  origin = run_origin(data, batch.data, submitted_by, [sent_data.get('root_command_id'), sent_job_options.get('command_id')])
-  output.data["origin"] = origin
-  claim_batch(batch, origin, run_user(data, submitted_by), (submitted_by or {}).get('user_id'))
-  if not isinstance(batch.latest_output_datetime, datetime.datetime) or now - batch.latest_output_datetime > threshold:
-    batch.latest_output_datetime = now
-  if data.get('batch'):
-    output.data["batch"] = data["batch"]
-  if output.deleted:
-    output.deleted = False
 
-  if not from_batch:
-    ci_commit.commit_dir_override = artifacts_commit
-  output.output_dir_override = output_directory
-  output.storage_url = storage_url
 
-  # We update the output's status
+def set_run_status(output, data, now) -> None:
+  """Whether the run is pending, running or ended, and since when"""
   # A run the server ended (stuck, silent, its batch stopped) that reports anyway: what it says replaces the server's guess
   ended_by_server = not output.is_pending and 'failed_reason' in output.data
   output.set_status(data.get('is_pending', False), data.get('is_running', False))
@@ -1292,6 +1211,9 @@ def save_output(data):
   # runs that report at least every few minutes while they run: failed if they stay silent
   heartbeats.started(output, data)
 
+
+def set_run_results(output, data, sent_data: dict) -> None:
+  """Its metrics, whether it failed and why. `sent_data`: what the run says of itself (data['data'])"""
   # A run that starts again (redo, qa batch...) is not failed anymore, until it says so when it ends.
   # Else re-runs of failed runs show as failed (and count as failed) while they are pending or running.
   if output.is_pending:
@@ -1317,6 +1239,194 @@ def save_output(data):
   why = sent_data.get('stopped')
   if output.is_failed and isinstance(why, str) and why.strip():
     output.data['stopped'] = why.strip()[:MAX_STOPPED_TEXT]
+
+
+def after_saved(output, ci_commit, hexsha: str, data, input_changed: bool) -> None:
+  """What follows once the run is saved, in transactions of their own"""
+  if input_changed:
+    # the Inputs page's cached facets (input_catalog.facets_version), those of every project: they share inputs
+    input_metadata_changed_in(ci_commit.project_id)
+  # Runs started from code (qaboard.start_run()): their batch says so, and their project gets the Runs page
+  if isinstance(data.get('data'), dict) and data['data'].get('sdk'):
+    batch = output.batch
+    try:
+      mark_runs_from_code(db_session, batch.id, ci_commit.project_id)
+    except Exception as e:
+      db_session.rollback()
+      logger.warning("Could not mark the batch %s as having runs from code: %s", batch.id, e)
+  if not output.is_pending:
+    # maybe the batch's last run: users may want to know
+    on_run_ended(db_session, output.data.get('root_command_id'))
+    # and its token soon no longer needed (tokens.mint_for_batch)
+    end_batch_token(db_session, output.data.get('root_command_id'))
+  # The metrics the run's code declared, e.g. qaboard.Metric(12.3, suffix="ms")
+  if data.get('metrics_definitions'):
+    try:
+      save_metrics_definitions(db_session, ci_commit, data, trust_branch=not is_batch_request())
+    except Exception as e:
+      db_session.rollback()
+      logger.warning("Could not save the metrics definitions of a run of %s: %s", hexsha, e)
+
+
+@app.route('/api/v1/output', methods=['POST'])
+@app.route('/api/v1/output/', methods=['POST'])
+def new_output_webhook():
+  """Updates the database when we get new results."""
+  # PostgreSQL's JSON has no NaN nor infinities: null, like `qa` sends
+  data = json_ready(request.get_json())
+  try:
+    return save_output(data)
+  except IntegrityError as e:
+    # a request for the same run, with the same public id, created it meanwhile (e.g. a retry after a timeout):
+    # we find it now, by what it ran on, and update it. Another run with this id: refused, like any id we don't take
+    if not (isinstance(data, dict) and data.get('public_id') is not None and is_public_id_conflict(e)):
+      raise
+    db_session.rollback()
+    return save_output(data)
+
+
+# what a run can't be saved without, with its `configurations` (`configuration` from older clients)
+RUN_FIELDS = ('user', 'job_type', 'batch_label', 'platform', 'database', 'extra_parameters')
+
+
+def save_output(data):
+  """new_output_webhook. Raises IntegrityError when another request just gave the run's public id to a run"""
+  if not isinstance(data, dict):
+    return jsonify({"error": "results are sent as a JSON object"}), 400
+  # git_commit_sha for backward-compatibility
+  hexsha = data.get('commit_sha') or data.get('git_commit_sha')
+  if not hexsha:
+    return jsonify({"error": "the commit (commit_sha) was not provided"}), 400
+  # The run's public id, chosen by the client (qaboard/public_ids.py), so that it knows the run's link before we
+  # answer. New runs take it; a run we know keeps its own (docs/design/public-ids.md). Older clients send none: we choose
+  requested_public_id = data.get('public_id')
+  if requested_public_id is not None and not is_public_id(requested_public_id):
+    return invalid_public_id()
+
+  # Runs without a storage shared with us send their files after this request: we choose their folder (backend/uploads.py)
+  uploads_files = data.get('storage') == 'upload'
+  if uploads_files:
+    if refused := uploads_refusal(data.get('project')):
+      return refused
+    output_directory = artifacts_commit = None
+  else:
+    output_directory, artifacts_commit, refused = folders_it_says(data)
+    if refused:
+      return refused
+
+  if error := invalid_project(data.get('project')):
+    return error
+  # files are always sent with a token, whatever ingest.auth says: say it when the run starts, not at its first file
+  submitted_by, error = ingest_access(data.get('project'), require_token=uploads_files)
+  if error:
+    return error
+  if refused := batch_token_limits(data.get('project'), hexsha, data.get('batch_label')):
+    return refused
+  # its commit exists, and stays as it is: where its artifacts are, its config, the project's...
+  from_batch = is_batch_request()
+  # on a shared storage, its runs stay in the folder the server gave the batch: the server deletes their folders with them
+  if from_batch and not tokens.output_dir_allowed(g.actor.token, output_directory):
+    return batch_token_refused(f"save runs outside of the folder of its batch ({output_directory})")
+
+  # before anything is saved
+  missing = [field for field in RUN_FIELDS if field not in data]
+  if 'configuration' not in data and data.get('configurations') is None:
+    missing.append('configurations')
+  if missing:
+    return jsonify({"error": f"The run needs {', '.join(f'`{field}`' for field in missing)}: not provided"}), 400
+
+  # We get a handle on the Commit object related to our new output
+  try:
+    ci_commit = CiCommit.get_or_create(
+      session=db_session,
+      hexsha=hexsha,
+      project_id=data['project'],
+      data=data,
+      existing_only=from_batch,
+    )
+  except Exception as e:
+    return jsonify({"error": f"Could not find your commit ({hexsha}). {e}"}), 404
+
+  now = clock.utcnow()
+  note_latest_output(ci_commit, now)
+
+  # We make sure the Test on which we ran exists in the database 
+  test_input_path = input_path_of(data)
+  if not test_input_path:
+    return jsonify({"error": "the input path was not provided"}), 400
+  test_input = TestInput.get_or_create(
+    db_session,
+    path=test_input_path,
+    database=data['database'],
+    autocommit=True,
+    scope=input_scopes.scope_of(ci_commit.project_id, data['database']),
+  )
+  input_changed = update_input(test_input, data.get('input_metadata'))
+
+  # We save the basic information about our result
+  batch = ci_commit.get_or_create_batch(data['batch_label'])
+  if not batch.data:
+    batch.data = {}
+  batch.data.update({"type": data['job_type']})
+
+  platform = data['platform']
+  # for backward-compat with old clients
+  if platform == 'lsf':
+    platform = 'linux'
+
+  configurations = deserialize_config(data['configuration']) if 'configuration' in data else data['configurations']
+  output = Output.get_or_create(db_session,
+                                         batch=batch,
+                                         platform=platform,
+                                         configurations=configurations,
+                                         extra_parameters=data['extra_parameters'],
+                                         test_input=test_input,
+                                        )
+  # not saved yet: a new run of the input (input_projects counts them)
+  is_new_output = getattr(output, "id", None) is None
+  # who sends it, verified (never data['user']). Batch tokens are the person's who started the batch
+  sender = getattr(g.get('actor'), 'user', None) if submitted_by else None
+  # before anything changes: a run that starts empties its folder
+  if refused := run_refusal(output, data, ci_commit.project_id, submitted_by, sender, from_batch=from_batch, is_new=is_new_output):
+    db_session.rollback()
+    return refused
+  # before the run takes the public id it's sent with: having it already is how we know the attempt
+  same_attempt = is_same_attempt(output, data.get('sent_later'), requested_public_id)
+  # runs created before public ids have none until the public_ids job: they take the client's
+  if requested_public_id is not None and (is_new_output or output.public_id is None):
+    output.public_id = requested_public_id
+  output.output_type = data.get('input_type', '')
+  # where the files the server doesn't keep go: the project's bucket, if it connected one (backend/buckets.py)
+  storage_url = None
+  if uploads_files:
+    output_directory, storage_url, refused = folder_to_send_to(output, data, ci_commit, platform, configurations, submitted_by)
+    if refused:
+      db_session.rollback()
+      return refused
+  # A run that is done again, in a new directory or in place: we remember the attempt it replaces
+  record_attempt(output, output_directory, is_pending=bool(data.get('is_pending') or data.get('is_running')), same_attempt=same_attempt)
+
+  set_run_data(output, data, submitted_by, uploads_files)
+  # where it comes from, and the batch's if it's new (backend/origins.py)
+  sent_data = value if isinstance(value := data.get('data'), dict) else {}
+  sent_job_options = value if isinstance(value := sent_data.get('job_options'), dict) else {}
+  origin = run_origin(data, batch.data, submitted_by, [sent_data.get('root_command_id'), sent_job_options.get('command_id')])
+  output.data["origin"] = origin
+  claim_batch(batch, origin, run_user(data, submitted_by), (submitted_by or {}).get('user_id'))
+  if not isinstance(batch.latest_output_datetime, datetime.datetime) or now - batch.latest_output_datetime > LATEST_OUTPUT_EVERY:
+    batch.latest_output_datetime = now
+  if data.get('batch'):
+    output.data["batch"] = data["batch"]
+  if output.deleted:
+    output.deleted = False
+
+  if not from_batch:
+    ci_commit.commit_dir_override = artifacts_commit
+  output.output_dir_override = output_directory
+  output.storage_url = storage_url
+
+  set_run_status(output, data, now)
+  set_run_results(output, data, sent_data)
   # and whether it misses its targets, by the definitions it comes with: they're saved below
   save_missed(output, batch, ci_commit, declared=data.get('metrics_definitions'))
 
@@ -1335,28 +1445,7 @@ def save_output(data):
   # keeps what we loaded: reading the run, its batch, commit and project again to answer costs 4 queries. What follows
   # and changes them reads them again first, locked (save_metrics_definitions), or is SQL (mark_runs_from_code)
   end_transaction(db_session)
-  if input_metadata_changed or input_file_back:
-    # the Inputs page's cached facets (input_catalog.facets_version), those of every project: they share inputs
-    input_metadata_changed_in(ci_commit.project_id)
-  # Runs started from code (qaboard.start_run()): their batch says so, and their project gets the Runs page
-  if isinstance(data.get('data'), dict) and data['data'].get('sdk'):
-    try:
-      mark_runs_from_code(db_session, batch.id, ci_commit.project_id)
-    except Exception as e:
-      db_session.rollback()
-      logger.warning("Could not mark the batch %s as having runs from code: %s", batch.id, e)
-  if not output.is_pending:
-    # maybe the batch's last run: users may want to know
-    on_run_ended(db_session, output.data.get('root_command_id'))
-    # and its token soon no longer needed (tokens.mint_for_batch)
-    end_batch_token(db_session, output.data.get('root_command_id'))
-  # The metrics the run's code declared, e.g. qaboard.Metric(12.3, suffix="ms")
-  if data.get('metrics_definitions'):
-    try:
-      save_metrics_definitions(db_session, ci_commit, data, trust_branch=not from_batch)
-    except Exception as e:
-      db_session.rollback()
-      logger.warning("Could not save the metrics definitions of a run of %s: %s", hexsha, e)
+  after_saved(output, ci_commit, hexsha, data, input_changed)
   # the most the run may record of its local changes: runs in a storage shared with us don't write more
   answer = {**output.to_dict(), "local_changes_level": local_changes.level()}
   # a run that starts on an input whose file we don't read: its side sends a preview (backend/input_previews.py)

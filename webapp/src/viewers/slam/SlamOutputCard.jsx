@@ -11,6 +11,7 @@ import { ViewerLoading } from "../ViewerStates";
 import { is_groundtruth_name } from "../fileTypes";
 import { room_of_trajectory } from "../loadingRoom";
 import { loadable } from "../../utils/loadable";
+import { run_file_url } from "../../utils/paths";
 import { from_start, parse_poses } from "./poses";
 
 const TextViewer = loadable(() => import('../textViewer'), { fallback: () => <ViewerLoading/> });
@@ -95,9 +96,9 @@ const SlamOutputCard = ({ output_new, output_ref, manifests, path_groundtruth, f
   const has_reference = output_ref !== undefined && output_ref !== null && output_ref.output_dir_url !== undefined;
 
   usePreloadPlotly();
-  const file_new = useTextFile(`${output_new.output_dir_url}/${path}`);
-  const file_gt = useTextFile(has_groundtruth ? `${output_new.output_dir_url}/${gt_path}` : null);
-  const file_ref = useTextFile(has_reference ? `${output_ref.output_dir_url}/${path_ref}` : null);
+  const file_new = useTextFile(run_file_url(output_new, path));
+  const file_gt = useTextFile(has_groundtruth ? run_file_url(output_new, gt_path) : null);
+  const file_ref = useTextFile(has_reference ? run_file_url(output_ref, path_ref) : null);
   const file_debug_new = useTextFile(show_debug ? `${output_new.output_dir_url}/DebugExtensions.txt` : null);
   const file_debug_ref = useTextFile(show_debug && has_reference ? `${output_ref.output_dir_url}/DebugExtensions.txt` : null);
 
