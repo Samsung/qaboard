@@ -1058,12 +1058,6 @@ def save_output(data):
   hexsha = data.get('commit_sha') or data.get('git_commit_sha')
   if not hexsha:
     return jsonify({"error": "the commit (commit_sha) was not provided"}), 400
-  # before anything is saved
-  missing = [field for field in RUN_FIELDS if field not in data]
-  if 'configuration' not in data and data.get('configurations') is None:
-    missing.append('configurations')
-  if missing:
-    return jsonify({"error": f"The run needs {', '.join(f'`{field}`' for field in missing)}: not provided"}), 400
   # The run's public id, chosen by the client (qaboard/public_ids.py), so that it knows the run's link before we
   # answer. New runs take it; a run we know keeps its own (docs/design/public-ids.md). Older clients send none: we choose
   requested_public_id = data.get('public_id')
@@ -1114,6 +1108,13 @@ def save_output(data):
   # on a shared storage, its runs stay in the folder the server gave the batch: the server deletes their folders with them
   if from_batch and not tokens.output_dir_allowed(g.actor.token, output_directory):
     return batch_token_refused(f"save runs outside of the folder of its batch ({output_directory})")
+
+  # before anything is saved
+  missing = [field for field in RUN_FIELDS if field not in data]
+  if 'configuration' not in data and data.get('configurations') is None:
+    missing.append('configurations')
+  if missing:
+    return jsonify({"error": f"The run needs {', '.join(f'`{field}`' for field in missing)}: not provided"}), 400
 
   # We get a handle on the Commit object related to our new output
   try:
