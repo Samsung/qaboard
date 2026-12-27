@@ -644,6 +644,47 @@ def check_bit_accuracy_manifest(ctx, batches, batches_files, strict):
 
 
 
+# Which commit of the reference branch we compare with
+COMPARE_WITH = ('merge-base', 'latest')
+
+
+def find_reference_commits(reference: str, compare_with: str, commit_id: str, commit_branch: str, is_ci: bool) -> list[str]:
+  """
+  The commits `qa check-bit-accuracy` compares with. For a branch, by default, the merge base: where our commit left it.
+  The branch's latest commit has changes that aren't ours, more of them every day, and its CI may still be running.
+  """
+  from .git import find_reference, git_parents, merge_base
+  from .git_hosts import merge_base_of_host
+
+  def parents() -> list[str]:
+    # It will work until we try to rebase merge requests.
+    # We really should use Gitlab' API (or our database) to ask about previous pipelines on the branch
+    commits = git_parents(commit_id)
+    if not commits:
+      ui.warning(f"git doesn't know the parents of {commit_id[:8]}: nothing is compared.", hint="In a CI, fetch more of the history: fetch-depth: 0 in GitHub Actions, GIT_DEPTH: 0 in GitLab CI")
+    return commits
+
+  if is_ci and commit_branch == reference:
+    ui.echo(f'We are on branch {reference}', fg='cyan', bold=True)
+    ui.echo(f"Comparing bit-accuracy against this commit's ({commit_id[:8]}) parents.", fg='cyan', bold=True)
+    return parents()
+
+  found = find_reference(reference)
+  if found.branch and compare_with == 'merge-base':
+    base = merge_base(commit_id, found) or merge_base_of_host(commit_id, found.commit, found.branch)
+    if base == commit_id and is_ci:
+      # its own CI's results would always be the same
+      ui.echo(f"{commit_id[:8]} is already in {reference}: comparing bit-accuracy versus its parents.", fg='cyan', bold=True)
+      return parents()
+    if base:
+      ui.echo(f"Comparing bit-accuracy versus {base[:8]}, the commit of {reference} we started from (--compare-with latest: its latest commit)", fg='cyan', bold=True)
+      return [base]
+    ui.warning(f"qa can't tell where {commit_id[:8]} left {reference}: it compares with its latest commit, which can have others' changes.",
+               hint="This clone doesn't have enough history. Fetch it all (fetch-depth: 0 in GitHub Actions, GIT_DEPTH: 0 in GitLab CI), or give qa a token for your git host")
+  ui.echo(f"Comparing bit-accuracy versus {f'the latest commit of {reference}' if found.branch else reference}", fg='cyan', bold=True)
+  return [found.commit]
+
+
 @click.command()
 @click.pass_context
 @click.option(
@@ -651,21 +692,24 @@ def check_bit_accuracy_manifest(ctx, batches, batches_files, strict):
     default=None,
     help="Branch, tag or commit used as reference. Default: project.reference_branch in qaboard.yaml, else the repository's default branch, else main."
 )
+@click.option('--compare-with', type=click.Choice(COMPARE_WITH), default=None, help="When the reference is a branch: the commit of it you started from (merge-base), or its latest commit. Default: bit_accuracy.compare_with in qaboard.yaml, else merge-base.")
 @click.option('--batch', '-b', 'batches', multiple=True, shell_complete=complete_batches, help="Only check bit-accuracy for those batches of inputs+configs+database.")
 @click.option('--batches-file', 'batches_files', type=PathType(), multiple=True, help="YAML file listing batches of inputs+config+database selected from the database.")
 @click.option('--strict', is_flag=True, help="By default only files existing in current/ref runs are checked. This files ensure we fail if some files exist in one run and not the other.")
 @click.option('--reference-label', default = None, help="Compare against another label on the same batch")
 @click.option('--reference-platform', help="Compare against a difference platform.")
 @click.option('--reference-match', type=click.Choice(REFERENCE_MATCHES), default='exact', show_default=True, help="Compare with the reference's run with the same configurations, platform and tuning parameters, or with the closest one on the same input, like the web app.")
-def check_bit_accuracy(ctx, reference, batches, batches_files, strict, reference_label, reference_platform, reference_match):
+def check_bit_accuracy(ctx, reference, compare_with, batches, batches_files, strict, reference_label, reference_platform, reference_match):
     """
     Check that the runs of this commit have the same files as the reference's, bit for bit.
     """
-    from .config import project, is_in_git_repo, commit_branch, commit_id, is_ci, reference_branch
+    from .config import config, project, is_in_git_repo, commit_branch, commit_id, is_ci, reference_branch
     from .git_hosts import lastest_successful_ci_commit
     reference = reference or reference_branch()
+    compare_with = compare_with or (config.get('bit_accuracy') or {}).get('compare_with') or COMPARE_WITH[0]
+    if compare_with not in COMPARE_WITH:
+      ui.fail(f"bit_accuracy.compare_with is {compare_with!r} in qaboard.yaml.", hint=f"Use one of: {', '.join(COMPARE_WITH)}")
     from .api import qaboard_url
-    from .git import latest_commit, git_parents
 
     # Some projects run costly metadata logic only at the batch level
     # to skip runs. They rely on this to identify metadata calls at the run-level
@@ -675,16 +719,7 @@ def check_bit_accuracy(ctx, reference, batches, batches_files, strict, reference
     if not is_in_git_repo:
       ui.fail("Not in a git repository (maybe in an artifacts folder): `qa check-bit-accuracy` needs one, to find the reference's commit.")
 
-
-    if is_ci and commit_branch == reference:
-      ui.echo(f'We are on branch {reference}', fg='cyan', bold=True)
-      ui.echo(f"Comparing bit-accuracy against this commit's ({commit_id[:8]}) parents.", fg='cyan', bold=True)
-      # It will work until we try to rebase merge requests.
-      # We really should use Gitlab' API (or our database) to ask about previous pipelines on the branch
-      reference_commits = git_parents(commit_id)
-    else:
-      ui.echo(f'Comparing bit-accuracy versus {reference}', fg='cyan', bold=True)
-      reference_commits = [latest_commit(reference)]
+    reference_commits = find_reference_commits(reference, compare_with, commit_id, commit_branch, is_ci)
     ui.echo(f"{commit_id[:8]} versus {reference_commits}.", fg='cyan')
 
     current = current_runs(ctx)
@@ -697,6 +732,7 @@ def check_bit_accuracy(ctx, reference, batches, batches_files, strict, reference
       ui.warning("There are no runs to compare.", hint="Choose the runs with --batch")
     runs_dirs = [(run_context, find_current_run(current, run_context)) for run_context in run_contexts]
     all_bit_accurate = all(new_dirs for _, new_dirs in runs_dirs)
+    without_results = set()
 
     # The reference's runs are from its CI, where the label is not prefixed by the user like with `qa --share`
     reference_label = reference_label if reference_label else ctx.obj['raw_batch_label']
@@ -716,12 +752,15 @@ def check_bit_accuracy(ctx, reference, batches, batches_files, strict, reference
         if not reference_dirs:
           ui.error('\n'.join([f"No reference for {describe(run_context)}", *(f"nothing at {d}" for d in references.looked_at(reference_run))]))
           all_bit_accurate = False
+          without_results.add(reference_commit[:8])
         for new_dir in new_dirs:
           for reference_dir in reference_dirs:
             all_bit_accurate = is_bit_accurate(new_dir, reference_dir, run_context, strict=strict) and all_bit_accurate
             all_bit_accurate = is_bit_accurate(new_dir, reference_dir, run_context, strict=strict, manifest_name='manifest.inputs.json') and all_bit_accurate
     if not all_bit_accurate:
       hints = []
+      if without_results:
+        hints.append(f"Runs are missing in {', '.join(sorted(without_results))}. If its CI didn't run them, compare with another commit: --compare-with latest, or --reference <commit>")
       if is_ci:
         for reference_commit in reference_commits:
           url = f"{qaboard_url}/{project.as_posix()}/commit/{commit_id}?reference={reference_commit}&selected_views=bit_accuracy"

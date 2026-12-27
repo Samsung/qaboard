@@ -15,8 +15,8 @@ version creates while the new one is deployed. As long as a project has some, on
 which is right but slower: 50 ms rather than under 1 with 300,000 commits.
 
 Who may say a commit is on a branch: anybody for a new commit, as always. For a commit we know, only CI jobs add branches
-(on people's computers, branches are often temporary), and only those who speak for the project (sender_trust.py) say
-that it's on the reference branch (CiCommit.update_branch) or that it's a tag.
+(on people's computers, branches are often temporary) and tags, unless their token shows that they ran elsewhere
+(sender_trust.py).
 """
 import logging
 from typing import Iterable, List, Optional, Union
@@ -91,7 +91,7 @@ def save(session, commit, data=None, branch_before=None):
   """
   from .models.CiCommit import from_ci, known_branch
   from .reference_branch import reference_branch_of
-  from .sender_trust import speaks_for_tag
+  from .sender_trust import ran_elsewhere
   data = data or {}
   sent_by_ci = from_ci(data)
   if commit.refs_saved and commit.branch == branch_before and not sent_by_ci:
@@ -105,7 +105,7 @@ def save(session, commit, data=None, branch_before=None):
       refs.add((TAG if name == tag else BRANCH, name))
   if sent_by_ci:
     sent = clean_name(known_branch(data.get('commit_branch'), commit.hexsha))
-    # (on the reference branch, it would be the commit's branch now, unless the sender doesn't speak for it)
+    # (on the reference branch, it would be the commit's branch now, unless the job ran elsewhere)
     if sent and sent not in (branch, tag) and sent != clean_name(reference_branch_of(commit.project.data if commit.project else None)):
       refs.add((BRANCH, sent))
     if tag and (TAG, tag) not in refs:
@@ -114,7 +114,7 @@ def save(session, commit, data=None, branch_before=None):
     known = {tuple(row) for row in session.execute(
       text("SELECT r.kind, r.name FROM commit_refs c JOIN git_refs r ON r.id = c.ref_id WHERE c.ci_commit_id = :id"), {"id": commit.id})}
     refs -= known
-    if (TAG, tag) in refs and tag != branch and not speaks_for_tag(commit.project_id, tag):
+    if (TAG, tag) in refs and tag != branch and ran_elsewhere(tag, tag=True):
       refs.discard((TAG, tag))
     repo = repo_of(commit.project)
     _insert(session, {(commit.id, repo, kind, name) for kind, name in refs}, clock.utcnow())

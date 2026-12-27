@@ -546,6 +546,12 @@ DEFINITIONS = {
     'developer', str, env='QABOARD_SIGNED_IN_ROLE', choices=('viewer', 'developer'),
     label="Role of signed-in users", group='access',
   ),
+  'projects.configuration_from': Definition(
+    "Whose results update a project's configuration (integrations, reference branch, metrics...) when they come from its reference branch: \"anyone\" who can send it results, or \"verified\": its owners, service accounts, and CI jobs that sign in with their ID token. With \"verified\", a CI that sends results with people's own tokens doesn't update it: qa warns in the job's logs. Commits always keep their own qaboard.yaml.",
+    'anyone', str, env='QABOARD_CONFIGURATION_FROM', choices=('anyone', 'verified'),
+    label="Who updates projects' configuration", group='access', docs="/docs/backend-admin/project-access#who-updates-configurations",
+    default_text="\"anyone\", but the setup of new servers chooses \"verified\"",
+  ),
   'projects.create': Definition(
     "Who creates new projects, explicitly or with their first results: \"anywhere\" (anyone who can send results, in any namespace: as before namespaces), \"namespace-members\" (developers and owners of the namespace, e.g. `camera-algo` for camera-algo/isp, or its owner for a personal namespace), \"admins\". Existing projects aren't affected.",
     'anywhere', str, env='QABOARD_PROJECTS_CREATE', choices=('anywhere', 'namespace-members', 'admins'),

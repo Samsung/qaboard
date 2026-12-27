@@ -98,24 +98,24 @@ def test_who_adds_refs(team, client):
   # someone's checkout of a known commit, or a batch from QA-Board: their branch may be temporary
   send(client, A, 'tmp', headers=bearer(new_token(team['alice'])["token"]), job_type='local', run_context={"origin": "local"})
   send(client, A, 'tmp', headers=bearer(ci), run_context={"origin": "webapp"})
-  # a developer doesn't say what the reference branch and tags are, for commits we know
-  send(client, A, 'main', headers=bearer(bob))
-  send(client, A, 'v1.0', headers=bearer(bob), commit_tag='v1.0')
   assert saved()[A] == {('branch', 'feature/x')}
+  # the CI does, also when it runs as a developer
   send(client, A, 'release', headers=bearer(bob))
-  send(client, A, 'v1.0', headers=bearer(ci), commit_tag='v1.0')
+  send(client, A, 'v1.0', headers=bearer(bob), commit_tag='v1.0')
   assert saved()[A] == {('branch', 'feature/x'), ('branch', 'release'), ('tag', 'v1.0')}
+  send(client, A, 'main', headers=bearer(bob))
+  assert ('branch', 'main') in saved()[A]
 
 
 @pytest.mark.parametrize('ref, tag, speaks', [
   ('refs/tags/v1', 'v1', True), ('v1', 'v1', True), (None, 'v1', True),  # GitHub, GitLab, others
   ('refs/tags/v2', 'v1', False), ('refs/heads/v1', 'v1', False), ('main', 'v1', False),
 ])
-def test_ci_jobs_speak_for_their_tag(app, monkeypatch, ref, tag, speaks):
+def test_ci_jobs_speak_for_their_tag(app, ref, tag, speaks):
   from types import SimpleNamespace
   from backend import sender_trust
   actor = SimpleNamespace(user=SimpleNamespace(kind='service', user_name='ci'), token=SimpleNamespace(kind='ci', data={"ref": ref}))
-  assert sender_trust.speaks_for_tag(PROJECT, tag, actor) is speaks
+  assert sender_trust.ran_elsewhere(tag, actor, tag=True) is not speaks
 
 
 def test_unknown_branches_and_odd_names(client):

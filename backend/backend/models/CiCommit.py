@@ -613,9 +613,11 @@ class CiCommit(Base):
           reference_branch = reference_branch_of(project.data, data["qaboard_config"])
           is_reference = data.get("commit_branch") == reference_branch
           if is_reference and not is_initialization:
-            # the branch is what the sender says: only those who speak for the project change its configuration
-            from backend.sender_trust import speaks_for_branch
+            # the branch is what the sender says: admins choose whom to believe
+            from backend.sender_trust import speaks_for_branch, warn_not_updated
             is_reference = speaks_for_branch(project_id, reference_branch)
+            if not is_reference and from_ci(data) and data['qaboard_config'] != project.data['qatools_config']:
+              warn_not_updated(project_id, reference_branch)
           if is_initialization or is_reference:
             # FIXME: We put in Project.data.git the content of
             #       https://docs.gitlab.com/ee/user/project/integrations/webhooks.html#push-events
@@ -739,9 +741,9 @@ class CiCommit(Base):
       reference = reference_branch_of(self.project.data if self.project else None)
       if branch != reference or self.branch == f'origin/{reference}' or not from_ci(data):
         return
-      # the branch is what the sender says: like for the project's configuration
-      from backend.sender_trust import speaks_for_branch
-      if not speaks_for_branch(self.project_id, reference):
+      # the branch is what the CI's environment variables say. Its token can show it's not true
+      from backend.sender_trust import ran_elsewhere
+      if ran_elsewhere(reference):
         return
     logger.info("%s of %s is now on %s (was: %s)", self.hexsha, self.project_id, branch, self.branch)
     self.branch = branch

@@ -3,6 +3,7 @@ import re
 import json
 import subprocess
 from pathlib import Path
+from typing import NamedTuple
 
 import click
 
@@ -66,19 +67,29 @@ def git_remotes(repo_root: Path | None = None) -> list[str]:
 
 
 def _commit_of(revision: str) -> str | None:
-  """The commit of a revision this clone knows: a tag's commit, not the tag's own object"""
-  p = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", f"{revision}^{{commit}}"], encoding='utf8', capture_output=True)
+  """The commit of a revision this clone has: a tag's commit, not the tag's own object"""
+  if revision.startswith('-'):
+    return None
+  p = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}"], encoding='utf8', capture_output=True)
   return p.stdout.strip() or None if p.returncode == 0 else None
 
 
-def latest_commit(reference: str) -> str:
+class Reference(NamedTuple):
+  """What a branch, tag or commit is now (find_reference)"""
+  commit: str
+  # for branches of a git remote: the remote and the branch's name there. None for tags, commits, local branches...
+  remote: str | None = None
+  branch: str | None = None
+
+
+def find_reference(reference: str) -> Reference:
     """
     The latest commit of a branch, tag or commit, as the git remote knows it now: the clone's `origin/main` is from its
     last fetch, and CI clones often don't have the other branches nor the tags. The reference itself if nobody knows it.
     `origin/main` is the branch `main` of the remote `origin`. When a branch and a tag have the same name: the branch.
     """
     if re.fullmatch(r'[0-9a-f]{40}', reference):
-      return reference
+      return Reference(reference)
     remotes = git_remotes()
     prefix, _, rest = reference.partition('/')
     if rest and prefix in remotes:
@@ -94,18 +105,49 @@ def latest_commit(reference: str) -> str:
       p = subprocess.run(["git", "ls-remote", remote, *refs], encoding='utf8', capture_output=True)
       if p.returncode == 0:
         found = {ref: hexsha for hexsha, _, ref in (line.partition('\t') for line in p.stdout.splitlines())}
+        if refs[0] in found:
+          return Reference(found[refs[0]], remote, name)
         # `^{}`: the commit of an annotated tag
-        for ref in refs:
+        for ref in refs[1:]:
           if ref in found:
-            return found[ref]
+            return Reference(found[ref])
       else:
         known = _commit_of(f"refs/remotes/{remote}/{name}")
         if known:
           from .ui import warning
           warning(f"Could not ask the git remote {remote} for {name}: qa uses its commit from your last `git fetch`, {known[:8]}.")
-          return known
+          return Reference(known, remote, name)
     # a short id, a branch that wasn't pushed, HEAD~2...
-    return _commit_of(name) or _commit_of(reference) or reference
+    return Reference(_commit_of(name) or _commit_of(reference) or reference)
+
+
+def latest_commit(reference: str) -> str:
+    """The latest commit of a branch, tag or commit, as the git remote knows it now (find_reference)"""
+    return find_reference(reference).commit
+
+
+def is_shallow() -> bool:
+  """Whether the clone misses the history before some commits, like most CIs': git can't tell what is an ancestor of what"""
+  p = subprocess.run(["git", "rev-parse", "--git-path", "shallow"], encoding='utf8', capture_output=True)
+  return p.returncode == 0 and Path(p.stdout.strip()).exists()
+
+
+def merge_base(commit: str, reference: Reference) -> str | None:
+  """
+  The commit where `commit` left a branch: the latest commit both have. None when this clone can't tell: it's shallow, or
+  misses commits it can't fetch. Only fetches the branch's new commits, like `git fetch` does.
+  """
+  if is_shallow() or not _commit_of(commit):
+    return None
+  if not _commit_of(reference.commit):
+    if not reference.remote:
+      return None
+    # an older `origin/main` would give an older commit, after a merge of main in our branch
+    subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", reference.remote, f"refs/heads/{reference.branch}"], capture_output=True)
+    if not _commit_of(reference.commit):
+      return None
+  p = subprocess.run(["git", "merge-base", commit, reference.commit], encoding='utf8', capture_output=True)
+  return p.stdout.strip() or None if p.returncode == 0 else None
 
 
 def _safe_linux_to_windows(path: str) -> str:

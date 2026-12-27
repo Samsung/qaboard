@@ -122,6 +122,18 @@ class TestGitHosts(unittest.TestCase):
       statuses = {s['name']: s['status'] for s in client.statuses("abc")}
     self.assertEqual(statuses, {"QA": "success", "lint": "failed", "build": "success", "docs": "skipped", "test": "running", "e2e": "canceled"})
 
+  def test_merge_base(self):
+    import requests
+    github = self.git_hosts.GitHub("https://github.com", "https://api.github.com", "org/repo", "token")
+    gitlab = self.git_hosts.GitLab("https://gitlab.com", "https://gitlab.com/api/v4", "group/sub/repo", "token")
+    with patch.object(requests.Session, 'request') as request:
+      request.return_value.json.return_value = {"merge_base_commit": {"sha": "base"}, "id": "base"}
+      self.assertEqual([github.merge_base("mine", "main"), gitlab.merge_base("mine", "main")], ["base", "base"])
+    self.assertEqual(request.call_args_list[0].args, ("GET", "https://api.github.com/repos/org/repo/compare/main...mine"))
+    args, kwargs = request.call_args_list[1]
+    sent = requests.Request(*args, params=kwargs["params"]).prepare().url
+    self.assertEqual(sent, "https://gitlab.com/api/v4/projects/group%2Fsub%2Frepo/repository/merge_base?refs%5B%5D=mine&refs%5B%5D=main")
+
   def test_update_status(self):
     import requests
     github = self.git_hosts.GitHub("https://github.com", "https://api.github.com", "org/repo", "token")
