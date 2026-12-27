@@ -83,7 +83,7 @@ server from December 2026), `require_bit_accuracy`. https://samsung.github.io/qa
 
 ## bit_accuracy
 Which output files `qa check-bit-accuracy` compares byte for byte with the reference's: `patterns`, `ignore`,
-`plaintext`/`binary`. For deterministic pipelines. https://samsung.github.io/qaboard/docs/bit-accuracy
+`plaintext`/`binary`. Compared with the commit of the reference branch you started from; `compare_with: latest`: with its latest commit. For deterministic pipelines. https://samsung.github.io/qaboard/docs/bit-accuracy
 
 ## runners
 Where `qa batch` runs: `local: {concurrency: -1}` (all cores; use `1` when measuring latency), `lsf: {queue, max_threads, max_memory}`,

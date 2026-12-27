@@ -173,6 +173,76 @@ class TestReferences(unittest.TestCase):
     self.assertIn('last `git fetch`', warning.call_args.args[0])
     self.assertEqual(latest_commit('v1.0'), self.released)
 
+  def on_a_branch(self, clone=None):
+    """A commit on a branch that started from main's commit when the clone was made, before main moved"""
+    clone = clone or self.clone
+    git('checkout', '-q', '-b', 'mine', cwd=clone)
+    git('commit', '-q', '--allow-empty', '-m', 'mine', cwd=clone)
+    return git('rev-parse', 'HEAD', cwd=clone)
+
+  def references(self, commit, reference='main', compare_with='merge-base', branch='mine', is_ci=True, **env):
+    """What `qa check-bit-accuracy` compares with"""
+    from qaboard.bit_accuracy import find_reference_commits
+    with mock.patch.dict(os.environ, env), mock.patch('qaboard.git_hosts.git_host', return_value=self.host), mock.patch('qaboard.ui.warning') as self.warning:
+      return find_reference_commits(reference, compare_with, commit, branch, is_ci)
+
+  host = None
+
+  def test_the_reference_doesnt_move_with_the_branch(self):
+    mine = self.on_a_branch()
+    self.assertEqual(self.references(mine), [self.released])
+    self.assertEqual(self.references(mine, reference='origin/main'), [self.released])
+    self.assertEqual(self.references(mine, compare_with='latest'), [self.main])
+    # tags and commits are what they say
+    self.assertEqual(self.references(mine, reference='v2.0'), [self.main])
+    self.assertEqual(self.references(mine, reference=self.main), [self.main])
+    self.assertFalse(self.warning.called)
+
+  def test_after_merging_the_branch_in_ours(self):
+    """With the clone's `origin/main` alone, the merge base would be an older commit"""
+    self.on_a_branch()
+    git('pull', '-q', '--no-rebase', '--no-edit', str(self.remote), 'main', cwd=self.clone)
+    merged = git('rev-parse', 'HEAD', cwd=self.clone)
+    newer = self.commit('main moves again')
+    self.assertEqual(self.references(merged), [self.main])
+    self.assertEqual(self.references(merged, compare_with='latest'), [newer])
+
+  def test_commits_already_in_the_branch(self):
+    git('pull', '-q', cwd=self.clone)
+    # its CI's runs are its own: always the same. On someone's computer, their runs are compared with the CI's
+    self.assertEqual(self.references(self.main, branch='release'), [self.released])
+    self.assertEqual(self.references(self.main, branch='main', is_ci=False), [self.main])
+    # the CI of the reference branch
+    self.assertEqual(self.references(self.main, branch='main'), [self.released])
+
+  def test_offline(self):
+    mine = self.on_a_branch()
+    git('remote', 'set-url', 'origin', str(self.tmp / 'gone'), cwd=self.clone)
+    self.assertEqual(self.references(mine), [self.released])
+
+  def test_shallow_clones(self):
+    """Most CIs': the git host says where we started from, else we say that it's the latest commit"""
+    git('checkout', '-q', '-b', 'mine', self.released, cwd=self.remote)
+    mine = self.commit('mine')
+    git('checkout', '-q', 'main', cwd=self.remote)
+    shallow = self.tmp / 'shallow'
+    git('clone', '-q', '--depth', '1', '-b', 'mine', self.remote.as_uri(), str(shallow), cwd=self.tmp)
+    os.chdir(shallow)
+    self.assertEqual(self.references(mine), [self.main])
+    self.assertIn("can't tell where", self.warning.call_args.args[0])
+    self.host = mock.Mock(token='token')
+    self.host.merge_base.return_value = self.released
+    self.assertEqual(self.references(mine), [self.released])
+    self.host.merge_base.assert_called_once_with(mine, self.main)
+    self.host.merge_base.side_effect = OSError('no network')
+    self.assertEqual(self.references(mine), [self.main])
+    # GitLab's merge requests tell their jobs
+    gitlab = {'CI_MERGE_REQUEST_DIFF_BASE_SHA': self.released}
+    self.assertEqual(self.references(mine, **gitlab, CI_MERGE_REQUEST_TARGET_BRANCH_NAME='main'), [self.released])
+    self.assertEqual(self.references(mine, **gitlab, CI_MERGE_REQUEST_TARGET_BRANCH_NAME='release'), [self.main])
+    self.assertEqual(self.references(mine, compare_with='latest'), [self.main])
+    self.assertFalse(self.warning.called)
+
   def test_folder_of_a_tag(self):
     from qaboard.conventions import get_commit_dirs, commit_dir_name
     for reference in ('v1.0', 'light', self.released[:8], self.released):

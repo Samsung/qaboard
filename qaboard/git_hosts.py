@@ -1,7 +1,7 @@
 """
 Talks to the project's git host (GitLab, GitHub...) from the CI:
 - `qa batch` sets a commit status with a link to the results,
-- `qa check-bit-accuracy` can wait for the CI of the reference commit (see `lastest_successful_ci_commit`).
+- `qa check-bit-accuracy` asks it for the merge base in shallow clones (see `merge_base_of_host`), and can wait for the CI of the reference commit (see `lastest_successful_ci_commit`).
 
 We find the host from the CI's environment (GitHub Actions, GitLab CI), else from qaboard.yaml's project.url,
 using QABOARD_GIT_HOSTS like the server does: a JSON list of {type, url, token or token_env, api_url, hostnames},
@@ -53,6 +53,10 @@ class GitHostClient:
     """The CI jobs of a commit, as [{name, status, allow_failure}] with GitLab's statuses: success, failed, canceled, running..."""
     raise NotImplementedError
 
+  def merge_base(self, commit_id: str, reference: str) -> str | None:
+    """The latest commit that both commits have in their history"""
+    raise NotImplementedError
+
 
 class GitLab(GitHostClient):
   type = 'gitlab'
@@ -77,6 +81,10 @@ class GitLab(GitHostClient):
     # https://docs.gitlab.com/ee/api/commits.html#list-the-statuses-of-a-commit
     params = {"per_page": 100, **({"ref": ref} if ref else {})}
     return self.request('GET', f"/projects/{self.project_id}/repository/commits/{commit_id}/statuses", params=params).json()
+
+  def merge_base(self, commit_id, reference):
+    # https://docs.gitlab.com/ee/api/repositories.html#merge-base
+    return self.request('GET', f"/projects/{self.project_id}/repository/merge_base", params={"refs[]": [commit_id, reference]}).json().get('id')
 
 
 class GitHub(GitHostClient):
@@ -112,6 +120,11 @@ class GitHub(GitHostClient):
     for run in check_runs.get('check_runs', []):
       statuses.append({"name": run['name'], "status": check_run_status(run)})
     return statuses
+
+  def merge_base(self, commit_id, reference):
+    # https://docs.github.com/en/rest/commits/commits#compare-two-commits
+    comparison = self.request('GET', f"/repos/{self.repo}/compare/{reference}...{commit_id}", params={"per_page": 1}).json()
+    return (comparison.get('merge_base_commit') or {}).get('sha')
 
 
 def check_run_status(run):
@@ -269,6 +282,22 @@ def update_ci_status(state, name, target_url, description, commit_id: str | None
         time.sleep(3)
       else:
         ui.warning(f"Could not set the commit status on {host}: {e}")
+
+
+def merge_base_of_host(commit_id: str, reference: str, branch: str | None = None, env=None) -> str | None:
+  """The merge base of a commit and the latest of a branch, from the git host: for shallow clones. None if it can't say"""
+  env = os.environ if env is None else env
+  # GitLab tells jobs of merge requests: no need for a token
+  if env.get('CI_MERGE_REQUEST_DIFF_BASE_SHA') and branch and env.get('CI_MERGE_REQUEST_TARGET_BRANCH_NAME') == branch:
+    return env['CI_MERGE_REQUEST_DIFF_BASE_SHA']
+  host = git_host()
+  if not host or not host.token:
+    return None
+  try:
+    return host.merge_base(commit_id, reference) or None
+  except Exception as e:
+    ui.warning(f"Could not ask {host} where {commit_id[:8]} left the reference branch: {e}")
+    return None
 
 
 def lastest_successful_ci_commit(commit_id: str, max_parents_depth: int | None = None):

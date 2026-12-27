@@ -127,12 +127,35 @@ The footer of *.hex* images can change without failing the checks when both mani
 
 ## Which reference {/* #which-reference */}
 `qa check-bit-accuracy --batch <batch>` compares the results of `qa batch <batch>` with:
-- the latest commit of `project.reference_branch` (default: your repository's default branch, else `main`) on your git remote,
-- or, in the CI of that branch, the commit's parents: a merge is compared with the commits it merges,
-- or what you give with `--reference`: a branch, a tag or a commit. `qa` asks your git remote where branches and tags
-  are now. If it can't reach it, it uses your last `git fetch`, with a warning. The camera ISP compares with its release,
+- the commit of the reference branch you started from (git's *merge base*): only your changes make a difference, not what
+  others merged since, and its CI is usually over. After you merge the reference branch in yours, it's the commit you merged,
+- or, in the CI of the reference branch, the commit's parents: a merge is compared with the commits it merges,
+- or what you give with `--reference`: another branch (also where you left it), or exactly this tag or commit. `qa` asks
+  your git remote where branches and tags are now. If it can't reach it, it uses your last `git fetch`, with a warning.
+  The camera ISP compares with its release,
   `qa --platform hw-model check-bit-accuracy --batch bitexact --reference <release-sha>`.
 
+The reference branch is `project.reference_branch` in *qaboard.yaml*, else your repository's default branch, else `main`.
+
+### The latest commit instead {/* #latest */}
+To compare with the latest commit of the reference branch, as it is on your git remote when the check runs, use
+`--compare-with latest`, or for the whole project:
+
+```yaml title="qaboard.yaml"
+bit_accuracy:
+  compare_with: latest  # default: merge-base
+```
+
+It also finds changes that only differ once combined with what others merged. But the reference moves: a check that
+passed can fail when it runs again, and it may wait for a CI that just started.
+
+### Shallow clones {/* #shallow-clones */}
+Many CIs only fetch the last commits, where git can't tell which commit you started from. Then `qa` asks GitLab or
+GitHub, with the [token of the commit statuses](/docs/ci-integration#commit-statuses). GitLab's merge request pipelines
+don't need one. Without an answer, it compares with the latest commit, and warns. To do without a token, fetch the whole
+history: `fetch-depth: 0` for GitHub's `actions/checkout`, `GIT_DEPTH: 0` in GitLab CI.
+
+### Which results {/* #which-results */}
 A `<batch>` that is neither a batch nor the path of inputs fails the check: a typo would compare nothing.
 
 If the reference commit's CI isn't over, `qa` waits for it. It asks GitLab for the commit's pipeline jobs, or GitHub
@@ -164,6 +187,8 @@ to compare with runs you shared, use `--reference-label "@<your-user>| <label>"`
 ## Options {/* #options */}
 - `--strict`: by default only the files that exist in both runs are compared. With `--strict`, files that exist in
   only one of the runs are errors too.
+- `--compare-with latest`: compare with the reference branch's latest commit, not the one you started from
+  (see [the latest commit instead](#latest)).
 - `--reference-label`: compare with the reference's runs that used another [label](/docs/using-the-qa-cli#qa---label-my-label),
   e.g. `qa --label new check-bit-accuracy --batch all --reference-label old`.
 - `--reference-match closest` compares each run with the reference's closest run on the same input, like the web app.

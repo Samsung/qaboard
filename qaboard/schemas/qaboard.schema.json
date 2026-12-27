@@ -317,6 +317,7 @@
         "ignore": {"$ref": "batches.schema.json#/$defs/globs", "description": "Output files not compared."},
         "plaintext": {"type": "array", "items": {"type": "string"}, "description": "Text files, compared with normalized end of lines. The others are binary. Don't set both plaintext and binary."},
         "binary": {"type": "array", "items": {"type": "string"}, "description": "Binary files. The others are text."},
+        "compare_with": {"enum": ["merge-base", "latest"], "description": "When the reference is a branch, `qa check-bit-accuracy` compares with the commit of it you started from (merge-base, the default), or with its latest commit."},
         "on_reference_failed_ci": {"enum": ["compare-first-parent"]},
         "max_parents_depth": {"type": "integer", "description": "With on_reference_failed_ci, how many parents we try. Default: 5."},
         "failed_ci_job_name": {"type": "string", "description": "The CI job whose failure means the CI failed. Default: the commit's status."},
