@@ -98,6 +98,15 @@ def warn_outside_links(links: Sequence[str], limit: int = 5) -> None:
   warning(f"Not sending links to folders, or to files outside the run's folder: {shown}", hint="Copy them in the run's folder to see them in QA-Board.")
 
 
+def refused_by_a_proxy(path: str, size: int, artifact: bool = False) -> str:
+  """What to do about a 413 that isn't QA-Board's: nginx, an ingress or a CDN has its own limit. `artifact`: of a commit"""
+  from .conventions import PROXY_LIMIT_DOCS
+  from .doctor import human_size
+  by_mistake = "leave it out of `artifacts` in qaboard.yaml" if artifact else "remove it or write it outside the run's folder"
+  return (f"{path} is {human_size(size)}: something in front of QA-Board, a proxy or a CDN, refused it for its size (HTTP 413). "
+          f"If it's there by mistake, {by_mistake}. Else ask QA-Board's administrators to raise the limit there: {PROXY_LIMIT_DOCS}")
+
+
 def is_temporary(name: str) -> bool:
   """Files being written, e.g. by log_artifact(): .<name>.<pid>.tmp"""
   return name.startswith('.') and name.endswith('.tmp')
@@ -220,6 +229,8 @@ class Uploader:
     self._direct: bool | None = None
     self._direct_min = 0
     self.sent_to_bucket = 0
+    # The largest file the server takes, for projects without a bucket. None: older servers don't say it with the plan
+    self._max_file_size: int | None = None
     # links to files outside the folder, not sent (warned once each)
     self.outside_links: set[str] = set()
     self._new_links: list[str] = []
@@ -304,7 +315,8 @@ class Uploader:
     if self.refused:
       return [f"the server doesn't take the run's files: {self.refused}"]
     failed = list(self.failed.items())
-    lines = [f"{path}: {message}" if path else message for path, message in failed[:limit]]
+    # (the server's own words often start with the file)
+    lines = [f"{path}: {message}" if path and not message.startswith(f"{path} ") else message for path, message in failed[:limit]]
     if len(failed) > limit:
       lines.append(f"... and {len(failed) - limit} more files")
     return lines
@@ -462,6 +474,7 @@ class Uploader:
     """
     plans: dict[str, dict] = {}
     if self._direct is False:
+      self._refuse_too_large(files)
       return plans, {}
     candidates: list[tuple[str, Stat]] = []
     try:
@@ -469,6 +482,7 @@ class Uploader:
         # once per run: most projects have no bucket, and we hash nothing to learn it
         self._learn(self._ask_plan([]))
         if not self._direct:  # ty: ignore[redundant-condition]: _learn() sets it
+          self._refuse_too_large(files)
           return plans, {}
       # not the small files the run rewrites: the server keeps them, whatever their size
       candidates = [(path, stat) for path, stat in files if stat[0] >= self._direct_min and path not in LIVE_FILES]
@@ -514,6 +528,25 @@ class Uploader:
             self._rejected[path] = (stat, str(e))
       return plans, {}
 
+  def _refuse_too_large(self, files: Sequence[tuple[str, Stat]]) -> None:
+    """
+    Without a bucket, asks the server about the files over its limit: why it won't take them, and what to do, before
+    sending them. A proxy in front of it would refuse them first, without its words. Never raises: what we can't
+    ask about is sent, and refused then.
+    """
+    limit = self._max_file_size
+    too_large = {} if limit is None else {path: stat for path, stat in files if stat[0] > limit and not (path in self._rejected and self._rejected[path][0] == stat)}
+    if not too_large:
+      return
+    try:
+      refused = self._ask_plan([{"path": path, "size": stat[0]} for path, stat in list(too_large.items())[:PLAN_CHUNK]]).get('refused') or {}
+    except ResultsError as e:
+      logger.debug("run %s: could not ask about its largest files: %s", self.run_id, e)
+      return
+    for path, why in refused.items():
+      if path in too_large:
+        self._rejected[path] = (too_large[path], str((why or {}).get('error') or 'refused by the server'))
+
   def _ask_plan(self, files: list[dict]) -> dict:
     final = self._final
     # "parts": we send big files in parts (_put_parts)
@@ -525,6 +558,8 @@ class Uploader:
     self._direct = bool(answer.get('direct'))
     if self._direct and isinstance(answer.get('min_size'), int):
       self._direct_min = answer['min_size']
+    if not self._direct and isinstance(answer.get('max_file_size'), int):
+      self._max_file_size = answer['max_file_size']
 
   @staticmethod
   def _sha256(file: Path) -> str:
@@ -753,7 +788,13 @@ class Uploader:
       self.refused = str(error)
     elif status is not None and 400 <= status < 500 and status not in (408, 409, 422, 429):
       # this file won't be accepted as it is, e.g. it is too large: not again until it changes
-      self._rejected[path] = (stat, str(error))
+      message = str(error)
+      if status == 413:
+        said = getattr(error, 'body', {}).get('error')
+        # without a reason, it isn't QA-Board that answers
+        message = said if reason and isinstance(said, str) and said else refused_by_a_proxy(path, stat[0])
+      self._rejected[path] = (stat, message)
+      return self._fail(path, message)
     return self._fail(path, str(error))
 
   def _fail(self, path: str, message: str) -> bool:

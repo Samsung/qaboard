@@ -148,9 +148,9 @@ def explain(error: ResultsError, server: str, what: str = '', size: int | None =
     reason = f" ({(cause.group(1) or cause.group(2)).strip().lower()})" if cause else f" ({said.group(1).strip()})" if said else ""
     return f"Could not reach QA-Board at {server}{reason}: check QABOARD_URL, and that the server runs."
   if error.status == 413:
-    megabytes = f" ({size / 1024**2:.0f} MB)" if size else ""
-    return (f"{what}{megabytes} is larger than QA-Board accepts. Leave it out of `artifacts` in qaboard.yaml, or ask "
-            f"its administrators to raise the limit: {DOCS}/backend-admin/uploads#limits")
+    # QA-Board says what to do on this server. Without a reason, something in front of it answered
+    from .upload import refused_by_a_proxy
+    return str(body['error']) if error.reason and body.get('error') else refused_by_a_proxy(what, size or 0, artifact=True)
   if body.get('error'):
     return str(body['error'])
   if error.status is not None and error.status >= 400 and not error.reason and error.status not in (401, 403):

@@ -33,7 +33,7 @@ from . import input_previews
 from . import bucket_inputs
 from .utils import save_outputs_manifest, total_storage
 from .utils import redirect_std_streams, clean_output_dir, interrupted_by_sigterm, ignored_signals
-from . import attempts, stopped
+from . import attempts, stopped, storage_quota
 from .utils import getenvs
 from .compat import url_to_dir
 from .payloads import serialize_paths
@@ -885,6 +885,9 @@ def send_results(run_context, **kwargs):
     keep('it was stopped before QA-Board had everything', sending=True)
   finish_upload(run_context)
   answer = notify_run_ended(run_context, **kwargs)
+  if _reporter is not None and _reporter.uploader is not None and _reporter.uploader.refused is None:
+    # (when the server took no file, we said why)
+    storage_quota.warn(storage_quota.quota_in(answer))
   if not shared:
     return
   if answer is not None and not files_not_sent():
@@ -1445,6 +1448,8 @@ def batch_json_output(command):
       "waited": not kwargs.get('no_wait'),
       "dryrun": bool(ctx.obj.get('dryrun')),
       "counts": {"runs": len(runs), "skipped": sum(1 for run in runs if run.get('skipped')), "missed": sum(1 for run in runs if run.get('missed'))},
+      # the storage quota its files nearly filled, null if none (qaboard/storage_quota.py)
+      "storage_quota": ctx.meta.get('qaboard.storage_quota'),
       "runs": runs,
     })
     if exit_code:
@@ -1503,6 +1508,21 @@ def print_jobs(column, jobs, style=None, limit=20):
       click.echo(f"  {job.run_context.rel_input_path}  {serialize_config(job.run_context.configurations)}  {text}", err=True)
   if len(jobs) > limit:
     click.echo(f"  ... and {len(jobs) - limit} more", err=True)
+
+
+def warn_storage_quota(ctx, jobs) -> None:
+  """Once the runs of `qa batch` sent their files: the storage quota they nearly filled, if any (also in its --json)"""
+  if not jobs.sends_files(ctx.obj):
+    return
+  # any run QA-Board has tells the project, the storage and the batch
+  output = next((job.qaboard_output for job in reversed(jobs.jobs) if job.qaboard_output and job.qaboard_output.get('id') is not None), None)
+  if output is None:
+    return
+  from .api import qaboard_url
+  quota = storage_quota.ask(qaboard_url, output['id'])
+  ctx.meta['qaboard.storage_quota'] = quota
+  if quota:
+    ui.warning(quota['message'])
 
 
 def results_text(jobs) -> str:
@@ -2131,6 +2151,8 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
     )
     if not no_wait:
       print_batch_summary(jobs)
+      if not nested:  # the first `qa batch` says it for those its runs start
+        warn_storage_quota(ctx, jobs)
     if save_runs:
       write_runs(save_runs, listed, ctx)
 

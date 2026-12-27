@@ -711,7 +711,14 @@ paths:
           description: The run, as saved.
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Run"}
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Run"
+                  - type: object
+                    properties:
+                      storage_quota:
+                        description: When a run that sent its files ends and a storage quota is nearly full. Else it's missing.
+                        $ref: "#/components/schemas/QuotaLeft"
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -730,6 +737,10 @@ paths:
       description: The run, and where it is (its project, commit and batch), e.g. to find its reference's run with the compare API.
       parameters:
         - $ref: "#/components/parameters/outputId"
+        - name: storage_quota
+          in: query
+          description: "`1`: also answer `storage_quota`, for whoever just sent the files of the run's batch."
+          schema: {type: string}
       responses:
         "200":
           description: The run.
@@ -744,6 +755,9 @@ paths:
                       commit_id: {type: string, description: The commit of the run's batch.}
                       batch_id: {type: integer}
                       batch_label: {type: string, description: "The batch's label (`qa --label`), `default` for the CI's."}
+                      storage_quota:
+                        description: "With `?storage_quota=1`, when a storage quota is nearly full. Else it's missing."
+                        $ref: "#/components/schemas/QuotaLeft"
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
@@ -862,7 +876,8 @@ paths:
         has a URL to `PUT` each of those to, signed for that file, its size and its SHA-256, valid for `expires_in`
         seconds: send the file as the body, with the `headers` given, and nothing of QA-Board's (no token).
         The files that the answer doesn't list go to the server, with `PUT /output/{output_id}/files/{path}`.
-        `{"direct": false}`: the project has no bucket, everything goes to the server.
+        `{"direct": false}`: the project has no bucket, everything goes to the server. Files over its limit
+        (`max_file_size`) are in `refused`, with what to do.
 
         With `"parts": true`, files of 100 MiB or more are sent in parts (S3's multipart uploads) instead: their
         answer is `{upload_id, size, part_size, parts_count, token, parts}`, with the URLs of the first parts. `PUT`
@@ -903,6 +918,7 @@ paths:
                 type: object
                 properties:
                   direct: {type: boolean, description: "Whether the project has a bucket."}
+                  max_file_size: {type: integer, description: "The largest file, in bytes: the bucket's limit, else the server's."}
                   min_size: {type: integer, description: "Smaller files stay on the server: no need to ask about them."}
                   expires_in: {type: integer}
                   files:
@@ -11136,6 +11152,22 @@ components:
             note: {type: string}
             updated_by: {type: [string, "null"]}
             updated_at: {type: [string, "null"]}
+
+    QuotaLeft:
+      type: object
+      description: >-
+        The storage quota with the least room left after files were sent, among those that apply to them and are at
+        least `storage.quota_warn_at` full.
+      properties:
+        scope: {type: string, enum: [member, user, project, group]}
+        id: {type: string, description: "Whose limit it is."}
+        place: {type: string, enum: [server, bucket]}
+        limit: {type: integer, description: Bytes.}
+        used: {type: integer, description: Bytes.}
+        left: {type: integer, description: "Bytes, 0 when it's full."}
+        state: {type: string, enum: [warning, over]}
+        mode: {type: string, enum: [report, enforce], description: "`report`: nothing is refused."}
+        message: {type: string, description: "All of it for people, with what to do."}
 
     QuotaRequest:
       type: object

@@ -42,7 +42,7 @@ from fnmatch import fnmatchcase
 from typing import Any, Literal
 from collections.abc import Callable, Mapping, Sequence
 
-from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes, process_exit, stopped, system_metrics
+from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes, process_exit, stopped, storage_quota, system_metrics
 from .commit_artifacts import folder_hash
 from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, STORAGE_REFUSALS, storage_fix, storage_refusal, ci_project, Reason
 from .credentials import default_server, may_send_to
@@ -783,6 +783,8 @@ class ActiveRun:
     self.error: str | None = None
     # once finished: whether the server has the run's results, and its files if it sends them. None before, and when not shared
     self.sent: bool | None = None
+    # as the server said when the run ended (qaboard/storage_quota.py)
+    self._storage_quota: dict[str, Any] | None = None
 
     self._raw_batch = raw_batch
     self._batch_name = batch_name
@@ -1655,6 +1657,7 @@ class ActiveRun:
             answer = _request(self.server, 'output/', method='POST', json=self._payload(final), token=self._token, timeout=TIMEOUT,
                               retries=FINAL_RETRY_DELAYS if final else (), outlast_maintenance=final, kept=not self._uploads_files)
           self._reporter.reported()
+          self._storage_quota = storage_quota.quota_in(answer)
           if answer.get('local_changes_level'):
             self._local_changes_level = answer['local_changes_level']
           # an integer id, or a public id from servers that hide integer ids
@@ -1757,6 +1760,11 @@ class ActiveRun:
         _say(f"         {problem}")
     return sent
 
+  def quota_to_say(self) -> dict[str, Any] | None:
+    """After the run ended, the storage quota its files nearly filled. Not when the server took none: we said why"""
+    uploader = self._reporter.uploader
+    return self._storage_quota if uploader is not None and uploader.refused is None else None
+
   def _abandon(self) -> None:
     """Ends the run without telling the server, which refused it: `qa upload`'s, before its background thread started"""
     with self._lock:
@@ -1843,6 +1851,8 @@ class ActiveRun:
         _say(f"not sent, the server refused it: {self.output_dir}")
       else:
         _say(f"WARNING: the server doesn't know how the run ended. Its files are in {self.output_dir}")
+      if not self._setup.from_upload and (nearly_full := self.quota_to_say()) and (message := storage_quota.message_once(nearly_full)):
+        _say(f"WARNING: {message}")
       self._keep_for_later(why=None if self.sent else self._refused or ('not all its files were sent' if known else 'the server was away'))
     elif self._pid == os.getpid():
       _say(f"{'failed' if self.is_failed else 'finished'}: {self.output_dir}")
