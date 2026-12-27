@@ -1,9 +1,12 @@
 // What index.html asks for before the app runs (webapp/earlyLoad.js)
 import { QueryClient } from '@tanstack/react-query';
 import { earlyLoad, load_early, page_files } from '../../earlyLoad.js';
-import { commitQuery, projectQuery, siteConfigQuery } from '../api/queries';
+import { anyBatchQuery, commitQuery, projectQuery, siteConfigQuery, userQuery } from '../api/queries';
+import { app_paths, project_routes } from '../route_paths';
+import { matchRoutes } from '../router';
+import { matchAppRoute } from '../routes';
 
-const files = { commits: ['/assets/list.js'], commit: ['/assets/commit.js', '/assets/commit.css'] };
+const files = { project: ['/assets/home.js'], commits: ['/assets/list.js'], commit: ['/assets/commit.js', '/assets/commit.css'] };
 const hints = url => {
   document.head.replaceChildren();
   const { pathname, search } = new URL(url, 'http://qa');
@@ -11,18 +14,66 @@ const hints = url => {
   return [...document.head.querySelectorAll('link')].map(link => ({ rel: link.rel, as: link.getAttribute('as') ?? link.as, href: link.getAttribute('href') }));
 };
 const requests = url => hints(url).filter(hint => hint.as === 'fetch').map(hint => hint.href);
-afterEach(() => document.head.replaceChildren());
+afterEach(() => { document.head.replaceChildren(); localStorage.removeItem('qaboard-prefs'); });
 
 describe('index.html asks early for', () => {
   test("the page's files", () => {
-    expect(hints('/group/repo/commits').map(h => h.href)).toEqual(['/assets/list.js']);
-    expect(hints('/group/repo/commits/feat/x').map(h => h.href)).toEqual(['/assets/list.js']);
+    const pages_files = url => hints(url).map(h => h.href).filter(href => href.startsWith('/assets/'));
+    expect(pages_files('/group/repo')).toEqual(['/assets/home.js']);
+    expect(pages_files('/group/repo/commits')).toEqual(['/assets/list.js']);
+    expect(pages_files('/group/repo/commits/feat/x')).toEqual(['/assets/list.js']);
     expect(hints('/group/repo/commit').map(h => h.href)).toEqual(['/assets/commit.js', '/assets/commit.css', '/api/v1/config', '/api/v1/project?project=group%2Frepo', '/api/v1/commit/?project=group%2Frepo']);
   });
 
   test('nothing on the other pages', () => {
-    for (const url of ['/', '/projects', '/group/repo', '/group/repo/inputs', '/settings/tokens', '/group/commits-tool'])
+    for (const url of ['/', '/projects', '/group/repo/inputs', '/group/repo/runs/loss/focal', '/settings/tokens', '/~alice', '/%7Ealice'])
       expect(hints(url)).toEqual([]);
+  });
+
+  test("a project's home: the paths the app opens it for, not its own pages", () => {
+    const is_home = url => hints(url).some(hint => hint.href === '/assets/home.js');
+    for (const url of ['/repo', '/repo/', '/group/repo', '/group/commits-tool', '/group/settings', '/administration', '/settings-tool/repo']) {
+      expect(matchAppRoute(url)).toBeFalsy();
+      expect(matchRoutes(project_routes, url).route.name).toBe('project');
+      expect(is_home(url)).toBe(true);
+    }
+    // every page of the app: a new one is added to the paths load_early() knows
+    for (const path of Object.values(app_paths))
+      expect([path, is_home(path.replace(/\/:.*$/, '').replace(':user_name', 'alice'))]).toEqual([path, false]);
+    for (const { name, path } of project_routes.filter(route => route.name !== 'project'))
+      expect([name, is_home(path.replace(':project_id+', 'group/repo').replace(/\/:.*$/, ''))]).toEqual([name, false]);
+  });
+
+  test('what lists of commits wait for, by exactly the URLs the app asks', async () => {
+    const asked = [];
+    vi.stubGlobal('fetch', vi.fn(async url => { asked.push(url); return new Response('[]'); }));
+    try {
+      const client = new QueryClient();
+      const project = 'group/repo';
+      await client.fetchQuery(siteConfigQuery);
+      await client.fetchQuery(projectQuery(project));
+      await client.fetchQuery(userQuery);
+      await client.fetchInfiniteQuery(anyBatchQuery({ project, scope: 'mine', viewer: 1 }));
+      await client.fetchInfiniteQuery(anyBatchQuery({ project, scope: 'mine', origin: 'webapp,local', viewer: 1 }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const [config, project, user, my_batches, my_runs] = asked;
+    expect(requests('/group/repo')).toEqual(asked);
+    expect(requests('/group/repo/commits')).toEqual(asked);
+    // a branch's are everyone's
+    expect(requests('/group/repo/commits/main')).toEqual([config, project, user]);
+    // the link says it
+    expect(requests('/group/repo/commits?view=commits')).toEqual([config, project, user, my_runs]);
+    expect(requests('/group/repo/commits?hide_ci=0')).toEqual([config, project, user, my_batches]);
+    // or people's preferences
+    const prefer = state => localStorage.setItem('qaboard-prefs', JSON.stringify({ state }));
+    prefer({ listView: 'commits', listHideCi: { 'group/repo': false } });
+    expect(requests('/group/repo/commits')).toEqual([config, project, user]);
+    prefer({ listView: null, listHideCi: { other: true } });
+    expect(requests('/group/repo/commits')).toEqual(asked);
+    localStorage.setItem('qaboard-prefs', 'not JSON');
+    expect(requests('/group/repo/commits')).toEqual(asked);
   });
 
   // else browsers download them twice: thousands of runs, for big commits
@@ -81,7 +132,7 @@ test("a page's files are those index.html doesn't load", () => {
 test('index.html only, with a script that runs by itself', () => {
   const { handler } = earlyLoad().transformIndexHtml;
   const chunk = (name, module) => ({ type: 'chunk', fileName: name, imports: ['main.js'], facadeModuleId: `/qa/webapp/${module}` });
-  const bundle = { 'list.js': chunk('list.js', 'src/CiCommitList.jsx'), 'commit.js': chunk('commit.js', 'src/CiCommitResults.jsx'), 'main.js': chunk('main.js', 'src/index.jsx') };
+  const bundle = { 'home.js': chunk('home.js', 'src/runs/ProjectHome.jsx'), 'list.js': chunk('list.js', 'src/CiCommitList.jsx'), 'commit.js': chunk('commit.js', 'src/CiCommitResults.jsx'), 'main.js': chunk('main.js', 'src/index.jsx') };
   expect(handler('', { path: '/files.html', bundle })).toBeUndefined();
   const html = handler('<title>QA</title><link rel="stylesheet" href="/main.css"><script src="/main.js"></script>', { path: '/index.html', bundle });
   const [, children] = /<script>(.*?)<\/script>/s.exec(html);
