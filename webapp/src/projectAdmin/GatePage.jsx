@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Button, Classes, FormGroup, HTMLTable, InputGroup, Intent, Radio, RadioGroup, Switch,
+  Button, Classes, FormGroup, HTMLTable, InputGroup, Intent, Radio, RadioGroup,
 } from "@blueprintjs/core";
 import { DateTime } from "luxon";
 import { formatDateTime } from '../utils/dates';
@@ -28,6 +28,7 @@ import { known_metrics } from "./quality";
 import { useUnsavedWarning } from "./useUnsavedWarning";
 import {
   check_text, limit_text, rule_rows, new_rule, form_from_gate, gate_from_form, scope_parts, options_texts, expect_batches_text,
+  bit_accuracy_choices, bit_accuracy_text,
 } from "./rules";
 import { Callout, Heading } from "../components/headings";
 
@@ -124,7 +125,7 @@ const OtherChecks = ({ max_failed_runs, max_missed_runs, max_missing_tests, requ
     <li>Failed runs allowed: <strong>{max_failed_runs ?? none}</strong></li>
     {(max_missed_runs ?? null) !== null && <li>Runs that may miss their targets: <strong>{max_missed_runs}</strong></li>}
     {(max_missing_tests ?? null) !== null && <li>Tests of the reference that may be missing: <strong>{max_missing_tests}</strong></li>}
-    {require_bit_accuracy && <li>Outputs must be bit-accurate.</li>}
+    {require_bit_accuracy && <li>{bit_accuracy_text(require_bit_accuracy)}</li>}
     {expected && <li>Waits for runs from: <strong>{expected}</strong></li>}
     {children}
   </Checks>;
@@ -180,7 +181,7 @@ export const ProjectRulesSummary = ({ gate }) => {
     {rules.length > 0
       ? <RulesTable rules={rules} label="Project rules"/>
       : <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>No project rules.</p>}
-    <OtherChecks max_failed_runs={gate.max_failed_runs} max_missed_runs={gate.max_missed_runs} max_missing_tests={gate.max_missing_tests} require_bit_accuracy={!!gate.require_bit_accuracy} expect_batches={gate.expect_batches} none="no project limit">
+    <OtherChecks max_failed_runs={gate.max_failed_runs} max_missed_runs={gate.max_missed_runs} max_missing_tests={gate.max_missing_tests} require_bit_accuracy={gate.require_bit_accuracy} expect_batches={gate.expect_batches} none="no project limit">
       <li>When a commit loosens its own rules: <strong>{on_looser_rules.label.toLowerCase()}</strong></li>
     </OtherChecks>
   </>;
@@ -226,6 +227,7 @@ export const GateEditor = ({ project, gate, metrics, asked }) => {
     if (added.current) focusLast('input[role="combobox"]');
     added.current = false;
   }, [form.rules.length]);
+  const bit_accuracies = bit_accuracy_choices(saved.require_bit_accuracy);
   const to_save = gate_from_form(form);
   // rows left empty aren't a change
   const changed = !same(to_save, gate_from_form(saved));
@@ -293,11 +295,15 @@ export const GateEditor = ({ project, gate, metrics, asked }) => {
         onChange={e => update({ expect_batches: e.target.value })}
       />
     </FormGroup>
-    <Switch
-      label="Outputs must be bit-accurate"
-      checked={form.require_bit_accuracy}
-      onChange={e => update({ require_bit_accuracy: e.target.checked })}
-    />
+    <RadioGroup
+      label="Output files, compared with the reference's (bit accuracy)"
+      name="gate-bit-accuracy"
+      style={{ marginTop: 16 }}
+      selectedValue={JSON.stringify(form.require_bit_accuracy)}
+      onChange={e => update({ require_bit_accuracy: bit_accuracies.find(({ id }) => id === e.currentTarget.value).value })}
+    >
+      {bit_accuracies.map(({ id, label }) => <Radio key={id} value={id} label={label}/>)}
+    </RadioGroup>
     <RadioGroup
       label="When a commit loosens its own rules"
       name="gate-on-looser-rules"

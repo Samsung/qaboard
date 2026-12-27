@@ -32,7 +32,7 @@ const settingsKey = project => ['project-settings', project];
 // - metrics: {key: [the metrics shown first], definitions: {metric: {smaller_is_better}}}, or null: see with_key_metrics
 // - gate: the project rules, as qaboard.yaml writes them: {rules: [{metric: name | [names or patterns], a limit (rule_kinds in
 //   rules.js), aggregate, batch, label, input, configuration, platform, reference, allowed_tests, missing_values, on_fail}],
-//   max_failed_runs, require_bit_accuracy, on_looser_rules: warn | fail, and only when set max_missed_runs, max_missing_tests,
+//   max_failed_runs, require_bit_accuracy: false | true | strict, on_looser_rules: warn | fail, and only when set max_missed_runs, max_missing_tests,
 //   expect_batches: [batches] or {label: [batches]}}, or null. Newer servers can have more: the page keeps it
 // - agents: {wait_minutes, server_wait_minutes}: how long a batch waits when no agent can take it, null for the
 //   server's, 0 until one comes. null from servers that don't say.

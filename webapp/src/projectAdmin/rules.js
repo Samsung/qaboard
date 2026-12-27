@@ -199,11 +199,30 @@ export const form_from_gate = gate => {
     max_failed_runs: String(gate?.max_failed_runs ?? ''),
     max_missed_runs: String(gate?.max_missed_runs ?? ''),
     max_missing_tests: String(gate?.max_missing_tests ?? ''),
-    require_bit_accuracy: !!gate?.require_bit_accuracy,
+    require_bit_accuracy: gate?.require_bit_accuracy || false,
     on_looser_rules: gate?.on_looser_rules || 'warn',
     expect_batches: expect_batches_text(gate?.expect_batches),
     ...(is_empty(unknown) ? {} : { unknown }),
   };
+};
+
+// `require_bit_accuracy`: false (or nothing), true, 'strict', or what a newer server saved, kept as it is.
+// `id`: radio buttons only have texts
+export const bit_accuracy_choices = saved => {
+  const choices = [
+    { value: false, label: "Not checked, unless the commit's own rules ask for it" },
+    { value: true, label: 'Files that both runs have must be identical' },
+    { value: 'strict', label: 'Files must be identical, and none may be missing' },
+  ];
+  const known = !saved || choices.some(({ value }) => value === saved);
+  return [...choices, ...(known ? [] : [{ value: saved, label: `${JSON.stringify(saved)}, from a newer version` }])].map(choice => ({ ...choice, id: JSON.stringify(choice.value) }));
+};
+// For people, null when it isn't checked
+export const bit_accuracy_text = value => {
+  if (!value) return null;
+  if (value === true) return "Output files must be identical to the reference's (bit-accurate), those that both runs have.";
+  if (value === 'strict') return "Output files must be identical to the reference's (bit-accurate), and none may be missing.";
+  return `Output files must be bit-accurate: ${JSON.stringify(value)}`;
 };
 
 // The names in a row's field, as they'll be saved

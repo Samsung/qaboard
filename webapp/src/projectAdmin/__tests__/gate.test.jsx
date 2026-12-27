@@ -16,7 +16,7 @@ import fixture from '../../../../tests/fixtures/gate-sentences.json';
 import { GatePage } from '../GatePage';
 import { projectSettingsQuery } from '../api';
 import {
-  aggregates, aggregate_choices, check_text, complete_name, limit_text, rule_rows, rule_sentence, form_from_gate, gate_from_form, matches_names, new_rule,
+  aggregates, aggregate_choices, bit_accuracy_text, check_text, complete_name, limit_text, rule_rows, rule_sentence, form_from_gate, gate_from_form, matches_names, new_rule,
   options_count, options_texts, scope_text, expect_batches_text, expect_batches_from_text, typed_name,
 } from '../rules';
 
@@ -214,7 +214,7 @@ describe('Quality page, for viewers', () => {
     expect(screen.getByRole('region', { name: 'Project rules' })).not.toHaveTextContent(/Last changed/);
     const yaml_section = screen.getByRole('region', { name: 'Rules in qaboard.yaml' });
     expect(yaml_section).toHaveTextContent('Failed runs allowed: not checked');
-    expect(yaml_section).toHaveTextContent('Outputs must be bit-accurate');
+    expect(yaml_section).toHaveTextContent("Output files must be identical to the reference's (bit-accurate), those that both runs have.");
   });
 
   it('is readable signed out, links to the docs, and has the tabs of the Admin pages', async () => {
@@ -305,7 +305,7 @@ describe('Quality page, for owners', () => {
     expect(rule(1).getByLabelText('Aggregate')).toHaveValue('median');
     expect(within(rule(1).getByLabelText('Aggregate')).getAllByRole('option').map(option => option.value)).toEqual(['median', 'mean', 'geomean', 'sum', 'min', 'max', 'p1', 'p5', 'p95', 'p99']);
     expect(screen.getByLabelText('Failed runs allowed')).toHaveValue(3);
-    expect(screen.getByLabelText('Outputs must be bit-accurate')).toBeChecked();
+    expect(screen.getByLabelText('Files that both runs have must be identical')).toBeChecked();
     const looser = within(screen.getByRole('radiogroup', { name: 'When a commit loosens its own rules' }));
     expect(looser.getByLabelText('Fail the gate')).toBeChecked();
     expect(looser.getByLabelText("Say so in the gate's output and comment")).not.toBeChecked();
@@ -346,7 +346,7 @@ describe('Quality page, for owners', () => {
     expect(screen.queryByRole('group', { name: /^Rule/ })).not.toBeInTheDocument();
     expect(screen.getByText(/^No project rules yet/)).toBeInTheDocument();
     expect(screen.getByLabelText('Failed runs allowed')).toHaveValue(null);
-    expect(screen.getByLabelText('Outputs must be bit-accurate')).not.toBeChecked();
+    expect(screen.getByLabelText(/^Not checked, unless/)).toBeChecked();
     expect(screen.getByLabelText("Say so in the gate's output and comment")).toBeChecked();
   });
 
@@ -394,7 +394,7 @@ describe('Quality page, for owners', () => {
     // rows left empty aren't sent
     fireEvent.click(screen.getByRole('button', { name: 'Add a rule' }));
     fireEvent.change(screen.getByLabelText('Failed runs allowed'), { target: { value: '' } });
-    fireEvent.click(screen.getByLabelText('Outputs must be bit-accurate'));
+    fireEvent.click(screen.getByLabelText('Files that both runs have must be identical'));
     fireEvent.click(screen.getByLabelText('Fail the gate'));
     expect(save).not.toBeDisabled();
     fireEvent.click(save);
@@ -600,6 +600,39 @@ describe('Quality page, for owners', () => {
     expect(within(screen.getByRole('form', { name: 'Project rules' })).queryByText(/max_zscore/)).not.toBeInTheDocument();
   });
 
+  it('asks for identical output files, with none missing', async () => {
+    const { fetch } = renderPage({ [`GET ${settings_api}`]: manager(), [`POST ${gate_api}`]: manager({ gate: project_gate({ require_bit_accuracy: 'strict' }) }) });
+    const save = await screen.findByRole('button', { name: 'Save' });
+    const choices = within(screen.getByRole('radiogroup', { name: /^Output files/ }));
+    expect(choices.getAllByRole('radio')).toHaveLength(3);
+    const strict = choices.getByLabelText('Files must be identical, and none may be missing');
+    fireEvent.click(strict);
+    fireEvent.click(save);
+    await waitFor(() => expect(calls(fetch, 'POST', gate_api)).toHaveLength(1));
+    expect(body(calls(fetch, 'POST', gate_api)[0]).gate).toStrictEqual(project_gate({ require_bit_accuracy: 'strict' }));
+    await waitFor(() => expect(save).toBeDisabled());
+    expect(strict).toBeChecked();
+  });
+
+  it.each([[undefined], [null], [false]])('files are not checked: %s', async require_bit_accuracy => {
+    renderPage({ [`GET ${settings_api}`]: manager({ gate: project_gate({ require_bit_accuracy }) }) });
+    expect(await screen.findByLabelText(/^Not checked, unless/)).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('keeps how files are compared, from a newer server', async () => {
+    const newer = project_gate({ require_bit_accuracy: { ignore: ['*.log'] } });
+    const { fetch } = renderPage({ [`GET ${settings_api}`]: manager({ gate: newer }), [`POST ${gate_api}`]: manager({ gate: newer }) });
+    expect(await screen.findByLabelText('{"ignore":["*.log"]}, from a newer version')).toBeChecked();
+    fireEvent.change(rule(1).getByLabelText('Limit'), { target: { value: '2%' } });
+    // choosing another one, then changing their mind
+    fireEvent.click(screen.getByLabelText('Files that both runs have must be identical'));
+    fireEvent.click(screen.getByLabelText(/from a newer version$/));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls(fetch, 'POST', gate_api)).toHaveLength(1));
+    expect(body(calls(fetch, 'POST', gate_api)[0]).gate).toStrictEqual({ ...newer, rules: [{ metric: 'psnr', max_regression: '2%' }] });
+  });
+
   it('keeps the focus in the form when rules are removed', async () => {
     renderPage({ [`GET ${settings_api}`]: manager({ gate: project_gate({ rules: [{ metric: 'a', min: 1 }, { metric: 'b', min: 1 }] }) }) });
     await screen.findByRole('button', { name: 'Save' });
@@ -614,7 +647,7 @@ describe('Quality page, for owners', () => {
   it("says which role is missing when the server doesn't let them", async () => {
     renderPage({ [`GET ${settings_api}`]: manager(), [`POST ${gate_api}`]: () => [{ error: 'Forbidden', reason: 'missing_role', required: 'owner', project }, 403] });
     await screen.findByRole('button', { name: 'Save' });
-    fireEvent.click(screen.getByLabelText('Outputs must be bit-accurate'));
+    fireEvent.click(screen.getByLabelText('Files that both runs have must be identical'));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(`You need the owner role on ${project}. Ask an owner, or request access.`);
   });
@@ -712,6 +745,13 @@ describe('gate rules', () => {
     it("doesn't say the options that another kind of limit had", () => {
       expect(sentence({ metric: 'psnr', kind: 'min', limit: '20', allowed_tests: '1', reference: 'last-release', missing_values: 'ignore' })).toBe('Fails when the median of psnr is under 20.');
     });
+  });
+
+  it('says how output files are compared', () => {
+    expect([false, null, undefined].map(bit_accuracy_text)).toEqual([null, null, null]);
+    expect(bit_accuracy_text(true)).toMatch(/those that both runs have\.$/);
+    expect(bit_accuracy_text('strict')).toMatch(/none may be missing\.$/);
+    expect(bit_accuracy_text('pixels')).toBe('Output files must be bit-accurate: "pixels"');
   });
 
   it('says the options in short', () => {
