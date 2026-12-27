@@ -40,18 +40,19 @@ You need a few commits of your reference branch with [results from the CI](/docs
        # Latency p99: lower is better, usually moves by 1.7% between commits of main
        - {metric: latency_p99, max_regression: 5%, per_test_max_regression: 15%}
        # Latency p50: lower is better, usually moves by 0.96% between commits of main
-       - {metric: latency_p50, max_regression: 5%, per_test_max_regression: 15%}
+       - {metric: latency_p50, max_regression: 3%, per_test_max_regression: 8%}
        # Throughput: higher is better, usually moves by 0.23% between commits of main
-       - {metric: throughput, max_regression: 5%, per_test_max_regression: 15%}
+       - {metric: throughput, max_regression: 2%, per_test_max_regression: 5%}
        # Dropped: lower is better, and it's 0 on every test
        - {metric: dropped, per_test_max: 0}
        # Without a rule: cpu_per_req
      max_failed_runs: 0
-     # max_missing_tests: 0  # to fail commits that don't run all the reference's tests
+     max_missing_tests: 0  # leaving a test out would hide that it got worse
    ```
 
    It takes your project's [key metrics](/docs/user-guide/project-gate#metrics), and sets limits above what they usually
-   move by. Remove the rules you wouldn't stop a change for: three rules people trust are better than twenty they ignore.
+   moved by in your last commits. `max_missing_tests: 0` is a comment when some of those commits left tests out. Remove
+   the rules you wouldn't stop a change for: three rules people trust are better than twenty they ignore.
 
 2. **Read what they do**, and what's wrong with them:
 
@@ -104,7 +105,7 @@ You need a few commits of your reference branch with [results from the CI](/docs
    ```yaml title="qaboard.yaml"
    gate:
      rules:
-       - {metric: throughput, max_regression: 5%}
+       - {metric: throughput, max_regression: 2%}
        - {metric: latency_p99, max_regression: 5%, on_fail: warn}
    ```
 

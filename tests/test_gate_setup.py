@@ -35,10 +35,10 @@ class TestSentences(unittest.TestCase):
       "Fails when more than 2 tests of the reference didn't run.", "Fails when a run's output files differ from the reference's, or some are missing."])
 
 
-def propose(new, ref, usual=None, recap=None, settings=None, local=None, **answer):
+def propose(new, ref, usual=None, recap=None, settings=None, local=None, history=None, **answer):
   local = local or {}
   data = comparison(new, ref, **answer)
-  return gate_init.propose(data, 'default', ['default'], 'main', local, {'available_metrics': local}, recap or {}, settings or {}, usual or {}), data
+  return gate_init.propose(data, 'default', ['default'], 'main', local, {'available_metrics': local}, recap or {}, settings or {}, usual or {}, history), data
 
 
 def runs_with(metric, values, start=1):
@@ -65,6 +65,50 @@ class TestInit(unittest.TestCase):
     self.assertEqual(self.rules('errors', [3, 0, 1], local={'errors': {'smaller_is_better': True, 'aggregation': 'sum'}})[0], [{'metric': 'errors', 'max_regression': '1%', 'aggregate': 'sum'}])
     # nothing says which way is better
     self.assertEqual(self.rules('blob', [3., 4., 5.])[0], [{'metric': 'blob', 'max_change': '1%', 'per_test_max_change': '5%'}])
+
+  def history(self, metric, factors, values=(30., 31, 32)):
+    ref = runs_with(metric, values)
+    return [comparison(runs_with(metric, [value * factor for value in values], 2), ref) for factor in factors]
+
+  def test_limits_come_from_past_commits(self):
+    def limits(metric, factors, **kwargs):
+      rules, proposal = self.rules(metric, [30., 31, 32], history=self.history(metric, factors), **kwargs)
+      return {k: v for k, v in rules[0].items() if k != 'metric'}, proposal
+    # quiet: the lowest limits people would set, whatever the server says is usual
+    self.assertEqual(limits('psnr', [1., .999, 1.001, 1.], usual={'psnr': {'relative': 0.03, 'absolute': 1}})[0], {'max_regression': '1%', 'per_test_max_regression': '5%'})
+    self.assertEqual(limits('latency_mean', [1., .998, 1.002, 1.])[0], {'max_regression': '2%', 'per_test_max_regression': '5%'})
+    # noisy
+    rule, proposal = limits('psnr', [.98, 1.02, .98, 1.02, .98])
+    self.assertEqual(rule, {'max_regression': '5%', 'per_test_max_regression': '10%'})
+    self.assertEqual(proposal.history, ['pass'] * 5)
+    # a commit that was much worse doesn't make it wider
+    rule, proposal = limits('psnr', [1., 1., .5, 1., 1.])
+    self.assertEqual((rule['max_regression'], proposal.history.count('fail')), ('1%', 1))
+    # too few to know
+    self.assertEqual(limits('psnr', [1., 1.], usual={'psnr': {'relative': 0.03, 'absolute': 1}})[0]['max_regression'], '8%')
+
+  def test_perfect_metrics_that_often_werent_only_warn(self):
+    ref = runs_with('unsafe', [0, 0, 0])
+    history = [comparison(runs_with('unsafe', [0, flaky, 0], 2), ref) for flaky in (1, 0, 1, 0)]
+    self.assertEqual(self.rules('unsafe', [0, 0, 0], history=history)[0], [{'metric': 'unsafe', 'per_test_max': 0, 'on_fail': 'warn'}])
+
+  def test_no_test_may_be_missing_when_none_was(self):
+    ref = reference_runs()
+    same, fewer = comparison(changed(ref), ref), comparison(changed(ref)[:-1], ref)
+    def gate(new, history):
+      proposal, _ = propose(new, ref, history=history)
+      text = gate_init.as_yaml(proposal)
+      return yaml.safe_load(text)['gate'].get('max_missing_tests'), text
+    self.assertEqual(gate(changed(ref), [same] * 3)[0], 0)
+    for new, history, why in ((changed(ref), [same] * 2, 'once there are more commits'), (changed(ref), [same, fewer, same], '1 of the last 3 commits left tests out'),
+                              (changed(ref)[:-1], [same] * 3, "1 test of the reference didn't run here")):
+      limit, text = gate(new, history)
+      self.assertIsNone(limit)
+      self.assertIn(f'Not set: {why}', text)
+    # older servers
+    for data in (same, fewer):
+      data.pop('reference_only')
+    self.assertIn('upgrade it', gate_init.as_yaml(gate_init.propose(same, 'default', ['default'], 'main', {}, {}, {}, {}, {}, [same] * 3)))
 
   def test_a_commit_that_fails_its_own_gate_is_said(self):
     rules, proposal = self.rules('psnr', [20., 21, 22], [40., 41, 42])
@@ -168,6 +212,9 @@ class TestExplain(unittest.TestCase):
     values = runs_with('unsafe', [0, 1, 0, 0])
     _, problems = explained({'rules': [{'metric': 'unsafe', 'max_regression': '1%'}]}, comparison(values, values))
     self.assertIn('unsafe is 0 or 1', problems[0])
+    # 0 everywhere can be anything, e.g. a percentage
+    zeros = runs_with('dropped', [0, 0, 0, 0])
+    self.assertEqual(explained({'rules': [{'metric': 'dropped', 'max': 0}]}, comparison(zeros, zeros), local={'dropped': {'smaller_is_better': True}})[1], [])
 
   def test_batches(self):
     known = {'batches': {'nightly': ['perf', 'ci'], 'perf': None, 'ci': None}}
@@ -227,7 +274,21 @@ class TestBacktest(unittest.TestCase):
 
   def test_limits_that_often_fail(self):
     described, _ = self.backtest([.97, .97, .96, 1., 1.], {'rules': [{'metric': 'psnr', 'max_regression': '1%'}]})
-    self.assertEqual(described['rules'][0]['advice'], 'failed 3 of 5. If those changes were fine, with 4% it would have failed none')
+    self.assertEqual(described['rules'][0]['advice'], 'failed 3 of 5. If those changes were fine, with 3% it would have failed 1')
+
+  def test_limits_that_could_be_lower(self):
+    factors = [1., .998, 1.002, .999, 1., 1.001]
+    described, text = self.backtest(factors, {'rules': [{'metric': 'psnr', 'max_regression': '10%'}]})
+    self.assertEqual(described['rules'][0]['could_be'], '1%')
+    self.assertIn('lower ones would catch more. psnr, median (1% instead of 10%)', text)
+    # what --init would write isn't called too loose
+    described, text = self.backtest(factors, {'rules': [{'metric': 'psnr', 'max_regression': '1%', 'per_test_max_regression': '5%'}]})
+    self.assertNotIn('would catch more', text)
+
+  def test_no_commit_is_the_worst_when_all_are_equal(self):
+    described, text = self.backtest([1., 1., 1.], {'rules': [{'metric': 'psnr', 'per_test_min': 1}, {'metric': 'psnr', 'max_regression': '1%'}]})
+    self.assertEqual([rule['worst']['commit'] for rule in described['rules']], [None] * 3)
+    self.assertNotIn('(0000000', text)
 
   def test_commits_that_cant_be_compared(self):
     described, text = self.backtest([1., 1., .5], {'rules': [{'metric': 'psnr', 'max_regression': '1%'}]}, {0: (None, 'QA-Board answered 500'), 1: {'status': 'running', 'messages': ['Some runs are still running']}})

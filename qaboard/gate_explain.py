@@ -15,6 +15,7 @@ import yaml
 from .gate_checks import Comparison, absolute_limit, commit_metrics, expand_rule, is_guessed, plain_limits_warning, reference_metrics, smaller_is_better, tests_values
 from .gate_config import ABSOLUTE_KINDS, CHANGE_KINDS, PER_TEST_KINDS, GateConfig, GateConfigError, Rule, configuration_names, \
   did_you_mean, is_pattern, matches, matches_input, names_of_label, parse_config, parse_rule, section_label
+from .gate_init import is_pass_fail
 from .gate_report import format_percent, rule_limit
 from .gate_results import describe_results, one_line
 from .gate_sentences import names_of, other_checks, rule_sentences
@@ -124,7 +125,7 @@ def median_problems(rule: Rule, known: Known) -> list[dict[str, str]]:
     return []
   tests = [test for test in known.data.get('tests') or [] if rule.checks_run(test)]
   values = [value for side in tests_values(tests, rule.metric) for value in side]
-  if len(values) < 4 or not set(values) <= {0, 1}:
+  if len(values) < 4 or not is_pass_fail(values):
     return []
   each = 'per_test_min: 1' if known.info(rule.metric).get('smaller_is_better') is False else 'per_test_max: 0'
   return [problem('warning', f"{rule.metric} is 0 or 1: its median only moves when half of the tests change.",

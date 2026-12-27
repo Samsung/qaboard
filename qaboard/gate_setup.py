@@ -78,8 +78,20 @@ def colored(text: str, kind: str) -> str:
 
 # ---------------------------------------------------------------------------- --init
 
+def past_comparisons(setup: Setup, label: str, reference: str, count: int) -> list[dict[str, Any]]:
+  """The last commits of the reference branch, each compared with the one before. [] when we can't know: limits are then guesses"""
+  from .gate_backtest import compare_all, pairs
+  for branch in dict.fromkeys([reference, setup.default_reference]):
+    commits, _ = setup.server.commits(branch, label, count + 5, finished=True, with_failed=True)
+    if found := pairs(commits, count, section_label(label)):
+      echo(f"Reading the last {len(found)} commits of {branch}, to see how much each metric moves..." if len(found) > 1 else f"Reading the last commit of {branch}...", dim=True)
+      return [data for data, _ in compare_all(found, lambda commit, before: setup.compare(commit, before, label)) if data is not None]
+  return []
+
+
 def run_init(setup: Setup) -> int:
-  from .gate_init import as_yaml, propose, verdict_lines
+  from .gate_backtest import MIN_HISTORY
+  from .gate_init import HISTORY, as_yaml, propose, verdict_lines
   if 'gate' in setup.config:
     fail("qaboard.yaml already has a `gate:` section: --init only writes the first one.",
          hint=["`qa gate --explain` says what it does and what's wrong with it, `qa gate --backtest 20` how it would have done on the last commits.",
@@ -90,7 +102,8 @@ def run_init(setup: Setup) -> int:
     fail(f"There are no results to write rules from: {problem}", hint="Send some first, e.g. with `qa batch`, or point to a commit that has some with --commit.",
          code=EXIT_CODES['undecidable'])
   settings, recap = setup.server.settings(), setup.server.metrics()
-  proposal = propose(found.data, found.label, [section_label(label) for label in labels], reference, setup.local_metrics, setup.local_file, recap, settings, usual_changes(recap))
+  history = past_comparisons(setup, found.label, reference, HISTORY)
+  proposal = propose(found.data, found.label, [section_label(label) for label in labels], reference, setup.local_metrics, setup.local_file, recap, settings, usual_changes(recap), history)
   if found.note:
     echo(found.note)
   echo(f"Rules from {describe_results(found.data)}.")
@@ -98,9 +111,13 @@ def run_init(setup: Setup) -> int:
   sys.stdout.flush()
   for line in verdict_lines(proposal, found.data):
     echo(line)
+  if passed := [verdict for verdict in proposal.history if verdict in ('pass', 'fail')]:
+    echo(f"It passes {passed.count('pass')} of the last {len(passed)} commits of the reference branch, each compared with the one before.")
   if sys.stdout.isatty():
     show_hint("Add it with `qa gate --init >> qaboard.yaml`")
-  show_hint("Then `qa gate --backtest 20` says which of the last commits it would have failed: it's how to choose the limits.")
+  if len(proposal.history) < MIN_HISTORY:
+    echo("There are too few commits to know how much each metric usually moves: these limits are guesses.")
+  show_hint("Then `qa gate --backtest 20` says which commits it would have failed, and on what: it's how to choose the limits.")
   return 0
 
 
