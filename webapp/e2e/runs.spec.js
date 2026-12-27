@@ -158,10 +158,13 @@ test('deleting runs: those ticked, one from its menu, an experiment', async ({ p
   const dialog = page.getByRole('dialog').filter({ hasText: /^Delete/ });
 
   // shift-click ticks the rows between: one runs (kept), two are Bob's
+  // the plots above push the table down when they load
+  await expect(plot(page, 'val/loss')).toBeVisible();
   const ticks = rows.getByRole('checkbox');
-  await ticks.nth(0).click({ force: true });
+  const boxes = rows.locator('.bp6-checkbox .bp6-control-indicator');
+  await boxes.nth(0).click();
   await expect(ticks.nth(0)).toBeChecked();
-  await ticks.nth(4).click({ force: true, modifiers: ['Shift'] });
+  await boxes.nth(4).click({ modifiers: ['Shift'] });
   await expect(page.getByText('5 selected', { exact: true })).toBeVisible();
   const picked = await rows.evaluateAll(rows => rows.slice(0, 5).map(row => row.getAttribute('aria-label')));
   await page.getByRole('button', { name: 'Delete 5…' }).click();
