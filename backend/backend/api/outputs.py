@@ -1028,6 +1028,46 @@ def is_public_id_conflict(error: IntegrityError) -> bool:
   return 'public_id' in str(constraint or error.orig)
 
 
+def uploads_refusal(project_id):
+  """None, or the 400 for a run that will send its files when we don't take those of its project"""
+  if not uploads.enabled(str(project_id or '')):
+    return jsonify({"error": uploads.disabled_message(), "reason": Reason.UPLOADS_DISABLED}), 400
+  if not uploads.supports_project(str(project_id)):
+    return jsonify({"error": f"Projects with a folder named \"{uploads.RUNS_FOLDER}\" can't upload their files.", "reason": Reason.UPLOADS_UNSUPPORTED_PROJECT}), 400
+  return None
+
+
+def folders_it_says(data):
+  """
+  Where a run that doesn't send its files says they are, and its commit's artifacts: (output_directory, artifacts_commit,
+  None), each None when it doesn't say. Or (None, None, the 400) when it's a folder we don't take.
+  """
+  # Servers without a storage shared with runs (storage.shared_folders): a run that says where it saved its files
+  # would show none. `qa` says where they are even when it uploads them: then we choose, as always.
+  if data.get('output_directory') and not shared_folders():
+    return None, None, (jsonify({"error": NO_SHARED_FOLDERS, "reason": Reason.NO_SHARED_STORAGE}), 400)
+
+  # The server will write, delete and run code in those folders
+  output_directory = data.get('output_directory')
+  # prefix_output_dir for backward-compatibility
+  artifacts_commit = data.get('artifacts_commit', data.get('commit_ci_dir'))
+  if not artifacts_commit or not artifacts_commit.startswith('/'): # or "some-protocol://"
+    artifacts_commit = None # just ignore...
+  try:
+    if output_directory:
+      check_storage_path(output_directory)
+    if artifacts_commit:
+      check_storage_path(artifacts_commit)
+  except UnsafePathError as e:
+    return None, None, (jsonify({"error": f"{e}"}), 400)
+  # the folders of uploaded runs are the server's to choose: no client says its results (or artifacts) are there, or
+  # above them, else deleting its run would delete them
+  for folder in (output_directory, artifacts_commit):
+    if folder and uploads.overlaps_uploads(folder, project_ids=all_project_ids):
+      return None, None, (jsonify({"error": f"{folder} is where the server saves the files runs send it: results can't be saved there directly.", "reason": Reason.UPLOADS_FOLDER}), 400)
+  return output_directory, artifacts_commit, None
+
+
 @app.route('/api/v1/output', methods=['POST'])
 @app.route('/api/v1/output/', methods=['POST'])
 def new_output_webhook():
@@ -1058,34 +1098,14 @@ def save_output(data):
 
   # Runs without a storage shared with us send their files after this request: we choose their folder (backend/uploads.py)
   uploads_files = data.get('storage') == 'upload'
-  if uploads_files and not uploads.enabled(str(data.get('project') or '')):
-    return jsonify({"error": uploads.disabled_message(), "reason": Reason.UPLOADS_DISABLED}), 400
-  if uploads_files and not uploads.supports_project(str(data.get('project'))):
-    return jsonify({"error": f"Projects with a folder named \"{uploads.RUNS_FOLDER}\" can't upload their files.", "reason": Reason.UPLOADS_UNSUPPORTED_PROJECT}), 400
-
-  # Servers without a storage shared with runs (storage.shared_folders): a run that says where it saved its files
-  # would show none. `qa` says where they are even when it uploads them: then we choose, as always.
-  if not uploads_files and data.get('output_directory') and not shared_folders():
-    return jsonify({"error": NO_SHARED_FOLDERS, "reason": Reason.NO_SHARED_STORAGE}), 400
-
-  # The server will write, delete and run code in those folders
-  output_directory = data.get('output_directory') if not uploads_files else None
-  # prefix_output_dir for backward-compatibility
-  artifacts_commit = data.get('artifacts_commit', data.get('commit_ci_dir')) if not uploads_files else None
-  if not artifacts_commit or not artifacts_commit.startswith('/'): # or "some-protocol://"
-    artifacts_commit = None # just ignore...
-  try:
-    if output_directory:
-      check_storage_path(output_directory)
-    if artifacts_commit:
-      check_storage_path(artifacts_commit)
-  except UnsafePathError as e:
-    return jsonify({"error": f"{e}"}), 400
-  # the folders of uploaded runs are the server's to choose: no client says its results (or artifacts) are there, or
-  # above them, else deleting its run would delete them
-  for folder in (output_directory, artifacts_commit):
-    if folder and uploads.overlaps_uploads(folder, project_ids=all_project_ids):
-      return jsonify({"error": f"{folder} is where the server saves the files runs send it: results can't be saved there directly.", "reason": Reason.UPLOADS_FOLDER}), 400
+  if uploads_files:
+    if refused := uploads_refusal(data.get('project')):
+      return refused
+    output_directory = artifacts_commit = None
+  else:
+    output_directory, artifacts_commit, refused = folders_it_says(data)
+    if refused:
+      return refused
 
   if error := invalid_project(data.get('project')):
     return error
