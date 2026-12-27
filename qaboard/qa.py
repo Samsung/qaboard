@@ -1566,6 +1566,209 @@ def write_runs(path: Path, listed, ctx) -> None:
   os.replace(temporary, path)
 
 
+def checked_runner(ctx, runner: str, runs_runner: str | None, runs_file) -> str:
+  """The runner of the batch. `runs_runner`: the one the runs of the --runs-file were started with, if they keep it"""
+  from .runners import runners
+  if runs_runner:
+    runner = runs_runner
+  if runner not in runners:
+    if runs_runner:
+      where = f" (the runs' job_options in {runs_file})"
+    elif not given(ctx, 'runner'):
+      where = " (runners.default in qaboard.yaml)"
+    else:
+      where = ""
+    raise click.UsageError(f"Unknown runner: {runner}{where}. The runners are {ui._quoted(runners)}. Site packages can add runners.", ctx)
+  return runner
+
+
+def read_known_runs(obj, action_on_existing) -> dict:
+  """The batch's runs that QA-Board has: {id: run}. Exits if it refuses to say, unless all runs are done again anyway."""
+  from .api import ResultsUnreadable
+  # if the commit does not exist or there are network errors it will return empty data
+  try:
+    return get_outputs(obj, ignore_errors=True)
+  except ResultsUnreadable as e:
+    # e.g. the server requires signing in: we can't tell which runs exist or are pending
+    print_auth_error(e.response, "QA-Board refused to read the batch's runs")
+    if action_on_existing != 'run':
+      ui.fail(f"--action-on-existing={action_on_existing} needs the batch's runs, else all the runs would be done again.")
+    ui.warning("qa batch can't see which runs are pending: it may start them again.")
+    return {}
+
+
+def mark_batch_environment(ctx, batches_files):
+  """
+  The runs of the batch inherit our environment: it says they are in a batch, and its files. Returns the function that
+  restores it, called anyway when the command ends.
+  """
+  if 'QA_BATCH_COMMAND_ID' in os.environ:
+    # some projects have run() trigger further "qa batch" commands, notably in "pipelines"
+    # so if we keep it defined we'll end up with deadlocks as those batch wait for the current batch to end...
+    del os.environ['QA_BATCH_COMMAND_ID']
+
+  previous_qa_batch = os.environ.get('QA_BATCH') # set when this batch was started by another
+  previous_batches_files = os.environ.get('QA_BATCHES_FILES')
+  def restore_batch_environment():
+    for name, previous in (('QA_BATCH', previous_qa_batch), ('QA_BATCHES_FILES', previous_batches_files)):
+      if previous is None:
+        os.environ.pop(name, None)
+      else:
+        os.environ[name] = previous
+  # also on the early returns (--list...), sys.exit and errors: commands run after this one in the same process
+  # (tests, `qa` called from Python) aren't taken for runs of a batch
+  ctx.call_on_close(restore_batch_environment)
+  os.environ['QA_BATCH']= 'true' # triggered runs will be less verbose than with just `qa run`
+  os.environ['QA_BATCHES_FILES'] = json.dumps([str(b) for b in batches_files])
+  return restore_batch_environment
+
+
+def describe_command(ctx, runner, runs_job_options, tuning_search, batches, batches_files) -> dict:
+  """
+  What QA-Board keeps of the `qa batch` command: what it runs, its logs, how to stop it. `tuning_search`: --tuning-search
+  and --tuning-search-file. `batches`: the batches it runs, None with --runs-file.
+  """
+  command_data = {
+    "command_created_at_datetime":  datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None).isoformat(),
+    "argv": sys.argv,
+    "runner": runner,
+    **ctx.obj,
+  }
+  log = batch_log(ctx)
+  if log:
+    command_data['log'] = log['path'] # relative to the batch directory
+  if any(tuning_search):
+    command_data['tuning_search'], _ = load_tuning_search(*tuning_search)
+  if batches is not None:
+    # The batches as they are now, filtered to what runs: to see and run them again after the files change
+    snapshot = batches_snapshot(batches, batches_files, when=command_data["command_created_at_datetime"] + 'Z')
+    if snapshot:
+      command_data['batches_snapshot'] = snapshot
+  # so that the backend can stop the batch
+  command_data.update(stop_target(runner, runs_job_options))
+  job_url = getenvs(('BUILD_URL', 'CI_JOB_URL', 'CIRCLE_BUILD_URL', 'TRAVIS_BUILD_WEB_URL')) # jenkins, gitlabCI, circleCI, travisCI
+  if job_url:
+    command_data['job_url'] = job_url
+  return command_data
+
+
+def batches_snapshot(batches, batches_files, when: str) -> dict | None:
+  from .batch_snapshot import command_snapshot
+  from .config import config, project, subproject
+  from .conventions import location_from_spec
+  return command_snapshot(
+    batches,
+    [(str(f), location_from_spec(f, {"project": project, "subproject": subproject})) for f in batches_files],
+    allow_duplicate_batches=bool((config.get('inputs') or {}).get('allow_duplicate_batches')),
+    argv=sys.argv,
+    when=when,
+  )
+
+
+def run_output_dir(obj, run_context, tuning_params, tuning_hash, prefix_outputs_path) -> Path:
+  """Where the run is saved now, if it was done before: its latest attempt"""
+  from .config import config, outputs_commit
+  from .conventions import output_dirs_for_input_part
+  input_dir = output_dirs_for_input_part(run_context.rel_input_path, run_context.database, config)
+  if prefix_outputs_path:
+    # FIXME: not 100% correct if there is tuning.. but who uses this flag anyway?
+    #        worse case batch and outputs will be in slightly different folders...
+    batch_conf_dir = outputs_commit / prefix_outputs_path
+    if tuning_params:
+      batch_conf_dir = batch_conf_dir / tuning_hash
+    return batch_conf_dir / input_dir
+  batch_conf_dir = make_batch_conf_dir(
+    outputs_commit,
+    obj["batch_label"],
+    run_context.platform,
+    run_context.configurations,
+    tuning_params,
+    obj['share']
+  )
+  # a run that was done again is in its latest attempt's directory
+  return attempts.latest_dir(batch_conf_dir / input_dir)
+
+
+def run_parameters(tuning_params: dict, forwarded_args: list[str]) -> dict:
+  """The run's parameters, with the arguments given to the user's code, that QA-Board identifies it by too. Not those of `qa run`."""
+  run_forwarded_args = [a for a in forwarded_args if not a in ("--keep-previous", "--no-postprocess", "--save-manifests-in-database")]
+  return {"forwarded_args": run_forwarded_args, **tuning_params} if run_forwarded_args else tuning_params
+
+
+def known_run(run_context, existing_outputs: dict) -> dict | None:
+  """The run as QA-Board has it, if it does"""
+  from .config import uploads_files
+  # In the past we could assume a given run had a unique output dir,
+  # so we could identify platform+input+config+tuning tuples describing runs by their output dir
+  # But now the directory can depend on the username...
+  # In most cases we don't care: worse case re-running will lead to some orphan output dirs on disk and wasted compute
+  # But when trying to get results from older `qa batch`, we care...
+  # We could remove the feature flag, maybe when it's used a bit more and we check there is no noticeable runtime cost..
+  # runs that send their files to the server aren't in the folder it says: we match what they ran on
+  if not 'QA_BATCH_COMPLEX_MATCHING' in os.environ and not uploads_files:
+    matching_existing_outputs = [o for o in existing_outputs.values() if url_to_dir(o['output_dir_url']) == run_context.output_dir]
+    return matching_existing_outputs[0] if matching_existing_outputs else None
+  from .api import matching_output
+  return matching_output(run_context, list(existing_outputs.values()))
+
+
+def already_succeeded(run_context, known: dict | None) -> bool:
+  """Whether the run was done before, successfully: says QA-Board when it has it (`known`), else its folder"""
+  if known is None:
+    # is_failed first: it makes NFS look again at the run's folder
+    return not run_context.is_failed() and run_context.ran()
+  # a run without all its files isn't one to keep: done again, like those that failed
+  return not known['is_failed'] and not (known.get('data') or {}).get('files_missing')
+
+
+def new_run_data(obj, run_context, known: dict | None, root_command_id: str) -> dict:
+  """What QA-Board is told of a run before it starts"""
+  from .public_ids import new_public_id
+  return {
+    **obj,
+    **run_context.obj, # for now we don't want to worry about backward compatibility, and input_path being abs vs relative...
+    "is_pending": True,
+    # we choose the public id of the runs we create (qaboard/public_ids.py); a run QA-Board knows keeps its own
+    "public_id": (known or {}).get('public_id') or new_public_id(),
+    "data": {
+      "job_options": run_context.job_options,
+      "root_command_id": root_command_id,
+    }
+  }
+
+
+def create_runs(to_notify: list) -> None:
+  """Tells QA-Board about runs that will start, [(job, new_run_data)]: the jobs get the ids it gives them"""
+  from .public_ids import is_public_id
+  for (job, _), db_output in zip(to_notify, notify_runs([run for _, run in to_notify], notify=notify_qa_database)):
+    if db_output: # Note: the ID is already in the matching job above
+      job.id = db_output["id"]
+      # the one QA-Board answered: none from servers older than public ids
+      job.run_context.public_id = db_output.get('public_id') if is_public_id(db_output.get('public_id')) else None
+
+
+def set_ci_status(obj, jobs, is_failed: bool) -> None:
+  """In CI, a commit status on GitLab/GitHub links to the results"""
+  from .config import config, subproject, commit_id
+  from .git_hosts import git_host, update_ci_status
+  host = git_host() if jobs and is_ci and 'QABOARD_TUNING' not in os.environ else None
+  if not host or not host.token:
+    return
+  name = f"QA {subproject.name}" if subproject else 'QA'
+  from .api import qaboard_url
+  target_url = f"{qaboard_url}/{config['project']['name']}/commit/{commit_id}"
+  label = obj["batch_label"]
+  if label != "default":
+    name += f" | {label}"
+    target_url += f"?batch={label}"
+  update_ci_status(
+    state='failed' if is_failed else 'success',
+    name=name,
+    target_url=target_url,
+    description=results_text(jobs),
+  )
+
+
 # Defaults that come from qaboard.yaml are in default_options.
 # `qa batch --help` lists its options by section: each runner's apart
 BATCH_HELP_SECTIONS = [
@@ -1629,8 +1832,8 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
 
   Exits with 1 if a run failed. Batches: https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs
   """
-  from .config import config, project, subproject, commit_id, outputs_commit, uploads_files, default_input_type
-  from .runners import runners
+  from .config import config, subproject, default_input_type
+  from .runners import runners, Job, JobGroup
   if on_commit is not None:
     if save_runs:
       raise click.UsageError("--save-runs can't be used with --commit: QA-Board starts the batch, the runs aren't known here.")
@@ -1669,31 +1872,11 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
   runs_job_options = next((run['job_options'] for run in runs or [] if run.get('job_options')), {})
   # Unless asked otherwise, runs are done again with the runner they were started with
   keeps_runs_runner = runs is not None and runner == runner_by_default(config)
-  if keeps_runs_runner and runs_job_options.get('type'):
-    runner = runs_job_options['type']
-  if runner not in runners:
-    if keeps_runs_runner and runs_job_options.get('type'):
-      where = f" (the runs' job_options in {runs_file})"
-    elif not given(ctx, 'runner'):
-      where = " (runners.default in qaboard.yaml)"
-    else:
-      where = ""
-    raise click.UsageError(f"Unknown runner: {runner}{where}. The runners are {ui._quoted(runners)}. Site packages can add runners.", ctx)
+  runner = checked_runner(ctx, runner, runs_job_options.get('type') if keeps_runs_runner else None, runs_file)
 
   analytics.note(runner=runner, n_batches=len(batches) if batches else None)
   print_url(ctx)
-  from .api import ResultsUnreadable
-  from .runners import Job, JobGroup
-  # if the commit does not exist or there are network errors it will return empty data
-  try:
-    existing_outputs = get_outputs(ctx.obj, ignore_errors=True)
-  except ResultsUnreadable as e:
-    # e.g. the server requires signing in: we can't tell which runs exist or are pending
-    existing_outputs = {}
-    print_auth_error(e.response, "QA-Board refused to read the batch's runs")
-    if action_on_existing != 'run':
-      ui.fail(f"--action-on-existing={action_on_existing} needs the batch's runs, else all the runs would be done again.")
-    ui.warning("qa batch can't see which runs are pending: it may start them again.")
+  existing_outputs = read_known_runs(ctx.obj, action_on_existing)
   log = batch_log(ctx)
   command_id = os.environ.get('QA_BATCH_COMMAND_ID', log['command_id'] if log else str(uuid.uuid4())) # unique IDs for triggered runs makes it easier to wait/cancel them 
   # QA-Board knows the batch by it: if we run out of disk space, it emails who started it (disk_full.py)
@@ -1704,24 +1887,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
   # QA-Board knows the batch ended when none of them are pending.
   root_command_id = os.environ.get('QA_BATCH_ROOT_COMMAND_ID') or command_id
   inherit_root_command(ctx, root_command_id)
-  if 'QA_BATCH_COMMAND_ID' in os.environ:
-    # some projects have run() trigger further "qa batch" commands, notably in "pipelines"
-    # so if we keep it defined we'll end up with deadlocks as those batch wait for the current batch to end...
-    del os.environ['QA_BATCH_COMMAND_ID']
-
-  previous_qa_batch = os.environ.get('QA_BATCH') # set when this batch was started by another
-  previous_batches_files = os.environ.get('QA_BATCHES_FILES')
-  def restore_batch_environment():
-    for name, previous in (('QA_BATCH', previous_qa_batch), ('QA_BATCHES_FILES', previous_batches_files)):
-      if previous is None:
-        os.environ.pop(name, None)
-      else:
-        os.environ[name] = previous
-  # also on the early returns (--list...), sys.exit and errors: commands run after this one in the same process
-  # (tests, `qa` called from Python) aren't taken for runs of a batch
-  ctx.call_on_close(restore_batch_environment)
-  os.environ['QA_BATCH']= 'true' # triggered runs will be less verbose than with just `qa run`
-  os.environ['QA_BATCHES_FILES'] = json.dumps([str(b) for b in batches_files])
+  restore_batch_environment = mark_batch_environment(ctx, batches_files)
   dryrun = ctx.obj['dryrun'] or list_output_dirs or list_inputs or list_contexts
   # The runs record the local changes as they were when the batch started: we capture them once
   previous_local_changes = share_local_changes() if not dryrun else None
@@ -1734,33 +1900,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
     ui.warning("QA_NOTIFY: QA-Board can only email you about runs it knows: these stay here (--offline, or no server).")
   notification = None
   if should_notify_qa_database:
-    command_data = {
-      "command_created_at_datetime":  datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None).isoformat(),
-      "argv": sys.argv,
-      "runner": runner,
-      **ctx.obj,
-    }
-    if log:
-      command_data['log'] = log['path'] # relative to the batch directory
-    if tuning_search_dict or tuning_search_file:
-      command_data['tuning_search'], _ = load_tuning_search(tuning_search_dict, tuning_search_file)
-    if runs is None:
-      # The batches as they are now, filtered to what runs: to see and run them again after the files change
-      from .batch_snapshot import command_snapshot
-      from .conventions import location_from_spec
-      snapshot = command_snapshot(
-        batches,
-        [(str(f), location_from_spec(f, {"project": project, "subproject": subproject})) for f in batches_files],
-        allow_duplicate_batches=bool((config.get('inputs') or {}).get('allow_duplicate_batches')),
-        argv=sys.argv,
-        when=command_data["command_created_at_datetime"] + 'Z',
-      )
-      if snapshot:
-        command_data['batches_snapshot'] = snapshot
-    command_data.update(stop_target(runner, runs_job_options))
-    job_url = getenvs(('BUILD_URL', 'CI_JOB_URL', 'CIRCLE_BUILD_URL', 'TRAVIS_BUILD_WEB_URL')) # jenkins, gitlabCI, circleCI, travisCI
-    if job_url:
-      command_data['job_url'] = job_url
+    command_data = describe_command(ctx, runner, runs_job_options, (tuning_search_dict, tuning_search_file), batches if runs is None else None, batches_files)
     if notify:
       command_data['notify'] = {"channel": notify, "batches": list(batches)}
     if not os.environ.get('QA_BATCH_COMMAND_HIDE_LOGS'):
@@ -1788,7 +1928,6 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
     # They start together, with the options of the first run, e.g. its concurrency
     jobs = JobGroup(job_options=rerun_job_options(runs_job_options, default_runner_options, explicit_runner_overrides), split_by_job_options=False)
 
-  total_runs = 0
   to_notify: list = []
   # What --list and --save-runs print, in order: the jobs we start, and the runs we skip (as --list prints them)
   listed: list = []
@@ -1799,54 +1938,14 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
       extra_parameters = {**ctx.obj['extra_parameters'], **run_context.extra_parameters}
       input_forwarded_args = [*forwarded_args, *extra_parameters.pop('forwarded_args', [])]
     for tuning_params, tuning_str, tuning_hash in iter_parameters(tuning_search, filetype=filetype, extra_parameters=extra_parameters):
-      if not prefix_outputs_path:
-          batch_conf_dir = make_batch_conf_dir(
-            outputs_commit,
-            ctx.obj["batch_label"],
-            run_context.platform,
-            run_context.configurations,
-            tuning_params,
-            ctx.obj['share']
-          )
-          # print("batch_conf_dir", batch_conf_dir)
-      else:
-          # FIXME: not 100% correct if there is tuning.. but who uses this flag anyway?
-          #        worse case batch and outputs will be in slightly different folders... 
-          batch_conf_dir = outputs_commit / prefix_outputs_path
-          if tuning_params:
-              batch_conf_dir = batch_conf_dir / tuning_hash
-      from qaboard.conventions import output_dirs_for_input_part
-      # print("batch_conf_dir", batch_conf_dir)
-      run_context.output_dir = batch_conf_dir / output_dirs_for_input_part(run_context.rel_input_path, run_context.database, config)
-      if not prefix_outputs_path:
-        # a run that was done again is in its latest attempt's directory
-        run_context.output_dir = attempts.latest_dir(run_context.output_dir)
-      if input_forwarded_args:
-        run_forwarded_args = [a for a in input_forwarded_args if not a in ("--keep-previous", "--no-postprocess", "--save-manifests-in-database")]
-        if run_forwarded_args:
-          run_context.extra_parameters = {"forwarded_args": run_forwarded_args, **tuning_params}
-        else:
-          run_context.extra_parameters = tuning_params
-      else:
-        run_context.extra_parameters = tuning_params
+      run_context.output_dir = run_output_dir(ctx.obj, run_context, tuning_params, tuning_hash, prefix_outputs_path)
+      run_context.extra_parameters = run_parameters(tuning_params, input_forwarded_args)
 
       if list_inputs:
         print(run_context.input_path)
         break
 
-      # In the past we could assume a given run had a unique output dir,
-      # so we could identify platform+input+config+tuning tuples describing runs by their output dir
-      # But now the directory can depend on the username...
-      # In most cases we don't care: worse case re-running will lead to some orphan output dirs on disk and wasted compute
-      # But when trying to get results from older `qa batch`, we care...
-      # We could remove the feature flag, maybe when it's used a bit more and we check there is no noticeable runtime cost..
-      # runs that send their files to the server aren't in the folder it says: we match what they ran on
-      if not 'QA_BATCH_COMPLEX_MATCHING' in os.environ and not uploads_files:
-        matching_existing_outputs = [o for o in existing_outputs.values() if url_to_dir(o['output_dir_url']) == run_context.output_dir]
-        matching_existing_output = matching_existing_outputs[0] if matching_existing_outputs else None
-      else:
-        from .api import matching_output
-        matching_existing_output = matching_output(run_context, list(existing_outputs.values()))
+      matching_existing_output = known_run(run_context, existing_outputs)
       if action_on_existing=='assert-exists':
         if not matching_existing_output:
           ui.fail(f"--action-on-existing=assert-exists: QA-Board has no run of {run_context.rel_input_path} {run_context.configurations or ''} in this batch.",
@@ -1858,11 +1957,8 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
         break
 
       is_pending = matching_existing_output['is_pending'] if matching_existing_output else False
-      is_failed = matching_existing_output['is_failed'] if matching_existing_output else run_context.is_failed()
-      # a run without all its files isn't one to keep: done again, like those that failed
-      is_failed = is_failed or bool(((matching_existing_output or {}).get('data') or {}).get('files_missing'))
-      ran_before = True if matching_existing_output else run_context.ran()
-      should_run = not is_pending and (action_on_existing=='run' or is_failed or not ran_before)
+      succeeded = already_succeeded(run_context, matching_existing_output)
+      should_run = not is_pending and (action_on_existing=='run' or not succeeded)
       # With assert-exists, like skip, we don't do anything with the runs that succeeded
       if (not should_run and action_on_existing in ('skip', 'assert-exists') and not is_pending) or (is_pending and action_on_pending == 'skip'):
         listed.append({**serialize_paths(run_context.asdict()), "skipped": True})
@@ -1893,23 +1989,10 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
       job = Job(run_context)
 
       if should_notify_qa_database and not is_pending:
-        total_runs += 1
-        if total_runs > 1_000 and not os.environ.get("QA_BATCH_ALLOW_MANY_RUNS"):
+        if len(to_notify) >= 1_000 and not os.environ.get("QA_BATCH_ALLOW_MANY_RUNS"):
           raise ValueError("Sorry you are sending too many runs at once. Consider using --offline or get an approval.")
-          sys.exit(1)
         # sent after the loop, several at a time (notify_runs)
-        from .public_ids import new_public_id
-        to_notify.append((job, {
-          **ctx.obj,
-          **run_context.obj, # for now we don't want to worry about backward compatibility, and input_path being abs vs relative...
-          "is_pending": True,
-          # we choose the public id of the runs we create (qaboard/public_ids.py); a run QA-Board knows keeps its own
-          "public_id": (matching_existing_output or {}).get('public_id') or new_public_id(),
-          "data": {
-            "job_options": run_context.job_options,
-            "root_command_id": root_command_id,
-          }
-        }))
+        to_notify.append((job, new_run_data(ctx.obj, run_context, matching_existing_output, root_command_id)))
       if is_pending and matching_existing_output:
         # we find the run's results by its id: if it has to run again, it will be in another directory
         job.id = matching_existing_output['id']
@@ -1918,12 +2001,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
       listed.append(job)
 
   # QA-Board knows the runs before they start
-  from .public_ids import is_public_id
-  for (job, _), db_output in zip(to_notify, notify_runs([run for _, run in to_notify], notify=notify_qa_database)):
-    if db_output: # Note: the ID is already in the matching job above
-      job.id = db_output["id"]
-      # the one QA-Board answered: none from servers older than public ids
-      job.run_context.public_id = db_output.get('public_id') if is_public_id(db_output.get('public_id')) else None
+  create_runs(to_notify)
 
   if list_contexts:
     print(json.dumps(listed_runs(listed), indent=2))
@@ -1933,7 +2011,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
 
   if not dryrun:
     exit_if_results_refused()
-    if total_runs:
+    if to_notify:
       print_notification(notification)
     shared_local_changes_ready()
     is_failed = jobs.start(
@@ -1947,23 +2025,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
     if save_runs:
       write_runs(save_runs, listed, ctx)
 
-    # A commit status on GitLab/GitHub links to the results
-    from .git_hosts import git_host, update_ci_status
-    host = git_host() if jobs and is_ci and 'QABOARD_TUNING' not in os.environ else None
-    if host and host.token:
-      name = f"QA {subproject.name}" if subproject else 'QA'
-      from .api import qaboard_url
-      target_url = f"{qaboard_url}/{config['project']['name']}/commit/{commit_id}"
-      label = ctx.obj["batch_label"]
-      if label != "default":
-        name += f" | {label}"
-        target_url += f"?batch={label}"
-      update_ci_status(
-        state='failed' if is_failed else 'success',
-        name=name,
-        target_url=target_url,
-        description=results_text(jobs),
-      )
+    set_ci_status(ctx.obj, jobs, is_failed)
 
     exit_if_results_refused()
     restore_local_changes(previous_local_changes)
