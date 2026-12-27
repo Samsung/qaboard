@@ -9,7 +9,7 @@ Nothing else in the backend unpickles what it reads from Redis (tests/test_cache
 import hashlib
 import hmac
 import pickle
-from typing import Any, Optional, Tuple
+from typing import Any, Tuple
 
 SIGNATURE_BYTES = hashlib.sha256().digest_size
 
@@ -30,7 +30,7 @@ def dumps(key: str, value: Any) -> bytes:
   return _signature(key, pickled) + pickled
 
 
-def loads(key: str, saved: Optional[bytes]) -> Tuple[bool, Any]:
+def loads(key: str, saved: Any) -> Tuple[bool, Any]:
   """(True, the value) read from Redis at `key`, or (False, None) if there's none that we wrote"""
   if not saved or len(saved) <= SIGNATURE_BYTES:
     return False, None
