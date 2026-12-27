@@ -16,7 +16,7 @@ Most teams end up with QA-Board next to one of them, not instead of it.
 | If your main question is... | Reach for | Where QA-Board fits |
 |---|---|---|
 | Is this change better than what we ship, on every input, and why? | **QA-Board** | What it's built for. |
-| Which training run converged best? | An experiment tracker: Weights & Biases, MLflow, TensorBoard | Logs trainings too, experimental, and plots each against its reference run. Then the checkpoint you'd ship, against the model you shipped, input by input. [How they compare](#experiment-trackers). |
+| Which training run converged best? | An experiment tracker: Weights & Biases, MLflow, TensorBoard | Logs trainings too, and plots each against its reference run. Then the checkpoint you'd ship, against the model you shipped, input by input. [How they compare](#experiment-trackers). |
 | Which samples are mislabeled, and where does the model fail on our dataset? | Dataset curation: FiftyOne, or Voxel51 for teams | Every commit's evaluation against the release's, and the outputs of the code around the model. |
 | What did the robot see and do in this recording? | A robotics data viewer: Rerun, Foxglove | Every sequence replayed on every commit, against the reference's and the ground truth, its recording next to the reference's in Rerun's viewer. |
 | Which data and parameters produced this model? | Data versioning: DVC, lakeFS | Reads your inputs where they are, and compares each commit's outputs in the browser. |
@@ -61,15 +61,14 @@ datasets and models get versions and lineage, and reports share what a team lear
 services, with nothing to install.
 
 **QA-Board logs trainings too, and reviews them like everything else**: each run against its reference run, the
-outputs behind the metrics, and the checkpoint you'd ship against the model you shipped, on every commit. Its
-training features are new and experimental. Some of what trackers do is missing, and some, like a hosted service, is
-out of scope: the [comparison with Weights & Biases](#wandb) says which.
+outputs behind the metrics, and the checkpoint you'd ship against the model you shipped, on every commit. Some
+of what trackers do is missing, and some, like a hosted service, is out of scope: the
+[comparison with Weights & Biases](#wandb) says which.
 
 ### Train with QA-Board {/* #training */}
 
 :::caution[Experimental]
-`qaboard.start_run()`, the Runs page and the W&B and MLflow shims are new: their API, the Runs page's layout and
-what the shims map may change.
+The W&B and MLflow shims are new: what they map may change.
 :::
 
 ```python title="train.py"
@@ -116,7 +115,7 @@ trains and evaluates models, as of December 2026:
 | | Weights & Biases | QA-Board |
 |---|---|---|
 | **Logging** | | |
-| Log from a script or a notebook | `wandb.init()` and `wandb.log()`, to the hosted service or your server | Experimental: `qaboard.start_run()` and `run.log()`, to your QA-Board server. Without a *qaboard.yaml* too |
+| Log from a script or a notebook | `wandb.init()` and `wandb.log()`, to the hosted service or your server | `qaboard.start_run()` and `run.log()`, to your QA-Board server. Without a *qaboard.yaml* too |
 | Metrics, parameters, summaries | Yes | Yes, and metrics declare which way is better and their target |
 | Custom x axis (epoch, samples seen) | `define_metric(step_metric=)` | `start_run(x="epoch")`, `run.set_axis()`, W&B's `step_metric` through the shim |
 | System metrics: GPU, CPU, memory | Yes | Yes, every 5 seconds, for runs of `qa run` too |
@@ -125,7 +124,7 @@ trains and evaluates models, as of December 2026:
 | Framework integrations | Built in: Lightning, Transformers, Keras and dozens more | None of its own: frameworks' W&B loggers work through the [W&B shim](/docs/from-wandb), with `wandb` installed, and MLflow's `autolog()` through the [MLflow plugin](/docs/from-mlflow) |
 | Notebooks | A run's panels inline | Works, prints the run's link: no inline view |
 | **Comparing runs** | | |
-| Runs of a project | A runs table: sort, filter, group, any column | Experimental: the [Runs page](/docs/user-guide/runs), experiments as a tree, sort, filter, group by a parameter |
+| Runs of a project | A runs table: sort, filter, group, any column | The [Runs page](/docs/user-guide/runs), experiments as a tree, sort, filter, group by a parameter |
 | Many runs on one plot | Hundreds, on dashboards of panels you arrange and save | Up to 40, one plot per series, with the mean and range of each group. No custom dashboards |
 | Two runs side by side | Yes, in panels and tables | Any two runs with every viewer, images and videos in sync, down to pixel values |
 | Each commit against the release | By convention: you tag and filter runs | Yes, by default, input by input, with milestones for releases |

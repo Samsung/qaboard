@@ -60,7 +60,7 @@ Do the integration right rather than fast: the people reviewing results will liv
     QA-Board calls changes within the reported spread noise, it doesn't repeat runs.
     https://samsung.github.io/qaboard/docs/benchmarks
   - **Training loops and notebooks** don't fit a wrapper: create the run from the code itself with
-    `qaboard.start_run()` (experimental), `run.log({...}, step=...)` at each step (log `epoch` too, with
+    `qaboard.start_run()`, `run.log({...}, step=...)` at each step (log `epoch` too, with
     `start_run(x={"val/*": "epoch"})` to plot validation metrics by it), `run.log_metrics()` at the end
     (https://samsung.github.io/qaboard/docs/log-from-code). Name experiments `<area>/<question>`
     (`experiment="backbone/lr-sweep"`), seeds in `configs`, and save checkpoints under

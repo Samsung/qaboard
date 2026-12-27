@@ -485,6 +485,13 @@ paths:
         - name: branch
           in: query
           schema: {type: string}
+        - name: experiment
+          in: query
+          description: >-
+            Only this experiment's batches, whoever ran it: `loss/focal` has the batches labeled `loss/focal` and
+            `@ada| loss/focal`, not the experiments under it.
+          schema: {type: string}
+          example: loss/focal
         - name: person
           in: query
           description: >-

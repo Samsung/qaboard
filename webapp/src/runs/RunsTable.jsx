@@ -23,7 +23,7 @@ import { run_params } from "../viewers/series/comparison";
 import { started_from_code } from "../viewers/runView";
 import { relative_experiment } from "./tree";
 import { format_metric } from "../components/metrics";
-import { best_groups, commit_page_url, diverged_at, duration_seconds, format_duration, group_metric, group_title, ids_between, metric_direction, started } from "./table";
+import { best_groups, code_hint, code_text, code_texts, commit_page_url, run_code, diverged_at, duration_seconds, format_duration, group_metric, group_title, ids_between, metric_direction, started } from "./table";
 import { absolute, relative, value_text } from "./format";
 
 
@@ -50,13 +50,14 @@ const Table = styled(HTMLTable)`
   tbody tr.qa-run.qa-hidden td:not(.qa-keep):not(.qa-pinned), tbody tr.qa-run.qa-hidden td.qa-pinned > * { opacity: 0.45; }
   tbody tr.qa-run:focus-visible { outline: 2px solid var(--qa-intent-primary); outline-offset: -2px; }
   .qa-name { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-  .qa-experiment, .qa-commit-message { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qa-experiment, .qa-commit-message, .qa-code { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   td.qa-number, th.qa-number { text-align: right; }
   .qa-why { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--qa-text-danger); }
   .qa-diverged { color: var(--qa-text-danger); font-size: 12px; }
   td.qa-tick { user-select: none; }
   .qa-best { font-weight: 700; color: var(--qa-intent-success); }
   tr.qa-group td, tr.qa-group td.qa-pinned { background: var(--qa-surface-alt); font-weight: 600; }
+  tr.qa-group td.qa-number { font-weight: normal; }
   tr.qa-group .qa-group-name { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .qa-spread { font-weight: normal; color: var(--qa-text-muted); font-size: 12px; }
 `;
@@ -109,11 +110,10 @@ const Duration = ({ run }) => {
   </>;
 };
 
-const Row = ({ run, project, label, node, style, plotted, hidden, selected, open, best, contenders, metrics, params, available_metrics, onOpen, onToggleHidden, onToggleSelected, onTick, onHover, onUser }) => {
+const Row = ({ run, project, label, node, style, plotted, hidden, selected, open, best, contenders, metrics, params, shows_code, code, available_metrics, onOpen, onToggleHidden, onToggleSelected, onTick, onHover, onUser }) => {
   const run_param_values = run_params(run);
   const experiment = relative_experiment(run.batch?.experiment, node);
   const when = started(run);
-  const dirty = run.data?.dirty;
   return <tr
     className={`qa-run${hidden ? ' qa-hidden' : ''}${open ? ' qa-open' : ''}`}
     tabIndex={0}
@@ -160,6 +160,7 @@ const Row = ({ run, project, label, node, style, plotted, hidden, selected, open
     {metrics.map(metric => <td key={metric} className="qa-number">
       <MetricValue value={run.metrics?.[metric]} info={metric_info(available_metrics, metric)} diverged={diverged_at(run, metric)} best={contenders.has(run.id) && best[metric] !== undefined && run.metrics?.[metric] === best[metric]}/>
     </td>)}
+    {shows_code && <td><CodeCell run={run} text={code}/></td>}
     {node !== null && <td><div className="qa-experiment" title={run.batch?.label}>{experiment || <span className={Classes.TEXT_MUTED}>—</span>}</div></td>}
     {params.map(param => <td key={param} style={{ whiteSpace: 'nowrap' }}>
       {param in run_param_values ? value_text(run_param_values[param]) : <span className={Classes.TEXT_MUTED}>—</span>}
@@ -185,15 +186,22 @@ const Row = ({ run, project, label, node, style, plotted, hidden, selected, open
           </Tooltip>
         : <Tooltip content={<span>
         <strong>{run.commit?.branch || 'commit'}</strong> {run.commit?.id?.slice(0, 8)}<br/>{commit_message(run.commit).split('\n')[0]}<br/>
-        {run.commit?.committer_name}{dirty ? <><br/><Icon icon="warning-sign" size={12}/> Run with changes that are not in the commit</> : null}
+        {run.commit?.committer_name}
         <br/><span className={Classes.TEXT_MUTED}>Open the run on its commit's page</span>
       </span>} hoverOpenDelay={300}>
         <Link to={commit_page_url(project, run)} className={Classes.MONOSPACE_TEXT} aria-label={`Commit ${run.commit?.id?.slice(0, 7)}: the run on its commit's page`}>
-          {run.commit?.id?.slice(0, 7)}{dirty && <span title="Run with changes that are not in the commit">*</span>}
+          {run.commit?.id?.slice(0, 7)}
         </Link>
       </Tooltip>}
     </td>
   </tr>;
+};
+
+// What the run changed since its commit. The row opens the run, that shows it
+const CodeCell = ({ run, text }) => {
+  const { dirty } = run_code(run);
+  if (dirty === true) return <div className="qa-code" title={code_hint(run)}>{text}</div>;
+  return <span className={Classes.TEXT_MUTED} title={dirty === false ? 'It ran its commit as it is' : "It didn't record whether its code had changes"}>{dirty === false ? '—' : '?'}</span>;
 };
 
 // The time, every `interval` ms (null: once)
@@ -208,7 +216,7 @@ const useNow = interval => {
 };
 
 // A group's row: what its runs share, and each metric's mean and spread over those that ended well, in the metric's column
-const GroupRow = ({ group, group_by, project, metrics, params, node, available_metrics, best, folded, onFold, selected, onSelect, onSelectOnly }) => {
+const GroupRow = ({ group, group_by, project, metrics, params, shows_code, node, available_metrics, best, folded, onFold, selected, onSelect, onSelectOnly }) => {
   const { value, runs, style } = group;
   const [first] = runs;
   const ids = runs.map(run => run.id);
@@ -238,6 +246,7 @@ const GroupRow = ({ group, group_by, project, metrics, params, node, available_m
     </td>
     <td style={{ whiteSpace: 'nowrap', fontWeight: 'normal' }} title={latest && `The latest: ${absolute(latest)}`}>{latest && relative(latest)}</td>
     {metrics.map(metric => <td key={metric} className="qa-number"><GroupMetric runs={runs} metric={metric} info={metric_info(available_metrics, metric)} best={best[metric]}/></td>)}
+    {shows_code && <td style={{ whiteSpace: 'nowrap' }}><Shared values={runs.map(run => run_code(run).key ?? '?')} show={() => code_text(first) || '—'} many="versions"/></td>}
     {node !== null && <td><div className="qa-experiment"><Shared values={runs.map(run => relative_experiment(run.batch?.experiment, node))} many="experiments"/></div></td>}
     {params.map(param => <td key={param} style={{ whiteSpace: 'nowrap' }}><Shared values={runs.map(run => param in run_params(run) ? value_text(run_params(run)[param]) : '')} many="values"/></td>)}
     <td style={{ whiteSpace: 'nowrap', fontWeight: 'normal' }}>{users.slice(0, 2).join(', ')}{users.length > 2 && ` +${users.length - 2}`}</td>
@@ -247,10 +256,11 @@ const GroupRow = ({ group, group_by, project, metrics, params, node, available_m
 };
 
 // What every run of a group has, else how many different ones: "3 values"
-const Shared = ({ values, many }) => {
+// show: how the value they share is written, when it isn't text to read
+const Shared = ({ values, many, show = value => value }) => {
   const [first, ...others] = new Set(values);
   if (others.length > 0) return <span className="qa-spread">{others.length + 1} {many}</span>;
-  return first ? <span style={{ fontWeight: 'normal' }}>{first}</span> : <span className={Classes.TEXT_MUTED}>—</span>;
+  return first ? <span style={{ fontWeight: 'normal' }}>{show(first)}</span> : <span className={Classes.TEXT_MUTED}>—</span>;
 };
 
 const GroupMetric = ({ runs, metric, info, best }) => {
@@ -265,9 +275,9 @@ const GroupMetric = ({ runs, metric, info, best }) => {
   </span>;
 };
 
-// groups: [{ value, runs, style }] when grouped, else null. max_height: of the table, that scrolls. footer: at its end
+// groups: [{ value, runs, style }] when grouped, else null. is_partial: there are more runs, no group is the best yet. max_height: of the table, that scrolls. footer: at its end
 export const RunsTable = props => {
-  const { runs, groups, group_by, project, labels, styles, plotted, hidden, selected, open_id, metrics, params, node, sort, onSort, onSetHidden, onSelect, onClearSelection, onSelectOnly, max_height, footer, available_metrics } = props;
+  const { runs, groups, is_partial, group_by, project, labels, styles, plotted, hidden, selected, open_id, metrics, params, node, sort, onSort, onSetHidden, onSelect, onClearSelection, onSelectOnly, max_height, footer, available_metrics } = props;
   // the groups people folded, by their value
   const [folded, setFolded] = useState(() => new Set());
   const toggle_group = value => setFolded(folded => {
@@ -275,7 +285,7 @@ export const RunsTable = props => {
     if (!next.delete(value)) next.add(value);
     return next;
   });
-  const best_means = groups ? best_groups(groups, metrics, available_metrics) : {};
+  const best_means = groups && !is_partial ? best_groups(groups, metrics, available_metrics) : {};
   // shift-click ticks (or unticks) from the last row ticked
   const last_ticked = useRef(null);
   const onTick = (id, ticked, range) => {
@@ -283,11 +293,16 @@ export const RunsTable = props => {
     onSelect(range && last_ticked.current !== null ? ids_between(shown, last_ticked.current, id) : [id], ticked);
     last_ticked.current = id;
   };
+  // quiet when every run ran its commit
+  const shows_code = runs.some(run => run_code(run).dirty === true);
+  const codes = shows_code ? code_texts(runs) : {};
   const all_selected = runs.length > 0 && runs.every(run => selected.includes(run.id));
   const some_selected = selected.length > 0 && !all_selected;
   const row = run => <Row
     {...props}
     key={run.id}
+    shows_code={shows_code}
+    code={codes[run.id]}
     run={run}
     onTick={onTick}
     label={labels[run.id]}
@@ -320,18 +335,19 @@ export const RunsTable = props => {
           {metrics.map(metric => <SortHeader key={metric} column={`metrics.${metric}`} sort={sort} onSort={onSort} className="qa-number">
             <MetricHeader metric={metric} available_metrics={props.available_metrics}/>
           </SortHeader>)}
+          {shows_code && <SortHeader column="code" sort={sort} onSort={onSort} title="What was changed since the commit when the run started">Changes</SortHeader>}
           {node !== null && <SortHeader column="experiment" sort={sort} onSort={onSort}>Experiment</SortHeader>}
           {params.map(param => <SortHeader key={param} column={`params.${param}`} sort={sort} onSort={onSort} title="A parameter that differs between the runs">{param}</SortHeader>)}
           <SortHeader column="user" sort={sort} onSort={onSort}>Who</SortHeader>
           <SortHeader column="duration" sort={sort} onSort={onSort} className="qa-number">Duration</SortHeader>
-          <SortHeader column="commit" sort={sort} onSort={onSort} title="The commit the run's code came from: * when it had changes">Commit</SortHeader>
+          <SortHeader column="commit" sort={sort} onSort={onSort} title="The commit the run's code came from">Commit</SortHeader>
         </tr>
       </thead>
       <tbody>
         {groups
           ? groups.map(group => <Fragment key={group.value}>
               <GroupRow group={group} group_by={group_by} best={best_means} folded={folded.has(group.value)} onFold={() => toggle_group(group.value)}
-                {...{ project, metrics, params, node, available_metrics, selected, onSelect, onSelectOnly }}/>
+                {...{ project, metrics, params, shows_code, node, available_metrics, selected, onSelect, onSelectOnly }}/>
               {!folded.has(group.value) && group.runs.map(row)}
             </Fragment>)
           : runs.map(row)}

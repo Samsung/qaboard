@@ -101,6 +101,8 @@ const Page = styled.div`
 
 // With the CI's runs, the server answers for at most this many days
 const MAX_DAYS_WITH_CI = 90;
+// Grouped, the page loads its runs without waiting for people to scroll, up to this many
+const MAX_GROUPED = 1000;
 
 // The quick filters on status: most of what people hide
 const STATUS_CHIPS = [
@@ -218,6 +220,12 @@ const RunsPage = () => {
   const node = find_node(tree, experiment);
   const runs_query = useInfiniteQuery(runsPagesQuery({ project, experiment, state }));
   const loaded = useMemo(() => runs_of(runs_query.data), [runs_query.data]);
+  // Groups' means are over the runs loaded: all of them, not the first page of the order people sort by
+  const { hasNextPage, isFetchingNextPage, isError: page_failed, fetchNextPage } = runs_query;
+  const loads_all = !!state.group_by && hasNextPage && !page_failed && loaded.length < MAX_GROUPED;
+  useEffect(() => {
+    if (loads_all && !isFetchingNextPage) fetchNextPage();
+  }, [loads_all, isFetchingNextPage, fetchNextPage]);
   const scanned = runs_query.data?.pages?.at(-1)?.scanned;
   const older = runs_query.data?.pages?.[0]?.older ?? 0;
 
@@ -490,11 +498,17 @@ const RunsPage = () => {
             The {runs_text(runs.length)} loaded are selected, and there are more.
             <Button size="small" variant="minimal" intent={Intent.DANGER} icon="trash" text="Delete every run that matches the filters…" onClick={delete_matching} style={{ marginLeft: 6 }}/>
           </div>}
+          {runs.length > 0 && group_by && hasNextPage && <div role="note" style={{ padding: '6px 12px', borderBottom: '1px solid var(--qa-border)' }}>
+            <Icon icon="warning-sign" size={12} intent={Intent.WARNING}/> {loads_all
+              ? <>Loading every run: the groups' means are over the first {runs.length} for now.</>
+              : <><strong>The groups' means are over the {runs.length} runs loaded</strong>, and there are more: they depend on the order. Filter the runs, or scroll to the end of the table.</>}
+          </div>}
           {runs_query.isPending && <NonIdealState icon={<Spinner/>} title="Loading the runs…"/>}
           {runs_query.isSuccess && runs.length === 0 && <Empty state={state} experiment={experiment} docs_root={docs_root} user={user} has_runs={has_runs} older={older}/>}
           {runs.length > 0 && <RunsTable
             runs={runs}
             groups={table_groups}
+            is_partial={hasNextPage}
             group_by={group_by}
             labels={labels}
             styles={styles}
@@ -559,7 +573,6 @@ const RunsPage = () => {
         {runs.length > 0 && <p className={Classes.TEXT_MUTED} style={{ marginTop: 8, fontSize: 12 }}>
           Click a run to open it. On the focused row, <kbd className={Classes.KEY}>Space</kbd> selects it and <kbd className={Classes.KEY}>h</kbd> hides it from the plots. <kbd className={Classes.KEY}>Shift</kbd>-click ticks every row since the last one.
           {state.sort && runs_query.hasNextPage && !is_sorted_by_server(state.sort) && <> <strong>This column only orders the {runs.length} runs loaded</strong>: metrics, dates and durations order them all.</>}
-          {group_by && runs_query.hasNextPage && <> <strong>Groups have the {runs.length} runs loaded</strong>: scroll to the end of the table for more.</>}
         </p>}
       </div>
     </div>

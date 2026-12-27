@@ -614,7 +614,7 @@ const DETAILS: Detail[] = [
   },
   {
     title: 'Trainings next to the commits',
-    text: 'Runs you start from your training code, with what they logged on the same plots: hover one to bring its curves forward. Experimental.',
+    text: 'Runs you start from your training code, with what they logged on the same plots: hover one to bring its curves forward.',
     media: <Shot id="runs/hover-curves" caption="" />,
   },
   {

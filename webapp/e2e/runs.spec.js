@@ -117,6 +117,30 @@ test('runs grouped by a parameter: the mean and range of each group', async ({ p
   await expect(loss.locator('.scatterlayer .trace')).toHaveCount(11);
 });
 
+test("groups' means are over every run, whatever the order", async ({ page }) => {
+  await mockRunsApi(page);
+  // pages of 3 runs
+  let pages = 0;
+  await page.route(url => url.pathname === '/api/v1/runs' && url.searchParams.has('limit'), route => {
+    pages += 1;
+    const url = new URL(route.request().url());
+    url.searchParams.set('limit', '3');
+    return route.fallback({ url: url.toString() });
+  });
+  const groups = page.locator('tr.qa-group');
+  const means = () => groups.evaluateAll(rows => Object.fromEntries(rows.map(row =>
+    [row.getAttribute('aria-label'), [...row.querySelectorAll('td.qa-number')].map(cell => cell.innerText)])));
+  await page.goto(`/${project}/runs/detector/lr-sweep?group_by=lr`);
+  await expect(groups).toHaveCount(5);
+  await expect(page.getByRole('note')).toHaveCount(0);
+  expect(pages).toBeGreaterThan(3);
+  const by_date = await means();
+  await page.goto(`/${project}/runs/detector/lr-sweep?group_by=lr&sort=metrics.val/loss`);
+  await expect(groups).toHaveCount(5);
+  await expect(page.getByRole('note')).toHaveCount(0);
+  expect(await means()).toEqual(by_date);
+});
+
 test('a project opens on its runs when the CI never sent any, or as people left it', async ({ page }) => {
   await mockRunsApi(page);
   await page.goto(`/${project}`);
@@ -273,4 +297,46 @@ test('runs older than the time window: how many, and a link to one', async ({ pa
   await page.getByRole('button', { name: "5 older aren't shown" }).click();
   await expect(page).toHaveURL(/days=3650/);
   await expect(page.getByRole('table', { name: 'Runs' }).locator('tbody tr.qa-run')).toHaveCount(17);
+});
+
+test("what each run's code changed: in the table, by group, and between two runs", async ({ page }) => {
+  await mockRunsApi(page);
+  await page.goto(`/${project}/runs/detector/lr-sweep/warmup`);
+  const table = page.getByRole('table', { name: 'Runs' });
+  const rows = table.locator('tbody tr.qa-run');
+  await expect(rows).toHaveCount(2);
+  // the same number of lines, not the same edit: the patch's id says it
+  await expect(rows.filter({ hasText: 'warmup=500' })).toContainText('train.py +1 −1, 1 more file · aaaa500');
+  await expect(rows.filter({ hasText: 'warmup=0' })).toContainText('train.py +1 −1, 1 more file · aaaaaa0');
+
+  await page.getByRole('combobox', { name: 'Group the runs by' }).selectOption({ label: 'Group by code' });
+  await expect(page).toHaveURL(/group_by=(%40|@)code/);
+  await expect(table.locator('tbody tr.qa-group')).toHaveCount(2);
+
+  // the run: the lines that matter, the notes only named
+  await rows.filter({ hasText: 'warmup=500' }).click();
+  const panel = page.locator('.bp6-drawer');
+  const code = panel.getByRole('region', { name: 'train.py' });
+  await expect(code).toContainText('WARMUP_STEPS = 100');
+  await expect(code).toContainText('WARMUP_STEPS = 500');
+  await expect(panel.getByText(/Also changed:/)).toContainText('notes.md (documentation) +2');
+
+  // compared: only what differs between the two
+  await panel.getByRole('button', { name: 'Compare with…' }).click();
+  await page.getByRole('option', { name: /warmup=0/ }).click();
+  await expect(code).toContainText('WARMUP_STEPS = 0');
+  await expect(code).not.toContainText('WARMUP_STEPS = 100');
+  await expect(panel.getByText('Changed in the same way in both: notes.md')).toBeVisible();
+  await panel.getByRole('radio', { name: 'Against its commit' }).click({ force: true });
+  await expect(code).toContainText('WARMUP_STEPS = 100');
+  await panel.getByRole('button', { name: 'All the changes' }).click();
+  await expect(page.getByRole('dialog', { name: /Local changes of/ }).getByText(/qa restore/).first()).toBeVisible();
+});
+
+test('runs that ran their commit: nothing about their code', async ({ page }) => {
+  await mockRunsApi(page);
+  await page.goto(`/${project}/runs/detector/backbone`);
+  const table = page.getByRole('table', { name: 'Runs' });
+  await expect(table.locator('tbody tr.qa-run')).toHaveCount(3);
+  await expect(table.getByRole('columnheader', { name: 'Changes' })).toHaveCount(0);
 });

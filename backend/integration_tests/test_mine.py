@@ -222,3 +222,20 @@ def test_someone_elses_batches(make_user, make_client, logged_in, client, monkey
   assert labels('alice') == []
   assert carol.get('/api/v1/batches', query_string={"scope": "mine", "user": "alice", "project": PROJECT}).status_code in (403, 404)
 
+
+def test_an_experiments_batches(client):
+  """What a commit's page compares an experiment with: its previous runs, whoever ran them"""
+  labels = {'a': '@alice| loss/focal', 'b': '@bob| /loss//focal', 'c': 'loss/focal', 'd': '@alice| loss/focal/gamma', 'e': '@alice| loss', 'f': 'default'}
+  for sha, label in labels.items():
+    run(client, git_commit_sha=sha * 40, commit_sha=sha * 40, batch_label=label, run_context={"origin": "local"})
+  def found(**params):
+    response = client.get('/api/v1/batches', query_string={'project': PROJECT, **params})
+    assert response.status_code == 200, response.get_data(as_text=True)
+    return [batch['label'] for batch in response.get_json()]
+  assert found(experiment='loss/focal') == ['loss/focal', '@bob| /loss//focal', '@alice| loss/focal']
+  assert found(experiment='/loss/focal/') == found(experiment='loss/focal')
+  assert found(experiment='loss/%') == []
+  assert set(found()) == set(labels.values())
+  # before one of them
+  latest = client.get('/api/v1/batches', query_string={'project': PROJECT, 'experiment': 'loss/focal'}).get_json()[0]
+  assert found(experiment='loss/focal', to=latest['latest_output_datetime']) == ['@bob| /loss//focal', '@alice| loss/focal']

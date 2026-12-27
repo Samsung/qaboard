@@ -1401,7 +1401,6 @@ shots:
     anchors: [tree, plots]
     phase: 3
     status: planned
-    experimental: true
   - id: runs/mean-and-range
     kind: still
     project: detection-eval
@@ -1410,7 +1409,6 @@ shots:
     needs: the trainings of docs-media/demo/training_runs.py
     phase: 3
     status: planned
-    experimental: true
   - id: runs/hover-curves
     kind: still
     project: detection-eval
@@ -1419,7 +1417,6 @@ shots:
     needs: the trainings of docs-media/demo/training_runs.py
     phase: 3
     status: planned
-    experimental: true
   - id: runs/compare
     kind: still
     project: detection-eval
@@ -1428,7 +1425,6 @@ shots:
     needs: the trainings of docs-media/demo/training_runs.py
     phase: 3
     status: planned
-    experimental: true
   - id: runs/checkpoints
     kind: still
     project: detection-eval
@@ -1437,7 +1433,6 @@ shots:
     needs: the trainings of docs-media/demo/training_runs.py
     phase: 3
     status: planned
-    experimental: true
   - id: runs/logged-media
     kind: still
     project: detection-eval
@@ -1446,7 +1441,6 @@ shots:
     needs: the trainings of docs-media/demo/training_runs.py (their media)
     phase: 3
     status: planned
-    experimental: true
   - id: runs/media-evolution
     kind: still
     project: detection-eval
@@ -1455,7 +1449,6 @@ shots:
     needs: the trainings of docs-media/demo/training_runs.py (their media)
     phase: 3
     status: planned
-    experimental: true
   - id: runs/by-epoch
     kind: still
     project: detection-eval
@@ -1464,7 +1457,6 @@ shots:
     needs: 'the trainings of docs-media/demo/training_runs.py, logging the epoch with start_run(x=...) (they do not yet)'
     phase: 3
     status: planned
-    experimental: true
   - id: runs/python
     kind: still
     project: detection-eval
@@ -1473,7 +1465,6 @@ shots:
     needs: the trainings of docs-media/demo/training_runs.py
     phase: 3
     status: planned
-    experimental: true
 
   # A project's Admin pages (Access has its own area)
   - id: admin/oidc-provider

@@ -3,6 +3,9 @@
 Status: notes for discussion, November 2026, updated December 2026. Part A's first version is implemented
 (experimental): see "What shipped of part A" at its end. Part B's shots of the Runs page exist (`runs/*`); part C's
 table says, row by row, what shipped since. The rest is not implemented or decided.
+`start_run()` and the Runs page are no longer experimental (release notes of August 2027); the W&B and MLflow shims, `qa upload` and
+files sent over HTTP still are.
+
 Follows `docs/rfcs/python-sdk-runs.md`, whose first version shipped as experimental (`qaboard.start_run()`, the series
 viewer on run cards, the comparison of a batch's runs in the Summary view).
 Three parts: (A) a run-centric view of a project, (B) the screenshots the new docs miss, (C) the gaps against a
