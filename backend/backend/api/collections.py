@@ -152,7 +152,7 @@ def list_collections():
   favorites = catalog.favorite_ids(user_id, ids)
   pins = catalog.pins_of(ids)
   my_groups = [{"id": g['id'], "public_id": g.get('public_id'), "name": g['name']} for g in catalog.groups_of(user_id)]
-  group_ids = [g['id'] for g in my_groups]
+  group_ids: list = [g['id'] for g in my_groups]
   projects = {row['project_id'] for row in rows} | {project_id}
   writable = {p: can('collections.write', p) for p in projects}
   owned = {p: can('project.access', p) for p in projects}

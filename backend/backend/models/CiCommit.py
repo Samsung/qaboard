@@ -167,7 +167,7 @@ class CiCommit(Base):
 
   @property
   def authored_date(self):
-    return self.authored_datetime.date()
+    return self.authored_datetime.date() if self.authored_datetime else None
 
   @property
   def artifacts_dir(self) -> Path:
@@ -223,10 +223,10 @@ class CiCommit(Base):
     """Raises UnsafePathError unless the server may write, delete or run code in the commit's artifacts, as its project"""
     from backend.models import Project
     def project_ids():
-      return [project_id for project_id, in orm.object_session(self).query(Project.id)] if orm.object_session(self) else []
+      return [project_id for project_id, in session.query(Project.id)] if (session := orm.object_session(self)) else []
     for directory in {self.repo_artifacts_dir, self.artifacts_dir}:
       check_storage_path(directory)
-      uploads.check_owner(directory, self.project_id, project_ids)
+      uploads.check_owner(directory, self.project.id, project_ids)
 
   @property
   def artifacts_url(self) -> str:
@@ -324,7 +324,8 @@ class CiCommit(Base):
       # most files are in the project's bucket for artifacts (api/commit_artifacts.py): one listing, not a request per file
       from ..api.commit_artifacts import commit_bucket, bucket_objects
       try:
-        in_bucket = bucket_objects(self, commit_bucket(self))
+        bucket = commit_bucket(self)
+        in_bucket = bucket_objects(self, bucket) if bucket is not None else {}
         elsewhere = in_bucket.__contains__
       except Exception as e:
         bucket_warning = f"Could not list the artifacts in the project's bucket ({self.storage_url}): {e}"
@@ -373,7 +374,7 @@ class CiCommit(Base):
       return refused
     if settings:
       recreation = self.data.get('artifacts_recreation')
-      if not force and recreate_artifacts.in_progress(recreation):
+      if not force and recreation and recreate_artifacts.in_progress(recreation):
         return {"status": "recreating", "message": f"The artifacts are being recreated by {recreation.get('via')}, since {recreation['at']}.", "recreation": recreation, "in_progress": True}
       recreation = recreate_artifacts.trigger(settings, self, user=user)
       self.data = {**self.data, 'artifacts_recreation': recreation}
@@ -556,7 +557,7 @@ class CiCommit(Base):
     left = None
     try:
       bucket = buckets.of_url(self.storage_url, self.project_id)
-      if bucket is None:
+      if bucket is None or not self.storage_url:
         left = 'no bucket is connected for these artifacts anymore'
       elif not bucket.deletes:
         left = "QA-Board doesn't delete from this bucket"
@@ -716,7 +717,7 @@ class CiCommit(Base):
     default_branch = data.get('project_default_branch') if data else None
     if isinstance(default_branch, str) and 0 < len(default_branch) <= 255 and ci_commit.project is not None:
       project_data = ci_commit.project.data or {}
-      git = project_data.get('git') if isinstance(project_data.get('git'), dict) else {}
+      git = value if isinstance(value := project_data.get('git'), dict) else {}
       if not git.get('default_branch'):
         ci_commit.project.data = {**project_data, 'git': {**git, 'default_branch': default_branch}}
         flag_modified(ci_commit.project, "data")
@@ -784,8 +785,8 @@ class CiCommit(Base):
         'message': self.message,
         'committer_name': self.committer_name,
         'committer_avatar_url': cache[avatar_key],
-        'authored_datetime': self.authored_datetime.isoformat(),
-        'authored_date': self.authored_date.isoformat(),
+        'authored_datetime': self.authored_datetime.isoformat() if self.authored_datetime else None,
+        'authored_date': authored_date.isoformat() if (authored_date := self.authored_date) else None,
         'latest_output_datetime': self.latest_output_datetime.isoformat() if self.latest_output_datetime else None,
         'artifacts_deleted': self.artifacts_deleted,
         # the former name, for older clients
@@ -798,7 +799,7 @@ class CiCommit(Base):
         'repo_commit_dir_url': repo_artifacts_url, # idem
         'batches': {
           b.label: b.to_dict(db_session, with_outputs=with_outputs, with_aggregation=with_aggregation, stats=batch_stats.get(b.id, no_stats),
-                             outputs=outputs.get(b.id, {}) if with_outputs else None, outputs_dir=outputs_dir)
+                             outputs=outputs.get(b.id, {}) if with_outputs and outputs is not None else None, outputs_dir=outputs_dir)
           for b in batches
         },
     }

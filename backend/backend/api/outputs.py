@@ -436,6 +436,7 @@ def add_output_metrics(output_id):
   metrics = data.get('metrics')
   if problem := invalid_added_metrics(metrics):
     return jsonify({"error": problem}), 400
+  assert isinstance(metrics, dict)  # else invalid_added_metrics said so
   if output.is_pending:
     return jsonify({"error": "The run hasn't finished: wait for it before adding metrics"}), 409
   if output.deleted:
@@ -447,7 +448,7 @@ def add_output_metrics(output_id):
   if owned and not data.get('overwrite'):
     return jsonify({"error": f"The run itself returned {', '.join(owned)}: pass overwrite=True to replace its values", "reason": Reason.METRICS_EXIST, "metrics": owned}), 409
 
-  source = data.get('source') if isinstance(data.get('source'), dict) else {}
+  source = value if isinstance(value := data.get('source'), dict) else {}
   source = {k: str(source[k])[:500] for k in SOURCE_KEYS if source.get(k) is not None}
   # who: the token's user, never what the script claims
   source['user'] = submitted_by.get('user_name')
@@ -661,7 +662,7 @@ def upload_output_file(output_id, path):
     return jsonify({"error": buckets.too_large_message(path, request.content_length, bucket.max_file_size, bucket), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}), 413
   # older `qa` send big files here, and we pass them on to the bucket: they count where they end up
   relayed = bucket is not None and buckets.goes_to_bucket(bucket, path, request.content_length)
-  admitted = dict(project_id=project_id, user_name=(submitted_by or {}).get('user_name'), size=request.content_length,
+  admitted: dict = dict(project_id=project_id, user_name=(submitted_by or {}).get('user_name'), size=request.content_length,
                   where='bucket' if relayed else 'server', bucket=bucket if relayed else None, output_id=output.id)
   if refusal := quotas.admit(**admitted):
     return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
@@ -862,7 +863,8 @@ def upload_in_parts(output_id, pending: bool = True):
     return refused((jsonify({"error": "This run's files don't go to a bucket that is connected.", "reason": Reason.BUCKET_REFUSED}), 409))
   body = request.get_json(silent=True) or {}
   upload_id, size, part_size, token = body.get('upload_id'), body.get('size'), body.get('part_size'), body.get('token')
-  if not isinstance(upload_id, str) or not upload_id or not isinstance(token, str) or any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in (size, part_size)):
+  if not isinstance(upload_id, str) or not upload_id or not isinstance(token, str) or not isinstance(size, int) or not isinstance(part_size, int) \
+     or any(isinstance(n, bool) or n < 1 for n in (size, part_size)):
     return refused((jsonify({"error": "Give the `path`, `upload_id`, `size`, `part_size` and `token` the plan gave."}), 400))
   try:
     key = buckets.key_of(output.storage_url, uploads.clean_path(body.get('path')).as_posix())
@@ -1258,8 +1260,8 @@ def save_output(data):
   # we can only trust CI outputs to run on the exact code from the commit
   output.data["ci"] = data['job_type'] == 'ci'
   # where it comes from, and the batch's if it's new (backend/origins.py)
-  sent_data = data.get('data') if isinstance(data.get('data'), dict) else {}
-  sent_job_options = sent_data.get('job_options') if isinstance(sent_data.get('job_options'), dict) else {}
+  sent_data = value if isinstance(value := data.get('data'), dict) else {}
+  sent_job_options = value if isinstance(value := sent_data.get('job_options'), dict) else {}
   origin = run_origin(data, batch.data, submitted_by, [sent_data.get('root_command_id'), sent_job_options.get('command_id')])
   output.data["origin"] = origin
   claim_batch(batch, origin, run_user(data, submitted_by), (submitted_by or {}).get('user_id'))

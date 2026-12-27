@@ -111,7 +111,7 @@ class Project(Base):
     one of its parents'. Clients say it, others are ignored (git_utils.named_after).
     """
     repository = (self.data.get('git') or {}).get('path_with_namespace')
-    if named_after(self.id, repository):
+    if repository and named_after(self.id, repository):
       return repository
     # we assume 2 hierarchical layer max.... FIXME: it should saved as a fixed property of the project!
     match = re.search('([^/]+/[^/]+).*', self.id)

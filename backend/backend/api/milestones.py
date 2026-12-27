@@ -96,7 +96,7 @@ def compute_runs(milestone):
   runs = [{
     'id': id, 'output_type': output_type, 'platform': platform, 'configurations': configurations,
     # the web app shows the parameters a run reported over its tuning parameters: filters see them too
-    'extra_parameters': {**(extra_parameters or {}), **((data or {}).get('params') if isinstance((data or {}).get('params'), dict) else {})},
+    'extra_parameters': {**(extra_parameters or {}), **(params if isinstance(params := (data or {}).get('params'), dict) else {})},
     'batch': (data or {}).get('batch'), 'is_failed': is_failed, 'is_pending': is_pending, 'is_running': is_running, 'missed': missed,
     'path': path, 'database': database, 'metadata': (input_data or {}).get('metadata') or {},
   } for id, output_type, platform, configurations, extra_parameters, data, is_failed, is_pending, is_running, missed, path, database, input_data in rows]

@@ -179,8 +179,8 @@ def project_storage_quotas():
     "groups": quotas.group_meters(project_id, rows),
     # what a member without a limit of their own gets
     "member_default": {place: quotas.member_meter(project_id, ANYONE, place, rows, usage=0)["source"] and
-                       {"limit": quotas.effective('member', project_id, ANYONE, place, rows).limit,
-                        "own": quotas.is_own(quotas.effective('member', project_id, ANYONE, place, rows), 'member', project_id, ANYONE)}
+                       (default := quotas.effective('member', project_id, ANYONE, place, rows)) and
+                       {"limit": default.limit, "own": quotas.is_own(default, 'member', project_id, ANYONE)}
                        for place in places},
     "members": members,
     "sees_members": sees_members,
@@ -318,7 +318,7 @@ def request_storage_quota():
     return jsonify({"error": "Nothing limits this yet: there is nothing to ask for.", "reason": "no_limit"}), 400
   if wanted is None or wanted <= now["limit"]:
     return jsonify({"error": f"Ask for more than the current limit ({quotas.human(now['limit'])})."}), 400
-  message = body.get('message') if isinstance(body.get('message'), str) else ''
+  message = value if isinstance(value := body.get('message'), str) else ''
   existing = QuotaRequest.query.filter_by(user_id=user.id, subject=subject, scope=scope, user_name=user_name, place=place, status='pending').first()
   row = existing or QuotaRequest(user_id=user.id, subject=subject, scope=scope, user_name=user_name, place=place, status='pending', created_at=utcnow())
   row.requested_bytes, row.message = wanted, message.strip()[:2000]
@@ -382,7 +382,7 @@ def decide_storage_quota(request_id):
     audit('quota.set', 'quota', target, about, project_id=project_id, changes={"limit": {"from": (before or {}).get('limit'), "to": granted}},
           meta={"subject": row.subject, "scope": row.scope, "user": row.user_name, "place": row.place, "limit": quotas.human(granted), "request": row.id})
   row.status = {'approve': 'approved', 'deny': 'denied', 'cancel': 'cancelled'}[decision]
-  row.answer = (body.get('answer') if isinstance(body.get('answer'), str) else '').strip()[:2000]
+  row.answer = (value if isinstance(value := body.get('answer'), str) else '').strip()[:2000]
   row.decided_at, row.decided_by_id = utcnow(), g.actor.user.id
   audit(f'quota_request.{row.status}', 'quota', target, about, project_id=project_id,
         meta={"user": row.user.user_name if row.user else None, "wanted": quotas.human(row.requested_bytes),

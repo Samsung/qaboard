@@ -84,7 +84,7 @@ def uploaded_files(ci_commit, in_bucket: Optional[dict] = None) -> dict:
       file = root / relative
       info = info if isinstance(info, dict) else {}
       posix = Path(relative).as_posix()
-      if not file.is_file() or file.is_symlink() or is_stale_server_copy(file, info, in_bucket and in_bucket.get(posix)):
+      if not file.is_file() or file.is_symlink() or is_stale_server_copy(file, info, in_bucket.get(posix) if in_bucket else None):
         sha256 = info.get('sha256')
         if in_bucket and posix in in_bucket and isinstance(sha256, str) and re.fullmatch(r'[0-9a-f]{64}', sha256):
           files[posix] = {"sha256": sha256, "size": in_bucket[posix], "executable": info.get('executable') is True, "bucket": True}
@@ -170,7 +170,7 @@ def server_keeps(ci_commit, path: str) -> bool:
   from .tuning import commit_qaboard_config, commit_interpolation_vars
   from qaboard.conventions import location_from_spec
   config = commit_qaboard_config(ci_commit) or {}
-  inputs = config.get('inputs') if isinstance(config.get('inputs'), dict) else {}
+  inputs = value if isinstance(value := config.get('inputs'), dict) else {}
   specs = inputs.get('groups', inputs.get('batches')) or []
   specs = specs if isinstance(specs, (list, tuple)) else [specs]
   for spec in specs:
@@ -384,7 +384,7 @@ def upload_commit_artifact(commit_id, path):
   """
   if refused := uploads.unchecked_by_proxy(request.environ):
     return jsonify({"error": str(refused), "reason": refused.reason}), refused.status
-  project_id = request.args.get('project')
+  project_id = request.args.get('project') or ''
   ci_commit, submitted_by, error = check_sender(commit_id, project_id)
   if error:
     return error
@@ -481,7 +481,7 @@ def get_commit_artifacts(commit_id):
       in_bucket = bucket_objects(ci_commit, bucket)
     files = uploaded_files(ci_commit, in_bucket)
     for relative, info in files.items():
-      if info.pop('bucket', False):
+      if bucket is not None and info.pop('bucket', False):
         info['download'] = buckets.sign_download(bucket, buckets.key_of(ci_commit.storage_url, relative), lifetime=DOWNLOAD_URL_LIFETIME)
   except buckets.BucketError as e:
     return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status
@@ -565,7 +565,7 @@ def get_project_artifacts():
   from ..models import Project
   from ..reference_branch import reference_branch_of
   from .compare import find_milestone
-  project_id = request.args.get('project')
+  project_id = request.args.get('project') or ''
   if error := invalid_project(project_id):
     return error
   if not is_authorized_user(None, project_id):

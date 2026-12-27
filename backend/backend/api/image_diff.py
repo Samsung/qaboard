@@ -180,7 +180,7 @@ def find_regions(delta, factor, shape, count=20, min_size=None, max_size=None):
   height, width = shape[:2]
   rows, columns = delta.shape
   left_over = delta.copy()
-  regions = []
+  regions: list[dict] = []
   # around a peak, where the difference stays above half of it: at most this many cells away
   window = max(8, min(delta.shape) // 8)
   sized = bool(min_size) or bool(max_size)

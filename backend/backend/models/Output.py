@@ -513,7 +513,7 @@ class Output(Base):
       project_id = self.batch.ci_commit.project_id
       bucket = buckets.of_url(self.storage_url, project_id)
       listed = self._manifest_files() if soft else None
-      if bucket is None:
+      if bucket is None or not self.storage_url:
         data['bucket_left'] = 'no bucket is connected for this run anymore'
       elif not bucket.deletes:
         data['bucket_left'] = "QA-Board doesn't delete from this bucket"

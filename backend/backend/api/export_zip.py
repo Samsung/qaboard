@@ -205,7 +205,7 @@ def zip_plan(req):
   """
   from backend import export_jobs
   plan = plan_request(req)
-  result = {**describe(plan, req.items, Zip(zip_name(req), req.project_id)), "type": "copy", "windows": req.windows}
+  result: dict = {**describe(plan, req.items, Zip(zip_name(req), req.project_id)), "type": "copy", "windows": req.windows}
   return plan, {**result, "delivery": export_jobs.delivery(result["limit"]["bytes"]), **export_jobs.later_info(g.user.get('user_name'))}
 
 
