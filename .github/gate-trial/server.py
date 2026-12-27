@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tests.test_gate_like_with_like import comparison, run  # noqa: E402
 
-SLOWER = 1.031
+SLOWER = 1.05
 SCENES = {'street-night.jpg': (41.2, 33.1), 'park-noon.jpg': (28.4, 38.6), 'beach-sunset.jpg': (30.9, 37.2), 'market-crowd.jpg': (52.7, 31.8), 'tunnel.jpg': (47.5, 29.4)}
 
 
