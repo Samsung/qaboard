@@ -236,10 +236,9 @@ describe('MilestonesPanel', () => {
     expect(screen.getAllByText('12 runs, 1 failed')).toHaveLength(2);
   });
 
-  test('with stacked references: says which milestones are one, and stacks the others', () => {
-    const onStack = vi.fn();
+  test('with several references: says which milestones are on the page', () => {
     renderWithProviders(<ComparisonContext.Provider value={commit_page_comparison()}>
-      <MilestonesPanel project="p" onSelect={() => {}} onStack={onStack} selected={{ project: 'p', commit: SHA, batch: 'default', filter: '' }}/>
+      <MilestonesPanel project="p" onSelect={() => {}} selected={{ project: 'p', commit: SHA, batch: 'default', filter: '' }}/>
     </ComparisonContext.Provider>, { user: alice, milestones: { p: milestones } });
     const item = name => screen.getAllByText(name)[0].closest('.bp6-menu-item');
     // first, in the order of the page
@@ -251,11 +250,6 @@ describe('MilestonesPanel', () => {
     expect(within(item('Quick check')).getByText('compared').closest('.qa-side-tag').getAttribute('title')).toMatch(/^The reference compared, /);
     expect(within(item('Quick check')).getByText('compared').closest('.qa-side-tag').style.getPropertyValue('--side-color')).toBe('purple');
     expect(within(item('Best denoiser')).getByText('reference')).toBeInTheDocument();
-    expect(within(item('Best denoiser')).queryByLabelText('Stack as a reference')).toBeNull();
-    // references can't be stacked again, the new results can
-    expect(within(item('Quick check')).queryByLabelText('Stack as a reference')).toBeNull();
-    fireEvent.click(within(item('Bob baseline')).getByLabelText('Stack as a reference'));
-    expect(onStack).toHaveBeenCalledWith(expect.objectContaining({ id: 4 }));
   });
 
   test('favorites', async () => {
@@ -312,8 +306,8 @@ describe('MilestonesPanel', () => {
 
 describe('saving milestones', () => {
   const commit = { id: SHA, branch: 'feature/denoise', message: 'Faster denoising\n\nDetails', committer_name: 'carol', authored_datetime: '2026-10-01T10:00:00Z' };
-  const renderButton = ({ list = [], user = alice, batch = { label: 'sweep-3' }, filter = 'gain:4', name_shown } = {}) => renderWithProviders(<>
-    <CommitMilestoneButton project="p" project_shown="p" commit={commit} batch={batch} filter={filter} runs={12} name_shown={name_shown}/>
+  const renderButton = ({ list = [], user = alice, batch = { label: 'sweep-3' }, filter = 'gain:4' } = {}) => renderWithProviders(<>
+    <CommitMilestoneButton project="p" project_shown="p" commit={commit} batch={batch} filter={filter} runs={12}/>
     <MilestoneDialogHost/>
   </>, { user, milestones: { p: list } });
 
@@ -404,7 +398,6 @@ describe('saving milestones', () => {
       'GET /api/v1/milestones?': () => [200, { milestones }],
     });
     renderButton({ list: milestones });
-    expect(screen.getByText('Best denoiser')).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('Milestone: Best denoiser'));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText('Edit the milestone')).toBeInTheDocument();
@@ -413,14 +406,10 @@ describe('saving milestones', () => {
     await waitFor(() => expect(calls.find(c => c.method === 'POST')?.body).toEqual({ label: 'Best denoiser', group: 'tuning/denoiser', notes: 'psnr +0.5', shared: false }));
   });
 
-  test("the milestone's name isn't repeated next to the star when the bar shows it already", () => {
-    const { unmount } = renderButton({ list: milestones, name_shown: 'Best denoiser' });
+  test("the milestone's name isn't repeated next to the star, that says it", () => {
+    renderButton({ list: milestones });
     expect(screen.getByLabelText('Milestone: Best denoiser')).toBeInTheDocument();
     expect(screen.queryByText('Best denoiser')).not.toBeInTheDocument();
-    unmount();
-    // users called it something else on the page
-    renderButton({ list: milestones, name_shown: 'tuned' });
-    expect(screen.getByText('Best denoiser')).toBeInTheDocument();
   });
 
   test("others' milestones are read-only, users can save their own", async () => {
@@ -580,8 +569,10 @@ describe('managing milestones', () => {
     expect(within(row('Bob baseline')).getByText('new')).toBeInTheDocument();
     expect(within(row('Quick check')).getByText('reference')).toBeInTheDocument();
     fireEvent.click(within(row('Best denoiser')).getByText('Stack'));
-    // shown, the other reference stays
-    expect(window.location.search).toBe(`?reference=${SHA}&compare=${SHA}&batch_ref=sweep-3&filter_ref=gain%3A4&label_ref=ref%202&ref_index=1`);
+    // shown next to the other reference, that stays the anchor
+    const selected = selection_from_url({ path: '/:project_id+/commit/:name+', params: { project_id: 'p', name: 'f'.repeat(40) } }, window.location.search);
+    expect(selected.references.map(r => [r.commit_id, r.batch, r.filter, r.together])).toEqual([[SHA, 'default', '', true], [SHA, 'sweep-3', 'gain:4', true]]);
+    expect(selected.ref_index).toBe(0);
   });
 });
 

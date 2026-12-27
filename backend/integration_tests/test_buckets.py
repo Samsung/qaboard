@@ -310,6 +310,41 @@ def test_owners_choose_the_largest_file_and_runs_are_told_why(team, s3):
   assert list(plan(team['bob'], token, run["id"], [{"path": "core.12345", "size": 5000}]).get_json()["files"]) == ['core.12345']
 
 
+def test_files_too_large_for_the_admins_bucket_send_people_to_them(team, s3, monkeypatch):
+  """The bucket of a group, or of every project: its limit isn't the project's owners' to raise"""
+  token = new_token(team['bob'])["token"]
+  for scope in ('group/', '*'):
+    assert connect(team['root'], scope=scope, prefix=scope.strip('/*') or 'all', max_file_size=4096).status_code == 200
+    run = start_run(team['bob'], token)
+    why = plan(team['bob'], token, run["id"], [{"path": "core.1", "size": 5000}]).get_json()["refused"]["core.1"]["error"]
+    assert "the bucket this server gives the project takes files up to 4 KB" in why, scope
+    assert "QA-Board's administrators can raise the bucket's limit" in why and "owner can raise" not in why
+    # what owners can do themselves, where the server lets them
+    assert "a project owner can connect the project's own bucket (" in why and "/docs/storage/buckets)" in why
+  monkeypatch.setenv('QABOARD_PROJECT_BUCKETS', 'admins')
+  why = plan(team['bob'], token, run["id"], [{"path": "core.1", "size": 5000}]).get_json()["refused"]["core.1"]["error"]
+  assert "administrators can raise" in why and "own bucket" not in why
+  # once the project has its own, its owners are the ones to ask
+  monkeypatch.delenv('QABOARD_PROJECT_BUCKETS')
+  assert connect(team['alice'], max_file_size=4096).status_code == 200
+  run = start_run(team['bob'], token)
+  why = plan(team['bob'], token, run["id"], [{"path": "core.1", "size": 5000}]).get_json()["refused"]["core.1"]["error"]
+  assert "the project's bucket takes" in why and "a project owner can raise the limit in Admin → Storage" in why and "administrators" not in why
+
+
+def test_files_too_large_for_the_server_are_refused_before_they_are_sent(team, s3, monkeypatch):
+  from backend import config
+  monkeypatch.setattr(config, 'upload_max_file_size', 4096)
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  answer = plan(team['bob'], token, run["id"], [{"path": "core.1", "size": 5000}, {"path": "ok.bin", "size": 4096}, {"path": "x"}, "junk"]).get_json()
+  assert answer["direct"] is False and answer["max_file_size"] == 4096 and list(answer["refused"]) == ['core.1']
+  # the same words as when the file is sent
+  response = team['bob'].put(f'/api/v1/output/{run["id"]}/files/core.1', data=b'x' * 5000, headers=bearer(token))
+  assert response.status_code == 413 and response.get_json() == answer["refused"]["core.1"]
+  assert "core.1 is 4.9 KB: this server takes files up to 4 KB" in response.get_json()["error"]
+
+
 def test_by_default_the_bucket_takes_everything_but_the_runs_index(team, s3, monkeypatch):
   monkeypatch.delenv('QABOARD_INLINE_MAX')
   assert connect(team['alice']).status_code == 200
@@ -323,7 +358,8 @@ def test_by_default_the_bucket_takes_everything_but_the_runs_index(team, s3, mon
 def test_projects_without_a_bucket_say_so_once(team, s3):
   token = new_token(team['bob'])["token"]
   run = start_run(team['bob'], token)
-  assert plan(team['bob'], token, run["id"], []).get_json() == {"direct": False}
+  from backend import config
+  assert plan(team['bob'], token, run["id"], []).get_json() == {"direct": False, "max_file_size": config.upload_max_file_size}
   from backend.database import db_session
   from backend.models import Output
   assert db_session.get(Output, run["id"]).storage_url is None

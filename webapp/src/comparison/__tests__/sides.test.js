@@ -144,10 +144,10 @@ describe('sorting by a change', () => {
 });
 
 test('changes in words, for tooltips', () => {
-  expect(delta_words('v2.3 release', -0.03, 'develop')).toBe('v2.3 release is 3% lower than develop, the anchor');
-  expect(delta_words('develop', 0.25, 'new')).toBe('develop is 25% higher than new, the anchor');
-  expect(delta_words('develop', 0.001, 'new')).toBe('develop is less than 0.5% higher than new, the anchor');
-  expect(delta_words('develop', 0, 'new')).toBe('develop is the same as new, the anchor');
+  expect(delta_words('v2.3 release', -0.03, 'develop')).toBe('v2.3 release is 3% lower than develop, the baseline');
+  expect(delta_words('develop', 0.25, 'new')).toBe('develop is 25% higher than new, the baseline');
+  expect(delta_words('develop', 0.001, 'new')).toBe('develop is less than 0.5% higher than new, the baseline');
+  expect(delta_words('develop', 0, 'new')).toBe('develop is the same as new, the baseline');
 });
 
 test('the metrics matrix puts the longer list down the rows, unless users chose', () => {

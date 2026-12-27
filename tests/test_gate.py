@@ -207,6 +207,21 @@ class TestGateRules(unittest.TestCase):
     evaluation = evaluate([{'metric': 'psnr', 'min': 30}, {'metric': 'psnr', 'max': 30.4}], comparison)
     self.assertEqual(self.checks(evaluation), [('min', 'psnr', 'pass'), ('max', 'psnr', 'fail')])
 
+  def test_directions_guessed_from_names(self):
+    g = gate_module()
+    rules = [{'metric': 'psnr', 'max_regression': '1%'}]
+    comparison = fixture_comparison()
+    comparison['metrics']['psnr'].update(declared=False, direction_guessed=True, delta=-6.0, delta_relative=-0.2)
+    evaluation = evaluate(rules, comparison)
+    # the report says that nobody declared it
+    self.assertEqual((evaluation['verdict'], evaluation['checks'][0]['direction_guessed']), ('fail', True))
+    self.assertEqual(g.check_limit(evaluation['checks'][0]), '1% worse (higher is better: a guess from its name)')
+    # what the metrics file says wins, null too
+    evaluation = evaluate(rules, comparison, local_metrics={'psnr': {'smaller_is_better': True}})
+    self.assertEqual((evaluation['verdict'], 'direction_guessed' in evaluation['checks'][0]), ('pass', False))
+    with self.assertRaises(g.GateConfigError):
+      evaluate(rules, comparison, local_metrics={'psnr': {'smaller_is_better': None}})
+
   def test_per_test(self):
     # the medians improve, but run 104 (photos/night.jpg) has a PSNR 20% worse than its reference
     evaluation = evaluate([
@@ -921,6 +936,12 @@ class TestProjectGate(unittest.TestCase):
       self.assertAlmostEqual(check['regression'], 0.2)
       self.assertEqual(result['rules_changes'], [{'text': f"psnr: larger is better → {words}, project rules keep the reference's", 'looser': True}])
       self.assertIn(f"  psnr: larger is better → {words}, project rules keep the reference's (looser)", g.render(result, 'text'))
+    # nor when the metric's name says the same: a guess isn't a declaration
+    comparison = flipped(False)
+    comparison['metrics']['psnr'].update(declared=False, direction_guessed=True)
+    result = self.run_gate(comparison, [], {'rules': rules}, **options)
+    self.assertEqual([c['text'] for c in result['rules_changes']], ["psnr: larger is better → not declared which way is better, project rules keep the reference's"])
+    self.assertNotIn('direction_guessed', result['batches'][0]['checks'][0])
     # the commit's own rules follow the commit: it says so, and fails if the owners chose that
     result = self.run_gate(flipped(True), rules, {'rules': []}, **options)
     self.assertEqual((result['verdict'], [c['text'] for c in result['rules_changes'] if 'better' in c['text']]), ('pass', ["psnr: larger is better → smaller is better"]))

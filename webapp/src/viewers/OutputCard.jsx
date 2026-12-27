@@ -649,7 +649,7 @@ const OutputCard = memo(function OutputCard(props) {
         prefix={is_running(output_new) && <StatusTag output={output_new} style={{ marginRight: '5px' }}/>}
       />}
       {/* why it's where it is among the runs, when the page knows */}
-      <Reason key="reason" attention={attention} available_metrics={metrics?.available_metrics} reference={labels?.reference}/>
+      <Reason key="reason" attention={attention} available_metrics={metrics?.available_metrics} reference={labels?.reference} versus={several_shown(sides) ? `${labels?.new} vs ${labels?.reference}` : undefined}/>
       {error.new && <span key="error-new">
         <Tooltip content={<span>{errorMessage(error.new)}</span>}>
           <Tag style={{ margin: '5px' }} intent={Intent.DANGER}>Could not list the run's files</Tag>

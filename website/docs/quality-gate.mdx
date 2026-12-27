@@ -98,7 +98,7 @@ worse than in the reference.
 - **Worse** comes from your metrics' definitions, in your code or your metrics file (see
   [Declaring metrics](/docs/computing-quantitative-metrics#declaring-metrics)): with `smaller_is_better: false`, a
   smaller value is worse. Regression rules need to know which way is better: they fail with an error for metrics that
-  were not declared, declared in code without `smaller_is_better`, or with `smaller_is_better: null`. In a metrics
+  were not declared (but for a few [well-known names](/docs/computing-quantitative-metrics#guessed), like `rmse`: the report then says it's a guess), declared in code without `smaller_is_better`, or with `smaller_is_better: null`. In a metrics
   file, metrics without `smaller_is_better` are "smaller is better". `min`, `max` and the limits on changes work with
   any metric.
 - Percentages, like `5%`, are relative to the magnitude of the reference's value.
@@ -301,9 +301,9 @@ The other keys of the `gate:` section:
 
 The gate compares the same runs as the commit page:
 - **Medians**, unless the rule has an [`aggregate`](#aggregates): over the commit's finished runs, including failed runs
-  that returned the metric (its tuning iterations are left out), and over the reference's runs on the same inputs. The
-  **Summary** shows averages by default. For the same number in both, set `aggregate: mean` in the rule, or
-  [`aggregation="median"`](/docs/computing-quantitative-metrics#fields) for the metric.
+  that returned the metric (its tuning iterations are left out), and over all the reference's runs on the same inputs, whatever
+  their configuration. The **Summary** shows averages by default, and only counts the reference runs matched with the commit's.
+  For the numbers closest to it, set `aggregate: mean` in the rule.
 - **The other aggregates, and rules with `batch` or `input`**: over the tests that have both a run and a reference run,
   so a scoped median can differ from the Summary's.
 - **Each test**, as in the **Metrics diff**: each run is compared with the reference run that matches it best (the

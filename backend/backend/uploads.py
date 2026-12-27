@@ -375,19 +375,43 @@ def _copy(source: BinaryIO, target: BinaryIO, length: int, sha256: Optional[str]
     raise UploadError(422, f"What the server received doesn't have the SHA-256 the client sent ({digest.hexdigest()}, not {sha256.lower()}).", Reason.DIGEST_MISMATCH)
 
 
-def save_file(directory: Path, path: str, source: BinaryIO, length: int, sha256: Optional[str] = None, offset: Optional[int] = None) -> int:
+def too_large_message(path: str, size: int, artifact: bool = False, relayed: bool = False) -> str:
+  """
+  Why the server doesn't keep a file, for whoever sent it, and what they can do on this server. `artifact`: one of a
+  commit's artifacts. `relayed`: it belongs in the project's bucket, an older `qa` sent it to us
+  """
+  from . import buckets
+  from .storage import shared_folders
+  limit = config.upload_max_file_size
+  said = f"{path} is {buckets.human_size(size)}: this server takes files up to {buckets.human_size(limit)}, so it wasn't kept."
+  if relayed:
+    return f"{said} Recent versions of qa send big files straight to the project's bucket: update it (pip install -U qaboard)."
+  raise_it = "QA-Board's administrators can raise QABOARD_UPLOAD_MAX_FILE_MB"
+  if buckets.is_index_file(path) and not artifact:
+    # the server keeps those whatever the bucket
+    return f"{said} Write less in it, or ask for more: {raise_it}."
+  ways = []
+  if buckets.policy() == 'owners':
+    ways.append(f"a project owner can connect the project's own bucket ({buckets.docs_url()})")
+  if shared_folders():
+    ways.append("you can save it in a storage shared with the server")
+  return f"{said} {buckets.by_mistake(artifact)} If it belongs with the results, {', '.join([*ways, ''])}{'or ' if ways else ''}{raise_it}."
+
+
+def save_file(directory: Path, path: str, source: BinaryIO, length: int, sha256: Optional[str] = None, offset: Optional[int] = None, **about) -> int:
   """
   Saves a file of a run, whose folder is `directory`, from `length` bytes of `source`. Returns the file's size.
   - Without `offset`, the file is replaced, at once: who reads it gets the previous file or the new one.
   - With `offset`, the bytes are added at the end of the file, which must have that size (0: no file yet): for the
     files runs append to, like log.txt. Else UploadError 409, with the file's `size`: the client sends it whole.
+  `about`: what the refusal of a file that is too large says (`artifact`, `relayed`: too_large_message).
   Raises UploadError for what we refuse.
   """
   relative = clean_path(path)
   if length < 0 or (offset or 0) < 0:
     raise UploadError(400, "The file's size and offset can't be negative.", Reason.INVALID_SIZE)
   if (offset or 0) + length > config.upload_max_file_size:
-    raise UploadError(413, f"{path} is larger than what this server accepts ({config.upload_max_file_size // 1024**2} MB). Save big files in a storage shared with the server, or ask its administrators to raise QABOARD_UPLOAD_MAX_FILE_MB.", Reason.TOO_LARGE, max_file_size=config.upload_max_file_size)
+    raise UploadError(413, too_large_message(path, (offset or 0) + length, **about), Reason.TOO_LARGE, max_file_size=config.upload_max_file_size)
   target = directory / relative
   try:
     # a symlink in the folder (they aren't ours) must not take the file elsewhere, nor create folders there: the

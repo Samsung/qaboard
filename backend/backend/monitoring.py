@@ -8,7 +8,7 @@ Docs, with the list of metrics and the alerts: website/docs/backend-admin/monito
 - **Several processes**: uWSGI's workers, and the jobs worker next to them, each write their counters in their own
   memory-mapped files in metrics_dir(), and whoever answers /metrics adds them up (prometheus_client's multiprocess
   mode). Files are named after the uWSGI *worker id* (1..processes), not the pid: workers are recycled every hour
-  or 1000 requests (uwsgi.ini), and one file per pid that ever lived would make every scrape slower. A respawned
+  (uwsgi.ini), and one file per pid that ever lived would make every scrape slower. A respawned
   worker carries on with its predecessor's counters; gauges of what happens now (requests in progress, database
   connections) start again. Processes that serve nothing (the uWSGI master, `qaboard-admin` commands, migrations)
   keep their values in memory and write no file.

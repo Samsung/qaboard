@@ -249,6 +249,8 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
 
 - **Check `status` first.** The numbers are final only when it's `complete`. `running` means some runs aren't done;
   `missing` means runs or the reference are missing, and `messages` says what.
+- `value` and `pass_rate` are the [Summary's](/docs/user-guide/metrics#summary), over the reference runs matched with the commit's.
+  `median`, `count` and `delta` are [`qa gate`'s](/docs/quality-gate), over all the reference's runs on the same inputs.
 - `reference` is a branch (its latest commit with runs with the label), a commit sha, or a shared
   [milestone](/docs/references-and-milestones)'s name. Without it, the commit's `gate.reference` in *qaboard.yaml*,
   else the project's `reference_branch`.

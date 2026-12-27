@@ -32,7 +32,7 @@ same way: each says what it shows, and lets you change it.
 
 | To... | In the row, use |
 |---|---|
-| Compare with a release, a branch or another project | **Change ▾**: see [choose another reference](/docs/user-guide/comparing-results#picking-a-reference) |
+| Compare with a release, a branch or another project | The commit, that opens a picker: see [choose another reference](/docs/user-guide/comparing-results#picking-a-reference) |
 | Go to another commit, or to your recent batches | [The commit's message, or its author](#another-commit-or-batch) |
 | See your local runs or a tuning experiment instead of the CI's | The [batch selector](/docs/user-guide/finding-results#batches) |
 | Keep only some runs | The [filter box](/docs/user-guide/finding-results#filter-syntax) |
@@ -45,14 +45,19 @@ and the link button copies a [link to share](/docs/user-guide/sharing#links-are-
 refreshes by itself.
 
 ### Go to another commit or batch {/* #another-commit-or-batch */}
-You don't need to leave the page. Click in the row you want to change:
-- **The commit's message** lists the other commits of its branch, with **Latest on _branch_** at the top. The box also takes a
-  commit hash, a link to a commit page, a branch or an author's name.
-- **The author and date** list your recent batches in the project, the commit's author's, or everyone's.
+You don't need to leave the page. Click the commit in the row you want to change. It opens a picker, with your last tab first:
+- **Commits** lists the other commits of its branch, or of another one.
+- **Recent batches** lists yours in the project, the commit's author's, or everyone's.
+- **Milestones** lists [those you or the project saved](/docs/user-guide/milestones).
+
+The box above finds in all of them. It also takes a commit hash, a link to a commit page, a branch or an author's name.
 
 <kbd>Enter</kbd> puts your pick in that row, <kbd>Shift</kbd> <kbd>Enter</kbd> in the other one. From new, <kbd>Alt</kbd>
 <kbd>Enter</kbd> shows it as new and keeps what new showed as the reference: use it to compare your latest batch with what you were
-looking at.
+looking at. <kbd>Ctrl</kbd> <kbd>Enter</kbd> (<kbd>⌘</kbd> <kbd>Enter</kbd> on a Mac) adds your pick to
+[the references](/docs/user-guide/comparing-results#several-references), and the picker stays open to add others.
+
+To copy a commit's branch or its id, click the branch icon, or the id, in its row.
 
 ### The messages above the views {/* #messages */}
 - **What changed, at a glance**: a sentence or two on what got worse or better, where, and whether the average hides it, with

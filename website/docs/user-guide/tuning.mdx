@@ -71,9 +71,9 @@ A **parameter set** is the runs that share the same values of the parameters tha
 metric over its tests, with their average or their median. Read it from the top:
 
 1. **Which metric decides.** Choose it under **Compare parameter sets by**. If the project doesn't say whether
-   higher or lower is better, the page asks.
+   higher or lower is better, the page asks, or shows its guess for names like `rmse`: click the other one to change it.
 2. **The best**, how much it gains over your defaults, or over the worst set, and on how many tests it wins. A small gain
-   means these parameters don't matter much for this metric. **Could be chance** says that too few tests agree to rule out luck
+   means these parameters don't matter much for this metric. **Could be chance** says that too few tests agree to rule out luck, when at least 6 changed
    ([how it's computed](/docs/user-guide/metrics#metrics-diff)).
 3. **What this tells you**: what to check and what to do next, in plain words.
 4. **Impact**: which parameters change the metric, and which you can stop tuning.

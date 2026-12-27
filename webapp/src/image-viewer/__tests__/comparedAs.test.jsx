@@ -73,7 +73,7 @@ describe('whose file the image picked is', () => {
     await act(async () => {});
     // the anchor's pane comes first in the page, whatever its place: main still is
     expect(tags(container)).toEqual(['main · out.png', 'new · out.png', 'v1 · out.png', 'main stages/a.png']);
-    expect(container.querySelector('.qiv-pane .qiv-label [data-icon="anchor"], .qiv-pane .qiv-label .qiv-label-icon')).toBeTruthy();
+    expect(container.querySelector('.qiv-pane .qiv-label [data-icon="alignment-bottom"], .qiv-pane .qiv-label .qiv-label-icon')).toBeTruthy();
   });
 
   it("says the run doesn't have it, once we know", async () => {

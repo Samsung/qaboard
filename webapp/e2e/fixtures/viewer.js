@@ -25,7 +25,8 @@ export const loading = { timeout: 15_000 };
 // - view: the page's view, by default the visualizations
 export const openCommit = async (page, { qatools_config = {}, files, input_files = {}, metrics = {}, view = 'visualizations' }) => {
   const commit = (hexsha, id, message) => ({
-    id: hexsha, hexsha, project_id: project, branch: 'master', committer_name: 'Alice', message,
+    // without a branch: the reference is called by its id, "ref"
+    id: hexsha, hexsha, project_id: project, branch: '', committer_name: 'Alice', message,
     authored_datetime: date, committed_datetime: date, latest_output_datetime: date, parents: [], deleted: false,
     data: { qatools_config },
     batches: { default: {

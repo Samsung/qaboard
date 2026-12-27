@@ -29,11 +29,12 @@ export const usePointOfView = ({ new_commit, ref_commit, new_batch, ref_batch, a
   // the runs are of one project. Of a single run among others, its card says as much
   const enabled = is_loaded && new_project === ref_project && !is_itself && nb_shown > (filter_batch_new ? 1 : 0);
   const reference = is_default_name(labels?.reference) ? 'the reference' : labels.reference;
+  const versus = `${labels?.new || 'new'} vs ${labels?.reference || 'the reference'}`;
   return useMemo(() => {
     if (!enabled) return null;
     const view = view_of(facts_of({ new_batch, ref_batch, attention, metrics, reference, same_label, filtered: !!filter_batch_new || !!filter_batch_ref }));
-    return view.text || view.failures ? { ...view, about: filter_batch_new ? nb_shown : null } : null;
-  }, [enabled, new_batch, ref_batch, attention, metrics, reference, same_label, filter_batch_new, filter_batch_ref, nb_shown]);
+    return view.text || view.failures ? { ...view, versus, about: filter_batch_new ? nb_shown : null } : null;
+  }, [enabled, versus, new_batch, ref_batch, attention, metrics, reference, same_label, filter_batch_new, filter_batch_ref, nb_shown]);
 };
 
 // To the run's card, tile or row when the page has it, else to its card in Visualizations
@@ -51,7 +52,7 @@ const Text = ({ view, className, children }) => {
     {open ? 'Less' : 'Details'}
   </Button>;
   return <div className={className} data-testid="point-of-view">
-    <p>{!!view.about && <span className={styles.about}>Of the {view.about} runs shown: </span>}{[view.failures, view.text].filter(Boolean).join(' ')}{!children && <> {toggle}</>}</p>
+    <p>{!!view.versus && <span className={styles.about}>{view.versus}: </span>}{!!view.about && <span className={styles.about}>Of the {view.about} runs shown: </span>}{[view.failures, view.text].filter(Boolean).join(' ')}{!children && <> {toggle}</>}</p>
     {children && <div className={styles.row}>{children}{toggle}</div>}
     {open && <ul className={styles.details}>{view.details.map(text => <li key={text}>{text}</li>)}</ul>}
   </div>;

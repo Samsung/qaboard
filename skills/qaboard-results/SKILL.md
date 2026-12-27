@@ -107,7 +107,7 @@ themselves, `prepare_tuning` gives a link to the web app's form filled in.
    ```
    `batch` is the label as saved (`@<user>| <topic>` for local runs, `default` for CI's); `reference_batch` is the
    reference's, by default the same.
-   `metrics[<name>]`: new and reference `value` (what the Summary shows: the average, or the metric's `aggregation`) and `median`; `delta` and `delta_relative` are the medians'; share of runs meeting the target.
+   `metrics[<name>]`: new and reference `value` (what the Summary shows: the average, or the metric's `aggregation`, over the runs matched) and `median` (`qa gate`'s, over all the reference's runs on the same inputs); `delta` and `delta_relative` are the medians'; share of runs meeting the target.
    `tests[]`: each run, its reference run and the change per metric, and its `batch` (the `qa batch` name);
    `reference_mismatch` when the pairing isn't exact.
    `status` must be `complete`; `running`/`missing` say why.

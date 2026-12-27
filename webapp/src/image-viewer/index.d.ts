@@ -34,7 +34,7 @@ export interface ImageDescriptor {
   name?: string;
   /** A link to the original file, offered in the copy menu */
   href?: string;
-  /** With more than two images: false when users can't make it the anchor by clicking its name */
+  /** With more than two images: false when users can't make it the baseline by clicking its name */
   canAnchor?: boolean;
   /**
    * false when what the viewer shows isn't the image's values (e.g. a raw image an image server renders into RGB):
@@ -346,7 +346,7 @@ export interface ImageViewerProps {
   /** What it's compared with. Without it, the viewer shows the image alone. Its `detail` says what it is in the "vs" menu. */
   reference?: ImageSource | null;
   /**
-   * More images to compare, after the reference: with them, each image shows in a tile, compared with the anchor.
+   * More images to compare, after the reference: with them, each image shows in a tile, compared with the baseline (`anchor`).
    * Their `color` and `textColor` color their names. A placeholder keeps its tile while its image loads, or is missing.
    */
   more?: Array<ImageSource | ImagePlaceholder>;

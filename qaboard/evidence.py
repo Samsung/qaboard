@@ -28,6 +28,7 @@ from .evidence_base import (Answer, Api, EvidenceError, TooLarge, DIRECT_IMAGES,
                             code, consistency, extension, format_bytes, format_change, format_delta, format_number, one_line, verdict, run_ref, reference_ref, RunRef,
                             is_public_id)
 from .evidence_base import sign_test  # noqa: F401 (imported from here)
+from .metric_directions import undeclared_definition
 from .key_metrics import chosen_metrics, key_metrics, with_owners_definitions, with_key_metrics
 from .metrics import DEFAULT_AGGREGATION, aggregation_of
 from .results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
@@ -373,6 +374,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       'suffix': info.get('suffix') or '',
       'scale': info.get('scale') or 1.0,
       'smaller_is_better': direction,
+      'direction_guessed': info.get('direction_guessed') is True,
       'target': info.get('target'),
       'tolerance': info.get('tolerance'),
       'aggregation': aggregation,
@@ -503,6 +505,9 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     if tolerances:
       lines.append(f"The project tolerates small changes ({', '.join(tolerances)}): tests within them count as the same. The quality gate only uses its own limits.")
     unknown = [r['metric'] for r in rows[:max_metrics] if r['smaller_is_better'] is None]
+    guessed = [r['metric'] for r in rows[:max_metrics] if r['direction_guessed']]
+    if guessed:
+      lines.append(f"Which way is better is a guess from the name for {', '.join(guessed)}: the project doesn't declare it (`smaller_is_better`).")
     if unknown:
       lines.append(f"QA-Board doesn't know which way is better for {', '.join(unknown)}: the project doesn't declare it (`smaller_is_better`).")
     lines.append("Reference and new are averages over the runs, unless the metric says otherwise.")
@@ -1063,10 +1068,8 @@ def metric_definitions(project_data: Dict[str, Any]) -> Dict[str, Dict[str, Any]
   return with_owners_definitions(definitions, project_data.get('metrics_settings'))
 
 
-def direction_of(definition: Optional[Dict[str, Any]]) -> Optional[bool]:
+def direction_of(definition: Dict[str, Any]) -> Optional[bool]:
   """smaller_is_better, like backend/compare.py: declared metrics without it are smaller-is-better"""
-  if definition is None:
-    return None
   value = definition.get('smaller_is_better', True)
   if value is None:
     return None
@@ -1119,7 +1122,8 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
   series: List[Dict[str, Any]] = []
   for m in metrics:
     definition = definitions.get(m)
-    direction = direction_of(definition)
+    known = undeclared_definition(m) if definition is None else definition
+    direction = direction_of(known)
     values = [(p, p['values'].get(m)) for p in points if isinstance(p['values'].get(m), (int, float))]
     changes: List[Dict[str, Any]] = []
     for (before, a), (after, b) in zip(values, values[1:]):
@@ -1135,7 +1139,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     typical = median_of([abs(c['delta_relative']) for c in changes if c['delta_relative'] is not None])
     series.append({
       'metric': m, 'aggregation': aggregation_of(definition), 'label': (definition or {}).get('label') or m, 'suffix': (definition or {}).get('suffix') or '', 'scale': (definition or {}).get('scale') or 1.0,
-      'smaller_is_better': direction, 'target': (definition or {}).get('target'), 'tolerance': tolerance_of(definition), 'points': len(values),
+      'smaller_is_better': direction, 'direction_guessed': known.get('direction_guessed') is True, 'target': (definition or {}).get('target'), 'tolerance': tolerance_of(definition), 'points': len(values),
       'first': values[0][1] if values else None, 'last': values[-1][1] if values else None,
       'worst_steps': adverse, 'best_steps': favorable, 'biggest_steps': unsigned, 'typical_step': typical,
     })
@@ -1168,6 +1172,8 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
       lines.append(f"\n{s['metric']}: no values.")
       continue
     better_when = {True: 'lower is better', False: 'higher is better', None: "QA-Board doesn't know which way is better"}[s['smaller_is_better']]
+    if s['direction_guessed']:
+      better_when += ', a guess from its name'
     overall = change_of(s['last'], s['first'])
     lines.append(f"\n**{s['metric']}** ({better_when}): {format_number(s['first'])} → {format_number(s['last'])} ({format_change(overall)}, {verdict(overall, s['smaller_is_better'], within_tolerance(s['last'], s['first'], definitions.get(s['metric'])))}) over {s['points']} commits.")
     if s['typical_step'] is not None:

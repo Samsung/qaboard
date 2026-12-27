@@ -132,9 +132,9 @@ Found by the reviews of the gate, the server and the viewers; none blocks the st
   `on_looser_rules: fail` stays undecidable when the server never got the reference's *qaboard.yaml*. Project
   settings a `qa` doesn't know fail the gate (exit 1): exit 2 would keep old CI jobs from going red after a server
   upgrade. `max_regression: 5` means 500%: warn above 1.
-- **Gate, numbers**: unscoped medians are the Summary's (every reference run on the same inputs, the reference's
-  tuning iterations included); scoped rules and means, min, max use paired runs only. Pick one, in `compare.py` and
-  `webapp/src/utils/compare.js` together.
+- **Gate, numbers**: unscoped medians are over every reference run on the same inputs, the reference's tuning iterations
+  included; scoped rules and means, min, max use paired runs only, and so does the Summary since December 2026. Whether medians
+  should too, and what to say of tests a commit stopped running: `docs/todo/cli-sdk.md`, "Quality gate".
 - **Gate, forges**: GitLab's status for undecidable is `failed`. Neither forge was tried live: mocked in tests.
 - **Project settings**: two owners saving at once, the last wins silently (send `gate_updated.at`, answer 409). The
   endpoints aren't in `openapi.yaml`. Earlier attempts keep up to 300 metrics each: 50 would do.

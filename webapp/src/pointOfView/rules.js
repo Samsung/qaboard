@@ -82,7 +82,13 @@ const names = (metrics, most = 2) => {
 };
 
 // PSNR (+3.6 dB) and Noise (-33%) improved
-const gains_text = gains => `${gains.map(m => `${m.label} (${m.summary === 'better' ? m.change : `up to ${m.best_change}`})`).join(' and ')} improved`;
+// ..."PSNR (+3.6 dB), Noise (-33%) and 1 more improved": the others are in the details
+const max_gains = 2;
+const gains_text = gains => {
+  const shown = gains.slice(0, max_gains).map(m => `${m.label} (${m.summary === 'better' ? m.change : `up to ${m.best_change}`})`);
+  const more = gains.length - shown.length;
+  return `${more > 0 ? `${shown.join(', ')} and ${more} more` : shown.join(' and ')} improved`;
+};
 
 const has_capitals = text => /\p{Lu}/u.test(text);
 // But not names like mAP or p99
@@ -163,7 +169,7 @@ export const view_of = facts => {
   const worse = moved.filter(m => !noisy.includes(m) && !balanced.includes(m));
   const tests = tests_text(facts);
   // deleting the tests that fail isn't an improvement
-  const gains = improvements(facts).filter(m => !worse.includes(m) && !(tests && m.key === 'failed')).slice(0, 2);
+  const gains = improvements(facts).filter(m => !worse.includes(m) && !(tests && m.key === 'failed'));
   const newly_missing = () => facts.first.find(r => r.is_new && r !== crashed) ?? null;
   let bad = [], start = null, both_ways = false;
   if (tests) {
@@ -189,7 +195,7 @@ export const view_of = facts => {
   let sentences = bad.slice(0, 2);
   if (gains.length > 0 && bad.length < 2) {
     const text = gains_text(gains);
-    const exception = balanced.find(m => m.main && m.worst_size >= large_change && gains.includes(m));
+    const exception = balanced.find(m => m.main && m.worst_size >= large_change && gains.slice(0, max_gains).includes(m));
     if (bad.length === 0) {
       const nothing_worse = facts.failed === 0 && facts.others_worse === 0 && !facts.metrics.some(m => m.worse_runs > 0);
       sentences = [`${text}${nothing_worse ? ', and nothing got worse' : ''}.`];

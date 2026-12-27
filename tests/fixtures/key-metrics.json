@@ -86,6 +86,11 @@
       "metrics": {"available_metrics": {"psnr": {"smaller_is_better": false}}},
       "settings": {"key": ["gone"]},
       "used": ["ssim", "psnr"], "expected": ["psnr", "ssim"]
+    },
+    {
+      "name": "among metrics nobody declares, those whose name says which way is better",
+      "metrics": {"available_metrics": {"size": {"smaller_is_better": null}}},
+      "used": ["max", "mean", "min", "rmse", "sse", "size"], "expected": ["size", "rmse", "max", "mean", "min", "sse"]
     }
   ]
 }

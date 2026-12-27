@@ -1333,49 +1333,6 @@
       "source_spec": "docs-media/shots/commit.spec.ts",
       "width": 1088
     },
-    "commit/change-menu": {
-      "alt": "The reference's Change menu: a project box, Swap new and the reference, Show it as the new results too, Stack another reference, Remove from comparison, the reference branch main, then the milestones kd-1.3 and kd-1.2 with their batch, branch and commit.",
-      "app_version": "2.0.0+c5c7897",
-      "caption": "Change the reference from its commit bar: swap new and reference, or pick the reference branch or a milestone.",
-      "captured": "2026-12-23",
-      "dark": {
-        "files": {
-          "avif": {
-            "bytes": 69724,
-            "key": "shots/commit/change-menu/acfde8fb518660cc.avif"
-          },
-          "png": {
-            "bytes": 271228,
-            "key": "shots/commit/change-menu/dfe5f326d50cf4bf.png"
-          },
-          "webp": {
-            "bytes": 130438,
-            "key": "shots/commit/change-menu/56f9b165ca7d5253.webp"
-          }
-        },
-        "lqip": "data:image/webp;base64,UklGRjoAAABXRUJQVlA4IC4AAADwAQCdASoQAAgAA4BaJZwC7AEKp4/t6AAA/vMz2XB5mPeXbRJVLRGevEZDAAAA"
-      },
-      "files": {
-        "avif": {
-          "bytes": 75227,
-          "key": "shots/commit/change-menu/95bb3c0992a2d034.avif"
-        },
-        "png": {
-          "bytes": 262859,
-          "key": "shots/commit/change-menu/8c00d72a15f4aa44.png"
-        },
-        "webp": {
-          "bytes": 141084,
-          "key": "shots/commit/change-menu/415c9d2f3b12b91e.webp"
-        }
-      },
-      "height": 621,
-      "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRkAAAABXRUJQVlA4IDQAAADQAQCdASoQAAgAA4BaJYwAAxfxZ6TxYAD+85TQVDWvFcrZn/zMK3W6qjrvMQBooGzmAAAA",
-      "project": "detection-eval",
-      "source_spec": "docs-media/shots/commit.spec.ts",
-      "width": 1246
-    },
     "commit/compare-tour": {
       "alt": "The Summary of the int8 runs against the fp32 release; a click on Diff, next to the Metrics title, shows each slice's change, the indoor slice first, in red; a click on its row opens its detections next to the table.",
       "app_version": "2.0.0+c5c7897",
@@ -3552,49 +3509,6 @@
       "project": "image-quality",
       "source_spec": "docs-media/shots/commit.spec.ts",
       "width": 1400
-    },
-    "commit/stack-reference": {
-      "alt": "The header's + opened, at the end of the reference's row: a box for a commit or a branch, the reference branch main, a copy of the reference to change its batch or filter, Manage milestones, then the milestones isp-4.2 and isp-4.1, which is selected.",
-      "app_version": "2.0.0+c5c7897",
-      "caption": "Click + to compare with another commit, branch or milestone too: the reference you look at stays in the list.",
-      "captured": "2026-12-23",
-      "dark": {
-        "files": {
-          "avif": {
-            "bytes": 81108,
-            "key": "shots/commit/stack-reference/8c3226c0d9fb96b9.avif"
-          },
-          "png": {
-            "bytes": 334580,
-            "key": "shots/commit/stack-reference/89d5e4586d3adfdd.png"
-          },
-          "webp": {
-            "bytes": 159558,
-            "key": "shots/commit/stack-reference/b19f3f3007a5d4f4.webp"
-          }
-        },
-        "lqip": "data:image/webp;base64,UklGRjYAAABXRUJQVlA4ICoAAACwAQCdASoQAAcAA4BaJZwAAudQGlOAAP70NFEgaqKSWHpQ/ZRN86AgAAA="
-      },
-      "files": {
-        "avif": {
-          "bytes": 86502,
-          "key": "shots/commit/stack-reference/f9295e349e1a5ab5.avif"
-        },
-        "png": {
-          "bytes": 332828,
-          "key": "shots/commit/stack-reference/627c288b1311377d.png"
-        },
-        "webp": {
-          "bytes": 173112,
-          "key": "shots/commit/stack-reference/1979cd2315d9e6b0.webp"
-        }
-      },
-      "height": 615,
-      "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoQAAcAA4BaJYgAAtz3LUWuAAD2v/xQczew6Nl3UwmSDTOZ8DZNW50gAAA=",
-      "project": "image-quality",
-      "source_spec": "docs-media/shots/commit.spec.ts",
-      "width": 1440
     },
     "commit/summary": {
       "alt": "The Summary of the int8 runs against the fp32 release, a row per metric: median mAP +4%, AP small -6% and recall of small objects -8% in red, model size 3.86 MB against 13.8 MB (-72%) in green; how many runs miss each target, box plots of the runs on the right.",

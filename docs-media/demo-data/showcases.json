@@ -70,6 +70,13 @@
     "link": "/kitefin/slam/commit/a8b2480191959133959db1c5ed4c6dfc8ae0ede3?reference=48eae35faa6af0fd003977556b1d920518fdabfb&selected_views=output-list&filter=figure8-fast&controls=%7B%22show%22%3A%7B%22Trajectory%22%3Atrue%2C%22Depth%20camera%22%3Afalse%2C%22Position%20error%22%3Afalse%2C%22Map%2C%20from%20above%22%3Afalse%2C%22Map%20in%203D%22%3Afalse%2C%22Loop%20closures%22%3Afalse%7D%7D"
   },
   {
+    "id": "demo-23",
+    "project": "kitefin/slam",
+    "title": "Replay two robot recordings in sync",
+    "text": "What the robot saw and where it thought it was, new vs reference, at the same time and from the same place: scrub to where the new map twists.",
+    "link": "/kitefin/slam/commit/a8b2480191959133959db1c5ed4c6dfc8ae0ede3?reference=48eae35faa6af0fd003977556b1d920518fdabfb&selected_views=output-list&filter=figure8-fast&controls=%7B%22show%22%3A%7B%22Trajectory%22%3Afalse%2C%22Depth%20camera%22%3Afalse%2C%22Position%20error%22%3Afalse%2C%22Map%2C%20from%20above%22%3Afalse%2C%22Map%20in%203D%22%3Afalse%2C%22Recording%22%3Atrue%2C%22Loop%20closures%22%3Afalse%7D%7D"
+  },
+  {
     "id": "demo-11",
     "project": "kitefin/slam",
     "title": "Play depth videos side by side",

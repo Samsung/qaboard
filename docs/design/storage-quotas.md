@@ -103,6 +103,19 @@ batch, it isn't a reservation system.
   `storage_admissions` (a row per running run), two more columns, and a join on `storage_received` by its primary
   key (a row per ended run that sent its files to the server, written once when it ended).
 
+### What `qa` says once files were sent
+`quotas.left` returns the limit with the least room left among those at `storage.quota_warn_at` or more, with a message
+built from the same words as refusals (`_in_words`). In `report` mode it says that nothing is refused.
+- **Where**: `storage_quota` in the answer to the request that ends a run (`POST /output/`), which comes after its last
+  file: no request more, and older `qa` ignore it. The runs of a `qa batch` say nothing (`QA_BATCH`); it asks once at the
+  end, `GET /output/<id>?storage_quota=1`, for the batch of that run. `qaboard/storage_quota.py` prints it.
+- **Right after the last file**: usage is read again, then corrected for the batch (`_not_counted`): it runs the query of
+  `storage_usage` on the batch, without writing, instead of what that table has. It sees what other processes received
+  and didn't write yet, and doesn't count twice a run that was done again (pages and refusals do, until the jobs worker
+  counts the batch, within 5 minutes). Other batches' files of the last 2 s can be missing.
+- **What it costs**: nothing without limits; else ~2 indexed queries per limit when a run ends, plus a read of the
+  batch's runs when a limit may be nearly full. Groups' sums are only read again near their limit.
+
 ### Emails when a quota fills
 `backend/quota_alerts.py`, after each storage usage job: projects' quotas to their owners, people's to themselves,
 groups' to their owners, else admins; once at `storage.quota_warn_at`, once when full, again only after the usage
@@ -122,5 +135,4 @@ S3's API has no price, and a bill depends on storage classes, discounts, request
 - **No email when a quota gets nearly full**: people see it on Storage usage, owners on the project's Storage page,
   admins on theirs. A Prometheus metric per project would let sites alert.
 - **Limits per group of people** (LDAP groups), and limits in time ("until March").
-- **`qa` doesn't show quotas**: only the refusal, when it happens.
 - Storage classes and lifecycle rules of buckets aren't read (cost estimates assume one price).

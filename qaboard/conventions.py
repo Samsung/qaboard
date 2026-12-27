@@ -211,6 +211,8 @@ UPLOAD_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.UPLOADS_UNSUPPORTED_PROJECT, 
 # ...or runs that say where they saved them, to a server without a storage shared with runs (storage.shared_folders).
 # qa run, qa batch, start_run() and qa upload say it with what to do (storage_fix); in CI, `qa` fails
 STORAGE_REFUSALS = (*UPLOAD_REFUSALS, Reason.NO_SHARED_STORAGE)
+# For who runs the proxy in front of the server, when it refuses files for their size
+PROXY_LIMIT_DOCS = "https://samsung.github.io/qaboard/docs/backend-admin/uploads#limits"
 # Why the server takes no more file of a run: the uploader stops asking (qaboard/upload.py)
 RUN_FILES_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.NOT_UPLOADED, Reason.NOT_RUNNING, Reason.PROXY_MISCONFIGURED, Reason.QUOTA_EXCEEDED)
 # Why the server has no artifacts of a commit to give (qaboard/commit_artifacts.py): none to fetch, not an error

@@ -31,15 +31,15 @@ const side = key => within(document.querySelector(`.qa-strip-side[data-side="${k
 
 beforeEach(() => usePrefsStore.setState({ comparisonDetails: 'line', metricsMatrixLayout: 'auto' }));
 
-test("one line: each result's main metric and its change vs the anchor, and a warning when its run differs or is missing", () => {
+test("one line: each result's main metric and its change vs the baseline, and a warning when its run differs or is missing", () => {
   show();
   expect(side('new').getByText('32.6')).toBeInTheDocument();
-  // the changes are compact, colored, and in words on hover: which way they read depends on the anchor
+  // the changes are compact, colored, and in words on hover: which way they read depends on the baseline
   expect(side('new').getByText('+4%')).toHaveClass('better');
-  expect(side('new').getByText('+4%')).toHaveAttribute('title', 'new is 3.8% higher than develop, the anchor');
-  expect(side('reference').getByRole('img', { name: 'the anchor' })).toBeInTheDocument();
+  expect(side('new').getByText('+4%')).toHaveAttribute('title', 'new is 3.8% higher than develop, the baseline');
+  expect(side('reference').getByRole('img', { name: 'the baseline' })).toBeInTheDocument();
   expect(side('reference').queryByText(/%/)).not.toBeInTheDocument();
-  expect(side('new').queryByRole('img', { name: 'the anchor' })).not.toBeInTheDocument();
+  expect(side('new').queryByRole('img', { name: 'the baseline' })).not.toBeInTheDocument();
   expect(side('reference').getByText('31.4')).toBeInTheDocument();
   expect(side('reference-2').getByText('no run')).toBeInTheDocument();
   expect(side('reference-3').getByText('31.7')).toBeInTheDocument();
@@ -49,7 +49,7 @@ test("one line: each result's main metric and its change vs the anchor, and a wa
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
 });
 
-test('Details shows the metrics matrix: the best value in bold only, changes vs the anchor under the other values, the anchor tinted', () => {
+test('Details shows the metrics matrix: the best value in bold only, changes vs the baseline under the other values, the baseline tinted', () => {
   show();
   fireEvent.click(screen.getByRole('button', { name: 'Details' }));
   const matrix = document.querySelector('.qa-metrics-matrix');
@@ -60,7 +60,7 @@ test('Details shows the metrics matrix: the best value in bold only, changes vs 
   expect([...new_row.querySelectorAll('.is-best')].map(cell => cell.querySelector('.qa-value').textContent)).toEqual(['32.6 dB', '38 ms']);
   expect(matrix).not.toHaveTextContent(/best$/i);
   expect(new_row.querySelectorAll('.qa-delta.better')).toHaveLength(2);
-  // the anchor has no change, and its row is tinted
+  // the baseline has no change, and its row is tinted
   expect(base_row).toHaveClass('is-base');
   expect(base_row).toHaveTextContent('develop31.4 dB41 ms');
   expect(base_row.querySelector('.qa-delta')).toBeNull();
@@ -71,7 +71,7 @@ test('Details shows the metrics matrix: the best value in bold only, changes vs 
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
 });
 
-test('users flip the matrix, and it is remembered; the anchor is then a column', () => {
+test('users flip the matrix, and it is remembered; the baseline is then a column', () => {
   usePrefsStore.setState({ comparisonDetails: 'matrices' });
   show();
   fireEvent.click(screen.getByRole('button', { name: 'Show a row per metric' }));
@@ -85,24 +85,24 @@ test('users flip the matrix, and it is remembered; the anchor is then a column',
   expect(psnr.querySelectorAll('td')[0]).toHaveClass('is-best');
 });
 
-test('new as the anchor: the references say how they changed vs new', () => {
+test('new as the baseline: the references say how they changed vs new', () => {
   usePrefsStore.setState({ comparisonDetails: 'matrices' });
   show({ sides: sides('new') });
   const [, new_row, reference_row] = within(document.querySelector('.qa-metrics-matrix')).getAllByRole('row');
   expect(new_row).toHaveClass('is-base');
   expect(new_row.querySelector('.qa-delta')).toBeNull();
   expect(reference_row.querySelectorAll('.qa-delta.worse')).toHaveLength(2);
-  expect(reference_row.querySelector('.qa-delta')).toHaveAttribute('title', 'develop is 3.7% lower than new, the anchor');
+  expect(reference_row.querySelector('.qa-delta')).toHaveAttribute('title', 'develop is 3.7% lower than new, the baseline');
 });
 
-test('from an anchor of 0, the change itself, not a percentage', () => {
+test('from a baseline of 0, the change itself, not a percentage', () => {
   show({ output_new: run('n1', { psnr: 32.6, runtime: 2 }), output_ref: run('r1', { psnr: 31.4, runtime: 0 }), metrics: { ...metrics, main_metrics: ['runtime', 'psnr'] } });
   expect(side('new').getByText('+2')).toHaveClass('worse');
-  expect(side('new').getByText('+2')).toHaveAttribute('title', 'new is 2 ms higher than develop, the anchor, which is 0 ms');
+  expect(side('new').getByText('+2')).toHaveAttribute('title', 'new is 2 ms higher than develop, the baseline, which is 0 ms');
   expect(side('new').queryByText(/%/)).not.toBeInTheDocument();
 });
 
-test('the settings matrix: only what differs, marked when not like the anchor, an empty row without a run', () => {
+test('the settings matrix: only what differs, marked when not like the baseline, an empty row without a run', () => {
   usePrefsStore.setState({ comparisonDetails: 'matrices' });
   show();
   const matrix = document.querySelector('.qa-settings-matrix');

@@ -8,12 +8,14 @@ export const KindDot = () => <span className="qa-kind-dot" aria-hidden/>;
 
 const quiet = new Set(['unmatched', 'uncompared', 'pending']);
 
-export const Reason = ({ attention, available_metrics, reference }) => {
+// versus: "new vs main", when the page shows other results too: the card's changes may be relative to another one
+export const Reason = ({ attention, available_metrics, reference, versus }) => {
   if (!attention || quiet.has(attention.kind) || (attention.kind === 'failed' && !attention.like_reference)) return null;
   const { label, text, more } = attention_text(attention, available_metrics, reference);
   return <div className="qa-kind qa-reason" data-kind={attention.kind} data-testid="run-reason">
     <KindDot/>
     <span className="qa-reason-label">{label}</span>
+    {!!versus && !!attention.change && <span className="qa-reason-detail">{versus}:</span>}
     {text && <span>{text}</span>}
     {more && <span className="qa-reason-detail">{more}</span>}
   </div>;

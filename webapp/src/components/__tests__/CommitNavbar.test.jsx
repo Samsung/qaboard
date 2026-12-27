@@ -7,7 +7,6 @@ import { MemoryRouter } from 'react-router';
 
 import { CommitNavbar } from '../CommitNavbar';
 import { MilestoneDialogHost } from '../../milestones/MilestoneDialog';
-import { phone_window_query } from '../../narrowWindow';
 import { selection_from_url } from '../../selection';
 import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
@@ -30,7 +29,6 @@ const renderNavbar = (props = {}, search = '', user = { is_logged: true, user_na
     <CommitNavbar
       type="new"
       project="p"
-      project_data={{ data: { qatools_config: {} } }}
       commit={commit}
       batch={{ label: 'default', filtered: {} }}
       filter=""
@@ -45,23 +43,57 @@ const renderNavbar = (props = {}, search = '', user = { is_logged: true, user_na
 describe('CommitNavbar', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("its ⋯ menu copies the commit id and links to its author's commits", async () => {
+  // copying asks for a secure context, that jsdom doesn't have
+  const mock_clipboard = () => {
     const writeText = vi.fn(async () => {});
+    vi.stubGlobal('isSecureContext', true);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    renderNavbar();
+    onTestFinished(() => { delete navigator.clipboard; });
+    return writeText;
+  };
+
+  it("its ⋯ menu copies the branch name and the commit id, and links to its author's commits", async () => {
+    const writeText = mock_clipboard();
+    renderNavbar({ commit: { ...commit, branch: 'origin/feature/denoise' } });
     fireEvent.click(screen.getByLabelText('Commit and batch actions'));
     expect((await screen.findByText('Commits by alice')).closest('a')).toHaveAttribute('href', '/p/committer/alice');
-    fireEvent.click(screen.getByText('Copy the commit id'));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(commit.id));
-    delete navigator.clipboard;
+    // as people check it out, without the remote's name
+    fireEvent.click(screen.getByText('Copy the branch name'));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('feature/denoise'));
+    fireEvent.click(screen.getByLabelText('Commit and batch actions'));
+    fireEvent.click(await screen.findByText('Copy the commit id'));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(commit.id));
   });
 
-  it("the Change menu says it only changes the view, and its changes can be undone", async () => {
+  it("the row copies the branch name and the commit id in a click", async () => {
+    const writeText = mock_clipboard();
+    renderNavbar();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the branch name feature/denoise' }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('feature/denoise'));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy the commit id abcdef1' }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(commit.id));
+    // toasts are text
+    await waitFor(() => expect(toaster.show).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Copied the commit id abcdef1' }), expect.anything()));
+  });
+
+  it("without a branch, there's none to copy", () => {
+    renderNavbar({ commit: { ...commit, branch: null } });
+    expect(screen.getByRole('button', { name: /Copy the commit id/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Copy the branch name/ })).toBeNull();
+  });
+
+  it("the reference can be removed, not the new results", async () => {
+    renderNavbar();
+    fireEvent.click(screen.getByLabelText('Commit and batch actions'));
+    await screen.findByText('Copy the commit id');
+    expect(screen.queryByText('Remove from comparison')).toBeNull();
+  });
+
+  it("what its ⋯ menu does to the row can be undone", async () => {
     renderNavbar({}, '?reference=1234567890abcdef');
     const before = `${window.location.pathname}${window.location.search}`;
-    fireEvent.click(screen.getByRole('button', { name: 'Change what the new row shows' }));
-    expect(await screen.findByText(/Only your view changes: nothing is saved or deleted/)).toBeInTheDocument();
-    fireEvent.click(screen.getByText('Swap new and the reference'));
+    fireEvent.click(screen.getByLabelText('Commit and batch actions'));
+    fireEvent.click(await screen.findByText('Swap new and the reference'));
     await waitFor(() => expect(window.location.pathname).toBe('/p/commit/1234567890abcdef'));
     await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Swapped new and the reference' }), 'selection-undo'));
     const { action } = toaster.show.mock.calls.at(-1)[0];
@@ -70,30 +102,27 @@ describe('CommitNavbar', () => {
     await waitFor(() => expect(`${window.location.pathname}${window.location.search}`).toBe(before));
   });
 
-  // the header hides the star on phones (ComparisonHeader.jsx)
-  describe('on phones', () => {
-    let matchMedia;
-    beforeEach(() => {
-      matchMedia = window.matchMedia;
-      window.matchMedia = query => ({ matches: query === phone_window_query, media: query, addEventListener: () => {}, removeEventListener: () => {} });
-    });
-    afterEach(() => { window.matchMedia = matchMedia; });
-
-    it('the Change menu saves the results as a milestone', async () => {
-      renderNavbar();
-      renderWithProviders(<MilestoneDialogHost/>, { milestones: { p: [] }, user: { is_logged: true, user_name: 'alice' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Change what the new row shows' }));
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Save as a milestone…' }));
-      const dialog = await screen.findByRole('dialog', { name: 'Save as a milestone' });
-      expect(within(dialog).getByText('abcdef12')).toBeInTheDocument();
-    });
+  it("shows the commit in another project", async () => {
+    renderNavbar();
+    fireEvent.click(screen.getByLabelText('Commit and batch actions'));
+    fireEvent.click(await screen.findByText('Show the commit in another project…'));
+    const input = await screen.findByRole('textbox', { name: 'The project' });
+    fireEvent.change(input, { target: { value: 'group/fork' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('new_project')).toBe('group/fork'));
+    expect(window.location.pathname).toBe(`/p/commit/${commit.id}`);
   });
 
-  it('the Change menu leaves milestones to the star where it shows', async () => {
+  // the header hides the star on phones: CSS shows the menu's item there only (.qa-phones-only)
+  it('the ⋯ menu saves the results as a milestone, on phones', async () => {
     renderNavbar();
-    fireEvent.click(screen.getByRole('button', { name: 'Change what the new row shows' }));
-    expect(await screen.findByText(/Only your view changes/)).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Save as a milestone…' })).not.toBeInTheDocument();
+    renderWithProviders(<MilestoneDialogHost/>, { milestones: { p: [] }, user: { is_logged: true, user_name: 'alice' } });
+    fireEvent.click(screen.getByLabelText('Commit and batch actions'));
+    const item = await screen.findByRole('menuitem', { name: 'Save as a milestone…' });
+    expect(item).toHaveClass('qa-phones-only');
+    fireEvent.click(item);
+    const dialog = await screen.findByRole('dialog', { name: 'Save as a milestone' });
+    expect(within(dialog).getByText('abcdef12')).toBeInTheDocument();
   });
 
   // the ⋯ menu's submenus open on hover
@@ -109,7 +138,7 @@ describe('CommitNavbar', () => {
     renderNavbar({ commit: { ...commit, batches: { nightly: batch } }, batch, filter: 'indoor' }, '?batch=nightly&filter=indoor');
     fireEvent.click(await openSubmenu('Delete', 'Delete all runs…'));
     const alert = within(await screen.findByRole('alertdialog'));
-    expect(alert.getByText('Delete all the 3 runs of nightly?')).toBeInTheDocument();
+    expect(alert.getByText('Delete all the 3 runs of nightly of abcdef1?')).toBeInTheDocument();
     expect(alert.getByText("The filter doesn't apply: the whole batch is deleted.")).toBeInTheDocument();
     expect(fetch).not.toHaveBeenCalled();
     fireEvent.click(alert.getByRole('button', { name: 'Delete runs' }));
@@ -123,9 +152,9 @@ describe('CommitNavbar', () => {
     renderNavbar({ commit: { ...commit, batches: { nightly: batch } }, batch }, '?batch=nightly');
     fireEvent.click(await openSubmenu('Delete', 'Delete failed runs…'));
     const alert = within(await screen.findByRole('alertdialog'));
-    expect(alert.getByText('Delete the 1 failed run of nightly?')).toBeInTheDocument();
+    expect(alert.getByText('Delete the 1 failed run of nightly of abcdef1?')).toBeInTheDocument();
     fireEvent.click(alert.getByLabelText('Delete files, keep metadata'));
-    expect(alert.getByText('Delete the files of the 1 failed run of nightly?')).toBeInTheDocument();
+    expect(alert.getByText('Delete the files of the 1 failed run of nightly of abcdef1?')).toBeInTheDocument();
     fireEvent.change(alert.getByLabelText('Only delete files matching these patterns'), { target: { value: '*.png' } });
     fireEvent.click(alert.getByRole('button', { name: 'Delete files' }));
     await waitFor(() => expect(fetch).toHaveBeenCalled());

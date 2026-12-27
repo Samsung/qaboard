@@ -191,6 +191,31 @@ def test_save_refuses_large_files(run_dir, monkeypatch):
   assert e.value.status == 413
 
 
+def test_files_too_large_say_what_to_do_on_this_server(monkeypatch):
+  from backend import storage
+  from backend.uploads import too_large_message
+  monkeypatch.setattr(config, "upload_max_file_size", 1024 ** 3)
+  monkeypatch.setenv('QABOARD_URL', 'https://qa.example.com')
+  monkeypatch.delenv('QABOARD_PROJECT_BUCKETS', raising=False)
+  size, shared = 3 * 1024 ** 3 // 2, "in a storage shared with the server"
+  for has_shared_storage in (True, False):
+    monkeypatch.setattr(storage, 'shared_folders', lambda: has_shared_storage)
+    said = too_large_message('core.1', size)
+    assert said.startswith("core.1 is 1.5 GB: this server takes files up to 1 GB, so it wasn't kept.")
+    assert "remove it or write it outside the run's folder" in said
+    assert "a project owner can connect the project's own bucket (https://qa.example.com/docs/storage/buckets)" in said
+    assert (shared in said) is has_shared_storage and said.endswith("or QA-Board's administrators can raise QABOARD_UPLOAD_MAX_FILE_MB.")
+  for policy in ('admins', 'off'):
+    monkeypatch.setenv('QABOARD_PROJECT_BUCKETS', policy)
+    said = too_large_message('core.1', size)
+    assert "own bucket" not in said and "If it belongs with the results, QA-Board's administrators can raise" in said
+  monkeypatch.delenv('QABOARD_PROJECT_BUCKETS')
+  # the server keeps logs also with a bucket; artifacts are chosen in qaboard.yaml; older qa send through us what goes to a bucket
+  assert "own bucket" not in too_large_message('log.txt', size) and "Write less in it" in too_large_message('log.txt', size)
+  assert "leave it out of `artifacts` in qaboard.yaml" in too_large_message('build/tool', size, artifact=True)
+  assert "pip install -U qaboard" in too_large_message('core.1', size, relayed=True)
+
+
 def test_save_refuses_when_the_disk_is_full(run_dir, monkeypatch):
   monkeypatch.setattr(config, "upload_min_free_space", 10 ** 18)
   with pytest.raises(UploadError) as e:
@@ -445,7 +470,7 @@ def outputs_api(monkeypatch, upload_root):
   ci_commit.hexsha = COMMIT
   ci_commit.get_or_create_batch.return_value.label = "default"
   output = SimpleNamespace(
-    id=7, data={}, deleted=False, is_failed=False, is_pending=False, is_running=False, metrics={},
+    id=7, batch_id=3, data={}, deleted=False, is_failed=False, is_pending=False, is_running=False, metrics={},
     output_dir_override=None, storage_url=None, batch=SimpleNamespace(ci_commit=ci_commit), queued_at=None,
     started_at=None,
   )

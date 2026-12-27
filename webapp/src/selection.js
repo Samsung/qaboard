@@ -45,6 +45,8 @@ const page_routes = project_routes;
 export const route_info = (path, params = {}) => {
   const name = route_names[path];
   const is_committer = name === 'committer';
+  // /<project>, nothing after
+  const is_home = name === 'project';
   const is_commits = ['project', 'commits', 'branch'].includes(name);
   const is_commit = ['commit', 'latest_commit'].includes(name);
   // the Trends page, by its names old and new
@@ -58,7 +60,7 @@ export const route_info = (path, params = {}) => {
   // the Inputs page, the collections and a collection's page
   const is_inputs = ['inputs', 'collection', 'collections'].includes(name);
   const is_collection = name === 'collection' || name === 'collections';
-  return { is_committer, is_commits, is_commit, is_history, is_access, is_runs, is_project_admin, section, is_inputs, is_collection, is_list: is_commits || is_committer };
+  return { is_home, is_committer, is_commits, is_commit, is_history, is_access, is_runs, is_project_admin, section, is_inputs, is_collection, is_list: is_commits || is_committer };
 };
 
 const decode = value => {
@@ -330,10 +332,9 @@ const next_ref_name = (references, names = reference_names(references)) => {
 };
 
 // The name of a copy: "ref 3" for one of our names, else "ISP v2 copy", "ISP v2 copy 2"...
-// `name` is what the reference is called, e.g. its milestone's name
-const copy_name = (references, index, name) => {
+const copy_name = (references, index) => {
   const names = reference_names(references);
-  name = name || names[index];
+  const name = names[index];
   if (is_default_name(name)) return next_ref_name(references, names);
   const base = `${name} copy`;
   let copy = base, number = 2;
@@ -374,7 +375,7 @@ export const references_changes = (references, index, color_new) => {
 // What to change in the selection to... (pure: they take the selection, and return the changes for updateSelected)
 // ...compare the new commit with another of the references. As many stay shown together: the one it replaces takes its
 // tick (shown if it was), so that cycling through the references (r) doesn't end up showing, and loading, them all.
-// `keep_shown`: the one it replaces stays as it was shown, e.g. when users pick a hidden reference as the anchor
+// `keep_shown`: the one it replaces stays as it was shown, e.g. when users pick a hidden reference as the baseline
 export const show_reference = (selected, index, { keep_shown = false } = {}) => {
   const { references, ref_index, color_new } = selected;
   if (!references[index]) return {};
@@ -407,14 +408,51 @@ export const handover_of = ({ references, ref_index, base }) => {
 // ...make the new results ('new') or a reference (its index) the base: what the image viewers compare the other images
 // with, and what the metrics' changes are relative to. A reference that is the base is the one compared; `r` moves
 // both. The base is always shown (the reference compared is, see toggle_together): picking a hidden reference shows
-// it, and what was the base stays shown. The UI calls it the anchor.
+// it, and what was the base stays shown. The UI calls it the baseline.
 export const set_base = (selected, index) => index === 'new'
   ? { base: 'new' }
   : { ...show_reference(selected, index, { keep_shown: true }), base: 'reference' };
 
 // The selection the functions above need, with what the page knows: the references with the commits' ids found
 // (e.g. the default reference's), and the new commit's (useComparison())
-export const resolved_selection = ({ selected, references, new_commit }) => ({ ...selected, references, new_commit_id: selected.new_commit_id || new_commit?.id || null });
+export const resolved_selection = ({ selected, references, new_commit }) => ({
+  ...selected,
+  references,
+  new_commit_id: selected.new_commit_id || new_commit?.id || null,
+});
+
+// The same, now: the URL changes at once, the page shows it a moment later. People add two references, or press r twice, faster
+// than that: the second change starts from the first one's, else it would undo it.
+// `rendered`: the selection the page shows (resolved_selection)
+export const latest_selection = rendered => {
+  const { pathname, search } = window.location;
+  const matched = matchRoutes(page_routes, pathname);
+  if (!rendered.query || !matched) return rendered;
+  const current = selection_from_url(matched.match, search);
+  if (current.project !== rendered.project) return rendered;
+  if (stringify_query(current.query) === stringify_query(rendered.query) && (!current.new_commit_id || current.new_commit_id === rendered.new_commit_id)) return rendered;
+  // the default reference: its id isn't in the URL, the page found it. Not another project's, or another batch's
+  const id_of = side => rendered.references.find(other => same_side({ ...other, commit_id: null }, side))?.commit_id ?? null;
+  return {
+    ...current,
+    new_commit_id: current.new_commit_id || rendered.new_commit_id,
+    references: current.references.map(side => side.commit_id === null ? { ...side, commit_id: id_of(side) } : side),
+  };
+};
+
+// Where the reference the page shows at `index` is in the latest selection, -1 if it's gone: people act on what they see
+export const latest_index = (latest, rendered, index) => {
+  if (latest === rendered) return index;
+  const is = other => side => side.project === other.project && (side.batch || 'default') === (other.batch || 'default') && (side.filter ?? '') === (other.filter ?? '')
+    // the page writes full ids back
+    && (side.commit_id === other.commit_id || (!!side.commit_id && !!other.commit_id && (side.commit_id.startsWith(other.commit_id) || other.commit_id.startsWith(side.commit_id))));
+  const same = is(rendered.references[index]);
+  // copies: the first, the second...
+  const nth = rendered.references.slice(0, index).filter(same).length;
+  const found = latest.references.map((side, i) => same(side) ? i : null).filter(i => i !== null)[nth];
+  // its batch or filter just changed
+  return found ?? (latest.references.length === rendered.references.length ? index : -1);
+};
 
 // ...show the references together ('all'), or one at a time ('one'): the link says it, whatever its readers last chose.
 // Together with every other reference unticked would show nothing more: they are ticked again.
@@ -430,14 +468,20 @@ export const set_together_mode = (selected, mode) => {
 // ...add a reference, and show it. If we have it already, we show it. It's named "ref 2", "ref 3"... unless given a label,
 // and gets the first free color. It's ticked, like the others by default: shown with them when they are together.
 // `copy`: added even if it's a reference already
-export const add_reference = (selected, side, { copy = false } = {}) => {
-  const { color_new } = selected;
+// `keep`: it's shown next to the others, and the one compared (the baseline) stays: when the page shows them together.
+// Without a reference (users removed it), it takes its place.
+export const add_reference = (selected, side, { copy = false, keep = false } = {}) => {
+  const { color_new, ref_index } = selected;
+  if (selected.references.length === 1 && selected.references[0].commit_id === '')
+    return update_reference(selected, 0, { project: selected.project, batch: 'default', filter: '', ...side });
   const references = with_colors(selected.references, color_new);
   const side_ = { project: selected.project, batch: 'default', filter: '', ...side, color: undefined };
   const existing = references.findIndex(r => same_side(r, side_));
-  if (existing >= 0 && !copy) return references_changes(references, existing, color_new);
+  if (existing >= 0 && !copy) return keep
+    ? references_changes(references.map((r, i) => i === existing && i !== ref_index ? { ...as_side(r), together: true } : r), ref_index, color_new)
+    : references_changes(references, existing, color_new);
   if (!side_.label) side_.label = next_ref_name(references);
-  return references_changes([...references, side_], references.length, color_new);
+  return references_changes([...references, side_], keep ? ref_index : references.length, color_new);
 };
 
 // ...remove a reference. Removing the one shown shows the next one. The last one can't be removed.
@@ -454,16 +498,17 @@ export const remove_reference = (selected, index) => {
 // ...swap a reference with the top results: it goes in the top bar, and the top results take its place in the
 // references, shown in the bottom bar. Both bars change, nothing else: the same comparison, reversed.
 // Colors follow their results: the top bar takes the reference's color, and the reference's place the top's.
-export const swap_with_top = (selected, index) => {
-  const { references } = selected;
+// `keep`: the reference compared (the baseline) stays the one compared, when it's not the one swapped
+export const swap_with_top = (selected, index, { keep = false } = {}) => {
+  const { references, ref_index } = selected;
   const side = references[index];
   if (!side?.commit_id || !selected.new_commit_id) return {};
   const [color_new, ...colors] = side_colors(selected.color_new, references);
   const named = with_names(references).map((r, i) => ({ ...r, color: colors[i] }));
   const labels = swapped_labels(selected.label_new, named, index);
-  const swapped = named.map((r, i) => i === index ? { ...new_side(selected), label: labels.label_ref, color: color_new } : r);
+  const swapped = named.map((r, i) => i === index ? { ...new_side(selected), label: labels.label_ref, color: color_new, together: is_ticked(r) } : r);
   return {
-    ...references_changes(swapped, index, colors[index]),
+    ...references_changes(swapped, keep ? ref_index : index, colors[index]),
     new_project: side.project,
     new_commit_id: side.commit_id,
     selected_batch_new: side.batch || 'default',
@@ -484,12 +529,14 @@ export const move_reference = (selected, from, to) => {
 };
 
 // ...add a copy of a reference next to it, and show it: to change its batch or filter, and compare both.
-// `name`: what the reference is called, e.g. its milestone's name: the copy is "<name> copy", in the first free color
-export const duplicate_reference = (selected, index, name) => {
-  const { references, color_new } = selected;
+// A name people gave makes "<name> copy". The names we give aren't written in links (comparison/names.js)
+// `keep`: like for add_reference
+export const duplicate_reference = (selected, index, { keep = false } = {}) => {
+  const { references, ref_index, color_new } = selected;
   const named = with_colors(with_names(references.map(as_side)), color_new);
-  const copy = { ...named[index], label: copy_name(references, index, name), color: undefined };
-  return references_changes([...named.slice(0, index + 1), copy, ...named.slice(index + 1)], index + 1, color_new);
+  const copy = { ...named[index], label: copy_name(references, index), color: undefined, together: true };
+  const shown = !keep ? index + 1 : ref_index > index ? ref_index + 1 : ref_index;
+  return references_changes([...named.slice(0, index + 1), copy, ...named.slice(index + 1)], shown, color_new);
 };
 
 // ...change a reference's batch or filter (`changes`: {batch, filter}), wherever it is: it stays where it is
@@ -646,9 +693,6 @@ const same_value = (value, default_value) => Array.isArray(value) || Array.isArr
   ? JSON.stringify([].concat(value)) === JSON.stringify([].concat(default_value))
   : String(value) === String(default_value);
 
-// The project's own page lists its latest commits, selecting one opens it
-const route_names_project = matched => route_names[matched?.route.path] === 'project';
-
 // Where to go to apply changes to the selection.
 // Pure as well, takes the current URL: (changes, {pathname, search}, defaults) => {pathname, search}
 // Values equal to their default are removed from the URL. Callers give the defaults of their own options.
@@ -661,7 +705,7 @@ export const url_for_selection = (selected, { pathname, search }, defaults = {})
   const project_path = `/${path_segment(project)}`;
   const on_commit_page = route.is_commit;
   // the project page lists commits, but selecting one opens it
-  const on_list_page = route.is_history || (route.is_list && !route_names_project(matched));
+  const on_list_page = route.is_history || (route.is_list && !route.is_home);
 
   // Branches and committers have their own pages
   if ('branch' in selected || 'committer' in selected) {

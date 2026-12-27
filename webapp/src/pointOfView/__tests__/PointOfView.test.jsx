@@ -31,6 +31,7 @@ test('about the runs of one project, once both sides are there, and not of a bat
   const { selected, new_commit, ref_commit } = comparison;
   expect(ask(comparison)).toMatchObject({ failures: 'They worked in the reference.', about: null });
   expect(ask(comparison, { labels: { reference: 'v2.4.0' } }).failures).toBe('They worked in v2.4.0.');
+  expect(ask(comparison, { labels: { new: 'new', reference: 'v2.4.0' } }).versus).toBe('new vs v2.4.0');
   expect(ask(comparison, { selected: { ...selected, ref_project: 'a/c' } })).toBeNull();
   expect(ask(comparison, { ref_commit: { ...ref_commit, is_loaded: false } })).toBeNull();
   expect(ask(comparison, { ref_commit: new_commit })).toBeNull();

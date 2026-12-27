@@ -148,10 +148,10 @@ def test_a_batch_token_is_refused_outside_of_its_batch(logged_in, make_client, u
   assert client.put(f"/api/v1/output/{mine}/files/log.txt", headers=bearer(secret), data=b"x").status_code == 200
   # and asks where its big files go (its project's bucket, if any)
   plan = client.post(f"/api/v1/output/{mine}/upload-plan", headers=bearer(secret), json={"files": []})
-  assert plan.status_code == 200 and plan.get_json() == {"direct": False}, plan.get_json()
+  assert plan.status_code == 200 and plan.get_json()["direct"] is False, plan.get_json()
   assert client.patch(f"/api/v1/output/{mine}/progress", headers=bearer(secret), json={"metrics": {"loss": 1}}).status_code == 200
   # where its files go (a project without a bucket): batch tokens were refused it, and qa then sent none of the run's files
-  assert client.post(f"/api/v1/output/{mine}/upload-plan", headers=bearer(secret), json={"files": []}).get_json() == {"direct": False}
+  assert client.post(f"/api/v1/output/{mine}/upload-plan", headers=bearer(secret), json={"files": []}).get_json()["direct"] is False
   assert client.post('/api/v1/batch/', headers=bearer(secret), json=commit_payload(batch_label="tuning")).status_code == 200
   # not its commit: it's everyone's (`qa save-artifacts` sends it, never a batch)
   assert refused(client.post('/api/v1/commit/', headers=bearer(secret), json=commit_payload()))

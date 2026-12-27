@@ -652,7 +652,8 @@ function Details() {
     <section className={styles.section}>
       <div className="container">
         <SectionHeader eyebrow="The details" title="Polish you'd never build in-house">
-          Years of daily use on dozens of projects, in the web app you get on day one.
+          Years of daily use on dozens of projects, in the web app you get on day one. Your coding agent can write{' '}
+          <Link to="/docs/alternatives#build-your-own">what only your team knows</Link>, on top of it.
         </SectionHeader>
         <ul className={styles.polishGrid}>
           {DETAILS.map(({title, text, media, fit}) => (

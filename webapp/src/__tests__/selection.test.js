@@ -4,7 +4,7 @@ import {
   selection_from_url, url_for_selection, date_range_from_query, route_info,
   show_reference, add_reference, remove_reference, swap_with_top, move_reference, duplicate_reference, rename_reference,
   toggle_together, set_together_mode, set_base, update_reference,
-  reference_names, reference_colors, side_colors, switch_new_and_reference,
+  reference_names, reference_colors, side_colors, switch_new_and_reference, latest_selection, resolved_selection,
   project_url, parse_local_date, format_local_date,
 } from '../selection';
 import { vi } from 'vitest';
@@ -295,6 +295,28 @@ describe('several references', () => {
     expect(again.ref_commit_id).toBe('b');
   });
 
+  test('adding a reference can keep the one compared', () => {
+    const { url, selected } = act('/p/commit/a?reference=b', add_reference, { commit_id: 'c', batch: 'x' }, { keep: true });
+    expect(ids(selected)).toEqual(['b', 'c']);
+    expect(selected).toMatchObject({ ref_index: 0, ref_commit_id: 'b', selected_batch_ref: 'default' });
+    expect(selected.references[1]).toMatchObject({ batch: 'x', together: true });
+    // one we have: nothing changes, but it's shown if it was hidden
+    expect(act(url, add_reference, { commit_id: 'c', batch: 'x' }, { keep: true }).url).toBe(url);
+    const hidden = act(url, toggle_together, 1);
+    expect(hidden.selected.references[1].together).toBe(false);
+    expect(act(hidden.url, add_reference, { commit_id: 'c', batch: 'x' }, { keep: true }).url).toBe(url);
+    // a copy goes next to its original, whichever is compared
+    const after = act('/p/commit/a?reference=b&compare=c&ref_index=1', duplicate_reference, 0, { keep: true }).selected;
+    expect(ids(after)).toEqual(['c', 'c', 'b']);
+    expect(after).toMatchObject({ ref_index: 2, ref_commit_id: 'b' });
+  });
+
+  test('without a reference, the one added takes its place', () => {
+    const selected = { ...select('/p/commit/a?reference='), project: 'p' };
+    expect(selected.references).toHaveLength(1);
+    expect(add_reference(selected, { commit_id: 'c', batch: 'x' }, { keep: true })).toMatchObject({ ref_commit_id: 'c', selected_batch_ref: 'x', other_refs: [], ref_index: 0 });
+  });
+
   test('removing a reference', () => {
     const url = '/p/commit/a?reference=c&compare=b&compare=d&ref_index=1';
     // the one shown: the next one is shown
@@ -571,13 +593,13 @@ describe('several references', () => {
     expect(reference_names(select('/p/commit/a?reference=b&label_ref=ref%202&compare=c').references)).toEqual(['ref 2', 'ref']);
   });
 
-  test('copies of named references and milestones are "<name> copy"', () => {
+  test('copies of references people named are "<name> copy"', () => {
     const url = '/p/commit/a?reference=b&label_ref=night&compare=c';
     const { url: next, selected } = act(url, duplicate_reference, 0);
     expect(reference_names(selected.references)).toEqual(['night', 'night copy', 'ref']);
     expect(reference_names(act(next, duplicate_reference, 0).selected.references)).toEqual(['night', 'night copy 2', 'night copy', 'ref']);
-    // the tabs give milestones' names
-    expect(reference_names(act('/p/commit/a?reference=b', duplicate_reference, 0, 'release 1.0').selected.references)).toEqual(['ref', 'release 1.0 copy']);
+    // without a name, a copy only has its place's
+    expect(reference_names(act('/p/commit/a?reference=b', duplicate_reference, 0).selected.references)).toEqual(['ref', 'ref 2']);
   });
 
   test('swapping new and a reference: names users gave follow their results', () => {
@@ -734,5 +756,17 @@ describe('dates typed in the date pickers', () => {
     expect(parse_local_date('31/02/2026', 'en-GB')).toBeNull();
     expect(parse_local_date('yesterday')).toBeNull();
     expect(parse_local_date('')).toBeNull();
+  });
+});
+
+describe('latest_selection', () => {
+  const at = search => selection_from_url({ path: route_paths.commit, params: { project_id: 'p', name: 'abc' } }, search);
+  it("gives the default reference the id the page found, not to another project's", () => {
+    history.replace('/p/commit/abc?batch=nightly');
+    const rendered = resolved_selection({ selected: at(''), new_commit: { id: 'abc' }, references: [{ ...at('').references[0], commit_id: 'main1' }] });
+    expect(latest_selection(rendered).references.map(side => side.commit_id)).toEqual(['main1']);
+    // the page doesn't show the second one yet: it's the latest of project q
+    history.replace('/p/commit/abc?compare[0][project]=q&compare[0][batch]=nightly');
+    expect(latest_selection(rendered).references.map(side => [side.project, side.commit_id])).toEqual([['p', 'main1'], ['q', null]]);
   });
 });

@@ -10,7 +10,7 @@
  },
  "all-better": {
   "tone": "fine",
-  "text": "PSNR (+3.6 dB) and Noise (-33%) improved.",
+  "text": "PSNR (+3.6 dB), Noise (-33%) and 1 more improved.",
   "failures": "",
   "details": [
    "Runtime got worse on 1 of 8 runs (+49%). Measured times vary from run to run",
@@ -22,7 +22,7 @@
  },
  "crc-table": {
   "tone": "fine",
-  "text": "test_crc16[256] (-87%) and test_decode_frame[4096] (-86%) improved.",
+  "text": "test_crc16[256] (-87%), test_decode_frame[4096] (-86%) and 1 more improved.",
   "failures": "",
   "details": [
    "benchmarks/test_codec.py::test_crc16[256] improved on the only run that measures it: 185.7 µs → 23.4 µs (-87%)",
@@ -72,7 +72,7 @@
  },
  "halo-clamp": {
   "tone": "mixed",
-  "text": "Overshoot (-4.11 pts) and Noise (-0.76%) improved. But SSIM got worse only on \"charts/zone-plate.png\" runs (2 of 2, up to -8.1%). So did PSNR.",
+  "text": "Overshoot (-4.11 pts), Noise (-0.76%) and 1 more improved. But SSIM got worse only on \"charts/zone-plate.png\" runs (2 of 2, up to -8.1%). So did PSNR.",
   "failures": "",
   "details": [
    "PSNR got worse only on \"charts/zone-plate.png\" runs (2 of 2, up to -0.607 dB)",
@@ -87,7 +87,7 @@
  },
  "halos-behind-better-psnr": {
   "tone": "mixed",
-  "text": "Edge overshoot (halos) got worse on both runs that measure it (up to +6.8 pts, past its target ≤ 5%). In exchange, MTF50 (+52%) and PSNR (+0.813 dB) improved.",
+  "text": "Edge overshoot (halos) got worse on both runs that measure it (up to +6.8 pts, past its target ≤ 5%). In exchange, MTF50 (+52%), PSNR (+0.813 dB) and 2 more improved.",
   "failures": "",
   "details": [
    "SSIM got worse on 1 of 10 runs (-5.8%), better on 9",

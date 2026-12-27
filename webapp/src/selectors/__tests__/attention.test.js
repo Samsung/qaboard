@@ -117,6 +117,12 @@ describe('attention_metrics', () => {
     expect(attention_metrics({ summary_metrics: ['a'], main_metrics: ['b'] }, new Set(['b']))).toEqual(['b']);
   });
 
+  test("undeclared ones whose name says which way is better decide whether a run regressed", () => {
+    const of = metrics => attention_of({ id: 1, metrics }, { id: 2, metrics: { rmse: 0.03, max: 0.1 } }, ['rmse', 'max'], undefined);
+    expect(of({ rmse: 0.7, max: 0.1 })).toMatchObject({ kind: 'regressed', change: { key: 'rmse' } });
+    expect(of({ rmse: 0.03, max: 0.9 })).toMatchObject({ kind: 'changed', change: { key: 'max' } });
+  });
+
   test('undeclared ones when the project declares none', () => {
     expect(attention_metrics({ available_metrics: {}, main_metrics: [] }, new Set(['loss', 'acc', 'compute_time', 'is_failed']))).toEqual(['acc', 'loss']);
   });
