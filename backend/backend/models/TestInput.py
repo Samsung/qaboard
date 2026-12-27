@@ -79,6 +79,9 @@ class TestInput(Base):
   file_created_at = Column(DateTime(), nullable=True)
   file_modified_at = Column(DateTime(), nullable=True)
   dates_checked_at = Column(DateTime(), nullable=True)
+  # Who owns its file (a folder input's: the folder), their account's name. '': the server can't tell. NULL: the
+  # input_dates job hasn't looked yet, or the server doesn't know the account's name: tried again
+  file_owner = Column(Text(), nullable=True)
 
   @property
   def abs_path(self):

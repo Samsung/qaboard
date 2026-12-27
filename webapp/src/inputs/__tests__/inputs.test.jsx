@@ -831,7 +831,7 @@ describe('the Inputs page', () => {
 
     // the keys that tell inputs apart, both ways
     const sort = screen.getByRole('combobox', { name: 'Sort by' });
-    expect(within(sort).getAllByRole('option').map(o => o.textContent)).toEqual(['Last used', 'Newest', 'Recorded last', 'Modified last', 'Most runs', 'Path, A to Z', 'Path, Z to A', 'File name', 'iso, lowest first', 'iso, highest first']);
+    expect(within(sort).getAllByRole('option').map(o => o.textContent)).toEqual(['Last used', 'Newest', 'Recorded last', 'Modified last', 'File owner', 'Most runs', 'Path, A to Z', 'Path, Z to A', 'File name', 'iso, lowest first', 'iso, highest first']);
     fireEvent.change(sort, { target: { value: 'meta_desc:iso' } });
     await waitFor(() => expect(query_of().sort).toBe('meta_desc:iso'));
     await waitFor(() => expect(calls.some(c => c.url.includes('sort=meta_desc%3Aiso'))).toBe(true));

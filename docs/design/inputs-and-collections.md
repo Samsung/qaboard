@@ -127,7 +127,7 @@ Project ids contain slashes, so they're passed as `?project=`.
 
 | Method | Path | What |
 |---|---|---|
-| GET | `/inputs?project=&q=&folder=&meta=&only=&exclude=&database=&recorded=&modified=&tz=&live=1&missing=hide\|show\|only&sort=last_run\|first_run\|recorded\|modified\|runs\|path\|path_desc\|name\|meta:<key>\|meta_desc:<key>&limit=100&offset=0&facets=` (`facets=folders`: the count and folders only; `facets=metadata`: without the folders. The web app asks for pages with `facets=0`, shown at once, and for these two apart) | `{inputs: [Input], total, root, location, here, folders: [{folder, name, count}], databases: [{database, count}], metadata: [{key, count, distinct, values}], missing}`, see "Full paths" below; `missing`: how many match but for their missing file (see "Missing files"). The facets are counted on the first page only (null after, unless `facets=1`) |
+| GET | `/inputs?project=&q=&folder=&meta=&only=&exclude=&database=&recorded=&modified=&tz=&live=1&missing=hide\|show\|only&sort=last_run\|first_run\|recorded\|modified\|owner\|runs\|path\|path_desc\|name\|meta:<key>\|meta_desc:<key>&limit=100&offset=0&facets=` (`facets=folders`: the count and folders only; `facets=metadata`: without the folders. The web app asks for pages with `facets=0`, shown at once, and for these two apart) | `{inputs: [Input], total, root, location, here, folders: [{folder, name, count}], databases: [{database, count}], metadata: [{key, count, distinct, values}], missing}`, see "Full paths" below; `missing`: how many match but for their missing file (see "Missing files"). The facets are counted on the first page only (null after, unless `facets=1`) |
 | GET | `/inputs?...&fields=id` | the same filters, `{ids, total, too_many, max}`: the ids of every match in the list's order, for "Select all matching" (no page, no facets). At most 50,000 (`max`, a version's limit): more, and `ids` is empty, `total` null, `too_many` true |
 | POST | `/inputs` `{project, inputs: [{database, path, metadata?}]}` | adds inputs before any run: `{inputs: [{id, database, path, new}], added, known}`. `path` relative to `database` like runs send them, `metadata` merged into `data.metadata` (where runs write theirs; inputs are shared by projects, see docs/todo/inputs.md). `database` normalized like runs send it (`/mnt//data/` is `/mnt/data`). 10,000 per request, `collections.write` |
 | POST | `/inputs/check-files?<GET /inputs' filters>` `{after}` | checks the files of the inputs that match (`missing` ignored), a chunk of 500 by id per request (at most 10 s): `{checked, found, missing, unknown, marked, cleared, after, done, unreachable: [{folder, count}]}`. Signed in, `project.read`; audited (`input.check_files`) when it marks or clears. See "Missing files" |
@@ -360,6 +360,12 @@ rules): we don't tell whether those exist.
 - `GET /inputs?recorded=2025-03-01..2025-03-31&modified=...&tz=`, sorts `recorded` and `modified`, and `dates` next to
   the metadata facets: the inputs of each day, each date counted without its own filter, like metadata keys. The web app
   groups the days in bars (`webapp/src/inputs/dates.js`). ~0.2 s more per 100k inputs, cached with the facets.
+
+`file_owner` (migration a9c1e3f5b7d2), for the sort `owner`: the name of the account that owns the input's file (a folder input's: the
+folder itself). The same job reads it, from the same `stat`. A name, not a uid: SQL sorts by it, and a renamed account
+is seen at the next check. `''`: the server can't tell (buckets, files it doesn't read); null: not looked yet, or the
+account's name isn't known (never stored as a uid). The job tries those again, at most daily: it also fills the inputs it
+had checked before the column existed, without reading their EXIF again.
 
 ### Not on the server (unreachable folders)
 

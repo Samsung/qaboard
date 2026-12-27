@@ -114,6 +114,7 @@ class Located(NamedTuple):
   created: Optional[datetime.datetime] = None
   is_cover: bool = False
   is_folder: bool = False
+  uid: Optional[int] = None  # who owns the input itself: a folder, not its first image
 
 
 try:
@@ -151,11 +152,11 @@ def locate(path: str) -> Optional[Located]:
   try:
     stat = os.stat(path)
     if not stat_lib.S_ISDIR(stat.st_mode):
-      return Located(path, **dates_of_file(path, stat))
+      return Located(path, **dates_of_file(path, stat), uid=stat.st_uid)
     first = first_file(Disk(path))
     if first:
-      return Located(first, **dates_of_file(first, os.stat(first)), is_cover=True)
-    return Located(path, **dates_of_file(path, stat), is_folder=True)
+      return Located(first, **dates_of_file(first, os.stat(first)), is_cover=True, uid=stat.st_uid)
+    return Located(path, **dates_of_file(path, stat), is_folder=True, uid=stat.st_uid)
   except OSError:
     return None
 
