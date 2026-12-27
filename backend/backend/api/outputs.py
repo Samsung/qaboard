@@ -1103,6 +1103,33 @@ def update_input(test_input, metadata) -> bool:
   return metadata_changed or file_back
 
 
+def run_refusal(output, data, project_id: str, submitted_by, sender):
+  """
+  None, or why a run (`output`, maybe not saved yet) can't be what `data` says, once we know which run it is. Changes
+  nothing: the caller undoes the transaction. `sender`: the user who sends it, verified, for the limits.
+  """
+  # a redo's token only changes the runs it does again
+  if is_batch_request() and not tokens.run_allowed(g.actor.token, output):
+    return batch_token_refused("send the results of runs it doesn't do again")
+  # the run is found by what anyone can say about it: without a token, no one replaces a run that sent its files
+  if not submitted_by and (output.data or {}).get('uploads_files'):
+    return jsonify({"error": "This run's files were sent to the server with a token: send it with a token too.", "reason": "ingest_token_required"}), 403
+  requested_public_id = data.get('public_id')
+  # `qa sync` sends a run that ended a while ago: an attempt that started since is what people want to see
+  if newer := newer_attempt(output, data.get('sent_later'), requested_public_id):
+    return jsonify({"error": f"A newer attempt of this run started on {newer:%Y-%m-%d at %H:%M} UTC: QA-Board keeps its results.", "reason": Reason.NEWER_ATTEMPT}), 409
+  # the most runs the server, the person who sends it and the project create, when admins set them (backend/limits.py)
+  if getattr(output, "id", None) is None and (refused := limits.new_run_refusal(project_id, sender)):
+    return refused
+  if requested_public_id is not None and output.public_id != requested_public_id:
+    # it's free, or this run's: the unique index checks again when we save (new_output_webhook)
+    with db_session.no_autoflush:
+      taken = Output.query.with_entities(Output.id).filter(Output.public_id == requested_public_id).first()
+    if taken is not None:
+      return invalid_public_id()
+  return None
+
+
 @app.route('/api/v1/output', methods=['POST'])
 @app.route('/api/v1/output/', methods=['POST'])
 def new_output_webhook():
@@ -1203,38 +1230,18 @@ def save_output(data):
                                          extra_parameters=data['extra_parameters'],
                                          test_input=test_input,
                                         )
-  # a redo's token only changes the runs it does again
-  if from_batch and not tokens.run_allowed(g.actor.token, output):
-    db_session.rollback()
-    return batch_token_refused("send the results of runs it doesn't do again")
-  # the run is found by what anyone can say about it: without a token, no one replaces a run that sent its files
-  if not submitted_by and (output.data or {}).get('uploads_files'):
-    db_session.rollback()
-    return jsonify({"error": "This run's files were sent to the server with a token: send it with a token too.", "reason": "ingest_token_required"}), 403
   # not saved yet: a new run of the input (input_projects counts them)
   is_new_output = getattr(output, "id", None) is None
-  # `qa sync` sends a run that ended a while ago: an attempt that started since is what people want to see. Before
-  # anything changes: a run that starts empties its folder
-  if newer := newer_attempt(output, data.get('sent_later'), requested_public_id):
-    db_session.rollback()
-    return jsonify({"error": f"A newer attempt of this run started on {newer:%Y-%m-%d at %H:%M} UTC: QA-Board keeps its results.", "reason": Reason.NEWER_ATTEMPT}), 409
-  same_attempt = is_same_attempt(output, data.get('sent_later'), requested_public_id)
-  # the most runs the server, the person who sends it (verified: never data['user']) and the project create, when
-  # admins set them (backend/limits.py). Batch tokens are the person's who started the batch.
+  # who sends it, verified (never data['user']). Batch tokens are the person's who started the batch
   sender = getattr(g.get('actor'), 'user', None) if submitted_by else None
-  if is_new_output and (refused := limits.new_run_refusal(ci_commit.project_id, sender)):
+  # before anything changes: a run that starts empties its folder
+  if refused := run_refusal(output, data, ci_commit.project_id, submitted_by, sender):
     db_session.rollback()
     return refused
-  if requested_public_id is not None and output.public_id != requested_public_id:
-    # it's free, or this run's: the unique index checks again when we save (new_output_webhook)
-    with db_session.no_autoflush:
-      taken = Output.query.with_entities(Output.id).filter(Output.public_id == requested_public_id).first()
-    if taken is not None:
-      db_session.rollback()
-      return invalid_public_id()
-    # runs created before public ids have none until the public_ids job: they take the client's
-    if is_new_output or output.public_id is None:
-      output.public_id = requested_public_id
+  same_attempt = is_same_attempt(output, data.get('sent_later'), requested_public_id)
+  # runs created before public ids have none until the public_ids job: they take the client's
+  if requested_public_id is not None and (is_new_output or output.public_id is None):
+    output.public_id = requested_public_id
   output.output_type = data.get('input_type', '')
   # where the files the server doesn't keep go: the project's bucket, if it connected one (backend/buckets.py)
   storage_url = None
