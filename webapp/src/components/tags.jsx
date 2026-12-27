@@ -18,11 +18,11 @@ import { useRefreshCommit, useSharedPaths, useSiteConfig, useUser } from "../hoo
 import { LoginMenuItem } from "./authentication/login";
 import { useBatchSituation } from "../batchSituation";
 import { BatchesUnavailableMenuItem } from "./BatchesUnavailable";
-import { linux_to_windows, run_ref } from '../utils'
-import { folder_url, hasPathMappings } from '../utils/paths'
+import { run_ref } from '../utils'
+import { folder_url, hasPathMappings, run_file_url } from '../utils/paths'
 import { toaster } from "../toaster"
 import { track } from "../analytics"
-import { CopyFolderMenuItems, CopyFolderButton } from "./logs/DirectoryActions"
+import { CopyFolderMenuItems, CopyFolderButton, directoryPath } from "./logs/DirectoryActions"
 import { hidden_keys } from "../configurations/tokens"
 import { ConfigurationsTags, ConfigurationDiff } from "../configurations/ConfigurationsTags"
 import { RunInfoMenuItems } from "./RunInfoMenu"
@@ -255,12 +255,12 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
 // Asks WebCDE, running on the user's machine, to open the output.
 // WebCDE is a desktop app that replays runs whose outputs have a cde.sh, its service listens on localhost:2020.
 const open_in_webcde = async ({ output, commit, cde_sh }) => {
-  const { platform, output_dir_url } = output
+  const { platform } = output
   const cde_dir = cde_sh.replace(/\/?cde.sh$/, '')
-  const { data: text } = await http.get(`${output_dir_url}/${cde_sh}`, { responseType: 'text' })
+  const { data: text } = await http.get(run_file_url(output, cde_sh), { responseType: 'text' })
   const command = text.replace(/"/g, '').trim();
   const name = output.test_input_path.split(".")[0]
-  const wd = `${decodeURIComponent(linux_to_windows(`${output_dir_url}/${cde_dir}`))}\\`
+  const wd = `${directoryPath(run_file_url(output, cde_dir) ?? output.output_dir_url, { windows: true })}\\`
   try {
     await http.post(`http://localhost:2020/CDE/Launch?WebCDE`, {
       os: platform,

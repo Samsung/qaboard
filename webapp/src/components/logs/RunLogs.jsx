@@ -20,6 +20,7 @@ import { OutputViewer } from "../../viewers/OutputViewer";
 import { Heading } from "../headings";
 import { useSides } from "../../hooks";
 import { run_status } from "../../runStatus";
+import { file_url } from "../../utils/paths";
 import { side_runs, side_warning } from "../../comparison/sides";
 
 
@@ -227,7 +228,7 @@ const useRunLogFiles = (output, { expanded, in_view = false }) => {
   useEffect(() => {
     if (!expanded || !base) return
     const controller = new AbortController()
-    Promise.all(OTHER_LOGS.map(name => fileExists(`${base}/${name}`, { signal: controller.signal }).catch(() => false)))
+    Promise.all(OTHER_LOGS.map(name => fileExists(file_url(base, name), { signal: controller.signal }).catch(() => false)))
       .then(exists => { if (!controller.signal.aborted) setOtherLogs(OTHER_LOGS.filter((_, index) => exists[index])) })
     return () => controller.abort()
   }, [expanded, base])
@@ -235,9 +236,9 @@ const useRunLogFiles = (output, { expanded, in_view = false }) => {
   const files = [
     { name: 'log.txt', url: `${base}/log.txt` },
     ...(lsf.status === 'present' ? [{ name: 'log.lsf.txt', url: `${base}/log.lsf.txt` }] : []),
-    ...other_logs.map(name => ({ name, url: `${base}/${name}` })),
+    ...other_logs.map(name => ({ name, url: file_url(base, name) })),
     // the run was done again: the logs of its earlier attempts, the latest first
-    ...attemptLogs(output).map(({ name }) => ({ name, url: `${base}/${name}` })),
+    ...attemptLogs(output).map(({ name }) => ({ name, url: file_url(base, name) })),
   ]
   return { lsf, files }
 }

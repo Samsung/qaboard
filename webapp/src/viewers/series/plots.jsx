@@ -4,6 +4,7 @@ import { useRef } from "react";
 
 import Plot, { restylePlot } from "../../components/Plot";
 import { fileQuery } from "../../api/queries";
+import { run_file_url } from "../../utils/paths";
 import { REFRESH_INTERVAL, parse_file, plot_config, plot_layout } from "./SeriesOptions";
 import { highlight_update, is_highlighted } from "./comparison";
 
@@ -16,7 +17,7 @@ const parse = text => parse_file(text).model;
 
 // A run's series, the file made for plots (qaboard/series.py), refreshed while it runs
 export const series_query = output => ({
-  ...fileQuery(output?.output_dir_url ? `${output.output_dir_url}/${SERIES_FILE}` : undefined, { is_running: output?.is_running, responseType: 'text' }),
+  ...fileQuery(run_file_url(output, SERIES_FILE), { is_running: output?.is_running, responseType: 'text' }),
   select: parse,
   // runs without series: no file
   retry: false,

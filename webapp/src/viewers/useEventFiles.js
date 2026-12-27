@@ -4,6 +4,7 @@ import { useQueries } from "@tanstack/react-query";
 
 import { is_running } from "../runStatus";
 import { fileQuery } from "../api/queries";
+import { run_file_url } from "../utils/paths";
 import { config_visualizations } from "./controls";
 import { is_events_file } from "./events/events";
 import { event_views } from "./runView";
@@ -15,7 +16,7 @@ export const useEventFiles = ({ outputs, manifest, output, show }) => {
   const views = event_views(config_visualizations(outputs), manifest).filter(view => show?.[view.name] !== false);
   return useQueries({
     // the viewer reads the same files: they are downloaded once
-    queries: views.map(({ path }) => fileQuery(`${output.output_dir_url}/${path}`, { is_running: is_running(output), responseType: 'text' })),
+    queries: views.map(({ path }) => fileQuery(run_file_url(output, path), { is_running: is_running(output), responseType: 'text' })),
     // a file we can't read stays: the viewer says why
     combine: queries => {
       const not_events = views.filter((_, i) => typeof queries[i].data === 'string' && !is_events_file(queries[i].data)).map(view => view.path);

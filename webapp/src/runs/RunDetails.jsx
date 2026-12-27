@@ -7,12 +7,12 @@ import { AnchorButton, Button, Classes, HTMLTable, Icon, InputGroup, Spinner, Ta
 import { manifestQuery } from "../api/queries";
 import { errorMessage } from "../api/http";
 import { copyWithToast } from "../utils/clipboard";
-import { folder_url } from "../utils/paths";
+import { file_url, folder_url } from "../utils/paths";
 import { copyDirectory, CopyFolderButton } from "../components/logs/DirectoryActions";
 import { formatBytes } from "../storage/format";
 import { useSharedPaths, useSiteConfig } from "../hooks";
 import {
-  configuration_json, configuration_rows, file_url, integration_links, integrations_of, load_snippet, param_text, run_files, run_links,
+  configuration_json, configuration_rows, integration_links, integrations_of, load_snippet, param_text, run_files, run_links,
 } from "./files";
 import { Callout, Heading } from "../components/headings";
 import { NonIdealState } from "../components/states";

@@ -64,6 +64,11 @@ describe('Windows paths', () => {
     expect(linux_to_windows('/s/algo/a%20b')).toBe('\\\\netapp\\algo\\a b')
     expect(linux_to_windows(null)).toBeNull()
   })
+  it("decodes URLs once, never the server's paths: a % is part of the name", () => {
+    expect(linux_to_windows('/s/algo/50%25%20%231%3F')).toBe('\\\\netapp\\algo\\50% #1?')
+    expect(linux_to_windows('/algo/50% #1?')).toBe('\\\\netapp\\algo\\50% #1?')
+    expect(linux_to_windows('/algo/s/x')).toBe('\\\\netapp\\algo\\s\\x')
+  })
   it('converts Windows paths back', () => {
     expect(windows_to_linux('\\\\netapp\\algo\\a b\\x')).toBe('/algo/a b/x')
     expect(windows_to_linux('\\\\NETAPP\\Algo\\x')).toBe('/algo/x')

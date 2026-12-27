@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { fileQuery } from "../api/queries";
 import { html_base_url } from "./htmlDocument";
+import { run_file_url } from "../utils/paths";
 import { HtmlFrame } from "./HtmlFrame";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { useLabels, useSiteConfig } from "../hooks";
@@ -19,9 +20,9 @@ const HtmlViewer = ({ path, path_ref = path, output_new, output_ref, style, labe
   const { sandbox_html } = useSiteConfig();
   // the files' sides, under the run's name
   const level = Math.min(useHeadingLevel(), 6);
-  const url_new = output_new?.output_dir_url && path ? `${output_new.output_dir_url}/${path}` : undefined;
+  const url_new = run_file_url(output_new, path);
   const has_reference = !!output_ref?.output_dir_url;
-  const url_ref = url_new && has_reference ? `${output_ref.output_dir_url}/${path_ref}` : undefined;
+  const url_ref = url_new && run_file_url(output_ref, path_ref);
   const query_new = useQuery(htmlQuery(url_new, output_new?.is_running));
   // we don't really care about errors for reference outputs
   const query_ref = useQuery(htmlQuery(url_ref, output_ref?.is_running));
