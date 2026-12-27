@@ -16,6 +16,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import NoResultFound
 
+from qaboard.api import json_ready
 from qaboard.conventions import deserialize_config, Reason
 from qaboard.utils import outputs_manifest
 
@@ -1032,7 +1033,8 @@ def is_public_id_conflict(error: IntegrityError) -> bool:
 @app.route('/api/v1/output/', methods=['POST'])
 def new_output_webhook():
   """Updates the database when we get new results."""
-  data = request.get_json()
+  # PostgreSQL's JSON has no NaN nor infinities: null, like `qa` sends
+  data = json_ready(request.get_json())
   try:
     return save_output(data)
   except IntegrityError as e:
@@ -1044,12 +1046,24 @@ def new_output_webhook():
     return save_output(data)
 
 
+# what a run can't be saved without, with its `configurations` (`configuration` from older clients)
+RUN_FIELDS = ('user', 'job_type', 'batch_label', 'platform', 'database', 'extra_parameters')
+
+
 def save_output(data):
   """new_output_webhook. Raises IntegrityError when another request just gave the run's public id to a run"""
+  if not isinstance(data, dict):
+    return jsonify({"error": "results are sent as a JSON object"}), 400
   # git_commit_sha for backward-compatibility
   hexsha = data.get('commit_sha') or data.get('git_commit_sha')
   if not hexsha:
     return jsonify({"error": "the commit (commit_sha) was not provided"}), 400
+  # before anything is saved
+  missing = [field for field in RUN_FIELDS if field not in data]
+  if 'configuration' not in data and data.get('configurations') is None:
+    missing.append('configurations')
+  if missing:
+    return jsonify({"error": f"The run needs {', '.join(f'`{field}`' for field in missing)}: not provided"}), 400
   # The run's public id, chosen by the client (qaboard/public_ids.py), so that it knows the run's link before we
   # answer. New runs take it; a run we know keeps its own (docs/design/public-ids.md). Older clients send none: we choose
   requested_public_id = data.get('public_id')

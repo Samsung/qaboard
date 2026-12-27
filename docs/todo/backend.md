@@ -24,21 +24,16 @@ change with it.
 - The web app shows one branch per commit and no tags; the search's `branch:` only looks at that branch (`search.py`). [S]
 - `git_refs` keeps the names of branches whose commits were all deleted. Deleting them must not race with results
   that arrive on the same branch (foreign key). [S]
-- `POST /api/v1/output` answers 500 without a `user` (`data['user']`, api/outputs.py): a 400 that says so. [S, API]
 - **Push webhooks read a subproject's metrics file from the repository's root** (`parsed_content(commit_id, metrics_path)`
   in `update_project`, models/Project.py): `outputs.metrics` is relative to the project's folder. [S, behaviour]
 - Lists of commits aggregate at most 20 metrics (`max_aggregated_metrics`, models/Batch.py) and drop the others without
   saying so: the charts of a project with more are empty for some. Say which ones in the answer. [S, API]
-- `POST /api/v1/output` answers 500 when metrics have a bare `NaN` (other clients than `qa`: PostgreSQL's JSON refuses it).
-  Save null, like `qa` sends. [S, API]
 - **`hard_delete` and `delete_paths` don't say in the projects' audit logs what they deleted**: only `job.create`, on no
   project, so people looking for lost files see nothing. Record an event per project, like `storage.garbage_collect`. [S]
 - **Transactions open during slow work** block the migrations of the tables they read (`end_transaction`, `backend/database.py`).
   Fixed in `hard_delete`, `delete_runs` (one run at a time: `Output.delete` still reads, then deletes), `measure_deleted`
   and `artifacts` (one commit at a time). Not checked: `delete_paths`, `delete_exports`, `index_inputs`, and the requests that
   read or write files after a query. The migrations' logs now name them ("waits for a lock held by session"). [M]
-- `tests/test_input_catalog.py` alone, with `QABOARD_TEST_DATABASE_URL`: `test_added_inputs_are_those_of_their_scope` fails
-  ("cannot import name 'create_engine'"). It passes with the whole suite, thanks to what other tests import. [S]
 - An empty *manifest.outputs.json* (`{}`) as the reference makes `qa check-bit-accuracy` pass without `--strict`, with
   "0 files compared" (`is_bit_accurate`), and the server's comparison too: a missing folder fails. [S]
 - `trigger_jenkins_build` holds a uwsgi worker for 5-30 s (sleeps, then polls Jenkins' queue), but for clients that send
