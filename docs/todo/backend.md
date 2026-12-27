@@ -41,6 +41,11 @@ change with it.
   ("cannot import name 'create_engine'"). It passes with the whole suite, thanks to what other tests import. [S]
 - An empty *manifest.outputs.json* (`{}`) as the reference makes `qa check-bit-accuracy` pass without `--strict`, with
   "0 files compared" (`is_bit_accurate`), and the server's comparison too: a missing folder fails. [S]
+- CI checks the types of `backend/backend` (`uv run ty check --project backend`), not those of `backend/tests` and
+  `backend/integration_tests`: add them to `include` in `[tool.ty.src]`, `backend/pyproject.toml`. Relationships of the models
+  aren't annotated either: ty reads what they give as unknown. [M, no change]
+- An OIDC sign-in whose user name claim is like `@example.com` creates an account with an empty name: `oidc_account`
+  (sign_in/accounts.py) checks the claim before it keeps the part before the `@`. Refuse it (`sso_misconfigured`). [S, behaviour]
 - `trigger_jenkins_build` holds a uwsgi worker for 5-30 s (sleeps, then polls Jenkins' queue), but for clients that send
   `wait: false` and follow the queue item (the web app). Left: the windows runner, once per run (in qaboard 1.2 it takes
   "pending" for a build that ended, and only knows the queue item, which Jenkins forgets ~5 minutes after the build
