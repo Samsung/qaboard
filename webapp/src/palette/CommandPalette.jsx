@@ -195,7 +195,9 @@ const PaletteContent = ({ onClose, typing }) => {
   const signOut = useSignOut();
 
   const [query, setQuery] = useState(typing.take);
+  // the item people picked with the arrows or the mouse. The list also makes one active by itself, when its items change: not a pick
   const [active_key, setActiveKey] = useState(null);
+  const by_people = useRef(false);
   const input = useRef(null);
   // keys typed while the focus was elsewhere
   useEffect(() => {
@@ -231,16 +233,17 @@ const PaletteContent = ({ onClose, typing }) => {
   const pages = useMemo(() => app_items({ user, docs_root, is_dark, project, has_runs }), [user, docs_root, is_dark, project, has_runs]);
   // the page's, as it was when the palette opened
   const [commands] = useState(page_commands);
-  const sections = useMemo(() => group_sections([
-    ...rank_app_items(commands, trimmed, { bonus: 5 }),
-    ...rank_commits(project, commits.data, trimmed),
-    ...rank_projects(projects.data, trimmed, { favorites, now }),
-    ...rank_branches(project, branches.data, trimmed),
-    ...rank_collections(project, collections.list, trimmed),
-    ...rank_inputs(project, input_words ? inputs.data : [], trimmed),
-    ...rank_batches(user.is_logged ? batches.data : [], trimmed),
-    ...rank_app_items(pages, trimmed),
-  ], trimmed), [commands, project, commits.data, projects.data, branches.data, collections.list, input_words, inputs.data, batches.data, pages, favorites, now, trimmed, user.is_logged]);
+  const sections_for = useCallback(text => group_sections([
+    ...rank_app_items(commands, text, { bonus: 5 }),
+    ...rank_commits(project, commits.data, text),
+    ...rank_projects(projects.data, text, { favorites, now }),
+    ...rank_branches(project, branches.data, text),
+    ...rank_collections(project, collections.list, text),
+    ...rank_inputs(project, input_words ? inputs.data : [], text),
+    ...rank_batches(user.is_logged ? batches.data : [], text),
+    ...rank_app_items(pages, text),
+  ], text), [commands, project, commits.data, projects.data, branches.data, collections.list, input_words, inputs.data, batches.data, pages, favorites, now, user.is_logged]);
+  const sections = useMemo(() => sections_for(trimmed), [sections_for, trimmed]);
   const items = useMemo(() => sections.flatMap(section => section.items), [sections]);
 
   // The first item is active until users pick another; it follows the best match while results arrive
@@ -250,6 +253,9 @@ const PaletteContent = ({ onClose, typing }) => {
     || (!!sha && commits.isFetching);
 
   const select = (item, event) => {
+    // Enter, pressed before the list follows what people typed: the best match of the text, not of its first letters.
+    // Unless they picked an item with the arrows
+    if (event?.type === 'keyup' && query !== deferred && active_key === null) item = sections_for(query.trim())[0]?.items[0];
     if (!item) return;
     const new_tab = event?.metaKey || event?.ctrlKey;
     track("command_palette_select", { section: item.section, has_query: !!trimmed });
@@ -278,9 +284,9 @@ const PaletteContent = ({ onClose, typing }) => {
     onQueryChange={value => { setQuery(value); setActiveKey(null) }}
     resetOnQuery={false}
     activeItem={active}
-    onActiveItemChange={item => setActiveKey(item?.key ?? null)}
+    onActiveItemChange={item => { if (by_people.current) setActiveKey(item?.key ?? null) }}
     onItemSelect={select}
-    itemRenderer={(item, props) => <Row key={item.key} item={item} {...props}/>}
+    itemRenderer={(item, props) => <Row key={item.key} item={item} {...props} handleFocus={() => setActiveKey(item.key)}/>}
     renderer={({ handleKeyDown, handleKeyUp, handleQueryChange, itemList, listId, activeItemId }) => <div>
       <SearchBox>
         <InputGroup
@@ -290,7 +296,11 @@ const PaletteContent = ({ onClose, typing }) => {
           placeholder={placeholder}
           value={query}
           onChange={handleQueryChange}
-          onKeyDown={handleKeyDown}
+          onKeyDown={event => {
+            by_people.current = true;
+            handleKeyDown(event);
+            by_people.current = false;
+          }}
           onKeyUp={handleKeyUp}
           role="combobox"
           aria-label={placeholder}

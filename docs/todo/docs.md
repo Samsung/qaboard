@@ -6,8 +6,6 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
 ## To fix
 
 ### Screenshots
-- **`commit/flame-diff`** was captured again with the new flame graph viewer: give it its pages back where the table
-  isn't the point (`pages:` in `shots.yaml`).
 - **`commit/recording`** is a stand-in (`docs-media/standins/make.py`): a capture on the demo needs a real device scale factor
   of 2 (a headful browser with `--force-device-scale-factor=2`), and the demo's snapshot recomputed so its runs have
   *recording.mcap*.
@@ -21,11 +19,6 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
   scale (2x), so clips are softer than stills, most visibly the landing tiles (crops of 585-720 px). `meta.json`'s
   `scale` is now the frames' (`lib/record.ts`), so crops are right either way. Getting 2x frames (headed Chromium, or a
   device metrics override for the screencast) would need the clip budgets checked again.
-- **Shots no page uses**: `commit/flame-diff`, `commit/image-fullscreen`, `commit/reference-tabs`, `whats-new/dialog`,
-  `whats-new/drawer`. Strict builds of the docs (release tags) fail on them: use them or retire them before the next
-  release. [S]
-- **28 shots are still `status: planned`** in `docs-media/shots.yaml` though they are published (`media.json`). The build
-  only reads `status` for `retired`. [S]
 
 ### Docs
 - **Release notes**: November's note was published as a preview with 1.2.0 (November 14) and got bullets since: at the
@@ -34,6 +27,10 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
 ## To decide
 
 ### Docs
+- **Should the docs of a release be built in strict mode?** `QABOARD_MEDIA_STRICT=1` fails on shots that aren't published yet, but no
+  workflow sets it, not even for release tags: a release's docs show placeholders and stand-ins, with a warning. Today it would fail on
+  5 shots that pages show: `commit/results-picker`, `commit/add-reference`, `commit/events`, `commit/recording` and
+  `logs/attempts`. Capture them first (the last two wait: see above). [S]
 - **`slides/flame-graphs.jpg`** (blog, June 2020) is the last screenshot from before the overhaul. It shows a
   person's name, an internal branch and project, and class names of internal code, public since 2020: replace it with
   a shot of the demo, or keep it as the post's picture of its time.
