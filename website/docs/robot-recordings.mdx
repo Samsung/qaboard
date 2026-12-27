@@ -30,7 +30,8 @@ qaboard: finished: https://qaboard.example.com/...
 The first time, `qa upload` needs a [server and a token](/docs/upload-results#quick-start). The run has:
 - **The recording**, that the web app [replays next to the reference's](/docs/user-guide/other-viewers#recordings).
 - **Two metrics**, `events/errors` and `events/warnings`.
-- ***drive.events.jsonl***, with each event and its time. The web app lists [what is new, gone or changed](/docs/user-guide/other-viewers#events) since the reference.
+- ***drive.events.jsonl***, with each event and its time. The web app lists [what is new, gone or changed](/docs/user-guide/other-viewers#events) since the
+  reference. Click one, and both recordings go to that moment.
 
 It reads MCAP files with ROS 1, ROS 2, protobuf or JSON messages. ROS bags (*.bag*, *.db3*) are converted to MCAP, that the web app
 can open: `qa upload` sends the MCAP, not the bag.
@@ -61,10 +62,11 @@ outputs:
         topic: /control/debug.cross_track_error
         metrics: [max, p95, {time_over: 0.5}]
         abs: true                            # the metrics ignore its sign
-  visualizations:
-    - name: Topics
-      path: drive.series.json                # shows the plots of drive.mcap on the runs' cards
 ```
+
+The runs' cards show the plots under the recording, the reference's on the same axes. Click a point: both recordings go to that time.
+They are in *drive.series.json* for *drive.mcap*: list this file in the [visualizations](/docs/visualizations) to choose their name or
+place.
 
 - **A path** is a topic, then its fields: `/imu.angular_velocity.z`, `/odom.pose.covariance[0]`.
 - **Metrics** are `min`, `max`, `mean`, `rms`, `last`, a percentile like `p95`, and `{time_over: 0.5}` or `{time_under: 0.5}`, in seconds.

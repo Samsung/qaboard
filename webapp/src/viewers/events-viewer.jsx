@@ -1,19 +1,18 @@
 // The list of a run's events in QA-Board (collisions, errors of the planner, timeouts...: events.jsonl): downloads the run's
 // file and the reference run's for the standalone list, events/EventsList.jsx, with the names and colors of what the page compares.
 //
-// Clicking an event sets the control `moment`: { run, time }, in seconds since the start of the recording. It's in the page's
-// link, and the card of that run marks the event. Controls are the card's viewers' props (OutputCard.jsx): those that show
-// the same recording can follow it.
+// Clicking an event sets the control `moment` (moment.js): it's in the page's link, the card of that run marks the event,
+// and its recordings and their plots go there.
 import { lazy, Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { is_running } from "../runStatus";
 import { fileQuery } from "../api/queries";
-import { is_named, ref } from "../publicIds";
 import { useLabels } from "../hooks";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { Callout } from "../components/headings";
 import { EventsList } from "./events/EventsList";
+import { has_recording, moment_at, moment_of } from "./moment";
 
 const LoadableTextViewer = lazy(() => import('./textViewer'));
 
@@ -32,14 +31,16 @@ const EventsViewer = ({ output_new, output_ref, path, path_ref, labels, height, 
   if (query_new.isError) return <ViewerError path={path} error={query_new.error}/>;
   if (!url_new || query_new.isPending || (url_ref && query_ref.isPending)) return <ViewerLoading height={height}/>;
 
-  const chosen = moment !== null && typeof moment === 'object' && is_named(output_new, moment.run) ? moment.time : undefined;
   const listed_ref = props.manifests?.reference;
   return <EventsList
     text={query_new.data} ref_text={query_ref.isSuccess ? query_ref.data : null} labels={resolved_labels}
     missing_reference={!!listed_ref && !listed_ref[path_ref ?? path]}
     height={height ? parseInt(height, 10) || undefined : undefined}
-    moment={onControlsChange ? chosen : own_time}
-    onMoment={onControlsChange ? time => onControlsChange({ moment: time === undefined ? undefined : { run: ref(output_new), time } }) : setOwnTime}
+    moment={onControlsChange ? moment_of(moment, { output: output_new, path })?.time : own_time}
+    onMoment={onControlsChange ? (time, side) => onControlsChange({
+      moment: time === undefined ? undefined : moment_at(time, { output: output_new, path, manifest: props.manifests?.new, side }),
+    }) : setOwnTime}
+    can_return={!!onControlsChange && has_recording(props.manifests?.new)}
     fallback={fallback_to_text ? message => <>
       <Callout compact icon="info-sign" style={{ marginBottom: 6 }}>
         Not a file of events ({message}): shown as text.

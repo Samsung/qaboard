@@ -436,6 +436,47 @@ describe('TimeSync', () => {
     expect(await sync.loaded('new', await v_new.getState())).toBeUndefined();
   });
 
+  it("goes to a time of the reference's, and the new recording with it", async () => {
+    // the reference started 5 s later, in the same log
+    const ranges = { new: { log_time: ['timestamp', 0n, 60_000_000_000n] }, reference: { log_time: ['timestamp', 5_000_000_000n, 60_000_000_000n] } };
+    const at = viewer => viewer.calls.at(-1).timestampNanos;
+    for (const [align, new_] of [['start', 2_000_000_000n], ['same', 7_000_000_000n]]) {
+      const sync = new TimeSync({ align });
+      const v_new = fakeViewer(ranges.new), v_ref = fakeViewer(ranges.reference);
+      await sync.attach('new', v_new);
+      await sync.attach('reference', v_ref);
+      await sync.loaded('new', await v_new.getState());
+      await sync.loaded('reference', await v_ref.getState(), true);
+      expect(await sync.seek(2, 'reference')).toBe(true);
+      await settle();
+      expect([at(v_new), at(v_ref)]).toEqual([new_, 7_000_000_000n]);
+    }
+  });
+
+  it("goes to a time of the reference's once it's loaded, when timestamps are the same", async () => {
+    const sync = new TimeSync({ align: 'same' });
+    const v_new = fakeViewer({ log_time: ['timestamp', 0n, 60_000_000_000n] }), v_ref = fakeViewer({ log_time: ['timestamp', 5_000_000_000n, 60_000_000_000n] });
+    sync.seek(2, 'reference');
+    await sync.attach('new', v_new);
+    await sync.attach('reference', v_ref);
+    // before we know where the reference starts
+    expect((await sync.loaded('new', await v_new.getState())).timestampNanos).toBe(2_000_000_000n);
+    expect((await sync.loaded('reference', await v_ref.getState(), true)).timestampNanos).toBe(7_000_000_000n);
+    await settle();
+    expect(v_new.calls.at(-1).timestampNanos).toBe(7_000_000_000n);
+    expect(sync.wanted).toBeUndefined();
+  });
+
+  it('a time asked while the recording loads wins over where it starts, and where it was', async () => {
+    const sync = new TimeSync();
+    const v_new = fakeViewer({ log_time: ['timestamp', 0n, 1_000n] });
+    await sync.attach('new', v_new);
+    // it shows what has arrived already
+    expect(await sync.seek(3)).toBe(true);
+    sync.resumeAt(1);
+    expect((await sync.loaded('new', await v_new.getState())).timestampNanos).toBe(3_000_000_000n);
+  });
+
   it('starts the second recording loaded where the first one is', async () => {
     const sync = new TimeSync();
     const v_new = fakeViewer(timelines_new), v_ref = fakeViewer(timelines_ref);

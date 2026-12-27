@@ -13,6 +13,8 @@
 // key, and lists of regions add up. Docs: /docs/visualizations#per-test-views
 
 import { is_flame_graph, is_test_report, is_benchmarks, is_transcript, is_recording, is_trajectory, is_events, is_groundtruth_name, is_surely_volume, is_volume } from "./fileTypes";
+import { is_series } from "./series/series";
+import { recording_name } from "./moment";
 import { suggest_views } from "./addedViews";
 
 const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -89,6 +91,7 @@ export const is_visualization_shown = (view, controls, shown_by_run) => {
 //   list it in their visualizations to see it, e.g. hidden by default
 // - the files viewers recognize by their name: test reports, benchmark files, profiles, robotics recordings, trajectories
 // - what happened and when (events.jsonl), above the rest: also for the runs of `qa run`, see event_views
+// - the plots of the recordings' topics, also for the runs of `qa run`, see topics_views
 // - 3D volumes (run.log_volume(), qaboard/volumes.py), with the label map and the ground truth next to them drawn over: volume_views
 // - when qaboard.yaml lists no visualization: the images, videos, plots, fields of numbers and HTML pages they saved (`qa upload <folder>`,
 //   run.log_artifact()), see run_file_views
@@ -167,10 +170,20 @@ export const with_run_files = (views, manifest, output, not_events = []) => {
   const others = with_files_from_code(views, manifest, output);
   return events.length > 0 ? [...events, ...others] : others;
 };
+// The plots of a recording's topics, that `qa` writes next to it (qaboard/recordings.py): drive.series.json for drive.mcap.
+// For the runs of `qa run` too: qaboard.yaml names the topics.
+const is_topics = path => is_series(path) && !SERIES_FILES.includes(path) && path !== SYSTEM_METRICS_FILE;
+const topics_views = (views, manifest) => {
+  if (!manifest || views.some(view => is_topics(view.path))) return [];
+  const recordings = new Set(Object.keys(manifest).filter(is_recording).map(recording_name));
+  const files = Object.keys(manifest).filter(path => is_topics(path) && recordings.has(recording_name(path))).sort().slice(0, MAX_RECOGNIZED_FILES);
+  return files.map(path => ({ name: files.length > 1 ? `Topics: ${path}` : 'Topics', path, automatic: true }));
+};
 const with_files_from_code = (views, manifest, output) => {
   // other projects' runs can have a series.json of their own, that isn't ours
+  const topics = topics_views(views, manifest);
   if (!manifest || !started_from_code(output))
-    return views;
+    return topics.length > 0 ? [...topics, ...views] : views;
   const added = [];
   const series = SERIES_FILES.find(file => manifest[file]);
   // the projects' own series: what they plot of system.series.json (below) isn't the series the run logged
@@ -187,6 +200,7 @@ const with_files_from_code = (views, manifest, output) => {
     const files = select(paths.filter(is)).slice(0, MAX_RECOGNIZED_FILES);
     files.forEach(path => added.push({ name: files.length > 1 ? `${name}: ${path}` : name, path, automatic: true }));
   }
+  added.push(...topics);
   if (!views.some(view => is_volume(view.path) || view.type === 'volume' || view.type?.startsWith('volume/'))) {
     const volumes = volume_views(paths).slice(0, MAX_RECOGNIZED_FILES);
     volumes.forEach(view => added.push({ name: volumes.length > 1 ? `Volume: ${view.path}` : 'Volume', ...view, automatic: true }));

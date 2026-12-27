@@ -7,6 +7,16 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { OutputCard } from '../OutputCard';
 import { renderWithProviders } from '../../test-utils';
 
+// The Rerun viewer needs WebGL: we only check where the card sends it
+const { seek } = vi.hoisted(() => ({ seek: vi.fn() }));
+vi.mock('../rerun/RecordingViewer', async () => {
+  const { useImperativeHandle } = await import('react');
+  return { RecordingViewer: ({ ref, src }) => {
+    useImperativeHandle(ref, () => ({ seek: (...at) => seek(src, ...at) }), [src]);
+    return <div>{src}</div>;
+  } };
+});
+
 const jsonl = (...events) => events.map(event => JSON.stringify(event)).join('\n');
 const collision = { time: 121.7, name: 'collision', severity: 'error', text: 'with pallet_3' };
 const slip = time => ({ time, name: 'wheel_odometry', severity: 'warning', text: 'slip' });
@@ -19,6 +29,7 @@ let files;
 const requested = () => fetch.mock.calls.map(([url]) => new URL(String(url?.url ?? url), 'http://localhost').pathname);
 beforeEach(() => {
   files = {};
+  seek.mockClear();
   vi.stubGlobal('fetch', vi.fn(async url => {
     const path = new URL(String(url?.url ?? url), 'http://localhost').pathname;
     return path in files ? new Response(files[path]) : new Response('not found', { status: 404 });
@@ -100,6 +111,55 @@ test('clicking an event keeps its moment in the controls, clicking it again forg
   expect(screen.getAllByRole('button', { pressed: true })).toHaveLength(1);
   fireEvent.click(marked);
   expect(onControlsChange).toHaveBeenLastCalledWith({ moment: undefined });
+});
+
+test('the recording goes to the event clicked, again when people click it again', async () => {
+  const onControlsChange = vi.fn();
+  const sdk = { sdk: {} };
+  const [output, reference] = [run(1, { 'drive.mcap': '', 'drive.events.jsonl': after }, sdk), run(2, { 'drive.mcap': '', 'drive.events.jsonl': before }, sdk)];
+  const { unmount } = card(output, reference, { onControlsChange });
+  await screen.findByText('/s/1/drive.mcap');
+  fireEvent.click(await screen.findByRole('button', { name: /collision/ }));
+  expect(onControlsChange).toHaveBeenLastCalledWith({ moment: { run: 1, time: 121.7 } });
+  // gone: its time is the reference's
+  fireEvent.click(screen.getByRole('button', { name: /lidar/ }));
+  const moment = { run: 1, time: 88.7, side: 'reference' };
+  expect(onControlsChange).toHaveBeenLastCalledWith({ moment });
+  expect(seek).not.toHaveBeenCalled();
+  unmount();
+  // a link
+  card(output, reference, { onControlsChange, controls: { show: {}, moment } });
+  await screen.findByText('/s/1/drive.mcap');
+  await waitFor(() => expect(seek.mock.calls).toEqual([['/s/1/drive.mcap', 88.7, 'reference']]));
+  onControlsChange.mockClear();
+  fireEvent.click(await screen.findByRole('button', { name: /lidar/, pressed: true }));
+  expect(onControlsChange).toHaveBeenLastCalledWith({ moment });
+});
+
+test('with several recordings, the one of the event goes there', async () => {
+  const onControlsChange = vi.fn();
+  const output = run(1, { 'a.mcap': '', 'b.mcap': '', 'b.events.jsonl': after }, { sdk: {} });
+  const { unmount } = card(output, undefined, { onControlsChange });
+  fireEvent.click(await screen.findByRole('button', { name: /collision/ }));
+  const moment = { run: 1, time: 121.7, recording: 'b' };
+  expect(onControlsChange).toHaveBeenLastCalledWith({ moment });
+  unmount();
+  card(output, undefined, { onControlsChange, controls: { show: {}, moment } });
+  await screen.findByText('/s/1/a.mcap');
+  await waitFor(() => expect(seek.mock.calls).toEqual([['/s/1/b.mcap', 121.7, undefined]]));
+  expect(screen.getByRole('button', { name: /collision/, pressed: true })).toBeInTheDocument();
+});
+
+test('of the events at the same time, marks the one clicked, else the most serious', async () => {
+  const at = (severity, text) => ({ time: 219.8, name: 'bt_navigator', severity, text });
+  const output = run(1, { 'events.jsonl': jsonl(at('warning', 'aborting'), at('error', 'goal failed'), at('info', 'idle')) });
+  const props = moment => ({ onControlsChange: () => {}, controls: { show: {}, moment } });
+  card(output, undefined, props({ run: 1, time: 219.8 }));
+  expect(await screen.findByRole('button', { name: /goal failed/, pressed: true })).toBeInTheDocument();
+  // the warnings stay hidden
+  expect(rows()).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button', { name: /idle/ }));
+  expect(screen.getAllByRole('button', { pressed: true })).toEqual([screen.getByRole('button', { name: /idle/ })]);
 });
 
 test("a link to an event shows it wherever it is, on its run's card only", async () => {
