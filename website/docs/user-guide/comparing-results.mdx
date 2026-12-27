@@ -22,6 +22,11 @@ When you open a commit, the reference is the **latest commit with results on the
 `main`: you see what your change does to the code everyone uses. The page's link saves that commit, so a link you share today
 compares with the same commit next week. Once `main` moves on, the row says **Older on main**, and its name has the commit's date.
 
+When you open **an experiment**, a batch that isn't the CI's, and that commit has no CI results, there is nothing to compare it with
+there. The reference is then the **experiment's previous runs**, on another commit, whoever ran them: the row says **Previous
+runs**. The first time you run an experiment there are none, and the page has no reference rather than an unrelated one:
+pick one.
+
 ## Choose another reference {/* #picking-a-reference */}
 To compare with a release, another branch or a colleague's commit, click the commit in the reference's row. A picker opens:
 - **Commits** lists a branch's latest commits, **Recent batches** yours or someone else's, and **Milestones** [those you or the
@@ -42,7 +47,7 @@ row's **⋯**.
 **You can't break anything**: this changes what the page shows, and its link, never your results. **Undo**, or your browser's Back,
 takes you back.
 
-Each reference's row says why it's there: **Latest on main**, **Earlier on this branch**, **Same commit as new**, or a ★ and the
+Each reference's row says why it's there: **Latest on main**, **Earlier on this branch**, **Previous runs**, **Same commit as new**, or a ★ and the
 milestone's notes.
 
 ### Compare two batches of the same commit {/* #compare-two-batches-of-the-same-commit */}

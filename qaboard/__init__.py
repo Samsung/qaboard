@@ -39,13 +39,13 @@ _logging.getLogger(__name__).addHandler(_logging.NullHandler())
 
 # name: (module, attribute)
 _LAZY = {
-  # Results from Python (experimental): the runs a web app page shows
+  # Results from Python: the runs a web app page shows
   'runs': ('.results', 'runs'),
   'Run': ('.results', 'Run'),
   'Runs': ('.results', 'Runs'),
   # A commit's artifacts, saved by its CI with `qa save-artifacts` (experimental)
   'artifacts': ('.commit_artifacts', 'artifacts'),
-  # Runs created from your code, without `qa run`: training loops, notebooks (experimental)
+  # Runs created from your code, without `qa run`: training loops, notebooks
   'start_run': ('.active_run', 'start_run'),
   'current_run': ('.active_run', 'current_run'),
   'ActiveRun': ('.active_run', 'ActiveRun'),

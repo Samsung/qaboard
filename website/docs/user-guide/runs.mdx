@@ -22,10 +22,6 @@ the runs people started themselves; the CI's are [hidden](#experiments) until yo
 
 </details>
 
-:::caution[Experimental]
-The Runs page is new, like `qaboard.start_run()`: its layout, its columns and the options in its address may change.
-:::
-
 <Shot
   id="runs/experiments"
   callouts={[
@@ -126,7 +122,7 @@ of a parameter. Each group has a row with:
 - For the **code**, what was changed since the commit. You edit, run, edit again without committing? Each version is a group.
 
 Fold a group with its arrow, tick it to select all its runs, or click **Only these** to plot them alone.
-Groups have the runs loaded: the page says when there are more.
+The page loads every run to compute them, up to 1000. Past that it says that the means depend on the order of the runs: filter them.
 
 ### Filter {/* #filter */}
 Type words in **Filter**: they must all match the run's input, configurations, parameters, experiment, who ran it or

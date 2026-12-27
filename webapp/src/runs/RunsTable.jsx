@@ -57,6 +57,7 @@ const Table = styled(HTMLTable)`
   td.qa-tick { user-select: none; }
   .qa-best { font-weight: 700; color: var(--qa-intent-success); }
   tr.qa-group td, tr.qa-group td.qa-pinned { background: var(--qa-surface-alt); font-weight: 600; }
+  tr.qa-group td.qa-number { font-weight: normal; }
   tr.qa-group .qa-group-name { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .qa-spread { font-weight: normal; color: var(--qa-text-muted); font-size: 12px; }
 `;
@@ -274,9 +275,9 @@ const GroupMetric = ({ runs, metric, info, best }) => {
   </span>;
 };
 
-// groups: [{ value, runs, style }] when grouped, else null. max_height: of the table, that scrolls. footer: at its end
+// groups: [{ value, runs, style }] when grouped, else null. is_partial: there are more runs, no group is the best yet. max_height: of the table, that scrolls. footer: at its end
 export const RunsTable = props => {
-  const { runs, groups, group_by, project, labels, styles, plotted, hidden, selected, open_id, metrics, params, node, sort, onSort, onSetHidden, onSelect, onClearSelection, onSelectOnly, max_height, footer, available_metrics } = props;
+  const { runs, groups, is_partial, group_by, project, labels, styles, plotted, hidden, selected, open_id, metrics, params, node, sort, onSort, onSetHidden, onSelect, onClearSelection, onSelectOnly, max_height, footer, available_metrics } = props;
   // the groups people folded, by their value
   const [folded, setFolded] = useState(() => new Set());
   const toggle_group = value => setFolded(folded => {
@@ -284,7 +285,7 @@ export const RunsTable = props => {
     if (!next.delete(value)) next.add(value);
     return next;
   });
-  const best_means = groups ? best_groups(groups, metrics, available_metrics) : {};
+  const best_means = groups && !is_partial ? best_groups(groups, metrics, available_metrics) : {};
   // shift-click ticks (or unticks) from the last row ticked
   const last_ticked = useRef(null);
   const onTick = (id, ticked, range) => {

@@ -503,6 +503,8 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
         counts_all={counts_all}
         onChange={onCountsAll}
       />}
+      {!no_runs_state && <FailedRuns metrics={selected_metrics} sides={several?.map(({ label, counted }) => ({ label, runs: counted }))
+        ?? [{ label: labels.new, runs: outputs_new }, { label: labels.reference, runs: counted_ref }]}/>}
       {!no_runs_state && selected_metrics.length > 0 && !!several && <SidesSummary sides={several} metrics={selected_metrics} counts_all={counts_all}/>}
       {!no_runs_state && selected_metrics.length > 0 && !several && <SummaryScroll><SummaryTable aria-label="Summary of the metrics">
         <thead>
@@ -556,6 +558,16 @@ const hidden_changes_of = (sides, metrics) => {
     }
   }
   return [...by_metric.values()].sort((a, b) => (b.worse ?? 0) - (a.worse ?? 0));
+};
+
+// Failed runs count in the numbers with the metrics they sent before they failed, like in the quality gate's medians
+const FailedRuns = ({ sides, metrics }) => {
+  const failed = sides
+    .map(({ label, runs }) => ({ label, count: runs.filter(run => run.is_failed && metrics.some(({ key }) => is_number(run.metrics?.[key]))).length }))
+    .filter(({ count }) => count > 0);
+  return failed.length > 0 && <Callout intent={Intent.WARNING} style={{ margin: '8px 0' }}>
+    The numbers below <strong>count failed runs</strong> ({failed.map(({ label, count }) => `${count} of ${label}`).join(', ')}), with the metrics they sent before they failed.
+  </Callout>;
 };
 
 const MixedParameters = ({ sides }) => {

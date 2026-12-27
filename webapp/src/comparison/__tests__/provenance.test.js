@@ -26,6 +26,19 @@ describe('provenance', () => {
     expect(provenance({}, context({ id: 'e000000000', branch: 'feature/denoise', authored_datetime: '2026-09-01T00:00:00Z' })).kind).toBe('earlier');
     expect(provenance({}, context({ id: 'e000000000', branch: 'feature/denoise', authored_datetime: '2026-09-03T00:00:00Z' })).kind).toBe('later');
   });
+  it("knows an experiment's previous runs, whoever ran them", () => {
+    const old = { id: 'e000000000', branch: 'feature/denoise', authored_datetime: '2026-09-01T00:00:00Z' };
+    const kind = (batch, commit, more) => provenance({ batch }, context(commit, { new_batch: '@alice| loss/focal', ...more })).kind;
+    expect(kind('@bob| loss/focal', old)).toBe('experiment');
+    expect(kind('@bob| loss/focal', { ...old, branch: 'develop' })).toBe('experiment');
+    // another experiment, later runs, the reference branch's latest
+    expect(kind('@bob| loss', old)).toBe('earlier');
+    expect(kind('@bob| loss/focal', { ...old, authored_datetime: '2026-09-03T00:00:00Z' })).toBe('later');
+    expect(kind('@bob| loss/focal', head)).toBe('latest');
+    expect(kind('@bob| loss/focal', { ...old, branch: 'develop' }, { latest: undefined })).toBe('loading');
+    // the CI's results aren't an experiment
+    expect(kind('default', old, { new_batch: 'default' })).toBe('earlier');
+  });
   it('says commits could not load', () => {
     expect(provenance({ error: '404 Not Found', commit_id: 'abcdef1234' }, context(undefined))).toEqual({ kind: 'error' });
   });

@@ -10,10 +10,12 @@
 //   'latest'       the latest commit of the reference branch
 //   'behind'       an older commit of the reference branch
 //   'on-branch'    a commit of the reference branch, we don't know its latest commit
+//   'experiment'   previous runs of the new results' experiment, on another commit
 //   'earlier'      an older commit of the new commit's own branch
 //   'later'        a newer commit of the new commit's own branch
 //   'commit'       any other commit
 import { available_batch } from "../selectors/batches";
+import { experiment_of } from "../runs/tree";
 
 // links may have short ids
 const same_id = (a, b) => !!a && !!b && (a === b || (Math.min(a.length, b.length) >= 7 && (a.startsWith(b) || b.startsWith(a))));
@@ -36,12 +38,15 @@ export const provenance = (side, { commit, new_commit, new_project, new_batch, n
       return { kind: 'same-runs' };
     return { kind: 'same-commit' };
   }
-  if (reference_branch && commit.branch === reference_branch) {
-    if (latest === undefined) return { kind: 'loading' };
+  const on_reference_branch = !!reference_branch && commit.branch === reference_branch;
+  if (on_reference_branch && latest === undefined) return { kind: 'loading' };
+  const later = !!commit.authored_datetime && !!new_commit?.authored_datetime && commit.authored_datetime > new_commit.authored_datetime;
+  const experiment = experiment_of(new_batch);
+  if (same_project && experiment !== 'default' && experiment_of(batch) === experiment && !later && !latest)
+    return { kind: 'experiment', branch: commit.branch };
+  if (on_reference_branch)
     return { kind: latest ? 'latest' : latest === false ? 'behind' : 'on-branch', branch: reference_branch };
-  }
   if (new_commit?.branch && commit.branch === new_commit.branch) {
-    const later = !!commit.authored_datetime && !!new_commit.authored_datetime && commit.authored_datetime > new_commit.authored_datetime;
     return { kind: later ? 'later' : 'earlier', branch: commit.branch };
   }
   return { kind: 'commit', branch: commit.branch };

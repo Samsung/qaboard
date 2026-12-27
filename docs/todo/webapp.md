@@ -52,6 +52,14 @@ What each section means: [README.md](README.md).
   `change_direction` in `utils/compare.js`): their unit has no scale to color by until metrics say which change matters. [S]
 - **Logged series**: the Smoothing slider is under **Log scale** (`viewers/series/SeriesOptions.jsx`): Blueprint's sliders
   are at least 150px wide, like the point clouds' was. [S, no change]
+- **Runs page, from two reviews**: a filter on a metric (`val/mAP>0.5`) finds nothing instead of saying that it only reads parameters. A
+  constant series (a fixed learning rate) is drawn on an axis from -1 to 1, and reads as 0. The panel's Configuration doesn't show the other
+  run's when two are compared. [S each, behaviour]
+- **Tuning analysis ranks by `compute_time`** and asks which way is better, in projects without main metrics, when others have a known
+  direction (`keyMetrics.js`, `metricDirections.js`). The commit page also says "doesn't know" where the Runs page guesses. [S, behaviour]
+- **Local batches read as the commit's author's work** in the lists of batches: the commit's title and "by <author>" come first, nothing says
+  that the code had uncommitted changes. With **Hide the CI**, a commit shows a local batch's averages without its name. [S, behaviour]
+- On a phone, the comparison's header doesn't name the batch, and cuts the reference's name. [S]
 
 ### The app of qa mcp
 - **A third of the app is Blueprint's stylesheet** (510 of 1800 kB), most of it for components the bundled viewers don't
@@ -85,10 +93,8 @@ What each section means: [README.md](README.md).
   scroll 60 ms after the panel opens, and it may not have its height yet. Seen in e2e tests under load, about 1 time in 20: the histogram stayed below
   the window. Decide again when the panel's height changes, until people scroll. [S, behaviour]
 
-- **Experiments and their reference**: when the reference's commit doesn't have the batch asked for, commit pages show its
-  CI's one, else its first (`available_batch` in `src/selectors/batches.js`): in a project without CI, an experiment can be
-  compared with another, unrelated, and on the latest commit with itself (the header says "nothing to compare", the cards still say "Fails in
-  same runs too"). Better: no reference, or the experiment's previous runs. [M, behaviour]
+- **Experiments and their reference**: the page picks an experiment's previous runs when it opens (`comparison/defaultReference.js`). Picking
+  another batch of the commit in the header keeps that reference, the other experiment's: it could follow. [S, behaviour]
 - **Trends** has nothing for projects without CI batches: it plots the batch called `default`, commit after commit. An
   experiment's best run over time would fit them. [M, feature]
 - The experiments' tree on the Runs page follows the dates, whose runs and the status, not the text filter: the server
@@ -128,6 +134,14 @@ What each section means: [README.md](README.md).
 - Tuning ideas: a Pareto frontier that accounts for noisy metrics, and initial guesses (e.g. clustered from past runs) for the Bayesian optimization.
 - **Point clouds, next**: picking a point for its coordinates and values (a GPU picking pass: raycasting millions of points is slow), LAZ files (laz-perf, WebAssembly), distances with several workers (2 clouds of 5M points against a ground truth of 5M: ~17 s of computing in one worker in Node, ~25 s in headless Chromium), and an option to read every point of clouds over `MAX_POINTS` (`pointcloud/cloud.js`). Frame times were only measured in headless Chromium, where WebGL runs on the CPU (`e2e/perf/pointcloud.bench.js`): measure on a GPU.
 - **Flame graphs on a canvas**: d3-flame-graph 5 still renders SVG recursively, so `viewers/flamegraph/profile.js` drops narrow and deep frames. Our own canvas renderer, like `viewers/parallel/`, would lift those limits (3-4 days).
+- **Failed runs count in averages** with the metrics they sent before they failed: in the Summary (it says so), `qa mcp` and the gate's medians
+  (`backend/backend/compare.py`). The Runs page and the tuning analysis leave them out. To leave them out everywhere, change all of them
+  together: verdicts of the gate can change.
+- **A sweep's average against the CI's** weighs inputs differently: a reference run matched with several new ones counts once
+  (`summary_outputs`), so more runs on easy inputs look like an improvement when each run equals its reference. Count it once per match?
+- **The reference branch's own commits** are compared with its latest one: the latest with itself, older ones with a newer one, so that changes
+  read backwards. Compare them with the commit before?
+- **An experiment people open shows the last 30 days**: "6 older aren't shown", and a sweep's other seeds may be among them. All its runs instead?
 
 ### The app of qa mcp
 - **Series, Plotly figures and logged media show a table and thinned curves**, not their viewers, which draw with

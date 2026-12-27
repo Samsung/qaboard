@@ -10,6 +10,7 @@ import { http, errorMessage, errorReason, errorStatus } from "./http";
 import { normalize_projects, normalize_project, normalize_commit } from "./normalize";
 import { setPathMappings, setDefaultGitHostname, run_ref } from "../utils";
 import { isStarting } from "../components/logs/submissions";
+import { experiment_of } from "../runs/tree";
 
 
 export const default_site_config = {
@@ -274,6 +275,19 @@ export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, vie
   placeholderData: (previous, previous_query) => previous_query?.queryKey[1] === (project ?? null) ? previous : undefined,
   staleTime: 15 * 1000,
   refetchInterval: query => (query.state.data?.pages?.length ?? 0) === 1 && query.state.data.pages[0].batches.some(is_pending) ? pendingRefetchInterval(query) : false,
+});
+
+// An experiment's batches, the latest first, whoever ran them: what to compare its next runs with (comparison/defaultReference.js).
+// `before`: the server's dates are in UTC and don't say it. A commit can have the experiment of several people: a few batches
+export const previousBatchesQuery = ({ project, experiment, before }) => queryOptions({
+  queryKey: ['batches-of-experiment', project ?? null, experiment ?? null, before ?? null],
+  queryFn: async ({ signal }) => {
+    const { data } = await http.get('/api/v1/batches', { params: { project, experiment, to: before, limit: 20 }, signal });
+    // servers that don't know ?experiment= answer with every batch
+    return Array.isArray(data) ? data.filter(batch => experiment_of(batch.label) === experiment) : [];
+  },
+  enabled: !!project && !!experiment,
+  staleTime: 60 * 1000,
 });
 
 // Whether people ran something in a project, deleted batches included: at most one batch, any will do. It chooses what
