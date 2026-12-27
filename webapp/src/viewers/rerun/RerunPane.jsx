@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnchorButton, Button, Intent, ProgressBar } from '@blueprintjs/core';
 
-import { download, formatMemory } from './files';
+import { LARGEST_BLOB, download, formatMemory } from './files';
 import { fileName, formatSize } from './format';
 import { layOut, showDataFrames } from './sync';
 
@@ -46,7 +46,8 @@ const untilLoaded = async (viewer, { target_frame, isStopped, onData }) => {
     }
     if (idle >= 10) {
       const logs = await viewer.getLogs?.().catch(() => []) ?? [];
-      throw new Error(logs.findLast(log => log.level === 'ERROR')?.message ?? "Rerun found no data in it");
+      // without the browser's stack trace
+      throw new Error(logs.findLast(log => log.level === 'ERROR')?.message.split(/: JsValue\(/)[0] ?? "Rerun found no data in it");
     }
     await wait(300);
   }
@@ -65,8 +66,20 @@ const setPanels = (viewer, { compact, slim }) => {
   }
 };
 
+// Out of memory while it reads a file, Rerun's WebAssembly stops with an error nobody catches, and the viewer still says
+// it's ready. Only one recording opens at a time: it's the one. Returns how to stop listening.
+const onWasmError = callback => {
+  const listener = event => { if ((event.error ?? event.reason) instanceof WebAssembly.RuntimeError) callback(); };
+  window.addEventListener('error', listener);
+  window.addEventListener('unhandledrejection', listener);
+  return () => {
+    window.removeEventListener('error', listener);
+    window.removeEventListener('unhandledrejection', listener);
+  };
+};
+
 // Starts Rerun in `container` and opens `src` while `active`. Stopping it frees its memory.
-const useRerun = ({ container, src, blueprint, active, dark, compact, target_frame, memoryLimit, loader, attempt, onReady, startAt, onLoaded, onFailed, onStopped }) => {
+const useRerun = ({ container, src, size, blueprint, active, dark, compact, target_frame, memoryLimit, loader, attempt, onReady, startAt, onLoaded, onFailed, onStopped }) => {
   const viewer = useRef(null);
   // step: waiting, downloading, queued, opening, shown or failed
   const [status, setStatus] = useState({ step: 'waiting' });
@@ -87,9 +100,10 @@ const useRerun = ({ container, src, blueprint, active, dark, compact, target_fra
     const host = container.current.appendChild(document.createElement('div'));
     host.className = 'qa-recording-rerun';
     const { mine, done } = takeTurn();
-    let instance, watch, object_url;
+    let instance, watch, object_url, stopListening;
     const stop = () => {
       clearInterval(watch);
+      stopListening?.();
       done();
       if (object_url) URL.revokeObjectURL(object_url);
       viewer.current = null;
@@ -136,10 +150,9 @@ const useRerun = ({ container, src, blueprint, active, dark, compact, target_fra
       });
       // Rerun shows .rrd files while they download, and other files once they're there: we download those, to say how
       // far it is
-      let source = absolute(src);
-      if (!is_rrd(src)) {
+      if (!is_rrd(src) && !(size > LARGEST_BLOB)) {
         try {
-          source = object_url = await download(src, { signal, onProgress: (received, total) => { if (!signal.aborted) setStatus({ step: 'downloading', received, total }); } });
+          object_url = await download(src, { signal, onProgress: (received, total) => { if (!signal.aborted) setStatus({ step: 'downloading', received, total }); } });
         } catch (error) {
           fail("The recording couldn't be downloaded", error);
         }
@@ -149,13 +162,15 @@ const useRerun = ({ container, src, blueprint, active, dark, compact, target_fra
       setStatus({ step: 'queued' });
       await mine;
       if (signal.aborted) return;
-      setStatus({ step: 'opening' });
+      setStatus({ step: 'opening', direct: !object_url });
       // Rerun crashes when it runs out of memory: say so in our words
       watch = setInterval(() => {
         if (!instance.ready) fail('Rerun stopped', 'Its viewer crashed, maybe because the page ran out of memory');
       }, 1000);
+      stopListening = onWasmError(() => fail('Rerun stopped', 'It ran out of memory'));
       try {
         // it shows the message of what can't be opened
+        const source = object_url ?? absolute(src);
         instance.open(blueprint ? [source, absolute(blueprint)] : source).catch(() => undefined);
         const state = await untilLoaded(instance, { target_frame, isStopped: () => signal.aborted, onData: () => setStatus({ step: 'shown' }) });
         if (!state) return;
@@ -170,6 +185,7 @@ const useRerun = ({ container, src, blueprint, active, dark, compact, target_fra
       } catch (error) {
         fail("The recording couldn't be opened", error);
       } finally {
+        stopListening();
         done();
         if (object_url) URL.revokeObjectURL(object_url);
       }
@@ -182,19 +198,19 @@ const useRerun = ({ container, src, blueprint, active, dark, compact, target_fra
     };
     // the theme is the one at start: changing it would download and parse the recording again
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, src, blueprint, container, memoryLimit, loader, target_frame, attempt]);
+  }, [active, src, size, blueprint, container, memoryLimit, loader, target_frame, attempt]);
 
   // the panels, without restarting
   useEffect(() => { if (viewer.current) setPanels(viewer.current, { compact, slim }); }, [compact, slim]);
   return status;
 };
 
-const Progress = ({ step, received, total, size }) => {
+const Progress = ({ step, direct, received, total, size }) => {
   const all = total ?? size;
   const known = step === 'downloading' && received !== undefined && all;
   return <div className="qa-recording-loading" role="status">
     <ProgressBar className="qa-recording-progress" value={known ? Math.min(1, received / all) : undefined} intent={Intent.PRIMARY} stripes={!known}/>
-    <span>{step === 'opening' ? 'Opening the recording. The page may freeze for a few seconds…'
+    <span>{step === 'opening' ? `${direct ? `Downloading ${formatSize(size) ?? 'the recording'} and opening it` : 'Opening the recording'}. The page may freeze for a few seconds…`
       : step === 'queued' ? 'Waiting for another recording to open…'
       : known ? `Downloading: ${formatSize(received)} of ${formatSize(all)}`
         : 'Loading the viewer…'}</span>
@@ -202,17 +218,18 @@ const Progress = ({ step, received, total, size }) => {
 };
 
 // What people can do with a recording that doesn't open here
-const Elsewhere = ({ src, size, title, children, onRetry }) => <div className="qa-recording-error" role="alert">
+const Elsewhere = ({ src, size, title, children, onOpenAnyway, onRetry }) => <div className="qa-recording-error" role="alert">
   <strong>{title}</strong>
   <p>{children} Download it, and open it in Rerun or Foxglove on your computer.</p>
   <AnchorButton icon="download" href={src} download={fileName(src)}>Download{size ? ` ${formatSize(size)}` : ''}</AnchorButton>
+  {onOpenAnyway && <Button variant="minimal" onClick={onOpenAnyway}>Open anyway</Button>}
   {onRetry && <Button variant="minimal" onClick={onRetry}>Try again</Button>}
 </div>;
 
-export const RerunPane = ({ src, blueprint, file, label, color, active, dark, compact, single, hidden, memoryLimit, loader, target_frame, onReady, startAt, onLoaded, onFailed, onStopped, onUse }) => {
+export const RerunPane = ({ src, blueprint, file, label, color, active, dark, compact, single, hidden, memoryLimit, loader, target_frame, onReady, startAt, onLoaded, onFailed, onStopped, onOpenAnyway, onUse }) => {
   const container = useRef(null);
   const [attempt, setAttempt] = useState(0);
-  const status = useRerun({ container, src, blueprint, active: active && !file?.too_large, dark, compact, target_frame, memoryLimit, loader, attempt, onReady, startAt, onLoaded, onFailed, onStopped });
+  const status = useRerun({ container, src, size: file?.size, blueprint, active: active && !file?.too_large, dark, compact, target_frame, memoryLimit, loader, attempt, onReady, startAt, onLoaded, onFailed, onStopped });
   return <section
     className={`qa-recording-pane${hidden ? ' qa-recording-hidden' : ''}`}
     aria-label={`${label}: ${fileName(src)}`}
@@ -232,8 +249,10 @@ export const RerunPane = ({ src, blueprint, file, label, color, active, dark, co
     </header>
     <div className="qa-recording-canvas" ref={container}>
       {active && !file?.too_large && !['shown', 'failed'].includes(status.step) && <Progress {...status} size={file?.size}/>}
-      {file?.too_large && <Elsewhere src={src} size={file.size} title="This recording is too large to open here">
-        Once open, it would take {formatMemory(file.memory)} of memory, more than the viewer can use in a web page.
+      {file?.too_large && <Elsewhere src={src} size={file.size} title={`This recording ${file.can_try ? 'may be' : 'is'} too large to open here`} onOpenAnyway={file.can_try ? onOpenAnyway : undefined}>
+        {file.can_try
+          ? `We estimate that it needs ${formatMemory(file.memory)} of memory: the page may be slow or stop, or show only the recording's end.`
+          : `Once open, it would take ${formatMemory(file.memory)} of memory, more than the viewer can use in a web page.`}
       </Elsewhere>}
       {status.step === 'failed' && <Elsewhere src={src} size={file?.size} title={status.title} onRetry={() => setAttempt(n => n + 1)}>{status.message}.</Elsewhere>}
     </div>

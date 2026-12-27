@@ -180,6 +180,17 @@
   transform: translate(-50%, -50%);
 }
 
+/* over one pane, the other one says why it's not opened */
+.qa-recording-ask-new,
+.qa-recording-ask-reference {
+  left: 25%;
+  width: min(420px, calc(50% - 32px));
+}
+
+.qa-recording-ask-reference {
+  left: 75%;
+}
+
 .bp6-dark .qa-recording-ask {
   border-color: rgb(255 255 255 / 20%);
   background: #252a31;

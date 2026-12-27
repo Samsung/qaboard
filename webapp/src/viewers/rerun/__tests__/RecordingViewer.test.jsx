@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecordingViewer, formatSize } from '../RecordingViewer';
 
-const fakeRerun = ({ fail, ranges = {} } = {}) => {
+const fakeRerun = ({ fail, stuck, ranges = {} } = {}) => {
   const started = [];
   class WebViewer {
     constructor() {
@@ -28,8 +28,8 @@ const fakeRerun = ({ fail, ranges = {} } = {}) => {
       const [start, end] = ranges[started.findIndex(({ viewer }) => viewer === this)] ?? [0n, 10n];
       return {
         activeStoreId: 'r',
-        loading: [],
-        recordings: this.opened.length ? [{ storeId: 'r', timelines: [{ name: 'log_time', timeType: 'timestamp', timeRange: { start, end } }], currentTime: { timeline: 'log_time', time: start } }] : [],
+        loading: stuck ? [{ name: 'recording' }] : [],
+        recordings: this.opened.length && !stuck ? [{ storeId: 'r', timelines: [{ name: 'log_time', timeType: 'timestamp', timeRange: { start, end } }], currentTime: { timeline: 'log_time', time: start } }] : [],
         views: [],
       };
     }
@@ -146,7 +146,7 @@ describe('the recording viewer', () => {
 
   it('opens one at a time when both are too much', async () => {
     const { loader, started } = fakeRerun();
-    const { container } = render(<RecordingViewer {...pair} sizes={{ new: 450e6, reference: 450e6 }} loader={loader}/>);
+    const { container } = render(<RecordingViewer {...pair} sizes={{ new: 390e6, reference: 390e6 }} loader={loader}/>);
     fireEvent.click(await screen.findByRole('button', { name: 'Open feature' }));
     await settled(container);
     expect(downloaded).toEqual(['/s/new/recording.mcap']);
@@ -162,7 +162,40 @@ describe('the recording viewer', () => {
     expect(await screen.findByText('This recording is too large to open here')).toBeInTheDocument();
     expect(screen.getByText(/open it in Rerun or Foxglove on your computer/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download 2.0 GB' })).toHaveAttribute('href', '/s/new/recording.mcap');
+    expect(screen.queryByRole('button', { name: 'Open anyway' })).toBeNull();
     expect(started).toHaveLength(0);
+  });
+
+  it('opens a recording that may be too large when people want to: alone, downloaded by Rerun', async () => {
+    const { loader, started } = fakeRerun();
+    const { container } = render(<RecordingViewer {...pair} sizes={{ new: 700e6, reference: 18e6 }} loader={loader}/>);
+    expect(await screen.findByText('This recording may be too large to open here')).toBeInTheDocument();
+    expect(screen.getByText(/We estimate that it needs about .* the page may be slow or stop/)).toBeInTheDocument();
+    await waitFor(() => expect(started).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Open anyway' }));
+    await waitFor(() => expect(started).toHaveLength(2));
+    // the reference is closed: it has all the memory
+    expect(started[0].viewer.stop).toHaveBeenCalled();
+    expect(started[1].options.memoryLimit).toBe('2300MiB');
+    await settled(container);
+    // browsers can't keep files this large for us
+    expect(started[1].viewer.opened).toEqual([`${location.origin}/s/new/recording.mcap`]);
+    expect(screen.getByRole('button', { name: 'A: feature' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Side by side' })).toBeNull();
+    expect(screen.queryByText(/too large/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'B: main' }));
+    await waitFor(() => expect(started).toHaveLength(3));
+  });
+
+  it('says when Rerun runs out of memory while it opens a recording', async () => {
+    const { loader, started } = fakeRerun({ stuck: true });
+    render(<RecordingViewer src="/s/new/recording.mcap" sizes={{ new: 700e6 }} labels={labels} loader={loader}/>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open anyway' }));
+    await waitFor(() => expect(started[0]?.viewer.opened).toHaveLength(1));
+    act(() => { window.dispatchEvent(new ErrorEvent('error', { error: new WebAssembly.RuntimeError('unreachable') })); });
+    expect(await screen.findByText('Rerun stopped')).toBeInTheDocument();
+    expect(screen.getByText(/It ran out of memory\. Download it/)).toBeInTheDocument();
+    expect(started[0].viewer.stop).toHaveBeenCalled();
   });
 
   it("says when the 3D viewer can't start", async () => {

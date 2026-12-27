@@ -56,8 +56,15 @@ describe('what to open', () => {
   const pair = (new_, reference) => ({ new: { src: '/n.mcap', ...new_ }, reference: { src: '/r.mcap', ...reference } });
   it('is close to the memory we measured (files.js)', () => {
     // MB of WebAssembly memory with these MCAP files, and an .rrd
-    for (const [size, uncompressed, measured] of [[258.9, 467.4, 1186], [356, 642.7, 1622], [501.7, 905.6, 2279]]) {
-      expect(memoryOf('/a.mcap', { size: size * MB, uncompressed: uncompressed * MB }) / MB / measured).toBeCloseTo(1, 1);
+    const measures = [
+      [258.9, 467.4, 1186], [356, 642.7, 1622], [501.7, 905.6, 2279], [809.3, 1460.7, 3664], // point clouds
+      [49, 1000, 1121], [606.1, 1100.4, 2343], [828.4, 1504.1, 3191], // raw images
+      [700.7, 700.4, 2455], [1000.7, 1000.2, 3498], // JPEG images
+    ];
+    for (const [size, uncompressed, measured] of measures) {
+      const ratio = memoryOf('/a.mcap', { size: size * MB, uncompressed: uncompressed * MB }) / MB / measured;
+      expect(ratio).toBeGreaterThan(0.94);
+      expect(ratio).toBeLessThan(1.15);
     }
     expect(memoryOf('/a.rrd?v=1', { size: 402 * MB }) / MB / 1755).toBeCloseTo(1, 1);
   });
@@ -84,6 +91,26 @@ describe('what to open', () => {
     expect(plan).toMatchObject({ mode: 'together', ask: false });
     expect(planFor(pair({ size: 2e9 }, { size: 2e9 }))).toMatchObject({ ask: false, files: { new: { too_large: true }, reference: { too_large: true } } });
   });
+  it('lets people try what may be too large, but not what never opened', () => {
+    const plan = (src, size, uncompressed) => planFor({ new: { src, size: size * MB, uncompressed: uncompressed && uncompressed * MB } }).files.new;
+    // these opened
+    expect(plan('/n.mcap', 606.1, 1100.4)).toMatchObject({ too_large: true, can_try: true });
+    expect(plan('/n.mcap', 809.3, 1460.7)).toMatchObject({ too_large: true, can_try: true });
+    expect(plan('/n.rrd', 779)).toMatchObject({ too_large: true, can_try: true });
+    expect(plan('/n.rrd', 1559)).toMatchObject({ too_large: true, can_try: true });
+    // not these
+    expect(plan('/n.mcap', 1003.5, 1811.1)).toMatchObject({ too_large: true, can_try: false });
+    expect(plan('/n.mcap', 1400.9, 1400.2)).toMatchObject({ too_large: true, can_try: false });
+    expect(plan('/n.rrd', 3100)).toMatchObject({ too_large: true, can_try: false });
+    expect(plan('/n.mcap', 18.4)).toMatchObject({ too_large: false, can_try: false });
+  });
+  it('opens what people want anyway, without asking again, one at a time', () => {
+    const files = pair({ size: 700 * MB }, { size: 18 * MB });
+    expect(planFor(files, ['new'])).toMatchObject({ mode: 'alone', ask: false, files: { new: { too_large: false } } });
+    // the other one still waits for people to say so
+    const both = pair({ size: 700 * MB }, { size: 700 * MB });
+    expect(planFor(both, ['new'])).toMatchObject({ mode: 'alone', ask: false, files: { new: { too_large: false }, reference: { too_large: true, can_try: true } } });
+  });
   it('says the memory in round numbers', () => {
     expect(formatMemory(618e6)).toBe('about 600 MB');
     expect(formatMemory(2199e6)).toBe('about 2.2 GB');
@@ -99,6 +126,12 @@ describe('download', () => {
     expect(createObjectURL.mock.calls[0][0].size).toBe(recording.length);
     expect(onProgress).toHaveBeenLastCalledWith(recording.length, recording.length);
     createObjectURL.mockRestore();
+  });
+  it('has no URL when the browser can\'t keep the file: Chrome breaks large blobs', async () => {
+    vi.stubGlobal('fetch', serve(recording));
+    const slice = vi.spyOn(Blob.prototype, 'slice').mockReturnValue({ arrayBuffer: async () => { throw new DOMException('', 'NotReadableError'); } });
+    expect(await download('/a.mcap')).toBeUndefined();
+    slice.mockRestore();
   });
   it('says what failed', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })));

@@ -50,33 +50,33 @@ const useOnScreen = ref => {
   return visible;
 };
 
-// What to open, and how (planFor in files.js), once `active`. undefined until we know the files' sizes.
-const usePlan = ({ src, src_ref, sizes, active }) => {
-  const [plan, setPlan] = useState();
+// What we know of the files (planFor in files.js says what to open), once `active`. undefined until we know their sizes.
+const useMeasures = ({ src, src_ref, sizes, active }) => {
+  const [files, setFiles] = useState();
   const [size, size_ref] = [sizes?.new, sizes?.reference];
   useEffect(() => {
     if (!active) return undefined;
     const abort = new AbortController();
     const { signal } = abort;
     (async () => {
-      const files = [['new', src, size], ['reference', src_ref, size_ref]].filter(([, url]) => url);
-      const measured = await Promise.all(files.map(async ([side, url, known]) => [side, { src: url, ...await measure(url, { size: known, signal }) }]));
-      if (!signal.aborted) setPlan(planFor(Object.fromEntries(measured)));
+      const sides = [['new', src, size], ['reference', src_ref, size_ref]].filter(([, url]) => url);
+      const measured = await Promise.all(sides.map(async ([side, url, known]) => [side, { src: url, ...await measure(url, { size: known, signal }) }]));
+      if (!signal.aborted) setFiles(Object.fromEntries(measured));
     })();
     return () => {
       abort.abort();
-      setPlan(undefined);
+      setFiles(undefined);
     };
   }, [active, src, src_ref, size, size_ref]);
-  return plan;
+  return files;
 };
 
 // Shown before large recordings open
-const Ask = ({ plan, labels, side, onOpen }) => {
+const Ask = ({ plan, labels, side, over, onOpen }) => {
   const files = Object.values(plan.files).filter(file => !file.too_large);
   const sizes = files.map(file => formatSize(file.size) ?? 'of unknown size');
   const alone = plan.mode === 'alone';
-  return <div className="qa-recording-ask">
+  return <div className={`qa-recording-ask${over ? ` qa-recording-ask-${over}` : ''}`}>
     <p>{sizes.length > 1 ? `These recordings are ${sizes.join(' and ')}.` : `This recording is ${sizes[0]}.`} {alone
       ? 'They are too large to open together: open one, then switch with A/B.'
       : `Opening ${sizes.length > 1 ? 'them' : 'it'} takes ${formatMemory(plan.memory)} of memory.`}</p>
@@ -106,10 +106,14 @@ export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, tar
   const single = !src_ref;
   const shown = single ? ['new'] : SIDES;
 
-  const plan = usePlan({ src, src_ref, sizes, active: seen });
   // the recordings people chose to open
   const pair = `${src} ${src_ref}`;
   const [accepted, setAccepted] = useState();
+  // the sides they opened although we said they're too large
+  const [anyway_, setAnyway] = useState({ pair, sides: [] });
+  const anyway = anyway_.pair === pair ? anyway_.sides : [];
+  const files = useMeasures({ src, src_ref, sizes, active: seen });
+  const plan = files && planFor(files, anyway);
   const [freed, setFreed] = useState(false);
   if (visible && freed) setFreed(false);
   const open = !!plan && (!plan.ask || accepted === pair) && !freed;
@@ -159,6 +163,8 @@ export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, tar
   const active = side => open && !plan.files[side].too_large && (!alone || flip === side);
   const waited = shown.filter(active);
   const all_done = open && waited.every(side => side in done);
+  // when the other one is too large and says so
+  const beside = !single && plan && SIDES.find(side => !plan.files[side].too_large && plan.files[side === 'new' ? 'reference' : 'new'].too_large);
   const any_loaded = shown.some(side => done[side]);
 
   // The first view shows the whole scene, both recordings from the same place. `view`: its camera, and the scene
@@ -261,6 +267,11 @@ export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, tar
     if (alone && side !== flip) await remember().catch(() => undefined);
     setFlip(side);
   };
+  const openAnyway = async side => {
+    await remember().catch(() => undefined);
+    setAnyway({ pair, sides: [...anyway, side] });
+    setFlip(side);
+  };
   const free = useRef(null);
   const onFree = useEffectEvent(async () => {
     await remember().catch(() => undefined);
@@ -347,9 +358,10 @@ export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, tar
         onLoaded={viewer => onLoaded(side, viewer)}
         onFailed={() => onFailed(side)}
         onStopped={() => onStopped(side)}
+        onOpenAnyway={() => openAnyway(side)}
         onUse={options => { sync.touch(side); if (!single) cameras.touch(side, options); }}
       />)}
-      {plan?.ask && accepted !== pair && <Ask plan={plan} labels={labels} side={flip} onOpen={() => setAccepted(pair)}/>}
+      {plan?.ask && accepted !== pair && !(layout === 'flip' && plan.files[flip]?.too_large) && <Ask plan={plan} labels={labels} side={flip} over={layout === 'side-by-side' ? beside : undefined} onOpen={() => setAccepted(pair)}/>}
     </div>
   </div>;
 };

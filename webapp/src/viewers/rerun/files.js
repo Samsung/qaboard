@@ -9,6 +9,9 @@ const GB = 1e9;
 // What Rerun's viewer keeps at most, alone or next to another one: a tab with two of them stays under 4 GB
 export const MEMORY = { alone: '2300MiB', pair: '1500MiB' };
 const LIMITS = { alone: 2300 * MiB, pair: 1500 * MiB };
+// Above LIMITS.alone people can still try, up to this. MCAP: files estimated at 3.6 GB opened, those at 4.3 GB filled
+// WebAssembly's 4 GiB and showed nothing. .rrd: at 6.4 GB it showed the end of the recording, at 12 GB it never finished.
+const TRY_BELOW = { mcap: 4e9, rrd: 6.5e9 };
 // Files are opened without asking up to this size, all together
 const ASK_ABOVE = 100e6;
 
@@ -83,27 +86,29 @@ export const measure = async (src, { size, signal } = {}) => {
 // The memory the viewer needs to keep all of a recording
 export const memoryOf = (src, { size, uncompressed } = {}) => {
   if (size === undefined) return undefined;
-  // fits what we measured with point clouds, transforms and depth images. Large images take less: about half
-  return 150 * MiB + (is_mcap(src) ? size + 1.7 * (uncompressed ?? 1.8 * size) : 4 * size);
+  // from 5% less to 13% more than what we measured with point clouds, raw images and JPEG images
+  return 150 * MiB + (is_mcap(src) ? 2.3 * size + (uncompressed ?? 1.8 * size) : 4 * size);
 };
 
-// How to open recordings: { files: { new: { size, memory, too_large } , reference }, mode, ask }
-// - too_large: never opened, it would drop data or kill the page
+// How to open recordings: { files: { new: { size, memory, too_large, can_try } , reference }, mode, ask }
+// - too_large: not opened, it would drop data or kill the page. can_try: unless people want to, the estimate can be wrong
 // - mode: 'together', or 'alone' when they only fit one at a time
 // - ask: whether to wait for people to say so
-export const planFor = files => {
+// anyway: the sides that people opened anyway, one at a time
+export const planFor = (files, anyway = []) => {
   const sides = Object.entries(files).map(([side, { src, ...measured }]) => {
     const memory = memoryOf(src, measured);
-    return [side, { ...measured, memory, too_large: memory > LIMITS.alone }];
+    const above = memory > LIMITS.alone;
+    return [side, { ...measured, memory, too_large: above && !anyway.includes(side), can_try: above && memory <= TRY_BELOW[is_mcap(src) ? 'mcap' : 'rrd'] }];
   });
   const opened = sides.filter(([, file]) => !file.too_large);
-  const together = opened.length < 2 || opened.every(([, file]) => !(file.memory > LIMITS.pair));
+  const together = !anyway.length && (opened.length < 2 || opened.every(([, file]) => !(file.memory > LIMITS.pair)));
   const total = opened.reduce((sum, [, file]) => sum + (file.size ?? 0), 0);
   const memory = together ? opened.reduce((sum, [, file]) => sum + (file.memory ?? 0), 0) : Math.max(...opened.map(([, file]) => file.memory));
   return {
     files: Object.fromEntries(sides),
     mode: together ? 'together' : 'alone',
-    ask: opened.length > 0 && (!together || total > ASK_ABOVE || memory > 2 * LIMITS.pair / 3),
+    ask: opened.length > 0 && !anyway.length && (!together || total > ASK_ABOVE || memory > 2 * LIMITS.pair / 3),
     memory,
   };
 };
@@ -111,8 +116,11 @@ export const planFor = files => {
 // "about 1.4 GB"
 export const formatMemory = bytes => `about ${bytes < GB ? `${Math.round(bytes / 1e8) * 100} MB` : formatSize(bytes)}`;
 
+// Above this size, Rerun downloads files itself: Chrome can't read back more than about 500 MiB of blobs
+export const LARGEST_BLOB = 400e6;
+
 // Downloads a file, onProgress(received, total) a few times per second. Returns an object URL that Rerun can open: it
-// doesn't say how far its own downloads are. Revoke it once opened.
+// doesn't say how far its own downloads are. Revoke it once opened. undefined when the browser can't keep the file.
 export const download = async (src, { signal, onProgress, now = () => performance.now() } = {}) => {
   const response = await fetch(src, { signal });
   if (!response.ok) throw new Error(response.status === 404 ? "The server doesn't have this file anymore" : `The server answered with an error (HTTP ${response.status})`);
@@ -132,5 +140,11 @@ export const download = async (src, { signal, onProgress, now = () => performanc
     }
   }
   onProgress?.(received, total);
-  return URL.createObjectURL(new Blob(parts, { type: 'application/octet-stream' }));
+  const blob = new Blob(parts, { type: 'application/octet-stream' });
+  try {
+    await blob.slice(0, 1).arrayBuffer();
+  } catch {
+    return undefined;
+  }
+  return URL.createObjectURL(blob);
 };

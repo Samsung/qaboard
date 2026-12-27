@@ -176,5 +176,6 @@ test("doesn't open a recording too large for a browser, and offers it to other t
   const viewer = page.locator('.qa-recording');
   await expect(viewer.getByText('This recording is too large to open here')).toBeVisible();
   await expect(viewer.getByRole('button', { name: 'Download 2.0 GB' })).toBeVisible();
+  await expect(viewer.getByRole('button', { name: 'Open anyway' })).toHaveCount(0);
   await expect(viewer.locator('canvas')).toHaveCount(0);
 });
