@@ -72,4 +72,41 @@ describe('regions menu and strip', () => {
     expect(screen.getByText('Workspace 7')).toBeTruthy();
     expect(screen.getByText('Open in IQE').closest('a').getAttribute('href')).toBe('https://app/1');
   });
+
+  it("shows the active region by scrolling the strip, not the page", () => {
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const rect = (left, width) => () => ({ left, right: left + width, top: 0, bottom: 40, width, height: 40 });
+    const set = { id: 'presets', label: 'Presets', regions: [regions[0], regions[2], regions[0]] };
+    try {
+      const { container, rerender } = render(<RegionsStrip set={set} index={0} size={size} onSelect={() => {}} onRetry={() => {}} outlines onOutlinesChange={() => {}} />);
+      const list = container.querySelector('.qiv-regions-list');
+      list.getBoundingClientRect = rect(0, 100);
+      container.querySelectorAll('.qiv-region')[2].getBoundingClientRect = rect(150, 40);
+      rerender(<RegionsStrip set={set} index={2} size={size} onSelect={() => {}} onRetry={() => {}} outlines onOutlinesChange={() => {}} />);
+      expect(list.scrollLeft).toBe(90);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it("doesn't ask for thumbnails until it knows the image's size: regions can be outside", () => {
+    const set = { id: 'presets', label: 'Presets', regions };
+    const strip = (image, size) => <RegionsStrip set={set} index={0} image={image} size={size} onSelect={() => {}} onRetry={() => {}} outlines onOutlinesChange={() => {}} />;
+    const { container, rerender } = render(strip({ iiif: '/iiif/2/a' }, undefined));
+    expect(container.querySelectorAll('img').length).toBe(0);
+    // their place is kept, so that the page doesn't move
+    expect(container.querySelectorAll('.qiv-region-pending').length).toBe(3);
+    rerender(strip({ iiif: '/iiif/2/a' }, size));
+    expect([...container.querySelectorAll('img')].map(img => img.getAttribute('src'))).toEqual([
+      '/iiif/2/a/100,50,200,100/,40/0/default.jpg',
+      '/iiif/2/a/800,400,100,50/,40/0/default.jpg',
+    ]);
+    expect(container.querySelectorAll('.qiv-region-pending').length).toBe(0);
+    // other images have no thumbnails: no place for them
+    rerender(strip('/a.png', undefined));
+    expect(container.querySelectorAll('.qiv-region-pending').length).toBe(0);
+  });
 });

@@ -126,7 +126,7 @@ const VIEWERS: Viewer[] = [
       },
       {
         term: 'Benchmark harnesses’ files',
-        text: 'pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH, go test: each benchmark against the reference, gray when within the spread the harness measured.',
+        text: 'pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH, BenchmarkDotNet, Catch2, go test, k6...: each benchmark against the reference, gray when within the spread the harness measured.',
       },
       {term: 'Latency percentiles', text: 'Your percentile plots, with the reference’s line on the same axes, out to the far tail.'},
     ],

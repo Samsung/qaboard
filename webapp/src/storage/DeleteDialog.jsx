@@ -83,9 +83,9 @@ export const DeleteDialog = ({ selection, onClose, onDeleted }) => {
               </Kept>
             </ul>
           </>}
-          {!nothing && <Callout icon="info-sign" style={{ marginBottom: 12 }}>
-            The runs' files are deleted, which frees your quota. The runs stay listed, as deleted, with their metrics:
-            you can redo them later. Runs still running are kept. <strong>The files can't be recovered.</strong>
+          {!nothing && <Callout intent={Intent.WARNING} icon="warning-sign" style={{ marginBottom: 12 }}>
+            <strong>The files can't be recovered.</strong> The runs stay listed, as deleted, with their metrics: you can
+            redo them later. Runs still running are kept.
           </Callout>}
           {!nothing && preview.confirm_phrase && <FormGroup
             label={<>That's a lot: type <code>{preview.confirm_phrase}</code> to confirm</>}

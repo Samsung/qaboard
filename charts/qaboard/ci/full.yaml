@@ -49,6 +49,7 @@ metrics:
 mcp:
   enabled: true
   replicas: 2
+  urlHosts: [files.example.com, git.example.com]
 backup:
   enabled: true
 # A new PersistentVolumeClaim, next to the extraVolumes above
@@ -68,3 +69,14 @@ runners:
       - apiGroups: [""]
         resources: [persistentvolumeclaims]
         verbs: [get]
+embeddings:
+  enabled: true
+  device: cuda
+  env: {HF_ENDPOINT: "https://hf-mirror.example.com", SSL_CERT_FILE: /etc/site-ca/ca-bundle.crt}
+  extraVolumes:
+    - {name: site-ca, configMap: {name: site-ca}}
+  extraVolumeMounts:
+    - {name: site-ca, mountPath: /etc/site-ca, readOnly: true}
+  resources:
+    limits: {nvidia.com/gpu: 1, memory: 8Gi}
+  nodeSelector: {gpu: "true"}

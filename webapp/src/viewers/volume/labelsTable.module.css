@@ -1,0 +1,39 @@
+/* narrow cards: the table scrolls, its labels stay */
+.scroller {
+  overflow-x: auto;
+  margin-top: 8px;
+}
+.table {
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.table th,
+.table td {
+  padding: 1px 12px 1px 0;
+  text-align: right;
+  font-weight: normal;
+  white-space: nowrap;
+}
+.table thead th {
+  color: var(--qa-text-muted);
+}
+.table thead .group {
+  text-align: left;
+  font-weight: 600;
+}
+.table th.first,
+.table td.first {
+  padding-left: 12px;
+  border-left: 1px solid var(--qa-border);
+}
+.table .label {
+  position: sticky;
+  left: 0;
+  text-align: left;
+  background: var(--qa-surface);
+}
+.note {
+  margin: 4px 0 0;
+  font-size: 12px;
+}

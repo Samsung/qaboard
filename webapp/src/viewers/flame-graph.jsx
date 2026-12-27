@@ -13,13 +13,11 @@ import { useLabels } from "../hooks";
 import { FlameGraphReport } from "./flamegraph/FlameGraphReport";
 import { decodeProfileBytes } from "./flamegraph/formats";
 
-// gzipped profiles (cpu.folded.gz) are fetched as bytes, and decompressed in the browser.
+// Profiles are fetched as bytes: gzipped ones (cpu.folded.gz) are decompressed in the browser, pprof's are binary.
 // Files are cached: switching between views doesn't fetch them again.
 const profileQuery = (url, is_running) => {
-  if (!/\.gz$/i.test(url ?? ''))
-    return fileQuery(url, { is_running, responseType: 'text' });
   const query = fileQuery(url, { is_running, responseType: 'arraybuffer' });
-  return { ...query, queryKey: [...query.queryKey, 'gzip'], queryFn: context => query.queryFn(context).then(decodeProfileBytes) };
+  return { ...query, queryKey: [...query.queryKey, 'profile'], queryFn: context => query.queryFn(context).then(decodeProfileBytes) };
 };
 
 // unit: the values' unit, from the visualization's options in qaboard.yaml: it wins over the file's `# unit:` line

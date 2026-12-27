@@ -63,7 +63,7 @@ size the run said).
   - `storage_received` is a table, not a key of `outputs.data`: requests save `data` whole, from what they read
     before, and would overwrite a key the jobs worker wrote meanwhile.
   - **It is reset when the server measures**: a run that starts again (its folder is emptied: `clean_run_dir`) starts
-    from 0; deleting some or all of a run's files replaces it with what is left (`Output.measure_left` →
+    from what is left there, nearly always 0; deleting some or all of a run's files replaces it with what is left (`Output.measure_left` →
     `quotas.measured`). Deleted runs count `data.storage_left` (a server-only key), as before.
   - **It overcounts on purpose**: a file sent twice (overwritten, or sent again after a dropped connection) is
     admitted twice and counted twice, until one of those resets. Uploads that fail on the server (`save_file`, a
@@ -71,6 +71,15 @@ size the run said).
   - **Runs in their project's own bucket** keep the size they say, or what they sent when they say none: the server
     measures that bucket (`data.storage_bucket`) once their files moved, and counting overwritten files there would
     charge the server's storage for the bucket's bytes. Shared-storage runs send nothing: what they say is all we know.
+  - **Runs done again count once** (`quotas.starts_again`): their previous attempt's files are deleted when they start,
+    but `storage_usage` has them until the jobs worker counts the batch. Taking them off that number can't be exact: we
+    don't know what it has of a run. So the run gets its rows in `storage_admissions` and `storage_received` as it
+    starts (a run that never ended before has only the first), and `quotas.measure` counts the batches with such runs
+    from their runs, like the jobs worker will, instead of reading `storage_usage`. Nothing is subtracted, in one SQL
+    statement: a rerun of a rerun, or the jobs worker in the middle, can't make a batch count less than it stores.
+    The size the previous attempt said (`data.storage`) is forgotten too, else it counts until the run ends.
+    What couldn't be deleted still counts: files left in the folder, or in a bucket where QA-Board may not delete.
+    A run that moves from a shared storage to sending its files keeps its size until it ends: nobody deleted them.
   - Servers without any quota row admit without counting: their runs count what they say.
 - **Whose a run is**: the account that sent it when the server knows it (`data.submitted_by`), else the name it
   claims (`data.user`): `storage_usage.RUN_USER`. Admission knows the sender's account: counting by the claimed name
@@ -81,7 +90,8 @@ size the run said).
 (the four call sites: a run's file, a run's upload plan, and the same for commits' artifacts).
 - No rows: returns at once, reads nothing.
 - Rows: per process, limits are cached 30 s and each subject's usage 60 s; what the process admits is added to its
-  view at once. Before refusing, usage is read again (someone may have deleted runs).
+  view at once. That read is quick and can count a run done again twice: enough to say that a file fits. Before
+  refusing, usage is read again, exactly (§3): someone may have deleted runs, or done them again.
 - Plans are admitted as a whole (up to 1000 files): a run isn't half sent to a bucket.
 - A refusal is `507`, `reason: quota_exceeded`, with `scope` (member, user, project, group), `id`, `place`, `limit`,
   `used`, `needed` and a message that says who is full and the two ways out. `qa` and the SDK already show it and
@@ -97,11 +107,27 @@ batch, it isn't a reservation system.
 **What it costs** (measured on the dev server, one process, December 2026):
 - no limit set on the server: nothing (one cached check, no query; the limits are re-read every 30 s);
 - limits set: ~11 µs per file, no query; per process, 2 small queries per subject a minute (indexed, but for groups:
-  `docs/warts.md`), and one upsert of what it admitted every 2 s while runs send files;
+  `docs/todo/storage.md`), and one upsert of what it admitted every 2 s while runs send files;
 - the first file after the caches expire: ~10 ms (9 queries);
+- a file about to be refused while batches are done again: ~30 µs per run of those batches (150 ms for 5 000 runs, their
+  `data` out of line), once a minute per process when it fits after all, else for each file refused; without reruns,
+  one more small query;
+- a run that starts again: ~2 ms (two small rows);
 - the usage refresh the jobs worker already ran: one more `EXISTS` per run on the buckets' URLs, one `DELETE` on
   `storage_admissions` (a row per running run), two more columns, and a join on `storage_received` by its primary
   key (a row per ended run that sent its files to the server, written once when it ended).
+
+### What `qa` says once files were sent
+`quotas.left` returns the limit with the least room left among those at `storage.quota_warn_at` or more, with a message
+built from the same words as refusals (`_in_words`). In `report` mode it says that nothing is refused.
+- **Where**: `storage_quota` in the answer to the request that ends a run (`POST /output/`), which comes after its last
+  file: no request more, and older `qa` ignore it. The runs of a `qa batch` say nothing (`QA_BATCH`); it asks once at the
+  end, `GET /output/<id>?storage_quota=1`, for the batch of that run. `qaboard/storage_quota.py` prints it.
+- **Right after the last file**: usage is read again, with this batch counted from its runs, like batches with runs done
+  again (§3). It sees what other processes received and didn't write yet. Other batches' files of the last 2 s can be
+  missing.
+- **What it costs**: nothing without limits; else ~2 indexed queries per limit when a run ends, plus a read of the
+  batch's runs for each limit that may be nearly full. Groups' sums are only read again near their limit.
 
 ### Emails when a quota fills
 `backend/quota_alerts.py`, after each storage usage job: projects' quotas to their owners, people's to themselves,
@@ -119,8 +145,6 @@ S3's API has no price, and a bill depends on storage classes, discounts, request
   own quotas do that.
 - **Commits' artifacts** are refused when a limit is full, but their size isn't counted (no size is kept per commit).
 - **Inputs, exports, thumbnails** aren't counted.
-- **No email when a quota gets nearly full**: people see it on Storage usage, owners on the project's Storage page,
-  admins on theirs. A Prometheus metric per project would let sites alert.
+- **No Prometheus metric** of how full quotas are: one per project would let sites alert.
 - **Limits per group of people** (LDAP groups), and limits in time ("until March").
-- **`qa` doesn't show quotas**: only the refusal, when it happens.
 - Storage classes and lifecycle rules of buckets aren't read (cost estimates assume one price).

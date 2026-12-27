@@ -5,8 +5,8 @@ come from several organizations, people don't browse each other's names, emails 
 They share something with the people and groups that:
 - have a grant on one of the projects they have a grant on, on a project above it (its namespace...) or under it;
 - are in one of their groups, or are those groups.
-Admins, and users with a grant on all projects, find everyone. Anyone else is found by their exact user name or email
-(a group by its exact name): to add a colleague, one must already know who they are.
+Admins, and users with a grant on all projects, find everyone. Anyone else is found by their exact user name or verified
+email (a group by its exact name): to add a colleague, one must already know who they are.
 """
 from dataclasses import dataclass, field
 from typing import Set

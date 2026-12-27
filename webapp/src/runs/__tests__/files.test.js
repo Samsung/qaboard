@@ -12,7 +12,7 @@ describe('checkpoints', () => {
       expect([path, is_checkpoint(path)]).toEqual([path, false]);
   });
 
-  it('come first, the listing itself is left out, sizes add up', () => {
+  it('come first, sizes add up', () => {
     const files = run_files({
       'log.txt': { st_size: 300 }, 'checkpoints/last.pt': { st_size: 2000 }, 'checkpoints/best.pt': { st_size: 1000 },
       'manifest.outputs.json': { st_size: 50 }, 'series.json': { st_size: 10 },
@@ -21,9 +21,9 @@ describe('checkpoints', () => {
     // the best, the last, the exports, then the latest first
     expect(run_files({ 'checkpoints/epoch-2.pt': {}, 'checkpoints/epoch-10.pt': {}, 'export/m.onnx': {}, 'checkpoints/last.pt': {}, 'best.ckpt': {} }).checkpoints.map(f => f.path))
       .toEqual(['best.ckpt', 'checkpoints/last.pt', 'export/m.onnx', 'checkpoints/epoch-10.pt', 'checkpoints/epoch-2.pt']);
-    expect(files.others.map(f => f.path)).toEqual(['log.txt', 'series.json']);
-    expect(files.count).toBe(4);
-    expect(files.total_size).toBe(3310);
+    expect(files.others.map(f => f.path)).toEqual(['log.txt', 'manifest.outputs.json', 'series.json']);
+    expect(files.count).toBe(5);
+    expect(files.total_size).toBe(3360);
   });
 
   it('have URLs and code that load them', () => {

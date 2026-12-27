@@ -45,7 +45,8 @@ export const resourcesText = output => {
   const memory = peakMemory(resources);
   if (number(memory)) parts.push(`${memoryText(memory)} peak memory`);
   const cores = resources.cpu?.mean_cores;
-  if (number(cores)) parts.push(`${cores.toFixed(1)} core${cores.toFixed(1) === '1.0' ? '' : 's'}`);
+  // "0.0 cores": waiting on I/O or a GPU, nothing worth saying
+  if (number(cores) && cores >= 0.05) parts.push(`${cores.toFixed(1)} core${cores.toFixed(1) === '1.0' ? '' : 's'}`);
   parts.push(...gpusOf(resources).map(gpuText));
   const kills = resources.memory?.oom_kills;
   if (number(kills) && kills > 0) parts.push('out of memory');

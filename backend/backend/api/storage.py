@@ -15,8 +15,8 @@ from ..audit import audit
 from .. import storage_usage as usage
 from ..jobs import queue
 from ..jobs.params import ParamsError
-from .auth import login_required
-from ..access import can, visibility_rules, yaml_key, role_of
+from .auth import login_required, reads_only
+from ..access import authorize, can, denied, visibility_rules, yaml_key, role_of
 from ..access.policy import allows
 from ..settings import setting
 from .. import accounts
@@ -38,7 +38,7 @@ def me() -> str:
 
 def is_admin() -> bool:
   actor = g.get('actor')
-  return bool(actor is not None and actor.is_admin)
+  return bool(actor is not None and actor.acts_as_admin)
 
 
 def allowed_projects():
@@ -102,18 +102,31 @@ def whose(source) -> dict:
   raise ParamsError("`scope` must be me, all or user")
 
 
+def projects_of(source) -> list:
+  """
+  `project` (a project, as in every endpoint: GETs check it can be read) and `projects` (several, or patterns like
+  "monorepo/*": storage_usage.is_pattern), each a list or comma-separated. Only the projects users may see are read.
+  """
+  projects = []
+  for key in ('project', 'projects'):
+    value = source.get(key)
+    if isinstance(value, str):
+      value = value.split(',')
+    if isinstance(value, list):
+      projects.extend(p.strip() for p in value if isinstance(p, str) and p.strip())
+  return projects
+
+
 def filters_from(source: dict, user, own_projects=False) -> usage.Filters:
   """
   Other people's runs (`user` isn't the user's): only in the projects where they may see them.
   `own_projects`: every project the user sees, e.g. to delete their own runs among everyone's.
   """
-  projects = source.get('project')
-  if isinstance(projects, str):
-    projects = [p.strip() for p in projects.split(',') if p.strip()]
+  projects = projects_of(source)
   try:
     return usage.Filters(
       user=user,
-      projects=projects or [],
+      projects=projects,
       allowed_projects=allowed_projects() if user == me() or own_projects else others_projects(),
       folder=source.get('folder') or None,
       branch=source.get('branch') or None,
@@ -184,8 +197,8 @@ def storage_rules():
   """What deletes results, when, and what it keeps: the schedules admins set up, with the project's qaboard.yaml"""
   from .. import storage_rules as rules
   project = request.args.get('project') or None
-  if project and not can('project.read', project):
-    return jsonify({"rules": [], "settings": {}, "project": project})
+  if project and not (decision := authorize(g.get('actor'), 'project.read', project)).allowed:
+    return denied(decision)
   return jsonify({"rules": rules.rules(project), "settings": rules.project_settings(project) if project else {}, "project": project})
 
 
@@ -198,7 +211,9 @@ def exports_query(user, projects=None):
   if user is not None:
     query = query.filter(or_(Export.created_by == user, Export.owner.in_(accounts.aliases(user))))
   if projects:
-    query = query.filter(Export.project_id.in_(projects))
+    # ids, or patterns (storage_usage.is_pattern)
+    exact = [p for p in projects if not usage.is_pattern(p)]
+    query = query.filter(or_(Export.project_id.in_(exact), *[Export.project_id.like(usage.glob_like(p), escape='\\') for p in projects if usage.is_pattern(p)]))
   if user == me():
     allowed = allowed_projects()
     if allowed is not None:
@@ -246,7 +261,7 @@ def storage_exports():
   from ..exports import serialize
   from ..export_jobs import ACTIVE
   who = whose(request.args)
-  projects = [p for p in (request.args.get('project') or '').split(',') if p]
+  projects = projects_of(request.args)
   query = exports_query(who['user'], projects)
   sort = {'oldest': [Export.updated_at.asc()], 'newest': [Export.updated_at.desc()]}.get(
     request.args.get('sort'), [case((Export.state.in_(ACTIVE), 0), else_=1), Export.bytes.desc().nullslast(), Export.updated_at.desc()])
@@ -536,6 +551,7 @@ def preview(body: dict) -> dict:
 @app.route('/api/v1/storage/preview', methods=['POST'])
 @app.route('/api/v1/storage/preview/', methods=['POST'])
 @login_required
+@reads_only
 def storage_preview():
   answer = preview(request.get_json(silent=True) or {})
   answer.pop('_batch_ids')

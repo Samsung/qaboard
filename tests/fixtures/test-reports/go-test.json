@@ -1,0 +1,54 @@
+{"ImportPath":"example.com/kitefin/broken [example.com/kitefin/broken.test]","Action":"build-output","Output":"# example.com/kitefin/broken [example.com/kitefin/broken.test]\n"}
+{"ImportPath":"example.com/kitefin/broken [example.com/kitefin/broken.test]","Action":"build-output","Output":"broken/broken_test.go:5:34: undefined: undefined\n"}
+{"ImportPath":"example.com/kitefin/broken [example.com/kitefin/broken.test]","Action":"build-fail"}
+{"Time":"2026-12-19T10:38:10.856530516Z","Action":"start","Package":"example.com/kitefin/broken"}
+{"Time":"2026-12-19T10:38:10.856615363Z","Action":"output","Package":"example.com/kitefin/broken","Output":"FAIL\texample.com/kitefin/broken [build failed]\n"}
+{"Time":"2026-12-19T10:38:10.856621595Z","Action":"fail","Package":"example.com/kitefin/broken","Elapsed":0,"FailedBuild":"example.com/kitefin/broken [example.com/kitefin/broken.test]"}
+{"Time":"2026-12-19T10:38:10.864109668Z","Action":"start","Package":"example.com/kitefin/client"}
+{"Time":"2026-12-19T10:38:10.865861369Z","Action":"run","Package":"example.com/kitefin/client","Test":"TestConnect"}
+{"Time":"2026-12-19T10:38:10.865880987Z","Action":"output","Package":"example.com/kitefin/client","Test":"TestConnect","Output":"=== RUN   TestConnect\n"}
+{"Time":"2026-12-19T10:38:10.865911347Z","Action":"output","Package":"example.com/kitefin/client","Test":"TestConnect","Output":"    client_test.go:6: connected\n"}
+{"Time":"2026-12-19T10:38:10.865919275Z","Action":"output","Package":"example.com/kitefin/client","Test":"TestConnect","Output":"--- PASS: TestConnect (0.00s)\n"}
+{"Time":"2026-12-19T10:38:10.865923161Z","Action":"pass","Package":"example.com/kitefin/client","Test":"TestConnect","Elapsed":0}
+{"Time":"2026-12-19T10:38:10.865928925Z","Action":"output","Package":"example.com/kitefin/client","Output":"PASS\n"}
+{"Time":"2026-12-19T10:38:10.866202447Z","Action":"output","Package":"example.com/kitefin/client","Output":"ok  \texample.com/kitefin/client\t0.002s\n"}
+{"Time":"2026-12-19T10:38:10.866468889Z","Action":"pass","Package":"example.com/kitefin/client","Elapsed":0.002}
+{"Time":"2026-12-19T10:38:10.868417406Z","Action":"start","Package":"example.com/kitefin/codec"}
+{"Time":"2026-12-19T10:38:10.870097208Z","Action":"run","Package":"example.com/kitefin/codec","Test":"TestCRC"}
+{"Time":"2026-12-19T10:38:10.870113669Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestCRC","Output":"=== RUN   TestCRC\n"}
+{"Time":"2026-12-19T10:38:10.880484698Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestCRC","Output":"--- PASS: TestCRC (0.01s)\n"}
+{"Time":"2026-12-19T10:38:10.88051488Z","Action":"pass","Package":"example.com/kitefin/codec","Test":"TestCRC","Elapsed":0.01}
+{"Time":"2026-12-19T10:38:10.880521956Z","Action":"run","Package":"example.com/kitefin/codec","Test":"TestVarint"}
+{"Time":"2026-12-19T10:38:10.880524982Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestVarint","Output":"=== RUN   TestVarint\n"}
+{"Time":"2026-12-19T10:38:10.880527871Z","Action":"run","Package":"example.com/kitefin/codec","Test":"TestVarint/small"}
+{"Time":"2026-12-19T10:38:10.88053062Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestVarint/small","Output":"=== RUN   TestVarint/small\n"}
+{"Time":"2026-12-19T10:38:10.880539242Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestVarint/small","Output":"--- PASS: TestVarint/small (0.00s)\n"}
+{"Time":"2026-12-19T10:38:10.880542543Z","Action":"pass","Package":"example.com/kitefin/codec","Test":"TestVarint/small","Elapsed":0}
+{"Time":"2026-12-19T10:38:10.880546249Z","Action":"run","Package":"example.com/kitefin/codec","Test":"TestVarint/large"}
+{"Time":"2026-12-19T10:38:10.880548424Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestVarint/large","Output":"=== RUN   TestVarint/large\n"}
+{"Time":"2026-12-19T10:38:10.880555645Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestVarint/large","Output":"    codec_test.go:16: varint(300) = [172], want [172 2]\n"}
+{"Time":"2026-12-19T10:38:10.880563356Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestVarint/large","Output":"--- FAIL: TestVarint/large (0.00s)\n"}
+{"Time":"2026-12-19T10:38:10.880581173Z","Action":"fail","Package":"example.com/kitefin/codec","Test":"TestVarint/large","Elapsed":0}
+{"Time":"2026-12-19T10:38:10.880586132Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestVarint","Output":"--- FAIL: TestVarint (0.00s)\n"}
+{"Time":"2026-12-19T10:38:10.880590925Z","Action":"fail","Package":"example.com/kitefin/codec","Test":"TestVarint","Elapsed":0}
+{"Time":"2026-12-19T10:38:10.88059473Z","Action":"run","Package":"example.com/kitefin/codec","Test":"TestDecodeFuzzCorpus"}
+{"Time":"2026-12-19T10:38:10.88059733Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestDecodeFuzzCorpus","Output":"=== RUN   TestDecodeFuzzCorpus\n"}
+{"Time":"2026-12-19T10:38:10.880600388Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestDecodeFuzzCorpus","Output":"    codec_test.go:21: corpus not downloaded\n"}
+{"Time":"2026-12-19T10:38:10.880605429Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestDecodeFuzzCorpus","Output":"--- SKIP: TestDecodeFuzzCorpus (0.00s)\n"}
+{"Time":"2026-12-19T10:38:10.880614254Z","Action":"skip","Package":"example.com/kitefin/codec","Test":"TestDecodeFuzzCorpus","Elapsed":0}
+{"Time":"2026-12-19T10:38:10.880617381Z","Action":"run","Package":"example.com/kitefin/codec","Test":"TestRetryFlaky"}
+{"Time":"2026-12-19T10:38:10.880619868Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestRetryFlaky","Output":"=== RUN   TestRetryFlaky\n"}
+{"Time":"2026-12-19T10:38:10.880786926Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestRetryFlaky","Output":"    codec_test.go:26: connection reset by peer\n"}
+{"Time":"2026-12-19T10:38:10.880816962Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestRetryFlaky","Output":"--- FAIL: TestRetryFlaky (0.00s)\n"}
+{"Time":"2026-12-19T10:38:10.880820929Z","Action":"fail","Package":"example.com/kitefin/codec","Test":"TestRetryFlaky","Elapsed":0}
+{"Time":"2026-12-19T10:38:10.880825166Z","Action":"output","Package":"example.com/kitefin/codec","Output":"FAIL\n"}
+{"Time":"2026-12-19T10:38:10.881271248Z","Action":"output","Package":"example.com/kitefin/codec","Output":"FAIL\texample.com/kitefin/codec\t0.013s\n"}
+{"Time":"2026-12-19T10:38:10.881292161Z","Action":"fail","Package":"example.com/kitefin/codec","Elapsed":0.013}
+{"Time":"2026-12-19T10:38:11.102568708Z","Action":"start","Package":"example.com/kitefin/codec"}
+{"Time":"2026-12-19T10:38:11.104975667Z","Action":"run","Package":"example.com/kitefin/codec","Test":"TestRetryFlaky"}
+{"Time":"2026-12-19T10:38:11.105006375Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestRetryFlaky","Output":"=== RUN   TestRetryFlaky\n"}
+{"Time":"2026-12-19T10:38:11.105067343Z","Action":"output","Package":"example.com/kitefin/codec","Test":"TestRetryFlaky","Output":"--- PASS: TestRetryFlaky (0.00s)\n"}
+{"Time":"2026-12-19T10:38:11.105073371Z","Action":"pass","Package":"example.com/kitefin/codec","Test":"TestRetryFlaky","Elapsed":0}
+{"Time":"2026-12-19T10:38:11.105082238Z","Action":"output","Package":"example.com/kitefin/codec","Output":"PASS\n"}
+{"Time":"2026-12-19T10:38:11.105378967Z","Action":"output","Package":"example.com/kitefin/codec","Output":"ok  \texample.com/kitefin/codec\t0.002s\n"}
+{"Time":"2026-12-19T10:38:11.1058951Z","Action":"pass","Package":"example.com/kitefin/codec","Elapsed":0.003}

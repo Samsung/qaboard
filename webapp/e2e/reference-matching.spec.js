@@ -117,11 +117,12 @@ const sweep_page = `/${project}/commit/sweep?reference=sweep&batch=sweep-0x1A%3D
 
 test('pairs runs on other inputs by name', async ({ page }) => {
   await page.goto(sweep_page);
-  await expect(page.getByText('no reference').first()).toBeVisible();
-  // above the runs: the change that pairs the most runs first, not the scenes that differ
+  // no run has a reference: said once, with the change that pairs the most runs, not the scenes that differ
+  const unrelated = page.getByTestId('unrelated-reference');
+  await expect(unrelated).toContainText('ran none of these 7 inputs');
+  await expect(page.getByText('no reference')).toHaveCount(0);
+  await unrelated.getByRole('button', { name: 'Pair reg0x1A=05 → 03' }).click();
   const matching = page.getByRole('region', { name: 'Configurations' });
-  await expect(matching.getByText('7 runs have no reference run.')).toBeVisible();
-  await matching.getByRole('button', { name: 'Pair reg0x1A=05 → 03' }).click();
   await expect(page).toHaveURL(/pair=reg0x1A%3D05%7Creg0x1A%3D03/);
   await expect(matching.getByText('Paired by name:')).toBeVisible();
   await expect(page.getByText('↔ reg0x1A=03').first()).toBeVisible();
@@ -144,16 +145,15 @@ test('pairs runs on other inputs by name', async ({ page }) => {
 
 test('picks any reference run when none is likely', async ({ page }) => {
   await page.goto(sweep_page);
-  // another scene, no similar name: users search all the reference runs
-  await expect(page.getByRole('region', { name: 'Configurations' }).getByText('7 runs have no reference run.')).toBeVisible();
-  // cards show their tags once they're on screen, and render again as data comes.
-  // Other runs without a reference show the same tag when they're on screen too: use this run's
-  const tag = page.locator('.output-card[data-output-id="111"]').getByText('no reference', { exact: true });
+  // another scene, no similar name: users search all the reference runs, from the run's menu
+  await expect(page.getByTestId('unrelated-reference')).toBeVisible();
+  const card = page.locator('.output-card[data-output-id="111"]');
+  // cards show once they're on screen, and render again as data comes
   await expect(async () => {
     await page.getByText('night_moon_reg0x1A=05_g4.raw').scrollIntoViewIfNeeded({ timeout: 1000 });
-    await expect(tag).toBeVisible({ timeout: 1000 });
+    await card.getByRole('button', { name: 'Run actions' }).click({ timeout: 1000 });
   }).toPass();
-  await tag.click();
+  await page.getByRole('menuitem', { name: 'Change reference run…' }).click();
   const picker = page.getByRole('dialog', { name: /Compare .*night_moon/ });
   await expect(picker.getByText('All reference runs, the closest names first')).toBeVisible();
   await picker.getByRole('textbox', { name: 'Search the reference runs' }).fill('office');

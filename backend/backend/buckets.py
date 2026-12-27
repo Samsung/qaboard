@@ -16,7 +16,8 @@ Design, threat model and what's next (quotas): docs/design/bring-your-own-bucket
   everyone ("*"). The most specific one takes a project's new runs; the others stay to read the runs already there.
 - **What for** (`purposes`): runs' files, commits' artifacts (`qa save-artifacts`, api/commit_artifacts.py), the
   exports people ask for (export_destinations/bucket.py), or several. Rows from before purposes are for runs: a project's
-  artifacts move to a bucket only when its owners say so.
+  artifacts move to a bucket only when its owners say so. And `inputs`: a bucket (or a folder of one) the project's
+  inputs are in, that QA-Board only reads (backend/bucket_inputs.py). A scope has as many of those as it wants.
 - **Credentials**: an access key (encrypted, backend/encryption.py, never sent back), or an IAM role the server
   assumes with an external id it chose (AWS), or the server's own identity (admins only: owners could otherwise make
   the server read buckets they can't).
@@ -25,7 +26,6 @@ Design, threat model and what's next (quotas): docs/design/bring-your-own-bucket
 """
 import base64
 import datetime
-import ipaddress
 import logging
 import mimetypes
 import os
@@ -37,6 +37,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 from urllib.parse import quote, unquote, urlsplit
+
+from qaboard.public_hosts import is_public_address
 
 from . import clock, encryption
 
@@ -76,22 +78,61 @@ def human_size(size: int) -> str:
   return f"{size} bytes"
 
 
-def too_large_message(path: str, size: int, limit: int) -> str:
-  """Why a file isn't kept, for whoever ran the run: most files this big are there by mistake"""
-  raise_it = (f" If it belongs with the results, a project owner can raise the limit in Admin → Storage (up to {human_size(MAX_OBJECT_SIZE)})."
-              if limit < MAX_OBJECT_SIZE else "")
-  return (f"{path} is {human_size(size)}: the project's bucket takes files up to {human_size(limit)}, so it wasn't kept. "
-          f"Files this big are often there by mistake (a core dump, a cache): remove it or write it outside the run's folder.{raise_it}")
+def docs_url() -> str:
+  """The docs on buckets, as this server gives them"""
+  from .quotas import public_url
+  try:
+    from .settings import setting
+    root = (setting('web.docs_root') or '/').rstrip('/')
+  except Exception:
+    root = ''
+  return f"{root if '://' in root else public_url() + root}/docs/storage/buckets"
+
+
+def by_mistake(artifact: bool = False) -> str:
+  """What to do about a file that is too large: most are there by mistake. `artifact`: one of a commit's artifacts"""
+  return ("If it's there by mistake, leave it out of `artifacts` in qaboard.yaml." if artifact else
+          "Files this big are often there by mistake (a core dump, a cache): remove it or write it outside the run's folder.")
+
+
+def too_large_message(path: str, size: int, limit: int, bucket: 'Bucket', artifact: bool = False) -> str:
+  """Why a file isn't kept in a bucket, for whoever sent it, and who can change that on this server"""
+  from .quotas import is_own_bucket
+  own, owners_connect = is_own_bucket(bucket), policy() == 'owners'
+  whose = "the project's bucket" if own else "the bucket this server gives the project"
+  up_to = f"(up to {human_size(MAX_OBJECT_SIZE)})"
+  if limit >= MAX_OBJECT_SIZE:
+    ways = []
+  elif own and owners_connect:
+    ways = [f"a project owner can raise the limit in Admin → Storage {up_to}"]
+  else:
+    # the buckets of groups and of all projects are the admins', like all of them with QABOARD_PROJECT_BUCKETS=admins
+    ways = [f"QA-Board's administrators can raise the bucket's limit {up_to}"]
+    if owners_connect:
+      ways.append(f"a project owner can connect the project's own bucket ({docs_url()})")
+  keep = f" If it belongs with the results, {', or '.join(ways)}." if ways else ""
+  return f"{path} is {human_size(size)}: {whose} takes files up to {human_size(limit)}, so it wasn't kept. {by_mistake(artifact)}{keep}"
+
+
 # How many files one request plans
 MAX_PLANNED_FILES = 1000
 # Files the server keeps while runs go on, at the root of a run's folder: what it reads to show runs, compare them and
-# check bit accuracy, and the files runs append to (S3 objects can't grow). qaboard/upload.py APPENDED_FILES,
-# LIVE_FILES. When runs end, all but bucket_moves.KEPT_FILES move to the bucket
-INDEX_FILES = frozenset({'log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'run.json', 'metrics.json',
-                         'manifest.outputs.json', 'manifest.inputs.json'})
+# check bit accuracy, and the files runs append to or rewrite (S3 objects can't grow, and a bucket with versions keeps
+# each one). qaboard/upload.py APPENDED_FILES, LIVE_FILES, SYSTEM_SERIES. When runs end, all but
+# bucket_moves.KEPT_FILES move to the bucket
+INDEX_FILES = frozenset({'log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'system.series.json', 'run.json',
+                         'metrics.json', 'manifest.outputs.json', 'manifest.inputs.json'})
 PROVIDERS = ('aws', 'r2', 's3')
-# What a bucket takes: runs' files, commits' artifacts, exports (export_destinations/bucket.py). One enabled bucket per scope and purpose
-PURPOSES = ('runs', 'artifacts', 'exports')
+# What a bucket takes: runs' files, commits' artifacts, exports (export_destinations/bucket.py). One enabled bucket per scope and purpose.
+# And what QA-Board reads from one: the project's inputs (bucket_inputs.py), in as many buckets as the scope connects
+PURPOSES = ('runs', 'artifacts', 'exports', 'inputs')
+# The purposes QA-Board writes for: a scope has one enabled bucket for each
+WRITTEN_PURPOSES = ('runs', 'artifacts', 'exports')
+
+
+def read_only(purposes) -> bool:
+  """Whether QA-Board only reads a bucket of these purposes: it holds inputs, and takes nothing"""
+  return bool(purposes) and not any(p in WRITTEN_PURPOSES for p in purposes)
 CREDENTIALS = ('keys', 'role', 'server')
 BUCKET_NAME = re.compile(r'[a-z0-9][a-z0-9.\-_]{1,61}[a-z0-9]')
 REGION = re.compile(r'[a-z0-9][a-z0-9\-]{0,30}')
@@ -153,27 +194,6 @@ def is_public_host(host: str) -> bool:
   except (OSError, KeyError):
     return False
   return bool(addresses) and all(is_public_address(a) for a in addresses)
-
-
-# NAT64 prefixes: they reach IPv4 addresses, those of the server's own network too
-NAT64 = (ipaddress.ip_network('64:ff9b::/96'), ipaddress.ip_network('64:ff9b:1::/48'))
-
-
-def is_public_address(address: str) -> bool:
-  """A global address, also when it is IPv6 that carries an IPv4 one (mapped, 6to4, Teredo): then that one must be too"""
-  try:
-    ip = ipaddress.ip_address(address.split('%')[0])
-  except ValueError:
-    return False
-  if not ip.is_global:
-    return False
-  if isinstance(ip, ipaddress.IPv6Address):
-    if any(ip in network for network in NAT64):
-      return False
-    embedded = [ip.ipv4_mapped, ip.sixtofour, *(ip.teredo or ())]
-    if any(v4 is not None and not v4.is_global for v4 in embedded):
-      return False
-  return True
 
 
 def check_endpoint(endpoint: str) -> str:
@@ -380,8 +400,11 @@ def clean_purposes(value, existing=None) -> List[str]:
   if isinstance(value, str):
     value = [value]
   if not isinstance(value, (list, tuple)) or not value or any(p not in PURPOSES for p in value):
-    raise BucketError("What is the bucket for? `purposes` is a list of \"runs\" (runs' files), \"artifacts\" (commits' artifacts, `qa save-artifacts`) "
-                      "and \"exports\" (the exports people ask for).")
+    raise BucketError("What is the bucket for? `purposes` is a list of \"runs\" (runs' files), \"artifacts\" (commits' artifacts, `qa save-artifacts`), "
+                      "\"exports\" (the exports people ask for) and \"inputs\" (the inputs runs read, that QA-Board only reads).")
+  if 'inputs' in value and len(set(value)) > 1:
+    # a dataset's bucket never becomes where the project's runs go because a box stayed ticked
+    raise BucketError("A bucket of inputs is only read: connect it for \"inputs\" alone, and another bucket (or another folder of it) for what QA-Board writes.")
   return [p for p in PURPOSES if p in value]
 
 
@@ -430,6 +453,28 @@ def of_url(storage_url: Optional[str], project_id: str) -> Optional[Bucket]:
     return None
   found = [b for b in buckets() if storage_url.startswith(b.url) and covers(b.scope, project_id)]
   return max(found, key=lambda b: (len(b.url), b.enabled, covers(b.scope, project_id), b.id or 0), default=None)
+
+
+def for_inputs(url: str, project_id: Optional[str] = None) -> Optional[Bucket]:
+  """
+  The enabled bucket of inputs that reaches `url` (s3://bucket/folder/file, or a folder): the one connected for the
+  longest folder. With `project_id`, only among those for that project; without, among all (callers then check who
+  asks: bucket_inputs.readable_by).
+  """
+  if policy() == 'off' or not url:
+    return None
+  url = url if url.endswith('/') else url + '/'
+  found = [b for b in buckets() if b.enabled and 'inputs' in b.purposes and url.startswith(b.url)
+           and (project_id is None or covers(b.scope, project_id))]
+  return max(found, key=lambda b: (len(b.url), covers(b.scope, project_id) if project_id else 0, b.id or 0), default=None)
+
+
+def inputs_of(project_id: str) -> List[Bucket]:
+  """The enabled buckets of inputs a project reads, the most specific scope first"""
+  if policy() == 'off' or not project_id:
+    return []
+  found = [(covers(b.scope, project_id), b) for b in buckets() if b.enabled and 'inputs' in b.purposes]
+  return [b for score, b in sorted(found, key=lambda s: (-s[0], s[1].id or 0)) if score]
 
 
 def run_storage_url(bucket: Bucket, relative_dir: str) -> str:
@@ -809,12 +854,15 @@ def delete_prefix(bucket: Bucket, prefix: str, keep: Optional[Callable[[str], bo
 
 # ==========================================
 # The connection test: what Admin → Storage runs before it saves, step by step, each with what to fix
-def check(options: dict, secret: Optional[str]) -> dict:
+def check(options: dict, secret: Optional[str], purposes=None) -> dict:
   """
   Tries everything QA-Board does with the bucket, on a temporary object under its prefix: write it through a signed
   URL like `qa` does, read part of it, list it, delete it. Returns {"ok", "at", "steps": [{"id", "label", "ok",
   "error", "hint"}]}: the first step that fails stops the test.
+  A bucket QA-Board only reads (`purposes`: inputs alone) is only listed and read: nothing is written to it.
   """
+  if read_only(purposes):
+    return check_read_only(options, secret)
   steps: List[dict] = []
   probe = Bucket(id=None, scope='', url=url_of(options), options=options, secret_encrypted=None)
   key = f"{probe.prefix}.qaboard-connection-test/{uuid.uuid4().hex}.txt"
@@ -921,6 +969,62 @@ def check(options: dict, secret: Optional[str]) -> dict:
   return {"ok": bool(ok), "at": clock.utcnow().isoformat() + 'Z', "steps": steps}
 
 
+def check_read_only(options: dict, secret: Optional[str]) -> dict:
+  """
+  The test of a bucket QA-Board only reads (inputs): list what is under its prefix, and read the start of the first
+  file through a signed URL, like `qa` and the viewers do. Nothing is written. Same answer as `check`.
+  """
+  steps: List[dict] = []
+  probe = Bucket(id=None, scope='', url=url_of(options), options=options, secret_encrypted=None)
+  state: dict = {}
+  where = f"arn:aws:s3:::{probe.name}/{probe.prefix}*"
+
+  def hint(action: str) -> Callable[[Exception], str]:
+    return lambda e: (
+      f"Allow {action} on {where if action == 's3:GetObject' else f'arn:aws:s3:::{probe.name}'} for these credentials: copy the policy below." if 'AccessDenied' in str(e) or '403' in str(e)
+      else "Check the bucket's name and region." if any(code in str(e) for code in ('NoSuchBucket', 'PermanentRedirect', '301', 'AuthorizationHeaderMalformed', 'IllegalLocationConstraint'))
+      else "Check the access key and its secret." if any(code in str(e) for code in ('InvalidAccessKeyId', 'SignatureDoesNotMatch'))
+      else "Check that the server reaches the storage (its endpoint, the server's network and proxy).")
+
+  def step(id_: str, label: str, run: Callable[[], None], hint_: Callable[[Exception], str]) -> bool:
+    try:
+      run()
+    except Exception as e:
+      steps.append({"id": id_, "label": label, "ok": False, "error": str(e) if isinstance(e, BucketError) else describe(e), "hint": hint_(e)})
+      return False
+    steps.append({"id": id_, "label": label, "ok": True})
+    return True
+
+  def connect():
+    state['s3'] = client_for(options, secret)
+
+  def listing():
+    found = state['s3'].list_objects_v2(Bucket=probe.name, Prefix=probe.prefix, MaxKeys=20).get('Contents') or []
+    # "folders" made in a console are empty objects whose key ends with "/"
+    state['key'] = next((item['Key'] for item in found if item.get('Size') and not item['Key'].endswith('/')), None)
+
+  def read():
+    url = state['s3'].generate_presigned_url('get_object', Params={"Bucket": probe.name, "Key": state['key']}, ExpiresIn=300)
+    with http_session(address_checks(options)) as http:
+      answer = http.get(url, headers={"Range": "bytes=0-0"}, timeout=(5, 20), allow_redirects=False, verify=ca_bundle())
+    if answer.status_code != 206:
+      raise BucketError(f"HTTP {answer.status_code} for a Range request" + (f": {s3_error_text(answer.text)}" if answer.status_code >= 300 else " (expected 206)"))
+
+  ok = (
+    step('connect', "Get credentials", connect, lambda e: "Check the role's trust policy: it must allow the server's identity, with the external id shown here." if options.get('credentials') == 'role' else "Check the credentials.")
+    and step('list', "List the files", listing, hint('s3:ListBucket'))
+  )
+  if ok and state.get('key'):
+    ok = step('read', "Read the start of a file with a signed URL, like `qa` and the viewers do (Range)", read, hint('s3:GetObject'))
+  elif ok:
+    # nothing to read: not connected. Credentials that list a bucket and can't read it must not name its files for
+    # a project (bucket_inputs.bucket_for: the image server reads with any bucket that reaches a file)
+    ok = False
+    steps.append({"id": "read", "label": "Read a file", "ok": False, "error": f"Nothing is under s3://{probe.name}/{probe.prefix} yet.",
+                  "hint": "Put an input there first: the test reads the start of a file, to know these credentials can."})
+  return {"ok": bool(ok), "at": clock.utcnow().isoformat() + 'Z', "steps": steps}
+
+
 def s3_error_text(text: str) -> str:
   """<Code> and <Message> of S3's XML errors"""
   code = re.search(r'<Code>([^<]*)</Code>', text or '')
@@ -932,12 +1036,20 @@ def s3_error_text(text: str) -> str:
 
 # ==========================================
 # What owners copy into their cloud's console
-def iam_policy(options: dict) -> dict:
+def iam_policy(options: dict, purposes=None) -> dict:
   """
   The least the credentials need: the files under the prefix, listing them, and the uploads in parts: dropping one
-  (s3:PutObject starts, sends and completes them), listing the unfinished ones to drop them with their run
+  (s3:PutObject starts, sends and completes them), listing the unfinished ones to drop them with their run.
+  For a bucket QA-Board only reads (`purposes`: inputs alone): reading and listing, nothing else.
   """
   bucket, prefix = options['bucket'], options.get('prefix') or ''
+  if read_only(purposes):
+    listing = {"Sid": "QABoardList", "Effect": "Allow", "Action": ["s3:ListBucket"] if prefix else ["s3:ListBucket", "s3:GetBucketLocation"], "Resource": f"arn:aws:s3:::{bucket}",
+               **({"Condition": {"StringLike": {"s3:prefix": [f"{prefix}*"]}}} if prefix else {})}
+    return {"Version": "2012-10-17", "Statement": [
+      {"Sid": "QABoardReadInputs", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": f"arn:aws:s3:::{bucket}/{prefix}*"},
+      listing,
+    ]}
   actions = ["s3:PutObject", "s3:GetObject", *(["s3:DeleteObject"] if options.get('delete', True) is not False else []), "s3:AbortMultipartUpload"]
   listing = {"Sid": "QABoardList", "Effect": "Allow", "Action": ["s3:ListBucket", "s3:GetBucketLocation"], "Resource": f"arn:aws:s3:::{bucket}"}
   if prefix:
@@ -1149,6 +1261,10 @@ def _take_over(row, purposes, record: Callable) -> None:
   keep their other purposes, and are disabled when none is left. They stay, to read what is already there.
   """
   from .models import Bucket as Row
+  # inputs are read where they are: a scope's buckets of inputs don't replace each other
+  purposes = [p for p in purposes if p in WRITTEN_PURPOSES]
+  if not purposes:
+    return
   for other in Row.query.filter(Row.scope == row.scope, Row.id != row.id, Row.enabled.is_(True)).all():
     had = list(purposes_of(other))
     left = [p for p in had if p not in purposes]
@@ -1191,7 +1307,14 @@ def save(scope: str, body: dict, user: Optional[str] = None, admin: bool = False
   url = url_of(options)
   if row is None and Row.query.filter(Row.scope == scope, Row.url == url).one_or_none() is not None:
     raise BucketError(f"{url} is already connected for {scope}: change it instead.", 'exists', 409)
-  result = check(options, secret)
+  if 'inputs' in purposes:
+    # inputs are named by URL (s3://bucket/key), which doesn't say the storage: on a server, a name is one bucket
+    for other in Row.query.all():
+      if (row is None or other.id != row.id) and 'inputs' in purposes_of(other) and (other.options or {}).get('bucket') == options['bucket'] \
+         and endpoint_of(dict(other.options or {})) != endpoint_of(options):
+        raise BucketError(f"This server already reads inputs from a bucket named {options['bucket']} in another storage. Inputs are named "
+                          f"s3://{options['bucket']}/..., which must mean one bucket here: use a bucket with another name.", 'exists', 409)
+  result = check(options, secret, purposes)
   if not result['ok']:
     return None, result
   encrypted = encryption.encrypt(secret) if secret else None
@@ -1265,8 +1388,13 @@ def remove(row, force: bool = False, record: Optional[Callable] = None) -> int:
 
 def test(row) -> dict:
   """Tests a saved bucket again, and remembers the result"""
-  result = check(dict(row.options or {}), encryption.decrypt(row.secret_encrypted) if row.secret_encrypted else None)
+  from .audit import audit
+  result = check(dict(row.options or {}), encryption.decrypt(row.secret_encrypted) if row.secret_encrypted else None, purposes_of(row))
   row.status = result
+  failed = next((step["id"] for step in result["steps"] if not step["ok"]), None)
+  # which step failed, not its error: S3's messages can name keys
+  audit('bucket.test', target_type='bucket', target_id=row.id, target_label=row.url, project_id=_project(row.scope),
+        meta={"scope": row.scope, "ok": bool(result["ok"]), **({"failed": failed} if failed else {})})
   invalidate()
   return result
 

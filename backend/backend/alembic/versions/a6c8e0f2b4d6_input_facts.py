@@ -6,7 +6,7 @@ for a thumbnail or reads its header (backend/thumbnails.py image_size), so that 
 the input's own pixels. See docs/rfcs/input-facts.md, docs/design/annotations.md and backend/models/Fact.py.
 
 Revision ID: a6c8e0f2b4d6
-Revises: 9d1e4c7a2b35
+Revises: e7b3d9f1a5c2
 Create Date: 2026-12-10 09:00:00.000000
 
 """
@@ -17,7 +17,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision = 'a6c8e0f2b4d6'
-down_revision = '9d1e4c7a2b35'
+down_revision = 'e7b3d9f1a5c2'
 branch_labels = None
 depends_on = None
 

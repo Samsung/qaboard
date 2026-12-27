@@ -5,6 +5,7 @@ import sys
 import json
 import types
 import importlib
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -171,6 +172,45 @@ def test_welcome_and_featured_projects(dummy_app, reload_config, monkeypatch):
   assert config['welcome'] == {'title': None, 'text': None} and config['featured_projects'] == []
 
 
+def test_showcases(dummy_app, reload_config, monkeypatch):
+  """The things to try (web.showcases): only those of the projects the user can read"""
+  api = reload_config({})
+  showcases = [
+    {'id': 'a', 'project': 'acme/examples', 'title': 'Compare two denoisers', 'text': 'Zoom.', 'link': '/acme/examples/commit/abc'},
+    {'id': 'b', 'project': 'acme/private', 'title': 'Secret', 'text': None, 'link': '/acme/private'},
+  ]
+  monkeypatch.setattr(api, 'setting', lambda key: showcases if key == 'web.showcases' else None)
+  import backend.access
+  monkeypatch.setattr(backend.access, 'can', lambda permission, project_id: permission == 'project.read' and project_id != 'acme/private')
+  with dummy_app.test_request_context('/api/v1/config'):
+    config = api.get_site_config().get_json()
+  assert config['showcases'] == [{'project': 'acme/examples', 'title': 'Compare two denoisers', 'text': 'Zoom.', 'link': '/acme/examples/commit/abc'}]
+
+
+def test_showcases_checks():
+  from backend.settings import validate
+  good = {'project': 'acme/isp', 'title': 'Compare two denoisers', 'link': '/acme/isp/commit/abc?selected_views=visualizations'}
+  assert validate('web.showcases', [good]) == [{**good, 'text': None}]
+  for bad in [{**good, 'link': 'https://evil.example.com'}, {**good, 'link': '//evil.example.com/x'}, {**good, 'link': '/a b'},
+              {**good, 'link': '/\\evil.example.com'}, {**good, 'title': '<b>'}, {**good, 'title': 'x' * 81},
+              {**good, 'text': 'x' * 241}, {**good, 'project': '/root'}, {k: v for k, v in good.items() if k != 'link'},
+              {**good, 'icon': 'star'}]:
+    with pytest.raises(ValueError):
+      validate('web.showcases', [bad])
+  with pytest.raises(ValueError):
+    validate('web.showcases', [good] * 61)
+
+
+def test_demo_showcases_are_valid():
+  """What the demo data restores (docs-media/demo-data/restore.sh) is a value admins could save"""
+  from backend.settings import validate
+  path = Path(__file__).resolve().parents[2] / 'docs-media' / 'demo-data' / 'showcases.json'
+  if not path.exists():  # the backend's image has no docs-media; the repository's CI checks it
+    pytest.skip('no docs-media/ next to the backend')
+  demo = json.loads(path.read_text())
+  assert validate('web.showcases', demo) == [{'text': None, **showcase} for showcase in demo]
+
+
 def test_welcome_and_featured_projects_checks():
   from backend.settings import DEFINITIONS
   title, text, featured = (DEFINITIONS[key].check for key in ('web.welcome_title', 'web.welcome_text', 'web.featured_projects'))
@@ -279,6 +319,7 @@ def test_storage_capabilities(dummy_app, reload_config, monkeypatch, shared):
   monkeypatch.setattr(api.storage, 'shared_folders', lambda: shared)
   with dummy_app.test_request_context('/api/v1/config'):
     config = api.get_site_config().get_json()
-    assert config['storage'] == {'shared_folders': shared, 'shared_paths': shared}
+    # data_folders: whether the server reads folders that aren't its storage (datasets), for the viewers' "vs input"
+    assert config['storage'] == {'shared_folders': shared, 'shared_paths': shared, 'data_folders': False}
     # where people export: folders where they open the server's storage, else zips (storage.export_destinations)
     assert config['exports'] == {'destinations': ['folder'] if shared else ['zip']}

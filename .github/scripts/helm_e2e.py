@@ -21,6 +21,9 @@ With --kubernetes (the chart installed with runners.kubernetes.enabled), only a 
 Kubernetes: its `qa batch` runs in a driver pod that fetches the artifacts, starts the runs' Jobs, whose pods fetch
 them too and send their results with the batch's token. Then a batch stopped from the web app: its Jobs are deleted,
 its token revoked.
+With --smart-search (the chart installed with embeddings.enabled and embeddings.model=toy/colors), only smart search:
+images written in the results storage are added to the project as inputs, the `index_inputs` job sends them to the
+embeddings service, then the Inputs tab's search for "red" ranks the red image first, and "Find similar" too.
 Prints the logs of what failed.
 
 3. and 4. need the local runner, off by default: CI's helm install sets QABOARD_TUNING_RUNNER=local.
@@ -503,6 +506,71 @@ def check_stopped_batch(base, release, session, project_name, commit, timeout):
     log("The stopped batch's Jobs were deleted, and its token revoked")
 
 
+# ---- Smart search (embeddings.enabled, with the toy/colors model: colors only, no weights to download)
+
+SMART_COLORS = {"red": (230, 20, 20), "green": (20, 200, 40), "blue": (20, 40, 230)}
+# python3 - <folder> <SMART_COLORS as JSON>, in the backend's container: a PNG of each color
+SMART_IMAGES = r"""
+import json, os, struct, sys, zlib
+folder, colors = sys.argv[1], json.loads(sys.argv[2])
+os.makedirs(folder, exist_ok=True)
+for name, rgb in colors.items():
+    rows = b"".join(b"\x00" + bytes(rgb) * 64 for _ in range(64))
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    header = struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0)
+    with open(f"{folder}/{name}.png", "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+"""
+
+
+def backend_exec(release, *command, stdin=None, allowed_error=None):
+    r = subprocess.run(["kubectl", "exec", "-i", f"deploy/{release}-backend", "-c", "backend", "--", *command],
+                       input=stdin, text=True, capture_output=True)
+    if r.returncode and not (allowed_error and allowed_error in r.stderr):
+        fail(f"{' '.join(command)} in the backend: {r.stdout}{r.stderr}")
+    return r.stdout
+
+
+def check_smart_search(base, release, timeout, session):
+    if not session.request("GET", "/api/v1/config").get("smart_search"):
+        fail("/api/v1/config says smart_search is off: is QABOARD_EMBEDDINGS_URL set (embeddings.enabled)?")
+    # in the results storage: every replica of the backend reads it, the jobs worker's too
+    root = backend_exec(release, "sh", "-c", 'echo "${QABOARD_UPLOAD_ROOT:-${QABOARD_STORAGE_ROOTS%%:*}}"').strip()
+    if not root.startswith("/"):
+        fail(f"No results storage in the backend's environment: {root!r}")
+    database = f"{root}/smart-search-e2e"
+    backend_exec(release, "python3", "-", database, json.dumps(SMART_COLORS), stdin=SMART_IMAGES)
+    added = session.request("POST", "/api/v1/inputs", {"project": PROJECT, "inputs": [{"database": database, "path": f"{name}.png"} for name in SMART_COLORS]})
+    ids = {row["path"].split(".")[0]: row["id"] for row in added["inputs"]}
+    log(f"Added {len(ids)} inputs in {database}")
+    # unless the worker's schedule (every 15 minutes once there is a service) already started one
+    print(backend_exec(release, "qaboard-admin", "jobs", "start", "index_inputs", "--param", "per_minute=600",
+                       "--param", "minutes=5", allowed_error="is already"))
+
+    def search(**params):
+        query = urllib.parse.urlencode({"project": PROJECT, **params})
+        return session.request("GET", f"/api/v1/inputs?{query}", expect=(200, 409))
+
+    deadline = time.monotonic() + timeout
+    while True:
+        found = search(ask="red")
+        # the project's other inputs aren't on the server: not indexed, not ranked
+        if {i["id"] for i in found.get("inputs", [])} >= set(ids.values()):
+            break
+        if time.monotonic() > deadline:
+            kubectl("logs", "--tail", "100", "-l", f"app.kubernetes.io/instance={release},app.kubernetes.io/component=embeddings", check=False)
+            print(backend_exec(release, "qaboard-admin", "jobs", "list", "--limit", "5"))
+            fail(f"The inputs weren't indexed in {timeout}s: {json.dumps(found)[:1000]}")
+        time.sleep(5)
+    paths = [f"{i['database']}/{i['path']}" for i in found["inputs"]]
+    if found["inputs"][0]["id"] != ids["red"]:
+        fail(f"Searching for 'red' ranked {paths}")
+    similar = search(similar=ids["blue"])
+    if similar.get("inputs", [{}])[0].get("id") != ids["blue"]:
+        fail(f"The inputs like blue.png: {json.dumps(similar)[:1000]}")
+    log(f"OK: smart search with {found['smart']['model']}: {paths[:3]}...")
+
+
 ARTIFACT_INPUTS = {"a.txt": "hello\n", "b.txt": "artifacts\n"}
 
 
@@ -512,9 +580,14 @@ def main():
     parser.add_argument("--release", default="qaboard")
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--kubernetes", action="store_true", help="Only a batch started from the web app, on Kubernetes (runners.kubernetes.enabled)")
+    parser.add_argument("--smart-search", action="store_true", help="Only smart search (embeddings.enabled, embeddings.model=toy/colors)")
     args = parser.parse_args()
     base = args.url.rstrip("/")
     session, token = sign_in(base, args.release)
+    if args.smart_search:
+        check_smart_search(base, args.release, args.timeout, session)
+        log("All checks passed")
+        return
     if not args.kubernetes:
         mount_path = run_job(args.release, args.timeout, token)
         check_results(base, mount_path)

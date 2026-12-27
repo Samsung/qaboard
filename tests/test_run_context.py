@@ -30,6 +30,11 @@ class TestRunContext(unittest.TestCase):
   def test_jenkins_without_ci_variable(self):
     self.assertEqual(self.run_context(JENKINS_URL='https://jenkins', BUILD_URL='https://jenkins/job/1'), {"origin": "ci", "provider": "jenkins", "job_url": "https://jenkins/job/1"})
 
+  def test_without_the_ci_variable_its_provider_sets(self):
+    # like config.is_ci: the run goes to the person's own batch
+    self.assertEqual(self.run_context(GITHUB_ACTIONS='true', GITHUB_ACTOR='alice'), {"origin": "local"})
+    self.assertEqual(self.run_context(GITLAB_CI='true'), {"origin": "local"})
+
   def test_other_ci(self):
     self.assertEqual(self.run_context(CI='1'), {"origin": "ci", "provider": "unknown"})
     self.assertEqual(self.run_context(GIT_COMMIT='abc'), {"origin": "ci", "provider": "unknown"})

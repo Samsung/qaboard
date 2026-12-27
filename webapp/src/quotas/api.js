@@ -1,7 +1,7 @@
 // Storage quotas (backend/api/quotas.py): limits on what projects and people store, and asking for more.
 // A limit is for a subject (project | group | user | member), a scope (a project, "team/", "*"), a user ("*": the
 // default of each) and a place: "server" (the storage QA-Board provides) or "bucket" (the project's own bucket).
-import { queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 
 import { http } from "../api/http";
 
@@ -53,9 +53,12 @@ export const projectQuotasQuery = project => queryOptions({
 });
 
 // {mode, server: meter & {monthly}, defaults: {project, user, member: {limit} | null}, rows, projects, users, requests}
-export const adminQuotasQuery = queryOptions({
-  queryKey: [...quotasKey, 'admin'],
-  queryFn: async ({ signal }) => asAdmin((await http.get('/api/v1/admin/storage/quotas', { signal })).data),
+// `projects` and `users`: the 500 biggest. `search`: among those with this text in their name
+export const adminQuotasQuery = (search = '') => queryOptions({
+  queryKey: [...quotasKey, 'admin', search],
+  queryFn: async ({ signal }) => asAdmin((await http.get('/api/v1/admin/storage/quotas', { params: { q: search || undefined }, signal })).data),
+  // while admins type, keep showing the previous answer
+  placeholderData: keepPreviousData,
   staleTime: 30 * 1000,
 });
 
@@ -67,5 +70,8 @@ export const askForMore = (queryClient, { subject, scope = '', place = 'server' 
   http.post(`${api}/requests`, { subject, scope, place, limit, message }).then(({ data }) => invalidateQuotas(queryClient).then(() => data));
 
 // decision: approve (with an optional `limit`) | deny | cancel
-export const decideRequest = (queryClient, id, body) =>
-  http.post(`${api}/requests/${id}`, body).then(({ data }) => invalidateQuotas(queryClient).then(() => data));
+export const decideRequest = (queryClient, id, body) => http.post(`${api}/requests/${id}`, body).then(({ data }) => {
+  // the count in the admins' navigation (admin/api.js pendingRequestsQuery)
+  queryClient.invalidateQueries({ queryKey: ['admin', 'access-requests'] });
+  return invalidateQuotas(queryClient).then(() => data);
+});

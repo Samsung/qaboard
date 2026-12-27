@@ -1,7 +1,7 @@
 # The app of `qa mcp`, in a real MCP Apps host
 
 The app of `qa mcp` is the view hosts (Claude, Claude Desktop, VS Code, Open WebUI...) show next to the answers of `compare`,
-`metric_history` and `look_at_output`: built from `webapp/src/mcp-app/` (`cd webapp && npm run build:mcp-app`). It talks
+`metric_history`, `look_at_output` and `compare_files`: built from `webapp/src/mcp-app/` (`cd webapp && npm run build:mcp-app`). It talks
 to the host with JSON-RPC over postMessage, without an SDK. This check runs it in a page that uses the official host
 bridge (`AppBridge` from `@modelcontextprotocol/ext-apps`), with the tools of `qa mcp` against the fake server of the
 Python tests, and fails when the protocol breaks (e.g. a field the host's schema requires): the handshake, sizing,
@@ -21,3 +21,6 @@ npm run check                            # Playwright (the web app's); screensho
 ```
 CI runs it in the `webapp` job, after the web app's build. The app's own views are also tested without a host:
 `cd webapp && npm test -- mcp-app`.
+
+To see files of yours in the app: `MCP_APP_FILES=<folder>` for `harness.py`, then
+http://127.0.0.1:5199/host.html?tool=compare_files&args={"new":"after.png","reference":"before.png"}

@@ -40,6 +40,7 @@ DEFAULT_FLAGS = {
     'bug_qdq_se_gate': False,            # true: the int8 model's squeeze-excite gates feed Mul in uint8 (fails to load)
 }
 WARMUP = 5
+PERSON, PERSON_AP50_MIN = 1, 0.1         # run() says why a model under it misses its targets
 THREADS = int(os.environ.get('DETECTOR_THREADS', 4))
 METRIC_NAMES = {class_id: 'ap_' + name.replace(' ', '_') for class_id, name in CLASSES.items()}
 
@@ -133,6 +134,12 @@ def run(context):
     (output_dir / 'detections.json').write_text(json.dumps(
         {image['file_name']: [{**d, 'box': [round(v, 1) for v in d['box']], 'score': round(d['score'], 4)} for d in detections[image['id']]]
          for image in images}, indent=1))
+
+    # The robots share their aisles with people: a model that hardly finds them isn't good enough, whatever its mAP.
+    # It isn't a failure: the run worked, its metrics count (`missed`: docs/computing-quantitative-metrics#missed-targets)
+    person_ap50 = results['ap50'].get(PERSON)   # None without people in the slice
+    if person_ap50 is not None and person_ap50 < PERSON_AP50_MIN:
+        metrics['missed'] = f'hardly finds people (AP50 {person_ap50:.2f})'
 
     shown = ['map', 'map50', 'ap_small', 'recall_small', 'latency_ms', 'model_mb']
     print(' | '.join(f'{k} {metrics[k]:.4g}' for k in shown if metrics.get(k) is not None))

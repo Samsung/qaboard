@@ -2,12 +2,26 @@
 id: sign-in
 sidebar_label: Sign-in and SSO
 title: Sign-in and single sign-on
-description: "Let users sign in with single sign-on (OpenID Connect) next to LDAP or local accounts, decide who gets an account, and fix sign-in problems."
+description: "Let users sign in with single sign-on (OpenID Connect), LDAP, SAML or local accounts, decide who gets an account, and fix sign-in problems."
 ---
 
 Let users sign in with your company's single sign-on (OpenID Connect: Keycloak, Entra ID, Okta, Google...), next to
-LDAP or local accounts, and decide who gets an account. Accounts, admins and tokens are in
+LDAP or local accounts, and decide who gets an account. Admins and tokens are in
 [User Management](/docs/backend-admin/user-management).
+
+## Choose how users sign in {/* #authentication-providers */}
+`QABOARD_LOGIN_TYPE` chooses the password accounts, or SAML:
+- `LOCAL` (the default): [accounts stored in QA-Board's database](#local-accounts).
+- `LDAP`: your directory's accounts.
+- `SAML`: single sign-on with SAML.
+
+LDAP and SAML have [their own variables](#environment-variables). Single sign-on with OpenID Connect, below, comes on
+top of any of them. Local accounts always work, for admins created with `qaboard-admin create-admin --password`.
+
+<Shot
+  id="auth/login"
+  caption="With local or LDAP accounts, users sign in with their user name and password."
+/>
 
 ## Set up single sign-on
 QA-Board is an OpenID Connect **confidential client**, using the **Authorization Code** flow with **PKCE**: the
@@ -130,19 +144,35 @@ the *Authorization callback URL*) is `$QABOARD_URL/api/v1/auth/oidc/<id>/callbac
 | GitHub | *Settings → Developer settings → OAuth Apps → New OAuth App*, in your organization's settings for an app it owns | `QABOARD_GITHUB_CLIENT_ID`, `_CLIENT_SECRET`; `QABOARD_GITHUB_ALLOWED_ORGANIZATIONS=acme` for their members only; `QABOARD_GITHUB_URL` for GitHub Enterprise Server |
 | GitLab | *Edit profile → Applications* (or a group's, or the Admin area's), confidential, scopes `openid profile email` | `QABOARD_GITLAB_CLIENT_ID`, `_CLIENT_SECRET`; `QABOARD_GITLAB_URL` for a self-managed GitLab |
 
-Each also takes `QABOARD_<NAME>_BUTTON_LABEL`, `_SCOPES` and `_MATCH_USERS` (`none` or `email`). Google, Microsoft and
+Each also takes `QABOARD_<NAME>_BUTTON_LABEL`, `_SCOPES` and `_MATCH_USERS` (`none` or `email`: `email` by default on
+github.com, gitlab.com, Google and Microsoft's `organizations` and `common` tenants, else `none`). Google, Microsoft and
 GitLab are OpenID Connect providers: everything above applies to them. GitHub isn't: QA-Board reads who the user is
 from GitHub's API during the sign-in, and keeps no token.
 
-- **User names**: GitHub's and GitLab's logins, Google's whole email (`alice@example.com`: the part before `@`
-  collides across domains), Microsoft's `preferred_username` before its `@`. When an account already has the name, or
-  LDAP does, the sign-in is refused: the user signs in the usual way and links the provider from their account.
+- **User names**: on github.com, gitlab.com, Google and Microsoft's `organizations` and `common` tenants, people
+  choose theirs at their first sign-in.
+  - The page suggests one: their GitHub or GitLab login, else the part of their email before `@`, without dots
+    (`jane.doe@gmail.com` → `jane-doe`), with `-2`, `-3`... when it's taken.
+  - User names are part of projects' names (`jane-doe/my-project`), which others see. That's why they never have `@`: a
+    user name is never an email.
+  - The same rules as sign-up apply: not taken (in any case), not reserved, not in `$QABOARD_ADMINS`, not a group's
+    namespace, not an LDAP name.
+  - Nothing is created before they choose. The sign-in waits 15 minutes in their browser's cookie, then they sign in
+    again. The day's limits on new accounts apply before the page and when they choose.
+
+  With your company's IdP, self-hosted GitHub and GitLab, and Microsoft with your tenant, the account is named from
+  `preferred_username` (before its `@`) as before. When an account already has the name, or LDAP does, the sign-in is
+  refused: the user signs in the usual way and links the provider from their account.
+- **Existing accounts**: with `_MATCH_USERS=email` (the default on public services), a first sign-in can use the account
+  that has the same email. The provider must have verified the email, and the account's email must be verified too: a
+  directory's, another provider's verified email, or a local account that [confirmed it](#local-sign-up). The account gets
+  an email, "GitHub was linked to your QA-Board account", that says how to unlink it (**Settings → Sign-in methods**) and
+  what to do if it wasn't them. People who link a provider from their settings get the same email. With `none`, they get a
+  new account, without the email (another account has it).
 - **Accounts they create stay theirs**: on github.com, gitlab.com, Google and Microsoft's `organizations` and `common`
   tenants, anyone picks their user name. So their accounts are never matched by user name, and SAML or a provider
   matching by user name never signs in to an account they created. Their `qa` usage before signing in isn't counted
   as theirs.
-- **Matching by email** only finds accounts whose email is verified: directory accounts, accounts with a sign-in
-  method that verified it, or local accounts that [confirmed it](#local-sign-up).
 - **Self-hosted GitHub and GitLab, and Microsoft with your tenant**, can match by user name. With Microsoft, guests
   of your tenant sign in too, with their own home user names: prefer matching by email.
 - **Who gets in**: anyone with an account there can reach the sign-in. Restrict it with the Google Workspace domain,
@@ -208,6 +238,46 @@ rule: change it there to tell a Slack, Teams or Mattermost channel, or Telegram.
 
 The policy applies to new accounts. To stop someone who already has one, disable them in **Admin → Users**.
 
+## Restrict who can sign in {/* #restricting-sign-in */}
+To only let some users sign in, list them in a YAML file, and set `QABOARD_LOGIN_RESTRICTED=true` and
+`QABOARD_LOGIN_RESTRICTED_YAML` to its path. Users who match any of the rules can sign in:
+
+```yml title="users_restrict.yml"
+login:
+  email:
+  - user3@example.com
+  user_name:
+  - john.doe
+  # what LDAP or SAML says of the user, e.g. their company or position
+  data:
+    http://sso.company.com/2023/11/CompId:
+    - C123
+    http://sso.company.com/2023/11/GrdName:
+    - Staff
+    - Team Leader
+```
+
+The same file can restrict [projects](/docs/backend-admin/project-access#the-yaml-file) and
+[folders](/docs/backend-admin/project-access#restricted-projects).
+
+## Local accounts {/* #local-accounts */}
+Local accounts have a password that QA-Board keeps, hashed. They're created:
+- by admins, in **Admin → Users → New user**. QA-Board generates the password, which you copy once and give them, or you
+  choose one. They change it in **Settings → Sign-in methods**;
+- by users, with **Create one** on the sign-in page, when [local sign-up](#local-sign-up) is on (the default with `LOCAL`);
+- from the server, with `qaboard-admin create-admin <user_name> --password` in the backend's container, which also makes
+  them admins;
+- by scripts, with the sign-up endpoint, when local sign-up is on:
+
+  ```bash
+  curl -d "user_name=<user_name>&password=<password>&email=<user_email>&full_name=<user_full_name>" -X POST '<qaboard_url>/api/v1/user/signup/'
+  ```
+
+**To reset a password**, open the user in **Admin → Users** and click **Reset password**. QA-Board generates a new one
+for you to give them, and signs them out of every browser. Their tokens keep working: revoke them apart if the account
+leaked. When QA-Board sends emails, people [reset their own](#forgotten-passwords). Accounts from LDAP, SAML or single
+sign-on have no password in QA-Board: they change it where your company manages it.
+
 ## Local sign-up
 With `auth.local_signup` on, anyone can create an account with **Create one** on the sign-in page. Two settings, in
 **Admin → Sign-in**, keep it for people:
@@ -216,10 +286,17 @@ With `auth.local_signup` on, anyone can create an account with **Create one** on
   sends a link to confirm it. The account can't sign in before; once confirmed, it gets what
   [the access policy](#decide-who-gets-an-account) gives a verified email. It's on by default when QA-Board
   [sends emails](/docs/deploy#emails) and `QABOARD_URL` is set: the link uses it, never the address of the request.
-  The link works for 2 days, and users who lost it get a new one when they sign in. Accounts never confirmed give
+  The link works for 2 days, and users who lost it get a new one when they sign in. Opened in the browser that
+  signed up, it signs in and goes back to the page they were signing up to see, e.g. the one `qa auth login` opened.
+  Opened elsewhere, e.g. in a phone's mail app, it only confirms the email (it doesn't know the password): the page
+  that signed up then goes on by itself, signed in, or they sign in with the link's **Sign in**. Accounts never confirmed give
   their user name and email back to the next sign-up once their link expired, and LDAP, SAML or single sign-on
   matching by user name takes the name from them. Admins see them in **Admin → Users** (*Email not confirmed*), and
   can activate them.
+  Signing up with an email that already has an account looks the same, so nobody learns who has one: the email's
+  owner gets an email that says so, and how to sign in, at most 3 a day. Admins see that sign-up without an email, and
+  its *Signed up* event in the [audit log](/docs/backend-admin/audit-log) has `email_taken`. Without confirmed emails, sign-up
+  says that the email is already used.
 - **A captcha** (`auth.captcha`): `turnstile` (Cloudflare), `hcaptcha` or `recaptcha` (v2 checkbox), with the site key
   and secret key the provider gives you. With Cloudflare Turnstile, add a widget for your server's hostname in the
   Cloudflare dashboard, then:
@@ -245,7 +322,7 @@ they type their user name or email, and get a link by email. `auth.password_rese
 **Admin → Sign-in**) is on by default when `QABOARD_LOGIN_TYPE` is `LOCAL`, QA-Board [sends emails](/docs/deploy#emails)
 and `QABOARD_URL` is set: links use it, never the address of the request. Turn it on yourself for the local accounts
 of a server with LDAP or single sign-on. Without emails, the sign-in page tells people to ask an admin, who
-[resets the password](/docs/backend-admin/user-management) in **Admin → Users**.
+[resets the password](#local-accounts) in **Admin → Users**.
 
 - The page answers the same whether or not an account matches: nobody learns which accounts exist.
 - Local accounts with an email get the link, also those waiting for an admin. Accounts from LDAP, SAML or single
@@ -267,8 +344,8 @@ Servers open to sign-up, e.g. internet-facing ones with local sign-up or GitHub 
 accounts people create. These settings are in **Admin → Settings → Sign-in**, all off by default:
 
 - **New accounts per day** (`auth.signups_per_day`, `QABOARD_SIGNUPS_PER_DAY`): beyond this many new accounts in a day
-  (UTC), the next ones wait for an admin, as with [the `approval` policy](#decide-who-gets-an-account): people aren't
-  turned away, and approve them in **Admin → Users**. It counts local sign-ups and first sign-ins with
+  (UTC), the next ones wait for an admin, as with [the `approval` policy](#decide-who-gets-an-account). People aren't
+  turned away, and you approve them in **Admin → Users**. It counts local sign-ups and first sign-ins with
   every method (single sign-on, GitHub, SAML, LDAP). Not counted: accounts that wait for an admin anyway, those admins
   create, and sign-ups that must [confirm their email](#local-sign-up) until they do.
   - Admins get **one notification a day** about the accounts held this way (the first, which says more wait), not
@@ -315,6 +392,44 @@ connection. If your directory's certificate comes from an internal CA, give it t
 `LDAPTLS_CACERT=/path/to/ca.pem` in the backend's environment. `qaboard-admin check-sign-in --provider ldap --user alice`
 checks the service account, and looks a user up. Empty passwords are refused before they reach the directory: LDAP
 servers often accept them as anonymous binds.
+
+## LDAP and SAML variables {/* #environment-variables */}
+With docker compose, set them in `services.backend.environment` in your site overlay, and the passwords in `.env`. With
+`deploy.py`, `QABOARD_LOGIN_TYPE` and `QABOARD_LOGIN_RESTRICTED*` don't work in `.env`: see
+[where each setting goes](/docs/deploy#4-write-the-env-file-and-the-secrets). Then deploy again.
+
+<details>
+<summary>Every variable</summary>
+
+| Variable | Default | What it does |
+|---|---|---|
+| `QABOARD_LOGIN_TYPE` | _LOCAL_ | Set to `LOCAL/LDAP/SAML` |
+| `QABOARD_COOKIE_SECURE` | _empty_ | `true` sends session cookies only over HTTPS. It's automatic when `QABOARD_URL` starts with `https://` |
+| `QABOARD_LOGIN_RESTRICTED` | _empty_ | `true` uses a configuration file to allow only specific users (empty, `false` or `0` turn it off) |
+| `QABOARD_LOGIN_RESTRICTED_YAML` | _none_ | The path to the users configuration file |
+| `QABOARD_LDAP_HOST` | _none_ | Server hostname (including port), or a URL: `ldaps://ldap.example.com:636` for LDAP over TLS |
+| `QABOARD_LDAP_PORT` | _389_ | Server port, usually 389 (636 with `ldaps://`) |
+| `QABOARD_LDAP_START_TLS` | _false_ | `true` upgrades the connection to TLS (StartTLS) |
+| `QABOARD_LDAP_USER_BASE` | _none_ | Search base for users. |
+| `QABOARD_LDAP_BIND_DN` | _none_ | The Distinguished Name to bind as, this user will be used to lookup information about other users. |
+| `QABOARD_LDAP_PASSWORD` | _none_ | The password to bind with for the lookup user. |
+| `QABOARD_LDAP_USER_FILTER` | _none_ | User lookup filter, the placeholder `{login}` will be replaced by the user supplied login. (e.g. `(&(objectClass=inetOrgPerson)(\|(uid={login})(mail={login})))`, or `(&(objectClass=user)(\|(sAMAccountName={login})))`) |
+| `QABOARD_LDAP_ATTRIBUTE_EMAIL` | _mail_ | |
+| `QABOARD_LDAP_ATTRIBUTE_COMMON_NAME` | _cn_ | |
+| `QABOARD_LDAP_GROUP_ATTRIBUTES` | _memberOf_ | The attributes [group rules](/docs/backend-admin/project-access#groups) can read, separated by commas, e.g. `memberOf,department` |
+| `QABOARD_LDAP_NESTED_GROUPS` | _false_ | Active Directory: `true` adds the groups of users' groups to `memberOf` (`LDAP_MATCHING_RULE_IN_CHAIN`) |
+| `QABOARD_LDAP_GROUP_BASE` | `QABOARD_LDAP_USER_BASE` | Where to search the nested groups |
+| `QABOARD_LDAP_ATTRIBUTE_PICTURE` | _thumbnailPhoto,jpegPhoto_ | Users' pictures (see [Pictures and profiles](#pictures-and-profiles)) |
+| `QABOARD_LDAP_ATTRIBUTE_TITLE`, `_DEPARTMENT`, `_ORGANIZATION` | _title_, _department_, _company,o_ | Shown in users' profiles |
+| `QABOARD_SAML_DIR` | _none_ | The path to the directory with the SAML configuration files, as in the [python-saml](https://github.com/SAML-Toolkits/python-saml) docs |
+| `QABOARD_SAML_ATTRIBUTE_EMAIL` | _none_ | |
+| `QABOARD_SAML_ATTRIBUTE_COMMON_NAME` | _none_ | |
+| `QABOARD_SAML_ATTRIBUTE_USER_NAME` | _none_ | |
+| `QABOARD_SAML_ATTRIBUTE_ID` | _none_ | |
+| `QABOARD_SAML_ATTRIBUTE_PICTURE` | _picture,thumbnailPhoto_ | Users' pictures: an URL, a `data:` URI or base64 |
+| `QABOARD_SAML_ATTRIBUTE_TITLE`, `_DEPARTMENT`, `_ORGANIZATION` | _title,jobtitle_, _department_, _organization,company_ | Shown in users' profiles |
+
+</details>
 
 ## Rate limits and proxies
 QA-Board's nginx allows 30 sign-in attempts per minute per client, with bursts: sign-in, sign-up, `qa auth login`

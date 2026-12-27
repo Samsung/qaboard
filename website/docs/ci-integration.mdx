@@ -14,10 +14,12 @@ CI's environment variables, so the job only installs `qaboard` and runs `qa batc
   server only answers on the computer it runs on: for your team's CI, see
   [Starting a QA-Board server](/docs/deploy).
 - A batch of tests to run on every commit, like `ci` (see [Batches of inputs](/docs/batches-running-on-multiple-inputs)).
-- A CI runner that can write in the results storage, at the same path as the server (like */mnt/qaboard*, an NFS
-  share), the path of `storage` in *qaboard.yaml*: a self-hosted GitHub Actions runner, a GitLab runner or a Jenkins
-  agent on your network. Or, for runners that can't mount it, like GitHub-hosted ones, a server that
-  [accepts their files over HTTP](/docs/storage/uploads) (experimental): set `QA_STORAGE: upload` in the job.
+- A CI runner that reaches the server, and a [token](#tokens) for the job: it
+  [sends its runs' files](/docs/storage/uploads) (experimental). Runners hosted by GitHub or GitLab need a server that
+  answers on the internet.
+- Only if *qaboard.yaml* sets a [shared `storage`](/docs/storage/where-is-the-data#set-the-results-storage), like
+  */mnt/qaboard*: a self-hosted runner that mounts it at the same path as the server. Where it can't, set
+  `QA_STORAGE: upload` in the job.
 
 To only bring in what a job already produced, like its test report, you don't need a batch: see
 [Upload results from any tool](/docs/upload-results).
@@ -80,8 +82,8 @@ get their own status, like `QA | nightly`, and in a [subproject](/docs/monorepo-
 Without a token, `qa batch` works the same and sets no status.
 
 ## Send verified results {/* #tokens */}
-Give your CI jobs a token, so that the results they send show who sent them, and so that they keep working once your
-server requires tokens to send results, or requires signing in (see
+Give your CI jobs a token: the server only takes runs' files with one. Their results then show who sent them. When the
+job saves its files in a shared storage, a token is optional until your server requires one (see
 [Results sent by qa](/docs/backend-admin/user-management#results-sent-by-qa)):
 1. In the web app, open your project's **Access** tab, create a **service account** (e.g. `ci`, as a developer),
    and create a token for it with the `read` and `ingest` scopes. Runs then say they were sent by
@@ -92,6 +94,10 @@ server requires tokens to send results, or requires signing in (see
 2. Store it in your CI's secrets as `QABOARD_TOKEN`: `qa` sends it. In GitHub Actions, add
    `QABOARD_TOKEN: ${{ secrets.QABOARD_TOKEN }}` to the job's `env`. In GitLab CI, add a masked, protected CI/CD
    variable named `QABOARD_TOKEN`.
+
+CI jobs that run as people, with their own tokens, work too: nobody has to create a service account. On servers whose
+admins [only believe verified senders](/docs/backend-admin/project-access#who-updates-configurations), new servers for instance, they save results but don't update the
+project's configuration, and `qa` warns in the job's logs.
 
 For CI jobs that send results to many projects, admins create service accounts for the whole server, in
 **Admin → Service accounts**, that projects' owners add as members.
@@ -140,8 +146,8 @@ qa:
 
 - `qa` prints why the server refused the job's ID token, e.g. no service account trusts this repository or branch,
   and sends results without a token. When `QABOARD_TOKEN` is set, `qa` uses it and doesn't exchange anything.
-- When several service accounts trust the same job, choose one with `QABOARD_SERVICE_ACCOUNT`, e.g.
-  `group/repo/ci[bot]`.
+- `qa` acts as a service account of its project, of a parent project, or of the whole server, in this order. When
+  several of the project's trust the same job, choose one with `QABOARD_SERVICE_ACCOUNT`, e.g. `group/repo/ci[bot]`.
 - The ID token's audience must be your server's URL as the web app shows it. On GitHub, `qa` asks for the URL it
   sends results to: if it reaches the server at another address, set `QABOARD_ID_TOKEN_AUDIENCE` to the URL shown
   in the web app.
@@ -150,9 +156,24 @@ qa:
 
 </details>
 
+## Which branch a commit is on {/* #branches */}
+QA-Board finds the [reference](/docs/references-and-milestones)'s results, a branch's trends and the commits that
+[cleanups](/docs/storage/deleting-old-data) keep by the branch of each commit:
+- A commit can be on many branches: each one your CI tests it on. After a fast-forward merge, it's on its feature
+  branch and on the reference branch once the CI tested it there. Runs from people's computers only give a branch
+  to commits that don't have one yet.
+- The branch shown next to a commit is the first one, then the reference branch.
+- The job's environment variables say the branch and the tag, with anyone's token. Only a job that
+  [signs in as itself](#ci-without-secrets) can't name one it didn't run on.
+- Pull requests from a fork are on `owner:branch`: a fork's `main` isn't your `main`.
+- When nothing says the branch, there is none. That's the case in GitHub's merge queues, until the CI runs on the target branch.
+- When your CI runs `qa` in a tag's pipeline, you can open the commit by the tag's name, like `/commit/v1.2`.
+
+QA-Board learns all this from the results `qa` sends: it doesn't need access to your repository, and knows nothing of
+the branches and tags without results.
+
 ## GitHub Actions {/* #example-with-github-actions */}
-`qa` reads the commit from `GITHUB_SHA`, and the branch from `GITHUB_HEAD_REF` or `GITHUB_REF_NAME`. For tags, it
-records the tag. It calls the API at `GITHUB_API_URL` (else derived from `GITHUB_SERVER_URL`) for the repository
+`qa` reads the commit from `GITHUB_SHA`, and the branch from `GITHUB_HEAD_REF` or `GITHUB_REF_NAME`. It calls the API at `GITHUB_API_URL` (else derived from `GITHUB_SERVER_URL`) for the repository
 `GITHUB_REPOSITORY`, so it works with GitHub Enterprise too. The token is `GITHUB_TOKEN`, else
 `GITHUB_ACCESS_TOKEN`, or the host's token in `QABOARD_GIT_HOSTS`.
 
@@ -162,30 +183,39 @@ add `pull_request` (for forks, for instance), check out the pull request's last 
 merge commit, and `qa` records the pull request's last commit, whose details (message, author, parents) it reads
 from git.
 
-<RepoFile path="website/snippets/ci/github-actions-pull-requests.yml" title=".github/workflows/qaboard.yml" highlight="18-20" untested />
+<RepoFile path="website/snippets/ci/github-actions-pull-requests.yml" title=".github/workflows/qaboard.yml" highlight="19-21" untested />
 
 **Waiting for the reference.** [`qa check-bit-accuracy`](/docs/bit-accuracy) waits for the end of the reference
 commit's CI: give the job `checks: read` too.
 
 ## GitLab CI {/* #example-with-gitlab-ci */}
-`qa` reads the commit and the branch from `CI_COMMIT_SHA` and `CI_COMMIT_REF_NAME`, and records tags from
-`CI_COMMIT_TAG`. For commit statuses, give it a `GITLAB_ACCESS_TOKEN` with the `api` scope (`read_api` is enough to
+`qa` reads the commit and the branch from `CI_COMMIT_SHA` and `CI_COMMIT_REF_NAME`. In merged results pipelines and
+merge trains, which run on a temporary merge commit, it records the merge request's last commit when GitLab gives it
+(`CI_MERGE_REQUEST_SOURCE_BRANCH_SHA`). For commit statuses, give it a `GITLAB_ACCESS_TOKEN` with the `api` scope (`read_api` is enough to
 wait for the CI of reference commits), as a CI/CD variable or in your site's shared secrets. It calls the API of
 `GITLAB_HOST` if it's set, else of `CI_SERVER_URL`.
 
-The GitLab runner must mount the results storage: with the docker executor, add it to the runner's `volumes`.
+If your project uses a shared storage, the GitLab runner must mount it: with the docker executor, add it to the
+runner's `volumes`.
 
 ## Jenkins and other CI tools {/* #other-ci-tools */}
-`qa` knows that it runs in a CI when the `CI` environment variable is set (GitLab CI, GitHub Actions, CircleCI and
-Travis CI set it), or `GIT_COMMIT` (set by Jenkins' git plugin). It reads the commit and the branch from:
+`qa` knows that it runs in a CI when the `CI` environment variable is set (most CIs set it), or `GIT_COMMIT` (set by
+Jenkins' git plugin), or `TF_BUILD` (Azure Pipelines). It reads the commit and the branch from:
 
 | CI | Commit | Branch | Tag |
 |---|---|---|---|
-| Jenkins | `GIT_COMMIT` | `GIT_BRANCH`, or `gitlabBranch` (GitLab plugin) | `GIT_TAG_NAME` |
+| Jenkins | `GIT_COMMIT` | `CHANGE_BRANCH` in multibranch pull requests, else `GIT_BRANCH`, or `gitlabBranch` (GitLab plugin) | `GIT_TAG_NAME` |
+| Azure Pipelines | `BUILD_SOURCEVERSION` | `BUILD_SOURCEBRANCH` | `BUILD_SOURCEBRANCH` |
+| Buildkite | `BUILDKITE_COMMIT` | `BUILDKITE_BRANCH` | `BUILDKITE_TAG` |
+| Bitbucket Pipelines | `BITBUCKET_COMMIT` | `BITBUCKET_BRANCH` | `BITBUCKET_TAG` |
 | CircleCI | `CIRCLE_SHA1` | `CIRCLE_BRANCH` | `CIRCLE_TAG` |
 | Travis CI | `TRAVIS_COMMIT` | `TRAVIS_BRANCH` | `TRAVIS_TAG` |
 
-With another CI, set `CI=true` and `GIT_COMMIT`, `GIT_BRANCH` in the job.
+In pull requests, Azure Pipelines and Travis CI give the last commit and the branch of the pull request in other
+variables, that `qa` reads first.
+
+With another CI, set `CI=true` and `GIT_COMMIT`, `GIT_BRANCH` in the job. They win over the variables of the CIs above,
+except GitLab CI's, and the commit and branch of GitHub's pull requests.
 
 Outside of GitHub Actions and GitLab CI, `qa` finds your git host from `project.url` in *qaboard.yaml* and the hosts
 listed in `QABOARD_GIT_HOSTS` (see [Git hosts](/docs/backend-admin/git-hosts#the-cli)), and uses the host's token

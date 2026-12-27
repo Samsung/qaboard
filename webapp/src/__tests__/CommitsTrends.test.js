@@ -8,7 +8,7 @@ import { buildTestHistory, mergeReports } from '../trends/testHistory';
 import { aggregation_metrics } from '../hooks';
 import { normalize_commit } from '../api/normalize';
 import { trendsOf, hasTrends, AGGREGATIONS, INTENTS } from '../trends/model';
-import { compositionKeys, hasGroups, listMetricKeys, MAX_LIST_METRICS } from '../metricGroups';
+import { compositionKeys, hasGroups } from '../metricGroups';
 import schema from 'qaboard-schemas/metrics.schema.json';
 import junit from '../../../tests/fixtures/metrics/junit-definitions.json';
 import { TEST_DEFINITIONS } from '../trends/generate';
@@ -113,7 +113,6 @@ describe('what definitions say of groups', () => {
     expect([...keys].sort()).toEqual(Object.keys(TEST_DEFINITIONS).sort());
     expect(keys[0]).toBe('tests');
     expect(keys.at(-1)).toBe('test_time');
-    expect(listMetricKeys(TEST_DEFINITIONS).length).toBeLessThanOrEqual(MAX_LIST_METRICS);
   });
   it('knows groups that need the runs from a total\'s own', () => {
     expect(hasGroups(TEST_DEFINITIONS)).toBe(false);

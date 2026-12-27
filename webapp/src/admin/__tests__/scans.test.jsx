@@ -73,7 +73,7 @@ describe('Storage scans', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Delete 30.0 GB' }));
     await waitFor(() => expect(calls(fetch, 'POST', '/api/v1/admin/scans/3/delete')).toHaveLength(1));
     expect(JSON.parse(calls(fetch, 'POST', '/api/v1/admin/scans/3/delete')[0][1].body)).toEqual({ paths: ['/algo/proj/outputs/share'] });
-    await waitFor(() => expect(history.location.pathname).toBe('/admin/storage/jobs/11'));
+    await waitFor(() => expect(history.location.pathname).toBe('/admin/jobs/11'));
   });
 
   it('lists the biggest untracked things anywhere, for an owner', async () => {

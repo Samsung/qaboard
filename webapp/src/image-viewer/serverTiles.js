@@ -1,8 +1,8 @@
 // Tiles the app computes from the images' own values (e.g. on its server), drawn over what the viewer shows.
 //
 // The viewer shows 8-bit tiles. For images with more bits (16-bit, float, raw), the app can give tiles computed from
-// their values: the display adjustments applied without 8-bit steps (getLevelsTile), and the largest difference of
-// two images in each cell (getDiffTile). The viewer shows its own rendering at once, and these over it once they
+// their values: the display adjustments applied without 8-bit steps (getLevelsTile), and the difference of two images
+// in each cell (getDiffTile): the largest of its pixels, or their RMS or mean (AGGREGATIONS in metrics.js). The viewer shows its own rendering at once, and these over it once they
 // arrive: see TileLayer in serverLayers.jsx.
 //
 // A tile has TILE x TILE cells; at scale s (a power of 2), a cell is s x s pixels of the image. We ask only for the
@@ -11,6 +11,8 @@
 // sharper ones arrive.
 //
 // Change together with backend/backend/api/value_tiles.py: TILE, the codes of the differences.
+
+import { scaleAmount } from './metrics';
 
 export const TILE = 256;
 export const MAX_SCALE = 2 ** 12;
@@ -212,19 +214,23 @@ export const drawTiles = (context, { transform, view, size, scale, ratio = 1, co
 // --- The differences ---
 
 // What a tile of differences shows with a method of the difference (metrics.js), as the pixels of its cells (RGBA):
-// value: { width, height, codes } (codes: the largest difference per channel, RGB, see DIFFERENCES)
-// - absolute: `fill`, the largest difference per channel, amplified: what the method shows, from the images' values
+// value: { width, height, codes } (codes: the difference per channel, RGB, see DIFFERENCES: of a cell's pixels, the
+// largest, or what the aggregation asked for keeps)
+// - absolute: `fill`, the difference per channel, amplified (on the log scale, with scale 'log'): what the method
+//   shows, from the images' values
 // - the others: `mask`, opaque where the values differ at all. The difference of the displayed colors (diffRenderer.js)
 //   shows it where it shows nothing else: in red for "Any change", else in the method's faintest color.
-export const colorizeDifferences = ({ width, height, codes }, { method, gain = 1 }) => {
+export const colorizeDifferences = ({ width, height, codes }, { method, gain = 1, scale }) => {
   const pixels = new Uint8ClampedArray(width * height * 4);
+  // what each code shows
+  const shown = method === 'absolute' ? Float32Array.from(DIFFERENCES, d => 255 * scaleAmount(Math.min(1, d * gain / 255), scale)) : null;
   for (let p = 0; p < width * height; p++) {
     const i = 3 * p;
     const o = 4 * p;
     if (method === 'absolute') {
-      pixels[o] = Math.min(255, DIFFERENCES[codes[i]] * gain);
-      pixels[o + 1] = Math.min(255, DIFFERENCES[codes[i + 1]] * gain);
-      pixels[o + 2] = Math.min(255, DIFFERENCES[codes[i + 2]] * gain);
+      pixels[o] = shown[codes[i]];
+      pixels[o + 1] = shown[codes[i + 1]];
+      pixels[o + 2] = shown[codes[i + 2]];
       pixels[o + 3] = 255;
     } else if (codes[i] || codes[i + 1] || codes[i + 2]) {
       pixels[o + 3] = 255;

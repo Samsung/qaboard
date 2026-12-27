@@ -23,7 +23,7 @@ def outputs_api(monkeypatch):
   monkeypatch.setattr(module, "check_storage_path", lambda path: path)
   module.CiCommit.get_or_create.return_value.project.latest_output_datetime = None
   module.CiCommit.get_or_create.return_value.latest_output_datetime = None
-  output = SimpleNamespace(data={}, deleted=False, is_failed=True, is_pending=False, is_running=False, metrics={"psnr": 30})
+  output = SimpleNamespace(data={}, deleted=False, is_failed=True, is_pending=False, is_running=False, missed=None, metrics={"psnr": 30})
   output.to_dict = lambda: {"is_failed": output.is_failed, "is_pending": output.is_pending, "is_running": output.is_running}
   # Output.set_status, without the dates (integration_tests/test_activity.py tests them)
   output.set_status = lambda is_pending, is_running, **kwargs: output.__dict__.update(is_pending=bool(is_pending or is_running), is_running=bool(is_running))
@@ -98,7 +98,7 @@ def test_the_web_app_cannot_change_what_only_the_server_sets(outputs_api, dummy_
   from flask import g
   import backend.api.auth as auth
   auth.is_authorized_user.return_value = True
-  output = SimpleNamespace(id=7, data={"submitted_by": {"user_name": "alice"}}, metrics={}, batch=MagicMock(), to_dict=lambda: {},
+  output = SimpleNamespace(id=7, data={"submitted_by": {"user_name": "alice"}}, metrics={}, missed=None, batch=MagicMock(), to_dict=lambda: {},
                            is_failed=False, is_pending=False, is_running=False, test_input=None, configurations=[], platform=None, extra_parameters={})
   outputs_api.Output.query.filter.return_value.one.return_value = output
   audit = MagicMock()
@@ -174,13 +174,14 @@ def added_metrics_env(outputs_api, monkeypatch):
   monkeypatch.setattr(auth.ingest_access, "return_value", (ALICE, None))
   monkeypatch.setattr(auth.is_authorized_user, "return_value", True)
   monkeypatch.setattr(outputs_api, "save_metrics_definitions", MagicMock())
-  output = SimpleNamespace(id=7, data={}, metrics={"psnr": 30, "is_failed": False}, is_pending=False, is_running=False, is_failed=False, deleted=False,
+  output = SimpleNamespace(id=7, data={}, metrics={"psnr": 30, "is_failed": False}, is_pending=False, is_running=False, is_failed=False, missed=None, deleted=False,
                            batch=MagicMock(), output_dir=Path("/storage/project/output/7"))
   output.batch.ci_commit.project_id = "group/project"
   output.batch.ci_commit.branch = "main"
   output.batch.ci_commit.project.data = {"qatools_config": {"project": {"reference_branch": "main"}}}
   output.to_dict = lambda: {"metrics": output.metrics, "data": output.data}
   outputs_api.Output.query.filter.return_value.with_for_update.return_value.one.return_value = output
+  outputs_api.Output.query.filter.return_value.with_for_update.return_value.populate_existing.return_value.one.return_value = output
   outputs_api.Output.query.filter.return_value.one.return_value = output
   return output
 
@@ -485,6 +486,27 @@ def test_an_older_qa_lists_the_earlier_attempts_logs_without_their_runners(outpu
   assert output.data["attempt_logs"] == [1, 2] and "attempt_log_files" not in output.data
 
 
+def test_a_run_forgets_the_files_an_earlier_end_missed(outputs_api, dummy_app):
+  """files_missing: how many files a run couldn't send, until it starts again, or ends with all of them"""
+  output = outputs_api.test_output
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"files_missing": 3})
+  assert output.data["files_missing"] == 3
+  # what doesn't say (qa sync --input, an older qa) keeps it
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"storage": 5})
+  assert output.data["files_missing"] == 3
+  # `qa sync` sent the rest
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"files_missing": None})
+  assert "files_missing" not in output.data
+  # done again: also by an older qa, which only says it when files are missing
+  for starts in ({"is_pending": True}, {"is_pending": True, "is_running": True, "keep_previous": True, "data": {"job_options": {}}}):
+    notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"files_missing": 3})
+    notify(outputs_api, dummy_app, **starts)
+    assert "files_missing" not in output.data
+  for wrong in ("3", -1, 0, {"n": 1}):
+    notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"files_missing": wrong})
+    assert "files_missing" not in output.data
+
+
 def test_a_run_started_without_a_collection_forgets_the_one_of_before(outputs_api, dummy_app):
   """qa sends nulls when it starts a run of a plain input (qaboard/payloads.py): redone, it isn't a collection's run anymore"""
   output = outputs_api.test_output
@@ -495,6 +517,17 @@ def test_a_run_started_without_a_collection_forgets_the_one_of_before(outputs_ap
   assert output.data["collection"] == "night@2"
   notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"collection": None, "collection_version": None, "collection_id": None})
   assert not {"collection", "collection_version", "collection_id"} & set(output.data)
+
+
+def test_runs_say_which_artifacts_they_ran_from(outputs_api, dummy_app):
+  """A hash (qaboard/commit_artifacts.py folder_hash), null from a checkout"""
+  output = outputs_api.test_output
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"artifacts": "a" * 64})
+  assert output.data["artifacts"] == "a" * 64
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"artifacts": {"not": "a hash"}})
+  assert output.data["artifacts"] == "a" * 64
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"artifacts": None})
+  assert "artifacts" not in output.data
 
 
 def test_progress_keeps_the_metrics_scripts_added(outputs_api, dummy_app, running_run):

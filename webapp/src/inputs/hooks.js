@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Intent } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
+import { optimistic } from "../api/optimistic";
 import { toaster } from "../toaster";
 import { track } from "../analytics";
 import {
@@ -42,13 +43,17 @@ export const useCollectionActions = project => {
       queryClient.invalidateQueries({ queryKey: ['collection-inputs', key] });
     }
   };
-  // edits the cached collection everywhere: lists and pages
-  const patch = (collection, change) => {
-    queryClient.setQueriesData({ queryKey: ['collections'] }, data => data?.collections
+  // The changes of a cached collection everywhere, lists and pages. `change(collection)`: the fields that change
+  const edits_of = (collection, change) => [
+    { queryKey: ['collections'], change: data => data.collections
       ? { ...data, collections: data.collections.map(c => c.id === collection.id ? { ...c, ...change(c) } : c) }
-      : data);
-    for (const key of collection_keys(collection))
-      queryClient.setQueriesData({ queryKey: ['collection', key] }, data => data ? { ...data, ...change(data) } : data);
+      : data },
+    ...collection_keys(collection).map(key => ({ queryKey: ['collection', key], change: data => ({ ...data, ...change(data) }) })),
+  ];
+  // once the server saved it
+  const patch = (collection, fields) => {
+    for (const { queryKey, change } of edits_of(collection, () => fields))
+      queryClient.setQueriesData({ queryKey }, data => data ? change(data) : data);
   };
   const fail = (what, error) => {
     if (error?.response?.status !== 409)
@@ -81,50 +86,48 @@ export const useCollectionActions = project => {
 
   const toggleFavorite = async collection => {
     const favorite = !collection.favorite;
-    patch(collection, () => ({ favorite }));
-    try {
-      await setFavorite(ref(collection), favorite, project);
-    } catch (error) {
-      patch(collection, () => ({ favorite: !favorite }));
-      return fail(favorite ? 'add the collection to your favorites' : 'remove the collection from your favorites', error);
-    }
+    return optimistic(queryClient, {
+      edits: edits_of(collection, () => ({ favorite })),
+      send: () => setFavorite(ref(collection), favorite, project),
+      what: favorite ? 'add the collection to your favorites' : 'remove the collection from your favorites',
+    });
   };
 
   // group: {id, name}, or null for everyone on the project
   const togglePin = async (collection, group) => {
     const pinned = !is_pinned_for(collection, group);
-    const set = value => patch(collection, c => ({
-      pinned_for: value ? [...(c.pinned_for ?? []), group ?? everyone] : (c.pinned_for ?? []).filter(g => pin_key(g) !== pin_key(group)),
-    }));
-    set(pinned);
-    try {
-      await setPin(ref(collection), pin_key(group) === 'everyone' ? null : ref(group) ?? group, pinned);
-      toaster.show({ message: pinned ? `Pinned ${pretty_name(collection.name)} for ${pin_label(group)}` : `Unpinned ${pretty_name(collection.name)} for ${pin_label(group)}`, intent: Intent.SUCCESS, icon: 'pin', timeout: 3000 });
-      refresh(collection);
-    } catch (error) {
-      set(!pinned);
-      return fail(pinned ? 'pin the collection' : 'unpin the collection', error);
-    }
+    const pin_for = pin_key(group) === 'everyone' ? null : ref(group) ?? group;
+    const message = pinned ? `Pinned ${pretty_name(collection.name)} for ${pin_label(group)}` : `Unpinned ${pretty_name(collection.name)} for ${pin_label(group)}`;
+    await optimistic(queryClient, {
+      edits: edits_of(collection, c => {
+        const others = (c.pinned_for ?? []).filter(g => pin_key(g) !== pin_key(group));
+        return { pinned_for: pinned ? [...others, group ?? everyone] : others };
+      }),
+      send: () => setPin(ref(collection), pin_for, pinned),
+      what: pinned ? 'pin the collection' : 'unpin the collection',
+    });
+    toaster.show({ message, intent: Intent.SUCCESS, icon: 'pin', timeout: 3000 });
   };
 
+  // Archived, a collection keeps all it has, and works where it's used: unarchiving undoes it
   const setArchived = async (collection, archived) => {
-    try {
-      await updateCollection(ref(collection), { archived });
-      patch(collection, () => ({ archived }));
-      toaster.show({
-        message: archived ? `Archived ${pretty_name(collection.name)}: hidden from lists, it still works in code and batch files` : `Unarchived ${pretty_name(collection.name)}`,
-        intent: Intent.SUCCESS, icon: archived ? 'archive' : 'unarchive', timeout: 5000,
-      });
-      refresh(collection);
-    } catch (error) {
-      return fail(archived ? 'archive the collection' : 'unarchive the collection', error);
-    }
+    const message = archived ? `Archived ${pretty_name(collection.name)}: hidden from lists, it still works in code and batch files` : `Unarchived ${pretty_name(collection.name)}`;
+    const icon = archived ? 'archive' : 'unarchive';
+    await optimistic(queryClient, {
+      edits: edits_of(collection, () => ({ archived })),
+      send: () => updateCollection(ref(collection), { archived }),
+      what: archived ? 'archive the collection' : 'unarchive the collection',
+    });
+    toaster.show({
+      message, intent: Intent.SUCCESS, icon, timeout: archived ? 8000 : 5000,
+      action: archived ? { text: 'Undo', icon: 'undo', onClick: () => setArchived(collection, false).catch(() => {}) } : undefined,
+    });
   };
 
   const describe = async (collection, fields) => {
     try {
       const saved = await updateCollection(ref(collection), fields);
-      patch(collection, () => fields);
+      patch(collection, fields);
       refresh(collection);
       return saved;
     } catch (error) {
@@ -132,15 +135,14 @@ export const useCollectionActions = project => {
     }
   };
 
-  // shared: with the project, or personal again (its creator only)
+  // shared: with the project, or personal again (its creator only). It's who can see it: it waits for the server
   const setShared = async (collection, shared) => {
+    const message = shared ? `Shared ${pretty_name(collection.name)} with the project` : `${pretty_name(collection.name)} is personal again: only you see it`;
+    const icon = shared ? 'people' : 'person';
     try {
       await updateCollection(ref(collection), { shared });
-      patch(collection, () => ({ shared }));
-      toaster.show({
-        message: shared ? `Shared ${pretty_name(collection.name)} with the project` : `${pretty_name(collection.name)} is personal again: only you see it`,
-        intent: Intent.SUCCESS, icon: shared ? 'people' : 'person', timeout: 5000,
-      });
+      patch(collection, { shared });
+      toaster.show({ message, intent: Intent.SUCCESS, icon, timeout: 5000 });
       refresh(collection);
     } catch (error) {
       return fail(shared ? 'share the collection' : 'make the collection personal', error);

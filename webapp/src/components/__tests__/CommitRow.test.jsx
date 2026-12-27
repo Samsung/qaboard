@@ -65,6 +65,23 @@ describe('CommitRow', () => {
     expect(screen.queryByText('No results')).not.toBeInTheDocument();
   });
 
+  it('shows runs outside git by whose they are, without a commit id, branch or link to a git server', async () => {
+    const local = { ...commit, id: '<local:alice>', message: "Runs from alice's machine", branch: '', batches: { '@alice| default': { ...commit.batches.nightly, label: '@alice| default' } } };
+    for (const density of ['comfortable', 'compact']) {
+      const { unmount } = renderRow({ commit: local, density, default_batch: '@alice| default' });
+      expect(screen.getByRole('link', { name: "Runs from alice's machine" })).toBeInTheDocument();
+      expect(screen.queryByText(/<local/)).toBeNull();
+      expect(screen.queryByText('<NA>')).toBeNull();
+      expect(document.querySelector('a[href*="gitlab"]')).toBeNull();
+      expect(screen.queryByLabelText(/copy/i)).toBeNull();
+      unmount();
+    }
+    renderRow({ commit: local });
+    fireEvent.click(screen.getByLabelText('Commit actions'));
+    fireEvent.click(await screen.findByText('Delete all runs…'));
+    expect(within(await screen.findByRole('alertdialog')).getByText("Delete all the runs from alice's machine?")).toBeInTheDocument();
+  });
+
   it('asks before deleting all the runs', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
     renderRow();
@@ -103,6 +120,16 @@ describe('CommitRow, compact', () => {
     expect(row.getByTitle('3 runs finished')).toBeInTheDocument();
   });
 
+  // phones lay the row out on two lines by these cells (grid areas): one cell per column, whatever it shows
+  it('has one cell per column, on phones too', () => {
+    for (const shown of [commit, { ...commit, id: '<local:alice>', branch: null }, { id: 'abcdef1234567890', batches: {} }]) {
+      const { unmount } = renderCompact({ commit: shown });
+      const cells = [...screen.getByRole('listitem').children].map(cell => cell.className.match(/compact-\w+/)?.[0]);
+      expect(cells).toEqual(['compact-status', 'compact-hash', 'compact-message', 'compact-branch', 'compact-committer', 'compact-date', 'compact-results', 'compact-actions']);
+      unmount();
+    }
+  });
+
   it('says how many runs failed', () => {
     renderCompact({ commit: { ...commit, batches: { default: { ...commit.batches.nightly, label: 'default', failed_outputs: 2 } } } });
     expect(screen.getByText('2 failed').closest('a')).toHaveAttribute('href', '/group/proj/commit/abcdef1234567890');
@@ -119,6 +146,36 @@ describe('CommitRow, compact', () => {
     renderCompact({ commit: { ...commit, batches }, project_data: { data } });
     expect(screen.getByText('+1 batch')).toBeInTheDocument();
     expect(screen.getByText(/avg PSNR/).closest('.bp6-tag')).toHaveTextContent('37.4 dB avg PSNR');
+  });
+
+  it.each(['compact', 'comfortable'])('colors the main metric only when it misses its target (%s)', density => {
+    const psnr = { key: 'psnr', label: 'PSNR', short_label: 'PSNR', scale: 1, suffix: ' dB', smaller_is_better: false };
+    const batches = { default: { ...commit.batches.nightly, label: 'default', aggregated_metrics: { psnr_median: 37.6, psnr_average: 37.4 } } };
+    const tag = metric => {
+      const data = { ...project_data.data, qatools_metrics: { available_metrics: { psnr: metric }, default_metric: 'psnr' } };
+      const { unmount } = renderCompact({ density, commit: { ...commit, batches }, project_data: { data } });
+      const is_red = screen.getByText(/avg PSNR/).closest('.bp6-tag').classList.contains('bp6-intent-danger');
+      unmount();
+      return is_red;
+    };
+    expect(tag({ ...psnr, target: 37.5 })).toBe(true);
+    expect(tag({ ...psnr, target: 37 })).toBe(false);
+    expect(tag(psnr)).toBe(false);
+  });
+
+  it.each(['compact', 'comfortable'])("shows and colors the aggregation the metric's definition asks for (%s)", density => {
+    // the median (37.6) meets the target, the average (37.4) misses it
+    const psnr = { key: 'psnr', label: 'PSNR', short_label: 'PSNR', scale: 1, suffix: ' dB', smaller_is_better: false, target: 37.5 };
+    const batches = { default: { ...commit.batches.nightly, label: 'default', aggregated_metrics: { psnr_median: 37.6, psnr_average: 37.4 } } };
+    for (const [aggregation, text, other, is_red] of [['median', '37.6 dB median PSNR', '37.4 dB', false], ['average', '37.4 dB avg PSNR', '37.6 dB', true]]) {
+      const data = { ...project_data.data, qatools_metrics: { available_metrics: { psnr: { ...psnr, aggregation } }, default_metric: 'psnr' } };
+      const { unmount } = renderCompact({ density, commit: { ...commit, batches }, project_data: { data } });
+      const tag = screen.getByText(/PSNR/).closest('.bp6-tag');
+      expect(tag).toHaveTextContent(text);
+      expect(tag.classList.contains('bp6-intent-danger')).toBe(is_red);
+      expect(screen.queryByText(other)).not.toBeInTheDocument();
+      unmount();
+    }
   });
 
   it("says when there are no results yet", () => {
@@ -144,6 +201,10 @@ describe('commit_status', () => {
   it("says how the commit's batch went", () => {
     expect(commit_status(batch({ valid_outputs: 1 })).label).toBe('1 run finished');
     expect(commit_status(batch({ valid_outputs: 2, failed_outputs: 1 })).icon).toBe('error');
+    // not a ✓, nor red; failures and what still runs come first
+    expect(commit_status(batch({ valid_outputs: 4, missed_outputs: 3 }))).toMatchObject({ icon: 'warning-sign', intent: 'warning', label: '3 miss their targets, 4 finished' });
+    expect(commit_status(batch({ valid_outputs: 4, missed_outputs: 1, failed_outputs: 1 }))).toMatchObject({ icon: 'error', label: '1 failed, 1 misses its targets, 4 finished' });
+    expect(commit_status(batch({ valid_outputs: 4, missed_outputs: 3, pending_outputs: 1 })).icon).toBe('time');
     expect(commit_status(batch({ valid_outputs: 2, pending_outputs: 3, running_outputs: 1 })).label).toBe('1 running, 2 waiting for a runner, 2 finished');
     expect(commit_status({ batches: {}, is_recent: true }).label).toBe('Waiting for results');
     expect(commit_status({ batches: {} }).label).toBe('No results');

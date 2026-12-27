@@ -54,6 +54,15 @@ class TestNginxSnippets(unittest.TestCase):
         self.assertIn(snippet, block, (conf, location))
     self.assertIn("restrictFiles: true", (root / "charts" / "qaboard" / "values.yaml").read_text())
 
+  def test_the_charts_pages_have_the_app_headers(self):
+    """The chart's configuration has a copy of snippets/qaboard-app-headers.conf for the web app's pages"""
+    headers = re.findall(r'^add_header .*;$', (SNIPPETS / "qaboard-app-headers.conf").read_text(), re.M)
+    self.assertEqual(len(headers), 5)
+    text = (SNIPPETS.parent.parent.parent / "charts" / "qaboard" / "files" / "qaboard.conf").read_text()
+    block = text[text.index("location / {"):text.index("\n  }", text.index("location / {"))]
+    for header in headers:
+      self.assertIn(header, block)
+
   def test_the_image_server_gets_the_url_the_client_used(self):
     """Cantaloupe builds info.json's ids from X-Forwarded-*, and prefers X-Forwarded-Port to X-Forwarded-Host's port:
     not nginx's own port, which isn't the published one (e.g. 80 for 5151:80)"""
@@ -109,6 +118,35 @@ class TestNginxSnippets(unittest.TestCase):
     header = PROXY_CHECKED_HEADER.lower().replace('-', '_')
     self.assertIn(f"auth_request_set $qaboard_upload_checked $upstream_http_{header};", uploads_auth)
     self.assertIn("uwsgi_param QABOARD_UPLOAD_CHECKED $qaboard_upload_checked;", uploads_auth)
+
+  def test_uploads_are_checked_for_runs_named_by_either_id(self):
+    """`qa` sends runs' files to output/<id>/files/: their integer id, or their public id (only the latter with
+    api.hide_integer_ids, qaboard/public_ids.py). A URL the location misses goes to /api/, unchecked: the backend refuses it"""
+    root = SNIPPETS.parent.parent.parent
+    confs = (SNIPPETS.parent / "conf.d" / "qaboard.conf", root / "charts" / "qaboard" / "files" / "qaboard.conf")
+    # the sites' confs moved to the site repositories, checked by their CI
+    regexes = set()
+    for conf in confs:
+      text = re.sub(r'#[^\n]*', '', conf.read_text())
+      # with a `{` (as in {16}) nginx needs the regex in quotes
+      for regex in re.findall(r'location\s+~\*?\s+([^"\s][^\s]*)\s*\{', text):
+        self.assertNotIn("{", regex, (conf, regex))
+      found = [regex for regex, block in re.findall(r'location\s+~\s+"([^"]+)"\s*\{([^}]*)\}', text)
+               if "include snippets/qaboard-uploads-auth.conf;" in block and "/files/" in regex]
+      self.assertEqual(len(found), 1, conf)
+      regexes.add(found[0])
+    self.assertEqual(len(regexes), 1, regexes)
+    regex = re.compile(regexes.pop())
+    for url in ("/api/v1/output/flvzxwr6rjpi3hw4/files/log.txt", "/api/v1/output/7/files/log.txt",
+                f"/api/v1/commit/{'a' * 40}/artifacts/files/build/app"):
+      self.assertTrue(regex.match(url), url)
+    for url in ("/api/v1/output/flvzxwr6rjpi3hw/files/log.txt", "/api/v1/output/FLVZXWR6RJPI3HW4/files/a",
+                "/api/v1/output/7/manifest", "/api/v1/output/flvzxwr6rjpi3hw4/upload-plan"):
+      self.assertFalse(regex.match(url), url)
+    # the backend's routes take the same ids (backend/public_ids.py RefConverter)
+    public_ids = (root / "backend" / "backend" / "public_ids.py").read_text()
+    self.assertIn("regex = r'(?:[0-9]{1,18}|[a-z2-7]{%d})' % LENGTH", public_ids)
+    self.assertIn("LENGTH = 16", (root / "qaboard" / "public_ids.py").read_text())
 
   def test_the_header_name_is_the_backends(self):
     uploads = Path(__file__).parent.parent / "backend" / "backend" / "uploads.py"
@@ -211,14 +249,15 @@ class TestNginxSnippets(unittest.TestCase):
     """snippets/qaboard-files.conf sends the storage's 404 to @qaboard_object, a location of the server snippet. nginx
     can't make that error_page depend on it: without the snippet, nginx -t passes and every missing file is a 500"""
     root = SNIPPETS.parent.parent.parent
-    confs = [*(SNIPPETS.parent / "conf.d").glob("*.conf"), *root.glob("deployments/*/nginx/*.conf"), *root.glob("charts/qaboard/files/*.conf")]
+    # the sites' confs moved to the site repositories, checked by their CI: only the server's and the chart's remain
+    confs = [*(SNIPPETS.parent / "conf.d").glob("*.conf"), *root.glob("charts/qaboard/files/*.conf")]
     checked = 0
     for conf in confs:
       for server in server_blocks(conf.read_text()):
         if "include snippets/qaboard-files.conf;" in server:
           self.assertIn("include snippets/qaboard-files-server.conf;", server, conf)
           checked += 1
-    self.assertGreaterEqual(checked, 4)
+    self.assertGreaterEqual(checked, 2)
 
   def test_files_in_buckets_are_proxied_without_the_users_credentials(self):
     """Runs' files in their project's bucket (backend/buckets.py): the storage's 404 asks the backend, which checks who asks"""
@@ -297,19 +336,21 @@ class TestNginxErrors(unittest.TestCase):
     """error_page in a location replaces the server's: the API's locations that set some add it again"""
     page = "error_page 502 503 504 /__qaboard/errors/unavailable.$qaboard_error_type;"
     self.assertIn(page, (SNIPPETS / "qaboard-errors.conf").read_text())
-    for snippet in ("qaboard-uploads-auth.conf", "qaboard-admins-only.conf"):
+    for snippet in ("qaboard-uploads-auth.conf", "qaboard-admins-only.conf", "qaboard-iiif-auth.conf"):
       self.assertIn(page, (SNIPPETS / snippet).read_text(), snippet)
     server = (SNIPPETS / "qaboard-files-server.conf").read_text()
     refused = server[server.index("location @qaboard_upload_refused {"):]
     refused = refused[:refused.index("\n}")]
     self.assertIn(page, refused)
-    # A 500 of the upload itself, after the check said yes (e.g. nginx couldn't write the body), stays a 500: asking
-    # the check again would answer its 204, and the client would think the file was sent
+    # A 500 of the upload itself, after the check said yes (e.g. nginx couldn't write the body), stays a 500, and one of
+    # a check that wasn't asked too: asking the check again would answer its 204, and the client would think the file
+    # was sent (with a real nginx: test_nginx_files.py)
     uploads = (SNIPPETS / "qaboard-uploads-auth.conf").read_text()
     self.assertIn("error_page 401 403 500 = @qaboard_upload_refused;", uploads)
     self.assertIn("auth_request_set $qaboard_upload_check_status $upstream_status;", uploads)
     self.assertIn("recursive_error_pages on;", uploads)
-    self.assertRegex(refused, r'if \(\$qaboard_upload_check_status ~ "\^2"\) \{\s*return 500;')
+    self.assertRegex(refused, r'if \(\$qaboard_upload_check_status !~ "\[45\]\[0-9\]\[0-9\]\$"\) \{\s*return 500 ')
+    self.assertIn("uwsgi_param QABOARD_UPLOAD_REFUSED 1;", refused)
 
   def test_programs_get_json_browsers_get_a_page(self):
     text = (SNIPPETS.parent / "conf.d" / "qaboard-errors.conf").read_text()
@@ -676,6 +717,14 @@ class TestNginxBucketsTLS(unittest.TestCase):
     self.assertIn("- QABOARD_BUCKET_CA_FILE=${QABOARD_BUCKET_CA_FILE:-}", proxy)
     self.assertIn('"QABOARD_BUCKET_CA_FILE"', (self.root / "charts" / "qaboard" / "templates" / "proxy.yaml").read_text())
     self.assertIn("environ.get('QABOARD_BUCKET_CA_FILE')", (self.root / "backend" / "backend" / "buckets.py").read_text())
+
+  def test_clients_use_tls_1_2_or_later(self):
+    text = (SNIPPETS.parent / "nginx.conf.template").read_text()
+    self.assertEqual(re.findall(r'^\s*ssl_protocols\s+([^;]+);', text, re.M), ["TLSv1.2 TLSv1.3"])
+    ciphers = re.search(r'^\s*ssl_ciphers\s+([^;]+);', text, re.M).group(1)
+    # forward secrecy, no CBC nor 3DES
+    self.assertTrue(all(cipher.startswith("EECDH+") for cipher in ciphers.split(":")), ciphers)
+    self.assertNotIn("3DES", ciphers)
 
   def test_no_https_upstream_goes_unverified(self):
     """Every proxy_pass of the repository's configurations, the chart's and the sites': plain HTTP to services next to

@@ -104,8 +104,9 @@ export const PageShell = ({ title, tab_title, description, wide = false, account
 const refetchOnMount = query => query.state.data?.is_logged ? true : 'always';
 
 // Pages about the user need one: else they go to /login, and come back to the page once signed in.
-// `children` is a function of the user.
-export const RequireLogin = ({ what = "see this page", children }) => {
+// `children` is a function of the user. `account_note`: shown under the account's state, to pending and disabled
+// users, e.g. what happens to what they came to do.
+export const RequireLogin = ({ what = "see this page", account_note = null, children }) => {
   const { data: user = logged_out_user, isPending, error, refetch } = useQuery({ ...userQuery, refetchOnMount });
   const to_login = !isPending && !error && !user.is_logged && !user.reason;
   useEffect(() => { if (to_login) history.replace(loginUrl()); }, [to_login]);
@@ -114,7 +115,10 @@ export const RequireLogin = ({ what = "see this page", children }) => {
   if (error && !user.is_logged)
     return <ViewError error={error} refetch={refetch} title="Could not check who you are"/>;
   if (user.reason)
-    return <AccountCallout user={user}/>;
+    return <>
+      <AccountCallout user={user}/>
+      {account_note}
+    </>;
   if (!user.is_logged)
     // while we go to the sign-in page
     return <NonIdealState

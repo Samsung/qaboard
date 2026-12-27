@@ -34,6 +34,11 @@ outputs:
       type: pointcloud/pcd
       path_groundtruth: map.truth.pcd    # ...and where they really are
       default_hidden: true
+    - name: Recording
+      path: recording.mcap               # what the robot saw and where it thought it was (qa/recording.py), in the Rerun viewer
+      time: end                          # paused at the end: the whole path and map
+      camera: above
+      default_hidden: true
     - name: Loop closures
       path: loop_closures.json
       default_hidden: true
@@ -59,6 +64,3 @@ gate:
     - {metric: ate_rmse, max_regression: 15%}                  # median over the sequences
     - {metric: ate_rmse, per_test_max_regression: 50%}         # no sequence much worse than in the reference
   max_failed_runs: 0
-
-storage:
-  linux: /mnt/qaboard

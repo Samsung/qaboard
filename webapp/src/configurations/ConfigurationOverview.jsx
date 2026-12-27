@@ -8,6 +8,7 @@ import { usePrefsStore } from "../stores/prefs";
 import { copyWithToast } from "../utils/clipboard";
 import { summarize_changes, reference_pairs } from "./tokens";
 import { SettingTag, SharedSettings, useSharedConfiguration, useHideSharedSettings, useShortenLongSettings } from "./ConfigurationsTags";
+import { is_from_code } from "../comparison/sameInputs";
 import { ReferenceMatchingActions, ReferenceMatchingValues, useReferenceMatching } from "../matching/ReferenceMatching";
 
 
@@ -37,6 +38,14 @@ const Row = styled.div`
     display: flex;
     align-items: center;
     gap: 8px;
+  }
+  /* phones: the label on its own line, the values under it as wide as the box */
+  @media (max-width: 640px) {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    .label {
+      flex-basis: 100%;
+    }
   }
 `;
 
@@ -142,11 +151,13 @@ export const ConfigurationOverview = ({ new_batch }) => {
   const { compared, pairs } = useMemo(() => reference_pairs(new_batch), [new_batch]);
   const matching = useReferenceMatching();
   const show_shared = !!shared?.collapse;
-  if (!show_shared && pairs.length === 0 && !matching) return null;
+  // runs started from code try other settings: the header says how many differ, their tags what
+  const show_changes = compared > 0 && (pairs.length > 0 || !matching) && !is_from_code(new_batch);
+  if (!show_shared && !(show_changes && pairs.length > 0) && !matching) return null;
   const filtered = (new_batch?.filtered?.outputs?.length ?? 0) < Object.keys(new_batch?.outputs ?? {}).length;
   return <Box role="region" aria-label="Configurations">
     {show_shared && <SharedRow shared={shared} filtered={filtered} />}
-    {compared > 0 && (pairs.length > 0 || !matching) && <ReferenceRow compared={compared} pairs={pairs} />}
+    {show_changes && <ReferenceRow compared={compared} pairs={pairs} />}
     {matching && <MatchingRow status={matching} />}
   </Box>;
 };

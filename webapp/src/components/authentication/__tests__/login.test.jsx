@@ -3,8 +3,9 @@
  * Run with: cd webapp && npm test -- login
  */
 import { act, render, screen, fireEvent } from '@testing-library/react';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import AuthButton from '../Auth';
 import { LoginHint, LoginMenuItem, handleUnauthorized } from '../login';
 import { history } from '../../../router';
 import { userQuery, logged_out_user } from '../../../api/queries';
@@ -28,6 +29,16 @@ describe('login suggestions', () => {
     fireEvent.click(screen.getByText('Sign in to redo, rename or delete'));
     expect(history.location.pathname).toBe('/login');
     expect(new URLSearchParams(history.location.search).get('next')).toBe('/group/project/commit/abc?batch=default');
+  });
+});
+
+describe('the "Sign in" link of each page', () => {
+  it.each([false, true])('is not for search engines to follow (in the sidebar: %s)', appSider => {
+    act(() => history.replace('/group/project'));
+    render(<QueryClientProvider client={makeClient(false)}><AuthButton appSider={appSider}/></QueryClientProvider>);
+    const link = screen.getByText('Sign in').closest('a');
+    expect(link).toHaveAttribute('href', '/login?next=%2Fgroup%2Fproject');
+    expect(link).toHaveAttribute('rel', 'nofollow');
   });
 });
 

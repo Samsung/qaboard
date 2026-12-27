@@ -1,0 +1,86 @@
+---
+id: metrics-file
+sidebar_label: Metrics files
+title: Projects with a metrics file
+description: How metrics.yaml declares metrics and lists those to show, and how to move them to your code.
+---
+
+Older projects describe their metrics in a YAML file, whose path is in *qaboard.yaml*. It keeps working. New projects
+don't need it: [declare metrics where your code computes them](/docs/computing-quantitative-metrics).
+
+```yaml title="qaboard.yaml"
+outputs:
+  metrics: qa/metrics.yaml
+```
+
+## Declare metrics {/* #declaring-metrics */}
+Under `available_metrics`, with the same [fields](/docs/computing-quantitative-metrics#fields) as in code:
+
+```yaml title="qa/metrics.yaml"
+# yaml-language-server: $schema=https://samsung.github.io/qaboard/metrics.schema.json
+available_metrics:
+  psnr:
+    label: PSNR
+    suffix: " dB"
+    smaller_is_better: false
+    target: 30
+  loss:
+    label: Loss function
+    description: Mean error on the validation set
+```
+
+It works with the definitions from your code. For a metric declared in both, the fields from your code win, in the
+web app, in [quality gates](/docs/quality-gate) and in [automated tuning](/docs/auto-optimization#objective). The
+configuration of an automated tuning can also say which way is better (`psnr: max`). The
+[object detection example's metrics file](https://github.com/Samsung/qaboard/blob/master/examples/detection-eval/qa/metrics.yaml)
+declares its metrics.
+
+:::caution
+In metrics files, metrics that leave out `smaller_is_better` are "smaller is better", like `loss` above. Write
+`smaller_is_better: null` for metrics where neither is better. Until November 2026, `null` (or `smaller_is_better:`
+with nothing after it) also meant "smaller is better": if your metrics file has some, write `true`.
+:::
+
+## Choose the metrics to show {/* #lists-in-a-metrics-file */}
+These lists apply until your code or the project's owners choose
+[key metrics](/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default), which replace all of them.
+
+```yaml title="qa/metrics.yaml"
+# the main metric: shown first everywhere, the one in lists of commits, and it sorts runs that have no reference
+default_metric: psnr
+# shown in the Summary (default: main_metrics), and those that decide which runs regressed
+summary_metrics: [psnr, ssim, overshoot]
+# shown in the tables, on the run cards and in emails, and offered in the plot over time of the lists of commits (default: summary_metrics)
+main_metrics: [psnr, overshoot, runtime]
+
+# Optional, for the Trends page: the metrics in its summary and tables (default: main_metrics, else QA-Board picks),
+# those you can plot over time (default: main_metrics, else all the metrics of its commits)
+# dashboard_metrics: [psnr, runtime]
+# dashboard_evolution_metrics: [psnr, ssim, runtime]
+# also summarize the metrics per tag of the inputs, from the "tags" of their metadata
+# dashboard_breakdown_by_tag: true
+```
+
+People pick other metrics in the Summary and the tables. Run cards always show the `default_metric` and the `main_metrics`.
+With only a `default_metric`, QA-Board picks those that follow it. When the runs have none of the metrics listed, it picks
+others.
+
+<Shot
+  id="commit/metrics-table"
+  caption="The tables show the main metrics, one row per test: each cell is colored by how far it is from the metric's target, given in the header."
+/>
+
+## Move to your code {/* #moving-to-your-code */}
+Long metrics files are hard to maintain: nobody owns the hundreds of metrics they list, and they're out of date as soon
+as the code changes. You don't have to move everything at once:
+
+1. Keep the metrics file: it keeps working, and its definitions still apply.
+2. Delete the definitions of metrics your runs don't return anymore: search your code for their names.
+3. Declare new metrics [in your code](/docs/computing-quantitative-metrics#declaring-metrics), and move
+   the others when you change the code that computes them: once your code declares a metric, delete it from the metrics file.
+4. Replace its lists (`summary_metrics`, `main_metrics`...) by
+   [key metrics](/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default), with `key=True` or in **Admin → Quality**. Then delete the file and `outputs.metrics` in *qaboard.yaml*.
+
+A definition in a metrics file without `smaller_is_better` means "smaller is better". When you move it to your code,
+write `smaller_is_better=True`, else QA-Board shows the metric in neutral colors, and quality gate rules about its
+regressions fail.

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Recording viewer playground</title>
+  </head>
+  <body>
+    <!-- The recording viewer (Rerun, for MCAP and .rrd) on its own, for its development: npm start, then open
+         /recording-viewer.html. Not in the build. It opens tests/fixtures/recordings/ (uv run make.py there), ?dark for
+         the dark theme, ?single without a reference, ?new=<url>&ref=<url> for your own files (e.g. in webapp/public/). -->
+    <div id="root"></div>
+    <script type="module" src="/src/viewers/rerun/playground.jsx"></script>
+  </body>
+</html>

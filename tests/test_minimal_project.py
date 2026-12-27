@@ -22,7 +22,7 @@ class TestMinimalProject(unittest.TestCase):
       self.assertEqual(out.returncode, 0, out.stdout)
       self.assertNotIn("KeyError", out.stdout)
       self.assertNotIn("misses a key `is_failed`", out.stdout)
-      self.assertIn("'loss': 1", out.stdout)
+      self.assertIn('"loss": 1', out.stdout)
 
 
 if __name__ == '__main__':

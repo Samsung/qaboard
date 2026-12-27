@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
-import { otherReferenceImage } from '../QaboardImageViewer';
+import { missingFile, otherImages, otherReferenceImage } from '../QaboardImageViewer';
+import { reference_file } from '../compareWith';
 
 const color = { hex: '#cf0494', text: '#ffffff' };
 const output = { id: 7, output_dir_url: '/s/runs/7' };
@@ -35,5 +36,34 @@ describe('the other references shown together', () => {
   it('falls back to the TIFF or BMP version of a PNG', () => {
     const { image } = otherReferenceImage({ other: other({ manifest: { 'out.bmp': { md5_data: 'ddd' } } }), path: 'out.png', image_servers: undefined, shown });
     expect(image.file).toBe('/s/runs/7/out.bmp');
+  });
+});
+
+describe('the other files to compare with', () => {
+  const files = { 'out.png': {}, 'stages/a.png': {} };
+  const labels = { new: 'new', colors: { new: { hex: '#2d72d2', text: '#fff' } } };
+  const output_new = { id: 1, output_dir_url: '/s/runs/1' };
+  const reference = { id: 'reference', label: 'main', color, output, path: 'out.png', manifest: files };
+  const list = references => otherImages({ output_new, path: 'out.png', manifests: { new: files }, labels, references });
+
+  it("are the run's and its references', each says whose", () => {
+    expect(list([reference]).map(({ id, source, image }) => [id, source.label, image.file])).toEqual([
+      ['stages/a.png', 'new', '/s/runs/1/stages/a.png'],
+      [reference_file('reference', 'stages/a.png'), 'main', '/s/runs/7/stages/a.png'],
+    ]);
+  });
+
+  it("aren't listed twice for a run compared with itself, nor for references without files", () => {
+    for (const fields of [{ output: output_new }, { output: undefined }, { output: { ...output, deleted: true } }, { manifest: undefined }])
+      expect(list([{ ...reference, ...fields }]).map(({ id }) => id)).toEqual(['stages/a.png']);
+  });
+
+  it("say when this run's reference doesn't have the file picked for all", () => {
+    const id = reference_file('reference', 'stages/b.png');
+    expect(missingFile(id, [reference])).toMatchObject([{ id, label: 'stages/b.png', unavailable: true, loading: false, detail: 'Not in this run of main' }]);
+    expect(missingFile(id, [{ ...reference, manifest: undefined }])).toMatchObject([{ loading: true }]);
+    expect(missingFile(id, [{ ...reference, output: undefined }])).toMatchObject([{ loading: false, detail: 'No run of main matches this one' }]);
+    expect(missingFile(reference_file('hidden', 'stages/b.png'), [reference])).toMatchObject([{ label: 'stages/b.png', unavailable: true }]);
+    expect(missingFile('stages/b.png', [reference])).toEqual([]);
   });
 });

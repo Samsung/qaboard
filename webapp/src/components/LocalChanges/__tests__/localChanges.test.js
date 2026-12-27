@@ -4,7 +4,7 @@
  */
 import {
   changes_lines, changes_sentence, download_name, fetch_capped_text, git_commands, group_local_changes, index_patch, omitted_message,
-  patch_url, restore_command, state_key, unpushed_commit, unpushed_text,
+  patch_url, redo_local_note, restore_command, state_key, unpushed_commit, unpushed_text,
 } from '../localChanges';
 import { filter_batch } from '../../../utils';
 import { language } from '../../../viewers/text';
@@ -23,6 +23,17 @@ describe('wording', () => {
     expect(changes_lines(changes())).toBe('+40 −12');
     expect(changes_sentence(changes({ files_total: 1, added: 1, deleted: 0 }))).toBe('1 file, +1 −0');
     expect(changes_sentence(changes())).toBe('3 files, +40 −12');
+  });
+
+  it('names what changed inside submodules', () => {
+    expect(changes_sentence(changes({ submodules: ['libs/a'] }))).toBe('3 files, +40 −12, and changes inside 1 submodule');
+    const only = changes({ dirty: false, files: [], files_total: 0, added: 0, deleted: 0, sha256: undefined, patch: undefined, submodules: ['libs/a', 'libs/b'] });
+    expect(changes_sentence(only)).toBe('changes inside 2 submodules');
+    expect(redo_local_note([run(1, only)])).toMatch(/^This run ran local changes/);
+    // listed together, but nothing says they ran the same code
+    const groups = group_local_changes([run(1, only), run(2, only), run(3, changes({ ...only, submodules: undefined }))]);
+    expect(groups.groups.map(g => [g.kind, g.count, g.exact])).toEqual([['changes', 2, false], ['clean', 1, true]]);
+    expect(group_local_changes([run(1, only), run(2, only)]).shared).toBeNull();
   });
 
   it('says unpushed commits only when known', () => {

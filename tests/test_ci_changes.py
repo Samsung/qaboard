@@ -4,6 +4,7 @@ Which CI jobs a change runs (.github/scripts/ci_changes.py, documented in docs/c
 """
 import importlib.util
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -29,7 +30,7 @@ class TestDecide(unittest.TestCase):
   def test_docs_only_runs_nothing(self):
     self.assertEqual(runs(["docs/ci.md", "README.md", "drafts/x.txt", "webapp/src/image-viewer/README.md"]), ("docs-only", set()))
     # also on master, like ci.yaml's former `paths:`
-    self.assertEqual(runs(["docs/warts.md"], full="push to master"), ("docs-only", set()))
+    self.assertEqual(runs(["docs/todo/backend.md"], full="push to master"), ("docs-only", set()))
 
   def test_docs_pages_run_the_python_tests(self):
     # the tests check the docs pages qa links to, release_notes.py check their links
@@ -100,14 +101,13 @@ class TestDecide(unittest.TestCase):
     self.assertEqual(runs(["webapp/src/a.jsx"], full="push to master"), ("full", ALL))
 
   def test_site_checks(self):
-    # the tests that send jobs to LSF (.gitlab-ci.yml)
+    # the tests that send jobs to LSF (the sites' pipelines ask for this check)
     self.assertTrue(ci_changes.needed(["qaboard/runners/lsf.py"], "lsf"))
-    self.assertTrue(ci_changes.needed([".gitlab-ci.yml"], "lsf"))
     self.assertTrue(ci_changes.needed([".github/scripts/ci_changes.py"], "lsf"))
     self.assertTrue(ci_changes.needed(None, "lsf"))
     self.assertFalse(ci_changes.needed(["qaboard/config.py", "webapp/src/a.jsx"], "lsf"))
     self.assertFalse(ci_changes.needed(["qaboard/runners/README.md"], "lsf"))
-    # and the jobs of ci.yaml, for .gitlab-ci.yml's unit tests
+    # and the jobs of ci.yaml
     self.assertTrue(ci_changes.needed(["qaboard/config.py"], "python"))
     self.assertFalse(ci_changes.needed(["webapp/src/a.jsx", "docs/ci.md"], "python"))
     self.assertTrue(ci_changes.needed(None, "python"))
@@ -116,7 +116,7 @@ class TestDecide(unittest.TestCase):
     self.assertTrue(ci_changes.matches("a/b/c.md", ["**.md"]))
     self.assertTrue(ci_changes.matches("Dockerfile", ["**/Dockerfile*"]))
     self.assertTrue(ci_changes.matches("webapp/Dockerfile.dockerignore", ["**/Dockerfile*"]))
-    self.assertFalse(ci_changes.matches("deployments/sirc/sirc.yml", ["deployments/*"]))
+    self.assertFalse(ci_changes.matches("deployments/example/production.env", ["deployments/*"]))
     self.assertFalse(ci_changes.matches("webapp/x", ["**", "!webapp/**"]))
     self.assertTrue(ci_changes.matches("charts/qaboard/values.yaml", ["!charts/**", "charts/qaboard/values.yaml"]))
 
@@ -147,6 +147,14 @@ class TestGitDiff(unittest.TestCase):
 
 
 class TestWorkflow(unittest.TestCase):
+  def test_actions_are_pinned(self):
+    # tags can be moved to other code, which would run with our jobs' tokens: docs/ci.md, "Actions"
+    workflows = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
+    uses = [(path.name, line.strip()) for path in workflows for line in path.read_text().splitlines() if re.match(r"\s*(- )?uses:", line)]
+    self.assertGreater(len(uses), 30)
+    pinned = re.compile(r"uses: (\./\S+|[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+)")
+    self.assertEqual([use for use in uses if not pinned.search(use[1])], [])
+
   def test_every_job_is_wired(self):
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yaml").read_text())
     jobs = workflow["jobs"]
@@ -164,3 +172,4 @@ class TestWorkflow(unittest.TestCase):
 
 if __name__ == "__main__":
   unittest.main()
+

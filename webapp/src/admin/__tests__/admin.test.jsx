@@ -78,7 +78,7 @@ describe('AdminPage', () => {
     for (const group of section_groups.filter(group => group.title))
       expect(within(nav).getByRole('list', { name: group.title })).toBeInTheDocument();
     expect(within(within(nav).getByRole('list', { name: 'Server' })).getAllByRole('link').map(link => link.textContent))
-      .toEqual(['Settings', 'Security', 'Storage']);
+      .toEqual(['Settings', 'Security', 'Storage', 'Jobs']);
     // the current section, and only it
     expect(within(nav).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
     expect(nav.querySelectorAll('[aria-current]')).toHaveLength(1);
@@ -97,9 +97,45 @@ describe('AdminPage', () => {
     expect(history.location.pathname).toBe('/admin/users');
   });
 
+  it('searches the sections, their tabs and the settings, from the navigation', async () => {
+    const fetch = mockApi({
+      'GET /api/v1/admin/settings': {
+        settings: [
+          { key: 'storage.quota_gb', label: 'Default quota', group: 'storage', description: 'Disk space of a project' },
+          { key: 'web.app_name', label: 'Name', group: 'web_app', description: 'What users see this server called' },
+        ],
+        groups: [{ id: 'storage', title: 'Storage' }, { id: 'web_app', title: 'Web app' }],
+      },
+    });
+    renderPage('/admin', admin);
+    const nav = await screen.findByRole('navigation', { name: 'Admin' });
+    // the settings are only asked for once admins search
+    expect(calls(fetch, 'GET', '/api/v1/admin/settings')).toHaveLength(0);
+    const input = within(nav).getByRole('searchbox', { name: 'Search the admin pages and settings' });
+    fireEvent.change(input, { target: { value: 'quota' } });
+    const pages = await within(nav).findByRole('list', { name: 'Pages' });
+    expect(within(pages).getByRole('link', { name: /Quotas/ })).toHaveAttribute('href', '/admin/storage/quotas');
+    const settings = await within(nav).findByRole('list', { name: 'Settings' });
+    expect(within(settings).getByRole('link', { name: /Default quota/ })).toHaveAttribute('href', '/admin/settings?setting=storage.quota_gb');
+    expect(within(settings).queryByRole('link', { name: /Name/ })).not.toBeInTheDocument();
+    // the input keeps the focus while results replace the sections
+    expect(within(nav).getByRole('searchbox')).toBe(input);
+    // by a section's keywords; Enter opens the first result and clears the search
+    fireEvent.change(input, { target: { value: 'oauth github' } });
+    expect(within(await within(nav).findByRole('list', { name: 'Pages' })).getAllByRole('link')[0]).toHaveAttribute('href', '/admin/sign-in');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(history.location.pathname).toBe('/admin/sign-in');
+    expect(input).toHaveValue('');
+    // nothing found
+    fireEvent.change(input, { target: { value: 'zzzz' } });
+    expect(await within(nav).findByText(/Nothing matches/)).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(within(nav).getAllByRole('link')).toHaveLength(sections.length);
+  });
+
   it("marks the section of deep links: a user's, a group's, a job's page", async () => {
     mockApi({});
-    for (const [pathname, title] of [['/admin/users/2', 'Users'], ['/admin/groups/7', 'Groups'], ['/admin/storage/jobs/7', 'Storage'], ['/admin/storage/scans/3', 'Storage'], ['/admin', 'Overview']]) {
+    for (const [pathname, title] of [['/admin/users/2', 'Users'], ['/admin/groups/7', 'Groups'], ['/admin/jobs/7', 'Jobs'], ['/admin/storage/jobs/7', 'Jobs'], ['/admin/storage/scans/3', 'Storage'], ['/admin', 'Overview']]) {
       const { unmount } = renderPage(pathname, admin);
       const nav = await screen.findByRole('navigation', { name: 'Admin' });
       expect(within(nav).getByRole('link', { name: title })).toHaveAttribute('aria-current', 'page');
@@ -128,6 +164,16 @@ describe('AdminPage', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('counts the requests that wait for admins next to their sections', async () => {
+    mockApi({ 'GET /api/v1/admin/access-requests': { requests: [{ id: 5, user: { id: 7, user_name: 'carol' } }], storage_requests: 2 } });
+    renderPage('/admin/storage', admin);
+    const nav = await screen.findByRole('navigation', { name: 'Admin' });
+    expect(await within(nav).findByRole('link', { name: /Access requests.*1 pending/ })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: /Storage.*2 pending/ })).toBeInTheDocument();
+    // and where they are decided
+    expect(screen.getByRole('tab', { name: /Quotas.*2/ })).toBeInTheDocument();
   });
 
   it('is only for admins', async () => {
@@ -296,6 +342,21 @@ describe('Users', () => {
     fireEvent.change(screen.getByLabelText('Search users'), { target: { value: 'ali' } });
     await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/admin/users').at(-1)[0]).toContain('search=ali'));
     expect(await screen.findByText('No matching users')).toBeInTheDocument();
+  });
+
+  it('sorts users by a column, on the server, from the URL', async () => {
+    const fetch = mockApi({ 'GET /api/v1/admin/users': { users: [user({ last_seen_at: '2026-10-20T09:00:00Z' })], total: 1 } });
+    renderAt('/admin/users?offset=50', <Users/>);
+    expect(await screen.findByText('Alice')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Last seen' }));
+    // the latest first, from the first page
+    await waitFor(() => expect(history.location.search).toBe('?sort=-last_seen_at'));
+    await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/admin/users').at(-1)[0]).toBe('/api/v1/admin/users?sort=-last_seen_at&limit=50&offset=0'));
+    expect(screen.getByRole('columnheader', { name: 'Last seen' })).toHaveAttribute('aria-sort', 'descending');
+    fireEvent.click(screen.getByRole('button', { name: 'Last seen' }));
+    await waitFor(() => expect(history.location.search).toBe('?sort=last_seen_at'));
+    fireEvent.click(screen.getByRole('button', { name: 'User' }));
+    await waitFor(() => expect(history.location.search).toBe('?sort=name'));
   });
 
   it('pages through many users', async () => {
@@ -568,7 +629,7 @@ describe('Settings', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     fireEvent.click(row.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(posted(fetch)).toEqual([{ 'auth.allowed_origins': ['https://a.example', 'https://b.example'] }]));
-    fireEvent.click(await row.findByRole('button', { name: 'Reset auth.allowed_origins to its default' }));
+    fireEvent.click(await row.findByRole('button', { name: 'Reset to default: auth.allowed_origins' }));
     await waitFor(() => expect(posted(fetch)).toHaveLength(2));
     expect(posted(fetch)[1]).toEqual({ 'auth.allowed_origins': null });
   });

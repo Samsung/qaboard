@@ -7,6 +7,8 @@ import { queryOptions, infiniteQueryOptions, keepPreviousData } from "@tanstack/
 import { http } from "../api/http";
 import { path_segment, stringify_query } from "../selection";
 import { ref, is_ref } from '../publicIds';
+import { is_audio } from "../viewers/fileTypes";
+import { clean_days, date_kinds, describe_days, time_zone } from "./dates";
 
 
 // -- Inputs
@@ -16,7 +18,8 @@ import { ref, is_ref } from '../publicIds';
 // `folder`: a folder of the inputs' full paths (/data/night), `meta`: filters on their metadata (JSON in the URL), each
 // key {key: [values]} (any of them, compared as text), {key: {not: [values]}} (none of them: the inputs without the key
 // stay) or {key: {min, max}} (numbers in the range, inclusive; a bound can be null)
-export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, live: true, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run', fact_set: '', label: '', has_facts: false };
+// `recorded`, `modified`: when, as ranges of days, 2025-03-01..2025-03-31 (dates.js)
+export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, recorded: '', modified: '', live: true, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run', fact_set: '', label: '', has_facts: false };
 // where inputs come from: 'runs', those made from runs (exported files saved as a collection), or '' for all
 export const origin_filters = ['', 'runs'];
 // what to do with the inputs whose file the server found missing (Input.file_missing_since): hide them, show them, only them
@@ -27,6 +30,9 @@ export const unreachable_filters = missing_filters;
 export const inputs_sorts = [
   { value: 'last_run', label: 'Last used', title: 'The inputs runs used most recently first' },
   { value: 'first_run', label: 'Newest', title: 'The inputs first used, or added, most recently first' },
+  { value: 'recorded', label: 'Recorded last', title: 'The inputs recorded most recently first: by the date of their file or first run when they don’t say' },
+  { value: 'modified', label: 'Modified last', title: 'The inputs whose file was modified most recently first, those without the date last' },
+  { value: 'owner', label: 'File owner', title: 'By the name of who owns the file, the most recently used first for each, those without a known owner last' },
   { value: 'runs', label: 'Most runs', title: 'The inputs with the most runs first' },
   { value: 'path', label: 'Path, A to Z', title: 'In alphabetical order of their full path' },
   { value: 'path_desc', label: 'Path, Z to A', title: 'In reverse alphabetical order of their full path' },
@@ -121,6 +127,8 @@ export const inputs_filters_from_query = (query, { shared_paths = true } = {}) =
   folder: normalize_folder(text(query.folder)),
   database: text(query.database),
   meta: parse_meta(query.meta),
+  recorded: clean_days(query.recorded),
+  modified: clean_days(query.modified),
   live: query.live !== '0' && query.live !== 'false',
   missing: missing_filters.includes(query.missing) ? query.missing : inputs_defaults.missing,
   unreachable: shared_paths && unreachable_filters.includes(query.unreachable) ? query.unreachable : inputs_defaults_of({ shared_paths }).unreachable,
@@ -130,24 +138,44 @@ export const inputs_filters_from_query = (query, { shared_paths = true } = {}) =
   fact_set: /^(\d+|[a-z2-7]{16})$/.test(text(query.fact_set)) ? text(query.fact_set) : '',
   label: text(query.label),
   has_facts: query.has_facts === '1' || query.has_facts === 'true',
+  // smart search (servers with an embeddings service, `smart_search` in /api/v1/config): the inputs that match, by what
+  // they show (`ask`, a text) or by how much they look like an input (`similar`, its id), the most similar first
+  ask: text(query.ask),
+  similar: text(query.similar),
 });
+// Whether the list is ranked by smart search: the sort doesn't apply then
+export const is_smart = filters => !!(filters?.ask?.trim() || filters?.similar);
+// Text typed in the smart search box that's a path or a file's name, not a description of images: a slash, an
+// extension, or one word with digits (IMG_0042, frame-001). The page offers to search the paths instead.
+export const looks_like_path = text => {
+  const t = (text ?? '').trim();
+  if (!t) return false;
+  if (/[/\\]/.test(t) || /\.[a-z0-9]{2,5}$/i.test(t)) return true;
+  return !/\s/.test(t) && /\d/.test(t) && /^[\w.-]+$/.test(t);
+};
 
 // Pages of inputs: the grid loads them as users scroll
 export const inputs_page_size = 200;
 
 // The parameters of GET /inputs: only those that aren't the defaults, so that equal filters share their cache
-export const inputs_params = (project, { q, folder, database, meta, live, missing, unreachable, origin, sort, fact_set, label, has_facts } = {}) => ({
+export const inputs_params = (project, { q, folder, database, meta, recorded, modified, live, missing, unreachable, origin, sort, fact_set, label, has_facts, ask, similar } = {}) => ({
   project,
   q: q?.trim() || undefined,
   folder: folder || undefined,
   database: database || undefined,
   meta: stringify_meta(meta) || undefined,
+  recorded: recorded || undefined,
+  modified: modified || undefined,
+  // the days of the files' and runs' dates are the viewer's
+  tz: recorded || modified ? time_zone() : undefined,
   live: live === false ? 0 : 1,
   missing: missing && missing !== 'hide' ? missing : undefined,
   // the server's default is to show them: hidden unless said
   unreachable: unreachable === 'show' ? undefined : unreachable || 'hide',
   origin: origin || undefined,
-  sort: sort || inputs_defaults.sort,
+  sort: ask?.trim() || similar ? undefined : sort || inputs_defaults.sort,
+  ask: ask?.trim() || undefined,
+  similar: ask?.trim() ? undefined : similar || undefined,
   fact_set: fact_set || undefined,
   label: label || undefined,
   has_facts: has_facts ? 1 : undefined,
@@ -156,7 +184,7 @@ export const inputs_params = (project, { q, folder, database, meta, live, missin
 // "Check files": whether the files of the inputs that match the filters are still there, a chunk per request (POST
 // /inputs/check-files). {checked, found, missing, unknown, marked, cleared, after, done, unreachable: [{folder, count}]}
 export const checkFiles = async (project, filters, after = 0, { signal } = {}) => {
-  const { missing: _, sort: __, unreachable: ___, ...params } = inputs_params(project, filters);
+  const { missing: _, sort: __, unreachable: ___, ask: ____, similar: _____, ...params } = inputs_params(project, filters);
   return (await http.post('/api/v1/inputs/check-files', { after }, { params, signal })).data;
 };
 
@@ -199,17 +227,26 @@ export const inputsQuery = (project, filters) => {
   });
 };
 
-// The metadata of what the filters match: {metadata: [facets], total} (`inputs` is empty), the slowest to count.
+// The metadata of what the filters match: {metadata: [facets], dates: {recorded, modified}, total} (`inputs` is empty),
+// the slowest to count. A date: {count, unknown, days: [[day, count]], estimated?: {file, run}}, counted without its own filter.
 // The count and the folders are asked for apart (foldersQuery), and come sooner. The previous filters' stay shown
 // while it loads.
+// `stale`: the server counted with what it had while it counts the project's inputs again (they changed since: seconds
+// for millions of values). We ask again until it's done, a few times at most.
+export const stale_refetch_ms = 2000;
+export const max_stale_refetches = 15;
+export const refetch_while_stale = query =>
+  query.state.data?.stale && query.state.dataUpdateCount <= max_stale_refetches ? stale_refetch_ms : false;
 export const facetsQuery = (project, filters) => {
-  const params = { ...inputs_params(project, filters), sort: undefined, facets: 'metadata', limit: 1 };
+  // of every match: not ranked by smart search
+  const params = { ...inputs_params(project, filters), sort: undefined, ask: undefined, similar: undefined, facets: 'metadata', tz: time_zone(), limit: 1 };
   return queryOptions({
     queryKey: ['inputs', project, 'facets', { ...params, project: undefined }],
     queryFn: async ({ signal }) => (await http.get('/api/v1/inputs', { params, signal })).data,
     enabled: !!project,
     staleTime: 60 * 1000,
     placeholderData: keepPreviousData,
+    refetchInterval: refetch_while_stale,
   });
 };
 
@@ -244,7 +281,7 @@ export const in_folder = (folder, ancestor) => !!folder && (folder === ancestor 
 // A metadata key's values that contain `search`, counted with the page's filters but the key's own:
 // {key, count, distinct, type, values: [{value, count}]}, for a facet with more values than the 20 it lists
 export const metadataValuesQuery = (project, filters, key, search) => {
-  const params = { ...inputs_params(project, filters), sort: undefined, key, search };
+  const params = { ...inputs_params(project, filters), sort: undefined, ask: undefined, similar: undefined, key, search };
   return queryOptions({
     queryKey: ['inputs', project, 'metadata-values', { ...params, project: undefined }],
     queryFn: async ({ signal }) => (await http.get('/api/v1/inputs/metadata-values', { params, signal })).data,
@@ -268,11 +305,14 @@ export const filters_key = filters => JSON.stringify({ ...inputs_params('', filt
 
 // The filters in words: ['search "night"', 'folder /data/night/street', 'weather rain or snow', 'hiding inputs whose runs were deleted']
 // `fact_set_name`: the name of the set filtered by, when known
-export const describe_filters = ({ q, folder, database, meta, live, missing, unreachable, origin, fact_set, fact_set_name, label, has_facts } = {}) => [
+export const describe_filters = ({ q, folder, database, meta, recorded, modified, live, missing, unreachable, origin, fact_set, fact_set_name, label, has_facts, ask, similar } = {}) => [
+  ask?.trim() && `smart search "${ask.trim()}"`,
+  !ask?.trim() && similar && `looking like input ${similar}`,
   q?.trim() && `search "${q.trim()}"`,
   folder && `folder ${folder}`,
   database && `database ${database}`,
   ...Object.entries(clean_meta(meta)).map(([key, filter]) => describe_meta(key, filter)),
+  ...date_kinds.map(({ kind, words }) => describe_days({ recorded, modified }[kind]) && `${words} ${describe_days({ recorded, modified }[kind])}`),
   fact_set && `annotations of ${fact_set_name || `set ${fact_set}`}`,
   label && `label "${label}"`,
   has_facts && !fact_set && !label && 'with annotations',
@@ -312,6 +352,20 @@ export const input_file_url = (project, input) => `/api/v1/inputs/${ref(input)}/
 // Formats browsers decode: the image viewer opens their file. For the others (raw...), the server's preview.
 export const is_browser_image = path => /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(path ?? '');
 
+// What kind of file an input is, for the viewer that opens it (InputViewer.jsx) and its tile's placeholder: 'image'
+// (browsers decode it), 'video', 'audio', 'text', else null: the server's preview, when a decoder makes one.
+// The names the run cards' viewers recognize: viewers/fileTypes.js, viewers/OutputViewer.jsx.
+const video_files = /\.(mp4|m4v|mov|webm|mkv|ogv)$/i;
+const text_files = /\.(txt|log|json|jsonl|ndjson|ya?ml|csv|tsv|md|xml|ini|toml|cfg|conf|srt|vtt|html?|py|c|cc|cpp|h|hpp|js|ts|sh|patch|diff)$/i;
+export const file_kind = path => {
+  const name = path ?? '';
+  if (is_browser_image(name)) return 'image';
+  if (is_audio(name)) return 'audio';
+  if (video_files.test(name)) return 'video';
+  if (text_files.test(name)) return 'text';
+  return null;
+};
+
 // What users see and copy: "/data/night/IMG_0042.raw", the database and the path joined (like the server's full_path)
 export const full_path = input => {
   if (!input) return '';
@@ -350,9 +404,12 @@ export const database_label = database => {
 // -- Folders: of the inputs' full paths (database/path)
 
 // " /data//night/ " => "/data/night". Relative ones (links from before full paths) stay relative: "night//a/" => "night/a"
+// Folders of inputs in buckets keep their URL's scheme: " s3://frames//night/ " => "s3://frames/night"
 export const normalize_folder = folder => {
   const raw = String(folder ?? '').trim();
-  const parts = raw.split(/[\\/]/).map(part => part.trim()).filter(Boolean).join('/');
+  const scheme = raw.match(/^[a-z][a-z0-9+.-]*:\/\//i)?.[0] ?? '';
+  const parts = raw.slice(scheme.length).split(/[\\/]/).map(part => part.trim()).filter(Boolean).join('/');
+  if (scheme) return parts ? `${scheme}${parts}` : '';
   return /^[\\/]/.test(raw) && parts ? `/${parts}` : parts;
 };
 

@@ -28,10 +28,16 @@ STALE_AFTER = datetime.timedelta(minutes=10)
 MAX_ATTEMPTS = 5
 # errors of old jobs are deleted, their counters stay
 KEEP_ERRORS = datetime.timedelta(days=90)
+# what jobs save in their progress only to resume (e.g. every folder a scan read): nobody needs it once they ended
+RESUME_KEYS = ('projects_finished', 'paths_finished', 'done', 'resume')
+
+
+def without_resume_state(progress) -> dict:
+  return {k: v for k, v in (progress or {}).items() if k not in RESUME_KEYS}
 
 
 class Busy(Exception):
-  """A job of the same kind is already queued or running"""
+  """A job of the same kind is already queued or running (or, with `wait`, the same job is already queued)"""
   def __init__(self, job):
     self.job = job
     super().__init__(f"Job #{job.public_id or job.id} ({kinds.LABELS.get(job.kind, job.kind)}) is already {job.status}: wait for it to finish, or cancel it.")
@@ -41,14 +47,31 @@ def active_job(kind: str) -> Optional[Job]:
   return Job.query.filter(Job.kind == kind, Job.status.in_(ACTIVE)).order_by(Job.id).first()
 
 
-def create(kind: str, params: dict, user=None, label: Optional[str] = None, schedule: Optional[JobSchedule] = None) -> Job:
-  """Queues a job. Raises ParamsError if the parameters are invalid, Busy if a job of the kind is active. The caller commits."""
+def runs_alone(kind: str) -> bool:
+  """Jobs of the same kind would do the same work twice, and fight over the same files: one runs at a time"""
+  module = kinds.KINDS.get(kind)
+  return module is not None and not getattr(module, 'CONCURRENT', False)
+
+
+def lock_kind(kind: str):
+  """Until the transaction ends: one at a time adds a job of the kind (e.g. an admin and a schedule), or claims one"""
+  db_session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"qaboard-job-kind:{kind}"})
+
+
+def create(kind: str, params: dict, user=None, label: Optional[str] = None, schedule: Optional[JobSchedule] = None, wait=False) -> Job:
+  """
+  Queues a job. Raises ParamsError if the parameters are invalid. The caller commits.
+  Kinds that run alone (runs_alone): raises Busy if a job of the kind is active, or with `wait` (people starting a job)
+  the job waits in the queue for the one running to finish, and Busy only if the same job is already queued.
+  Schedules don't wait: a stuck job would pile up their runs.
+  """
   params = kinds.validate(kind, params)
-  # Jobs of the same kind would do the same work twice, and fight over the same files
-  if not getattr(kinds.get(kind), 'CONCURRENT', False):
-    # one transaction at a time checks and adds a job of the kind (e.g. an admin and a schedule), until it commits
-    db_session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"qaboard-job-kind:{kind}"})
-    busy = active_job(kind)
+  if runs_alone(kind):
+    lock_kind(kind)
+    if wait:
+      busy = next((job for job in Job.query.filter(Job.kind == kind, Job.status == 'queued').order_by(Job.id) if (job.params or {}) == params), None)
+    else:
+      busy = active_job(kind)
     if busy:
       raise Busy(busy)
   job = Job(
@@ -76,6 +99,7 @@ def cancel(job: Job, force=False) -> Job:
   if job.status == 'queued':
     job.status = 'cancelled'
     job.finished_at = utcnow()
+    job.progress = without_resume_state(job.progress)
   elif job.status == 'running':
     job.cancel_requested = True
     if force:
@@ -119,10 +143,20 @@ def claim(worker_id: str, interactive: Optional[bool] = None, lane: Optional[str
   if lane is not None:
     lane_kinds, of_lane = kinds.lane_kinds(lane)
     query = query.filter(Job.kind.in_(lane_kinds) if of_lane else Job.kind.notin_(lane_kinds))
+  # a job of a kind that runs alone waits for the one running (create(wait=True))
+  busy_kinds = [kind for (kind,) in db_session.query(Job.kind).filter(Job.status == 'running').distinct() if runs_alone(kind)]
+  if busy_kinds:
+    query = query.filter(Job.kind.notin_(busy_kinds))
   job = query.order_by(Job.id).with_for_update(skip_locked=True).first()
   if job is None:
     db_session.commit()
     return None
+  if runs_alone(job.kind):
+    # another worker may have claimed one of the kind since we looked: we see it once its transaction committed
+    lock_kind(job.kind)
+    if db_session.query(Job.id).filter(Job.kind == job.kind, Job.status == 'running', Job.id != job.id).first():
+      db_session.commit()
+      return claim(worker_id, interactive=interactive, lane=lane)
   now = utcnow()
   job.status, job.worker, job.heartbeat_at = 'running', worker_id, now
   job.started_at = job.started_at or now
@@ -183,8 +217,9 @@ def run(job_id: int, stopping=lambda: False, echo=True) -> str:
     job.log = [*(job.log or []), {"at": utcnow().isoformat() + 'Z', "level": 'warning', "message": "The worker is stopping: queued again, it will resume"}][-300:]
   else:
     job.finished_at = utcnow()
+    job.progress = without_resume_state(job.progress)
     job.log = [*(job.log or []), {"at": utcnow().isoformat() + 'Z', "level": 'error' if status == 'failed' else 'success' if status == 'done' else 'warning',
-               "message": {"failed": "Failed", "cancelled": "Cancelled", "done": "Done", "done_with_errors": f"Done, with {report.nb_errors} errors"}[status]}][-300:]
+               "message": {"failed": "Failed", "cancelled": "Cancelled", "done": "Done", "done_with_errors": f"Done, with {report.nb_errors} errors"}[status] + freed(report.progress, params)}][-300:]
   db_session.commit()
   # for Prometheus (backend/monitoring.py)
   from ..monitoring import job_finished
@@ -192,6 +227,15 @@ def run(job_id: int, stopping=lambda: False, echo=True) -> str:
   if status in ('failed', 'done_with_errors'):
     alerts.job_went_wrong(job, status, error=exception)
   return status
+
+
+def freed(progress: dict, params: dict) -> str:
+  """What a job that deletes freed in all, for its last log line"""
+  size = progress.get('bytes_deleted')
+  if not isinstance(size, (int, float)) or not size:
+    return ''
+  from ..quotas import human
+  return f": {human(size)} {'to free' if params.get('dry_run') else 'freed'}"
 
 
 def validate_schedule(fields: dict) -> dict:
@@ -307,7 +351,7 @@ def serialize_job(job: Job, with_log=False) -> dict:
     "status": job.status,
     "cancel_requested": bool(job.cancel_requested),
     # without what they need to resume
-    "progress": {k: v for k, v in (job.progress or {}).items() if k not in ('projects_finished', 'resume')},
+    "progress": without_resume_state(job.progress),
     "error": job.error,
     "created_at": iso(job.created_at),
     "created_by": job.created_by_label,
@@ -318,6 +362,11 @@ def serialize_job(job: Job, with_log=False) -> dict:
     "worker": job.worker,
     "attempts": job.attempts,
   }
+  if job.status == 'queued' and runs_alone(job.kind):
+    # it starts when this one is done
+    running = Job.query.filter(Job.kind == job.kind, Job.status == 'running', Job.id != job.id).order_by(Job.id).first()
+    if running is not None:
+      answer["waits_for"] = {"id": running.id, "public_id": running.public_id}
   if with_log:
     answer["log"] = job.log or []
   return answer

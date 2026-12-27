@@ -29,7 +29,8 @@ import { ThemeButton } from "../components/ThemeButton";
 import { toaster } from "../toaster";
 import { copyText } from "../utils/clipboard";
 import { absolute_link, setPathMappings, sharesPaths } from "../utils/paths";
-import { fetchAccess, fetchAppName, fetchJson, fetchListing, fetchRun, runAction, signOut, signInUrl, navigateTo } from "./api";
+import { blocked_summary, server_problem, situation_of } from "../batchRules";
+import { agents_unknown, fetchAccess, fetchAgents, fetchAppName, fetchJson, fetchListing, fetchRun, runAction, signOut, signInUrl, navigateTo } from "./api";
 import {
   baseName, breadcrumbs, filterEntries, formatAbsoluteTime, formatRelativeTime, formatSize, formatSummary, iconName,
   joinPath, linuxPath, parentPath, parseLocation, pathFromUrl, sortEntries, summarize, urlFromPath, windowsPath,
@@ -337,7 +338,7 @@ export default function FileBrowser() {
   return <div className={isFolder ? 'fb-page' : 'fb-page fb-page-file'}>
     <header className={`fb-header ${Classes.DARK}`}>
       <div className="fb-header-row">
-        <a className="fb-brand" href="/" title="QA-Board's home">QA-Board</a>
+        <a className="fb-brand" href="/" title={`${app_name}'s home`}>{app_name}</a>
         <PathBar
           path={path}
           editing={editingPath}
@@ -365,9 +366,12 @@ export default function FileBrowser() {
     {isFolder
       ? <main className="fb-main">
           {currentRun && <RunBar
+            key={currentRun.project} // its agents aren't another project's
             run={currentRun}
             path={path}
             user={user}
+            config={config}
+            reloads={reloads}
             navigate={navigate}
             onSignIn={requestSignIn}
             onDone={action => {
@@ -409,13 +413,15 @@ export default function FileBrowser() {
           {listing.status === 'error' && <ErrorState error={listing.error} path={path} user={user} navigate={navigate} onSignIn={requestSignIn} retry={refresh} support_url={config.support_url}/>}
           {listing.status === 'ok' && <>
             {listing.data.truncated && <Callout intent={Intent.WARNING} icon={<WarningSignIcon/>} className="fb-callout" compact>
-              This folder is huge: we only show its first {listing.data.entries.length.toLocaleString()} entries. Filter them{sharedPaths && ', or use a shell'}.
+              Showing the first {listing.data.entries.length.toLocaleString('en')} entries of this large folder. Filter them{sharedPaths && ', or use a shell'}.
             </Callout>}
             <FileTable
               path={path}
               entries={entries}
               sort={preferences.sort}
               setSort={sort => updatePreferences({ sort })}
+              widths={preferences.widths}
+              setWidths={widths => updatePreferences({ widths })}
               selected={selected}
               setSelected={setSelected}
               open={open}
@@ -468,7 +474,7 @@ const RUN_ACTIONS = {
 
 // The run whose output folder we're in: its status, a link to its results, and what users can do with it.
 // Like in the web app, we act on whole runs, never on single files.
-function RunBar({ run, path, user, navigate, onSignIn, onDone }) {
+function RunBar({ run, path, user, config, reloads, navigate, onSignIn, onDone }) {
   const [confirming, setConfirming] = useState(null)
   const [onlyFiles, setOnlyFiles] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -477,8 +483,21 @@ function RunBar({ run, path, user, navigate, onSignIn, onDone }) {
     : run.is_failed ? ['Failed', Intent.DANGER]
     : run.is_running ? ['Running', Intent.PRIMARY]
     : run.is_pending ? ['Pending', Intent.WARNING]
+    : run.missed?.length ? ['Misses its targets', Intent.WARNING]
     : ['Done', Intent.SUCCESS]
   const actions = run.is_pending ? ['mark-failed', 'delete'] : run.deleted ? ['redo'] : ['redo', 'delete']
+
+  // Whether anything can redo it, said before people click, like in the web app (batchSituation.js)
+  const { project } = run
+  const [agents, setAgents] = useState(agents_unknown)
+  const needsAgents = signedIn && actions.includes('redo') && server_problem(config) === 'no_runner'
+  useEffect(() => {
+    if (!needsAgents) return
+    let current = true
+    fetchAgents(project).then(agents => { if (current) setAgents(agents) })
+    return () => { current = false }
+  }, [needsAgents, project, reloads])
+  const cannotRedo = signedIn ? blocked_summary(situation_of({ config, agents: needsAgents ? agents : null, redo: true })) : null
 
   const execute = async name => {
     const action = name === 'delete' && onlyFiles ? 'delete-files' : name
@@ -519,10 +538,15 @@ function RunBar({ run, path, user, navigate, onSignIn, onDone }) {
     <span className="fb-run-actions">
       <AnchorButton size="small" variant="minimal" icon={<ShareIcon/>} text="Results" href={run.url} target="_blank" rel="noopener noreferrer"
         title="Open the run's results and logs in QA-Board"/>
-      {actions.map(name => <Tooltip key={name} content={signedIn ? RUN_ACTIONS[name].title : 'Sign in to change runs'} disabled={signedIn && !RUN_ACTIONS[name].title} placement="bottom">
-        <Button size="small" variant="minimal" icon={RUN_ACTIONS[name].icon} text={RUN_ACTIONS[name].text}
-          intent={RUN_ACTIONS[name].intent} disabled={busy} onClick={() => request(name)}/>
-      </Tooltip>)}
+      {actions.map(name => name === 'redo' && cannotRedo
+        // AnchorButton: disabled Buttons don't show tooltips
+        ? <Tooltip key={name} content={cannotRedo} placement="bottom">
+            <AnchorButton size="small" variant="minimal" icon={RUN_ACTIONS[name].icon} text={RUN_ACTIONS[name].text} disabled/>
+          </Tooltip>
+        : <Tooltip key={name} content={signedIn ? RUN_ACTIONS[name].title : 'Sign in to change runs'} disabled={signedIn && !RUN_ACTIONS[name].title} placement="bottom">
+            <Button size="small" variant="minimal" icon={RUN_ACTIONS[name].icon} text={RUN_ACTIONS[name].text}
+              intent={RUN_ACTIONS[name].intent} disabled={busy} onClick={() => request(name)}/>
+          </Tooltip>)}
     </span>
     <Alert
       isOpen={confirming !== null}
@@ -593,7 +617,7 @@ function PathInput({ path, close, navigate, sharedPaths }) {
     const target = parseLocation(value)
     if (!target) {
       setError(!sharedPaths ? "Paste the link to a folder or a file."
-        : value.includes('\\') ? "We don't know where this Windows path is on Linux." : 'Enter a path like /mnt/data/project, a Windows path, or a QA-Board URL.')
+        : value.includes('\\') ? "This Windows path isn't a folder the server knows." : 'Enter a path like /mnt/data/project, a Windows path, or a QA-Board URL.')
       return
     }
     // Files probably have an extension. If we're wrong about a folder, nginx adds the trailing slash
@@ -659,7 +683,7 @@ function Toolbar({ filterRef, query, setQuery, onFilterKeyDown, showHidden, hidd
     </Tooltip>
     <span className={`fb-summary ${Classes.TEXT_MUTED}`}>
       {listing.status === 'ok' && <>
-        {query && <Tag minimal round>{shown.length.toLocaleString()} of {total.length.toLocaleString()}</Tag>} {summary}
+        {query && <Tag minimal round>{shown.length.toLocaleString('en')} of {total.length.toLocaleString('en')}</Tag>} {summary}
       </>}
     </span>
   </div>
@@ -672,12 +696,17 @@ const COLUMNS = [
   { key: 'mtime', label: 'Modified' },
   { key: 'owner', label: 'Owner', className: 'fb-col-owner' },
 ]
+const MIN_COLUMN_WIDTH = 32
+const MIN_NAME_WIDTH = 96
 
-function FileTable({ path, entries, sort, setSort, selected, setSelected, open, prefetch, copyPath, copyLink, sharedPaths, showWindows, empty }) {
+function FileTable({ path, entries, sort, setSort, widths, setWidths, selected, setSelected, open, prefetch, copyPath, copyLink, sharedPaths, showWindows, empty }) {
   const bodyRef = useRef(null)
   const windowed = entries.length > WINDOWING_THRESHOLD
   const [start, end] = useWindowedRange(entries.length, bodyRef, windowed)
   const now = useNow()
+  const [resizing, setResizing] = useState(null) // while users drag a column's edge: { key, width }
+  const shownWidths = resizing ? { ...widths, [resizing.key]: resizing.width } : widths
+  const resize = (key, width) => setWidths({ ...widths, [key]: width })
 
   // Keep the selected row on screen
   useEffect(() => {
@@ -691,18 +720,22 @@ function FileTable({ path, entries, sort, setSort, selected, setSelected, open, 
 
   return <table className="fb-table" aria-label="Files">
     <colgroup>
-      {COLUMNS.map(column => <col key={column.key} className={`fb-col-${column.key}`}/>)}
+      {COLUMNS.map(column => <col key={column.key} className={`fb-col-${column.key}`} style={{ width: shownWidths?.[column.key] }}/>)}
       <col className="fb-col-actions"/>
     </colgroup>
     <thead>
       <tr>
         {COLUMNS.map(column => {
           const isSorted = sort.key === column.key
-          return <th key={column.key} className={`fb-col-${column.key}`} aria-sort={isSorted ? (sort.desc ? 'descending' : 'ascending') : 'none'}>
+          return <th key={column.key} className={`fb-col-${column.key}`} aria-label={column.label} aria-sort={isSorted ? (sort.desc ? 'descending' : 'ascending') : 'none'}>
             <button className="fb-sort" style={{ justifyContent: column.align === 'right' ? 'flex-end' : undefined }}
               onClick={() => setSort({ key: column.key, desc: isSorted ? !sort.desc : column.key === 'mtime' || column.key === 'size' })}>
               {column.label}{isSorted && <span className="fb-sort-arrow">{sort.desc ? '↓' : '↑'}</span>}
             </button>
+            {column.key !== 'name' && <ColumnHandle label={column.label} width={shownWidths?.[column.key]} dragging={resizing?.key === column.key}
+              onDrag={width => setResizing(width === null ? null : { key: column.key, width })}
+              onResize={width => resize(column.key, width)}
+              onReset={() => resize(column.key, undefined)}/>}
           </th>
         })}
         <th className="fb-col-actions"><span className="fb-visually-hidden">Actions</span></th>
@@ -732,6 +765,71 @@ function FileTable({ path, entries, sort, setSort, selected, setSelected, open, 
 }
 
 
+// The left edge of a column: drag it to resize the column, or focus it and use the arrows. The names take the rest.
+// Double-click goes back to the default width. Like the app's panels (components/ResizeHandle.jsx), without its dependencies
+function ColumnHandle({ label, width, dragging, onDrag, onResize, onReset }) {
+  const drag = useRef(null)
+  // The widths on screen, and the largest that leaves room for the names
+  const measure = handle => {
+    const cell = handle.closest('th')
+    const names = cell.parentElement.firstElementChild.getBoundingClientRect().width
+    const current = cell.getBoundingClientRect().width
+    return { current, max: Math.max(MIN_COLUMN_WIDTH, current, current + names - MIN_NAME_WIDTH) }
+  }
+  const clamp = (value, max) => Math.round(Math.min(max, Math.max(MIN_COLUMN_WIDTH, value)))
+  const onPointerDown = event => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    const { current, max } = measure(event.currentTarget)
+    drag.current = { x: event.clientX, width: current, max, last: null }
+  }
+  const onPointerMove = event => {
+    if (!drag.current) return
+    const { x, width, max } = drag.current
+    if (event.clientX === x && drag.current.last === null) return
+    drag.current.last = clamp(width + x - event.clientX, max)
+    onDrag(drag.current.last)
+  }
+  const onPointerUp = () => {
+    // a simple click, e.g. the first of a double-click, doesn't set a width
+    const last = drag.current?.last ?? null
+    drag.current = null
+    if (last === null) return
+    onResize(last)
+    onDrag(null)
+  }
+  const onKeyDown = event => {
+    const step = { ArrowLeft: 1, ArrowRight: -1 }[event.key]
+    if (!step) return
+    event.preventDefault()
+    // the arrows also go up to the parent folder and open files
+    event.stopPropagation()
+    const { current, max } = measure(event.currentTarget)
+    onResize(clamp(current + step * (event.shiftKey ? 48 : 12), max))
+  }
+  return <span
+    // a focusable separator is a widget, which <hr> can't be
+    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+    role="separator"
+    aria-orientation="vertical"
+    aria-label={`Width of the column ${label}`}
+    aria-valuenow={width}
+    aria-valuemin={MIN_COLUMN_WIDTH}
+    tabIndex={0}
+    className="fb-resize"
+    title="Drag to resize. Double-click for the default width."
+    data-active={dragging || undefined}
+    onPointerDown={onPointerDown}
+    onPointerMove={onPointerMove}
+    onPointerUp={onPointerUp}
+    onPointerCancel={onPointerUp}
+    onDoubleClick={onReset}
+    onKeyDown={onKeyDown}
+  />
+}
+
+
 const FileRow = memo(function FileRow({ index, entry, folder, now, isSelected, setSelected, open, prefetch, copyPath, copyLink, sharedPaths, showWindows }) {
   const target = joinPath(folder, entry.name)
   const isDirectory = entry.type === 'directory'
@@ -757,7 +855,7 @@ const FileRow = memo(function FileRow({ index, entry, folder, now, isSelected, s
         {entry.link !== undefined && <span className="fb-link">→ {entry.link}</span>}
       </a>
     </td>
-    <td className="fb-col-size" title={entry.size !== undefined ? `${entry.size.toLocaleString()} bytes` : undefined}>
+    <td className="fb-col-size" title={entry.size !== undefined ? `${entry.size.toLocaleString('en')} bytes` : undefined}>
       {entry.size !== undefined ? formatSize(entry.size) : ''}
     </td>
     <td className="fb-col-mtime" title={formatAbsoluteTime(entry.mtime)}>
@@ -839,7 +937,7 @@ function ErrorState({ error, path, user, navigate, onSignIn, retry, support_url 
     return <NonIdealState className="fb-error" icon={<SearchIcon size={48}/>} title={`Could not find ${what}`}
       description={<>
         <p>{error.message ?? "It may have been deleted, or the link is wrong."}</p>
-        {signedOut && <p className={Classes.TEXT_MUTED}>If it is a private project's, sign in to see it.</p>}
+        {signedOut && <p className={Classes.TEXT_MUTED}>If it belongs to a private project, sign in to see it.</p>}
       </>}
       action={<>{up}{signedOut && <Button icon={<LogInIcon/>} text="Sign in" onClick={onSignIn}/>}</>}/>
   }
@@ -868,7 +966,7 @@ function FileAccess({ path, user, navigate, onSignIn, support_url }) {
   if (access.error)
     return <ErrorState error={access.error} path={path} user={user} navigate={navigate} onSignIn={onSignIn} retry={() => window.location.reload()} support_url={support_url}/>
   return <NonIdealState className="fb-error" icon={<ErrorIcon size={48}/>} title={`Could not load ${baseName(path)}`}
-    description="QA-Board allows you to see this file, but the server could not read it. Check its permissions."
+    description="The server could not read this file. Check its permissions."
     action={<ButtonGroup>
       <Button intent={Intent.PRIMARY} icon={<RefreshIcon/>} text="Retry" onClick={() => window.location.reload()}/>
       {parent && <Button icon={<ArrowUpIcon/>} text="Parent folder" onClick={() => navigate(parent, { focus: baseName(path) })}/>}

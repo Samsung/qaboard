@@ -49,6 +49,7 @@ import { BatchesForThisRunDialog, BatchesForThisRunCallout, changed_batches, exp
 import { LegacyTuningForm } from './LegacyTuningForm'
 import { useTuningFormVersion, NewFormActions, PreviousFormBanner } from './FormVersion'
 import { Callout } from "../headings";
+import { ArtifactsLine } from "../../artifacts/ArtifactsLine";
 
 
 const MAX_RUNS = 5000;
@@ -620,9 +621,11 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
       <StartFrom project={project} commit_id={commit?.id} onPick={startFrom} disabled={!is_logged}/>
     </div>
     {!is_logged && <Callout intent={Intent.PRIMARY} icon="log-in" title="Sign in to start runs" style={{ marginBottom: 18 }} data-testid="tuning-login">
-      <p>Runs started from QA-Board run as you. Once you are signed in, QA-Board also lists the batches and their tests, and checks your settings.</p>
+      <p>Runs you start run as you. Once you're signed in, the form also lists the batches and their tests, and checks your settings.</p>
       <Button icon="log-in" intent={Intent.PRIMARY} text="Sign in" onClick={requestLogin}/>
     </Callout>}
+    {/* an agent runs its own checkout, not the artifacts */}
+    {!situation.blocked && !run_on && !commit?.artifacts?.not_needed && <ArtifactsLine project={project} commit={commit} style={{ margin: '-10px 0 18px' }}/>}
     <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 18, maxWidth: 900 }}/>
     {cannot_tune_on_branch && <Callout intent={Intent.WARNING} title="Tuning may not work" icon="warning-sign" style={{ marginBottom: 18 }}>
       <p>Tuning needs the commit's artifacts, and the CI only saves them on some branches: {tuning_branches.map((pattern, idx) => <span key={idx}>{idx > 0 && ', '}<code>{expand_subproject(pattern, subproject)}</code></span>)}. Your branch, <code>{commit.branch}</code>, doesn't match.</p>
@@ -677,7 +680,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
         label="Run on"
         labelFor="tuning-run-on"
         inline
-        helperText={run_on ? "The agent runs the batches of the commit's own batch files, from its copy of the repository, where it is." : undefined}
+        helperText={run_on ? "The agent runs the commit's batch files, from its own copy of the repository." : undefined}
       >
         <HTMLSelect
           id="tuning-run-on"
@@ -694,7 +697,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
       <RadioGroup onChange={update('platform')} selectedValue={platform} inline label="Platform">
         {available_platforms.map(p => <Radio
           key={p.name}
-          labelElement={<span>{p.label || p.name || 'undefined name/label!'}</span>}
+          labelElement={<span>{p.label || p.name}</span>}
           value={p.name}
         />)}
       </RadioGroup>}

@@ -1,25 +1,33 @@
-// An input full screen: the image viewer on its file (or the server's preview when browsers can't decode it),
-// previous / next with the arrows, and the runs of the project that used it.
-import { Fragment, Suspense, lazy, useEffect, useRef, useState } from "react";
+// An input full screen: the image viewer on its file (or the server's preview when browsers can't decode it), the
+// viewers of runs' files for audio, video and text, a folder input's files one at a time, previous / next with the
+// arrows, and the runs of the project that used it.
+import { Fragment, Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
-import { AnchorButton, Button, Checkbox, Classes, Colors, Icon, Overlay2, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
+import { AnchorButton, Button, Checkbox, Classes, Colors, Icon, Intent, Overlay2, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
 import { DateTime } from "luxon";
 
 import { Link } from "../router";
 import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
 import { path_segment, stringify_query } from "../selection";
-import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
+import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, file_kind, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
+import { recorded_of } from "./dates";
 import { CopyPathButtons } from "./CopyPaths";
-import { thumbnail_retry, no_preview_words, not_read_here } from "./InputGrid";
+import { thumbnail_retry, attempt_url, retry_delay_ms, no_preview_words, not_read_here } from "./InputGrid";
 import { ref } from '../publicIds';
+import FolderFiles from "./FolderFiles";
 import { NonIdealState } from "../components/states";
 import { useAnnotationEditor } from "./useAnnotationEditor";
 import { AnnotationsPanel } from "./AnnotationsPanel";
+import { MissedTag } from "../components/MissedTags";
 import { useSharedPaths } from "../hooks";
+import { toRelative, formatDateTime } from '../utils/dates';
 
 const InputImage = lazy(() => import("./InputImage"));
+// the viewers of runs' files, standalone (webapp/CLAUDE.md): loaded when an input of their kind shows
+const AudioViewer = lazy(() => import("../viewers/audio-viewer").then(module => ({ default: module.AudioUrlViewer })));
+const TextViewer = lazy(() => import("../viewers/text"));
 
 
 const Shell = styled.div`
@@ -91,6 +99,21 @@ const Shell = styled.div`
     align-items: center;
     gap: 8px;
     min-height: 0;
+  }
+  .qa-viewer-file {
+    width: 100%;
+    max-width: 1200px;
+    max-height: 100%;
+    overflow: auto;
+  }
+  .qa-viewer-text {
+    background: ${Colors.DARK_GRAY2};
+    border-radius: 4px;
+  }
+  .qa-viewer-video {
+    max-width: 100%;
+    max-height: 100%;
+    background: ${Colors.BLACK};
   }
   .qa-viewer-switcher {
     max-width: 100%;
@@ -214,23 +237,30 @@ const useImageStatus = url => {
   return !url ? 'error' : status.url === url ? status.status : 'loading';
 };
 
-// Why there is no preview, in the server's words when it says (a folder it doesn't read, a file it doesn't find...)
-const NoPreview = ({ input, url }) => {
+// Why there is no preview, in the server's words when it says (a folder it doesn't read, a file it doesn't find...).
+// When it was only busy making other thumbnails (503), tries again a few times, a bit later each time, like the grid.
+const NoPreview = ({ input, url, attempt, onRetry }) => {
   const shared_paths = useSharedPaths();
   const [problem, setProblem] = useState(null);
   useEffect(() => {
     let alive = true;
-    if (url) thumbnail_retry(url, 0).then(answer => alive && !answer.retry && setProblem(answer));
-    return () => { alive = false; };
-  }, [url]);
-  const about_format = !problem || problem.reason === 'no_thumbnail';
+    let timer;
+    thumbnail_retry(url, attempt).then(answer => {
+      if (!alive) return;
+      if (answer.retry) timer = setTimeout(onRetry, retry_delay_ms(attempt));
+      else setProblem(answer);
+    });
+    return () => { alive = false; clearTimeout(timer); };
+  }, [url, attempt, onRetry]);
+  if (!problem) return <Spinner size={32} aria-label="Loading the image"/>;
+  const about_format = problem.reason === 'no_thumbnail';
   const [title, why] = no_preview_words(problem, { shared_paths });
   return <NonIdealState
     className={Classes.DARK}
-    icon={about_format || not_read_here(problem, { shared_paths }) ? 'media' : 'lock'}
+    icon={about_format || problem.reason === 'busy' || not_read_here(problem, { shared_paths }) ? 'media' : 'lock'}
     title={about_format ? 'No preview' : title}
     description={about_format
-      ? <>The server has no decoder for this file{input.path?.includes('.') ? ` (.${input.path.split('.').pop()})` : ''}. Sites add decoders for their formats: see <em>Thumbnails</em> in the admin docs.</>
+      ? <>The server has no decoder for this file{input.path?.includes('.') ? ` (.${input.path.split('.').pop()})` : ''}. Admins can add one for this format.</>
       : why}
   />;
 };
@@ -240,10 +270,56 @@ const NoPreview = ({ input, url }) => {
 export const image_sidecars = sidecars => (sidecars ?? []).filter(file => is_browser_image(file.name));
 const the_input = '';
 
+// Text files bigger than this open as a link: the text viewer loads all of it
+const max_text_bytes = 5 * 1024 ** 2;
+
+// A file the server serves (its file browser's URL), in the viewer of its kind: audio, video, text, image
+const FileView = ({ name, url, size, syncKey }) => {
+  const kind = file_kind(name);
+  const link = <a href={url} target="_blank" rel="noopener noreferrer">Open the file</a>;
+  if (kind === 'image') return <Suspense fallback={<Spinner size={32}/>}>
+    <InputImage key={syncKey ?? url} syncKey={syncKey} image={{ url, label: name, href: url }}/>
+  </Suspense>;
+  if (kind === 'audio') return <div className="qa-viewer-file">
+    <Suspense fallback={<Spinner size={32}/>}>
+      <AudioViewer key={url} src={url} name={name} height={160}/>
+    </Suspense>
+  </div>;
+  // oxlint-disable-next-line jsx-a11y/media-has-caption -- inputs come without captions
+  if (kind === 'video') return <video key={url} className="qa-viewer-video" src={url} controls preload="metadata" aria-label={name}/>;
+  if (kind === 'text' && !(size > max_text_bytes)) return <div className="qa-viewer-file qa-viewer-text">
+    <Suspense fallback={<Spinner size={32}/>}>
+      <TextViewer key={url} text_url_new={url} filename={name} alone max_lines={60} word_wrap/>
+    </Suspense>
+  </div>;
+  return <NonIdealState
+    className={Classes.DARK}
+    icon="document"
+    title={kind === 'text' ? 'Too big to show' : 'No viewer for this file'}
+    description={<>{kind === 'text' ? `${format_bytes(size)}: the viewer shows text files up to ${format_bytes(max_text_bytes)}.` : `QA-Board opens images, audio, videos and text here.`} {link}</>}
+  />;
+};
+
 // editing: the image viewer's props for the annotations (useAnnotationEditor), on the input itself only: a sidecar's
 // pixels aren't the input's
 const InputPicture = ({ project, input, editing, onPreview }) => {
   const { data } = useQuery(inputQuery(project, ref(input)));
+  if (data?.is_folder) return <FolderFiles project={project} input={input} data={data} FileView={FileView}/>;
+  const kind = file_kind(input.path);
+  if (kind && kind !== 'image') {
+    if (data?.file_url) return <FileView name={input_name(input)} url={data.file_url} size={data.size}/>;
+    // no file to open (in the repository, a folder the server doesn't read): the preview runs sent, if any
+  }
+  return <InputImageOrSidecars project={project} input={input} data={data} editing={editing} onPreview={onPreview}/>;
+};
+
+// QA-Board can't read the input's file at all (GET /inputs/<id> `not_read`: on the machines that run only, in a bucket
+// that isn't connected, in the repository): said on the picture, which is at most a preview a run sent
+const NotReadNotice = ({ not_read }) => <Tag minimal intent={Intent.WARNING} icon="offline" title={not_read.message}>
+  {not_read.reason === 'bucket_not_connected' ? 'bucket not connected' : not_read.reason === 'bucket_refused' ? 'bucket not reached' : 'not the file'}: a preview sent by a run
+</Tag>;
+
+const InputImageOrSidecars = ({ project, input, data, editing, onPreview }) => {
   const images = image_sidecars(data?.sidecars);
   const [shown, setShown] = useState(the_input);
   const sidecar = images.find(file => file.name === shown);
@@ -251,7 +327,7 @@ const InputPicture = ({ project, input, editing, onPreview }) => {
     ? <Suspense fallback={<Spinner size={32}/>}>
       <InputImage key={sidecar.url} syncKey={`input-${input.id}`} image={{ url: sidecar.url, label: sidecar.name, href: sidecar.url }}/>
     </Suspense>
-    : <InputFile project={project} input={input} editing={editing} onPreview={onPreview}/>;
+    : <InputFile project={project} input={input} not_read={data?.not_read} editing={editing} onPreview={onPreview}/>;
   if (images.length === 0) return picture;
   return <div className="qa-viewer-pictures">
     <SegmentedControl
@@ -268,7 +344,7 @@ const InputPicture = ({ project, input, editing, onPreview }) => {
 
 // onPreview(preview): whether the image shown is the server's preview rather than the file (annotations are in the
 // file's pixels: a preview is converted)
-const InputFile = ({ project, input, editing, onPreview }) => {
+const InputFile = ({ project, input, not_read, editing, onPreview }) => {
   const browser_image = is_browser_image(input.path);
   const file = browser_image ? input_file_url(project, input) : null;
   const file_status = useImageStatus(file);
@@ -277,19 +353,24 @@ const InputFile = ({ project, input, editing, onPreview }) => {
     onPreview?.(use_preview);
     // oxlint-disable-next-line react/exhaustive-deps -- when it changes
   }, [use_preview]);
+  const [attempt, setAttempt] = useState(0);
+  const onRetry = useCallback(() => setAttempt(a => a + 1), []);
   // the largest the server makes
-  const preview = use_preview ? thumbnail_url(project, input, 1024) : null;
+  const preview = use_preview ? attempt_url(thumbnail_url(project, input, 1024), attempt) : null;
   const preview_status = useImageStatus(preview);
   const status = use_preview ? preview_status : file_status;
   if (status === 'loading') return <Spinner size={32} aria-label="Loading the image"/>;
-  if (status === 'error') return <NoPreview input={input} url={preview}/>;
+  if (status === 'error') return not_read
+    ? <NonIdealState className={Classes.DARK} icon="offline" title="QA-Board can’t read this input" description={not_read.message}/>
+    : <NoPreview input={input} url={preview} attempt={attempt} onRetry={onRetry}/>;
   const url = use_preview ? preview : file;
   return <Suspense fallback={<Spinner size={32}/>}>
     <InputImage
       key={url}
       syncKey={`input-${input.id}`}
       image={{ url, label: input_name(input), href: use_preview ? input_file_url(project, input) : url }}
-      notice={use_preview ? <Tag minimal icon="info-sign" title={`Browsers can't decode this format: the server decoded it into a JPEG (1024 pixels at most).${input_size_text(input)}`}>preview</Tag> : undefined}
+      notice={use_preview && not_read ? <NotReadNotice not_read={not_read}/>
+        : use_preview ? <Tag minimal icon="info-sign" title={`Browsers can't decode this format: the server decoded it into a JPEG (1024 pixels at most).${input_size_text(input)}`}>preview</Tag> : undefined}
       editing={editing}
     />
   </Suspense>;
@@ -299,8 +380,8 @@ const input_size_text = input => input?.image_width && input?.image_height
   ? ` Annotations are in the input's own pixels, ${input.image_width}×${input.image_height}.`
   : '';
 
-const full_date = date => date ? DateTime.fromISO(date).toLocaleString(DateTime.DATETIME_MED) : '';
-const relative = date => date ? DateTime.fromISO(date).toRelative() : '';
+const full_date = date => date ? formatDateTime(DateTime.fromISO(date), DateTime.DATETIME_MED) : '';
+const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
 
 // The commit page, on the run's batch, filtered on the input
 export const run_location = (project, run, input) => `/${path_segment(project)}/commit/${path_segment(run.commit)}?${stringify_query({
@@ -318,7 +399,7 @@ const metadata_of = input => {
 // list of its latest runs there, and the count in `runs_count`
 export const runs_count = input => typeof input?.runs_count === 'number' ? input.runs_count : typeof input?.runs === 'number' ? input.runs : null;
 
-const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n, word) => `${n.toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`;
 
 // Which batches ran on it (their names are those of the batch files), the latest first: more telling than a list of runs
 const Batches = ({ project, input, onNavigate }) => {
@@ -434,7 +515,7 @@ const Runs = ({ project, input, onNavigate }) => {
   if (runs.length === 0) return <p className={Classes.TEXT_MUTED}>{runs_count(input) === 0 ? 'Not run yet: it was added before any run (qa inputs add).' : 'No runs of this project used it, or they were deleted.'}</p>;
   const total = Math.max(data?.runs_count ?? runs_count(input) ?? 0, runs.length);
   return <>
-  {total > runs.length && <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 4px', fontSize: 12 }}>The {runs.length} latest of {total.toLocaleString()} runs.</p>}
+  {total > runs.length && <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 4px', fontSize: 12 }}>The {runs.length} latest of {total.toLocaleString('en')} runs.</p>}
   <ul className="qa-viewer-runs" aria-label="Recent runs on it">
     {runs.map(run => <li key={run.id}>
       <Link to={run_location(run.project || project, run, data)} onClick={onNavigate}>
@@ -442,6 +523,7 @@ const Runs = ({ project, input, onNavigate }) => {
           <code>{String(run.commit ?? '').slice(0, 8)}</code>
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{run.batch || 'default'}</span>
           {run.is_failed && <Tag minimal intent="danger">failed</Tag>}
+          <MissedTag output={run}/>
           {run.deleted && <Tag minimal>deleted</Tag>}
           {!!input_git_labels[run.input_git] && <Tag minimal intent="warning" title={`${input_git_labels[run.input_git][1]} This run can't be reproduced from its commit.`}>{input_git_labels[run.input_git][0]}</Tag>}
         </span>
@@ -472,14 +554,25 @@ const Sidecars = ({ project, input }) => {
   </section>;
 };
 
+// The input's file (a folder input's: the file browser on it), else the endpoint that serves images
+const FileButton = ({ project, input }) => {
+  const { data } = useQuery(inputQuery(project, ref(input)));
+  const url = data?.file_url ? (data.is_folder ? `${data.file_url}/` : data.file_url) : input_file_url(project, input);
+  return <AnchorButton icon={data?.is_folder ? 'folder-open' : 'download'} text={data?.is_folder ? 'Folder' : 'File'} variant="minimal" href={url} target="_blank" rel="noopener noreferrer" title={data?.is_folder ? "Open the input's folder" : "Open the input's file"}/>;
+};
+
 const format_bytes = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1024 ** 2 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 
 const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 
 // `count`, `item_at(index)`, `loadMore`: the inputs users browse (see usePagedInputs). `index`: the one shown.
 // `selected` / `onToggleSelected`: to (un)select it from here.
-export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexChange, onClose, selected, onToggleSelected, context }) => {
+export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexChange, onClose, selected, onToggleSelected, context, onFindSimilar }) => {
   const input = item_at(index);
+  const { data } = useQuery({ ...inputQuery(project, input ? ref(input) : null), enabled: !!input });
+  const is_empty = data?.is_folder && data.files?.length === 0;
+  // rectangles are drawn on images: not on a folder's files, sounds, videos or text
+  const is_image = !data?.is_folder && (file_kind(input?.path) ?? 'image') === 'image';
   // the input's annotations: drawn and edited in the image viewer, listed in the panel
   const annotations = useAnnotationEditor({ project, input });
   // where people don't open the server's folders, it doesn't read their inputs: no file to open
@@ -498,7 +591,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   });
   useEffect(() => {
     const onKeyDown = event => {
-      if (event.defaultPrevented || is_typing(event.target) || event.target.closest?.('[role="slider"], [role="menu"], [role="listbox"]')) return;
+      if (event.defaultPrevented || is_typing(event.target) || event.target.closest?.('input[type="range"], [role="slider"], [role="menu"], [role="listbox"]')) return;
       // the arrows move the selected annotation (the image viewer) when it can be edited: a read-only one doesn't move,
       // and the arrows still go to the previous and next inputs
       if (annotations.selected_editable) return;
@@ -534,12 +627,13 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
         <Button icon="cross" text={<>Close <Key>Esc</Key></>} onClick={onClose} aria-label="Close the viewer"/>
         <span className="qa-viewer-title" title={input ? full_path(input) : undefined}>{name || <span className={Classes.SKELETON}>loading</span>}</span>
         <span className={Classes.TEXT_MUTED} style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
-          {context ? `${context} · ` : ''}{(index + 1).toLocaleString()} of {count.toLocaleString()}
+          {context ? `${context} · ` : ''}{(index + 1).toLocaleString('en')} of {count.toLocaleString('en')}
         </span>
         <span style={{ flex: 1 }}/>
         {!!onToggleSelected && input && <Checkbox style={{ margin: 0 }} checked={!!selected} onChange={() => onToggleSelected(index)} label="Selected"/>}
+        {input && onFindSimilar && <Button icon="predictive-analysis" text="Find similar" variant="minimal" onClick={() => onFindSimilar(input)} title="The inputs that look like this one, the most similar first (smart search)"/>}
         {input && <CopyPathButtons paths={[full_path(input)]} variant="minimal"/>}
-        {input && shared_paths && !in_repository(input) && <AnchorButton icon="download" text="File" variant="minimal" href={input_file_url(project, input)} target="_blank" rel="noopener noreferrer" title="Open the input's file"/>}
+        {input && shared_paths && !in_repository(input) && <FileButton project={project} input={input}/>}
       </header>
       <div className="qa-viewer-body">
         <div className="qa-viewer-main">
@@ -553,23 +647,29 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
           <div className={`qa-viewer-keys ${Classes.TEXT_MUTED}`}>
             <span><Key>←</Key> <Key>→</Key> {annotations.selected_editable ? 'move the annotation (Shift: 10 px)' : 'previous / next'}</span>
             {annotations.can_draw && <span><Key>R</Key> draw{annotations.selected_editable ? <>, <Key>Del</Key> delete</> : null}</span>}
-            <span><Key>f</Key> full screen, <Key>+</Key> <Key>−</Key> zoom, <Key>a</Key> histogram</span>
+            {input && !is_empty && (file_kind(input.path) ?? 'image') === 'image' && <span><Key>f</Key> full screen, <Key>+</Key> <Key>−</Key> zoom, <Key>a</Key> histogram</span>}
+            {data?.is_folder && data.files?.length > 1 && <span><Key>,</Key> <Key>.</Key> previous / next frame</span>}
             <span><Key>Esc</Key> {annotations.drawing ? 'stop drawing' : annotations.selected !== null ? 'unselect' : 'back to the grid'}</span>
           </div>
         </div>
         {input && <aside className="qa-viewer-aside" aria-label="About this input">
-          <AnnotationsPanel editor={annotations}/>
+          {is_image && <AnnotationsPanel editor={annotations}/>}
           <section>
             <h2>Details</h2>
             <dl>
               <dt>Path</dt><dd>
                 <code>{full_path(input).split(/(?<=[/\\])/).map((part, i) => <span key={i} className="qa-path-part">{part}</span>)}</code>
-                {in_repository(input) && <p className={Classes.TEXT_MUTED} style={{ margin: '4px 0 0', fontSize: 12 }}>
-                  <Tag minimal icon="git-repo">in the repository</Tag> Relative to the folder of the project's <code>qaboard.yaml</code>, as it
-                  was at each run's commit. QA-Board doesn't keep these files: runs whose input wasn't committed can't be reproduced.
+                {/* the why in a tooltip: the details stay a list */}
+                {in_repository(input) && <p style={{ margin: '4px 0 0' }}>
+                  <Tag minimal icon="git-repo" title="Relative to the folder of the project's qaboard.yaml, as it was at each run's commit. QA-Board doesn't keep these files: runs whose input wasn't committed can't be reproduced.">in the repository</Tag>
                 </p>}
               </dd>
-              {runs_count(input) !== null && <><dt>Runs</dt><dd>{runs_count(input).toLocaleString()}</dd></>}
+              {/* what the clock said where it was recorded: no time zone, so no "2 hours ago" */}
+              {recorded_of(input)?.from === 'recorded' && <><dt>Recorded</dt><dd title="From its metadata, or what the camera wrote in the image (EXIF)">{full_date(input.recorded_at)}</dd></>}
+              {recorded_of(input)?.from === 'file' && <><dt>Recorded</dt><dd title="It doesn't say when it was recorded: this is when its file was created">{full_date(input.file_created_at)} <span className={Classes.TEXT_MUTED}>(its file)</span></dd></>}
+              {!!input.file_modified_at && <><dt>Modified</dt><dd title="When its file was last modified">{full_date(input.file_modified_at)}</dd></>}
+              {!!input.file_owner && <><dt>Owner</dt><dd title="The account that owns its file on the server">{input.file_owner}</dd></>}
+              {runs_count(input) !== null && <><dt>Runs</dt><dd>{runs_count(input).toLocaleString('en')}</dd></>}
               {/* added before any run (`qa inputs add`): its dates are when it was added */}
               {runs_count(input) === 0
                 ? !!input.first_run_at && <><dt>Added</dt><dd title={full_date(input.first_run_at)}>{relative(input.first_run_at)}</dd></>

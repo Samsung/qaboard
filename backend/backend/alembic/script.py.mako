@@ -16,6 +16,8 @@ branch_labels = ${repr(branch_labels)}
 depends_on = ${repr(depends_on)}
 
 
+# It runs on a server in use: "Migrations" in backend/CLAUDE.md. Indexes CONCURRENTLY, constraints NOT VALID, no UPDATE of
+# a big table next to its ALTER TABLE. No need to set lock_timeout: backend/migration_locks.py does.
 def upgrade():
   ${upgrades if upgrades else "pass"}
 

@@ -127,9 +127,9 @@ Project ids contain slashes, so they're passed as `?project=`.
 
 | Method | Path | What |
 |---|---|---|
-| GET | `/inputs?project=&q=&folder=&meta=&only=&exclude=&database=&live=1&missing=hide\|show\|only&sort=last_run\|first_run\|runs\|path\|path_desc\|name\|meta:<key>\|meta_desc:<key>&limit=100&offset=0&facets=` (`facets=folders`: the count and folders only; `facets=metadata`: without the folders. The web app asks for pages with `facets=0`, shown at once, and for these two apart) | `{inputs: [Input], total, root, location, here, folders: [{folder, name, count}], databases: [{database, count}], metadata: [{key, count, distinct, values}], missing}`, see "Full paths" below; `missing`: how many match but for their missing file (see "Missing files"). The facets are counted on the first page only (null after, unless `facets=1`) |
+| GET | `/inputs?project=&q=&folder=&meta=&only=&exclude=&database=&recorded=&modified=&tz=&live=1&missing=hide\|show\|only&sort=last_run\|first_run\|recorded\|modified\|owner\|runs\|path\|path_desc\|name\|meta:<key>\|meta_desc:<key>&limit=100&offset=0&facets=` (`facets=folders`: the count and folders only; `facets=metadata`: without the folders. The web app asks for pages with `facets=0`, shown at once, and for these two apart) | `{inputs: [Input], total, root, location, here, folders: [{folder, name, count}], databases: [{database, count}], metadata: [{key, count, distinct, values}], missing}`, see "Full paths" below; `missing`: how many match but for their missing file (see "Missing files"). The facets are counted on the first page only (null after, unless `facets=1`) |
 | GET | `/inputs?...&fields=id` | the same filters, `{ids, total, too_many, max}`: the ids of every match in the list's order, for "Select all matching" (no page, no facets). At most 50,000 (`max`, a version's limit): more, and `ids` is empty, `total` null, `too_many` true |
-| POST | `/inputs` `{project, inputs: [{database, path, metadata?}]}` | adds inputs before any run: `{inputs: [{id, database, path, new}], added, known}`. `path` relative to `database` like runs send them, `metadata` merged into `data.metadata` (where runs write theirs; inputs are shared by projects, see docs/warts.md). `database` normalized like runs send it (`/mnt//data/` is `/mnt/data`). 10,000 per request, `collections.write` |
+| POST | `/inputs` `{project, inputs: [{database, path, metadata?}]}` | adds inputs before any run: `{inputs: [{id, database, path, new}], added, known}`. `path` relative to `database` like runs send them, `metadata` merged into `data.metadata` (where runs write theirs; inputs are shared by projects, see docs/todo/inputs.md). `database` normalized like runs send it (`/mnt//data/` is `/mnt/data`). 10,000 per request, `collections.write` |
 | POST | `/inputs/check-files?<GET /inputs' filters>` `{after}` | checks the files of the inputs that match (`missing` ignored), a chunk of 500 by id per request (at most 10 s): `{checked, found, missing, unknown, marked, cleared, after, done, unreachable: [{folder, count}]}`. Signed in, `project.read`; audited (`input.check_files`) when it marks or clears. See "Missing files" |
 | GET | `/inputs/<id>?project=` | `Input` + `runs`: the 50 latest outputs of the project using it (`id, batch, commit, branch, user, origin, created_date, deleted, is_failed, output_dir_url`), `runs_count`, `batches` (those that ran on it: `batch, project, runs, last_run_at, commit, branch`) and `collections` (those that have it: `id, name, project, latest_version, versions, in_latest`) |
 | GET | `/inputs/<id>/thumbnail?project=&size=256` | a JPEG, cached; 404 when no decoder reads the input (the web app shows a placeholder). Visible inputs only, see below |
@@ -145,7 +145,8 @@ Project ids contain slashes, so they're passed as `?project=`.
 | GET | `/collections/resolve?project=&ref=night/hard@2&metadata=` | for the CLI: `{collection, version, project, inputs: [{id, database, path}]}`; `metadata=1` (scripts, not `qa batch`): each input with its `metadata` |
 | GET | `/collections/<id>/export.yaml?version=` | the YAML shown in the web app |
 
-`Input`: `{id, database, path, name, folder, full_path, data, runs, first_run_at, last_run_at, thumbnail_url}`
+`Input`: `{id, database, path, name, folder, full_path, data, runs, first_run_at, last_run_at, thumbnail_url}`; GET
+/inputs/<id> adds where the viewers read it when the server does (`file_url`, `size`; a folder's `is_folder`, `files`)
 (`thumbnail_url`: `/inputs/<id>/thumbnail?project=`, the project the request was about).
 `GET /collections` also answers `archived_count`: the web app offers to show archived collections only when there are some.
 
@@ -179,7 +180,8 @@ without their database.
 - The web app shows numbers with more than 3 values as a histogram over a range slider, with min/max inputs (a bar
   sets the range to its bin); numbers with 3 values or fewer, text and true/false as values to tick (0/1 flags or two
   exposures are faster ticked than dragged); a filter in the URL decides (a link may tick numbers). The whole extent
-  is no filter. Keys with more values than listed have a search box.
+  is no filter. Keys with more values than listed have a search box, and only that when each input has its own value
+  (capture ids: `distinct` = `count`).
 - Cost, measured on 20k inputs with 15 metadata keys in a project, 200k inputs and 2.3M runs in others (PostgreSQL 16):
   - `test_inputs` stores `meta` (data.metadata as jsonb) and `full_path`, generated columns: `data` is `json`, and
     `data::jsonb` parsed every input again in every pass (~300 ms per pass), the full path rebuilt per row ~150 ms.
@@ -197,6 +199,19 @@ without their database.
     ~20 ms. A new filter is always a miss: the cache helps going back. Until December 2026 they expired after 5
     minutes, and the version had a counter of the server's run deletions instead of the hidden inputs: the first
     visit after 5 quiet minutes, or after any deletion anywhere, counted again (a store rebuilt: ~2 s for 2M rows).
+  - Requests never wait for what can be ready for the next one (`backend/background.py`: one thread per process,
+    only when a request asks; December 2026). A page people open once a day always found its inputs changed, and its
+    first visitor waited for both:
+    - The metadata store: when the scope's version changed, `served_facets` counts with the scope's last store (kept
+      a week in Redis), answers `stale: true`, and the next store is built in the background. The web app asks again
+      every 2 s until the answer isn't stale. The matches, the total and the folders are always current. 2M rows,
+      after a new input: 0.3 s instead of 2.6 s, exact ~6 s later. The first time ever, the request builds it.
+    - The live filter: `ensure_hidden` asks for the refresh and the queries read what the last one wrote, so an
+      input whose runs were all deleted is hidden a request late (a new run still shows its input at once). One
+      process refreshes per generation (`claim_refresh`, in Redis), not each of them.
+    Each `/api/v1/inputs` answer says where its time went in `Server-Timing` (`backend/server_timing.py`: `version`,
+    `folders`, `page`, `matches`, `store`, `count`, and `facets` with cached, computed or stale), like every answer its `total`.
+    What's left for an unfiltered first load after a change is `matches` (~0.25 s for 67k inputs): reading the scope.
   - The live filter, measured again with a year of CI: 20k inputs, 6,000 batches and 2.6M runs in the project (70%
     deleted), 4.8M runs in all, on PostgreSQL 12 and 16 (the alpine images, `services/db/qaboard.conf`'s settings).
     It was an `EXISTS` in every query, so in each of the 3-4 requests a filter change sends (a page, the count and
@@ -260,19 +275,34 @@ archived, latest_version, size, favorite, pinned_for, ref}` (`ref`: `name` or `p
 Limits: 50,000 inputs per version (413 above), names 200 characters, descriptions and notes 20,000.
 
 ### Thumbnails
+**Folder inputs**: `qaboard/input_folders.py` says what a folder is (sequence, cameras, views, folders, images, videos, files) and
+which picture shows it, for the server's disks, buckets (`backend/backend/input_folders.py`: `Disk`, `Bucket`) and the previews
+runs send. `describe()` reads names only, bounded (20,000 per folder, 40 folders, no stat for known extensions);
+`choose()` looks at a few small pictures: is the middle frame blank, do two neighbours look alike (else they are photos,
+not frames). Cost of a tile, folders of 10 / 1,000 / 100,000 files: 23 / 24 / 46 file system calls the first time, 5
+afterwards (what was found is kept with the thumbnails, until the folder's or a listed subfolder's modification time changes).
+- `GET /inputs/<id>/thumbnail` of a folder: one picture, or several side by side (cameras, unrelated images), with what
+  the folder is in the `X-QABoard-Folder` header: the web app reads it from the browser's cache once the image loaded, no
+  request more per tile. `&frame=<n>` is the place of a picture in the folder's `frames` (9 at most), never a path;
+  each file is checked where it is served, links resolved.
+- Dates use the first picture by name (when the recording starts), smart search the one picture that shows the folder.
+- Upgrades: thumbnails are made as people see the tiles, nothing is decoded in bulk. Embeddings and previews already
+  there are kept.
+
 Files the server doesn't read (a relative database, a storage it doesn't mount) get the preview their runs sent:
 `backend/backend/input_previews.py`, `qaboard/input_previews.py`. The answer to a run's start asks for it
 (`input_preview: {input_id}`), `qa` and the SDK PUT a small image to `/inputs/<id>/preview?project=` from a thread,
 the server encodes it again and keeps it per (project, input) in the thumbnails' folder. Per project: inputs can be
-shared by projects whose people don't read the same files. Limits: `docs/warts.md`.
+shared by projects whose people don't read the same files. Limits: `docs/todo/inputs.md`.
 
 
 `backend/backend/thumbnails.py`: decoders are tried in order: site decoders from the entry point group
 `qaboard.thumbnails` (a callable `(abs_path: str, size: int) -> PIL.Image | None`; `from_pixels()` makes the image
 from a reader's values, raw sensor data included: SIRC reads its .raw and .hex with `cde` there), then Pillow for the formats it opens, then the first frame of videos with `av`. Thumbnails up to 256 px (the grid's)
 are cached for a day in the hybrid cache keyed by (path, mtime, size); bigger ones (the viewer's) aren't, browsers keep
-them (ETag, a week). Unreadable or missing inputs answer 404 quickly (negative cache). At most 4 decodes at a time per
-process (`QABOARD_THUMBNAIL_DECODES`): others wait 5 s, then get 503 with Retry-After (the grid tries again).
+them (ETag, a week). Unreadable or missing inputs answer 404 quickly (negative cache). At most 4 decodes at a time for
+all the server's processes (`QABOARD_THUMBNAIL_DECODES`, `decode_slots.py`): others wait 5 s, then get 503 with
+Retry-After (the grid and the viewer try again).
 The input must be visible from the project asked about (Permissions), and its file in a folder the server reads
 (same check as the file endpoints: `files.is_readable`, the storage and the data folders admins add,
 `backend/data_folders.py`). These checks run before the ETag's: a few queries per thumbnail, 304s included. Warming
@@ -284,7 +314,8 @@ The input must be visible from the project asked about (Permissions), and its fi
   200 MP raw that ran out of memory among 4 concurrent decodes said "No preview for .raw" in the grid for a day, while
   the viewer's 1024 px size (another cache key, decoded alone) worked.
 - Files of `QABOARD_THUMBNAIL_BIG_FILE_MB` (64) or more are decoded one at a time per process (`thumbnails.alone`,
-  taken before a slot of `decodes`). Per process only: N uWSGI processes still decode N big files at once.
+  taken before a slot). Per process only: several uWSGI processes still decode as many big files at once, up to
+  `QABOARD_THUMBNAIL_DECODES`.
 
 ### Missing files
 
@@ -307,6 +338,34 @@ rules): we don't tell whether those exist.
   process). Other projects that have the input see it within `FACETS_TTL`.
 - Collections: `GET /collections/<id>/inputs` says how many of a version's inputs are missing (`missing`, first page):
   the page warns that batches on it would fail on them.
+
+### Dates
+
+"What did we record last week", "the images from about a year ago": `backend/backend/input_dates.py`, in four columns of
+`test_inputs` (migration f3a5c7d9e1b4: nullable, no rewrite).
+- `recorded_at`: from the metadata (the first of `METADATA_KEYS`), else EXIF. The clock's time where it was recorded:
+  no time zone, as cameras don't write one. For a folder input, its first image's (`input_folders.first_file`).
+- Without it, the filter, its counts and the sort take `file_created_at`, else the first run in the project
+  (`recorded_sql`): a rough date finds more than none. The page says how many are such estimates (`estimated`), and
+  `recorded_at` stays what was read.
+- `file_created_at`: the earliest of the file's creation and modification times, now or at an earlier check. A copy
+  starts a new creation time and often keeps the modification time; saving a file does the reverse. The creation time is
+  from `statx` (Python's `os.stat` doesn't have it on Linux); many network shares don't give it.
+- `file_modified_at`: the file's mtime, an instant; its days are those of the viewer's time zone (`tz`). For a bucket's
+  object, its upload date.
+- `dates_checked_at`: null until the `input_dates` job read them, and again when the metadata changes. The job is
+  scheduled on every server, every 15 minutes (`jobs/worker.py` `defaults()`): never-checked inputs first, the newest
+  first, then those checked over 14 days ago. A file it can't read keeps the dates it had. A run doesn't wait for a file
+  to be read, and existing inputs get dates without a migration that reads files.
+- `GET /inputs?recorded=2025-03-01..2025-03-31&modified=...&tz=`, sorts `recorded` and `modified`, and `dates` next to
+  the metadata facets: the inputs of each day, each date counted without its own filter, like metadata keys. The web app
+  groups the days in bars (`webapp/src/inputs/dates.js`). ~0.2 s more per 100k inputs, cached with the facets.
+
+`file_owner` (migration a9c1e3f5b7d2), for the sort `owner`: the name of the account that owns the input's file (a folder input's: the
+folder itself). The same job reads it, from the same `stat`. A name, not a uid: SQL sorts by it, and a renamed account
+is seen at the next check. `''`: the server can't tell (buckets, files it doesn't read); null: not looked yet, or the
+account's name isn't known (never stored as a uid). The job tries those again, at most daily: it also fills the inputs it
+had checked before the column existed, without reading their EXIF again.
 
 ### Not on the server (unreachable folders)
 
@@ -383,7 +442,8 @@ the platform's path (`platform_path`: on Windows through `compat.linux_to_window
 
 `qaboard/inputs.py` (`qaboard.inputs`): `add(paths, database=, project=, metadata=)` over `POST /inputs`, and
 `qa inputs add <batches or paths>`, which adds the inputs `qa batch` would run on (same `iter_inputs`, so the same
-databases and globs as the runs that use them later), without running. `qa --dryrun inputs add` lists them.
+databases and globs as the runs that use them later), without running, with what the entrypoint's `metadata()` says of
+them, as runs send it (`--no-metadata`: without calling it). `qa --dryrun inputs add` lists them.
 
 ## Decisions
 

@@ -2,13 +2,13 @@
 import * as THREE from 'three';
 import { interpolateViridis } from 'd3-scale-chromatic'
 import { rgb } from 'd3-color'
+import { binary_compressed_rows } from '../pointcloud/pcd'
 /**
  * @author Filipe Caixeta / http://filipecaixeta.com.br
  * @author Mugen87 / https://github.com/Mugen87
  *
- * Description: A THREE loader for PCD ascii and binary files.
- *
- * Limitations: Compressed binary files are not supported.
+ * Description: A THREE loader for PCD ascii, binary and binary_compressed files
+ * (binary_compressed: decompressed by ../pointcloud/pcd.js, then read like binary files).
  *
  */
 
@@ -154,7 +154,7 @@ PCDLoader.prototype = {
 
 		}
 
-		var textData = THREE.LoaderUtils.decodeText( data );
+		var textData = new TextDecoder().decode( data );
 
 		// parse header (always ascii format)
 
@@ -249,16 +249,11 @@ PCDLoader.prototype = {
 
 		// binary
 
-		if ( PCDheader.data === 'binary_compressed' ) {
+		if ( PCDheader.data === 'binary' || PCDheader.data === 'binary_compressed' ) {
 
-			console.error( 'PCDLoader: binary_compressed files are not supported' );
-			return;
-
-		}
-
-		if ( PCDheader.data === 'binary' ) {
-
-			var dataview = new DataView( data, PCDheader.headerLen );
+			var dataview = PCDheader.data === 'binary'
+				? new DataView( data, PCDheader.headerLen )
+				: new DataView( binary_compressed_rows( data ).buffer );
 			var offset = PCDheader.offset;
 
 			for ( var i = 0, row = 0; i < PCDheader.points; i ++, row += PCDheader.rowSize ) {
@@ -295,9 +290,9 @@ PCDLoader.prototype = {
 
 		var geometry = new THREE.BufferGeometry();
 		
-		if ( position.length > 0 ) geometry.addAttribute( 'position', new THREE.Float32BufferAttribute( position, 3 ) );
-		if ( normal.length > 0 ) geometry.addAttribute( 'normal', new THREE.Float32BufferAttribute( normal, 3 ) );
-		if ( color.length > 0 ) geometry.addAttribute( 'color', new THREE.Float32BufferAttribute( color, 3 ) );
+		if ( position.length > 0 ) geometry.setAttribute( 'position', new THREE.Float32BufferAttribute( position, 3 ) );
+		if ( normal.length > 0 ) geometry.setAttribute( 'normal', new THREE.Float32BufferAttribute( normal, 3 ) );
+		if ( color.length > 0 ) geometry.setAttribute( 'color', new THREE.Float32BufferAttribute( color, 3 ) );
 		
 		geometry.computeBoundingSphere();
 
@@ -357,7 +352,8 @@ PCDLoader.prototype = {
 			geometry.computeVertexNormals();
 			// build material
 
-			var material = new THREE.MeshStandardMaterial( { color: 0xffffff, flatShading: false } );
+			// diffuse only: with MeshStandardMaterial, three.js adds the lights' reflections, which fade the colors
+			var material = new THREE.MeshLambertMaterial( { color: 0xffffff, flatShading: false } );
 			//var material = new THREE.MeshBasicMaterial( { color: 0xffffff } );
 
 			if ( color.length > 0 ) {

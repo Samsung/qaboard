@@ -13,10 +13,10 @@ Decoders are tried in order, the first that returns an image wins:
 
    e.g. for raw formats only the site knows how to read. qaboard.thumbnails.from_pixels() turns a reader's values
    (raw sensor data included, by its CFA) into the image to return: SIRC's decoder reads .raw and .hex with cde
-   (deployments/sirc/cli/qaboard_site_sirc/thumbnails.py). Runs use the same decoders for the previews they send
+   (qaboard_site_sirc.thumbnails, in the qaboard-site-sirc repository). Runs use the same decoders for the previews they send
    (qaboard/input_previews.py);
 2. Pillow, for the image formats it opens;
-3. the first frame of videos, with PyAV.
+3. the first frame of videos, or a later one when it's black, with PyAV.
 
 Thumbnails are JPEGs, made once: they're kept on the server's own volume (DiskCache: QABOARD_THUMBNAILS_DIR, by
 default $QABOARD_DATA_DIR/thumbnails), keyed by (path, mtime, size, the decoders installed), every size. A hit is a
@@ -25,8 +25,8 @@ quickly. The folder is capped (QABOARD_THUMBNAILS_MAX_GB, 10 by default): the le
 next to the inputs (they're read-only and belong to others), nor on users' quotas.
 Without a writable folder, the grid's sizes (up to CACHED_MAX_SIZE) are cached for a day in the hybrid cache (per
 thread, then Redis: bound it with `maxmemory` and `maxmemory-policy allkeys-lru`), and the viewer's aren't.
-At most MAX_DECODES thumbnails are made at a time per process (Busy after DECODE_WAIT_S seconds: the API answers 503),
-plus one in the background for inputs just added (warm()). Big files (BIG_FILE_BYTES: a 200 MP raw is 400 MB, and
+At most QABOARD_THUMBNAIL_DECODES thumbnails are made at a time by all the server's processes (decode_slots.py; Busy after
+DECODE_WAIT_S seconds: the API answers 503), plus one per process in the background for inputs just added (warm()). Big files (BIG_FILE_BYTES: a 200 MP raw is 400 MB, and
 ~1-2 GB once decoded) are made one at a time per process: four at once ran the server out of memory.
 
 "No decoder reads this file" (every decoder returned None, or Pillow didn't recognize it) and "a decoder failed on it"
@@ -53,6 +53,8 @@ from typing import Callable, List, Optional, Tuple
 
 from qaboard.site_config import site_entry_points
 
+from . import decode_slots
+from .decode_slots import Busy
 from .hybrid_cache import hybrid_cache
 from .images import allow_big_images
 
@@ -63,18 +65,12 @@ VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm', '.m4v', '.mpg', '.m
 
 
 
-# Decoding big images takes memory and CPU (a 100 MP raw: ~1 GB, seconds): at most that many decodes at a time per
-# process (cache hits don't count). The others wait a little for their turn, then give up (Busy: the API answers 503).
-MAX_DECODES = int(os.environ.get('QABOARD_THUMBNAIL_DECODES', '4'))
+# Decoding big images takes memory and CPU (a 100 MP raw: ~1 GB, seconds): a few decodes at a time (the 'thumbnail'
+# slots of decode_slots.py; cache hits need none). The others wait that long for their turn, then give up (Busy).
 DECODE_WAIT_S = 5.0
-decodes = threading.BoundedSemaphore(MAX_DECODES)
 # Files at least this big are decoded one at a time per process (`alone`), and failures are tried again there
 BIG_FILE_BYTES = int(float(os.environ.get('QABOARD_THUMBNAIL_BIG_FILE_MB', '64')) * 1024 ** 2)
 alone = threading.Lock()
-
-
-class Busy(Exception):
-  """Too many thumbnails are being made: try again later"""
 
 
 class DecodeFailed(Exception):
@@ -161,15 +157,28 @@ def with_av(path: str, size: int):
   if extension(path) not in VIDEO_EXTENSIONS:
     return None
   try:
-    import av
+    import av  # noqa: F401
   except ImportError:
     return None  # not installed: no decoder reads videos
-  with av.open(path) as container:
-    for frame in container.decode(video=0):
-      image = frame.to_image()
-      image.info[SIZE_INFO] = (frame.width, frame.height)
-      return image
-  return None
+  from .ffmpeg import open_media
+  from qaboard.input_folders import interest
+  def image_of(frame):
+    image = frame.to_image()
+    image.info[SIZE_INFO] = (frame.width, frame.height)
+    return image
+  with open_media(path) as container:
+    first = next((image_of(frame) for frame in container.decode(video=0)), None)
+    if first is None or not container.duration:
+      return first
+    if interest(first)[0]:
+      return first
+    # recordings often start on black: a frame from the first quarter then, if there's more to see
+    try:
+      container.seek(container.duration // 4)
+      later = next((image_of(frame) for frame in container.decode(video=0)), None)
+    except Exception:  # a truncated file, a format without an index
+      return first
+    return later if later is not None and interest(later)[0] else first
 
 
 def image_size(path: str) -> Optional[Tuple[int, int]]:
@@ -179,8 +188,8 @@ def image_size(path: str) -> Optional[Tuple[int, int]]:
   """
   try:
     if extension(path) in VIDEO_EXTENSIONS:
-      import av
-      with av.open(path) as container:
+      from .ffmpeg import open_media
+      with open_media(path) as container:
         stream = container.streams.video[0]
         width, height = stream.codec_context.width, stream.codec_context.height
         return (width, height) if width and height else None
@@ -228,16 +237,12 @@ def make_thumbnail(path: str, size: int, wait_s: Optional[float] = None, on_size
 
 
 def _decode_with(path: str, size: int, wait: float, by_itself: bool, on_size: SizeCallback = None) -> Optional[bytes]:
-  """decode_thumbnail in a slot of `decodes`, and with `by_itself` holding `alone` too (always taken first: no deadlock)"""
+  """decode_thumbnail in one of the server's slots, and with `by_itself` holding `alone` too (always taken first: no deadlock)"""
   if by_itself and not alone.acquire(timeout=wait):
     raise Busy()
   try:
-    if not decodes.acquire(timeout=wait):
-      raise Busy()
-    try:
+    with decode_slots.slot('thumbnail', time.monotonic() + wait):
       return decode_thumbnail(path, size, on_size)
-    finally:
-      decodes.release()
   finally:
     if by_itself:
       alone.release()
@@ -451,23 +456,65 @@ def warm(paths: List[str], size: int = WARM_SIZE) -> int:
   return len(paths)
 
 
+def make_in_background(path: str, size: int) -> Optional[bytes]:
+  """The file's thumbnail, kept: made out of the requests' slots, for warm() only. Raises when a decoder failed (not remembered)"""
+  cache = disk_cache()
+  stat = os.stat(path)
+  file = cache.key(path, stat.st_mtime_ns, size)
+  hit, data = cache.get(file)
+  if hit:
+    if isinstance(data, DecodeFailed):
+      raise data
+    return data
+  # big files wait for their turn, like the requests' (alone), but never for a slot (decode_slots.py)
+  if is_big(path):
+    with alone:
+      data = decode_thumbnail(path, size)
+  else:
+    data = decode_thumbnail(path, size)
+  cache.put(file, data)
+  return data
+
+
 def _warm_one(path: str, size: int):
   try:
-    cache = disk_cache()
-    stat = os.stat(path)
-    file = cache.key(path, stat.st_mtime_ns, size)
-    if not cache.get(file)[0]:
-      # big files wait for their turn, like the requests' (alone), but never for a slot of `decodes`
-      if is_big(path):
-        with alone:
-          cache.put(file, decode_thumbnail(path, size))
-      else:
-        cache.put(file, decode_thumbnail(path, size))
+    if os.path.isdir(path):
+      from . import input_folders
+      input_folders.warm(path)
+    else:
+      make_in_background(path, size)
   except Exception:
     pass  # missing, unreadable, a decoder failed: tried again when asked (failures aren't remembered from here)
   finally:
     with _warming_lock:
       _warming["queued"] -= 1
+
+
+def thumbnail_of_copy(name: str, version: int, size: int, copy) -> Optional[bytes]:
+  """
+  `thumbnail_of` for a file the server reads from a copy (an input in a bucket): kept on disk under its `name` and
+  `version` (e.g. from the object's ETag), so that `copy()` (a download, returning a path or None) runs on misses only.
+  """
+  cache = disk_cache()
+  if cache is None:
+    local = copy()
+    return thumbnail_of(str(local), version, size) if local is not None else None
+  file = cache.key(name, version, size)
+  hit, data = cache.get(file)
+  if hit:
+    if isinstance(data, DecodeFailed):
+      raise data
+    return data
+  local = copy()
+  if local is None:
+    return None
+  try:
+    data = make_thumbnail(str(local), size)
+  except DecodeFailed as e:
+    cache.put(file, e)
+    raise
+  cache.put(file, data)
+  return data
 
 
 def thumbnail_of(path: str, mtime_ns: int, size: int, on_size: SizeCallback = None, decode: bool = False) -> Optional[bytes]:

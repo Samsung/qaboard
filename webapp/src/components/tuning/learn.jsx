@@ -29,7 +29,7 @@ export const topics = {
       <p>To compare sets fairly, QA-Board first combines each set's metric over its tests (their average, or their median), so
       a set that ran on more tests doesn't count more. Sets that are missing tests are left out of the ranking.</p>
     </>,
-    links: [['Tune from the web app', 'docs:user-guide/running-from-the-webapp#tuning-analysis']],
+    links: [['Read the results of a tuning', 'docs:user-guide/tuning#read']],
   },
   aggregation: {
     title: 'Average or median?',
@@ -81,7 +81,7 @@ export const topics = {
     </>,
     links: [
       ['Parallel coordinates, Wikipedia', 'https://en.wikipedia.org/wiki/Parallel_coordinates'],
-      ['Tuning analysis', 'docs:user-guide/running-from-the-webapp#tuning-analysis'],
+      ['Tuning analysis', 'docs:user-guide/tuning#read'],
     ],
   },
   pareto: {

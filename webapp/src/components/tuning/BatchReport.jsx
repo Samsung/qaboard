@@ -79,7 +79,7 @@ export const batchFileInfo = (file, context = {}) => {
   }
   if (file.source === "sent") {
     // not in the repository: `qa batch --commit --batches-file` sent it, or "Run again" the batches of an earlier batch
-    return { icon: "upload", label: file.path, short: file.path, code: true, hint: "Sent with the request: the batches of an earlier batch, as they ran, or a file of qa batch --commit --batches-file. The batch's logs folder has what ran." };
+    return { icon: "upload", label: file.path, short: file.path, code: true, hint: "Not from the repository: sent with the batch. The batches as an earlier batch ran them, changes for this run, or qa batch --batches-file." };
   }
   const href = in_repository(file.path) ? context.repoFileUrl?.(file.path) : undefined;
   return { icon: "document", label: file.path, short: file.path, code: true, hint: href ? "Open in the repository, at this commit" : undefined, href };

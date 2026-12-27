@@ -2,25 +2,55 @@
  * The series of many runs on the same plots, in the Summary view: naming and coloring the runs, the traces, and the
  * component. Run with: cd webapp && npm test -- seriesComparison
  */
-import { fireEvent, screen, within } from '@testing-library/react';
+import { useEffect, useRef } from 'react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 
 import SeriesComparison from '../SeriesComparison';
 import { RUN_COLORS, clean_comparison_choice, comparison_traces, hidden_runs, highlight_update, run_labels, run_params, run_style, run_styles, series_counts, toggle_run, varying_params } from '../series/comparison';
 import { controls_changes, controls_defaults } from '../controls';
 import { renderWithProviders } from '../../test-utils';
 
-// Plotly doesn't run in jsdom: we only check what would be plotted
-const restylePlot = vi.hoisted(() => vi.fn());
+// Plotly doesn't run in jsdom: we only check what would be plotted. Like it, the plot keeps the traces it was given,
+// changes them when restyled (a little later, like Plot.jsx), and tells us when it drew them or changed them (onUpdate)
+const { restylePlot, restyled, on_update } = vi.hoisted(() => {
+  const on_update = new Map();
+  // the changes made, [element, change]
+  const restyled = [];
+  const restylePlot = (element, update) => Promise.resolve().then(() => {
+    const change = typeof update === 'function' ? update() : update;
+    if (!change) return;
+    restyled.push([element, change]);
+    element.data.forEach((trace, i) => {
+      trace.opacity = change.opacity[i];
+      trace.line.width = change['line.width'][i];
+    });
+    on_update.get(element.title)?.({}, element);
+  });
+  return { restylePlot, restyled, on_update };
+});
+// once the plots stop changing
+const settled = () => act(() => new Promise(resolve => setTimeout(resolve, 20)));
 let drawn = 0;
 vi.mock('../../components/Plot', () => ({
   restylePlot,
-  default: ({ data, layout, onInitialized }) => <div
-    ref={element => { if (element) { drawn += 1; onInitialized?.({}, { data, title: layout.title.text }); } }}
-    data-testid="plot"
-    data-title={layout.title.text}
-    data-hovermode={layout.hovermode}
-    data-traces={data.map(t => `${t.name}|${t.line.color}|${t.line.dash}|${t.opacity}|${t.y.join(' ')}`).join(',')}
-  />,
+  default: function Plot({ data, layout, onInitialized, onUpdate }) {
+    const element = useRef(null);
+    const title = layout.title.text;
+    useEffect(() => {
+      on_update.set(title, onUpdate);
+      drawn += 1;
+      const first = !element.current;
+      element.current ??= {};
+      Object.assign(element.current, { data, title });
+      (first ? onInitialized : onUpdate)?.({}, element.current);
+    });
+    return <div
+      data-testid="plot"
+      data-title={title}
+      data-hovermode={layout.hovermode}
+      data-traces={data.map(t => `${t.name}|${t.line.color}|${t.line.dash}|${t.opacity}|${t.y.join(' ')}`).join(',')}
+    />;
+  },
 }));
 
 const run = (id, lr, extra = {}) => ({
@@ -133,7 +163,7 @@ describe("the comparison's choices, in the address", () => {
 
 describe('SeriesComparison', () => {
   const files = {
-    '/s/run-1/series.json': summary({ 'train/loss': curve(3, 2, 1), lr: curve(0.1) }),
+    '/s/run-1/series.json': summary({ 'train/loss': curve(3, 2, 1), lr: curve(0.1, 0.1), 'final/acc': curve(0.9) }),
     '/s/run-2/series.json': summary({ 'train/loss': curve(5, 4, 3) }),
     '/s/ref-1/series.json': summary({ 'train/loss': curve(6, 5, 4) }),
     // run 3 logged nothing: no file
@@ -159,7 +189,10 @@ describe('SeriesComparison', () => {
     expect((await plot('train/loss')).dataset.traces).toContain(`lr=0.01|${RUN_COLORS[1]}|solid|1|5 4 3`);
     // a series only some runs logged says so
     expect((await plot('lr')).dataset.title).toBe('lr (1 of 2 runs)');
-    expect(screen.getByText('2 runs, 2 series')).toBeInTheDocument();
+    expect(screen.getByText(/^2 runs, 2 series/)).toBeInTheDocument();
+    // one value isn't a curve
+    expect(screen.getByText('(1 more logged once, not plotted)')).toBeInTheDocument();
+    expect(await plot('final/acc')).toBeUndefined();
     // only runs started from code are asked for their series
     expect(fetch.mock.calls.map(([url]) => String(url?.url ?? url)).some(url => url.includes('run-4'))).toBe(false);
   });
@@ -169,7 +202,11 @@ describe('SeriesComparison', () => {
     await plot('train/loss');
     fireEvent.click(screen.getByRole('button', { name: 'Hide lr=0.1' }));
     expect(names(await plot('train/loss'))).toEqual(['lr=0.01']);
-    expect(screen.getByText('1 of 2 runs, 2 series')).toBeInTheDocument();
+    // the only run hidden shows again from its own row
+    fireEvent.click(screen.getByRole('button', { name: 'Show lr=0.1' }));
+    expect(names(await plot('train/loss'))).toEqual(['lr=0.1', 'lr=0.01']);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide lr=0.1' }));
+    expect(screen.getByText(/^1 of 2 runs, 2 series/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show only lr=0.1' }));
     expect(names(await plot('train/loss'))).toEqual(['lr=0.1']);
     fireEvent.click(screen.getByRole('button', { name: 'Hide all' }));
@@ -181,16 +218,51 @@ describe('SeriesComparison', () => {
   it('highlights the run under the pointer without drawing the plots again', async () => {
     render();
     await plot('train/loss');
-    restylePlot.mockClear();
+    await settled();
+    restyled.length = 0;
     const drawn_before = drawn;
     fireEvent.mouseEnter(screen.getByRole('button', { name: 'Hide lr=0.01' }).parentElement);
+    await settled();
     // each drawn plot is restyled: in train/loss, the first run fades and the second gets thicker
-    const [element, update] = restylePlot.mock.calls.find(([element]) => element.title === 'train/loss');
+    const [element, update] = restyled.find(([element]) => element.title === 'train/loss');
     expect(element.data.map(t => t.name)).toEqual(['lr=0.1', 'lr=0.01']);
     expect(update).toEqual({ opacity: [0.12, 1], 'line.width': [2, 3] });
     fireEvent.mouseLeave(screen.getByRole('button', { name: 'Hide lr=0.01' }).parentElement);
-    expect(restylePlot.mock.calls.at(-1)[1].opacity.every(o => o === 1)).toBe(true);
+    await settled();
+    expect(restyled.at(-1)[1].opacity.every(o => o === 1)).toBe(true);
     expect(drawn).toBe(drawn_before);
+  });
+
+  it('restyles each plot once when the pointer crosses several runs, for the last one', async () => {
+    render();
+    await plot('train/loss');
+    await settled();
+    restyled.length = 0;
+    const row = name => screen.getByRole('button', { name }).parentElement;
+    fireEvent.mouseEnter(row('Hide lr=0.1'));
+    fireEvent.mouseLeave(row('Hide lr=0.1'));
+    fireEvent.mouseEnter(row('Hide lr=0.01'));
+    await settled();
+    // Plotly takes tens of milliseconds for each: plots that restyle each other again and again freeze the page
+    expect(restyled.map(([element]) => element.title).sort()).toEqual(['lr (1 of 2 runs)', 'train/loss']);
+    expect(restyled.find(([element]) => element.title === 'train/loss')[1].opacity).toEqual([0.12, 1]);
+  });
+
+  it('keeps the highlight when the plots are drawn again meanwhile, like when a live run logs more', async () => {
+    render();
+    await plot('train/loss');
+    const row = name => screen.getByRole('button', { name }).parentElement;
+    const last_opacity = () => restyled.findLast(([element]) => element.title === 'train/loss')[0].data.map(t => t.opacity);
+    fireEvent.mouseEnter(row('Hide lr=0.01'));
+    await settled();
+    restyled.length = 0;
+    fireEvent.click(screen.getByLabelText('Log scale'));
+    await settled();
+    expect(last_opacity()).toEqual([0.12, 1]);
+    // the run is hidden under the pointer: the others don't stay faded
+    fireEvent.click(screen.getByRole('button', { name: 'Hide lr=0.01' }));
+    await settled();
+    expect(last_opacity()).toEqual([1]);
   });
 
   it("adds the reference's runs on demand, dashed", async () => {
@@ -241,6 +313,13 @@ describe('SeriesComparison', () => {
     expect(onControlsChange).toHaveBeenLastCalledWith({ series_comparison: { only: [2, 1], color_by: 'lr', with_reference: true } });
     fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
     expect(onControlsChange).toHaveBeenLastCalledWith({ series_comparison: { color_by: 'lr', with_reference: true } });
+  });
+
+  it('shows nothing when every series was logged once', async () => {
+    files['/s/run-5/series.json'] = summary({ acc: curve(0.9) });
+    const { container } = render({ new_batch: { outputs: { 5: run(5, 0.1) }, filtered: { outputs: [5] } } });
+    await vi.waitFor(() => expect(container.querySelector('[aria-label="Loading the runs\' series"]')).toBeNull());
+    expect(screen.queryByTestId('series-comparison')).toBeNull();
   });
 
   it('shows nothing for batches without runs that logged series', async () => {

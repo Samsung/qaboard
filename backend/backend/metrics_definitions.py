@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy.orm.attributes import flag_modified
 
-from qaboard.metrics import clean_definition
+from qaboard.metrics import clean_definition, with_default_direction
 
 from .reference_branch import reference_branch_of
 
@@ -65,6 +65,21 @@ def available_metrics(qatools_metrics: Optional[Dict], definitions: Optional[Dic
   return metrics
 
 
+def completed_definitions(definitions: Any, ci_commit) -> Dict[str, Dict]:
+  """
+  The definitions a script sends with the metrics it adds to a run, which can be partial, e.g. only a unit. The fields it
+  leaves out stay as the commit's code declared them. Without a direction anywhere we don't know which way is better:
+  null, as leaving it out means "smaller is better" (`with_default_direction`, what `qa` sends with runs).
+  """
+  data = ci_commit.data if isinstance(ci_commit.data, dict) else {}
+  project_data = getattr(ci_commit.project, 'data', None)
+  project_data = project_data if isinstance(project_data, dict) else {}
+  known = data.get('metrics_definitions') or {}
+  metrics_file = (data.get('qatools_metrics') or project_data.get('qatools_metrics') or {}).get('available_metrics')
+  completed = {key: {**(known.get(key) or {}), **definition} for key, definition in clean_definitions(definitions).items()}
+  return with_default_direction(completed, metrics_file)
+
+
 def _save(session, obj, definitions: Dict) -> bool:
   """Merges the definitions into obj.data, locking its row so that concurrent runs don't lose each other's"""
   if merged_definitions((obj.data or {}).get('metrics_definitions'), definitions) is None:
@@ -100,5 +115,9 @@ def save_metrics_definitions(session, ci_commit, data: Dict, trust_branch: bool 
   # the reference branch of the qaboard.yaml the run sent, else the project's
   reference = reference_branch_of(project.data, data.get('qaboard_config') or None)
   is_reference = data.get('commit_branch') == reference
+  if is_reference:
+    # the branch, and which one is the reference, are what the sender says: like for the project's configuration
+    from .sender_trust import speaks_for_branch
+    is_reference = speaks_for_branch(project.id, reference)
   if is_reference or not (project.data or {}).get('metrics_definitions'):
     _save(session, project, definitions)

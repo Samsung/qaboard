@@ -155,6 +155,22 @@ describe('ExportPlugin', () => {
     expect(screen.queryByText("You can't write in this folder")).not.toBeInTheDocument();
   });
 
+  it("says when the server can't make copies at all, and offers links instead", async () => {
+    server({ preview: body => body.type === 'copy'
+      ? plan({ type: 'copy', copy_check: { user: 'alice', groups_known: true, nb_checked: 4, folder_error: null, unreadable: [],
+          server_error: "QA-Board's server can't act as you, so it can't make copies. Export links instead, and tell your QA-Board admins." } })
+      : plan() });
+    open();
+    await moreOptions();
+    fireEvent.click(await screen.findByRole('radio', { name: 'Copies' }));
+    expect(await screen.findByText("QA-Board can't make copies")).toBeInTheDocument();
+    // not the user's account: no "you can't write"
+    expect(screen.queryByText("You can't write in this folder")).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export 4 files' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Export links instead' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Export 4 files' })).toBeEnabled());
+  });
+
   it('says how many files failed when others were exported', async () => {
     server({ exported: { ...plan(), nb_files_exported: 3, export_id: 7, mapping: '0.export.csv', skipped: [], nb_skipped: 0, nb_failed: 1, nb_not_attempted: 0,
       reference: 'abcdefabcdef', errors: ['The storage is full. E.g. scenes_b__out__new.png: No space left on device'],

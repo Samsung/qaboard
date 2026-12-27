@@ -1,0 +1,304 @@
+{
+ "a-few-answers-flip": {
+  "tone": "fine",
+  "text": "Right answers moved both ways: worse on 3 of 200 runs, better on 4 (+0.5 pts for the average).",
+  "failures": "",
+  "details": [
+   "Right answers got worse on 3 of 200 runs (up to -100 pts), better on 4"
+  ],
+  "start": null
+ },
+ "all-better": {
+  "tone": "fine",
+  "text": "PSNR (+3.6 dB), Noise (-33%) and 1 more improved.",
+  "failures": "",
+  "details": [
+   "Runtime got worse on 1 of 8 runs (+49%). Measured times vary from run to run",
+   "PSNR improved on all 8 runs: 43.13 dB → 46.73 dB (+3.6 dB)",
+   "Residual noise improved on all 8 runs: 2 DN → 1.333 DN (-33%)",
+   "Halo around edges improved on all 8 runs: 4% → 3.2% (-0.8 pts)"
+  ],
+  "start": null
+ },
+ "crc-table": {
+  "tone": "fine",
+  "text": "test_crc16[256] (-87%), test_decode_frame[4096] (-86%) and 1 more improved.",
+  "failures": "",
+  "details": [
+   "benchmarks/test_codec.py::test_crc16[256] improved on the only run that measures it: 185.7 µs → 23.4 µs (-87%)",
+   "benchmarks/test_codec.py::test_decode_frame[4096] improved on the only run that measures it: 2532 µs → 351.7 µs (-86%)",
+   "benchmarks/test_client.py::test_dispatch[4096] improved on the only run that measures it: 3927 µs → 561.1 µs (-86%)",
+   "15 other metrics got worse on some runs, none of the project's main ones"
+  ],
+  "start": null
+ },
+ "deleted-tests": {
+  "tone": "look",
+  "text": "No test fails, but fewer tests ran: 498 → 474, all on \"missions\".",
+  "failures": "",
+  "details": [
+   "Skipped got worse only on \"missions\" runs (2 of 2, up to +2)",
+   "Failed improved on 2 of 10 runs: 20 → 0 (-20). 2 runs now meet its target ≤ 0",
+   "13 other metrics got worse on some runs, none of the project's main ones"
+  ],
+  "start": {
+   "name": "missions (default)",
+   "what": "Skipped 0 -> 2 (+2); Tests 24 -> 12 (-12); Passed 14 -> 10 (-4)"
+  }
+ },
+ "fast-path-breaks-tests": {
+  "tone": "mixed",
+  "text": "Tests now fail only on \"codec\" runs (2 of 2, up to +17). In exchange, Untested lines (up to -9) and Coverage (+7.83 pts) improved.",
+  "failures": "",
+  "details": [
+   "Lines without tests improved on 2 of 10 runs: up to -9",
+   "Line coverage improved on 2 of 10 runs: 86.96% → 94.78% (+7.83 pts)",
+   "11 other metrics got worse on some runs, none of the project's main ones"
+  ],
+  "start": {
+   "name": "codec (default)",
+   "what": "now misses its target: Failed 17 (target 0); Failed 0 -> 17 (+17); test_encode_varint[4] 0.451 µs -> 0.8927 µs (+98%); test_encode_varint[5] 0.6046 µs -> 1.114 µs (+84%)"
+  }
+ },
+ "fewer-runs-on-purpose": {
+  "tone": "fine",
+  "text": "Noise (-20%) and PSNR (+1.5 dB) improved, and nothing got worse. The settings changed too: strength 2 instead of 1.",
+  "failures": "",
+  "details": [
+   "Noise in flat patches improved on all 3 runs: 2.052 DN → 1.641 DN (-20%)",
+   "PSNR improved on all 3 runs: 37 dB → 38.5 dB (+1.5 dB)"
+  ],
+  "start": null
+ },
+ "halo-clamp": {
+  "tone": "mixed",
+  "text": "Overshoot (-4.11 pts), Noise (-0.76%) and 1 more improved. But SSIM got worse only on \"charts/zone-plate.png\" runs (2 of 2, up to -8.1%). So did PSNR.",
+  "failures": "",
+  "details": [
+   "PSNR got worse only on \"charts/zone-plate.png\" runs (2 of 2, up to -0.607 dB)",
+   "Edge overshoot (halos) improved on both runs that measure it: 7.83% → 3.723% (-4.11 pts). 1 run now meets its target ≤ 5%",
+   "Noise in flat patches improved on all 4 runs that measure it: 1.466 DN → 1.455 DN (-0.76%)",
+   "PSNR improved on 6 of 10 runs: 29.2 dB → 29.5 dB (+0.301 dB)"
+  ],
+  "start": {
+   "name": "charts/zone-plate.png (base)",
+   "what": "SSIM 0.5592 -> 0.5138 (-8.1%); PSNR 19.68 dB -> 19.07 dB (-0.607 dB)"
+  }
+ },
+ "halos-behind-better-psnr": {
+  "tone": "mixed",
+  "text": "Edge overshoot (halos) got worse on both runs that measure it (up to +6.8 pts, past its target ≤ 5%). In exchange, MTF50 (+52%), PSNR (+0.813 dB) and 2 more improved.",
+  "failures": "",
+  "details": [
+   "SSIM got worse on 1 of 10 runs (-5.8%), better on 9",
+   "PSNR got worse on 1 of 10 runs (-0.125 dB), better on 9",
+   "MTF50 improved on both runs that measure it: 0.2007 cy/px → 0.305 cy/px (+52%). 2 runs now meet its target ≥ 0.25 cy/px",
+   "PSNR improved on 9 of 10 runs: 28.39 dB → 29.2 dB (+0.813 dB). 2 runs now meet its target ≥ 30 dB"
+  ],
+  "start": {
+   "name": "charts/slanted-edge.png (base)",
+   "what": "now misses its target: Overshoot 10.97% (target ≤ 5%); Overshoot 4.164% -> 10.97% (+6.8 pts)"
+  }
+ },
+ "heavy-tail-only": {
+  "tone": "look",
+  "text": "Latency p99 got worse on 4 of 5 runs, mostly \"profiles/heavy-tail-high.yaml\" (up to +115%). The median hides it.",
+  "failures": "",
+  "details": [
+   "Latency p99 got worse on 4 of 5 runs, mostly \"profiles/heavy-tail-high.yaml\" (up to +115%). The median doesn't show it: 3.441 ms → 3.511 ms",
+   "Latency p50 got worse on 1 of 5 runs (+61%)",
+   "CPU per request got worse on 1 of 5 runs (+25%). The median doesn't show it: 240.2 µs → 233.1 µs. Measured times vary from run to run",
+   "1 other metric got worse on some runs, none of the project's main ones"
+  ],
+  "start": {
+   "name": "profiles/heavy-tail-high.yaml",
+   "what": "SLO miss 0.04731% -> 0.5009% (+0.454 pts); p99 3.802 ms -> 8.185 ms (+115%); max 14.34 ms -> 68.61 ms (+379%)"
+  }
+ },
+ "int8-breaks-indoor": {
+  "tone": "mixed",
+  "text": "Model size (-36%) improved. But mAP got worse on 4 of 8 runs, mostly \"slices/indoor (int8-old, size-320)\" (up to -11.5 pts). So did AP small.",
+  "failures": "",
+  "details": [
+   "AP, small objects got worse on 4 of 8 runs, mostly \"slices/indoor (int8-old, size-320)\" (up to -6.9 pts)",
+   "Model size improved on 4 of 8 runs: 13.8 MB → 8.85 MB (-36%)"
+  ],
+  "start": {
+   "name": "slices/indoor (int8-old, size-320)",
+   "what": "mAP 41.2% -> 29.7% (-11.5 pts); AP small 30.1% -> 23.2% (-6.9 pts)"
+  }
+ },
+ "latency-noise-only": {
+  "tone": "fine",
+  "text": "No notable change besides p99 (+12%): times vary from run to run.",
+  "failures": "",
+  "details": [
+   "Latency p50 got worse on 1 of 5 runs (+26%). Measured times vary from run to run",
+   "Latency p99 got worse on 1 of 5 runs (+12%). Measured times vary from run to run"
+  ],
+  "start": null
+ },
+ "night-regressions-and-crashes": {
+  "tone": "look",
+  "text": "Halo around edges got worse only on \"night/\" runs (6 of 14, up to +8.94 pts, past its target ≤ 12%).",
+  "failures": "They worked in main.",
+  "details": [
+   "PSNR got worse only on \"night/\" runs (6 of 14, up to -2.33 dB)",
+   "SSIM got worse only on \"night/\" runs (6 of 14, up to -4.7%)",
+   "2 runs have nothing to compare with in main"
+  ],
+  "start": {
+   "name": "portrait/iso800_01.txt",
+   "what": "crashed"
+  }
+ },
+ "nothing-moved": {
+  "tone": "fine",
+  "text": "No notable change in the metrics.",
+  "failures": "",
+  "details": [],
+  "start": null
+ },
+ "one-query-explodes": {
+  "tone": "mixed",
+  "text": "Rows read got worse on 1 of 8 runs (×60), better on 7.",
+  "failures": "",
+  "details": [],
+  "start": {
+   "name": "queries/q3",
+   "what": "Rows read 4000 -> 240000 (×60)"
+  }
+ },
+ "orders-in-the-message": {
+  "tone": "look",
+  "text": "Noise in flat patches got worse on all 24 runs (up to +40%). So did PSNR.",
+  "failures": "",
+  "details": [
+   "PSNR got worse on all 24 runs (up to -2.46 dB)"
+  ],
+  "start": {
+   "name": "photos/street_04.png",
+   "what": "Noise 1.459 DN -> 2.043 DN (+40%); PSNR 34.15 dB -> 32.28 dB (-1.87 dB)"
+  }
+ },
+ "p99-behind-fine-average": {
+  "tone": "mixed",
+  "text": "Latency p99 got worse on 4 of 5 runs, mostly \"high\" (up to ×272, past its target ≤ 12 ms). So did p50. In exchange, CPU/req (-40%) improved.",
+  "failures": "",
+  "details": [
+   "Latency p50 got worse on 4 of 5 runs (up to ×278, past its target ≤ 3 ms)",
+   "CPU per request improved on all 5 runs: 348.5 µs → 209.7 µs (-40%)",
+   "4 other metrics got worse on some runs, none of the project's main ones"
+  ],
+  "start": {
+   "name": "profiles/steady-high.yaml",
+   "what": "p99 5.633 ms -> 1532 ms (×272); p50 2.436 ms -> 677.4 ms (×278); SLO miss 0% -> 99.01% (+99 pts)"
+  }
+ },
+ "refactor-no-change": {
+  "tone": "fine",
+  "text": "No notable change in the metrics.",
+  "failures": "",
+  "details": [
+   "Runtime got worse on 5 of 10 runs, mostly \"base\" (up to +141%). The median doesn't show it: 1.607 s → 1.585 s"
+  ],
+  "start": null
+ },
+ "runs-removed": {
+  "tone": "look",
+  "text": "8 runs of main are gone.",
+  "failures": "",
+  "details": [
+   "8 runs of main have no counterpart here: removed, or renamed"
+  ],
+  "start": null
+ },
+ "seeded-flaky-upload": {
+  "tone": "look",
+  "text": "Flaky got worse on 1 of 2 runs (+1).",
+  "failures": "",
+  "details": [
+   "Passed got worse on 1 of 2 runs (-1)"
+  ],
+  "start": {
+   "name": "integration.txt",
+   "what": "Flaky 0 -> 1 (+1); Passed 5 -> 4 (-1)"
+  }
+ },
+ "seeded-lower-sharpening": {
+  "tone": "fine",
+  "text": "Halo (-2.4 pts) and PSNR (+0.24 dB) improved.",
+  "failures": "",
+  "details": [
+   "Runtime got worse on 1 of 8 runs (+41%). Measured times vary from run to run",
+   "Halo around edges improved on all 8 runs: 8.4% → 6% (-2.4 pts)",
+   "PSNR improved on all 8 runs: 39.77 dB → 40.01 dB (+0.24 dB)"
+  ],
+  "start": null
+ },
+ "slam-false-loop-closures": {
+  "tone": "look",
+  "text": "RPE translation got worse only on \"figure8\" runs (2 of 2, up to +40.5 pts). So did ATE RMSE and Time per frame.",
+  "failures": "",
+  "details": [
+   "ATE RMSE got worse only on \"figure8\" runs (2 of 2, up to ×13.2)",
+   "Time per frame got worse on 3 of 6 runs (up to +106%, past its target ≤ 66 ms)"
+  ],
+  "start": {
+   "name": "sequences/figure8-fast",
+   "what": "RPE translation 3.217% -> 43.76% (+40.5 pts); ATE RMSE 0.3399 m -> 4.494 m (×13.2); RPE rotation 0.206 °/m -> 3.417 °/m (×16.6)"
+  }
+ },
+ "slam-imu-revert": {
+  "tone": "mixed",
+  "text": "ATE RMSE got worse on 2 of 6 runs (up to +134%, past its target ≤ 0.05 m), better on 4. In exchange, RPE translation (-1.33 pts) improved.",
+  "failures": "",
+  "details": [
+   "RPE translation got worse on 2 of 6 runs (up to +6.75 pts), better on 4",
+   "Time per frame got worse on 2 of 6 runs (up to +12%). The median doesn't show it: 39.64 ms → 39.64 ms. Measured times vary from run to run",
+   "RPE translation improved on 4 of 6 runs: 5.646% → 4.32% (-1.33 pts)",
+   "ATE RMSE improved on 4 of 6 runs: 0.3861 m → 0.2578 m (-33%)"
+  ],
+  "start": {
+   "name": "sequences/long-corridor",
+   "what": "ATE RMSE 1.184 m -> 2.766 m (+134%); Drift 1.815 m -> 7.368 m (+306%); RPE translation 16.89% -> 23.64% (+6.75 pts)"
+  }
+ },
+ "slam-trusts-icp": {
+  "tone": "mixed",
+  "text": "RPE translation got worse on 4 of 6 runs (up to +7.38 pts). So did ATE RMSE. In exchange, Time per frame (up to -11%) improved.",
+  "failures": "",
+  "details": [
+   "ATE RMSE got worse on 4 of 6 runs (up to +66%)",
+   "Time per frame improved on 1 of 6 runs: up to -11%"
+  ],
+  "start": {
+   "name": "sequences/aisle-sweep",
+   "what": "RPE translation 9.536% -> 16.92% (+7.38 pts); ATE RMSE 1.262 m -> 1.723 m (+37%); Drift 3.761 m -> 5.118 m (+36%)"
+  }
+ },
+ "still-running": {
+  "tone": "wait",
+  "text": "",
+  "failures": "",
+  "details": [],
+  "start": null
+ },
+ "tuning": {
+  "tone": "unknown",
+  "text": "",
+  "failures": "",
+  "details": [],
+  "start": null
+ },
+ "varint-breaks-a-test": {
+  "tone": "look",
+  "text": "Tests now fail on 1 of 2 runs (+1).",
+  "failures": "",
+  "details": [],
+  "start": {
+   "name": "unit.txt",
+   "what": "now misses its target: Failed 1 (target 0); Failed 0 -> 1 (+1); Passed 8 -> 7 (-1)"
+  }
+ }
+}

@@ -1,0 +1,14 @@
+{
+  "_": "`node --test --test-reporter=tap` (TAP 13): suites are subtests, grouped under the test point that ends them, which isn't a test; a failed TODO is skipped; times are duration_ms. Read the same by qaboard/test_reports.py (tests/test_test_reports.py) and webapp/src/viewers/junit/formats.js (webapp/src/viewers/__tests__/testReports.test.js).",
+  "format": "tap",
+  "report": "node.tap",
+  "tests": [
+    {"id": "codec > crc::matches known values", "status": "passed", "time": 0.00056},
+    {"id": "codec > crc::is fast", "status": "skipped", "time": 0.000141},
+    {"id": "codec > varint::encodes small numbers", "status": "passed", "time": 0.000207},
+    {"id": "codec > varint::encodes 300", "status": "failed", "time": 0.001458},
+    {"id": "codec > varint::decodes negative numbers", "status": "skipped", "time": 8.4e-05},
+    {"id": "client connects", "status": "passed", "time": 0.020595}
+  ],
+  "metrics": {"tests": 6, "passed": 3, "failed": 1, "errors": 0, "skipped": 2, "flaky": 0}
+}

@@ -15,7 +15,7 @@ import click
 
 import backend
 from backend import db_session
-from backend.models import User, Token
+from backend.models import User
 from backend.audit import system_audit, purge
 from backend.settings import setting
 from backend import tokens as tokens_lib
@@ -104,10 +104,7 @@ def revoke_tokens(user_name):
   """Revokes all the tokens of a user"""
   from backend.actor import Actor
   user = find_user(user_name)
-  count = 0
-  for token in Token.query.filter(Token.user_id == user.id).all():
-    if tokens_lib.revoke(token, reason='qaboard-admin', actor=Actor(label='qaboard-admin')):
-      count += 1
+  count = tokens_lib.revoke_all(db_session, user, reason='qaboard-admin', actor=Actor(label='qaboard-admin'))
   db_session.commit()
   click.echo(f"Revoked {count} token{'s' if count != 1 else ''} of {user.user_name}.")
 
@@ -193,8 +190,12 @@ def jobs():
 @click.option('--poll', type=float, default=5, help="Seconds between checks for new jobs.")
 def jobs_worker(once, poll):
   """Runs the jobs: keep one running next to the backend (the `jobs` service). Stops gracefully on SIGTERM."""
-  from backend.jobs.worker import Worker
+  from backend.jobs.worker import Worker, DB_POOL_SIZE
   from backend import monitoring
+  from backend.database import size_pool
+  # more threads than a uwsgi process: a connection for each, before they start
+  if not once:
+    size_pool(DB_POOL_SIZE)
   # its metrics, for Prometheus: with the web server's if it runs next to it (backend/monitoring.py)
   monitoring.start_jobs_worker()
   Worker(poll_seconds=poll).loop(once=once)
@@ -216,12 +217,14 @@ def jobs_start(kind, param_list):
     except ValueError:
       params[key] = value
   try:
-    job = queue.create(kind, params, label='qaboard-admin')
+    job = queue.create(kind, params, label='qaboard-admin', wait=True)
   except (ParamsError, queue.Busy) as e:
     raise click.ClickException(str(e))
   system_audit('job.create', target_type='job', target_id=job.id, target_label=kind, meta={"kind": kind, "params": job.params})
   db_session.commit()
-  click.echo(f"Queued job {job.id}: {queue.serialize_job(job)['description']}")
+  answer = queue.serialize_job(job)
+  waits = f" (it waits for job {answer['waits_for']['id']} to finish)" if answer.get('waits_for') else ''
+  click.echo(f"Queued job {job.id}: {answer['description']}{waits}")
 
 
 @jobs.command('list')

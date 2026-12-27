@@ -26,15 +26,18 @@ import {
 
 import { history } from "../router";
 import { updateSelected, useSelected } from "../selection";
+import { usePrefsStore } from "../stores/prefs";
 import { Link } from "../router";
 import { useUser, useComparison } from "../hooks";
 import { match_query, pretty_label } from "../utils";
+import { missed_text } from "../missed";
 import { copyWithToast } from "../utils/clipboard";
 import {
   milestone_name, milestone_url, milestone_path, owner_name, relative_date, results_project, milestone_location,
   milestone_selection_changes, stack_milestone_changes, is_milestone_side, prefetch_milestone, comparison_url, normalize_group,
-  milestone_search_text, runs_matches, dataset_label, comparison_sides,
+  milestone_search_text, runs_matches, dataset_label, comparison_sides, groups_of,
 } from "./api";
+import { GroupInput } from "./GroupInput";
 import { SideTags, side_tag_style } from "./SideTags";
 import { useMilestones, useMilestoneActions } from "./hooks";
 import { openMilestoneDialog } from "./MilestoneDialog";
@@ -162,7 +165,7 @@ const RunsCell = ({ runs, matched }) => {
   chips.sort((a, b) => Number(is_matched(b.kind, b.name)) - Number(is_matched(a.kind, a.name)));
   const shown = chips.slice(0, 3);
   return <div className="qa-runs">
-    <span className="qa-runs-count"><strong>{runs.count}</strong> run{runs.count > 1 ? 's' : ''}{runs.failed ? <span style={{ color: Colors.RED3 }}>, {runs.failed} failed</span> : ''}</span>
+    <span className="qa-runs-count"><strong>{runs.count}</strong> run{runs.count > 1 ? 's' : ''}{runs.failed ? <span style={{ color: Colors.RED3 }}>, {runs.failed} failed</span> : ''}{runs.missed ? <span style={{ color: 'var(--qa-text-warning)' }}>, {missed_text(runs.missed)}</span> : ''}</span>
     <div className="qa-chips">
       {shown.map(c => <Tag key={`${c.kind}-${c.name}`} minimal round icon={c.icon} intent={is_matched(c.kind, c.name) ? Intent.PRIMARY : undefined} title={`${c.kind}: ${c.name} (${c.runs} runs)`}>{c.label}</Tag>)}
       {chips.length > shown.length && <Tooltip content={<div style={{ maxWidth: 320 }}>{chips.slice(3).map(c => <div key={`${c.kind}-${c.name}`}>{c.kind}: {c.name} ({c.runs} runs)</div>)}</div>}>
@@ -247,7 +250,7 @@ export const ManageMilestones = ({ isOpen, onClose, project }) => {
   const chosen = [...checked].map(id => list.find(m => m.id === id)).filter(Boolean);
   const editable = chosen.filter(m => m.can_edit);
   const not_editable = chosen.length - editable.length;
-  const groups = [...new Set(list.filter(m => m.is_mine || m.shared).map(m => m.group).filter(Boolean))].sort();
+  const groups = groups_of(list);
   const compared_new = chosen.find(m => m.id === new_id) ?? [...chosen].sort(sorts.updated.compare)[0];
   const compared_refs = chosen.filter(m => m !== compared_new);
 
@@ -276,7 +279,9 @@ export const ManageMilestones = ({ isOpen, onClose, project }) => {
   const stack = m => {
     onClose();
     prefetch_milestone(queryClient, m);
-    updateSelected(stack_milestone_changes(m, selected));
+    // like "+ Reference": shown together, the anchor stays
+    const together_mode = selected.together_mode ?? (usePrefsStore.getState().referencesTogether ? 'all' : 'one');
+    updateSelected(stack_milestone_changes(m, selected, { keep: together_mode === 'all' }));
   };
   // we have the milestones: no need to load them again from their links
   const compare = () => {
@@ -291,6 +296,11 @@ export const ManageMilestones = ({ isOpen, onClose, project }) => {
     open(m);
   };
   const done = () => setChecked(new Set());
+  // the table shows the change at once
+  const updateChecked = (fields, what) => {
+    updateMany(editable, fields, what);
+    done();
+  };
 
   return <Dialog
     isOpen={isOpen}
@@ -346,7 +356,7 @@ export const ManageMilestones = ({ isOpen, onClose, project }) => {
                 <th>Runs</th>
                 <th>Results</th>
                 <th>{sort === 'created' ? 'Created' : 'Updated'}</th>
-                <th className="qa-actions" aria-label="Actions"/>
+                <th className="qa-actions"><span className="qa-sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -412,21 +422,17 @@ export const ManageMilestones = ({ isOpen, onClose, project }) => {
             </ControlGroup>}
             {editable.length > 0 && <>
               <ControlGroup>
-                <InputGroup
-                  size="small"
-                  leftIcon="folder-close"
-                  placeholder="Group"
+                <GroupInput
+                  groups={groups}
                   value={move_to}
-                  onChange={e => setMoveTo(e.target.value)}
-                  list="qa-manage-milestones-groups"
-                  aria-label="Move to the group"
-                  style={{ width: 160 }}
+                  onChange={setMoveTo}
+                  inputProps={{ size: 'small', placeholder: 'Group', 'aria-label': 'Move to the group', style: { width: 160 } }}
+                  fill={false}
                 />
-                <datalist id="qa-manage-milestones-groups">{groups.map(g => <option key={g} value={g}>{g}</option>)}</datalist>
-                <Button size="small" text={move_to.trim() ? 'Move' : 'Remove from group'} onClick={() => updateMany(editable, { group: normalize_group(move_to) }, move_to.trim() ? `Moved to ${normalize_group(move_to)}` : 'Removed from their group').then(done)}/>
+                <Button size="small" text={move_to.trim() ? 'Move' : 'Remove from group'} onClick={() => updateChecked({ group: normalize_group(move_to) }, move_to.trim() ? `Moved to ${normalize_group(move_to)}` : 'Removed from their group')}/>
               </ControlGroup>
-              <Button size="small" icon="people" text="Share" onClick={() => updateMany(editable, { shared: true }, 'Shared with the project').then(done)}/>
-              <Button size="small" icon="person" text="Make personal" onClick={() => updateMany(editable, { shared: false }, 'Made personal').then(done)}/>
+              <Button size="small" icon="people" text="Share" onClick={() => updateChecked({ shared: true }, 'Shared with the project')}/>
+              <Button size="small" icon="person" text="Make personal" onClick={() => updateChecked({ shared: false }, 'Made personal')}/>
               <Button size="small" icon="trash" intent={Intent.DANGER} text="Delete" onClick={() => setConfirmDelete(true)}/>
             </>}
             {not_editable > 0 && <span className={Classes.TEXT_MUTED}>{not_editable} not yours: only their owner can change them</span>}

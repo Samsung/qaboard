@@ -62,7 +62,7 @@ results do reach the model in Claude Code.
   (top N), and the text says what was left out and how to get it (`runs_table`, the link).
 - **Honest evidence.** Say when a comparison is partial (status running/missing, reference mismatch), when runs
   passed only after reruns, and how many tests moved each way (a sign test), so a median that moved by noise isn't
-  sold as an improvement. QA-Board has no noise floor per metric yet (roadmap): the tools don't pretend to.
+  sold as an improvement. Changes within a metric's tolerance count as the same (`docs/rfcs/metrics.md`).
 - **The person's credentials, no new ones.** `qa mcp` uses what `qa` uses (`qa auth login`, `QABOARD_TOKEN`). A
   read-only token (web app → Settings → Tokens, scope `read`) is enough and recommended for agents.
 - **Untrusted text stays data.** Logs, commit messages, input names and metric names come from code and people the
@@ -73,19 +73,20 @@ results do reach the model in Claude Code.
 ## Tools (first version)
 | Tool | For the task | Built on |
 |---|---|---|
-| `my_work` | "How did my tuning go?" The person's batches and tunings started from the web app or a terminal (not the CI's: in a monorepo most CI runs have nothing to do with their work), across projects, by project and branch, with run counts, failures, unfinished runs and the default metric; the milestones they saved; with a project, the CI's results on their own commits. With `person`, a colleague's (their shared milestones), in the projects the caller can read. Chat clients know nothing else of what the person works on. | `/user/me/`, `/batches?scope=mine&origin=webapp,local` (`&user=`), `/milestones`, `/commits?scope=mine&only_ci_batches=true` |
+| `my_work` | "How did my tuning go?" The person's batches and tunings started from the web app or a terminal (not the CI's: in a monorepo most CI runs have nothing to do with their work), across projects, by project and branch, with run counts, failures, missed targets, unfinished runs and the default metric; the milestones they saved; with a project, the CI's results on their own commits. With `person`, a colleague's (their shared milestones), in the projects the caller can read. Chat clients know nothing else of what the person works on. | `/user/me/`, `/batches?scope=mine&origin=webapp,local` (`&user=`), `/milestones`, `/commits?scope=mine&only_ci_batches=true` |
 | `prepare_tuning` | "Try these values." A link to a commit's Run Tests / Tuning, filled in (`?selected_views=tuning&prefill=<JSON>`: label, batches, `parameter_search` as the server takes it, search type, `n_iter`); checks the batch names and counts the runs. Starts nothing. | `/tests/batches` (now `@reads_only`), `/commit/<sha>`; the web app reads the link in `webapp/src/components/tuning/` |
 | `find_results` | Orient: projects, recent commits with results (a branch, a search), their batches and run counts, milestones. | `/projects`, `/commits`, `/milestones` |
-| `compare` | "Is this commit better than the reference?" Per metric: medians, change, direction, tests better/worse (sign test); new failures; worst regressions and best improvements; reruns; links. Takes a web app URL as is. | `/commit/<sha>/compare`, `/commit/<sha>` |
-| `failures` | "Why did runs fail?" Failed runs grouped by the error at the end of their logs, with an excerpt, and whether the same test failed in the reference. | `/compare`, `/commit/<sha>`, `log.txt` tails |
+| `compare` | "Is this commit better than the reference?" Per metric: medians, change, direction, tests better/worse (sign test); new failures; runs that miss their targets, why, new or not; worst regressions and best improvements; reruns; links. Takes a web app URL as is. | `/commit/<sha>/compare`, `/commit/<sha>` |
+| `failures` | "Why did runs fail?" Failed runs grouped by the error at the end of their logs, with an excerpt, and whether the same test failed in the reference. The runs that miss their targets are listed apart: they aren't failures. | `/compare`, `/commit/<sha>`, `log.txt` tails |
 | `look_at_output` | "Show me what changed." An image output (any format the image servers read) as a PNG, next to the reference's, or crops of where they differ most; benchmarks, flame graphs, series, JUnit reports, Plotly figures and logged media compared with the reference's by their format (`evidence_outputs.py`, with the parsers the web app's formats share; types recognized like the web app's viewers: qaboard.yaml's visualizations, then file names); a text output as a diff with the reference's; without a path, the run's files and their types. | `/output/<id>`, `/output/<id>/manifest`, `/project`, IIIF, `/output/image/diff` |
+| `compare_files` | "What changed between these two?" Any two files, not a run's: a path in the storage shared with the server, a path on the person's computer (`qa mcp` over stdio, in the folders of `--files`), a URL. Compared like `look_at_output` (`evidence_files.py`; images the server doesn't have: `evidence_images.py`). See "Files that aren't a run's". | `/s/<path>`, IIIF, `/output/image/diff`; `public_hosts.py` for URLs |
 | `metric_history` | "How did the nightly do?" / "Am I making progress?" Medians per commit on a branch for a batch label, the biggest steps and the commits that made them. | `/commits?metrics=` (the History page's numbers) |
 | `runs_table` | Ad-hoc analysis: one row per run (input, configs, parameters, metrics, status), as CSV, for the agent to compute or plot what the tools don't. | `/commit/<sha>` |
 | `check_gate` | The project's gate verdict on a commit, when the server runs in a project checkout. | `qa gate --json` |
 
 Prompts: `did_my_change_help`, `review_results`, `nightly_report`.
 
-App: one `ui://qaboard/results.html` resource, bound to `compare`, `metric_history` and `look_at_output`: a metrics
+App: one `ui://qaboard/results.html` resource, bound to `compare`, `metric_history`, `look_at_output` and `compare_files`: a metrics
 table with the regressions, a line chart with the step changes, images side by side or swapped in place, and the web
 app's viewers for the outputs that have a standalone one (see "The app, second version"). Clicking opens the web app
 page (`ui/open-link`); "Ask about this" posts a question to the chat (`ui/message`); a click on a test asks the server
@@ -122,8 +123,10 @@ variables when given.
      buffering (answers stream as Server-Sent Events, with keep-alive pings). In compose, nginx looks the `mcp`
      service up when requests come (Docker's DNS), so the proxy starts without it. The SDK's DNS rebinding checks are
      off: every request needs a token, and the Host is the public one.
-   - Still needed for clients in a vendor's cloud (claude.ai, M365 Copilot): the server must be reachable from there,
-     which on-premise deployments usually aren't; and Client ID Metadata Documents on the authorization server.
+   - Clients in a vendor's cloud (claude.ai, ChatGPT, M365 Copilot) need the server to be reachable from there, which
+     on-premise deployments usually aren't. Claude, ChatGPT, Claude Code and VS Code identify themselves with Client
+     ID Metadata Documents, which the authorization server accepts from the hosts admins allow
+     (`backend/oauth_client_metadata.py`). M365 Copilot needs dynamic client registration, not done.
 
 ## Gaps found on the way, and what this PR does about them
 | Gap | Done here? |
@@ -132,7 +135,7 @@ variables when given.
 | `GET /api/v1/output/<id>` didn't say which project, commit and batch a run belongs to: from a run id alone, nothing could find its reference. | Yes: `project`, `commit_id`, `batch_label`, `batch_id`. |
 | No API answer has web app links; agents can't guess them. | In the MCP tools. Server-side links later. |
 | No grouping of failures; logs only as files. | In `failures`. |
-| No noise floor per metric: nothing says whether a change is real. | No: roadmap ("A noise floor per metric"). The tools give the sign test meanwhile. |
+| No measured noise per metric: only its tolerance, when the project sets one, says whether a change matters. | No: the tools give the sign test too. |
 | No record of which runs an agent started, and why. | No: roadmap ("Runs labeled by agents"). Docs suggest `qa --label agent/<topic>`. |
 | JSON from every `qa` command. | No: roadmap. `qa runs --json`, `qa gate --json` exist. |
 | Starting batches, waiting for them (MCP Tasks extension). | No: later, with a confirmation. |
@@ -264,7 +267,31 @@ way for pixels to come, slower; worth it if those cases turn out to be common.
 Checked in a host that applies the specification's policy (`tests/mcp_app/`, in CI's `webapp` job): the stream with
 the token, a host that doesn't open the frame, a server that doesn't give access.
 
+## Files that aren't a run's
+`compare_files` takes two files, each a path or a URL, and answers like `look_at_output`. Agents make files all the time,
+and people ask about two they were sent: sending them as runs first is too much for a question. Who reads a file decides
+what may be read:
+
+- **QA-Board, for the storage it shares with people** (`storage.shared_paths`), with the caller's token: through `/s/`, the
+  image server and `output/image/diff`, whose access rules (`check_read_access`) apply as in the file browser. The MCP
+  server never opens a path itself over HTTP: its own disk isn't the caller's.
+- **`qa mcp`, for the person's computer** (stdio only). Not the whole disk: the model reads text written by others, and
+  one line in a log can ask it for `~/.ssh/id_rsa`. So the folders of `--files`, by default the one it starts in (unless
+  that's `/` or the home, where chat apps start it), hidden files left out, symbolic links followed before the check.
+- **The internet, for URLs** (`public_hosts.py`), without credentials. The remote server is inside a network its callers
+  may not be in: public addresses only, checked where the connection is made (redirects, DNS rebinding), and the hosts
+  in `QABOARD_MCP_URL_HOSTS`. On the person's computer private addresses are theirs, but link-local ones (cloud
+  metadata) are refused there too.
+
+The app opens the same viewers, from `read_files` (only the app sees it): the texts whole; the images' files, as `data:`
+URLs, when browsers show them; or, for the server's images, the services and the token of `image_access`. The answer's
+`data.compared` has what to ask it.
+
+What it can't do: files attached to a chat (hosts don't give them to servers), and folders.
+
 ## Left for later
+- `compare_files`: folders (match the files by name, list what changed), more than two files, MCP roots instead of
+  `--files` where clients send them.
 - The app: viewers for series, Plotly figures and logged media without Plotly; Blueprint's stylesheet is a third of
   the file, most of it unused; a test of an old `qa` with a new app; the image's own values in the image viewer
   (a tool like the web app's `output/image/pixels`); tiles through a tool for frames that can't reach QA-Board.

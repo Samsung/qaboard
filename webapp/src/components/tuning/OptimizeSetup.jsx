@@ -5,12 +5,13 @@
 import { useId, useMemo, useState } from "react";
 import styled from "styled-components";
 import {
-  Alert, Button, Checkbox, Classes, Collapse, FormGroup, HTMLSelect, Icon, InputGroup, Intent,
+  Button, Checkbox, Classes, Collapse, FormGroup, HTMLSelect, Icon, InputGroup, Intent,
   NumericInput, Radio, RadioGroup, SegmentedControl, Switch, TagInput, Tooltip,
 } from "@blueprintjs/core";
 
 import MonacoEditor from "../MonacoEditor";
 import { useSiteConfig } from "../../hooks";
+import { toaster } from "../../toaster";
 import {
   KINDS, KIND_LABELS, template, parse, set, parameters as get_parameters, setParameter, addParameter, removeParameter,
   changeKind, objectiveMetrics, objective_options, objective_goal, setObjectiveMetric, renameObjectiveMetric,
@@ -128,7 +129,6 @@ const sampler_options = [
 export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, experiment_name, mode = 'guided', onModeChange, support_url }) => {
   const id = useId();
   const { docs_root } = useSiteConfig();
-  const [confirm_reset, setConfirmReset] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [other_metric, setOtherMetric] = useState(false);
   const { config, errors: parse_errors } = useMemo(() => parse(value), [value]);
@@ -154,6 +154,16 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
   const solver = config?.solver && typeof config.solver === 'object' ? config.solver : {};
   const continuing = useMemo(() => continuation(commit, experiment_name, config), [commit, experiment_name, config]);
 
+  // the YAML is all there is to lose, and Undo puts it back
+  const startOver = () => {
+    onChange(default_value);
+    toaster.show({
+      message: 'Started over with an empty configuration',
+      icon: 'reset', timeout: 10 * 1000,
+      action: { text: 'Undo', icon: 'undo', onClick: () => onChange(value) },
+    }, 'tuning-start-over');
+  };
+
   const header = <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 14 }}>
     <SegmentedControl
       aria-label="How to edit the configuration"
@@ -170,19 +180,7 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
       }}
       options={[{ value: '', label: 'Start from a previous tuning…' }, ...previous.map(b => ({ value: b.label, label: b.label }))]}
     />}
-    <Button variant="minimal" icon="reset" disabled={value === default_value} onClick={() => setConfirmReset(true)}>Start over</Button>
-    <Alert
-      isOpen={confirm_reset}
-      icon="reset"
-      intent={Intent.WARNING}
-      cancelButtonText="Cancel"
-      confirmButtonText="Start over"
-      canEscapeKeyCancel
-      onCancel={() => setConfirmReset(false)}
-      onConfirm={() => { setConfirmReset(false); onChange(default_value); }}
-    >
-      <p>Replace this configuration with an empty one? Your edits will be lost.</p>
-    </Alert>
+    <Button variant="minimal" icon="reset" disabled={value === default_value} onClick={startOver}>Start over</Button>
   </div>;
 
   const yaml_editor = <>
@@ -289,7 +287,7 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
           <Button icon="add" text="Add a parameter" onClick={() => onChange(addParameter(value, { kind: 'Real', name: '', low: 0, high: 1 }))} style={{ marginTop: 8 }} data-testid="add-parameter"/>
         </Step>
 
-        <Step number="b" title="What “better” means" done={done.objective} how={<>The metrics to improve, any your runs return, averaged over the batch's runs. Say which way is better for each: the search looks for the parameters with the best ones.</>}>
+        <Step number="b" title="What “better” means" done={done.objective} how={<>The metrics to improve, averaged over the batch's runs, and which way is better for each.</>}>
           {available.length === 0 && <Callout icon="timeline-line-chart" intent={Intent.WARNING} style={{ marginBottom: 10 }} data-testid="optimize-no-metrics">
             <strong>This commit's runs return no metrics yet.</strong> The search needs one, computed by each run: have your code's <Code>run()</Code> or{' '}
             <Code>postprocess()</Code> return it, like <Code>{'{"sharpness": 0.4}'}</Code>.{' '}

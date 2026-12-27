@@ -35,7 +35,6 @@ const metrics = { default_metric: 'loss', main_metrics: ['loss'], available_metr
 const commit = { id: 'abcdef12', branch: 'master' };
 
 describe('TuningForm', () => {
-  beforeEach(() => usePrefsStore.setState({ tuning: {} }));
   afterEach(() => vi.restoreAllMocks());
 
   it('lets people send a batch to an agent where the server runs batches too', async () => {
@@ -59,6 +58,21 @@ describe('TuningForm', () => {
     expect(usePrefsStore.getState().tuning.proj.run_on).toBe('agent:korea');
     await waitFor(() => expect(fetch.mock.calls.map(([url]) => url)).toContain('/api/v1/tests/group?project=proj&name=nightly&commit=abcdef12&run_on=agent%3Akorea'));
     await waitFor(() => expect(fetch.mock.calls.some(([url, init]) => url.startsWith('/api/v1/commit/abcdef12/batch/check') && JSON.parse(init.body).run_on === 'agent:korea')).toBe(true));
+  });
+
+  it("says which artifacts the runs will use, unless an agent runs its own checkout", async () => {
+    usePrefsStore.getState().updateTuning('proj', { run_on: undefined });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      if (url.startsWith('/api/v1/agents?')) return json({ enabled: true, exclusive: false, agents: [{ name: 'korea', online: true }], requests: [] });
+      return json(url.startsWith('/api/v1/commit/abcdef12/artifacts/groups') ? { files: { 'build/app': { st_size: 2000, sha256: '1', groups: ['build'] } }, groups: ['build'], problems: [] } : {});
+    });
+    renderWithProviders(
+      <TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>,
+      { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} },
+    );
+    expect(await screen.findByTestId('artifacts-line')).toHaveTextContent("Uses this commit's artifacts: 1 file, 2.0 kB");
+    fireEvent.change(await screen.findByLabelText('Run on'), { target: { value: 'agent:korea' } });
+    await waitFor(() => expect(screen.queryByTestId('artifacts-line')).not.toBeInTheDocument());
   });
 
   it('remembers the form, counts runs and starts experiments', async () => {
@@ -532,14 +546,17 @@ describe('TuningForm', () => {
     expect(screen.getByTestId('optimize-no-metrics')).toHaveTextContent("This commit's runs return no metrics yet");
   });
 
-  it('asks before starting the automated tuning over', async () => {
+  it('starts the automated tuning over, with an Undo', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ tests: [] }));
     usePrefsStore.getState().updateTuning('proj', { search_type: 'optimize', optimize_mode: 'yaml', parameter_search_auto: 'my: edits' });
-    renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>, { siteConfig: {} });
+    const { unmount } = renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>, { siteConfig: {} });
     fireEvent.click(screen.getByText('Start over'));
-    expect(screen.getByTestId('editor-tuning-auto')).toHaveValue('my: edits');
-    await act(async () => fireEvent.click(within(screen.getByRole('alertdialog')).getByText('Start over')));
-    expect(usePrefsStore.getState().tuning.proj.parameter_search_auto).not.toBe('my: edits');
+    expect(screen.getByTestId('editor-tuning-auto').value).toContain('search_space: []');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    // also once people left the form
+    unmount();
+    vi.mocked(toaster.show).mock.lastCall[0].action.onClick();
+    expect(usePrefsStore.getState().tuning.proj.parameter_search_auto).toBe('my: edits');
   });
 
   it('builds the automated tuning step by step, and starts it once it is complete', async () => {
@@ -651,10 +668,10 @@ describe('TuningForm', () => {
 
 
 describe('TuningForm checks', () => {
-  beforeEach(() => usePrefsStore.setState({ tuning: {} }));
   afterEach(() => vi.restoreAllMocks());
 
   it('asks logged-out users to log in, without requests that need a login', async () => {
+    vi.useFakeTimers();
     usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'nightly' });
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({}));
     renderWithProviders(
@@ -663,7 +680,8 @@ describe('TuningForm checks', () => {
     );
     expect(screen.getByTestId('tuning-login')).toBeInTheDocument();
     expect(screen.getByTestId('tuning-start')).toBeDisabled();
-    await new Promise(resolve => setTimeout(resolve, 700));
+    // the checks wait for users to stop typing
+    await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(fetch.mock.calls.filter(([url]) => url.includes('/tests/group') || url.includes('/batch/check'))).toEqual([]);
   });
 

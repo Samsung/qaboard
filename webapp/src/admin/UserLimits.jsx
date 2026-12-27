@@ -53,7 +53,7 @@ const LimitsForm = ({ id, user_name, limits }) => {
       .catch(error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 }))
       .finally(() => setBusy(false));
   };
-  const serverText = limit => limit?.default ? `The server's: ${limit.default.toLocaleString()}` : "The server's: no limit";
+  const serverText = limit => limit?.default ? `The server's: ${limit.default.toLocaleString('en')}` : "The server's: no limit";
   return <>
     <HTMLTable compact aria-label="Their limits">
       <tbody>

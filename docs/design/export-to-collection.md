@@ -105,6 +105,6 @@ exports wrote for it that differ (another run's file at that path) are deleted (
   check that the user reads the parent (and the run). Not built.
 - Deleting an export (Storage usage → Exports) deletes the collection's files: its inputs are then found missing
   (`docs/design/inputs-and-collections.md`, "Missing files"). Storage usage doesn't warn yet that an export backs a
-  collection (`docs/warts.md`).
+  collection (`docs/todo/inputs.md`).
 - Adding exported files to an existing collection (a new version), and a version per later export of the same batch.
 - Edges from runs' outputs registered by code (`qa`/SDK registering a run's output as an input) use the same table.

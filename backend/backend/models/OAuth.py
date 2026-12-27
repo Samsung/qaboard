@@ -1,6 +1,7 @@
 """
 QA-Board as an OAuth 2.1 authorization server (backend/oauth.py): the apps admins register (MCP clients like Open
-WebUI), what users allowed them, and the codes and refresh tokens of the flow. We only store hashes of the secrets.
+WebUI) and those known by their metadata document (Claude, ChatGPT), what users allowed them, and the codes and
+refresh tokens of the flow. We only store hashes of the secrets.
 """
 from backend import clock
 
@@ -13,13 +14,21 @@ from backend.public_ids import public_id_column
 
 
 class OAuthClient(Base):
-  """An app that may ask users for tokens, registered by an admin, with the exact URIs it may send users back to"""
+  """
+  An app that may ask users for tokens, with the exact URIs it may send users back to: registered by an admin
+  (kind "registered", with a secret), or known by the URL of its metadata document (kind "metadata_document", e.g.
+  Claude: no secret, backend/oauth_client_metadata.py), saved when a user first allows it.
+  """
   __tablename__ = 'oauth_clients'
 
   id = Column(Integer, primary_key=True)
-  # public, e.g. "qab_app_..."
+  # public, e.g. "qab_app_...", or the URL of the app's metadata document
   client_id = Column(String(), nullable=False, unique=True)
-  secret_hash = Column(String(64), nullable=False)
+  kind = Column(String(), nullable=False, default='registered', server_default='registered')
+  # None for apps known by their metadata document: public clients
+  secret_hash = Column(String(64), nullable=True)
+  # when their metadata document was last fetched, for apps known by it
+  metadata_fetched_at = Column(DateTime, nullable=True)
   # shown to recognize the secret, e.g. "qab_sec_Xk3f"
   secret_prefix = Column(String(), nullable=False, default='', server_default='')
   name = Column(String(), nullable=False)

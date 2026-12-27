@@ -28,7 +28,8 @@ from backend.models import Base, CiCommit
 # import backend.models as models
 from backend import repos
 from .. import uploads
-from ..git_utils import git_pull
+from ..git_utils import git_pull, named_after
+from ..storage import shared_folders
 
 from ..reference_branch import reference_branch_of
 from ..git_hosts.base import branch_from_ref
@@ -83,7 +84,13 @@ class Project(Base):
     """
     The locations where we save outputs and artifacts for this project.
     `user_name` replaces {user} in the storage settings, by default the server's user.
+    Without a storage shared with runs (storage.shared_folders), it's the folder the server chose for the project's
+    uploaded runs (backend/uploads.py), whatever qaboard.yaml says: clients write it.
     """
+    if not shared_folders():
+      base = uploads.new_runs_base(self.id) or uploads.upload_root() or default_outputs_root
+      directory = base / self.id.strip('/')
+      return {"outputs": directory, "artifacts": directory, "subproject": Path()}
     qaboard_config = self.data.get('qatools_config', {})
     if not qaboard_config.get('storage'):
       qaboard_config = default_qaboard_config
@@ -99,18 +106,15 @@ class Project(Base):
   def id_git(self) -> str:
     """
     QA-Board can handle sub-projects. They share a git repo, but are based at different paths.
-    The `id_git` is the name of the repository.
+    The `id_git` is the name of the repository, and of the folder with its projects' files: always this project's id, or
+    one of its parents'. Clients say it, others are ignored (git_utils.named_after).
     """
-    gitlab_id_git = self.data.get('git', {}).get('path_with_namespace', None)
-    if gitlab_id_git: # if the project is not linked to gitlab it will cause issues
-      return gitlab_id_git
-    else:
-      # we assume 2 hierarchical layer max.... FIXME: it should saved as a fixed property of the project!
-      try:
-        match = re.search('([^/]+/[^/]+).*', self.id)
-        return match.groups(0)[0]
-      except:
-        return self.id
+    repository = (self.data.get('git') or {}).get('path_with_namespace')
+    if named_after(self.id, repository):
+      return repository
+    # we assume 2 hierarchical layer max.... FIXME: it should saved as a fixed property of the project!
+    match = re.search('([^/]+/[^/]+).*', self.id)
+    return match.group(1) if match else self.id
 
 
   @property
@@ -120,10 +124,8 @@ class Project(Base):
     The `id_relative` is the project's directory, relative to the repository root.
     """
     # FIXME: this could really by computed when the project is updated, or cached...
-    if self.id == self.id_git:
-      return ''
-    else:
-      return self.id.replace(self.id_git, '')[1:]
+    prefix = f"{self.id_git.rstrip('/')}/"
+    return self.id[len(prefix):] if self.id.startswith(prefix) else ''
 
 
   @property
@@ -250,6 +252,12 @@ class Project(Base):
 
 
 
+def is_inside(path) -> bool:
+  """Whether a path that clients name stays inside the folder we add it to: relative, without .."""
+  path = Path(path)
+  return not path.is_absolute() and '..' not in path.parts
+
+
 @lru_cache(maxsize=1024)
 def _storage_roots(project_id, id_git, id_relative, storage_config_json, qa_storage, user_name=None):
   # qa_storage: $QA_STORAGE overrides the storage config, it's part of the cache key
@@ -270,11 +278,18 @@ def _storage_roots(project_id, id_git, id_relative, storage_config_json, qa_stor
       # the folders' URLs need absolute paths
       if not outputs_root.is_absolute() or not artifacts_root.is_absolute():
         raise ValueError(f"the storage isn't an absolute path: {outputs_root}, {artifacts_root}")
+      # it's a folder under the commit's: an absolute path would replace it, for every commit
+      if not is_inside(subproject_for_artifacts):
+        raise ValueError(f"storage.artifacts.subproject isn't a relative path: {subproject_for_artifacts}")
   except Exception as e:
     logger.warning("Invalid storage settings for %s, we use the server's: %s: %s", project_id, type(e).__name__, e)
     outputs_root = default_outputs_root
     artifacts_root = default_artifacts_root
     subproject_for_artifacts = Path()
+  # clients say the repository's name: it must stay a folder of the storage
+  if not is_inside(id_git):
+    logger.warning("Invalid repository name for %s, we use the project's: %s", project_id, id_git)
+    id_git = project_id
   # immutable, since we cache it
   return (
     ("outputs", outputs_root / id_git),
@@ -313,23 +328,12 @@ def update_project(data, db_session):
   if not commit_id:
     return
 
-  # The projects of this repository (backend/projects.py): those linked to it, else the one named like it
   from .. import projects as projects_lib
   from ..settings import setting
-  repository = data['project']['path_with_namespace'] # eg => dvs/psp_swip
-  linked = projects_lib.projects_for_repo(data['project'].get('host'), repository)
-  from .Namespace import ProjectRepo
-  root_ids = [p.project_id for p in ProjectRepo.query.filter(ProjectRepo.project_id.in_(linked), ProjectRepo.subdir == '').all()] if linked else []
-  if not root_ids:
-    root_ids = [repository]
+  # The repository's projects are the one named after it, and its sub-projects (git_utils.named_after)
+  repository = root_project_id = data['project']['path_with_namespace'] # eg => dvs/psp_swip
   # Without a policy that lets anyone create projects, pushes only update the projects that exist: there is no one to check
   create_new = setting('projects.create') == 'anywhere'
-  for root_project_id in root_ids:
-    update_root_project(data, db_session, branch, commit_id, repository, root_project_id, create_new)
-
-
-def update_root_project(data, db_session, branch, commit_id, repository, root_project_id, create_new):
-  from .. import projects as projects_lib
 
   def project_of(project_id):
     """The project, created if the policy allows it. None if not."""
@@ -426,6 +430,10 @@ def update_root_project(data, db_session, branch, commit_id, repository, root_pr
         if is_initialization or is_reference:
           project.data.update({'qatools_metrics': metrics})
           flag_modified(project, "data")
+    elif is_initialization or is_reference:
+      # qaboard.yaml doesn't name a metrics file anymore
+      project.data.update({'qatools_metrics': {}})
+      flag_modified(project, "data")
 
     # print('project.data :', project.data)
     # db_session.add(ci_commit)

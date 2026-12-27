@@ -46,9 +46,11 @@ export const buildUrl = (url, params) => {
   return `${url}${url.includes('?') ? '&' : '?'}${query}`;
 };
 
-// responseType: 'auto' (JSON when it parses, else text, like axios), 'json', 'text', 'blob', 'arraybuffer'
+// responseType: 'auto' (JSON when it parses, else text, like axios), 'json', 'text', 'blob', 'arraybuffer', 'stream' (the
+// body as it comes, for files too big to download whole)
 const parseBody = async (response, responseType) => {
   if (response.status === 204 || response.status === 205) return null;
+  if (responseType === 'stream' && response.ok) return response.body;
   if (responseType === 'blob') return response.blob();
   if (responseType === 'arraybuffer') return response.arrayBuffer();
   const text = await response.text();
@@ -148,6 +150,7 @@ export const reason_messages = {
   user_pending: "Your account is waiting for an admin's approval.",
   missing_scope: "The access token doesn't allow this.",
   token_project: "The access token can't be used for this project.",
+  limited_token: "Access tokens limited to some projects can't do this: use the web app, or a token without this limit.",
   forbidden_project: "You don't have access to this project.",
   missing_role: "You don't have the role this needs on the project. Ask an owner, or request access.",
   session_required: "Do this from the web app, signed in: access tokens can't.",

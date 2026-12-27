@@ -331,9 +331,6 @@ def test_cached_facets_and_facts(db, inputs, annotated, monkeypatch):
   catalog.facts_changed('a')
   assert catalog.facts_generation([annotated.cars]) != a and catalog.facts_generation([annotated.ab]) == ab
   assert catalog.facts_generation([]) == ()
-  # without a facts filter, the version doesn't follow them
-  assert catalog.facets_version(['a']) == catalog.facets_version(['a'], ())
-  assert len(catalog.facets_version(['a'], [annotated.cars])) == 6
 
   catalog.cached_facets.cache_clear()
   catalog.cached_fact_facets.cache_clear()

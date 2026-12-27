@@ -45,6 +45,7 @@ import { useCodeResult } from './code_runner'
 import { template as optimize_template, parse as parse_optimize, check as check_optimize, continuation, from_space, grid_to_space, recommended_evaluations } from './optimize_config'
 import Learn from './learn'
 import { Callout } from "../headings";
+import { toRelative } from '../../utils/dates';
 
 
 const MAX_RUNS = 5000;
@@ -229,7 +230,7 @@ const SnapshotCallout = ({ snapshot, onDrop }) => {
   </Callout>;
   return <Callout icon="history" intent={Intent.PRIMARY} style={{ margin: '-8px 0 15px', maxWidth: 640 }} title={`The batches as they ran in ${snapshot.from}`}>
     <p style={{ margin: '0 0 6px 0' }}>
-      QA-Board sends the definitions it saved when <strong>{snapshot.from}</strong> started{when.isValid ? ` (${when.toRelative()})` : ''}:
+      QA-Board sends the definitions it saved when <strong>{snapshot.from}</strong> started{when.isValid ? ` (${toRelative(when)})` : ''}:
       they replace the current ones of {snapshot.names?.length ? snapshot.names.join(', ') : 'those batches'} and of the aliases that reach them.
     </p>
     <Button size="small" icon="cross" onClick={onDrop}>Use the batches as defined now</Button>

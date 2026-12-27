@@ -125,6 +125,10 @@ def test_hard_delete_removes_deleted_runs_and_keeps_the_rest(admin, world, stora
   emptied_run = world.run(emptied, files=True)
   other = world.run(world.batch('other-project'))
   batch_id, emptied_id = batch.id, emptied.id
+  # what their soft delete left, measured then
+  for run, left in [(with_files, 100), (emptied_run, 20)]:
+    output = world.db.get(Output, run.id)
+    output.data = {**output.data, "storage_left": left}
   world.commit()
 
   answer = start(admin, projects=['proj*'], created_before='1month')
@@ -141,7 +145,8 @@ def test_hard_delete_removes_deleted_runs_and_keeps_the_rest(admin, world, stora
   progress = done["progress"]
   assert progress["runs_deleted"] == 3 and progress["runs_without_files"] == 1 and progress["runs_with_files"] == 2
   assert progress["batches_deleted"] == 1 and progress["projects_total"] == 1 and progress["projects_done"] == 1
-  assert [line["message"] for line in done["log"]][-1] == 'Done'
+  assert progress["bytes_deleted"] == 120
+  assert [line["message"] for line in done["log"]][-1] == 'Done: 120 B freed'
 
 
 def test_hard_delete_keeps_milestones(admin, world):
@@ -347,7 +352,7 @@ def test_jobs_are_validated_and_one_runs_at_a_time(admin, logged_in):
   assert admin.post('/api/v1/admin/jobs', json={"kind": "nope"}).status_code == 400
   assert admin.post('/api/v1/admin/jobs', json={"kind": "hard_delete", "params": {"what": 1}}).get_json()["error"] == 'Unknown parameters: what'
   everything = admin.post('/api/v1/admin/jobs', json={"kind": "garbage_collect", "params": {"older_than": "1week"}})
-  assert everything.status_code == 400 and 'default_older_than' in everything.get_json()["error"]
+  assert everything.status_code == 400 and 'retention.default' in everything.get_json()["error"]
 
   first = start(admin)
   busy = admin.post('/api/v1/admin/jobs', json={"kind": "hard_delete"})
@@ -362,11 +367,59 @@ def test_jobs_are_validated_and_one_runs_at_a_time(admin, logged_in):
   assert [j["kind"] for j in listed["jobs"]] == ['garbage_collect', 'hard_delete']
   assert listed["workers"] == {"online": [], "last_seen_at": None}
   assert [j["kind"] for j in admin.get('/api/v1/admin/jobs?status=queued,running').get_json()["jobs"]] == ['garbage_collect']
+  # kinds separated by commas
+  assert [j["kind"] for j in admin.get('/api/v1/admin/jobs?kind=hard_delete').get_json()["jobs"]] == ['hard_delete']
+  assert [j["kind"] for j in admin.get('/api/v1/admin/jobs?kind=hard_delete,garbage_collect').get_json()["jobs"]] == ['garbage_collect', 'hard_delete']
 
   from backend.models import AuditEvent
   assert [e.action for e in AuditEvent.query.filter(AuditEvent.target_type == 'job').order_by(AuditEvent.id)] == ['job.create', 'job.create', 'job.cancel']
   bob = logged_in('bob')
   assert bob.post('/api/v1/admin/jobs', json={"kind": "hard_delete"}).status_code == 403
+
+
+def test_jobs_people_start_wait_for_the_one_running(admin):
+  """Kinds that run one at a time: people's jobs are queued behind the one running, schedules' are skipped"""
+  from backend.database import db_session
+  from backend.models import Job
+  from backend.jobs import queue
+  first = start(admin, projects=['a*'])
+  assert queue.claim('worker:1') == first["id"]
+  second = start(admin, projects=['b*'])
+  assert second["status"] == 'queued' and second["waits_for"]["id"] == first["id"]
+  assert job(admin, second["id"])["waits_for"]["id"] == first["id"]
+  # the same job, again: it's already queued
+  again = admin.post('/api/v1/admin/jobs', json={"kind": "hard_delete", "params": {"projects": ["b*"]}})
+  assert again.status_code == 409 and again.get_json()["job"]["id"] == second["id"]
+  # a schedule doesn't pile up behind it
+  try:
+    queue.create('hard_delete', {"projects": ["c*"]})
+    raise AssertionError("expected Busy")
+  except queue.Busy as e:
+    assert e.job.id == first["id"]
+  db_session.rollback()
+  # no worker takes it while the first runs, other kinds go on
+  other = start(admin, kind='garbage_collect', projects=['p*'], older_than='2weeks')
+  assert queue.claim('worker:2') == other["id"]
+  assert queue.claim('worker:2') is None
+  row = db_session.get(Job, first["id"])
+  row.status, row.finished_at = 'done', queue.utcnow()
+  db_session.commit()
+  assert queue.claim('worker:2') == second["id"]
+  assert "waits_for" not in job(admin, second["id"])
+
+
+def test_jobs_can_be_found_by_any_word(admin):
+  first = start(admin, projects=['group/alpha*'], dry_run=True)
+  second = start(admin, kind='garbage_collect', projects=['group/beta'], older_than='2weeks')
+  found = lambda q: [j["id"] for j in admin.get('/api/v1/admin/jobs', query_string={"q": q}).get_json()["jobs"]]
+  assert found('alpha') == [first["id"]]
+  assert found('group/') == [second["id"], first["id"]]
+  assert found('group beta') == [second["id"]], "every word"
+  assert found('old results') == [second["id"]], "the kinds' labels"
+  assert found(f'#{first["id"]}') == [first["id"]]
+  assert found(first["public_id"]) == [first["id"]]
+  assert found('root') == [second["id"], first["id"]], "who started them"
+  assert found('100%_') == []
 
 
 def test_running_jobs_can_be_cancelled(admin, world, monkeypatch):
@@ -626,7 +679,7 @@ def test_scheduled_jobs_that_crash_are_reported(admin, alerts, monkeypatch):
   [email] = alerts["emails"]
   assert email["to"] == 'root@example.com'
   assert email["subject"] == '[QA-Board] Scheduled job failed: nightly purge'
-  assert 'RuntimeError: boom' in email["text"] and f'/admin/storage/jobs/{job_id}' in email["text"]
+  assert 'RuntimeError: boom' in email["text"] and f'/admin/jobs/{job_id}' in email["text"]
 
 
 def test_scheduled_jobs_that_catch_errors_are_reported(admin, alerts, monkeypatch):
@@ -760,7 +813,7 @@ def test_garbage_collection_reports_projects_it_cant_read(admin, world):
   world.run(world.batch('proj'), deleted=False)
   world.commit()
   answer = start(admin, kind='garbage_collect')
-  assert answer["description"] == 'Delete the old results of *, as qaboard.yaml says (else older than 1month)'
+  assert answer["description"] == "Delete the old results of *, as each project's retention says"
   run_jobs()
   done = job(admin, answer["id"])
   assert done["status"] == 'done_with_errors' and done["progress"]["errors"] == {"git": 1}
@@ -817,6 +870,31 @@ def test_garbage_collection_deletes_runs_whatever_happened_to_the_artifacts(admi
   answer = start(admin, kind='garbage_collect', projects=['proj'], can_delete_reference_branch=True)
   run_jobs()
   assert live(ids.values()) == {ids['reference'], ids['milestone'], ids['recent']}
+
+
+def test_garbage_collection_says_what_it_freed(admin, world):
+  from backend.database import db_session
+  from backend.models import Output
+  measured = world.run(world.batch('proj', hexsha='1' * 40), deleted=False, files=True, size=1000)
+  unknown = world.run(world.batch('proj', hexsha='2' * 40), deleted=False, files=True)
+  old_commits(world, 'proj')
+  world.commit()
+
+  answer = start(admin, kind='garbage_collect', projects=['proj'], dry_run=True)
+  run_jobs()
+  dry = job(admin, answer["id"])
+  assert dry["progress"]["bytes_deleted"] == 1000 and dry["progress"]["outputs_unmeasured"] == 1
+
+  answer = start(admin, kind='garbage_collect', projects=['proj'])
+  run_jobs()
+  done = job(admin, answer["id"])
+  assert done["status"] == 'done', done
+  db_session.expire_all()
+  left = db_session.get(Output, measured.id).data["storage_left"]
+  assert 0 < left < 1000, "the manifest stays"
+  assert done["progress"]["bytes_deleted"] == 1000 - left and done["progress"]["outputs_unmeasured"] == 1
+  assert done["log"][-1]["message"].startswith('Done: ') and done["log"][-1]["message"].endswith(' freed')
+  assert unknown.id
 
 
 def test_garbage_collection_deletes_commits_with_nothing_left(admin, world):
@@ -1049,6 +1127,7 @@ def test_delete_artifacts(admin, world, storage):
   run_jobs()
   dry = job(admin, answer["id"])
   assert dry["status"] == 'done' and dry["progress"]["commits_deleted"] == 2 and (old_dir / 'build' / 'app').exists()
+  assert dry["progress"]["bytes_deleted"] == len('app') and dry["log"][-1]["message"] == 'Done: 3 B to free'
   db_session.expire_all()
   assert not db_session.get(CiCommit, gone).artifacts_deleted
 
@@ -1058,6 +1137,7 @@ def test_delete_artifacts(admin, world, storage):
   assert done["status"] == 'done', done["error"]
   progress = done["progress"]
   assert progress["commits_deleted"] == 2 and progress["commits_without_files"] == 1 and progress["artifacts_files"] == 1
+  assert progress["bytes_deleted"] == len('app'), "keep.txt is kept"
   # the reference branch's commits aren't even looked at
   assert progress["commits_protected"] == 1 and progress["commits_busy"] == 1
   assert not (old_dir / 'build' / 'app').exists() and (old_dir / 'build' / 'keep.txt').exists()

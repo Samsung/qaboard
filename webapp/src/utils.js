@@ -4,6 +4,9 @@ import md5 from "js-md5";
 import { setPathMappings, linux_to_windows } from "./utils/paths";
 import { repo_url } from "./git";
 import { ref } from './publicIds';
+import { fill_template } from './templates';
+import { misses_targets } from "./missed";
+import { guessed_direction } from "./metricDirections";
 
 
 const calendarStrings = {
@@ -15,8 +18,10 @@ const calendarStrings = {
   sameElse: "L"
 };
 
+// of the runs that have the metric, like the median
 const average = array => {
-  return array.filter(x => x !== undefined).reduce((a, b) => a + b, 0) / array.length;
+  const values = array.filter(x => x !== undefined && x !== null);
+  return values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
 };
 const median = array => {
   const sorted = array.filter(x => x !== undefined && x !== null).sort((a, b) => a - b);
@@ -25,11 +30,20 @@ const median = array => {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
 
-// Formats numbers like mathjs' format(value, {precision}), that we no longer bundle (65kB):
-// `precision` significant digits rounded half up from the shortest representation (1.005 => "1.01"), no trailing zeros,
-// exponential notation below 1e-3 and from 1e5. format(1234.5, {precision: 3}) => "1230", format(123456, {precision: 3}) => "1.23e+5"
+// 1234567.5 => "1,234,567.5". `integer`: only digits
+const with_thousands = integer => integer.replace(/\B(?=(\d{3})+$)/g, ',');
+
+// Formats numbers for people: `precision` significant digits rounded half up from the shortest representation
+// (1.005 => "1.01"), no trailing zeros, thousands separators. format(1234.5, {precision: 3}) => "1,230"
+// - Whole numbers are counts: in full, whatever the precision. format(1001542, {precision: 3}) => "1,001,542"
+// - Exponential notation below 1e-3, and from 1e5 when it's shorter: format(1234567.8, {precision: 3}) => "1.23e+6",
+//   but with {precision: 7} => "1,234,568"
+// - A `precision` of 0, that metrics can have, gives whole numbers: format(80.09, {precision: 0}) => "80", 0.02 => "0.02"
 const format = (value, { precision } = {}) => {
   if (!Number.isFinite(value)) return String(value);
+  if (precision === 0) return Math.abs(value) < 0.5 ? format(value, { precision: 1 }) : format(Math.round(value));
+  // past 2^53, doubles are whole but their last digits mean nothing
+  if (Number.isSafeInteger(value)) return `${value < 0 ? '-' : ''}${with_thousands(String(Math.abs(value)))}`;
   // 1234.5 => digits "12345", exponent 3
   const [, sign, mantissa, exp = '0'] = /^(-?)([\d.]+)(?:e([+-]\d+))?$/.exec(String(value));
   const dot = mantissa.indexOf('.');
@@ -50,11 +64,15 @@ const format = (value, { precision } = {}) => {
     }
     digits = digits.replace(/0+$/, '') || '0';
   }
-  if (exponent < -3 || exponent >= 5)
+  // the lengths with all the digits asked for: values of the same size read the same way, whatever their zeros
+  const length = precision || digits.length;
+  const exponential = length + (length > 1 ? 1 : 0) + `e+${exponent}`.length;
+  const in_full = Math.max(length, exponent + 1) + Math.floor(exponent / 3) + (length > exponent + 1 ? 1 : 0);
+  if (exponent < -3 || (exponent >= 5 && exponential < in_full))
     return `${sign}${digits[0]}${digits.length > 1 ? `.${digits.slice(1)}` : ''}e${exponent >= 0 ? '+' : ''}${exponent}`;
   if (exponent < 0) return `${sign}0.${'0'.repeat(-exponent - 1)}${digits}`;
-  if (digits.length <= exponent + 1) return sign + digits.padEnd(exponent + 1, '0');
-  return `${sign}${digits.slice(0, exponent + 1)}.${digits.slice(exponent + 1)}`;
+  if (digits.length <= exponent + 1) return sign + with_thousands(digits.padEnd(exponent + 1, '0'));
+  return `${sign}${with_thousands(digits.slice(0, exponent + 1))}.${digits.slice(exponent + 1)}`;
 };
 
 
@@ -78,9 +96,26 @@ const groupByObject = (array, prop) => {
 
 // Runs outside a git repository are attached to a commit of their own, "<local:user>" (qaboard/config.py)
 export const is_placeholder_commit = id => typeof id === 'string' && id.startsWith('<');
+// Whose runs they are: "alice" for "<local:alice>", null for git commits
+export const placeholder_user = id => is_placeholder_commit(id) ? (id.match(/^<local:(.+)>$/)?.[1] ?? null) : null;
+// What the web app calls them, instead of a commit's message: it has no message, author or branch of its own
+export const placeholder_title = id => {
+  const user = placeholder_user(id);
+  return user ? `Runs from ${user}'s machine` : 'Runs outside git';
+};
+// The tooltip that says what they are
+export const placeholder_hint = "Runs sent with qaboard.start_run() or qa upload from outside a git repository. They are grouped by who sent them, with no commit to compare with: pass commit= (qa upload --commit) to attach runs to one."
 
+// A commit's message as shown: whose runs for the placeholder commit, nothing for the "<NA>" the server stores when it
+// doesn't know it. For commits from any endpoint (normalize_commit does it for the commits' endpoints)
+export const commit_message = commit => is_placeholder_commit(commit?.id) ? placeholder_title(commit.id)
+  : commit?.message === '<NA>' ? '' : (commit?.message ?? '');
+// Its branch as shown: none for runs outside git, whose "branch" is the placeholder too
+export const commit_branch = commit => is_placeholder_commit(commit?.branch) ? null : (commit?.branch ?? null);
+
+// A commit's short id, or what we call the placeholder commit of runs outside git
 const shortId = (project, id) => {
-  return is_placeholder_commit(id) ? id : id.substring(0, 8);
+  return is_placeholder_commit(id) ? placeholder_title(id) : id.substring(0, 8);
 };
 
 // A user's local batches are "@user| label": "user 🏠 label", or "user 🏠" for their default one
@@ -117,6 +152,29 @@ const safe_regex = s => {
   }
 }
 
+// Numbers are compared as numbers: "wd=0" doesn't keep wd=0.05, "lr=1e-3" keeps lr=0.001, and "lr>0.01", "lr<=1e-3" work
+// ("lr<:1e-3" once "=" is ":"). A value that isn't a number still matches by its start: "version=1" keeps version=1.2.3.
+// The same as _number_matcher in qaboard/filters.py
+const on_number = /^([a-z0-9_./@-]+)(:|[<>]:?)([+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:e[+-]?[0-9]+)?)$/;
+const is_number_text = /^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:e[+-]?[0-9]+)?$/;
+const compare_numbers = {
+  ':': (a, b) => a === b, '<': (a, b) => a < b, '>': (a, b) => a > b, '<:': (a, b) => a <= b, '>:': (a, b) => a >= b,
+};
+const number_matcher = token => {
+  const parsed = token.match(on_number);
+  if (!parsed || /^id:\d+$/.test(token)) return null;
+  const [, key, operator, text] = parsed;
+  const start = `${key}:`;
+  return searched => {
+    for (let at = searched.indexOf(start); at >= 0; at = searched.indexOf(start, at + start.length)) {
+      const value = searched.slice(at + start.length).match(/^[^\s,}\]]*/)[0];
+      if (is_number_text.test(value) ? compare_numbers[operator](Number(value), Number(text)) : operator === ':' && value.startsWith(text))
+        return true;
+    }
+    return false;
+  };
+};
+
 const match_query = pattern => {
   if (pattern === undefined || pattern === null)
     return () => true
@@ -136,10 +194,12 @@ const match_query = pattern => {
   const positive_tokens = tokens.filter(t => t[0] !== "-");
   // id:12 is run 12, not 123
   const token_regex = t => /^id:\d+$/.test(t) ? new RegExp(`${t}(?!\\d)`) : safe_regex(t)
-  const positive_regexps = positive_tokens.map(token_regex)
-  const negative_matchers = negative_tokens.map(t => /^id:\d+$/.test(t) ? s => token_regex(t).test(s) : s => s.includes(t))
+  const positive_matchers = positive_tokens.map(t => {
+    const regex = number_matcher(t) ?? token_regex(t)
+    return typeof regex === 'function' ? regex : s => regex.test(s)
+  })
+  const negative_matchers = negative_tokens.map(t => number_matcher(t) ?? (/^id:\d+$/.test(t) ? s => token_regex(t).test(s) : s => s.includes(t)))
   // console.log(positive_tokens, negative_tokens)
-  // console.log(pattern, positive_regexps)
   return query => {
     // console.log("query", query)
     const searched = query.toLowerCase().replace(/(=+|: )/g, ":").replace(/"/g, "");
@@ -148,7 +208,7 @@ const match_query = pattern => {
       return false;
     if (positive_tokens.length === 0)
       return true;
-    return positive_regexps.every(r => searched.match(r))
+    return positive_matchers.every(matches => matches(searched))
   }
 }
 
@@ -189,6 +249,7 @@ const filter_batch = (batch, filter_values) => {
       running_outputs: batch.running_outputs,
       pending_outputs: batch.pending_outputs,
       failed_outputs: batch.failed_outputs,
+      missed_outputs: batch.missed_outputs,
       deleted_outputs: batch.deleted_outputs,    
     };
 
@@ -200,6 +261,7 @@ const filter_batch = (batch, filter_values) => {
     running_outputs: 0,
     pending_outputs: 0,
     failed_outputs: 0,
+    missed_outputs: 0,
     deleted_outputs: 0,  
   }
 
@@ -207,7 +269,7 @@ const filter_batch = (batch, filter_values) => {
     let metadata = Object.keys(output.test_input_metadata ?? {}).length > 0 ? JSON.stringify(output.test_input_metadata ?? {}) : "";
     let failed = output.is_failed ? 'fail crash status:failed' : '';
     let pending = output.is_pending ? 'pending running' : ''
-    let status = !output.is_failed && !output.is_pending && !output.is_running ? 'status:success' : '';
+    let status = !output.is_failed && !output.is_pending && !output.is_running ? `status:success${misses_targets(output) ? ' status:missed' : ''}` : '';
     let searched = `${output.test_input_path} ${output.configurations_str} ${metadata} ${JSON.stringify(output.params)} ${output.data?.batch} ${failed} ${pending} ${status} ${output.platform} ${run_ids_text(output, id)}${changes_keyword(output)}`;
     // console.log(searched)
     if (matcher(searched)) {
@@ -218,8 +280,11 @@ const filter_batch = (batch, filter_values) => {
         filtered.pending_outputs += 1
       else if (output.is_failed)
         filtered.failed_outputs += 1
-      else
+      else {
         filtered.valid_outputs += 1
+        if (misses_targets(output))
+          filtered.missed_outputs += 1
+      }
       if (output.deleted)
         filtered.deleted_outputs += 1
     }
@@ -324,25 +389,7 @@ const recursively_apply = function(object, func) {
   return result
 }
 
-// Evaluated JS-style templated strings using a dict of variables (like backticks).
-// ```
-// ( "${key}", {key: "value"} ) => "value"
-// ```
-const fill_template = (template_string, parameters) => {
-  if (typeof template_string !== 'string') return template_string;
-   // eslint-disable-next-line
-  var func = new Function(...Object.keys(parameters),  "return `" + template_string + "`;")
-  const filled_templated = func(...Object.values(parameters));
-  // Many errors are git.web_url not being loaded/defined already,
-  // then it leads to 500 errors dow 
-  // We could be less aggressive and raise exception on .startsWith()...
-  if (filled_templated.includes('undefined')) {
-    const error = `[fill_template] A template parameter was not not found: ${filled_templated}`;
-    // console.log(error)
-    throw error; 
-  }
-  return filled_templated
-}
+// `${...}` templates are filled by templates.js: expressions over the page's values, never code
 
 
 const make_eval_templates_recursively = ({project, project_data, branch, commit, batch, ...rest }) => {
@@ -434,25 +481,31 @@ const metrics_fill_defaults = available_metrics => {
       suffix: m.suffix || '',
       smaller_is_better: parse_smaller_is_better(m),
       declared: true,
+      // `key` is the metric's name here. In definitions it marks the metrics shown first: Metric(..., key=True)
+      ...(m.key === true ? { is_key: true } : {}),
     };
   });
   return filled;
 }
 
-// Metrics that were not declared are shown as they are, in neutral colors: we don't know which way is better.
+// Metrics that were not declared are shown as they are, in neutral colors: we don't know which way is better, unless their
+// name says it (metricDirections.js). Then `direction_guessed` is true, and what shows the direction says it's a guess.
 // The same object for the same key, so that memoized components don't re-render.
 const undeclared_metrics = new Map();
 const undeclared_metric = key => {
-  if (!undeclared_metrics.has(key))
-    undeclared_metrics.set(key, { key, label: key, short_label: key, scale: 1.0, suffix: '', smaller_is_better: null, declared: false });
+  if (!undeclared_metrics.has(key)) {
+    const smaller_is_better = guessed_direction(key);
+    undeclared_metrics.set(key, { key, label: key, short_label: key, scale: 1.0, suffix: '', smaller_is_better, declared: false, ...(smaller_is_better === null ? {} : { direction_guessed: true }) });
+  }
   return undeclared_metrics.get(key);
 };
 
 // A metric's definition, declared or not
 const metric_info = (available_metrics, key) => available_metrics?.[key] ?? undeclared_metric(key);
 
-// Run statuses, not metrics
+// Run statuses, not metrics. Projects can declare them (`qa init` used to): views don't pick them by default even so
 const not_metrics = new Set(['is_failed']);
+const is_run_status = key => not_metrics.has(key);
 
 // The definitions of all the metrics runs have: the declared ones, then the others in alphabetical order
 const with_undeclared_metrics = (available_metrics = {}, used_metrics) => {
@@ -482,19 +535,30 @@ const at_most = width => width === undefined || width === null || width === ''
   : `min(${typeof width === 'number' ? `${width}px` : width}, 100%)`;
 
 const checked_cde_attrs = ["width", "height", "format", "imageType", "md5_data"]
-const is_same_data = (path, meta_1, meta_2) => {
-  if (meta_1 === undefined || meta_1 === null || meta_2 === undefined || meta_2 === null)
-    return false
+const same_attrs = (meta_1, meta_2) => checked_cde_attrs
+  .filter(attr => meta_1[attr] !== undefined && meta_2[attr] !== undefined)
+  .every(attr => meta_1[attr] === meta_2[attr]);
+
+// How two runs' files compare, from what their manifests say: 'same', 'different', or 'unknown' when a manifest lists
+// the file without its hash, e.g. the run was killed before it saved its manifest, or it keeps files in its project's
+// bucket. Never show 'unknown' as the same. qaboard/same_content.py has the same rule, except for images
+const compare_data = (path, meta_1, meta_2) => {
+  const both = key => !!meta_1[key] && !!meta_2[key];
+  const equal = key => meta_1[key] === meta_2[key] ? 'same' : 'different';
+  // a commit's artifacts sent to the server have a sha256, those in a shared storage a md5
+  const hash = ['md5', 'sha256'].find(both);
   if (path.match(/\.(hex)$/)) {
-    return checked_cde_attrs.filter(attr => meta_1[attr] !== undefined && meta_2[attr] !== undefined)
-                            .every(attr => meta_1[attr] === meta_2[attr])
-  } else {
-    // for images we ignore metadata, and only look at a hash of pixel values
-    return meta_1.md5_data && meta_2.md5_data
-    ? meta_1.md5_data === meta_2.md5_data
-    : meta_1.md5 === meta_2.md5;
+    if (!same_attrs(meta_1, meta_2)) return 'different';
+    if (both('md5_data')) return 'same';
+    return hash ? equal(hash) : 'unknown';
   }
+  // for images we ignore metadata, and only look at a hash of pixel values
+  if (both('md5_data')) return equal('md5_data');
+  if (hash) return equal(hash);
+  return both('st_size') && meta_1.st_size !== meta_2.st_size ? 'different' : 'unknown';
 }
+
+const is_same_data = (path, meta_1, meta_2) => !!meta_1 && !!meta_2 && compare_data(path, meta_1, meta_2) === 'same';
 
 // Images with the same pixels (md5_data) whose files differ, e.g. their metadata: the viewers show one image, but
 // `qa check-bit-accuracy` compares the files' md5 and sees a difference (qaboard/bit_accuracy.py is_same_content)
@@ -510,6 +574,7 @@ export {
   average,
   median,
   format,
+  with_thousands,
   groupBy,
   groupByObject,
   calendarStrings,
@@ -533,10 +598,12 @@ export {
   make_eval_templates_recursively,
   metrics_fill_defaults,
   metric_info,
+  is_run_status,
   with_undeclared_metrics,
   merge_metrics_definitions,
   event_value,
   project_web_url,
+  compare_data,
   is_same_data,
   same_pixels_only,
   at_most,

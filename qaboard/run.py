@@ -9,6 +9,7 @@ import click
 
 from .conventions import serialize_config, output_dirs_for_input_part
 from .attempts import latest_dir
+from .payloads import sent_input_metadata
 from .utils import merge, input_metadata
 
 def _win_normalize(p: Path) -> Path:
@@ -23,6 +24,23 @@ def _win_normalize(p: Path) -> Path:
 
 # The extra parameter that gives a run the region of its input it's about (RunContext.input_region)
 INPUT_REGION = 'input_region'
+
+
+def _bucket_location(database):
+    from .bucket_inputs import location
+    return location(database)
+
+
+def _fetch_bucket_input(database, input_path):
+    from . import bucket_inputs
+    if not bucket_inputs.is_downloaded(database):
+        return
+    import click
+    try:
+        bucket_inputs.fetch(database, input_path, echo=lambda message: click.echo(message, err=True))
+    except bucket_inputs.BucketInputsError as e:
+        from .ui import fail
+        fail(str(e))
 
 
 @dataclass
@@ -154,7 +172,8 @@ class RunContext:
         from qaboard.api import url_to_dir
         return RunContext(
             input_path=Path(output['test_input_path']),
-            database=output['test_input_database'],
+            # (in a bucket: the folder that stands for it here, qaboard/bucket_inputs.py)
+            database=_bucket_location(output['test_input_database']) or output['test_input_database'],
             input_metadata=output.get('test_input_metadata', {}),
             configurations=output['configurations'],
             extra_parameters=output['extra_parameters'],
@@ -185,6 +204,8 @@ class RunContext:
             # (without the `\\?\UNC\` prefix resolve() can keep on Windows, or the server stores two names for one database)
             ctx.obj["database"] = _win_normalize(database)
         input_path_absolute = (database / input_path).resolve()
+        # an input in a bucket: downloaded now, if this machine doesn't have it yet (qaboard/bucket_inputs.py)
+        _fetch_bucket_input(database, input_path)
         if not input_path_absolute.exists():
             from .ui import fail
             fail(f"The input {input_path} doesn't exist: no {input_path_absolute}",
@@ -236,11 +257,7 @@ class RunContext:
         #        It's an easy fix on SIRC's side, then we remove this special case.
         #        Nothing else in qaboard depends on it. Note that `qa batch` still calls metadata() for those inputs when filtering.
         if "/tv/" not in str(input_path):
-            metadata = input_metadata(run_context, config)
-            for k in list(metadata.keys()):
-                if k.startswith('_') or k == "input_path" or k == "rel_input_path":
-                    del metadata[k]
-            run_context.input_metadata = metadata
+            run_context.input_metadata = sent_input_metadata(input_metadata(run_context, config))
 
         # for backward compatibility we need obj to behave nicely as the run_context...
         # it's also what we send to the API for now...

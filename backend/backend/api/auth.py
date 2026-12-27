@@ -107,6 +107,14 @@ not_authorized_error = "The user is not authorized, please contact QA-Board admi
 #        Needs to be namespaced under "ldap". 
 
 
+def cross_site_refusal():
+  """None, or the refusal of an anonymous form that another website sent. actor.py refuses those of signed-in users"""
+  from ..actor import is_cross_site
+  if is_cross_site():
+    return jsonify({"error": "This change was sent from another website: QA-Board refused it.", "reason": "cross_site_write"}), 403
+  return None
+
+
 @app.route('/api/v1/user/signup/', methods=['POST'])
 def signup():
   """
@@ -116,9 +124,11 @@ def signup():
   Limits for servers open to sign-up (backend/sign_in/signup_limits.py): sign-ups per address and day, blocked email
   domains, and new accounts per day, beyond which they wait for an admin.
   """
-  from ..first_admin import setup_open, password_problem
+  from ..first_admin import setup_open, password_problem, user_name_format_problem, is_namespace
   from ..audit import client_ip
   from ..notifications.mail import is_email
+  if refused := cross_site_refusal():
+    return refused
   if setup_open():
     return jsonify({"error": "QA-Board isn't set up yet: its first account is the admin's, created on the setup page.", "reason": "setup_required"}), 403
   if not setting('auth.local_signup'):
@@ -131,11 +141,11 @@ def signup():
   email = (request.form.get('email') or '').strip() or None
   if not user_name or not request.form.get('password'):
     return jsonify({"error": "Both user_name and password are required"}), 400
+  # spaces, [ ] / (service accounts' names)...: the user name is also the namespace of their projects
+  if problem := user_name_format_problem(user_name):
+    return jsonify({"error": problem, "reason": "user_name_invalid", "field": "user_name"}), 400
   if problem := password_problem(request.form.get('password')):
     return jsonify({"error": problem, "reason": "password_invalid", "field": "password"}), 400
-  # service accounts are named like ci[bot] or group/repo/ci[bot] (backend/service_accounts.py)
-  if any(c in user_name for c in '[]/'):
-    return jsonify({"error": "User names can't have [, ] or /."}), 400
   if verify_email and not email:
     return jsonify({"error": "Enter your email: we send you a link to confirm it.", "reason": "email_required"}), 400
   if email and not is_email(email):
@@ -166,39 +176,49 @@ def signup():
   email_verification.release_stale(user_name, email)
   # "ALICE" next to "alice" would be confusing, and look like an admin from $QABOARD_ADMINS
   from ..search import escape_like
-  if User.query.filter(User.user_name.ilike(escape_like(user_name), escape='\\')).first():
-    return jsonify({"error": "This user name is already taken"}), 409
+  if User.query.filter(User.user_name.ilike(escape_like(user_name), escape='\\')).first() or is_namespace(user_name):
+    return jsonify({"error": "This user name is already taken: choose another one.", "reason": "user_name_taken", "field": "user_name"}), 409
   # admins whatever the database says: they sign in with the directory, or get an account from `qaboard-admin create-admin`
   from ..admins import env_admins
   # admin, support... and the names admins keep for organizations (projects.is_reserved)
   from ..projects import is_reserved
   if user_name.casefold() in {a.casefold() for a in env_admins()} or is_reserved(user_name):
-    return jsonify({"error": "This user name is reserved: sign in with your usual account, or ask an admin."}), 409
+    return jsonify({"error": "This user name is reserved: choose another one, or sign in with your usual account.", "reason": "user_name_reserved", "field": "user_name"}), 409
+  # An email that has an account: the same answer as for a new one, and we tell its owner (email_verification.send).
+  # Without confirmed emails there's no one to tell: the account isn't created, and the answer says why.
+  taken = verify_email and email_verification.account_with_email(email) is not None
   # Never log or return the form or the exception: they contain the password, its hash, or the SQL query
   try:
     user = create_user({
-      "email": email,
+      "email": None if taken else email,
       "user_name": user_name,
       "full_name": request.form.get('full_name'),
       "password": request.form.get('password'),
       "login_type": "LOCAL",
-      "data": {},
+      "data": {email_verification.TYPED_EMAIL: email} if taken else {},
       **({"status": UNVERIFIED} if verify_email else {}),
     })
   except Exception as e:
     db_session.rollback()
     logger.warning("Could not create the user %s: %s", user_name, type(e).__name__)
     if type(e).__name__ == "IntegrityError": # sqlalchemy.exc, e.g. the email is already used
+      if verify_email:
+        # someone took the name or the email since we looked: say nothing about which
+        return jsonify({"error": "Could not create the account: try again."}), 409
       return jsonify({"error": "This user name or email is already used"}), 409
     return jsonify({"error": "Could not create the user"}), 500
   signup_limits.count_address(address)
-  audit('auth.signup', 'user', user.id, user.user_name, user=user, meta={"verify_email": True} if verify_email else None)
+  audit('auth.signup', 'user', user.id, user.user_name, user=user,
+        meta={"verify_email": True, **({"email_taken": True} if taken else {})} if verify_email else None)
   if verify_email:
-    email_verification.send(user)
+    # the link brings them back to the page they were signing in to, e.g. `qa auth login`'s
+    email_verification.send(user, request.form.get('next'))
+    # this browser continues signed in once the email is confirmed, here or on a phone (continue_signup)
+    email_verification.remember(user)
   db_session.commit()
   return jsonify({
     "id": user.id, "public_id": user.public_id,
-    "email": user.email,
+    "email": email_verification.email_of(user),
     "user_name": user.user_name,
     "full_name": user.full_name,
     "login_type": user.login_type,
@@ -209,7 +229,10 @@ def signup():
 @app.route('/api/v1/user/verify-email', methods=['POST'])
 @app.route('/api/v1/user/verify-email/', methods=['POST'])
 def verify_email():
-  """{token}, from the link we emailed (/verify-email?token=...) => {user_name, status}. Doesn't sign in."""
+  """
+  {token}, from the link we emailed (/verify-email?token=...) => {user_name, status, signed_in}. Signs in only the
+  browser that signed up (it sent the password): others, e.g. a phone's mail app, only confirm the email.
+  """
   body = request.get_json(silent=True) or {}
   try:
     user, changed = email_verification.confirm(body.get('token') if isinstance(body.get('token'), str) else '')
@@ -218,14 +241,48 @@ def verify_email():
   if changed:
     audit('auth.email_verify', 'user', user.id, user.user_name, user=user, meta={"email": user.email, "status": user.status})
   db_session.commit()
-  return jsonify({"user_name": user.user_name, "status": user.status})
+  actor = g.get('actor')
+  # (already signed in: the page sent it twice)
+  signed_in = (actor is not None and actor.user is not None and actor.token is None and actor.user.id == user.id) or \
+              (email_verification.signed_up_here() is user and sign_in_signed_up(user))
+  return jsonify({"user_name": user.user_name, "status": user.status, "signed_in": bool(signed_in)})
+
+
+def sign_in_signed_up(user) -> bool:
+  """Signs in the account this browser signed up, once its email is confirmed. Whether it did. Commits."""
+  if user.status == UNVERIFIED:
+    return False
+  email_verification.forget()
+  if user.status not in ('active', 'pending') or user.kind == 'service' or identities.is_unlinked(user, 'local'):
+    return False
+  finish_sign_in(user, 'local')
+  logger.info("Signed in after confirming their email: %s", user.user_name)
+  return True
+
+
+@app.route('/api/v1/user/signup/continue', methods=['POST'])
+def continue_signup():
+  """
+  The sign-up form asks while it waits for the email to be confirmed, maybe on another device: once it is, this
+  browser, which signed up with the password, is signed in. => {status, signed_in, ...what signing in answers}
+  """
+  user = email_verification.signed_up_here()
+  if user is None:
+    email_verification.forget()
+    return jsonify({"error": "This browser has no sign-up waiting for its email: sign in.", "reason": "no_signup"}), 404
+  if user.status == UNVERIFIED:
+    return jsonify({"status": user.status, "signed_in": False})
+  if not sign_in_signed_up(user):
+    return jsonify({"status": user.status, "signed_in": False})
+  info = {"login_success": True, "user_name": user.user_name, "full_name": user.full_name, "email": user.email, "login_type": user.login_type}
+  return jsonify({**sign_in_response(info, user), "signed_in": True})
 
 
 @app.route('/api/v1/user/verify-email/resend', methods=['POST'])
 @app.route('/api/v1/user/verify-email/resend/', methods=['POST'])
 def resend_verification_email():
   """
-  {username, password}: the sign-in form asks for the link again, for accounts that didn't confirm their email. Only
+  {username, password, next}: the sign-in form asks for the link again, for accounts that didn't confirm their email. Only
   with the password, so that nobody learns which accounts exist or sends emails to others; at most every few minutes.
   """
   body = request.get_json(silent=True) or {}
@@ -239,10 +296,10 @@ def resend_verification_email():
     return jsonify({"error": "This server can't send emails right now. Ask an admin.", "reason": "signup_unavailable"}), 503
   if not email_verification.can_resend(user):
     return jsonify({"error": "We just sent it: check your spam folder, or try again in a few minutes.", "reason": "rate_limited"}), 429
-  email_verification.send(user)
+  email_verification.send(user, body.get('next'))
   audit('auth.email_verify_resend', 'user', user.id, user.user_name, user=user)
   db_session.commit()
-  return jsonify({"email": user.email})
+  return jsonify({"email": email_verification.email_of(user)})
 
 
 def password_reset_refusal():
@@ -328,6 +385,9 @@ LOGIN_ERRORS = {
 
 @app.route('/api/v1/user/auth/', methods=['POST'])
 def auth_post():
+  # another website could sign its visitors in as an account of its own, that then gets their work
+  if refused := cross_site_refusal():
+    return refused
   if current_user.is_authenticated:
     logout_user()
   username = request.form.get('username')
@@ -364,7 +424,7 @@ def auth_post():
     else:
       reason = "not_allowed"
     return jsonify({"error": LOGIN_ERRORS.get(error) or error or LOGIN_ERRORS["invalid-password"], "reason": reason,
-                    **({"email": user.email} if error == UNVERIFIED and user is not None else {})}), 403
+                    **({"email": email_verification.email_of(user)} if error == UNVERIFIED and user is not None else {})}), 403
 
   finish_sign_in(user, sign_in_provider(user))
   logger.info("Signed in: %s", username)
@@ -526,7 +586,7 @@ def authenticated(f):
 
 def session_required(f):
   """
-  For actions that create credentials (tokens, device approvals): a token can't create tokens,
+  For actions that create credentials (tokens, device approvals, projects' secrets): a token can't create tokens,
   else one leaked token could keep minting new ones after it's revoked.
   """
   @wraps(f)
@@ -535,7 +595,7 @@ def session_required(f):
     if actor is None or actor.user is None:
       return unauthenticated()
     if actor.token is not None:
-      return jsonify({"error": "Do this from the web app: tokens can't create tokens.", "reason": "session_required"}), 403
+      return jsonify({"error": "Do this from the web app: tokens can't create or change credentials.", "reason": "session_required"}), 403
     g.user = get_current_user(to_jsonify=False)
     return f(*args, **kwargs)
   return wrapper
@@ -608,7 +668,8 @@ def ingest_access(project_id: str, require_token: bool = False):
   # inputs shared per namespace: anonymous results could name any project, hence any namespace's inputs
   mode = 'token' if require_token or input_scopes.per_namespace() else setting('ingest.auth')
   actor = g.get('actor')
-  project = _existing_project(project_id)
+  # kept for the request: the session forgets objects nobody refers to, and the endpoints would read it again
+  project = g.ingest_project = _existing_project(project_id)
   # projects.hide_from_outsiders: who can't see the project is refused like for a project that doesn't exist
   hidden = project is not None and projects.hidden_from(actor, project_id)
   if project is not None and project.archived_at is not None and not hidden:

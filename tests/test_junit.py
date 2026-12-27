@@ -131,7 +131,8 @@ class TestJunit(unittest.TestCase):
   def test_imports_only_the_standard_library(self):
     import sys
     path = Path(__file__).resolve().parent.parent / 'qaboard' / 'junit.py'
-    allowed = set(sys.stdlib_module_names) | {'.metrics'}
+    # .test_reports reads the other formats: only the standard library too (tests/test_test_reports.py)
+    allowed = set(sys.stdlib_module_names) | {'.metrics', '.test_reports'}
     for name in imported_modules(path):
       self.assertTrue((name if name.startswith('.') else name.split('.')[0]) in allowed, f'junit.py imports {name}')
 

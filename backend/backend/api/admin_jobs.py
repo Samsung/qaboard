@@ -6,7 +6,7 @@ import csv
 import io
 
 from flask import request, jsonify, g, Response, stream_with_context
-from sqlalchemy import func
+from sqlalchemy import func, or_, cast, Text
 from sqlalchemy.exc import OperationalError
 
 from backend import app, db_session
@@ -46,6 +46,31 @@ def get_job_or_404(job_id):
   return job, None
 
 
+def search(q: str) -> list:
+  """
+  Jobs that have every word of `q` somewhere: their id (#12, or a public id), kind or its label, status, parameters
+  (projects, paths, descriptions...), who started them, their worker, their error.
+  """
+  conditions = []
+  for word in q.split()[:10]:
+    escaped = word.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+    like = f"%{escaped}%"
+    matches = [
+      Job.kind.ilike(like), Job.status.ilike(like), Job.created_by_label.ilike(like), Job.worker.ilike(like),
+      Job.error.ilike(like), cast(Job.params, Text).ilike(like),
+    ]
+    labelled = [kind for kind, label in kinds.LABELS.items() if word.lower() in label.lower()]
+    if labelled:
+      matches.append(Job.kind.in_(labelled))
+    number = word.lstrip('#')
+    if number.isdigit() and len(number) < 18:
+      matches.append(Job.id == int(number))
+    if len(word) > 3:
+      matches.append(Job.public_id == word.lstrip('#'))
+    conditions.append(or_(*matches))
+  return conditions
+
+
 @app.route('/api/v1/admin/jobs', methods=['GET'])
 @app.route('/api/v1/admin/jobs/', methods=['GET'])
 @admin_required
@@ -56,9 +81,12 @@ def admin_jobs():
     statuses = request.args['status'].split(',')
     query = query.filter(Job.status.in_(statuses))
   if request.args.get('kind'):
-    query = query.filter(Job.kind == request.args['kind'])
+    # kinds separated by commas: Admin → Storage lists the storage's
+    query = query.filter(Job.kind.in_(request.args['kind'].split(',')))
   if request.args.get('schedule'):
     query = query.filter(Job.schedule_id == int_arg('schedule', 0))
+  if request.args.get('q'):
+    query = query.filter(*search(request.args['q']))
   if request.args.get('before_id'):
     query = query.filter(Job.id < int_arg('before_id', 0))
   jobs = query.order_by(Job.id.desc()).limit(limit + 1).all()
@@ -76,7 +104,7 @@ def admin_jobs():
 def admin_create_job():
   data = body()
   try:
-    job = queue.create(data.get('kind'), data.get('params') or {}, user=g.actor.user)
+    job = queue.create(data.get("kind"), data.get("params") or {}, user=g.actor.user, wait=True)
   except queue.Busy as e:
     return jsonify({"error": str(e), "job": queue.serialize_job(e.job)}), 409
   audit('job.create', 'job', job.id, kinds.LABELS.get(job.kind, job.kind), meta={"kind": job.kind, "params": job.params})
@@ -88,18 +116,22 @@ def admin_create_job():
 @app.route('/api/v1/admin/jobs/estimate/', methods=['POST'])
 @admin_required
 def admin_estimate_job():
-  """How many runs a hard delete would look at. On big databases counting can be too slow: we say so."""
+  """
+  How many runs a hard delete would look at, or the scans and jobs a clean_history would delete. On big databases
+  counting can be too slow: we say so.
+  """
   data = body()
-  if data.get('kind') != 'hard_delete':
-    return jsonify({"error": "Only hard deletes can be estimated: start a dry run instead."}), 400
-  from ..jobs import hard_delete
-  params = hard_delete.validate(data.get('params') or {})
+  from ..jobs import hard_delete, clean_history
+  estimated = {'hard_delete': hard_delete, 'clean_history': clean_history}.get(data.get('kind'))
+  if estimated is None:
+    return jsonify({"error": "Only hard deletes and cleanups of old scans and jobs can be estimated: start a dry run instead."}), 400
+  params = estimated.validate(data.get('params') or {})
   try:
-    return jsonify({**hard_delete.estimate(params), "timeout": False})
+    return jsonify({**estimated.estimate(params), "timeout": False})
   except OperationalError as e:
     if 'statement timeout' not in str(e) and 'canceling statement' not in str(e):
       raise
-    return jsonify({"total": None, "projects": {}, "timeout": True})
+    return jsonify({**({"total": None, "projects": {}} if estimated is hard_delete else {}), "timeout": True})
 
 
 @app.route('/api/v1/admin/jobs/projects', methods=['GET'])
@@ -155,12 +187,32 @@ def admin_retry_job(job_id):
   if 'dry_run' in body():
     params['dry_run'] = body()['dry_run']
   try:
-    new_job = queue.create(job.kind, params, user=g.actor.user)
+    new_job = queue.create(job.kind, params, user=g.actor.user, wait=True)
   except queue.Busy as e:
     return jsonify({"error": str(e), "job": queue.serialize_job(e.job)}), 409
   audit('job.create', 'job', new_job.id, kinds.LABELS.get(new_job.kind, new_job.kind), meta={"kind": new_job.kind, "params": new_job.params, "retry_of": job.id})
   db_session.commit()
   return jsonify(queue.serialize_job(new_job, with_log=True)), 201
+
+
+@app.route('/api/v1/admin/jobs/<ref:job_id>', methods=['DELETE'])
+@app.route('/api/v1/admin/jobs/<ref:job_id>/', methods=['DELETE'])
+@admin_required
+@resolves(Job, 'job_id')
+def admin_delete_job(job_id):
+  """A finished job, with its log and errors. What it did isn't undone. Old ones at once: the clean_history job."""
+  job, error = get_job_or_404(job_id)
+  if error:
+    return error
+  if job.status in queue.ACTIVE:
+    return jsonify({"error": f"This job is {job.status}: cancel it first."}), 400
+  from ..jobs.clean_history import delete_jobs
+  label = kinds.LABELS.get(job.kind, job.kind)
+  meta = {"kind": job.kind, "status": job.status, "params": job.params, "finished_at": queue.iso(job.finished_at)}
+  errors = delete_jobs([job.id])
+  audit('job.delete', 'job', job_id, label, meta={**meta, "errors": errors})
+  db_session.commit()
+  return jsonify({"deleted": job_id})
 
 
 def errors_query(job_id):
@@ -318,7 +370,7 @@ def admin_run_job_schedule(schedule_id):
   if error:
     return error
   try:
-    job = queue.create(schedule.kind, schedule.params, user=g.actor.user, schedule=schedule)
+    job = queue.create(schedule.kind, schedule.params, user=g.actor.user, schedule=schedule, wait=True)
   except queue.Busy as e:
     return jsonify({"error": str(e), "job": queue.serialize_job(e.job)}), 409
   schedule.last_run_at, schedule.last_job_id, schedule.last_message = queue.utcnow(), job.id, None

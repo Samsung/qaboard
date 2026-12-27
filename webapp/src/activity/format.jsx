@@ -1,8 +1,10 @@
 // How runs activity looks: statuses, their colors, durations, the bars that compare them, and the timeline
 import { Classes, Colors, Spinner, Tag, Tooltip } from "@blueprintjs/core";
 import { DateTime } from "luxon";
+import { formatDateTime } from '../utils/dates';
 import styled from "styled-components";
 
+import { missed_reason_text } from "../attention/text";
 import { parseDate } from "../settings/format";
 
 
@@ -37,7 +39,10 @@ export const secondsSince = (iso, now_iso) => {
   return ((now?.isValid ? now : DateTime.local()).diff(date, 'seconds').seconds);
 };
 
-export const RunStatus = ({ status, minimal = true }) => {
+// missed: why a run that is done misses its targets, null when it doesn't (src/missed.js)
+export const RunStatus = ({ status, missed, minimal = true }) => {
+  if (status === 'done' && missed?.length > 0)
+    return <Tag minimal={minimal} intent="warning" icon="warning-sign" title={`Done, and it misses its targets: ${missed.map(reason => missed_reason_text(reason)).join(' · ')}`} style={{ whiteSpace: 'nowrap' }}>Missed</Tag>;
   const s = statuses[status] ?? { label: status };
   return <Tag minimal={minimal} intent={s.intent} icon={status === 'running' ? <Spinner size={12}/> : s.icon} style={{ whiteSpace: 'nowrap' }}>{s.label}</Tag>;
 };
@@ -108,7 +113,7 @@ const bar_time = (iso, step_seconds) => {
   if (!date?.isValid) return '';
   const end = date.plus({ seconds: step_seconds });
   const same_day = date.hasSame(end, 'day');
-  return `${date.toLocaleString(DateTime.DATETIME_SHORT)} – ${end.toLocaleString(same_day ? DateTime.TIME_SIMPLE : DateTime.DATETIME_SHORT)}`;
+  return `${formatDateTime(date, DateTime.DATETIME_SHORT)} – ${formatDateTime(end, same_day ? DateTime.TIME_SIMPLE : DateTime.DATETIME_SHORT)}`;
 };
 
 // A few readable times under the bars, in local time: hours, or days for long windows

@@ -31,7 +31,7 @@
     { "files": ["vite.config.js", "vite.image-viewer.config.js", "playwright.config.js", "releaseNotes.js", "e2e/**"], "env": { "node": true } },
     { "files": ["**/*.test.{js,jsx,ts,tsx}"], "env": { "vitest": true } },
     { "files": ["src/components/states.jsx", "src/components/headings.jsx", "src/files/**", "src/image-viewer/**", "src/mcp-app/**", "src/trends/**",
-        "src/viewers/benchmarks/**", "src/viewers/flamegraph/**", "src/viewers/parallel/**", "src/viewers/audio/**", "src/viewers/transcript/**",
+        "src/viewers/benchmarks/**", "src/viewers/flamegraph/**", "src/viewers/parallel/**", "src/viewers/audio/**", "src/viewers/transcript/**", "src/viewers/rerun/**",
         "src/viewers/junit/JunitReport.jsx", "**/*.test.{js,jsx,ts,tsx}", "**/playground.jsx", "e2e/**"],
       "rules": { "no-restricted-imports": "off" } }
   ],

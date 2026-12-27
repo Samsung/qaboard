@@ -178,6 +178,8 @@ class FakeBatch:
   def __init__(self, project_id, label="default"):
     self.id = 1
     self.label = label
+    # what deleting it remembers (backend/deleted_batches.py)
+    self.ci_commit_id, self.origin, self.user_name, self.user_id, self.latest_output_datetime = 10, None, None, None, None
     self.ci_commit = SimpleNamespace(project_id=project_id, hexsha="abc", batches=[self], get_or_create_batch=MagicMock())
     self.ci_commit.project = SimpleNamespace(protected_ref_commits=[], milestones_on=lambda hexsha=None: [])
     self.outputs = []
@@ -380,6 +382,8 @@ def signup(auth, dummy_app, monkeypatch):
   auth.User.query.filter.return_value.first.return_value = None
   # unconfirmed accounts are released in SQL (integration_tests/test_signup_verification.py)
   monkeypatch.setattr(auth.email_verification, "release_stale", lambda *args: False)
+  # nor namespaces (integration_tests/test_projects.py)
+  monkeypatch.setattr("backend.first_admin.is_namespace", lambda user_name: False)
   def post(form=SIGNUP_FORM):
     with dummy_app.test_request_context("/api/v1/user/signup/", method="POST", data=form):
       return auth.signup()
@@ -397,8 +401,22 @@ def test_signup_existing_user_name(auth, signup, monkeypatch, capsys):
   monkeypatch.setattr(auth, "create_user", MagicMock())
   response, status = signup()
   assert status == 409
-  assert response.get_json() == {"error": "This user name is already taken"}
+  assert response.get_json() == {"error": "This user name is already taken: choose another one.", "reason": "user_name_taken", "field": "user_name"}
   auth.create_user.assert_not_called()
+
+
+@pytest.mark.parametrize("user_name", ["Jane Doe", "ci[bot]", "group/repo", ".", "..", "x" * 101])
+def test_signup_refuses_user_names_that_cant_name_projects(auth, signup, monkeypatch, user_name):
+  # the user name is the namespace of their projects (projects.personal_namespace): alice/my-project
+  monkeypatch.setattr(auth, "create_user", MagicMock())
+  monkeypatch.setattr(auth.captcha, "verify", MagicMock())
+  response, status = signup({**SIGNUP_FORM, "user_name": user_name})
+  assert status == 400
+  assert response.get_json()["field"] == "user_name"
+  assert response.get_json()["reason"] == "user_name_invalid"
+  auth.create_user.assert_not_called()
+  # refused before the captcha is checked: nothing to learn about existing accounts
+  auth.captcha.verify.assert_not_called()
 
 
 @pytest.mark.parametrize("error, expected_status", [
@@ -498,6 +516,10 @@ UNAUTHENTICATED_ENDPOINTS = {
   ("auth.py", "signup"), ("auth.py", "auth_post"), ("auth.py", "logout"), ("auth.py", "saml_auth"),
   # sign-ups confirm their email: the signed link is the credential; asking for it again needs the password
   ("auth.py", "verify_email"), ("auth.py", "resend_verification_email"),
+  # the browser that signed up, waiting for the email to be confirmed: its signed session cookie says which account
+  ("auth.py", "continue_signup"),
+  # a first sign-in with a public provider chooses its user name: the signed session cookie holds who signed in there
+  ("sign_in.py", "create_pending_signup"),
   # "Forgot your password?": asking answers the same for every account and emails only the account's owner; the
   # signed link is the credential to check it and set the password (backend/sign_in/password_reset.py)
   ("auth.py", "request_password_reset"), ("auth.py", "check_password_reset"), ("auth.py", "reset_password"),
@@ -694,8 +716,9 @@ class LocalHost:
 
 
 @pytest.fixture
-def local_repos(git_utils, tmp_path):
-  """Repos that clone from tmp_path/remote/<path> to tmp_path/git/<path>"""
+def local_repos(git_utils, tmp_path, monkeypatch):
+  """With git.clones, which is off by default: Repos that clone from tmp_path/remote/<path> to tmp_path/git/<path>"""
+  monkeypatch.setenv("QABOARD_GIT_CLONES", "true")
   for path in ("org/repo", "org/other", "org/broken"):
     git("init", "-q", str(tmp_path / "remote" / path))
     (tmp_path / "remote" / path / "src").mkdir()
@@ -1648,6 +1671,9 @@ def test_readable_file(tmp_path, monkeypatch, dummy_app):
   with dummy_app.test_request_context("/"):
     path, denied = api_files.readable_file(f"/s{storage}/run", "out.png")
     assert denied is None and path == storage / "run" / "out.png"
+    # names under the folder aren't URLs: their %, # and ? are their own
+    path, denied = api_files.readable_file(f"/s{storage}/run", "gt/100% #1?%2e.png")
+    assert denied is None and path == storage / "run" / "gt" / "100% #1?%2e.png"
     for url, parts in [
       (f"/s{storage}/run", ("../../secret.png",)),
       (f"/s{storage}/../secret.png", ()),
@@ -1741,15 +1767,19 @@ def test_auth_module_defines_each_name_once():
 
 # Routes that mention projects without calling one of PROJECT_CHECKS, and why
 PROJECT_CHECKS = {
-  "is_authorized_user", "require_project_access", "forbidden_project", "ingest_access", "can", "authorize", "may_manage",
+  "is_authorized_user", "require_project_access", "forbidden_project", "ingest_access", "can", "authorize", "may_manage", "may_change_access",
   # api/outputs.py: hidden_refusal on the run's project (objects found by their id: 404 for who can't see it)
   "manifest_output", "readable_output", "hidden_refusal",
   # who creates projects (backend/projects.py)
   "check_create",
   # a project's buckets (api/project_storage.py): project.access for a project's, admins for groups' and everyone's
   "scope_param",
+  # people's pages (api/people.py): can('project.read') on each project of what they list, memoized
+  "readable",
   # the CI workflow that runs a project's batches (api/agents.py): project.access on the project or folder
   "dispatch_owner",
+  # a project's or folder's secrets (api/project_secrets.py): authorize on the project or folder, with the permission given
+  "scope_of",
   # who sends a commit's artifacts (api/commit_artifacts.py): is_authorized_user, then ingest_access with a token
   "check_sender",
   # exports to a folder and as a zip (api/export_files.py, export_zip.py): require_project_access, then check_runs_access
@@ -1767,7 +1797,7 @@ UNCHECKED_PROJECT_ROUTES = {
   # admins: admin_required
   ("admin.py", "admin_audit"), ("admin_access.py", "admin_grants"), ("admin_access.py", "admin_delete_grant"),
   ("admin_jobs.py", "admin_estimate_job"), ("admin_jobs.py", "admin_jobs_projects"), ("admin_jobs.py", "admin_job_errors"),
-  ("admin_jobs.py", "admin_job_errors_csv"), ("usage.py", "admin_usage_projects"),
+  ("admin_jobs.py", "admin_job_errors_csv"), ("admin_projects.py", "admin_projects"), ("usage.py", "admin_usage_projects"), ("admin_smart_search.py", "admin_smart_search"),
   # every storage quota: admins only (is_admin, with the token's admin scope)
   ("quotas.py", "admin_storage_quotas"),
   # which projects' uploaded runs a storage location takes: a list admins edit, it reads no project
@@ -1783,6 +1813,8 @@ UNCHECKED_PROJECT_ROUTES = {
   ("access.py", "request_project_access"),
   # "project" is a word in their answers, not a project they read
   ("auth.py", "get_current_user"), ("sign_in.py", "my_access_request"), ("tokens.py", "new_token"),
+  # the user's own activity: refused to tokens limited to some projects
+  ("users.py", "my_audit_events"),
   # whether actions show in projects' history: it reads no project
   ("audit_log.py", "audit_actions"),
   # featured_projects() lists only the featured projects the user can read
@@ -1795,6 +1827,8 @@ UNCHECKED_PROJECT_ROUTES = {
   ("outputs.py", "authorize_upload"),
   # it reads no project: whether the user name is reserved (projects.is_reserved)
   ("auth.py", "signup"),
+  # agents.claim and agents.not_allowed check the token's account on each project (authorize)
+  ("agents.py", "agent_claim"),
   # login_required checks ?project=, the only project it reads
   ("tuning.py", "check_tuning"), ("integrations.py", "proxy_webook"),
 }
@@ -1825,3 +1859,13 @@ def test_same_origin_is_not_an_opaque_origin(dummy_app, headers, same_origin):
   from backend.actor import is_same_origin
   with dummy_app.test_request_context("/api/v1/export", headers=headers):
     assert is_same_origin() is same_origin
+
+
+def test_repos_without_clones(git_utils, local_repos, tmp_path, monkeypatch):
+  assert local_repos.get("org/repo").head.commit
+  monkeypatch.delenv("QABOARD_GIT_CLONES")
+  # neither new clones nor the ones we have
+  for path in ("org/repo", "org/other"):
+    with pytest.raises(git_utils.ClonesDisabled):
+      local_repos.get(path)
+  assert not (tmp_path / "git" / "org" / "other").exists()

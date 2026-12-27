@@ -6,6 +6,7 @@
 // label: the view's name, in sentence case. short: its name where the context says the rest (the Metrics view's switch).
 // reference_bar: false when the view is about the new commit only (the header hides the references' rows).
 // destination: people open it in its own tab, so the tab's title says it (pageTitle.js).
+// The sidebar lists them all but `artifacts`, rarely opened: it's in the Code menu, and Run tests / tuning links to it.
 // results: a view of the runs' results: hidden while the commit has none, and the View options apply to it.
 export const VIEWS = {
   'summary': {
@@ -32,12 +33,12 @@ export const VIEWS = {
     hint: 'All the files each run created, and which differ from the reference (bit-accuracy).',
   },
   'logs': {
-    label: 'Logs', icon: 'console', results: true, reference_bar: false, destination: true,
-    hint: "The logs of each run, and of the batch's submission: why runs failed.",
+    label: 'Logs', icon: 'console', results: true, destination: true,
+    hint: "The logs of each run, next to its reference's, and of the batch's submission: why runs failed.",
   },
   'artifacts': {
-    label: 'Artifacts & configs', icon: 'settings',
-    hint: "The commit's build artifacts and qaboard.yaml configuration, diffed with the reference.",
+    label: 'Artifacts', icon: 'box',
+    hint: "The files QA-Board needs to run this commit again (build, models, scripts), and what changed since the reference.",
   },
   'local-changes': {
     label: 'Local changes', icon: 'git-new-branch', destination: true,
@@ -45,7 +46,7 @@ export const VIEWS = {
   },
   'test-lists': {
     label: 'Test lists', icon: 'layout-group-by', reference_bar: false, destination: true,
-    hint: 'The lists of tests you can run (`qa batch <name>`): see and edit their definitions.',
+    hint: 'The lists of tests you can run with qa batch: see and edit their definitions.',
   },
   'tuning': {
     label: 'Run tests / tuning', icon: 'play', reference_bar: false, destination: true,
@@ -53,12 +54,13 @@ export const VIEWS = {
   },
   'tuning-analysis': {
     label: 'Tuning analysis', icon: 'predictive-analysis', results: true, destination: true,
-    hint: 'Compares runs that tried different parameters: the best values, the parameters that matter. Says how to start when there are none.',
+    hint: 'Compares runs that tried different parameters: the best values, the parameters that matter.',
   },
 };
 
-// The ids views had before they were named like the views
+// The ids views had before they were named like the views, and other names people write by hand
 export const VIEW_ALIASES = {
+  'metrics': 'metrics-table',
   'table-kpi': 'metrics-table',
   'table-compare': 'metrics-diff',
   'output-list': 'visualizations',
@@ -74,7 +76,13 @@ export const normalize_view = view => {
   const id = view.trim().replace(/_/g, '-');
   return VIEW_ALIASES[id] ?? id;
 };
-export const normalize_views = views => views == null ? views : [].concat(views).map(normalize_view);
+
+// The views to show, from what a link or qaboard.yaml lists: ids that name no view are left out. undefined when none is
+// left, so that the page opens on its default view, not on an empty page.
+export const normalize_views = views => {
+  const known = [].concat(views ?? []).map(normalize_view).filter(view => Object.hasOwn(VIEWS, view));
+  return known.length > 0 ? known : undefined;
+};
 
 export const view_label = view => VIEWS[normalize_view(view)]?.label ?? view;
 

@@ -14,9 +14,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAppName, useComparison } from './hooks'
 import { commitSummaryQuery } from './api/queries'
 import { batchSubmissions, isStarting } from './components/logs/submissions'
-import { pretty_label } from './utils'
+import { is_placeholder_commit, placeholder_title, placeholder_user, pretty_label } from './utils'
 import { VIEWS } from './views'
 import { useFavicon } from './favicon'
+import { missed_text, nb_missed } from './missed'
 
 
 
@@ -42,15 +43,19 @@ export const history_heading = ({ project, branch }) => branch ? `Trends of ${br
 // The views that are destinations: people open them in their own tab, so the tab says so (after the subject)
 const sections = Object.entries(VIEWS).filter(([, view]) => view.destination).map(([id, view]) => [id, view.label])
 
-export const short_id = commit_id => (commit_id ?? '').slice(0, 8)
+// none for the placeholder commit of runs outside git, "<local:alice>"
+export const short_id = commit_id => is_placeholder_commit(commit_id) ? '' : (commit_id ?? '').slice(0, 8)
 
 // The commit page: what users named the results (or their milestones), else the batch, else the commit.
 //   name_new, name_ref: what the new results and the reference are called, null when nobody named them
 export const commit_title = ({ project, name_new, name_ref, commit_id, branch, batch, views = [], prefix = '' }) => {
   const sha = short_id(commit_id)
   const batch_name = batch && batch.label && batch.label !== 'default' ? pretty_label(batch).trim() : null
+  // runs outside git: whose runs they are, or the batch when it says more than that ("alice 🏠 lr-sweep")
+  const own_default = !batch?.label || batch.label === 'default' || batch.label === `@${placeholder_user(commit_id)}| default`
   let subject
-  if (name_new) subject = name_ref ? `${name_new} vs ${name_ref}` : name_new
+  if (is_placeholder_commit(commit_id) && !name_new && !name_ref) subject = own_default ? placeholder_title(commit_id) : batch_name
+  else if (name_new) subject = name_ref ? `${name_new} vs ${name_ref}` : name_new
   else if (name_ref) subject = `${sha || 'commit'} vs ${name_ref}`
   else if (batch_name) subject = sha ? `${batch_name} on ${sha}` : batch_name
   else subject = [sha, branch].filter(Boolean).join(' ') || 'Commit'
@@ -73,7 +78,7 @@ export const runs_status = batch => {
   const starting = isStarting(batch)
   const failed_to_start = total === 0 && submission?.status === 'failed'
   if (total === 0 && !starting && !failed_to_start) return null
-  return { pending, running, failed, done: valid + failed, total, starting, failed_to_start }
+  return { pending, running, failed, missed: nb_missed(batch), done: valid + failed, total, starting, failed_to_start }
 }
 
 // What the tab shows about the runs: {prefix, state}, state is 'running' | 'failed' | 'finished' | null.
@@ -96,8 +101,9 @@ export const runs_summary = status => {
   const runs = n => `${n} run${n === 1 ? '' : 's'}`
   const failed = status.failed > 0 ? `, ${status.failed} failed` : ''
   if (status.pending > 0) return `${status.done} of ${runs(status.total)} done${failed}`
-  const passed = status.total - status.failed
-  return `${runs(status.total)}: ${passed} passed${failed}`
+  const passed = status.total - status.failed - status.missed
+  const missed = status.missed > 0 ? `, ${missed_text(status.missed)}` : ''
+  return `${runs(status.total)}: ${passed} passed${missed}${failed}`
 }
 
 

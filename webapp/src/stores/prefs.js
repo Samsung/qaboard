@@ -6,6 +6,15 @@ import { is_metrics_view, normalize_view } from "../views";
 
 const empty = {};
 const run_name_origins = ['auto', 'always', 'never'];
+// how a commit's runs show in Visualizations, see src/layouts/layout.js
+export const run_layouts = ['cards', 'sheet', 'tiles', 'rows'];
+
+// The preferences saved in the browser, over the defaults. The contact sheet was a preference of its own
+// (`imageContactSheet`) before it became one of the layouts.
+export const with_saved = (saved, defaults) => {
+  const { imageContactSheet, ...preferences } = saved ?? {};
+  return { ...defaults, ...(imageContactSheet ? { runsLayout: 'sheet' } : {}), ...preferences };
+};
 
 export const usePrefsStore = create()(persist(
   set => ({
@@ -52,8 +61,24 @@ export const usePrefsStore = create()(persist(
     // the run cards' Plotly figures of a file zoom and pan with the same file's figures in the other cards (else only
     // with their reference's, in the same card)
     plotsZoomTogether: true,
-    // contact sheet: the image viewers show their images in one row, without their toolbar until users ask for it
-    imageContactSheet: false,
+    // project => { [visualization, or '*' for all of them]: 'overlay' | 'side-by-side' }: how people want to see their Plotly
+    // plots compared. Others: what qaboard.yaml says, else what suits the plot (viewers/plotly/)
+    plotViews: {},
+    // { prose, code: boolean }: whether the text viewers wrap long lines, per kind of file. Those people didn't choose: prose
+    // wraps, code doesn't (viewers/text.jsx)
+    textWrap: {},
+    // the audio viewers draw waveforms in dB (viewers/audio/)
+    audioWaveformDb: false,
+    // project => true: run cards are as wide as the page, whatever width qaboard.yaml sets them (outputs.style.width)
+    cardsFullWidth: {},
+    // the width of the run pane (components/runPane/), in px. null: about half of the page
+    runPaneWidth: null,
+    // project => { [section key]: folded }: the sections of runs users folded or unfolded (src/attention/). Others have
+    // their default: those with nothing to see start folded
+    sectionsFolded: {},
+    // how a commit's runs show in Visualizations (src/layouts/): 'cards', 'sheet' (a contact sheet: the image viewers show
+    // their images in one row, without their toolbar until users ask for it), 'tiles' or 'rows'
+    runsLayout: 'cards',
     // project => what users said of the sensor of its raw images: CFA, black level... (see the image viewer's `sensor`)
     imageSensor: {},
     // project => the size of the differences users look for in "Where they differ": { min, max } in pixels, or null
@@ -67,6 +92,19 @@ export const usePrefsStore = create()(persist(
     shorten_long_settings: true,
     // project => the last scope users picked on its page: "mine" or "all"
     listScope: {},
+    // project => whether users last hid the CI's batches on its page (the default hides them, see useListScope)
+    listHideCi: {},
+    // what the project pages list, as users last picked: "batches" or "commits". null: the default (see CiCommitList)
+    listView: null,
+    // project => 'runs' or 'commits': what its page opens on, as users last picked with the switch on top of it. Others: the
+    // default (src/runs/home.js)
+    projectHome: {},
+    // project => { scope, days, ci, metrics }: how users last looked at its runs (remembered_query in src/runs/state.js)
+    runsView: {},
+    // the Runs page's plots are folded
+    runsPlotsFolded: false,
+    // the lines runs' local changes changed, above the runs and in the run's panel, are folded
+    codeFolded: false,
     // other emails in users' git config: their commits are theirs too (the server reads it, see backend/mine.py)
     git_emails: [],
     // batch id => {failed, at}: the batches users dismissed from the home page's "Needs attention", with how many
@@ -77,6 +115,8 @@ export const usePrefsStore = create()(persist(
     metricsView: 'summary',
     // project => true: users hid the guide of the projects whose runs have neither visualizations nor metrics
     setupGuideDismissed: {},
+    // project => true: users folded the "Things to try" on top of the project's page (web.showcases)
+    showcasesFolded: {},
     // project => the settings of the last export: how files are named, the files, links or copies... (src/export/plan.js)
     exportLast: {},
     // export settings users saved: [{id, name, project (null: all projects), settings}]
@@ -90,6 +130,12 @@ export const usePrefsStore = create()(persist(
     // project => { [metadata key]: 'log' | 'linear' }: the scale users picked for a key's range on the Inputs page.
     // Others have the one guessed from their values (inputs/scale.js)
     metadataScales: {},
+
+    // the tab of the commit page's picker (components/HeaderPickers.jsx) people last used, for the new results and for
+    // references: 'commits', 'batches' or 'milestones'
+    pickerTab: { new: 'commits', reference: 'commits' },
+    // ...and whose batches it lists: 'mine' or 'project'
+    pickerBatches: 'mine',
 
     toggleFavorite: project => set(state => ({
       favorites: { ...state.favorites, [project]: !state.favorites[project] },
@@ -106,6 +152,8 @@ export const usePrefsStore = create()(persist(
       const { [path]: _previous, ...others } = state.exploreGroups;
       return { exploreGroups: !!expanded === default_expanded ? others : { ...others, [path]: !!expanded } };
     }),
+    setPickerTab: (side, tab) => set(state => ({ pickerTab: { ...state.pickerTab, [side]: tab } })),
+    setPickerBatches: whose => set({ pickerBatches: whose }),
     setTheme: theme => set({ theme }),
     setFeedbackButton: shown => set({ feedbackButton: !!shown }),
     setSiderCollapsed: collapsed => set({ siderCollapsed: !!collapsed }),
@@ -113,8 +161,25 @@ export const usePrefsStore = create()(persist(
     setImageAnalysis: view => set({ imageAnalysis: view }),
     setImageAnalysisValues: values => set({ imageAnalysisValues: values }),
     setImageDetails: shown => set({ imageDetails: !!shown }),
-    setImageContactSheet: on => set({ imageContactSheet: !!on }),
+    setRunPaneWidth: width => set({ runPaneWidth: width }),
+    setRunsLayout: layout => set({ runsLayout: run_layouts.includes(layout) ? layout : 'cards' }),
+    // `by_default`: what the section does without a choice, not remembered: the list only keeps users' choices
+    setSectionFolded: (project, key, folded, by_default) => set(state => {
+      const { [key]: _previous, ...others } = state.sectionsFolded?.[project ?? ''] ?? {};
+      return { sectionsFolded: { ...state.sectionsFolded, [project ?? '']: !!folded === by_default ? others : { ...others, [key]: !!folded } } };
+    }),
     setPlotsZoomTogether: on => set({ plotsZoomTogether: !!on }),
+    // view: undefined to go back to the default. For all the plots ('*'), it replaces the choices made plot by plot
+    setPlotView: (project, plot, view) => set(state => {
+      const { [plot]: _previous, ...others } = plot === '*' ? {} : state.plotViews?.[project ?? ''] ?? {};
+      return { plotViews: { ...state.plotViews, [project ?? '']: view ? { ...others, [plot]: view } : others } };
+    }),
+    setAudioWaveformDb: on => set({ audioWaveformDb: !!on }),
+    setTextWrap: (kind, on) => set(state => ({ textWrap: { ...state.textWrap, [kind]: !!on } })),
+    setCardsFullWidth: (project, on) => set(state => {
+      const { [project ?? '']: _previous, ...others } = state.cardsFullWidth ?? {};
+      return { cardsFullWidth: on ? { ...others, [project ?? '']: true } : others };
+    }),
     setReferencesTogether: on => set({ referencesTogether: !!on }),
     setComparisonDetails: details => set({ comparisonDetails: details === 'matrices' ? 'matrices' : 'line' }),
     setMetricsMatrixLayout: layout => set({ metricsMatrixLayout: ['results', 'metrics'].includes(layout) ? layout : 'auto' }),
@@ -135,8 +200,15 @@ export const usePrefsStore = create()(persist(
       },
     })),
     setMetricsView: view => set({ metricsView: is_metrics_view(normalize_view(view)) ? normalize_view(view) : 'summary' }),
+    setShowcasesFolded: (project, folded) => set(state => ({ showcasesFolded: { ...state.showcasesFolded, [project]: !!folded } })),
     dismissSetupGuide: project => set(state => ({ setupGuideDismissed: { ...state.setupGuideDismissed, [project]: true } })),
     setListScope: (project, scope) => set(state => ({ listScope: { ...state.listScope, [project]: scope } })),
+    setListHideCi: (project, hide) => set(state => ({ listHideCi: { ...state.listHideCi, [project]: !!hide } })),
+    setProjectHome: (project, page) => set(state => ({ projectHome: { ...state.projectHome, [project]: page === 'runs' ? 'runs' : 'commits' } })),
+    rememberRunsView: (project, query) => set(state => ({ runsView: { ...state.runsView, [project]: { ...state.runsView?.[project], ...query } } })),
+    setCodeFolded: folded => set({ codeFolded: !!folded }),
+    setRunsPlotsFolded: folded => set({ runsPlotsFolded: !!folded }),
+    setListView: view => set({ listView: ['batches', 'commits'].includes(view) ? view : null }),
     setExportLast: (project, settings) => set(state => ({ exportLast: { ...state.exportLast, [project]: settings } })),
     // a preset with the same name, for the same projects, is replaced
     saveExportPreset: ({ name, project = null, settings }) => set(state => {
@@ -167,9 +239,10 @@ export const usePrefsStore = create()(persist(
   }),
   // New preferences don't need a new version: the saved state is merged into the defaults above, so preferences saved
   // before they existed get their default. A new version without a `migrate` function would drop everything users saved.
-  { name: 'qaboard-prefs', version: 1 },
+  { name: 'qaboard-prefs', version: 1, merge: with_saved },
 ));
 
+export const useCardsFullWidth = project => usePrefsStore(state => !!state.cardsFullWidth?.[project ?? '']);
 export const useTuningForm = project => usePrefsStore(state => state.tuning[project] ?? empty);
 // whatever was saved, "comfortable" or "compact"
 export const useCommitListDensity = () => usePrefsStore(state => state.commitListDensity === 'compact' ? 'compact' : 'comfortable');

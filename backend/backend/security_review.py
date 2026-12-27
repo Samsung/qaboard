@@ -275,6 +275,10 @@ CHECKS = [
         why="\"developer\" lets every signed-in user send results to public and internal projects and act on their runs: "
             "redo, stop, rename, delete them, start tuning.",
         docs="/docs/backend-admin/project-access#give-projects-owners-then-tighten"),
+  Check('configuration_from', 'medium', setting='projects.configuration_from', recommended='verified',
+        why="\"anyone\" lets every developer of a project change its integrations and reference branch, by sending a commit "
+            "as if it were on the reference branch. First give the CIs that use people's tokens a service account's.",
+        docs="/docs/backend-admin/project-access#who-updates-configurations"),
   Check('projects_create', 'medium', setting='projects.create', recommended='namespace-members', ok=lambda value: value != 'anywhere',
         recommended_text="\"namespace-members\" or \"admins\"",
         why="\"anywhere\" lets anyone who can send results create projects in any namespace, also in other teams'.",
@@ -337,6 +341,10 @@ CHECKS = [
             "runs qa save-artifacts in it, with the server's account. Projects can send them with qa save-artifacts from "
             "CI, or set recreate_artifacts; agents run work on the projects' own machines.",
         docs="/docs/backend-admin/server-actions"),
+  Check('git_clones', 'medium', setting='git.clones', recommended=False,
+        why="The server reads the repository a project is named after with the git hosts' tokens: whoever names a project "
+            "like a repository these tokens can read learns about its commits. Off, it relies on what qa sends.",
+        docs="/docs/backend-admin/git-hosts#clones"),
   Check('webhooks', 'medium', setting='actions.webhooks', recommended=False,
         why="The server sends the HTTP requests of projects' integrations, to the hosts their qaboard.yaml list: "
             "whoever can create a project makes the server call the hosts they choose. Off, webhook buttons and link "

@@ -5,7 +5,7 @@ configure_logs()
 from .database import db_session
 
 # Configure the flask application
-from flask import Flask
+from flask import Flask, jsonify
 from flask_cors import CORS
 app = Flask(__name__)
 # <ref:output_id>: an integer id or a public id (backend/public_ids.py)
@@ -16,6 +16,9 @@ register_requests(app)
 # Metrics for Prometheus at /metrics, if $QABOARD_METRICS is set: see backend/monitoring.py
 from . import monitoring
 monitoring.register(app)
+# where each request's time went, in its Server-Timing header (backend/server_timing.py)
+from . import server_timing
+server_timing.register(app)
 monitoring.process_started()
 
 # This key will be used to sign session cookies
@@ -95,6 +98,7 @@ import backend.api.api
 import backend.api.commit
 import backend.api.commit_artifacts
 import backend.api.compare
+import backend.api.point_of_view
 import backend.api.batch
 import backend.api.runs
 import backend.api.outputs
@@ -111,6 +115,7 @@ import backend.api.video
 import backend.api.milestones
 import backend.api.inputs
 import backend.api.agents
+import backend.api.project_secrets
 import backend.api.export_agents
 import backend.api.collections
 import backend.api.input_facts
@@ -120,6 +125,7 @@ import backend.api.oauth
 import backend.api.service_accounts
 import backend.api.ci_trust
 import backend.api.users
+import backend.api.people
 import backend.api.audit_log
 import backend.api.admin
 import backend.api.admin_settings
@@ -128,11 +134,15 @@ import backend.api.sign_in
 import backend.api.admin_sign_in
 import backend.api.admin_storage_locations
 import backend.api.project_storage
+import backend.api.input_buckets
 import backend.api.admin_data_folders
 import backend.api.admin_jobs
 import backend.api.storage
 import backend.api.admin_storage
+import backend.api.admin_database
+import backend.api.admin_projects
 import backend.api.admin_services
+import backend.api.admin_smart_search
 import backend.api.activity
 import backend.api.tasks
 import backend.api.usage
@@ -152,6 +162,12 @@ from backend import server_actions
 @app.errorhandler(server_actions.ServerActionDisabled)
 def server_action_disabled(e):
     return server_actions.response(e.action)
+
+# A filter of runs we don't match (backend/run_filters.py)
+from .run_filters import FilterError
+@app.errorhandler(FilterError)
+def filter_refused(e):
+    return jsonify({"error": str(e)}), 400
 
 # The database is down: 503 `unavailable` with Retry-After, not a 500 (backend/maintenance.py)
 from . import maintenance
@@ -174,7 +190,8 @@ register_integer_ids(app)
 # cors = CORS(app, resources={r"/api/*": {"origins": "*"}})
 CORS(app)
 
-Base.metadata.create_all(engine)
+from .migration_locks import create_missing_tables
+create_missing_tables(engine, Base.metadata)
 
 
 def warm_cache():

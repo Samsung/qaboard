@@ -3,12 +3,10 @@
 // else the files the runs created. When every run failed, their logs.
 import { config_visualizations } from "./viewers/controls";
 import { started_from_code } from "./viewers/runView";
+import { automatic_metrics } from "./keyMetrics";
 import { normalize_views } from "./views";
 
 export { metrics_views, is_metrics_view } from "./views";
-
-// Every run has them: they say nothing about its results
-export const automatic_metrics = new Set(['is_failed', 'compute_time']);
 
 // Whether runs have metrics about their results, not only those every run has
 export const has_result_metrics = used_metrics => [...(used_metrics ?? [])]
@@ -38,7 +36,5 @@ export const automatic_default_view = ({ has_visualizations, has_metrics, all_fa
 };
 
 // qaboard.yaml's choice, e.g. `default_tab_details: visualizations` (or an older id: output_list) or a list of views,
-// else the automatic one
-export const default_views_of = (configured, automatic_view) => configured
-  ? normalize_views(configured)
-  : [automatic_view];
+// else, or when it names no view, the automatic one
+export const default_views_of = (configured, automatic_view) => normalize_views(configured) ?? [automatic_view];

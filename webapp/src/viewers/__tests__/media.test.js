@@ -11,6 +11,7 @@ import { distribution, histogramRange, quantiles, resample } from '../media/hist
 import { BY_ROW, columnHistogram, diffTables, keyColumn, numericColumns, parseTable, tableRows } from '../media/table';
 import { columnsX } from '../media/HistogramView';
 import { mergeRows } from '../media/Timeline';
+import { axisTicks } from '../media/axis';
 
 const FIXTURES = path.join(import.meta.dirname, '../../../../tests/fixtures/media');
 const read = name => fs.readFileSync(path.join(FIXTURES, name), 'utf-8');
@@ -353,4 +354,11 @@ describe("the timeline's preview", () => {
     expect(previewAt(model_new, null, ['answer'], 5)).toBe(null);
     expect(previewAt(model_new, null, ['a'], 5)).toBe(null);
   });
+});
+
+it('labels axes with round numbers, without the rounding errors of their sums', () => {
+  expect(axisTicks(0, 1, 600)).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1]);
+  expect(axisTicks(-0.3, 0.3, 700)).toEqual([-0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3]);
+  expect(axisTicks(0, 100, 600)).toEqual([0, 20, 40, 60, 80, 100]);
+  expect(axisTicks(5, 5, 600)).toEqual([5]);
 });

@@ -1,26 +1,31 @@
-// /<project>/admin/gate: the rules the project's quality gate holds every commit to (docs/rfcs/project-admin.md).
+// /<project>/admin/gate, "Quality": what the project measures (MetricsTable.jsx, docs/rfcs/metrics.md), and the rules its
+// quality gate holds every commit to (docs/rfcs/project-admin.md).
 // Everyone who sees the project reads them: the gate: section of the reference branch's qaboard.yaml, and the project
 // rules. Owners (and admins) edit the project rules: `qa gate` checks them on top of the commit's own, and no commit
 // can change them.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Button, Classes, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent, Radio, RadioGroup, Switch,
 } from "@blueprintjs/core";
 import { DateTime } from "luxon";
+import { formatDateTime } from '../utils/dates';
 import styled from "styled-components";
 
 import { useSelected } from "../selection";
 import { useSiteConfig } from "../hooks";
 import { errorMessage } from "../api/http";
+import { projectQuery } from "../api/queries";
 import { toaster } from "../toaster";
 import { parseDate } from "../settings/format";
 import { Loading, QueryError } from "../components/states";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { ProjectAdminTabs } from "./ProjectAdminTabs";
+import { ProjectMetrics } from "./MetricsTable";
 import { projectSettingsQuery, saveGate } from "./api";
+import { useUnsavedWarning } from "./useUnsavedWarning";
 import {
-  rule_kinds, aggregates, is_regression_kind, has_aggregate, check_text, limit_text, rule_rows, new_rule,
+  rule_kinds, aggregate_choices, is_change_kind, has_aggregate, check_text, limit_text, rule_rows, new_rule,
   form_from_gate, gate_from_form, scope_parts, expect_batches_text,
 } from "./rules";
 import { Callout, Heading } from "../components/headings";
@@ -61,7 +66,7 @@ const Checks = styled.ul`
 `;
 
 // One rule per line: the metric, what is checked, the limit, how tests are aggregated, then "Only for…" opens a
-// second line with the batches and labels it checks
+// second line with the batches, labels and inputs it checks
 const RuleRow = styled.div`
   display: grid;
   grid-template-columns: minmax(140px, 1.5fr) minmax(200px, 1.5fr) minmax(80px, 0.6fr) minmax(100px, 0.6fr) 30px 30px;
@@ -79,7 +84,7 @@ const RuleRow = styled.div`
   > .qa-rule-scopes {
     grid-area: scopes;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     margin-bottom: 4px;
   }
@@ -107,9 +112,12 @@ const Scope = ({ rule }) => {
   </span>);
 };
 
-// Rules, one per limit: {metric, kind, limit, aggregate, batch, label}. Limits are fractions, or as qaboard.yaml
-// writes them ("5%"). Which runs they check only when a rule doesn't check them all.
+// Rules, one per limit: {metric, kind, limit, aggregate, batch, label, input}. Limits have a `unit` ("%": they're
+// fractions), or are as qaboard.yaml writes them ("5%"). Which runs they check only when a rule doesn't check them all.
 export const RulesTable = ({ rules, label }) => {
+  const { project } = useSelected();
+  const { data } = useQuery(projectQuery(project));
+  const available_metrics = data?.data?.qatools_metrics?.available_metrics;
   const scoped = rules.some(rule => scope_parts(rule).length > 0);
   return <div style={{ overflowX: 'auto' }}>
     <HTMLTable compact aria-label={label}>
@@ -120,7 +128,7 @@ export const RulesTable = ({ rules, label }) => {
         {rules.map((rule, index) => <tr key={index}>
           <td><code style={{ overflowWrap: 'anywhere' }}>{rule.metric}</code></td>
           <td>{check_text(rule.kind, rule.aggregate)}</td>
-          <td style={{ whiteSpace: 'nowrap' }}>{limit_text(rule.kind, rule.limit)}</td>
+          <td style={{ whiteSpace: 'nowrap' }}>{limit_text(rule.kind, rule.limit, rule.unit, available_metrics?.[rule.metric])}</td>
           {scoped && <td><Scope rule={rule}/></td>}
         </tr>)}
       </tbody>
@@ -129,10 +137,11 @@ export const RulesTable = ({ rules, label }) => {
 };
 
 // What the gate checks besides metrics. `none`: what no limit on failed runs means
-const OtherChecks = ({ max_failed_runs, require_bit_accuracy, expect_batches, none, children }) => {
+const OtherChecks = ({ max_failed_runs, max_missed_runs, require_bit_accuracy, expect_batches, none, children }) => {
   const expected = expect_batches_text(expect_batches);
   return <Checks>
     <li>Failed runs allowed: <strong>{max_failed_runs ?? none}</strong></li>
+    {(max_missed_runs ?? null) !== null && <li>Runs that may miss their targets: <strong>{max_missed_runs}</strong></li>}
     {require_bit_accuracy && <li>Outputs must be bit-accurate.</li>}
     {expected && <li>Waits for runs from: <strong>{expected}</strong></li>}
     {children}
@@ -163,7 +172,7 @@ export const YamlRules = ({ reference }) => {
       {rules.length > 0
         ? <RulesTable rules={rules} label="Rules in qaboard.yaml"/>
         : <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>No rules on metrics.</p>}
-      <OtherChecks max_failed_runs={reference.max_failed_runs} require_bit_accuracy={reference.require_bit_accuracy} expect_batches={reference.expect_batches} none="not checked"/>
+      <OtherChecks max_failed_runs={reference.max_failed_runs} max_missed_runs={reference.max_missed_runs} require_bit_accuracy={reference.require_bit_accuracy} expect_batches={reference.expect_batches} none="not checked"/>
     </>;
   return <section aria-label="Rules in qaboard.yaml">
     <Heading look={4}>Rules in qaboard.yaml</Heading>
@@ -189,7 +198,7 @@ export const ProjectRulesSummary = ({ gate }) => {
     {rules.length > 0
       ? <RulesTable rules={rules} label="Project rules"/>
       : <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>No project rules.</p>}
-    <OtherChecks max_failed_runs={gate.max_failed_runs} require_bit_accuracy={!!gate.require_bit_accuracy} expect_batches={gate.expect_batches} none="no project limit">
+    <OtherChecks max_failed_runs={gate.max_failed_runs} max_missed_runs={gate.max_missed_runs} require_bit_accuracy={!!gate.require_bit_accuracy} expect_batches={gate.expect_batches} none="no project limit">
       <li>When a commit loosens its own rules: <strong>{on_looser_rules.label.toLowerCase()}</strong></li>
     </OtherChecks>
   </>;
@@ -200,7 +209,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Owners edit the project rules. Limits are kept as typed: the server validates them like `qa gate` reads them,
 // and says what to fix.
-export const GateEditor = ({ project, gate }) => {
+// asked: { metric }, a rule to start, from the table of metrics. A new object each time.
+export const GateEditor = ({ project, gate, asked }) => {
   const queryClient = useQueryClient();
   const [form, setForm] = useState(() => form_from_gate(gate));
   const [saving, setSaving] = useState(false);
@@ -213,17 +223,23 @@ export const GateEditor = ({ project, gate }) => {
     setBase(gate);
     if (same(form, form_from_gate(base))) setForm(saved);
   }
+  const [answered, setAnswered] = useState(asked);
+  if (asked && asked !== answered) {
+    setAnswered(asked);
+    setForm({ ...form, rules: [...form.rules, { ...new_rule(), metric: asked.metric }] });
+  }
+  // then its limit is what's left to type
+  const formRef = useRef(null);
+  useEffect(() => {
+    if (!asked) return;
+    const limits = formRef.current?.querySelectorAll('.qa-rule-limit input') ?? [];
+    limits[limits.length - 1]?.focus();
+  }, [asked]);
   const to_save = gate_from_form(form);
   // rows left empty aren't a change
   const changed = !same(to_save, gate_from_form(saved));
 
-  // Warn before closing or reloading the page with unsaved rules, like the tuning page's editor
-  useEffect(() => {
-    if (!changed) return;
-    const onBeforeUnload = e => { e.preventDefault(); e.returnValue = ""; };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [changed]);
+  useUnsavedWarning(changed);
 
   const update = changes => setForm(form => ({ ...form, ...changes }));
   const updateRule = (index, changes) => setForm(form => ({ ...form, rules: form.rules.map((rule, i) => i === index ? { ...rule, ...changes } : rule) }));
@@ -249,10 +265,10 @@ export const GateEditor = ({ project, gate }) => {
   };
 
   // The "Only for…" line is open for rules with a scope, and those owners opened. Closing it checks every run again.
-  const scope_shown = rule => !!rule.scope_open || rule.batch.trim() !== '' || rule.label.trim() !== '';
-  const toggleScope = (rule, index) => updateRule(index, scope_shown(rule) ? { scope_open: false, batch: '', label: '' } : { scope_open: true });
+  const scope_shown = rule => !!rule.scope_open || [rule.batch, rule.label, rule.input].some(names => names.trim() !== '');
+  const toggleScope = (rule, index) => updateRule(index, scope_shown(rule) ? { scope_open: false, batch: '', label: '', input: '' } : { scope_open: true });
 
-  return <form onSubmit={submit} aria-label="Project rules">
+  return <form ref={formRef} onSubmit={submit} aria-label="Project rules">
     {form.rules.map((rule, index) => <RuleRow key={index} role="group" aria-label={`Rule ${index + 1}`}>
       <InputGroup
         className="qa-rule-metric"
@@ -272,7 +288,7 @@ export const GateEditor = ({ project, gate }) => {
       <InputGroup
         className="qa-rule-limit"
         aria-label="Limit"
-        placeholder={is_regression_kind(rule.kind) ? "5%" : "0.42"}
+        placeholder={is_change_kind(rule.kind) ? "5% or 1 dB" : "0.42"}
         value={rule.limit}
         onChange={e => updateRule(index, { limit: e.target.value })}
       />
@@ -284,7 +300,7 @@ export const GateEditor = ({ project, gate }) => {
           fill
           value={rule.aggregate}
           onChange={e => updateRule(index, { aggregate: e.target.value })}
-          options={aggregates}
+          options={aggregate_choices(rule.aggregate)}
         />
         // each test is checked: nothing to aggregate
         : <span className="qa-rule-aggregate"/>}
@@ -295,22 +311,28 @@ export const GateEditor = ({ project, gate }) => {
         active={scope_shown(rule)}
         aria-expanded={scope_shown(rule)}
         aria-label="Only for…"
-        title={scope_shown(rule) ? "Check every run again" : "Only for some batches or labels"}
+        title={scope_shown(rule) ? "Check every run again" : "Only for some batches, labels or inputs"}
         onClick={() => toggleScope(rule, index)}
       />
       <Button className="qa-rule-remove" variant="minimal" icon="cross" aria-label="Remove the rule" onClick={() => removeRule(index)}/>
       {scope_shown(rule) && <div className="qa-rule-scopes">
         <InputGroup
           aria-label="Only the batches"
-          placeholder="only the runs of qa batch…, e.g. perf, unit-*"
+          placeholder="only qa batch…, e.g. perf, unit-*"
           value={rule.batch}
           onChange={e => updateRule(index, { batch: e.target.value })}
         />
         <InputGroup
           aria-label="Only the labels"
-          placeholder="only when checking the labels…, e.g. nightly"
+          placeholder="only the labels…, e.g. nightly"
           value={rule.label}
           onChange={e => updateRule(index, { label: e.target.value })}
+        />
+        <InputGroup
+          aria-label="Only the inputs"
+          placeholder="only the inputs…, e.g. metals/*"
+          value={rule.input}
+          onChange={e => updateRule(index, { input: e.target.value })}
         />
       </div>}
     </RuleRow>)}
@@ -330,6 +352,22 @@ export const GateEditor = ({ project, gate }) => {
         step={1}
         value={form.max_failed_runs}
         onChange={e => update({ max_failed_runs: e.target.value })}
+        style={{ maxWidth: 120 }}
+      />
+    </FormGroup>
+    <FormGroup
+      label="Runs that may miss their targets"
+      labelFor="gate-max-missed-runs"
+      helperText="They worked, and their result isn't good enough. Leave empty for no project limit. With one, older versions of qa stop and ask for an upgrade."
+      style={{ margin: '0 0 12px' }}
+    >
+      <InputGroup
+        id="gate-max-missed-runs"
+        type="number"
+        min={0}
+        step={1}
+        value={form.max_missed_runs}
+        onChange={e => update({ max_missed_runs: e.target.value })}
         style={{ maxWidth: 120 }}
       />
     </FormGroup>
@@ -377,19 +415,19 @@ const LastChanged = ({ gate_updated }) => {
   if (!gate_updated || (!gate_updated.by && !date?.isValid)) return null;
   return <p className={`${Classes.TEXT_MUTED} qa-note`}>
     Last changed{gate_updated.by && <> by {gate_updated.by}</>}
-    {date?.isValid && <> on <time dateTime={gate_updated.at}>{date.toLocaleString(DateTime.DATETIME_MED)}</time></>}
+    {date?.isValid && <> on <time dateTime={gate_updated.at}>{formatDateTime(date, DateTime.DATETIME_MED)}</time></>}
   </p>;
 };
 
 // `settings`: what the server answers, see projectSettingsQuery
-export const ProjectRules = ({ settings }) => <section aria-label="Project rules">
+export const ProjectRules = ({ settings, asked }) => <section aria-label="Project rules">
   <Heading look={4}>Project rules</Heading>
   <p className={`${Classes.TEXT_MUTED} qa-muted-line`}>
     Checked on every commit, on top of the commit's own rules. No commit can change them.
   </p>
   {settings.can_manage
     // another project: its own rules
-    ? <GateEditor key={settings.project} project={settings.project} gate={settings.gate}/>
+    ? <GateEditor key={settings.project} project={settings.project} gate={settings.gate} asked={asked}/>
     : <ProjectRulesSummary gate={settings.gate}/>}
   <LastChanged gate_updated={settings.gate_updated}/>
   <p className={`${Classes.TEXT_MUTED} qa-note`}>
@@ -400,13 +438,15 @@ export const ProjectRules = ({ settings }) => <section aria-label="Project rules
 
 const ProjectGate = ({ project }) => {
   const { data, isPending, error, refetch } = useQuery(projectSettingsQuery(project));
+  const [asked, setAsked] = useState(null);
   if (isPending) return <Loading label="Loading the gate's rules"/>;
   // projects users can't see are handled around the page (ProjectAccessGate). Once loaded, the page stays: a
   // failed refresh doesn't throw away what owners are editing.
   if (!data) return <QueryError error={error} refetch={refetch} what="the gate's rules"/>;
   return <>
+    <ProjectMetrics settings={data} onAddRule={metric => setAsked({ metric })}/>
     <YamlRules reference={data.reference}/>
-    <ProjectRules settings={data}/>
+    <ProjectRules settings={data} asked={asked}/>
   </>;
 };
 
@@ -414,15 +454,13 @@ const ProjectGate = ({ project }) => {
 export const GatePage = () => {
   const { project } = useSelected();
   const { docs_root } = useSiteConfig();
-  usePageTitle(join_title('Quality gate', project_name(project)));
+  usePageTitle(join_title('Quality', project_name(project)));
   return <Page>
     <ProjectAdminTabs project={project} current="gate"/>
-    <Heading look={2} level={1} style={{ marginBottom: 4 }}>Quality gate</Heading>
-    <p className={`${Classes.TEXT_MUTED} qa-muted-line`} style={{ overflowWrap: 'anywhere' }}>
-      The rules every commit of <strong>{project}</strong> is held to.
-    </p>
-    <p style={{ margin: '0 0 20px', maxWidth: 720 }}>
-      The gate (<code>qa gate</code>, in your CI) fails a commit whose results regress against the reference.{' '}
+    <Heading look={2} level={1} style={{ marginBottom: 4 }}>Quality</Heading>
+    <p style={{ margin: '0 0 20px', maxWidth: 720, overflowWrap: 'anywhere' }}>
+      What <strong>{project}</strong> measures, and what its quality gate requires: in your CI, <code>qa gate</code> fails
+      a commit whose results regress against the reference.{' '}
       <a href={`${docs_root}docs/quality-gate`} target="_blank" rel="noopener noreferrer">Quality gate docs</a>
     </p>
     <ProjectGate project={project}/>

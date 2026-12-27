@@ -3,7 +3,7 @@
 Status (2026-11-19): implemented and experimental; this page is the map for the next features (§3). §1 says what
 exists and where, §2 the decisions that constrain what comes next, §3 what is left, in order. `docs/design/http-upload.md`
 is the full protocol this implements a small part of (parts, content store); `docs/rfcs/python-sdk-runs.md` the SDK.
-Known limits: `docs/warts.md` ("Results sent over HTTP"). User docs: `website/docs/upload-results.mdx`,
+Known limits: `docs/todo/storage.md`. User docs: `website/docs/upload-results.mdx`,
 `storage/uploads.mdx`, `storage/artifacts.mdx`; admins: `backend-admin/uploads.mdx`, `backend-admin/runners.mdx`.
 
 ## 1. What is built
@@ -18,7 +18,7 @@ Known limits: `docs/warts.md` ("Results sent over HTTP"). User docs: `website/do
 | **Requests to the server** (all the new code's; `api.notify_qa_database`, `get_output(s)`, `on_server.py`, `optimize.py`, `doctor.py` and the Jenkins runner still use `requests` directly, the first with its own retries of a run's end): base URL and `/api/v1/` paths, the token, TLS (`QABOARD_API_VERIFY`), one `requests.Session` per thread with `User-Agent: qaboard/<version>`, retries (opt-in per call, `RETRY_DELAYS` ~5 s or `FINAL_RETRY_DELAYS` ~2 min for what loses results: 408, 429 with `Retry-After` up to 60 s, 500/502/503/504, 520-524, network errors, cut short when nothing answers; not bad URLs or untrusted certificates), bodies given again per try (callables), `give_up()`, downloads checked by SHA-256 when the caller knows it (artifacts; manifests have no SHA-256). Errors are `ResultsError` (`status`, `reason`, `is_transient`, `is_refusal`) | `http_client.py`; `results._request` is a thin wrapper |
 | **Refusal reasons**, shared with the server (`from qaboard.conventions import Reason`), and the groups clients act on (`UPLOAD_REFUSALS` and `STORAGE_REFUSALS`, `RUN_FILES_REFUSALS`, `NO_ARTIFACTS`) | `conventions.py` `Reason` |
 | **What a run tells the server besides its results**: the uploader, heartbeats, the run the server never heard of (`finish(create=)`), the end of the log after a refused end (`ended(known=False)`). Idempotent steps under a lock, a context manager; used by `qa run` (`qa.py` `run_reporter()`) and `start_run()` | `reporting.py` `RunReporter` |
-| The uploader: live files while the run goes on (`log.txt`, `series.jsonl` by `?offset=`, `series.json`, `run.json`, `outputs.live`), then everything with its SHA-256, 4 at a time, then the final `POST /output/` | `upload.py` `Uploader` |
+| The uploader: live files while the run goes on (`log.txt`, `series.jsonl` by `?offset=`, `series.json`, `system.series.json`, `run.json`, `outputs.live`), then everything with its SHA-256, 4 at a time, then the final `POST /output/` | `upload.py` `Uploader` |
 | Heartbeats (at least every 2 minutes, `PATCH .../progress`) | `heartbeat.py`, driven by `RunReporter` |
 | A run's files fetched from the server, with their cache (`cache_root`, `attempt_key`, `fetch_file`: whole or nothing). Today the reference's manifests for `qa check-bit-accuracy`, once per finished run, and `local_path()`: files scripts ask for, in a bounded cache | `run_files.py` (`fetched_manifests`), `bit_accuracy.py` calls it |
 | Metrics of uploaded files, by the file names the web app's viewers recognize | `junit.py`, `benchmarks.py`, `webapp/src/viewers/fileTypes.js` |
@@ -120,7 +120,7 @@ what became of each part). In order, for a cloud-hosted server that takes upload
 6. **A run started again while its previous attempt still sends** [S-M]: the old attempt's files land in the new
    attempt's folder. Send the attempt (`finished_at`/a counter from the start's answer) with each `PUT`, refused when
    it's not the current one.
-7. **The web app shows runs that miss files** [S]: `data.files_missing` is stored, nothing shows it.
+7. ~~The web app shows runs that miss files~~ (done): `data.files_missing`, on their cards and above the batch's views.
 8. **Huge outputs** [L]: parts (resumable uploads of files over `QABOARD_UPLOAD_MAX_FILE_MB`), "which hashes do you
    have" before sending, and the content store (`http-upload.md`), which also deduplicates bit-accurate reruns and
    artifacts across commits and subprojects (or hardlinks by hash first [M]). The uploader's request layer
@@ -132,8 +132,9 @@ what became of each part). In order, for a cloud-hosted server that takes upload
    the run's folder when it is mounted here, else downloaded once into `<cache>/files/<attempt>/`, kept under
    `$QABOARD_CACHE_MAX_GB` (least recently used first). Decided: a method of the `Run` objects of `qaboard.runs()`
    rather than a `qaboard://` URL (one way to name runs). Processes that ask for the same file at once fetch it once (a lock file).
-   Left [S each]: commits' artifacts, resuming a cut download (Range).
-11. **Limits** [M], deferred (the plan and the admission hook: `bring-your-own-bucket.md` §6): quotas per project, a limit on files per run (inodes), a free-space check atomic with
+   Commits' artifacts too: `qaboard.artifacts(project, commit).local_path(name)` (`commit_artifacts.Artifacts`), cached by
+   content. Left [S]: resuming a cut download (Range).
+11. **Limits** [M], deferred (the plan and the admission hook: `bring-your-own-bucket.md` §6): ~~quotas per project~~ (done: `storage-quotas.md`), a limit on files per run (inodes), a free-space check atomic with
    concurrent uploads.
 12. **Storage locations** [M each]: credentials (encrypted, `backend/encryption.py`); the scans, storage usage
    (`storage_usage.py`, the Storage page) and the file browser on locations and on runs stored as URLs; clients that

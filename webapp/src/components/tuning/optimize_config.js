@@ -6,6 +6,7 @@
 // messages for the same problems are then the same, so the form shows them once.
 import { parseDocument, isSeq } from "yaml";
 import { with_undeclared_metrics } from "../../utils";
+import { key_metrics } from "../../keyMetrics";
 
 export const KINDS = ['Real', 'Integer', 'Categorical'];
 export const KIND_LABELS = { Real: 'Number', Integer: 'Whole number', Categorical: 'Choice' };
@@ -44,8 +45,7 @@ const py = x => x === null || x === undefined ? 'None' : typeof x === 'boolean' 
 // The template of a new automated tuning: short, the guided form explains the rest. It starts with the project's
 // main metric when its code or metrics file says which way is better.
 export const template = (metrics, docs_root) => {
-  const declared = Object.keys(metrics?.available_metrics ?? {});
-  const metric = [metrics?.default_metric, ...declared].find(m => m && ['higher', 'lower'].includes(metric_direction(m, metrics)));
+  const metric = [...key_metrics(metrics), ...Object.keys(metrics?.available_metrics ?? {})].find(m => ['higher', 'lower'].includes(metric_direction(m, metrics)));
   const objective = metric ? `\n  ${metric}: ${metric_direction(metric, metrics) === 'higher' ? 'max' : 'min'}` : ' {}';
   return `# Automated tuning: QA-Board runs the batch with parameters from search_space,
 # and searches for the ones that give the best objective.
@@ -192,7 +192,8 @@ export const suggest_log = p => p.kind !== 'Categorical' && !p.log && is_num(p.l
 // qaboard/gate.py's smaller_is_better
 export const metric_direction = (metric, metrics) => {
   const definition = metrics?.available_metrics?.[metric];
-  if (definition === undefined) return 'undeclared';
+  // a guess from its name isn't enough to spend hours on: `qa optimize` asks too
+  if (definition === undefined || definition?.direction_guessed) return 'undeclared';
   if (!('smaller_is_better' in (definition ?? {}))) return 'lower';
   if (definition.smaller_is_better === null) return 'none';
   return definition.smaller_is_better === false || String(definition.smaller_is_better).toLowerCase() === 'false' ? 'higher' : 'lower';
@@ -244,7 +245,7 @@ const check_options = (config, metrics) => {
     const loss = options.loss ?? 'identity';
     if (!/^(square_)?(relu_)?(identity|shift|relative)$/.test(String(loss))) error(['objective', metric, 'loss'], `\`objective.${metric}.loss\` is \`${py(loss)}\`, expected identity, shift or relative, optionally as relu_X, square_X or square_relu_X.`);
     const reduce = options.reduce ?? 'sum';
-    if (!/^(sum|relu|l\d)$/.test(String(reduce))) error(['objective', metric, 'reduce'], `\`objective.${metric}.reduce\` is \`${py(reduce)}\`, expected sum, relu, l1 or l2.`);
+    if (!/^(sum|max|relu|l\d)$/.test(String(reduce))) error(['objective', metric, 'reduce'], `\`objective.${metric}.reduce\` is \`${py(reduce)}\`, expected sum, max, relu, l1 or l2.`);
     if ('margin' in options && !is_num(options.margin)) error(['objective', metric, 'margin'], `\`objective.${metric}.margin\` must be a number, not \`${py(options.margin)}\`.`);
     if (options.target !== undefined && options.target !== null && !is_num(options.target)) error(['objective', metric, 'target'], `\`objective.${metric}.target\` must be a number, not \`${py(options.target)}\`.`);
     // Without a goal, which way is better must be declared: by the code that computes the metric, or the metrics file

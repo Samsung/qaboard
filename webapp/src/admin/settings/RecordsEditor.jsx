@@ -98,7 +98,7 @@ export const RecordsControl = ({ setting, saving, save, readOnly, error, onRemov
         onClick={() => setEditing({ index: null, record: emptyRecord(setting) })}
         disabled={saving}
       />
-      {records.length > 1 && onRemoveAll && <Button size="small" variant="minimal" icon="trash" text="Remove all" aria-label={`Reset ${setting.key} to its default`} onClick={() => setRemoving('all')} disabled={saving}/>}
+      {records.length > 1 && onRemoveAll && <Button size="small" variant="minimal" icon="trash" text="Remove all" aria-label={`Remove all: ${setting.key}`} onClick={() => setRemoving('all')} disabled={saving}/>}
     </div>}
 
     <RecordDialog

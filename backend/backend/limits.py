@@ -347,6 +347,18 @@ def _add_run(user_id: int, now=None) -> int:
   """), {"subject": _subject(user_id), "period": _month(now)}).scalar())
 
 
+def clean_up(now=None) -> int:
+  """
+  Deletes the counts of the months before the last one (the jobs worker calls it hourly): only the current month's are
+  read. Counters, not what people sent: not audited. Returns how many, the caller commits.
+  """
+  from sqlalchemy import text
+  from backend import db_session
+  now = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(datetime.timezone.utc)
+  last_month = now.replace(day=1) - datetime.timedelta(days=1)
+  return db_session.execute(text("DELETE FROM run_counters WHERE period < :last_month"), {"last_month": _month(last_month)}).rowcount
+
+
 def _support() -> str:
   """Where people ask for help, when admins set it (web.support_url): QA-Board's own isn't about this server"""
   from .settings import setting, default

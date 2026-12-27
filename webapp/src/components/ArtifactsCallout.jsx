@@ -6,7 +6,7 @@ import { Callout } from "./headings";
 const formatDate = iso => {
   if (!iso) return null
   const date = new Date(iso)
-  return isNaN(date) ? iso : date.toLocaleString()
+  return isNaN(date) ? iso : date.toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 // Tells users when they can't run from a commit's artifacts (redo, tuning), why, and how to get them back.

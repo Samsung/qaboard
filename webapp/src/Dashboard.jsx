@@ -8,14 +8,13 @@ import {
   Card,
   Spinner,
   Tabs,
-  TabsExpander,
   Tab,
   HTMLSelect,
 } from "@blueprintjs/core";
 
 import CommitsEvolution from "./CommitsEvolution";
 import { HistoryTrends } from "./CommitsTrends";
-import { describesTrends, isGrouped, listMetricKeys } from "./metricGroups";
+import { describesTrends, isGrouped, compositionKeys } from "./metricGroups";
 import { Container, Section } from "./components/layout";
 import { SectionErrorBoundary } from "./components/ErrorFallback";
 import { MetricsSummary, MetricSelect } from "./components/metrics";
@@ -23,9 +22,13 @@ import { TableCompare, TableKpi } from "./components/tables";
 
 import { useCommitsList, useComparison, updateSelected, used_metrics_signature, with_used_metrics } from "./hooks";
 import { order_labels, run_sort_keys } from "./selectors/sorting";
-import { metric_info, with_undeclared_metrics } from "./utils";
+import { Link } from "./router";
+import { path_segment } from "./selection";
+import { metric_info } from "./utils";
 import { usePageTitle, history_title, history_heading } from "./pageTitle";
 import { ViewError, ViewLoading, NonIdealState } from "./components/states";
+import { TabPanels } from "./components/TabPanels";
+import { MAX_LIST_METRICS, chosen_metrics, key_metrics } from "./keyMetrics";
 
 
 // Like the views of the commit pages: the title on a row above the card
@@ -56,6 +59,16 @@ const ViewHeader = styled.div`
   }
 `;
 
+// The tables' tabs, their sort at the right: not in the Tabs, a tablist has only tabs
+const TabsBar = styled.div`
+  display: flex;
+  align-items: flex-end;
+  column-gap: 20px;
+  > .${Classes.TABS} {
+    flex: 1 0 auto;
+  }
+`;
+
 const PageHeader = styled.div`
   display: flex;
   align-items: baseline;
@@ -76,8 +89,8 @@ const history_metrics = (commits, batch_label, available_metrics) => {
   const used = new Set();
   commits.forEach(commit => Object.values(commit.batches?.[batch_label]?.outputs ?? {})
     .forEach(output => Object.keys(output.metrics ?? {}).forEach(key => used.add(key))));
-  const keys = Object.keys(with_undeclared_metrics(available_metrics, used)).filter(key => used.has(key));
-  return [...keys.filter(key => key !== 'compute_time'), ...keys.filter(key => key === 'compute_time')];
+  // people can plot run times too, last
+  return [...key_metrics({ available_metrics }, { used }), ...(used.has('compute_time') ? ['compute_time'] : [])];
 };
 
 const Dashboard = () => {
@@ -93,7 +106,8 @@ const Dashboard = () => {
       Trends{' '}<span className="qa-sr-only">{history_heading({ project, branch: selected.branch }).replace(/^Trends /, '')}</span>
     </h1>
     <p className={Classes.TEXT_MUTED}>
-      {selected.branch ? <>The commits of <code>{selected.branch}</code></> : 'The commits'} in these dates, oldest on the left.
+      {selected.branch ? <>The commits of <code>{selected.branch}</code></> : 'The commits'} in these dates, oldest on the left.{' '}
+      <Link to={`/${path_segment(project)}/admin/gate`}>Key metrics and limits</Link>
     </p>
   </PageHeader>;
 
@@ -104,25 +118,29 @@ const Dashboard = () => {
     () => with_used_metrics(qatools_metrics ?? {}, used_metrics_key),
     [qatools_metrics, used_metrics_key],
   );
-  const { available_metrics, main_metrics, dashboard_metrics, dashboard_evolution_metrics, dashboard_breakdown_by_tag } = metrics;
+  const { available_metrics, dashboard_metrics, dashboard_evolution_metrics, dashboard_breakdown_by_tag } = metrics;
   // Runs whose metrics say how they group (tests, benchmarks from `qa upload`): the trends section shows those, and
   // without configuration the views below keep to the other metrics, and to the totals in the tables
   const has_trends = describesTrends(available_metrics);
+  const listed_metrics = useMemo(() => chosen_metrics(metrics), [metrics]);
   // Without configuration, the plot over time offers the metrics of all the commits shown (the latest may still be running)
-  const evolution_metrics = useMemo(
-    () => Array.isArray(dashboard_evolution_metrics) ? dashboard_evolution_metrics : (main_metrics?.length ? main_metrics
-      : history_metrics(commits, selected_batch_new, qatools_metrics?.available_metrics).filter(key => !has_trends || !isGrouped(available_metrics, key))),
-    [dashboard_evolution_metrics, main_metrics, commits, selected_batch_new, qatools_metrics, has_trends, available_metrics],
-  );
+  // Key metrics come first, they don't hide the others like the lists of metrics files do
+  const has_key_metrics = !!metrics.has_key_metrics;
+  const evolution_metrics = useMemo(() => {
+    if (Array.isArray(dashboard_evolution_metrics)) return dashboard_evolution_metrics;
+    if (listed_metrics.length > 0 && !has_key_metrics) return listed_metrics;
+    const all = history_metrics(commits, selected_batch_new, qatools_metrics?.available_metrics).filter(key => !has_trends || !isGrouped(available_metrics, key));
+    return [...new Set([...listed_metrics, ...all])];
+  }, [dashboard_evolution_metrics, listed_metrics, has_key_metrics, commits, selected_batch_new, qatools_metrics, has_trends, available_metrics]);
 
   // null: the project's default metrics, else the summary chooses
   const [user_selected_metrics, setSelectedMetrics] = useState(null);
   // lists, see normalize_metrics: but the cache may have metrics files from before it
-  const chosen_metrics = [dashboard_metrics, main_metrics].find(list => Array.isArray(list) && list.length > 0);
-  const configured_metrics = chosen_metrics ?? (has_trends ? listMetricKeys(available_metrics) : [dashboard_metrics, main_metrics].find(Array.isArray) ?? []);
+  const configured_metrics = Array.isArray(dashboard_metrics) && dashboard_metrics.length > 0 ? dashboard_metrics
+    : listed_metrics.length > 0 || !has_trends ? listed_metrics : compositionKeys(available_metrics).slice(0, MAX_LIST_METRICS);
   const selected_metrics_keys = user_selected_metrics ?? configured_metrics;
   const selected_metrics = (user_selected_metrics || configured_metrics.length > 0) ? selected_metrics_keys.map(k => metric_info(available_metrics, k)) : undefined;
-  const [selected_tab, setSelectedTab] = useState(undefined);
+  const [selected_tab, setSelectedTab] = useState('table-kpi');
 
   if (!!error && commits.length === 0) return <Container style={{paddingTop: '50px'}}>
     {title}
@@ -147,6 +165,12 @@ const Dashboard = () => {
   </Container>
 
   const has_reference = Object.keys(ref_batch?.filtered?.outputs ?? {}).length > 0
+  // Named like the views of the commit pages
+  const tabs = [
+    { id: 'table-kpi', title: 'Metrics table', Table: TableKpi },
+    ...(has_reference ? [{ id: 'table-compare', title: 'Metrics diff', Table: TableCompare }] : []),
+  ];
+  const shown_tab = tabs.find(({ id }) => id === selected_tab) ?? tabs[0];
 
   const metricTableSelect = <MetricSelect
     available_metrics={available_metrics}
@@ -224,44 +248,10 @@ const Dashboard = () => {
           </p>}
         </ViewHeader>
         <Card>
-          {/* Named like the views of the commit pages */}
-          <Tabs
-            renderActiveTabPanelOnly
-            id="tabs-outputs"
-            onChange={setSelectedTab}
-            selectedTabId={selected_tab}
-          >
-            <Tab
-              id="table-kpi"
-              title="Metrics table"
-              panel={
-                <TableKpi
-                  new_batch={new_batch}
-                  ref_batch={ref_batch}
-                  metrics={selected_metrics_keys}
-                  available_metrics={available_metrics}
-                  input={metricTableSelect}
-                  labels={table_labels}
-                />
-              }
-            />
-            {has_reference && (
-              <Tab
-                id="table-compare"
-                title="Metrics diff"
-                panel={
-                  <TableCompare
-                    new_batch={new_batch}
-                    ref_batch={ref_batch}
-                    metrics={selected_metrics_keys}
-                    available_metrics={available_metrics}
-                    input={metricTableSelect}
-                    labels={table_labels}
-                  />
-                }
-              />
-            )}
-            <TabsExpander />
+          <TabsBar>
+            <Tabs id="tabs-outputs" onChange={setSelectedTab} selectedTabId={shown_tab.id}>
+              {tabs.map(({ id, title }) => <Tab disabled={false} key={id} id={id} title={title}/>)}
+            </Tabs>
             <HTMLSelect
               aria-label="Sort by"
               value={sorting?.by ?? selected.sort_by ?? metrics.default_metric ?? 'test_input_path'}
@@ -275,10 +265,22 @@ const Dashboard = () => {
               ))}
             </HTMLSelect>
             <HTMLSelect aria-label="Sort order" value={sorting?.order ?? -1} onChange={e => updateSelected({ sort_order: e.target.value }, { replace: true })}>
-              <option value={-1}>{order_labels(sorting?.by)[1].toLowerCase()}</option>
-              <option value={1}>{order_labels(sorting?.by)[0].toLowerCase()}</option>
+              <option value={-1}>{order_labels(sorting?.by, available_metrics)[1].toLowerCase()}</option>
+              <option value={1}>{order_labels(sorting?.by, available_metrics)[0].toLowerCase()}</option>
             </HTMLSelect>
-          </Tabs>
+          </TabsBar>
+          <TabPanels parentId="tabs-outputs" tabs={tabs} selected={shown_tab.id}>
+            <div style={{ marginTop: 20 }}>
+              <shown_tab.Table
+                new_batch={new_batch}
+                ref_batch={ref_batch}
+                metrics={selected_metrics_keys}
+                available_metrics={available_metrics}
+                input={metricTableSelect}
+                labels={table_labels}
+              />
+            </div>
+          </TabPanels>
         </Card>
       </ViewSection>
     </Container>

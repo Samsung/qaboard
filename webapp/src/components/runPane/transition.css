@@ -1,0 +1,17 @@
+/* A tile grows into the run pane, and back: transition.js. The rest of the page changes at once, and stays usable. */
+:root[data-run-transition]::view-transition { pointer-events: none; }
+:root[data-run-transition]::view-transition-old(root) { display: none; }
+:root[data-run-transition]::view-transition-new(root) { animation: none; }
+:root[data-run-transition]::view-transition-group(qa-run) {
+  overflow: clip;
+  background: var(--qa-surface);
+  box-shadow: 0 4px 24px rgba(17, 20, 24, 0.2);
+  animation-duration: 200ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+/* both keep their proportions, from the top: images don't stretch */
+:root[data-run-transition]::view-transition-old(qa-run),
+:root[data-run-transition]::view-transition-new(qa-run) {
+  height: auto;
+  animation-duration: 140ms;
+}

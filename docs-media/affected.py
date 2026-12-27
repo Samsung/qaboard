@@ -30,7 +30,8 @@ import yaml
 DOCS_MEDIA = Path(__file__).resolve().parent
 REPO = DOCS_MEDIA.parent
 AREAS = ["quickstart", "cli", "ci", "projects", "commits", "integrations", "commit", "logs", "history", "tuning", "files",
-         "whats-new", "auth", "landing", "activity", "storage", "account", "access", "project-admin", "admin", "runs"]
+         "whats-new", "auth", "landing", "activity", "storage", "account", "access", "project-admin", "admin", "runs",
+         "inputs"]
 # What specs create on the restored stack before capturing, besides the stories (docs-media/demo/)
 DEMO_STATE = {r"^docs-media/demo/training_runs\.py$": "runs/*", r"^docs-media/demo/webapp_runs\.py$": "tuning/*"}
 # What the quickstarts' tapes start

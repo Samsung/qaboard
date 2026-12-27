@@ -96,7 +96,7 @@ class TestNonUtf8Locale(unittest.TestCase):
     event = self.dir / 'event.json'
     event.write_text(json.dumps({'pull_request': {'title': 'Débruitage 🌙', 'head': {'sha': 'abc123'}}}, ensure_ascii=False), encoding='utf-8')
     (self.dir / 'qaboard.yaml').write_text(f"project:\n  name: p\n  url: git@github.com:o/p\nstorage:\n  linux: {self.dir / 'storage'}\n")
-    out = self.check("from qaboard.config import github_pull_request_head; print(github_pull_request_head())",
+    out = self.check("import os; from qaboard.ci_commit import commit_of_ci; print(commit_of_ci(os.environ).commit)",
                      GITHUB_EVENT_NAME='pull_request', GITHUB_EVENT_PATH=str(event))
     self.assertEqual(out.strip().splitlines()[-1], 'abc123')
 

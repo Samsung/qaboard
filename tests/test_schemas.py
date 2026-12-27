@@ -59,7 +59,7 @@ class TestSchemas(unittest.TestCase):
     files = {
       'qaboard.schema.json': [*root_dir.glob('examples/*/qaboard.yaml'), *root_dir.glob('qaboard/sample_project/**/qaboard.yaml'), root_dir / 'docs-media/tests/fixture/qaboard.yaml', *site_qaboard_yamls()],
       'batches.schema.json': [*root_dir.glob('examples/*/qa/batches.yaml'), root_dir / 'qaboard/sample_project/qa/batches.yaml', root_dir / 'docs-media/tests/fixture/qa/batches.yaml'],
-      'metrics.schema.json': [*root_dir.glob('examples/*/qa/metrics.yaml'), root_dir / 'qaboard/sample_project/qa/metrics.yaml', root_dir / 'docs-media/tests/fixture/qa/metrics.yaml'],
+      'metrics.schema.json': [*root_dir.glob('examples/*/qa/metrics.yaml'), root_dir / 'docs-media/tests/fixture/qa/metrics.yaml'],
     }
     for schema_name, paths in files.items():
       self.assertTrue(paths)
@@ -70,7 +70,7 @@ class TestSchemas(unittest.TestCase):
   def test_qa_init_files_declare_their_schema(self):
     # `qa init` copies them: editors using the YAML language server then check them
     sample = root_dir / 'qaboard/sample_project'
-    for path, schema_name in [(sample / 'qaboard.yaml', 'qaboard.schema.json'), (sample / 'qa/batches.yaml', 'batches.schema.json'), (sample / 'qa/metrics.yaml', 'metrics.schema.json')]:
+    for path, schema_name in [(sample / 'qaboard.yaml', 'qaboard.schema.json'), (sample / 'qa/batches.yaml', 'batches.schema.json')]:
       with self.subTest(path.name):
         text = path.read_text()
         declared = re.search(r'^# yaml-language-server: \$schema=(\S+)$', text, re.MULTILINE)
@@ -78,7 +78,7 @@ class TestSchemas(unittest.TestCase):
         self.assertEqual(declared.group(1), self.schemas[schema_name]['$id'])
         self.assertEqual(self.errors(schema_name, yaml.safe_load(text)), [])
     # every file in qa/ is covered
-    self.assertEqual({p.name for p in (sample / 'qa').glob('*.yaml')}, {'batches.yaml', 'metrics.yaml'})
+    self.assertEqual({p.name for p in (sample / 'qa').glob('*.yaml')}, {'batches.yaml'})
 
   def test_metrics_definitions(self):
     # what runs write next to their metrics.json (qaboard/metrics.py)

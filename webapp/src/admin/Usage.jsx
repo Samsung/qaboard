@@ -15,11 +15,13 @@ import { Loading } from "../components/states";
 import { formatNumber } from "../activity/format";
 import { project_url } from "../selection";
 import { useIsDark } from "../theme";
+import { useAppName } from "../hooks";
 import { AdminError } from "./states";
 import { usageSummaryQuery, usageTimeseriesQuery, usageGroupsQuery, usageProjectsQuery, usageCsvUrl } from "./api";
 import { AdminTabs, useAdminTab } from "./AdminTabs";
 import { UsagePeople } from "./UsagePeople";
 import { Heading } from "../components/headings";
+import { SortHeader, sortRows, useSort } from "../components/sortable";
 
 
 export const periods = [
@@ -77,10 +79,14 @@ const Counts = styled.div`
     font-weight: 600;
     line-height: 1.2;
     font-variant-numeric: tabular-nums;
+    /* big numbers: the period before goes under, not out of the tile */
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 6px;
   }
   .previous {
     font-size: 12px;
-    margin-left: 6px;
     font-weight: normal;
     white-space: nowrap;
   }
@@ -105,9 +111,21 @@ const tiles = [
     { key: 'cli_commands', label: 'qa commands' },
     { key: 'exports', label: 'Exports' },
     { key: 'milestones', label: 'Milestones saved' },
+  ] },
+  // from the runs and batches themselves, not from usage events: the CI's are counted too
+  { section: 'Runs', items: [
+    { key: 'runs', label: 'Runs', detail: counts => byOrigin(counts?.runs_by_origin) },
     { key: 'ci_runs', label: 'Runs from the CI' },
+    { key: 'people_runs', label: 'Runs started by people', detail: counts => byOrigin(counts?.runs_by_origin, ['webapp', 'local']) },
+    { key: 'batches', label: 'Batches with runs', detail: counts => byOrigin(counts?.batches_by_origin) },
   ] },
 ];
+
+// Where runs and batches come from (backend/origins.py); older ones may not say
+export const origin_labels = { ci: 'from the CI', webapp: 'from the web app', local: 'from terminals', unknown: 'unknown' };
+export const byOrigin = (by_origin, only) => by_origin && Object.entries(by_origin)
+  .filter(([origin, n]) => n > 0 && (!only || only.includes(origin)))
+  .map(([origin, n]) => `${formatNumber(n)} ${origin_labels[origin] ?? origin}`).join(', ');
 
 const kind_labels = { tuning: 'tuning', automated_tuning: 'automated tuning', run_tests: 'run tests', redo: 'redo', cli: 'qa batch' };
 
@@ -120,13 +138,14 @@ const Tile = ({ label, value, previous, detail, loading }) => <Card compact>
   {detail && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12, marginTop: 4 }}>{detail}</div>}
 </Card>;
 
-const Summary = ({ counts, previous, loading }) => tiles.map(({ section, items }) => <section key={section} aria-label={section} aria-busy={loading || undefined}>
+// `loading`: whether a section's numbers are coming, by section
+const Summary = ({ counts, previous, loading }) => tiles.map(({ section, items }) => <section key={section} aria-label={section} aria-busy={loading(section) || undefined}>
   <Heading look={4}>{section}</Heading>
   <Counts>
-    {items.map(({ key, label }) => {
+    {items.map(({ key, label, detail: detailOf }) => {
       const by_kind = key === 'batches_started' ? counts?.batches_started_by_kind : null;
-      const detail = by_kind && Object.entries(by_kind).filter(([, n]) => n > 0).map(([kind, n]) => `${formatNumber(n)} ${kind_labels[kind] ?? kind}`).join(', ');
-      return <Tile key={key} label={label} value={counts?.[key]} previous={previous?.[key]} detail={detail || undefined} loading={loading}/>;
+      const detail = detailOf ? detailOf(counts) : by_kind && Object.entries(by_kind).filter(([, n]) => n > 0).map(([kind, n]) => `${formatNumber(n)} ${kind_labels[kind] ?? kind}`).join(', ');
+      return <Tile key={key} label={label} value={counts?.[key]} previous={previous?.[key]} detail={detail || undefined} loading={loading(section)}/>;
     })}
   </Counts>
 </section>);
@@ -145,6 +164,10 @@ const activity_series = [
 const work_series = [
   { key: 'batches_started', label: 'Batches started', color: chart_colors[0] },
   { key: 'cli_commands', label: 'qa commands', color: chart_colors[1] },
+];
+const runs_series = [
+  { key: 'ci_runs', label: 'Runs from the CI', color: chart_colors[0] },
+  { key: 'people_runs', label: 'Runs started by people', color: chart_colors[1] },
 ];
 
 // Buckets are UTC days, or weeks that start on Mondays
@@ -284,11 +307,12 @@ const Charts = ({ params }) => {
   const buckets = data?.buckets ?? [];
   // the server fills the empty buckets: no events is every value at 0
   const empty = buckets.every(b => Object.entries(b).every(([key, value]) => key === 'start' || !value));
-  if (empty) return <p className={Classes.TEXT_MUTED}>No usage events in this period.</p>;
+  if (empty) return <p className={Classes.TEXT_MUTED}>No usage events or runs in this period.</p>;
   const per = params.bucket === 'week' ? 'per week' : 'per day';
   return <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))', gap: 24, marginBottom: 24 }}>
     <UsageChart kind="line" title={`Active users and commits looked at, ${per}`} buckets={buckets} bucket={params.bucket} series={activity_series}/>
     <UsageChart kind="bar" title={`Batches started and qa commands, ${per}`} buckets={buckets} bucket={params.bucket} series={work_series}/>
+    <UsageChart kind="bar" title={`Runs, ${per}`} buckets={buckets} bucket={params.bucket} series={runs_series}/>
   </div>;
 };
 
@@ -306,10 +330,15 @@ const TableHeader = ({ title, count, noun, csv }) => <div style={{ display: 'fle
 
 const SHOWN = 25;
 
+// Columns: {label, key, numeric} or {label, render, sortBy: row => value}. The rank is the server's, the most active
+// first: it stays with its row when people sort by another column.
 const Table = ({ query, title, noun, csv, columns, rows, rowKey, empty }) => {
   const { data, isPending, error, refetch } = useQuery(query);
   const [all, setAll] = useState(false);
-  const list = rows(data) ?? [];
+  const [sort, onSort] = useSort();
+  const list = useMemo(() => (rows(data) ?? []).map((row, i) => ({ ...row, _rank: i + 1 })), [data, rows]);
+  const by_label = Object.fromEntries(columns.map(c => [c.label, c]));
+  const sorted = sortRows(list, sort, (row, label) => label === '#' ? row._rank : by_label[label]?.sortBy ? by_label[label].sortBy(row) : row[by_label[label]?.key]);
   return <section aria-label={title} style={{ marginBottom: 28, minWidth: 0 }}>
     <TableHeader title={title} count={data ? list.length : undefined} noun={noun} csv={csv}/>
     {isPending && <Loading label={`Loading the ${noun}s`}/>}
@@ -318,10 +347,13 @@ const Table = ({ query, title, noun, csv, columns, rows, rowKey, empty }) => {
       ? <p className={Classes.TEXT_MUTED}>{empty}</p>
       : <div style={{ overflowX: 'auto' }}>
         <HTMLTable compact striped style={{ width: '100%' }}>
-          <thead><tr><th style={{ width: 36 }}>#</th>{columns.map(c => <th key={c.label} style={c.numeric ? { textAlign: 'right' } : undefined}>{c.label}</th>)}</tr></thead>
+          <thead><tr>
+            <SortHeader column="#" sort={sort} onSort={onSort} style={{ width: 36 }} title="The most active first">#</SortHeader>
+            {columns.map(c => <SortHeader key={c.label} column={c.label} sort={sort} onSort={onSort} numeric={c.numeric || c.sortNumeric}>{c.label}</SortHeader>)}
+          </tr></thead>
           <tbody>
-            {(all ? list : list.slice(0, SHOWN)).map((row, i) => <tr key={rowKey(row)}>
-              <Rank rank={i + 1}/>
+            {(all ? sorted : sorted.slice(0, SHOWN)).map(row => <tr key={rowKey(row)}>
+              <Rank rank={row._rank}/>
               {columns.map(c => c.numeric ? <Num key={c.label} value={row[c.key]}/> : <td key={c.label}>{c.render(row)}</td>)}
             </tr>)}
           </tbody>
@@ -330,7 +362,7 @@ const Table = ({ query, title, noun, csv, columns, rows, rowKey, empty }) => {
           variant="minimal"
           style={{ marginTop: 8 }}
           icon={all ? 'chevron-up' : 'chevron-down'}
-          text={all ? `Show the ${SHOWN} most active` : `Show all ${formatNumber(list.length)}`}
+          text={all ? `Show the first ${SHOWN}` : `Show all ${formatNumber(list.length)}`}
           onClick={() => setAll(!all)}
         />}
       </div>)}
@@ -343,7 +375,7 @@ const statuses = {
   quiet: { label: 'Quiet', intent: Intent.NONE, title: 'No runs and no views in this period, some in the period before' },
   new: { label: 'New', intent: Intent.PRIMARY, title: 'Its first events are in this period' },
 };
-const Status = ({ status }) => {
+export const Status = ({ status }) => {
   const s = statuses[status] ?? { label: status, intent: Intent.NONE };
   return <Tooltip content={s.title} disabled={!s.title}><Tag minimal intent={s.intent}>{s.label}</Tag></Tooltip>;
 };
@@ -356,8 +388,8 @@ const Groups = ({ params }) => <Table
   rowKey={row => row.group_id}
   empty="No group had active members in this period. Groups come from single sign-on, LDAP, or Admin → Groups."
   columns={[
-    { label: 'Group', render: row => <Link to={`/admin/groups/${row.group_id}`}>{row.name}</Link> },
-    { label: 'Active members', render: row => <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatNumber(row.active_members)} / {formatNumber(row.members)}</span> },
+    { label: 'Group', render: row => <Link to={`/admin/groups/${row.group_id}`}>{row.name}</Link>, sortBy: row => row.name },
+    { label: 'Active members', render: row => <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatNumber(row.active_members)} / {formatNumber(row.members)}</span>, sortBy: row => row.active_members, sortNumeric: true },
     { label: 'Active days', key: 'active_days', numeric: true },
     { label: 'Commits looked at', key: 'commits_viewed', numeric: true },
     { label: 'Batches started', key: 'batches_started', numeric: true },
@@ -373,13 +405,14 @@ const Projects = ({ params }) => <Table
   rowKey={row => row.project_id}
   empty="No project had runs or views in this period."
   columns={[
-    { label: 'Project', render: row => <Link to={project_url(row.project_id)}>{row.project_id}</Link> },
-    { label: 'Status', render: row => <Status status={row.status}/> },
+    { label: 'Project', render: row => <Link to={project_url(row.project_id)}>{row.project_id}</Link>, sortBy: row => row.project_id },
+    { label: 'Status', render: row => <Status status={row.status}/>, sortBy: row => statuses[row.status]?.label ?? row.status },
     { label: 'People', key: 'people', numeric: true },
     { label: 'Commits looked at', key: 'commits_viewed', numeric: true },
     { label: 'Outputs opened', key: 'outputs_opened', numeric: true },
     { label: 'Batches started', key: 'batches_started', numeric: true },
     { label: 'qa commands', key: 'cli_commands', numeric: true },
+    { label: 'Runs by people', key: 'people_runs', numeric: true },
     { label: 'CI runs', key: 'ci_runs', numeric: true },
   ]}
 />;
@@ -421,13 +454,21 @@ const Filters = ({ filters, setFilters }) => {
 // Plotly is ~1MB: downloaded with the numbers, not after them, else the charts spin once everything else shows
 const prefetchPlotly = () => import("../components/PlotlyPlot").catch(() => {});
 
+// The summary's parts, the period's and the period before's: asked at once, each shown when it comes. The runs are
+// counted from the runs, the rest from the usage events: either can be the slow one on a server.
 const SummaryTab = ({ params }) => {
   useEffect(() => { prefetchPlotly(); }, []);
-  const summary = useQuery(usageSummaryQuery(params));
+  const events = useQuery(usageSummaryQuery(params, 'events'));
+  const runs = useQuery(usageSummaryQuery(params, 'runs'));
+  const events_before = useQuery(usageSummaryQuery(params, 'events', true));
+  const runs_before = useQuery(usageSummaryQuery(params, 'runs', true));
+  const counts = events.data || runs.data ? { ...events.data?.counts, ...runs.data?.counts } : undefined;
+  const previous = events_before.data || runs_before.data ? { ...events_before.data?.counts, ...runs_before.data?.counts } : undefined;
+  const loading = section => (section === 'Runs' ? runs : events).isPending;
+  const error = [events, runs].find(q => q.error);
   return <>
-    {summary.error
-      ? <AdminError error={summary.error} refetch={summary.refetch} what="the usage"/>
-      : <Summary counts={summary.data?.counts} previous={summary.data?.previous_counts} loading={summary.isPending}/>}
+    {error && <AdminError error={error.error} refetch={error.refetch} what="the usage"/>}
+    {!(events.error && runs.error) && <Summary counts={counts} previous={previous} loading={loading}/>}
     <Charts params={params}/>
   </>;
 };
@@ -438,17 +479,20 @@ export const Usage = () => {
   const setFilters = changes => writeFilters(location.pathname, { ...filters, ...changes });
   const params = paramsFor(filters);
   const tab = useAdminTab(usage_tabs);
+  const app_name = useAppName();
   return <section aria-label="Usage">
     <p className={Classes.TEXT_MUTED} style={{ marginTop: 0 }}>
-      What people do with QA-Board: from the web app, and from the <code>qa</code> CLI on their machines (never the CI's).
+      What people do with {app_name}: from the web app, and from the <code>qa</code> CLI on their machines (never the CI's).
+      <strong> Runs</strong> counts every run and batch, the CI's apart from those people started.
       The CSV links export each table; the <code>usage_events_v</code> and <code>usage_daily_v</code> SQL views are for dashboards.
     </p>
     <Filters filters={filters} setFilters={setFilters}/>
-    <AdminTabs section="usage" tabs={usage_tabs} selected={tab} keep={['period', 'project']} label="Usage"/>
-    {tab.id === 'summary' && <SummaryTab params={params}/>}
-    {tab.id === 'people' && <UsagePeople params={params} activity={filters.activity} onSelect={activity => setFilters({ activity })}/>}
-    {tab.id === 'groups' && <Groups params={params}/>}
-    {tab.id === 'projects' && <Projects params={params}/>}
+    <AdminTabs section="usage" tabs={usage_tabs} selected={tab} keep={['period', 'project']} label="Usage">
+      {tab.id === 'summary' && <SummaryTab params={params}/>}
+      {tab.id === 'people' && <UsagePeople params={params} activity={filters.activity} onSelect={activity => setFilters({ activity })}/>}
+      {tab.id === 'groups' && <Groups params={params}/>}
+      {tab.id === 'projects' && <Projects params={params}/>}
+    </AdminTabs>
   </section>;
 };
 

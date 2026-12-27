@@ -114,6 +114,19 @@ def started(output_dir: Path) -> bool:
   return any((output_dir / marker).exists() for marker in STARTED_MARKERS)
 
 
+def run_inside(output_dir: Path) -> Path | None:
+  """
+  A run saved in a subfolder of a folder that isn't a run's own, if any: a run told to save there (`qa run --output`)
+  would delete it when it cleans its folder. In a run's own folder, they are the runs its code started.
+  """
+  if started(output_dir):
+    return None
+  for folder, _, files in os.walk(output_dir):
+    if any(marker in files for marker in STARTED_MARKERS):
+      return Path(folder)
+  return None
+
+
 def _next_attempt(first_dir: Path) -> tuple[int, bool]:
   """The attempt a new run would use, and whether latest_attempt.txt must say so"""
   if not first_dir.is_dir(): # the usual case, a run's first attempt: one stat

@@ -379,9 +379,12 @@ def test_bearer_writes_from_other_origins(logged_in, make_client):
 
 
 def test_anonymous_writes_from_other_origins(client):
-  """Without cookies there's nothing to forge: anonymous ingest from anywhere still works"""
-  response = client.post('/api/v1/user/auth/', data={"username": "nobody", "password": "x"}, headers={"Origin": "https://evil.example"})
-  assert response.status_code == 403 and response.get_json()["reason"] == "invalid_credentials"
+  """
+  Without cookies there's nothing to forge: anonymous ingest from anywhere still works. Not signing in, which gives a
+  cookie (test_signup_verification.py)
+  """
+  from .test_ingest import output_payload
+  assert client.post('/api/v1/output/', json=output_payload(), headers={"Origin": "https://evil.example"}).status_code == 200
 
 
 def test_cors_for_our_origins(logged_in, monkeypatch):

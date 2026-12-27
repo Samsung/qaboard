@@ -20,10 +20,12 @@ import { OutputCard } from "./viewers/OutputCard";
 import { useViewerControls, config_visualizations } from "./viewers/controls";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
 import { hash_color, average, median, metric_info, make_output_filter } from "./utils";
+import { aggregation_name, geomean, summary_aggregation } from "./utils/compare";
 import { matching_output } from "./matching/match";
-import { yAxisSuffix, hasAllMetrics, sum, commitsInOrder, commitTicks, commitHoverText, short_date, testName } from "./evolutionAxis";
+import { yAxisSuffix, hasAllMetrics, sum, commitsInOrder, commitTicks, commitHoverText, testName, rangeWithoutEarlyOutliers } from "./evolutionAxis";
+import { full_date } from "./trends/dates";
 import { Link } from "./router";
-import { listMetricKeys } from "./metricGroups";
+import { list_metric_keys } from "./keyMetrics";
 import { Callout } from "./components/headings";
 import { NonIdealState } from "./components/states";
 
@@ -71,7 +73,7 @@ const hovertemplate = suffix => `<b>%{y:.4~g}${suffix}</b><br>%{text}<extra>%{fu
 
 // One trace per batch: a metric aggregated over all the outputs
 const traces_per_batch = ({ commits, position, metrics, aggregation, available_metrics, per_output_granularity, output_filter, shown_batches }) => {
-  let shown_aggregation = aggregation || "median";
+  let shown_aggregation = aggregation || "average";
   let traces = [];
   let traces_metadata = [];
   const output_filter_ = per_output_granularity ? make_output_filter(output_filter) : null;
@@ -86,13 +88,13 @@ const traces_per_batch = ({ commits, position, metrics, aggregation, available_m
       if (!per_output_granularity) {
         y = commits_with_batch.map(c => c.batches[label].aggregated_metrics[`${metric.key}_${shown_aggregation}`])
       } else {
-        let aggregation_func = { median, average, sum }[shown_aggregation] || median;
+        let aggregation_func = { median, average, sum, geomean }[shown_aggregation] || average;
         y = commits_with_batch
               .map(c => Object.values(c.batches[label].outputs || {}).filter(output_filter_))
               .map(outputs => aggregation_func(outputs.map(o => o.metrics[metric.key])))
       }
       // remove NaN
-      y = y.map(x => (x === undefined || x === null || isNaN(x)) ? null : x)
+      y = y.map(x => (x === undefined || x === null || isNaN(x)) ? null : x * metric.scale)
       traces.push({
         name: `${label} ${metrics.length > 1 ? metric.label : ""}`.trim(),
         type: "scatter",
@@ -176,11 +178,17 @@ const commit_line = (x, color) => ({
 const NEW_LINE = "rgba(217, 130, 43, 0.6)";
 const REF_LINE = "rgba(19, 124, 189, 0.6)";
 
-const make_layout = ({ metric = {}, aggregation, relative, sorted, position, shown_commit, shown_commit_ref }) => {
-  const threshold = metric.target * metric.scale;
+// The target's line, null without one. It's each run's: it means nothing for a sum over the runs
+const target_line = ({ metric, aggregation, relative }) => {
+  // 0 is a target, e.g. of failed tests
+  const target = typeof metric.target === 'number' ? metric.target * metric.scale : NaN;
+  return !relative && Number.isFinite(target) && aggregation !== 'sum' ? target : null;
+};
+
+const make_layout = ({ metric = {}, aggregation, relative, sorted, position, shown_commit, shown_commit_ref, y_range }) => {
+  const threshold = target_line({ metric, aggregation, relative });
   const shapes = [];
-  // a target is each run's: it means nothing for a sum over the runs
-  if (!relative && !!threshold && aggregation !== 'sum')
+  if (threshold !== null)
     shapes.push({
       type: "line",
       layer: "below",
@@ -201,7 +209,7 @@ const make_layout = ({ metric = {}, aggregation, relative, sorted, position, sho
   return {
     ...default_layout,
     // plotly keeps the user's zoom and pan while the uirevision doesn't change
-    uirevision: 'evolution',
+    uirevision: `evolution ${y_range ? 'zoomed' : ''}`,
     height: !!aggregation ? 180 : 250,
     xaxis: {
       // commit after commit, oldest on the left
@@ -214,9 +222,11 @@ const make_layout = ({ metric = {}, aggregation, relative, sorted, position, sho
     },
     yaxis: {
       ...default_layout.yaxis,
-      ticksuffix: yAxisSuffix(metric, relative),
+      // only the tests' lines are relative
+      ticksuffix: yAxisSuffix(metric, relative && !aggregation),
       showticksuffix: 'last',
       type: metric.plot_scale || 'linear',
+      ...(y_range ? { range: y_range } : {}),
     },
     shapes,
   };
@@ -245,6 +255,16 @@ const Evolution = styled.div`
     overflow-y: auto;
   }
   .qa-evolution-legend li { cursor: default; }
+  .qa-evolution-outliers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 4px;
+    min-height: 24px;
+    margin-bottom: 4px;
+    font-size: 12px;
+  }
+  .qa-evolution-outliers button { font-size: inherit; }
   .qa-evolution-preview {
     margin-top: 16px;
     padding-top: 12px;
@@ -277,7 +297,7 @@ const Dot = ({ color }) => <span aria-hidden style={{ display: 'inline-block', w
 const CommitName = ({ commit }) => <span style={{ minWidth: 0 }}>
   <code>{commit.id.slice(0, 7)}</code>{" "}
   <span>{(commit.message ?? '').split('\n')[0]}</span>{" "}
-  <span className={Classes.TEXT_MUTED}>{short_date(commit.authored_datetime)}</span>
+  <span className={Classes.TEXT_MUTED}>{full_date(commit.authored_datetime)}</span>
 </span>;
 
 // The tests' lines, named: the first ones (the highest at the latest commit), then "N more". Hovering one highlights
@@ -304,6 +324,19 @@ const TestsLegend = ({ items, highlighted, previewed, onHighlight }) => {
   </ul>;
 };
 
+
+// Says which commits are out of the chart (rangeWithoutEarlyOutliers), and shows them
+const OutliersNote = ({ range, left_out: { commits, value }, unit, shown, onToggle }) => {
+  const above = value > range[1];
+  const text = `${Number(value.toPrecision(4)).toLocaleString('en')}${unit}`;
+  return <div className={`qa-evolution-outliers ${Classes.TEXT_MUTED}`}>
+    {!shown && <span>
+      <Icon icon={above ? 'arrow-up' : 'arrow-down'} size={12} style={{ marginRight: 6 }}/>
+      {commits === 1 ? 'One of the first commits is' : `${commits} of the first commits are`} off the chart, {commits === 1 ? 'at' : above ? 'up to' : 'down to'} {text}
+    </span>}
+    <Button variant="minimal" size="small" intent="primary" onClick={onToggle} text={shown ? 'Zoom on the others' : commits === 1 ? 'Show it' : 'Show them'}/>
+  </div>;
+};
 
 const CommitsEvolutionPerTest = props => {
   const {
@@ -350,9 +383,18 @@ const CommitsEvolutionPerTest = props => {
 
   const shown_commit = preview?.commit ?? new_commit;
   const shown_commit_ref = preview ? preview.ref : ref_commit;
+  const metric = useMemo(() => metrics[0] ? metric_info(available_metrics, metrics[0]) : undefined, [available_metrics, metrics]);
+  // the first commits' extreme values would flatten the others: they're out of the chart until people ask for them
+  const readable = useMemo(() => {
+    if (!metric || (metric.plot_scale || 'linear') !== 'linear') return null;
+    const target = target_line({ metric, aggregation, relative });
+    return rangeWithoutEarlyOutliers(traces.map(trace => trace.x.map((x, i) => [x, trace.y[i]])), target === null ? [] : [target]);
+  }, [traces, metric, aggregation, relative]);
+  const [show_outliers, setShowOutliers] = useState(false);
+  const y_range = show_outliers ? undefined : readable?.range;
   const layout = useMemo(
-    () => make_layout({ metric: metrics[0] ? metric_info(available_metrics, metrics[0]) : undefined, aggregation, relative, sorted, position, shown_commit, shown_commit_ref }),
-    [available_metrics, metrics, aggregation, relative, sorted, position, shown_commit, shown_commit_ref],
+    () => make_layout({ metric, aggregation, relative, sorted, position, shown_commit, shown_commit_ref, y_range }),
+    [metric, aggregation, relative, sorted, position, shown_commit, shown_commit_ref, y_range],
   );
 
   // the commits of a line, latest first
@@ -429,7 +471,7 @@ const CommitsEvolutionPerTest = props => {
     panel = <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>
       <Icon icon="hand-up" size={12} style={{ marginRight: 6 }}/>
       {!!aggregation
-        ? <>Each point is a commit: the {aggregation} over its runs, which may not be the same tests in every commit. Hover a point to see its commit.</>
+        ? <>Each point is a commit: the {aggregation_name(aggregation)} over its runs, which may not be the same tests in every commit. Hover a point to see its commit.</>
         : <>Hover a point to see that test's {what} at its commit next to the commit before. Click a point to compare the other commits with it.</>}
     </p>;
   } else {
@@ -489,6 +531,12 @@ const CommitsEvolutionPerTest = props => {
 
   return (
     <Evolution>
+      {readable && <OutliersNote
+        {...readable}
+        unit={yAxisSuffix(metric, relative && !aggregation)}
+        shown={show_outliers}
+        onToggle={() => setShowOutliers(!show_outliers)}
+      />}
       <Plot
         data={shown_traces}
         layout={layout}
@@ -509,21 +557,19 @@ const CommitsEvolutionPerTest = props => {
 const CommitsEvolution = ({ project, project_data, commits = [], new_commit, ref_commit, style, default_breakdown_per_test, output_filter, per_output_granularity, shown_batches, select_metrics, onSelect }) => {
   const { query } = useSelected();
   const { docs_root } = useSiteConfig();
-  const { available_metrics = {}, main_metrics = [], default_metric: configured_default_metric } = project_data?.data?.qatools_metrics || {};
-  // Projects that don't choose: the first metric we can plot. Without any in the metrics file, the totals that the
-  // runs' metrics describe (the tests of `qa upload`): lists of commits have them aggregated.
-  const offered_metrics = useMemo(() => {
-    const listed = select_metrics || main_metrics;
-    if (listed.length > 0) return listed;
-    // the ones lists of commits ask the server to aggregate (aggregation_metrics in hooks.js)
-    return listMetricKeys(available_metrics);
-  }, [select_metrics, main_metrics, available_metrics]);
+  const qatools_metrics = project_data?.data?.qatools_metrics;
+  const { available_metrics = {}, default_metric: configured_default_metric } = qatools_metrics || {};
+  // select_metrics: the Trends page's. Else those lists of commits ask the server to aggregate (aggregation_metrics in hooks.js)
+  const offered_metrics = useMemo(
+    () => select_metrics?.length > 0 ? select_metrics : list_metric_keys(qatools_metrics),
+    [select_metrics, qatools_metrics],
+  );
   const default_metric = configured_default_metric || offered_metrics[0];
   const flag = (name, default_value) => query[name] !== undefined ? query[name] === 'true' : default_value;
 
   const selected_metric = query.selected_metric || default_metric;
   // counts add up over a commit's runs: their definition says so (`aggregation`)
-  const default_aggregation = ['median', 'average', 'sum'].includes(available_metrics[selected_metric]?.aggregation) ? available_metrics[selected_metric].aggregation : 'median';
+  const default_aggregation = summary_aggregation(available_metrics[selected_metric]);
   const selected_aggregation = query.selected_aggregation || default_aggregation;
   const breakdown_per_test = flag('breakdown_per_test', !!default_breakdown_per_test);
   const relative = flag('relative', default_breakdown_per_test !== true);
@@ -553,8 +599,8 @@ const CommitsEvolution = ({ project, project_data, commits = [], new_commit, ref
 
   if (!default_metric)
     return <Callout icon="timeline-line-chart" title="No metrics to plot">
-      To see metrics over time, return metrics from your <code>run()</code> function, and choose those to plot with <code>main_metrics</code> in your metrics file.{" "}
-      <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default`}>Learn more</a>
+      To see metrics over time, return them from your <code>run()</code> function, and say which way is better with <code>Metric()</code>.{" "}
+      <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/computing-quantitative-metrics#declaring-metrics`}>Learn more</a>
     </Callout>;
 
   const offer_breakdown_per_test = default_breakdown_per_test !== undefined && default_breakdown_per_test !== null;
@@ -568,7 +614,8 @@ const CommitsEvolution = ({ project, project_data, commits = [], new_commit, ref
           onChange={update("selected_metric")}
           minimal
         >
-          {offered_metrics.map(m => (
+          {/* a link can name another metric: the plot shows it, under its name */}
+          {(offered_metrics.includes(selected_metric) ? offered_metrics : [selected_metric, ...offered_metrics]).map(m => (
             <option key={m} value={m}>
               {available_metrics[m]?.label ?? m}
             </option>
@@ -582,8 +629,9 @@ const CommitsEvolution = ({ project, project_data, commits = [], new_commit, ref
             onChange={update("selected_aggregation")}
             minimal
           >
-            <option key="median" value="median">median</option>
             <option key="average" value="average">average</option>
+            <option key="median" value="median">median</option>
+            <option key="geomean" value="geomean">geometric mean</option>
             <option key="sum" value="sum">sum</option>
           </HTMLSelect>
         )}

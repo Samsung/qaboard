@@ -9,6 +9,7 @@ import { useComparison, useSiteConfig } from "../hooks";
 import { toaster } from "../toaster";
 import { plural } from "../utils/plural";
 import { TextChange } from "../configurations/ConfigurationsTags";
+import { is_from_code } from "../comparison/sameInputs";
 import { can_have_reference } from "./match";
 import { suggest_pairs, rule_text, name_changes, rule_of_change, paired_by } from "./names";
 import { add_rules, fact_text } from "./rules";
@@ -28,32 +29,57 @@ const typed_rule = (from, to) => {
 // What there is to say about how runs find their reference, null when there's nothing
 export const useReferenceMatching = () => {
   const comparison = useComparison();
-  const { new_batch, ref_batch, ref_lookup, selected } = comparison ?? {};
+  const { new_batch, ref_batch, ref_lookup, selected, unrelated_reference } = comparison ?? {};
   const rules = selected?.reference_rules;
   return useMemo(() => {
-    if (!new_batch || !rules || !ref_lookup?.outputs?.length) return null;
+    // (UnrelatedReference.jsx says it)
+    if (!new_batch || !rules || !ref_lookup?.outputs?.length || unrelated_reference) return null;
     const outputs = (new_batch.filtered?.outputs ?? []).map(id => new_batch.outputs[id]).filter(o => o && can_have_reference(o));
     const without = outputs.filter(o => !o.reference_match);
     const tied = outputs.filter(o => o.reference_match?.tied > 0 && o.reference_match.by !== 'pin' && !o.reference_match.preferred).length;
     // picks for runs shown here: those of other runs (another batch, filtered out) or of reference runs gone don't apply
     const picked = outputs.filter(o => o.reference_match?.by === 'pin').length;
     const stale_picks = Object.keys(rules.pins).length - picked;
-    if (!rules.custom && !tied && !without.length) return null;
+    // Runs started from code are found by their settings, and new ones are often tried: their tags say those that differ, and
+    // the header how many. Only what users changed is worth a row
+    if (!rules.custom && (is_from_code(new_batch) || (!tied && !without.length))) return null;
     const suggestions = without.length
       ? suggest_pairs({ unmatched: without, outputs, index: ref_lookup, labels: { new: new_batch.label, reference: ref_batch?.label }, pairs: rules.pairs })
       : [];
     return { rules, outputs, without: without.length, tied, picked, stale_picks, suggestions, ref_lookup };
-  }, [new_batch, ref_batch, ref_lookup, rules]);
+  }, [new_batch, ref_batch, ref_lookup, rules, unrelated_reference]);
+};
+
+export const save_pair = (rules, rule, pairs) => save_rules(rules, add_rules(rules, { pairs: [rule] }), `${plural(pairs, 'run')} paired by name: ${rule_text(rule)}`);
+
+// Users type the part of the names that changes
+export const PairNames = ({ rules, outputs, ref_lookup, onDone }) => {
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  return <form style={{ ...line_style, maxWidth: 560 }} onSubmit={event => {
+      event.preventDefault();
+      if (!from.trim() || !to.trim() || from.trim() === to.trim()) return;
+      const rule = typed_rule(from.trim(), to.trim());
+      const pairs = paired_by(rule, outputs, ref_lookup);
+      if (!pairs) return toaster.show({ message: `No run has "${rule.from}" in its name where "${rule.to}" would make it a reference run's name. Type whole parts, between separators like _ - . = /`, intent: Intent.WARNING, timeout: 8000 });
+      save_pair(rules, rule, pairs);
+      onDone();
+    }}>
+    <ControlGroup fill style={{ flex: '1 1 auto' }}>
+      <InputGroup size="small" autoFocus placeholder="Name part in the runs: reg0x1A=05" aria-label="Name part in the runs" value={from} onValueChange={setFrom}/>
+      <InputGroup size="small" placeholder="…in the reference runs: reg0x1A=03" aria-label="Name part in the reference runs" value={to} onValueChange={setTo}/>
+      <Button size="small" type="submit" text="Pair" disabled={!from.trim() || !to.trim()}/>
+      <Button size="small" variant="minimal" text="Cancel" onClick={onDone}/>
+    </ControlGroup>
+  </form>;
 };
 
 // The row's values: one line per thing to know, with what users can do about it
 export const ReferenceMatchingValues = ({ status }) => {
   const [typing, setTyping] = useState(false);
   const [all_suggestions, setAllSuggestions] = useState(false);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
   const { rules, suggestions } = status;
-  const add_pair = (rule, pairs) => save_rules(rules, add_rules(rules, { pairs: [rule] }), `${plural(pairs, 'run')} paired by name: ${rule_text(rule)}`);
+  const add_pair = (rule, pairs) => save_pair(rules, rule, pairs);
   // a change that pairs a single run is often another scene: it's not offered first
   const [first, ...others] = suggestions[0]?.pairs > 1 ? suggestions : [null, ...suggestions];
   const shown_others = all_suggestions ? others : [];
@@ -107,22 +133,7 @@ export const ReferenceMatchingValues = ({ status }) => {
     </div>}
 
     {typing
-      ? <form style={{ ...line_style, maxWidth: 560 }} onSubmit={event => {
-          event.preventDefault();
-          if (!from.trim() || !to.trim() || from.trim() === to.trim()) return;
-          const rule = typed_rule(from.trim(), to.trim());
-          const pairs = paired_by(rule, status.outputs, status.ref_lookup);
-          if (!pairs) return toaster.show({ message: `No run has "${rule.from}" in its name where "${rule.to}" would make it a reference run's name. Type whole parts, between separators like _ - . = /`, intent: Intent.WARNING, timeout: 8000 });
-          add_pair(rule, pairs);
-          setFrom(''); setTo(''); setTyping(false);
-        }}>
-        <ControlGroup fill style={{ flex: '1 1 auto' }}>
-          <InputGroup size="small" autoFocus placeholder="Name part in the runs: reg0x1A=05" aria-label="Name part in the runs" value={from} onValueChange={setFrom}/>
-          <InputGroup size="small" placeholder="…in the reference runs: reg0x1A=03" aria-label="Name part in the reference runs" value={to} onValueChange={setTo}/>
-          <Button size="small" type="submit" text="Pair" disabled={!from.trim() || !to.trim()}/>
-          <Button size="small" variant="minimal" text="Cancel" onClick={() => setTyping(false)}/>
-        </ControlGroup>
-      </form>
+      ? <PairNames rules={rules} outputs={status.outputs} ref_lookup={status.ref_lookup} onDone={() => setTyping(false)}/>
       : (status.without > 0 || rules.pairs.length > 0) && <Button size="small" variant="minimal" icon="add" text="Pair other names…" className={Classes.TEXT_MUTED} onClick={() => setTyping(true)} style={{ marginLeft: -6 }}/>}
   </>;
 };
@@ -141,7 +152,7 @@ export const ReferenceMatchingActions = ({ status }) => {
       variant="minimal"
       icon="reset"
       text="Reset to default matching"
-      title={`Removes ${removed}. Each run is then compared with the reference run on the same input, else with the same metadata.id, like the checks from the CLI and the API.`}
+      title={`Removes ${removed}. Each run is then compared with the reference run on the same input, else with the same metadata.id.`}
       onClick={() => save_rules(rules, no_rules, `Back to the default matching: removed ${removed}`)}
     />}
     <AnchorButton

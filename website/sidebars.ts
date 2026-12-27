@@ -124,13 +124,13 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Account and projects',
       collapsed: false,
-      items: ['user-guide/account', 'user-guide/project-access', 'user-guide/project-gate', 'user-guide/project-audit-log'],
+      items: ['user-guide/account', 'user-guide/people', 'user-guide/project-access', 'user-guide/project-gate', 'user-guide/project-audit-log'],
     },
     {
       type: 'category',
       label: 'Help',
       collapsed: false,
-      items: ['user-guide/tips-and-faq', 'user-guide/whats-new'],
+      items: ['user-guide/tips-and-faq'],
     },
   ],
 
@@ -151,7 +151,7 @@ const sidebars: SidebarsConfig = {
           type: 'category',
           label: 'Inputs',
           link: {type: 'doc', id: 'inputs'},
-          items: ['metadata-integration-external-databases', 'data-lifecycle'],
+          items: ['inputs-in-buckets', 'metadata-integration-external-databases', 'data-lifecycle'],
         },
         'running-your-code',
         'specifying-configurations',
@@ -175,13 +175,18 @@ const sidebars: SidebarsConfig = {
             'deep-learning',
             'from-wandb',
             'from-mlflow',
+            'from-dvc',
             {type: 'link', label: 'The Runs page (user guide)', href: '/docs/user-guide/runs'},
           ],
         },
-        // Results other tools already wrote: test reports, benchmarks, profiles
-        'upload-results',
-        // The whole flow for a CI's tests and benchmarks: upload them, compare a commit, follow them on Trends
-        'tests-and-benchmarks-over-time',
+        // Results other tools already wrote: test reports, benchmarks, profiles, then following them on Trends
+        {
+          // then from tools that write files of their own
+          type: 'category',
+          label: 'Upload results',
+          link: {type: 'doc', id: 'upload-results'},
+          items: ['from-matlab', 'from-openroad'],
+        },
       ],
     },
     {
@@ -190,12 +195,15 @@ const sidebars: SidebarsConfig = {
       collapsed: false,
       items: [
         'computing-quantitative-metrics',
+        'metrics-file',
+        // Scores computed the same way by a whole field: codecs, search, detection
+        'scoring',
         {
           // Which files the commit page shows, then what each viewer reads, then the performance formats
           type: 'category',
           label: 'Visualizations',
           link: {type: 'doc', id: 'visualizations'},
-          items: ['viewers', 'benchmarks', 'benchmarking-in-ci', 'flame-graphs'],
+          items: ['viewers', 'benchmarks', 'benchmarking-in-ci', 'flame-graphs', 'robot-recordings'],
         },
         // What runs use of their machine: memory, CPU, GPUs
         'system-metrics',
@@ -294,7 +302,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Runs and storage',
       collapsed: false,
-      items: ['backend-admin/runners', 'backend-admin/agents', 'backend-admin/uploads', 'backend-admin/storage', 'backend-admin/storage-quotas', 'backend-admin/annotations', 'backend-admin/thumbnails'],
+      items: ['backend-admin/runners', 'backend-admin/agents', 'backend-admin/uploads', 'backend-admin/uploads-reference', 'backend-admin/storage', 'backend-admin/storage-quotas', 'backend-admin/annotations', 'backend-admin/thumbnails', 'backend-admin/smart-search'],
     },
     {
       type: 'category',

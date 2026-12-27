@@ -19,10 +19,11 @@ from ..fs_utils import rmtree, rm_empty_parents
 from qaboard.attempts import split as split_attempt, latest_attempt
 from .. import input_scopes, locations, storage_usage, accounts
 from ..input_catalog import record_run_in_savepoint
+from ..missed import save_missed
 from . import params as p
 from .common import quiet
 from .report import Reporter, utcnow
-from .scan import DELETABLE
+from .scan import DELETABLE, live_run_in
 
 
 MAX_ITEMS = 10_000
@@ -77,6 +78,10 @@ class DeletePaths:
         continue
       if not deletable(entry):
         report.error('other', f"{path} has files QA-Board uses ({', '.join(sorted(entry.kinds or {}))}): it's not deleted", path=path)
+        continue
+      if run_folder := live_run_in(path):
+        report.error('other', f"{path} has files of a run, in {run_folder}: it's not deleted. Scan the storage again.", path=path)
+        report.add(paths_failed=1)
         continue
       try:
         check_storage_path(path)
@@ -231,6 +236,7 @@ class ImportRuns:
         data={"storage": size or entry.bytes, "user": accounts.resolve(entry.owner), "imported": {"at": utcnow().isoformat() + 'Z', "by": params.get('requested_by'), "scan_id": params['scan_id']}},
         created_date=entry.newest_mtime or clock.utcnow(),
       )
+      save_missed(output, batch, getattr(batch, 'ci_commit', None))
       db_session.add(output)
       # the project's Inputs tab lists the input, like for runs `qa` sends (api/outputs.py): never fails the import
       if project_id:

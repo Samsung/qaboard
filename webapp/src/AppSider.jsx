@@ -17,7 +17,7 @@ import {
 
 import { ProjectAvatar } from "./components/avatars";
 import { IntegrationsMenus } from "./components/integrations";
-import { NavDisclosure, NavItem, NavLink, NavList, NavPanelList } from "./components/SiderNav";
+import { NavDisclosure, NavDivider, NavItem, NavLink, NavList, NavPanelList } from "./components/SiderNav";
 import { useQueryClient } from "@tanstack/react-query";
 import { MilestonesPanel } from "./milestones/MilestonesPanel"
 import { useMilestones } from "./milestones/hooks"
@@ -33,7 +33,9 @@ import { useHelpSheet, is_typing } from "./components/HelpSheet"
 import { PaletteButton } from "./palette/CommandPalette"
 import { LogsMenuItem, logs_hint_class } from "./AppSiderLogsItem"
 import { project_admin_pages } from "./projectAdmin/ProjectAdminTabs"
-import { has_runs_page, project_home, runs_path } from "./runs/state"
+import { has_runs_page, runs_path } from "./runs/state"
+import { experiment_of } from "./runs/tree"
+import { useProjectHome, useRunsHomeUrl } from "./runs/home"
 
 import { useCommitsList, useComparison, useProjects, useSiteConfig, useUser } from "./hooks"
 import { path_segments } from "./explore/tree"
@@ -45,7 +47,7 @@ import { VIEWS, is_metrics_view, metrics_views, normalize_view } from "./views"
 import { has_local_changes_data, local_changes_view, unpushed_commit } from "./components/LocalChanges/localChanges"
 import { useIntegrationStatuses } from "./useIntegrationStatuses"
 import { parse_ref, is_named } from "./publicIds"
-import { repo_url, tree_url, commit_url, commits_url as git_commits_url, default_integrations } from "./git"
+import { repo_url, has_web_page, tree_url, commit_url, commits_url as git_commits_url, default_integrations } from "./git"
 
 // The sidebar's width, also what the page leaves free for it: a CSS variable (App.css), smaller when collapsed.
 // index.html sets it before the first paint, SiderWidthSync after. Whether it's collapsed, on narrow windows too:
@@ -496,7 +498,7 @@ const ProjectSideAvatar = ({ project, project_data = {} }) => {
   return (
     <SiderProjectAvatar>
       <ProjectBreadcrumbs project={project}/>
-      <Link to={project_url(project)} title={`${project}: all its commits`}>
+      <Link to={project_url(project)} title={`${project}: its page`}>
         <ProjectAvatar
           className="avatar"
           project={project}
@@ -527,7 +529,11 @@ const external = { target: "_blank", rel: "noopener noreferrer" };
 const short_sha = sha => sha?.slice(0, 8);
 // unpushed: { sha, base } when runs say their commit isn't pushed: the git host doesn't have it, links to it would 404.
 // base: the last pushed commit they started from, when known
-export const CodeMenu = ({ project, project_data, commit, branch, unpushed }) => {
+// artifacts: the entry of the commit's Artifacts view, as a function of whether it's in the menu, or alone when the code
+// has no web page
+export const CodeMenu = ({ project, project_data, commit, branch, unpushed, artifacts }) => {
+  if (!has_web_page(project_data))
+    return artifacts?.(false) ?? null;
   const project_repo = project_data.data?.git?.path_with_namespace || '';
   // monorepos: projects can be a folder of their repository
   const subproject = project_repo && project.startsWith(`${project_repo}/`) ? project.slice(project_repo.length + 1) : '';
@@ -567,6 +573,7 @@ export const CodeMenu = ({ project, project_data, commit, branch, unpushed }) =>
     {items.map(({ icon, text, href, disabled }) => disabled
       ? <NavItem key={href} icon={icon} text={text} disabled title="Not on the git host yet"/>
       : <NavItem key={href} icon={icon} text={text} href={href} {...external} labelElement={<Icon icon="share" size={12}/>}/>)}
+    {artifacts && <><NavDivider/>{artifacts(true)}</>}
   </SiderPages>
 }
 
@@ -796,7 +803,7 @@ const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_co
   let reference_branch = reference_branch_of(project_data, null) ?? undefined;
 
   const is_history = selected.route.is_history;
-  // the project's Admin pages: Access, Quality gate
+  // the project's Admin pages: Access, Quality
   const is_admin = selected.route.is_access || selected.route.is_project_admin || selected.route.is_inputs;
   const is_branch = !!selected.branch;
   const is_project_home = selected.route.is_commits && !is_branch;
@@ -804,11 +811,12 @@ const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_co
   const branch = selected.branch ?? reference_branch;
   const commits_url = branch ? `/${path_segment(project)}/commits/${path_segment(branch)}` : `/${path_segment(project)}/commits`;
   const history_url = branch ? `/${path_segment(project)}/trends/${path_segment(branch)}` : `/${path_segment(project)}/trends`;
-  // Runs across commits: for projects with runs started from code, first for those that train (project.home: runs)
+  // Runs across commits: for projects with runs started from code, first for those that open on them
   const is_runs = selected.route.is_runs;
-  const runs_first = project_home(project_data) === 'runs';
-  const runs_item = (is_runs || has_runs_page(project_data)) && <SiderItem name="Runs" hint="Your experiments: every run of the project whatever its commit, their curves on the same plots, the best, each run opened in place. (Runs across commits)">
-    <NavRouterLink to={runs_path(project)} active={is_runs} icon="lab-test" text="Runs"/>
+  const runs_first = useProjectHome(project, project_data).home === 'runs';
+  const runs_url = useRunsHomeUrl(project);
+  const runs_item = (is_runs || has_runs_page(project_data)) && <SiderItem name="Runs" hint="Every run of the project across commits, by experiment: their curves on the same plots, the best ones, each run opened in place.">
+    <NavRouterLink to={runs_url} active={is_runs} icon="lab-test" text="Runs"/>
   </SiderItem>;
   return <>
     <NavList>
@@ -909,6 +917,9 @@ const ProjectSideResults = ({ project, project_data = {}, commit, ref_commit, ne
   // Back to the list of commits the commit page was opened from: its branch's, else the project's
   const branch = commit?.branch ?? reference_branch_of(project_data, null) ?? null;
   const back_text = branch ? `Commits on ${branch}` : 'All commits';
+  // ...or the project's runs across commits: those of the experiment shown, for what people ran outside the CI
+  const runs_url = useRunsHomeUrl(project);
+  const is_experiment = !!new_batch?.label && experiment_of(new_batch.label) !== new_batch.label;
   return <>
     {/* On a commit, the project's pages (Trends, Data, Runs activity...) give way to the views of its results:
         the way back to its branch's commits comes first */}
@@ -920,6 +931,9 @@ const ProjectSideResults = ({ project, project_data = {}, commit, ref_commit, ne
           text={back_text}
         />
       </SiderItem>
+      {has_runs_page(project_data) && <SiderItem name="Runs" hint={is_experiment ? "The runs of this experiment, on every commit." : "Every run of the project across commits, by experiment."}>
+        <NavRouterLink to={is_experiment ? runs_path(project, experiment_of(new_batch.label)) : runs_url} icon="lab-test" text={is_experiment ? `Runs of ${experiment_of(new_batch.label)}` : 'Runs'}/>
+      </SiderItem>}
     </NavList>
 
     {/* What the runs gave */}
@@ -936,9 +950,14 @@ const ProjectSideResults = ({ project, project_data = {}, commit, ref_commit, ne
     {/* Source Section */}
     <SectionHeader id="qa-sider-source">Source</SectionHeader>
     <NavList aria-labelledby="qa-sider-source">
-      <ViewItem view="artifacts" default_views={default_views} active={active}/>
+      {/* few people need them: in the Code menu, and here while they're shown */}
+      {active('artifacts') && <ViewItem view="artifacts" default_views={default_views} active={active}/>}
       {has_local_changes && <ViewItem view={local_changes_view} default_views={default_views} active={active}/>}
-      <CodeMenu project={project} project_data={project_data} commit={commit?.id ? commit : undefined} branch={commit?.branch} unpushed={unpushed}/>
+      <CodeMenu project={project} project_data={project_data} commit={commit?.id ? commit : undefined} branch={commit?.branch} unpushed={unpushed}
+        artifacts={in_menu => in_menu
+          ? <li><ViewLink view="artifacts" default_views={default_views} icon={VIEWS.artifacts.icon} text="The commit's artifacts" title={VIEWS.artifacts.hint}/></li>
+          : !active('artifacts') && <ViewItem view="artifacts" default_views={default_views} active={active}/>}
+      />
       <IntegrationsMenus
         integrations={results_integrations({ new_batch, commit, project_data })}
         project={project}

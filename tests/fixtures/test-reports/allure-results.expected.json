@@ -1,0 +1,18 @@
+{
+  "_": "The allure-results folder pytest wrote with allure-pytest (and pytest-rerunfailures: test_connect failed, then passed when run again), and allure-results.json, the same results in one file (qaboard/test_reports.py combine_allure_results, as qa upload makes it). broken is an error, an xfail and a skip are skipped. Ids are those of pytest's --junitxml. Read the same by qaboard/test_reports.py (tests/test_test_reports.py) and webapp/src/viewers/junit/formats.js (webapp/src/viewers/__tests__/testReports.test.js).",
+  "format": "allure",
+  "report": "allure-results.json",
+  "folder": "allure-results",
+  "tests": [
+    {"id": "tests.test_codec::test_roundtrip", "status": "passed", "time": 0.012},
+    {"id": "tests.test_codec.TestVarint::test_small", "status": "passed", "time": 0.003},
+    {"id": "tests.test_codec.TestVarint::test_large", "status": "failed", "time": 0.041},
+    {"id": "tests.test_codec.TestVarint::test_sizes[1]", "status": "passed", "time": 0.002},
+    {"id": "tests.test_codec.TestVarint::test_sizes[300]", "status": "passed", "time": 0.002},
+    {"id": "tests.test_codec::test_decode_truncated", "status": "error", "time": 0.007},
+    {"id": "tests.test_codec::test_gpu_decoder", "status": "skipped", "time": 0.0},
+    {"id": "tests.test_network::test_connect", "status": "flaky", "time": 0.82},
+    {"id": "tests.test_network::test_ipv6", "status": "skipped", "time": 0.001}
+  ],
+  "metrics": {"tests": 9, "passed": 4, "failed": 1, "errors": 1, "skipped": 2, "flaky": 1}
+}

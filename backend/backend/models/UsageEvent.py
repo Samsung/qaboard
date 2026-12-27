@@ -4,7 +4,7 @@ Never written by the server on its own: server-side, people and automation look 
 """
 from backend import clock
 
-from sqlalchemy import Column, BigInteger, Integer, String, Boolean, DateTime, Index
+from sqlalchemy import Column, BigInteger, Integer, String, Boolean, DateTime, Index, DDL, event, text
 from sqlalchemy.dialects.postgresql import JSONB
 
 from backend.models import Base
@@ -39,4 +39,12 @@ class UsageEvent(Base):
     Index('ix_usage_events_user_name_created', 'user_name', 'created_at'),
     Index('ix_usage_events_project_created', 'project_id', 'created_at'),
     Index('ix_usage_events_event_created', 'event', 'created_at'),
+    # the CLI's events without a token, apart in Admin > Usage (usage.by_person). Created by the migration a6010756bb8c.
+    Index('ix_usage_events_unverified_created', 'created_at', postgresql_where=text('user_id IS NULL AND user_name IS NOT NULL')),
   )
+
+
+# How many (user_id, user_name) pairs there are, for the dashboard's GROUP BY user_id, user_name: PostgreSQL would
+# guess millions from each column alone. Created by the migration a6010756bb8c on existing databases.
+event.listen(UsageEvent.__table__, 'after_create', DDL(
+  "CREATE STATISTICS IF NOT EXISTS usage_events_user_id_user_name (ndistinct) ON user_id, user_name FROM usage_events"))

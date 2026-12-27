@@ -101,7 +101,7 @@ const Notes = ({ storage }) => {
     </Callout>}
     {server.policy === 'off'
       ? <Callout compact icon="disable" style={{ marginTop: 16, maxWidth: 760 }}>
-        Buckets are turned off on this server (<code>QABOARD_PROJECT_BUCKETS</code>): runs' files go to its storage.
+        Buckets are turned off on this server: runs' files go to its storage.
       </Callout>
       : server.policy === 'admins' && !can_manage
         ? <Callout compact icon="shield" style={{ marginTop: 16, maxWidth: 760 }}>

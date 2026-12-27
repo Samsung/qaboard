@@ -98,6 +98,10 @@ app.kubernetes.io/component: {{ index . 1 }}
       valueFrom: {secretKeyRef: {name: {{ include "qaboard.secretName" $ }}, key: QABOARD_DB_PASSWORD, optional: true}}
     {{- end }}
     - {name: QABOARD_DEMO_RESULTS, value: {{ include "qaboard.demoDataPath" $ | quote }}}
+    {{- if not $.Values.demoData.refresh.enabled }}
+    # The dates stay those of the restore
+    - {name: QABOARD_DEMO_REFRESH, value: "0"}
+    {{- end }}
   {{- if ne $what "database" }}
   volumeMounts:
     - {name: demo-data, mountPath: {{ include "qaboard.demoDataPath" $ | quote }}}
@@ -158,6 +162,8 @@ app.kubernetes.io/component: {{ index . 1 }}
   value: {{ include "qaboard.fullname" . }}-redis
 - name: REDIS_PORT
   value: "6379"
+- name: REDIS_PASSWORD
+  valueFrom: {secretKeyRef: {name: {{ include "qaboard.secretName" . }}, key: QABOARD_REDIS_PASSWORD, optional: true}}
 {{- end }}
 {{- if .Values.celery.enabled }}
 {{ include "qaboard.rabbitmqCredentials" . }}

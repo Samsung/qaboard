@@ -50,6 +50,8 @@ qa batch ci
 />
 
 - Run several batches at once: `qa batch ci capacity`, or with a wildcard: `qa batch 'sweep-*'`.
+- A name that is neither a batch nor the path of inputs in the database is an error: `qa batch` says which batches
+  exist, and exits with 1 before it runs anything.
 - Arguments after `--` are given to each run, and to your code as `context.forwarded_args`:
   `qa batch ci -- --verbose` runs `qa run --input "profiles/steady-low.yaml" --verbose`...
 - Runs remember the name of their batch: the web app shows it, and you can filter runs by it.
@@ -148,7 +150,8 @@ hard-cases:
   `qa collections show night/hard-cases@2`.
 
 ## Database and platform {/* #setting-a-custom-database */}
-A batch can set its own `database`, where its inputs are, and its `platform`, like the camera ISP's `bitexact` batch
+A batch can set its own `database`, where its inputs are (a folder, or a [bucket](/docs/inputs-in-buckets) like
+`s3://team-datasets/camera`), and its `platform`, like the camera ISP's `bitexact` batch
 above. Runs are compared with the reference's runs on the same platform. At the top of a batch file, `database`,
 `configs` and `platform` are defaults for the file's batches that don't set their own:
 

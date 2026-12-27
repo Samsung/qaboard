@@ -4,12 +4,16 @@ sidebar_label: Cleaning the storage
 title: Cleaning the storage
 description: "Free disk space and keep the database small from the admin panel: hard-delete deleted runs, delete artifacts and old results, scan the storage, and schedule these jobs."
 ---
-Free disk space and keep the database small from **Admin → Storage**: delete for good the runs users deleted, purge the
-runs whose files are gone, delete commits' artifacts, delete old results as each project's *qaboard.yaml* says, find
-and delete what QA-Board doesn't track, and schedule these jobs instead of keeping cron jobs on the server. Jobs run in
-the background: their page shows their progress, their log, and every error. The same page lists the
-[storage locations](/docs/backend-admin/uploads#storage-locations), where projects' uploaded runs go, and the
-[data folders](#data-folders), where your datasets are.
+Free disk space and keep the database small from **Admin → Storage**. You can:
+- delete for good the runs users deleted, and purge the runs whose files are gone;
+- delete commits' artifacts, and old results as each project's *qaboard.yaml* says;
+- find and delete what QA-Board doesn't track;
+- schedule these jobs, instead of keeping cron jobs on the server.
+
+Jobs run in the background. **Admin → Jobs** lists them all, with their schedules, and each job's page shows its
+progress, its log, and every error. **Admin → Storage** shows the latest, and its **Jobs** tab opens the storage's. The
+same page lists the [storage locations](/docs/backend-admin/uploads-reference#storage-locations), where projects' uploaded runs go,
+and the [data folders](#data-folders), where your datasets are.
 
 <Shot id="admin/storage" />
 
@@ -41,19 +45,21 @@ requires it there too). Data folders added before you set it read nothing outsid
 <details>
 <summary>Folders you can't mount: users' home folders</summary>
 
-Inputs in folders the backend doesn't see (outside the storage and the data folders, or not mounted in its container,
-like home folders an automounter mounts on demand) are hidden from the Inputs page as *not on the server*: users
-don't scroll past thousands of tiles without previews. Each user still sees those in their own home folder:
-`QABOARD_HOME_FOLDERS` says where homes are, `{user}` standing for the QA-Board user name, several separated by `:`
-(default `/home/{user}`). The server remembers the folders it found missing and looks at them again every minute:
-once mounted, their inputs show again ([user guide](/docs/user-guide/inputs-and-collections#not-on-the-server)).
+Some folders aren't seen by the backend: those outside the storage and the data folders, or not mounted in its container,
+like home folders an automounter mounts on demand. Their inputs are hidden from the Inputs page as *not on the server*, so
+that users don't scroll past thousands of tiles without previews. The server remembers the folders it found missing and
+looks at them again every minute: once mounted, their inputs show again
+([user guide](/docs/user-guide/inputs-and-collections#not-on-the-server)).
+
+Each user still sees the inputs in their own home folder. `QABOARD_HOME_FOLDERS` says where homes are, `{user}` standing
+for the QA-Board user name, several separated by `:` (default `/home/{user}`).
 </details>
 
 Adding and removing data folders is recorded in the [audit log](/docs/backend-admin/audit-log). A data folder isn't
 a project's storage, so projects' visibility doesn't apply: whoever can open QA-Board (signed in, with
 `auth.require_sign_in`) can read what the backend's account reads there, unless you restrict the folder with
 `QABOARD_LOGIN_RESTRICTED_YAML`'s `paths` or `QABOARD_FILES_UNIX_PERMISSIONS`
-([restricting who can read files](/docs/backend-admin/user-management#restricting-who-can-read-files)).
+([restricting who can read files](/docs/backend-admin/project-access#restricting-who-can-read-files)).
 
 <details>
 <summary>Before data folders: datasets in QABOARD_STORAGE_ROOTS</summary>
@@ -84,6 +90,11 @@ What's left of the runs' files is deleted, then their rows. Batches left without
 `project.milestones` need their git repository to know which commits those are: when the server can't read it, the
 project is skipped, with an error.
 
+**Other runs' files are never deleted**: a run saved in a folder it shares (`qa run --output`, `output_dir=`) may have other
+runs' files there, a milestone's for example. Then the folder is kept, and only the deleted run's row goes. The job counts
+those folders, **Folders kept for other runs**, and its log lists them. *Delete old results* and users' own deletions keep
+such folders too.
+
 :::tip[Fast]
 Most deleted runs have no files left. The job checks each batch's folder once and remembers the folders that are
 missing, instead of checking every run's.
@@ -91,8 +102,8 @@ missing, instead of checking every run's.
 
 ## Purge runs whose files are gone
 Runs whose folder was deleted outside QA-Board (quota scripts, users cleaning their folders...) stay listed, without
-files. Click **Start…** in *Purge runs whose files are gone*: it's the same job, for **Which runs: Whose files are
-gone**. It deletes their metadata, never files: runs that still have their folder are kept. Choose **Both** to also
+files. Click **Start…** in *Purge runs whose files are gone*. It's the same job, with **Which runs** set to **Whose files
+are gone**. It deletes their metadata, never files: runs that still have their folder are kept. Choose **Both** to also
 hard-delete the runs users deleted.
 
 :::caution[Storage that isn't mounted looks empty]
@@ -111,33 +122,79 @@ Commits' artifacts (what `qa save-artifacts` saved: builds, configurations...) a
 - the commits on the reference branch, unless you check **Also on the reference branch** (its latest commit is always kept),
 - the commits with runs in progress,
 - what **Keep** lists (artifact groups like `coverage_report`, paths or globs like `build/*.html`), and what each
-  project's `storage.garbage.artifacts.keep` lists,
-- the files other subprojects of the same commit still use.
+  project [always keeps](/docs/storage/deleting-old-data#deleting-commit-artifacts),
+- the files other subprojects of the same commit still use,
+- folders that also have runs' files, when `qa save-artifacts` never ran for the commit: nothing says which files are
+  artifacts. It happens when *qaboard.yaml*'s `storage` is a single path. They go once their runs are deleted.
 
 Runs and commits stay. Commit pages say when and by which job the artifacts were deleted, and QA-Board recreates them
 when users redo runs, if *qaboard.yaml* says how ([recreating artifacts](/docs/storage/deleting-old-data#recreating-artifacts)).
 Commits whose artifacts folder is already gone are only marked as such. Commits with errors are tried again by the next job.
 
-Unlike *Delete old results*, this job doesn't need `storage.garbage.artifacts.delete` in *qaboard.yaml*: admins decide.
+Unlike *Delete old results*, this job ignores how long projects keep their artifacts: admins decide.
 
 ## Delete old results
 *Delete old results* does what `qaboard_clean` does: it deletes the files of old runs, and the commits' artifacts if
-*qaboard.yaml* asks for it, following each project's `storage.garbage` settings ([deleting old data](/docs/storage/deleting-old-data)).
-**By default, older than** applies to the projects whose *qaboard.yaml* doesn't say. The runs stay listed as deleted:
-a hard delete removes them later.
+the project doesn't keep them longer, after how long each project keeps them. The runs stay listed as deleted: a hard
+delete removes them later.
+
+**Override: older than** is for a one-off cleanup of the projects you name, whatever their owners chose. It never
+deletes what an administrator's [override](#retention) keeps.
+
+### How long projects keep their results {/* #retention */}
+Owners choose in their project's **Admin → Retention** page ([deleting old data](/docs/storage/deleting-old-data#retention)).
+You set, in **Admin → Settings → Storage and performance**:
+- `retention.default`: for the projects that don't choose. *1month* unless you change it, `forever` to delete nothing.
+- `retention.max`: the longest they can choose. Without it, there is no limit: they can keep results forever.
+
+To impose something on one project and its subprojects, use **Override it, as an administrator** at the end of its
+Retention page. It wins over the owners' choice and over `retention.max`, and everyone who sees the project sees it,
+with your reason. Remove it there too: the owners' choice applies again.
+
+A project is skipped, with a **Retention** error in the job, when its settings were never saved and its *qaboard.yaml*
+has a `storage.garbage` that can't be read: its owners choose in the Retention page.
+
+## Find which projects to clean {/* #projects */}
+**Admin → Projects** lists every project with its runs, the share of them that were **deleted**, what those left on disk,
+what its runs' files take, its inputs, and its new runs and people of the last 30 days. Sort by any column, or show only
+the projects with mostly deleted runs, without new runs for a year, without runs, or archived. **CSV** downloads it all,
+with the commits, batches and people since the start.
+
+Select projects to clean them right there, without filling in a job's form:
+- **Purge deleted runs…** hard-deletes the runs already deleted: choose their age, it says how many there are,
+- **Delete old results…** deletes the files of the projects' old runs, however long they keep them. An administrator's
+  [override](#retention) that keeps them longer still applies,
+- **Measure what's left** shows when some deleted runs were never measured: their project's size starts with *≥*.
+
+Each starts one job for the projects selected, or a **Dry run** of the first two. **More options…** opens the job's full form.
+
+The deleted share counts the runs still in the database: once purged, runs are gone from both sides of it. 0% means
+that nothing waits to be purged, not that nobody ever deleted runs.
 
 ## Follow jobs and fix their errors
-Errors don't stop a job: the run is kept, so that the next job tries again, and the error is listed on the job's page
-with the file that could not be deleted and its owner. Group them by kind, owner or project to see what to fix first,
-and **Download all (CSV)** to send them to the people concerned. Once fixed, **Run again**.
+Every job, whatever it does (the storage's, users' groups, exports, indexing inputs), is in **Admin → Jobs**. Filter
+them by kind (or **Storage jobs**) and status, or find them by any word they have: a project, a path, who started
+them, their number (`#12`), a word of their error.
+
+**What a job freed** is first on its page and in its last log line, for the jobs that delete files:
+- *Delete old results* counts the runs' sizes recorded when they ended (those of unknown size are counted apart), less what
+  soft deletes keep;
+- *Hard-delete runs* counts what soft deletes had left;
+- *Delete artifacts* measures the files before deleting them.
+
+**Errors don't stop a job.** The run is kept, so that the next job tries again, and the error is listed on the job's page
+with the file that could not be deleted and its owner. Group errors by kind, owner or project to see what to fix first,
+and use **Download all (CSV)** to send them to the people concerned. Once fixed, **Run again**.
 
 - **Permissions**: the server could not delete files. The worker runs as root and deletes files as their owner
   (`setuid`): on NFS, check that root can change to the owner's user, or fix the files' permissions.
 - **Outside the storage**: the folder isn't in `QABOARD_STORAGE_ROOTS`, where QA-Board never deletes anything.
 - **Git**: the project's repository can't be read (see above).
-- **Storage not mounted?**: a folder is missing where the storage may just not be mounted (see above).
+- **Storage not mounted?**: a folder is missing where the storage may not be mounted (see above).
 
-Only one job of each kind runs at a time. Cancel a running job from its page: it stops within seconds. If it's still
+Only one job of each kind runs at a time (but exports and people's deletions). A job you start while one of its
+kind runs waits in the queue, and starts when it's done; the same job twice is refused. Schedules don't wait: their
+run is skipped, and the schedule says why. Cancel a running job from its page: it stops within seconds. If it's still
 *Cancelling* after a minute, its worker is stuck, e.g. reading a storage that doesn't answer: **Stop without waiting**
 marks it as cancelled, so another job of its kind can start. Its worker may stay busy with it until it gets an answer:
 restart the backend (or wherever `qaboard-admin jobs worker` runs) to stop it at once.
@@ -156,8 +213,8 @@ The numbers come from the `storage_usage` table, one row per batch and user who 
 A rebuild reads every run once, chunk by chunk: count about 5 minutes for 50 million runs.
 
 **Who sees other people's usage**: admins see everyone's. Other users see other people's runs, exports and the
-*Users* leaderboard only in the projects where they are developers or owners from a grant, a group or *qaboard.yaml*:
-not just because they're signed in, even when `projects.signed_in_role` makes every signed-in user a developer. To show
+*Users* leaderboard only in the projects where they are developers or owners from a grant, a group or *qaboard.yaml*.
+Being signed in isn't enough, even when `projects.signed_in_role` makes every signed-in user a developer. To show
 everyone's usage to everyone who can see the project, set `storage.others_visible_to` (`QABOARD_STORAGE_OTHERS_VISIBLE_TO`)
 to `signed_in` in **Admin → Settings**. Only signed-in users have Storage usage.
 
@@ -190,8 +247,9 @@ Users see what they own in **Storage usage → Not tracked**, from the latest sc
 files are all theirs. Admins see everyone's there when they choose *Everyone's*, or someone's from the *Users* tab.
 Scanning doesn't change anything on disk: it only adds the exports it finds to QA-Board.
 
-Delete old scans from the **Scans** list or the scan's page: only what they found is deleted, not the files. Users then
-see the latest scan that's done.
+Each scan saves what it finds in QA-Board's database, and **Scans** says how much it takes there. Delete one from the list
+or its page, or [all but the latest](#database): only what they found is deleted, not the files. Users then see the
+latest scan that's done.
 
 <details>
 <summary>How long scans take, and what they don't see</summary>
@@ -204,6 +262,26 @@ Scans see what the backend sees: the storage must be mounted at the same paths a
 results, and the worker reads it as root. Files of uids the backend can't name show as numbers.
 
 </details>
+
+## Keep the database small {/* #database */}
+Scans save a row per folder they list, and jobs their log and errors: over the months, they can take more space in the
+PostgreSQL database than the runs. **Admin → Storage → Database** shows what the database takes, by table, and how much is
+for scans, jobs, runs and inputs.
+
+**Delete them…** deletes all the scans but the latest that finished, and the jobs that ended over 3 months ago, with their
+logs and errors. No file, run or result is deleted. **Options…** keeps more scans, changes the age, or starts with a dry
+run. It always keeps the latest job of each kind and status, those of schedules, exports and scans that exist, and
+scans in use. To delete a single job, use the bin on its page.
+
+QA-Board doesn't delete them by itself: click **Do it every week…** to [schedule it](#schedule-jobs).
+
+:::caution[Deleting rows doesn't shrink the database's files]
+PostgreSQL reuses the space of deleted rows for new ones, but rarely gives it back to the disk. After a first big cleanup,
+turn on **Give the space back to the disk** (`VACUUM FULL`): it rewrites the tables of scans and jobs. Meanwhile the pages
+about them wait, and so do jobs, for minutes on big databases. The database's disk needs enough free space for a copy of what stays.
+It first waits up to 5 minutes for older transactions to end, in any database of the PostgreSQL server: until then, nothing can be given back.
+It's not worth it every week.
+:::
 
 ## Exports
 ### Where people export {/* #export-destinations */}
@@ -232,7 +310,7 @@ under `QABOARD_STORAGE_ROOTS`.
 Exports of **copies** are made as the user who exports, so that they own the copies, and the folders they go in (e.g. `new/`
 and `reference/` with a folder per side): the backend needs to run as root (or with
 the `SETUID`/`SETGID` capabilities), and to know the user's account and groups (`QABOARD_GROUPS_COMMAND`, or the server's
-`/etc/group`), see [users' accounts](/docs/backend-admin/user-management#users-accounts). Without their groups, copies
+`/etc/group`), see [users' accounts](/docs/backend-admin/project-access#users-accounts). Without their groups, copies
 only have the user's primary group, and fail for files they read through other groups.
 Users it doesn't know can only export links. Before copying, the preview checks, as the user, that they can write in
 the folder and read the runs' files, and says what they can't, and when QA-Board only knows their primary group.
@@ -240,9 +318,9 @@ When files fail, users see what went wrong, and a reference to find the details 
 [monitoring exports](/docs/backend-admin/monitoring#exports).
 
 ### Zips QA-Board prepares {/* #export-links */}
-Zips over 200 MB aren't sent while people wait: QA-Board writes them on the server, in the `export` job, then emails
-the person who asked a link to download them (and lists them in their **Storage usage → Exports**, with a **Download**
-button). Smaller zips are downloaded at once, as before. The settings, in **Admin → Settings**:
+Zips over 200 MB aren't sent while people wait. QA-Board writes them on the server, in the `export` job, then emails
+the person who asked a link to download them. It also lists them in their **Storage usage → Exports**, with a **Download**
+button. Smaller zips are downloaded at once, as before. The settings, in **Admin → Settings**:
 
 - `storage.export_link_from_mb` (*Prepare zips bigger than*, `QABOARD_EXPORT_LINK_FROM_MB`, 200): zips over this size
   are prepared, and their owner gets a download link. `0`: every zip is.
@@ -260,12 +338,14 @@ at once, in a lane of their own: a long export doesn't hold back people's deleti
 Like other exports, they don't count in [storage quotas](/docs/backend-admin/storage-quotas).
 
 ### Exports to a project's bucket {/* #export-bucket */}
-When `storage.export_destinations` lists `bucket` and a project's owners connect a [bucket for
-exports](/docs/storage/buckets#what-goes-where) (or you do, for a group or every project, in **Admin → Storage**),
-people can export there: the same `export` job writes the files under
-`<the bucket's folder>/exports/<user>/<project>/<date>-<name>-<id>/`, without size limit, copying files inside the storage when
-the bucket's credentials can read the runs' files, else downloading and sending them through the server. It needs no
-disk on the server. QA-Board doesn't expire them: deleting one in **Storage usage → Exports** deletes its folder in the
+People can export to a bucket when `storage.export_destinations` lists `bucket` and a project's owners connect a
+[bucket for exports](/docs/storage/buckets#what-goes-where) (or you do, for a group or every project, in
+**Admin → Storage**). The same `export` job writes the files under
+`<the bucket's folder>/exports/<user>/<project>/<date>-<name>-<id>/`, without size limit. It copies files inside the
+storage when the bucket's credentials can read the runs' files, and otherwise downloads and sends them through the server.
+It needs no disk on the server.
+
+QA-Board doesn't expire these exports. Deleting one in **Storage usage → Exports** deletes its folder in the
 bucket (unless the bucket's owners turned off deletes), and the bucket's lifecycle rules apply.
 
 <details>
@@ -311,7 +391,7 @@ waiting for **Fail stuck runs**, with the same kind of reason in **Runs activity
 again. Runs from older clients, and runs waiting in a queue, are left to **Fail stuck runs**.
 
 ## Schedule jobs
-Click **New schedule**, choose the job and its settings, and when it runs with a cron expression
+In **Admin → Jobs**, click **New schedule**, choose the job and its settings, and when it runs with a cron expression
 (`minute hour day-of-month month day-of-week`, e.g. `0 2 * * *` every night at 2:00) in a time zone. The form shows the
 next runs. A schedule's run is skipped, with a message, while a job of the same kind is still running.
 
@@ -329,12 +409,13 @@ For example, to replace the cron job of the [server's setup](/docs/deploy#option
 - *Nightly purge*: **Hard-delete runs** of `*`, **Both**, created before `1month`, every night.
 - *Artifacts*: **Delete artifacts** of `*`, commits without runs for `2months`, every Sunday.
 - *Stuck runs*: **Fail stuck runs** of `*`, pending for over `1week`, every night.
+- *Old scans and jobs*: **Delete old scans and jobs**, those that ended over `3months` ago, every Sunday.
 
 <details>
 <summary>Where jobs run</summary>
 
 The backend's container starts a worker next to the web server (`qaboard-admin jobs worker`): every replica runs one,
-and the database decides which runs a job. The workers' list is in **Admin → Storage**, and their logs are the
+and the database decides which runs a job. The workers' list is in **Admin → Jobs**, and their logs are the
 backend's. Set `QABOARD_JOBS_WORKER=0` to run the worker elsewhere, with the same storage mounts.
 
 When the backend restarts (e.g. a deploy), the running job stops at its next check and is queued again: another worker

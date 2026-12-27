@@ -1,0 +1,66 @@
+---
+id: from-openroad
+title: Compare OpenROAD-flow-scripts runs
+sidebar_label: From OpenROAD-flow-scripts
+description: "Send the metadata.json of OpenROAD-flow-scripts to QA-Board: slack, area, power, wire length and DRC errors of each design, against the reference commit's, with the layout's pictures side by side."
+---
+
+[OpenROAD-flow-scripts](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts) writes a design's results in
+`reports/<platform>/<design>/<variant>/metadata.json`: hundreds of values, from synthesis to the final layout. Send those you decide
+with to QA-Board, with the layout's pictures, and each commit shows what it did to every design.
+
+1. **Run the flow**, up to the metadata. `metadata-generate` only writes the file; `make metadata` also checks it on OpenROAD's
+   dashboard ([metrics](https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/blob/master/docs/contrib/Metrics.md)):
+
+   ```bash
+   cd flow
+   make DESIGN_CONFIG=designs/nangate45/gcd/config.mk finish metadata-generate
+   ```
+
+2. **Send it**, from the *flow/* folder, with this script:
+
+   ```python title="flow/send_run.py"
+   import json
+   import sys
+   from pathlib import Path
+
+   import qaboard
+   from qaboard import define_metric
+
+   define_metric("finish__timing__setup__ws", label="Worst setup slack", smaller_is_better=False, group="Timing")
+   define_metric("finish__timing__setup__tns", label="Total negative slack", smaller_is_better=False, group="Timing")
+   define_metric("finish__design__instance__area", label="Cell area", suffix=" µm²", smaller_is_better=True, group="Area")
+   define_metric("finish__power__total", label="Power", suffix=" W", smaller_is_better=True, group="Power")
+   define_metric("detailedroute__route__wirelength", label="Wire length", suffix=" µm", smaller_is_better=True, group="Routing")
+   define_metric("detailedroute__route__drc_errors", label="DRC errors", target=0, smaller_is_better=True, group="Routing")
+
+   KEPT = ("finish__timing__", "finish__design__", "finish__power__", "detailedroute__route__")
+
+   platform, design = sys.argv[1:]
+   reports = Path("reports", platform, design, "base")
+   metadata = json.loads((reports / "metadata.json").read_text())
+   with qaboard.start_run(input=f"{platform}/{design}", metadata={"platform": platform}) as run:
+       run.log_metrics({
+           name: value for name, value in metadata.items()
+           if name.startswith(KEPT) and isinstance(value, (int, float)) and "iter:" not in name
+       })
+       for file in (reports / "metadata.json", *reports.glob("final_*.webp")):
+           run.log_artifact(file)
+   ```
+
+   ```bash
+   python send_run.py nangate45 gcd
+   ```
+
+3. **Open the run**, from the address the script prints: the metrics are compared with those of the same design on the reference
+   branch, and the pictures of the layout (*final_routing.webp*, *final_placement.webp*...) with the reference's.
+
+- **Slack is in the platform's unit**: the file says it, in `run__flow__platform__time_units`. It's nanoseconds for Nangate45,
+  picoseconds for ASAP7. Compare a design with itself, not across platforms.
+- **Values can be missing**: the flow writes `"N/A"` or `"ERR"` for what it couldn't read. The script leaves out what isn't a number.
+- **Other values**: add their first words to `KEPT`, e.g. `"cts__"` or `"synth__"`.
+- **To try options of the flow**, like `PLACE_DENSITY`, give them as configurations: `start_run(..., configs=[{"PLACE_DENSITY": 0.7}])`.
+  Each is another run of the design, to compare side by side.
+- **To stop regressions**, write rules for the slack and the DRC errors in the [quality gate](/docs/quality-gate).
+
+We tried the script on the *metadata.json* of *nangate45/gcd* from the project's v3.0. Names can change with its versions: check yours.

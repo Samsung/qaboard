@@ -1,0 +1,128 @@
+{
+  "$schema": "https://samsung.github.io/qaboard/benchmarks.schema.json",
+  "qaboard_benchmarks": 1,
+  "source": "k6",
+  "context": {
+    "date": "2026-12-24T14:44:47.853993352Z",
+    "harness": "k6 2.4.0"
+  },
+  "benchmarks": [
+    {
+      "name": "all requests/p50",
+      "group": "all requests",
+      "value": 0.044713918,
+      "unit": "s",
+      "statistic": "p50",
+      "stats": {
+        "mean": 0.03746778604819278,
+        "median": 0.044713918,
+        "min": 0.000642649,
+        "max": 0.10114867400000001,
+        "samples": 415
+      }
+    },
+    {
+      "name": "all requests/p90",
+      "group": "all requests",
+      "value": 0.05324620940000001,
+      "unit": "s",
+      "statistic": "p90"
+    },
+    {
+      "name": "all requests/p95",
+      "group": "all requests",
+      "value": 0.0568322109,
+      "unit": "s",
+      "statistic": "p95"
+    },
+    {
+      "name": "all requests/throughput",
+      "group": "all requests",
+      "value": 81.9771374648747,
+      "unit": "req/s",
+      "smaller_is_better": false
+    },
+    {
+      "name": "all requests/failed",
+      "group": "all requests",
+      "value": 12.530120481927712,
+      "unit": "%"
+    },
+    {
+      "name": "browse/p50",
+      "group": "browse",
+      "value": 0.0460476325,
+      "unit": "s",
+      "statistic": "p50",
+      "stats": {
+        "mean": 0.047543973805732484,
+        "median": 0.0460476325,
+        "min": 0.010532837000000001,
+        "max": 0.10114867400000001,
+        "samples": 314
+      }
+    },
+    {
+      "name": "browse/p90",
+      "group": "browse",
+      "value": 0.0537797221,
+      "unit": "s",
+      "statistic": "p90"
+    },
+    {
+      "name": "browse/p95",
+      "group": "browse",
+      "value": 0.058284148399999985,
+      "unit": "s",
+      "statistic": "p95"
+    },
+    {
+      "name": "browse/throughput",
+      "group": "browse",
+      "value": 62.02607509390519,
+      "unit": "req/s",
+      "smaller_is_better": false
+    },
+    {
+      "name": "checkout/p50",
+      "group": "checkout",
+      "value": 0.002901827,
+      "unit": "s",
+      "statistic": "p50",
+      "stats": {
+        "mean": 0.006141816188118813,
+        "median": 0.002901827,
+        "min": 0.000642649,
+        "max": 0.057846435,
+        "samples": 101
+      }
+    },
+    {
+      "name": "checkout/p90",
+      "group": "checkout",
+      "value": 0.009310179,
+      "unit": "s",
+      "statistic": "p90"
+    },
+    {
+      "name": "checkout/p95",
+      "group": "checkout",
+      "value": 0.013024459,
+      "unit": "s",
+      "statistic": "p95"
+    },
+    {
+      "name": "checkout/throughput",
+      "group": "checkout",
+      "value": 19.951062370969506,
+      "unit": "req/s",
+      "smaller_is_better": false
+    },
+    {
+      "name": "checkout/failed",
+      "group": "checkout",
+      "value": 51.48514851485149,
+      "unit": "%"
+    }
+  ]
+}

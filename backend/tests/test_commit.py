@@ -163,6 +163,9 @@ class TestCommitLookup:
         monkeypatch.setattr(commit_api, 'commit_artifacts_info', MagicMock(return_value={'ok': True}))
         # the models are shared mocks
         monkeypatch.setattr(commit_api, 'Project', MagicMock())
+        # tested on a database, integration_tests/test_commit_ids.py
+        monkeypatch.setattr(commit_api, 'id_filter', MagicMock())
+        monkeypatch.setattr(commit_api, 'on_branch', MagicMock()) # integration_tests/test_git_refs.py
         return commit_api
 
     def results(self, api, *found):
@@ -205,6 +208,19 @@ class TestCommitLookup:
         response, status = self.get(dummy_app, api, HEXSHA)
         assert status == 404
         api.Project.query.filter.assert_not_called()
+
+    def test_unknown_short_commits_fail_fast(self, dummy_app, api):
+        # git would only find a commit whose id starts like this: we just looked for it, no need to clone
+        self.results(api, None, None)
+        response, status = self.get(dummy_app, api, 'a155692ff9dd5c7e')
+        assert status == 404
+        api.Project.query.filter.assert_not_called()
+        # only digits may be a tag
+        self.results(api, None, None)
+        api.Project.query.filter.return_value.one_or_none.return_value = None
+        response, status = self.get(dummy_app, api, '20261201')
+        assert status == 404
+        api.Project.query.filter.assert_called()
 
     def test_invalid_metrics(self, dummy_app, api):
         self.results(api, MagicMock())

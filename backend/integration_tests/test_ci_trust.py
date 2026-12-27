@@ -270,3 +270,51 @@ def test_what_tokens_say_about_gitlab_jobs():
   assert job == {"client": "GitLab CI", "repository": "camera-algo/isp", "ref": "main", "run_id": "7", "job_id": "42",
                  "environment": "production", "job_url": "https://gitlab.example.com/camera-algo/isp/-/jobs/42"}
   assert job_label(job) == "GitLab CI: camera-algo/isp@main"
+
+
+def test_others_accounts_dont_get_in_the_way(team, issuer, client, logged_in):
+  """Whoever has a project makes accounts that trust any repository: its jobs still get their own project's"""
+  alice, root, mallory = team['alice'], team['root'], logged_in('mallory')
+  ci = account(alice)
+  assert trust(alice, ci["id"]).status_code == 201
+  ingest(mallory, 'mallory/project')
+  theirs = account(mallory, project='mallory/project')
+  assert trust(mallory, theirs["id"]).status_code == 201
+  same_name = account(mallory, project='mallory/project', name='ci2')
+  assert trust(mallory, same_name["id"], repository="camera-algo/*").status_code == 201
+  def exchanged(**body):
+    return exchange(client, issuer.token(), **body).get_json().get("service_account")
+  # qa says its project
+  assert exchanged(project=PROJECT) == f"{PROJECT}/ci[bot]"
+  assert exchanged(project=f"{PROJECT}/sub") == f"{PROJECT}/ci[bot]"
+  # with a short name others use too
+  assert exchanged(project=PROJECT, service_account="ci") == f"{PROJECT}/ci[bot]"
+  # older qa: the full name, or a project named like the repository
+  assert exchanged(service_account=f"{PROJECT}/ci[bot]") == f"{PROJECT}/ci[bot]"
+  response = exchange(client, issuer.token())
+  assert response.status_code == 400 and "QABOARD_SERVICE_ACCOUNT" in response.get_json()["error_description"]
+  assert exchange(client, issuer.token(repository="mallory/project")).status_code == 403
+  assert trust(alice, ci["id"], repository=PROJECT).status_code == 201 and trust(mallory, theirs["id"], repository=PROJECT).status_code == 201
+  assert exchange(client, issuer.token(repository=PROJECT)).get_json()["service_account"] == f"{PROJECT}/ci[bot]"
+  # a project nobody trusts the job for: not another project's account, but the server's do
+  response = exchange(client, issuer.token(), project=OTHER)
+  assert response.status_code == 403 and OTHER in response.get_json()["error_description"]
+  nightly = root.post('/api/v1/service-accounts', json={"name": "nightly", "role": "viewer"}).get_json()
+  assert trust(root, nightly["id"], repository="camera-algo/*").status_code == 201
+  assert exchanged(project=OTHER) == "nightly[bot]"
+  assert exchanged(project=PROJECT) == f"{PROJECT}/ci[bot]"
+  # no refusal names accounts
+  for body in ({}, {"service_account": "nobody"}, {"project": OTHER, "service_account": "nobody"}):
+    response = exchange(client, issuer.token(), **body)
+    assert response.status_code in (400, 403)
+    assert "mallory" not in response.get_data(as_text=True) and "nightly" not in response.get_data(as_text=True)
+
+
+def test_git_hosts_jobs_are_trusted_by_repository(team, issuer):
+  """`sub` patterns can match every repository of GitHub or GitLab: only for other CIs"""
+  root = team['root']
+  ci = account(team['alice'])
+  for issuer_url in (ISSUER, 'https://gitlab.com', 'https://gitlab.com/'):
+    response = trust(root, ci["id"], provider="other", issuer=issuer_url, repository=None, conditions={"sub": ["repo:camera-algo/isp:*"]})
+    assert response.status_code == 400 and "repository" in response.get_json()["error"], response.get_json()
+  assert trust(root, ci["id"], provider="other", issuer="https://ci.example.com", repository=None, conditions={"sub": ["camera-algo/isp:*"]}).status_code == 201

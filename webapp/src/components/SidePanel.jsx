@@ -1,13 +1,16 @@
 // A panel docked on the right of the page, under its fixed header, like an inspector: it's part of the layout
 // (the content area gets narrower), it collapses to a rail of icons (one per section), and it can be resized.
 // When the content area is too narrow, the open panel covers the page instead.
+// On phones (narrowWindow.js) there is no rail: a button floats at the bottom of the screen and opens the panel as a
+// sheet from the bottom, over the page, so the results get the whole width.
 // Used by the commit page's View options.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import styled from "styled-components";
 import { Button, Classes, Collapse, Icon, Tag, Tooltip } from "@blueprintjs/core";
 
 import { is_typing } from "./HelpSheet";
-import { siderSpace, useSiderSpace } from "../siderState";
+import { ResizeHandle } from "./ResizeHandle";
+import { isPhone, siderSpace, useIsPhone, useSiderSpace } from "../siderState";
 import { Heading } from "./headings";
 
 // wide enough for a short label under each icon
@@ -24,12 +27,16 @@ const expanded_key = 'controls-panel-expanded';
 const width_key = 'view-options-width';
 // The room the panel takes on the right of the content area it's in (see .qa-content-area in App.css)
 const space_variable = '--qa-side-panel-space';
+const bottom_space_variable = '--qa-side-panel-bottom-space';
+// the floating button of phones: its height and the margins around it
+const fab_room = 72;
 const contentArea = element => element?.closest('.qa-content-area');
 
 const clamp_width = width => Math.round(Math.min(max_width, Math.max(min_width, width)));
-// A rail button's name starts with the word it shows (WCAG 2.5.3: people say what they see to click it)
+// A rail button's name has the word it shows (WCAG 2.5.3: people say what they see to click it): the whole word,
+// "Config (Configuration)"
 const rail_name = ({ title, short }) =>
-  !short || title.toLowerCase().includes(short.toLowerCase()) ? title : `${short} (${title})`;
+  !short || title.toLowerCase().split(' ').includes(short.toLowerCase()) ? title : `${short} (${title})`;
 
 const read = (key, fallback) => {
   try {
@@ -52,19 +59,31 @@ const subscribe = callback => {
   window.addEventListener('resize', callback);
   return () => window.removeEventListener('resize', callback);
 };
-const useContentWidth = () => {
+export const useContentWidth = () => {
   const sider_space = useSiderSpace();
   return useSyncExternalStore(subscribe, () => window.innerWidth - sider_space, () => 1440 - sider_space);
 };
 
-// Open or collapsed: the user's choice is remembered, else it depends on the room
+// Open or collapsed: the user's choice is remembered, else it depends on the room.
+// On phones it starts closed, and opening it there isn't remembered: it covers the page.
 export const useSidePanelExpanded = () => {
-  const [expanded, setExpandedState] = useState(() => read(expanded_key, window.innerWidth - siderSpace() >= open_by_default_from));
+  const [expanded, setExpandedState] = useState(() => !isPhone() && read(expanded_key, window.innerWidth - siderSpace() >= open_by_default_from));
   const setExpanded = useCallback(value => {
     setExpandedState(value);
-    write(expanded_key, value);
+    if (!isPhone()) write(expanded_key, value);
   }, []);
   return [expanded, setExpanded];
+};
+
+// Its width when open, that users choose: [width, setWidth]. For pages that lay out something next to it (`size`)
+export const useSidePanelWidth = () => {
+  const [width, setWidth] = useState(() => clamp_width(read(width_key, default_width)));
+  const updateWidth = useCallback(value => {
+    const clamped = clamp_width(value);
+    setWidth(clamped);
+    write(width_key, clamped);
+  }, []);
+  return [width, updateWidth];
 };
 
 
@@ -97,6 +116,68 @@ const Aside = styled.aside`
   .bp6-dark &[data-overlay] {
     box-shadow: -4px 0 16px rgba(0, 0, 0, 0.5);
   }
+  /* phones: a sheet from the bottom of the screen, as high as its sections, at most most of the screen */
+  /* over the feedback button too */
+  &[data-sheet] {
+    z-index: 20;
+    top: auto;
+    left: 0;
+    width: 100%;
+    max-height: min(85dvh, calc(100dvh - ${props => props.$top}px));
+    border-left: none;
+    border-radius: 12px 12px 0 0;
+    box-shadow: 0 -4px 16px rgba(17, 20, 24, 0.2);
+    padding-bottom: env(safe-area-inset-bottom);
+    transition: none;
+  }
+  .bp6-dark &[data-sheet] {
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.5);
+  }
+  &[data-sheet] .side-panel-body {
+    flex: 0 1 auto;
+  }
+`;
+
+// Phones: behind the sheet, dims the page; a tap closes the sheet
+const Backdrop = styled.div`
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: rgba(17, 20, 24, 0.4);
+`;
+
+// Phones: the button that opens the sheet, at the bottom of the screen in the middle (the feedback button is on the
+// right), like a map app's "List" button
+const FloatingButton = styled.div`
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 19;
+  .side-panel-fab {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1px solid var(--qa-border);
+    border-radius: 20px;
+    background: var(--qa-surface);
+    box-shadow: 0 2px 8px rgba(17, 20, 24, 0.25);
+    font: inherit;
+    font-weight: 600;
+    color: var(--qa-text);
+    white-space: nowrap;
+    cursor: pointer;
+    &:focus-visible {
+      outline: 2px solid var(--qa-intent-primary);
+      outline-offset: 2px;
+    }
+  }
+  .bp6-dark & .side-panel-fab {
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  }
 `;
 
 const Header = styled.div`
@@ -122,41 +203,13 @@ const Header = styled.div`
 `;
 
 // Only the body scrolls
-const Body = styled.div`
+const Body = styled.div.attrs({ className: 'side-panel-body' })`
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--qa-border) transparent;
-`;
-
-// A drag handle on the left edge: a line shows on hover, while dragging, or when focused
-const ResizeHandle = styled.div`
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -4px;
-  width: 8px;
-  cursor: col-resize;
-  touch-action: none;
-  z-index: 1;
-  &::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 3px;
-    width: 2px;
-    background: transparent;
-    transition: background 100ms;
-  }
-  &:hover::after, &[data-active]::after, &:focus-visible::after {
-    background: var(--qa-intent-primary);
-  }
-  &:focus-visible {
-    outline: none;
-  }
 `;
 
 // Sections like Blueprint's compact Section: a small header that folds them, separated by lines
@@ -296,6 +349,7 @@ export const ChangesTooltip = ({ changes }) => <div style={{ maxWidth: 260 }}>
  * onToggleSection(id), onOpenSection(id): a rail icon opens its section
  * changes: what differs from the defaults (a count in the header, its list on hover)
  * reset: { onClick, tooltip } when there is something to reset
+ * size: the page's useSidePanelWidth(), if it needs the width too
  * scrollTo: { id }, a new object each time a section should be brought into view
  */
 const SidePanel = ({
@@ -305,6 +359,7 @@ const SidePanel = ({
   top,
   expanded,
   setExpanded,
+  size,
   sections,
   onToggleSection,
   onOpenSection,
@@ -314,8 +369,10 @@ const SidePanel = ({
   children,
 }) => {
   const content_width = useContentWidth();
-  const overlay = content_width < overlay_below;
-  const [width, setWidth] = useState(() => clamp_width(read(width_key, default_width)));
+  const phone = useIsPhone();
+  const overlay = phone || content_width < overlay_below;
+  const own_size = useSidePanelWidth();
+  const [width, updateWidth] = size ?? own_size;
   // While users drag its edge, only the panel follows the pointer: the content area makes room for it when they let go.
   // Laying out and painting thousands of results again at each move would be janky.
   const [drag_width, setDragWidth] = useState(null);
@@ -329,16 +386,24 @@ const SidePanel = ({
 
   // The content area makes room for the panel (only the rail when the open panel covers the page).
   // Set on the content area, the variable isn't inherited (see App.css): resizing doesn't restyle the whole page.
-  const space = expanded && !overlay ? width : rail_width;
+  const space = phone ? 0 : expanded && !overlay ? width : rail_width;
+  // On phones, room at the bottom instead, so that the floating button doesn't cover the end of the page
   useLayoutEffect(() => {
     const area = contentArea(aside.current);
     area?.style.setProperty(space_variable, `${space}px`);
-    return () => area?.style.removeProperty(space_variable);
-  }, [space]);
-  // the content area follows the panel's width transition, but not on the first render
+    if (phone) area?.style.setProperty(bottom_space_variable, `${fab_room}px`);
+    return () => {
+      area?.style.removeProperty(space_variable);
+      area?.style.removeProperty(bottom_space_variable);
+    };
+  }, [space, phone]);
+  // the content area follows the panel's width transition, but not on the first render: from the frame after it. When
+  // the effect runs before the first frame, the next one is still that one, and the page would slide as it opens
   useEffect(() => {
     const area = contentArea(aside.current);
-    const frame = requestAnimationFrame(() => area?.setAttribute('data-side-panel-ready', ''));
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => area?.setAttribute('data-side-panel-ready', ''));
+    });
     return () => {
       cancelAnimationFrame(frame);
       area?.removeAttribute('data-side-panel-ready');
@@ -387,46 +452,23 @@ const SidePanel = ({
     focus_toggle.current = false;
   }, [expanded, scrollTo]);
 
-  // Resizing: drag the left edge, or focus it and use the arrows. Double-click goes back to the default width
-  const updateWidth = value => {
-    const clamped = clamp_width(value);
-    setWidth(clamped);
-    write(width_key, clamped);
-  };
-  const drag = useRef(null);
-  const onPointerDown = event => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    drag.current = { x: event.clientX, width, last: width };
-    setDragWidth(width);
-  };
-  const onPointerMove = event => {
-    if (!drag.current) return;
-    // kept here too: when users let go, the last move may not have rendered yet
-    drag.current.last = clamp_width(drag.current.width + drag.current.x - event.clientX);
-    setDragWidth(drag.current.last);
-  };
-  const onPointerUp = () => {
-    if (!drag.current) return;
-    updateWidth(drag.current.last);
-    drag.current = null;
-    setDragWidth(null);
-  };
-  const onResizeKey = event => {
-    const step = event.shiftKey ? 64 : 16;
-    const next = {
-      ArrowLeft: width + step,
-      ArrowRight: width - step,
-      Home: max_width,
-      End: min_width,
-    }[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    updateWidth(next);
-  };
-
   const changed_count = changes.length;
+
+  if (!expanded && phone)
+    return <FloatingButton ref={aside}>
+      <button
+        type="button"
+        ref={toggle_ref}
+        className="side-panel-fab"
+        aria-label={`Show the ${title.toLowerCase()}${changed_count ? ` (${changed_count} changed from the defaults)` : ''}`}
+        aria-expanded={false}
+        onClick={() => toggle({ focus: true })}
+      >
+        <Icon icon="settings" aria-hidden />
+        <span aria-hidden>{railLabel ?? title}</span>
+        {changed_count > 0 && <Tag minimal round intent="primary" aria-hidden>{changed_count}</Tag>}
+      </button>
+    </FloatingButton>;
 
   if (!expanded)
     return <Aside ref={aside} $top={top} style={{ width: rail_width }} aria-label={title}>
@@ -471,33 +513,25 @@ const SidePanel = ({
       </Rail>
     </Aside>;
 
-  return <Aside
+  return <>{phone && <Backdrop onClick={() => setExpanded(false)} aria-hidden />}<Aside
     ref={aside}
     $top={top}
-    style={{ width: drag_width ?? width }}
+    style={phone ? undefined : { width: drag_width ?? width }}
     aria-label={title}
     data-overlay={overlay || undefined}
+    data-sheet={phone || undefined}
     data-resizing={resizing || undefined}
   >
-    <ResizeHandle
-      // a focusable separator is a widget, which <hr> can't be
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={`Resize the ${title.toLowerCase()}`}
-      aria-valuenow={drag_width ?? width}
-      aria-valuemin={min_width}
-      aria-valuemax={max_width}
-      tabIndex={0}
-      title="Drag to resize. Double-click for the default width."
-      data-active={resizing || undefined}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-      onDoubleClick={() => updateWidth(default_width)}
-      onKeyDown={onResizeKey}
-    />
+    {!phone && <ResizeHandle
+      label={`Resize the ${title.toLowerCase()}`}
+      width={width}
+      dragged={drag_width}
+      min={min_width}
+      max={max_width}
+      onDrag={setDragWidth}
+      onResize={updateWidth}
+      onReset={() => updateWidth(default_width)}
+    />}
     <Header>
       <Heading look={6}>{title}</Heading>
       {changed_count > 0 && <Tooltip content={<ChangesTooltip changes={changes} />} placement="bottom">
@@ -507,13 +541,13 @@ const SidePanel = ({
         {reset && <Tooltip content={reset.tooltip} placement="bottom">
           <Button icon="reset" text="Reset" variant="minimal" size="small" onClick={reset.onClick} />
         </Tooltip>}
-        <Tooltip content={<>Collapse{shortcut && <Kbd>{shortcut}</Kbd>}</>} placement="bottom-end">
+        <Tooltip content={<>Collapse{shortcut && <Kbd>{shortcut}</Kbd>}</>} placement="bottom-end" disabled={phone}>
           <Button
             ref={toggle_ref}
-            icon="chevron-right"
+            icon={phone ? "cross" : "chevron-right"}
             variant="minimal"
-            size="small"
-            aria-label={`Collapse the ${title.toLowerCase()}`}
+            size={phone ? "medium" : "small"}
+            aria-label={`${phone ? 'Close' : 'Collapse'} the ${title.toLowerCase()}`}
             aria-expanded
             onClick={() => toggle({ focus: true })}
           />
@@ -542,7 +576,7 @@ const SidePanel = ({
         </Collapse>
       </SectionBlock>)}
     </Body>
-  </Aside>;
+  </Aside></>;
 };
 
 export default SidePanel;

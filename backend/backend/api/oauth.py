@@ -2,7 +2,8 @@
 QA-Board as an OAuth 2.1 authorization server (backend/oauth.py), for MCP clients like Open WebUI:
 - its metadata (RFC 8414) at /.well-known/oauth-authorization-server;
 - the protocol's endpoints, that the apps call: /api/v1/oauth/authorize, token, revoke. Public, also when the server
-  requires signing in (backend/actor.py: PUBLIC_ENDPOINTS): the apps authenticate with their secret;
+  requires signing in (backend/actor.py: PUBLIC_ENDPOINTS): the apps authenticate with their secret, or are public
+  clients known by their metadata document (backend/oauth_client_metadata.py), bound to their codes by PKCE;
 - the web app's consent page (/oauth/consent) reads and answers /api/v1/oauth/consent, from a browser session;
 - users list and revoke the apps they allowed, admins register the apps.
 """
@@ -200,13 +201,15 @@ def admin_register_oauth_client():
   return jsonify({**oauth.serialize_client(client), "client_secret": secret}), 201
 
 
-@app.route('/api/v1/admin/oauth/clients/<int:client_id>', methods=['PATCH'])
+@app.route('/api/v1/admin/oauth/clients/<int:client_id>', methods=['POST', 'PATCH'])
 @admin_required
 def admin_update_oauth_client(client_id):
   """{name?, redirect_uris?}"""
   client, error = get_client_or_404(client_id)
   if error:
     return error
+  if oauth.is_public(client):
+    return jsonify({"error": "This app's name and redirect URIs come from its metadata document, at its client ID: they can't be changed here."}), 400
   body = request.get_json(silent=True) or {}
   try:
     changes = {

@@ -157,7 +157,7 @@ class TestSearchesAndPages:
 
   def test_sort_and_flags(self):
     assert clean_sort(None) == 'last_run' and clean_sort('path') == 'path'
-    assert [clean_sort(s) for s in ('first_run', 'runs', 'path_desc', 'name')] == ['first_run', 'runs', 'path_desc', 'name']
+    assert [clean_sort(s) for s in ('first_run', 'runs', 'path_desc', 'name', 'owner')] == ['first_run', 'runs', 'path_desc', 'name', 'owner']
     # by a metadata key, whatever its name: it's a parameter of the query
     assert clean_sort('meta:iso') == 'meta:iso' and clean_sort("meta_desc:a:b' --") == "meta_desc:a:b' --"
     for wrong in ('id; DROP TABLE', 'meta:', 'meta', 'meta:' + 'k' * 201, 'other:iso', ['path']):
@@ -191,7 +191,7 @@ class TestAnswers:
       'id': 7, 'public_id': None, 'database': '/data', 'path': 'night/street a.png', 'name': 'street a.png', 'folder': 'night', 'data': {},
       'full_path': '/data/night/street a.png',
       'runs': 3, 'first_run_at': "2026-11-20T10:30:00Z", 'last_run_at': "2026-11-20T10:30:00Z",
-      'file_missing_since': None, 'thumbnail_url': "/api/v1/inputs/7/thumbnail?project=group%2Frepo", 'url': "/s/data/night/street%20a.png", 'image_width': None, 'image_height': None,
+      'file_missing_since': None, 'recorded_at': None, 'file_created_at': None, 'file_modified_at': None, 'file_owner': None, 'thumbnail_url': "/api/v1/inputs/7/thumbnail?project=group%2Frepo", 'url': "/s/data/night/street%20a.png", 'image_width': None, 'image_height': None,
     }
     flat = serialize_input({'id': 1, 'database': 'rel', 'path': 'a.png', 'data': {'metadata': {'x': 1}}, 'position': 0}, 'a')
     assert (flat['name'], flat['folder'], flat['runs'], flat['url'], flat['position'], flat['data']) == ('a.png', '', 0, None, 0, {'metadata': {'x': 1}})

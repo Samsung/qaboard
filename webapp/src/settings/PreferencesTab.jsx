@@ -47,7 +47,7 @@ export const PreferencesTab = ({ user }) => {
       <FormGroup label="Theme">
         <SegmentedControl aria-label="Theme" options={theme_options} value={theme} onValueChange={setTheme} inline/>
       </FormGroup>
-      <FormGroup label="Lists of commits" helperText={commit_density_help}>
+      <FormGroup label="Lists of commits and batches" helperText={commit_density_help}>
         <SegmentedControl aria-label="Commit list density" options={density_options} value={density} onValueChange={setDensity} inline/>
       </FormGroup>
       <FormGroup label="Batch and database in runs' names" helperText="Runs' names can start with the batch and the database of their input, in the run cards, the logs and the tables.">
@@ -70,7 +70,7 @@ export const PreferencesTab = ({ user }) => {
       </FormGroup>
       <FormGroup label="Runs' settings" helperText="Click a shortened setting in any run to switch between shortened and full settings.">
         <Switch checked={!!hide_shared} onChange={toggleHideShared} label="Hide the settings all runs share, show them once above the runs"/>
-        <Switch checked={shorten_long} onChange={toggleShortenLong} label="Shorten long settings with …, e.g. paths, commands and lists. Hover them to see them in full"/>
+        <Switch checked={shorten_long} onChange={toggleShortenLong} label="Shorten long settings, like paths, commands and lists. Hover them to see them in full"/>
       </FormGroup>
       <FormGroup label="Feedback" helperText="Without it, send feedback from the cheat sheet (?) or the command palette (Ctrl K).">
         <Switch checked={feedback_button} onChange={event => setFeedbackButton(event.target.checked)} label="Show the Feedback button at the bottom right of the pages"/>

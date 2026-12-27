@@ -7,29 +7,36 @@ import logging
 import pytz
 import json
 import datetime
+import hashlib
 from backend import clock
 
 import ujson
 from flask import request, jsonify, make_response, g
 
-from sqlalchemy import func, and_, or_, asc, text
+from sqlalchemy import func, and_, or_, false, text
 from sqlalchemy.orm import selectinload
-
-from sqlalchemy.sql import label
 
 # Like the CLI: ENV > secrets > site package (e.g. qaboard-site-sirc) > default
 from qaboard.compat import mappings as _path_mappings
+from qaboard.key_metrics import key_metrics, with_key_metrics
 from qaboard.sentry_utils import traces_sample_rate
 
 from backend import app, db_session
-from ..models import Project, CiCommit, Batch, Output, ProjectView, batches_stats, outputs_of_batches
+from ..models import Project, CiCommit, Batch, Output, ProjectSettings, ProjectView, DeletedBatch, batches_stats, outputs_of_batches
 from ..search import parse_query, commits_search_filter, escape_like
+from ..git_refs import on_branch, branches_query
 from ..metrics_aggregation import parse_metrics_arg
+from ..metrics_definitions import available_metrics
+from ..date_args import date_arg
+from ..runs_list import USER_PREFIX, normalized
+from ..same_inputs import batches_with_same_inputs
+from ..reference_branch import reference_branch_of
 from .auth import is_authorized_user, get_current_user, forbidden_project
-from ..mine import identity_of, identity_named, commit_is_mine, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
+from ..mine import identity_of, identity_named, commit_is_mine, commit_has_origins, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
+from ..project_settings import metrics_settings
 from ..settings import app_name, setting, sandbox_html, source as settings_source
-from .. import uploads, server_actions, server_runner, maintenance, storage, export_destinations
+from .. import data_folders, public_ids, uploads, server_actions, server_runner, maintenance, storage, export_destinations, embeddings, hybrid_cache
 from ..maintenance import UNAVAILABLE_RETRY_AFTER
 from ..config import upload_max_file_size
 from ..annotations import describe_sources
@@ -156,10 +163,15 @@ def _site_config() -> dict:
         # what people and runs share with the server (backend/storage.py): `shared_folders`, runs may name folders of a
         # storage the server reads (else they send their files); `shared_paths`, people open the server's folders from
         # their machines (else the web app offers no paths to copy and no exports to a folder)
-        "storage": {"shared_folders": storage.shared_folders(), "shared_paths": storage.shared_paths()},
+        "storage": {"shared_folders": storage.shared_folders(), "shared_paths": storage.shared_paths(),
+                    # whether admins added folders of data the server reads (datasets): without them and without
+                    # shared paths, it reads no input but those in buckets (the web app says so)
+                    "data_folders": bool(data_folders.paths())},
         # where people can export runs' files (backend/export_destinations): ["folder"] where they open the server's storage,
         # else ["zip"], or what admins chose (storage.export_destinations) among folder, zip, bucket, agent
         "exports": {"destinations": export_destinations.offered()},
+        # the Inputs page finds images by what they show: an embeddings service is set (backend/embeddings.py)
+        "smart_search": embeddings.enabled(),
         # The docs served by this server at /docs/ match its version. Can be e.g. https://samsung.github.io/qaboard/
         "docs_root": setting('web.docs_root') or '/',
         # What scripts install to use qa and the SDK here: pip requirements, e.g. a site package next to qaboard
@@ -184,6 +196,8 @@ def _site_config() -> dict:
         # What signed-out visitors see first, above the projects, and the projects Explore shows first (who can read them)
         "welcome": {"title": setting('web.welcome_title'), "text": setting('web.welcome_text')},
         "featured_projects": featured_projects(),
+        # Views worth opening first (web.showcases): [{project, title, text, link}], of the projects this user can read
+        "showcases": showcases(),
         # Shown to users who can't log in, e.g. which credentials to use
         "login_hint": setting('auth.login_hint'),
         # Where users install WebCDE, which opens runs whose outputs have a cde.sh
@@ -207,6 +221,18 @@ def featured_projects() -> list:
   """The featured projects (web.featured_projects) this user can read: the others' ids aren't told"""
   from ..access import can
   return [project_id for project_id in setting('web.featured_projects') or [] if can('project.read', project_id)]
+
+
+def showcases() -> list:
+  """The things to try (web.showcases) in the projects this user can read"""
+  from ..access import can
+  readable = {}
+  def can_read(project_id):
+    if project_id not in readable:
+      readable[project_id] = can('project.read', project_id)
+    return readable[project_id]
+  return [{name: record.get(name) for name in ('project', 'title', 'text', 'link')}
+          for record in setting('web.showcases') or [] if can_read(record.get('project'))]
 
 
 @app.route("/api/v1/health")
@@ -298,13 +324,13 @@ def get_commits(branch=None):
   def in_scope(query):
     query = query.filter(CiCommit.project_id == project_id)
     if branch:
-      query = query.filter(CiCommit.branch.in_([branch, f'origin/{branch}']))
+      query = query.filter(on_branch(db_session, branch, project_id))
     if committer_name:
       query = query.filter(CiCommit.committer_name == committer_name)
     if identity:
       query = query.filter(commit_is_mine(identity))
     if origins:
-      query = query.filter(CiCommit.batches.any(batch_origin_in(origins)))
+      query = query.filter(commit_has_origins(origins))
     return query
 
   to_date_s = request.args.get('to', None)
@@ -414,9 +440,9 @@ def scope_and_origins(scopes=SCOPES):
 @app.route("/api/v1/commit-counts/")
 def get_commits_counts():
   """
-  How many commits the lists would show, for each scope: {"all", "mine", "without_ci"}.
-  `mine` is null for anonymous users. Same parameters as /api/v1/commits: project, branch, committer, from, to
-  (by default the last 30 days: counts are never over the whole history).
+  How many commits the lists would show, for each scope: {"all", "mine", "without_ci", "mine_without_ci"}.
+  `mine` and `mine_without_ci` are null for anonymous users. Same parameters as /api/v1/commits: project, branch, committer, from, to
+  (by default the last 30 days: counts are never over the whole history), and ?user=: "mine" is that person's.
   """
   project_id = request.args['project']
   if not is_authorized_user(None, project_id):
@@ -430,15 +456,23 @@ def get_commits_counts():
   query = db_session.query(CiCommit.id).filter(CiCommit.project_id == project_id, commit_is_listed())
   branch = (request.args.get('branch') or '').replace('origin/', '')
   if branch:
-    query = query.filter(CiCommit.branch.in_([branch, f'origin/{branch}']))
+    query = query.filter(on_branch(db_session, branch, project_id))
   if request.args.get('committer'):
     query = query.filter(CiCommit.committer_name == request.args['committer'])
   query = query.filter(CiCommit.authored_datetime >= from_date, CiCommit.authored_datetime <= to_date)
-  identity = identity_of(g.actor.user)
+  someone = (request.args.get('user') or '').strip()
+  identity = (identity_named(someone) if someone else identity_of(g.actor.user)) if g.actor.user is not None else None
+  # one pass over the commits for the four counts
+  mine = commit_is_mine(identity) if identity else false()
+  without_ci = commit_has_origins(['webapp', 'local'])
+  nb_all, nb_mine, nb_without_ci, nb_mine_without_ci = query.with_entities(
+    func.count(), func.count().filter(mine), func.count().filter(without_ci), func.count().filter(and_(mine, without_ci)),
+  ).one()
   return jsonify({
-    "all": query.count(),
-    "mine": query.filter(commit_is_mine(identity)).count() if identity else None,
-    "without_ci": query.filter(CiCommit.batches.any(batch_origin_in(['webapp', 'local']))).count(),
+    "all": nb_all,
+    "mine": nb_mine if identity else None,
+    "without_ci": nb_without_ci,
+    "mine_without_ci": nb_mine_without_ci if identity else None,
   })
 
 
@@ -452,11 +486,20 @@ def get_batches():
   - ?scope=mine|others|all, ?origin=webapp,local,ci (backend/mine.py), ?branch=
   - ?user=<user name or email> with ?scope=mine: someone else's batches, e.g. a colleague's tunings, still only in the
     projects the caller can read
-  - ?status=pending: with runs that wait or run, failed: with failed runs. ?since_days=7: with runs in the last days.
+  - ?experiment=loss/focal: this experiment's, whoever ran it ("@ada| loss/focal" too), not those under it
+  - ?same_inputs_as=<batch id>, alone with ?project=: the earlier batches that ran its inputs, those that ran the most first
+    (backend/same_inputs.py), with `same_inputs: {shared, total}`: they ran `shared` of its `total` inputs
+  - ?person=ada: of commits whose author's name has it, or started by a user whose name has it. Unlike ?user=, for
+    people we only know from git
+  - ?status=pending: with runs that wait or run, failed: with failed runs, missed: with runs that worked and
+    miss their targets. ?since_days=7: with runs in the last days. ?from=&to=: whose latest run is between two dates, days
+    (the last one included) or dates and times, like /api/v1/runs.
   - ?metrics={"name": target}: aggregate those metrics over each batch's runs, like /api/v1/commits.
-    ?metrics=default: each project's default metric (qaboard.yaml), its name is the batch's `default_metric`,
+    ?metrics=default: each project's first key metric (qaboard/key_metrics.py), its name is the batch's `default_metric`,
     its definition `default_metric_info` (label, unit...): lists across projects don't fetch each project
   - Pages: ?limit= (default 50) &offset=. The X-Has-More header says if there are more.
+  - ?with_deleted=true, with ?project= and no ?status= nor ?experiment=: also the batches that had runs and were deleted
+    (models/DeletedBatch.py), where they were in the list, with `deleted: {at, by, runs}` and no runs
   """
   project_id = request.args.get('project')
   if project_id and not is_authorized_user(None, project_id):
@@ -472,9 +515,10 @@ def get_batches():
     # lists are scrolled, not paged: deep offsets would only be slow
     offset = int_arg('offset', default=0, max_value=10000)
     since_days = int_arg('since_days', min_value=1, max_value=3650)
+    from_date, to_date = date_arg('from', request.args), date_arg('to', request.args, end=True)
     status = request.args.get('status') or None
-    if status not in (None, 'pending', 'failed'):
-      raise ValueError(f"Unknown status {status!r}: use pending or failed")
+    if status not in (None, 'pending', 'failed', 'missed'):
+      raise ValueError(f"Unknown status {status!r}: use pending, failed or missed")
     default_metrics = request.args.get('metrics') == 'default'
     metrics_to_aggregate = {} if default_metrics else json.loads(request.args.get('metrics', '{}'))
   except PermissionError as e:
@@ -483,6 +527,8 @@ def get_batches():
     return jsonify({"error": f"{e}"}), 400
   if not project_id and not project_ids and not (identity and request.args.get('scope') == 'mine'):
     return jsonify({"error": "Give a ?project=, or ask for your batches with ?scope=mine"}), 400
+  if request.args.get('same_inputs_as'):
+    return get_batches_with_same_inputs(project_id, request.args['same_inputs_as'], limit)
   skipped = skip_metrics_aggregation()
   if any(p.startswith(skipped) for p in ([project_id] if project_id else project_ids)):
     metrics_to_aggregate, default_metrics = {}, False
@@ -509,17 +555,38 @@ def get_batches():
     query = query.filter(batch_origin_in(origins))
   branch = (request.args.get('branch') or '').replace('origin/', '')
   if branch:
-    query = query.filter(CiCommit.branch.in_([branch, f'origin/{branch}']))
+    query = query.filter(on_branch(db_session, branch, project_id or project_ids or None))
+  experiment = normalized(request.args.get('experiment'))
+  if experiment:
+    query = query.filter(is_experiment(experiment))
+  person = (request.args.get('person') or '').strip()
+  if person:
+    query = query.filter(batch_is_by(person))
   if since_days:
     # naive UTC, like the batches' dates
     query = query.filter(Batch.latest_output_datetime >= clock.utcnow() - datetime.timedelta(days=since_days))
+  if from_date:
+    query = query.filter(Batch.latest_output_datetime >= from_date)
+  if to_date:
+    query = query.filter(Batch.latest_output_datetime < to_date)
   if status == 'pending':
     query = query.filter(Batch.outputs.any(Output.is_pending == True))  # noqa: E712
   elif status == 'failed':
     query = query.filter(Batch.outputs.any(and_(Output.is_failed == True, Output.deleted.isnot(True))))  # noqa: E712
+  elif status == 'missed':
+    # they worked, and miss their targets (backend/missed.py)
+    query = query.filter(Batch.outputs.any(and_(Output.missed.isnot(None), Output.is_failed.isnot(True), Output.is_pending.isnot(True), Output.deleted.isnot(True))))
   query = query.order_by(Batch.latest_output_datetime.desc().nulls_last(), Batch.id.desc())
 
-  if project_id or project_ids:
+  with_deleted = request.args.get('with_deleted') == 'true' and bool(project_id) and not status and not experiment
+  if with_deleted:
+    # the first pages of both lists, merged: the page is in them
+    deleted = deleted_batches_query(project_id, identity, origins, branch, since_days, person, from_date, to_date).limit(offset + limit + 1).all()
+    live = query.limit(offset + limit + 1).all()
+    by_date = lambda b: (b.latest_output_datetime or datetime.datetime.min, b.id)  # noqa: E731
+    batches = sorted([*live, *deleted], key=by_date, reverse=True)[offset:]
+    has_more = len(batches) > limit
+  elif project_id or project_ids:
     batches = query.offset(offset).limit(limit + 1).all()
     has_more = len(batches) > limit
   else:
@@ -541,22 +608,29 @@ def get_batches():
     # we may have stopped before the end
     has_more = len(batches) > limit or not exhausted
   batches = batches[:limit]
+  page_order = list(batches)
 
   from ..models.Batch import no_stats
   default_metric = {}
+  # deleted batches have no runs: no stats
+  batches = [b for b in batches if not isinstance(b, DeletedBatch)]
   if default_metrics:
-    # one aggregation per default metric: projects often share theirs
+    # one aggregation per metric: projects often share theirs
     skipped = skip_metrics_aggregation()
     projects = {b.ci_commit.project_id for b in batches if not b.ci_commit.project_id.startswith(skipped)}
     metrics = Project.data['qatools_metrics']
     rows = (db_session
-            .query(Project.id, metrics['default_metric'].astext, metrics['available_metrics'])
+            .query(Project.id, metrics, Project.data['metrics_definitions'], ProjectSettings.data['metrics'])
+            .outerjoin(ProjectSettings, ProjectSettings.project_id == Project.id)
             .filter(Project.id.in_(projects))) if projects else []
     names, definitions = {}, {}
-    for id, name, available in rows:
-      names[id] = name
-      # how to show it: its label, unit, scale...
-      definitions[id] = (available or {}).get(name) if name and isinstance(available, dict) else None
+    for id, config, declared, settings in rows:
+      # how to show it: its label, unit, scale, whether it adds up... from the metrics file and from the code
+      config = config if isinstance(config, dict) else {}
+      config = with_key_metrics({**config, 'available_metrics': available_metrics(config, declared)}, settings)
+      known = config['available_metrics']
+      names[id] = next(iter(key_metrics(config)), None)
+      definitions[id] = known.get(names[id]) if names[id] else None
     default_metric = {b.id: names[b.ci_commit.project_id] for b in batches if names.get(b.ci_commit.project_id)}
     stats = {}
     for name in set(default_metric.values()):
@@ -566,22 +640,95 @@ def get_batches():
     stats = batches_stats(db_session, [b.id for b in batches], metrics_to_aggregate)
   def serialize(batch):
     commit = batch.ci_commit
+    if isinstance(batch, DeletedBatch):
+      return {
+        **batch.to_dict(),
+        # not a batch's id: nothing opens it
+        'id': f'deleted-{batch.id}',
+        'deleted': {'at': batch.to_dict()['deleted_at'], 'by': batch.deleted_by, 'runs': batch.runs},
+        **no_stats,
+        'project': commit.project_id,
+        'commit': serialize_commit(commit),
+      }
     return {
       **batch.to_dict(db_session, with_aggregation=metrics_to_aggregate, stats=stats.get(batch.id, no_stats)),
       'project': commit.project_id,
-      'commit': {
-        'id': commit.hexsha,
-        'branch': re.sub('^origin/', '', commit.branch) if commit.branch else '',
-        'message': commit.message,
-        'committer_name': commit.committer_name,
-        'authored_datetime': commit.authored_datetime.isoformat() if commit.authored_datetime else None,
-      },
+      'commit': serialize_commit(commit),
       **({
         'default_metric': default_metric.get(batch.id),
         'default_metric_info': definitions.get(commit.project_id) if batch.id in default_metric else None,
       } if default_metrics else {}),
     }
-  return batches_response([serialize(b) for b in batches], has_more)
+  # in the merged order
+  return batches_response([serialize(b) for b in page_order], has_more)
+
+
+def get_batches_with_same_inputs(project_id, batch_ref, limit):
+  """GET /api/v1/batches?project=&same_inputs_as=: the caller checked that the user can read the project"""
+  if not project_id:
+    return jsonify({"error": "Give the ?project= of the batch in ?same_inputs_as="}), 400
+  batch = public_ids.find(Batch, batch_ref)
+  # another project's: as if it didn't exist
+  if batch is None or batch.ci_commit.project_id != project_id:
+    return jsonify({"error": f"No batch {batch_ref} in {project_id}"}), 404
+  project = db_session.query(Project.data).filter(Project.id == project_id).scalar()
+  found = batches_with_same_inputs(db_session, batch, reference_branch_of(project), limit)
+  ids = [id for id, _ in found]
+  batches = {b.id: b for b in (db_session.query(Batch).options(selectinload(Batch.ci_commit).selectinload(CiCommit.project)).filter(Batch.id.in_(ids)))}
+  stats = batches_stats(db_session, ids)
+  return batches_response([{
+    **batches[id].to_dict(db_session, stats=stats.get(id)),
+    'project': project_id,
+    'commit': serialize_commit(batches[id].ci_commit),
+    'same_inputs': same_inputs,
+  } for id, same_inputs in found if id in batches], has_more=False)
+
+
+def serialize_commit(commit):
+  """What lists of batches say of their commit"""
+  return {
+    'id': commit.hexsha,
+    'branch': re.sub('^origin/', '', commit.branch) if commit.branch else '',
+    'message': commit.message,
+    'committer_name': commit.committer_name,
+    'authored_datetime': commit.authored_datetime.isoformat() if commit.authored_datetime else None,
+  }
+
+
+def is_experiment(experiment):
+  """Batches of this experiment (normalized), whoever ran it: EXPERIMENT_SQL (backend/runs_list.py) for the ORM"""
+  label = func.regexp_replace(func.regexp_replace(Batch.label, USER_PREFIX, ''), '/+', '/', 'g')
+  return func.btrim(label, '/') == experiment
+
+
+def batch_is_by(person, model=Batch):
+  """A filter on batches (joined with their commit): the commit's author or who started it, by a part of their name"""
+  pattern = f'%{escape_like(person)}%'
+  return or_(CiCommit.committer_name.ilike(pattern, escape='\\'), model.user_name.ilike(pattern, escape='\\'))
+
+
+def deleted_batches_query(project_id, identity, origins, branch, since_days, person='', from_date=None, to_date=None):
+  """The batches of a project that had runs and were deleted, like the live ones get_batches lists"""
+  from ..deleted_batches import not_replaced
+  query = (db_session.query(DeletedBatch)
+           .join(CiCommit, DeletedBatch.ci_commit_id == CiCommit.id)
+           .options(selectinload(DeletedBatch.ci_commit))
+           .filter(CiCommit.project_id == project_id, not_replaced()))
+  if identity:
+    query = query.filter(batch_is_not_mine(identity, DeletedBatch) if request.args.get('scope') == 'others' else batch_is_mine(identity, DeletedBatch))
+  if origins:
+    query = query.filter(batch_origin_in(origins, DeletedBatch))
+  if branch:
+    query = query.filter(on_branch(db_session, branch, project_id))
+  if person:
+    query = query.filter(batch_is_by(person, DeletedBatch))
+  if since_days:
+    query = query.filter(DeletedBatch.latest_output_datetime >= clock.utcnow() - datetime.timedelta(days=since_days))
+  if from_date:
+    query = query.filter(DeletedBatch.latest_output_datetime >= from_date)
+  if to_date:
+    query = query.filter(DeletedBatch.latest_output_datetime < to_date)
+  return query.order_by(DeletedBatch.latest_output_datetime.desc().nulls_last(), DeletedBatch.id.desc())
 
 
 def batches_response(batches, has_more):
@@ -617,26 +764,14 @@ def get_branches():
   except ValueError as e:
     return jsonify({"error": f"Invalid limit: {e}"}), 400
 
+  branches, name, latest = branches_query(db_session, project_id)
   if search is None and limit is None:
-    branches = (db_session
-                .query(CiCommit.branch)
-                .filter(CiCommit.project_id==project_id)
-                .distinct()
-                .order_by(CiCommit.branch)
-               )
-    # Commits from clients that don't know their branch have none
-    return jsonify([b[0] for b in branches.yield_per(1000) if b[0]])
+    return jsonify([b for b, _ in branches.order_by(name).yield_per(1000)])
 
-  name = func.regexp_replace(CiCommit.branch, '^origin/', '')
-  latest = func.max(CiCommit.authored_datetime)
-  branches = (db_session
-              .query(name, latest)
-              .filter(CiCommit.project_id==project_id, CiCommit.branch.isnot(None))
-             )
   if search:
     # what we show: names without origin/
     branches = branches.filter(name.ilike(f'%{escape_like(search)}%', escape='\\'))
-  branches = branches.group_by(name).order_by(latest.desc().nulls_last(), name).limit(limit or 50)
+  branches = branches.order_by(latest.desc().nulls_last(), name).limit(limit or 50)
   return jsonify([b for b, _ in branches])
 
 
@@ -650,16 +785,39 @@ quiet_after_days = 90
 human_origins = ('webapp', 'local')
 
 
-# Everyone's part of projects_usage, for a minute: every Explore and home page load asks for it
+# Everyone's part of /api/v1/projects, for a minute: nearly every page load asks for it, and scripts that watch the server.
+# In each process, and in Redis for the others: else each of them reads it again every minute
 _usage_cache = {'at': None, 'value': None}
 usage_cache_seconds = 60
 
 
+def usage_cache_key():
+  from ..database import engine
+  # other databases may use the same Redis
+  return f"projects-usage:{hashlib.sha256(str(engine.url).encode()).hexdigest()}"
+
+
+def forget_usage():
+  """For tests: the next request reads it again"""
+  _usage_cache.update(at=None, value=None)
+  if hybrid_cache.redis_available():
+    try:
+      hybrid_cache.redis_client.delete(usage_cache_key())
+    except hybrid_cache.redis.RedisError:
+      hybrid_cache.redis_failed()
+
+
 def global_usage():
-  """{project: (latest human activity, batches per day, viewers)}, the same for every user"""
+  """What's the same for every user: {project: latest human activity}, {project: batches per day}, {project: viewers}, {project: commits}"""
   now = clock.utcnow()
-  if _usage_cache['at'] and (now - _usage_cache['at']).total_seconds() < usage_cache_seconds:
+  is_fresh = lambda cache: cache['at'] and (now - cache['at']).total_seconds() < usage_cache_seconds
+  if is_fresh(_usage_cache):
     return _usage_cache['value']
+  key = usage_cache_key()
+  shared = hybrid_cache.get_many([key]).get(key)
+  if shared and is_fresh(shared):
+    _usage_cache.update(shared)
+    return shared['value']
   # batches' dates are naive UTC (api/outputs.py)
   first_day = (now - datetime.timedelta(days=activity_days - 1)).date()
   # Only what quiet projects need: the index finds the recent batches, whatever the size of the history
@@ -682,15 +840,24 @@ def global_usage():
                .query(ProjectView.project_id, func.count(func.distinct(ProjectView.user_id)))
                .filter(ProjectView.last_viewed_at >= now - datetime.timedelta(days=quiet_after_days))
                .group_by(ProjectView.project_id))
-  value = (human, activity, views)
+  value = (human, activity, views, commit_counts())
   _usage_cache.update(at=now, value=value)
+  hybrid_cache.set_many({key: {'at': now, 'value': value}}, ttl=usage_cache_seconds)
   return value
+
+
+def commit_counts(project_ids=None):
+  """{project: how many commits it has}, for those that have some. Of all the projects, it reads an index of every commit"""
+  query = db_session.query(CiCommit.project_id, func.count()).group_by(CiCommit.project_id)
+  if project_ids is not None:
+    query = query.filter(CiCommit.project_id.in_(project_ids))
+  return dict(query)
 
 
 def projects_usage(user_id=None, identity=None):
   """For each project: its human activity, its batches per day, its viewers, and mine (see get_projects)"""
   now = clock.utcnow()
-  human, activity, views = global_usage()
+  human, activity, views, _ = global_usage()
   my_views = dict(db_session
                   .query(ProjectView.project_id, ProjectView.last_viewed_at)
                   .filter(ProjectView.user_id == user_id)) if user_id is not None else {}
@@ -722,6 +889,32 @@ def projects_usage(user_id=None, identity=None):
     **({'my_latest_activity': iso(mine.get(project_id))} if identity is not None else {}),
   }
 
+
+def projects_rows(summary, archived):
+  """
+  What get_projects needs from each project, sorted by id. Their data has their whole qaboard.yaml and metrics, tens of kB
+  each: PostgreSQL only sends what we answer.
+  `data || '{}'` decompresses it once, OFFSET 0 keeps that in the subquery: else each `data->...` decompresses it again.
+  It's also why data that isn't an object, or has no valid configuration, gives nulls and not an error for everyone's list.
+  """
+  if summary:
+    columns = "p.data->'git' AS git, p.data->'legacy' AS legacy, p.data->'latest_output_datetime' AS data_latest_output_datetime"
+  else:
+    columns = "p.data - '{milestones,qatools_metrics,qatools_config}'::text[] AS data, p.data ? 'qatools_config' AS has_config"
+  return db_session.execute(text(f"""
+    SELECT p.id, p.latest_output_datetime, p.archived_at, p.created_via,
+           (SELECT max(c.authored_datetime) FROM ci_commits c WHERE c.project_id = p.id) AS latest_commit_datetime,
+           p.data->'qatools_config'->'project' AS project_config,
+           {columns}
+    FROM (
+      SELECT id, latest_output_datetime, archived_at, created_via, data || '{{}}' AS data FROM projects
+      {'' if archived else 'WHERE archived_at IS NULL'}
+      OFFSET 0
+    ) p
+    ORDER BY lower(p.id)
+  """)).all()
+
+
 @app.route("/api/v1/projects")
 def get_projects():
   """
@@ -736,73 +929,47 @@ def get_projects():
   - activity: how many batches got runs on each of the last 30 days (UTC), oldest first. null without any,
   - views_90d: how many users viewed it in the last 90 days, my_last_view: when I did (signed-in users).
   - my_latest_activity: my latest batch or commit in the last 90 days, the home page's "Your projects" (signed-in users).
-  One grouped query each: sites have hundreds of projects.
+  Those, and total_commits, can be a minute old. One query each: sites have hundreds of projects.
   """
   summary = request.args.get('summary', 'false') != 'false'
-  commits = (db_session
-             .query(
-               CiCommit.project_id,
-               label('latest_commit_datetime', func.max(CiCommit.authored_datetime)),
-               label('total_commits', func.count()),
-             )
-             .group_by(CiCommit.project_id)
-             .subquery()
-            )
-  if summary:
-    data_columns = [Project.data['git'], Project.data['qatools_config']['project'], Project.data['legacy'], Project.data['latest_output_datetime']]
-  else:
-    data_columns = [Project.data]
-  projects = (db_session
-              .query(
-                Project.id,
-                Project.latest_output_datetime,
-                Project.archived_at,
-                commits.c.latest_commit_datetime,
-                commits.c.total_commits,
-                *data_columns,
-              )
-              # and the projects created explicitly, before their first commit
-              .outerjoin(commits, commits.c.project_id == Project.id)
-              .filter(or_(commits.c.total_commits.isnot(None), Project.created_via == 'api'))
-              .order_by(asc(func.lower(Project.id)))
-             )
   # archived projects: only with ?archived=true
   archived = request.args.get('archived', 'false') != 'false'
-  if not archived:
-    projects = projects.filter(Project.archived_at.is_(None))
   user_info = get_current_user(to_jsonify=False)
   signed_in = user_info.get('is_authenticated')
   usage = projects_usage(user_info.get('user_id') if signed_in else None, identity_of(g.actor.user) if signed_in else None)
-  response = {}
-  for project_id, latest_output_datetime, archived_at, latest_commit_datetime, total_commits, *data in projects.yield_per(1000):
-    if not is_authorized_user(user_info, project_id):
-      continue
+  projects = [p for p in projects_rows(summary, archived) if is_authorized_user(user_info, p.id)]
 
+  counts = global_usage()[-1]
+  # those whose first commit came since we counted (or whose last one was deleted)
+  if outdated := [p.id for p in projects if (p.latest_commit_datetime is not None) != (p.id in counts)]:
+    counts = {**{id: count for id, count in counts.items() if id not in outdated}, **commit_counts(outdated)}
+
+  response = {}
+  for p in projects:
+    # projects created explicitly are listed before their first commit
+    if p.id not in counts and p.created_via != 'api':
+      continue
     if summary:
-      git, qatools_config_project, legacy, data_latest_output_datetime = data
       data = {}
-      if git is not None:
-        data['git'] = {k: git[k] for k in summary_git_keys if k in git}
-      if qatools_config_project is not None:
-        data['qatools_config'] = {'project': qatools_config_project}
-      if legacy is not None:
-        data['legacy'] = legacy
-      if data_latest_output_datetime is not None:
-        data['latest_output_datetime'] = data_latest_output_datetime
+      if isinstance(p.git, dict):
+        data['git'] = {k: p.git[k] for k in summary_git_keys if k in p.git}
+      if p.project_config is not None:
+        data['qatools_config'] = {'project': p.project_config}
+      if p.legacy is not None:
+        data['legacy'] = p.legacy
+      if p.data_latest_output_datetime is not None:
+        data['latest_output_datetime'] = p.data_latest_output_datetime
     else:
-      data = data[0]
-      data.pop('milestones', None)
-      if "qatools_metrics" in data:
-        del data['qatools_metrics']
-      if "qatools_config" in data:
-        data['qatools_config'] = {"project": data['qatools_config'].get("project", {})}
-    response[project_id] = {
+      data = p.data if isinstance(p.data, dict) else {}
+      if p.has_config:
+        data['qatools_config'] = {'project': p.project_config or {}}
+    response[p.id] = {
       'data': data,
-      'latest_output_datetime': latest_output_datetime.isoformat() if latest_output_datetime else None, # isoformat not necessary?
-      'latest_commit_datetime': latest_commit_datetime.isoformat() if latest_commit_datetime else None,
-      'total_commits': total_commits or 0,
-      **({'archived': True} if archived_at is not None else {}),
-      **usage(project_id),
+      'latest_output_datetime': p.latest_output_datetime.isoformat() if p.latest_output_datetime else None, # isoformat not necessary?
+      'latest_commit_datetime': p.latest_commit_datetime.isoformat() if p.latest_commit_datetime else None,
+      'total_commits': counts.get(p.id, 0),
+      **({'archived': True} if p.archived_at is not None else {}),
+      **usage(p.id),
     }
   response = make_response(ujson.dumps(response))
   response.headers['Content-Type'] = 'application/json'
@@ -820,7 +987,11 @@ def get_project():
 
   # Milestones from older versions, kept for rollbacks: they are in their own table, see /api/v1/milestones
   # (data.has_runs_from_code: the project's code creates runs, the sidebar shows the Runs page, see backend/runs_list.py)
-  return jsonify({k: v for k, v in project.data.items() if k != 'milestones'})
+  data = {k: v for k, v in project.data.items() if k not in ('milestones', 'metrics_settings')}
+  # what its owners set about its metrics: every page needs it, to show them in that order
+  if settings := metrics_settings(db_session, project_id):
+    data['metrics_settings'] = settings
+  return jsonify(data)
 
 
 # Views are counted at most once an hour per user and project: enough to tell projects people look at

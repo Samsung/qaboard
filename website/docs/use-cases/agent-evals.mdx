@@ -45,8 +45,8 @@ A run's metrics are 0 or 1 for `passed`, so the gate's rules aggregate them over
 
 <RepoFile path="examples/agent-evals/qaboard.yaml" title="qaboard.yaml" section="gate" />
 
-The verdict goes where the coding agent's change is reviewed: with `--post-comment github` (or `gitlab`), `qa gate`
-posts its table on the pull request, and says when the change loosens the gate's own rules or when tasks only passed
+The verdict goes where the coding agent's change is reviewed. With `--post-comment github` (or `gitlab`), `qa gate`
+posts its table on the pull request. It also says when the change loosens the gate's own rules, or when tasks only passed
 after being run again. Rules your project's owners set in the web app hold whatever the commit says (see
 [comment on pull requests](/docs/quality-gate-pull-requests) and
 [rules a commit can't change](/docs/quality-gate#project-rules)).
@@ -58,10 +58,13 @@ The transcripts are text files, diffed by the text viewer; the reports are HTML.
 [transcript viewer](/docs/user-guide/other-viewers#transcripts) aligns each conversation with the reference's, turn
 by turn, with the tool calls, the scores and the first difference.
 
+Your evals already run with [promptfoo](https://www.promptfoo.dev/)? `qa upload results.json` makes a run of each of its tests, with
+its conversation, pass rate and cost, and no code to write: see [promptfoo's results](/docs/upload-results#promptfoo).
+
 <RepoFile path="examples/agent-evals/qaboard.yaml" title="qaboard.yaml" section="inputs,outputs" />
 
-Conversations are memoized by everything they depend on (the model file, the prompt, the tools, the flags, the task
-and the agent's code): a commit that doesn't change them reuses the identical conversation, which keeps CI fast and
+Conversations are memoized by everything they depend on: the model file, the prompt, the tools, the flags, the task
+and the agent's code. A commit that doesn't change them reuses the identical conversation, which keeps CI fast and
 reviews stable.
 
 ## Try it on the demo {/* #run-this-example */}
@@ -96,7 +99,7 @@ qa batch ci                     # 12 tasks, 3 per category
 
 `qa batch ci` shows the results in the web app. With the
 [quickstart](/docs/get-started/quickstart#save-results-from-your-computer)'s server, first
-`export QABOARD_URL=http://localhost:5151 QA_STORAGE=/tmp/qaboard`. See the example's
+[connect `qa` to it](/docs/get-started/quickstart#save-results-from-your-computer). See the example's
 [README](https://github.com/Samsung/qaboard/tree/master/examples/agent-evals#readme) for the flags, the 24 tasks and
 the prompt sweep.
 

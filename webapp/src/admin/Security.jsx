@@ -112,7 +112,7 @@ const ApplyAlert = ({ check, onClose }) => {
     {check && <>
       <p>Set <strong>{check.label}</strong> (<code>{check.key}</code>) to <Value value={check.recommended}/>?</p>
       <p className={Classes.TEXT_MUTED}>{check.why}</p>
-      <p>It's saved as from Admin → Settings, where you can change it back, and the audit log records it.</p>
+      <p>You can change it back in Admin → Settings. The audit log records it.</p>
     </>}
   </Alert>;
 };
@@ -123,14 +123,12 @@ const Intro = ({ maintainers }) => {
   return <Callout intent={Intent.PRIMARY} icon="shield" style={{ maxWidth: 900, marginBottom: 20 }} title="Recommendations for exposed servers">
     <p>
       QA-Board's defaults suit trusted teams: everyone signed in sees the projects, sends results and acts on runs.
-      If people you don't know can reach this server, because anyone can sign up or because it's on the internet,
-      these are the settings we recommend for it. A server for one team can keep its defaults.
+      If people you don't know can reach this server (open sign-up, or on the internet), apply these recommendations.
     </p>
     <p style={{ margin: 0 }}>
       <a href={docsUrl(docs_root, DOCS)} target="_blank" rel="noopener noreferrer">Why each matters, and what to do around the server</a>
       {maintainers?.email && <>
-        {' · '}Want a hand? QA-Board's maintainers would love to help you set it up:{' '}
-        <a href={mailtoUrl(maintainers)}>write to them</a>.
+        {' · '}<a href={mailtoUrl(maintainers)}>Ask QA-Board's maintainers for help</a>
       </>}
     </p>
   </Callout>;
@@ -211,32 +209,33 @@ export const Security = () => {
     <Intro maintainers={data?.maintainers}/>
     <UsersFiles check={all.find(check => check.id === 'files_host')}/>
     <div style={{ marginBottom: 12 }}><Summary summary={data?.summary}/></div>
-    <AdminTabs section="security" tabs={tabs} selected={tab} label="Security settings, by severity"/>
-    {checks.length === 0 && <p className={Classes.TEXT_MUTED}>{empty_tab[tab.id]}</p>}
-    {/* on narrow screens, the table scrolls sideways instead of the page */}
-    {checks.length > 0 && <div style={{ overflowX: 'auto' }}>
-    <Table compact aria-label="Security settings">
-      <thead>
-        <tr><th>Setting</th><th>Now</th><th>Recommended</th><th>Why</th><th>Status</th></tr>
-      </thead>
-      <tbody>
-        {checks.map(check => <tr key={check.id} data-testid={`security-${check.id}`}>
-          <td><Name check={check}/></td>
-          <td><Current check={check}/></td>
-          <td className="recommended">{check.recommended_text ?? <Value value={check.recommended}/>}</td>
-          <td className="why">
-            <Detail text={check.why ?? ''}/>
-            {check.note && <span className="note" role="note">
-              <Icon icon="warning-sign" size={12} intent={Intent.WARNING} aria-hidden/> {check.note}
-            </span>}
-            {check.not_needed && <span className={`note ${Classes.TEXT_MUTED}`}>{check.not_needed}</span>}
-            {check.docs && <a className="note" href={docsUrl(docs_root, check.docs)} target="_blank" rel="noopener noreferrer">Docs <Icon icon="share" size={10}/></a>}
-          </td>
-          <td><Status check={check} onApply={setApplying}/></td>
-        </tr>)}
-      </tbody>
-    </Table>
-    </div>}
+    <AdminTabs section="security" tabs={tabs} selected={tab} label="Security settings, by severity">
+      {checks.length === 0 && <p className={Classes.TEXT_MUTED}>{empty_tab[tab.id]}</p>}
+      {/* on narrow screens, the table scrolls sideways instead of the page */}
+      {checks.length > 0 && <div style={{ overflowX: 'auto' }}>
+      <Table compact aria-label="Security settings">
+        <thead>
+          <tr><th>Setting</th><th>Now</th><th>Recommended</th><th>Why</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          {checks.map(check => <tr key={check.id} data-testid={`security-${check.id}`}>
+            <td><Name check={check}/></td>
+            <td><Current check={check}/></td>
+            <td className="recommended">{check.recommended_text ?? <Value value={check.recommended}/>}</td>
+            <td className="why">
+              <Detail text={check.why ?? ''}/>
+              {check.note && <span className="note" role="note">
+                <Icon icon="warning-sign" size={12} intent={Intent.WARNING} aria-hidden/> {check.note}
+              </span>}
+              {check.not_needed && <span className={`note ${Classes.TEXT_MUTED}`}>{check.not_needed}</span>}
+              {check.docs && <a className="note" href={docsUrl(docs_root, check.docs)} target="_blank" rel="noopener noreferrer">Docs <Icon icon="share" size={10}/></a>}
+            </td>
+            <td><Status check={check} onApply={setApplying}/></td>
+          </tr>)}
+        </tbody>
+      </Table>
+      </div>}
+    </AdminTabs>
     <ApplyAlert check={applying} onClose={() => setApplying(null)}/>
   </section>;
 };

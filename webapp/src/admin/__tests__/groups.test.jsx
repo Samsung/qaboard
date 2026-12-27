@@ -64,7 +64,7 @@ describe('Groups', () => {
     renderAt('/admin/groups', <Groups/>);
     const sync = within(await screen.findByRole('group', { name: "Updates of users' groups" }));
     expect(sync.getByText(/every day/)).toBeInTheDocument();
-    expect(sync.getByRole('link', { name: 'done' })).toHaveAttribute('href', '/admin/storage/jobs/31');
+    expect(sync.getByRole('link', { name: 'done' })).toHaveAttribute('href', '/admin/jobs/31');
     fireEvent.click(sync.getByRole('button', { name: 'Update now' }));
     await waitFor(() => expect(calls(fetch, 'POST', '/api/v1/admin/jobs')).toHaveLength(1));
     expect(body(calls(fetch, 'POST', '/api/v1/admin/jobs')[0])).toEqual({ kind: 'sync_groups', params: {} });
@@ -202,6 +202,7 @@ describe('Roles on all projects', () => {
     renderAt('/admin', <InstanceRoles/>);
     const row = within(await screen.findByTestId('instance-grant-4'));
     expect(row.getByText('qa')).toBeInTheDocument();
+    expect(row.getByText('Never')).toBeInTheDocument();
     expect(calls(fetch, 'GET', '/api/v1/admin/grants')[0][0]).toBe('/api/v1/admin/grants?resource_type=instance');
 
     await pick(screen.getByLabelText('User or group'), 'car', 'Carol');

@@ -1,9 +1,9 @@
-// Admin → Storage → a job: what it does, its progress, its log, and its errors grouped by kind, owner and project,
+// Admin → Jobs → a job: what it does, its progress, its log, and its errors grouped by kind, owner and project,
 // to fix them (e.g. permissions) and run it again.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AnchorButton, Button, Card, Classes, Colors, HTMLTable, Intent, ProgressBar, Tag, Tooltip,
+  Alert, AnchorButton, Button, Card, Classes, Colors, HTMLTable, Intent, ProgressBar, Tag, Tooltip,
 } from "@blueprintjs/core";
 import styled from "styled-components";
 
@@ -13,12 +13,12 @@ import { history, Link } from "../router";
 import { Time, parseDate } from "../settings/format";
 import { Loading, NonIdealState } from "../components/states";
 import { AdminCannotShow, AdminError } from "./states";
-import { jobQuery, jobErrorsQuery, job_errors_page_size, cancelJob, retryJob, isActiveJob } from "./api";
+import { jobQuery, jobErrorsQuery, job_errors_page_size, cancelJob, deleteJob, retryJob, isActiveJob } from "./api";
 import { Pager } from "./Users";
 import {
-  JobStatus, counters, error_kinds, errorKindLabel, nbErrors, number, formatBytes, formatDuration, jobDuration, isStale, kind_labels,
+  JobStatus, counters, error_kinds, errorKindLabel, nbErrors, number, formatBytes, formatDuration, jobDuration, isStale, kind_labels, jobUrl,
 } from "./jobs";
-import { Workers } from "./Storage";
+import { Workers } from "./Jobs";
 import { ref } from '../publicIds';
 import { Callout, Heading } from "../components/headings";
 
@@ -46,8 +46,9 @@ const Log = styled.pre`
 const level_classes = { error: Classes.INTENT_DANGER, warning: Classes.INTENT_WARNING, success: Classes.INTENT_SUCCESS, debug: Classes.TEXT_MUTED };
 
 
+const value_or_unknown = value => value ?? 'Unknown';
 // Counts of errors by kind, owner or project: clicking one shows only its errors
-const ErrorGroup = ({ title, rows, field, label = value => value ?? 'Unknown', filters, filter }) => rows.length > 0 && <Card compact style={{ minWidth: 0 }}>
+const ErrorGroup = ({ title, rows, field, label = value_or_unknown, filters, filter }) => rows.length > 0 && <Card compact style={{ minWidth: 0 }}>
   <Heading look={6} level={4}>{title}</Heading>
   <HTMLTable compact style={{ width: '100%' }}>
     <tbody>
@@ -121,8 +122,9 @@ export const JobDetail = ({ id }) => {
   const queryClient = useQueryClient();
   const { data: job, isPending, error, refetch } = useQuery(jobQuery(id));
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   if (isPending) return <Loading label="Loading the job"/>;
-  if (error) return <AdminCannotShow error={error} refetch={refetch} kind="job" name={`#${id}`} list={{ to: '/admin/storage', text: 'All jobs' }}/>;
+  if (error) return <AdminCannotShow error={error} refetch={refetch} kind="job" name={`#${id}`} list={{ to: '/admin/jobs', text: 'All jobs' }}/>;
 
   const act = promise => {
     setBusy(true);
@@ -133,18 +135,23 @@ export const JobDetail = ({ id }) => {
       })
       .finally(() => setBusy(false));
   };
-  const again = changes => act(retryJob(queryClient, ref(job), changes)).then(new_job => new_job && history.push(`/admin/storage/jobs/${ref(new_job)}`));
+  const again = changes => act(retryJob(queryClient, ref(job), changes)).then(new_job => new_job && history.push(jobUrl(new_job)));
   const cancel = () => act(cancelJob(queryClient, ref(job))).then(job => job && toaster.show({ message: job.status === 'cancelled' ? 'Cancelled' : 'It stops in a few seconds', intent: Intent.SUCCESS, timeout: 3000 }));
   const forceCancel = () => act(cancelJob(queryClient, ref(job), { force: true })).then(job => job && toaster.show({ message: 'Cancelled', intent: Intent.SUCCESS, timeout: 3000 }));
+
+  const remove = () => act(deleteJob(queryClient, ref(job))).then(deleted => {
+    setDeleting(false);
+    if (deleted) history.push('/admin/jobs');
+  });
 
   const progress = job.progress ?? {};
   const active = isActiveJob(job);
   const fraction = progress.projects_total ? (progress.projects_done ?? 0) / progress.projects_total : null;
   const errors = nbErrors(job);
-  const shown_counters = (counters[job.kind] ?? []).filter(counter => counter.main || progress[counter.key]);
+  const shown_counters = (counters[job.kind] ?? []).filter(counter => (counter.main && !(counter.measured && progress[counter.key] === undefined)) || progress[counter.key]);
 
   return <>
-    <div style={{ marginBottom: 12 }}><Link to="/admin/storage">← Storage</Link></div>
+    <div style={{ marginBottom: 12 }}><Link to="/admin/jobs">← Jobs</Link></div>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
       <Heading look={3} style={{ margin: 0 }}>#{job.id} {job.kind_label ?? kind_labels[job.kind]}</Heading>
       <JobStatus job={job}/>
@@ -155,8 +162,12 @@ export const JobDetail = ({ id }) => {
         </Tooltip>}
         {!active && job.dry_run && <Button icon="trash" text="Run it for real" intent={Intent.DANGER} onClick={() => again({ dry_run: false })} loading={busy}/>}
         {!active && <Button icon="refresh" text="Run again" onClick={() => again()} loading={busy}/>}
+        {!active && <Tooltip content="Delete this job, its log and errors" hoverOpenDelay={300}><Button icon="trash" variant="minimal" aria-label="Delete this job" onClick={() => setDeleting(true)}/></Tooltip>}
       </span>
     </div>
+    <Alert isOpen={deleting} intent={Intent.DANGER} icon="trash" confirmButtonText="Delete the job" cancelButtonText="Cancel" loading={busy} onConfirm={remove} onCancel={() => setDeleting(false)}>
+      <p>Delete job #{ref(job)}, its log and its errors? What it did isn't undone. To delete all the old ones, see <Link to="/admin/storage/database">Storage → Database</Link>.</p>
+    </Alert>
     <p style={{ marginTop: 8 }}>{job.description}{job.dry_run ? ' — dry run: nothing is deleted' : ''}</p>
     <p className={Classes.TEXT_MUTED} style={{ fontSize: 13 }}>
       Started by {job.created_by ?? 'unknown'}{job.schedule_id ? ' (a schedule)' : ''}, <Time iso={job.created_at}/>
@@ -173,6 +184,9 @@ export const JobDetail = ({ id }) => {
     </Callout>}
     {active && job.cancel_requested && <Callout intent={Intent.WARNING} icon="stop" title="Cancelling" style={{ marginBottom: 12 }}>
       The job stops at its next check, usually in seconds. If it doesn't, its worker is stuck (e.g. on a storage that doesn't answer): stop it without waiting.
+    </Callout>}
+    {job.status === 'queued' && job.waits_for && <Callout icon="time" style={{ marginBottom: 12 }}>
+      Jobs of this kind run one at a time: it starts when <Link to={jobUrl(job.waits_for)}>#{ref(job.waits_for)}</Link> is done.
     </Callout>}
     {job.status === 'queued' && <Workers workers={job.workers} queued/>}
     {isStale(job) && <Callout intent={Intent.WARNING} title="No news from its worker">

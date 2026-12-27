@@ -44,6 +44,50 @@ def test_documented_paths_are_routes():
   assert not missing, f"Documented, but not routes of backend/api/: {missing}"
 
 
+# Every route of these is documented: settings people change in the web app, so that scripts and coding agents can
+# set up a server and its projects with `qa api` (paths relative to /api/v1)
+DOCUMENTED_PREFIXES = ('/admin/', '/project/', '/projects', '/storage/', '/service-accounts', '/user/', '/auth/device', '/setup', '/audit/', '/directory', '/milestones')
+# ...except, with why
+NOT_DOCUMENTED = {
+  ('/admin/authorize', 'get'): "nginx asks it before serving the admin tools (auth_request), not for scripts",
+  ('/admin/pgadmin/authorize', 'get'): "nginx asks it before serving pgAdmin (auth_request), not for scripts",
+  ('/admin/oauth/clients/{}', 'patch'): "the same as POST, documented",
+  ('/project/view', 'post'): "the web app counts the pages people open",
+  ('/milestones/import/', 'post'): "the web app moves milestones browsers saved before October 2026, once",
+  ('/milestones/import', 'post'): "the web app moves milestones browsers saved before October 2026, once",
+  ('/user/token/', 'post'): "legacy, POST /user/tokens replaces it",
+  ('/user/auth/', 'post'): "the web app's sign-in form; scripts use tokens",
+  ('/user/logout/', 'post'): "the web app's sign-out; scripts revoke their token",
+  ('/user/signup/', 'post'): "the web app's sign-up form",
+  ('/user/signup/continue', 'post'): "the web app's sign-up form, after the email is confirmed",
+  ('/user/verify-email', 'post'): "the link of the email that confirms a sign-up",
+  ('/user/verify-email/', 'post'): "the link of the email that confirms a sign-up",
+  ('/user/verify-email/resend', 'post'): "the web app's sign-up form",
+  ('/user/verify-email/resend/', 'post'): "the web app's sign-up form",
+  ('/user/auth/password-reset', 'post'): "the web app's Forgot password form",
+  ('/user/auth/password-reset/check', 'post'): "the link of the password reset email",
+  ('/user/auth/password-reset/confirm', 'post'): "the link of the password reset email",
+}
+
+
+def test_settings_routes_are_documented():
+  spec = load()
+  base = spec['servers'][0]['url']
+  documented = {(re.sub(r'\{[^}]+\}', '{}', path), method) for path, operations in spec['paths'].items() for method in set(operations) & HTTP_METHODS}
+  missing = []
+  for route, method in sorted(source_routes()):
+    path = route[len(base):]
+    if not route.startswith(base) or not path.startswith(DOCUMENTED_PREFIXES) or (path, method) in NOT_DOCUMENTED:
+      continue
+    # the same route with a trailing slash
+    if (path.rstrip('/'), method) in documented or (path, method) in documented or (path.rstrip('/') + '/', method) in documented:
+      continue
+    missing.append(f"{method.upper()} {route}")
+  assert not missing, f"Document these in backend/openapi.yaml (or say why not in NOT_DOCUMENTED): {missing}"
+  stale = [route for route in NOT_DOCUMENTED if (base + route[0], route[1]) not in source_routes()]
+  assert not stale, f"Not routes anymore, remove them from NOT_DOCUMENTED: {stale}"
+
+
 def test_operations_have_ids_summaries_and_tags():
   spec = load()
   tags = {t['name'] for t in spec['tags']}

@@ -13,11 +13,14 @@ import { commit_page } from './components/CommitRow';
 import { make_output_filter } from './utils';
 import { hasGroups, describesTrends } from './metricGroups';
 import { history, Link } from './router';
+import { useSelected, useUrlText, updateSelected } from './hooks';
 import { usePrefsStore } from './stores/prefs';
 import { path_segment } from './selection';
-import { is_junit } from './viewers/fileTypes';
-import { parseJunit, mergeJunitReports } from './viewers/junit/parse';
+import { is_test_report } from './viewers/fileTypes';
+import { mergeJunitReports } from './viewers/junit/parse';
+import { parseTestReport } from './viewers/junit/formats';
 import { trendsOf, hasTrends } from './trends/model';
+import { has_tolerance, within_tolerance } from './utils/tolerance';
 import { SectionErrorBoundary } from './components/ErrorFallback';
 import { Heading } from "./components/headings";
 
@@ -60,12 +63,12 @@ export function pointsOf(commits, { project, batch_label = 'default', with_runs 
     .sort((a, b) => new Date(a.date) - new Date(b.date));
 }
 
-// The test reports of a commit, one per run: [{name, tests}], or null without any. A run's JUnit files are one set
-// of tests (mergeJunitReports): a test in junit.xml and in the re-run of its failures (rerun.junit.xml) is one test,
-// flaky if it passed when run again. Runs stay apart, by input and configuration.
+// The test reports of a commit, one per run: [{name, tests}], or null without any. A run's reports (JUnit XML, go test
+// -json, TRX, CTRF, TAP) are one set of tests (mergeJunitReports): a test in junit.xml and in the re-run of its
+// failures (rerun.junit.xml) is one test, flaky if it passed when run again. Runs stay apart, by input and configuration.
 // A commit's runs can be thousands: we read those of the first MAX_RUNS_READ, enough for runs that upload reports.
 const MAX_RUNS_READ = 20;
-// a run's report, from the tests of its JUnit files: named after its input and configuration, "codec (strict)"
+// a run's report, from the tests of its report files: named after its input and configuration, "codec (strict)"
 export function reportOfRun(run, run_reports) {
   if (run_reports.length === 0) return null;
   const name = [run.name, run.configuration && `(${run.configuration})`].filter(Boolean).join(' ');
@@ -81,10 +84,10 @@ function useLoadTests() {
       const manifest = await queryClient.fetchQuery(manifestQuery(run.output)).catch(() => null);
       if (!manifest || typeof manifest !== 'object') continue;
       const run_reports = [];
-      for (const path of Object.keys(manifest).filter(is_junit).sort()) {
+      for (const path of Object.keys(manifest).filter(is_test_report).sort()) {
         // the reports of a hundred commits can be big: we don't keep their text once it is read
-        const xml = await queryClient.fetchQuery({ ...fileQuery(`${dir}/${path}`, { responseType: 'text' }), gcTime: 0 }).catch(() => null);
-        const { tests, error } = parseJunit(xml);
+        const text = await queryClient.fetchQuery({ ...fileQuery(`${dir}/${path}`, { responseType: 'text' }), gcTime: 0 }).catch(() => null);
+        const { tests, error } = parseTestReport(text);
         // only what the history needs
         if (!error) run_reports.push(tests.map(({ id, name, path, status, time }) => ({ id, name, path, status, time })));
       }
@@ -95,6 +98,32 @@ function useLoadTests() {
   }, [queryClient]);
 }
 
+// The trends import nothing from the app: we give them what decides if a change matters, for metrics with a tolerance
+export const with_tolerances = available_metrics => {
+  const tolerant = Object.entries(available_metrics ?? {}).filter(([, metric]) => has_tolerance(metric));
+  if (tolerant.length === 0) return available_metrics;
+  return { ...available_metrics, ...Object.fromEntries(tolerant.map(([key, metric]) =>
+    [key, { ...metric, tolerates: (value, ref_value) => within_tolerance(value, ref_value, metric) }])) };
+};
+
+// What people see of the list of tests (Trends.jsx TestsSection), in the page's link: ?tests=flaky&tests_filter=camera,
+// and the package they opened, &tests_in=tests&tests_in=maps. "all" before they pick a view, null while it's closed.
+const TESTS_DEFAULTS = { tests_filter: '' };
+export function useTestsList() {
+  const { query } = useSelected();
+  const [search, setSearch] = useUrlText(query.tests_filter ?? '', text => updateSelected({ tests_filter: text }, { replace: true, defaults: TESTS_DEFAULTS }));
+  const list = !query.tests ? null : {
+    view: query.tests,
+    search,
+    path: query.tests_in === undefined ? undefined : [].concat(query.tests_in),
+  };
+  const onChange = changed => {
+    if ((changed.search ?? '') !== search) setSearch(changed.search ?? '');
+    else updateSelected({ tests: changed.view ?? 'all', tests_in: changed.path }, { replace: true });
+  };
+  return [list, onChange];
+}
+
 const select = point => history.push(point.href);
 const Loading = () => <div className={Classes.SKELETON} style={{ height: 120 }}/>;
 
@@ -103,12 +132,13 @@ export function HistoryTrends({ project, commits, batch_label, available_metrics
   // most projects' metrics say nothing of groups: nothing to look at in their runs
   const describes = describesTrends(available_metrics);
   const points = useMemo(() => describes ? pointsOf(commits, { project, batch_label, with_runs: true, filter }) : [], [describes, commits, project, batch_label, filter]);
-  const trends = useMemo(() => trendsOf(points, available_metrics), [points, available_metrics]);
+  const trends = useMemo(() => trendsOf(points, with_tolerances(available_metrics)), [points, available_metrics]);
   const loadTests = useLoadTests();
   const shown = hasTrends(trends);
-  // links from the tiles: /trends/main#trends-total-tests
+  const [tests, onTestsChange] = useTestsList();
+  // links from the tiles, /trends/main#trends-total-tests, and to the list of tests
   useEffect(() => {
-    const anchor = window.location.hash.slice(1);
+    const anchor = window.location.hash.slice(1) || (new URLSearchParams(window.location.search).has('tests') ? 'trends-each-test' : '');
     if (!shown || !anchor.startsWith('trends-')) return undefined;
     const timer = setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ block: 'start' }), 300);
     return () => clearTimeout(timer);
@@ -116,8 +146,8 @@ export function HistoryTrends({ project, commits, batch_label, available_metrics
   if (!shown) return null;
   return children(<SectionErrorBoundary>
     <Suspense fallback={<Loading/>}>
-      {/* another batch or filter: other runs, whose test reports are read again when asked */}
-      <TrendsReport key={`${batch_label}|${filter ?? ''}`} points={points} trends={trends} loadTests={loadTests} onSelect={select}/>
+      {/* another batch or filter: other runs, whose test reports are read again */}
+      <TrendsReport key={`${batch_label}|${filter ?? ''}`} points={points} trends={trends} loadTests={loadTests} onSelect={select} tests={tests} onTestsChange={onTestsChange}/>
     </Suspense>
   </SectionErrorBoundary>);
 }
@@ -137,7 +167,7 @@ export function BranchTiles({ project, branch, commits, date_range, available_me
     enabled: wants_runs && complete && commits.length > 1 && runs_count <= MAX_RUNS,
   });
   const points = useMemo(() => pointsOf(with_runs ?? commits, { project, with_runs: !!with_runs }), [with_runs, commits, project]);
-  const trends = useMemo(() => trendsOf(points, available_metrics), [points, available_metrics]);
+  const trends = useMemo(() => trendsOf(points, with_tolerances(available_metrics)), [points, available_metrics]);
   if (points.length < 2 || !hasTrends(trends)) return isLoading ? <Loading/> : fallback;
   const open = anchor => history.push(trends_location(project, branch, date_range, anchor));
   return <SectionErrorBoundary>

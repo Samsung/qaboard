@@ -29,8 +29,9 @@ import ujson
 
 # Connections per process. uwsgi runs 4 threads per process (uwsgi.ini), each with its own session: 4 is enough,
 # the overflow covers the occasional extra connection (the metrics' background thread). Plus SIDE_POOL_SIZE for
-# `side_engine`. The database's max_connections must cover (pool_size + max_overflow + SIDE_POOL_SIZE) * processes *
-# replicas, twice during rolling deploys: see services/db/qaboard.conf
+# `side_engine`. The jobs worker has more threads: it sizes its pool to them (size_pool, jobs/worker.py). The
+# database's max_connections must cover (pool_size + max_overflow + SIDE_POOL_SIZE) * processes * replicas, with the
+# jobs workers, twice during rolling deploys: see services/db/qaboard.conf
 db_pool_size = int(os.getenv('QABOARD_DB_POOL_SIZE', 4))
 db_max_overflow = int(os.getenv('QABOARD_DB_MAX_OVERFLOW', 1))
 SIDE_POOL_SIZE = 1
@@ -54,7 +55,8 @@ def make_engine(pool_size=db_pool_size, max_overflow=db_max_overflow, pool_timeo
 		pool_recycle=1800,
 		json_deserializer=ujson.loads,
 		json_serializer=ujson.dumps,
-		connect_args={"connect_timeout": 20}, #limit connection timeout
+		# fallback_application_name: who we are in pg_stat_activity, unless $PGAPPNAME says it (init.sh, migrate.sh)
+		connect_args={"connect_timeout": 20, "fallback_application_name": "qaboard"},
 	)
 engine = make_engine()
 # For the connections code opens while its caller's session may hold one of `engine`'s: reading the settings
@@ -63,6 +65,33 @@ engine = make_engine()
 # until pool_timeout, again for each such read (with more threads than connections: werkzeug's, or uwsgi's raised).
 # Short reads: they wait their turn a little, then fail (their callers fall back).
 side_engine = make_engine(pool_size=SIDE_POOL_SIZE, max_overflow=0, pool_timeout=5)
+
+
+def size_pool(pool_size: int, max_overflow: int = db_max_overflow, of=None) -> None:
+  """
+  `engine`'s pool, for a process with more threads than uwsgi's (the jobs worker), before they connect: `engine` and
+  `db_session` are created when this module is imported, so we replace the pool as engine.dispose() does, keeping its
+  other settings and its listeners (backend/monitoring.py's): the arguments of QueuePool.recreate().
+  """
+  of = engine if of is None else of
+  pool = of.pool
+  of.pool = pool.__class__(
+    pool._creator,
+    pool_size=pool_size,
+    max_overflow=max_overflow,
+    pre_ping=pool._pre_ping,
+    use_lifo=pool._pool.use_lifo,
+    timeout=pool._timeout,
+    recycle=pool._recycle,
+    echo=pool.echo,
+    logging_name=pool._orig_logging_name,
+    reset_on_return=pool._reset_on_return,
+    _dispatch=pool.dispatch,
+    dialect=pool._dialect,
+  )
+  pool.dispose()
+
+
 try:
   if not database_exists(engine_url + "?connect_timeout=20"):
     create_database(engine.url)
@@ -81,6 +110,21 @@ db_session = scoped_session(
         bind=engine),
     scopefunc=getcurrent
 )
+
+def end_transaction(session) -> None:
+  """
+  Commits, and keeps the objects as they were loaded. For jobs, before they work on files: a transaction that read a
+  table locks it until it ends, and migrations of the table (then every query on it) wait for it.
+  """
+  session = session() if isinstance(session, scoped_session) else session
+  expire = session.expire_on_commit
+  session.expire_on_commit = False
+  try:
+    session.commit()
+  finally:
+    session.expire_on_commit = expire
+
+
 Base = declarative_base() # prints (no name)
 
 # Committed audit events: printed (QABOARD_AUDIT_STDOUT), and notifications (backend/notifications/events.py)

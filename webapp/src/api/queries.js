@@ -10,6 +10,7 @@ import { http, errorMessage, errorReason, errorStatus } from "./http";
 import { normalize_projects, normalize_project, normalize_commit } from "./normalize";
 import { setPathMappings, setDefaultGitHostname, run_ref } from "../utils";
 import { isStarting } from "../components/logs/submissions";
+import { experiment_of } from "../runs/tree";
 
 
 export const default_site_config = {
@@ -50,6 +51,8 @@ export const default_site_config = {
   welcome: { title: null, text: null },
   // the projects Explore shows first (web.featured_projects): visitors see those they can read
   featured_projects: [],
+  // views worth opening first, per project (web.showcases): [{project, title, text, link}], of the projects users can read
+  showcases: [],
   // a square image shown before the name, and as the tabs' icon (web.logo_url)
   logo_url: null,
   login_hint: null,
@@ -136,9 +139,25 @@ export const projectsQuery = queryOptions({
 export const projectQuery = project => queryOptions({
   queryKey: ['project', project],
   // the API answers with the project's data, /api/v1/projects with {[id]: {data, ...}}
-  queryFn: async ({ signal }) => normalize_project({ id: project, data: (await http.get('/api/v1/project', { params: { project }, signal })).data }),
+  // background: no toast when signed out, the page says to sign in (NoProjectAccess), or lists the group (GroupPage)
+  queryFn: async ({ signal }) => normalize_project({ id: project, data: (await http.get('/api/v1/project', { params: { project }, signal, background: true })).data }),
   enabled: !!project,
   staleTime: 60 * 1000,
+});
+
+// The buckets a project's inputs are in, that QA-Board reads (Admin → Storage, for "Inputs"): their URLs. Older servers: none
+export const inputBucketsQuery = project => queryOptions({
+  queryKey: ['input-buckets', project],
+  queryFn: async ({ signal }) => {
+    try {
+      return ((await http.get('/api/v1/input-buckets', { params: { project }, signal })).data?.buckets ?? []).map(bucket => bucket.url);
+    } catch (error) {
+      if (error?.response?.status === 404) return [];
+      throw error;
+    }
+  },
+  enabled: !!project,
+  staleTime: 5 * 60 * 1000,
 });
 
 // The most recently active branches whose name contains `search`
@@ -191,11 +210,12 @@ export const commits_page_size = 50;
 const commits_url = ({ branch, committer }) => committer ? '/api/v1/commits/' : `/api/v1/commits/${branch ?? ''}`;
 // `scope`: "mine" for the commits users wrote or have batches in, `origin`: e.g. "webapp,local" to leave out the CI's
 // `viewer`: whose lists of "mine" they are, only for the cache.
-export const commitsPagesQuery = ({ project, branch, committer, from, to, metrics, q, scope, origin, viewer, page_size = commits_page_size }) => infiniteQueryOptions({
-  queryKey: ['commits', project, { branch, committer, from, to, metrics, q, scope, origin, viewer, page_size, pages: true }],
+// `user`: with scope "mine", someone else's (their user name).
+export const commitsPagesQuery = ({ project, branch, committer, from, to, metrics, q, scope, origin, viewer, user, page_size = commits_page_size }) => infiniteQueryOptions({
+  queryKey: ['commits', project, { branch, committer, from, to, metrics, q, scope, origin, viewer, user, page_size, pages: true }],
   queryFn: async ({ signal, pageParam }) => {
     const { data, headers } = await http.get(commits_url({ branch, committer }), {
-      params: { project, committer, from, to, q, scope, origin, metrics: JSON.stringify(metrics ?? {}), limit: page_size, offset: pageParam },
+      params: { project, committer, from, to, q, scope, origin, user, metrics: JSON.stringify(metrics ?? {}), limit: page_size, offset: pageParam },
       signal,
     });
     // servers that predate pagination answer with everything at once, without the header
@@ -209,11 +229,11 @@ export const commitsPagesQuery = ({ project, branch, committer, from, to, metric
   staleTime: 30 * 1000,
 });
 
-// How many commits the lists would show: {all, mine, without_ci}. `mine` is null for anonymous users.
-export const commitCountsQuery = ({ project, branch, committer, from, to }) => queryOptions({
-  queryKey: ['commits', project, { branch, committer, from, to, counts: true }],
+// How many commits the lists would show: {all, mine, without_ci}. `mine` is null for anonymous users, `user`'s with `user`.
+export const commitCountsQuery = ({ project, branch, committer, from, to, user }) => queryOptions({
+  queryKey: ['commits', project, { branch, committer, from, to, user, counts: true }],
   queryFn: async ({ signal }) => {
-    const { data } = await http.get('/api/v1/commit-counts', { params: { project, branch, committer, from, to }, signal });
+    const { data } = await http.get('/api/v1/commit-counts', { params: { project, branch, committer, from, to, user }, signal });
     return data;
   },
   enabled: !!project,
@@ -238,14 +258,17 @@ const is_pending = batch => batch.pending_outputs > 0 || isStarting(batch);
 // Batches, the latest first, with their commit: what users ran. Without `project`, the user's in every project (scope "mine").
 // Pages are {batches, has_more}. Refreshed while some of their runs wait or run.
 export const batches_page_size = 50;
-export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, viewer, page_size = batches_page_size }) => infiniteQueryOptions({
-  queryKey: ['batches', project ?? null, { branch, scope, origin, metrics, viewer, page_size }],
+// `with_deleted`: also the batches that had runs and were deleted, with `deleted: {at, by, runs}` (one project only)
+// `user`: with scope "mine", someone else's (their user name). `status`: "pending" for those whose runs wait or run.
+export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, viewer, user, status, from, to, page_size = batches_page_size, with_deleted }) => infiniteQueryOptions({
+  queryKey: ['batches', project ?? null, { branch, scope, origin, metrics, viewer, user, status, from, to, page_size, with_deleted }],
   queryFn: async ({ signal, pageParam }) => {
     const { data, headers } = await http.get('/api/v1/batches', {
-      params: { project, branch, scope, origin, metrics: metrics ? JSON.stringify(metrics) : undefined, limit: page_size, offset: pageParam },
+      params: { project, branch, scope, origin, user, status, from, to, metrics: metrics ? JSON.stringify(metrics) : undefined, limit: page_size, offset: pageParam, with_deleted: with_deleted ? 'true' : undefined },
       signal,
     });
-    return { batches: data, has_more: headers?.get('X-Has-More') === 'true' };
+    // servers that don't know this endpoint answer with something else: no batches
+    return { batches: Array.isArray(data) ? data : [], has_more: Array.isArray(data) && headers?.get('X-Has-More') === 'true' };
   },
   initialPageParam: 0,
   getNextPageParam: (last_page, pages, last_offset) => last_page.has_more ? last_offset + last_page.batches.length : undefined,
@@ -253,6 +276,37 @@ export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, vie
   staleTime: 15 * 1000,
   refetchInterval: query => (query.state.data?.pages?.length ?? 0) === 1 && query.state.data.pages[0].batches.some(is_pending) ? pendingRefetchInterval(query) : false,
 });
+
+// An experiment's batches, the latest first, whoever ran them: what to compare its next runs with (comparison/defaultReference.js).
+// `before`: the server's dates are in UTC and don't say it. A commit can have the experiment of several people: a few batches
+export const previousBatchesQuery = ({ project, experiment, before }) => queryOptions({
+  queryKey: ['batches-of-experiment', project ?? null, experiment ?? null, before ?? null],
+  queryFn: async ({ signal }) => {
+    const { data } = await http.get('/api/v1/batches', { params: { project, experiment, to: before, limit: 20 }, signal });
+    // servers that don't know ?experiment= answer with every batch
+    return Array.isArray(data) ? data.filter(batch => experiment_of(batch.label) === experiment) : [];
+  },
+  enabled: !!project && !!experiment,
+  staleTime: 60 * 1000,
+});
+
+// The earlier batches that ran the same inputs as a batch, those that ran the most first, each with `same_inputs: {shared, total}`
+// (comparison/sameInputs.js). null: the server doesn't know (it ignores what it doesn't know, and answers with every batch)
+export const sameInputsQuery = ({ project, batch_id }) => queryOptions({
+  queryKey: ['batches-with-same-inputs', project ?? null, batch_id ?? null],
+  queryFn: async ({ signal }) => {
+    const { data } = await http.get('/api/v1/batches', { params: { project, same_inputs_as: batch_id, limit: 20 }, signal });
+    return Array.isArray(data) && data.every(batch => !!batch.same_inputs) ? data : null;
+  },
+  enabled: !!project && !!batch_id,
+  staleTime: 60 * 1000,
+});
+
+// Whether people ran something in a project, deleted batches included: at most one batch, any will do. It chooses what
+// lists show first, so they wait for it. Once true it stays true: queryClient.js keeps it for the next visits.
+export const anyBatchQuery = ({ project, scope, origin, viewer }) => batchesPagesQuery({ project, scope, origin, viewer, page_size: 1, with_deleted: true });
+export const found_batch = ({ queryKey: [resource, , filters], state }) =>
+  resource === 'batches' && filters?.page_size === 1 && !!filters.with_deleted && state.data?.pages?.[0]?.batches.length > 0;
 
 // Lists of commits, whether they are paginated or not. Other queries share their key, like the counts: no commits.
 export const commits_of = data => data?.pages ? data.pages.flatMap(page => page.commits ?? []) : Array.isArray(data) ? data : [];
@@ -299,6 +353,15 @@ export const commitQuery = ({ project, id, branch, batch }) => queryOptions({
     const commit = query.state.data;
     return Object.values(commit?.batches ?? {}).some(is_pending) ? pendingRefetchInterval(query, Math.max(15 * 1000, 15 * nb_outputs(commit))) : false;
   },
+});
+
+// What `qa save-artifacts` saved for a commit: { files: { path: { st_size, md5 | sha256, in_git, groups } }, groups, saved_at,
+// sent_by, problems, deleted }. See src/artifacts/artifacts.js
+export const artifactsQuery = (project, commit_id) => queryOptions({
+  queryKey: ['artifacts', project, commit_id ?? null],
+  queryFn: ({ signal }) => http.get(`/api/v1/commit/${encodeURIComponent(commit_id)}/artifacts/groups`, { params: { project }, signal }).then(r => r.data),
+  enabled: !!project && !!commit_id,
+  staleTime: 60 * 1000,
 });
 
 // A commit without its outputs: its message, branch, and batches with their counts. Commits can have thousands of
@@ -357,11 +420,14 @@ export const fileQuery = (url, { is_running = false, responseType } = {}) => que
   staleTime: is_running ? 0 : output_files_stale_time,
 });
 
+export const LISTING = 'manifest.outputs.json';
 export const manifest_url = output => is_running(output)
   ? `/api/v1/output/${run_ref(output)}/manifest/`
-  : `${output?.output_dir_url}/manifest.outputs.json`;
+  : `${output?.output_dir_url}/${LISTING}`;
 
-// The manifest lists all the files created by a run, with their size and hash.
+// The manifest lists all the files created by a run, with their size and hash. It's written after the files are listed, so
+// it doesn't list itself: when we read it from the run's folder we know it's there, and we list it too, without a hash
+// (viewers/bit_accuracy/checked.js:withListingHash compares two of them).
 // Many components need it: the cache lets them share it, and new outputs often share the same reference.
 export const manifestQuery = output => {
   const url = manifest_url(output);
@@ -371,15 +437,10 @@ export const manifestQuery = output => {
       const saved = await http.get(url, { signal }).then(r => r.data, error => {
         if (errorStatus(error) !== 404) throw error;
       });
-      if (saved !== undefined && typeof saved !== 'string') return saved;
-      // Missing (runs that crashed before saving it) or corrupt (e.g. a running output updated it while it ended):
-      // the server lists the run's files again and saves them, for who sends results to the project. For the others
-      // (viewers, people not signed in), it lists them only.
-      const api_url = `/api/v1/output/${run_ref(output)}/manifest/`;
-      const { data } = await http.post(api_url, undefined, { signal, background: true }).catch(error => {
-        if (![401, 403].includes(errorStatus(error))) throw error;
-        return http.get(api_url, { signal });
-      });
+      if (saved !== undefined && typeof saved !== 'string') return { [LISTING]: {}, ...saved };
+      // Missing (runs that crashed before saving it) or corrupt (e.g. read while the run writes it): the server lists
+      // the run's files. It saves nothing: looking at a run never replaces its manifest, the only one with hashes.
+      const { data } = await http.get(`/api/v1/output/${run_ref(output)}/manifest/`, { signal });
       if (typeof data === 'string') throw new Error('Corrupt output manifest.');
       return data;
     },
@@ -394,8 +455,14 @@ export const invalidateOutputFiles = (queryClient, output_dir_url) => queryClien
   predicate: ({ queryKey: [kind, url] }) => ['manifest', 'file'].includes(kind) && typeof url === 'string' && url.startsWith(`${output_dir_url}/`),
 });
 
+// The Runs page's lists (runs/api.js): its runs are those of the commits
+export const invalidateRuns = (queryClient, project) => queryClient.invalidateQueries({
+  predicate: ({ queryKey: [kind, params] }) => (kind === 'runs' || kind === 'experiments') && params?.project === project,
+});
+
 // After acting on a commit (deleting a batch, a redo...), refresh everything that shows it
 export const invalidateCommit = (queryClient, project, id) => Promise.all([
   queryClient.invalidateQueries({ queryKey: ['commit', project, id] }),
   queryClient.invalidateQueries({ queryKey: ['commits', project] }),
+  invalidateRuns(queryClient, project),
 ]);

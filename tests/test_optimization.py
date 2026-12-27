@@ -241,6 +241,21 @@ class TestObjective(unittest.TestCase):
       'a': {**objective['psnr'], 'goal': 'max'}, 'b': {**objective['psnr'], 'goal': 'min'},
     })
 
+  def test_the_worst_run(self):
+    from qaboard.optimize import make_loss, make_reduce
+    def objective(options, values, smaller_is_better):
+      options = parse_objective({'metric': options})['metric']
+      loss = make_loss(options, smaller_is_better)
+      return make_reduce(options)([loss(value, options['target']) for value in values])
+    # losses are minimized: the largest value when smaller is better, the smallest one otherwise
+    self.assertEqual(objective({'reduce': 'max'}, [2, 9, 4], smaller_is_better=True), 9)
+    self.assertEqual(objective({'reduce': 'max'}, [30, 22, 41], smaller_is_better=False), -22)
+    self.assertEqual(objective({}, [2, 9, 4], smaller_is_better=True), 5)
+    # a limit: nothing up to the target, then by how much the worst run is over it
+    limit = {'loss': 'relu_shift', 'target': 6, 'reduce': 'max'}
+    self.assertEqual(objective(limit, [2, 6, 4], smaller_is_better=True), 0)
+    self.assertEqual(objective(limit, [2, 9, 7], smaller_is_better=True), 3)
+
   def test_errors(self):
     for options, expected in [
       ('higher', 'expected `max`'),
@@ -248,7 +263,7 @@ class TestObjective(unittest.TestCase):
       (3, 'must be `max`, `min`, or a mapping'),
       ({'weight': 0}, 'positive number'),
       ({'loss': 'l2'}, 'identity, shift or relative'),
-      ({'reduce': 'mean'}, 'sum, relu, l1 or l2'),
+      ({'reduce': 'mean'}, 'sum, max, relu, l1 or l2'),
       ({'target': 'high'}, 'must be a number'),
     ]:
       with self.subTest(options=options):

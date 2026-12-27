@@ -1,9 +1,10 @@
-// What deletes results automatically, when, and what it keeps: the schedules admins set up, with the project's qaboard.yaml.
+// What deletes results automatically, when, and what it keeps: the schedules admins set up, with the project's retention.
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Card, Classes, Collapse, Icon, Intent, PopoverNext, Tag } from "@blueprintjs/core";
 
 import { Link } from "../router";
+import { path_segment } from "../selection";
 import { Time } from "../settings/format";
 import { useUser } from "../hooks";
 import { rulesQuery } from "./api";
@@ -28,14 +29,13 @@ const Rule = ({ rule }) => <div style={{ display: 'flex', gap: 10, marginBottom:
 // The rules, for a project or all of them
 export const RulesList = ({ project, data }) => {
   const rules = data?.rules ?? [];
-  const settings = data?.settings ?? {};
   if (rules.length === 0) return <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>
     Nothing deletes {project ? "this project's" : 'the'} results automatically: they stay until someone deletes them.
   </p>;
   return <>
     {rules.map((rule, i) => <Rule key={i} rule={rule}/>)}
-    {project && settings.after && <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, margin: 0 }}>
-      The project's <code>qaboard.yaml</code> sets <code>storage.garbage.after: {settings.after}</code>.
+    {project && <p style={{ fontSize: 12, margin: 0 }}>
+      <Link to={`/${path_segment(project)}/admin/retention`}>How long this project keeps its results</Link>
     </p>}
   </>;
 };
@@ -73,7 +73,7 @@ export const RulesButton = ({ project }) => {
   const { data } = useQuery({ ...rulesQuery(project), enabled: !!is_logged && !!project });
   const rules = data?.rules ?? [];
   if (!is_logged || !data) return null;
-  const garbage = rules.find(rule => rule.kind === 'garbage_collect' && !rule.dry_run);
+  const garbage = rules.find(rule => rule.kind === 'garbage_collect' && !rule.dry_run && rule.after);
   const text = garbage ? `Results deleted after ${garbage.after}` : rules.length ? 'Deletion rules' : 'Results kept';
   return <PopoverNext
     placement="bottom-end"

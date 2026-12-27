@@ -4,6 +4,7 @@ the real ones (backend/backend/api/), for one project with a commit compared wit
 
     python tests/fake_qaboard.py 5152   # to try `qa mcp --server http://localhost:5152` by hand
 """
+import contextlib
 import datetime
 import json
 import struct
@@ -12,7 +13,10 @@ import threading
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 from urllib.parse import urlsplit, parse_qs, unquote
+
+from qaboard.evidence_outputs import relative_change
 
 PROJECT = 'group/repo'
 NEW = 'a1b2c3d4' + '0' * 32
@@ -37,7 +41,7 @@ def output(id, input, metrics, is_failed=False, commit=NEW, configurations=('bas
   return {
     # the new commit's runs are recent, with a public id; the reference's are older than public ids
     'id': id, 'public_id': public_id(id) if commit == NEW else None, 'output_type': '', 'platform': 'linux', 'configurations': list(configurations), 'extra_parameters': {},
-    'metrics': metrics, 'is_failed': is_failed, 'is_pending': False, 'is_running': False, 'data': data or {}, 'deleted': False,
+    'metrics': metrics, 'is_failed': is_failed, 'missed': None, 'is_pending': False, 'is_running': False, 'data': data or {}, 'deleted': False,
     'created_date': '2026-11-10T10:00:00', 'output_dir_url': f"/s/mnt/qaboard/{commit[:8]}/{input.replace('/', '_')}",
     'test_input_database': '/data', 'test_input_path': input, 'test_input_metadata': {},
   }
@@ -128,6 +132,7 @@ FILES = {
   'series.json': {'st_size': 1200, 'md5': 'fff'},
   'junit.xml': {'st_size': 1000, 'md5': 'ggg'},
   'media.jsonl': {'st_size': 3000, 'md5': 'hhh'},
+  'drive.events.jsonl': {'st_size': 600, 'md5': 'kkk'},
   'figure.plotly.json': {'st_size': 200, 'md5': 'iii'},
   # a type given in qaboard.yaml (PROJECT_DATA)
   'timings.txt': {'st_size': 700, 'md5': 'jjj'},
@@ -144,6 +149,7 @@ TEXTS = {
   'junit.xml': (fixture('junit/junit.xml'), JUNIT_REFERENCE),
   # the reference logged fewer steps
   'media.jsonl': (fixture('media/run/media.jsonl'), ''.join(line for line in fixture('media/run/media.jsonl').splitlines(True) if '"_step":20' not in line)),
+  'drive.events.jsonl': (fixture('events/new.events.jsonl'), fixture('events/reference.events.jsonl')),
   'figure.plotly.json': (figure([0.5, 0.6, 0.7]), figure([0.5, 0.6, 0.65])),
   'timings.txt': (fixture('benchmarks/go-bench.txt'),) * 2,
 }
@@ -158,7 +164,26 @@ PROJECT_DATA = {
 def cell(new, ref):
   if new is None or ref is None:
     return {'new': new, 'ref': None, 'delta': None, 'delta_relative': None} if new is not None else None
-  return {'new': new, 'ref': ref, 'delta': new - ref, 'delta_relative': (new - ref) / (abs(ref) + 0.00001)}
+  return {'new': new, 'ref': ref, 'delta': new - ref, 'delta_relative': relative_change(new, ref)}
+
+
+def missed_count(outputs):
+  return sum(1 for o in outputs.values() if o['missed'] and not o['is_failed'])
+
+
+# in the lists of batches, whose runs aren't sent
+LISTED_MISSES = {'nightly': 0, 'tuning/threshold': 0}
+
+
+@contextlib.contextmanager
+def runs_that_miss_their_targets():
+  """Some of the new runs worked and miss their targets, like the server says it (backend/missed.py): a metric's, or a reason"""
+  missed = {2: [{'metric': 'psnr', 'value': 25.0, 'target': 30, 'smaller_is_better': False}], 4: [{'reason': 'a face is missing'}],
+            # it crashed: only failed
+            5: [{'reason': 'no output'}]}
+  with mock.patch.dict(NEW_OUTPUTS, {id: {**NEW_OUTPUTS[id], 'missed': m} for id, m in missed.items()}), \
+       mock.patch.dict(LISTED_MISSES, {'nightly': 2, 'tuning/threshold': 3}):
+    yield
 
 
 def compare_answer(reference=None):
@@ -170,22 +195,24 @@ def compare_answer(reference=None):
     tests.append({'id': id, 'reference_id': pairs[id], 'public_id': o['public_id'], 'reference_public_id': ref['public_id'],
                   'reference_mismatch': None, 'test_input_path': o['test_input_path'],
                   'test_input_database': '/data', 'label': None, 'platform': 'linux', 'configurations': o['configurations'],
-                  'extra_parameters': {}, 'is_failed': o['is_failed'], 'batch': 'ci', 'metrics': cells, 'bit_accurate': None})
+                  'extra_parameters': {}, 'is_failed': o['is_failed'], 'reference_is_failed': ref['is_failed'], 'missed': o['missed'], 'reference_missed': ref['missed'], 'batch': 'ci', 'metrics': cells, 'bit_accurate': None})
   return {
     'project': PROJECT, 'status': 'complete', 'messages': [],
     'commit': {'id': NEW, 'message': 'Faster denoiser\n\nbody', 'committer_name': 'agent', 'branch': 'feature', 'batch': 'default',
-               'runs': {'total': 7, 'valid': 4, 'failed': 3, 'pending': 0, 'running': 0}, 'reruns': {'runs': 1, 'after_failure': 0, 'after_unfinished': 0}},
+               'runs': {'total': 7, 'valid': 4, 'failed': 3, 'missed': missed_count(NEW_OUTPUTS), 'pending': 0, 'running': 0}, 'reruns': {'runs': 1, 'after_failure': 0, 'after_unfinished': 0}},
     'reference': {'requested': reference or 'main', 'type': 'branch', 'milestone': None, 'id': REF, 'branch': 'main', 'message': 'Base', 'batch': 'default',
-                  'runs': {'total': 7, 'valid': 6, 'failed': 1, 'pending': 0, 'running': 0}, 'gate': None},
+                  'runs': {'total': 7, 'valid': 6, 'failed': 1, 'missed': missed_count(REF_OUTPUTS), 'pending': 0, 'running': 0}, 'gate': None},
     'metrics': {
       'psnr': {'label': 'PSNR', 'short_label': 'PSNR', 'suffix': ' dB', 'scale': 1.0, 'smaller_is_better': False, 'target': 30, 'declared': True,
-               'new': {'median': 30.0, 'count': 4, 'pass_rate': 0.75}, 'ref': {'median': 31.5, 'count': 4, 'pass_rate': 0.5},
+               'aggregation': 'average',
+               'new': {'value': 30.0, 'median': 30.0, 'count': 4, 'pass_rate': 0.75}, 'ref': {'value': 31.5, 'median': 31.5, 'count': 4, 'pass_rate': 0.5},
                'delta': -1.5, 'delta_relative': -1.5 / 31.5},
       'latency_ms': {'label': 'latency', 'short_label': 'latency', 'suffix': ' ms', 'scale': 1.0, 'smaller_is_better': None, 'target': None, 'declared': False,
-                     'new': {'median': 9.75, 'count': 4, 'pass_rate': None}, 'ref': {'median': 9.75, 'count': 4, 'pass_rate': None},
+                     'aggregation': 'average',
+                     'new': {'value': 9.75, 'median': 9.75, 'count': 4, 'pass_rate': None}, 'ref': {'value': 9.75, 'median': 9.75, 'count': 4, 'pass_rate': None},
                      'delta': 0.0, 'delta_relative': 0.0},
     },
-    'tests': tests, 'bit_accuracy': None, 'project_gate': None,
+    'tests': tests, 'bit_accuracy': None, 'project_gate': None, 'count_failed_runs': False,
   }
 
 
@@ -193,7 +220,7 @@ def commit_answer(sha, outputs):
   failed = sum(1 for o in outputs.values() if o['is_failed'])
   return {'id': sha, 'branch': 'feature' if sha == NEW else 'main', 'message': 'msg', 'committer_name': 'someone', 'authored_datetime': '2026-11-10T10:00:00',
           'batches': {'default': {'id': 1, 'label': 'default', 'origin': 'ci', 'user_name': 'ci', 'valid_outputs': len(outputs) - failed,
-                                  'failed_outputs': failed, 'pending_outputs': 0, 'running_outputs': 0, 'aggregated_metrics': {},
+                                  'failed_outputs': failed, 'missed_outputs': missed_count(outputs), 'pending_outputs': 0, 'running_outputs': 0, 'aggregated_metrics': {},
                                   'outputs': {str(k): v for k, v in outputs.items()}}}}
 
 
@@ -201,7 +228,7 @@ def history_answer():
   commits = []
   for i, (sha, psnr) in enumerate(((NEW, 30.0), (REF, 31.5), (OLDER, 31.4))):
     commits.append({'id': sha, 'branch': 'main', 'message': f"commit {i}", 'committer_name': 'someone', 'authored_datetime': f"2026-11-{12 - i:02d}T10:00:00",
-                    'batches': {'nightly': {'label': 'nightly', 'valid_outputs': 6, 'failed_outputs': int(i == 0), 'pending_outputs': 0, 'running_outputs': 0,
+                    'batches': {'nightly': {'label': 'nightly', 'valid_outputs': 6, 'failed_outputs': int(i == 0), 'missed_outputs': LISTED_MISSES['nightly'] * int(i == 0), 'pending_outputs': 0, 'running_outputs': 0,
                                             'aggregated_metrics': {'psnr_median': psnr, 'psnr_average': psnr}}}})
   return commits
 
@@ -213,10 +240,10 @@ def my_batches():
   tuning = {'s1': {'id': 's1', 'user': 'alice', 'request': {'selected_group': ['night'], 'tuning_search': {'search_type': 'grid', 'parameter_search': {'threshold': [0.1, 0.2, 0.3], 'kernel': [3, 5]}}}}}
   return [
     {'id': 21, 'commit_id': NEW, 'label': 'tuning/threshold', 'origin': 'webapp', 'user_name': 'alice', 'created_date': recently, 'latest_output_datetime': recently,
-     'data': {'submissions': tuning}, 'valid_outputs': 10, 'failed_outputs': 1, 'pending_outputs': 1, 'running_outputs': 1,
-     'aggregated_metrics': {'psnr_median': 31.5}, 'project': PROJECT, 'commit': commit, 'default_metric': 'psnr', 'default_metric_info': {'label': 'PSNR', 'suffix': ' dB'}},
+     'data': {'submissions': tuning}, 'valid_outputs': 10, 'failed_outputs': 1, 'missed_outputs': LISTED_MISSES['tuning/threshold'], 'pending_outputs': 1, 'running_outputs': 1,
+     'aggregated_metrics': {'psnr_median': 31.0, 'psnr_average': 31.5}, 'project': PROJECT, 'commit': commit, 'default_metric': 'psnr', 'default_metric_info': {'label': 'PSNR', 'suffix': ' dB'}},
     {'id': 22, 'commit_id': OLDER, 'label': 'agent/try-1', 'origin': 'local', 'user_name': 'alice', 'created_date': recently, 'latest_output_datetime': recently,
-     'data': {}, 'valid_outputs': 4, 'failed_outputs': 0, 'pending_outputs': 0, 'running_outputs': 0, 'aggregated_metrics': {},
+     'data': {}, 'valid_outputs': 4, 'failed_outputs': 0, 'missed_outputs': 0, 'pending_outputs': 0, 'running_outputs': 0, 'aggregated_metrics': {},
      'project': 'other/project', 'commit': {**commit, 'id': OLDER, 'branch': 'main', 'message': 'Try'}},
   ]
 
@@ -272,6 +299,14 @@ def without_integer_ids(value):
   return scrubbed
 
 
+# Files people have in the storage they share with the server, outside of any run: path -> content
+SHARED = {
+  '/mnt/shared/crème brûlée/before.png': png(8, 6), '/mnt/shared/crème brûlée/after.png': png(8, 6, 200),
+  '/mnt/shared/v1/timings.json': fixture('benchmarks/kitefin.benchmarks.json'), '/mnt/shared/v2/timings.json': benchmarks_of_new(),
+  '/mnt/shared/v1/notes.txt': 'threshold: 0.1\n', '/mnt/shared/v2/notes.txt': 'threshold: 0.2\n',
+}
+
+
 class Handler(BaseHTTPRequestHandler):
   requests_seen: list = []
   signed_in = True
@@ -281,6 +316,8 @@ class Handler(BaseHTTPRequestHandler):
   has_image_access = True
   # api.hide_integer_ids (backend/integer_ids.py): ids are public ids, and older qa are refused
   hide_integer_ids = False
+  # storage.shared_paths of /api/v1/config: whether people have the server's storage
+  shared_paths = True
 
   def log_message(self, *args):
     pass
@@ -330,7 +367,7 @@ class Handler(BaseHTTPRequestHandler):
     width = asked[0] or round(w * asked[1] / h)
     height = (asked[1] if len(asked) > 1 else None) or round(h * width / w)
     # the reference's image differs in a square
-    return self.answer(200, pattern(x, y, w, h, width, height, changed=REF[:8] in unquote(identifier)), 'image/png', headers=CORS)
+    return self.answer(200, pattern(x, y, w, h, width, height, changed=REF[:8] in unquote(identifier) or 'before' in identifier), 'image/png', headers=CORS)
 
   def do_POST(self):
     parts = urlsplit(self.path)
@@ -352,7 +389,7 @@ class Handler(BaseHTTPRequestHandler):
       # the web app's build has the app; without it, the web app answers its page for any path
       return self.answer(200, (APP if Handler.has_app else '<html><div id="root"></div></html>').encode(), 'text/html')
     if path == '/api/v1/config':
-      return self.answer(200, {'image_servers': {'default': '/iiif/2/'}, 'storage': {'shared_folders': True, 'shared_paths': True}, 'exports': {'destinations': ['folder']}})
+      return self.answer(200, {'image_servers': {'default': '/iiif/2/'}, 'storage': {'shared_folders': True, 'shared_paths': Handler.shared_paths}, 'exports': {'destinations': ['folder']}})
     if path == '/api/v1/project':
       return self.answer(200, PROJECT_DATA)
     if path == '/api/v1/projects':
@@ -402,6 +439,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.answer(200, {name: {**meta, 'md5': meta['md5'] if name == 'same.txt' else f"{meta['md5']}{run_id}"} for name, meta in FILES.items()})
       sha = NEW if run_id in NEW_OUTPUTS else REF
       return self.answer(200, {**run, 'project': PROJECT, 'commit_id': sha, 'batch_label': 'default', 'batch_id': 1})
+    if path.startswith('/s/') and path[2:] in SHARED:
+      content = SHARED[path[2:]]
+      return self.answer(200, content if isinstance(content, bytes) else content.encode(), 'application/octet-stream')
     if path.startswith('/s/'):
       run = next((o for o in [*NEW_OUTPUTS.values(), *REF_OUTPUTS.values()] if path.startswith(o['output_dir_url'] + '/')), None)
       if run is None:

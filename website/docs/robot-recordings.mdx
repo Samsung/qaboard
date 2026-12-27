@@ -1,0 +1,135 @@
+---
+id: robot-recordings
+title: Read robots' recordings
+sidebar_label: Robots' recordings
+description: "What went wrong in a robot's log, and when: qa reads MCAP files and ROS bags, counts the errors and warnings, and makes plots and metrics of the topics you name."
+---
+
+Upload a robot's recording, and see how many errors its log has, what the first ones say and when. Then name a few topics to get
+their plots and metrics, compared with the reference's on every commit.
+
+:::caution[Experimental]
+Which messages count as events, and the options in *qaboard.yaml*, may change. Tell us what your logs need.
+:::
+
+## Upload a recording {/* #quick-start */}
+```bash
+pip install "qaboard[recordings]"
+qa upload drive.mcap
+```
+```
+drive.mcap: 21 errors, 48 warnings in 05:07.6 (/rosout)
+  00:32.8  controller_server: Failed to make progress (×15)
+  05:06.0  bt_navigator: Goal failed
+  05:06.0  scenario_execution_ros: Invalid state ActionCallActionState.ERROR
+  … and 4 other kinds of errors
+  all of them, to compare with the reference's: drive.events.jsonl
+qaboard: finished: https://qaboard.example.com/...
+```
+
+The first time, `qa upload` needs a [server and a token](/docs/upload-results#quick-start). The run has:
+- **The recording**, that the web app [replays next to the reference's](/docs/user-guide/other-viewers#recordings).
+- **Two metrics**, `events/errors` and `events/warnings`.
+- ***drive.events.jsonl***, with each event and its time. The web app lists [what is new, gone or changed](/docs/user-guide/other-viewers#events) since the
+  reference. Click one, and both recordings go to that moment.
+
+It reads MCAP files with ROS 1, ROS 2, protobuf or JSON messages. ROS bags (*.bag*, *.db3*) are converted to MCAP, that the web app
+can open: `qa upload` sends the MCAP, not the bag.
+
+## What counts as an event {/* #events */}
+| In the recording | Becomes |
+|---|---|
+| Log messages at warning or above: `rcl_interfaces/Log`, `rosgraph_msgs/Log`, `foxglove.Log` | A warning or an error, named after the node. Fatal is an error |
+| Diagnostics: `diagnostic_msgs/DiagnosticArray` | One event from the first bad status until it changes, with its duration. Stale is an error |
+| `foxglove.Event` | Its `name`, `severity` and `text`, from its metadata |
+
+- **A message that repeats is one event**, with a count and a duration, as long as it comes back within 5 seconds. Numbers in its text
+  don't matter: *loop rate is 12.1 Hz* and *loop rate is 11.8 Hz* are the same message.
+- **Times** are the recorder's, in seconds since the first message.
+- **No log, no count.** Without a log, diagnostics or events in the recording, the run has no `events/errors`. A 0 would say that
+  nothing went wrong, and nobody measured it.
+
+## Plots and metrics of topics {/* #topics */}
+Name the topics that matter:
+
+```yaml title="qaboard.yaml"
+outputs:
+  recordings:
+    events: [collision, disengagement]       # events/collision... are always there, even at 0
+    topics:
+      speed: /odom.twist.twist.linear.x      # a plot
+      cross-track error:                     # a plot and three metrics
+        topic: /control/debug.cross_track_error
+        metrics: [max, p95, {time_over: 0.5}]
+        abs: true                            # the metrics ignore its sign
+```
+
+The runs' cards show the plots under the recording, the reference's on the same axes. Click a point: both recordings go to that time.
+They are in *drive.series.json* for *drive.mcap*: list this file in the [visualizations](/docs/visualizations) to choose their name or
+place.
+
+- **A path** is a topic, then its fields: `/imu.angular_velocity.z`, `/odom.pose.covariance[0]`.
+- **Metrics** are `min`, `max`, `mean`, `rms`, `last`, a percentile like `p95`, and `{time_over: 0.5}` or `{time_under: 0.5}`, in seconds.
+  They are named `cross-track error/max`, `cross-track error/time over 0.5`. Units, labels and targets go in
+  [the metrics file](/docs/metrics-file), as for any metric.
+- **When a topic isn't there**, `qa` warns, and the run doesn't have its metrics.
+
+With `outputs.recordings`, `qa run` also reads the recordings your code writes in the run's folder. `recordings: true` is enough for the
+events, and `false` turns everything off. `qa upload --no-read` saves the files as they are.
+
+`qa run` never deletes a bag it converted. When the run's files are [sent to the server](/docs/storage/uploads), the bag isn't sent,
+unless `outputs.live` lists it. In a [shared storage](/docs/storage/where-is-the-data#set-the-results-storage), the run has both files:
+to save only one, write MCAP, or write the bag outside the run's folder. The run's log says which it is.
+
+## Fail the CI on a collision {/* #gate */}
+Errors in a log don't fail anything until you say so, in the [quality gate](/docs/quality-gate):
+
+```yaml title="qaboard.yaml"
+gate:
+  rules:
+    - {metric: events/collision, max: 0, aggregate: max}
+    - {metric: cross-track error/max, max_regression: 10%}
+```
+Keep `aggregate: max` in the first rule. By default, the gate checks the median of the runs, and one run with a collision among three
+would pass.
+
+## Write your own events {/* #write-events */}
+A simulator or a test can write events itself, from any language: a JSON object per line, in *events.jsonl*, or in *drive.events.jsonl*
+for those of *drive.mcap*. This needs no extra install, and gives the same metrics.
+
+```json title="events.jsonl"
+{"time": 12.4, "name": "collision", "severity": "error", "text": "with pallet_3"}
+{"time": 31.0, "name": "planner", "severity": "warning", "text": "no path found", "duration": 3.2, "count": 14}
+```
+`time`, in seconds since the start, and `name` are required ([all the fields](/docs/viewers#events)). For Rerun's *.rrd* files, that `qa` doesn't
+read, write this file next to them.
+
+## From Python {/* #sdk */}
+To compute more than the metrics above, read the values:
+
+```python title="qa/main.py"
+import qaboard
+
+def run(context):
+    recording = qaboard.read_recording(context.output_dir / "drive.mcap", topics={"speed": "/odom.twist.twist.linear.x"})
+    times, speeds = recording.values("speed")          # NumPy arrays, times in seconds
+    collisions = [event for event in recording.events if event["name"] == "collision"]
+    return {**recording.metrics, "stopped": float((speeds < 0.01).mean())}
+```
+
+## What isn't read {/* #limits */}
+- **Rerun's *.rrd* files.** They [replay in the web app](/docs/viewers#recordings), without events or metrics.
+- **Messages without their type.** Old *.db3* files don't say what custom messages are. `qa` leaves these topics out of the MCAP, says which,
+  and saves the bag too. To see them, convert the bag where the types are installed, with `ros2 bag convert`.
+- **A bag that was cut.** An MCAP file cut by a crash is read until the cut. A *.bag* needs `rosbag reindex` first.
+- **Lists.** A path gives one number per message: `/scan.ranges[0]` works, the smallest of the ranges doesn't. Use Python.
+- **More than 1,000 events.** The file keeps 1,000, errors first. The metrics count them all.
+
+Reading is on the machine that has the file, and takes memory for the values you ask, not for the file. A field of a message that is a
+long list of objects, like some LiDARs' points, is slow to read: the whole message is decoded.
+
+<Cards>
+  <Card title="Replay the recordings" to="/docs/viewers#recordings">The viewer's options: the frame, the layout, the camera.</Card>
+  <Card title="Upload results" to="/docs/upload-results">Names, batches and commits of the runs you upload.</Card>
+  <Card title="Quality gate" to="/docs/quality-gate">Rules on metrics that fail the CI.</Card>
+</Cards>

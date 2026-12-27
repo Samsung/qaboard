@@ -62,16 +62,22 @@ def test_deleted_runs_hide_their_inputs(client, logged_in):
   assert listed(alice) == ['inputs/a.txt', 'inputs/b.txt']
 
 
-def test_a_rollback_keeps_the_list(client, logged_in):
+def test_a_rollback_keeps_the_list(client, logged_in, monkeypatch):
   from backend.database import db_session
   from backend import input_catalog
   run_on(client, 'inputs/a.txt')
   alice = logged_in('alice')
   assert listed(alice) == ['inputs/a.txt']
-  before = input_catalog.live_generation()
+  # what this session changes, not the shared generation: the other test workers change it in the same Redis
+  changes = []
+  monkeypatch.setattr(input_catalog, 'live_changed', lambda restored=True: changes.append(restored))
   for output in runs_of('inputs/a.txt'):
     output.deleted = True
   db_session.flush()
+  assert db_session.info.get(input_catalog.LIVE_CHANGED) == 'deleted'
   db_session.rollback()
-  assert input_catalog.live_generation() == before
+  assert input_catalog.LIVE_CHANGED not in db_session.info
+  # nothing left to count at the session's next commit
+  db_session.commit()
+  assert changes == []
   assert listed(alice) == ['inputs/a.txt']

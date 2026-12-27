@@ -267,6 +267,10 @@ const CopyCheck = ({ check, folder, fixes, onFix }) => {
     QA-Board only knows your account's primary group: copies of files you can read only through another group fail. Ask your QA-Board admins to give it your groups.
   </p>;
   return <>
+    {check.server_error && <Callout intent="danger" icon="lock" title="QA-Board can't make copies" style={{ marginBottom: 8 }}>
+      {check.server_error}
+      <Fixes fixes={fixes.filter(f => f.fix.type)} onFix={onFix}/>
+    </Callout>}
     {check.folder_error && <Callout intent="danger" icon="lock" title="You can't write in this folder" style={{ marginBottom: 8 }}>
       Copies are made as you, and your account ({check.user}) can't write in <code style={{ wordBreak: 'break-all' }}>{folder}</code>.
       <Fixes fixes={fixes} onFix={onFix}/>
@@ -661,7 +665,7 @@ const ExportDialog = ({
   // the collection: a name nobody took, and nothing the server refuses (too many files, files already there...)
   const collection_ready = !as_collection || (!!collection_body && name_check.data?.available === true && name_check.data?.name === collection_body.name
     && !!p?.collection_check && !collection_problem(p.collection_check));
-  const can_export = can_preview && is_current && !preview.isFetching && !preview.error && p && p.nb_files > 0 && p.nb_collisions === 0 && !(p.nb_too_long > 0) && finding.length === 0 && !copy_check?.folder_error && !downloads?.error && !zip_error && !refusal && collection_ready;
+  const can_export = can_preview && is_current && !preview.isFetching && !preview.error && p && p.nb_files > 0 && p.nb_collisions === 0 && !(p.nb_too_long > 0) && finding.length === 0 && !copy_check?.folder_error && !copy_check?.server_error && !downloads?.error && !zip_error && !refusal && collection_ready;
   const done = (data, export_type) => {
     track('export_start', { as_collection, export_type, n_runs: data.nb_runs, n_files: data.nb_files_exported ?? data.nb_files, n_failed: data.nb_failed ?? 0, layout: layout_of(naming.template, naming.separator), windows: naming.windows, crops: data.nb_crops ?? 0, crop_sources: crops_enabled ? crop_sources.join(',') : '', sides: both ? 'both' : plan.side }, { project_id: project });
     // the next export starts with these settings. Which settings names say depends on the runs: the next export

@@ -3,11 +3,15 @@ nginx's check of who reads the files under /s/ (services/nginx/snippets/qaboard-
 and the repository's snippets, in front of a fake backend that answers like backend/api/files.py:
 - the check is asked about the file nginx serves, however the URL names it (encoded `..`, `//`, double encoding...)
 - with projects.hide_from_outsiders, a private project's file is answered like a file that doesn't exist
+- files sent to the server (snippets/qaboard-uploads-auth.conf): whatever their size they reach the backend, and nothing
+  but the backend's endpoint says they are saved
+- the images of the image server (/iiif/, snippets/qaboard-iiif-auth.conf, in front of a fake one): the same
 - users' files on hosts of their own (QABOARD_FILES_URL, snippets/qaboard-files-host.conf), one per project: the app's
   host sends files opened in a tab to their project's host, which signs the user in with a cookie of its own, and
   sends who has none, and the files of other projects, to the app
 Skipped without nginx (CI's python job installs it).
 """
+import http.server
 import json
 import os
 import shutil
@@ -55,6 +59,10 @@ class FakeBackend(socketserver.ThreadingTCPServer):
 
   def __init__(self):
     self.checked, self.asked, self.params = [], [], []
+    # files sent to runs: what the next checks answer instead (statuses), and the sizes of the files that arrived
+    self.upload_checks, self.received = [], []
+    # killed while it receives a file: it closes the connection without an answer
+    self.killed = False
     # the files hosts' cookies of bob's app session read nothing once he signed out (backend/files_host.py app_session)
     self.signed_out = False
     super().__init__(("127.0.0.1", 0), FakeBackendHandler)
@@ -76,8 +84,25 @@ class FakeBackendHandler(socketserver.StreamRequestHandler):
     original = params.get("QABOARD_ORIGINAL_PATH", b"").decode("utf-8", "surrogateescape")
     path = os.path.normpath("/" + original[2:].lstrip("/")) if original.startswith("/s/") else None
     route = params["PATH_INFO"].decode()
+    image = params.get("QABOARD_ORIGINAL_URI", b"").decode()
     self.server.asked.append(route)
     self.server.params.append(params)
+    if route == "/api/v1/uploads/authorize":
+      # api/outputs.py authorize_upload
+      status = self.server.upload_checks.pop(0) if self.server.upload_checks else 204
+      if status == 204 and params.get("QABOARD_UPLOAD_REFUSED"):
+        status = 503
+      body = json.dumps({"reason": f"check {status}"}).encode() if status != 204 else b""
+      checked = b"X-QABoard-Upload-Checked: 1\r\n" if status == 204 else b""
+      return f"HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n".encode() + checked + b"\r\n" + body
+    if "/files/" in route and params.get("REQUEST_METHOD") == b"PUT":
+      # api/outputs.py upload_output_file
+      size = len(self.rfile.read(int(params["CONTENT_LENGTH"])))
+      if self.server.killed:
+        return b""
+      self.server.received.append(size)
+      body = json.dumps({"path": route.split("/files/")[1], "size": size, "checked": params.get("QABOARD_UPLOAD_CHECKED", b"").decode()}).encode()
+      return b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n" + body
     label = params.get("QABOARD_FILES_HOST", b"").decode()
     cookie = params.get("HTTP_COOKIE", b"").decode()
     if route == "/api/v1/files/authorize" and label:
@@ -111,6 +136,13 @@ class FakeBackendHandler(socketserver.StreamRequestHandler):
       host = f"http://{files_host(label_of(path))}"
       location = f"{host}/_auth?token=t&next={urllib.parse.quote(target, safe='')}" if path.startswith("/private") else host + target
       return f"HTTP/1.1 302 Found\r\nLocation: {location}\r\n\r\n".encode()
+    if route == "/api/v1/files/authorize" and image.startswith("/iiif/"):
+      # with projects.hide_from_outsiders, images that don't exist are refused like the hidden ones
+      self.server.checked.append(image)
+      folder = urllib.parse.unquote(image.split("/")[3]).split("/")[0]
+      status, headers = {"signed-out": ("401 Unauthorized", ""), "private": ("403 Forbidden", ""), "hidden": ("403 Forbidden", "X-QABoard-Hidden: 1\r\n"),
+                         "absent": ("403 Forbidden", "X-QABoard-Hidden: 1\r\n")}.get(folder, ("204 No Content", ""))
+      return f"HTTP/1.1 {status}\r\n{headers}\r\n".encode()
     if route == "/api/v1/files/authorize":
       self.server.checked.append(original)
       if path is None:
@@ -133,6 +165,45 @@ class FakeBackendHandler(socketserver.StreamRequestHandler):
     return b"HTTP/1.1 500 Internal Server Error\r\n\r\n"
 
 
+class FakeImageServer(http.server.ThreadingHTTPServer):
+  daemon_threads = True
+
+  def __init__(self):
+    self.asked = []
+    super().__init__(("127.0.0.1", 0), FakeImageServerHandler)
+
+
+class FakeImageServerHandler(http.server.BaseHTTPRequestHandler):
+  """Answers like Cantaloupe 5.0.8: what it says of an image that doesn't exist depends on the rest of the URL"""
+  def do_GET(self):
+    self.server.asked.append(self.path)
+    _, _, _, identifier, *rest = self.path.split("/")
+    folder = urllib.parse.unquote(identifier).split("/")[0]
+    if self.command not in ("GET", "HEAD"):
+      status, body = 405, "405 Method Not Allowed"
+    elif not rest:
+      status, body = 303, ""
+    elif folder in ("gone", "broken", "busy", "forbidden"):
+      status = {"gone": 404, "broken": 501, "busy": 503, "forbidden": 403}[folder]
+      body = f"{status}: the image server's message"
+    else:
+      status, body = 200, "IMAGE"
+    self.send_response(status)
+    self.send_header("X-Powered-By", "Cantaloupe/5.0.8")
+    self.send_header("Content-Type", "text/plain;charset=utf-8")
+    self.send_header("Content-Length", str(len(body)))
+    if status == 303:
+      self.send_header("Location", f"{self.path}/info.json")
+    self.end_headers()
+    if self.command != "HEAD":
+      self.wfile.write(body.encode())
+
+  do_HEAD = do_POST = do_PUT = do_GET
+
+  def log_message(self, *args):
+    pass
+
+
 CONFIG = """
 daemon off;
 pid {tmp}/nginx.pid;
@@ -153,10 +224,11 @@ http {{
   include conf.d/qaboard-files-host.conf;
   include conf.d/qaboard-client.conf;
   include conf.d/qaboard-errors.conf;
-  include conf.d/qaboard-files.conf;
+  include {files};
   include conf.d/qaboard-forwarded.conf;
   include conf.d/qaboard-limits.conf;
   include conf.d/qaboard-request-id.conf;
+  include conf.d/qaboard-robots.conf;
   upstream backend {{ server 127.0.0.1:{backend}; }}
   server {{
     listen 127.0.0.1:{port};
@@ -166,17 +238,29 @@ http {{
       include snippets/qaboard-files-auth.conf;
     }}
     include snippets/qaboard-files-server.conf;
+    include {errors};
     # as in conf.d/qaboard.conf: the server snippet's other checks need it
-    location ~ ^/api/v1/output/[0-9]+/files/ {{
+    location ~ "^/api/v1/output/(?:[0-9]+|[a-z2-7]{{16}})/files/" {{
+      client_max_body_size 4m;
       include snippets/qaboard-uploads-auth.conf;
       include uwsgi_params;
       uwsgi_pass backend;
+    }}
+    # as in conf.d/qaboard.conf (tests/test_nginx_snippets.py compares them)
+    location /iiif/ {{
+      include cors;
+      include snippets/qaboard-iiif-auth.conf;
+      include snippets/qaboard-images-limits.conf;
+      proxy_pass http://127.0.0.1:{images};
     }}
     location /api/ {{
       return 200 "API";
     }}
     location / {{
-      return 200 "APP";
+      # as in conf.d/qaboard.conf: every page is index.html
+      root {tmp}/builds;
+      try_files $uri /index.html =503;
+      include snippets/qaboard-app-headers.conf;
     }}
   }}
 }}
@@ -192,6 +276,8 @@ class TestFilesCheckInNginx(unittest.TestCase):
   def setUpClass(cls):
     cls.tmp = Path(tempfile.mkdtemp())
     storage = cls.tmp / "storage"
+    (cls.tmp / "builds").mkdir()
+    (cls.tmp / "builds" / "index.html").write_text("APP")
     (storage / "public").mkdir(parents=True)
     (storage / "public" / "page.html").write_text("<p>PAGE</p>")
     (storage / "public" / "f").write_text("PUBLIC")
@@ -207,11 +293,22 @@ class TestFilesCheckInNginx(unittest.TestCase):
       (conf / name).symlink_to(NGINX / name)
     cls.backend = FakeBackend()
     threading.Thread(target=cls.backend.serve_forever, daemon=True).start()
+    cls.images = FakeImageServer()
+    threading.Thread(target=cls.images.serve_forever, daemon=True).start()
     cls.port = free_port()
     (conf / "generated" / "conf.d").mkdir(parents=True)
     subprocess.run(["sh", str(NGINX / "files-host.sh"), str(conf / "generated")], check=True,
                    env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **cls.files_host_env})
-    (conf / "nginx.conf").write_text(CONFIG.format(tmp=cls.tmp, storage=storage, port=cls.port, backend=cls.backend.server_address[1],
+    # nginx's errors and the maintenance page: with absolute paths, here in our folder
+    (conf / "generated" / "errors.conf").write_text((NGINX / "snippets" / "qaboard-errors.conf").read_text()
+                                                    .replace("/etc/nginx/", f"{conf}/").replace("/etc/qaboard/", f"{cls.tmp}/"))
+    (cls.tmp / "maintenance").mkdir()
+    # the image checks' cache is ours: other tests' nginx, or the last run's, must not answer for this one
+    files = (NGINX / "conf.d" / "qaboard-files.conf").read_text()
+    assert "uwsgi_cache_path /tmp/qaboard-iiif-auth " in files
+    (conf / "generated" / "files.conf").write_text(files.replace("/tmp/qaboard-iiif-auth ", f"{cls.tmp}/iiif-auth "))
+    (conf / "nginx.conf").write_text(CONFIG.format(tmp=cls.tmp, errors=conf / "generated" / "errors.conf", storage=storage, port=cls.port, backend=cls.backend.server_address[1],
+                                                   images=cls.images.server_address[1], files=conf / "generated" / "files.conf",
                                                    names=conf / "generated" / "conf.d" / "qaboard-files-host-names.conf",
                                                    user="user root;" if os.geteuid() == 0 else ""))
     cls.nginx = subprocess.Popen(["nginx", "-c", str(conf / "nginx.conf"), "-p", str(cls.tmp)], stderr=subprocess.PIPE)
@@ -228,14 +325,15 @@ class TestFilesCheckInNginx(unittest.TestCase):
   def tearDownClass(cls):
     cls.nginx.terminate()
     cls.nginx.wait()
-    cls.backend.shutdown()
-    cls.backend.server_close()
+    for server in (cls.backend, cls.images):
+      server.shutdown()
+      server.server_close()
     shutil.rmtree(cls.tmp, ignore_errors=True)
 
-  def get(self, path: str, headers=None, host="localhost", full=False):
+  def get(self, path: str, headers=None, host="localhost", full=False, method="GET"):
     """(status, body) for the URL sent as it is: no client normalizes it. full: (status, body, {header: value})"""
     with socket.create_connection(("127.0.0.1", self.port), timeout=5) as connection:
-      lines = [f"GET {path} HTTP/1.1", f"Host: {host}", "Connection: close", *(f"{k}: {v}" for k, v in (headers or {}).items())]
+      lines = [f"{method} {path} HTTP/1.1", f"Host: {host}", "Connection: close", *(f"{k}: {v}" for k, v in (headers or {}).items())]
       connection.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
       response = b""
       while chunk := connection.recv(65536):
@@ -286,6 +384,109 @@ class TestFilesCheckInNginx(unittest.TestCase):
     self.get("/s/private/f")
     self.assertEqual(self.backend.asked, ["/api/v1/files/authorize"])
     self.assertIn('"/builds/files.html" failed', (self.tmp / "error.log").read_text())
+
+  def put(self, size):
+    """(status, JSON) for a file of `size` bytes sent to a run"""
+    request = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/v1/output/1/files/a.bin", data=b"x" * size, method="PUT",
+                                     headers={"Content-Type": "application/octet-stream", "Accept": "application/json"})
+    try:
+      with urllib.request.urlopen(request, timeout=10) as r:
+        return r.status, json.loads(r.read() or b"null")
+    except urllib.error.HTTPError as e:
+      content = e.read()
+      return e.code, json.loads(content) if content.startswith(b"{") else None
+
+  def test_files_of_any_size_reach_the_backend(self):
+    self.backend.received.clear()
+    sizes = (0, 1024**2, 1024**2 + 1, 3 * 1024**2)  # 1 MB: nginx's default limit
+    for size in sizes:
+      self.assertEqual(self.put(size), (200, {"path": "a.bin", "size": size, "checked": "1"}))
+    self.assertEqual(self.backend.received, list(sizes))
+    # over the location's own limit
+    self.assertEqual(self.put(5 * 1024**2)[0], 413)
+
+  def test_a_file_that_doesnt_reach_the_backend_is_never_said_to_be_saved(self):
+    """The check failed: the client gets why, or an error to try again on, even when the backend says yes once asked again"""
+    self.backend.received.clear()
+    for checks, expected in (([401, 401], (401, {"reason": "check 401"})), ([503, 503], (503, {"reason": "check 503"})),
+                             ([500, 204], (503, {"reason": "check 503"})), ([403, 204], (503, {"reason": "check 503"}))):
+      self.backend.upload_checks[:] = checks
+      self.assertEqual(self.put(10), expected, checks)
+      self.assertEqual(self.backend.upload_checks, [], checks)
+    self.assertEqual(self.backend.received, [])
+
+  def test_big_files_sent_while_the_server_is_away_are_tried_again(self):
+    """A 502 or 503 that says to try again, not a 413: `qa` doesn't send a file that is too large again"""
+    self.backend.killed = True
+    self.addCleanup(setattr, self.backend, "killed", False)
+    status, answer = self.put(3 * 1024**2)
+    self.assertEqual((status, answer["reason"]), (502, "unavailable"))
+    maintenance = self.tmp / "maintenance" / "on"
+    maintenance.touch()
+    self.addCleanup(maintenance.unlink)
+    (self.tmp / "maintenance" / "message.json").write_text('"Back at noon"')
+    status, answer = self.put(3 * 1024**2)
+    self.assertEqual((status, answer["reason"], answer["message"]), (503, "maintenance", "Back at noon"))
+
+  def test_hidden_projects_images_are_answered_like_missing_ones(self):
+    """projects.hide_from_outsiders: status, body and headers, whatever is asked of the image, first and from the cache"""
+    self.images.asked.clear()
+    for method in ("GET", "HEAD", "POST", "PUT"):
+      for rest in ("/info.json", "/full/max/0/default.jpg", "", "/", "/bad/max/0/default.jpg", "/info.json?x=1"):
+        answers = []
+        for name in ("hidden", "absent"):
+          for _ in range(2):
+            status, body, headers = self.get(f"/iiif/2/{name}%2Fa.png{rest}", method=method, full=True)
+            headers.pop("date")
+            answers.append((status, body, headers))
+        self.assertEqual(answers, [answers[0]] * 4, (method, rest))
+        status, body, headers = answers[0]
+        self.assertEqual(status, 404, (method, rest))
+        self.assertEqual((headers["content-type"], headers["access-control-allow-origin"], headers["cache-control"]), ("application/json", "*", "no-cache"))
+        if method != "HEAD":
+          self.assertEqual(json.loads(body)["reason"], "not-found")
+    self.assertEqual(self.images.asked, [])
+
+  def test_hidden_images_are_kept_hidden_by_the_checks_cache(self):
+    self.backend.checked.clear()
+    answers = [self.get(f"/iiif/2/hidden%2Fcached.png/{tile},0,512,512/max/0/default.jpg") for tile in (0, 512, 1024)]
+    self.assertEqual(len(self.backend.checked), 1)
+    self.assertEqual([status for status, _ in answers], [404] * 3)
+    self.assertEqual(len(set(answers)), 1)
+
+  def test_other_answers_about_images_are_passed_on(self):
+    self.assertEqual(self.get("/iiif/2/public%2Fa.png/info.json"), (200, "IMAGE"))
+    # without projects.hide_from_outsiders: signed out, not a member. nginx's own pages
+    for name, expected in (("signed-out", 401), ("private", 403)):
+      status, body, headers = self.get(f"/iiif/2/{name}%2Fa.png/info.json", full=True)
+      self.assertEqual((status, headers["content-type"], headers["access-control-allow-origin"]), (expected, "text/html", "*"), name)
+      self.assertIn(f"<title>{expected} ", body)
+    # the image server's errors keep their messages, its 404 too
+    for name, expected in (("gone", 404), ("broken", 501), ("busy", 503), ("forbidden", 403)):
+      self.assertEqual(self.get(f"/iiif/2/{name}%2Fa.png/info.json"), (expected, f"{expected}: the image server's message"), name)
+
+  def test_search_engines_dont_list_the_administration_pages(self):
+    """conf.d/qaboard-robots.conf. webapp/src/__tests__/robots.test.js checks each page's URL"""
+    for url in ("/admin/users", "/storage", "/settings?x=1", "/login?next=%2Fkitefin%2Fcommit%2F1%3Fa%3Db", "/kitefin/access", "/team/project/admin/storage"):
+      self.assertEqual(self.get(url, full=True)[2].get("x-robots-tag"), "noindex", url)
+    for url in ("/", "/login", "/projects", "/kitefin", "/kitefin/commits/main"):
+      status, body, headers = self.get(url, full=True)
+      self.assertEqual((status, body), (200, "APP"), url)
+      self.assertNotIn("x-robots-tag", headers, url)
+      self.assertEqual(headers["x-frame-options"], "SAMEORIGIN", url)
+
+  def test_search_engines_list_a_page_once(self):
+    """Its filters, views... are in the query: the canonical URL is without it"""
+    def canonical(url, **headers):
+      return self.get(url, headers, host="qa.test:5151", full=True)[2].get("link")
+    commit = "/kitefin/fleet%20a/commit/b3d76ed"
+    self.assertEqual(canonical(f"{commit}?filter=a%252Fb.yaml&reference=6d3?x"), f'<http://qa.test:5151{commit}>; rel="canonical"')
+    self.assertEqual(canonical("/?q=1"), '<http://qa.test:5151/>; rel="canonical"')
+    # behind another proxy: the URL people use
+    self.assertEqual(canonical(f"{commit}?a", **{"X-Forwarded-Proto": "https", "X-Forwarded-Host": "qa.example"}), f'<https://qa.example{commit}>; rel="canonical"')
+    # already at that URL; pages that aren't listed at all
+    for url in (commit, "/", "/login?next=%2Fkitefin", "/kitefin/access?tab=1", "/admin/users?q=a"):
+      self.assertIsNone(canonical(url), url)
 
   def test_who_caches_files(self):
     """What's read with credentials only the browser keeps; the rest caches may keep, asking whether it changed"""

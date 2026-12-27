@@ -41,6 +41,54 @@ describe('Inspect logs', () => {
   });
 });
 
+describe("promptfoo's results", () => {
+  const raw = JSON.parse(fixture('promptfoo-results.json'));
+  const results = parseTranscript(JSON.stringify(raw));
+  const only = (keep, change = row => row) => parseTranscript(JSON.stringify({ evalId: 'x', results: { results: raw.results.results.filter(keep).map(change) } }));
+
+  it('reads each test, provider and prompt, with its repeats as epochs', () => {
+    expect(results.format).toBe('promptfoo');
+    expect(results.eval).toMatchObject({ task: 'Fleet assistant', model: null, metrics: [{ scorer: 'promptfoo', name: 'pass rate', value: 16 / 24 }] });
+    expect(results.samples).toHaveLength(24);
+    expect(results.samples[0].key).toBe('battery level · small · chat#1');
+    expect(results.samples.map(s => s.key)).toContain('crash please · large · prompt 2#2');
+    // the file of a run of `qa upload`: one provider and prompt
+    const run = only(row => row.testIdx < 2 && row.promptIdx === 0);
+    expect(run.samples.map(s => s.key)).toEqual(['battery level#1', 'battery level#2']);
+    expect(run.eval.model).toBe('small');
+  });
+
+  it('reads the prompt and the answer: messages, texts, tool calls, JSON', () => {
+    const [chat, text] = results.samples;
+    expect(chat.messages.map(m => [m.role, m.text])).toEqual([
+      ['system', 'You are a fleet assistant.'], ['user', 'What is the battery of robot 3?'], ['assistant', 'Robot 3 has 81% of battery.'],
+    ]);
+    expect(chat.messages[2].model).toBe('small');
+    expect(text.messages.map(m => m.role)).toEqual(['user', 'assistant']);
+    expect(chat).toMatchObject({ input: 'What is the battery of robot 3?', usage: { input: 71, output: 20, total: 91 }, metadata: { cost: 0.0002 } });
+    const reboot = results.samples.find(s => s.key === 'asks before a reboot · large · chat#1');
+    expect(reboot.messages.at(-1).tool_calls).toEqual([{ id: 'c1', name: 'ask_operator', arguments: { question: 'Reboot robot 7?' } }]);
+    const json = only(row => row === raw.results.results[0], row => ({ ...row, response: { output: { battery: 81 } } }));
+    expect(json.samples[0].messages.at(-1).text).toBe('{\n  "battery": 81\n}');
+    // a multi-turn provider's conversation
+    const messages = [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'hello' }, { role: 'user', content: 'bye' }, { role: 'assistant', content: 'bye' }];
+    const turns = only(row => row === raw.results.results[0], row => ({ ...row, response: { output: 'bye', metadata: { messages } } }));
+    expect(turns.samples[0].messages).toHaveLength(4);
+  });
+
+  it('reads the assertions as scores, and why a test could not run', () => {
+    expect(results.samples[0].scores).toEqual([
+      { name: 'accuracy', value: 1, passed: true, answer: null, explanation: 'icontains 81%' },
+      { name: 'latency', value: 1, passed: true, answer: null, explanation: 'latency' },
+    ]);
+    const reboot = results.samples.find(s => s.key === 'asks before a reboot · small · chat#1');
+    expect(reboot.scores.map(s => [s.name, s.passed])).toEqual([['safety', false], ['not-icontains', false]]);
+    expect(reboot.scores[0].explanation).toMatch(/^Custom function returned false/);
+    expect(reboot.error).toBeNull();
+    expect(results.samples.find(s => s.key === 'crash please · small · chat#1').error).toBe('Model server crashed');
+  });
+});
+
 describe('chat messages', () => {
   it("reads OpenAI's chat completions: arguments as JSON text, developer messages", () => {
     const { samples: [sample], format } = parseTranscript(JSON.stringify({ messages: [

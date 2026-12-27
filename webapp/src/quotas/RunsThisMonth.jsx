@@ -21,10 +21,10 @@ export const resetsOn = resets_at => {
 export const RunsMeter = ({ runs, label = 'New runs this month', style }) => {
   const { used = 0, limit } = runs;
   const state = runsState(runs);
-  const text = limit ? `${used.toLocaleString()} of ${limit.toLocaleString()}` : `${used.toLocaleString()} · no limit`;
+  const text = limit ? `${used.toLocaleString('en')} of ${limit.toLocaleString('en')}` : `${used.toLocaleString('en')} · no limit`;
   return <div style={{ minWidth: 150, ...style }} data-state={state}>
     <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, fontVariantNumeric: 'tabular-nums' }}>
-      <span><strong>{used.toLocaleString()}</strong><span className={Classes.TEXT_MUTED}>{limit ? ` of ${limit.toLocaleString()} new runs` : ' new runs · no limit'}</span></span>
+      <span><strong>{used.toLocaleString('en')}</strong><span className={Classes.TEXT_MUTED}>{limit ? ` of ${limit.toLocaleString('en')} new runs` : ' new runs · no limit'}</span></span>
       {state === 'over' ? <Tag minimal intent={Intent.DANGER}>Reached</Tag> : state === 'warning' ? <Tag minimal intent={Intent.WARNING}>Nearly reached</Tag> : null}
     </div>
     {limit && <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={limit} aria-valuenow={Math.min(used, limit)} aria-valuetext={text}

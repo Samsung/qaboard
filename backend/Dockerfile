@@ -42,6 +42,8 @@ RUN apt-get update -qq && \
       git openssh-client less \
       sudo procps \
       libpq5 \
+      # uwsgi's capabilities (cap in uwsgi.ini)
+      libcap2 \
       libldap2 libldap-common libsasl2-2 libsasl2-modules \
       libxml2 libxslt1.1 libxmlsec1t64 libxmlsec1t64-openssl && \
     rm -rf /var/lib/apt/lists/* && \
@@ -122,7 +124,9 @@ RUN apt-get update -qq && \
       # for Ldap Authentication
       libsasl2-dev libldap-dev \
       # required for python3-saml for python-xmlsec https://xmlsec.readthedocs.io/en/stable/install.html
-      libxml2-dev libxmlsec1-dev libxslt1-dev zlib1g-dev && \
+      libxml2-dev libxmlsec1-dev libxslt1-dev zlib1g-dev \
+      # uwsgi's `cap` option: its workers keep CAP_SETUID/CAP_SETGID after UWSGI_UID, to copy files as users (uwsgi.ini)
+      libcap-dev && \
     rm -rf /var/lib/apt/lists/*
     # If we want uwsgi's routing support we need libpcre
     # https://uwsgi-docs.readthedocs.io/en/latest/InternalRouting.html
@@ -153,7 +157,13 @@ RUN --mount=type=ssh \
     #FIXME: when we fix the xml bugs and issues then we can uncomment --locked
     # --locked \
     --no-install-project \
-    --no-install-package qaboard
+    --no-install-package qaboard && \
+    # uv reuses the uwsgi it built before, maybe without libcap: then we build it again, once
+    if ! uwsgi --help | grep -q -- '--cap '; then \
+      uv cache clean uwsgi && \
+      uv sync --no-install-project --no-install-package qaboard --reinstall-package uwsgi && \
+      if ! uwsgi --help | grep -q -- '--cap '; then echo "uwsgi was built without capabilities (libcap): uwsgi.ini's cap can't work" >&2; exit 1; fi; \
+    fi
 
 
 # Install the site package (QABOARD_EXTRA=mysite: qaboard-site-mysite, in the site-config context's cli/) in its own

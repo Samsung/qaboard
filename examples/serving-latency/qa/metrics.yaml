@@ -3,6 +3,7 @@
 available_metrics:
   latency_p50:
     label: Latency p50
+    aggregation: median
     short_label: p50
     description: Median latency.
     suffix: ' ms'
@@ -10,12 +11,14 @@ available_metrics:
     target: 3
   latency_p90:
     label: Latency p90
+    aggregation: median
     short_label: p90
     description: 90th percentile of latency.
     suffix: ' ms'
     smaller_is_better: true
   latency_p99:
     label: Latency p99
+    aggregation: median
     short_label: p99
     description: 99th percentile of latency, the gateway's SLO is 12 ms.
     suffix: ' ms'
@@ -23,6 +26,7 @@ available_metrics:
     target: 12
   latency_p999:
     label: Latency p99.9
+    aggregation: median
     short_label: p99.9
     description: 99.9th percentile of latency.
     suffix: ' ms'
@@ -36,6 +40,7 @@ available_metrics:
     smaller_is_better: true
   throughput:
     label: Throughput
+    aggregation: median
     description: Requests completed per second (the offered load, unless the gateway can't keep up or drops requests).
     suffix: ' req/s'
     smaller_is_better: false
@@ -47,6 +52,7 @@ available_metrics:
     smaller_is_better: false
   slo_miss:
     label: Requests over 12 ms
+    aggregation: median
     short_label: SLO miss
     description: Share of the requests that took more than 12 ms, or were dropped.
     suffix: '%'
@@ -70,6 +76,7 @@ available_metrics:
     target: 0.10
   cpu_per_req:
     label: CPU per request
+    aggregation: median
     short_label: CPU/req
     description: CPU time of the gateway's threads (not the load generator's) per completed request.
     suffix: ' µs'
@@ -92,14 +99,6 @@ available_metrics:
     short_label: Batch size
     description: Requests per batch the workers ran, on average.
     smaller_is_better: false
-  is_failed:
-    label: Crashed
-    short_label: Crashed
-    description: The gateway crashed.
-    suffix: '%'
-    scale: 100
-    smaller_is_better: true
-    target: 0
 
 default_metric: latency_p99
 summary_metrics: [latency_p99, latency_p50, throughput, cpu_per_req]

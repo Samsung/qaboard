@@ -14,7 +14,7 @@ from .. import bucket_files, buckets, uploads
 from ..access import authorize, can, denied
 from ..buckets import BucketError
 from .access import project_param
-from .auth import login_required
+from .auth import login_required, reads_only
 from ..public_ids import resolves
 from ..models import Bucket
 
@@ -25,7 +25,7 @@ def refused(e: BucketError):
 
 def is_admin() -> bool:
   actor = g.get('actor')
-  return bool(actor is not None and actor.is_admin and actor.has_scope('admin'))
+  return bool(actor is not None and actor.acts_as_admin)
 
 
 def scope_param(value, write=True):
@@ -73,7 +73,7 @@ def describe(row) -> dict:
   options = dict(row.options or {})
   return {
     **buckets.serialize(row, runs=buckets.runs_in(row), commits=buckets.commits_in(row), exports=buckets.exports_in(row)),
-    "policy": buckets.iam_policy(options),
+    "policy": buckets.iam_policy(options, buckets.purposes_of(row)),
     **({"trust_policy": buckets.trust_policy(options, buckets.server_identity())} if options.get('credentials') == 'role' else {}),
   }
 
@@ -145,6 +145,7 @@ def project_storage_destination():
 @app.route('/api/v1/project/storage/preview', methods=['POST'])
 @app.route('/api/v1/project/storage/preview/', methods=['POST'])
 @login_required
+@reads_only
 def preview_project_bucket():
   """
   For the form, before anything is tested or saved: the settings as the server understands them, and the policies to
@@ -158,11 +159,12 @@ def preview_project_bucket():
   row = row_of(body.get('id'), scope) if body.get('id') is not None else None
   try:
     options = buckets.clean_options(body, dict(row.options or {}) if row is not None else None, admin=is_admin(), scope=scope, preview=True)
+    purposes = buckets.clean_purposes(body.get('purposes'), row)
   except BucketError as e:
     return refused(e)
   return jsonify({
     "url": buckets.url_of(options),
-    "policy": buckets.iam_policy(options),
+    "policy": buckets.iam_policy(options, purposes),
     **({"trust_policy": buckets.trust_policy(options, buckets.server_identity()), "external_id": options['external_id']} if options['credentials'] == 'role' else {}),
   })
 
@@ -175,6 +177,8 @@ def save_project_bucket():
   Connects a bucket for `scope`, or with `id` changes one: {scope, purposes, provider, bucket, prefix, region,
   endpoint, credentials, access_key_id, secret_access_key, role_arn, checksums, delete, redirect_downloads, inline_max, max_file_size}.
   `purposes`: what it takes, some of "runs" (the default), "artifacts", "exports"; the scope's other buckets stop taking it.
+  And "inputs": the project's inputs are there, QA-Board only reads it (alone: tested by listing and reading, nothing
+  is written; the scope's other buckets of inputs stay).
   The server tests it first, step by step (write with a signed URL, read, list, delete): 422 with the steps when one
   fails, and nothing is saved. `dry_run: true` only tests. A secret that isn't sent stays.
   """
@@ -190,7 +194,7 @@ def save_project_bucket():
   try:
     if body.get('dry_run'):
       options, secret = draft(body, scope, row)
-      return jsonify({"saved": False, "test": buckets.check(options, secret)})
+      return jsonify({"saved": False, "test": buckets.check(options, secret, buckets.clean_purposes(body.get('purposes'), row))})
     saved, result = buckets.save(scope, body, user=g.actor.user.user_name if g.actor.user is not None else None, admin=is_admin(), row=row)
   except BucketError as e:
     db_session.rollback()

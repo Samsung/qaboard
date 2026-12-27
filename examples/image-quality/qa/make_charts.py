@@ -229,6 +229,8 @@ def save(image, meta, path):
         tifffile.imwrite(tmp, image, photometric='rgb')   # uncompressed and contiguous: the run memory-maps it
     else:
         Image.fromarray(image).save(tmp, format='png')
+    # like the photos' (inputs/photos/*.metadata.yaml), to filter inputs on the Inputs page: charts are shot in the lab
+    meta = {'scene': 'test chart', 'location': 'lab', 'light': 'lightbox', 'lux': 1000, **meta}
     path.with_suffix('.metadata.yaml').write_text(yaml.safe_dump(meta, sort_keys=False))
     tmp.replace(path)
 

@@ -1,0 +1,146 @@
+{{- with .Values.embeddings }}
+{{- if .enabled }}
+{{- if and (gt (int .replicas) 1) .models.persistence.enabled (not .models.persistence.existingClaim) }}
+{{- fail "embeddings.replicas > 1 can't share the ReadWriteOnce volume the chart creates: set embeddings.models.persistence.existingClaim (ReadWriteMany), or turn persistence off" }}
+{{- end }}
+# The model of smart search (services/embeddings): the backend sends it the inputs' thumbnails and people's searches
+# (QABOARD_EMBEDDINGS_URL, set in config.yaml). Only the backend calls it. See website/docs/backend-admin/smart-search.mdx
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "qaboard.fullname" $ }}-embeddings
+  labels: {{- include "qaboard.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: embeddings
+spec:
+  replicas: {{ .replicas }}
+  {{- if and .models.persistence.enabled (not .models.persistence.existingClaim) }}
+  # The models' volume is ReadWriteOnce: the old pod lets go of it first
+  strategy: {type: Recreate}
+  {{- end }}
+  selector:
+    matchLabels: {{- include "qaboard.selectorLabels" (list $ "embeddings") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "qaboard.selectorLabels" (list $ "embeddings") | nindent 8 }}
+    spec:
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # it needs no Kubernetes API, and no credentials of its own
+      automountServiceAccountToken: false
+      # no QABOARD_EMBEDDINGS_PORT=tcp://... from its own Service: the server reads that variable
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        # the models' volume
+        fsGroup: 1000
+      containers:
+        - name: embeddings
+          image: {{ .image | default (include "qaboard.image" (list $ "embeddings")) }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          env:
+            - {name: QABOARD_CLIP_MODEL, value: {{ .model | quote }}}
+            {{- with .device }}
+            - {name: QABOARD_EMBEDDINGS_DEVICE, value: {{ . | quote }}}
+            {{- end }}
+            {{- range $name, $value := .env }}
+            - {name: {{ $name }}, value: {{ $value | quote }}}
+            {{- end }}
+          ports: [{name: http, containerPort: 8000}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          # The first start downloads the model (hundreds of MB to a few GB): up to startupMinutes
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: {{ mul .startupMinutes 6 }}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            # a long batch of images keeps its threads busy, not the server's
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          resources: {{- toYaml .resources | nindent 12 }}
+          volumeMounts:
+            - {name: models, mountPath: /models}
+            {{- with .extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: models
+          {{- if .models.persistence.existingClaim }}
+          persistentVolumeClaim: {claimName: {{ .models.persistence.existingClaim }}}
+          {{- else if .models.persistence.enabled }}
+          persistentVolumeClaim: {claimName: {{ include "qaboard.fullname" $ }}-embeddings-models}
+          {{- else }}
+          # downloaded again when the pod moves
+          emptyDir: {}
+          {{- end }}
+        {{- with .extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "qaboard.fullname" $ }}-embeddings
+  labels: {{- include "qaboard.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: embeddings
+spec:
+  selector: {{- include "qaboard.selectorLabels" (list $ "embeddings") | nindent 4 }}
+  ports: [{name: http, port: 8000, targetPort: http}]
+{{- if $.Values.backend.networkPolicy.enabled }}
+---
+# Only the backend calls it
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "qaboard.fullname" $ }}-embeddings
+  labels: {{- include "qaboard.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "qaboard.selectorLabels" (list $ "embeddings") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {{- include "qaboard.selectorLabels" (list $ "backend") | nindent 14 }}
+      ports:
+        - {port: http}
+{{- end }}
+{{- if and .models.persistence.enabled (not .models.persistence.existingClaim) }}
+---
+# The models it downloaded, so that a restart doesn't download them again. Kept when the release is uninstalled
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "qaboard.fullname" $ }}-embeddings-models
+  labels: {{- include "qaboard.labels" $ | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .models.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .models.persistence.size }}
+{{- end }}
+{{- end }}
+{{- end }}

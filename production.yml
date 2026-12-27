@@ -27,10 +27,11 @@ services:
     # * https://serverfault.com/questions/271380/how-can-i-increase-the-value-of-somaxconn
     - UWSGI_LISTEN_QUEUE_SIZE=1024
     - UWSGI_CHEAPER_ALGO_BUSYNESS=true
-    # Per replica: divide by QABOARD_BACKEND_REPLICAS to keep the same capacity
-    - UWSGI_CHEAPER_INITIAL=${QABOARD_UWSGI_CHEAPER_INITIAL:-16}  # initial number of processes
-    - UWSGI_PROCESSES=${QABOARD_UWSGI_PROCESSES:-16}              # max
-    - UWSGI_CHEAPER=${QABOARD_UWSGI_CHEAPER:-8}                   # minimum
+    # Per replica: divide by QABOARD_BACKEND_REPLICAS to keep the same capacity. The database's max_connections
+    # is sized for 8 processes per replica (services/db/qaboard.conf): raise it with them
+    - UWSGI_CHEAPER_INITIAL=${QABOARD_UWSGI_CHEAPER_INITIAL:-8}  # initial number of processes
+    - UWSGI_PROCESSES=${QABOARD_UWSGI_PROCESSES:-8}              # max
+    - UWSGI_CHEAPER=${QABOARD_UWSGI_CHEAPER:-4}                  # minimum
     - UWSGI_CHEAPER_OVERLOAD=15
     # values in bytes
     - UWSGI_CHEAPER_RSS_LIMIT_SOFT=17179869184 #16GB

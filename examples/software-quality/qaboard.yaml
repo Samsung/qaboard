@@ -63,6 +63,3 @@ gate:
     - {metric: skipped, per_test_max_regression: 0%}    # nor skips more of them
     - {metric: coverage, per_test_max_regression: 2%}   # nor loses more than 2% of its coverage
   max_failed_runs: 0
-
-storage:
-  linux: /mnt/qaboard

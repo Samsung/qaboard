@@ -33,11 +33,11 @@ const commit = (hexsha, batch_id, message, qatools_config, is_running) => ({
   } },
 });
 
-// side_by_side: false draws the reference over the new run's figure. extra: 3D and table figures too.
+// side_by_side: null lets the web app choose: on the same axes, for curves. extra: 3D and table figures too.
 // is_running: the new commit's runs are running, and their figure has more points each time it's asked
 const setup = async (page, { side_by_side = true, extra = false, is_running = false } = {}) => {
   const visualizations = [
-    { name: 'Latency', path: file, side_by_side },
+    { name: 'Latency', path: file, ...(side_by_side === null ? {} : { side_by_side }) },
     ...(extra ? [{ name: 'Scene', path: 'scene.plotly.json' }, { name: 'Table', path: 'table.plotly.json' }] : []),
   ];
   const qatools_config = { outputs: { visualizations } };
@@ -191,4 +191,35 @@ test("overlaid on the reference's, the figures of a file zoom together across ca
   // figures off-screen catch up when they show
   await b.scrollIntoViewIfNeeded();
   await expect.poll(() => xrange(b)).toBe('auto');
+});
+
+test("on the same axes, the reference's curve is dashed; people's choice of side by side is remembered, with what to save in qaboard.yaml", async ({ page }) => {
+  await setup(page, { side_by_side: null });
+  const plots = latency(page, 100);
+  await expect(plots).toHaveCount(1, loading);
+  const dashes = () => plots.first().evaluate(gd => gd._fullData.map(trace => trace.line.dash));
+  await expect.poll(dashes).toEqual(['dash', 'solid']);
+
+  await card(page, 100).getByRole('radio', { name: 'Side by side' }).click();
+  await expect(plots).toHaveCount(2);
+  await card(page, 100).getByRole('button', { name: 'Save for everyone' }).click();
+  await expect(page.getByText('side_by_side: true')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // the values under the pointer show in both figures
+  const point = await plots.first().evaluate(gd => {
+    const { left, top } = gd.getBoundingClientRect();
+    const { xaxis, yaxis } = gd._fullLayout;
+    return { x: left + xaxis._offset + xaxis.l2p(50), y: top + yaxis._offset + yaxis.l2p(gd.data[0].y[50]) };
+  });
+  await page.mouse.move(point.x - 5, point.y);
+  await page.mouse.move(point.x, point.y, { steps: 3 });
+  await expect(plots.nth(0).locator('.hoverlayer .hovertext')).toHaveCount(1);
+  await expect(plots.nth(1).locator('.hoverlayer .hovertext')).toHaveCount(1);
+
+  await page.reload();
+  await expect(plots).toHaveCount(2, loading);
+  await card(page, 100).getByRole('radio', { name: 'Overlay' }).click();
+  await expect(plots).toHaveCount(1);
+  await expect(card(page, 100).getByRole('button', { name: 'Save for everyone' })).toHaveCount(0);
 });

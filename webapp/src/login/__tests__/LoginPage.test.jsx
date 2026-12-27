@@ -246,6 +246,15 @@ describe('LoginPage', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent("We couldn't reach GitHub"));
   });
 
+  it("says how to go on when GitHub's user name is taken, with buttons back to the page they were signing in to", async () => {
+    const next = '/device?code=WDJB-MJHT';
+    const fetch = mockApi({ 'GET /api/v1/auth/providers': options({ next, local_signup: true }), 'GET /api/v1/user/me/': anonymous_me });
+    renderAt(`/login?error=account_exists&ref=9&provider=github&next=${encodeURIComponent(next)}`);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('otherwise create an account with another user name below, then link GitHub there.'));
+    expect(fetch.mock.calls.map(([url]) => url)).toContain(`/api/v1/auth/providers?next=${encodeURIComponent(next)}`);
+    expect(screen.getByRole('button', { name: 'GitHub' })).toHaveAttribute('href', `/api/v1/auth/oidc/github/start?next=${encodeURIComponent(next)}`);
+  });
+
   it.each([
     ['sso_expired', 'Your sign-in took too long or started in another tab. Try again.'],
     ['not_allowed', "You signed in, but this QA-Board server doesn't accept your account."],

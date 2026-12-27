@@ -51,13 +51,14 @@ const admin = { is_logged: true, user_id: 1, user_name: 'root', full_name: 'Root
 
 const summary = {
   since: '2026-10-05', until: '2026-11-03',
-  counts: { users: 42, web_users: 40, cli_users: 12, new_users: 3, unverified_cli_users: 2, commits_viewed: 318, comparisons: 77, outputs_opened: 1204, image_viewer_uses: 96, batches_started: 25, batches_started_by_kind: { tuning: 10, automated_tuning: 2, run_tests: 5, redo: 3, cli: 5 }, cli_commands: 140, exports: 4, milestones: 6, ci_runs: 9000 },
+  counts: { users: 42, web_users: 40, cli_users: 12, new_users: 3, unverified_cli_users: 2, commits_viewed: 318, comparisons: 77, outputs_opened: 1204, image_viewer_uses: 96, batches_started: 25, batches_started_by_kind: { tuning: 10, automated_tuning: 2, run_tests: 5, redo: 3, cli: 5 }, cli_commands: 140, exports: 4, milestones: 6, ci_runs: 9000,
+    runs: 9400, people_runs: 380, runs_by_origin: { ci: 9000, webapp: 300, local: 80, unknown: 20 }, batches: 130, batches_by_origin: { ci: 100, webapp: 25, local: 5, unknown: 0 } },
   previous_counts: { users: 38, web_users: 36, cli_users: 9, new_users: 1, commits_viewed: 290, comparisons: 60, outputs_opened: 1000, image_viewer_uses: 80, batches_started: 20, cli_commands: 120, exports: 2, milestones: 4, ci_runs: 8000 },
 };
 const timeseries = { buckets: [
-  { start: '2026-10-27', web_users: 10, cli_users: 3, commits_viewed: 40, outputs_opened: 100, batches_started: 2, cli_commands: 20 },
-  { start: '2026-10-28', web_users: 12, cli_users: 4, commits_viewed: 50, outputs_opened: 120, batches_started: 3, cli_commands: 25 },
-  { start: '2026-10-29', web_users: 8, cli_users: 2, commits_viewed: 30, outputs_opened: 90, batches_started: 1, cli_commands: 10 },
+  { start: '2026-10-27', ci_runs: 100, people_runs: 10, web_users: 10, cli_users: 3, commits_viewed: 40, outputs_opened: 100, batches_started: 2, cli_commands: 20 },
+  { start: '2026-10-28', ci_runs: 120, people_runs: 12, web_users: 12, cli_users: 4, commits_viewed: 50, outputs_opened: 120, batches_started: 3, cli_commands: 25 },
+  { start: '2026-10-29', ci_runs: 90, people_runs: 8, web_users: 8, cli_users: 2, commits_viewed: 30, outputs_opened: 90, batches_started: 1, cli_commands: 10 },
 ] };
 const users = { users: [
   { user_id: 2, user_name: 'alice', full_name: 'Alice', email: 'alice@example.com', verified: true, active_days: 20, web_events: 900, cli_commands: 50, commits_viewed: 120, batches_started: 10, last_seen_at: '2026-11-03T09:00:00Z', projects: ['isp/hdr', 'isp/denoise'] },
@@ -82,10 +83,19 @@ const automated = {
     { user_id: null, user_name: 'dave', full_name: null, email: null, verified: false, times: 1, first_at: '2026-10-20T09:00:00Z', last_at: '2026-10-20T09:00:00Z', projects: [] },
   ],
 };
+// The summary's parts, like the server: the runs' counts or the rest, of the period or the one before
+const runs_keys = ['runs', 'ci_runs', 'people_runs', 'runs_by_origin', 'batches', 'batches_by_origin'];
+const summaryPart = url => {
+  const params = new URL(url, 'http://localhost').searchParams;
+  const part = params.get('part');
+  if (!part) return [summary, 200];
+  const counts = params.get('previous') ? summary.previous_counts : summary.counts;
+  return [{ part, counts: Object.fromEntries(Object.entries(counts).filter(([key]) => runs_keys.includes(key) === (part === 'runs'))) }, 200];
+};
 const usage_api = {
   'GET /api/v1/admin/usage/activities': activities,
   'GET /api/v1/admin/usage/people': automated,
-  'GET /api/v1/admin/usage/summary': summary,
+  'GET /api/v1/admin/usage/summary': summaryPart,
   'GET /api/v1/admin/usage/timeseries': timeseries,
   'GET /api/v1/admin/usage/users': users,
   'GET /api/v1/admin/usage/groups': groups,
@@ -119,6 +129,13 @@ describe('Usage', () => {
     // the period before
     expect(within(people).getByText('vs 38')).toBeInTheDocument();
     expect(screen.getByText('10 tuning, 2 automated tuning, 5 run tests, 3 redo, 5 qa batch')).toBeInTheDocument();
+    // the runs and batches themselves, the CI's apart from people's
+    const runs = screen.getByRole('region', { name: 'Runs' });
+    expect(within(runs).getByText('9,400')).toBeInTheDocument();
+    expect(within(runs).getByText('9,000 from the CI, 300 from the web app, 80 from terminals, 20 unknown')).toBeInTheDocument();
+    expect(within(runs).getByText('380')).toBeInTheDocument();
+    expect(within(runs).getByText('300 from the web app, 80 from terminals')).toBeInTheDocument();
+    expect(within(runs).getByText('100 from the CI, 25 from the web app, 5 from terminals')).toBeInTheDocument();
     // the charts
     expect(await screen.findByRole('img', { name: /Active users and commits looked at/ })).toBeInTheDocument();
     expect(screen.getByTestId('line-web_users')).toHaveAttribute('data-y', '10,12,8');
@@ -127,6 +144,9 @@ describe('Usage', () => {
     expect(screen.getByRole('img', { name: /Batches started and qa commands, per day/ })).toBeInTheDocument();
     expect(screen.getByTestId('bar-batches_started')).toHaveAttribute('data-y', '2,3,1');
     expect(screen.getByTestId('bar-cli_commands')).toHaveAttribute('data-y', '20,25,10');
+    expect(screen.getByRole('img', { name: /^Runs, per day/ })).toBeInTheDocument();
+    expect(screen.getByTestId('bar-ci_runs')).toHaveAttribute('data-y', '100,120,90');
+    expect(screen.getByTestId('bar-people_runs')).toHaveAttribute('data-y', '10,12,8');
     // the default period: 30 days, by day
     expect(urls(fetch, '/api/v1/admin/usage/timeseries')[0]).toMatch(/bucket=day$/);
     // each is seconds of SQL on large servers: the other tabs' tables wait for their tab
@@ -158,6 +178,29 @@ describe('Usage', () => {
     expect(screen.getByText('unverified')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Everyone' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('CSV').closest('a').getAttribute('href')).toMatch(/^\/api\/v1\/admin\/usage\/users\?/);
+  });
+
+  it('sorts the tables by any column, the ranks staying with their rows', async () => {
+    mockApi(usage_api);
+    renderAt('/admin/usage/projects', <Usage/>, { user: admin });
+    const table = (await screen.findByRole('link', { name: 'isp/hdr' })).closest('table');
+    const names = () => within(table).getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell')[1].textContent);
+    expect(names()).toEqual(['isp/hdr', 'isp/legacy']);
+    fireEvent.click(within(table).getByRole('button', { name: 'People' }));
+    expect(names()).toEqual(['isp/hdr', 'isp/legacy']);
+    fireEvent.click(within(table).getByRole('button', { name: 'People' }));
+    expect(names()).toEqual(['isp/legacy', 'isp/hdr']);
+    expect(within(table).getAllByRole('row')[1]).toHaveTextContent(/^2/);
+    fireEvent.click(within(table).getByRole('button', { name: 'Status' }));
+    // "Active", then "CI only"
+    expect(names()).toEqual(['isp/hdr', 'isp/legacy']);
+    // the people tab too
+    fireEvent.click(screen.getByRole('tab', { name: /People/ }));
+    const users = await screen.findByRole('table', { name: 'Users' });
+    fireEvent.click(within(users).getByRole('button', { name: 'Last seen' }));
+    expect(within(users).getAllByRole('row')[1]).toHaveTextContent('Alice');
+    fireEvent.click(within(users).getByRole('button', { name: 'Last seen' }));
+    expect(within(users).getAllByRole('row')[1]).toHaveTextContent('bob');
   });
 
   it('lists who did an activity, the latest first, to write to them', async () => {
@@ -216,10 +259,25 @@ describe('Usage', () => {
     expect(screen.queryByText('42')).not.toBeInTheDocument();
   });
 
+  it('shows each part of the summary when it comes', async () => {
+    // the runs are slow to count: what people did shows without them
+    vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      const { pathname } = new URL(url, 'http://localhost');
+      if (pathname === '/api/v1/admin/usage/summary') return /part=runs/.test(url) ? new Promise(() => {}) : json(summaryPart(url)[0]);
+      return json(usage_api[`GET ${pathname}`] ?? {});
+    });
+    renderAt('/admin/usage', <Usage/>, { user: admin });
+    const people = screen.getByRole('region', { name: 'People' });
+    expect(await within(people).findByText('42')).toBeInTheDocument();
+    expect(within(people).getByText('vs 38')).toBeInTheDocument();
+    expect(people).not.toHaveAttribute('aria-busy');
+    expect(screen.getByRole('region', { name: 'Runs' })).toHaveAttribute('aria-busy', 'true');
+  });
+
   it('says when nothing happened in the period', async () => {
     mockApi({ ...usage_api, 'GET /api/v1/admin/usage/timeseries': { buckets: timeseries.buckets.map(({ start }) => ({ start, web_users: 0, cli_users: 0, commits_viewed: 0, outputs_opened: 0, batches_started: 0, cli_commands: 0 })) } });
     renderAt('/admin/usage', <Usage/>, { user: admin });
-    expect(await screen.findByText('No usage events in this period.')).toBeInTheDocument();
+    expect(await screen.findByText('No usage events or runs in this period.')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: /Active users and commits looked at/ })).not.toBeInTheDocument();
   });
 

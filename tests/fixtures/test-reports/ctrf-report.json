@@ -1,0 +1,74 @@
+{
+  "reportFormat": "CTRF",
+  "specVersion": "0.3.0",
+  "generatedBy": "ctrf-playwright-reporter",
+  "results": {
+    "tool": { "name": "playwright", "version": "1.57.0" },
+    "summary": { "tests": 7, "passed": 3, "failed": 1, "skipped": 1, "pending": 1, "other": 1, "flaky": 1, "suites": 3, "start": 1766091840000, "stop": 1766091852400 },
+    "tests": [
+      {
+        "name": "user can log in",
+        "status": "passed",
+        "duration": 1520,
+        "suite": ["auth", "login"],
+        "filePath": "tests/auth/login.spec.ts",
+        "line": 12,
+        "retries": 1,
+        "flaky": true,
+        "retryAttempts": [
+          { "attempt": 1, "status": "failed", "duration": 1500, "message": "Timeout 5000ms exceeded waiting for getByRole('button', { name: 'Sign in' })" }
+        ],
+        "browser": "chromium 132.0"
+      },
+      {
+        "name": "invalid password is rejected",
+        "status": "failed",
+        "duration": 4012,
+        "suite": ["auth", "login"],
+        "filePath": "tests/auth/login.spec.ts",
+        "line": 31,
+        "message": "expect(locator).toBeVisible() failed\n\nLocator: getByText('Wrong password')\nExpected: visible\nReceived: hidden",
+        "trace": "Error: expect(locator).toBeVisible() failed\n    at tests/auth/login.spec.ts:38:52",
+        "stdout": ["submitting the form"],
+        "browser": "chromium 132.0"
+      },
+      {
+        "name": "user can log out",
+        "status": "passed",
+        "duration": 830,
+        "suite": ["auth", "logout"],
+        "filePath": "tests/auth/logout.spec.ts",
+        "browser": "chromium 132.0"
+      },
+      {
+        "name": "exports a CSV",
+        "status": "skipped",
+        "duration": 0,
+        "suite": ["reports"],
+        "filePath": "tests/reports.spec.ts",
+        "message": "skipped on CI: needs a download folder"
+      },
+      {
+        "name": "exports a PDF",
+        "status": "pending",
+        "duration": 0,
+        "suite": ["reports"],
+        "filePath": "tests/reports.spec.ts"
+      },
+      {
+        "name": "renders the dashboard",
+        "status": "other",
+        "rawStatus": "interrupted",
+        "duration": 1200,
+        "suite": ["reports"],
+        "filePath": "tests/reports.spec.ts"
+      },
+      {
+        "name": "health check endpoint",
+        "status": "passed",
+        "duration": 45,
+        "filePath": "tests/health.spec.ts"
+      }
+    ]
+  }
+}

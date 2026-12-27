@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { Button, Classes, Tag, Tooltip } from "@blueprintjs/core";
+import { Button, Classes, Icon, Tag, Tooltip } from "@blueprintjs/core";
 import MonacoEditor, { MonacoDiffEditor, preloadMonaco } from "../components/MonacoEditor";
 
 import { fileQuery } from "../api/queries";
 import { is_same_data } from "../utils"
 import { ViewerError } from "./ViewerStates";
 import { useLabels } from "../hooks";
-import { is_patch } from "./fileTypes";
+import { usePrefsStore } from "../stores/prefs";
+import { is_patch, is_prose } from "./fileTypes";
 import { Heading } from "../components/headings";
 
 const ansi_pattern = [
@@ -68,6 +69,8 @@ const is_t_key = ev => {
   return (ev.id || String.fromCharCode(ev.keyCode || ev.charCode)) === "t";
 };
 
+const other_side = side => side === 'reference' ? 'new' : 'reference';
+
 const count_lines = text => (text?.match(/\r?\n/g)?.length ?? 0) + 1;
 // enough for the longest file, up to max_lines. Outside of the component: the React Compiler fails on Math.min/max there
 // Inline, changed lines show twice (removed, then added): count both files' lines then.
@@ -75,17 +78,21 @@ const editor_height = (data, max_lines, inline) => {
   const lines = inline ? count_lines(data.new) + count_lines(data.reference) : Math.max(count_lines(data.new), count_lines(data.reference));
   return 18 * Math.min(lines, max_lines) + 10;
 };
-// Once the diff collapsed the unchanged lines, it is shorter: fit it, up to max_lines
+// Once the diff collapsed the unchanged lines it is shorter, and wrapped lines make it taller: fit it, up to max_lines
 const fit_height = (estimate, content_height, max_lines) => content_height === null ? estimate : Math.min(content_height + 10, 18 * max_lines + 10);
 
 
-// - hide_filename: e.g. when the file's key already titles it (logged media); word_wrap: long lines wrap
+// - hide_filename: e.g. when the file's key already titles it (logged media)
+// - word_wrap: long lines wrap whatever the file's name (logged texts, inputs). By default notes and logs do, code doesn't
+// - alone: a file that isn't a run's (an input): no toolbar of new and reference
 // - filename_ref: the compared file's path, when it isn't `filename` (e.g. logged media at another step)
 // - has_same_data: whether the files are the same, when the caller knows (else: from the manifests, or the texts)
 // - compared_to: what the file is compared with, e.g. "step 10" (by default "the reference")
 const text_header_style = { fontSize: 14, lineHeight: '24px', fontWeight: 600, margin: '8px 0 6px' };
 
-function GenericTextViewer({ text_url_new, text_url_ref, filename, filename_ref, has_same_data: has_same_data_prop, compared_to = 'the reference', hide_filename = false, word_wrap = false, renderSideBySide: side_by_side_default, always_show_diff, only_diff, manifests, width, max_lines = 40, language: language_prop, is_running, labels: labels_ }) {
+const quiet_sides_style = { fontSize: 12, fontWeight: 'normal', background: 'none', padding: 0 };
+
+function GenericTextViewer({ text_url_new, text_url_ref, filename, filename_ref, has_same_data: has_same_data_prop, compared_to = 'the reference', hide_filename = false, word_wrap, renderSideBySide: side_by_side_default, always_show_diff, only_diff, manifests, width, max_lines = 40, language: language_prop, is_running, labels: labels_, alone = false }) {
   const labels = useLabels(labels_);
   const query_new = useQuery(textFileQuery(text_url_new, { is_running }));
   // we don't really care about errors for reference files
@@ -97,14 +104,20 @@ function GenericTextViewer({ text_url_new, text_url_ref, filename, filename_ref,
   const [shown_left, setShownLeft] = useState("reference");
   const [renderSideBySide, setRenderSideBySide] = useState(side_by_side_default ?? true);
   const editor = useRef(null);
-  // height of the diff's content, known once Monaco computed the diff and collapsed the unchanged lines
+  // People's choice for this kind of text, remembered
+  const prose = word_wrap ?? is_prose(filename);
+  const wrap_kind = prose ? 'prose' : 'code';
+  const wraps = usePrefsStore(state => state.textWrap?.[wrap_kind]) ?? prose;
+  const setTextWrap = usePrefsStore(state => state.setTextWrap);
+  // height of the content: the diff's is known once Monaco computed it and collapsed the unchanged lines, a wrapped text's
+  // once it is laid out
   const [content_height, setContentHeight] = useState(null);
 
-  // Press "t" to switch new and reference
+  // Press "t" to switch new and reference, or click their names (phones have no keyboard)
   useEffect(() => {
     const keyboard = ev => {
       if (is_t_key(ev))
-        setShownLeft(shown_left => shown_left === 'reference' ? 'new' : 'reference');
+        setShownLeft(other_side);
     }
     window.addEventListener("keypress", keyboard, { passive: true });
     return () => window.removeEventListener('keypress', keyboard);
@@ -133,7 +146,7 @@ function GenericTextViewer({ text_url_new, text_url_ref, filename, filename_ref,
   const show_diff = !no_reference || always_show_diff;
 
   const estimated_height = editor_height(data, max_lines, show_diff && !renderSideBySide);
-  const height = show_diff ? fit_height(estimated_height, content_height, max_lines) : estimated_height;
+  const height = show_diff || wraps ? fit_height(estimated_height, content_height, max_lines) : estimated_height;
   const editor_language = language_prop || language(filename);
   const editor_element = show_diff
     ? <MonacoDiffEditor
@@ -144,7 +157,7 @@ function GenericTextViewer({ text_url_new, text_url_ref, filename, filename_ref,
         value={shown_left==='reference' ? data.new : data.reference}
         original={shown_left==='reference' ? data.reference : data.new}
         options={{
-          ...diff_options, renderSideBySide, ...(word_wrap ? { wordWrap: 'on', diffWordWrap: 'on' } : {}),
+          ...diff_options, renderSideBySide, wordWrap: wraps ? 'on' : 'off', diffWordWrap: wraps ? 'on' : 'off',
           // screen readers name the editors' text boxes
           originalAriaLabel: `${filename}, ${labels[shown_left === 'reference' ? 'reference' : 'new']}`,
           modifiedAriaLabel: `${filename}, ${labels[shown_left === 'reference' ? 'new' : 'reference']}`,
@@ -164,33 +177,48 @@ function GenericTextViewer({ text_url_new, text_url_ref, filename, filename_ref,
         height={height}
         language={editor_language}
         value={data.new}
-        options={{ ...editor_options, ariaLabel: filename, ...(word_wrap ? { wordWrap: 'on' } : {}) }}
+        options={{ ...editor_options, ariaLabel: filename, wordWrap: wraps ? 'on' : 'off', scrollBeyondLastLine: !wraps }}
+        editorDidMount={instance => {
+          const fit = () => setContentHeight(instance.getContentHeight());
+          instance.onDidContentSizeChange(fit);
+          fit();
+        }}
       />
 
   // what the commit page calls the files' runs, in their colors
   const side = key => <><span aria-hidden style={{ color: labels.colors[key].css }}>●</span> {labels[key]}</>;
   return <>
     {/* a toolbar row, like the image viewer's: smaller than the card's run name and the view's title */}
-    <Heading look={3} style={text_header_style}>
+    {!alone && <Heading look={3} style={text_header_style}>
       {!hide_filename && <span style={{marginRight: "5px"}}>{filename}</span>}
       {show_diff
-        ? <Tooltip content={`Press T to swap ${labels.new} and ${labels.reference}`}>
+        ? <Tooltip content={`Swap ${labels.new} and ${labels.reference} (T)`} openOnTargetFocus={false}>
             {/* without the file's name (e.g. in logged media, under the key's), a quiet line */}
-            {hide_filename
-              ? <span className={Classes.TEXT_MUTED} style={{ fontSize: 12, fontWeight: 'normal' }}>{side(shown_left)} → {side(shown_left==="reference" ? "new" : "reference")}</span>
-              : <Tag minimal>{side(shown_left)} → {side(shown_left==="reference" ? "new" : "reference")}</Tag>}
+            <Tag
+              minimal
+              interactive
+              className={hide_filename ? Classes.TEXT_MUTED : undefined}
+              style={hide_filename ? quiet_sides_style : undefined}
+              endIcon={<Icon icon="swap-horizontal" size={12}/>}
+              onClick={() => setShownLeft(other_side)}
+            >
+              {side(shown_left)} → {side(other_side(shown_left))}
+            </Tag>
           </Tooltip>
         : <Tag>{side('new')}</Tag>}
       {!no_reference && <Button size="small" variant="minimal" style={{marginLeft: "5px", verticalAlign: "bottom"}} icon={renderSideBySide ? "comparison" : "align-justify"} onClick={() => setRenderSideBySide(!renderSideBySide)}>
         {renderSideBySide ? "Side-by-side" : "Inline diff"}
       </Button>}
+      <Button size="small" variant="minimal" style={{marginLeft: "5px", verticalAlign: "bottom"}} icon="wrap-lines" active={wraps} aria-pressed={wraps} onClick={() => setTextWrap(wrap_kind, !wraps)}>
+        Wrap lines
+      </Button>
       {!no_reference && !has_same_data && <Button size="small" variant="minimal" style={{marginLeft: "5px", verticalAlign: "bottom"}} icon="double-chevron-right" onClick={() => editor.current?.goToDiff('next')}>
         Next diff
       </Button>}
       {!no_reference && has_same_data && <Tooltip content={`Same contents as ${compared_to}`}>
         <Tag style={{marginLeft: "5px", verticalAlign: "bottom"}} icon="duplicate" minimal>Identical to {compared_to}</Tag>
       </Tooltip>}
-    </Heading>
+    </Heading>}
     {editor_element}
   </>
 }

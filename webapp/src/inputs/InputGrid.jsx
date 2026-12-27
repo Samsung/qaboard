@@ -13,7 +13,9 @@ import { Button, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@blueprint
 import { Link } from "../router";
 import { useUser, useSiteConfig, useSharedPaths } from "../hooks";
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection, item_key } from "./gridSelection";
-import { input_name, thumbnail_url, full_path, in_repository } from "./api";
+import { input_name, thumbnail_url, full_path, in_repository, file_kind } from "./api";
+import { folder_words, folder_details } from "./folders";
+import FolderPicture, { useFolder } from "./FolderPicture";
 import { Callout } from "../components/headings";
 
 
@@ -67,6 +69,29 @@ const Grid = styled.div`
   .qa-input-tile[aria-selected="true"] {
     box-shadow: 0 0 0 2px ${Colors.BLUE3};
     background: rgba(45, 114, 210, 0.1);
+  }
+  /* a folder: the edges of the pictures under the first one */
+  .qa-input-tile:has([data-folder]:not([data-folder="empty"]))::before,
+  .qa-input-tile:has([data-folder]:not([data-folder="empty"]))::after {
+    content: '';
+    position: absolute;
+    top: -3px;
+    left: 5px;
+    right: 5px;
+    height: 2px;
+    border-radius: 3px 3px 0 0;
+    background: var(--qa-tile-edge, ${Colors.LIGHT_GRAY1});
+    box-shadow: 0 0 0 1px rgba(17, 20, 24, 0.14);
+    clip-path: inset(-1px -1px 0 -1px);
+  }
+  .qa-input-tile:has([data-folder]:not([data-folder="empty"]))::after {
+    top: -6px;
+    left: 10px;
+    right: 10px;
+    opacity: 0.7;
+  }
+  .${Classes.DARK} & .qa-input-tile, &.${Classes.DARK} .qa-input-tile {
+    --qa-tile-edge: ${Colors.DARK_GRAY5};
   }
   .qa-input-tile.qa-removed {
     opacity: 0.45;
@@ -199,6 +224,7 @@ export const thumbnail_retry = async (url, attempt, max_attempts = 4) => {
       retry: false,
       reason: body?.reason ?? (response.status === 403 ? 'forbidden' : 'unknown'),
       detail: body?.detail ?? null,
+      ...(body?.is_folder === true ? { is_folder: true, ...(body.folder?.kind ? { folder: body.folder } : {}) } : {}),
       error: typeof body?.error === 'string' ? body.error : null,
       status: response.status,
     };
@@ -207,14 +233,19 @@ export const thumbnail_retry = async (url, attempt, max_attempts = 4) => {
   }
 };
 
+// A new URL to try again: browsers don't reload the same src
+export const attempt_url = (url, attempt) => attempt > 0 ? `${url}${url.includes('?') ? '&' : '?'}attempt=${attempt}` : url;
+// How long to wait before the attempt after this one
+export const retry_delay_ms = attempt => 1000 * (attempt + 1);
+
 // What the server says, in words: the placeholder's text and its tooltip
 export const no_preview_reasons = {
   'not-listable': ['Folder not readable', 'QA-Board reads only its storage and its data folders: admins add this one in Admin → Storage → Data folders.'],
   not_a_file: ['Not a file path', 'Its database isn’t an absolute path, so the server can’t find the file.'],
-  missing_file: ['File not found', 'The server can’t find this file (anymore?): is the folder mounted on the server?'],
-  no_thumbnail: ['No preview', 'No decoder reads this format: sites add decoders for theirs (Thumbnails, in the admin docs).'],
+  missing_file: ['File not found', 'The server can’t find this file: it was deleted or moved, or its folder isn’t mounted.'],
+  no_thumbnail: ['No preview', 'The server has no decoder for this format: admins can add one.'],
   thumbnail_failed: ['Preview failed', 'The decoder of this format failed on this file: the server tries again in a few minutes.'],
-  unreachable: ['Not on the server', 'The server doesn’t see this folder (it isn’t mounted in its container): it can’t make a preview.'],
+  unreachable: ['Not on the server', 'The server doesn’t see this folder: it can’t make a preview.'],
   forbidden: ['Not allowed', 'You can’t read this file.'],
   input_not_found: ['Not visible here', 'No run of this project used this input, and none of its collections has it.'],
   busy: ['No preview yet', 'The server is busy making thumbnails: reload later.'],
@@ -243,15 +274,18 @@ const extension = path => /\.([A-Za-z0-9]+)$/.exec(path ?? '')?.[1];
 // When the server is busy (503), it tries again a few times, a bit later each time.
 // `project`: the one the input is seen from (the server checks it sees the input).
 // `onProblem(input, problem)`: told why, {reason, detail, error, status}, when there is no preview.
-export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem }) => {
+// `about_folder`: for folder inputs, says what the folder is and goes through its frames (false where it's too small).
+export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem, about_folder = true, badge_id }) => {
   const shared_paths = useSharedPaths();
   const [failed, setFailed] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState(false);
   const url = thumbnail_url(project, input, size);
+  const folder = useFolder(attempt_url(url, attempt), about_folder && loaded && !file_kind(input?.path));
   const onError = async () => {
     const { retry, ...problem } = await thumbnail_retry(url, attempt);
     if (retry) {
-      setTimeout(() => setAttempt(a => a + 1), 1000 * (attempt + 1));
+      setTimeout(() => setAttempt(a => a + 1), retry_delay_ms(attempt));
     } else {
       setFailed(problem);
       onProblem?.(input, problem);
@@ -262,21 +296,48 @@ export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem }) =
     const { reason } = failed;
     const not_read = not_read_here(failed, { shared_paths });
     const format = reason === 'no_thumbnail' && extension(input?.path);
+    // files the viewer opens though there's no picture of them: what they are, not a problem
+    if (reason === 'no_thumbnail' && failed.is_folder) {
+      // frames without a decoder, files, nothing: what the folder is, all the same
+      const { folder } = failed;
+      const frames = !['files', 'empty', 'unreadable'].includes(folder?.kind) && folder?.format;
+      return <span
+        id={badge_id} className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} data-reason={reason} data-kind="folder" data-folder={folder?.kind ?? 'files'}
+        title={!folder ? 'A folder without images: open it to see its files.' : frames ? `${folder_details(folder)}. The server has no decoder for ${frames}: admins can add one.` : folder_details(folder)}
+      >
+        <Icon icon={folder?.kind === 'empty' ? 'folder-open' : 'folder-close'} size={20}/>
+        {(folder && folder_words(folder)) ?? 'Folder'}{frames ? ` · ${frames}` : ''}
+      </span>;
+    }
+    const kind = reason === 'no_thumbnail' && file_kind(input?.path);
+    const kinds = {
+      audio: ['music', 'Audio', 'Open it to listen to it, with its waveform and spectrogram.'],
+      video: ['video', 'Video', 'Open it to play it.'],
+      text: ['document', 'Text', 'Open it to read it.'],
+    };
+    if (kinds[kind]) {
+      const [icon, label, hint] = kinds[kind];
+      return <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={hint} data-reason={reason} data-kind={kind}>
+        <Icon icon={icon} size={20}/>
+        {format ? `${label} · .${format}` : label}
+      </span>;
+    }
     return <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={why} data-reason={reason}>
       <Icon icon={not_read ? 'media' : reason === 'not-listable' || reason === 'forbidden' ? 'lock' : reason === 'missing_file' ? 'search' : reason === 'unreachable' ? 'offline' : reason === 'thumbnail_failed' ? 'warning-sign' : 'media'} size={20}/>
       {format ? `No preview for .${format}` : text}
     </span>;
   }
-  // a new URL to try again: browsers don't reload the same src
-  const src = attempt > 0 ? `${url}${url.includes('?') ? '&' : '?'}attempt=${attempt}` : url;
-  return <img src={src} alt={alt} loading="lazy" decoding="async" draggable={false} onError={onError}/>;
+  // the same element in both cases: a folder's picture doesn't load again once we know that it's one
+  const image = <img src={attempt_url(url, attempt)} alt={alt} loading="lazy" decoding="async" draggable={false} onError={onError} onLoad={() => setLoaded(true)}/>;
+  if (!about_folder) return image;
+  return <FolderPicture url={url} folder={folder} badge_id={badge_id}>{image}</FolderPicture>;
 };
 
 // The server's setup, in words, when it didn't say (an older server, a proxy's error page)
 const setup_problems = {
   thumbnail_failed: 'A thumbnail decoder failed on these files: out of memory on big images, corrupt files, or a bug in a site’s decoder (the backend’s logs have the error).',
   'not-listable': 'QA-Board reads only its storage and the data folders admins add (Admin → Storage → Data folders).',
-  missing_file: 'The server can’t find these files: is their folder mounted in the backend’s container, at the same path?',
+  missing_file: 'The server can’t find these files: they were deleted or moved, or their folder isn’t mounted.',
   not_a_file: 'Their database isn’t an absolute path, so the server can’t find the files.',
   forbidden: 'You can’t read these files.',
   input_not_found: 'No run of this project used these inputs, and none of its collections has them.',
@@ -299,7 +360,7 @@ export const summarize_problems = (problems, { admin = false, shared_paths = tru
   return [...by_reason.values()].sort((a, b) => b.count - a.count);
 };
 
-const plural_thumbnails = n => `${n.toLocaleString()} thumbnail${n === 1 ? '' : 's'}`;
+const plural_thumbnails = n => `${n.toLocaleString('en')} thumbnail${n === 1 ? '' : 's'}`;
 
 // Above the grid, once thumbnails fail because of the server's setup: why, an example, and what to do. The tiles say it
 // too, one by one, in a tooltip that nobody finds. `onCheckFiles`: when files aren't found, checks them all ("Check
@@ -324,16 +385,16 @@ export const ThumbnailNotice = ({ problems, onCheckFiles }) => {
   >
     <p style={{ margin: '0 0 4px' }}>{problem_words(main.problem)}</p>
     <p className={Classes.TEXT_MUTED} style={{ margin: 0, wordBreak: 'break-all' }}>
-      {plural_thumbnails(total)} so far{main.count < total ? `, ${main.count.toLocaleString()} for this reason` : ''}, e.g. <code>{full_path(main.input)}</code>
+      {plural_thumbnails(total)} so far{main.count < total ? `, ${main.count.toLocaleString('en')} for this reason` : ''}, e.g. <code>{full_path(main.input)}</code>
     </p>
     {others.length > 0 && <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
       {others.map(o => <li key={`${o.problem.reason}:${o.problem.detail}:${o.problem.status}`}>
-        {o.count.toLocaleString()} more: {problem_words(o.problem)} e.g. <code style={{ wordBreak: 'break-all' }}>{full_path(o.input)}</code>
+        {o.count.toLocaleString('en')} more: {problem_words(o.problem)} e.g. <code style={{ wordBreak: 'break-all' }}>{full_path(o.input)}</code>
       </li>)}
     </ul>}
     {reason === 'missing_file' && onCheckFiles && <p style={{ margin: '6px 0 0' }}>
-      Deleted? <Button variant="minimal" size="small" icon="search-template" text="Check files" onClick={onCheckFiles} style={{ verticalAlign: 'baseline' }}/>{' '}
-      hides the inputs whose file is gone. Folders that look unmounted are skipped.
+      <Button variant="minimal" size="small" icon="search-template" text="Check files" onClick={onCheckFiles} style={{ verticalAlign: 'baseline' }}/>{' '}
+      hides the inputs whose file is gone.
     </p>}
     {about_folders && <p style={{ margin: '6px 0 0' }}>
       {/* only admins see this one (notice_shows) */}
@@ -355,13 +416,13 @@ export const crop_view = (region, input) => {
 const region_words = region => `x ${region.x}, y ${region.y}, ${region.w}×${region.h} px`;
 
 // The tile's image: the thumbnail, or for a crop the region of it (a bigger preview when the region is small)
-export const TileThumbnail = ({ project, input, onProblem }) => {
+export const TileThumbnail = ({ project, input, onProblem, ...props }) => {
   const [failed, setFailed] = useState(false);
   // what's outside the region doesn't show, also where the tile's shape leaves room around it
   const clip = `qa-crop-${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
   const view = crop_view(input?.region, input);
   if (!input?.region || !view || failed) {
-    const whole = <Thumbnail project={project} input={input} onProblem={onProblem}/>;
+    const whole = <Thumbnail project={project} input={input} onProblem={onProblem} {...props}/>;
     return input?.region
       ? <span className="qa-input-crop-unknown" title={`A region of the input (${region_words(input.region)}): ${failed ? 'its preview failed' : "the input's size isn't known yet"}, so the whole image is shown`}>{whole}</span>
       : whole;
@@ -381,18 +442,18 @@ export const crop_badge = input => input?.region
 
 // On the tiles of inputs whose file the server found missing (shown with ?missing=show|only)
 export const missing_badge = input => input.file_missing_since
-  ? <Tag minimal intent={Intent.WARNING} icon="search" title={`Its file was missing on ${new Date(input.file_missing_since).toLocaleDateString()}`}>file missing</Tag>
+  ? <Tag minimal intent={Intent.WARNING} icon="search" title={`Its file was missing on ${new Date(input.file_missing_since).toLocaleDateString('en', { dateStyle: 'medium' })}`}>file missing</Tag>
   : null;
 
 // "/data/captures/night/street/1.raw" => "night/street": the end of its folder says where an input is
-const folder_label = input => full_path(input).split('/').slice(0, -1).filter(Boolean).slice(-2).join('/');
+const location_label = input => full_path(input).split('/').slice(0, -1).filter(Boolean).slice(-2).join('/');
 // `folder: false`: without where it is (the page says it another way)
 export const default_input_meta = (input, { folder = true } = {}) => [
   // relative paths: people don't guess they're in the project's repository
   in_repository(input) ? 'in the repository' : null,
   // inputs added before any run: `qa inputs add`
   input.runs === 0 ? 'no runs yet' : input.runs !== undefined && input.runs !== null ? `${input.runs} run${input.runs === 1 ? '' : 's'}` : null,
-  folder ? folder_label(input) : null,
+  folder ? location_label(input) : null,
 ].filter(Boolean).join(' · ');
 
 // `count`: how many inputs (some may not be loaded yet), `item_at(index)`: an input, undefined until loaded.
@@ -406,6 +467,7 @@ export const InputGrid = ({
   // TanStack Virtual's API isn't compatible with the React Compiler's memoization
   "use no memo";
   const container = useRef(null);
+  const grid_id = useId();
   const [width, setWidth] = useState(0);
   const [scroll_margin, setScrollMargin] = useState(0);
   const [focused, setFocused] = useState(0);
@@ -548,6 +610,9 @@ export const InputGrid = ({
           const name = input_name(input);
           const is_selected = selection.selected.has(item_key(input));
           const is_removed = removed?.has(item_key(input));
+          const tile_badge = is_removed ? <Tag intent="danger">removed</Tag> : badge?.(input);
+          // two crops of an input are two tiles
+          const tile_id = `${grid_id}-${String(item_key(input)).replace(/[^\w-]/g, '-')}`;
           // the grid handles the keys (arrows, space, Enter): clicks are the pointer's way to do the same
           // oxlint-disable-next-line jsx-a11y/click-events-have-key-events
           return <div
@@ -557,6 +622,8 @@ export const InputGrid = ({
             aria-colindex={column + 1}
             aria-selected={selectable ? is_selected : undefined}
             aria-label={`${name}${is_removed ? ', removed' : ''}${input.facts > 0 ? `, ${input.facts} annotation${input.facts === 1 ? '' : 's'}` : ''}`}
+            // the rest of what it shows: what a folder has, its runs and folder, and e.g. that its file is missing
+            aria-describedby={`${tile_id}-folder ${tile_id}-meta${tile_badge && !is_removed ? ` ${tile_id}-badge` : ''}`}
             tabIndex={index === focus_index ? 0 : -1}
             className={`qa-input-tile${is_removed ? ' qa-removed' : ''}`}
             title={input.path}
@@ -565,7 +632,7 @@ export const InputGrid = ({
             onFocus={() => setFocused(index)}
           >
             <div className="qa-input-thumb" style={{ height: Math.round(tile * 0.75) }}>
-              <TileThumbnail project={project} input={input} onProblem={onProblem}/>
+              <TileThumbnail project={project} input={input} onProblem={onProblem} badge_id={`${tile_id}-folder`}/>
               {/* its clicks don't reach the tile: they add or remove it, like ctrl+click */}
               {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only stops clicks, the checkbox inside is the control */}
               {selectable && <span className="qa-input-pick" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
@@ -586,13 +653,11 @@ export const InputGrid = ({
               onClick={event => { event.stopPropagation(); setFocused(index); onOpen(index); }}
               onDoubleClick={event => event.stopPropagation()}
             />}
-            {(is_removed || badge?.(input)) && <span className="qa-input-badge">
-                {is_removed ? <Tag intent="danger">removed</Tag> : badge(input)}
-              </span>}
+            {tile_badge && <span className="qa-input-badge" id={`${tile_id}-badge`}>{tile_badge}</span>}
             </div>
             <div className="qa-input-caption">
               <span className="qa-input-name">{name}</span>
-              <span className={`qa-input-meta ${Classes.TEXT_MUTED}`} title={full_path(input)}>{meta(input)}</span>
+              <span id={`${tile_id}-meta`} className={`qa-input-meta ${Classes.TEXT_MUTED}`} title={full_path(input)}>{meta(input)}</span>
             </div>
           </div>;
         })}

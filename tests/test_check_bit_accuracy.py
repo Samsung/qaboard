@@ -4,7 +4,6 @@ QA-Board knows where they are, otherwise we follow the storage conventions, wher
 The CLI is tested in test_cli.py
 """
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -129,7 +128,7 @@ class TestCommitRuns(unittest.TestCase):
     self.tmp = Path(tmp.name)
     self.run = run_context()
     self.run_dir = run_dir_in_commit('default', 'linux', ['base'], {}, self.run.rel_input_path, self.run.database, {})
-    patcher = mock.patch.object(sys.modules['qaboard.config'], 'config', {})
+    patcher = mock.patch('qaboard.config.config', {})
     patcher.start()
     self.addCleanup(patcher.stop)
     # runs that aren't here would have their manifests fetched from the server (and retried for 5s when none answers)
@@ -219,7 +218,7 @@ class TestIsBitAccurate(unittest.TestCase):
     self.addCleanup(tmp.cleanup)
     self.new, self.ref = Path(tmp.name) / 'new', Path(tmp.name) / 'ref'
     self.config = {'bit_accuracy': {'ignore': ['debug/']}}
-    patcher = mock.patch.object(sys.modules['qaboard.config'], 'config', self.config)
+    patcher = mock.patch('qaboard.config.config', self.config)
     patcher.start()
     self.addCleanup(patcher.stop)
 

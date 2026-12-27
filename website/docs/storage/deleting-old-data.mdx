@@ -6,8 +6,8 @@ description: Delete the outputs and artifacts of old commits automatically, keep
 ---
 
 QA-Board deletes the outputs of commits that got no new results for a while, and keeps those of your reference
-branch and milestones. This page sets how long they're kept, which artifacts are deleted, and how QA-Board recreates
-them.
+branch and milestones. The project's owners choose how long in the web app. This page says how, and how QA-Board
+recreates deleted artifacts.
 
 ## What data will *not* be deleted
 - Recent outputs (more info below).
@@ -18,31 +18,40 @@ them.
 Files exported from the web app are never deleted: delete them yourself when you don't need them anymore.
 
 :::caution
-A commit's branch is the first one QA-Board saw it on. If you merge rebased branches with fast-forward, commits keep
-their feature branch, not your reference branch.
+If you merge with fast-forward, have your CI run `qa` on the reference branch too: QA-Board only knows that a commit is on
+the reference branch once [the CI tests it there](/docs/ci-integration#branches).
 :::
 
-## Configuring garbage collection
-Data can be erased after a period of time where the commit has no new outputs.
+## Choose how long results are kept {/* #retention */}
+Open **Admin → Retention** in the project's sidebar. Everyone who can see the project reads what applies, who decided
+it, and what the next cleanup deletes. Owners change it:
+1. Select **Choose for this project and its subprojects**.
+2. Set **Keep results for**, e.g. *3 months* or *Forever*. A commit is old when it got no new results for that long, or,
+   if it never had any, when it was authored that long ago. Only the runs' files are deleted: the runs stay listed.
+3. Set **Keep artifacts for**. By default, they're kept forever, so that people can
+   [redo runs](/docs/tuning-from-the-webapp). With *As long as the results*, they go with them.
+4. Read what the next cleanup would delete with these settings, then **Save**.
 
-```yaml title="qaboard.yaml"
-storage:
-  garbage:
-    after: 1month
-```
+To also delete old results on the reference branch, turn on **Also delete old results on the reference branch**. Its
+latest commit is kept.
 
-`after:` supports human-readable values like *2weeks*, *1year*, *3months*... A commit is old when it got no new outputs for that long, or, if it never had any, when it was authored that long ago.
+**Subprojects** inherit the settings of the closest parent project that has some, and can have their own. When no
+parent has any, the server's default applies: 1 month, unless your admins changed it.
+
+**Admins** can set a maximum for the server, and override a project's settings, e.g. to keep everything during an audit.
+The page then says so, with their reason ([how](/docs/backend-admin/storage#retention)).
 
 :::caution
-Data is deleted when the server runs `qaboard_clean` (see the [server's cron jobs](/docs/deploy#optional-cleanup)), or when admins run or schedule *Delete old results* in **Admin → Storage** ([cleaning the storage](/docs/backend-admin/storage)). It applies to all projects: without `storage.garbage.after`, outputs are deleted after **1month**. Use `qaboard_clean --help` for the options (e.g. `--project`). `qaboard_clean --dryrun` lists what would be deleted, without deleting or changing anything.
+Data is deleted when admins run or schedule *Delete old results* in **Admin → Storage**
+([cleaning the storage](/docs/backend-admin/storage)), or when the server runs `qaboard_clean`
+([cron jobs](/docs/deploy#optional-cleanup)). The Retention page says when the next cleanup is.
 :::
 
-<Shot
-  id="admin/scheduled-job"
-  caption="An admin schedules Delete old results every Saturday. Projects whose qaboard.yaml doesn't set storage.garbage.after use 1month."
-/>
-
-To also allow deleting results on the reference branch (the latest commit is kept), set `storage.garbage.can_delete_reference_branch: true`.
+### Coming from qaboard.yaml {/* #qaboard-yaml */}
+Before QA-Board 2.1.0, `storage.garbage` in *qaboard.yaml* said how long to keep results. Servers copy it to the project's
+settings when they are upgraded, and for a project created later, at its first cleanup. After that, only the web app
+counts, and you can remove `storage.garbage` from *qaboard.yaml*. If a project's *qaboard.yaml* can't be read then,
+nothing is deleted until its owners choose.
 
 Commits whose branch QA-Board doesn't know are deleted like the others. A commit's runs and its artifacts are deleted separately: a commit whose artifacts were deleted (e.g. by *Delete old artifacts*) still gets its old runs deleted. Old commits with nothing left, no batches and no artifacts, are removed from QA-Board; those that still have artifacts stay in the lists of commits, so people can run tests on them again.
 
@@ -50,7 +59,7 @@ Commits whose branch QA-Board doesn't know are deleted like the others. A commit
 The server reads the project's git repository to know which commits `project.milestones` protects: projects that list some and that it can't clone are skipped, with a warning (see [connecting your git host](/docs/project-init#optional-connect-your-git-host)). Without `project.milestones`, it keeps the latest commit it knows on the reference branch, and doesn't need git.
 :::
 
-## Deleting results from the web application
+## Deleting results from the web app {/* #deleting-results-from-the-web-application */}
 Logged-in users can also delete results from a commit's page, in the **⋯** menu of its row, under **Delete** (see the [user guide](/docs/user-guide/commit-page)):
 - **Delete failed runs** or **Delete all runs** of a batch.
 - With the *Delete files, keep metadata* switch, in their dialog, only the files are deleted, and the runs stay listed (they can be redone later). You can then also give a file pattern, like `*.png` or `**/*.py`, to delete only the matching files.
@@ -75,34 +84,14 @@ qa batch my-batch
 ```
 
 ## Deleting commit artifacts
-**Artifacts** are not deleted by default, you have to ask for it:
+**Artifacts** are kept forever by default. To delete them, choose how long to keep them in the project's
+[Retention page](#retention): a duration, or as long as the results.
 
-```yaml {4,5} title="qaboard.yaml"
-storage:
-  garbage:
-    after: 1month
-    artifacts:
-      delete: true
-```
-
-If you want to keep some artifacts (maybe "small" coverage reports defined as `coverage_report: ...` in *qaboard.yaml*'s artifacts)
-
-```yaml {6-7}
-storage:
-  garbage:
-    after: 1month
-    artifacts:
-      delete: true
-      keep:
-      - coverage_report
-      # also supports relative artifacts paths, folders and globs, e.g.
-      - build/my_binary
-      - reports/*.html
-```
+Some are worth keeping, like small coverage reports. List them in **Artifacts to always keep**:
+- groups of *qaboard.yaml*'s `artifacts`, e.g. `coverage_report`,
+- paths, folders and patterns, e.g. `build/my_binary` or `reports/*.html`.
 
 Notes:
-- The settings that are used are those in the latest commit of the `reference_branch` defined in *qaboard.yaml*
-- If you change those settings, artifacts for already deleted commits don't get deleted.
 - **Subprojects** of a repository share each commit's artifacts folder. Deleting a subproject's artifacts keeps the files that the other subprojects of the same commit still use (e.g. the root *qaboard.yaml*, shared binaries): they are deleted with the last subproject.
 - QA-Board remembers when, and by whom, artifacts were deleted. The commit page shows it.
 
@@ -143,8 +132,9 @@ recreate_artifacts:
 ```
 
 - The CI job must build, then call `qa save-artifacts`: that's how QA-Board knows the artifacts are back. Until then, redos and tuning are refused with a message, and the commit page links to the build. Requests are not sent again for 2 hours, unless users click **Ask again to recreate the artifacts** on the commit page.
-- GitlabCI jobs are always those of the project's own repository. Webhooks don't follow redirects.
+- GitlabCI jobs are always those of the project's own repository. Webhooks don't follow redirects, and only
+  call the hosts in the `recreate_artifacts` and `integrations` of the *qaboard.yaml* of the `reference_branch`.
 - Values can use `${commit.id}`, `${commit.branch}`, `${commit.branch_slug}`, `${commit.artifacts_dir}`, `${commit.repo_artifacts_dir}`, `${project}`, `${subproject}`, `${git}` (the repository), `${commit.short_id}`, `${commit.message}`, `${commit.committer}`, and who asked: `${user}` (their user name, also `${user.name}`), `${user.full_name}` and `${user.email}`. In `url` and `build_url`, they are URL-encoded.
-- The server sends the requests: GitlabCI needs `GITLAB_ACCESS_TOKEN`, and Jenkins needs credentials for its host in `JENKINS_AUTH` (see the [server's environment variables](/docs/deploy#optional-environment-variables)). Webhooks are sent as configured.
+- The server sends the requests: GitlabCI needs `GITLAB_ACCESS_TOKEN`, and Jenkins needs credentials for its host in `JENKINS_AUTH` (see [Jenkins builds](/docs/triggering-third-party-tools#trigger-jenkins-builds)). Webhooks are sent as configured.
 - The settings used are those in the latest *qaboard.yaml* of the `reference_branch`, or else the commit's own.
 - The commit page and the tuning form warn about errors in `recreate_artifacts`, like unknown `${variables}`.

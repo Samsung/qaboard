@@ -3,6 +3,8 @@
 import { Classes, Icon, Intent, MenuItem, Tag, Tooltip } from "@blueprintjs/core";
 
 import { useSiteConfig } from "../hooks";
+import { Link } from "../router";
+import { person_url } from "../people/api";
 
 
 export const submittedByText = ({ user_name, token_name, via } = {}) => {
@@ -11,8 +13,11 @@ export const submittedByText = ({ user_name, token_name, via } = {}) => {
   return `Sent by ${user_name}`;
 };
 
+// Their name, a link to their page (/~alice), except in menu items: they're links already
+const Person = ({ name, link }) => link ? <Link to={person_url(name)}>{name}</Link> : <span>{name}</span>;
+
 // `data`: the run's or the batch's data. Shows its user, then whether it's verified.
-export const SubmittedBy = ({ data, show_user = true }) => {
+export const SubmittedBy = ({ data, show_user = true, link = true }) => {
   const { ingest_auth } = useSiteConfig();
   const claimed = data?.user;
   const verified = data?.submitted_by?.user_name ? data.submitted_by : null;
@@ -20,8 +25,8 @@ export const SubmittedBy = ({ data, show_user = true }) => {
     const differs = !!claimed && claimed !== verified.user_name;
     return <Tooltip content={submittedByText(verified)} hoverOpenDelay={200}>
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} data-testid="submitted-by">
-        {show_user && <span>{claimed ?? verified.user_name}</span>}
-        {differs && <span className={Classes.TEXT_MUTED}>via {verified.user_name}</span>}
+        {show_user && <Person name={differs ? claimed : verified.user_name} link={link && !differs}/>}
+        {differs && <span className={Classes.TEXT_MUTED}>via <Person name={verified.user_name} link={link}/></span>}
         <Icon icon="endorsed" size={12} intent={Intent.SUCCESS} title="verified"/>
       </span>
     </Tooltip>;
@@ -30,7 +35,7 @@ export const SubmittedBy = ({ data, show_user = true }) => {
   const unverified = !!ingest_auth && ingest_auth !== 'off';
   if (!claimed && !unverified) return null;
   return <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} data-testid="submitted-by">
-    {show_user && claimed && <span>{claimed}</span>}
+    {show_user && claimed && <Person name={claimed} link={link}/>}
     {unverified && <Tooltip content="Sent without a token: QA-Board can't confirm who sent it. Run qa auth login to sign your runs." hoverOpenDelay={200}>
       <Tag minimal round className={Classes.TEXT_MUTED}>unverified</Tag>
     </Tooltip>}
@@ -41,7 +46,7 @@ export const SubmittedBy = ({ data, show_user = true }) => {
 export const SubmittedByMenuItem = ({ data }) => {
   const { ingest_auth } = useSiteConfig();
   if (!data?.user && !data?.submitted_by && (!ingest_auth || ingest_auth === 'off')) return null;
-  return <MenuItem text={<SubmittedBy data={data}/>} label="sent by" icon="user"/>;
+  return <MenuItem text={<SubmittedBy data={data} link={false}/>} label="sent by" icon="user"/>;
 };
 
 export default SubmittedBy;

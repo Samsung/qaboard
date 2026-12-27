@@ -3,11 +3,11 @@
  * Run with: cd webapp && npm test -- CiCommitList
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import CiCommitList from '../CiCommitList';
 import { ComparisonProvider } from '../hooks';
-import { matchRoutes, RouteMatch } from '../router';
+import { history, matchRoutes, RouteMatch } from '../router';
 import { renderWithProviders } from '../test-utils';
 import { usePrefsStore } from '../stores/prefs';
 
@@ -49,11 +49,11 @@ const fetchMock = vi.fn(async url => {
 const commit_requests = () => fetchMock.mock.calls.map(([url]) => new URL(url, 'http://localhost')).filter(url => url.pathname.startsWith('/api/v1/commits'));
 const shown_messages = () => [...document.querySelectorAll("ul > li")].map(li => li.textContent.match(/Commit number \d+\./)?.[0]).filter(Boolean);
 
-const renderPage = url => {
+const renderPage = (url, siteConfig = {}) => {
   const { match } = matchRoutes([{ path: '/:project_id+/commits/:name+' }, { path: '/:project_id+' }], url.split('?')[0]);
   return renderWithProviders(
     <MemoryRouter initialEntries={[url]}><RouteMatch match={match}><ComparisonProvider><CiCommitList/></ComparisonProvider></RouteMatch></MemoryRouter>,
-    { siteConfig: {} },
+    { siteConfig },
   );
 };
 
@@ -62,7 +62,8 @@ describe('CiCommitList', () => {
   beforeEach(() => {
     fetchMock.mockClear();
     vi.stubGlobal('fetch', fetchMock);
-    usePrefsStore.setState({ commitListDensity: 'comfortable' });
+    // the list of commits, not of batches (signed-in users' default)
+    usePrefsStore.setState({ commitListDensity: 'comfortable', listView: 'commits' });
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -83,9 +84,10 @@ describe('CiCommitList', () => {
 
     fireEvent.click(screen.getByText('More commits'));
     await screen.findByText(`Commit number ${nb_commits - 1}.`);
-    // that's all: we offer to look further in the past
+    // that's all, and the server has none older
     expect(screen.queryByText('More commits')).not.toBeInTheDocument();
-    expect(screen.getByText('Older commits')).toBeInTheDocument();
+    expect(await screen.findByText('No older commits')).toBeInTheDocument();
+    expect(screen.queryByText('Older commits')).not.toBeInTheDocument();
   // renders 120 commits: slow when the whole suite runs in parallel
   }, 20_000);
 
@@ -125,6 +127,40 @@ describe('CiCommitList', () => {
       expect(await screen.findByText('Could not load the commits')).toBeInTheDocument();
       expect(screen.getByText('500 Internal Server Error')).toBeInTheDocument();
       expect(screen.getByText('Retry')).toBeInTheDocument();
+    } finally {
+      fetchMock.mockImplementation(respond);
+    }
+  });
+
+  it('goes back to the next older commit, however old it is', async () => {
+    const respond = fetchMock.getMockImplementation();
+    const at = iso => ({ ...commits[0], id: `${iso}abcdef`, message: `Commit of ${iso}.`, authored_datetime: `${iso}T12:00:00.000Z`, authored_date: iso });
+    const older = [at('2026-10-01'), at('2026-08-03')];
+    // like the server: the dates, but ending at the latest commit when there's none in them
+    fetchMock.mockImplementation(async url => {
+      const { pathname, searchParams } = new URL(url, 'http://localhost');
+      if (!pathname.startsWith('/api/v1/commits')) return respond(url);
+      const [from, to] = ['from', 'to'].map(key => new Date(searchParams.get(key)).getTime());
+      const start = Math.min(from, new Date(older[0].authored_datetime).getTime() - (to - from));
+      const listed = older.filter(c => new Date(c.authored_datetime).getTime() >= start);
+      const offset = Number(searchParams.get('offset') ?? 0);
+      const limit = Number(searchParams.get('limit'));
+      return json(listed.slice(offset, offset + limit), { 'X-Has-More': String(offset + limit < listed.length) });
+    });
+    try {
+      // on the app's history: the button changes the URL
+      act(() => history.replace(`/${project}?from=2026-11-01&to=2026-11-03`));
+      const { match } = matchRoutes([{ path: '/:project_id+' }], `/${project}`);
+      renderWithProviders(<HistoryRouter history={history}><RouteMatch match={match}><ComparisonProvider><CiCommitList/></ComparisonProvider></RouteMatch></HistoryRouter>);
+      await screen.findByText('Commit of 2026-10-01.');
+      expect(screen.queryByText('Commit of 2026-08-03.')).not.toBeInTheDocument();
+      // 7 more days wouldn't reach it
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Older commits' })).not.toHaveClass('bp6-loading'));
+      fireEvent.click(screen.getByText('Older commits'));
+      expect(await screen.findByText('Commit of 2026-08-03.')).toBeInTheDocument();
+      expect(new URLSearchParams(window.location.search).get('from')).toBe('2026-08-03');
+      expect(commit_requests().some(url => url.searchParams.get('from') === new Date(2026, 7, 3).toISOString())).toBe(true);
+      expect(await screen.findByText('No older commits')).toBeInTheDocument();
     } finally {
       fetchMock.mockImplementation(respond);
     }
@@ -210,6 +246,30 @@ describe('CiCommitList', () => {
     expect(shown_messages()).toEqual(commits.filter(c => c.message.includes('number 11')).map(c => c.message));
     expect(screen.getByText('Commit number 110.')).toHaveAttribute('title', 'Commit number 110.');
     expect(screen.getAllByRole('link', { name: 'alice' })[0]).toHaveAttribute('href', `/${project}/committer/alice`);
+  });
+
+  it("shows the project's things to try on its page, folded on demand", async () => {
+    usePrefsStore.setState({ showcasesFolded: {} });
+    const showcases = [
+      { project, title: 'Compare two tunings', text: 'Side by side.', link: `/${project}/commit/0000abcdef?selected_views=output-list` },
+      { project: 'other/proj', title: 'Elsewhere', text: null, link: '/other/proj' },
+    ];
+    renderPage(`/${project}`, { showcases });
+    await screen.findByText("Commit number 0.");
+    const section = within(screen.getByRole('region', { name: 'Things to try' }));
+    expect(section.getByRole('link', { name: /Compare two tunings/ })).toHaveAttribute('href', `/${project}/commit/0000abcdef?selected_views=output-list`);
+    expect(screen.queryByText('Elsewhere')).not.toBeInTheDocument();
+    fireEvent.click(section.getByRole('button', { name: 'Hide the things to try' }));
+    expect(section.queryByRole('link', { name: /Compare two tunings/ })).not.toBeInTheDocument();
+    expect(usePrefsStore.getState().showcasesFolded).toEqual({ [project]: true });
+    fireEvent.click(section.getByRole('button', { name: 'Show the things to try' }));
+    expect(section.getByRole('link', { name: /Compare two tunings/ })).toBeInTheDocument();
+  });
+
+  it('shows no things to try on branches', async () => {
+    renderPage(`/${project}/commits/master`, { showcases: [{ project, title: 'Compare two tunings', text: null, link: `/${project}` }] });
+    await screen.findByText("Commit number 0.");
+    expect(screen.queryByRole('region', { name: 'Things to try' })).not.toBeInTheDocument();
   });
 
   it('ignores densities it does not know', async () => {

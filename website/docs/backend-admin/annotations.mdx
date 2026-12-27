@@ -4,9 +4,10 @@ sidebar_label: Annotations
 title: Showing annotations from another app
 description: "Show the regions people mark on images in another app (defects, labels...) in QA-Board's image viewer, read-only, with an annotation source: a small Python package."
 ---
-If people mark regions on images in another app, e.g. defects for image quality reviews, the image viewer can show
-those of the runs' inputs on the runs' images, read-only: outlined on the images, with what each is, by group (e.g. the
-app's workspaces), with links to open them in the app. See what users get in the [user guide](/docs/user-guide/image-viewer#annotations).
+Do people mark regions on images in another app, e.g. defects for image quality reviews? The image viewer can show those
+of the runs' inputs on the runs' images, read-only. It outlines them, says what each is, and links to them in that app.
+They are grouped, e.g. by that app's workspaces. See what users get in the
+[user guide](/docs/user-guide/image-viewer#annotations).
 
 QA-Board asks your app through an **annotation source**: a Python module, in a package installed with the backend,
 that finds the annotations of an input.

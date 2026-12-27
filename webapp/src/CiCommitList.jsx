@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 
 import { DateTime } from 'luxon';
@@ -18,21 +19,23 @@ import { Container } from "./components/layout";
 import { LoadMore } from "./components/LoadMore";
 import CommitsEvolution from "./CommitsEvolution";
 import { BranchTrends } from "./CommitsTrends";
+import { ProjectShowcases } from "./explore/ThingsToTry";
 import { groupBy } from "./utils";
 
-import { useBranches, useCommitsList, useProjectData, useSelected, useSiteConfig, useUser, updateSelected } from './hooks'
-import { branches_limit } from './api/queries'
+import { useBranches, useCommitsList, useListView, useProjectData, useSelected, useSiteConfig, useUser, updateSelected } from './hooks'
+import { branches_limit, commitsQuery } from './api/queries'
 import { Link } from './router'
 import { path_segment } from './selection'
 import { useCommitListDensity } from './stores/prefs'
 import { CommitListDensityControl } from './components/DensityControl'
 import { RulesButton } from './storage/Rules'
 import { ListScopeToolbar } from './components/ListScope'
-import { BatchList, useBatchesList } from './BatchList'
+import { BatchList } from './BatchList'
 import { SubprojectsCard } from './explore/SubprojectsCard'
 import { usePageTitle, list_title, list_heading } from "./pageTitle";
 import { ViewError, ViewLoading, NonIdealState } from "./components/states";
 import { Callout, Heading } from "./components/headings";
+import { toRelativeCalendar } from './utils/dates';
 
 
 
@@ -67,10 +70,11 @@ const CommitRows = ({ commits, project, project_data, density, mine_of }) => {
 const ReferenceHead = ({ project, project_data, commit, density }) => {
   if (!commit) return null;
   const List = density === 'compact' ? CompactCommitList : WrapperCommitRows;
-  return <DayCard elevation={0} className={density === 'compact' ? 'compact' : undefined} style={{ borderLeft: '3px solid var(--qa-intent-primary)' }}>
+  // its compact row follows the list's width, like the days' (CompactListContainer)
+  return <CompactListContainer><DayCard elevation={0} className={density === 'compact' ? 'compact' : undefined} style={{ borderLeft: '3px solid var(--qa-intent-primary)' }}>
     <Heading look={4}>Latest on {commit.branch || 'the reference branch'}</Heading>
     <List><CommitRow commit={commit} project={project} project_data={project_data} density={density}/></List>
-  </DayCard>;
+  </DayCard></CompactListContainer>;
 };
 
 
@@ -95,6 +99,10 @@ const ComfortableDays = styled.div``;
 // In compact lists, days take less room too
 const DayCard = styled(Card)`
   margin-bottom: 15px;
+  /* phones: the commits get the width */
+  @media (max-width: 640px) {
+    padding: 14px 12px;
+  }
   &.compact {
     padding: 12px 16px;
     margin-bottom: 10px;
@@ -112,7 +120,7 @@ const capitalize = text => text ? text.charAt(0).toUpperCase() + text.slice(1) :
 
 // e.g. "No commits with results in the last 3 days"
 const no_commits_title = ([from, to], now) => {
-  const relative = date => DateTime.fromJSDate(date).toRelativeCalendar({ unit: "days" })
+  const relative = date => toRelativeCalendar(DateTime.fromJSDate(date), { unit: "days" })
   if (to <= now)
     return `No commits with results from ${relative(from)} to ${relative(to)}`
   const days = Math.round(DateTime.fromJSDate(now).startOf('day').diff(DateTime.fromJSDate(from).startOf('day'), 'days').days)
@@ -143,13 +151,11 @@ const CiCommitList = () => {
   const project_data = useProjectData(project);
   const { docs_root } = useSiteConfig();
   const list = useCommitsList();
-  const { commits, error, refetch, isPending, isPlaceholderData, isSuccess, date_range, search, hasNextPage, fetchNextPage, isFetchingNextPage, scope, has_scope, fell_back, hide_ci, latest_commit } = list;
-  // the project's page lists my batches by default, if I have some, else commits
-  const wants_my_batches = has_scope && scope === 'mine' && !selected.list_view;
-  const { query: my_batches_query, batches: my_batches } = useBatchesList({ project, project_data, branch, scope, hide_ci, enabled: wants_my_batches });
-  const default_view = wants_my_batches && (my_batches_query.isPending || my_batches.length > 0) ? 'batches' : 'commits';
-  const view = has_scope ? (selected.list_view ?? default_view) : null;
+  const { commits, error, refetch, isPending, isPlaceholderData, isSuccess, date_range, search, hasNextPage, fetchNextPage, isFetchingNextPage, scope, has_scope, fell_back, hide_ci, latest_commit, filters, user: someone } = list;
+  const { view, view_known } = useListView({ selected, has_scope });
   const show_batches = view === 'batches' && !search;
+  // the user's own, not everyone's nor someone else's
+  const own_list = scope === 'mine' && !someone;
   // new results are on their way (background refreshes don't count)
   const loading = isPending || isPlaceholderData;
   const [now] = useState(() => new Date());
@@ -166,15 +172,31 @@ const CiCommitList = () => {
   const loadMore = () => {
     if (hasNextPage && !isFetchingNextPage && !error) fetchNextPage();
   };
-  // the range ends where we have commits, if there are no recent ones
-  const show_older = () => updateSelected({ from: DateTime.fromJSDate(date_range[0]).minus({ days: 7 }).toJSDate() }, { replace: true });
+  // Older commits: 7 more days, or back to the next older commit when there's none in them. The server's range ends
+  // where there are commits, if there are no recent ones: we ask for the commit after those listed, whatever its date.
+  const all_listed = isSuccess && !hasNextPage && some_commits_loaded && !search && !loading && !error;
+  const older_query = useQuery({
+    ...commitsQuery({ ...filters, from: new Date(0).toISOString(), to: date_range[1].toISOString(), metrics: {}, limit: 1, offset: commits.length }),
+    enabled: all_listed && !!project,
+  });
+  const older_commit = older_query.isPlaceholderData ? undefined : older_query.data?.[0];
+  const no_older = older_query.isSuccess && !older_query.isPlaceholderData && !older_commit;
+  const finding_older = older_query.isPending || older_query.isPlaceholderData;
+  const show_older = () => {
+    const week_before = DateTime.fromJSDate(date_range[0]).minus({ days: 7 });
+    const older_day = older_commit?.authored_datetime ? DateTime.fromISO(older_commit.authored_datetime).startOf('day') : null;
+    const from = older_day?.isValid && older_day < week_before ? older_day : week_before;
+    updateSelected({ from: from.toJSDate() }, { replace: true });
+  };
   // On branches, the metrics configuration comes from the latest commit
   const evolution_project_data = useMemo(() => {
     if (!is_branch || !some_commits_loaded) return project_data;
     return { ...commits[0], data: { ...commits[0].data, git: project_data.data?.git } };
   }, [is_branch, some_commits_loaded, commits, project_data]);
 
-  const show_everyone = () => updateSelected({ scope: 'all', list_view: undefined });
+  const show_everyone = () => updateSelected({ scope: 'all', user: null });
+  const show_commits = () => updateSelected({ list_view: 'commits' });
+  const show_ci = () => updateSelected({ hide_ci: false }, { replace: true });
 
   // Nothing to show on a branch: does it have results at all? The branches whose name contains its name tell us,
   // unless there are too many to be sure
@@ -189,14 +211,20 @@ const CiCommitList = () => {
       {/* the page's h1, for screen readers: the bar above says which branch or whose commits */}
       <h1 className="qa-sr-only">{list_heading({ project, branch, committer })}</h1>
       {!branch && !committer && <SubprojectsCard project={project}/>}
-      <ListScopeToolbar list={list} branch={branch} committer={committer} view={view}>
-        {some_commits_loaded && !error && !show_batches && <><RulesButton project={project}/><CommitListDensityControl/></>}
+      {!branch && !committer && <ProjectShowcases project={project}/>}
+      <ListScopeToolbar list={list} branch={branch} committer={committer} view={view_known ? view : null}>
+        {some_commits_loaded && !error && !show_batches && <RulesButton project={project}/>}
+        {(show_batches || (some_commits_loaded && !error)) && <CommitListDensityControl/>}
       </ListScopeToolbar>
       {fell_back && <Callout icon="info-sign" style={{marginBottom: '15px'}}>
         You have no commits or batches in this project yet: here is everyone's.
       </Callout>}
       {(scope === 'mine' || hide_ci) && !search && <ReferenceHead project={project} project_data={project_data} commit={latest_commit} density={density}/>}
-      {show_batches && <BatchList key={`${scope}|${hide_ci}`} project={project} project_data={project_data} branch={branch} scope={scope} hide_ci={hide_ci} onShowEveryone={show_everyone}/>}
+      {!view_known && <ViewLoading label="Loading"/>}
+      {view_known && <>
+      {show_batches && !list.ready && <ViewLoading label="Loading the batches"/>}
+      {show_batches && list.ready && <BatchList key={`${scope}|${someone}|${hide_ci}`} project={project} project_data={project_data} branch={branch} scope={scope} hide_ci={hide_ci} user={someone} dates={selected.has_dates ? date_range : undefined} density={density} onShowEveryone={show_everyone} onShowCi={show_ci}
+        waiting={own_list && loading} onShowCommits={own_list && some_commits_loaded ? show_commits : undefined}/>}
       {!show_batches && <>
       {/* the branch's trends, in a card closed by default: tests and benchmarks' numbers, else a metric's chart */}
       {show_metrics_over_time && <BranchTrends
@@ -236,33 +264,39 @@ const CiCommitList = () => {
       />}
       {nothing_shown && !unknown_branch && !(is_branch && similar_branches.isPending) &&
         <NonIdealState
-          title={scope === 'mine' ? no_commits_title(date_range, now).replace('No commits', 'None of your commits') : no_commits_title(date_range, now)}
-          description={<span>
-            Results appear once <code>qa batch</code> runs in your CI.<br/>
-            <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/ci-integration`}>Set up your CI</a>
-          </span>}
+          title={(scope === 'mine' ? no_commits_title(date_range, now).replace('No commits', someone ? `None of ${someone}'s commits` : 'None of your commits') : no_commits_title(date_range, now)) + (hide_ci ? ' outside the CI' : '')}
+          description={hide_ci
+            ? <span>The CI's batches are hidden: only what people ran from QA-Board or their terminal is listed.</span>
+            : <span>
+              Results appear once <code>qa batch</code> runs in your CI.<br/>
+              <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/ci-integration`}>Set up your CI</a>
+            </span>}
           icon="search"
           action={<span style={{display: 'flex', gap: 8}}>
             <Button icon="history" text="Search 7 more days" onClick={show_older}/>
             {scope === 'mine' && <Button icon="people" text="Show everyone's" onClick={show_everyone}/>}
+            {hide_ci && <Button icon="build" text="Show the CI's" onClick={show_ci}/>}
           </span>}
       />}
       <CompactListContainer><Days>{Object.keys(commits_by_day).map(day => (
         <DayCard key={day} elevation={0} className={density === 'compact' ? 'compact' : undefined}>
           <Heading look={4}>
             {(!!day && day !== "undefined")
-              ? `${capitalize(DateTime.fromISO(day, { zone: 'utc' }).toRelativeCalendar({unit: "days"}))} \u2014 ${count_commits(commits_by_day[day].length)}`
+              ? `${capitalize(toRelativeCalendar(DateTime.fromISO(day, { zone: 'utc' }), {unit: "days"}))} \u2014 ${count_commits(commits_by_day[day].length)}`
               : capitalize(count_commits(commits_by_day[day].length))}
           </Heading>
-          <CommitRows project={project} project_data={project_data} commits={commits_by_day[day]} density={density} mine_of={scope === 'mine' ? user.user_name : null}/>
+          <CommitRows project={project} project_data={project_data} commits={commits_by_day[day]} density={density} mine_of={scope === 'mine' ? someone ?? user.user_name : null}/>
         </DayCard>
       ))}</Days></CompactListContainer>
       {hasNextPage && some_commits_loaded && !error &&
         <LoadMore onLoadMore={loadMore} loading={isFetchingNextPage} loaded={commits.length} text="More commits"/>}
-      {isSuccess && !hasNextPage && some_commits_loaded && !search && !loading &&
+      {all_listed &&
         <div style={{display: 'flex', justifyContent: 'center', margin: '15px'}}>
-          <Button minimal icon="history" text="Older commits" title="Search 7 more days" onClick={show_older}/>
+          {no_older
+            ? <span className={Classes.TEXT_MUTED}>No older commits</span>
+            : <Button minimal icon="history" text="Older commits" title="Search 7 more days, or back to the next older commit" loading={finding_older} onClick={show_older}/>}
         </div>}
+      </>}
       </>}
     </Container>
   );

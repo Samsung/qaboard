@@ -100,6 +100,8 @@ def recipient_for(user_name, email=None, settings=None) -> Optional[str]:
     user = User.query.filter(User.user_name == user_name).one_or_none()
     if user and is_email(user.email):
       return user.email.strip()
+    if user and user.kind == 'service':
+      return None # a bot has no mailbox at the company's domain
   settings = settings or email_settings()
   if user_name and settings.domain and re.fullmatch(r'[\w.+-]+', user_name):
     return f"{user_name}@{settings.domain}"

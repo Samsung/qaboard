@@ -10,7 +10,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import { pixelDensityRatio } from './comparison';
-import { normalizeDiff } from './metrics';
+import { DEFAULT_AGGREGATION, normalizeDiff } from './metrics';
 import { sizeCanvas } from './overlays';
 import { colorizeDifferences, drawTiles, onTiles, scaleFor, sharedTiles, tilesInView } from './serverTiles';
 import { imageKey } from './sources';
@@ -34,9 +34,10 @@ const useSettled = (value, delay) => {
 // a tile's value (null while missing).
 // onState({ status, error }), if given, says what users see: status 'off', 'loading' (the viewer's rendering shows),
 // 'shown' (the app's tiles), or 'failed' (none came: `error` says why; also set when only some failed).
+// canvasRef, if given, a ref: the canvas, e.g. to save it.
 // handleRef, if given, a ref: { view(ratio) }, the view paint gets, for other layers that draw these tiles themselves (in
 // their own frame: the difference draws the mask of where the values differ). null until the tiles are revealed.
-export const TileLayer = ({ controller, pane = 'a', size, active, width, height, tilesKey, load, paint, delay = 0, onState, handleRef, className = 'qiv-server-tiles', style }) => {
+export const TileLayer = ({ controller, pane = 'a', size, active, width, height, tilesKey, load, paint, delay = 0, onState, handleRef, canvasRef, className = 'qiv-server-tiles', style }) => {
   const canvas = useRef(null);
   const [owner] = useState(() => ({}));
   const settled = useSettled(active ? tilesKey : null, delay);
@@ -72,6 +73,7 @@ export const TileLayer = ({ controller, pane = 'a', size, active, width, height,
     return { ...current, size, ratio, get: tile => sharedTiles.get(keyOf(tile)) ?? null };
   };
   useLayoutEffect(() => {
+    if (canvasRef) canvasRef.current = canvas.current;
     if (handleRef) handleRef.current = { view: ratio => revealedView(wanted(), ratio) };
   });
   useEffect(() => () => {
@@ -136,6 +138,13 @@ export const TileLayer = ({ controller, pane = 'a', size, active, width, height,
 
 // --- Levels ---
 
+// The panes whose images may get levels from their values ([{ image, size, name }]), once we know they have more than
+// 8 bits (useEightBitDisplay): not those whose display isn't their values (levelsFromValues: false, e.g. raws an image
+// server renders into RGB), where the levels would show another image
+export const levelsCandidates = (images, sizes) => ['a', 'b']
+  .filter(name => images[name] && images[name].levelsFromValues !== false)
+  .map(name => ({ image: images[name], size: sizes[name], name }));
+
 // A pane's image with display adjustments applied to its own values by the app: getLevelsTile(image, { scale, x, y,
 // tone }, { signal }) resolves to what to draw (an ImageBitmap). tone: toneOf(adjustments), see adjustments.js.
 // filter: the CSS filter of the adjustments the tiles don't have (sharpening, false colors...).
@@ -177,13 +186,13 @@ const toCanvas = (pixels, width, height) => {
   context.putImageData(new ImageData(pixels, width, height), 0, 0);
   return canvas;
 };
-const renderedOf = (value, method, gain) => {
+const renderedOf = (value, method, gain, scale) => {
   let by_setting = rendered.get(value);
   if (!by_setting) rendered.set(value, by_setting = new Map());
-  const setting = method === 'absolute' ? `absolute|${gain}` : 'mask';
+  const setting = method === 'absolute' ? `absolute|${gain}|${scale}` : 'mask';
   let canvas = by_setting.get(setting);
   if (canvas === undefined) {
-    const { fill, mask, width, height } = colorizeDifferences(value, { method, gain });
+    const { fill, mask, width, height } = colorizeDifferences(value, { method, gain, scale });
     canvas = toCanvas(fill ?? mask, width, height);
     if (by_setting.size >= 2) by_setting.delete(by_setting.keys().next().value);
   }
@@ -193,19 +202,22 @@ const renderedOf = (value, method, gain) => {
   return canvas;
 };
 
-// The largest difference of the images' own values in each cell, from the app: getDiffTile(first, second, { scale, x,
-// y }, { signal }) resolves to { width, height, codes } (serverTiles.js). The images are in the geometry of pane 'a'.
-// Zoomed out, a cell keeps its largest difference instead of averaging it.
+// The difference of the images' own values in each cell, from the app: getDiffTile(first, second, { scale, x, y,
+// aggregation }, { signal }) resolves to { width, height, codes } (serverTiles.js). The images are in the geometry of
+// pane 'a'. Zoomed out, a cell keeps the largest difference of its pixels instead of averaging the images, or their
+// RMS or mean (diff.aggregation: AGGREGATIONS in metrics.js). Only "Absolute" shows how large they are: the mask of
+// where the values differ is the same for all, from the largest.
 // - "Absolute" draws the differences, amplified, over the difference of the displayed colors.
 // - the others draw nothing: maskRef.current(width, height) gives the difference of the displayed colors (DiffLayer)
 //   a canvas of that size (in device pixels) where the values differ, or null while there's none to show.
 export const DiffValuesLayer = ({ controller, first, second, size, diff, active, width, height, getDiffTile, onState, maskRef }) => {
   // |first − second| = |second − first|: swapping the images asks for nothing
   const pair = first && second ? [first, second].sort((x, y) => imageKey(x) < imageKey(y) ? -1 : 1) : null;
-  const key = pair ? `diff|${imageKey(pair[0])}|${imageKey(pair[1])}` : null;
-  const load = (tile, signal) => getDiffTile(pair[0], pair[1], { scale: tile.scale, x: tile.tx, y: tile.ty }, { signal })
+  const { method, gain, scale, aggregation: asked = DEFAULT_AGGREGATION } = normalizeDiff(diff);
+  const aggregation = method === 'absolute' ? asked : DEFAULT_AGGREGATION;
+  const key = pair ? `diff|${imageKey(pair[0])}|${imageKey(pair[1])}${aggregation === DEFAULT_AGGREGATION ? '' : `|${aggregation}`}` : null;
+  const load = (tile, signal) => getDiffTile(pair[0], pair[1], { scale: tile.scale, x: tile.tx, y: tile.ty, aggregation }, { signal })
     .then(value => ({ value, bytes: (1 + 2 * 4) * value.codes.length })); // the codes, and two canvases (renderedOf)
-  const { method, gain } = normalizeDiff(diff);
   const handle = useRef(null);
   const [mask] = useState(() => typeof document !== 'undefined' ? document.createElement('canvas') : null);
   useLayoutEffect(() => {
@@ -220,7 +232,7 @@ export const DiffValuesLayer = ({ controller, first, second, size, diff, active,
       context.clearRect(0, 0, mask_width, mask_height);
       drawTiles(context, { ...view, clear: true, sourceOf: tile => {
         const value = view.get(tile);
-        return value ? renderedOf(value, method, gain) : null;
+        return value ? renderedOf(value, method, gain, scale) : null;
       } });
       return mask;
     };
@@ -232,7 +244,7 @@ export const DiffValuesLayer = ({ controller, first, second, size, diff, active,
     if (method !== 'absolute') return;
     drawTiles(context, { ...view, sourceOf: tile => {
       const value = view.get(tile);
-      return value ? renderedOf(value, method, gain) : null;
+      return value ? renderedOf(value, method, gain, scale) : null;
     } });
   };
   return <TileLayer
@@ -247,5 +259,30 @@ export const DiffValuesLayer = ({ controller, first, second, size, diff, active,
     paint={paint}
     onState={onState}
     handleRef={handle}
+  />;
+};
+
+
+// --- Numbers ---
+
+// The difference of two images drawn from numbers (the viewer's `numeric`), that the app draws from the numbers themselves:
+// getDifferenceTile(first, second, { scale, x, y }, { signal }) resolves to a canvas.
+export const NumericDifferenceLayer = ({ controller, first, second, size, numeric, active, width, height, canvasRef, onState }) => {
+  const key = first && second ? `numbers|${imageKey(first)}|${imageKey(second)}|${numeric.differenceKey}` : null;
+  const load = (tile, signal) => numeric.getDifferenceTile(first, second, { scale: tile.scale, x: tile.tx, y: tile.ty }, { signal })
+    .then(value => ({ value, bytes: 4 * value.width * value.height }));
+  const paint = (context, view) => drawTiles(context, { ...view, sourceOf: view.get });
+  return <TileLayer
+    controller={controller}
+    pane="a"
+    size={size}
+    active={active}
+    width={width}
+    height={height}
+    tilesKey={key}
+    load={load}
+    paint={paint}
+    canvasRef={canvasRef}
+    onState={onState}
   />;
 };

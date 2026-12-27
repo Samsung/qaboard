@@ -12,7 +12,8 @@ Open **Admin → Audit log** in the project's sidebar. Events are newest first, 
 - batches and tunings started from the web app, runs redone, batches stopped, CI jobs started from the web app,
 - batches, runs and milestones deleted, and old results deleted by the project's [retention](/docs/storage/deleting-old-data),
 - runs marked as failed or whose metrics were edited, with their old and new values, batches renamed or moved,
-- roles, visibility and access requests.
+- roles, visibility and access requests,
+- the project's [secrets](/docs/triggering-third-party-tools#secrets) added, changed or removed, and each request that sent them.
 
 Each event says who did it, and whether with a token. **Details** shows the rest: the commit and the runner of a
 batch, the parameters of a tuning, how many runs were redone.

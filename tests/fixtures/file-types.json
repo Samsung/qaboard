@@ -1,5 +1,5 @@
 {
-  "_": "Files recognized by their names, by the web app's viewers (webapp/src/viewers/fileTypes.js, is_series in viewers/series/series.js) and by Python (`qa upload`: qaboard/junit.py, qaboard/benchmarks.py; `qa mcp`: also qaboard/flamegraphs.py, qaboard/series.py): both are tested on these names.",
+  "_": "Files recognized by their names, by the web app's viewers (webapp/src/viewers/fileTypes.js, is_series in viewers/series/series.js) and by Python (`qa upload`: qaboard/junit.py, qaboard/benchmarks.py; `qa mcp`: also qaboard/flamegraphs.py, qaboard/series.py, qaboard/events.py): both are tested on these names.",
   "junit": {
     "yes": [
       "junit.xml",
@@ -25,6 +25,60 @@
       "junit"
     ]
   },
+  "test_report": {
+    "_": "Test reports of other formats than JUnit XML (the junit names above are test reports too): qaboard/test_reports.py is_test_report, webapp/src/viewers/fileTypes.js is_test_report",
+    "yes": [
+      "go-test.json",
+      "gotest.json",
+      "out/unit.gotest.jsonl",
+      "integration-go-test.ndjson",
+      "tests.trx",
+      "TestResults/ci_build-agent_2026-12-18_21_04_12.trx",
+      "ctrf-report.json",
+      "ctrf/ctrf-report.json",
+      "ctrf.json",
+      "playwright.ctrf.json",
+      "jest-ctrf-report.json",
+      "allure-results.json",
+      "build/allure-results.json",
+      "unit.allure-results.json",
+      "node.tap",
+      "out/Tests.TAP"
+    ],
+    "no": [
+      "go.json",
+      "test.json",
+      "mygotest.json",
+      "go-test.txt",
+      "go-test.expected.json",
+      "ctrf-report.expected.json",
+      "allure-results.expected.json",
+      "allure-results",
+      "my-allure-results.json.bak",
+      "report.json",
+      "ctrf-report.json.bak",
+      "notctrf.json",
+      "tests.trx.bak",
+      "tap",
+      "tap.txt",
+      "results.xml"
+    ]
+  },
+  "allure_result": {
+    "_": "The results Allure's adapters write in allure-results/, one per test: read together (qaboard/test_reports.py is_allure_result, webapp/src/viewers/fileTypes.js is_allure_result), not test reports by themselves",
+    "yes": [
+      "0c1a683c-8708-4b65-a466-7eba2cb6acde-result.json",
+      "allure-results/B5A5A6EF-A2A8-439A-A1D3-7761C6387106-result.json"
+    ],
+    "no": [
+      "0c1a683c-8708-4b65-a466-7eba2cb6acde-container.json",
+      "0c1a683c-8708-4b65-a466-7eba2cb6acde-attachment.txt",
+      "test-result.json",
+      "result.json",
+      "allure-results.json",
+      "0c1a683c-8708-4b65-a466-7eba2cb6acde-result.json.bak"
+    ]
+  },
   "benchmarks": {
     "yes": [
       "benchmarks.json",
@@ -34,7 +88,13 @@
       "out/codec-bench.jsonl",
       "gbench_benchmark.json",
       "a/b/perf.bench.ndjson",
-      "x.Benchmarks.NDJSON"
+      "x.Benchmarks.NDJSON",
+      "catch2.benchmarks.xml",
+      "Kitefin.Telemetry.CodecBenchmarks-report-full-compressed.json",
+      "BenchmarkDotNet.Artifacts/results/CodecBenchmarks-report-full.json",
+      "CodecBenchmarks-report-brief.json",
+      "locust_stats.csv",
+      "load/checkout.locust_stats.csv"
     ],
     "no": [
       "results.json",
@@ -43,7 +103,13 @@
       "benchmarks.txt",
       "benchmarks.json.bak",
       "mybenchmarks.json",
-      "workbench.json"
+      "workbench.json",
+      "lighthouse-report.json",
+      "CodecBenchmarks-report.csv",
+      "report-full.html",
+      "stats.csv",
+      "locust_stats_history.csv",
+      "benchmarks.csv"
     ]
   },
   "flame_graph": {
@@ -56,7 +122,10 @@
       "node.cpuprofile",
       "flame.json",
       "render.flame.json",
-      "CPU.FOLDED"
+      "CPU.FOLDED",
+      "cpu.pb.gz",
+      "out/heap.pprof",
+      "pprof.server.cpu.001.pprof.gz"
     ],
     "no": [
       "cpu.folded.txt",
@@ -65,7 +134,8 @@
       "profile.json",
       "flame.json.bak",
       "perf.script.txt",
-      "cpu.pb.gz"
+      "model.pb",
+      "pprof.txt"
     ]
   },
   "series": {
@@ -84,6 +154,89 @@
       "series.json.bak",
       "timeseries.csv",
       "series"
+    ]
+  },
+  "events": {
+    "yes": [
+      "events.jsonl",
+      "drive.events.jsonl",
+      "out/2026-12-01.log.events.jsonl",
+      "Events.JSONL"
+    ],
+    "no": [
+      "events.json",
+      "myevents.jsonl",
+      "user-events.jsonl",
+      "events.jsonl.bak",
+      ".events.jsonl",
+      "events"
+    ]
+  },
+  "viewer_type": {
+    "_": "Not names of files: the `type` of qaboard.yaml's visualizations. webapp/src/viewers/OutputViewer.jsx opens a viewer for them, qaboard/evidence_outputs.py has_viewer",
+    "yes": [
+      "image/*",
+      "image/png",
+      "video/*",
+      "video/mp4",
+      "plotly/json",
+      "plotly/html",
+      "text",
+      "text/plain",
+      "text/html",
+      "csv",
+      "text/csv",
+      "flame",
+      "flame/folded",
+      "junit/xml",
+      "benchmarks",
+      "benchmarks/jmh",
+      "series",
+      "events",
+      "media",
+      "transcript",
+      "transcript/inspect",
+      "audio",
+      "audio/wav",
+      "recording",
+      "recording/mcap",
+      "volume",
+      "volume/nifti",
+      "field",
+      "pointcloud/pcd",
+      "pointcloud/ply",
+      "pointcloud/las",
+      "pointcloud/txt",
+      "6dof/txt",
+      "files/bit-accuracy"
+    ],
+    "no": [
+      "texte",
+      "html",
+      "plotly",
+      "json",
+      "junit",
+      "serie",
+      "pointcloud",
+      "6dof",
+      "text/markdown",
+      "Text"
+    ]
+  },
+  "trajectory": {
+    "yes": [
+      "estimate.tum",
+      "out/run.TUM",
+      "KeyFrameTrajectory.tum"
+    ],
+    "no": [
+      "estimate.tum.json",
+      "tum.txt",
+      "tum",
+      "poses.txt",
+      "poses.tsv",
+      "KITTI/00.txt",
+      ""
     ]
   }
 }

@@ -92,6 +92,13 @@ export const fetchRun = async (path, { signal } = {}) => {
   return (await response.json()).run ?? null
 }
 
+// The agents that run the project's batches and redos where the server starts none (batchRules.js situation_of). As
+// `loading` when we can't know: the server says no if it must
+export const agents_unknown = { loading: true }
+export const fetchAgents = project => fetchJson(`/api/v1/agents?project=${encodeURIComponent(project)}`)
+  .then(answer => ({ ...answer, agents: answer.enabled ? answer.agents ?? [] : [] }))
+  .catch(() => agents_unknown)
+
 // Redo, mark as failed or delete a run, with the same API as the web app
 const RUN_ACTIONS = {
   redo: id => [`/api/v1/output/redo/${id}/`, 'POST', {}],

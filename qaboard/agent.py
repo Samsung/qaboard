@@ -34,12 +34,16 @@ from typing import Any, Callable, Sequence
 
 import click
 
+from . import bucket_inputs
+
 logger = logging.getLogger(__name__)
 
 TOKEN_VARIABLE = 'QABOARD_AGENT_TOKEN'
 # what the batch's process keeps of our environment: where programs and the user's files are, the locale
 KEPT_ENVIRONMENT = ('PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'TZ',
-                    'SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy')
+                    'SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy',
+                    # where this machine keeps or mounts the inputs of buckets (bucket_inputs.py)
+                    'QABOARD_INPUTS_CACHE', 'QABOARD_INPUTS_MOUNTS', 'XDG_CACHE_HOME')
 # also how long a batch stopped from QA-Board goes on
 REPORT_EVERY = 10
 LOG_TAIL = 32 * 1024
@@ -435,7 +439,20 @@ def project_databases(folder: Path) -> list[Path]:
   inputs = config.get('inputs') if isinstance(config, dict) else None
   value = inputs.get('database') if isinstance(inputs, dict) else None
   values = list(value.values()) if isinstance(value, dict) else [value]
-  return [Path(os.path.normpath(folder / v)) for v in values if isinstance(v, str) and v]
+  return [Path(os.path.normpath(folder / v)) for v in values if isinstance(v, str) and v and not bucket_inputs.as_url(v)]
+
+
+def project_bucket_databases(folder: Path) -> list[str]:
+  """The databases the commit's qaboard.yaml names in buckets (s3://bucket/folder)"""
+  import yaml
+  try:
+    config = yaml.safe_load((folder / 'qaboard.yaml').read_text()) or {}
+  except Exception:
+    return []
+  inputs = config.get('inputs') if isinstance(config, dict) else None
+  value = inputs.get('database') if isinstance(inputs, dict) else None
+  values = list(value.values()) if isinstance(value, dict) else [value]
+  return [url for url in (bucket_inputs.as_url(v) for v in values if isinstance(v, str)) if url]
 
 
 def redo_runs(request: dict[str, Any], folder: Path, run_dir: Path, settings: Settings) -> Path:
@@ -455,6 +472,17 @@ def redo_runs(request: dict[str, Any], folder: Path, run_dir: Path, settings: Se
       raise Refused("A run to redo doesn't say its input.")
     if '..' in Path(run['input_path']).parts or Path(run['input_path']).is_absolute():
       raise Refused(f"A run to redo names an input outside of its database: {run['input_path'][:200]!r}.")
+    url = bucket_inputs.as_url(run['database'])
+    if url:
+      # in a bucket: a name the server resolves for the project, with the buckets its owners connected
+      if '..' in url.split('/') or not (any(url == root or url.startswith(f"{root}/") for root in project_bucket_databases(folder))
+                                        or any(fnmatch.fnmatchcase(url, p) for p in settings.databases)):
+        raise Refused(f"A run to redo reads its input from {url[:200]}, which isn't where this commit's qaboard.yaml says the project's inputs are "
+                      "(inputs.database): who runs the agent can allow it (--databases), or redo it from a terminal.")
+      job_options = run.get('job_options') if isinstance(run.get('job_options'), dict) else {}
+      checked.append({**{k: run[k] for k in RUN_KEYS if k in run}, 'database': url,
+                      'job_options': {k: v for k, v in job_options.items() if k in RUN_JOB_OPTIONS}})
+      continue
     database = Path(os.path.normpath(run['database']))
     for earlier in (settings.workdir / 'builds', settings.workdir / 'runs'):
       if database.is_relative_to(earlier) and len(database.relative_to(earlier).parts) >= 1:
@@ -573,10 +601,19 @@ def read_journal(path: Path | None) -> str | None:
     return None
 
 
+def not_allowed_warning(value) -> str | None:
+  """The projects whose batches and exports the server doesn't give this agent because of its account's role (backend/agents.py not_allowed)"""
+  projects = value.get('projects') if isinstance(value, dict) else None
+  if not isinstance(projects, list) or not projects:
+    return None
+  return f"This agent gets nothing to do from {', '.join(map(str, projects))}: its account ({value.get('account')}) isn't a developer there."
+
+
 class Api:
   """The server, as the agent sees it (backend/api/agents.py)"""
   def __init__(self, settings: Settings):
     self.settings = settings
+    self.access_checked = False
 
   def _post(self, path: str, body: dict[str, Any], retries: Sequence[float] = ()) -> dict[str, Any]:
     from . import http_client
@@ -589,7 +626,14 @@ class Api:
                                          # what the server tells people: whether batches kept in QA-Board run here
                                          "server_batches": self.settings.server_batches,
                                          # exports it writes, in these folders (qaboard/export_agent.py), and whether it runs batches
-                                         "export_roots": list(self.settings.export_roots), "batches": bool(self.settings.repos)})
+                                         "export_roots": list(self.settings.export_roots), "batches": bool(self.settings.repos),
+                                         # once: why some projects give it nothing (older servers don't say)
+                                         **({} if self.access_checked else {"check_access": True})})
+    if not self.access_checked:
+      self.access_checked = True
+      if warning := not_allowed_warning(answer.get('not_allowed')):
+        from .ui import warning as warn
+        warn(warning, hint="Its account needs the developer role, given by the project's owners on its Access page.")
     request = answer.get('request')
     return request if isinstance(request, dict) else None
 

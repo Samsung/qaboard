@@ -10,6 +10,7 @@ charts and photos, runs the ISP on the raw image, saves the output and every sta
 ```bash
 pip install qaboard -r requirements.txt   # numpy scipy pillow tifffile imagecodecs pyyaml
 cd examples/image-quality
+python qa/fetch_photos.py && python qa/make_charts.py   # the inputs, in inputs/ (about a minute for the 113 MP wall)
 
 qa batch ci                                      # 5 charts and 4 photos, at ISO 100 and 3200 (18 runs)
 qa run --input charts/slanted-edge.png           # one run
@@ -19,13 +20,11 @@ qa batch deep-zoom                               # the 113 MP test wall, in tile
 qa batch video                                   # a video: the camera driving down an aisle (needs ffmpeg)
 ```
 
-- The first time `qa` imports `qa/main.py`, it downloads the photos (`qa/fetch_photos.py`, from a public mirror,
-  checked against `inputs.lock.yaml`) and generates the charts (`qa/make_charts.py`, about a minute for the 113 MP wall)
-  in `inputs/`.
-  To get them before a first `qa run`: `uv run qa/fetch_photos.py && uv run qa/make_charts.py`.
-- Without `--share` or a CI, results are saved in `output/`. To see them in QA-Board, start a server
-  ([quickstart](https://samsung.github.io/qaboard/docs/get-started/quickstart)), and use `qa --share` or run in CI. Results are
-  stored under `/mnt/qaboard` (`storage` in *qaboard.yaml*, or `$QA_STORAGE`).
+- The photos come from a public mirror, checked against `inputs.lock.yaml`. `qa/main.py` makes the inputs that are
+  missing when `qa` imports it, but `qa run --input` looks for its input before that: get them first.
+- Results are saved in `output/`. To see them in QA-Board, start a server
+  ([quickstart](https://samsung.github.io/qaboard/docs/get-started/quickstart)), set `QABOARD_URL` and sign in with
+  `qa auth login`: `qa` then sends them to it, unless you use `qa --offline`.
 
 ## How it's wired
 
@@ -36,10 +35,11 @@ qa batch video                                   # a video: the camera driving d
 | `qa/camera.py` | The sensor: lens blur, Bayer mosaic, noise, 12-bit raw (integers only) |
 | `qa/isp.py` | The ISP in float: black level, demosaic, denoise, sharpen, tone map |
 | `qa/isp_fxp.py` | The same ISP in fixed point (`--platform hw-model`): `regs.txt`, and a 256x256 window of each stage's buffer in `raw/<stage>.u16` |
-| `qa/measures.py`, `qa/plots.py` | PSNR, SSIM, MTF50 and overshoot (slanted edge), noise, ΔE2000; Plotly figures |
+| `qa/measures.py` | PSNR, SSIM, MTF50 and overshoot (slanted edge), noise, ΔE2000, and how to show them: labels, units, targets |
+| `qa/plots.py` | Plotly figures |
 | `qa/deep_zoom.py` | The 113 MP wall in tiles on 4 processes, saved as a tiled multi-resolution TIFF |
 | `qa/video.py` | Videos: a window moving across a photo, every frame through the camera and the ISP, encoded by ffmpeg (VP9) |
-| `qa/metrics.yaml`, `qa/batches.yaml` | Metrics (labels, units, targets) and batches (`ci`, `bitexact`, `deep-zoom`, `nightly`, `sweep-denoise`, `video`) |
+| `qa/metrics.yaml`, `qa/batches.yaml` | The metrics to show by default, and batches (`ci`, `bitexact`, `deep-zoom`, `nightly`, `sweep-denoise`, `video`) |
 
 **Configurations** are ISO settings: `qa --config base|low-light|night`. **Flags** describe the code's choices
 (demosaic, denoiser, sharpening...): `qa/main.py` reads them from `build/flags.json`, over its defaults, and tuning

@@ -14,6 +14,7 @@ from urllib.parse import quote, urlencode
 import yaml
 
 from .access.policy import prefixes, is_valid_project_id
+from .metadata_sync import numeric_sql
 
 
 MAX_NAME = 200
@@ -35,7 +36,7 @@ THUMBNAIL_SIZES = (64, 128, 256, 512, 1024)
 DEFAULT_THUMBNAIL_SIZE = 256
 
 NAME_SEGMENT = re.compile(r'^[A-Za-z0-9._ -]+$')
-SORTS = ('last_run', 'first_run', 'runs', 'path', 'path_desc', 'name')
+SORTS = ('last_run', 'first_run', 'runs', 'path', 'path_desc', 'name', 'recorded', 'modified', 'owner')
 # ...and by a key of the metadata: `meta:iso`, `meta_desc:iso` (input_catalog.order_sql)
 META_SORTS = ('meta', 'meta_desc')
 MAX_SORT_KEY_LENGTH = 200
@@ -337,6 +338,9 @@ def normalize_folder(folder) -> str:
   if not isinstance(folder, str):
     return ''
   folder = folder.strip()
+  if folder.startswith('s3://'):
+    # inputs in a bucket: their full path is their URL
+    return 's3://' + '/'.join(part for part in folder[5:].split('/') if part)
   parts = '/'.join(part for part in folder.split('/') if part)
   return f"/{parts}" if folder.startswith('/') and parts else parts
 
@@ -470,8 +474,9 @@ def wildcard_regex(pattern: str) -> str:
 def match_sql(filters: dict, prefix: str, name: str = 'only') -> Tuple[str, dict]:
   """
   (SQL, its parameters): true for the inputs whose metadata matches all of `filters`, like qaboard.iterators.match:
-  a list matches any of its filters; text is a comparison of numbers (">=800", "<3", "==1") or a wildcard pattern
-  in any case ("*night*"); a mapping filters the keys of a nested mapping; other values (numbers, true, false) are equal.
+  a list matches any of its filters; text is a comparison (">=800", "<3", "==1": of numbers, and text that reads as
+  one) or a wildcard pattern in any case ("*night*"); a mapping filters the keys of a nested mapping; other values
+  (numbers, true, false) are equal.
   A key the input doesn't have is "" for patterns. `input_path` and `rel_input_path` are the input's full path and
   its path in its database. The SQL names the metadata @META@ (jsonb), and the paths @FULL_PATH@ and @PATH@.
   Never NULL: `NOT (sql)` is what `exclude` needs.
@@ -519,9 +524,8 @@ def match_sql(filters: dict, prefix: str, name: str = 'only') -> Tuple[str, dict
         if number != number or number in (float('inf'), float('-inf')):
           raise CollectionError(f"`{name}`: {wanted!r} isn't a number to compare with")
         operator = '=' if operator == '==' else operator
-        # only jsonb numbers are cast: CASE evaluates the cast after the test
-        return (f"coalesce((CASE WHEN jsonb_typeof({value}) = 'number' THEN ({value} #>> '{{}}')::numeric END) "
-                f"{operator} CAST({param(number)} AS numeric), FALSE)")
+        text_value = f"({value} #>> '{{}}')"
+        return f"coalesce({numeric_sql(value, text_value)} {operator} CAST({param(number)} AS numeric), FALSE)"
       return f"(coalesce({value} #>> '{{}}', '') ~* {param(wildcard_regex(wanted))})"
     try:
       return f"coalesce({value} = CAST({param(json.dumps(wanted))} AS jsonb), FALSE)"
@@ -603,9 +607,16 @@ def full_path(database: str, path: str) -> str:
 
 
 def input_file(database: str, path: str) -> Optional[str]:
-  """The absolute path of an input, None if its database isn't an absolute path"""
+  """
+  The absolute path of an input, None if its database isn't an absolute path. An input in a bucket connected for
+  inputs (database s3://...): the path that names it for the code that reads files (bucket_inputs.virtual_path),
+  where no file is: readers go through `api/files.py` `readable_file` or `bucket_files.local_copy`.
+  """
   database, path = str(database or ''), str(path or '')
   if not database.startswith('/'):
+    from . import bucket_inputs
+    if bucket_inputs.is_url(database) and bucket_inputs.server_reads(database, path):
+      return bucket_inputs.virtual_path(database, path)
     return None
   return (database.rstrip('/') + '/' + path.lstrip('/')) if path else database
 
@@ -640,6 +651,13 @@ def serialize_input(row, project_id: str) -> dict:
     'last_run_at': iso(row.get('last_run_at')),
     # when the server found its file missing (backend/input_files.py), None if it's there or wasn't checked
     'file_missing_since': iso(row.get('file_missing_since')),
+    # its dates (backend/input_dates.py), None when unknown. No Z: when it was recorded is what the clock said there.
+    # Without it, `file_created_at` stands for it, else `first_run_at`
+    'recorded_at': row['recorded_at'].isoformat() if row.get('recorded_at') else None,
+    'file_created_at': iso(row.get('file_created_at')),
+    'file_modified_at': iso(row.get('file_modified_at')),
+    # who owns its file, None when the server can't tell or hasn't looked yet
+    'file_owner': row.get('file_owner') or None,
     'thumbnail_url': thumbnail_url(row.get('public_id') or row['id'], project_id),
     # the file, under /s/ like runs' output_dir_url: the image viewer and file browser read it from there
     'url': quote(f"/s{absolute}") if absolute else None,

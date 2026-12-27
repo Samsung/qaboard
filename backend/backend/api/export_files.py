@@ -106,7 +106,7 @@ from qaboard.conventions import Reason
 from qaboard.export_names import FIELDS, ExportNameError, file_name, input_fields, parse_template, render, split_extension
 from backend import app, db_session
 
-from backend.fs_utils import as_user, can_write, mkdir_shared, unix_identity, UnknownAccountError
+from backend.fs_utils import as_user, CannotActAsError, can_write, mkdir_shared, unix_identity, UnknownAccountError
 from backend.storage import check_storage_path, check_inside, UnsafePathError, shared_paths
 from backend.export_problems import Problems, DownloadError, NotACopyError, RefusedFile, MISSING, REFUSED, what_about, user_error
 from backend import buckets
@@ -1016,6 +1016,11 @@ def check_copies(user, folder, plan, items):
   samples = copy_samples(plan, items)
   try:
     found = as_user(user.user_name, can_copy, folder, samples)
+  except CannotActAsError as e:
+    # every copy would fail the same way: the server's setup, for admins (uwsgi.ini's cap)
+    logger.error("Copies can't be made as %s: %s", user.user_name, e)
+    found = {"folder_error": None, "unreadable": [], "server_error": "QA-Board's server can't act as you, so it can't make copies. "
+             "Export links instead, and tell your QA-Board admins: the server's process needs the CAP_SETUID and CAP_SETGID capabilities."}
   except Exception as e:
     logger.warning("Could not check what %s can copy", user.user_name, exc_info=e)
     found = {"folder_error": None, "unreadable": [], "error": str(e)}
@@ -1523,6 +1528,8 @@ def run_export(req, export_dir, dry_run, collection=None, user_id=None):
   if collection is not None and result["collection_check"]["error"]:
     check = result["collection_check"]
     raise ExportError(check["error"], export_collections.REFUSALS.get(check["reason"], 400))
+  if req.export_type == 'copy' and result["copy_check"].get("server_error"):
+    raise ExportError(result["copy_check"]["server_error"], 503)
   if req.export_type == 'copy' and result["copy_check"]["folder_error"]:
     raise ExportError(f"Copies are made as you, and your account ({g.actor.user.user_name}) can't write in {export_dir}. "
                       "Export links, or into a folder you can write in.", 403)

@@ -57,7 +57,7 @@ const MyRequests = ({ requests }) => {
     <Heading look={5}>Your requests</Heading>
     <div style={{ overflowX: 'auto' }}>
       <HTMLTable compact style={{ width: '100%' }} aria-label="Your requests">
-        <thead><tr><th>For</th><th>Asked</th><th>Status</th><th>Answer</th><th>When</th><th aria-label="Actions"/></tr></thead>
+        <thead><tr><th>For</th><th>Asked</th><th>Status</th><th>Answer</th><th>When</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
         <tbody>
           {requests.map(request => <tr key={request.id}>
             <td style={{ overflowWrap: 'anywhere' }}>{request.about}</td>
@@ -107,8 +107,8 @@ export const MyQuotas = ({ project, storageUrl }) => {
       This server only reports quotas for now: nothing is refused when one is full.
     </Callout>}
     <p className={Classes.TEXT_MUTED} style={{ maxWidth: 760 }}>
-      What you can store: the files of your runs, and what deleted runs left. {data.mode === 'enforce' ? 'When a limit is full, QA-Board refuses the files of new runs until there is room' : 'When a limit is full'}:
-      delete runs you don't need, or ask for more.
+      What you can store: the files of your runs, and what deleted runs left. {data.mode === 'enforce' ? 'When a limit is full, QA-Board refuses the files of new runs until there is room: delete' : 'To make room, delete'}{' '}
+      runs you don't need, or ask for more.
     </p>
     {limited(data.user) && <Card compact style={{ marginBottom: 12 }} data-testid="quota-user">
       <Row title={<strong>You, all projects together</strong>} hint="Set by QA-Board's administrators" meter={data.user}

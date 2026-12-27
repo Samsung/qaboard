@@ -23,8 +23,10 @@ from backend.models import Base
 from backend.models.TestInput import input_output_folder
 from backend.fs_utils import rm_empty_parents, rmtree, mkdir_shared, chmod_shared
 from backend.storage import check_storage_path, check_inside
-from backend.attempts import forget_attempts
+from backend.attempts import SENT_LATER, forget_attempts
 from backend.locations import local_path
+from backend.run_folders import SharedFolderError, other_runs_in
+from backend.missed import save_missed
 from backend.public_ids import new_public_id
 
 logger = logging.getLogger(__name__)
@@ -57,6 +59,9 @@ SERIALIZED_COLUMNS = (
   'is_running',
   'data',
   'deleted',
+  'missed',
+  # for its thumbnail, on runs without images (webapp/src/layouts/)
+  'test_input_id',
 )
 # and what else it needs to serialize them
 READ_COLUMNS = (*SERIALIZED_COLUMNS, 'created_date', 'queued_at', 'started_at', 'finished_at', 'output_dir_override')
@@ -123,14 +128,14 @@ def outputs_of_batches(session, batches):
       batch_dirs[batch_id] = by_id[batch_id].batch_dir
     return batch_dirs[batch_id]
   outputs = Output.__table__
-  names = (*READ_COLUMNS, 'batch_id', 'test_input_id')
+  names = (*READ_COLUMNS, 'batch_id')
   rows = session.execute(
     select(*[outputs.c[name] for name in names])
     .where(outputs.c.batch_id == any_(bindparam('batch_ids', list(by_id), type_=ARRAY(Integer))))
   ).all()
   # runs of different batches share their inputs: we read each once
   test_inputs = TestInput.__table__
-  test_input_ids = list({row[-1] for row in rows})
+  test_input_ids = list({row.test_input_id for row in rows})
   infos, public_ids = {}, {}
   for id, public_id, database, path, data in (session.execute(
     select(test_inputs.c.id, test_inputs.c.public_id, test_inputs.c.database, test_inputs.c.path, test_inputs.c.data)
@@ -198,6 +203,9 @@ class Output(Base):
     Index('ix_outputs_public_id', "public_id", unique=True),
     # The file browser finds the run a folder belongs to
     Index('idx_outputs_output_dir_override', "output_dir_override"),
+    # The runs in a folder, before we delete it (backend/run_folders.py). Created by the migration d1f3b5c7e9a0.
+    Index('idx_outputs_live_folder', "output_dir_override", postgresql_ops={'output_dir_override': 'text_pattern_ops'},
+          postgresql_where=text("deleted IS NOT TRUE")),
     # When a run ends, we check if the `qa batch` command that started it has pending runs (backend/notifications/)
     Index('idx_outputs_pending_root_command', text("(data->>'root_command_id')"), postgresql_where=text("is_pending")),
     # What runs now, for "Activity" (backend/run_activity.py): few runs are pending at a time
@@ -205,6 +213,12 @@ class Output(Base):
     # The batches with failed runs, for the home page (api/api.py get_batches ?status=failed): few runs fail.
     # Created by the migration a3c5e7f9b1d4.
     Index('ix_outputs_failed', 'batch_id', postgresql_where=text("is_failed AND deleted IS NOT TRUE")),
+    # The runs of a period per batch, for Admin > Usage (backend/usage.py runs_sql), from the indexes alone: all, those
+    # that say they come from people, those that don't say. Created by the migration a6010756bb8c.
+    Index('ix_outputs_created_date_batch', 'created_date', 'batch_id'),
+    Index('ix_outputs_created_date_batch_webapp', 'created_date', 'batch_id', postgresql_where=text("(data->>'origin') = 'webapp'")),
+    Index('ix_outputs_created_date_batch_local', 'created_date', 'batch_id', postgresql_where=text("(data->>'origin') = 'local'")),
+    Index('ix_outputs_created_date_batch_unsaid', 'created_date', 'batch_id', postgresql_where=text("(data->>'origin') IS NULL")),
     # The Inputs tab's "only inputs with runs" (input_catalog.LIVE): from a project's batches, whether one of their runs
     # that weren't deleted used an input. Created by the migration b8d0f2a4c6e1.
     Index('ix_outputs_live_test_input_id_batch_id', 'test_input_id', 'batch_id', postgresql_where=text("deleted IS NOT TRUE")),
@@ -245,6 +259,8 @@ class Output(Base):
   # may still be JSON: queries cast it, `CAST(metrics AS JSONB)` costs nothing on a JSONB column.
   metrics = Column(JSONB(), nullable=False, default=dict, server_default='{}')
   data = Column(JSON(), nullable=False, default=dict, server_default='{}')
+  # the targets it misses, and the reasons it gave: NULL without any (backend/missed.py)
+  missed = Column(JSONB(none_as_null=True), nullable=True)
 
 
   def copy(self):
@@ -268,6 +284,7 @@ class Output(Base):
     o.finished_at = self.finished_at
     o.metrics = self.metrics
     o.data = self.data
+    o.missed = self.missed
     return o
 
   @property
@@ -366,9 +383,9 @@ class Output(Base):
       if not was_pending:
         # a new attempt, e.g. a redo
         self.queued_at, self.started_at, self.finished_at = now, None, None
-        # its files move to its bucket again when it ends (backend/bucket_moves.py)
-        if isinstance(self.data, dict) and 'files_moved' in self.data:
-          self.data = {k: v for k, v in self.data.items() if k != 'files_moved'}
+        # its files move to its bucket again when it ends (backend/bucket_moves.py), and it's not a run sent later
+        if isinstance(self.data, dict) and ('files_moved' in self.data or SENT_LATER in self.data):
+          self.data = {k: v for k, v in self.data.items() if k not in ('files_moved', SENT_LATER)}
           flag_modified(self, "data")
       if is_running and not was_running:
         self.started_at = now
@@ -403,14 +420,25 @@ class Output(Base):
     in_bucket = data.get('storage_bucket') if self.storage_url else None
     quotas.measured(db_session, self.id, left + (in_bucket if isinstance(in_bucket, int) and in_bucket > 0 else 0))
 
-  def delete(self, soft=True, ignore=None, filter=None, dryrun=False):
+  def delete(self, soft=True, ignore=None, filter=None, dryrun=False, also=()):
     """
     Delete the output's output files.
     It's soft by default, in that we still keep the metadata.
     For a full hard delete, you'll also want to `session.delete(output)`
     Raises UnsafePathError if the output directory is outside the storage folders.
+
+    Other runs' files are never deleted (backend/run_folders.py): when some are in its folder, a soft delete raises
+    SharedFolderError, and a hard delete keeps the folder and returns those runs, for the caller to say so. The run's
+    row can go: else two runs with the same folder could never be deleted. `also`: the ids of the runs deleted with it.
     """
     output_dir = check_storage_path(self.output_dir)
+    if output_dir.exists() or self.storage_url:
+      if others := other_runs_in(output_dir, but=[self.id, *also]):
+        error = SharedFolderError(output_dir, others)
+        if soft:
+          raise error
+        logger.warning("Deleting run %s, but not its files: %s", self.id, error)
+        return others
     if self.storage_url and not dryrun:
       self.delete_bucket_files(soft=soft, ignore=ignore, filter=filter)
     if not output_dir.exists():
@@ -558,6 +586,7 @@ class Output(Base):
       # metrics = {'is_failed': True}
       # metrics = {}
     self.set_status(False, False)
+    save_missed(self, self.batch, self.batch.ci_commit)
 
 
 # Older versions call json_typeof() on metrics, which was json: on databases this version creates, they keep working

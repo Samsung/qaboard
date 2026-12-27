@@ -14,20 +14,26 @@ import csv
 import difflib
 import io
 import json
+import math
 import re
 import zlib
 import datetime
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 from urllib.parse import quote, unquote
 
 from . import evidence_outputs
 from .evidence_base import (Answer, Api, EvidenceError, TooLarge, DIRECT_IMAGES, EPSILON, MAX_ITEMS, MIN_SIGN_TEST, TEXTS,
-                            code, consistency, extension, format_bytes, format_change, format_number, one_line, verdict, run_ref, reference_ref, RunRef,
+                            code, consistency, extension, files_line, format_bytes, format_change, format_delta, format_number, one_line, verdict, run_ref, reference_ref, RunRef,
                             is_public_id)
 from .evidence_base import sign_test  # noqa: F401 (imported from here)
+from .metric_directions import undeclared_definition
+from .key_metrics import chosen_metrics, key_metrics, with_owners_definitions, with_key_metrics
+from .metrics import DEFAULT_AGGREGATION, aggregation_of
 from .results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
+from .targets import count_text, describe as describe_missed, missed_targets
+from .tolerance import tolerance_of, within_tolerance
 
 
 # How much of a log we read to find why a run failed
@@ -146,6 +152,11 @@ def tests_by_name(tests: Sequence[Dict[str, Any]]) -> Dict[Any, List[Dict[str, A
   return index
 
 
+def without_badges(settings: Any) -> Any:
+  """Links shown on the run's card, that runs send as settings: they don't change what runs"""
+  return {k: v for k, v in settings.items() if k != 'badges'} if isinstance(settings, dict) else settings
+
+
 def test_name(test: Dict[str, Any], tests: Any = ()) -> str:
   """
   A test's name: its input (or label), with its configurations when other tests have the same input.
@@ -154,8 +165,8 @@ def test_name(test: Dict[str, Any], tests: Any = ()) -> str:
   name = test.get('label') or test.get('test_input_path') or f"run {run_ref(test)}"
   same = tests.get(test_key(test), []) if isinstance(tests, dict) else [t for t in tests if test_key(t) == test_key(test)]
   if len(same) > 1:
-    configs = [c if isinstance(c, str) else json.dumps(c, sort_keys=True) for c in (test.get('configurations') or [])]
-    params = test.get('extra_parameters') or {}
+    configs = [c if isinstance(c, str) else json.dumps(c, sort_keys=True) for c in map(without_badges, test.get('configurations') or []) if c != {}]
+    params = without_badges(test.get('extra_parameters') or {})
     details = [*configs, *([json.dumps(params, sort_keys=True)] if params else [])]
     if test.get('platform') and any(t.get('platform') != test.get('platform') for t in same):
       details.insert(0, str(test.get('platform')))
@@ -174,28 +185,52 @@ def fenced(text: str, info: str = 'text') -> str:
 
 # ---------------------------------------------------------------------------- compare
 
+def tolerance_text(info: Dict[str, Any]) -> str:
+  """A metric's tolerance: "2%", "1 dB", or 0.05 in its unit, as "0.05 dB" """
+  tolerance, suffix = info.get('tolerance'), info.get('suffix') or ''
+  if isinstance(tolerance, str):
+    return tolerance
+  # "0.5%" would read as relative
+  return format_number(tolerance, ' pts' if suffix.strip() == '%' else suffix, info.get('scale') or 1.0)
+
+
+def change_of(new: Optional[float], ref: Optional[float]) -> Optional[float]:
+  """
+  (new - ref) / |ref|. From a reference of 0 a change has no size, but it has a direction: it's infinite.
+  Computed here: older servers divide by |ref| + 0.00001 in tests' cells, and hide what happens to tiny metrics.
+  """
+  if new is None or ref is None:
+    return None
+  if ref == 0:
+    return math.copysign(math.inf, new) if new else 0.0
+  return (new - ref) / abs(ref)
+
+
+def delta_of(new: Optional[float], ref: Optional[float]) -> Optional[float]:
+  return new - ref if new is not None and ref is not None else None
+
+
+def finite(change: Optional[float]) -> Optional[float]:
+  """A change as we answer it: null from a reference of 0, like the server's"""
+  return change if change is not None and math.isfinite(change) else None
+
+
 def improvement(cell: Dict[str, Any], smaller_is_better: bool) -> Optional[float]:
   """How much a test got better (> 0) or worse (< 0), relatively"""
-  relative = cell.get('delta_relative')
-  if relative is None or cell.get('ref') is None:
+  change = change_of(cell.get('new'), cell.get('ref'))
+  if change is None:
     return None
-  return -relative if smaller_is_better else relative
+  return -change if smaller_is_better else change
 
 
 def metric_order(metrics: Dict[str, Any], project_data: Dict[str, Any], asked: Optional[Sequence[str]] = None) -> List[str]:
-  """The metrics to show first: those asked, the project's main and summary metrics, the declared ones, the others"""
+  """The metrics to show first: those asked, the project's key metrics (qaboard/key_metrics.py), the others"""
   if asked:
     return [m for m in asked if m in metrics]
-  qatools_metrics = project_data.get('qatools_metrics') or {}
-  first = [*(qatools_metrics.get('main_metrics') or []), *(qatools_metrics.get('summary_metrics') or [])]
-  default = qatools_metrics.get('default_metric')
-  if default:
-    first.insert(0, default)
-  ordered: List[str] = []
-  for name in [*first, *[m for m, info in metrics.items() if info.get('declared')], *metrics]:
-    if name in metrics and name not in ordered:
-      ordered.append(name)
-  return ordered
+  chosen = with_key_metrics({**(project_data.get('qatools_metrics') or {}), 'available_metrics': metric_definitions(project_data)}, project_data.get('metrics_settings'))
+  unlisted = key_metrics({'available_metrics': metrics}, metrics)
+  # with those every run has, last
+  return list(dict.fromkeys([*key_metrics({**chosen, 'available_metrics': metrics}, metrics), *unlisted, *metrics]))
 
 
 def fetch_comparison(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = None) -> Tuple[Dict[str, Any], List[str]]:
@@ -245,6 +280,31 @@ def reference_failures(api: Api, selection: Selection, comparison: Dict[str, Any
   return answer
 
 
+def misses_targets(run: Dict[str, Any]) -> bool:
+  """Whether a run (or a comparison's test) worked and misses its targets. Older servers don't say."""
+  return bool(run.get('missed')) and not run.get('is_failed') and not run.get('is_pending')
+
+
+def missed_in_reference(test: Dict[str, Any]) -> Optional[bool]:
+  """
+  Whether the reference's run misses the same targets, for the same reasons, None without one: like the web app
+  (`reference_misses` in webapp/src/selectors/attention.js).
+  Runs from before servers saved it don't say: their values do, for the targets of metrics.
+  """
+  if not test.get('reference_id'):
+    return None
+  reference = test.get('reference_missed') or []
+  targets = {m['metric']: {**m, 'target_passfail': True} for m in test['missed'] if 'metric' in m}
+  cells = test.get('metrics') or {}
+  metrics = {m.get('metric') for m in [*reference, *missed_targets({name: (cells.get(name) or {}).get('ref') for name in targets}, targets)]}
+  reasons = {m.get('reason') for m in reference}
+  return all(m['metric'] in metrics if 'metric' in m else m['reason'] in reasons for m in test['missed'])
+
+
+# What separates a bad result from a crash, for whoever reads the answer
+MISSED_MEANS = "They worked, and their result isn't good enough: there is no crash to look for in their logs."
+
+
 def unknown_metrics(asked: Optional[Sequence[str]], known: Sequence[str]) -> None:
   missing = [m for m in asked or [] if m not in known]
   if missing:
@@ -283,20 +343,33 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   order = metric_order(infos, api.project(project), metrics)
   # one test per metric and direction: correct for testing several metrics (Bonferroni)
   tested = len([m for m in order[:max_metrics] if infos[m].get('smaller_is_better') is not None]) or 1
+  # failed runs are left out of the averages by the server, unless the project counts them. Older servers don't say, and count them
+  counts_failed = data.get('count_failed_runs') is not False
+  counted = [t for t in tests if counts_failed or not (t.get('is_failed') or t.get('reference_is_failed'))]
   rows: List[Dict[str, Any]] = []
   for name in order:
     info = infos[name]
     direction = info.get('smaller_is_better')
     counts = {'better': 0, 'worse': 0, 'same': 0}
-    changes = []
-    for test in tests:
-      cell = (test.get('metrics') or {}).get(name)
-      if not cell or cell.get('ref') is None or cell.get('delta_relative') is None:
+    # in the metric's unit, for dB, temperatures... (`change: absolute`)
+    absolute = info.get('change') == 'absolute'
+    changes, deltas = [], []
+    for test in counted:
+      cell = (test.get('metrics') or {}).get(name) or {}
+      change = change_of(cell.get('new'), cell.get('ref'))
+      if change is None:
         continue
-      changes.append(cell['delta_relative'])
-      v = verdict(cell['delta_relative'], direction if direction is not None else True)
+      if math.isfinite(change):  # as in the Metrics diff: from 0, counted, but not in the median change
+        changes.append(change)
+      deltas.append(cell['new'] - cell['ref'])
+      v = verdict(change, direction if direction is not None else True, cell.get('within_tolerance') is True)
       counts[v if v in counts else 'same'] += 1
     paired = median_of(changes)
+    # what the Summary shows: the average over the runs, else the median or the sum (older servers only give medians)
+    new_values, ref_values = (info.get('new') or {}), (info.get('ref') or {})
+    aggregation = info.get('aggregation') if 'value' in new_values else 'median'
+    key = 'value' if 'value' in new_values else 'median'
+    relative = change_of(new_values.get(key), ref_values.get(key))
     moved, p = consistency(counts['better'], counts['worse'], 0.05 / tested) if direction is not None else ('unknown direction', None)
     rows.append({
       'metric': name,
@@ -304,16 +377,20 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
       'suffix': info.get('suffix') or '',
       'scale': info.get('scale') or 1.0,
       'smaller_is_better': direction,
+      'direction_guessed': info.get('direction_guessed') is True,
       'target': info.get('target'),
-      'new': (info.get('new') or {}).get('median'),
-      'ref': (info.get('ref') or {}).get('median'),
-      'new_pass_rate': (info.get('new') or {}).get('pass_rate'),
-      'ref_pass_rate': (info.get('ref') or {}).get('pass_rate'),
-      # the medians of the two sets of runs (the Summary's), and the median of each test's change (paired)
-      'delta_relative': info.get('delta_relative'),
-      'median': verdict(info.get('delta_relative'), direction),
+      'tolerance': info.get('tolerance'),
+      'aggregation': aggregation,
+      'new': new_values.get(key),
+      'ref': ref_values.get(key),
+      'new_pass_rate': new_values.get('pass_rate'),
+      'ref_pass_rate': ref_values.get('pass_rate'),
+      # how those two numbers changed, and the median of each test's change (paired)
+      'delta_relative': finite(relative),
+      'median': verdict(finite(relative), direction, within_tolerance(new_values.get(key), ref_values.get(key), info)),
       'paired_change': paired,
-      'compared': len(changes),
+      **({'change': 'absolute', 'delta': delta_of(new_values.get(key), ref_values.get(key)), 'paired_delta': median_of(deltas)} if absolute else {}),
+      'compared': sum(counts.values()),
       'tests_total': len(tests),
       'tests': counts if direction is not None else None,
       'consistency': moved,
@@ -324,19 +401,20 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   movers = []
   for row in [r for r in rows if r['smaller_is_better'] is not None][:3]:
     scored = []
-    for test in tests:
+    for test in counted:
       cell = (test.get('metrics') or {}).get(row['metric'])
       gain = improvement(cell, row['smaller_is_better']) if cell else None
-      if gain is not None and abs(gain) > EPSILON:
+      if cell and gain is not None and abs(gain) > EPSILON and cell.get('within_tolerance') is not True:
         scored.append((gain, test, cell))
     scored.sort(key=lambda s: s[0])
     def describe(entries):
       return [{
         'run_id': run_ref(t), 'reference_run_id': reference_ref(t), 'test': test_name(t, index), 'new': c.get('new'), 'ref': c.get('ref'),
-        'delta_relative': c.get('delta_relative'), 'url': api.run_url(project, commit_id, selection.label, run_ref(t), ref_id, ref_label),
+        'delta_relative': finite(change_of(c.get('new'), c.get('ref'))), 'url': api.run_url(project, commit_id, selection.label, run_ref(t), ref_id, ref_label),
       } for _, t, c in entries]
     movers.append({
       'metric': row['metric'],
+      **({key: row[key] for key in ('change', 'suffix', 'scale')} if row.get('change') == 'absolute' else {}),
       'regressions': describe([s for s in scored if s[0] < 0][:top]),
       'improvements': describe([s for s in reversed(scored) if s[0] > 0][:top]),
     })
@@ -347,6 +425,12 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
                                           'url': api.run_url(project, commit_id, selection.label, run_ref(t))} for t in failed[:MAX_ITEMS]]
   new_failures = [t for t in failed if ref_failed.get(t['id']) is False]
   old_failures = [t for t in failed if ref_failed.get(t['id'])]
+  missing = [t for t in tests if misses_targets(t)]
+  definitions = {**metric_definitions(api.project(project)), **infos} if missing else {}
+  misses_data: List[Dict[str, Any]] = [{'run_id': run_ref(t), 'test': test_name(t, index), 'missed': t['missed'], 'reason': describe_missed(t['missed'], definitions),
+                                        'reference_missed': missed_in_reference(t),
+                                        'url': api.run_url(project, commit_id, selection.label, run_ref(t), ref_id, ref_label)} for t in missing[:MAX_ITEMS]]
+  new_misses = [t for t in missing if missed_in_reference(t) is False]
   unmatched = [t for t in tests if not t.get('reference_id')]
   mismatched = [t for t in tests if t.get('reference_id') and t.get('reference_mismatch')]
   reruns = commit.get('reruns') or {}
@@ -368,6 +452,9 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     'failures': failures_data,
     'failed': len(failed),
     'new_failures': len(new_failures),
+    'misses': misses_data,
+    'missed': len(missing),
+    'new_misses': len(new_misses),
     'unmatched': len(unmatched),
     'mismatched': len(mismatched),
     'links': links,
@@ -388,9 +475,12 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     if old_failures:
       split.append(f"{len(old_failures)} also failed in the reference")
     failures_text = f", **{len(failed)} failed**" + (f" ({', '.join(split)})" if split else '')
+  if missing:
+    failures_text += f", **{count_text(len(missing))}**" + (f" ({len(new_misses)} new)" if ref_id else '')
+  ref_missed = f", {count_text(ref_runs['missed'])}" if ref_runs.get('missed') else ''
   # pending includes running (backend/compare.py run_counts)
   lines.append(f"Status: **{data.get('status')}**. Runs: {runs.get('total', len(tests))}{failures_text}, {runs.get('pending', 0)} unfinished; "
-               f"reference: {ref_runs.get('total', 0)} ({ref_runs.get('failed', 0)} failed).")
+               f"reference: {ref_runs.get('total', 0)} ({ref_runs.get('failed', 0)} failed{ref_missed}).")
   if data.get('status') == 'running':
     lines.append("Runs are still running: the numbers will change. Wait, or say the comparison is partial.")
   for message in [*(data.get('messages') or []), *notes]:
@@ -400,21 +490,31 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   lines.append(f"Metrics diff for people: {links['metrics_diff']}")
   if rows:
     lines.append('')
-    lines.append('| metric | better when | reference | new | change of the medians | median change per test | tests better/worse/same | tests moved |')
+    lines.append('| metric | better when | reference | new | change | median change per test | tests better/worse/same | tests moved |')
     lines.append('|---|---|---|---|---|---|---|---|')
     for row in rows[:max_metrics]:
       direction = {True: 'lower', False: 'higher', None: '?'}[row['smaller_is_better']]
       tests_text = ('{better}/{worse}/{same}'.format(**row['tests']) + f" of {row['tests_total']}") if row['tests'] else '-'
       moved = row['consistency'] + (f" (p={row['sign_test_p']:.2g})" if row['sign_test_p'] is not None else '')
       fmt = lambda v: format_number(v, row['suffix'], row['scale'])  # noqa: E731
-      median_text = format_change(row['delta_relative']) + (f" {row['median']}" if row['median'] in ('better', 'worse') else '')
-      lines.append(f"| {code(row['metric'])} | {direction} | {fmt(row['ref'])} | {fmt(row['new'])} | {median_text} | {format_change(row['paired_change'])} | {tests_text} | {moved} |")
+      absolute = row.get('change') == 'absolute'
+      paired_text = format_delta(row['paired_delta'], row['suffix'], row['scale']) if absolute else format_change(row['paired_change'])
+      median_text = (format_delta(row['delta'], row['suffix'], row['scale']) if absolute else format_change(row['delta_relative'])) + (f" {row['median']}" if row['median'] in ('better', 'worse', 'within tolerance') else '')
+      how = '' if row['aggregation'] == DEFAULT_AGGREGATION else f" ({row['aggregation']})"
+      lines.append(f"| {code(row['metric'])}{how} | {direction} | {fmt(row['ref'])} | {fmt(row['new'])} | {median_text} | {paired_text} | {tests_text} | {moved} |")
     if len(rows) > max_metrics:
       lines.append(f"({len(rows) - max_metrics} more metrics: {', '.join(r['metric'] for r in rows[max_metrics:max_metrics + 15])}{'…' if len(rows) > max_metrics + 15 else ''}; ask for them with `metrics`.)")
+    tolerances = [f"{r['metric']} {tolerance_text(infos[r['metric']])}" for r in rows[:max_metrics] if r['tolerance'] is not None]
+    if tolerances:
+      lines.append(f"The project tolerates small changes ({', '.join(tolerances)}): tests within them count as the same. The quality gate only uses its own limits.")
     unknown = [r['metric'] for r in rows[:max_metrics] if r['smaller_is_better'] is None]
+    guessed = [r['metric'] for r in rows[:max_metrics] if r['direction_guessed']]
+    if guessed:
+      lines.append(f"Which way is better is a guess from the name for {', '.join(guessed)}: the project doesn't declare it (`smaller_is_better`).")
     if unknown:
       lines.append(f"QA-Board doesn't know which way is better for {', '.join(unknown)}: the project doesn't declare it (`smaller_is_better`).")
-    lines.append(f"Per-test columns count the tests with a value in both runs: failed runs and tests without a reference run are left out. "
+    lines.append(f"Reference and new are averages over the runs{'' if counts_failed else ' that worked'}, unless the metric says otherwise.")
+    lines.append(f"Per-test columns count the tests with a value in both runs: {'' if counts_failed else 'failed runs and '}tests without a reference run are left out. "
                  f"\"Tests moved\" is a sign test, corrected for the {tested} metric(s) tested; with fewer than {MIN_SIGN_TEST} tests it can't say anything.")
   for mover in movers:
     if mover['regressions'] or mover['improvements']:
@@ -424,7 +524,9 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
         if entries:
           lines.append(f"{title}:")
           for entry in entries:
-            lines.append(f"- {code(entry['test'])}: {format_number(entry['ref'])} → {format_number(entry['new'])} ({format_change(entry['delta_relative'])}), run {entry['run_id']} vs reference run {entry['reference_run_id']}")
+            absolute = mover.get('change') == 'absolute'
+            change = format_delta(delta_of(entry['new'], entry['ref']), mover['suffix'], mover['scale']) if absolute else format_change(entry['delta_relative'])
+            lines.append(f"- {code(entry['test'])}: {format_number(entry['ref'])} → {format_number(entry['new'])} ({change}), run {entry['run_id']} vs reference run {entry['reference_run_id']}")
   if failed:
     lines.append('')
     lines.append(f"### {len(failed)} failed run(s)")
@@ -434,6 +536,15 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     if len(failed) > top:
       lines.append(f"- … and {len(failed) - top} more.")
     lines.append("`failures` says why they failed (log excerpts, grouped by error).")
+  if missing:
+    lines.append('')
+    lines.append(f"### {len(missing)} run(s) that miss their targets")
+    lines.append(MISSED_MEANS)
+    for miss in misses_data[:top]:
+      in_reference = {False: 'new', True: 'also in the reference', None: 'no reference run'}[miss['reference_missed']]
+      lines.append(f"- {code(miss['test'])} (run {miss['run_id']}): {code(miss['reason'])}, {in_reference}")
+    if len(missing) > top:
+      lines.append(f"- … and {len(missing) - top} more.")
   if passed_after:
     lines.append(f"Reruns: {passed_after} run(s) only passed after an attempt that failed or didn't finish: say so when you report them.")
   if unmatched:
@@ -441,7 +552,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   if mismatched:
     lines.append(f"{len(mismatched)} test(s) are compared with a reference run that isn't exactly the same test (other configuration or platform).")
   lines.append('')
-  lines.append("QA-Board has no noise floor per metric yet: don't call a small change of a noisy metric (latency...) an improvement "
+  lines.append("QA-Board doesn't measure noise: without a tolerance, don't call a small change of a noisy metric (latency...) an improvement "
                "without repeated runs. To look at outputs: `look_at_output` with a run id and its `reference_run_id`.")
   return Answer('\n'.join(lines), answer_data)
 
@@ -496,9 +607,23 @@ def failures(api: Api, selection: Selection, max_groups: int = 8, max_runs: int 
                   key=lambda o: (o['id'], '') if isinstance(o['id'], int) else (0, o.get('created_date') or ''))
   unfinished = [o for o in runs if o.get('is_pending')]
   commit_page = api.page(selection.project, 'commit', selection.commit, batch=selection.label)
+  # not failures: said here so that nobody looks for a crash in a bad result
+  all_tests = tests_by_name([{**o, 'label': (o.get('test_input_metadata') or {}).get('label')} for o in runs])
+  def name_of(output: Dict[str, Any]) -> str:
+    return test_name({**output, 'label': (output.get('test_input_metadata') or {}).get('label')}, all_tests)
+  missing = [o for o in runs if misses_targets(o)]
+  definitions = metric_definitions(api.project(selection.project)) if missing else {}
+  misses = [{'run_id': run_ref(o), 'test': name_of(o), 'missed': o['missed'], 'reason': describe_missed(o['missed'], definitions),
+             'url': api.run_url(selection.project, selection.commit, selection.label, run_ref(o))} for o in missing[:MAX_ITEMS]]
+  missed_lines = []
+  if missing:
+    missed_lines = ['', f"### Not failures: {len(missing)} run(s) that miss their targets", MISSED_MEANS,
+                    *[f"- {code(m['test'])} (run {m['run_id']}): {code(m['reason'])}" for m in misses[:10]],
+                    *([f"- … and {len(missing) - 10} more."] if len(missing) > 10 else [])]
   if not failed:
     text = f"No failed runs in {selection.project} {selection.commit[:8]} (label `{selection.label}`): {len(runs)} runs, {len(unfinished)} unfinished. {commit_page}"
-    return Answer(text, {'view': 'failures', 'groups': [], 'runs': len(runs), 'links': {'commit': commit_page}})
+    return Answer('\n'.join([text, *missed_lines]), {'view': 'failures', 'groups': [], 'runs': len(runs), 'missed': len(missing), 'misses': misses,
+                                                     'links': {'commit': commit_page}})
 
   # whether each test failed in the reference too: the comparison pairs runs like the web app
   reference_failed: Dict[int, Optional[bool]] = {}
@@ -517,14 +642,13 @@ def failures(api: Api, selection: Selection, max_groups: int = 8, max_runs: int 
   with ThreadPoolExecutor(max_workers=8) as pool:
     logs = list(pool.map(lambda o: log_tail(api, o), examined))
   groups: Dict[str, Dict[str, Any]] = {}
-  all_tests = tests_by_name([{**o, 'label': (o.get('test_input_metadata') or {}).get('label')} for o in runs])
   for output, log in zip(examined, logs):
     line, key = error_signature(log) if log is not None else ('(no log.txt)', '(no log.txt)')
     group = groups.setdefault(key, {'signature': line, 'runs': [], 'excerpt': None, 'excerpt_run': None})
     attempts = (output.get('data') or {}).get('previous_attempts') or []
     group['runs'].append({
       'run_id': run_ref(output),
-      'test': test_name({**output, 'label': (output.get('test_input_metadata') or {}).get('label')}, all_tests),
+      'test': name_of(output),
       'reference_failed': reference_failed.get(output['id']),
       'attempts': len(attempts) + 1 if attempts else 1,
       'url': api.run_url(selection.project, selection.commit, selection.label, run_ref(output)),
@@ -564,8 +688,9 @@ def failures(api: Api, selection: Selection, max_groups: int = 8, max_runs: int 
       lines.append(fenced(group['excerpt'], 'log'))
   if len(ordered) > max_groups:
     lines.append(f"\n{len(ordered) - max_groups} more group(s) of errors not shown.")
+  lines += missed_lines
   data = {'view': 'failures', 'project': selection.project, 'commit': selection.commit, 'label': selection.label, 'runs': len(runs),
-          'failed': len(failed), 'reference': reference_text, 'links': {'commit': commit_page},
+          'failed': len(failed), 'missed': len(missing), 'misses': misses, 'reference': reference_text, 'links': {'commit': commit_page},
           'groups': [{**g, 'runs': g['runs'][:MAX_ITEMS]} for g in ordered[:MAX_ITEMS]]}
   return Answer('\n'.join(lines), data)
 
@@ -637,6 +762,77 @@ def padded(region: Dict[str, Any], size: Optional[Tuple[int, int]], minimum: int
   return max(0, x0), max(0, y0), side, side
 
 
+# What the image servers do to images, said with them
+CONVERTED = ("Images are converted to 8-bit PNG by the image server: small differences of high bit-depth outputs may not "
+             "show; check them in the web app's image viewer.")
+
+
+class AnImage(Protocol):
+  """An image that images_answer shows: QA-Board's image server has it (Image), or we read it (evidence_images.py)"""
+  def size(self) -> Optional[Tuple[int, int]]: ...
+  def png(self, region: Optional[Tuple[int, int, int, int]] = None, max_size: int = 1024) -> Tuple[bytes, str]: ...
+
+
+def images_answer(header: str, notes: Sequence[str], data: Dict[str, Any], new: AnImage, reference: Optional[AnImage],
+                  differences: Callable[[], List[Dict[str, Any]]], where: str, region: Optional[Sequence[int]], max_size: int,
+                  converted: str = CONVERTED, measure: str = 'perceptual difference, 0-1', same: str = 'The image server finds no visible difference.') -> Answer:
+  """
+  An image next to the reference's: whole, then crops of where they differ most. `data`: what the answer's data has
+  besides (ids, path, links). `differences()`: the regions where they differ, the largest difference first. The rest
+  is what the answer says of who made the images: how they were `converted`, what the regions' `value` measures.
+  """
+  size = new.size()
+  links = data['links']
+  # the image's own size: the regions are in its pixels
+  data = {**data, 'view': 'images', 'regions': [], 'size': list(size) if size else None}
+  images: List[Tuple[str, bytes, str]] = []
+  lines = [header, *notes]
+  if size:
+    lines.append(f"{size[0]}x{size[1]} pixels; shown at most {max_size} px. {converted}".rstrip())
+  crops: List[Tuple[str, Optional[Tuple[int, int, int, int]]]] = []
+  if region:
+    x, y, w, h = (int(v) for v in list(region)[:4])
+    crops.append((f"region {list(region)}", (x, y, w, h)))
+  elif where == 'differences' and reference:
+    try:
+      regions = differences()
+    except ResultsError as e:
+      regions = []
+      lines.append(f"Could not find where they differ ({e}); showing the whole images.")
+    data['regions'] = regions
+    if regions:
+      lines.append(f"Where they differ most ({measure}): " + ', '.join(f"x={r['x']} y={r['y']} {r['w']}x{r['h']}: {r.get('value', 0):.3g}" for r in regions))
+      crops.append(('whole image', None))
+      crops += [(f"difference #{i} around x={r['x']} y={r['y']} ({r['w']}x{r['h']})", padded(r, size)) for i, r in enumerate(regions[:3], 1)]
+    elif same and not lines[-1].startswith('Could not'):
+      lines.append(same)
+  if not crops:
+    crops.append(('whole image', None))
+  for caption, crop in crops:
+    for side, image in (('new', new), ('reference', reference)):
+      if image is None:
+        continue
+      try:
+        content, mime = image.png(crop, max_size if crop is None else max(128, max_size // 2))
+      except EvidenceError as e:
+        lines.append(str(e))
+        continue
+      images.append((f"{side} — {caption}", content, mime))
+  lines.append(f"Images, in order: {'; '.join(c for c, _, _ in images)}.")
+  lines += files_line(links)
+  data['crops'] = [{'caption': c, 'region': r} for c, r in crops]
+  return Answer('\n'.join(lines), data, images)
+
+
+def text_diff(new_text: str, ref_text: str, new_name: str, ref_name: str, truncated: bool) -> List[str]:
+  """What two texts have different, for the model: a unified diff, cut"""
+  diff = list(difflib.unified_diff(ref_text.splitlines(), new_text.splitlines(), ref_name, new_name, lineterm='', n=2))
+  if not diff:
+    return ["Same text as the reference's" + (" (in their first 256 kB)." if truncated else ".")]
+  return [f"Diff with the reference's ({len(diff)} lines{', first 300' if len(diff) > 300 else ''}{', of the files first 256 kB' if truncated else ''}):",
+          fenced('\n'.join(diff[:300]), 'diff')]
+
+
 def find_reference_run(api: Api, run: Dict[str, Any], reference: Optional[str]) -> Optional[int]:
   """The reference's run for this run, paired like the web app's Metrics diff (and like `compare`)"""
   if not (run.get('project') and run.get('commit_id')):
@@ -654,7 +850,7 @@ def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, referen
                    top: int = 10) -> Answer:
   """
   A run's file next to the reference run's, by its type, like the web app's viewers: images as PNG (crops of where
-  they differ), benchmarks, flame graphs, series, test reports, Plotly figures and logged media compared
+  they differ), benchmarks, flame graphs, series, test reports, Plotly figures, logged media and events compared
   (evidence_outputs.py: `top` rows), text as a diff, logs' end. Without `path`, the run's files and their types.
   """
   try:
@@ -706,15 +902,18 @@ def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, referen
         return 'only in this run'
       if meta.get('md5') and ref_meta.get('md5'):
         return 'identical' if meta['md5'] == ref_meta['md5'] else 'changed'
-      return 'same size' if meta.get('st_size') == ref_meta.get('st_size') else 'changed'
+      return 'same size, no hash to compare' if meta.get('st_size') == ref_meta.get('st_size') else 'changed'
     changes = {name: change(name, meta) for name, meta in files}
     lines = [f"## Files of run {run_id} ({code(run_name)}): {len(files)}" + (f", compared with reference run {reference_run_id}" if ref_run else '')]
     if ref_run:
       counts = {c: list(changes.values()).count(c) for c in ('changed', 'identical', 'only in this run')}
       gone = [n for n in ref_manifest if n not in manifest]
-      lines.append(f"{counts['changed']} changed, {counts['identical']} identical, {counts['only in this run']} only in this run, {len(gone)} only in the reference.")
-    # changed files first: those are the ones to look at
-    shown = sorted(files, key=lambda f: (changes[f[0]] != 'changed', f[0]))
+      unknown = list(changes.values()).count('same size, no hash to compare')
+      lines.append(f"{counts['changed']} changed, {counts['identical']} identical, {counts['only in this run']} only in this run, {len(gone)} only in the reference."
+                   + (f" {unknown} can't be compared: a run's manifest has no hash for them, so they may differ." if unknown else ''))
+    # changed files first: those are the ones to look at, then those that may have changed
+    order = {'changed': 0, 'same size, no hash to compare': 1}
+    shown = sorted(files, key=lambda f: (order.get(changes[f[0]], 2), f[0]))
     types = {name: evidence_outputs.output_type(name, visualizations) for name, _ in files}
     for name, meta in shown[:150]:
       details = ', '.join(d for d in (format_bytes(meta.get('st_size')), types[name].label, changes[name]) if d)
@@ -755,50 +954,9 @@ def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, referen
       notes.append(f"{e}: shown as text.")
   data: Dict[str, Any] = {**base, 'view': 'images', 'regions': []}
   if kind.kind == 'image':
-    new_image = Image(api, run, path)
-    ref_image = Image(api, ref_run, path) if ref_run else None
-    size = new_image.size()
-    # the image's own size: the regions are in its pixels
-    data['size'] = list(size) if size else None
-    images: List[Tuple[str, bytes, str]] = []
-    lines = [header] + notes
-    if size:
-      lines.append(f"{size[0]}x{size[1]} pixels; shown at most {max_size} px. Images are converted to 8-bit PNG by the image server: "
-                   "small differences of high bit-depth outputs may not show; check them in the web app's image viewer.")
-    crops: List[Tuple[str, Optional[Tuple[int, int, int, int]]]] = []
-    if region:
-      x, y, w, h = (int(v) for v in list(region)[:4])
-      crops.append((f"region {list(region)}", (x, y, w, h)))
-    elif where == 'differences' and ref_image:
-      try:
-        regions = api.post('output/image/diff', {'output_dir_url_new': run['output_dir_url'], 'output_dir_url_ref': ref_run['output_dir_url'], 'path': path, 'count': 3})  # ty: ignore[not-subscriptable]: ref_image comes from ref_run
-      except ResultsError as e:
-        regions = []
-        lines.append(f"Could not find where they differ ({e}); showing the whole images.")
-      data['regions'] = regions
-      if regions:
-        lines.append(f"Where they differ most (perceptual difference, 0-1): " + ', '.join(f"x={r['x']} y={r['y']} {r['w']}x{r['h']}: {r.get('value', 0):.3g}" for r in regions))
-        crops.append(('whole image', None))
-        crops += [(f"difference #{i} around x={r['x']} y={r['y']} ({r['w']}x{r['h']})", padded(r, size)) for i, r in enumerate(regions[:3], 1)]
-      elif not lines[-1].startswith('Could not'):
-        lines.append("The image server finds no visible difference.")
-        crops.append(('whole image', None))
-    if not crops:
-      crops.append(('whole image', None))
-    for caption, crop in crops:
-      for side, image in (('new', new_image), ('reference', ref_image)):
-        if image is None:
-          continue
-        try:
-          content, mime = image.png(crop, max_size if crop is None else max(128, max_size // 2))
-        except EvidenceError as e:
-          lines.append(str(e))
-          continue
-        images.append((f"{side} — {caption}", content, mime))
-    lines.append(f"Images, in order: {'; '.join(c for c, _, _ in images)}.")
-    lines.append(f"File: {links['file']}" + (f" — in the web app: {links['run']}" if links.get('run') else ''))
-    data['crops'] = [{'caption': c, 'region': r} for c, r in crops]
-    return Answer('\n'.join(lines), data, images)
+    def differences() -> List[Dict[str, Any]]:
+      return api.post('output/image/diff', {'output_dir_url_new': run['output_dir_url'], 'output_dir_url_ref': ref_run['output_dir_url'], 'path': path, 'count': 3})  # ty: ignore[not-subscriptable]: asked with a ref_run only
+    return images_answer(header, notes, data, Image(api, run, path), Image(api, ref_run, path) if ref_run else None, differences, where, region, max_size)
 
   file_size: int = meta.get('st_size') or 0
   if ext in TEXTS or file_size < 64_000:
@@ -815,13 +973,7 @@ def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, referen
         ref_text = decode_text(api.fetch(api.file_path(ref_run['output_dir_url'], path), max_bytes=TEXT_BYTES)) or ''
       except ResultsError:
         ref_text = ''
-      diff = list(difflib.unified_diff(ref_text.splitlines(), new_text.splitlines(), f"reference/{path}", f"new/{path}", lineterm='', n=2))
-      if not diff:
-        lines.append("Same text as the reference's" + (" (in their first 256 kB)." if truncated else "."))
-      else:
-        shown = diff[:300]
-        lines.append(f"Diff with the reference's ({len(diff)} lines{', first 300' if len(diff) > 300 else ''}{', of the files first 256 kB' if truncated else ''}):")
-        lines.append(fenced('\n'.join(shown), 'diff'))
+      lines += text_diff(new_text, ref_text, f"new/{path}", f"reference/{path}", truncated)
     else:
       text_lines = new_text.splitlines()
       lines.append(f"{len(text_lines)} lines{', first 300' if len(text_lines) > 300 else ''}:")
@@ -914,8 +1066,16 @@ def image_access(api: Api, run_id: RunRef, path: str, reference_run_id: Optional
   keeps the images look_at_output sent.
   """
   runs = {'new': run_with_files(api, run_id), **({'reference': run_with_files(api, reference_run_id)} if reference_run_id is not None else {})}
+  return Answer(
+    f"Access to {code(path)} of run {run_id} for QA-Board's app, in this answer's data. To look at an image, call `look_at_output`.",
+    {'view': 'image_access', 'version': 1, 'run_id': run_id, 'reference_run_id': reference_run_id, 'path': path,
+     **image_services(api, {side: (run, path) for side, run in runs.items()})})
+
+
+def image_services(api: Api, images: Dict[str, Tuple[Dict[str, Any], str]]) -> Dict[str, Any]:
+  """The IIIF services of images by side (`new`, `reference`: a run's, or its folder's, and the file), and the token that reads them"""
   services = {}
-  for side, run in runs.items():
+  for side, (run, path) in images.items():
     base = Image(api, run, path).base
     url = base if base.startswith('http') else f"{api.public_url}{base}"
     # the token is QA-Board's: an image server on another host wouldn't know it, and must not see it
@@ -923,13 +1083,10 @@ def image_access(api: Api, run_id: RunRef, path: str, reference_run_id: Optional
       raise EvidenceError(f"The images are served by another host ({url.split('/')[2]}): the app shows them as they were sent.")
     services[side] = url
   try:
-    access = api.post('output/image/access', {'images': [{'output_dir_url': run['output_dir_url'], 'path': path} for run in runs.values()]})
+    access = api.post('output/image/access', {'images': [{'output_dir_url': run['output_dir_url'], 'path': path} for run, path in images.values()]})
   except ResultsError as e:
-    raise EvidenceError(f"The server doesn't let the app stream {path} ({e}): the app shows the images as they were sent.") from e
-  return Answer(
-    f"Access to {code(path)} of run {run_id} for QA-Board's app, in this answer's data. To look at an image, call `look_at_output`.",
-    {'view': 'image_access', 'version': 1, 'run_id': run_id, 'reference_run_id': reference_run_id, 'path': path,
-     'new': services['new'], 'reference': services.get('reference'), 'token': access['token'], 'expires_at': access.get('expires_at')})
+    raise EvidenceError(f"The server doesn't let the app stream {images['new'][1]} ({e}): the app shows the images as they were sent.") from e
+  return {'new': services['new'], 'reference': services.get('reference'), 'token': access['token'], 'expires_at': access.get('expires_at')}
 
 
 # ---------------------------------------------------------------------------- history
@@ -939,13 +1096,12 @@ def metric_definitions(project_data: Dict[str, Any]) -> Dict[str, Dict[str, Any]
   definitions = dict(qatools_metrics.get('available_metrics') or {})
   for key, definition in (project_data.get('metrics_definitions') or {}).items():
     definitions[key] = {**(definitions.get(key) or {}), **(definition or {})}
-  return definitions
+  # servers from before June 2027 don't send metrics_settings: what the project's owners set
+  return with_owners_definitions(definitions, project_data.get('metrics_settings'))
 
 
-def direction_of(definition: Optional[Dict[str, Any]]) -> Optional[bool]:
+def direction_of(definition: Dict[str, Any]) -> Optional[bool]:
   """smaller_is_better, like backend/compare.py: declared metrics without it are smaller-is-better"""
-  if definition is None:
-    return None
   value = definition.get('smaller_is_better', True)
   if value is None:
     return None
@@ -959,10 +1115,13 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
   project_data = api.project(project)
   definitions = metric_definitions(project_data)
   if not metrics:
-    qatools_metrics = project_data.get('qatools_metrics') or {}
-    metrics = list(dict.fromkeys([*(qatools_metrics.get('main_metrics') or []), *(qatools_metrics.get('summary_metrics') or [])]))[:4]
-    if not metrics and qatools_metrics.get('default_metric'):
-      metrics = [qatools_metrics['default_metric']]
+    qatools_metrics = with_key_metrics({**(project_data.get('qatools_metrics') or {}), 'available_metrics': definitions}, project_data.get('metrics_settings'))
+    metrics = chosen_metrics(qatools_metrics)[:4]
+    if not metrics:
+      # those that say which way is better, as this looks for what got worse
+      default = qatools_metrics.get('default_metric')
+      metrics = [m for m in key_metrics({'default_metric': default, 'available_metrics': definitions})
+                 if m == default or direction_of(definitions.get(m) or {}) is not None][:4]
     if not metrics:
       raise EvidenceError(f"Which metrics? {project} declares no main metrics. Known metrics: {', '.join(sorted(definitions)[:40]) or 'none'}.")
   metrics = list(metrics)[:8]
@@ -986,8 +1145,8 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     points.append({
       'commit': c['id'], 'date': c.get('authored_datetime'), 'message': one_line(c.get('message'), 72), 'committer': c.get('committer_name'),
       'branch': c.get('branch'), 'runs': batch.get('valid_outputs', 0) + batch.get('failed_outputs', 0) + batch.get('pending_outputs', 0), 'failed': batch.get('failed_outputs', 0),
-      'unfinished': batch.get('pending_outputs', 0),
-      'values': {m: aggregated.get(f"{m}_median") for m in metrics},
+      'missed': batch.get('missed_outputs') or 0, 'unfinished': batch.get('pending_outputs', 0),
+      'values': {m: aggregated.get(f"{m}_{aggregation_of(definitions.get(m))}") for m in metrics},
       'url': api.page(project, 'commit', c['id'], batch=label),
     })
   points = points[-limit:]
@@ -995,23 +1154,24 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
   series: List[Dict[str, Any]] = []
   for m in metrics:
     definition = definitions.get(m)
-    direction = direction_of(definition)
+    known = undeclared_definition(m) if definition is None else definition
+    direction = direction_of(known)
     values = [(p, p['values'].get(m)) for p in points if isinstance(p['values'].get(m), (int, float))]
     changes: List[Dict[str, Any]] = []
     for (before, a), (after, b) in zip(values, values[1:]):
-      relative = (b - a) / (abs(a) + 1e-5)
-      changes.append({'commit': after['commit'], 'from_commit': before['commit'], 'before': a, 'after': b, 'delta_relative': relative,
-                      'verdict': verdict(relative, direction), 'message': after['message'], 'url': after['url'],
-                      # a median over other tests: runs failed or were added
+      relative = change_of(b, a)
+      changes.append({'commit': after['commit'], 'from_commit': before['commit'], 'before': a, 'after': b, 'delta_relative': finite(relative),
+                      'verdict': verdict(relative, direction, within_tolerance(b, a, definition)), 'message': after['message'], 'url': after['url'],
+                      # a number over other tests: runs failed or were added
                       'runs_changed': (before['runs'], before['failed']) != (after['runs'], after['failed'])})
-    by_size = sorted(changes, key=lambda c: -abs(c['delta_relative']))
+    by_size = sorted(changes, key=lambda c: -abs(change_of(c['after'], c['before']) or 0))
     adverse = [c for c in by_size if c['verdict'] == 'worse'][:steps]
     favorable = [c for c in by_size if c['verdict'] == 'better'][:steps]
     unsigned = [c for c in by_size if c['verdict'] == 'changed'][:steps]
-    typical = median_of([abs(c['delta_relative']) for c in changes])
+    typical = median_of([abs(c['delta_relative']) for c in changes if c['delta_relative'] is not None])
     series.append({
-      'metric': m, 'label': (definition or {}).get('label') or m, 'suffix': (definition or {}).get('suffix') or '', 'scale': (definition or {}).get('scale') or 1.0,
-      'smaller_is_better': direction, 'target': (definition or {}).get('target'), 'points': len(values),
+      'metric': m, 'aggregation': aggregation_of(definition), 'label': (definition or {}).get('label') or m, 'suffix': (definition or {}).get('suffix') or '', 'scale': (definition or {}).get('scale') or 1.0,
+      'smaller_is_better': direction, 'direction_guessed': known.get('direction_guessed') is True, 'target': (definition or {}).get('target'), 'tolerance': tolerance_of(definition), 'points': len(values),
       'first': values[0][1] if values else None, 'last': values[-1][1] if values else None,
       'worst_steps': adverse, 'best_steps': favorable, 'biggest_steps': unsigned, 'typical_step': typical,
     })
@@ -1019,22 +1179,24 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
   if points and not any(isinstance(p['values'].get(m), (int, float)) for p in points for m in asked):
     undeclared = [m for m in asked if m not in definitions]
     raise EvidenceError(f"No values of {', '.join(asked)} in the runs labeled `{label}`" + (f" ({', '.join(undeclared)}: not a metric the project declares)" if undeclared else '')
-                        + f". Declared metrics: {', '.join(sorted(definitions)[:60]) or 'none'}. Only numbers have medians.")
+                        + f". Declared metrics: {', '.join(sorted(definitions)[:60]) or 'none'}. Only numbers are aggregated.")
   data = {'view': 'history', 'version': 1, 'server': api.public_url, 'project': project, 'branch': branch, 'label': label, 'metrics': metrics,
           'points': points, 'series': series, 'links': {'history': history_url}}
 
   lines = [f"## {', '.join(metrics)} on {project} {('branch ' + branch) if branch else '(all branches)'}, label `{label}`: {len(points)} commit(s) with results, last {days} days",
-           f"Medians over each commit's runs (as the History page). For people: {history_url}"]
+           f"Averages over each commit's runs, unless the metric says otherwise (as the History page). For people: {history_url}"]
   if not points:
     lines.append(f"No commit has results with the label `{label}` in that period.")
     return Answer('\n'.join(lines), data)
+  any_missed = any(p['missed'] for p in points)
   lines.append('')
-  lines.append('| date | commit | ' + ' | '.join(metrics) + ' | runs (failed) | message |')
+  names = [m if aggregation_of(definitions.get(m)) == DEFAULT_AGGREGATION else f"{m} ({aggregation_of(definitions.get(m))})" for m in metrics]
+  lines.append('| date | commit | ' + ' | '.join(names) + f" | runs ({'failed, miss their targets' if any_missed else 'failed'}) | message |")
   lines.append('|---|---|' + '---|' * len(metrics) + '---|---|')
   shown = points[-15:]
   for p in shown:
     cells = ' | '.join(format_number(p['values'].get(m)) for m in metrics)
-    lines.append(f"| {(p['date'] or '')[:10]} | {p['commit'][:8]} | {cells} | {p['runs']} ({p['failed']}) | {code(p['message'])} |")
+    lines.append(f"| {(p['date'] or '')[:10]} | {p['commit'][:8]} | {cells} | {p['runs']} ({p['failed']}{', ' + str(p['missed']) if any_missed else ''}) | {code(p['message'])} |")
   if len(points) > len(shown):
     lines.append(f"(the {len(points) - len(shown)} older commits are in the data and the link)")
   for s in series:
@@ -1042,10 +1204,13 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
       lines.append(f"\n{s['metric']}: no values.")
       continue
     better_when = {True: 'lower is better', False: 'higher is better', None: "QA-Board doesn't know which way is better"}[s['smaller_is_better']]
-    overall = (s['last'] - s['first']) / (abs(s['first']) + 1e-5)
-    lines.append(f"\n**{s['metric']}** ({better_when}): {format_number(s['first'])} → {format_number(s['last'])} ({format_change(overall)}, {verdict(overall, s['smaller_is_better'])}) over {s['points']} commits.")
+    if s['direction_guessed']:
+      better_when += ', a guess from its name'
+    overall = change_of(s['last'], s['first'])
+    lines.append(f"\n**{s['metric']}** ({better_when}): {format_number(s['first'])} → {format_number(s['last'])} ({format_change(overall)}, {verdict(overall, s['smaller_is_better'], within_tolerance(s['last'], s['first'], definitions.get(s['metric'])))}) over {s['points']} commits.")
     if s['typical_step'] is not None:
-      lines.append(f"Typical step between commits: {format_change(s['typical_step']).lstrip('+')}. Steps much larger than that are worth a look; QA-Board has no noise floor per metric yet.")
+      lines.append(f"Typical step between commits: {format_change(s['typical_step']).lstrip('+')}. Steps much larger than that are worth a look."
+                   + (f" The project tolerates changes up to {tolerance_text(definitions.get(s['metric']) or {})}." if s['tolerance'] is not None else ''))
     for title, steps_list in (('Biggest steps the wrong way', s['worst_steps']), ('Biggest improvements', s['best_steps']), ('Biggest changes', s['biggest_steps'])):
       if steps_list:
         lines.append(f"{title}: " + '; '.join(
@@ -1102,10 +1267,10 @@ def find_results(api: Api, project: Optional[str] = None, branch: Optional[str] 
     for label, b in (c.get('batches') or {}).items():
       unfinished = b.get('pending_outputs', 0)  # includes the running ones
       batches.append({'label': label, 'runs': b.get('valid_outputs', 0) + b.get('failed_outputs', 0) + unfinished, 'failed': b.get('failed_outputs', 0),
-                      'unfinished': unfinished, 'origin': b.get('origin'), 'user': b.get('user_name')})
+                      'missed': b.get('missed_outputs') or 0, 'unfinished': unfinished, 'origin': b.get('origin'), 'user': b.get('user_name')})
     rows.append({'commit': c['id'], 'branch': c.get('branch'), 'date': c.get('authored_datetime'), 'committer': c.get('committer_name'),
                  'message': one_line(c.get('message'), 80), 'batches': batches, 'url': api.page(project, 'commit', c['id'])})
-    batches_text = ', '.join(f"`{b['label']}` {b['runs']} runs" + (f" ({b['failed']} failed)" if b['failed'] else '') + (f" ({b['unfinished']} unfinished)" if b['unfinished'] else '') for b in batches)
+    batches_text = ', '.join(f"`{b['label']}` {b['runs']} runs" + (f" ({b['failed']} failed)" if b['failed'] else '') + (f" ({count_text(b['missed'])})" if b['missed'] else '') + (f" ({b['unfinished']} unfinished)" if b['unfinished'] else '') for b in batches)
     lines.append(f"- {c['id'][:8]} {(c.get('authored_datetime') or '')[:10]} {code(c.get('branch') or '')} {c.get('committer_name') or ''}: {code(one_line(c.get('message'), 70))} — {batches_text}")
   lines.append("Labels are `qa --label` (`default` is the CI's). Next: `compare`, `metric_history`, `failures`.")
   return Answer('\n'.join(lines), {'view': 'commits', 'project': project, 'commits': rows})
@@ -1128,6 +1293,10 @@ def runs_table(api: Api, selection: Selection, metrics: Optional[Sequence[str]] 
   def named_configs(r: Run) -> str:
     return ' '.join(c for c in r.configs if isinstance(c, str))
   extra = [(name, get) for name, get in (('configs', named_configs), ('platform', lambda r: r.platform)) if len({get(r) for r in runs}) > 1]
+  # finished runs that miss their targets: why, in words. Only when some do
+  if any(r.missed for r in runs):
+    definitions = metric_definitions(api.project(selection.project))
+    extra.append(('misses_targets', lambda r: describe_missed(r.missed, definitions) if r.missed and not r.is_failed else ''))
   buffer = io.StringIO()
   writer = csv.writer(buffer, lineterminator='\n')
   writer.writerow(['run_id', 'input', *[name for name, _ in extra], 'status', *[f"param.{k}" for k in varying], *metric_names])

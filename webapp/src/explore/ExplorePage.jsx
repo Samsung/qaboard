@@ -1,5 +1,6 @@
 // Explore: every project, as a tree of their paths. Groups collapse, quiet projects fade (see ./tree.js).
 // <ExploreList/> is the list alone, for other pages; <ExplorePage/> adds the navbar and the footer.
+// A group's own page, /group: ./GroupPage.jsx.
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "../router";
@@ -40,11 +41,14 @@ import { project_web_url } from "../utils"
 import { build_tree, filter_projects, flat_node, count_projects, is_listed, quiet_tooltip } from "./tree"
 import { Sparkline } from "./Sparkline"
 import { Welcome, useFeaturedProjects } from "./Welcome"
+import { FeaturedShowcases } from "./ThingsToTry"
 import { useAppPageTitle } from "../pageTitle";
 import { userQuery } from "../api/queries";
 import { NewProjectButton } from "../projects/NewProjectDialog";
 import { ViewError, NonIdealState } from "../components/states";
 import { Heading, HeadingLevel } from "../components/headings";
+import { Brand } from "../components/Brand";
+import { toRelative, formatDateTime } from '../utils/dates';
 
 
 const activity_words = { human: 'last used', run: 'last run', commit: 'last commit' };
@@ -57,8 +61,8 @@ const activity_titles = {
 export const LastActivity = ({ activity, className }) => {
   if (!activity?.date) return null;
   const date = DateTime.fromISO(activity.date, { zone: 'utc' });
-  return <span className={`${Classes.TEXT_MUTED} ${className ?? ''}`} title={`${activity_titles[activity.kind]}: ${date.toLocal().toLocaleString(DateTime.DATETIME_MED)}`}>
-    {activity_words[activity.kind]} {DateTime.now().diff(date, 'minutes').minutes < 1 ? 'just now' : date.toRelative()}
+  return <span className={`${Classes.TEXT_MUTED} ${className ?? ''}`} title={`${activity_titles[activity.kind]}: ${formatDateTime(date.toLocal(), DateTime.DATETIME_MED)}`}>
+    {activity_words[activity.kind]} {DateTime.now().diff(date, 'minutes').minutes < 1 ? 'just now' : toRelative(date)}
   </span>;
 };
 
@@ -74,6 +78,27 @@ const card_style = { margin: '0 0 10px', display: 'flex', flexWrap: 'wrap', alig
 // (less on phones)
 const children_style = { margin: '-4px 0 10px clamp(6px, 3vw, 18px)', paddingLeft: 'clamp(8px, 2vw, 12px)', borderLeft: '2px solid var(--qa-border)' };
 
+// A node's activity and buttons. On phones they get a row of their own, under the name, the activity at its start:
+// next to each other they didn't fit in a card, and the last button wrapped to a row of its own
+const NodeMeta = styled.div`
+  flex: 0 0 auto;
+  max-width: 100%;
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  @media (max-width: 640px) {
+    flex-basis: 100%;
+    gap: 4px;
+    > :first-child {
+      margin-right: auto;
+      font-size: 12px;
+    }
+  }
+`;
+
 const PinButton = ({ project_id }) => {
   const is_favorite = usePrefsStore(state => !!state.favorites[project_id]);
   const toggleFavorite = usePrefsStore(state => state.toggleFavorite);
@@ -86,8 +111,9 @@ const PinButton = ({ project_id }) => {
   />;
 };
 
-// A project, or a group of projects (`node.project` is null). `flat`: in filtered lists, with its full path
-const NodeCard = ({ node, expanded, onToggle, flat = false }) => {
+// A project, or a group of projects (`node.project` is null). `flat`: in filtered lists, with its full path.
+// `children`: below, the whole width of the card (Featured's things to try)
+export const NodeCard = ({ node, expanded, onToggle, flat = false, children }) => {
   const project = node.project;
   const data = project?.data || {};
   // from qaboard.yaml, else from GitHub/GitLab
@@ -114,7 +140,7 @@ const NodeCard = ({ node, expanded, onToggle, flat = false }) => {
         {description && <p style={{margin: '4px 0 0'}} className={Classes.TEXT_MUTED}>{description}</p>}
       </div>
       {/* on its own row when it doesn't fit next to the name */}
-      <div style={{flex: '0 0 auto', maxWidth: '100%', marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: '4px 8px'}}>
+      <NodeMeta>
         {flat && node.quiet && <QuietTag/>}
         <LastActivity activity={node.last_activity}/>
         <Sparkline activity={node.activity} label={sparkline_label}/>
@@ -128,7 +154,8 @@ const NodeCard = ({ node, expanded, onToggle, flat = false }) => {
         />}
         {project && <PinButton project_id={node.id}/>}
         {web_url && <AnchorButton href={web_url} icon="git-repo" variant="minimal" aria-label="Source" className={Classes.TEXT_MUTED} title="The project's repository on your git host"/>}
-      </div>
+      </NodeMeta>
+      {children}
     </Card>
   );
 };
@@ -136,7 +163,7 @@ const NodeCard = ({ node, expanded, onToggle, flat = false }) => {
 // We render projects progressively: sites have hundreds
 const page_size = 50;
 
-const PagedNodes = ({ nodes, render }) => {
+export const PagedNodes = ({ nodes, render }) => {
   const [nb_shown, setNbShown] = useState(page_size);
   return <>
     {nodes.slice(0, nb_shown).map(render)}
@@ -149,7 +176,7 @@ const PagedNodes = ({ nodes, render }) => {
 };
 
 // Groups are open, projects show their subprojects on demand. Users' choices are remembered.
-const TreeNode = ({ node }) => {
+export const TreeNode = ({ node }) => {
   const stored = usePrefsStore(state => state.exploreGroups[node.id]);
   const setExploreGroup = usePrefsStore(state => state.setExploreGroup);
   const default_expanded = !node.project;
@@ -184,7 +211,7 @@ const NodeList = ({ nodes, quiet_nodes, word }) => {
           onClick={() => setShowQuiet(shown => !shown)}
         />
       </Tooltip>
-      {show_quiet && <div style={{...children_style, marginTop: 6, opacity: 0.85}}>
+      {show_quiet && <div style={{...children_style, marginTop: 6}}>
         <PagedNodes nodes={quiet_nodes} render={node => <TreeNode key={node.id} node={node}/>}/>
       </div>}
     </div>}
@@ -230,7 +257,7 @@ const EmptyProjects = ({ docs_root, support_url }) => <div style={{margin: '8vh 
   />
 </div>;
 
-const NoMatchingProjects = ({ query, onClear }) => <div style={{marginTop: '10vh'}}>
+export const NoMatchingProjects = ({ query, onClear }) => <div style={{marginTop: '10vh'}}>
   <NonIdealState
     icon="search"
     title="No matching projects"
@@ -238,6 +265,16 @@ const NoMatchingProjects = ({ query, onClear }) => <div style={{marginTop: '10vh
     action={<Button icon="cross" text="Clear the filter" onClick={onClear}/>}
   />
 </div>;
+
+export const FilterInput = ({ query, setQuery }) => <InputGroup
+  intent={query ? Intent.PRIMARY : undefined}
+  value={query}
+  leftIcon="search"
+  placeholder="Filter projects..."
+  aria-label="Filter projects"
+  rightElement={query ? <Button variant="minimal" icon="cross" aria-label="Clear the filter" onClick={() => setQuery('')}/> : undefined}
+  onChange={e => setQuery(e.target.value)}
+/>;
 
 // Placeholder cards while the projects load, the page doesn't jump when they arrive
 const ProjectCardSkeleton = () => <Card style={card_style}>
@@ -292,20 +329,12 @@ export const ExploreList = ({ level = 1 }) => {
   return <>
     {featured.length > 0 && !query && <section id="featured" aria-labelledby="featured-title" style={{scrollMarginTop: 60}}>
       <Heading level={2} id="featured-title" style={{margin: '30px 0 12px'}}><Icon icon="star" color={Colors.GOLD5} style={{marginRight: 8, verticalAlign: 'baseline'}}/>Featured</Heading>
-      <HeadingLevel level={3}>{featured.map(node => <NodeCard key={node.id} node={node} flat/>)}</HeadingLevel>
+      <HeadingLevel level={3}>{featured.map(node => <NodeCard key={node.id} node={node} flat><FeaturedShowcases project={node.id}/></NodeCard>)}</HeadingLevel>
     </section>}
     <Heading level={level} look={2} style={{margin: '30px 0 12px'}}>Explore</Heading>
     <div style={{display: "flex", flexWrap: 'wrap', gap: '8px 10px', justifyContent: "space-between", alignItems: "center", marginBottom: '12px'}}>
       <div style={{flex: '0 1 300px', minWidth: 0}}>
-        <InputGroup
-          intent={query ? Intent.PRIMARY : undefined}
-          value={query}
-          leftIcon="search"
-          placeholder="Filter projects..."
-          aria-label="Filter projects"
-          rightElement={query ? <Button variant="minimal" icon="cross" aria-label="Clear the filter" onClick={() => setQuery('')}/> : undefined}
-          onChange={e => setQuery(e.target.value)}
-        />
+        <FilterInput query={query} setQuery={setQuery}/>
       </div>
       <div style={{display: 'flex', gap: 10, alignItems: 'center', marginLeft: 'auto'}}>
         {!isPending && !failed && <Tag intent={query ? Intent.PRIMARY : undefined} minimal>{nb_shown} {query ? 'filtered ' : ''}project{nb_shown === 1 ? '' : 's'}</Tag>}
@@ -335,13 +364,19 @@ const NavLink = ({ icon, label, title, to, href, style, className }) => {
 
 const SiteBar = styled(WrappingNavbar)`
   @media (max-width: 640px) {
-    && { padding: 0 8px 0 16px; column-gap: 4px; }
+    && { padding: 0 8px 0 12px; column-gap: 4px; }
+    /* icons only: their buttons as narrow as the icons' room, so that signed out, with "Sign in", it's one row too */
+    && .${Classes.NAVBAR_GROUP} > .${Classes.BUTTON}, && .${Classes.NAVBAR_GROUP} a > .${Classes.BUTTON} { padding: 0 5px; }
     /* still the links' names */
     .qa-nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     && .${Classes.NAVBAR_DIVIDER} { display: none; }
     && .${Classes.NAVBAR_HEADING} { margin-right: 8px; }
     /* in the account's menu too; the avatar is the account */
     .qa-nav-phone-hidden, .user-display, .chevron-icon { display: none; }
+  }
+  /* the narrowest phones: the footer links to GitHub too */
+  @media (max-width: 380px) {
+    .qa-nav-github { display: none; }
   }
 `;
 
@@ -351,10 +386,10 @@ export const SiteNavbar = ({ via = "projects-list" }) => {
   const { docs_root } = useSiteConfig();
   return <SiteBar className={Classes.DARK}>
       <NavbarGroup align={Alignment.LEFT}>
-          <NavbarHeading><Link to="/" style={{color: '#fff'}}><b>QA-Board</b></Link></NavbarHeading>
+          <NavbarHeading><Link to="/" style={{color: '#fff', fontWeight: 'bold'}}><Brand/></Link></NavbarHeading>
           <NavbarDivider />
           {user.is_logged && <NavLink to="/projects" icon="projects" label="Explore" title="Every project"/>}
-          <NavLink href={repository_url} icon={github_cat} label="GitHub"/>
+          <NavLink href={repository_url} icon={github_cat} label="GitHub" className="qa-nav-github"/>
           <NavLink href={`${docs_root}docs/user-guide/overview`} icon="help" label="User guide"/>
           <WhatsNewLink via={via}>
             <span className={`${Classes.BUTTON} ${Classes.MINIMAL}`} style={nav_link_style} title="What's new">

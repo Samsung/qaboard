@@ -65,7 +65,6 @@ their licenses are CC BY or non-commercial.
 | `drift_end` | Drift at the end | ` m` | true | |
 | `loop_closures` | Loop closures | | false | |
 | `time_per_frame` | Time per frame | ` ms` | true | 66 (real time at 15 fps) |
-| `is_failed` | Crashed | `%`, scale 100 | true | 0 |
 
 `default_metric: ate_rmse`; `summary_metrics: [ate_rmse, rpe_trans, time_per_frame]`;
 `main_metrics: [ate_rmse, rpe_trans, rpe_rot, time_per_frame]`.

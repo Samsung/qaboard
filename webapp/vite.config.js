@@ -9,9 +9,13 @@ import { sentryVitePlugin } from '@sentry/vite-plugin'
 import { releaseNotes } from './releaseNotes.js'
 import { with_narrow_window_query } from './src/narrowWindow.js'
 import { blueprintIcons } from './blueprintIcons.js'
+import { fileBrowserApart, firstLoad } from './chunks.js'
+import { earlyLoad } from './earlyLoad.js'
 
 // The JSON schemas of qaboard.yaml and the batch files, shared with the `qa` package and the docs website
 const schemas = fileURLToPath(new URL('../qaboard/schemas', import.meta.url))
+// the recording viewer's playground opens the fixtures' recordings (src/viewers/rerun/playground.jsx)
+const recordings = fileURLToPath(new URL('../tests/fixtures/recordings', import.meta.url))
 
 // Where the development server relays API/data requests. The variable names predate Vite, we keep them.
 // By default we assume you run QA-Board on localhost
@@ -54,6 +58,9 @@ const sentry = () => sentry_upload && sentryVitePlugin({
   // A Sentry server that's down or misconfigured doesn't fail the build: we only lose readable stack traces
   errorHandler: err => console.warn(`WARNING: could not upload the source maps to Sentry: ${err}`),
 })
+
+// The pages Vite builds, as the bundler names them (chunks.js)
+const page = name => fileURLToPath(new URL(`./${name}`, import.meta.url))
 
 // The icons that the app's modules name come with them (blueprintIcons.js)
 const src = fileURLToPath(new URL('./src/', import.meta.url))
@@ -112,6 +119,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     narrowWindow(),
+    earlyLoad(),
     // Automatic memoization of components and hooks https://react.dev/learn/react-compiler
     // Components that break the Rules of React are skipped: `REACT_COMPILER_LOG=1 npm run build` lists them.
     babel({ presets: [reactCompilerPreset({ logger: process.env.REACT_COMPILER_LOG ? compiler_logger : undefined })] }),
@@ -120,6 +128,7 @@ export default defineConfig(({ mode }) => ({
     // the release notes, from website/release-notes/
     releaseNotes(),
     blueprintIcons({ include: has_icons }),
+    fileBrowserApart(),
     // npm run analyze => build/stats.html
     mode === 'analyze' && visualizer({ filename: 'build/stats.html', gzipSize: true }),
     // Last, to upload the final source maps
@@ -146,8 +155,10 @@ export default defineConfig(({ mode }) => ({
     watch: { usePolling: process.env.CHOKIDAR_USEPOLLING === 'true' },
     proxy,
     // the schemas are outside of webapp/
-    fs: { allow: [searchForWorkspaceRoot(process.cwd()), schemas] },
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), schemas, recordings] },
   },
+  // The Rerun viewer finds its WebAssembly next to its module (new URL(..., import.meta.url)): not when pre-bundled
+  optimizeDeps: { exclude: ['@rerun-io/web-viewer'] },
   preview: { port: 3000, proxy },
   build: {
     // nginx serves this folder, see Dockerfile
@@ -171,6 +182,8 @@ export default defineConfig(({ mode }) => ({
             { name: 'blueprint-icons-lazy', test: /^\0virtual:blueprint-icon\// },
             // The others, for names that come from data: by size and first letter, not thousands of files
             { name: id => `blueprint-icons-${/(\d+)px[\\/]paths[\\/](.)/.exec(id)?.slice(1).join('-')}`, test: /@blueprintjs[\\/]icons[\\/]lib[\\/]esm[\\/]generated[\\/]\d+px[\\/]paths[\\/](?!index\.js)/ },
+            // The rest of what the pages load first, in a few files (chunks.js)
+            ...firstLoad({ app: page('index.html'), file_browser: page('files.html') }),
           ],
         },
       },
@@ -182,6 +195,8 @@ export default defineConfig(({ mode }) => ({
     // e2e/ has the playwright tests
     include: ['src/**/*.test.{js,jsx,ts,tsx}'],
     globals: true,
+    // it loads web-worker, whose version for node takes vitest's threads for its own: the tests mock it, inside geotiff too
+    server: { deps: { inline: ['geotiff'] } },
     setupFiles: ['./src/setupTests.js'],
     // above the 5 s of findBy*/waitFor (src/setupTests.js), so that a test with a few of them fits under load
     testTimeout: 20_000,

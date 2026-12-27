@@ -17,12 +17,14 @@ What we measure:
 - cpu: how many cores the run's processes used (1.0 = one core busy), between samples at least a second apart, and
   on average over the run. Our own nvidia-smi doesn't count.
 - gpus: those the run may use: those in $CUDA_VISIBLE_DEVICES, else in a container all its GPUs, else (and for MIG
-  instances) those its processes use. Their utilization, memory, temperature and power, and the GPU memory of the
+  instances, or indexes on a machine with several models of GPUs) those its processes use. Their utilization, memory, temperature and power, and the GPU memory of the
   run's own processes when we see their pids. With NVML (`pip install nvidia-ml-py`), else nvidia-smi. Other runs
   may share a GPU: its utilization is everyone's.
 Sizes are in MiB (the *_mb keys), like LSF and nvidia-smi count them.
 
 Turned off with `outputs: {system_metrics: false}` in qaboard.yaml, or QA_SYSTEM_METRICS=0.
+With `outputs: {system_metrics: [peak_memory]}`, the peaks are metrics of the run too (METRICS), for tables, Trends and
+the quality gate: `qa` adds them like `compute_time`, when the run ends.
 QA_SYSTEM_METRICS_INTERVAL sets how often we sample, in seconds (default 5).
 
 Nothing here talks to the server, or imports from qaboard but the series' writer.
@@ -61,6 +63,32 @@ def enabled(config: dict | None = None, environ=os.environ) -> bool:
   if value is None:
     value = ((config or {}).get('outputs') or {}).get('system_metrics', True)
   return str(value).strip().lower() not in OFF
+
+
+# What can be a metric of the run, and how to show it: `outputs: {system_metrics: [peak_memory]}`
+METRICS: dict[str, dict[str, Any]] = {
+  'peak_memory': {'label': 'Peak memory', 'suffix': ' MiB', 'smaller_is_better': True},
+  'peak_gpu_memory': {'label': 'Peak GPU memory', 'suffix': ' MiB', 'smaller_is_better': True},
+}
+
+
+def metrics_asked(config: dict | None) -> tuple[list[str], list[str]]:
+  """The metrics listed in `outputs.system_metrics`, and the names we don't know. None by default: true and false only turn measures on or off"""
+  value = ((config or {}).get('outputs') or {}).get('system_metrics')
+  names = [str(name) for name in value] if isinstance(value, list) else []
+  return [name for name in METRICS if name in names], [name for name in names if name not in METRICS]
+
+
+def run_metrics(summary: dict[str, Any], names: list[str]) -> dict[str, float]:
+  """The metrics among `names` that a summary has, in MiB: the same numbers as the web app's Logs (webapp/src/utils/resources.js)"""
+  memory = summary.get('memory') or {}
+  # the processes' peak, sampled or exact, else the cgroup's
+  peaks = [memory[key] for key in ('peak_mb', 'max_process_mb') if memory.get(key) is not None] or [memory[key] for key in ('cgroup_peak_mb',) if memory.get(key) is not None]
+  # of the run's processes, else of the GPU when we can't tell (in a container). With several GPUs, the fullest: it's the one that runs out
+  gpu_peaks = [gpu.get('run_memory_peak_mb') or gpu.get('memory_peak_mb') for gpu in summary.get('gpus') or []]
+  gpu_peaks = [peak for peak in gpu_peaks if peak is not None]
+  values = {'peak_memory': max(peaks, default=None), 'peak_gpu_memory': max(gpu_peaks, default=None)}
+  return {name: value for name in names if (value := values.get(name)) is not None}
 
 
 def interval(environ=os.environ) -> float:
@@ -302,7 +330,9 @@ def visible_gpus(environ=os.environ) -> list[str] | None:
   The GPUs the run may use, from $CUDA_VISIBLE_DEVICES: their indexes or UUIDs (or UUIDs' beginnings). [] for none.
   None when it doesn't say: in a container, they're all the run's, else those its processes use.
   Indexes are in the order CUDA counts GPUs, the fastest first unless CUDA_DEVICE_ORDER=PCI_BUS_ID, and NVML in
-  the PCI order: the same on most machines, whose GPUs are all the same model.
+  the PCI order: the same on most machines, whose GPUs are all the same model (else see SystemMetrics._is_runs).
+  When Slurm gives jobs their GPUs with cgroups, it counts from 0 those of the step, and NVML all the machine's, of
+  which we can only read the step's: we add the indexes of $SLURM_STEP_GPUS, the machine's.
   """
   value = environ.get('CUDA_VISIBLE_DEVICES')
   if value is None:
@@ -317,6 +347,10 @@ def visible_gpus(environ=os.environ) -> list[str] | None:
     if token in ('-1', 'NoDevFiles') or token.lower() == 'none':
       break
     valid.append(token)
+  step = [token.strip() for token in environ.get('SLURM_STEP_GPUS', '').split(',')]
+  # not the same number: a process given some of the step's GPUs, we don't know which
+  if len(step) == len(valid) and all(token.isdigit() for token in valid + step):
+    valid += [token for token in step if token not in valid]
   return valid
 
 
@@ -464,11 +498,12 @@ class GpuStats:
 class SystemMetrics:
   """
   Samples what the process `pid` and its subprocesses use, every `interval` seconds, from `start()` to `stop()`.
-  `output_dir`: where system.series.json is written, None for none. Thread-safe. Never raises once created:
+  `output_dir`: where system.series.json is written, None for none; `resume`: after the samples it has, for a run
+  that continues (the summary is of what is measured from now on). Thread-safe. Never raises once created:
   what can't be measured here is left out.
   """
   def __init__(self, output_dir: Path | None = None, pid: int | None = None, interval: float = INTERVAL,
-               write_every: float = WRITE_EVERY, gpus: Any = 'auto', cgroup: Any = 'auto'):
+               write_every: float = WRITE_EVERY, gpus: Any = 'auto', cgroup: Any = 'auto', resume: bool = False):
     self.interval = interval
     self.write_every = write_every
     self._lock = threading.Lock()
@@ -491,6 +526,7 @@ class SystemMetrics:
     self._sampler_cpu = 0.0  # what our own nvidia-smi used, in our subprocesses' CPU time
     self._last_write = 0.0
     self._visible = visible_gpus()
+    self._pci_order = os.environ.get('CUDA_DEVICE_ORDER') == 'PCI_BUS_ID'
     try:
       self.processes: ProcessTree | None = ProcessTree(pid or os.getpid())
     except Exception:
@@ -503,7 +539,7 @@ class SystemMetrics:
     if output_dir is not None:
       from .series import SeriesWriter
       try:
-        self._series = SeriesWriter(output_dir, name=SERIES_NAME, history=False)
+        self._series = SeriesWriter(output_dir, name=SERIES_NAME, history=False, resume=resume)
       except Exception:
         self._series = None
     self.host = _compact({"name": socket.gethostname(), "cpus": os.cpu_count(), "allocated_cpus": allocated_cpus(),
@@ -600,13 +636,14 @@ class SystemMetrics:
       if working_set is not None:
         self.working_set.add(working_set)
         values['cgroup_working_set_mb'] = working_set / MB
+      several_models = len({gpu['name'] for gpu in gpus if gpu['name']}) > 1
       for gpu in gpus:
         ours = [memory for pid, memory in gpu_processes.get(gpu['uuid'], {}).items() if pid in pids]
         # unknown when none of our processes are on it: in a container, their pids aren't those NVML gives
         run_memory = sum(ours) if ours else None
         if ours:
           self._gpus_used.add(gpu['uuid'])
-        if not self._is_runs(gpu):
+        if not self._is_runs(gpu, several_models):
           continue
         stats = self.gpus.get(gpu['uuid'])
         if stats is None:
@@ -643,13 +680,18 @@ class SystemMetrics:
       if isinstance(reader, NvidiaSmi) and before is not None:
         self._sampler_cpu += max(0.0, (_children_cpu() or before) - before)
 
-  def _is_runs(self, gpu: GpuSample) -> bool:
-    """Whether the run may use the GPU (visible_gpus), or used it"""
+  def _is_runs(self, gpu: GpuSample, several_models: bool = False) -> bool:
+    """
+    Whether the run may use the GPU (visible_gpus), or used it. With `several_models` of GPUs on the machine, CUDA's
+    indexes may not be NVML's: we wait for the run's processes to use one, unless we don't see them (in a container).
+    """
     if gpu['uuid'] in self._gpus_used:
       return True
     if self._visible is None:
       return in_container()
-    return any(token == str(gpu['index']) or (not token.isdigit() and gpu['uuid'].startswith(token)) for token in self._visible)
+    if any(not token.isdigit() and gpu['uuid'].startswith(token) for token in self._visible):
+      return True
+    return str(gpu['index']) in self._visible and (not several_models or self._pci_order or in_container())
 
   def _write(self, force: bool = False) -> None:
     """Writes system.series.json every `write_every` seconds. Callers hold the lock"""

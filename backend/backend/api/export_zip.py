@@ -16,7 +16,7 @@ Every file is a copy the server reads: only those people could open from QA-Boar
 buckets from a URL it signs, crops made in memory. uWSGI ends requests after 300 s (harakiri), streaming included,
 and sends at the browser's speed: past ZIP_DEADLINE, the file being sent is dropped from the zip (zip_stream), the
 others are left out ('TooSlow'), and the zip ends with its report, valid; 0.export-errors.txt lists what's missing.
-Each zip holds one of uWSGI's threads while it's sent (docs/warts.md, Uploads). Nothing is written on the server,
+Each zip holds one of uWSGI's threads while it's sent (docs/todo/storage.md). Nothing is written on the server,
 nothing is recorded in Storage usage.
 
 So big zips aren't downloaded at once: the preview says how the web app gets it (`delivery`): "download" up to

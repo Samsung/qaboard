@@ -1,3 +1,4 @@
+import { useIsPhone } from "./siderState";
 import styled from "styled-components";
 
 import { Suggest } from "@blueprintjs/select";
@@ -19,7 +20,7 @@ import { useRouter } from "./router";
 import { format_local_date, parse_local_date, path_segment } from "./selection";
 import { ComparisonHeader } from "./components/ComparisonHeader";
 import { SelectBatchesNav } from "./components/tuning/SelectBatches";
-import { useBranches, useCommitsList, useComparison, useUrlText, updateSelected } from "./hooks";
+import { useBranches, useCommitsList, useComparison, useListView, useUrlText, updateSelected } from "./hooks";
 
 import { sider_width } from './AppSider'
 import { CopyLinkButton } from "./components/CopyLinkButton";
@@ -114,7 +115,7 @@ export function filterBranch(query, branch) {
 
 
 // "From" and "to" in the date inputs, before the dates
-const DateLabel = styled.span.attrs({ className: Classes.TEXT_MUTED, 'aria-hidden': true })`
+const DateLabel = styled.span.attrs({ className: `${Classes.TEXT_MUTED} qa-date-label`, 'aria-hidden': true })`
   display: inline-block;
   padding: 0 4px 0 8px;
   line-height: 30px;
@@ -139,14 +140,52 @@ const StyledNavbar = styled(Navbar)`
      gap: 8px;
      --batch-select-max-width: clamp(150px, 26cqi, 360px);
    }
-   /* phones: the row doesn't fit, it scrolls sideways */
+   /* phones: one row that fits. The dates are shorter, without "From" and "to" (still their names); the link button
+      goes (the browser shares pages), on Trends the refresh button too; the batch is cut; the search and the filter
+      are an icon, over the whole bar once focused. On the narrowest screens, what's left scrolls in the bar, never
+      the page */
    @media (max-width: 640px) {
+     gap: 4px;
+     padding-right: 0 !important;
      overflow-x: auto;
      overflow-y: hidden;
      scrollbar-width: none;
      > .${Classes.NAVBAR_GROUP} { flex: 0 0 auto; }
-     > .${Classes.NAVBAR_GROUP}:first-child { margin-left: 0 !important; }
-     > .${Classes.NAVBAR_GROUP}:last-child { padding-right: 12px; }
+     > .${Classes.NAVBAR_GROUP}:first-child { margin-left: 4px !important; }
+     > .${Classes.NAVBAR_GROUP}:last-child { padding-right: 8px; gap: 4px; --batch-select-max-width: 80px; }
+     > .${Classes.NAVBAR_GROUP}:last-child .${Classes.BUTTON} { position: relative; overflow: hidden; justify-content: flex-start; }
+     .${Classes.CONTROL_GROUP} .${Classes.INPUT_GROUP} { width: 92px !important; }
+     .${Classes.CONTROL_GROUP} .${Classes.INPUT} { width: 100% !important; padding: 0 6px !important; font-size: 13px; }
+     .qa-date-label, .qa-hide-phone { display: none; }
+     .qa-nav-search .${Classes.INPUT_GROUP} { width: 32px !important; }
+     .qa-nav-search .${Classes.INPUT} { width: 100% !important; }
+     /* a tap on the icon focuses the field */
+     .qa-nav-search .${Classes.INPUT_GROUP} > .${Classes.ICON} { pointer-events: none; }
+     .qa-nav-search .${Classes.INPUT_GROUP}:not(:focus-within) {
+       input { cursor: pointer; padding-right: 0 !important; }
+       input::placeholder { color: transparent; }
+       .${Classes.INPUT_ACTION} { display: none; }
+     }
+     /* focused: the field takes the whole bar. What is behind goes (the dates' edge used to peek out), and the
+        suggestions' popover, anchored to the field's wrapper, opens under the whole field */
+     /* (on the commits list the input group is the popover's target itself; on Trends it's in a span) */
+     .qa-nav-search .${Classes.POPOVER_TARGET}:focus-within, span.qa-nav-search:focus-within {
+       position: absolute;
+       z-index: 1;
+       top: 10px;
+       left: calc(var(--qa-menu-room) + 8px);
+       right: 8px;
+       width: auto !important;
+       box-sizing: border-box;
+     }
+     span.qa-nav-search:focus-within .${Classes.INPUT_GROUP} { width: 100% !important; }
+     &:has(.qa-nav-search :focus-within) > .${Classes.NAVBAR_GROUP}:first-child,
+     &:has(.qa-nav-search :focus-within) > .${Classes.NAVBAR_GROUP}:last-child > :not(.qa-nav-search) { visibility: hidden; }
+   }
+   /* the narrowest phones (360 px): smaller dates, so that Trends' bar fits too, its batch and filter in view */
+   @media (max-width: 380px) {
+     .${Classes.CONTROL_GROUP} .${Classes.INPUT_GROUP} { width: 84px !important; }
+     .${Classes.CONTROL_GROUP} .${Classes.INPUT} { font-size: 12px; padding: 0 4px !important; }
    }
 `
 
@@ -154,11 +193,14 @@ const StyledNavbar = styled(Navbar)`
 const CommitsNavbars = () => <ComparisonHeader/>;
 
 
+const NO_DATES = [null, null];
+
 // Lists of commits: pick the dates, filter, go to a branch or a commit
 const CommitsListNavbar = () => {
   const { history } = useRouter();
+  const phone = useIsPhone();
   const list = useCommitsList();
-  const { project, date_range } = list;
+  const { project } = list;
   const { selected, new_commit, new_batch } = useComparison();
   // We only fetch branches once users start searching
   const [wants_branches, setWantsBranches] = useState(false);
@@ -191,17 +233,23 @@ const CommitsListNavbar = () => {
     else
       updateSelected({ branch });
   };
+  const { view } = useListView({ selected, has_scope: list.has_scope });
+  // batches are listed whatever their dates, until people pick some
+  const no_dates = view === 'batches' && !selected.has_dates && !selected.search?.trim();
+  const date_range = no_dates ? NO_DATES : list.date_range;
   const changeDates = new_date_range => {
     if (new_date_range[0] === null && new_date_range[1] === null)
       return
-    updateSelected({ from: new_date_range[0] ?? date_range[0], to: new_date_range[1] ?? date_range[1] }, { replace: true })
+    // a day picked alone: until today, or only it
+    const [from, to] = no_dates ? [new_date_range[0] ?? new_date_range[1], new_date_range[1] ?? today] : [new_date_range[0] ?? date_range[0], new_date_range[1] ?? date_range[1]];
+    updateSelected({ from, to }, { replace: true })
   }
 
   const { route } = selected;
   // the range's ends say what they are: "From Dec 5, 2026" "to Dec 8, 2026"
   const date_inputs_props = [
-    { style: { width: '150px' }, 'aria-label': 'From (the first day)', leftElement: <DateLabel>From</DateLabel> },
-    { style: { width: '130px' }, 'aria-label': 'To (the last day)', leftElement: <DateLabel>to</DateLabel> },
+    { style: { width: '150px' }, placeholder: 'the first', 'aria-label': 'From (the first day)', leftElement: <DateLabel>From</DateLabel> },
+    { style: { width: '130px' }, placeholder: 'today', 'aria-label': 'To (the last day)', leftElement: <DateLabel>to</DateLabel> },
   ]
   // searches look at all the commits (see useCommitsList)
   const is_searching = route.is_commits && !!selected.search?.trim()
@@ -227,12 +275,13 @@ const CommitsListNavbar = () => {
         />
         </Tooltip>
         </Suspense>
-        <div style={{marginLeft: '5px'}}>
+        {/* on Trends, phones give its room to the batch */}
+        <div style={{marginLeft: '5px'}} className={route.is_history ? 'qa-hide-phone' : undefined}>
           <Tooltip content="Check for new commits">
             <Button icon="refresh" aria-label="Check for new commits" disabled={list.isFetching} minimal onClick={() => list.refetch()}/>
           </Tooltip>
         </div>
-        <CopyLinkButton text={route.is_history ? history_title({ project, branch: selected.branch }) : list_title({ project, branch: selected.branch, committer: selected.committer })}/>
+        <CopyLinkButton className={`${Classes.TEXT_MUTED} qa-hide-phone`} text={route.is_history ? history_title({ project, branch: selected.branch }) : list_title({ project, branch: selected.branch, committer: selected.committer })}/>
         {list.isFetching && <div style={{marginLeft: '15px'}}><Spinner size={16} /></div>}
       </NavbarGroup>
       <NavbarGroup align="right">
@@ -242,7 +291,7 @@ const CommitsListNavbar = () => {
           onChange={event => updateSelected({ selected_batch_new: event.target.value, selected_batch_ref: event.target.value })}
           hide_counts
         />}
-        {route.is_commits && <div style={{display: 'contents'}} onKeyDownCapture={onSearchKeyDownCapture}>
+        {route.is_commits && <div className="qa-nav-search" style={{display: 'contents'}} onKeyDownCapture={onSearchKeyDownCapture}>
             <Suggest
               query={search}
               itemPredicate={filterBranch}
@@ -258,7 +307,7 @@ const CommitsListNavbar = () => {
                 leftIcon: 'filter',
                 intent: !!search ? Intent.PRIMARY : null,
                 // Suggest only reads the placeholder from inputProps
-                placeholder: "Search commits, or go to a branch, committer or commit…",
+                placeholder: phone ? "Search, or go to a branch or commit…" : "Search commits, or go to a branch, committer or commit…",
                 style: {width: 'clamp(180px, 40cqi, 350px)'},
               }}
               onQueryChange={query => {
@@ -268,7 +317,7 @@ const CommitsListNavbar = () => {
               }}
             />
         </div>}
-        {route.is_history &&
+        {route.is_history && <span className="qa-nav-search">
           <InputGroup
             value={filter}
             placeholder="Filter runs: path, tag, key:value…"
@@ -280,7 +329,7 @@ const CommitsListNavbar = () => {
             leftIcon="filter"
             rightElement={filter ? <Button size="small" variant="minimal" icon="cross" aria-label="Clear the filter" onClick={() => onFilterChange('')}/> : undefined}
             style={{width: 'clamp(150px, 30cqi, 320px)'}}
-          />}
+          /></span>}
       </NavbarGroup>
     </StyledNavbar>
   );

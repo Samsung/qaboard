@@ -5,8 +5,8 @@ GET    /api/v1/milestones?project=     the milestones the user sees: shared ones
 POST   /api/v1/milestones              save a milestone
 GET    /api/v1/milestones/<id>?project=  one milestone, e.g. to open its link. <id>: with `project`, its number in
                                        the project (backend/milestone_numbers.py); its public id; else its integer id
-POST   /api/v1/milestones/<id>         edit it (its owner)
-DELETE /api/v1/milestones/<id>         delete it (its owner)
+POST   /api/v1/milestones/<id>         edit it (its owner, while they can save milestones in the project)
+DELETE /api/v1/milestones/<id>         delete it (the same)
 PUT    /api/v1/milestones/<id>/favorite, DELETE: add to / remove from the user's favorites
 POST   /api/v1/milestones/groups/favorite  the same for a group: {project, section: mine|shared, group, is_favorite}
 POST   /api/v1/milestones/import       move the milestones older versions saved in browsers to the user's account
@@ -19,6 +19,7 @@ from backend import app, db_session
 from backend.models import Project, Milestone, MilestoneFavorite, MilestoneGroupFavorite, CiCommit, Batch, Output, TestInput
 from backend.milestones import summarize_runs, normalize_group, clean_fields, from_legacy, same_results, can_edit, serialize
 from backend.audit import audit, capped, diff
+from backend.commit_ids import id_filter
 from backend.milestone_numbers import find, next_number, link_ref
 from .auth import get_current_user, require_project_access, is_authorized_user, login_required, forbidden_project, hidden_refusal
 
@@ -82,10 +83,10 @@ def compute_runs(milestone):
   if not is_authorized_user(None, milestone.results_project_id):
     return
   hexsha = milestone.commit_hexsha
-  commit_filter = CiCommit.hexsha == hexsha if len(hexsha) >= 40 else CiCommit.hexsha.startswith(hexsha)
+  commit_filter = id_filter(CiCommit.hexsha, hexsha)
   rows = (db_session
           .query(Output.id, Output.output_type, Output.platform, Output.configurations, Output.extra_parameters, Output.data,
-                 Output.is_failed, Output.is_pending, Output.is_running, TestInput.path, TestInput.database, TestInput.data)
+                 Output.is_failed, Output.is_pending, Output.is_running, Output.missed, TestInput.path, TestInput.database, TestInput.data)
           .join(Batch, Output.batch_id == Batch.id)
           .join(CiCommit, Batch.ci_commit_id == CiCommit.id)
           .outerjoin(TestInput, Output.test_input_id == TestInput.id)
@@ -96,9 +97,9 @@ def compute_runs(milestone):
     'id': id, 'output_type': output_type, 'platform': platform, 'configurations': configurations,
     # the web app shows the parameters a run reported over its tuning parameters: filters see them too
     'extra_parameters': {**(extra_parameters or {}), **((data or {}).get('params') if isinstance((data or {}).get('params'), dict) else {})},
-    'batch': (data or {}).get('batch'), 'is_failed': is_failed, 'is_pending': is_pending, 'is_running': is_running,
+    'batch': (data or {}).get('batch'), 'is_failed': is_failed, 'is_pending': is_pending, 'is_running': is_running, 'missed': missed,
     'path': path, 'database': database, 'metadata': (input_data or {}).get('metadata') or {},
-  } for id, output_type, platform, configurations, extra_parameters, data, is_failed, is_pending, is_running, path, database, input_data in rows]
+  } for id, output_type, platform, configurations, extra_parameters, data, is_failed, is_pending, is_running, missed, path, database, input_data in rows]
   milestone.data = {**(milestone.data or {}), 'runs': summarize_runs(runs, milestone.filter)}
 
 
@@ -216,8 +217,8 @@ def edit_milestone(milestone_id):
   if not can_edit(milestone.user_id, user_id, milestone.data, user_info.get('user_name')):
     owner = milestone.user.full_name or milestone.user.user_name if milestone.user else None
     return jsonify({"error": f"Only {owner or 'its owner'} can edit or delete this milestone. Add it to your favorites, or save your own."}), 403
-  # shared milestones without an owner: whoever can save milestones in the project
-  if milestone.user_id != user_id and (forbidden := require_project_access(user_info, milestone.project_id, 'milestones.write')):
+  # owners too: they may have lost the role that let them save it. Without an owner: whoever can save milestones
+  if forbidden := require_project_access(user_info, milestone.project_id, 'milestones.write'):
     return forbidden
 
   if request.method == 'DELETE':

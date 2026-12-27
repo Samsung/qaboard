@@ -9,30 +9,45 @@ committed yet. QA-Board shows those changes, so you know what produced a result,
 of the same commit. CI runs run their commit: they have no local changes.
 
 ## See what a run changed {/* #see */}
-Runs with local changes are tagged on their card, like **uncommitted +40 −12**. Click the tag:
+When the runs shown ran uncommitted changes, a message above them says it once, with **the lines that matter most**:
+*Local runs on 3f2a1b9c with uncommitted changes: 3 files, +40 −12*. The run's script, code and configurations come
+first, then tests. Documentation, notebooks, data, lock files and files where only spaces changed are named, not shown. **Hide the code** folds
+the lines, here and on the [Runs page](/docs/user-guide/runs#open-a-run), until you want them back.
+
+Runs that ran their commit as it is say nothing.
+
+**View changes** has the rest. When the runs didn't all run the same code, each is tagged on its card instead, like
+**uncommitted +40 −12**. Click the tag:
 
 - the run's commit and branch, and whether the batch recorded the changes when it started;
 - **Get this code**: `qa restore <run id>`, to copy, makes a branch with that code in your clone
   ([get the code back](/docs/local-changes#restore)), and the patches to download;
-- the changed files, with their added and removed lines, marked **M**odified, **New** or **D**eleted;
+- the changed files, those that matter first, with their added and removed lines, marked **M**odified, **New** or **D**eleted;
 - the patch, added lines in green, removed ones in red. Click a file to go to its changes;
 - **Not pushed (2 commits)**, when the run's commit was never pushed: the commits the git host doesn't know, and
   their changes.
 
-When all the runs shown ran the same code, the tags are hidden: a message above the runs says it once, e.g.
-*Local runs on 3f2a1b9c with uncommitted changes: 3 files, +40 −12*, or *Local runs on 3f2a1b9c, without local
-changes*.
-
 ## Compare with the reference's changes {/* #compare */}
-When the run and its reference run both have local changes, and they differ, click **Compare with the reference's
-changes** in the run's changes: the two patches side by side. It answers "what did I change between these two
-experiments?". When the reference ran another commit, a note says so: its patch starts from other code.
+"What did I change between these two experiments?" When the reference's runs had uncommitted changes too, the message above
+the runs shows what differs **between the two**, line by line: not what both changed since the commit. **Against its commit**
+goes back to the run's own changes. In a run's changes, it's **Compare with the reference's changes**. On the
+[Runs page](/docs/user-guide/runs#open-a-run), it's there when you compare two runs.
+
+- When only the reference ran uncommitted changes, the message says it: what you compare with isn't its commit.
+- When they ran different commits, only what wasn't committed is compared, and a note says so. Files that start from other
+  versions can't be compared line by line: you see what each changed.
 
 ## Runs that ran different code {/* #different */}
 A batch can mix runs that ran different code, e.g. when someone edited the code between two `qa run`. The message
-above the runs then says so: *These runs didn't all run the same code: 2 with different uncommitted changes, 1
-without*. **See which runs**, or **Local changes** in the sidebar's **Source** section, lists the versions of the
-code, with how many runs ran each: open one to see its changes, or **Show only these runs**.
+above the runs then says: *These runs didn't all run the same code: 2 with different uncommitted changes, 1
+without*, and lists the versions of the code, **A**, **B**..., with what each changed. The tag on each run says which it ran.
+
+Click **Compare the versions**, or **Local changes** in the sidebar's **Source** section:
+
+- each version with its runs: open its changes, or **Show only these runs**;
+- the files that differ between the versions, and what each version did to them. Edits with the same small number are the
+  same;
+- **What changed** from one version to another: pick the two. The reference's versions are there too.
 
 To keep only some runs, type in the runs' filter:
 
@@ -55,5 +70,6 @@ commit and the list of changed files are known.
 - **This server keeps only a summary**: its administrators chose not to keep code.
 - **Left out**: new files that look like secrets, like *.env*, are never saved, only named.
 
-Runs from before QA-Board recorded local changes, and runs from projects that turned it off, show the former
-warning: *Be careful, those are local runs*.
+Runs from before QA-Board recorded local changes, and runs from projects that turned it off, say only that they are
+*Local runs*, which may have differed from their commit. Runs from outside a git repository have no commit their code
+could differ from: nothing is said about their code.

@@ -210,6 +210,27 @@ def test_delete_my_runs(alice, world, storage, monkeypatch):
   assert [j["id"] for j in alice.get('/api/v1/storage/jobs').get_json()["jobs"]] == [job["id"]]
 
 
+def test_several_projects_and_patterns(alice, world, storage):
+  """A monorepo's projects: several at once, or by pattern, to see and delete their runs"""
+  setup_runs(world, storage)
+  def total(query):
+    answer = alice.get(f'/api/v1/storage/overview?{query}').get_json()
+    return answer["totals"]["bytes"], sorted(p["project_id"] for p in answer["projects"])
+  assert total('projects=proj/*') == (39 * GB, ['proj/a', 'proj/b'])
+  assert total('projects=proj/a,proj/b') == (39 * GB, ['proj/a', 'proj/b'])
+  assert total('projects=*/b') == (4 * GB, ['proj/b'])
+  assert total('projects=proj/?') == (39 * GB, ['proj/a', 'proj/b'])
+  # patterns are patterns: _ and % are characters
+  assert total('projects=proj_*') == (0, [])
+  assert total('projects=proj/%') == (0, [])
+  assert alice.get('/api/v1/storage/items?group=commit&projects=*/a').get_json()["total"] == 1
+  # deleting what matches, in every project
+  preview = alice.post('/api/v1/storage/preview', json={"filters": {"projects": "proj/*"}}).get_json()
+  assert sorted(p["project_id"] for p in preview["projects"]) == ['proj/a', 'proj/b'] and preview["bytes"] == 34 * GB
+  preview = alice.post('/api/v1/storage/preview', json={"filters": {"project": ["proj/b"]}}).get_json()
+  assert [p["project_id"] for p in preview["projects"]] == ['proj/b']
+
+
 def test_delete_in_a_folder_and_by_filters(alice, world, storage):
   from backend.models import Output
   ids = setup_runs(world, storage)
@@ -253,6 +274,15 @@ def test_only_admins_delete_other_users_runs(alice, admin, logged_in, world, sto
   assert preview["owner"] is None and preview["runs"] == 4
   preview = admin.post('/api/v1/storage/preview', json={"scope": "user", "user": "bob", "group": "batch", "keys": [ids["big"]]}).get_json()
   assert preview["owner"] == 'bob' and preview["runs"] == 1
+  # an admin's token without the "admin" scope is theirs, like anyone's
+  from .conftest import new_token, bearer
+  secret = new_token(admin)["token"]
+  as_token = admin.application.test_client()
+  assert as_token.get('/api/v1/storage/overview', headers=bearer(secret)).get_json()["can_delete_others"] is False
+  response = as_token.post('/api/v1/storage/preview', json={"scope": "user", "user": "bob", "group": "batch", "keys": [ids["big"]]}, headers=bearer(secret))
+  assert response.status_code != 200 or response.get_json()["owner"] != 'bob'
+  admin_secret = new_token(admin, scopes=["read", "act", "admin"])["token"]
+  assert as_token.get('/api/v1/storage/overview', headers=bearer(admin_secret)).get_json()["can_delete_others"] is True
   # alice's deletions are hers
   job = alice.post('/api/v1/storage/delete', json={"group": "batch", "keys": [ids["big"]]}).get_json()["job"]
   bob = logged_in('bob')

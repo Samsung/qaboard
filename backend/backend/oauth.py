@@ -3,9 +3,12 @@ QA-Board as an OAuth 2.1 authorization server: MCP clients like Open WebUI get r
 QA-Board's MCP server (`qa mcp --http`, at /mcp) and the API. Endpoints: backend/api/oauth.py. Admins' docs:
 website/docs/backend-admin/mcp-clients.mdx.
 
-- Admins register the apps (OAuthClient): a name, a secret shown once, the exact URIs users are sent back to. Dynamic
-  client registration (RFC 7591) would add clients without a creator, with the same columns.
-- The authorization code flow, with PKCE (S256, required) and the `resource` the app asks for (RFC 8707).
+- Admins register the apps (OAuthClient): a name, a secret shown once, the exact URIs users are sent back to.
+- Apps like Claude, ChatGPT or VS Code identify themselves by the URL of their metadata document instead, from hosts
+  admins allow (backend/oauth_client_metadata.py): public clients, without a secret. Dynamic client registration
+  (RFC 7591) would add clients without a creator, with the same columns.
+- The authorization code flow, with PKCE (S256, required) and the `resource` the app asks for (RFC 8707). Redirect
+  URIs are compared exactly, but for the port of those on the user's computer (RFC 8252 §7.3: redirect_uri_allowed).
   Users allow the app on the web app's consent page (/oauth/consent), signed in.
 - Access tokens are API tokens (kind "oauth", the "read" scope, an hour, Token.oauth_grant) whose `data` says which
   app, grant and resource they are for. The resource is their audience (audience_of): tokens for the MCP server, or
@@ -14,7 +17,8 @@ website/docs/backend-admin/mcp-clients.mdx.
   call isn't cut when it refreshes for another. Expired ones are deleted at the next refresh, or by clean_up: a grant
   has one or two.
 - Refresh tokens rotate. One that comes twice was stolen, like a code that comes twice: the grant is revoked.
-- One grant per user and app: allowing the app again replaces the earlier grant (replace_earlier_grants).
+- One grant per user and registered app: allowing the app again replaces the earlier grant (replace_earlier_grants).
+  Apps known by their URL are one client for everyone (all of Claude, Claude Code on each laptop): a grant each.
 - Revoking the grant (Settings → Connected apps), one of its tokens (Admin → Tokens) or the app's registration (Admin →
   Connected apps) stops all its access tokens and its refresh tokens.
 - The flow deletes what it no longer needs as it goes; clean_up, hourly, deletes what idle and revoked grants leave.
@@ -86,8 +90,13 @@ def utcnow() -> datetime.datetime:
 
 def metadata(issuer: str) -> dict:
   """The authorization server's metadata (RFC 8414). `issuer`: QA-Board's public URL"""
+  from . import oauth_client_metadata
   endpoints = f"{issuer}/api/v1/oauth"
   auth_methods = ["client_secret_basic", "client_secret_post"]
+  documents = oauth_client_metadata.enabled()
+  if documents:
+    # apps known by their URL are public clients
+    auth_methods.append("none")
   return {
     "issuer": issuer,
     "authorization_endpoint": f"{endpoints}/authorize",
@@ -101,6 +110,7 @@ def metadata(issuer: str) -> dict:
     "scopes_supported": list(SCOPES),
     # RFC 9207: the redirects say who sends them, against mix-up attacks
     "authorization_response_iss_parameter_supported": True,
+    **({"client_id_metadata_document_supported": True} if documents else {}),
   }
 
 
@@ -145,6 +155,27 @@ def clean_redirect_uris(uris) -> List[str]:
   if not cleaned or len(cleaned) > MAX_REDIRECT_URIS:
     raise ValueError(f"Give between 1 and {MAX_REDIRECT_URIS} redirect URIs.")
   return cleaned
+
+
+def redirect_uri_allowed(uri: str, registered: List[str]) -> bool:
+  """
+  Whether an app may send users back to this URI: one of its registered URIs, exactly. Apps on the user's computer
+  listen on a port they pick each time: for http://localhost, 127.0.0.1 and [::1], any port (RFC 8252 §7.3)
+  """
+  if uri in registered:
+    return True
+  try:
+    asked = urlsplit(uri)
+    asked.port
+  except ValueError:
+    return False
+  if asked.scheme != 'http' or asked.hostname not in LOOPBACK_HOSTS or asked.username or asked.password or asked.fragment:
+    return False
+  for candidate in registered:
+    parts = urlsplit(candidate)
+    if parts.scheme == 'http' and parts.hostname in LOOPBACK_HOSTS and (parts.hostname, parts.path or '/', parts.query) == (asked.hostname, asked.path or '/', asked.query):
+      return True
+  return False
 
 
 def register_client(name: str, redirect_uris: List[str], created_by):
@@ -193,15 +224,23 @@ def revoke_client(client, by=None) -> bool:
 
 
 def find_client(client_id):
-  """The registered app, unless its registration was revoked"""
+  """The known app, unless its registration was revoked"""
   from .models import OAuthClient
   if not isinstance(client_id, str) or not client_id:
     return None
   return OAuthClient.query.filter(OAuthClient.client_id == client_id, OAuthClient.revoked_at.is_(None)).one_or_none()
 
 
+def is_public(client) -> bool:
+  """Apps known by their metadata document have no secret (RFC 6749 §2.1): PKCE alone binds their codes"""
+  return client.secret_hash is None
+
+
 def client_credentials(authorization: Optional[str], form) -> tuple:
-  """(client_id, secret, whether with HTTP Basic) from client_secret_basic or client_secret_post (RFC 6749 §2.3.1)"""
+  """
+  (client_id, secret, whether with HTTP Basic) from client_secret_basic or client_secret_post (RFC 6749 §2.3.1), or
+  the client_id alone of a public client ("none")
+  """
   if not (authorization or '').lower().startswith('basic '):
     return form.get('client_id'), form.get('client_secret'), False
   try:
@@ -220,10 +259,20 @@ def client_credentials(authorization: Optional[str], form) -> tuple:
 
 
 def authenticate_client(authorization: Optional[str], form):
-  """The app calling the token or revocation endpoint, authenticated by its secret. Raises OAuthError."""
+  """
+  The app calling the token or revocation endpoint, authenticated by its secret; public clients by their client_id
+  alone, while admins allow their host. Raises OAuthError.
+  """
+  from . import oauth_client_metadata
   client_id, secret, basic = client_credentials(authorization, form)
-  client = find_client(client_id) if secret else None
-  if client is None or not hmac.compare_digest(client.secret_hash, tokens_lib.hash_token(secret)):
+  client = find_client(client_id)
+  if client is not None and is_public(client):
+    if secret:
+      raise OAuthError('invalid_client', "This app is a public client: it authenticates without a secret.", 401, basic=basic)
+    if not oauth_client_metadata.client_allowed(client):
+      raise OAuthError('invalid_client', "This QA-Board doesn't accept apps from this host anymore.", 401, basic=basic)
+    return client
+  if client is None or not secret or not hmac.compare_digest(client.secret_hash, tokens_lib.hash_token(secret)):
     raise OAuthError('invalid_client', "Unknown app, wrong secret, or the app's registration was revoked.", 401, basic=basic)
   return client
 
@@ -294,11 +343,17 @@ def authorization_request(params) -> AuthorizationRequest:
   Checks the parameters of an authorization request (RFC 6749 §4.1.1, PKCE: RFC 7636, resource: RFC 8707), a
   MultiDict. Raises ClientError for an unknown app or redirect_uri, else RedirectError.
   """
+  from . import oauth_client_metadata
   client_ids, redirect_uris = params.getlist('client_id'), params.getlist('redirect_uri')
-  client = find_client(client_ids[0]) if len(client_ids) == 1 else None
+  if len(client_ids) == 1 and oauth_client_metadata.is_metadata_url(client_ids[0]):
+    client = oauth_client_metadata.client_for(client_ids[0])
+  else:
+    client = find_client(client_ids[0]) if len(client_ids) == 1 else None
   if client is None:
     raise ClientError('invalid_client', "This app isn't registered in QA-Board, or its registration was revoked: tell a QA-Board admin.")
-  if len(redirect_uris) != 1 or redirect_uris[0] not in (client.redirect_uris or []):
+  if len(redirect_uris) != 1 or not redirect_uri_allowed(redirect_uris[0], client.redirect_uris or []):
+    if is_public(client):
+      raise ClientError('invalid_request', f"The redirect_uri isn't one of those the metadata document of {client.name} lists.")
     raise ClientError('invalid_request', f"The redirect_uri isn't one of those registered for {client.name}: a QA-Board admin can add it in Admin → Connected apps.")
   redirect_uri = redirect_uris[0]
   state = params.get('state')
@@ -319,10 +374,23 @@ def authorization_request(params) -> AuthorizationRequest:
   return AuthorizationRequest(client, redirect_uri, scopes, params['code_challenge'], state, resource)
 
 
+def client_summary(client) -> dict:
+  """
+  The app, as users see it. `kind`: "registered" by admins, or "metadata_document", known by its URL, on `host`: the
+  consent page names the host, which vouches for the app (a document can name itself anything)
+  """
+  from . import oauth_client_metadata
+  known_by_url = client.kind == oauth_client_metadata.KIND
+  return {
+    "id": client.id, "name": client.name, "client_id": client.client_id, "kind": client.kind or 'registered',
+    "host": oauth_client_metadata.host_of(client.client_id) if known_by_url else None,
+  }
+
+
 def serialize_request(req: AuthorizationRequest) -> dict:
   """What the consent page shows"""
   return {
-    "client": {"id": req.client.id, "name": req.client.name, "client_id": req.client.client_id},
+    "client": client_summary(req.client),
     "redirect_uri": req.redirect_uri,
     "redirect_host": urlsplit(req.redirect_uri).netloc,
     "scopes": [{"id": s, "description": SCOPES[s]} for s in req.scopes],
@@ -335,6 +403,10 @@ def answer(req: AuthorizationRequest, user, approve: bool, issuer: str) -> str:
   from backend import db_session
   from .models import OAuthAuthorizationCode
   from .audit import audit
+  from . import oauth_client_metadata
+  if approve and req.client.kind == oauth_client_metadata.KIND:
+    # the first user who allows an app known by its URL makes it known: its codes and grants refer to it
+    req.client = oauth_client_metadata.save(req.client)
   meta = {"client_id": req.client.client_id, "scopes": req.scopes, "resource": req.resource, "redirect_uri": req.redirect_uri}
   audit('oauth.approve' if approve else 'oauth.deny', 'oauth_client', req.client.id, req.client.name, meta=meta)
   if not approve:
@@ -417,7 +489,8 @@ def exchange_code(client, form) -> dict:
   db_session.add(grant)
   db_session.flush()
   code.used_at, code.grant_id = now, grant.id
-  replace_earlier_grants(grant)
+  if not is_public(client):
+    replace_earlier_grants(grant)
   response = issue_tokens(grant, 'authorization_code')
   db_session.commit()
   return response
@@ -555,7 +628,8 @@ def replace_earlier_grants(grant):
   Allowing an app again replaces what the user allowed it before (also when that expired): a leaked refresh token of
   the earlier grant stops working, and Settings → Connected apps shows the app once. One grant per user and app fits
   the apps admins register, apps on a server: Open WebUI keeps one token per user for each connection, and each
-  connection gets its own registration (its redirect URI). Audited, the caller commits.
+  connection gets its own registration (its redirect URI). Not apps known by their URL: one client_id serves Claude
+  Code on each of the user's computers, or the user's several Claude accounts. Audited, the caller commits.
   """
   from .models import OAuthGrant
   from .actor import Actor
@@ -580,7 +654,7 @@ def serialize_grant(grant) -> dict:
   last_used = max(filter(None, [grant.refreshed_at, *(token.last_used_at for token in grant.tokens)]))
   return {
     "id": grant.id, "public_id": grant.public_id,
-    "client": {"id": grant.client.id, "name": grant.client.name, "client_id": grant.client.client_id},
+    "client": client_summary(grant.client),
     "scopes": [{"id": s, "description": SCOPES.get(s, s)} for s in grant.scopes or []],
     "resource": grant.resource,
     "created_at": tokens_lib.iso(grant.created_at),
@@ -592,9 +666,8 @@ def serialize_grant(grant) -> dict:
 def serialize_client(client, nb_users: int = 0) -> dict:
   creator = client.created_by
   return {
-    "id": client.id,
-    "client_id": client.client_id,
-    "name": client.name,
+    **client_summary(client),
+    "metadata_fetched_at": tokens_lib.iso(client.metadata_fetched_at),
     "redirect_uris": client.redirect_uris or [],
     "secret_prefix": client.secret_prefix,
     "created_at": tokens_lib.iso(client.created_at),

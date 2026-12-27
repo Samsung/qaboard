@@ -1,7 +1,8 @@
 // Turn API responses into what the app works with. Applied once, when the data is fetched:
 // components and hooks never modify server data afterwards.
-import { metrics_fill_defaults, merge_metrics_definitions } from "../utils";
+import { metrics_fill_defaults, merge_metrics_definitions, is_placeholder_commit, placeholder_title } from "../utils";
 import { default_project } from "../defaults";
+import { with_key_metrics } from "../keyMetrics";
 
 
 // Lists of metric names in a metrics file. Dotted keys hide definitions, e.g. YAML anchors.
@@ -17,12 +18,12 @@ export const normalize_metrics = (qatools_metrics, definitions) => {
   const lists = Object.fromEntries(optional_lists
     .filter(key => merged[key] !== undefined)
     .map(key => [key, Array.isArray(merged[key]) ? metric_names(merged[key]) : undefined]));
-  return {
+  return with_key_metrics({
     ...merged,
     available_metrics: metrics_fill_defaults(merged.available_metrics),
     main_metrics: Array.isArray(merged.main_metrics) ? metric_names(merged.main_metrics) : [],
     ...lists,
-  };
+  });
 };
 
 // Commits and projects keep the metrics declared in code next to the metrics file's, see backend/backend/metrics_definitions.py
@@ -32,13 +33,14 @@ const normalize_data = data => (data?.qatools_metrics || data?.metrics_definitio
 
 
 // Projects without a qaboard.yaml come with data: null
-export const normalize_project = project => ({
-  ...project,
-  data: {
-    ...default_project.data,
-    ...normalize_data(project?.data),
-  },
-});
+// data.metrics_settings: what the project's owners set about its metrics, on its Quality page. compute_config applies it to commits'.
+export const normalize_project = project => {
+  const data = { ...default_project.data, ...normalize_data(project?.data) };
+  return {
+    ...project,
+    data: data.metrics_settings ? { ...data, qatools_metrics: with_key_metrics(data.qatools_metrics, data.metrics_settings) } : data,
+  };
+};
 
 export const normalize_projects = projects => Object.fromEntries(
   Object.entries(projects ?? {}).map(([id, project]) => [id, normalize_project(project)])
@@ -76,6 +78,13 @@ const normalize_batch = (batch, definitions) => ({
 
 export const normalize_commit = commit => ({
   ...commit,
+  // The placeholder commit of runs outside git ("<local:alice>") has no message (the server stores "<NA>") and its
+  // branch is the placeholder too: we call it by whose runs it has, and it has no branch ('': code that interpolates
+  // qaboard.yaml's templates slugifies the commit's branch)
+  ...(is_placeholder_commit(commit.id) && {
+    message: placeholder_title(commit.id),
+    branch: is_placeholder_commit(commit.branch) ? '' : commit.branch,
+  }),
   data: normalize_data(commit.data),
   batches: Object.fromEntries(Object.entries(commit.batches ?? {}).map(([label, b]) => [label, normalize_batch(b, commit.data?.metrics_definitions)])),
 });

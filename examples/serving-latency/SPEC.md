@@ -112,7 +112,6 @@ a change, not as a different test. No downloads, no licenses to track.
 | `lock_wait_p99` | Cache lock wait p99 | ` ms` | true | |
 | `cache_hit` | Cache hit rate | `%`, scale 100 | false | |
 | `batch_mean` | Mean batch size | | false | |
-| `is_failed` | Crashed | `%`, scale 100 | true | 0 |
 
 `default_metric: latency_p99`; `summary_metrics: [latency_p99, latency_p50, throughput, cpu_per_req]`;
 `main_metrics: [latency_p50, latency_p99, latency_p999, throughput, slo_miss]`. Latencies are stored in ms.
@@ -131,7 +130,7 @@ outputs:
       side_by_side: false              # overlay: the reference is drawn dashed and faded
     - name: Where the time goes
       path: breakdown.plotly.json      # stacked bars at p50/p90/p99/p99.9: queue, batch wait, lock wait, compute
-                                       # side by side (the default): stacked bars can't be overlaid
+                                       # by default, the reference's stacks are next to the new ones, hatched
     - name: Latency over time
       path: timeline.plotly.json       # p50, p99 and max per 100 ms, queue depth on a second axis
     - name: Throughput vs p99
@@ -155,8 +154,8 @@ outputs:
       default_hidden: true
 ```
 
-- Plotly traces set `line.color` explicitly: with `side_by_side: false`, the web app then draws the reference dashed
-  and faded (`webapp/src/viewers/plotly.jsx`). Runs without a file (only `ramp` has `sweep.plotly.json`) hide that
+- Plotly traces set `line.color` explicitly: the web app draws the reference in the same colors, dashed and faded
+  (`webapp/src/viewers/plotly/merge.js`). Runs without a file (only `ramp` has `sweep.plotly.json`) hide that
   visualization.
 - **`cpu.folded`** is what gateway-bench's profiler writes: folded stacks (`thread;outer::frame;...;inner::frame
   value` per line), which the flame graph viewer reads as they are (`webapp/src/viewers/flamegraph/formats.js`).

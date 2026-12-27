@@ -2,7 +2,7 @@
 // or the file alone. Like the web app's text viewer, without its editor.
 import { Fragment, useMemo, useRef, useState } from "react";
 
-import { changedPart, diffLines, folded, paired } from "./diff";
+import { changedPart, diffLines, folded, paired } from "../utils/lineDiff";
 import { useLooking } from "./host";
 
 // Rows shown at once of a file without changes, or of a fold that's opened: pages stay light with files of 100k lines

@@ -957,6 +957,24 @@
           "expr": "sum(qaboard_db_pool_limit{job=~\"$job\"})",
           "legendFormat": "limit",
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max(qaboard_database_connections{job=~\"$job\"})",
+          "legendFormat": "PostgreSQL: all clients",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max(qaboard_database_max_connections{job=~\"$job\"})",
+          "legendFormat": "PostgreSQL: max_connections",
+          "refId": "D"
         }
       ],
       "fieldConfig": {
@@ -977,7 +995,7 @@
         "y": 31
       },
       "id": 20,
-      "description": "Of the backend's pools. PostgreSQL's max_connections must cover the limit of all the replicas, twice during rollouts",
+      "description": "Of the backend's pools, and PostgreSQL's from all its clients. max_connections must cover the limit of all the replicas, twice during rollouts",
       "options": {
         "legend": {
           "displayMode": "table",

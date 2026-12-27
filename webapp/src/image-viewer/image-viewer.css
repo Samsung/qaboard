@@ -369,7 +369,10 @@
   font-size: 12px;
 }
 .qiv-slider-value {
-  min-width: 44px;
+  /* a fixed width, as wide as the longest value (-3.75 EV): a value that widens its column would shrink the slider
+     under the cursor while dragging, and move the value back */
+  width: 8ch;
+  white-space: nowrap;
   font-family: var(--qiv-mono);
   font-size: 12px;
   text-align: right;
@@ -479,8 +482,15 @@
   pointer-events: none;
 }
 .qiv-diff-pane {
+  container-type: inline-size;
   pointer-events: none;
   background: transparent;
+}
+/* three images on a phone: no room for the legend, the settings above say the same */
+@container (max-width: 160px) {
+  .qiv-diff-pane .qiv-legend {
+    display: none;
+  }
 }
 /* between the images, it moves them like they do */
 .qiv-diff-pane.qiv-diff-between {
@@ -512,13 +522,14 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
   cursor: pointer;
 }
-/* the images' own colors (their `color` and `textColor`), else blue for the first, purple for the second */
+/* the images' own colors (their `color` and `textColor`), else blue for the first, purple for the second. A bit
+   darker (like tiles.jsx's), for the contrast of their small text (4.5:1) */
 .qiv-label.qiv-primary {
-  background: var(--qiv-a, #2d72d2);
+  background: color-mix(in srgb, var(--qiv-a, #2d72d2) 93%, #000);
   color: var(--qiv-a-text, #fff);
 }
 .qiv-label.qiv-warning {
-  background: var(--qiv-b, var(--qiv-reference));
+  background: color-mix(in srgb, var(--qiv-b, var(--qiv-reference)) 93%, #000);
   color: var(--qiv-b-text, #fff);
 }
 /* during a blind test: nothing tells new from reference */
@@ -531,9 +542,20 @@
 .qiv-label-right {
   right: 6px;
 }
+/* above the images, side by side */
+.qiv-names {
+  position: relative;
+  max-width: 100%;
+  height: 25px;
+  margin: 0 auto;
+}
+.qiv-names .qiv-label {
+  top: auto;
+  bottom: 3px;
+  box-shadow: none;
+}
 .qiv-label-detail {
   margin-left: 6px;
-  opacity: 0.85;
   font-variant-numeric: tabular-nums;
 }
 .qiv-crosshair {
@@ -581,6 +603,8 @@
   position: absolute;
   right: 8px;
   bottom: 8px;
+  /* at most a quarter of the stage's width, for small stages; hidden on phones, below */
+  max-width: 25%;
   z-index: 6;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.7);
@@ -593,6 +617,15 @@
 }
 .qiv-minimap:hover {
   opacity: 1;
+}
+/* phones (a touch screen, small in one direction): even a quarter of the stage hides too much of the images, and two
+   fingers move them anyway; the keyboard shortcuts are no use without a keyboard (the hint under the toolbar says the
+   gestures) */
+@media (pointer: coarse) and (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  .qiv-minimap,
+  .qiv-shortcuts-button {
+    display: none;
+  }
 }
 .qiv-minimap img {
   display: block;
@@ -619,7 +652,8 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
-  max-width: calc(100% - 150px);
+  /* what's at the right keeps its place, unless the pane is narrow: the legend needs 200px to say anything */
+  max-width: max(100% - 150px, min(100% - 12px, 200px));
 }
 .qiv-legend,
 .qiv-values-badge {
@@ -634,8 +668,12 @@
   font-size: 11px;
   white-space: nowrap;
 }
-.qiv-values-badge {
-  gap: 6px;
+/* the image's own values: only their format, quietly */
+.qiv-values-badge-quiet {
+  padding: 2px 5px;
+  background: rgba(17, 20, 24, 0.45);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 10px;
 }
 .qiv-legend .qiv-muted {
   color: #c5cbd3;
@@ -643,16 +681,32 @@
 /* on the legend's dark background, whatever the theme */
 .qiv-legend .qiv-legend-warning {
   gap: 3px;
+  flex-shrink: 1000;
+  /* its icon */
+  min-width: 12px;
   max-width: none;
+  overflow: hidden;
   color: #ffb45e;
   font-size: inherit;
   cursor: help;
 }
 .qiv-legend-bar {
   display: inline-block;
-  width: 90px;
+  flex: 0 100 90px;
+  min-width: 24px;
   height: 8px;
   border-radius: 2px;
+}
+/* in a narrow pane, the colors' explanation gives way first, then the scale, then the method's name: the tooltip
+   has them. The ends of the scale stay in the box */
+.qiv-legend > .qiv-legend-note {
+  flex-shrink: 10000;
+}
+.qiv-legend > .qiv-legend-note,
+.qiv-legend > .qiv-legend-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .qiv-message {
   padding: 8px 12px;
@@ -727,6 +781,10 @@
   height: 40px;
   object-fit: contain;
   background: var(--qiv-pane);
+}
+/* A thumbnail's place, until the image's size is known */
+.qiv-region-pending {
+  height: 40px;
 }
 .qiv-region span {
   max-width: 110px;
@@ -1802,7 +1860,7 @@
   --qiv-reference: var(--qiv-other);
 }
 .qiv-compare-button {
-  max-width: 280px;
+  max-width: 340px;
 }
 .qiv-compare-button > span {
   display: inline-flex;
@@ -1829,6 +1887,47 @@
 }
 .qiv-label-icon {
   margin-right: 4px;
+}
+/* whose image it is, in its run's color, on the tag of another file */
+.qiv-label-source {
+  flex: none;
+  max-width: 60%;
+  margin: 0 5px 0 -4px;
+  padding: 0 5px;
+  overflow: hidden;
+  border-radius: 2px;
+  text-overflow: ellipsis;
+}
+.qiv-label-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qiv-compare-sources {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 2px 4px;
+  padding-left: 6px;
+  font-size: 12px;
+}
+.qiv-compare-sources .qiv-segmented {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.qiv-compare-sources .qiv-segmented-label {
+  display: inline-flex;
+  align-items: center;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qiv-compare-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 50%;
 }
 .qiv-compare-menu {
   display: flex;
@@ -1882,6 +1981,10 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+.qiv-compare-item.qiv-compare-unavailable {
+  cursor: help;
+  opacity: 0.7;
 }
 .qiv-compare-item[data-active="true"] {
   background: var(--qiv-hover);
@@ -2125,8 +2228,14 @@
   gap: 4px;
   max-width: calc(100% - 12px);
 }
+.qiv-label.qiv-pick .qiv-label-icon,
+.qiv-label.qiv-pick .qiv-label-source {
+  margin-right: 0;
+  margin-left: 0;
+}
 .qiv-label.qiv-pick {
   position: static;
+  gap: 4px;
   max-width: none;
   opacity: 0.85;
   filter: saturate(0.6);
@@ -2242,11 +2351,6 @@
 .qiv-distance-self {
   background: transparent;
 }
-.qiv-compare-hint {
-  display: block;
-  margin-top: 2px;
-  font-size: 11px;
-}
 
 /* Compact, e.g. the rows of a contact sheet: the images, and the toolbar when users ask for it */
 .qiv-compact:not(.qiv-chrome-open) .qiv-header > :not(.qiv-toolbar),
@@ -2266,11 +2370,15 @@
 .qiv-compact .qiv-label-detail + .qiv-label-detail {
   display: none;
 }
-.qiv-chrome-toggle {
+.qiv-chrome {
   position: absolute;
   top: 6px;
   right: 6px;
   z-index: 8;
+  display: flex;
+  gap: 4px;
+}
+.qiv-chrome-toggle {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2284,6 +2392,21 @@
   cursor: pointer;
   opacity: 0.5;
 }
+/* over the images' names when tiles are small: while the pointer is over the viewer, or it has the focus */
+.qiv-chrome-regular {
+  width: auto;
+  padding: 0 7px;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  opacity: 0.9;
+}
+@media (hover: hover) {
+  .qiv:not(:hover, :focus-within) .qiv-chrome-regular {
+    opacity: 0;
+  }
+}
+.qiv:hover .qiv-chrome-toggle,
 .qiv-chrome-toggle:hover,
 .qiv-chrome-toggle:focus-visible,
 .qiv-chrome-toggle[aria-pressed="true"] {

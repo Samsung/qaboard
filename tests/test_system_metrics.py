@@ -29,8 +29,8 @@ class FakeGpus:
     return [GpuSample(gpu) for gpu in self.gpus], self.processes
 
 
-def gpu(index, uuid, utilization=50.0, used=1000, total=24000, power=100.0):
-  return {'index': index, 'uuid': uuid, 'name': 'NVIDIA A100', 'utilization': utilization, 'memory_used': used * MB,
+def gpu(index, uuid, utilization=50.0, used=1000, total=24000, power=100.0, name='NVIDIA A100'):
+  return {'index': index, 'uuid': uuid, 'name': name, 'utilization': utilization, 'memory_used': used * MB,
           'memory_total': total * MB, 'temperature': 60.0, 'power': power, 'power_limit': 300.0}
 
 
@@ -42,6 +42,21 @@ class TestSettings(unittest.TestCase):
     # the environment wins, e.g. for one CI job
     self.assertTrue(system_metrics.enabled({'outputs': {'system_metrics': False}}, environ={'QA_SYSTEM_METRICS': '1'}))
     self.assertFalse(system_metrics.enabled({}, environ={'QA_SYSTEM_METRICS': 'off'}))
+
+  def test_metrics_of_the_run(self):
+    asked = lambda value: system_metrics.metrics_asked({'outputs': {'system_metrics': value}})
+    self.assertEqual([asked(value) for value in (True, False, None, [])], [([], [])] * 4)
+    self.assertEqual(system_metrics.metrics_asked(None), ([], []))
+    self.assertEqual(asked(['peak_memory', 'cpu']), (['peak_memory'], ['cpu']))
+    # a list still measures everything
+    self.assertTrue(system_metrics.enabled({'outputs': {'system_metrics': ['peak_memory']}}, environ={}))
+    both = list(system_metrics.METRICS)
+    summary = {'memory': {'peak_mb': 100.0, 'max_process_mb': 120.5, 'cgroup_peak_mb': 900.0},
+               'gpus': [{'run_memory_peak_mb': 10.0, 'memory_peak_mb': 500.0}, {'memory_peak_mb': 300.0}, {}]}
+    self.assertEqual(system_metrics.run_metrics(summary, both), {'peak_memory': 120.5, 'peak_gpu_memory': 300.0})
+    self.assertEqual(system_metrics.run_metrics(summary, ['peak_memory']), {'peak_memory': 120.5})
+    self.assertEqual(system_metrics.run_metrics({'memory': {'cgroup_peak_mb': 900.0}}, both), {'peak_memory': 900.0})
+    self.assertEqual(system_metrics.run_metrics({}, both), {})
 
   def test_interval(self):
     self.assertEqual(system_metrics.interval({}), system_metrics.INTERVAL)
@@ -56,6 +71,38 @@ class TestSettings(unittest.TestCase):
     for value in (1, None, 3, 2):
       stat.add(value)
     self.assertEqual((stat.peak, stat.mean, stat.last, stat.count), (3, 2, 2, 3))
+
+
+class TestMetricsOfTheRun(unittest.TestCase):
+  """`outputs: {system_metrics: [peak_memory]}`, for `qa run` and start_run()"""
+  def results(self, command, system_metrics='[peak_memory, nope]', returned='{"loss": 1}', metrics_file=''):
+    with tempfile.TemporaryDirectory() as tmp:
+      project = Path(tmp)
+      (project / 'qaboard.yaml').write_text(f"project: {{name: kitefin/detector, entrypoint: main.py}}\nstorage: upload\ninputs: {{database: '{tmp}'}}\noutputs: {{metrics: metrics.yaml, system_metrics: {system_metrics}}}\n")
+      (project / 'metrics.yaml').write_text(f"available_metrics: {{{metrics_file}}}\n")
+      (project / 'main.py').write_text(f"def run(context):\n  return {returned}\n")
+      (project / 'train.py').write_text(f"import qaboard\nwith qaboard.start_run(input='a.txt', output_dir='out') as run:\n  run.log_metrics({returned})\n")
+      (project / 'a.txt').write_text('a')
+      env = {**{k: v for k, v in os.environ.items() if not k.startswith('QA')}, 'PYTHONPATH': str(Path(__file__).resolve().parent.parent), 'QA_OFFLINE': '1'}
+      done = subprocess.run([sys.executable, *command], cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
+      self.assertEqual(done.returncode, 0, done.stderr)
+      read = lambda name: json.loads((project / 'out' / name).read_text()) if (project / 'out' / name).exists() else {}
+      return read('metrics.json'), read('metrics_definitions.json'), done.stderr
+
+  def test_peak_memory(self):
+    for command in (['-m', 'qaboard', '--offline', 'run', '-i', 'a.txt', '-o', 'out'], ['train.py']):
+      with self.subTest(command=command):
+        metrics, definitions, stderr = self.results(command)
+        # a Python process: more than 5 MiB, less than 5 GiB
+        self.assertTrue(5 < metrics['peak_memory'] < 5000, metrics)
+        self.assertEqual(definitions['peak_memory'], {'label': 'Peak memory', 'suffix': ' MiB', 'smaller_is_better': True})
+        self.assertIn("nope can't be a metric. Use: peak_memory, peak_gpu_memory", stderr)
+        # off by default
+        metrics, definitions, _ = self.results(command, system_metrics='true')
+        self.assertNotIn('peak_memory', metrics)
+        # the project's own metric, and definition
+        metrics, definitions, _ = self.results(command, returned='{"peak_memory": 1}', metrics_file='peak_memory: {label: Memory}')
+        self.assertEqual((metrics['peak_memory'], definitions.get('peak_memory')), (1, None))
 
 
 class TestSampling(unittest.TestCase):
@@ -88,6 +135,13 @@ class TestSampling(unittest.TestCase):
     # bounded: no history of every point
     self.assertFalse((self.dir / 'system.series.jsonl').exists())
     self.assertEqual([p.name for p in self.dir.iterdir()], [system_metrics.SERIES_FILE])
+
+  def test_a_resumed_run_keeps_its_samples(self):
+    for resume, samples in ((False, 2), (True, 4), (False, 2)):
+      metrics = SystemMetrics(self.dir, interval=60, gpus=None, cgroup=None, resume=resume)
+      metrics.sample()
+      metrics.stop()
+      self.assertEqual(json.loads((self.dir / system_metrics.SERIES_FILE).read_text())['series']['memory_mb']['points'], samples)
 
   def test_the_biggest_process_before_the_run_doesnt_count(self):
     """e.g. a notebook's earlier cell, an earlier start_run() in the same process"""
@@ -153,8 +207,9 @@ class TestSampling(unittest.TestCase):
 class TestGpus(unittest.TestCase):
   def sampled(self, reader, environ=None, container=False):
     with mock.patch.dict(os.environ, environ or {}, clear=False), mock.patch.object(system_metrics, 'in_container', return_value=container):
-      if 'CUDA_VISIBLE_DEVICES' not in (environ or {}):
-        os.environ.pop('CUDA_VISIBLE_DEVICES', None)
+      for name in ('CUDA_VISIBLE_DEVICES', 'CUDA_DEVICE_ORDER', 'SLURM_STEP_GPUS'):
+        if name not in (environ or {}):
+          os.environ.pop(name, None)
       metrics = SystemMetrics(None, interval=60, gpus=reader, cgroup=None)
       metrics.sample()
       metrics.sample()
@@ -187,6 +242,34 @@ class TestGpus(unittest.TestCase):
         metrics = SystemMetrics(None, interval=60, cgroup=None)
       metrics.sample()
     self.assertIsNone(metrics._gpu_reader)
+
+  def test_indexes_that_cuda_counts_otherwise(self):
+    """Different models: CUDA counts the fastest first, so its 0 may be NVML's 1"""
+    gpus = [gpu(0, 'GPU-old', name='Tesla T4'), gpu(1, 'GPU-new')]
+    def shown(environ, processes=None, container=False, gpus=gpus):
+      return [g['uuid'] for g in self.sampled(FakeGpus(gpus, processes), environ, container=container).get('gpus', [])]
+    ours = {'GPU-new': {os.getpid(): 5 * MB}}
+    # the GPU its processes use, and none before they do
+    self.assertEqual(shown({'CUDA_VISIBLE_DEVICES': '0'}, ours), ['GPU-new'])
+    self.assertEqual(shown({'CUDA_VISIBLE_DEVICES': '0'}), [])
+    # in the same order as NVML's, by UUID, or all the same model: as given
+    self.assertEqual(shown({'CUDA_VISIBLE_DEVICES': '0', 'CUDA_DEVICE_ORDER': 'PCI_BUS_ID'}), ['GPU-old'])
+    self.assertEqual(shown({'CUDA_VISIBLE_DEVICES': 'GPU-old'}), ['GPU-old'])
+    self.assertEqual(shown({'CUDA_VISIBLE_DEVICES': '0'}, gpus=[gpu(0, 'GPU-aaa'), gpu(1, 'GPU-bbb')]), ['GPU-aaa'])
+    # in a container we don't see whose processes they are: as given too
+    self.assertEqual(shown({'CUDA_VISIBLE_DEVICES': '0'}, container=True), ['GPU-old'])
+
+  def test_the_gpus_of_a_slurm_step(self):
+    # with cgroups, Slurm counts from 0 the GPUs the job sees, NVML all the machine's: the job can't read the others
+    environ = {'CUDA_VISIBLE_DEVICES': '0', 'SLURM_STEP_GPUS': '2'}
+    self.assertEqual([g['index'] for g in self.sampled(FakeGpus([gpu(2, 'GPU-ccc')]), environ)['gpus']], [2])
+    self.assertEqual(visible_gpus({'CUDA_VISIBLE_DEVICES': '0,1', 'SLURM_STEP_GPUS': '1,3'}), ['0', '1', '3'])
+    self.assertEqual(visible_gpus({'CUDA_VISIBLE_DEVICES': '2,3', 'SLURM_STEP_GPUS': '2,3'}), ['2', '3'])
+    # a process given one of the step's GPUs, e.g. by torchrun or by hand: only that one
+    self.assertEqual(visible_gpus({'CUDA_VISIBLE_DEVICES': '1', 'SLURM_STEP_GPUS': '1,3'}), ['1'])
+    self.assertEqual(visible_gpus({'CUDA_VISIBLE_DEVICES': '', 'SLURM_STEP_GPUS': '1'}), [])
+    self.assertEqual(visible_gpus({'CUDA_VISIBLE_DEVICES': 'GPU-8f3a', 'SLURM_STEP_GPUS': '1'}), ['GPU-8f3a'])
+    self.assertIsNone(visible_gpus({'SLURM_STEP_GPUS': '1'}))
 
   def test_a_containers_gpus_are_the_runs(self):
     reader = FakeGpus([gpu(0, 'GPU-aaa'), gpu(1, 'GPU-bbb')])
@@ -377,7 +460,7 @@ class TestQaRun(unittest.TestCase):
   def test_the_end_of_the_run_says_what_it_used(self):
     qa = self.qa
     sent = []
-    with mock.patch.object(qa, 'config', {}), \
+    with mock.patch('qaboard.config.config', {}), \
          mock.patch.object(system_metrics, 'gpu_reader', return_value=None), mock.patch.object(system_metrics, 'job_cgroup', return_value=None), \
          mock.patch.dict(os.environ, {'QA_SYSTEM_METRICS_INTERVAL': '0.05'}), \
          mock.patch.object(qa, 'notify_qa_database', lambda **kwargs: sent.append(kwargs) or {'id': 42}):
@@ -395,7 +478,7 @@ class TestQaRun(unittest.TestCase):
   def test_turned_off(self):
     qa = self.qa
     sent = []
-    with mock.patch.object(qa, 'config', {'outputs': {'system_metrics': False}}), mock.patch.dict(os.environ, {}), \
+    with mock.patch('qaboard.config.config', {'outputs': {'system_metrics': False}}), mock.patch.dict(os.environ, {}), \
          mock.patch.object(qa, 'notify_qa_database', lambda **kwargs: sent.append(kwargs) or {'id': 42}):
       os.environ.pop('QA_SYSTEM_METRICS', None)
       self.assertIsNone(qa.start_system_metrics(self.run_context()))

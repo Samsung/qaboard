@@ -1,0 +1,116 @@
+TAP version 13
+# Subtest: codec
+    # Subtest: crc
+        # Subtest: matches known values
+        ok 1 - matches known values
+          ---
+          duration_ms: 0.559883
+          type: 'test'
+          ...
+        # Subtest: is fast
+        ok 2 - is fast # SKIP no perf counters here
+          ---
+          duration_ms: 0.1412
+          type: 'test'
+          ...
+        1..2
+    ok 1 - crc
+      ---
+      duration_ms: 1.337383
+      type: 'suite'
+      ...
+    # Subtest: varint
+        # Subtest: encodes small numbers
+        ok 1 - encodes small numbers
+          ---
+          duration_ms: 0.207216
+          type: 'test'
+          ...
+        # Subtest: encodes 300
+        not ok 2 - encodes 300
+          ---
+          duration_ms: 1.457924
+          type: 'test'
+          location: '/home/ci/kitefin/test/codec.test.mjs:11:5'
+          failureType: 'testCodeFailure'
+          error: |-
+            Expected values to be strictly deep-equal:
+            + actual - expected
+            
+              [
+                172,
+            -   2
+              ]
+            
+          code: 'ERR_ASSERTION'
+          name: 'AssertionError'
+          expected:
+            0: 172
+            1: 2
+          actual:
+            0: 172
+          operator: 'deepStrictEqual'
+          stack: |-
+            TestContext.<anonymous> (file:///home/ci/kitefin/test/codec.test.mjs:11:38)
+            Test.runInAsyncScope (node:async_hooks:214:14)
+            Test.run (node:internal/test_runner/test:1047:25)
+            Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+            Test.postRun (node:internal/test_runner/test:1173:19)
+            Test.run (node:internal/test_runner/test:1101:12)
+            async Promise.all (index 0)
+            async Suite.run (node:internal/test_runner/test:1442:7)
+            async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+          ...
+        # Subtest: decodes negative numbers
+        not ok 3 - decodes negative numbers # TODO zigzag
+          ---
+          duration_ms: 0.083759
+          type: 'test'
+          location: '/home/ci/kitefin/test/codec.test.mjs:12:5'
+          failureType: 'testCodeFailure'
+          error: 'not yet'
+          code: 'ERR_TEST_FAILURE'
+          stack: |-
+            TestContext.<anonymous> (file:///home/ci/kitefin/test/codec.test.mjs:12:70)
+            Test.runInAsyncScope (node:async_hooks:214:14)
+            Test.run (node:internal/test_runner/test:1047:25)
+            Suite.processPendingSubtests (node:internal/test_runner/test:744:18)
+            Test.postRun (node:internal/test_runner/test:1173:19)
+            Test.run (node:internal/test_runner/test:1101:12)
+            async Suite.processPendingSubtests (node:internal/test_runner/test:744:7)
+          ...
+        1..3
+    not ok 2 - varint
+      ---
+      duration_ms: 2.030843
+      type: 'suite'
+      location: '/home/ci/kitefin/test/codec.test.mjs:9:3'
+      failureType: 'subtestsFailed'
+      error: '1 subtest failed'
+      code: 'ERR_TEST_FAILURE'
+      ...
+    1..2
+not ok 1 - codec
+  ---
+  duration_ms: 4.667068
+  type: 'suite'
+  location: '/home/ci/kitefin/test/codec.test.mjs:4:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: client connects
+ok 2 - client connects
+  ---
+  duration_ms: 20.595223
+  type: 'test'
+  ...
+1..2
+# tests 6
+# suites 3
+# pass 3
+# fail 1
+# cancelled 0
+# skipped 1
+# todo 1
+# duration_ms 84.474228

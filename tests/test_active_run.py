@@ -8,6 +8,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,19 @@ def maintenance(reason='maintenance', retry_after=1, message=None):
           {'Retry-After': str(retry_after)})
 
 
+# what the server keeps of runs in buckets: backend/buckets.py INDEX_FILES
+INDEX_FILES = ('log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'system.series.json', 'run.json', 'metrics.json', 'manifest.outputs.json', 'manifest.inputs.json')
+
+
+# what the server says of a storage quota at 88% (backend/backend/quotas.py left)
+NEARLY_FULL = {
+  'scope': 'member', 'id': 'alice in kitefin/detector', 'place': 'server', 'limit': 50_000_000_000, 'used': 44_000_000_000, 'left': 6_000_000_000,
+  'state': 'warning', 'mode': 'enforce',
+  'message': "alice can store 50 GB in kitefin/detector (QA-Board's storage) and uses 44 GB (88%), 6 GB left. To make room, delete runs you don't need "
+             "(https://qa/storage), or ask the project's owners for more (https://qa/storage/quotas).",
+}
+
+
 class FakeServer:
   """
   Answers POST /api/v1/output/, PATCH /api/v1/output/<id>/progress and PUT /api/v1/output/<id>/files/<path> like
@@ -35,8 +49,10 @@ class FakeServer:
   - shared_folders=False: a server without a storage shared with runs (storage.shared_folders): it refuses runs that
     say where they saved their files (400 no_shared_storage)
   - file_errors: {path: [(status, body), ...]}: what it answers to the next requests for a file, before accepting it
+    (body None: an answer without content)
   - end_errors: [(status, body) or (status, body, headers), ...]: what it answers to the next requests that end a
     run, before accepting one. E.g. maintenance(): the server is in maintenance (backend/backend/maintenance.py)
+  - start_errors: like end_errors, to the next requests that say a run starts
   - served: {URL path: bytes}: files it serves, like nginx under /s/
   - local_changes_level: the most runs may record of their local changes, as it answers (backend/api/outputs.py)
   - bucket_min_size: the project connected a bucket (backend/buckets.py): POST /api/v1/output/<id>/upload-plan gives
@@ -56,16 +72,24 @@ class FakeServer:
   - client_ids: like the server, a new run takes the public id the client sent. False: a server from before it (it
     ignores the field)
   - known: the server knows the run already (done before on the same commit, batch and input): it keeps `public_id`
+  - newer_attempt: an attempt of the run started since: it refuses the older one `qa sync` sends (409 newer_attempt)
   - refuse_public_id: it refuses the public id the client sent (400 invalid_public_id), as for another run's
   - hide_integer_ids: a server with api.hide_integer_ids (backend/integer_ids.py): `id`s are public ids (input_preview
     too), and it refuses clients that don't say they read them (409 client_outdated), like older `qa`
   - rate_limits: [body, ...]: the next requests that would create the run are refused like backend/limits.py does,
     429 rate_limited with the body ({error, limit, per, retry_after}) and its Retry-After
+  - index_files: what the server keeps when the project has a bucket, fewer for older servers
+  - max_file_size: the largest file the server takes, for a project without a bucket (bucket_min_size=False): the plan
+    says it, and bigger files are `refused`, with why. None: a server from before it said so
+  - storage_quota: a storage quota is nearly full (backend/quotas.py left): what it answers in `storage_quota` when a run
+    that sent its files ends, and to GET /api/v1/output/<id>?storage_quota=1. None: none is, or an older server
+  - batch_info: once runs ended, GET /api/v1/commit/<commit> has them, as `qa batch` reads them
   """
   def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, shared_folders=True, file_errors=None, end_errors=None,
                local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None, bucket_max_size=None,
                part_min_size=None, part_size=4, part_page=2, parts_errors=None, input_preview=None, public_id='runpublicidqqqqq',
-               client_ids=True, known=False, refuse_public_id=False, hide_integer_ids=False, rate_limits=None):
+               client_ids=True, known=False, refuse_public_id=False, hide_integer_ids=False, rate_limits=None, index_files=INDEX_FILES, newer_attempt=False,
+               start_errors=None, max_file_size=None, storage_quota=None, batch_info=False):
     self.public_id = public_id
     self.rate_limits = list(rate_limits or [])
     # the run's, once it created it
@@ -82,6 +106,7 @@ class FakeServer:
     self.files = {}
     self.file_errors = {path: list(errors) for path, errors in (file_errors or {}).items()}
     self.end_errors = list(end_errors or [])
+    self.start_errors = list(start_errors or [])
     self.finished = False
     self.served = {}
     server = self
@@ -95,11 +120,12 @@ class FakeServer:
         pass
 
       def answer(self, status, body, headers=None):
-        payload = json.dumps(body).encode()
+        # bytes: the HTML page of a proxy in front of the server
+        payload = body if isinstance(body, bytes) else json.dumps(body).encode() if body is not None else b''
         self.send_response(status)
         for name, value in (headers or {}).items():
           self.send_header(name, value)
-        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Type', 'text/html' if isinstance(body, bytes) else 'application/json')
         self.send_header('Content-Length', str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
@@ -125,6 +151,8 @@ class FakeServer:
             return self.answer(output_status, output_error or {'error': 'no'})
           if not body.get('is_pending') and server.end_errors:
             return self.answer(*server.end_errors.pop(0))
+          if body.get('is_running') and server.start_errors:
+            return self.answer(*server.start_errors.pop(0))
           if server.run_public_id is None and server.rate_limits:
             limited = {'reason': 'rate_limited', **server.rate_limits.pop(0)}
             return self.answer(429, limited, {'Retry-After': str(limited['retry_after'])})
@@ -138,13 +166,23 @@ class FakeServer:
             return self.answer(400, {'error': "public_id must be 16 characters of a-z and 2-7, not only digits, and not another run's.", 'reason': 'invalid_public_id'})
           if server.public_id and server.run_public_id is None:
             server.run_public_id = sent_public_id or server.public_id
+          if newer_attempt and body.get('sent_later'):
+            return self.answer(409, {'error': "A newer attempt of this run started on 2026-12-22 at 10:00 UTC: QA-Board keeps its results.", 'reason': 'newer_attempt'})
           server.finished = not body.get('is_pending')
           if body.get('storage') == 'upload' and body.get('is_running') and not body.get('keep_previous'):
             server.files.clear()
           wants_preview = input_preview is not None and body.get('is_running') and (body.get('project'), input_preview) not in server.previews
           return self.answer(200, {'id': run_id(), **({'public_id': server.run_public_id} if server.public_id else {}),
+                                   'started_at': '2026-12-22T09:00:00.123456Z',
                                    **({'local_changes_level': local_changes_level} if local_changes_level else {}),
-                                   **({'input_preview': {'input_id': input_preview}} if wants_preview else {})})
+                                   **({'input_preview': {'input_id': input_preview}} if wants_preview else {}),
+                                   **({'storage_quota': storage_quota} if storage_quota and server.finished and body.get('storage') == 'upload' else {})})
+        if self.command == 'GET' and batch_info and urlsplit(self.path).path.startswith('/api/v1/commit/'):
+          label = parse_qs(urlsplit(self.path).query)['batch'][0]
+          return self.answer(200, {'id': 1, 'batches': {label: {'id': 7, 'label': label, 'outputs': server.runs()}}})
+        if self.command == 'GET' and re.fullmatch(r'/api/v1/output/\w+/?', urlsplit(self.path).path):
+          asked = 'storage_quota' in parse_qs(urlsplit(self.path).query)
+          return self.answer(200, {'id': run_id(), 'is_pending': False, 'is_failed': False, **({'storage_quota': storage_quota} if storage_quota and asked else {})})
         if self.path.endswith('/upload-plan') and bucket_min_size is not None:
           error = server.plan_errors.pop(0) if server.plan_errors else None
           if error is not None:
@@ -152,12 +190,14 @@ class FakeServer:
           if server.finished:
             return self.answer(409, {'error': 'The run has ended', 'reason': 'not_running'})
           if bucket_min_size is False:
-            return self.answer(200, {'direct': False})
+            too_large = {f['path']: {'error': f"{f['path']} is {f['size']} bytes: this server takes files up to {max_file_size} bytes, so it wasn't kept.",
+                                     'reason': 'too_large', 'max_file_size': max_file_size}
+                         for f in body.get('files', []) if max_file_size is not None and f['size'] > max_file_size}
+            return self.answer(200, {'direct': False, **({'max_file_size': max_file_size} if max_file_size is not None else {}), **({'refused': too_large} if too_large else {})})
           server.plans += 1
-          index = ('log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'run.json', 'metrics.json', 'manifest.outputs.json', 'manifest.inputs.json')
           files = {f['path']: {'url': f"{server.url}/bucket/{quote(f['path'])}?X-Amz-Signature={server.plans}&size={f['size']}",
                                'headers': {'Content-Type': 'application/octet-stream', 'x-amz-checksum-sha256': base64.b64encode(bytes.fromhex(f['sha256'])).decode()}}
-                   for f in body.get('files', []) if f['size'] >= bucket_min_size and f['path'] not in index}
+                   for f in body.get('files', []) if f['size'] >= bucket_min_size and f['path'] not in index_files}
           refused = {path: {'error': f"{path} is too big: the project's bucket takes files up to {bucket_max_size} bytes, so it wasn't kept.", 'reason': 'too_large'}
                      for path in files if bucket_max_size is not None and int(parse_qs(urlsplit(files[path]['url']).query)['size'][0]) > bucket_max_size}
           files = {path: plan for path, plan in files.items() if path not in refused}
@@ -224,6 +264,7 @@ class FakeServer:
             return self.answer(400, {'error': 'BadDigest'})
           server.bucket[path] = content
           self.send_response(200)
+          self.send_header('ETag', f'"{hashlib.md5(content).hexdigest()}"')
           self.send_header('Content-Length', '0')
           self.end_headers()
           return
@@ -242,6 +283,8 @@ class FakeServer:
         path = unquote(url.path).split('/files/', 1)[-1]
         offset = parse_qs(url.query).get('offset', [None])[0]
         server.requests.append(('PUT', self.path, content, dict(self.headers)))
+        if 'Content-Length' not in self.headers:
+          return self.answer(411, {'error': "Send the file's size (Content-Length): chunked uploads aren't supported."})
         if server.file_errors.get(path):
           return self.answer(*server.file_errors[path].pop(0))
         if server.finished:
@@ -271,6 +314,10 @@ class FakeServer:
     return [{'number': n, 'headers': {},
              'url': f"{self.url}/bucket/{quote(upload['path'])}?uploadId={upload_id}&partNumber={n}&X-Amz-Signature=x&size={min(self.part_size, upload['size'] - (n - 1) * self.part_size)}"}
             for n in range(first, min(count, first + self.part_page - 1) + 1)]
+
+  def runs(self):
+    """The runs that ended, as the commit's results list them. They all have the id 42"""
+    return {'42': {'id': 42, 'output_dir_url': '/s/uploads/42', 'is_pending': False, 'is_failed': False, 'metrics': {}}} if self.finished else {}
 
   def close(self):
     self.httpd.shutdown()
@@ -355,6 +402,76 @@ class ActiveRunTestCase(unittest.TestCase):
     return self.storage / 'kitefin/detector' / self.commit[:2] / self.commit[2:16] / relative
 
 
+class TestMissedTargets(ActiveRunTestCase):
+  """A run that works and isn't good enough: not failed, and it says why (qaboard/targets.py)"""
+  CODE = """
+import qaboard as qb
+from qaboard import Metric
+with qb.start_run(input="portrait/01.jpg", experiment="faces") as run:
+  assert run.run.missed == []
+  run.log_metrics({"psnr": Metric(28.1, label="PSNR", suffix=" dB", smaller_is_better=False, target=30, target_passfail=True), "ssim": Metric(0.5, smaller_is_better=False, target=0.9)})
+  run.missed("no face found")
+  run.missed("no face found")
+  run.log_metrics({"missed": "too dark", "faces": 0})
+psnr = {"metric": "psnr", "value": 28.1, "target": 30, "smaller_is_better": False}
+assert run.run.missed == [{"reason": "no face found"}, {"reason": "too dark"}, psnr], run.run.missed
+assert not run.is_failed and "missed" not in run.run.metrics
+assert run.run.status == "missed" and repr(run).endswith("finished, misses its targets>"), repr(run)
+run.missed("too late")
+assert len(run.run.missed) == 3
+"""
+
+  def test_a_program_wrote_the_metrics(self):
+    """metrics.json, written while the run runs, as with `qa run`: it was replaced without a word"""
+    server = self.server()
+    result = self.python(code="""
+import json
+import qaboard as qb
+qb.define_metric("ap/*", smaller_is_better=False)
+with qb.start_run(input="eval") as run:
+  run.log({"frames": 3})
+  run.log_metrics({"status": {"text": "unstable", "icon": "warning-sign"}})
+  (run.output_dir / "metrics.json").write_text(json.dumps({
+    "psnr": {"value": 31.2, "suffix": " dB"}, "ap": {"cat": 0.5}, "frames": 1, "missed": "too dark",
+    "params": {"model": "v2"}, "compute_time": 1000, "is_failed": False,
+  }))
+""", server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    finished = server.outputs()[-1]
+    metrics = {k: v for k, v in finished['metrics'].items() if k != 'compute_time'}
+    self.assertEqual(metrics, {"psnr": 31.2, "ap/cat": 0.5, "frames": 3, "status": {"text": "unstable", "icon": "warning-sign"}, "missed": ["too dark"], "is_failed": False})
+    self.assertLess(finished['metrics']['compute_time'], 100)
+    self.assertEqual(finished['data']['params']['model'], "v2")
+    self.assertEqual({k: v for k, v in finished['metrics_definitions'].items() if k in ('psnr', 'ap/cat')},
+                     {"psnr": {"suffix": " dB", "smaller_is_better": None}, "ap/cat": {"smaller_is_better": False}})
+    # one from before the run is an earlier attempt's
+    result = self.python(QA_OFFLINE='1', code="""
+import json, pathlib
+import qaboard as qb
+folder = pathlib.Path("again"); folder.mkdir()
+(folder / "metrics.json").write_text('{"old": 1}')
+with qb.start_run(input="eval", output_dir=folder) as run:
+  run.log_metrics({"new": 2})
+assert "old" not in json.loads((folder / "metrics.json").read_text())
+with qb.start_run(input="eval", output_dir=folder, resume=True) as run:
+  (folder / "metrics.json").write_text('{"half": ')
+assert json.loads((folder / "metrics.json").read_text())["new"] == 2
+""")
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn("could not read", result.stderr)
+
+  def test_the_run_says_why(self):
+    server = self.server()
+    result = self.python(code=self.CODE, server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn("the run misses its targets: no face found, too dark, PSNR 28.1 dB (target ≥ 30 dB)\n", result.stderr)
+    self.assertIn("run.missed(): the run is finished, not logged", result.stderr)
+    *before, finished = server.outputs()
+    self.assertEqual((finished['is_failed'], finished['metrics']['missed']), (False, ['no face found', 'too dark']))
+    self.assertEqual(finished['metrics_definitions']['psnr']['target_passfail'], True)
+    self.assertTrue(all('missed' not in body.get('metrics', {}) for body in before))
+
+
 class TestSharedRuns(ActiveRunTestCase):
   def test_a_training_shows_like_a_qa_run(self):
     server = self.server()
@@ -367,6 +484,7 @@ class TestSharedRuns(ActiveRunTestCase):
     self.assertRegex(public_id, r'^[a-z2-7]{16}$')
     self.assertEqual(server.run_public_id, public_id)
     self.assertIn(f"results: {server.url}/kitefin/detector/commit/{self.commit}?batch=%40alice%7C+lr-sweep&filter=id%3A{public_id}", result.stderr)
+    self.assertEqual(result.stderr.count(f"all the runs of lr-sweep: {server.url}/kitefin/detector/runs/lr-sweep\n"), 1, result.stderr)
     started, *_, finished = server.outputs()
     run_dir = self.shared_dir()
 
@@ -416,6 +534,36 @@ class TestSharedRuns(ActiveRunTestCase):
       # others, like the server, can list and delete the run's folder
       self.assertEqual(run_dir.stat().st_mode & 0o777, 0o777)
       self.assertEqual((run_dir / 'checkpoints').stat().st_mode & 0o777, 0o777)
+
+  def test_what_describes_the_input_is_its_metadata(self):
+    server = self.server()
+    result = self.python(server=server, code="""
+import qaboard as qb
+metadata = {"device": "watch-6", "age": 41, "_cache": "/tmp/x", "labels": ("a", "b")}
+with qb.start_run(input="wrist/017", configs=["v2"], metadata=metadata) as run:
+  run.log_metrics({"mae": 3.1})
+  described = run.output_dir
+print('metadata', dict(run.input_metadata) == dict(run.run.input_metadata) == {"device": "watch-6", "age": 41, "labels": ["a", "b"]})
+with qb.start_run(input="wrist/017", configs=["v2"]) as run:
+  pass
+from qaboard import attempts
+print('same run', attempts.split(run.output_dir)[0] == attempts.split(described)[0])
+try:
+  qb.start_run(input="x", metadata="watch-6")
+except TypeError as e:
+  print(e)
+""")
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn('metadata True', result.stdout)
+    self.assertIn('same run True', result.stdout)
+    self.assertIn("start_run(metadata=...) is a mapping that describes the input", result.stdout)
+    started, finished, started_again, finished_again = server.outputs()
+    for sent in (started, finished):
+      self.assertEqual(sent['input_metadata'], {'device': 'watch-6', 'age': 41, 'labels': ['a', 'b']})
+      self.assertEqual(sent['configurations'], ['v2'])
+    # not given: the server keeps what the input has
+    for sent in (started_again, finished_again):
+      self.assertNotIn('input_metadata', sent)
 
   def test_servers_from_before_public_ids(self):
     # they answer the integer id only, and ignore the one the run chose: links filter on the integer id, at the end of
@@ -638,6 +786,41 @@ with qb.start_run(input="train/coco-mini") as run:
     self.assertIn('model.onnx', server.files)
 
 
+class TestWhatRunsSayForLists(ActiveRunTestCase):
+  """What the Runs page needs to be right without opening each run"""
+  def test_a_run_that_ended_well_is_not_replaced_without_a_word(self):
+    server = self.server()
+    script = ("import qaboard as qb\n"
+              "with qb.start_run(experiment='sweep', configs=[{'lr': 0.1}], capture_output=False) as run:\n"
+              "  run.log({'loss': 1})\n"
+              "  if False: raise ValueError('no such dataset')\n")
+    said = "it replaces the earlier one, that ended well"
+    self.assertNotIn(said, self.python(code=script, server=server).stderr)
+    again = self.python(code=script, server=server)
+    self.assertEqual(again.returncode, 0, again.stderr)
+    self.assertIn(said, again.stderr)
+    self.assertIn("{'seed': 1}", again.stderr)
+    # other parameters: another run
+    self.assertNotIn(said, self.python(code=script.replace('0.1', '0.2'), server=server).stderr)
+    # a run that failed is there to be done again
+    self.python(code=script.replace('False', 'True'), server=server)
+    self.assertNotIn(said, self.python(code=script, server=server).stderr)
+
+  def test_why_it_failed_and_which_metrics_diverged(self):
+    server = self.server()
+    result = self.python(code="import qaboard as qb\n"
+                         "with qb.start_run(experiment='a//b/', summary={'best': 'min'}, capture_output=False) as run:\n"
+                         "  for step, loss in enumerate([0.5, 0.1, float('nan'), float('inf')]):\n"
+                         "    run.log({'loss': loss, 'best': loss, 'recovers': 1 if step == 3 else loss})\n"
+                         "  raise ValueError('no such dataset\\nmore')\n", server=server)
+    self.assertNotEqual(result.returncode, 0)
+    last = server.outputs()[-1]
+    self.assertEqual(last['data']['error'], 'ValueError: no such dataset\nmore')
+    # the last finite value is the metric, and isn't its result
+    self.assertEqual((last['metrics']['loss'], last['data']['not_finite']), (0.1, {'loss': 2}))
+    self.assertEqual(last['batch_label'].split('| ')[-1], 'a/b')
+
+
 class TestWhenTheServerIsAway(ActiveRunTestCase):
   """Logging never fails, or waits, because of the server: the files have everything."""
   def test_no_server(self):
@@ -819,6 +1002,56 @@ class TestSendLater(ActiveRunTestCase):
     self.assertEqual(again.returncode, 0, again.stderr)
     self.assertIn('Nothing to send', again.stderr)
     self.assertEqual(len(server.outputs()), 1)
+
+  def test_a_newer_attempt_is_left_alone(self):
+    for storage in ('shared', 'upload'):
+      with self.subTest(storage=storage):
+        if storage == 'upload':
+          (self.project / 'qaboard.yaml').write_text("project:\n  name: kitefin/detector\n  url: git@example.com:kitefin/detector.git\n")
+          git(self.project, 'commit', '-q', '-am', 'No storage')
+        self.assertEqual(self.python(server='http://127.0.0.1:9').returncode, 0)
+        folder = self.storage if storage == 'shared' else self.project / 'output'
+        record, = folder.rglob('.qaboard/unsent.json')
+        server = self.server(newer_attempt=True)
+        sent = self.qa('sync', '--server', server.url, str(folder))
+        # nothing to fix: not an error
+        self.assertEqual(sent.returncode, 0, sent.stderr)
+        self.assertIn('left alone: ', sent.stdout)
+        self.assertIn('A newer attempt of this run started', sent.stdout)
+        self.assertNotIn('sent: ', sent.stdout)
+        self.assertEqual(server.files, {})
+        self.assertTrue(record.is_file())
+        # said once, and remembered: the run stays, listed by --dryrun
+        again = self.qa('sync', '--server', server.url, str(folder))
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(again.stdout, '')
+        self.assertIn('1 run left alone, like the last time', again.stderr)
+        listed = self.qa('--dryrun', 'sync', str(folder))
+        self.assertIn('A newer attempt of this run started', listed.stdout)
+        # it still asks: once the server has no newer attempt (it was deleted), the run is sent
+        server = self.server()
+        sent = self.qa('sync', '--server', server.url, str(folder))
+        self.assertEqual(sent.returncode, 0, sent.stderr)
+        self.assertIn('sent: ', sent.stdout)
+        self.assertEqual(server.outputs()[-1]['metrics']['mAP'], 0.41)
+        self.assertFalse(record.exists())
+
+  def test_what_tells_if_an_attempt_is_newer(self):
+    from qaboard.unsent import _sent_later
+    # the server never heard of the run
+    self.assertEqual(self.python(server='http://127.0.0.1:9').returncode, 0)
+    record = json.loads((self.shared_dir() / '.qaboard/unsent.json').read_text())
+    self.assertIsNone(record['server_started_at'])
+    self.assertLess(record['started_at'][:19], record['saved_at'][:20])
+    self.assertEqual(_sent_later(record), {'started_at': record['started_at'], 'ended_at': record['saved_at']})
+    # it knew the run, and didn't hear how it ended: when it started, by the server's clock
+    server = self.server(end_errors=[(403, {'error': 'no', 'reason': 'missing_role'})] * 20)
+    self.assertEqual(self.python(server=server).returncode, 0)
+    record, = [json.loads(path.read_text()) for path in self.storage.rglob('.qaboard/unsent.json')]
+    self.assertEqual((record['run_id'], _sent_later(record)['known_started_at']), (42, '2026-12-22T09:00:00.123456Z'))
+    # records from before we saved it: only when they ended is sure
+    del record['server_started_at'], record['started_at']
+    self.assertEqual(_sent_later(record), {'ended_at': record['saved_at']})
 
   def test_refused_runs_are_sent_once_allowed(self):
     refusing = self.server(output_status=403, output_error={'error': 'You need the developer role to send results to kitefin/detector.', 'reason': 'missing_role'})
@@ -1002,6 +1235,18 @@ with qb.start_run(input="train/coco-mini", resume=sys.argv[1] == 'resume') as ru
     self.assertTrue((second / 'checkpoint-second.pt').exists() and (second / 'checkpoint-resume.pt').exists())
     self.assertEqual([json.loads(line)['_step'] for line in (second / 'series.jsonl').read_text().splitlines()], [0, 1])
 
+  def test_a_run_again_in_its_own_folder_drops_the_media_it_logged(self):
+    code = "import qaboard as qb, sys\nwith qb.start_run(output_dir='my-run', resume={resume}) as run:\n  run.log_media('{key}', qb.Text('x'), step=0)"
+    run_dir = self.project / 'my-run'
+    # not a run yet: files another program wrote, in the same format
+    (run_dir / 'media/theirs').mkdir(parents=True)
+    (run_dir / 'media/theirs/0_0.txt').write_text('x')
+    (run_dir / 'media.jsonl').write_text('{"_step": 0, "key": "theirs", "kind": "text", "index": 0, "path": "media/theirs/0_0.txt"}\n')
+    for key, resume, expected in (('first', False, ['first', 'theirs']), ('second', True, ['first', 'second', 'theirs']), ('third', False, ['theirs', 'third'])):
+      result = self.python(code=code.format(key=key, resume=resume), QA_OFFLINE='1')
+      self.assertEqual(result.returncode, 0, result.stderr)
+      self.assertEqual(sorted(p.name for p in (run_dir / 'media').iterdir()), expected)
+
   def test_what_logging_accepts(self):
     result = self.python(QA_OFFLINE='1', code="""
 import math
@@ -1037,13 +1282,21 @@ assert [p.step for p in run.series("ok")] == [12] and run.series("lr") == [] and
 assert 'run.fail()' in raises(ValueError, run.log_metrics, {"is_failed": True})
 raises(TypeError, run.log_metrics, {"x": [1, 2]})
 raises(ValueError, run.log_artifact, "../outside.txt", b"x")
+# why it misses its targets: said with a reason, each once. A number is a metric like others
+for reason in (True, "", " ", None, 3, ["blurry", 1]):
+  assert "takes the reason" in raises(TypeError, run.missed, reason)
 raises(ValueError, run.log_artifact, "report.txt", "not-a-file")
 run.log_metrics({"mAP": 0.41, "verdict": "good", "nan": math.nan, "loss": 0.2})
 run.log_params({"model": {"depth": 50}})
 run.log_params({"model": {"width": 2}, "lr": 0.2})
 run.log_metrics({"long": "x" * 600})
-assert dict(run.metrics) == {"loss": 0.2, "ok": 2.0, "mAP": 0.41, "verdict": "good", "long": "x" * 500}, run.metrics
+assert dict(run.metrics) == {"loss": 0.2, "ok": 2.0, "mAP": 0.41, "verdict": "good", "nan": None, "long": "x" * 500}, run.metrics
 assert run.params == {"lr": 0.2, "model": {"depth": 50, "width": 2}}, run.params
+# with the rules of what run() returns: badges stay whole, params are the run's
+badge = {"text": "unstable", "icon": "warning-sign"}
+run.log_metrics({"status": badge, "latency": {"p99": {"value": 12, "suffix": " ms"}}, "params": {"lr": 0.3}})
+assert (run.metrics["status"], run.metrics["latency/p99"], run.params["lr"]) == (badge, 12, 0.3), run.metrics
+run.log_params({"lr": 0.2})
 # links: the same text replaces the link, they show as the run's badges
 run.log_link("Model card", "https://hub/v1")
 run.log_link("Dataset", "https://data/coco", icon="database")
@@ -1072,6 +1325,31 @@ raises(ValueError, qb.start_run, project="another/project")
 """)
     self.assertEqual(result.returncode, 0, result.stderr)
     self.assertEqual(result.stderr.count('not logging loss'), 1)
+
+  def test_what_integrations_use(self):
+    # the W&B and MLflow shims (qaboard/integrations/): not in the user docs
+    result = self.python(code="""
+import qaboard as qb
+run = qb.start_run(input="a", share=False, summary={"loss": "min"})
+assert run.last_step == -1
+for step, loss in ((1, 3), (4, 1), (7, 2)):
+  run.log({"loss": loss, "val/acc": loss}, step=step)
+assert run.last_step == 7
+run.set_summary("loss", "max")
+run.set_summary("val/*", "mean")
+assert dict(run.metrics) == {"loss": 3, "val/acc": 2}, run.metrics
+try:
+  run.set_summary("loss", "median")
+except ValueError as e:
+  assert "expected one of last, min" in str(e), e
+else:
+  raise AssertionError("unknown summaries are refused")
+run.finish()
+run = qb.start_run(input="a", share=False, resume=True)
+assert run.last_step == 7
+run.finish()
+""")
+    self.assertEqual(result.returncode, 0, result.stderr)
 
   def test_summaries_by_pattern(self):
     result = self.python(QA_OFFLINE='1', code="""
@@ -1219,6 +1497,63 @@ time.sleep(60)
     process.communicate(timeout=60)
     self.assertNotEqual(process.returncode, 0)
     self.assertEqual([(o['is_pending'], o.get('is_failed')) for o in server.outputs()], [(True, None), (False, True)])
+    # and why, for its card
+    self.assertRegex(server.outputs()[-1]['data']['stopped'], r'^stopped by SIGTERM after \d+ s')
+
+  def test_a_program_that_handles_sigterm_keeps_its_handler(self):
+    # e.g. to save a checkpoint before the scheduler's SIGKILL: with and without a `with` block, it decides how the run ends
+    from tests.environment import outside_ci
+    for end, failed in (('sys.exit(1)', True), ('sys.exit(0)', False)):
+      for start in ('run = qb.start_run(input="a")\nif True:', 'with qb.start_run(input="a") as run:'):
+        with self.subTest(end=end, start=start):
+          server = self.server()
+          (self.project / 'handles.py').write_text(f"""
+import os, signal, sys, time
+import qaboard as qb
+def save_checkpoint(signo, frame):
+  # not print(): it fails when the signal comes while print("started") is still writing
+  os.write(1, b"checkpoint\\n")
+  {end}
+signal.signal(signal.SIGTERM, save_checkpoint)
+{start}
+  print("started", flush=True)
+  time.sleep(60)
+""")
+          environ = outside_ci()
+          environ.update({'PYTHONPATH': str(ROOT), 'HOME': str(self.home), 'QABOARD_IGNORE_SITE': '1', 'QA_USER': 'alice', 'QABOARD_URL': server.url})
+          process = subprocess.Popen([sys.executable, 'handles.py'], cwd=self.project, env=environ, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+          self.addCleanup(process.kill)
+          self.assertEqual(process.stdout.readline().strip(), 'started')
+          process.terminate()
+          out, _ = process.communicate(timeout=60)
+          self.assertIn('checkpoint', out)
+          last = server.outputs()[-1]
+          self.assertEqual((last['is_pending'], bool(last.get('is_failed') or last['metrics'].get('is_failed')), 'stopped' in last['data']), (False, failed, failed))
+
+  def test_a_script_that_exits_with_an_error_fails_its_run(self):
+    # Python tells its atexit hooks nothing about the exit code (qaboard/process_exit.py)
+    caught = "try:\n  sys.exit(1)\nexcept SystemExit:\n  pass"
+    without_monitoring = "del sys.monitoring"  # like Python 3.11
+    cases = [
+      ('exit-1', '', 'sys.exit(1)', True),
+      ('exit-message', '', 'sys.exit("the loss diverged")', True),
+      ('exit-0', '', 'sys.exit(0)', False),
+      ('exit', '', 'sys.exit()', False),
+      ('exception', '', '1/0', True),
+    ]
+    if hasattr(sys, 'monitoring'):
+      cases += [
+        *((f'old-{name}', without_monitoring, end, failed) for name, _, end, failed in cases),
+        ('raise', '', 'raise SystemExit(2)', True),
+        ('caught', '', caught, False),
+        ('caught-then-exit-0', '', f'{caught}\nraise SystemExit(0)', False),
+      ]
+    for name, before, end, failed in cases:
+      with self.subTest(name):
+        result = self.python(QA_OFFLINE='1', code=f"import sys\n{before}\nimport qaboard as qb\nrun = qb.start_run(output_dir={name!r})\n{end}")
+        self.assertEqual(result.returncode != 0, failed, result.stderr)
+        self.assertEqual(json.loads((self.project / name / 'metrics.json').read_text())['is_failed'], failed, result.stderr)
+        self.assertIn('failed' if failed else 'finished', result.stderr)
 
   @unittest.skipUnless(hasattr(os, 'fork'), 'needs fork')
   def test_forked_workers_dont_log(self):
@@ -1367,11 +1702,32 @@ with qb.start_run(input="slow") as run:
     result = self.python(server=server)
     self.assertEqual(result.returncode, 0, result.stderr)
     self.assertIn("the server doesn't have all the run's files", result.stderr)
-    self.assertIn("model.onnx: ", result.stderr)
+    self.assertIn("model.onnx is larger than what this server accepts (1 MB).", result.stderr)
     self.assertNotIn('model.onnx', server.files)
     self.assertFalse(server.outputs()[-1]['is_pending'])
     # the run's page can say so
     self.assertEqual(server.outputs()[-1]['data']['files_missing'], 1)
+
+  def test_a_nearly_full_quota_is_said_once_after_the_files(self):
+    two_runs = "import qaboard as qb\nfor name in ('a', 'b'):\n  with qb.start_run(name, share=True) as run:\n    (run.output_dir / 'x.bin').write_bytes(b'x')\n    run.log({'loss': 1})\n"
+    server = self.server(storage_quota=NEARLY_FULL)
+    result = self.python(code=two_runs, server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(result.stderr.count(f"qaboard: WARNING: {NEARLY_FULL['message']}\n"), 1, result.stderr)
+    self.assertLess(result.stderr.index('qaboard: finished:'), result.stderr.index(NEARLY_FULL['message']))
+    self.assertEqual(result.stdout, '')
+    # in a batch's runs, `qa batch` says it
+    result = self.python(code=two_runs, server=self.server(storage_quota=NEARLY_FULL), QA_BATCH='true')
+    self.assertNotIn(NEARLY_FULL['message'], result.stderr)
+    # nothing nearly full, or a server that doesn't say it
+    result = self.python(code=two_runs, server=self.server())
+    self.assertNotIn('storage and uses', result.stderr)
+
+  def test_an_answer_without_words_about_the_quota_says_nothing(self):
+    from qaboard.storage_quota import quota_in
+    self.assertEqual(quota_in({'storage_quota': NEARLY_FULL}), NEARLY_FULL)
+    for answer in (None, [], {}, {'storage_quota': None}, {'storage_quota': 'full'}, {'storage_quota': {'left': 3}}, {'storage_quota': {'message': ''}}):
+      self.assertIsNone(quota_in(answer), answer)
 
   def test_a_resumed_run_keeps_what_it_sent(self):
     server = self.server()
@@ -1502,8 +1858,18 @@ class TestWithoutAProject(ActiveRunTestCase):
     result = self.python(cwd=self.notebooks, server=server, code=code, QA_PROJECT='kitefin/planner', QA_STORAGE=str(self.storage))
     self.assertEqual(result.returncode, 0, result.stderr)
     self.assertEqual(result.stderr.count('what QA-Board chose for you'), 1, result.stderr)
-    for said in ("project 'kitefin/planner', from $QA_PROJECT", "'<local:alice>', a placeholder commit", "your own batch, '@alice| default'", "without a qaboard.yaml"):
+    for said in ("project 'kitefin/planner', from $QA_PROJECT", "the run has no commit. It joins your other runs from this machine (<local:alice>)", "Pass commit= to attach it", "your own batch, '@alice| default'", "without a qaboard.yaml"):
       self.assertIn(said, result.stderr)
+    # another project, e.g. in a notebook: said again, once, not for each run or batch
+    code = """
+import qaboard as qb
+for project in ('kitefin/detector', 'kitefin/planner', 'kitefin/detector'):
+  for batch in ('a', 'b'):
+    qb.start_run(project=project, batch=batch).finish()
+"""
+    result = self.python(cwd=self.notebooks, server=server, code=code)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(result.stderr.count('what QA-Board chose for you'), 2, result.stderr)
     # no server: it says why the run isn't in the web app
     result = self.python(cwd=self.notebooks, code="import qaboard as qb\nqb.start_run(project='kitefin/detector').finish()")
     self.assertIn("no QA-Board server is set", result.stderr)
@@ -1639,3 +2005,25 @@ class TestImport(ActiveRunTestCase):
 
 if __name__ == '__main__':
   unittest.main()
+
+
+class TestInputsInBuckets(ActiveRunTestCase):
+  def test_runs_on_an_input_in_a_bucket_download_it(self):
+    server = self.server()
+    result = self.python(server=server, code="""
+from unittest import mock
+import qaboard as qb
+from qaboard import bucket_inputs
+with mock.patch('qaboard.bucket_inputs.fetch') as fetch:
+  with qb.start_run(input="night/1.png", database="s3://frames/drives") as run:
+    run.log({"loss": 1.0})
+(database, input), _ = fetch.call_args
+print('fetched', input, database == bucket_inputs.location('s3://frames/drives'))
+with mock.patch('qaboard.bucket_inputs.fetch', side_effect=bucket_inputs.BucketInputsError('no bucket is connected')):
+  with qb.start_run(input="night/2.png", database="s3://frames/drives") as run:
+    run.log({"loss": 1.0})
+""", QABOARD_INPUTS_CACHE=str(self.home / 'inputs'))
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn('fetched night/1.png True', result.stdout)
+    self.assertIn("night/2.png wasn't downloaded from s3://frames/drives: no bucket is connected", result.stdout + result.stderr)
+    self.assertEqual(server.outputs()[-1]['is_failed'], False)

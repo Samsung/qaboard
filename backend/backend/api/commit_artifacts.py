@@ -17,7 +17,12 @@ files and the binaries the CI built.
   and the files it reads itself (`server_keeps`: qaboard.yaml, the batch files, the entrypoint). The listing gives a
   short-lived signed URL for each file in the bucket: pods download them from there, without our token.
   Design: docs/design/bring-your-own-bucket.md.
+- The web app shows people what was saved, wherever it is (a shared storage too), group by group: GET
+  /api/v1/commit/<commit>/artifacts/groups?project=<project>.
+- Scripts find those of a branch, a milestone or a commit with `qaboard.artifacts()` (qaboard/commit_artifacts.py): GET
+  /api/v1/project/artifacts?project=<project>&commit=<any of them>. Nothing is hashed: they download a file or two.
 """
+import datetime
 import fnmatch
 import logging
 import os
@@ -33,13 +38,15 @@ from backend import app, db_session
 from ..access import invalid_project
 from .auth import is_authorized_user, ingest_access, forbidden_project
 from ..actor import batch_token_refused
+from ..commit_ids import id_filter
+from ..git_refs import on_branch
 from ..models import CiCommit
-from ..artifacts import CONFIG_NAMES, UPLOADED_ARTIFACTS, ARTIFACTS_SENT_BY, manifests, read_manifest
+from ..artifacts import CONFIG_NAMES, UPLOADED_ARTIFACTS, ARTIFACTS_SENT_BY, manifests, read_manifest, saved_files
 from .. import sender_trust
 from .. import buckets, locations, quotas, uploads, tokens
 from ..uploads import FULL_COMMIT_ID
 from qaboard.api import dir_to_url
-from qaboard.commit_artifacts import bundle_hash, sha256_of
+from qaboard.commit_artifacts import bundle_hash, listed_hash, sha256_of
 from qaboard.conventions import Reason
 
 logger = logging.getLogger(__name__)
@@ -342,7 +349,7 @@ def plan_commit_artifacts(commit_id):
       limit = min(bucket.max_file_size, buckets.SINGLE_PUT_MAX)
       if size > limit:
         # raising the bucket's limit can't help above one request's
-        message = (buckets.too_large_message(path, size, limit) if limit < buckets.SINGLE_PUT_MAX else
+        message = (buckets.too_large_message(path, size, limit, bucket, artifact=True) if limit < buckets.SINGLE_PUT_MAX else
                    f"{path} is {buckets.human_size(size)}: artifacts are sent in one request, at most {buckets.human_size(limit)} each. "
                    "Leave it out of `artifacts` in qaboard.yaml, or split it.")
         refused_files[path] = {"error": message, "reason": Reason.TOO_LARGE, "max_file_size": limit}
@@ -396,7 +403,7 @@ def upload_commit_artifact(commit_id, path):
   to_bucket = bucket is not None and not server_keeps(ci_commit, relative) and request.content_length >= bucket.inline_max
   if to_bucket and request.content_length > bucket.max_file_size:
     db_session.rollback()
-    return jsonify({"error": buckets.too_large_message(path, request.content_length, bucket.max_file_size), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}), 413
+    return jsonify({"error": buckets.too_large_message(path, request.content_length, bucket.max_file_size, bucket, artifact=True), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}), 413
   if refusal := quotas.admit(project_id, submitted_by, request.content_length, 'bucket' if to_bucket else 'server', bucket=bucket if to_bucket else None):
     db_session.rollback()
     return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
@@ -407,7 +414,7 @@ def upload_commit_artifact(commit_id, path):
     if directory is None:
       directory = uploads.commit_artifacts_dir(project_id, commit_id)
     started = time.monotonic()
-    size = uploads.save_file(directory, path, request.stream, request.content_length, sha256=sha256)
+    size = uploads.save_file(directory, path, request.stream, request.content_length, sha256=sha256, artifact=True, relayed=to_bucket)
   except uploads.UploadError as e:
     db_session.rollback()
     return jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status
@@ -491,6 +498,120 @@ def get_commit_artifacts(commit_id):
     # who sent them (claim_artifacts), for clients that only take the project's own: its CI's or an owner's.
     # In a shared storage, the filesystem says who could write them: we don't know
     **({"shared_storage": True} if shared else {}),
-    **({"sent_by": {"user_name": sent_by.get('user_name'), "trusted": bool(sent_by.get('trusted'))}}
-       if isinstance(sent_by := (ci_commit.data or {}).get(ARTIFACTS_SENT_BY), dict) else {}),
+    **sent_by(ci_commit),
+  })
+
+
+def sent_by(ci_commit) -> dict:
+  sender = (ci_commit.data or {}).get(ARTIFACTS_SENT_BY)
+  return {"sent_by": {"user_name": sender.get('user_name'), "trusted": bool(sender.get('trusted'))}} if isinstance(sender, dict) else {}
+
+
+@app.route("/api/v1/commit/<commit_id>/artifacts/groups", methods=['GET'])
+def get_commit_artifact_groups(commit_id):
+  """
+  What `qa save-artifacts` saved for a commit, in a shared storage or sent to the server, for people: {"files":
+  {path in the repository: {"st_size", "md5" or "sha256", "in_git", "groups"}}, "groups", "saved_at", "sent_by",
+  "problems"}. As its manifests list them, without reading the files. `in_git`: whether the file is the commit's own,
+  unchanged; missing when an older `qa` saved it. Nothing saved, or deleted: no files.
+  """
+  project_id = request.args.get('project')
+  if error := invalid_project(project_id):
+    return error
+  if not is_authorized_user(None, project_id):
+    return forbidden_project(project_id)
+  ci_commit = find_commit(project_id, commit_id)
+  if ci_commit is None:
+    return jsonify({"error": f"QA-Board doesn't know the commit {commit_id} of {project_id}.", "reason": Reason.UNKNOWN_COMMIT}), 404
+  return jsonify(artifact_groups(ci_commit))
+
+
+def artifact_groups(ci_commit) -> dict:
+  empty = {"files": {}, "groups": [], "saved_at": None, "problems": []}
+  if ci_commit.artifacts_deleted:
+    return {**empty, "deleted": True}
+  try:
+    if not ci_commit.artifacts_dir.is_dir():
+      return empty
+    # commits say where their artifacts are: only our storage is read
+    ci_commit.check_artifacts_dir()
+    saved = saved_files(ci_commit.artifacts_dir)
+  except Exception as e:
+    logger.warning("Could not list the artifacts of %s %s: %s", ci_commit.project_id, ci_commit.hexsha, e)
+    return {**empty, "problems": [f"Could not read the artifacts: {e}"]}
+  if saved["saved_at"] is not None:
+    saved["saved_at"] = datetime.datetime.fromtimestamp(saved["saved_at"], datetime.timezone.utc).isoformat()
+  # what the runs that ran from them say (data.artifacts)
+  return {**saved, "hash": listed_hash(saved["files"]), **(sent_by(ci_commit) if saved["files"] else {})}
+
+
+# How many of a branch's latest commits we look at to find one with artifacts: the CI of the latest may still be building
+MAX_BRANCH_COMMITS = 50
+
+
+def usable_artifacts(ci_commit) -> dict:
+  saved = artifact_groups(ci_commit)
+  return saved if saved["files"] else {}
+
+
+@app.route("/api/v1/project/artifacts", methods=['GET'])
+def get_project_artifacts():
+  """
+  The artifacts of a commit named like people do, `commit`: a sha (or its start), a branch (its latest commit with
+  artifacts) or a shared milestone (its label, `#<number>` for any). Default: the project's reference branch.
+  {"project", "commit", "branch", "subproject", "url", "hash", "files", "groups", "saved_at", "sent_by"}: files as in
+  .../artifacts/groups, each at <server><url>/<path>, but those in a project's bucket (GET /commit/<commit>/artifacts).
+  """
+  from ..models import Project
+  from ..reference_branch import reference_branch_of
+  from .compare import find_milestone
+  project_id = request.args.get('project')
+  if error := invalid_project(project_id):
+    return error
+  if not is_authorized_user(None, project_id):
+    return forbidden_project(project_id)
+
+  def absent(message, reason=Reason.NOT_UPLOADED):
+    return jsonify({"error": message, "reason": reason}), 404
+  project = Project.query.filter(Project.id == project_id).one_or_none()
+  if project is None:
+    return absent(f"QA-Board doesn't know the project {project_id}.", Reason.UNKNOWN_COMMIT)
+  name = (request.args.get('commit') or '').strip() or reference_branch_of(project.data)
+
+  ci_commit, saved = None, {}
+  milestone = find_milestone(project_id, name)
+  if milestone is not None:
+    # it can be another project's commit
+    commit_project = milestone.commit_project_id or project_id
+    if commit_project != project_id and not is_authorized_user(None, commit_project):
+      return forbidden_project(commit_project)
+    ci_commit = find_commit(commit_project, milestone.commit_hexsha)
+  elif re.fullmatch(r'[0-9a-fA-F]{7,40}', name):
+    matches = CiCommit.query.filter(CiCommit.project_id == project_id, id_filter(CiCommit.hexsha, name.lower())).limit(2).all()
+    if len(matches) > 1:
+      return jsonify({"error": f"Several commits of {project_id} start with {name}: give more of its id."}), 400
+    ci_commit = matches[0] if matches else None
+  if ci_commit is not None:
+    saved = usable_artifacts(ci_commit)
+    if not saved:
+      what = "were deleted" if ci_commit.artifacts_deleted else "weren't saved"
+      return absent(f"The artifacts of {ci_commit.hexsha[:8]} of {ci_commit.project_id} {what}: run `qa save-artifacts` on this commit (the CI usually does).",
+                    Reason.DELETED if ci_commit.artifacts_deleted else Reason.NOT_UPLOADED)
+  else:
+    query = CiCommit.query.filter(CiCommit.project_id == project_id, on_branch(db_session, name, project_id))
+    commits = query.order_by(CiCommit.authored_datetime.desc()).limit(MAX_BRANCH_COMMITS).all()
+    if not commits:
+      return absent(f"{project_id} has no commit, branch or shared milestone named {name} on QA-Board.", Reason.UNKNOWN_COMMIT)
+    for ci_commit in commits:
+      if saved := usable_artifacts(ci_commit):
+        break
+    else:
+      return absent(f"None of the latest commits of {name} in {project_id} has artifacts: run `qa save-artifacts` in its CI.")
+  return jsonify({
+    **saved,
+    "project": ci_commit.project_id,
+    "commit": ci_commit.hexsha,
+    "branch": re.sub('^origin/', '', ci_commit.branch) if ci_commit.branch else None,
+    "subproject": ci_commit.project.id_relative or "",
+    "url": dir_to_url(ci_commit.repo_artifacts_dir),
   })

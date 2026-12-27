@@ -1,6 +1,6 @@
 """
 Compares the runs of two batches with the same numbers as the web app's views:
-- **Summary** (`webapp/src/components/metrics.jsx`): the median of each metric over the runs, the change vs the
+- **Summary** (`webapp/src/components/metrics.jsx`): each metric's average over the runs (or its `aggregation`), the change vs the
   reference, and the share of runs that meet the metric's target;
 - **Metrics diff** (`webapp/src/components/tables.jsx`): each run next to its reference run, matched like the web app
   does by default (`matching_output` in `webapp/src/matching/match.js`, without the rules users add in the web app's
@@ -18,6 +18,10 @@ import statistics
 from typing import Any, Dict, List, Optional, Tuple
 
 from qaboard.matching import config_distance
+from qaboard.metric_directions import undeclared_definition
+from qaboard.metrics import aggregate, aggregation_of
+from qaboard.same_content import same_content
+from qaboard.tolerance import tolerance_of, within_tolerance
 
 
 # ---------------------------------------------------------------------------- matching runs, like the web app
@@ -85,6 +89,41 @@ def matching_output(output: Dict, ref_outputs: List[Dict]) -> Tuple[Optional[Dic
   return ref, {key: (ref.get(key) if is_different else None) for key, is_different in differs.items()}
 
 
+class ReferenceRuns:
+  """
+  The reference's runs by what matching_output() wants in common with a run, so that it only looks at the few that can
+  match: comparing each run to each run of the reference takes seconds for batches of thousands of runs.
+  """
+  def __init__(self, ref_outputs: List[Dict]):
+    self.outputs = ref_outputs
+    self.by_key: Dict[Tuple, List[int]] = {}
+    # metadata is anything people write: an id can be a list or an object. Those are always candidates
+    self.unhashable: List[int] = []
+    for position, output in enumerate(ref_outputs):
+      try:
+        for key in self.keys(output):
+          self.by_key.setdefault(key, []).append(position)
+      except TypeError:
+        self.unhashable.append(position)
+
+  @staticmethod
+  def keys(output: Dict) -> List[Tuple]:
+    keys = [('input_path', output['input_path']), ('test_input_path', output.get('test_input_path'))]
+    if id := output['test_input_metadata'].get('id'):
+      keys.append(('id', id))
+    return keys
+
+  def candidates(self, output: Dict) -> List[Dict]:
+    """All the runs that can match, and maybe others, in the order of `ref_outputs` (it decides ties)"""
+    positions = set(self.unhashable)
+    try:
+      for key in self.keys(output):
+        positions.update(self.by_key.get(key, ()))
+    except TypeError:
+      return self.outputs
+    return [self.outputs[position] for position in sorted(positions)]
+
+
 # ---------------------------------------------------------------------------- numbers
 
 def is_number(value) -> bool:
@@ -134,8 +173,7 @@ def diff_cell(new, ref) -> Optional[Dict]:
     'new': new,
     'ref': ref,
     'delta': delta,
-    # the web app divides by |ref| + 0.00001
-    'delta_relative': delta / (abs(ref) + 0.00001),
+    'delta_relative': finite(relative_change(new, ref)),
   }
 
 
@@ -159,21 +197,27 @@ def smaller_is_better(definition: Optional[Dict]) -> Optional[bool]:
 def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
   """
   The metrics' definitions, with the web app's defaults (`metrics_fill_defaults` in `webapp/src/utils.js`).
-  Metrics that were not declared are shown too: `smaller_is_better` is None, QA-Board doesn't know which way is better.
+  Metrics that were not declared are shown too: `smaller_is_better` is None, QA-Board doesn't know which way is better,
+  unless their name says it (qaboard/metric_directions.py): then `direction_guessed` is true.
   """
   available_metrics = available_metrics or {}
   info = {}
   for key in keys:
     declared = key in available_metrics
-    m = available_metrics.get(key) or {}
+    m = (available_metrics.get(key) or {}) if declared else undeclared_definition(key)
     label = m.get('label') or key
     info[key] = {
       'label': label,
       'short_label': m.get('short_label') or label,
       'suffix': m.get('suffix') or '',
       'scale': m.get('scale') or 1.0,
-      'smaller_is_better': smaller_is_better(m) if declared else None,
+      'smaller_is_better': smaller_is_better(m),
+      'direction_guessed': m.get('direction_guessed') is True,
       'target': m.get('target'),
+      'tolerance': tolerance_of(m),
+      'aggregation': m.get('aggregation'),
+      # 'absolute': changes make sense in the metric's unit, not in percent. For the gate and `qa mcp`
+      'change': m.get('change'),
       'declared': declared,
     }
   return info
@@ -181,23 +225,63 @@ def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
 
 # ---------------------------------------------------------------------------- the comparison
 
-def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict]) -> Tuple[List[Dict], List[Dict]]:
-  """The runs the Summary aggregates: finished runs, and the reference's runs on the same inputs"""
-  new = [o for o in new_outputs if not o.get('is_pending') and o.get('output_type') != 'optim_iteration']
+def finished_outputs(outputs: List[Dict]) -> List[Dict]:
+  return [o for o in outputs if not o.get('is_pending') and o.get('output_type') != 'optim_iteration']
+
+
+def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], count_failed: bool = False) -> Tuple[List[Dict], List[Dict]]:
+  """
+  The runs `qa gate`'s medians are over: finished runs, and all the reference's runs on the same inputs. Not those that
+  failed, whose metrics are what they sent before, unless the project counts them.
+  """
+  counts = lambda o: not o.get('is_pending') and (count_failed or not o.get('is_failed'))  # noqa: E731
+  new = [o for o in finished_outputs(new_outputs) if counts(o)]
   new_inputs = {o.get('test_input_path') for o in new}
-  ref = [o for o in ref_outputs if not o.get('is_pending') and o.get('test_input_path') in new_inputs]
+  ref = [o for o in ref_outputs if counts(o) and o.get('test_input_path') in new_inputs]
   return new, ref
 
 
-def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_metrics: Optional[Dict] = None, metrics: Optional[List[str]] = None) -> Dict[str, Any]:
+def number_of(output: Optional[Dict], key: str) -> Optional[float]:
+  value = ((output or {}).get('metrics') or {}).get(key)
+  return value if is_number(value) else None
+
+
+def compared_values(new_values: List[float], matched_values: List[float], paired: List[Tuple], aggregation: str) -> Tuple[List[float], List[float]]:
   """
-  Per metric, the Summary's numbers: {median, count, pass_rate} of the new and reference runs, and the change.
+  The values that the Summary's numbers are over (`compared_values` in `webapp/src/utils/compare.js`): input by input, each
+  new run and the reference run it's matched with. When a sweep has more runs on some inputs, the reference's count as often:
+  if each run equals its reference, nothing changed. New runs without one are left out, unless none has one.
+  Totals are over all the runs, each once: counts of tests add up.
+  """
+  if aggregation == 'sum':
+    return new_values, matched_values
+  if not paired:
+    return new_values, []
+  return [new for new, _ in paired], [ref for _, ref in paired]
+
+
+def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_metrics: Optional[Dict] = None, metrics: Optional[List[str]] = None, count_failed: bool = False) -> Dict[str, Any]:
+  """
+  Per metric, {value, median, count, pass_rate} of the new and reference runs.
+  - `value`: the Summary's, by `aggregation`. Each new run counts against the reference run it's matched with (`compared`: how
+    many): see compared_values. `pass_rate`: over all the new runs, and the reference runs matched, each once.
+  - `median`, `count`, and the medians' `delta` and `delta_relative`: for `qa gate`, over all the reference's runs on the same
+    inputs.
+  Failed runs aren't in those numbers, unless `count_failed` (`count_failed_runs` in the project's settings). They are in `tests`.
   Per run, the Metrics diff's: its reference run, how they differ, and the change of each metric.
   `metrics` restricts the metrics, by default all those with numbers in the new runs.
   """
   new_all = sorted((prepare_output(o) for o in new_outputs), key=lambda o: o['id'])
   ref_all = sorted((prepare_output(o) for o in ref_outputs), key=lambda o: o['id'])
-  new, ref = summary_outputs(new_all, ref_all)
+  new = finished_outputs(new_all)
+  new_counted, ref = summary_outputs(new_all, ref_all, count_failed)
+  reference_runs = ReferenceRuns(ref_all)
+  matches = [matching_output(o, reference_runs.candidates(o)) for o in new]
+  # the runs in the numbers, each with its reference run if that one counts too
+  counted_ids = {o['id'] for o in new_counted}
+  counted = [(o, output_ref if output_ref and (count_failed or not output_ref.get('is_failed')) else None)
+             for o, (output_ref, _) in zip(new, matches) if o['id'] in counted_ids]
+  matched = list({output_ref['id']: output_ref for _, output_ref in counted if output_ref}.values())
 
   if metrics is None:
     keys = []
@@ -210,27 +294,36 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   summary = {}
   for key in keys:
     m = info[key]
-    new_values = [o['metrics'][key] for o in new if is_number((o.get('metrics') or {}).get(key))]
+    new_values = [o['metrics'][key] for o in new_counted if is_number((o.get('metrics') or {}).get(key))]
     ref_values = [o['metrics'][key] for o in ref if is_number((o.get('metrics') or {}).get(key))]
+    matched_values = [o['metrics'][key] for o in matched if is_number((o.get('metrics') or {}).get(key))]
     new_median, ref_median = median(new_values), median(ref_values)
+    aggregation = aggregation_of(m)
+    paired = [pair for pair in ((number_of(o, key), number_of(output_ref, key)) for o, output_ref in counted) if None not in pair]
+    new_compared, ref_compared = compared_values(new_values, matched_values, paired, aggregation)
+    new_value, ref_value = aggregate(new_compared, aggregation), aggregate(ref_compared, aggregation)
     summary[key] = {
       **m,
-      'new': {'median': new_median, 'count': len(new_values), 'pass_rate': pass_rate(new_values, m)},
-      'ref': {'median': ref_median, 'count': len(ref_values), 'pass_rate': pass_rate(ref_values, m)},
+      'aggregation': aggregation,
+      'compared': len(paired),
+      'new': {'value': finite(new_value), 'median': new_median, 'count': len(new_values), 'pass_rate': pass_rate(new_values, m)},
+      'ref': {'value': finite(ref_value), 'median': ref_median, 'count': len(ref_values), 'pass_rate': pass_rate(matched_values, m)},
       'delta': finite(new_median - ref_median) if new_median is not None and ref_median is not None else None,
       'delta_relative': finite(relative_change(new_median, ref_median)),
+      # neither better nor worse: too small to matter to the project. The gate's limits don't depend on it
+      'within_tolerance': within_tolerance(new_median, ref_median, m),
     }
 
   tests = []
-  for o in new:
-    output_ref, mismatch = matching_output(o, ref_all)
+  for o, (output_ref, mismatch) in zip(new, matches):
     ref_metrics = (output_ref or {}).get('metrics') or {}
     cells = {}
     for key in keys:
       new_value = (o.get('metrics') or {}).get(key)
       cell = diff_cell(new_value, ref_metrics.get(key))
       if cell:
-        cells[key] = cell
+        # only where there's a tolerance: comparisons can have thousands of cells
+        cells[key] = {**cell, 'within_tolerance': within_tolerance(new_value, cell['ref'], info[key])} if info[key]['tolerance'] is not None else cell
       elif is_number(new_value):
         cells[key] = {'new': new_value, 'ref': None, 'delta': None, 'delta_relative': None}
     tests.append({
@@ -247,6 +340,10 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       'configurations': o.get('configurations'),
       'extra_parameters': o.get('extra_parameters'),
       'is_failed': bool(o.get('is_failed')),
+      'reference_is_failed': bool(output_ref.get('is_failed')) if output_ref else None,
+      # the targets it misses, and its reference run's (backend/missed.py): null for none
+      'missed': o.get('missed'),
+      'reference_missed': output_ref.get('missed') if output_ref else None,
       # the batch of qaboard.yaml the run comes from (`qa batch <name>`), for the gate's rules on some batches.
       # Not a number of the views: the web app's helpers (compare.js) have nothing to mirror.
       'batch': o['data'].get('batch') if isinstance(o.get('data'), dict) else None,
@@ -257,8 +354,32 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   return {'metrics': summary, 'tests': tests}
 
 
+def pass_fail_target(definition: Any) -> Optional[Dict]:
+  """{target, smaller_is_better} when runs can miss it (`missed_targets` in qaboard/targets.py), else None"""
+  if not isinstance(definition, dict) or definition.get('target_passfail') is not True or not is_number(definition.get('target')):
+    return None
+  direction = definition.get('smaller_is_better', True)
+  return {'target': definition['target'], 'smaller_is_better': direction} if isinstance(direction, bool) else None
+
+
+def target_changes(new_outputs: List[Dict], available_metrics: Optional[Dict], ref_available_metrics: Optional[Dict]) -> List[Dict]:
+  """
+  The pass/fail targets of the reference that the commit changes or drops, for the metrics its runs return:
+  [{metric, label, suffix, scale, reference: {target, smaller_is_better}, commit: the same, or None}]
+  """
+  returned = {key for o in new_outputs for key, value in (o.get('metrics') or {}).items() if is_number(value)}
+  changes = []
+  for key, definition in sorted((ref_available_metrics or {}).items()):
+    before, now = pass_fail_target(definition), pass_fail_target((available_metrics or {}).get(key))
+    if key in returned and before and now != before:
+      info = metrics_info(ref_available_metrics, [key])[key]
+      changes.append({'metric': key, **{k: info[k] for k in ('label', 'suffix', 'scale')}, 'reference': before, 'commit': now})
+  return changes
+
+
 def run_counts(outputs: List[Dict]) -> Dict[str, int]:
-  counts = {'total': 0, 'valid': 0, 'failed': 0, 'pending': 0, 'running': 0}
+  # missed: among the valid ones, those that miss their targets (backend/missed.py)
+  counts = {'total': 0, 'valid': 0, 'failed': 0, 'missed': 0, 'pending': 0, 'running': 0}
   for o in outputs:
     counts['total'] += 1
     if o.get('is_pending'):
@@ -269,36 +390,36 @@ def run_counts(outputs: List[Dict]) -> Dict[str, int]:
       counts['failed'] += 1
     else:
       counts['valid'] += 1
+      counts['missed'] += bool(o.get('missed'))
   return counts
 
 
 # ---------------------------------------------------------------------------- bit accuracy, like `qa check-bit-accuracy`
 
 # files that change from run to run, always ignored (see `is_bit_accurate` in qaboard/bit_accuracy.py)
-IGNORED_FILES = ['manifest.inputs.json', 'run.json', 'log.txt', 'log.lsf.txt', 'log.attempt', 'metrics.json', 'metrics_definitions.json', 'latest_attempt.txt', 'system.series.json', '.system.series.json.', '.nfs000*']
-CHECKED_CDE_ATTRS = ["width", "height", "format", "imageType", "md5_data"]
+IGNORED_FILES = ['manifest.inputs.json', 'manifest.outputs.json', 'run.json', 'log.txt', 'log.lsf.txt', 'log.attempt', 'metrics.json', 'metrics_definitions.json', 'latest_attempt.txt', 'system.series.json', '.system.series.json.', '.nfs000*']
 
 
-def is_same_content(filename: str, meta_1: Dict, meta_2: Dict) -> bool:
-  if filename.endswith('.hex'):
-    return all(meta_1[a] == meta_2[a] for a in CHECKED_CDE_ATTRS if a in meta_1 and a in meta_2)
-  if filename.endswith('.raw'):
-    return meta_1.get('md5') == meta_2.get('md5') and all(meta_1[a] == meta_2[a] for a in CHECKED_CDE_ATTRS if a in meta_1 and a in meta_2)
-  return meta_1.get('md5') == meta_2.get('md5')
-
-
-def manifests_mismatch(manifest_new: Dict, manifest_ref: Dict, bit_accuracy_config: Optional[Dict] = None) -> List[str]:
-  """The files that differ between two output manifests. Files in only one of them are not compared."""
+def compare_manifests(manifest_new: Dict, manifest_ref: Dict, bit_accuracy_config: Optional[Dict] = None) -> Tuple[List[str], List[str]]:
+  """
+  The files that differ between two output manifests, and those they can't compare: a manifest lists them without a
+  hash (e.g. the run was killed). Files in only one of them are not compared.
+  """
   config = bit_accuracy_config or {}
   patterns = config.get('patterns') or ['*']
   patterns = patterns if isinstance(patterns, (list, tuple)) else [patterns]
   ignore = config.get('ignore') or []
   ignore = [*(ignore if isinstance(ignore, (list, tuple)) else [ignore]), *IGNORED_FILES]
-  mismatch = set()
+  mismatch, unknown = set(), set()
   for pattern in patterns:
     for filename, meta in manifest_new.items():
       if not fnmatch.fnmatch(filename, f'*{pattern}') or any(fnmatch.fnmatch(filename, f'{i}*') for i in ignore):
         continue
-      if filename in manifest_ref and not is_same_content(filename, meta, manifest_ref[filename]):
+      if filename not in manifest_ref:
+        continue
+      is_same = same_content(filename, meta, manifest_ref[filename])
+      if is_same is None:
+        unknown.add(filename)
+      elif not is_same:
         mismatch.add(filename)
-  return sorted(mismatch)
+  return sorted(mismatch), sorted(unknown)

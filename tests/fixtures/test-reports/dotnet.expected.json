@@ -1,0 +1,14 @@
+{
+  "_": "`dotnet test --logger trx` with xUnit.net (results named Namespace.Class.Method, a theory's cases) and MSTest (results named Method) tests: Timeout is a failure, NotExecuted skipped. Read the same by qaboard/test_reports.py (tests/test_test_reports.py) and webapp/src/viewers/junit/formats.js (webapp/src/viewers/__tests__/testReports.test.js).",
+  "format": "trx",
+  "report": "dotnet.trx",
+  "tests": [
+    {"id": "Kitefin.Tests.CodecTests::Crc_MatchesKnownValues", "status": "passed", "time": 0.012345},
+    {"id": "Kitefin.Tests.CodecTests::Varint_Encodes(value: 300)", "status": "failed", "time": 0.004521},
+    {"id": "Kitefin.Tests.CodecTests::Varint_Encodes(value: 1)", "status": "passed", "time": 0.000102},
+    {"id": "Kitefin.Tests.CodecTests::Decode_FuzzCorpus", "status": "skipped", "time": 0.0},
+    {"id": "Kitefin.Client.Tests.ClientTests::Connect_RetriesOnReset", "status": "failed", "time": 1.5},
+    {"id": "Kitefin.Client.Tests.ClientTests::Connect_SendsHello", "status": "passed", "time": 0.021}
+  ],
+  "metrics": {"tests": 6, "passed": 3, "failed": 2, "errors": 0, "skipped": 1, "flaky": 0}
+}

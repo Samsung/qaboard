@@ -3,8 +3,9 @@ import { Fragment, useEffect, useEffectEvent, useRef, useState, useSyncExternalS
 
 import { ADJUSTMENT_SLIDERS, CHANNELS, DEFAULT_ADJUSTMENTS, FALSE_COLORS, changedAdjustments, normalizeAdjustments } from './adjustments';
 import { cssGradient } from './colormaps';
-import { DIFF_METHODS, diffAt, diffLegend, formatDiffValue, normalizeDiff } from './metrics';
+import { AGGREGATIONS, DEFAULT_AGGREGATION, DIFF_METHODS, diffAt, diffLegend, formatDiffValue, normalizeDiff } from './metrics';
 import { CHANNELS as HISTOGRAM_CHANNELS, LABELLED_TICKS, TICKS, channelMax, dragRange, formatCount, formatShare, histogram, histogramMax, rangeDrag, toggleChannel, valueAt } from './histogram';
+import { formatSize, sizesDiffer } from './grid';
 import { formatNumber, formatSigned, subtractValues } from './pixels';
 import { clipRegion } from './regions';
 import { imageKey, thumbnailUrl } from './sources';
@@ -71,9 +72,8 @@ export const ImageValues = ({ label, pixel, display, image, base, intent }) => {
 
 // The pixel under the pointer, in the order the images show (order: ['a', 'b'] or ['b', 'a']), named by `names`, e.g.
 // A and B during a blind test (neutral: no colors that tell new from reference).
-// unavailable: why the image's own values aren't shown, if the app says so
 // labeled: the tiles' labels already say the images' sizes, the line doesn't repeat them
-export const Readout = ({ controller, tiles, images, comparing, names, order, neutral, diff, base, onToggleBase, sizes, labeled = false, unavailable, pinHint = 'click a pixel to pin it', hint }) => {
+export const Readout = ({ controller, tiles, images, comparing, names, order, neutral, diff, base, onToggleBase, sizes, labeled = false, pinHint = 'click a pixel to pin it', hint }) => {
   // It reads the viewers (what's under the pointer, the colors drawn) as it renders: nothing to memoize
   'use no memo';
   const pointer = useSyncExternalStore(controller.subscribePointer, controller.getPointer);
@@ -103,10 +103,11 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
   const intent = name => neutral ? 'neutral' : name === 'a' ? 'primary' : 'warning';
 
   if (!point) {
-    const size = s => s?.width ? `${s.width}×${s.height}` : '…';
+    // Until a pixel is hovered: the sizes when they tell something (one image, or sizes that differ). The gestures are in the tooltips and the shortcuts, but on touch screens, which have no tooltips.
+    const show_sizes = !labeled && (!comparing || sizesDiffer(sizes.a, sizes.b));
     return <div className="qiv-readout qiv-muted">
-      {!labeled && <span>{shown.map(name => comparing ? `${names[name]} ${size(sizes[name])}` : size(sizes[name])).join(' · ')}</span>}
-      <span className="qiv-readout-hint">{hint ?? `Hover a pixel for its values · ${pinHint} · scroll to zoom · drag to pan`}{unavailable && <> · <span className="qiv-warning-text">{unavailable}</span></>}</span>
+      {show_sizes && <span>{shown.map(name => comparing ? `${names[name]} ${formatSize(sizes[name]) ?? '…'}` : formatSize(sizes[name]) ?? '…').join(' · ')}</span>}
+      {hint && <span className="qiv-readout-hint">{hint}</span>}
     </div>;
   }
   const { method } = normalizeDiff(diff);
@@ -190,10 +191,19 @@ export const ValuesPanel = ({ source, available, unavailable, onChange }) => {
 };
 
 // What the values on the pixels are, when they show
-export const ValuesBadge = ({ drawn }) => drawn && <div className="qiv-values-badge" title={drawn.source === 'image' ? IMAGE_VALUES : DISPLAY_VALUES}>
-  {drawn.source === 'image' ? <>Values: image{drawn.mode ? ` (${drawn.mode})` : ''}</> : <>Values: displayed, 8-bit</>}
-  {drawn.loading && <Spinner size={10} label="Loading the values" />}
-</div>;
+// Quiet: the image's own values are what users expect, so only their format shows (e.g. I;16), and nothing for 8-bit
+// images; a spinner while they load. The displayed values written instead of them say so.
+const EIGHT_BIT = ['L', 'LA', 'RGB', 'RGBA', 'RGBX'];
+export const ValuesBadge = ({ drawn }) => {
+  if (!drawn) return null;
+  const image = drawn.source === 'image';
+  const text = !image ? 'displayed values, 8-bit' : drawn.mode && !EIGHT_BIT.includes(drawn.mode) ? drawn.mode : null;
+  if (!text && !drawn.loading) return null;
+  return <div className={`qiv-values-badge ${image ? 'qiv-values-badge-quiet' : ''}`} title={image ? IMAGE_VALUES : DISPLAY_VALUES}>
+    {text}
+    {drawn.loading && <Spinner size={10} label="Loading the values" />}
+  </div>;
+};
 
 
 // --- Histograms ---
@@ -608,23 +618,46 @@ export const Histogram = ({ controller, comparing, names, channels, onChannelsCh
 
 // --- Difference ---
 
-export const DiffSettings = ({ diff, onChange }) => {
+// The values offered, with the one shown: a link or a run's view can ask for another (gain: 3), the menu says it
+const settingValues = (method, shown) => method.values.includes(shown) ? method.values : [...method.values, shown].sort((a, b) => a - b);
+
+// aggregations: the app computes the differences of the images' own values (getDiffTile), and can keep the largest of
+// the pixels under a point, their RMS or their mean: offered where the method shows them ("Absolute")
+export const DiffSettings = ({ diff, onChange, aggregations = false }) => {
   const normalized = normalizeDiff(diff);
   const method = DIFF_METHODS[normalized.method];
+  const log = normalized.scale === 'log';
+  const aggregation = normalized.aggregation ?? DEFAULT_AGGREGATION;
+  // the choices the other methods don't show stay for when users come back to one that does ("Any change" has no scale)
+  const keep = { ...(diff?.scale === 'log' ? { scale: 'log' } : {}), ...(normalized.aggregation ? { aggregation } : {}) };
   return <span className="qiv-group">
     <Select
       label="How to compute the difference"
       title={method.description}
       value={normalized.method}
       options={Object.entries(DIFF_METHODS).map(([value, m]) => ({ value, label: m.label }))}
-      onChange={value => onChange(normalizeDiff({ method: value }))}
+      onChange={value => onChange({ ...normalizeDiff({ method: value }), ...keep })}
     />
     {method.setting && <Select
       label={method.setting === 'gain' ? 'Amplification' : 'Difference shown in the last color'}
       title={method.setting === 'gain' ? 'Amplify the difference' : 'Saturate the colors at this difference'}
       value={normalized[method.setting]}
-      options={method.values.map(value => ({ value, label: method.format(value) }))}
+      options={settingValues(method, normalized[method.setting]).map(value => ({ value, label: method.format(value) }))}
       onChange={value => onChange({ ...normalized, [method.setting]: Number(value) })}
+    />}
+    {method.setting && <Button
+      text="Log"
+      title={log ? 'Log scale: small differences get more of the colors. Click for the linear scale' : 'Linear scale. Click for a log scale: small differences get more of the colors, e.g. to see noise next to large differences'}
+      active={log}
+      aria-pressed={log}
+      onClick={() => onChange({ ...normalized, scale: log ? undefined : 'log' })}
+    />}
+    {aggregations && normalized.method === 'absolute' && <Select
+      label="Zoomed out, what a point shows of the pixels under it"
+      title={`${AGGREGATIONS[aggregation].title}. ${AGGREGATIONS[aggregation].description} At 1:1 or closer, they are the same.`}
+      value={aggregation}
+      options={Object.entries(AGGREGATIONS).map(([value, a]) => ({ value, label: `Zoomed out: ${a.label === 'RMS' ? a.label : a.label.toLowerCase()}` }))}
+      onChange={value => onChange({ ...normalized, aggregation: value })}
     />}
   </span>;
 };
@@ -661,33 +694,40 @@ const VALUES_SHOWN = {
 // names: of the images, first then second as they show, e.g. ['new', 'reference']
 // compared: the images compared, to say when their small changes don't show ([{ image, size, name }], see useEightBitDisplay)
 // values: what users see of the app's difference of the images' own values ({ status, error }: DiffValuesLayer), or null
-export const DiffLegend = ({ diff, names = ['new', 'reference'], tiles = null, compared = [], values = null }) => {
-  const legend = diffLegend(diff);
-  const { method } = normalizeDiff(diff);
+// versus: the name of what both images are compared with (their target): the legend of which is further from it
+// values: what shows of the images' own values, from the app ({ status, error }). While they load, a spinner; once
+// they show, nothing (the legend's tooltip says it); a warning only when they're missing.
+export const DiffLegend = ({ diff, names = ['new', 'reference'], tiles = null, compared = [], values = null, versus = null }) => {
+  const legend = diffLegend(diff, { versus: !!versus });
+  const { method, aggregation = DEFAULT_AGGREGATION } = normalizeDiff(diff);
   const deeper = useEightBitDisplay(tiles, compared);
   const what = deeper.map(entry => `${entry.name}${entry.info.mode ? ` (${entry.info.mode})` : ''}`).join(' and ');
   const status = values?.status ?? 'off';
   const failed = status === 'failed' ? ` The server couldn't compare the images' own values: ${values.error}` : '';
-  return <div className="qiv-legend" title={DIFF_METHODS[method].description}>
-    {status === 'loading' && <span className="qiv-muted" title="The server compares the images' own values. Meanwhile, the difference is of the displayed colors.">
-      comparing the values…
+  const zoomed_out = method === 'absolute' ? `${AGGREGATIONS[aggregation].title}.` : 'Zoomed out, a point that covers pixels whose values differ shows it.';
+  const from_values = status === 'shown' && !versus ? ` ${VALUES_SHOWN[method]} ${zoomed_out}` : '';
+  return <div className="qiv-legend" title={`${DIFF_METHODS[method].description}${legend.log ? ' On a log scale: small differences get more of the colors.' : ''}${from_values}`}>
+    {status === 'loading' && !versus && <Spinner size={10} label="Comparing the images' own values" title="The server compares the images' own values. Meanwhile, the difference is of the displayed colors." />}
+    {status === 'shown' && !versus && values.error && <span className="qiv-warning-text qiv-legend-warning" title={`The server couldn't compare the images' own values everywhere: there, the difference is of the displayed colors. ${values.error}`}>
+      <Icon icon="warning-sign" size={12} /> parts from the display
     </span>}
-    {status === 'shown' && <span className="qiv-muted" title={`${VALUES_SHOWN[method]} Zoomed out, a pixel of the screen keeps the largest difference of the image's pixels under it.${values.error ? ` Some parts failed: ${values.error}` : ''}`}>
-      <Icon icon="tick" size={12} /> image values
+    {status === 'failed' && !versus && deeper.length === 0 && <span className="qiv-warning-text qiv-legend-warning" title={`The server couldn't compare the images' own values: the difference is of the displayed colors. Zoomed out, small differences can average away. ${values.error ?? ''}`}>
+      <Icon icon="warning-sign" size={12} /> from the display
     </span>}
     {(status === 'off' || status === 'failed') && deeper.length > 0 && <span
       className="qiv-warning-text qiv-legend-warning"
       title={`The difference compares the displayed values, in 8 bits. ${what} ${deeper.length > 1 ? 'have' : 'has'} more: changes smaller than a displayed step (1/256 of the range) don't show, not even in "Any change". Hover a pixel for the difference of the image values.${failed}`}
     ><Icon icon="warning-sign" size={12} /> 8-bit display</span>}
-    <span>{DIFF_METHODS[method].label}</span>
+    <span className="qiv-legend-name">{DIFF_METHODS[method].label}{legend.log ? ', log' : ''}{method === 'absolute' && status === 'shown' && aggregation !== DEFAULT_AGGREGATION && !versus ? `, ${AGGREGATIONS[aggregation].label}` : ''}</span>
     {legend.colormap && <>
       <span>{legend.from}</span>
-      <span className="qiv-legend-bar" style={{ background: cssGradient(legend.colormap, { reverse: legend.reverse }) }} />
+      <span className="qiv-legend-bar" style={{ background: cssGradient(legend.colormap, { reverse: legend.reverse, skip: legend.skip }) }} />
       <span>{legend.to}</span>
     </>}
-    {method === 'absolute' && <span>black: identical · {legend.to}: full color</span>}
-    {method === 'signed' && <span className="qiv-muted">red: {names[0]} brighter · blue: darker</span>}
-    {method === 'exact' && <span><span className="qiv-swatch" style={{ background: 'rgb(230,30,30)' }} /> differs</span>}
+    {versus && <span className="qiv-muted qiv-legend-note" title={`Red: ${names[0]} is further from ${versus} than ${names[1]} is. Blue: it is closer.`}>red: {names[0]} further · blue: closer</span>}
+    {!versus && method === 'absolute' && <span className="qiv-legend-note">black: identical · {legend.to}: full color</span>}
+    {!versus && method === 'signed' && <span className="qiv-muted qiv-legend-note">red: {names[0]} brighter · blue: darker</span>}
+    {!versus && method === 'exact' && <span><span className="qiv-swatch" style={{ background: 'rgb(230,30,30)' }} /> differs</span>}
   </div>;
 };
 
@@ -811,8 +851,16 @@ export const RegionDetails = ({ region }) => {
 export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outlines, onOutlinesChange }) => {
   const regions = set.regions ?? [];
   const strip = useRef(null);
+  // the active region in view, in the strip only: scrollIntoView would scroll the page too, to the viewer, when a
+  // page of viewers loads
   useEffect(() => {
-    strip.current?.querySelector('.qiv-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    const list = strip.current;
+    const active = list?.querySelector('.qiv-active');
+    if (!active) return;
+    const box = list.getBoundingClientRect();
+    const item = active.getBoundingClientRect();
+    if (item.left < box.left) list.scrollLeft -= box.left - item.left;
+    else if (item.right > box.right) list.scrollLeft += item.right - box.right;
   }, [index]);
   const step = delta => onSelect(index === null ? (delta > 0 ? 0 : regions.length - 1) : (index + delta + regions.length) % regions.length);
   const active = index !== null ? regions[index] : null;
@@ -842,7 +890,9 @@ export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outli
     <div className="qiv-regions-list" ref={strip}>
       {regions.map((region, i) => {
         const clipped = size?.width ? clipRegion(region, size) : region;
-        const thumbnail = clipped && thumbnailUrl(image, clipped, 40);
+        // Without the size, we can't tell which regions are outside: the image server refuses those
+        const url = clipped && thumbnailUrl(image, clipped, 40);
+        const thumbnail = size?.width ? url : null;
         return <button
           key={i}
           type="button"
@@ -852,6 +902,7 @@ export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outli
           onClick={() => onSelect(i)}
         >
           {thumbnail && <img src={thumbnail} alt="" height={40} loading="lazy" />}
+          {url && !thumbnail && <span className="qiv-region-pending" />}
           <span>
             {region.color && <span className="qiv-swatch" style={{ background: region.color }} />}
             {region.label ?? i + 1}
@@ -879,7 +930,7 @@ export const SHORTCUTS = [
   ['Double-click', 'Zoom in'],
   ['p', 'Show / hide the pixel values when zoomed in'],
   ['a', 'Show / hide the analysis of the view: histogram, row and column profiles, statistics'],
-  ['c', 'Compare with the reference, or with the image picked last (from the vs menu)'],
+  ['c', 'Compare with the image picked last in the vs menu, or without it again'],
   ['h', 'Blind test: the images in a random order, called A and B. h again reveals them, then ends it'],
   ['[ ]', 'Previous / next region of interest'],
   ['o', 'Show / hide the outlines of the regions on the images'],

@@ -543,3 +543,12 @@ def revoke(token, by=None, reason: Optional[str] = None, actor=None):
     from .oauth import revoke_grant_of
     revoke_grant_of(token, by=by, actor=actor)
   return True
+
+
+def revoke_all(session, user, by=None, reason: Optional[str] = None, actor=None) -> int:
+  """Revokes all of a user's tokens (the caller commits), with an event for each and one for them all. Returns how many"""
+  from .audit import audit
+  from .models import Token
+  revoked = sum(revoke(token, by=by, reason=reason, actor=actor) for token in session.query(Token).filter(Token.user_id == user.id).all())
+  audit('token.revoke_all', 'user', user.id, user.user_name, meta={"revoked": revoked, **({"reason": reason} if reason else {})}, actor=actor)
+  return revoked

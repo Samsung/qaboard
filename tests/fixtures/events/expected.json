@@ -1,0 +1,104 @@
+{
+  "_": "What readers make of the .events.jsonl files here, in Python and in the web app. Format: docs/design/recordings.md. `events`: sorted by time, the fields we know, `info` when the severity is missing or unknown; lines that aren't events are skipped. null: the file isn't ours. `compare`: per name and severity, the events with the same text (numbers aside) then the others are pairs, the closest in time first, and what is left is new or gone. `compare_texts`: the same for events given here, as [time, text], each named collision; `changed`: the pairs that are another error.",
+  "events": {
+    "new.events.jsonl": [
+      {
+        "time": 12.4,
+        "name": "collision",
+        "severity": "error",
+        "text": "with pallet_3"
+      },
+      {
+        "time": 20.0,
+        "name": "planner",
+        "severity": "warning",
+        "text": "replanning"
+      },
+      {
+        "time": 25,
+        "name": "docked",
+        "severity": "info"
+      },
+      {
+        "time": 31.0,
+        "duration": 3.2,
+        "count": 14,
+        "name": "planner",
+        "severity": "error",
+        "text": "no path found"
+      },
+      {
+        "time": 41.5,
+        "name": "lidar",
+        "severity": "info",
+        "text": "a severity from the future"
+      }
+    ],
+    "reference.events.jsonl": [
+      {
+        "time": 19.1,
+        "name": "planner",
+        "severity": "warning",
+        "text": "replanning"
+      },
+      {
+        "time": 25.2,
+        "name": "docked",
+        "severity": "info"
+      },
+      {
+        "time": 40.2,
+        "duration": 1.0,
+        "name": "lidar",
+        "severity": "error",
+        "text": "timeout"
+      }
+    ],
+    "not-ours.events.jsonl": null
+  },
+  "compare": {
+    "new": [
+      [
+        12.4,
+        "collision"
+      ],
+      [
+        31.0,
+        "planner"
+      ],
+      [
+        41.5,
+        "lidar"
+      ]
+    ],
+    "gone": [
+      [
+        40.2,
+        "lidar"
+      ]
+    ],
+    "pairs": [
+      [
+        20.0,
+        19.1,
+        "planner"
+      ],
+      [
+        25,
+        25.2,
+        "docked"
+      ]
+    ]
+  },
+  "compare_texts": [
+    {"case": "another error", "severity": "error", "new": [[300, "with a person"]], "reference": [[10, "with pallet_3"]], "pairs": [[300, 10]], "changed": [[300, 10]]},
+    {"case": "in another order", "severity": "error", "new": [[10, "with a person"], [50, "with pallet_3"]], "reference": [[11, "with pallet_3"], [49, "with a person"]], "pairs": [[10, 49], [50, 11]], "changed": []},
+    {"case": "only the numbers differ", "severity": "error", "new": [[10, "with pallet_12 at 3 m/s"]], "reference": [[12, "with pallet_3 at 0.25 m/s"]], "pairs": [[10, 12]], "changed": []},
+    {"case": "the same text far apart, and another one close", "severity": "error", "new": [[10, "with a person"], [300, "with pallet_3"]], "reference": [[10, "with pallet_3"]], "pairs": [[300, 10]], "changed": [], "added": [10]},
+    {"case": "what is left once the same texts are paired", "severity": "error", "new": [[10, "with pallet_3"], [20, "with a person"], [90, null]], "reference": [[12, "with pallet_3"], [30, "with a shelf"], [80, "with a door"], [200, "with a wall"]], "pairs": [[10, 12], [20, 30], [90, 80]], "changed": [[20, 30], [90, 80]], "gone": [200]},
+    {"case": "a text on one side only", "severity": "error", "new": [[10, null]], "reference": [[10, "with pallet_3"]], "pairs": [[10, 10]], "changed": [[10, 10]]},
+    {"case": "no texts", "severity": "error", "new": [[10, null]], "reference": [[20, null]], "pairs": [[10, 20]], "changed": []},
+    {"case": "a warning", "severity": "warning", "new": [[10, "with a person"]], "reference": [[10, "with pallet_3"]], "pairs": [[10, 10]], "changed": []},
+    {"case": "an info", "severity": "info", "new": [[10, "with a person"]], "reference": [[10, "with pallet_3"]], "pairs": [[10, 10]], "changed": []}
+  ]
+}

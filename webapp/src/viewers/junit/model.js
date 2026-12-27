@@ -18,7 +18,7 @@ export const CHANGES = {
 };
 export const CHANGE_ORDER = Object.keys(CHANGES);
 // "3 new failures", "1 fixed"
-export const changeCount = (n, change) => `${n.toLocaleString()} ${n === 1 ? CHANGES[change].short : CHANGES[change].many ?? CHANGES[change].short}`;
+export const changeCount = (n, change) => `${n.toLocaleString('en')} ${n === 1 ? CHANGES[change].short : CHANGES[change].many ?? CHANGES[change].short}`;
 
 // A test is "much slower" when it takes twice as long and at least 100 ms more: test times are noisy
 const SLOWER_RATIO = 2;

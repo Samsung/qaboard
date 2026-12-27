@@ -3,3 +3,4 @@ numpy>=1.26
 scipy>=1.11
 pillow>=10.1
 pyyaml
+foxglove-sdk>=0.32     # recording.mcap (qa/recording.py)

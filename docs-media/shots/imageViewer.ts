@@ -6,6 +6,8 @@ import type { Locator, Page, Ui } from './lib';
 export const newImage = (scope: Page | Locator) => scope.locator('.qiv-pane').first();
 // the images: side by side, one over the other, or on each side of their difference
 export const imageRow = (scope: Page | Locator) => scope.locator('.qiv-stage').first();
+// whose images they are, above them (side by side)
+export const imageNames = (scope: Page | Locator) => scope.locator('.qiv-names').first();
 export const toolbar = (scope: Page | Locator) => scope.locator('.qiv-toolbar').first();
 // the line above the images with the hovered pixel's coordinates, colors and values
 export const pixelValues = (scope: Page | Locator) => scope.locator('.qiv-readout').first();

@@ -3,11 +3,13 @@ Misc utilities
 """
 from functools import lru_cache
 import os
+import re
 import sys
 import json
 import shutil
 import traceback
 import hashlib
+import threading
 from stat import S_ISREG
 from pathlib import Path
 from itertools import chain
@@ -62,16 +64,28 @@ class PathType(click.ParamType):
     from click.shell_completion import CompletionItem
     return [CompletionItem(incomplete, type='file')]
 
+# ANSI colors and styles, as in fd_tee.COLORS
+TEXT_COLORS = re.compile(r'\x1b\[[0-9;:]*m')
+
+
 class RedirectStream:
-  def __init__(self, stream_name, file, color):
+  """
+  Swaps sys.stdout or sys.stderr to also write to a file: where we can't tee the file descriptors (qaboard/fd_tee.py).
+  `plain`: without colors where the stream isn't a terminal (terminal.PLAIN_OUTPUT). The file keeps them.
+  """
+  def __init__(self, stream_name, file, color, plain=False):
     self.stream_name = stream_name
     self.stream = getattr(sys, stream_name)
     self.file = file.open('a')
     self.stream_color = color or isatty(self.stream)
+    self.plain = plain and not isatty(self.stream)
     self.file_color = color
     setattr(sys, stream_name, self)
   def write(self, data):
-    if self.file_color and self.stream_color:
+    if self.plain:
+      self.stream.write(TEXT_COLORS.sub('', data))
+      self.file.write(data)
+    elif self.file_color and self.stream_color:
       self.stream.write(data)
       self.file.write(data)
     else:
@@ -157,12 +171,15 @@ def redirect_std_streams(file, color=None):
   On POSIX, we tee the file descriptors (qaboard/fd_tee.py): the log also gets what subprocesses
   and native code write. Elsewhere, or when sys.stdout isn't the process's stdout, only what Python prints.
   """
+  from .terminal import PLAIN_OUTPUT
+  # for this process only, not for the `qa` that the run may start
+  plain = bool(os.environ.pop(PLAIN_OUTPUT, None))
   if os.environ.get('QA_NO_STREAM_REDIRECT'):
     yield sys.stdout, sys.stderr
     return
   from . import fd_tee
   if fd_tee.supported():
-    tee = fd_tee.FdTee(file)
+    tee = fd_tee.FdTee(file, plain=plain)
     try:
       tee.start()
     except OSError:
@@ -173,8 +190,8 @@ def redirect_std_streams(file, color=None):
       finally:
         tee.stop()
       return
-  stdout = RedirectStream('stdout', file, color)
-  stderr = RedirectStream('stderr', file, color)
+  stdout = RedirectStream('stdout', file, color, plain=plain)
+  stderr = RedirectStream('stderr', file, color, plain=plain)
   try:
     yield stdout, stderr
   finally:
@@ -184,17 +201,19 @@ def redirect_std_streams(file, color=None):
 
 
 class TeeStream:
-  """Writes to a stream, and to a file"""
-  def __init__(self, stream, file):
+  """Writes to a stream, and to a file. `on_error(error, path)`: when writing in the file fails"""
+  def __init__(self, stream, file, on_error=None):
     self.stream = stream
     self.file = file
+    self.on_error = on_error
   def write(self, data):
     written = self.stream.write(data)
     try:
       self.file.write(data)
       self.file.flush()
-    except (OSError, ValueError): # e.g. full storage: users still see the output
-      pass
+    except (OSError, ValueError) as e: # e.g. full storage: users still see the output
+      if self.on_error is not None:
+        self.on_error(e, getattr(self.file, 'name', None))
     return written
   def flush(self):
     self.stream.flush()
@@ -224,7 +243,7 @@ class TeeStream:
 
 
 @contextmanager
-def tee_std_streams(file):
+def tee_std_streams(file, on_error=None):
   """
   Also writes what we print (stdout, stderr) to an open file, e.g. to save the logs of `qa batch`.
   Unlike redirect_std_streams, we restore the previous streams after the block,
@@ -232,7 +251,7 @@ def tee_std_streams(file):
   Subprocesses still only write to the terminal, e.g. local runs (they save their own logs).
   """
   previous = sys.stdout, sys.stderr
-  sys.stdout, sys.stderr = TeeStream(sys.stdout, file), TeeStream(sys.stderr, file)
+  sys.stdout, sys.stderr = TeeStream(sys.stdout, file, on_error), TeeStream(sys.stderr, file, on_error)
   try:
     yield
   except BaseException as e:
@@ -255,20 +274,45 @@ def tee_std_streams(file):
 def interrupted_by_sigterm():
   """
   In the block, SIGTERM raises KeyboardInterrupt like SIGINT does, so that `except KeyboardInterrupt` clauses run.
-  Does nothing outside of the main thread, where Python can't handle signals.
+  Once SIGTERM or SIGINT interrupted the block, later SIGTERMs are ignored until it ends: they come in twos, and the
+  second would interrupt the `except` clause that saves that the run failed, before it ignores signals itself
+  (mark_aborted). LSF sends SIGINT then SIGTERM; in Kubernetes pods, `qa run` gets SIGTERM from the pod's script
+  and from `timeout` (runners/kubernetes.py run_script). A second SIGINT (Ctrl+C) still interrupts.
+  What was stopped, and when, is in stopped.reason(). Does nothing outside of the main thread, where Python can't handle signals.
   """
   import signal
-  def raise_interrupt(_signo, _stackframe):
+  from . import stopped
+  interrupted = False
+  @stopped.interrupts
+  def raise_interrupt(signo, _stackframe):
+    nonlocal interrupted
+    if interrupted:
+      return
+    interrupted = True
+    stopped.note(signo)
     raise KeyboardInterrupt
   try:
     previous = signal.signal(signal.SIGTERM, raise_interrupt)
   except ValueError:
     previous = None
+  previous_sigint = None
+  if previous is not None:
+    # SIGINT keeps its handler (usually Python's, which raises KeyboardInterrupt): we only note that it came
+    current_sigint = signal.getsignal(signal.SIGINT)
+    if callable(current_sigint):
+      def note_interrupt(signo, stackframe):
+        nonlocal interrupted
+        interrupted = True
+        return current_sigint(signo, stackframe)
+      previous_sigint = signal.signal(signal.SIGINT, note_interrupt)
   try:
     yield
   finally:
-    if previous is not None:
+    # not over a handler the block installed for later
+    if previous is not None and signal.getsignal(signal.SIGTERM) is raise_interrupt:
       signal.signal(signal.SIGTERM, previous)
+    if previous_sigint is not None:
+      signal.signal(signal.SIGINT, previous_sigint)
 
 
 @contextmanager
@@ -494,6 +538,11 @@ def md5_hex(path, length=None):
   return md5.hexdigest()
 
 
+def _warn_image_metadata(path: Path, e: Exception):
+  from .ui import warning
+  warning(f"Could not read the image metadata of {path}, its manifest has only its md5: {type(e).__name__}: {e}")
+
+
 # we want to allow new hex attributes, but some are critical 
 checked_cde_attrs = ("width", "height", "format", "md5_data")
 
@@ -514,10 +563,14 @@ def _file_info(path : Path, compute_hashes=True):
           except ImportError:
             pass
           else:
-            hex_attr = hex_attributes(path)
-            hash_length = hex_attr.get('footer_start_pos')
-            info['md5_data'] = md5_hex(path, hash_length)
-            image_meta = hex_attr
+            try:
+              hex_attr = hex_attributes(path)
+            except Exception as e:
+              _warn_image_metadata(path, e)
+            else:
+              hash_length = hex_attr.get('footer_start_pos')
+              info['md5_data'] = md5_hex(path, hash_length)
+              image_meta = hex_attr
         if path.suffix.lower() in [".png", ".bmp", ".jpg", ".jpeg"]:
           try: # can fail for corrupted/empty images
             from idb_client.v2.utils import Md5HashCalculator
@@ -531,7 +584,12 @@ def _file_info(path : Path, compute_hashes=True):
           except ImportError:
             pass
           else:
-            image_meta = read_imgprops(path)
+            # the .imgprops next to a RAW is written by capture tools, some write invalid JSON,
+            # e.g. Windows paths with unescaped backslashes: the file still gets its md5
+            try:
+              image_meta = read_imgprops(path)
+            except Exception as e:
+              _warn_image_metadata(path, e)
 
         if image_meta:
           for attr in checked_cde_attrs:
@@ -543,7 +601,14 @@ def _file_info(path : Path, compute_hashes=True):
     return info
 
 
+# The manifest while it's written, before it replaces the previous one: never listed
+TEMPORARY_MANIFEST = '.manifest.outputs.json.'
+
+
 def outputs_manifest(output_directory: Path, config=None, compute_hashes=True) -> dict:
+  from . import left_out
+  # the server won't have them
+  not_sent = left_out.paths(output_directory)
   def should_be_in_manifest(path):
     # backward-compat with manifests created by run_tv.py,
     # which doesn't copy the TV folder in the output directory
@@ -552,9 +617,10 @@ def outputs_manifest(output_directory: Path, config=None, compute_hashes=True) -
         return False
     # avoid logs with timestamps and temporary NFS files
     # nor which attempt of the run is the latest (qaboard/attempts.py): it's not an output
-    illegal_file = path.name in ('log.txt', 'latest_attempt.txt') or path.name.startswith('.nfs00000')
+    illegal_file = path.name in ('log.txt', 'latest_attempt.txt') or path.name.startswith(('.nfs00000', TEMPORARY_MANIFEST))
     # what qa saves about the run, e.g. its local changes (qaboard/local_changes.py): not outputs, not compared
     illegal_file = illegal_file or path.relative_to(output_directory).parts[0] == '.qaboard'
+    illegal_file = illegal_file or path.relative_to(output_directory).as_posix() in not_sent
     # avoid source-controled files and logs in HW_ALG
     if config is not None and config.get("project", {}).get("name", "").startswith("CDE-Users/HW_ALG"):
       illegal_file = illegal_file or \
@@ -569,13 +635,59 @@ def outputs_manifest(output_directory: Path, config=None, compute_hashes=True) -
     if should_be_in_manifest(path)
   }
 
+def _hashes_still_valid(output_directory: Path, manifest: dict, config=None) -> dict:
+  """
+  What the manifest saved earlier says about the files that have a hash there and didn't change since. Hashing them
+  again could take minutes, and dropping their hashes would make the run impossible to compare.
+  """
+  manifest_path = output_directory / 'manifest.outputs.json'
+  try:
+    saved_at = manifest_path.stat().st_mtime_ns
+    saved = json.loads(manifest_path.read_text())
+  except (OSError, ValueError):
+    return {}
+  if not isinstance(saved, dict):
+    return {}
+
+  def is_unchanged(name: str, info: dict) -> bool:
+    before = saved.get(name)
+    if not isinstance(before, dict) or not (before.get('md5') or before.get('md5_data')):
+      return False
+    path = output_directory / name
+    size, size_before = info['st_size'], before.get('st_size')
+    # the size saved for plain text is with normalized line endings: see file_info()
+    if size != size_before and not (isinstance(size_before, int) and size_before < size and is_plaintext(path, config=config)):
+      return False
+    try:
+      return path.stat().st_mtime_ns <= saved_at
+    except OSError:
+      return False
+  return {name: saved[name] for name, info in manifest.items() if is_unchanged(name, info)}
+
+
 def save_outputs_manifest(output_directory: Path, config=None, compute_hashes=True) -> dict:
-  """Save a manifest of all the files from the directory. It helps QA-Board list them quickly."""
+  """
+  Save a manifest of all the files from the directory. It helps QA-Board list them quickly.
+  Without `compute_hashes`, files keep the hash of the manifest saved earlier if they didn't change since.
+  """
   manifest = outputs_manifest(output_directory, config, compute_hashes)
+  if not compute_hashes:
+    manifest.update(_hashes_still_valid(output_directory, manifest, config))
   if not output_directory.exists():
      output_directory.mkdir(parents=True, exist_ok=True)
-  with (output_directory / 'manifest.outputs.json').open('w') as f:
-    json.dump(manifest, f, sort_keys=True, indent=2)
+  path = output_directory / 'manifest.outputs.json'
+  text = json.dumps(manifest, sort_keys=True, indent=2)
+  # whoever reads it meanwhile gets the previous manifest or this one, never half of it
+  temporary = output_directory / f'{TEMPORARY_MANIFEST}{os.getpid()}-{threading.get_ident()}'
+  try:
+    temporary.write_text(text)
+    if path.exists():
+      shutil.copymode(path, temporary)
+    os.replace(temporary, path)
+  except PermissionError: # we can write the file, but not add others to its folder, or not replace someone else's
+    path.write_text(text)
+  finally:
+    temporary.unlink(missing_ok=True)
   return manifest
 
 

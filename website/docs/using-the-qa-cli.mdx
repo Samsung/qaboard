@@ -23,15 +23,17 @@ in your shell ([Shell completion](#shell-completion)), and `--json` prints resul
 | Command | What it does | Read more |
 |---|---|---|
 | `qa init` | Adds *qaboard.yaml* and `qa/` to your project. | [Project setup](/docs/project-init) |
-| `qa run --input <input>` | Runs your code on one input. | [Running your code](/docs/running-your-code) |
+| `qa run --input <input>` | Runs your code on one input. Prints its metrics as JSON on the last line of stdout, and exits with 1 if the run failed. | [Running your code](/docs/running-your-code) |
 | `qa batch <batch>` | Runs the inputs and configurations of a batch. | [Batches](/docs/batches-running-on-multiple-inputs) |
 | `qa upload <files>` | Saves files other tools wrote as a run: test reports, benchmark files, profiles. | [Upload results](/docs/upload-results) |
 | `qa doctor` | Checks *qaboard.yaml*, the server, the storage and the runner, and says how to fix problems. | [Check your setup](/docs/doctor) |
 | `qa completion install` | Completes `qa`'s commands, options and batch names in your shell. | [Shell completion](#shell-completion) |
-| `qa postprocess --input <input>` | Redoes only your `postprocess()` function, on a run's files. | [Postprocessing](/docs/running-your-code#postprocess) |
-| `qa sync [folders]` | Sends the runs from code that QA-Board didn't get: their server was away, or refused them. With `--input <input>`: sends a run's *metrics.json* again. | [Send a run later](/docs/log-from-code#send-later) |
-| `qa get <setting>` | Prints a setting, e.g. `qa get config`, `qa get --input A.jpg output_dir`. | [API](/docs/apis) |
+| `qa postprocess --input <input>` | Redoes only your `postprocess()` function, on a run's files. Prints the metrics and exits like `qa run`. | [Postprocessing](/docs/running-your-code#postprocess) |
+| `qa sync [folders]` | Sends the runs that QA-Board didn't get entirely: their server was away, or refused them, or they were killed while they sent their files. With `--input <input>`: sends a run's *metrics.json* again. | [Send a run later](/docs/log-from-code#send-later) |
+| `qa get <setting>` | Prints a setting, e.g. `qa get config`, `qa get --input A.jpg output_dir`; as JSON with `--json`. | [API](/docs/apis) |
 | `qa runs <url>` | Lists the runs a web app page shows: their folders, or everything with `--json`. | [Runs in scripts](/docs/apis#runs-in-scripts) |
+| `qa api <path>` | Calls QA-Board's HTTP API with your sign-in, e.g. to set up the server or a project's bucket. `--list` and `--describe` show the endpoints. | [HTTP API](/docs/http-api#administration) |
+| `qa auth login` | Signs in to the server. `--scope admin` adds a short-lived admin token for `qa api`. | [HTTP API](/docs/http-api#administration) |
 | `qa restore <run>` | Makes a branch with the code a local run ran: its commit and its uncommitted changes. | [Local changes](/docs/local-changes#restore) |
 | `qa save-artifacts` | Saves what your runs need to be redone from the web app, e.g. your build. | [Artifacts](/docs/storage/artifacts) |
 | `qa check-bit-accuracy` | Compares a commit's output files with a reference's, byte for byte. | [Bit accuracy](/docs/bit-accuracy) |
@@ -41,8 +43,8 @@ in your shell ([Shell completion](#shell-completion)), and `--json` prints resul
 <Anchor id="qa---share" />
 
 ## See results in the web app {/* #see-results-in-the-web-app */}
-`qa run` and `qa batch` show their results in the web app: they save them in the shared storage (or send them to the
-server, [without one](/docs/storage/uploads)), and print the link to them. From your computer, they go to a batch of
+`qa run` and `qa batch` show their results in the web app: they [send them to the server](/docs/storage/uploads) (or save
+them in your project's [shared storage](/docs/storage/where-is-the-data)), and print the link to them. From your computer, they go to a batch of
 your own, `@you| <label>`, so that they don't mix with the CI's. `you` is your login on the computer (`$USER`), or
 `QA_USER`, not the account you signed in to QA-Board with:
 
@@ -51,7 +53,7 @@ qa batch ci
 ```
 
 Without a server (`QABOARD_URL`, or the only one you signed in to with `qa auth login --server <url>`), or when the
-shared storage isn't on your computer, results stay in your project's `output/`, and `qa` says why.
+shared storage your project sets isn't on your computer, results stay in your project's `output/`, and `qa` says why.
 `qa --offline` never contacts the server.
 
 `qa batch` and `qa optimize` also save what they print, errors included, in the batch's folder, under
@@ -59,9 +61,9 @@ shared storage isn't on your computer, results stay in your project's `output/`,
 [batch commands](/docs/user-guide/logs#batch-commands)). In CI, they aren't saved: the CI keeps the logs. `qa optimize`
 saves the output of its iterations in its own log.
 
-`qa batch` also sends QA-Board its batches as they are defined when it starts, with only
-what it runs (the batches and the aliases that reach them): after you edit your batch files, the **Logs** view still
-says what ran, and can [run it again](/docs/user-guide/logs#run-again).
+When it starts, `qa batch` also sends QA-Board the definitions of what it runs: the batches, and the aliases that reach
+them. After you edit your batch files, the **Logs** view still says what ran, and can
+[run it again](/docs/user-guide/logs#run-again).
 
 ## Name experiments: `--label` {/* #qa---label-my-label */}
 Each `qa run` replaces the previous results of the same input and configuration. To keep several versions, e.g.
@@ -151,12 +153,17 @@ QA-Board will email ines@kitefin.example when the runs end (`export QA_NOTIFY=no
 It's the same email users get when they start a batch from the web app
 ([what it says](/docs/user-guide/running-from-the-webapp#emails-when-batches-end)): one per `qa batch`, when its last
 run ends.
+- When `qa batch` runs out of disk space (or over your quota) and isn't in a terminal, e.g. in a cluster job, the
+  email comes right away: where it couldn't write, and the error. Its log may stop there, since the log is what fails
+  first. `qa batch` doesn't stop for it: its runs go on if they have the space.
+- Signed in (`qa auth login`, or a token), the email goes to your account's address. Else it goes to the account with
+  your user name on the machine, and `qa batch` only shows that name.
 - To stop them, `export QA_NOTIFY=none`.
 - When the server can't send emails, or doesn't know your address, `qa batch` says so only if you set
   `QA_NOTIFY=email`.
 - Not with `--offline`: QA-Board only knows about the runs it saves.
 - It's never sent in CI, nor for `qa batch` commands started by other ones, like the steps of a pipeline or the
-  iterations of `qa optimize`: their runs count as the first command's runs, and its email comes when they are all
+  iterations of `qa optimize`. Their runs count as the first command's runs, whose email comes when they are all
   done. Nested `qa batch` commands know the first one from the `QA_BATCH_ROOT_COMMAND_ID` environment variable, which
   all runners forward to the runs (local, LSF, Dask and Celery).
 
@@ -188,17 +195,20 @@ what your runs print, on stderr. The exit code is the same as without `--json`.
 ```bash
 qa batch ci --json > batch.json          # the runs, once they're done, and whether some failed
 qa runs "$URL" --json | jq '.[].metrics' # a page's runs with their metrics
+qa run -i a.jpg | tail -n 1 | jq .loss    # qa run and qa postprocess end with the metrics, as JSON on one line
 ```
 
 | Command | Prints |
 |---|---|
-| `qa batch <batch> --json` | `ok`, `exit_code`, `batch_label` (as saved: `@you\| <label>` from your computer), `label` (as given to `qa --label`), `commit`, `platform`, `shared`, `url` (the batch's page), `waited`, `dryrun`, `counts` (`runs`, `skipped`), and `runs`, as `--list` describes them (`id`, `input_path`, `configurations`, `output_dir`, `skipped`...), with `local_output_dir` when the files were sent to the server, and `is_failed` and `metrics` once done. With `--commit`: `started`, `url`, `error`, `try_later`. |
+| `qa batch <batch> --json` | `ok`, `exit_code`, `batch_label` (as saved: `@you\| <label>` from your computer), `label` (as given to `qa --label`), `commit`, `platform`, `shared`, `url` (the batch's page), `waited`, `dryrun`, `counts` (`runs`, `skipped`, `missed`), `storage_quota` (the [storage quota](/docs/user-guide/storage-quotas#in-your-terminal) nearly full once the files were sent, else `null`: `scope`, `used`, `limit`, `left`, `message`...), and `runs`, as `--list` describes them (`id`, `input_path`, `configurations`, `output_dir`, `skipped`...), with `local_output_dir` when the files were sent to the server, and `is_failed`, `missed` (why it [misses its targets](/docs/computing-quantitative-metrics#missed-targets), `[]` when it doesn't) and `metrics` once done. With `--commit`: `started`, `url`, `error`, `try_later`. |
 | `qa batch --list <batch>` | The runs the batch would do (already JSON, no need for `--json`). |
 | `qa batch --list-batches --json` | `batches`: `name`, `kind` (`batch` or `alias`), `file`. |
-| `qa runs <url> --json` | The runs of a web app page: input, configurations, parameters, metrics, `output_dir`... ([Runs in scripts](/docs/apis#runs-in-scripts)). |
+| `qa runs <url> --json` | The runs of a web app page: input, configurations, parameters, metrics, `status`, `missed`, `output_dir`... ([Runs in scripts](/docs/apis#runs-in-scripts)). |
 | `qa gate --json` | The verdict and each check ([Quality gate](/docs/quality-gate)). |
 | `qa doctor --json` | `ok`, `exit_code`, `errors`, `warnings`, `next_step`, `runner`, `offline`, and `checks`: `section`, `name`, `status` (`ok`, `warning`, `error`, `skipped`), `message`, `fix`. |
-| `qa auth status --json` | `server`, `server_from`, `signed_in`, `token_from`, `user` (`user_name`, `full_name`), `token` (`name`, `prefix`, `scopes`, `projects`, `expires_at`...), `error`, `reason`, `fix`, `other_logins`. |
+| `qa auth status --json` | `server`, `server_from`, `signed_in`, `token_from`, `user` (`user_name`, `full_name`), `token` (`name`, `prefix`, `scopes`, `projects`, `expires_at`...), `error`, `reason`, `fix`, `other_logins`, `admin` (the sign-in of `qa auth login --scope admin`: `user`, `expires_at`, `expired`). |
+| `qa get <setting> --json` | The setting's value: a string, a list, an object... (paths as strings). |
+| `qa run`, `qa postprocess`, `qa sync --input` | Without `--json`, the last line of stdout is the run's metrics as JSON, e.g. `{"compute_time": 1.2, "is_failed": false, "loss": 0.1}`. What your run prints comes before, on stdout too. |
 | `qa version --json` | `qaboard`, `python`, `click`, `platform`, `executable`, `package`. `qa --version` prints the version. |
 
 Keys are only added, never renamed or removed. Errors in how a command is used (exit code 2) print no JSON.

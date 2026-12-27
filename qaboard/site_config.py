@@ -18,6 +18,7 @@ Set QABOARD_IGNORE_SITE=1 to ignore the installed site packages' defaults and ru
 """
 import os
 import json
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -119,6 +120,20 @@ def as_requests_verify(value):
     return value
 
 
+def tls_warnings() -> bool:
+    """
+    QABOARD_TLS_WARNINGS=false: say nothing about the TLS certificates that aren't checked. For sites that turned the
+    checks off (QABOARD_API_VERIFY, QABOARD_SENTRY_VERIFY): their users can't do anything about it.
+    """
+    return as_requests_verify(site_config('QABOARD_TLS_WARNINGS')) is not False
+
+
+if not tls_warnings():
+    # urllib3's InsecureRequestWarning, whatever the host: behind a proxy, it names the proxy. By its message: importing
+    # urllib3 for its class is slow
+    warnings.filterwarnings('ignore', message='Unverified HTTPS request')
+
+
 # Locations can be specified as a path, {linux, windows}, {outputs, artifacts}...
 # They are not merged key by key: when projects define them, they replace the site's.
 LOCATION_KEYS = (('storage',), ('inputs', 'database'))
@@ -164,8 +179,16 @@ def site_qaboard_config() -> dict[str, Any]:
 
 def without_locations_from(site: dict[str, Any], configs: list[dict[str, Any]]) -> dict[str, Any]:
     """Removes from the site config the locations that are defined by the projects' configs."""
+    from .conventions import is_upload_storage, names_no_storage
     for *parents, key in LOCATION_KEYS:
-        if not any(key in get_path(c, parents) for c in configs):
+        defined = [get_path(c, parents)[key] for c in configs if key in get_path(c, parents)]
+        if not defined:
+            continue
+        if all(names_no_storage(value) for value in defined):
+            # projects that only set storage.garbage keep the site's storage: a mapping, for theirs to be merged on it
+            value = site.get(key)
+            if isinstance(value, str) and not is_upload_storage(value):
+                site[key] = {'path': value}
             continue
         get_path(site, parents).pop(key, None)
     return site

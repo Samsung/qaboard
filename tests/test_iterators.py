@@ -89,7 +89,7 @@ class TestIterators(unittest.TestCase):
     )
 
   def test_match(self):
-    from qaboard.iterators import match
+    from qaboard.iterators import BatchError, match
     metadata = {"Sensor": "HM4"}
     # exact match
     self.assertEqual(match(metadata, {"Sensor": "HM4"}), True)
@@ -112,6 +112,20 @@ class TestIterators(unittest.TestCase):
     self.assertEqual(match(metadata, {"Distance": 3}), False)
     self.assertEqual(match(metadata, {"Distance": 5}), True)
     self.assertEqual(match(metadata, {"Distance": ">=5"}), True)
+    # comparisons read numbers written as text, like the server (backend/integration_tests/test_input_filters.py)
+    self.assertEqual(match({"Distance": "5"}, {"Distance": ">=5"}), True)
+    self.assertEqual(match({"Distance": " 5e0 "}, {"Distance": "==5"}), True)
+    self.assertEqual(match({"Distance": "5"}, {"Distance": "<5"}), False)
+    for text in ("", "far", "1,000", "0x10", "inf", "nan", "1_000", "\u0665"):
+      self.assertEqual(match({"Distance": text}, {"Distance": ">=0"}), False, text)
+    self.assertEqual(match({"Distance": "5"}, {"Distance": 5}), False)
+    # true and false aren't 1 and 0
+    for value, comparison in ((True, ">=1"), (True, "==1"), (False, "<1")):
+      self.assertEqual(match({"Binning": value}, {"Binning": comparison}), False)
+    # comparisons with something else
+    for value in (5, "5"):
+      with self.assertRaisesRegex(BatchError, '">=abc" compares with something that isn\'t a number'):
+        match({"Distance": value}, {"Distance": ">=abc"})
     # exclude 
     metadata = {"_filter": 'tv_HP7_A40_8SUM_12M_DCG_DSG_RSS'}
     self.assertEqual(match(metadata, {"_filter": '*8SUM*'}), True)
@@ -321,6 +335,76 @@ class TestIterators(unittest.TestCase):
         os.environ['QA_BATCH_ALWAYS_GET_METADATA'] = '1'
         self.assertEqual(len(list(iter_inputs_at_path('*.txt', database, ['*.txt'], False, config))), 2)
         self.assertEqual(calls.read_text().split(), ['a.txt', 'b.txt'])
+
+  def test_the_database_itself(self):
+    """`inputs: ["."]`: the database is the input, or where the globs look"""
+    import tempfile
+    from qaboard.iterators import iter_inputs
+    with tempfile.TemporaryDirectory() as tmp:
+      database = Path(tmp).resolve() / 'images'
+      (database / 'day').mkdir(parents=True)
+      for name in ['a.txt', 'day/b.txt']:
+        (database / name).write_text('')
+      batches_file = Path(tmp) / 'batches.yaml'
+      for path in ['.', './']:
+        batches_file.write_text(f'my-batch:\n  inputs: ["{path}"]\n')
+        for settings, expected in [({"type": "default"}, ['.']), ({"type": "default", "globs": "*.txt"}, ['a.txt', 'day/b.txt'])]:
+          with self.subTest(path=path, settings=settings):
+            runs = iter_inputs(['my-batch'], [batches_file], database, [], 'linux', {"type": "local"}, {}, settings)
+            self.assertEqual([run.rel_input_path.as_posix() for run in runs], expected)
+
+  def test_batch_only_filters_batches_without_only(self):
+    """QA_BATCH_ONLY filters the batches that have no only filter"""
+    import os
+    import tempfile
+    from unittest import mock
+    from qaboard.iterators import iter_inputs
+    with tempfile.TemporaryDirectory() as tmp:
+      database = Path(tmp)
+      for name in ['a.txt', 'b.txt']:
+        (database / name).write_text('')
+      batches_file = database / 'batches.yaml'
+      batches_file.write_text('\n'.join([
+        'my-batch:',
+        '  inputs: ["*.txt"]',
+      ]))
+      (database / 'entrypoint.py').write_text('def metadata(context):\n  return {"name": context.input_path.stem, "_changed": context.input_path.name == "a.txt"}\n')
+      config = {"project": {"entrypoint": str(database / 'entrypoint.py')}}
+      listed = lambda: [run.rel_input_path.as_posix() for run in iter_inputs(['my-batch'], [batches_file], database, [], 'linux', {"type": "local"}, config, {"type": "default", "globs": "*.txt"})]
+      with mock.patch.dict(os.environ):
+        os.environ.pop('QA_BATCH_ONLY', None)
+        self.assertEqual(listed(), ['a.txt', 'b.txt'])
+        os.environ['QA_BATCH_ONLY'] = '{"_changed": true}'
+        self.assertEqual(listed(), ['a.txt'])
+        os.environ['QA_BATCH_ONLY'] = ''
+        self.assertEqual(listed(), ['a.txt', 'b.txt'])
+        batches_file = database / 'exclude-only.yaml'
+        batches_file.write_text('my-batch:\n  inputs: ["*.txt"]\n  exclude: {name: a}\n')
+        os.environ['QA_BATCH_ONLY'] = '{"_changed": true}'
+        self.assertEqual(listed(), [])
+
+  def test_batch_only_keeps_explicit_only(self):
+    """A batch's own only filter wins: QA_BATCH_ONLY only fills in the batches that have none"""
+    import os
+    import tempfile
+    from unittest import mock
+    from qaboard.iterators import iter_inputs
+    with tempfile.TemporaryDirectory() as tmp:
+      database = Path(tmp)
+      for name in ['a.txt', 'b.txt']:
+        (database / name).write_text('')
+      batches_file = database / 'batches.yaml'
+      batches_file.write_text('\n'.join([
+        'my-batch:',
+        '  inputs: ["*.txt"]',
+        '  only: {name: a}',
+      ]))
+      (database / 'entrypoint.py').write_text('def metadata(context):\n  return {"name": context.input_path.stem, "_changed": False}\n')
+      config = {"project": {"entrypoint": str(database / 'entrypoint.py')}}
+      with mock.patch.dict(os.environ):
+        os.environ['QA_BATCH_ONLY'] = '{"_changed": true}'
+        runs = list(iter_inputs(['my-batch'], [batches_file], database, [], 'linux', {"type": "local"}, config, {"type": "default", "globs": "*.txt"}))
+        self.assertEqual([run.rel_input_path.as_posix() for run in runs], ['a.txt'])
 
   def test_metadata_signatures(self):
     from qaboard.utils import _metadata_takes_context

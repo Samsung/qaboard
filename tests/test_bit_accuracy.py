@@ -279,5 +279,109 @@ class TestIgnore(unittest.TestCase):
     self.assertEqual(result['mismatch'], set())
 
 
+class TestMissingHashes(unittest.TestCase):
+  """Runs that were killed have no hashes in their manifest: we can't say their files are the same"""
+
+  def setUp(self):
+    tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp.cleanup)
+    self.new, self.ref = Path(tmp.name) / 'new', Path(tmp.name) / 'ref'
+    self.new.mkdir()
+    self.ref.mkdir()
+
+  def compare(self, new, ref):
+    from qaboard.bit_accuracy import cmpmanifests
+    paths = [directory / 'manifest.outputs.json' for directory in (self.new, self.ref)]
+    for path, manifest in zip(paths, (new, ref)):
+      path.write_text(json.dumps(manifest))
+    return {k: {str(f) for f in v} for k, v in cmpmanifests(*paths).items() if v}
+
+  def test_without_the_files_we_cant_tell(self):
+    names = ('a.png', 'a.hex', 'a.raw', 'a.txt')
+    sizes = {name: {'st_size': 1} for name in names}
+    hashes = {name: {'st_size': 1, 'md5': 'a'} for name in names}
+    for new, ref in ((sizes, sizes), (sizes, hashes), (hashes, sizes)):
+      self.assertEqual(self.compare(new, ref), {'unknown': set(names)})
+    self.assertEqual(self.compare(hashes, hashes), {'match': set(names)})
+    self.assertEqual(self.compare({'a.png': {'st_size': 1}}, {'a.png': {'st_size': 2}}), {'mismatch': {'a.png'}})
+
+  def test_files_that_are_still_there_are_read(self):
+    for name, content in (('same.txt', 'same'), ('changed.txt', 'new!'), ('same.hex', '00')):
+      (self.new / name).write_text(content)
+      (self.ref / name).write_text('ref!' if name == 'changed.txt' else content)
+    sizes = {name: {'st_size': (self.new / name).stat().st_size} for name in ('same.txt', 'changed.txt', 'same.hex')}
+    self.assertEqual(self.compare(sizes, sizes), {'match': {'same.txt', 'same.hex'}, 'mismatch': {'changed.txt'}})
+
+  def test_hex_files_without_the_hash_of_their_pixels_compare_whole_files(self):
+    self.assertEqual(self.compare({'a.hex': {'md5': '1'}}, {'a.hex': {'md5': '2'}}), {'mismatch': {'a.hex'}})
+    # their footers can change, not their pixels
+    pixels = {'md5_data': 'p', 'width': 2}
+    self.assertEqual(self.compare({'a.hex': {'md5': '1', **pixels}}, {'a.hex': {'md5': '2', **pixels}}), {'match': {'a.hex'}})
+
+
+class TestListFilesAgain(unittest.TestCase):
+  """Listing a run's files again, without hashing them, keeps the hashes of those that didn't change"""
+
+  def setUp(self):
+    tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp.cleanup)
+    self.dir = Path(tmp.name)
+    for name in ('kept.png', 'changed.png', 'removed.png'):
+      (self.dir / name).write_text('1')
+    (self.dir / 'regs.txt').write_bytes(CRLF_CONTENT)
+    self.saved = qaboard_utils.save_outputs_manifest(self.dir)
+    self.manifest = self.dir / 'manifest.outputs.json'
+
+  def test_keeps_the_hashes_of_unchanged_files(self):
+    later = self.manifest.stat().st_mtime + 10
+    (self.dir / 'changed.png').write_text('2')
+    os.utime(self.dir / 'changed.png', (later, later))
+    (self.dir / 'removed.png').unlink()
+    (self.dir / 'added.png').write_text('1')
+    manifest = qaboard_utils.save_outputs_manifest(self.dir, compute_hashes=False)
+    self.assertEqual(json.loads(self.manifest.read_text()), manifest)
+    self.assertEqual(manifest['kept.png'], self.saved['kept.png'])
+    self.assertIn('md5', manifest['kept.png'])
+    self.assertEqual(manifest['regs.txt'], self.saved['regs.txt'])
+    self.assertEqual(manifest['changed.png'], {'st_size': 1})
+    self.assertEqual(manifest['added.png'], {'st_size': 1})
+    self.assertNotIn('removed.png', manifest)
+    self.assertEqual([p.name for p in self.dir.iterdir() if p.name.startswith('.manifest')], [])
+
+  def test_an_unreadable_manifest_is_replaced(self):
+    self.manifest.write_text('{"kept.png": {"md5"')
+    manifest = qaboard_utils.save_outputs_manifest(self.dir, compute_hashes=False)
+    self.assertEqual(manifest['kept.png'], {'st_size': 1})
+    self.assertEqual(json.loads(self.manifest.read_text()), manifest)
+
+
+class TestInvalidImageMetadata(unittest.TestCase):
+  """A RAW whose .imgprops isn't valid JSON (a Windows path with a single backslash, as capture tools write)
+  still gets its manifest entry: reading the image metadata is best effort, it must not crash `qa run`."""
+
+  def test_raw_with_invalid_imgprops(self):
+    import sys
+    import types
+
+    def read_imgprops(path):  # what the site's cde.image.read does
+      with path.with_suffix('.imgprops').open() as f:
+        return json.load(f)
+    cde_image_read = types.ModuleType('cde.image.read')
+    cde_image_read.read_imgprops = read_imgprops  # type: ignore[attr-defined]
+    modules = {'cde': types.ModuleType('cde'), 'cde.image': types.ModuleType('cde.image'), 'cde.image.read': cde_image_read}
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules, modules), \
+         mock.patch('qaboard.ui.warning') as warning:
+      raw = Path(tmp) / 'image.raw'
+      raw.write_bytes(b'\x00\x01' * 8)
+      raw.with_suffix('.imgprops').write_text('{"width": 4, "last_setfile": "c:\\Projects\\set.tset"}')
+      info = file_info(raw)
+      self.assertEqual(info, {'st_size': 16, 'md5': hashlib.md5(b'\x00\x01' * 8).hexdigest()})
+      warning.assert_called_once()
+      self.assertIn('Invalid \\escape', warning.call_args[0][0])
+
+      raw.with_suffix('.imgprops').write_text('{"width": 4, "imageType": "BAYER10"}')
+      self.assertEqual(file_info(raw)['format'], 'BAYER10')
+
+
 if __name__ == '__main__':
   unittest.main()

@@ -35,6 +35,19 @@ def may_manage(project_id):
   return None if decision.allowed else denied(decision)
 
 
+def may_change_access(project_id):
+  """
+  Like may_manage, to change who has access. Not with a token limited to some projects, like CI's: roles given with it
+  would outlive it. People's sessions and their own tokens (`qa auth login`) can.
+  """
+  if forbidden := may_manage(project_id):
+    return forbidden
+  if g.actor.limited_to_projects:
+    return jsonify({"error": "Tokens limited to some projects can't change who has access to them: use the project's Access page, or `qa auth login`.",
+                    "reason": "limited_token"}), 403
+  return None
+
+
 def pending_requests(project_id, user_id=None):
   from ..models import AccessRequest
   query = AccessRequest.query.filter(AccessRequest.kind == 'project', AccessRequest.resource_id == project_id, AccessRequest.status == 'pending')
@@ -82,7 +95,7 @@ def update_project_visibility():
   project_id, error = project_param(body.get('project'))
   if error:
     return error
-  if forbidden := may_manage(project_id):
+  if forbidden := may_change_access(project_id):
     return forbidden
   if 'visibility' not in body:
     return jsonify({"error": "Send `visibility`: public, internal, private, or null to inherit."}), 400
@@ -106,7 +119,7 @@ def create_project_grant():
   project_id, error = project_param(body.get('project'))
   if error:
     return error
-  if forbidden := may_manage(project_id):
+  if forbidden := may_change_access(project_id):
     return forbidden
   try:
     expires_at = parse_expiry(body.get('expires_at'))
@@ -136,7 +149,7 @@ def delete_project_grant(grant_id):
   # who can't see the project gets the same answer as for grants that don't exist
   if refused := hidden_refusal(grant.resource_id, not_found):
     return refused
-  if forbidden := may_manage(grant.resource_id):
+  if forbidden := may_change_access(grant.resource_id):
     return forbidden
   try:
     check_keeps_an_owner(grant, g.actor)
@@ -223,7 +236,7 @@ def decide_project_access(request_id):
   # who can't see the project gets the same answer as for requests that don't exist
   if refused := hidden_refusal(request_row.resource_id, not_found):
     return refused
-  if forbidden := may_manage(request_row.resource_id):
+  if forbidden := may_change_access(request_row.resource_id):
     return forbidden
   if request_row.status != 'pending':
     return jsonify({"error": f"This request was already {request_row.status}."}), 400
@@ -266,12 +279,13 @@ def directory():
   """
   Users and groups, for the member pickers. With users.directory "shared" (servers whose users come from several
   organizations), only those who share a project, namespace or group with the caller match what they type; anyone
-  else only by their exact user name, email or group name (backend/directory.py). Admins find everyone.
+  else only by their exact user name, verified email or group name (backend/directory.py). Admins find everyone.
   """
   from ..models import User, Group
   from ..search import escape_like
   from ..settings import setting
   from .. import directory as directory_lib
+  from ..sign_in.identities import users_with_verified_email
   from sqlalchemy import or_, func
   q = (request.args.get('q') or '').strip()[:100]
   if not q:
@@ -282,7 +296,9 @@ def directory():
   if setting('users.directory') == 'shared' and not (g.actor.user is not None and directory_lib.sees_everyone(g.actor.user)):
     shared = directory_lib.shared_with(g.actor.user)
     exact = q.lower()
-    matches_user = (matches_user & User.id.in_(sorted(shared.user_ids))) | (func.lower(User.user_name) == exact) | (func.lower(User.email) == exact)
+    # emails that nobody verified are only what someone typed: people would add them for the address' owner
+    by_email = [user.id for user in users_with_verified_email(exact)]
+    matches_user = (matches_user & User.id.in_(sorted(shared.user_ids))) | (func.lower(User.user_name) == exact) | User.id.in_(by_email)
     matches_group = (matches_group & Group.id.in_(sorted(shared.group_ids))) | (func.lower(Group.name) == exact)
   users = (User.query
            .filter(User.status == 'active')

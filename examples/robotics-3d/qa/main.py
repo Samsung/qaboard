@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evaluate  # noqa: E402
 import geometry as G  # noqa: E402
 import outputs  # noqa: E402
+import recording  # noqa: E402
 import sensors  # noqa: E402
 import slam  # noqa: E402
 from make_sequences import ensure_sequences  # noqa: E402
@@ -42,8 +43,11 @@ DEFAULT_FLAGS = {
 }
 VERSION = 1   # bump when the outputs change without the code that computes them
 
-# The first time qa imports this file, it generates the sequences' ground truth (about 20 s, see make_sequences.py)
-ensure_sequences(INPUTS)
+# The first time qa imports this file, it generates the sequences' ground truth (about 20 s, see make_sequences.py).
+# Not in the processes that generate it: where they start by importing this file (macOS, Python 3.14), they would wait
+# for their parent, which waits for them.
+if __name__ != '__mp_main__':
+    ensure_sequences(INPUTS)
 
 
 def read_flags(params=None):
@@ -86,10 +90,16 @@ def compute(folder, flags, seed, output_dir):
                     f"{name}: {len(odo.keyframes)} keyframes, {len(odo.closures)} loop closures")
     outputs.pcd(output_dir / 'map.pcd', points)
     outputs.pcd(output_dir / 'map.truth.pcd', outputs.map_points(odo.keyframes, true_poses))
+    recording.write(output_dir / 'recording.mcap', result['depth'], estimate, frames, odo.keyframes, outputs.map_points,
+                    colors={'new': outputs.NEW, 'truth': outputs.TRUTH})
     (output_dir / 'loop_closures.json').write_text(json.dumps({
         'accepted': [{k: v for k, v in c.items()} for c in odo.closures],
         'rejected': [{k: v for k, v in c.items()} for c in odo.rejected],
     }, indent=1))
+
+    # when the odometry corrected itself: a false loop closure bends the whole map
+    events = [{'time': round(c['frame'] / sensors.FPS, 3), 'name': 'loop closure', 'text': f"with keyframe {c['matched']}, {c['overlap']:.0%} overlap"} for c in odo.closures]
+    (output_dir / 'recording.events.jsonl').write_text(''.join(json.dumps(event) + '\n' for event in events))
 
     metrics = {**result['metrics'], 'is_failed': False}
     alignment = evaluate.align(estimate, frames)

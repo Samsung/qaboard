@@ -1,0 +1,15 @@
+{
+  "_": "A CTRF 0.3 report like Playwright's CTRF reporter writes: a passed test with a failed attempt before is flaky; pending and other (Playwright's interrupted) are neither passed nor failed: skipped. Without suites, the class is the file. Read the same by qaboard/test_reports.py (tests/test_test_reports.py) and webapp/src/viewers/junit/formats.js (webapp/src/viewers/__tests__/testReports.test.js).",
+  "format": "ctrf",
+  "report": "ctrf-report.json",
+  "tests": [
+    {"id": "auth > login::user can log in", "status": "flaky", "time": 1.52},
+    {"id": "auth > login::invalid password is rejected", "status": "failed", "time": 4.012},
+    {"id": "auth > logout::user can log out", "status": "passed", "time": 0.83},
+    {"id": "reports::exports a CSV", "status": "skipped", "time": 0.0},
+    {"id": "reports::exports a PDF", "status": "skipped", "time": 0.0},
+    {"id": "reports::renders the dashboard", "status": "skipped", "time": 1.2},
+    {"id": "tests/health.spec.ts::health check endpoint", "status": "passed", "time": 0.045}
+  ],
+  "metrics": {"tests": 7, "passed": 2, "failed": 1, "errors": 0, "skipped": 3, "flaky": 1}
+}

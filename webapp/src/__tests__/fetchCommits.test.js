@@ -28,8 +28,10 @@ describe('aggregation_metrics', () => {
     expect(aggregation_metrics(qatools_metrics)).toEqual({ latency_p99: 12, throughput: 0, unknown: 0 });
     expect(aggregation_metrics(undefined)).toEqual({});
     expect(aggregation_metrics({ main_metrics: ['psnr'] })).toEqual({ psnr: 0 });
-    // the default metric, even if it's not a main metric
-    expect(aggregation_metrics({ default_metric: 'slo_miss', available_metrics: qatools_metrics.available_metrics })).toEqual({ slo_miss: 0.01 });
+    // the default metric first, even if it's not a main metric. Alone, QA-Board picks others (keyMetrics.js)
+    const { available_metrics } = qatools_metrics;
+    expect(Object.keys(aggregation_metrics({ default_metric: 'throughput', main_metrics: ['latency_p99'], available_metrics }))).toEqual(['throughput', 'latency_p99']);
+    expect(aggregation_metrics({ default_metric: 'slo_miss', available_metrics })).toEqual({ slo_miss: 0.01, latency_p99: 12, throughput: 0 });
   });
 
   it("gives History's metrics", () => {

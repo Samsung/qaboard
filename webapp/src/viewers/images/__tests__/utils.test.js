@@ -19,9 +19,29 @@ describe('run_image_urls', () => {
     expect(urls.url).toBe(`${run}/dir/a%20b.png`);
   });
 
+  it("says images a site's own image server renders don't get levels from their values", () => {
+    const servers = { default: '/iiif/2/', 'raw,hex': '/iiif/cde/' };
+    expect(run_image_urls(run, 'frame.raw', { 'frame.raw': {} }, servers).levelsFromValues).toBe(false);
+    expect(run_image_urls(run, 'out.png', { 'out.png': {}, 'out.tiff': {} }, servers).levelsFromValues).toBe(true);
+    expect(run_image_urls(run, 'frame.raw').levelsFromValues).toBe(true);
+  });
+
   it('has no fallback for what browsers can\'t decode', () => {
     expect(run_image_urls(run, 'frame.tiff', { 'frame.tiff': {} }).url).toBeUndefined();
     expect(run_image_urls(run, 'frame.raw').url).toBeUndefined();
+  });
+});
+
+describe('names that mean something in URLs', () => {
+  it('are kept, and asked for as they are', () => {
+    const name = 'a b/100% #1 %20 é?.png';
+    const { iiif, url, href, file } = run_image_urls('/s/data/50%25', name);
+    for (const each of [url, href, file]) {
+      expect(each).not.toMatch(/[#? ]/);
+      expect(decodeURIComponent(each)).toBe(`/s/data/50%/${name}`);
+    }
+    expect(iiif).not.toMatch(/[#? ]/);
+    expect(decodeURIComponent(iiif)).toBe(`/iiif/2/data/50%/${name}`);
   });
 });
 

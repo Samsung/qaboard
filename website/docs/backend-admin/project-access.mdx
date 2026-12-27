@@ -2,7 +2,7 @@
 id: project-access
 sidebar_label: Project access
 title: Project access and roles
-description: "Decide who can see and act on each project: visibility, roles, owners, groups from your directory or identity provider, and access requests."
+description: "Decide who can see and act on each project and read its files: visibility, roles, owners, groups from your directory or identity provider, access requests, and limits."
 ---
 
 Decide who can see each project, and who can send results or act on its runs, from the web app. Projects' owners
@@ -71,8 +71,9 @@ projects as on `camera-algo`, or in **Admin → Groups**.
 | `namespace-members` | developers and owners of `camera-algo`; in their own namespace (`alice/...`), its owner |
 | `admins` | admins only |
 
-`namespaces.create` says who claims a namespace that doesn't exist yet, e.g. a new team's: `anyone` signed in (the
-default: they become its owner), or `admins`. Archived projects are hidden from the lists and refuse new results:
+`namespaces.create` says who claims a namespace that doesn't exist yet, e.g. a new team's. It's `anyone` signed in by
+default, and they become its owner, or `admins`. A name that is someone's user name is their own namespace, even before
+their first project: nobody else claims it (admins can, e.g. for an organization). Archived projects are hidden from the lists and refuse new results:
 owners archive and unarchive them in their **Access** tab, or with `qa project archive`.
 
 People create projects with **New project** (home page, Explore), `qa project create`, or their first `qa run`. When
@@ -107,6 +108,23 @@ it's reserved.
 
 </details>
 
+## Who updates projects' configuration {/* #who-updates-configurations */}
+QA-Board takes a project's configuration (integrations, reference branch, metrics...) from the *qaboard.yaml* that `qa`
+sends with new commits of its reference branch. Every commit also keeps its own, for its own page.
+`projects.configuration_from` (**Admin → Settings → Projects and access**, or `QABOARD_CONFIGURATION_FROM`) says whose
+word is enough:
+
+- `anyone` who can send results to the project. It's the default: CIs often run as people, with their tokens. A developer
+  could send a commit as if it were on the reference branch, and change the project's integrations.
+- `verified`: the project's owners, [service accounts](/docs/user-guide/project-access#service-accounts), and CI jobs that
+  [sign in as themselves](/docs/ci-integration#ci-without-secrets). [New servers](/docs/backend-admin/settings#new-servers) choose it. Results sent with other tokens are saved
+  as usual, but the project keeps its configuration, and `qa` warns in the CI's logs. Give those CIs a service account's
+  token before you choose it.
+
+Whatever you choose, a CI job that signed in as itself on another branch doesn't update it. Results sent without a token,
+on servers that accept them, do. A server that [clones repositories](/docs/backend-admin/git-hosts#clones) also reads
+*qaboard.yaml* itself when your git host tells it about a push.
+
 ## Groups
 Create groups in **Admin → Groups**, then grant them roles on projects.
 
@@ -127,17 +145,19 @@ single sign-on the groups the identity provider sent.
 
 <Shot id="admin/group-rules" />
 
-**When rules apply**: when users sign in, when you add or delete a rule (for everyone, in a minute), and every day,
-with the *Users' groups* schedule the jobs worker creates (**Admin → Storage → Schedules**, `QABOARD_GROUPS_SYNC_AUTO=0`
-to manage it yourself). **Update now** in **Admin → Groups** runs it at once.
-**Users just added to a directory group don't have to sign out and in again**: when QA-Board refuses them a project,
-or its files, it reads their groups again first (only theirs: one LDAP query, or one refresh of their single sign-on
-claims) and lets them in if a group now allows it. It does that at most every 5 minutes per user, so a page of
+**When rules apply**: when users sign in, when you add or delete a rule (for everyone, in a minute), and every day. The
+daily update is the *Users' groups* schedule, which the jobs worker creates (**Admin → Jobs → Schedules**,
+`QABOARD_GROUPS_SYNC_AUTO=0` to manage it yourself). **Update now** in **Admin → Groups** runs it at once.
+
+**Users just added to a directory group don't have to sign out and in again.** When QA-Board refuses them a project,
+or its files, it first reads their groups again, and lets them in if a group now allows it. It only reads theirs, with one
+LDAP query, or one refresh of their single sign-on claims. It does that at most every 5 minutes per user, so a page of
 refused images is one query. Users can also ask from **Settings → Profile** (**Read my groups again**), and refusals
 say which groups they're in and when they were read. Local and SAML accounts have nothing to read again: SAML sends
 groups only at sign-in.
-A rule for one sign-in method reads what it last said, a rule for any reads them all: users who sign in with LDAP
-one day and single sign-on the next keep the groups both give.
+
+A rule for one sign-in method reads what it last said, and a rule for any method reads them all. Users who sign in with
+LDAP one day and single sign-on the next keep the groups both give.
 
 <details>
 <summary>Groups from LDAP</summary>
@@ -187,9 +207,63 @@ the users waiting for an account, and decide them there. The requester gets an e
   **Anonymous results are accepted with `off` and `warn`, also on private projects**: keep `ingest.auth` to
   `token` (the default) to refuse them ([results sent by qa](/docs/backend-admin/user-management#results-sent-by-qa)).
 - **Files under `/s/`**: the outputs and artifacts folders of a project follow its roles, when nginx checks who can
-  read files ([restricting who can read files](/docs/backend-admin/user-management#restricting-who-can-read-files)).
+  read files ([restricting who can read files](#restricting-who-can-read-files)).
   Sub-projects share their repository's folders: reading them needs access to every non-public project stored there.
 - **Milestones**: saving or editing shared ones needs the developer role; favorites only need to see the project.
+
+## Restricting who can read files
+nginx serves the output and artifacts files under `/s/`. Anyone who can reach the server can read those of public projects. You can restrict files in two ways, and combine them:
+- **By project**: only the users who can see a project read its files.
+- **Unix permissions**: in some folders, like `/home`, users only read what their own Unix account can read.
+
+In both cases, nginx must ask the backend before sending files. The default configuration does (and the helm chart, `proxy.restrictFiles: true`); in your own, add `include snippets/qaboard-files-auth.conf;` to **all** the `/s/` locations, `include snippets/qaboard-iiif-auth.conf;` to the image server's (`/iiif/`), and `include snippets/qaboard-files-server.conf;` to its `server` block. Without the latter, nginx refuses to serve those files rather than serve them unchecked. Files can be reached from several locations through symlinks: the backend checks where links lead, but only for the locations that ask it.
+
+In the [file browser](../user-guide/files.mdx), users who are not signed in see **Sign in to see these files**, others **You don't have access**. With `projects.hide_from_outsiders`, the files of projects they can't see answer like files that don't exist ([servers shared by several organizations](#servers-shared-by-several-organizations)). Scripts can authenticate with an API token: `curl -H "Authorization: Bearer <token>" https://qaboard/s/...`
+
+### Projects' folders {/* #restricted-projects */}
+A project's files are the outputs and artifacts folders from its `storage` in *qaboard.yaml*. If needed, restrict other folders under `paths` in [the YAML file](#the-yaml-file), with the same rules as projects:
+```yml title="users_restrict.yml"
+paths:
+  /mnt/qaboard/confidential:
+    user_name:
+    - john.doe
+  # The most specific folder wins. With no rules, anyone can read it
+  /mnt/qaboard/confidential/public: {}
+```
+
+### Unix permissions
+Set `QABOARD_FILES_UNIX_PERMISSIONS` to the folders where it applies, separated by `:` (e.g. `/home:/mnt/users`). There, users read a file only if their Unix account could: it must be allowed to read the file, and to traverse the folders above it. Users who are not signed in only read what everyone can read.
+
+- The backend finds users' accounts by their QA-Board user name: see [Users' accounts](#users-accounts). Users without an account get the permissions of "others".
+- ACLs are ignored.
+
+### Users' accounts
+The file browser, storage scans, exports and jobs show who owns each file, Unix permissions need users' groups, and exports of copies, like deletions of others' files, are made as the files' users. The backend reads the accounts in its own `/etc/passwd` and `/etc/group`. If you have complete files, mount them.
+
+With a directory service (LDAP, SSSD, NIS...), you usually don't: the backend can instead **run a command that prints the accounts**, in the `/etc/passwd` format, and another one for the groups (`/etc/group` format). For instance, through ssh to a host that sees your users:
+
+```bash
+QABOARD_ACCOUNTS_COMMAND=ssh qaboard@some-host getent passwd
+QABOARD_GROUPS_COMMAND=ssh qaboard@some-host getent group
+```
+
+- The backend runs them in the background when their last output is older than `QABOARD_ACCOUNTS_REFRESH` seconds (default: a day), and keeps it in `$QABOARD_DATA_SHARED_DIR/accounts`: one run serves all the backend's workers and replicas. To refresh now, delete that folder's `passwd`.
+- If a command fails, or prints less than half of the accounts it printed last time, the backend keeps the previous accounts, and tries again 10 minutes later. Errors show in its logs (`[accounts]`).
+- Only lines in the right format count: ssh banners (sent to stderr) and messages printed by shell startup files are ignored.
+- Accounts the commands don't know are looked up in `/etc/passwd` and `/etc/group`. Owners that neither knows show as `uid 2041`.
+- Users whose groups neither knows only have their primary group when the backend acts as them: export copies of files they read through another group fail. The export preview says so.
+- Storage scans wait for the accounts before they start. Owners that earlier scans saved as `uid 2041` get their names once the accounts know them.
+- With SSSD, `getent passwd` alone only lists all users if enumeration is enabled (`enumerate = true`), which is often not the case. Check the number of lines, or use a command that queries the directory itself, e.g. `ldapsearch`, formatted as `name:x:uid:gid:gecos:home:shell`.
+- The command runs with the backend's environment, e.g. the ssh key used for the LSF bridge, and its own user's permissions.
+
+:::caution[Limits]
+- nginx asks the backend before sending each file. It answers quickly, without database queries for public files, but **if the backend is down, nginx doesn't serve files**.
+- Sub-projects share the storage of their git repository: restricting a sub-project restricts the files of the whole repository.
+- With a folder per user in the storage (e.g. `outputs: /mnt/qaboard/outputs/{user}`), the project's folder is restricted in every user's folder.
+- Results of restricted projects saved outside of their storage (e.g. with `QA_STORAGE` set to another folder) are not restricted, unless you list their folders under `paths`. The backend reads `users_restrict.yml` when it starts, and the projects' folders every 5 minutes.
+- The image server's images (`/iiif/`) are checked like files, and nginx keeps each answer for a minute. Image servers you run elsewhere (`QABOARD_IMAGE_SERVERS`) don't get the check: whoever knows an image's path there can see it. With `projects.hide_from_outsiders`, the backend also says which images don't exist: mount the storage of your images in the backend too, not only in the image server, else they answer 404.
+- WebDAV (*services/nginx/webdav.conf*) doesn't check them either: it's not enabled by default.
+:::
 
 ## Servers shared by several organizations {/* #servers-shared-by-several-organizations */}
 On a server whose users don't all trust each other (several teams or companies, people who sign in with GitHub),
@@ -198,13 +272,13 @@ save the first and the last when their first admin is created; older servers kee
 
 | Setting | What it changes |
 |---|---|
-| `projects.hide_from_outsiders` (`QABOARD_HIDE_FROM_OUTSIDERS=1`) | People who can't see a project get the same answer as for a project that doesn't exist: no "this project is private", no list of its owners: the web app says the project may not exist. Access requests are accepted the same way for both, and only reach owners when the project exists. Results sent without a token (`ingest.auth: off` or `warn`) to a project the sender can't see are refused like for a new project they may not create. Its files under `/s/` answer like files that don't exist (404), also to visitors who aren't signed in: the file browser tells them to sign in if it's a private project's. |
+| `projects.hide_from_outsiders` (`QABOARD_HIDE_FROM_OUTSIDERS=1`) | People who can't see a project get the same answer as for a project that doesn't exist: no "this project is private", no list of its owners: the web app says the project may not exist. Access requests are accepted the same way for both, and only reach owners when the project exists. Results sent without a token (`ingest.auth: off` or `warn`) to a project the sender can't see are refused like for a new project they may not create. Its files under `/s/` and its images under `/iiif/` answer like files that don't exist (404), also to visitors who aren't signed in: the file browser tells them to sign in if it's a private project's. |
 | `api.hide_integer_ids` (`QABOARD_HIDE_INTEGER_IDS=1`) | API answers, exports, emails, links and messages name runs, batches, milestones, users and the other objects by their public id only: their integer `id`, and the integer ids inside them (`batch_id`, audit events' details...), become the public id. Requests still take both. Run the `public_ids` job first: the setting can't be turned on while objects don't have a public id. `qa` 1.2.0 and older fail on its answers: upgrade `qa` everywhere to 2.0.0 or later first. |
-| `users.directory: shared` (`QABOARD_USERS_DIRECTORY=shared`) | The member pickers find only the people and groups who share a project, namespace or group with you. Others are found by their exact user name, email or group name. Admins still find everyone. |
+| `users.directory: shared` (`QABOARD_USERS_DIRECTORY=shared`) | The member pickers find only the people and groups who share a project, namespace or group with you. Others are found by their exact user name, verified email or group name. Admins still find everyone. |
 
 Whatever these settings, runs, batches, milestones and collections that someone can't see answer like ones that
-don't exist, and runs, batches, milestones, collections, inputs, users, groups, tokens, jobs and the other objects
-are named by a random public id in links and API answers, rather than by numbers that tell how many there are.
+don't exist. In links and API answers, objects (these, and inputs, users, groups, tokens, jobs...) are named by a random
+public id, not by numbers that tell how many there are.
 
 <details>
 <summary>What outsiders can still tell</summary>
@@ -214,24 +288,25 @@ are named by a random public id in links and API answers, rather than by numbers
 - **Namespaces** that exist, and their owners when they ask to create a project there.
 - **Objects from before public ids** keep their integer id in links until an admin gives them one: run
   `qaboard-admin jobs start public_ids` in the backend's container. It updates a few thousand rows per transaction,
-  table after table, shows in **Admin → Storage**, and can be stopped and started again.
+  table after table, shows in **Admin → Jobs**, and can be stopped and started again.
 - **Integer ids** are still in API answers next to public ids, for older `qa` versions and scripts, unless
   `api.hide_integer_ids` is on. Old links with them keep working either way. Commits are named by their sha.
-- **Images of the image server** (`/iiif/`): a private project's are refused (403), missing ones are the image
-  server's 404.
 - Response times differ a little between projects that exist and those that don't.
 </details>
 
 ### What visitors who aren't signed in see {/* #what-visitors-who-arent-signed-in-see */}
 Whatever the settings, the web app's configuration (`/api/v1/config`) tells people who aren't signed in only what the
-sign-in page, public projects and `qa doctor` need: the server's name, logo, footer, welcome text and featured
-projects they can read, how to sign in, whether results need a token and runs may send their files, the image
-servers (not where sign-in is required). It leaves out how your organization is set up: path mappings
-(`QABOARD_PATH_MAPPINGS`), git hosts, annotation sources, the packages scripts install (`web.cli_requirements`),
-`web.avatar_url`, `web.webcde_installer`, and which [server actions](/docs/backend-admin/server-actions) you turned
-off. So on public projects, visitors who aren't signed in don't get Windows paths, annotations or avatars from your
-directory. The web app fetches the configuration again when people sign in or out. The Sentry DSN and PostHog's key
-are meant for browsers: the web app reports from the sign-in page too.
+sign-in page, public projects and `qa doctor` need:
+- the server's name, logo, footer, welcome text and featured projects they can read;
+- how to sign in, whether results need a token and whether runs may send their files;
+- the image servers (not where sign-in is required).
+
+It leaves out how your organization is set up: path mappings (`QABOARD_PATH_MAPPINGS`), git hosts, annotation sources, the
+packages scripts install (`web.cli_requirements`), `web.avatar_url`, `web.webcde_installer`, and which
+[server actions](/docs/backend-admin/server-actions) you turned off. So on public projects, visitors who aren't signed in
+don't get Windows paths, annotations or avatars from your directory. The web app fetches the configuration again when
+people sign in or out. The Sentry DSN and PostHog's key are meant for browsers: the web app reports from the sign-in page
+too.
 
 ## Limits {/* #limits */}
 Servers open to many teams can cap what each does, in **Admin → Settings → Projects and access**. All are off by
@@ -252,7 +327,8 @@ default (`0`), and **Admin → Overview** says so:
   same runs) aren't new. Batches started from the web app or `qa batch --commit` are refused before they start.
   - Runs count for the account that sends them, the token's or the session's user, never the user name `qa`
     reports. Batches the server or an agent runs count for who started them. A **project's service account** counts
-    for the person who created it; the **instance's service accounts**, like admins, aren't limited. Results sent
+    for the person who created it. The **instance's service accounts** aren't limited unless you set them a limit, and
+    admins never are. Results sent
     without a token aren't anyone's: keep `ingest.auth` on `token` (the default) when you limit people.
   - The count is kept in the database, not in Redis: restarts and the server's processes don't change it. Deleting
     runs gives none back. People are counted from when a limit applies to them.
@@ -268,8 +344,21 @@ Refusals are answered `429` (`rate_limited`) with the limit, its period (`minute
 again. `qa` and the SDK wait for a minute's; the day's and the month's they say at once and stop asking (a run goes
 on logging in its folder).
 
-For one person, admins set another number or no limit instead of **New runs per person and month** and **Requests
-per person and minute**: [Managing users](/docs/backend-admin/user-management#limits-per-person).
+<Anchor id="limits-per-person" />
+
+**For one person**, e.g. a team's heavy user, open **Admin → Users → the user → Limits**. The page shows their new runs this
+month. For each of the two limits per person, choose the server's setting, **No limit**, or **Another number**. You can
+also limit one person while the server has no limit. A project's service account with a limit of its own counts apart from
+the person who created it. Changes apply at once and are audited (*Changed a person's limits*, `user.limits`).
+
+<details>
+<summary>The API of a person's limits</summary>
+
+`GET` and `PUT /api/v1/admin/users/<id>/limits`, with
+`{"limits": {"runs_per_person_month": 5000, "requests_per_minute": null}}` (`null`: no limit; a limit left out: the
+server's). People read theirs with `GET /api/v1/limits/me`.
+
+</details>
 
 What projects store has its own limits ([storage quotas](/docs/backend-admin/storage-quotas)).
 
@@ -291,9 +380,34 @@ Choose it when you set up the server: it can't change once the server has inputs
 or in `qa`.
 
 ## The YAML file
-`QABOARD_LOGIN_RESTRICTED_YAML` keeps working. Its `projects:` become private projects whose matching users are
-developers, on top of their grants. Its `login:` rules still decide who can sign in, and `paths:` which folders
-users can read. Move its projects to grants when owners are in place, then remove them from the file.
+Before roles, projects were restricted in a file, `QABOARD_LOGIN_RESTRICTED_YAML`. It keeps working with
+`QABOARD_LOGIN_RESTRICTED=true`. Its `projects:` become private projects whose matching users are
+developers, on top of their grants. Its [`login:` rules](/docs/backend-admin/sign-in#restricting-sign-in) still decide who
+can sign in, and `paths:` which folders users can read. Move its projects to grants when owners are in place, then remove
+them from the file.
+
+<details>
+<summary>What its projects look like</summary>
+
+```yml title="users_restrict.yml"
+projects:
+  # every project of the namespace, except those with their own rules
+  my_namespace:
+    # who matches any of these: emails, user names, or what LDAP or SAML says of the user
+    email:
+    - user3@example.com
+    user_name:
+    - john.doe
+    data:
+      http://sso.company.com/2023/11/CompId:
+      - C123
+  # one project: its rules replace the namespace's
+  my_namespace/proj1:
+    user_name:
+    - john.doe
+```
+
+</details>
 
 <details>
 <summary>Settings and API</summary>

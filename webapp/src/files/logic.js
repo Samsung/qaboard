@@ -116,7 +116,7 @@ export const summarize = entries => {
   return { folders, files, size }
 }
 
-const plural = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`
+const plural = (count, word) => `${count.toLocaleString('en')} ${word}${count === 1 ? '' : 's'}`
 
 export const formatSummary = ({ folders, files, size }) => {
   const parts = []
@@ -146,10 +146,10 @@ export const formatRelativeTime = (mtime, now = Date.now() / 1000) => {
 const formatDate = (mtime, now) => {
   const date = new Date(mtime * 1000)
   const sameYear = date.getFullYear() === new Date(now * 1000).getFullYear()
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) })
+  return date.toLocaleDateString('en', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) })
 }
 
-export const formatAbsoluteTime = mtime => mtime === undefined || mtime === null ? '' : new Date(mtime * 1000).toLocaleString()
+export const formatAbsoluteTime = mtime => mtime === undefined || mtime === null ? '' : new Date(mtime * 1000).toLocaleString('en')
 
 
 // Same idea as the bit-accuracy viewer's icons
@@ -165,6 +165,7 @@ const ICONS = [
   [/\.(md|rst|pdf|docx?|pptx?)$/i, 'document'],
   [/\.(xml|html?|css|jsx?|tsx?|py|c|cc|cpp|h|hpp|m|java|go|rs)$/i, 'code'],
   [/\.(sh|bash|bat|ps1|exe|bin)$/i, 'console'],
+  [/\.(nii|mrc)(\.gz)?$/i, 'cube'],
   [/\.(zip|tar|gz|tgz|bz2|xz|7z|zst)$/i, 'compressed'],
   [/\.(pcd|ply|obj|stl)$/i, 'cube'],
 ]

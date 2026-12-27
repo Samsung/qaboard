@@ -17,8 +17,8 @@ a *.metadata.yaml* file next to each input, when there is one:
 <RepoFile path="examples/image-quality/qa/main.py" title="qa/main.py" lines="57-60" />
 
 `context` is the same as `run(context)` gets: `context.input_path`, `context.rel_input_path`, `context.database`,
-`context.configurations`, `context.params`, `context.platform`, `context.batch`... When `qa batch` filters inputs,
-the runs don't exist yet: `context.output_dir` isn't set, and `context.input_metadata` is empty.
+`context.configurations`, `context.params`, `context.platform`, `context.batch`... When `qa batch` filters inputs, or
+[`qa inputs add`](/docs/user-guide/inputs-and-collections#add-inputs) adds them, the runs don't exist yet: `context.output_dir` isn't set, and `context.input_metadata` is empty.
 
 <details>
 <summary>Older projects: <code>metadata(absolute_input_path, database, input_path)</code></summary>
@@ -38,17 +38,18 @@ slanted edge's region for the MTF and the overshoot, the color patches for ΔE 2
 
 <RepoFile path="examples/image-quality/qa/main.py" title="qa/main.py" lines="108-113" />
 
-You can also set metadata in `run()`, with `context.input_metadata = {...}`.
+You can also set metadata in `run()`, with `context.input_metadata = {...}`. Without a `run()` function, give it with
+[`qaboard.start_run(metadata={...})`](/docs/log-from-code#metadata), or `qa upload --metadata device=watch-6`.
 
 ## What metadata does {/* #what-metadata-does */}
 
 | Key | What QA-Board does with it |
 |---|---|
 | `label` | Shown instead of the input's path, on run cards and in tables. |
-| `roi` | A list of regions of interest, like `{x: 100, y: 40, w: 160, h: 200, label: Window frame}`: the image and video viewers preset them on the input's runs. With `width` and `height`, the input's size, they are scaled to smaller outputs. See [preset regions of interest](/docs/visualizations#regions-of-interest). |
-| `tags` | A list, like `[low-light, motion]`: the Trends page summarizes metrics per tag with `dashboard_breakdown_by_tag: true` in your [metrics file](/docs/computing-quantitative-metrics). |
+| `roi` | A list of regions of interest, like `{x: 100, y: 40, w: 160, h: 200, label: Window frame}`: the image and video viewers preset them on the input's runs. With `width` and `height`, the input's size, they are scaled to smaller outputs. See [preset regions of interest](/docs/visualizations#regions-of-interest). For sounds, `{start: 6, end: 8, label: Double talk}`, in seconds: [moments to listen to](/docs/viewers#audio-regions). |
+| `tags` | A list, like `[low-light, motion]`: the Trends page summarizes metrics per tag with `dashboard_breakdown_by_tag: true` in your [metrics file](/docs/metrics-file#lists-in-a-metrics-file). |
 | `id` | Runs on different inputs are compared when they have the same `metadata.id`: for instance images from two sensors, taken in the same conditions. Without ids, [pair runs by name](/docs/user-guide/reference-runs#pair-by-name) in the web app. |
-| anything else | Filters for batches (below), and shown in the run card's menu, under **Metadata**. |
+| anything else | [Groups runs](/docs/user-guide/commit-page) in the web app, filters batches (below), and is shown in the run card's menu, under **Metadata**. |
 
 Keys that start with `_` only serve to filter batches: `run()` doesn't get them, and they're not saved with the runs.
 
@@ -80,6 +81,9 @@ Without `inputs`, `only` and `exclude` pick from all the inputs of the database.
 databases, keep `metadata()` fast: `qa batch` calls it for every input it lists when the batch has `only` or
 `exclude`, and each run calls it again for its input.
 
+When your `metadata()` sets `_changed`, `QA_BATCH_ONLY='{"_changed": true}' qa batch <batch>` applies `only: {_changed: true}`
+to every batch that has no `only`. A batch's `exclude` still applies, so a batch with `exclude` alone runs even fewer inputs.
+
 ## Read inputs from your own database {/* #integrating-with-external-input-databases */}
 Inputs are not always files. They can be rows of a test database, or the names of unit tests, listed by something
 like `gtest_project --gtest_list_tests`. Define an `iter_inputs()` function in your project's entrypoint, that yields
@@ -101,3 +105,18 @@ def iter_inputs(path, database, only, exclude, inputs_settings):
 ```
 
 `qa` reads the `input_path` (relative to `database`), `database` and `metadata` keys.
+
+:::caution[`iter_inputs` isn't stable]
+
+Its arguments may change, and it has gaps that won't all close, since it runs your code where the batch is made:
+
+- **QA-Board can't list these tests before a batch starts** unless the server runs projects' code (`local` or
+  `celery`, [admins choose](/docs/backend-admin/runners)), which a cloud service won't do. The "Run tests" form
+  then says it can't list them; the batch still runs.
+- **Inputs in a bucket** ([inputs in a bucket](/docs/inputs-in-buckets)): `database` is the folder they're
+  downloaded to, and nothing is downloaded yet when `iter_inputs` runs. List them from your own database, not from
+  the files, or [mount the bucket](/docs/inputs-in-buckets#mounts).
+- Inputs it yields aren't in QA-Board's list of inputs until they have runs.
+
+Prefer files and folders with `globs`, and [metadata](#using-metadata-to-filter-batches-of-inputs) to filter them, when your inputs allow it.
+:::

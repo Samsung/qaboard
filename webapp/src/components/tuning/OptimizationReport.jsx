@@ -18,8 +18,9 @@ import {
   metric_bests, objective_definitions,
 } from "./optimization";
 import { from_batch } from "./optimize_config";
+import { untried_ci_tests } from "./analysis";
 import {
-  plot_config, num, value_text, category_labels, distinct_labels, hover_lines, hover_params, ParamValue, plural, Code, metric_label, metric_value, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar, ImportanceBar, useTryParameters, CopyMenu, InsightList, intents,
+  plot_config, num, value_text, category_labels, distinct_labels, hover_lines, hover_params, ParamValue, plural, Code, metric_label, metric_value, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar, ImportanceBar, useTryParameters, CopyMenu, InsightList, intents, untried_tests_content,
 } from "./report";
 import Learn from "./learn";
 import ParallelCoordinatesPlot from "./ParallelCoordinatesPlot";
@@ -65,8 +66,9 @@ const useContinue = (project, batch, done) => {
 };
 
 // What an insight says: {icon, title, text, action}. optimization.js decides which apply.
-const insight_content = (insight, { onOpenLogs }) => {
+const insight_content = (insight, { onOpenLogs, onRunBest }) => {
   const { kind } = insight;
+  if (kind === 'untried_tests') return untried_tests_content(insight, onRunBest);
   if (kind === 'failed') {
     const n = insight.iterations.length;
     return {
@@ -119,15 +121,15 @@ const insight_content = (insight, { onOpenLogs }) => {
   return null;
 };
 
-const Insights = ({ insights, onOpenLogs }) => <InsightList>
+const Insights = ({ insights, onOpenLogs, onRunBest }) => <InsightList>
   {insights.map((insight, i) => {
-    const content = insight_content(insight, { onOpenLogs });
+    const content = insight_content(insight, { onOpenLogs, onRunBest });
     if (!content) return null;
     return <li key={i} data-testid={`insight-${insight.kind}`}>
       <Icon icon={content.icon} intent={intents[insight.intent]}/>
       <div>
         <div className="qa-insight-title">{content.title}</div>
-        <p className={`qa-insight-text ${Classes.TEXT_MUTED}`}>{content.text}</p>
+        <p className={`qa-insight-text ${Classes.TEXT_MUTED}`}>{content.text}{content.learn && <> <Learn topic={content.learn}/></>}</p>
       </div>
       <div>{content.action}</div>
     </li>;
@@ -288,7 +290,7 @@ const IterationsTable = ({ evaluations, space, metrics, available_metrics, best_
             <td className="qa-optim-num" style={{ whiteSpace: 'nowrap' }}>
               {e.iteration}
               {pareto && e.failed && <Tag minimal intent={Intent.DANGER} icon="error" style={{ marginLeft: 6 }}>failed</Tag>}
-              {!pareto && e.iteration === best_iteration && <Tooltip content="The best parameters" hoverOpenDelay={200}><Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/></Tooltip>}
+              {!pareto && e.iteration === best_iteration && <Tooltip content="The best parameters" hoverOpenDelay={200}><span role="img" aria-label="The best parameters"><Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/></span></Tooltip>}
               {front_ids.has(e.iteration) && <Tooltip content="On the Pareto front: a best trade-off" hoverOpenDelay={200}><Icon icon="star" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 6 }}/></Tooltip>}
             </td>
             {!pareto && <td className="qa-optim-num">{e.failed ? <Tag minimal intent={Intent.DANGER} icon="error">failed</Tag> : num(e.objective)}</td>}
@@ -310,7 +312,7 @@ const no_data = {};
 // `code` in qa optimize's messages
 const WithCode = ({ text }) => String(text).split(/`([^`]+)`/).map((part, i) => i % 2 ? <code key={i}>{part}</code> : part);
 
-const OptimizationReport = ({ batch, project, commit_id, available_metrics: declared_metrics }) => {
+const OptimizationReport = ({ batch, commit, project, commit_id, available_metrics: declared_metrics }) => {
   const dark = useIsDark();
   const { docs_root } = useSiteConfig();
   const refresh = useRefreshCommit();
@@ -325,7 +327,11 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
   const evaluations = useMemo(() => get_iterations(batch?.outputs), [batch?.outputs]);
   const space = useMemo(() => search_space(data, evaluations), [data, evaluations]);
   const summary = useMemo(() => summarize(data, evaluations), [data, evaluations]);
-  const insights = useMemo(() => get_insights(summary, space), [summary, space]);
+  const insights = useMemo(() => {
+    // once there is something to run on them
+    const untried = summary.best && summary.status !== 'running' ? untried_ci_tests(batch, commit) : null;
+    return [...get_insights(summary, space), ...(untried ? [{ kind: 'untried_tests', intent: 'none', ...untried }] : [])];
+  }, [summary, space, batch, commit]);
   const front_ids = useMemo(() => pareto_iterations(data), [data]);
   const tryParameters = useTryParameters(project, label);
   const continueSearch = useContinue(project, batch, evaluations.length);
@@ -464,7 +470,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
 
         {insights.length > 0 && <Card compact className="qa-optim-section" aria-labelledby="optim-insights" data-testid="optimization-insights">
           <header><h4 id="optim-insights"><Icon icon="lightbulb" className={Classes.TEXT_MUTED}/>What this tells you</h4></header>
-          <Insights insights={insights} onOpenLogs={() => updateSelected({ selected_views: 'logs' })}/>
+          <Insights insights={insights} onOpenLogs={() => updateSelected({ selected_views: 'logs' })} onRunBest={best && !pareto ? options => tryParameters(all_best_params, options) : null}/>
         </Card>}
 
         <Columns>
@@ -497,8 +503,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
             <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
               {pareto
                 ? <>Each metric is optimized on its own, averaged over the batch's runs: the search looks for the best trade-offs between them.</>
-                : <>The objective combines these metrics, averaged over the batch's runs. Metrics where bigger is better count negatively,
-                  so the search always looks for the lowest objective.</>}
+                : <>The objective combines these metrics, averaged over the batch's runs. Lower is better.</>}
             </p>
             <HTMLTable compact style={{ width: '100%' }} data-testid="objective-metrics">
               <thead><tr><th>Metric</th><th>Better</th>{!pareto && <th>Weight</th>}<th>{pareto ? 'Best' : 'At the best'}</th></tr></thead>
@@ -520,12 +525,12 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
         {summary.pareto && <section className="qa-optim-section" aria-labelledby="optim-pareto" data-testid="pareto">
           <header><h4 id="optim-pareto"><Icon icon="scatter-plot" className={Classes.TEXT_MUTED}/>Best trade-offs (Pareto front) <Learn topic="pareto"/></h4></header>
           <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
-            Each metric is optimized on its own. The highlighted evaluations are the best trade-offs: none of them can get better
-            on one metric without getting worse on another. Pick the one that suits you.
+            The highlighted evaluations are the best trade-offs: none of them can get better on one metric without getting worse
+            on another. Pick the one that suits you.
           </p>
           <ParetoPlot evaluations={evaluations} space={space} data={data} available_metrics={available_metrics} dark={dark}/>
           <Scroll><HTMLTable compact style={{ width: '100%' }}>
-            <thead><tr><th>Iteration</th>{objective_metrics.map(m => <th key={m}>{metric_label(available_metrics, m)}</th>)}<th>Parameters</th><th aria-label="Actions"/></tr></thead>
+            <thead><tr><th>Iteration</th>{objective_metrics.map(m => <th key={m}>{metric_label(available_metrics, m)}</th>)}<th>Parameters</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
             <tbody>
               {evaluations.filter(e => front_ids.has(e.iteration)).map(e => <tr key={e.iteration}>
                 <td className="qa-optim-num">{e.iteration}</td>

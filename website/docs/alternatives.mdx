@@ -16,13 +16,14 @@ Most teams end up with QA-Board next to one of them, not instead of it.
 | If your main question is... | Reach for | Where QA-Board fits |
 |---|---|---|
 | Is this change better than what we ship, on every input, and why? | **QA-Board** | What it's built for. |
-| Which training run converged best? | An experiment tracker: Weights & Biases, MLflow, TensorBoard | Logs trainings too, experimental, and plots each against its reference run. Then the checkpoint you'd ship, against the model you shipped, input by input. [How they compare](#experiment-trackers). |
+| Which training run converged best? | An experiment tracker: Weights & Biases, MLflow, TensorBoard | Logs trainings too, and plots each against its reference run. Then the checkpoint you'd ship, against the model you shipped, input by input. [How they compare](#experiment-trackers). |
 | Which samples are mislabeled, and where does the model fail on our dataset? | Dataset curation: FiftyOne, or Voxel51 for teams | Every commit's evaluation against the release's, and the outputs of the code around the model. |
-| What did the robot see and do in this recording? | A robotics data viewer: Rerun, Foxglove | Every sequence replayed on every commit, against the reference's and the ground truth. |
+| What did the robot see and do in this recording? | A robotics data viewer: Rerun, Foxglove | Every sequence replayed on every commit, against the reference's and the ground truth, its recording next to the reference's in Rerun's viewer. |
 | Which data and parameters produced this model? | Data versioning: DVC, lakeFS | Reads your inputs where they are, and compares each commit's outputs in the browser. |
 | How does our LLM app behave with real users? | An LLM observability platform: Langfuse, LangSmith, Arize Phoenix | Before release: your eval suite, task by task, on every commit. |
 | Which of our 50,000 tests are flaky? | Test analytics: ReportPortal, Develocity, your CI's test insights | Suites next to your other metrics, tests against the reference's, a gate on deleted tests, retries on record. |
 | Is this function 3% slower? | Continuous benchmarking: CodSpeed, Bencher, asv | Your harness's files against the reference's, within its spread or not; end to end, latency under load and flame graph diffs. |
+| Can't our coding agent build us a page for this? | Your own page, for one project and a few people | The comparison, the viewers and the gate, with your metrics, plots and scripts on top. [What to build, and on what](#in-house). |
 | Is production healthy right now? | Monitoring and APM | Not QA-Board's job: it catches regressions before they ship. |
 
 ## What QA-Board does differently
@@ -38,9 +39,9 @@ Most teams end up with QA-Board next to one of them, not instead of it.
    pipelines, models, servers, embedded code, robots, test suites and LLM agents get the same review, on the same
    server.
 4. **Your compute, your storage, your network.** `qa` runs where your code already runs: a laptop, CI, LSF,
-   Kubernetes, Celery, Dask (on Slurm too), Jenkins. Runs save their outputs in a storage your server reads in place,
-   like an NFS share, or send them to your server over HTTP, or to a project's own S3 bucket (both experimental, see
-   [without a shared storage](/docs/storage/uploads)). No third-party service sees your results. The server is
+   Kubernetes, Celery, Dask (on Slurm too), Jenkins. Runs send their outputs to your server over HTTP, or to a
+   project's own S3 bucket ([both experimental](/docs/storage/uploads)), or save them in a storage your server reads in
+   place, like an NFS share. No third-party service sees your results. The server is
    self-hosted and open source (Apache 2.0), with every feature, including on networks without internet access.
 5. **The whole team, from the browser.** Everyone with the developer role on a project, not only those who write
    code, can rerun tests with other parameters, start a sweep or an automated tuning, and read what it found, without
@@ -60,15 +61,14 @@ datasets and models get versions and lineage, and reports share what a team lear
 services, with nothing to install.
 
 **QA-Board logs trainings too, and reviews them like everything else**: each run against its reference run, the
-outputs behind the metrics, and the checkpoint you'd ship against the model you shipped, on every commit. Its
-training features are new and experimental. Some of what trackers do is missing, and some, like a hosted service, is
-out of scope: the [comparison with Weights & Biases](#wandb) says which.
+outputs behind the metrics, and the checkpoint you'd ship against the model you shipped, on every commit. Some
+of what trackers do is missing, and some, like a hosted service, is out of scope: the
+[comparison with Weights & Biases](#wandb) says which.
 
 ### Train with QA-Board {/* #training */}
 
 :::caution[Experimental]
-`qaboard.start_run()`, the Runs page and the W&B and MLflow shims are new: their API, the Runs page's layout and
-what the shims map may change.
+The W&B and MLflow shims are new: what they map may change.
 :::
 
 ```python title="train.py"
@@ -115,7 +115,7 @@ trains and evaluates models, as of December 2026:
 | | Weights & Biases | QA-Board |
 |---|---|---|
 | **Logging** | | |
-| Log from a script or a notebook | `wandb.init()` and `wandb.log()`, to the hosted service or your server | Experimental: `qaboard.start_run()` and `run.log()`, to your QA-Board server. Without a *qaboard.yaml* too |
+| Log from a script or a notebook | `wandb.init()` and `wandb.log()`, to the hosted service or your server | `qaboard.start_run()` and `run.log()`, to your QA-Board server. Without a *qaboard.yaml* too |
 | Metrics, parameters, summaries | Yes | Yes, and metrics declare which way is better and their target |
 | Custom x axis (epoch, samples seen) | `define_metric(step_metric=)` | `start_run(x="epoch")`, `run.set_axis()`, W&B's `step_metric` through the shim |
 | System metrics: GPU, CPU, memory | Yes | Yes, every 5 seconds, for runs of `qa run` too |
@@ -124,7 +124,7 @@ trains and evaluates models, as of December 2026:
 | Framework integrations | Built in: Lightning, Transformers, Keras and dozens more | None of its own: frameworks' W&B loggers work through the [W&B shim](/docs/from-wandb), with `wandb` installed, and MLflow's `autolog()` through the [MLflow plugin](/docs/from-mlflow) |
 | Notebooks | A run's panels inline | Works, prints the run's link: no inline view |
 | **Comparing runs** | | |
-| Runs of a project | A runs table: sort, filter, group, any column | Experimental: the [Runs page](/docs/user-guide/runs), experiments as a tree, sort, filter, group by a parameter |
+| Runs of a project | A runs table: sort, filter, group, any column | The [Runs page](/docs/user-guide/runs), experiments as a tree, sort, filter, group by a parameter |
 | Many runs on one plot | Hundreds, on dashboards of panels you arrange and save | Up to 40, one plot per series, with the mean and range of each group. No custom dashboards |
 | Two runs side by side | Yes, in panels and tables | Any two runs with every viewer, images and videos in sync, down to pixel values |
 | Each commit against the release | By convention: you tag and filter runs | Yes, by default, input by input, with milestones for releases |
@@ -143,7 +143,7 @@ trains and evaluates models, as of December 2026:
 | Coding agents | An MCP server | `qa mcp` and the remote MCP server (experimental), [skills](/docs/agents), `qa runs --json` |
 | **Hosting** | | |
 | Where it runs | Hosted, dedicated cloud, or self-managed | Self-hosted only: Docker Compose or Kubernetes |
-| Where results live | Uploaded to W&B's storage | Read in place in your storage, or in [your own bucket](/docs/storage/buckets) (experimental) |
+| Where results live | Uploaded to W&B's storage | On your server, read in place in your shared storage, or in [your own bucket](/docs/storage/buckets) (experimental) |
 | Single sign-on, roles, audit log | Single sign-on and audit logs in its enterprise plans | In the open source server (Apache 2.0): OpenID Connect, SAML or LDAP, roles per project, an audit log, storage quotas |
 
 <details>
@@ -212,11 +212,10 @@ to the matching dataset in FiftyOne.
 ### Rerun and Foxglove {/* #robotics-viewers */}
 Rerun and Foxglove are built to explore what a robot recorded, and do it better than QA-Board:
 - Images, point clouds, transforms, time series and video on one timeline, in 3D and 2D views you arrange, live from
-  a running robot or simulation, or from a recording. QA-Board's 3D viewer reads *.pcd* point clouds and 6DoF
-  trajectories.
+  a running robot or simulation, or from a recording.
 - **Rerun** logs from Python, Rust or C++ to *.rrd* files that you also query as dataframes, and opens MCAP and LeRobot
-  data. Its SDK and viewer are open source (MIT or Apache 2.0); Rerun Hub, its commercial backend, keeps a catalog of
-  recordings in your object storage. Its viewer shows one recording at a time.
+  data. Its SDK and viewer are open source (MIT or Apache 2.0); Rerun DB, its commercial database, keeps a catalog of
+  recordings in your object storage, which you query from Python or browse as a table or cards.
 - **Foxglove** reads ROS 1, ROS 2 and MCAP, has more than 20 panels, overlays several recordings on one timeline in
   its comparison mode (paid plans), and manages a fleet's recordings. It has a free plan; running its data plane in
   your own cluster takes the Enterprise plan. Its app has been closed source since 2024; MCAP stays open source.
@@ -224,8 +223,10 @@ Rerun and Foxglove are built to explore what a robot recorded, and do it better 
 QA-Board reviews each change, not each recording: every sequence of your test set, run again on every commit, with
 its trajectory against the ground truth and the reference's, the map it built, sensor videos in sync, and
 trajectory metrics on **Trends** with a gate when one sequence gets worse (see [robotics](/docs/use-cases/robotics-3d)).
-Use both: let QA-Board say which sequences got worse with a change, and save the *.rrd* or *.mcap* with the run, so
-people download it from **Output files** and open it in Rerun or Foxglove to see why.
+QA-Board embeds Rerun's open-source viewer: a run's *.mcap* or *.rrd* replays in its card next to the reference
+run's, at the same time ([recordings](/docs/user-guide/other-viewers#recordings)). It shows two recordings, not a
+fleet's, and doesn't stream from a live robot. Use both: let QA-Board say which sequences got worse with a change and
+show the recordings side by side, and open one in Rerun or Foxglove to explore it further.
 
 ## Data versioning and experiments in git: DVC {/* #dvc */}
 DVC versions datasets and models next to your code, in git, and runs again the steps of a pipeline whose inputs
@@ -246,7 +247,8 @@ Langfuse, LangSmith, Braintrust, Arize Phoenix and W&B Weave are built for LLM a
 QA-Board treats your eval suite like any other test set: each task against the reference, transcripts diffed, the
 report your code writes, pass rates and cost per commit, and a gate that fails CI on an unsafe action, whoever wrote
 the change (see [LLM agent evals](/docs/use-cases/agent-evals)). Eval runners like promptfoo or Inspect fit inside
-your `run()`: QA-Board tracks what they score, commit after commit. Use an observability platform for production,
+your `run()`, and `qa upload` takes [promptfoo's results](/docs/upload-results#promptfoo) as they are: QA-Board tracks what they
+score, commit after commit. Use an observability platform for production,
 and QA-Board when the agent is one part of a product whose other parts you already review there.
 
 ## Test reports and coverage dashboards {/* #test-dashboards */}
@@ -270,14 +272,14 @@ benchmark. asv keeps a website of each benchmark's history and finds the commit 
 profilers and APM tools watch production.
 
 QA-Board puts performance next to the rest of a change's review: latency distributions under the same load profiles
-on every commit, flame graph diffs from the files your profiler writes (folded stacks, speedscope, `.cpuprofile`), CPU
+on every commit, flame graph diffs from the files your profiler writes (folded stacks, speedscope, pprof, `.cpuprofile`), CPU
 per core, Trends per profile, and tuning frontiers (see [performance](/docs/use-cases/serving-latency)). The gate's
 verdict goes to the pull request too, as [a comment](/docs/quality-gate-pull-requests) (experimental) that
 also says when runs only passed after being done again. The gate doesn't decide whether a change is noise: repeat your
 measurements, and set its thresholds above the noise.
 
 QA-Board reads the files of the usual benchmark harnesses: pytest-benchmark, Google Benchmark, hyperfine, Criterion,
-JMH and `go test` (Bencher reads more). Each benchmark shows next to the reference's, gray when the change is within the
+JMH, BenchmarkDotNet, Catch2, `go test`, and the load tests k6, vegeta and Locust (Bencher reads more). Each benchmark shows next to the reference's, gray when the change is within the
 spread the harness reported, and becomes a metric in one line (see [benchmarks](/docs/benchmarks)); `qa upload`
 saves a benchmark file as a run from any CI job (experimental). It still doesn't run, repeat or stabilize benchmarks,
 and doesn't estimate noise from past runs: that's the harness's job, and those tools' strength.
@@ -286,9 +288,30 @@ and doesn't estimate noise from past runs: that's the harness's job, and those t
 A notebook answers a new question in an afternoon, and nothing replaces that. Then results get pasted into a
 spreadsheet, screenshots into a chat thread, and someone maintains a dashboard for one project. QA-Board is what
 those tools become after years of use on dozens of projects: one place, the same for every project, for everyone on
-the team. Notebooks stay useful next to it: `qaboard.runs(url)` gives a script or a notebook the runs a page shows
-(see [runs in scripts](/docs/apis#runs-in-scripts)), and `qaboard.start_run()` saves what a notebook computes as a
-run (experimental).
+the team.
+
+### Can't a coding agent build it? {/* #build-your-own */}
+It can write a first version in a day, that fits your data exactly. For one project and a few people, that may be all you
+need. When a whole team relies on it, it becomes a product: it needs an owner with time for it, and doing it well takes
+longer than it looks. A wrong number, for instance, looks like any other result. We fixed these in
+QA-Board itself, [after years of daily use](/release-notes/2026-10): a metric without a value counted as 0 in the
+median, a change in % had the wrong sign for negative metrics, and a CI job passed when the server had refused its results.
+
+That time is better spent on your own product. Have your agent write what only your team knows, on top of QA-Board:
+
+| Your agent writes | QA-Board has it |
+|---|---|
+| Your [metrics](/docs/computing-quantitative-metrics), in your code | The comparison with the reference, run by run, with targets and [tolerances](/docs/computing-quantitative-metrics#tolerance) |
+| Your own plots and [HTML reports](/docs/viewers#html-reports) | [Viewers](/docs/viewers) that show them, and images, videos, 3D, flame graphs and tests, next to the reference's |
+| Scripts and pages that read the runs: [`qaboard.runs(url)`](/docs/apis#runs-in-scripts), the [HTTP API](/docs/http-api) | Storage, [access per project](/docs/backend-admin/project-access), [retention](/docs/storage/deleting-old-data), upgrades |
+| The limits of your [quality gate](/docs/quality-gate) (experimental) | The check in CI, with [rules a commit can't change](/docs/quality-gate#project-rules) |
+
+If you still want your own, have your agent fork [QA-Board](https://github.com/Samsung/qaboard): it's open source, under
+Apache 2.0, and pull requests are welcome. If you start from scratch, store a row per input and not only averages, show how many inputs a number comes from, fail when
+results are missing, and keep the limits out of reach of the changes they check.
+
+Notebooks stay useful next to QA-Board: `qaboard.runs(url)` gives them the runs a page shows, and `qaboard.start_run()` saves
+what they compute as a run (experimental).
 
 ## What QA-Board doesn't do {/* #non-features */}
 - **CI.** Call `qa` from the CI you have: GitHub Actions, GitLab CI, Jenkins (see [CI integration](/docs/ci-integration)).

@@ -5,9 +5,11 @@ The viewer shows images with tiles of the image server, in 8 bits: changes small
 and adjusting their display (brightness, contrast, gamma) stretches those 8 bits. Here, from the values:
 - levels: a tile of one image, with its exposure, gamma, brightness and contrast applied in floating point, then in
   8 bits;
-- diff: a tile of the largest difference of two images' values, per channel, in each cell, coded in 8 bits (see
-  encode_differences). Any difference shows, even of one value of a 16-bit image, and zoomed out a cell keeps the
-  largest difference of its pixels instead of averaging it away.
+- diff: a tile of the difference of two images' values, per channel, in each cell, coded in 8 bits (see
+  encode_differences). Any difference shows, even of one value of a 16-bit image. Zoomed out, a cell covers many
+  pixels: it keeps the largest of their differences (`max`, the default: one changed pixel shows at any zoom), or
+  their root mean square (`rms`) or mean (`mean`), for differences like noise, where the largest lights up every
+  cell (AGGREGATIONS). A cell with any difference never reads as none.
 
 Tiles are TILE x TILE cells; at scale s (a power of 2), a cell is s x s pixels of the image. The viewer asks only for
 the tiles it shows. Zoomed out, a tile covers many pixels: from scale CACHED_SCALE, tiles come from a reduced copy of
@@ -26,7 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from .image_diff import _bands, block_reduce
+from .image_diff import _bands, _pad_to, block_reduce
 
 
 TILE = 256
@@ -38,6 +40,10 @@ MAX_SCALE = 2 ** 12
 # from DIFF_MIN (half a step of 16-bit values, in the 0-255 display scale) up to about 500. NaN against a number is 255.
 DIFF_MIN = 255 / 65535 / 2
 STEPS_PER_OCTAVE = 14
+
+# What a cell of a difference tile keeps of its pixels' differences |d|, per channel: the largest, sqrt(mean(d^2)), or
+# mean(|d|). The same at scale 1, where a cell is a pixel.
+AGGREGATIONS = ('max', 'rms', 'mean')
 
 CHANNELS = ('rgb', 'r', 'g', 'b', 'luma')
 _CHANNEL_ROWS = {
@@ -279,45 +285,129 @@ def _integer_differences(a, b):
   return np.broadcast_to(d, (*d.shape[:2], 3)) if d.shape[2] == 1 else d
 
 
-def _largest_differences(a, b, region, scale, scales):
-  """The largest |a - b| per channel of each cell (scale x scale pixels) of a region, by bands of rows"""
+def check_aggregation(aggregation):
+  if aggregation not in AGGREGATIONS:
+    raise ValueError(f"aggregation is one of {', '.join(AGGREGATIONS)}, not {aggregation!r}")
+  return aggregation
+
+
+def _counts(size, factor):
+  """How many of the `size` pixels along an axis each cell of `factor` holds: fewer in the last, at the image's edge"""
+  return np.minimum(factor, size - factor * np.arange(math.ceil(size / factor))).astype(np.float64)
+
+
+def _block_sums(array, factor):
+  """The sum (float64) of each factor x factor block of the first two axes, cut at the edges. Rows first: see block_reduce"""
+  array = _pad_to(array, factor, 'constant')
+  h, w = array.shape[0] // factor, array.shape[1] // factor
+  rest = array.shape[2:]
+  rows = array.reshape(h, factor, w * factor, *rest).sum(axis=1, dtype=np.float64)
+  return rows.reshape(h, w, factor, *rest).sum(axis=2)
+
+
+def _mean_of_cells(sums, height, width, factor):
+  """Sums of cells of factor x factor pixels of a height x width region, over the pixels each has"""
+  counts = _counts(height, factor)[:, None] * _counts(width, factor)[None, :]
+  return sums / counts[:, :, None]
+
+
+def _cell_differences(a, b, region, scale, scales, aggregation='max'):
+  """
+  What each cell (scale x scale pixels) of a region keeps of its pixels' |a - b|, per channel (see AGGREGATIONS), as
+  float32 in the 0-255 display scale, by bands of rows. Cells at the image's edges average the pixels they have.
+  """
   x0, y0, x1, y1 = region
   width = x1 - x0
-  # same integer type: subtracted and reduced as they are, scaled once reduced (the largest scaled is the scaled largest)
+  # same integer type: subtracted and reduced as they are, scaled once reduced (the largest scaled is the scaled
+  # largest, and so are the mean and the root mean square)
   as_integers = a.dtype == b.dtype and a.dtype.kind in 'ui' and scales[0] == scales[1]
+  if scale == 1:
+    # a cell is a pixel: its difference, whatever the aggregation
+    aggregation = 'max'
 
   def reduce(start, stop):
     band_a, band_b = np.asarray(a[y0 + start:y0 + stop, x0:x1]), np.asarray(b[y0 + start:y0 + stop, x0:x1])
     if as_integers:
-      largest = block_reduce(np.ascontiguousarray(_integer_differences(band_a, band_b)), scale, np.max)
-      return largest.astype(np.float32) * np.float32(scales[0])
-    return block_reduce(np.ascontiguousarray(differences(band_a, band_b, *scales)), scale, np.max)
+      d = np.ascontiguousarray(_integer_differences(band_a, band_b))
+      factor = np.float32(scales[0])
+    else:
+      d = np.ascontiguousarray(differences(band_a, band_b, *scales))
+      factor = None
+    if aggregation == 'max':
+      largest = block_reduce(d, scale, np.max)
+      return largest if factor is None else largest.astype(np.float32) * factor
+    if aggregation == 'rms':
+      # squares in float32 (within 1e-7 of them), summed in float64. Past float32, infinite: like NaN against a number
+      with np.errstate(over='ignore'):
+        d = np.square(d, dtype=np.float32)
+    with np.errstate(invalid='ignore'):
+      cells = _mean_of_cells(_block_sums(d, scale), stop - start, width, scale)
+    if aggregation == 'rms':
+      cells = np.sqrt(cells)
+    cells = _as_float32(cells)
+    return cells if factor is None else cells * factor
   if region == (0, 0, *a.shape[1::-1]) and scale == CACHED_SCALE:
     return _by_bands(y1 - y0, width, reduce)
   return np.concatenate([reduce(start, stop) for start, stop in _bands(y1 - y0, width, scale)])
 
 
-def diff_level(a, b, scales=None):
+def _as_float32(values):
+  """float64 as float32, where what's too large for it is infinite (coded like the largest difference)"""
+  with np.errstate(over='ignore'):
+    return values.astype(np.float32)
+
+
+def diff_level(a, b, scales=None, aggregation='max'):
   """
-  The largest differences of two images in each cell of CACHED_SCALE x CACHED_SCALE pixels, coded: uint8 h x w x 3.
+  What each cell of CACHED_SCALE x CACHED_SCALE pixels keeps of the differences of two images (see AGGREGATIONS).
+  max: coded (uint8 h x w x 3), the largest code of cells being the code of their largest difference.
+  rms, mean: the values (float32 h x w x 3, 0-255 display scale), that diff_tile combines by the cells' pixels.
   scales: check_pair(a, b), if known.
   """
+  check_aggregation(aggregation)
   scales = scales or check_pair(a, b)
   height, width = a.shape[:2]
-  return encode_differences(_largest_differences(a, b, (0, 0, width, height), CACHED_SCALE, scales))
+  cells = _cell_differences(a, b, (0, 0, width, height), CACHED_SCALE, scales, aggregation)
+  return encode_differences(cells) if aggregation == 'max' else cells
 
 
-def diff_tile(a, b, scale, tx, ty, level=None, scales=None):
+def _aggregated_from_level(level, shape, region, scale, aggregation):
   """
-  The largest differences a - b of each cell of the tile (tx, ty) at `scale`, per channel, coded: uint8 h x w x 3.
-  level: diff_level(a, b), for scales from CACHED_SCALE; else (or None) from the images. scales: check_pair(a, b), if known.
+  The rms or mean of the cells of a region at `scale`, from those of the cells at CACHED_SCALE (diff_level): weighted
+  by the pixels each has (fewer at the image's edges), the squares for rms. What the images give, but for rounding.
   """
+  x0, y0, x1, y1 = region
+  c = CACHED_SCALE
+  rows, columns = slice(y0 // c, math.ceil(y1 / c)), slice(x0 // c, math.ceil(x1 / c))
+  part = np.asarray(level[rows, columns])
+  if scale == c:
+    return part
+  counts = _counts(shape[0], c)[rows, None] * _counts(shape[1], c)[None, columns]
+  values = part.astype(np.float64)
+  if aggregation == 'rms':
+    values = np.square(values)
+  factor = scale // c
+  cells = _block_sums(values * counts[:, :, None], factor) / _block_sums(counts, factor)[:, :, None]
+  return _as_float32(np.sqrt(cells) if aggregation == 'rms' else cells)
+
+
+def diff_tile(a, b, scale, tx, ty, level=None, scales=None, aggregation='max'):
+  """
+  The differences a - b of each cell of the tile (tx, ty) at `scale`, per channel, coded: uint8 h x w x 3.
+  aggregation: what a cell keeps of its pixels' differences, one of AGGREGATIONS: the largest (max), their root mean
+  square (rms) or their mean (mean). NaN against a number is 255 with all of them.
+  level: diff_level(a, b, aggregation=aggregation), for scales from CACHED_SCALE; else (or None) from the images.
+  scales: check_pair(a, b), if known.
+  """
+  check_aggregation(aggregation)
   scales = scales or check_pair(a, b)
   region = tile_region(a.shape, scale, tx, ty)
   if scale >= CACHED_SCALE and level is not None:
-    # the codes grow with the differences: the largest code is the code of the largest difference
-    return _from_level(level, region, scale, np.max)
-  return encode_differences(_largest_differences(a, b, region, scale, scales))
+    if aggregation == 'max':
+      # the codes grow with the differences: the largest code is the code of the largest difference
+      return _from_level(level, region, scale, np.max)
+    return encode_differences(_aggregated_from_level(level, a.shape, region, scale, aggregation))
+  return encode_differences(_cell_differences(a, b, region, scale, scales, aggregation))
 
 
 def compress(codes):

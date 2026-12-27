@@ -12,6 +12,10 @@ from collections.abc import Mapping
 CI_VARIABLES = ('CI', 'GITLAB_CI', 'GITHUB_ACTIONS', 'JENKINS_URL', 'BUILD_ID', 'TF_BUILD', 'BUILDKITE', 'TEAMCITY_VERSION', 'BITBUCKET_BUILD_NUMBER')
 CI_WIDTH = 160
 
+# Set by `qa batch` for its local runs when its own output has no colors, e.g. `qa batch 2> file`. A run's log keeps
+# them for QA-Board, so `qa run` writes them: qaboard/fd_tee.py removes them from the copy that isn't on a terminal.
+PLAIN_OUTPUT = 'QA_BATCH_PLAIN_OUTPUT'
+
 
 def in_ci(env: Mapping[str, str] | None = None) -> bool:
   env = os.environ if env is None else env

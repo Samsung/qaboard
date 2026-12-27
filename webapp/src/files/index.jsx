@@ -8,6 +8,9 @@ import "./files.css";
 
 import FileBrowser from "./FileBrowser";
 import { ThemeSync } from "../theme";
+import { open_files_in_app } from "../installedApp";
+
+open_files_in_app();
 
 createRoot(document.getElementById('root')).render(
   <HotkeysProvider>

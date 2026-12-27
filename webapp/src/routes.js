@@ -29,6 +29,8 @@ const LoginPage = page(() => import("./login/LoginPage"));
 const SetupPage = page(() => import("./login/SetupPage"));
 const VerifyEmailPage = page(() => import("./login/VerifyEmailPage"));
 const ResetPasswordPage = page(() => import("./login/ResetPasswordPage"));
+const ChooseNamePage = page(() => import("./login/ChooseNamePage"));
+const PersonPage = page(() => import("./people/PersonPage"));
 
 // The pages most clicks lead to are fetched ahead of time (App.jsx): the first click shows them at once
 export const preloadMainPages = () => Promise.all([CiCommitList.preload(), CiCommitResults.preload()]);
@@ -52,7 +54,7 @@ const pages = {
   inputs: InputsPage,
   collection: CollectionPage,
   collections: CollectionsPage,
-  // the commits, or the runs for projects that train (qaboard.yaml's project.home)
+  // the commits, or the runs for projects that only have those (src/runs/home.js)
   project: ProjectHome,
 };
 
@@ -64,6 +66,7 @@ const app_pages = {
   admin_user: AdminPage,
   admin_group: AdminPage,
   admin_job: AdminPage,
+  admin_storage_job: AdminPage,
   admin_scan: AdminPage,
   admin: AdminPage,
   admin_tab: AdminPage,
@@ -75,6 +78,8 @@ const app_pages = {
   setup: SetupPage,
   verify_email: VerifyEmailPage,
   reset_password: ResetPasswordPage,
+  choose_name: ChooseNamePage,
+  person: PersonPage,
   explore: ExplorePage,
 };
 export const app_routes = Object.entries(app_paths).map(([name, path]) => ({ name, path, exact: true, main: app_pages[name] }));

@@ -64,13 +64,13 @@ jobs:
       kubernetes-runner-e2e: ${{ steps.changes.outputs.kubernetes-runner-e2e }}
       site-directory: ${{ steps.changes.outputs.site-directory }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
           # the history, without the files' contents: to compare with master
           fetch-depth: 0
           filter: blob:none
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
       - id: changes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -87,19 +87,19 @@ jobs:
         # 3.14: the Python of the images (the backend imports qaboard, backend/Dockerfile), 3.11: the oldest qaboard supports
         python: ['3.11', '3.14']
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
           # the history, without the files' contents: to check the migrations against master's
           fetch-depth: 0
           filter: blob:none
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           python-version: ${{ matrix.python }}
           enable-cache: true
       - name: Install dependencies
-        # 3.14 also gets the optional dependencies (runners, mlflow, qa mcp), so their tests run; 3.11 checks qa works without them
-        run: uv sync --locked --extra dev ${{ matrix.python == '3.14' && '--extra celery --extra dask --extra kubernetes --extra dask-kubernetes --extra mlflow --extra mcp' || '' }}
+        # 3.14 also gets the optional dependencies (runners, mlflow, qa mcp, recordings), so their tests run; 3.11 checks qa works without them
+        run: uv sync --locked --extra dev ${{ matrix.python == '3.14' && '--extra celery --extra dask --extra kubernetes --extra dask-kubernetes --extra mlflow --extra mcp --extra recordings' || '' }}
       - name: Lint with ruff
         # syntax errors, undefined names, unused imports and variables ([tool.ruff] in pyproject.toml)
         run: uv run --no-sync ruff check backend qaboard --output-format=github
@@ -114,7 +114,7 @@ jobs:
         # uv sync --locked above only checks uv.lock; a version bump can leave backend/uv.lock behind
         if: matrix.python == '3.11'
         run: uv lock --check --directory backend
-      - name: Merged migrations are never changed
+      - name: Merged migrations are never changed, new ones don't block a server in use
         # databases record the migrations they ran by id: a changed one doesn't run again where it already ran
         if: matrix.python == '3.11' && github.event_name != 'release'
         env:
@@ -139,12 +139,8 @@ jobs:
           else
             uv run --no-sync green -vvv --quiet-stdout tests
           fi
-      - name: Tests of SIRC's site package (deployments/sirc/cli), on this checkout's qaboard
-        # its windows runner's PowerShell scripts run in pwsh, which GitHub's runners have
-        if: matrix.python == '3.14'
-        env:
-          PWSH: pwsh  # those tests fail without it, instead of being skipped
-        run: uv run --no-sync --with pytest python -m pytest -q -p no:cacheprovider -rs deployments/sirc/cli/tests
+      # (The sites' packages and their tests live in the site repositories, qaboard-site-sirc and
+      # qaboard-site-dsk: their CI checks them against the qaboard commit they deploy with.)
       # Same build as the PyPI publish workflow (pypy.yml)
       - name: Build the package
         if: matrix.python == '3.11'
@@ -168,10 +164,10 @@ jobs:
       run:
         working-directory: webapp
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24.x
           cache: npm
@@ -202,7 +198,7 @@ jobs:
       # The app of `qa mcp` (built above: build/mcp-app.html) in a host that uses the official MCP Apps bridge and
       # applies the specification's Content-Security-Policy, with the tools of `qa mcp` against the tests' fake
       # QA-Board: the protocol's messages, the viewers, the image viewer's stream. See tests/mcp_app/README.md
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         if: matrix.part == 'build and e2e'
         with:
           python-version: '3.14'
@@ -216,7 +212,7 @@ jobs:
           uv run --no-sync --project ../.. python harness.py 5199 &
           timeout 60 sh -c 'until curl -sf http://127.0.0.1:5199/fake > /dev/null; do sleep 1; done'
           npm run check
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure() && matrix.part == 'build and e2e'
         with:
           name: playwright-results
@@ -239,7 +235,7 @@ jobs:
       QABOARD_UWSGI_CHEAPER: "1"
       QABOARD_UWSGI_CHEAPER_INITIAL: "2"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
       - name: Version
@@ -247,9 +243,9 @@ jobs:
           echo "QABOARD_VERSION=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
           # The image names in docker-compose.yml. They must be lowercase, unlike some owners
           echo "QABOARD_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/qaboard" >> "$GITHUB_ENV"
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the images
-        uses: docker/bake-action@v7
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
           files: docker-compose.yml
@@ -270,6 +266,8 @@ jobs:
             proxy.cache-to=type=gha,scope=proxy,mode=max,ignore-error=true
             cantaloupe.cache-from=type=gha,scope=cantaloupe
             cantaloupe.cache-to=type=gha,scope=cantaloupe,mode=max,ignore-error=true
+            embeddings.cache-from=type=gha,scope=embeddings
+            embeddings.cache-to=type=gha,scope=embeddings,mode=max,ignore-error=true
       - name: Deploy
         # Silent runs fail after a minute, not 15: the end-to-end test of uploads kills one (.env: see docker-compose.yml).
         # It also starts a batch from the web app: the server runs it in its container only when asked to (local runner)
@@ -301,7 +299,7 @@ jobs:
           backend python -m pytest -q -p no:cacheprovider -n 4 integration_tests
       - name: Backend tests on PostgreSQL 12
         # The server above runs docker-compose.yml's default PostgreSQL; SIRC and DSK still run 12, pinned by
-        # QABOARD_POSTGRES_VERSION until they upgrade (docs/known-issues.md): the queries and migrations must work there too.
+        # QABOARD_POSTGRES_VERSION until they upgrade (docs/todo/deployments.md): the queries and migrations must work there too.
         # Remove this step once they upgraded.
         run: |
           docker run -d --name pg12 --network qaboard_default -e POSTGRES_USER=qaboard -e POSTGRES_PASSWORD=password \
@@ -313,7 +311,7 @@ jobs:
           }
           pytest_on_pg12 backend python -m pytest -q -p no:cacheprovider -n 4 tests
           pytest_on_pg12 -e BACKEND_TEST_MODE=no-mock backend python -m pytest -q -p no:cacheprovider -n 4 integration_tests
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -352,13 +350,14 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker compose push backend frontend website proxy cantaloupe
+          # embeddings: the model of smart search, in a profile of docker-compose.yml
+          docker compose --profile embeddings push backend frontend website proxy cantaloupe embeddings
           if [ -z "$DOCKERHUB_TOKEN" ]; then
             echo "::notice::DOCKERHUB_USERNAME/DOCKERHUB_TOKEN secrets are not set, not mirroring the images to Docker Hub"
             exit 0
           fi
           echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
-          for service in backend frontend website proxy cantaloupe; do
+          for service in backend frontend website proxy cantaloupe embeddings; do
             docker tag "$QABOARD_IMAGE:$service-$QABOARD_VERSION" "$DOCKERHUB_IMAGE:$service-$QABOARD_VERSION"
             docker push "$DOCKERHUB_IMAGE:$service-$QABOARD_VERSION"
           done
@@ -371,7 +370,7 @@ jobs:
     if: needs.changes.outputs.site-directory == 'true'
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
       - name: A site directory outside the repository
@@ -384,10 +383,10 @@ jobs:
           mkdir -p ../qaboard-site/example/fake-cde/cde && touch ../qaboard-site/example/fake-cde/cde/__init__.py
           printf '[project]\nname = "cde"\nversion = "0.1"\ndependencies = ["numpy", "pandas"]\n[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n' > ../qaboard-site/example/fake-cde/pyproject.toml
           printf 'import numpy\nimport pandas\nImageType = None\n' > ../qaboard-site/example/fake-cde/cde/image.py
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the images with the site directory
         # the backend installs its site package, the docs build its site docs
-        uses: docker/bake-action@v7
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
           files: .github/site-directory.docker-bake.hcl
@@ -409,8 +408,8 @@ jobs:
     needs: changes
     if: github.event_name == 'push' && github.ref == 'refs/heads/master' && needs.changes.outputs.mode == 'full'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.x
           cache: npm
@@ -433,10 +432,10 @@ jobs:
     if: needs.changes.outputs.helm == 'true'
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
-      - uses: azure/setup-helm@v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.3.0
       - name: Lint and validate the chart
@@ -465,10 +464,10 @@ jobs:
     if: needs.changes.outputs.quickstart == 'true'
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: |
@@ -479,10 +478,10 @@ jobs:
         run: |
           echo "QABOARD_VERSION=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
           echo "QABOARD_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/qaboard" >> "$GITHUB_ENV"
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # The images of the docker job, from its layer cache
       - name: Build the images
-        uses: docker/bake-action@v7
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
           files: docker-compose.yml
@@ -524,6 +523,10 @@ jobs:
           grep -q "The database already has QA-Board tables" /tmp/demo-data.log
           grep -q "The results are already in" /tmp/demo-data.log
           uv run "$GITHUB_WORKSPACE/.github/scripts/demo_data_e2e.py" http://localhost:5151 --no-browser
+          # Its dates follow the time: moved to the present (by a few seconds here) on the real tables
+          docker compose run --rm -e QABOARD_DEMO_REFRESH_AFTER=0 demo-data | tee /tmp/demo-data-refresh.log
+          grep -q "Moved the dates of the demo" /tmp/demo-data-refresh.log
+          uv run "$GITHUB_WORKSPACE/.github/scripts/demo_data_e2e.py" http://localhost:5151 --no-browser
       - name: Logs on failure
         if: failure()
         run: |
@@ -544,7 +547,7 @@ jobs:
     env:
       KIND_VERSION: v0.32.0
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
       - name: Version
@@ -556,10 +559,10 @@ jobs:
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
           df -h /
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # The images of the docker job, from its layer cache. The first time a Dockerfile changes, they are built in parallel.
       - name: Build the images
-        uses: docker/bake-action@v7
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
           files: docker-compose.yml
@@ -570,7 +573,8 @@ jobs:
             website.cache-from=type=gha,scope=website
             proxy.cache-from=type=gha,scope=proxy
             cantaloupe.cache-from=type=gha,scope=cantaloupe
-      - uses: astral-sh/setup-uv@v10.3.3
+            embeddings.cache-from=type=gha,scope=embeddings
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
           cache-dependency-glob: |
@@ -580,7 +584,7 @@ jobs:
       # quickstart.yaml restores the demo data, from the demo-data image of this version
       - name: Demo data
         run: .github/scripts/demo_data_fixture.sh "$QABOARD_IMAGE:demo-data-$QABOARD_VERSION"
-      - uses: azure/setup-helm@v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.3.0
       - name: Install kind
@@ -596,7 +600,7 @@ jobs:
           kind create cluster --name qaboard --config charts/qaboard/kind.yaml
           docker buildx prune --all --force > /dev/null
           images=()
-          for service in backend frontend website proxy cantaloupe demo-data; do images+=("$QABOARD_IMAGE:$service-$QABOARD_VERSION"); done
+          for service in backend frontend website proxy cantaloupe embeddings demo-data; do images+=("$QABOARD_IMAGE:$service-$QABOARD_VERSION"); done
           kind load docker-image --name qaboard "${images[@]}"
           docker image rm "${images[@]}" > /dev/null
           # Helm 4.2.1 waited out the full --timeout after deleting hooks, then reported success anyway
@@ -671,6 +675,17 @@ jobs:
           kubectl port-forward svc/qaboard-proxy 5151:80 >> /tmp/port-forward.log 2>&1 &
           curl -sSf --retry 10 --retry-all-errors --retry-delay 3 http://localhost:5151/api/v1/health
           uv run --frozen python .github/scripts/helm_e2e.py http://localhost:5151 --kubernetes
+      # embeddings.enabled: the model's Deployment, its volume, the backend's QABOARD_EMBEDDINGS_URL; the jobs worker
+      # indexes images of the results storage, the Inputs tab's search ranks them. toy/colors: no weights to download
+      - name: Smart search
+        run: |
+          helm upgrade qaboard charts/qaboard -f charts/qaboard/quickstart.yaml --wait --timeout 15m \
+            --set image.repository="$QABOARD_IMAGE" --set-string image.version="$QABOARD_VERSION" \
+            --set embeddings.enabled=true --set embeddings.model=toy/colors
+          pkill -f 'kubectl port-forward' || true
+          kubectl port-forward svc/qaboard-proxy 5151:80 >> /tmp/port-forward.log 2>&1 &
+          curl -sSf --retry 10 --retry-all-errors --retry-delay 3 http://localhost:5151/api/v1/health
+          uv run --frozen python .github/scripts/helm_e2e.py http://localhost:5151 --smart-search
       - name: Cluster state on failure
         # also when the job's timeout cancels it
         if: failure() || cancelled()
@@ -699,10 +714,10 @@ jobs:
     env:
       KIND_VERSION: v0.32.0
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
       - name: Install kind
@@ -778,7 +793,7 @@ jobs:
           fi
           # Retags in the registry, nothing is rebuilt or uploaded again
           for image in "${images[@]}"; do
-            for service in backend frontend website proxy cantaloupe; do
+            for service in backend frontend website proxy cantaloupe embeddings; do
               docker buildx imagetools create -t "$image:$service$suffix" "$image:$service-${GITHUB_SHA::8}"
             done
           done
@@ -809,10 +824,10 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false  # no step pushes
-      - uses: azure/setup-helm@v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.3.0
       - name: Package and push the chart
@@ -834,5 +849,14 @@ jobs:
           grep -q "^  repository: $image\$" charts/qaboard/values.yaml
           helm package charts/qaboard --version "$version" --app-version "$app_version" --destination dist
           echo "$GITHUB_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          helm push "dist/qaboard-$version.tgz" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+          # ghcr.io sometimes answers "not found" for the manifest it just received, when helm tags it: push again
+          for attempt in 1 2 3 4 5; do
+            helm push "dist/qaboard-$version.tgz" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts" && break
+            if [ "$attempt" = 5 ]; then
+              echo "::error::Could not push the chart in $attempt attempts"
+              exit 1
+            fi
+            echo "::warning::Could not push the chart (attempt $attempt), trying again in $((attempt * 5))s"
+            sleep $((attempt * 5))
+          done
           echo "::notice::Published the chart oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts/qaboard --version $version (images $image:<service>-$app_version)"

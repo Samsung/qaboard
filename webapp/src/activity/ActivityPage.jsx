@@ -423,13 +423,13 @@ const RunsTable = ({ filters, setFilters, group, item_key, now, live, show_batch
   return <Rows style={{ opacity: isPlaceholderData ? 0.6 : 1 }}>
     <div style={{ overflowX: 'auto' }}>
       <HTMLTable compact style={{ width: '100%' }} aria-label="Runs">
-        <thead><tr><th>Status</th><th>Input</th>{show_batch && <th>Batch</th>}{show_users && <th>By</th>}<th>Job</th><th>When</th><th aria-label="Actions"/></tr></thead>
+        <thead><tr><th>Status</th><th>Input</th>{show_batch && <th>Batch</th>}{show_users && <th>By</th>}<th>Job</th><th>When</th><th><span className="qa-sr-only">Actions</span></th></tr></thead>
         <tbody>
           {data.runs.map(run => {
             const results = commitUrl(run, { filter: run.input_path ?? '' });
             return <tr key={run.id} data-testid="run">
               <td>
-                <RunStatus status={run.status}/>
+                <RunStatus status={run.status} missed={run.missed}/>
                 {run.failed_reason && <Tooltip content={run.failed_reason}><Icon icon="info-sign" size={12} className={Classes.TEXT_MUTED} style={{ marginLeft: 4 }} role="img" aria-hidden={false} aria-label={run.failed_reason}/></Tooltip>}
               </td>
               <td style={{ minWidth: 200 }}>
@@ -511,12 +511,12 @@ const GroupsTable = ({ group, filters, setFilters, now, live, onFail, onStop }) 
       <HTMLTable compact style={{ width: '100%' }} aria-label={groups.find(g => g.id === group)?.label ?? group}>
         <thead>
           <tr>
-            <th style={{ width: 30 }} aria-label="Expand"/>
+            <th style={{ width: 30 }}><span className="qa-sr-only">Expand</span></th>
             <th>{groups.find(g => g.id === group)?.label.replace('…', '')}</th>
             <th>Runs</th>
             <th>Since</th>
             {show_users && <th>Run by</th>}
-            <th aria-label="Actions"/>
+            <th><span className="qa-sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -606,7 +606,7 @@ const StartingSoon = ({ submissions, show_users }) => {
     </Heading>
     <div style={{ overflowX: 'auto' }}>
       <HTMLTable compact style={{ width: '100%' }} aria-label="Batches starting soon">
-        <thead><tr><th>Status</th><th>Batch</th>{show_users && <th>By</th>}<th>Job</th><th>Submitted</th><th aria-label="Logs"/></tr></thead>
+        <thead><tr><th>Status</th><th>Batch</th>{show_users && <th>By</th>}<th>Job</th><th>Submitted</th><th><span className="qa-sr-only">Logs</span></th></tr></thead>
         <tbody>{submissions.map(s => <SoonRow key={s.id} submission={s} show_users={show_users}/>)}</tbody>
       </HTMLTable>
     </div>
@@ -651,7 +651,8 @@ const BusiestRows = styled.div`
   .number { text-align: right; white-space: nowrap; }
   .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 `;
-const Busiest = ({ title, rows, onSelect, label = key => key || '(none)' }) => {
+const key_or_none = key => key || '(none)';
+const Busiest = ({ title, rows, onSelect, label = key_or_none }) => {
   const busy = (rows ?? []).filter(r => r.waiting + r.running > 0);
   if (!busy.length) return null;
   return <Card compact style={{ minWidth: 0 }}>

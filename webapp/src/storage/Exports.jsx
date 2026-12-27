@@ -96,7 +96,10 @@ export const ExportsView = ({ filters, me }) => {
   // while exports are being made, their state changes
   const { data, isPending, error, refetch, isFetching } = useQuery({
     ...exportsQuery(filters, sort, linked),
-    refetchInterval: query => [...query.state.data?.exports ?? [], query.state.data?.linked].some(is_active) ? 3000 : false,
+    refetchInterval: query => {
+      const making = [...query.state.data?.exports ?? [], query.state.data?.linked].some(is_active);
+      return making ? 3000 : false;
+    },
   });
   if (isPending) return <Loading label="Loading the exports"/>;
   if (error) return <QueryError error={error} refetch={refetch} what="the exports"/>;

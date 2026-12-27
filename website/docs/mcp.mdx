@@ -2,7 +2,7 @@
 id: mcp
 title: Connect agents and chat clients with MCP
 sidebar_label: MCP server
-description: qa mcp lets coding agents and chat clients compare a commit with its reference, explain failures, look at outputs next to the reference's and follow metrics over commits, with links to the web app.
+description: qa mcp lets coding agents and chat clients compare a commit with its reference, compare any two files, explain failures, look at outputs next to the reference's and follow metrics over commits, with links to the web app.
 ---
 import StatusBadge from '@site/src/components/StatusBadge';
 
@@ -10,14 +10,13 @@ import StatusBadge from '@site/src/components/StatusBadge';
 
 :::caution[Experimental]
 `qa mcp`, its tools and their answers may change without notice. Tell us what your agent got wrong in
-[GitHub issues](https://github.com/Samsung/qaboard/issues). `qa mcp` isn't in the latest release on PyPI yet: see
-[Installation](/docs/installation#install).
+[GitHub issues](https://github.com/Samsung/qaboard/issues).
 :::
 
 `qa mcp` serves QA-Board's results to coding agents (Claude Code, Codex, Cursor...) and chat clients (Claude Desktop,
-VS Code's chat, Open WebUI...) over the Model Context Protocol. Ask *"Is my commit better than main?"* or *"How did the nightly
-do this week?"*: the agent compares the runs with the reference's, looks at the outputs that changed most, and answers
-with the links to the pages that show it, so you can check.
+VS Code's chat, Open WebUI...) over the Model Context Protocol. Ask *"Is my commit better than main?"* or *"How did the
+nightly do this week?"*. The agent compares the runs with the reference's and looks at the outputs that changed most. It
+answers with links to the pages that show it, so you can check.
 
 It answers questions, it doesn't mirror the HTTP API: scripts keep using [`qaboard.runs(url)`](/docs/apis#runs-in-scripts)
 and the [HTTP API](/docs/http-api).
@@ -31,12 +30,15 @@ qa auth login https://qaboard.example.com
 ```
 
 <details>
-<summary>Open WebUI, or another client of your QA-Board server</summary>
+<summary>Claude, ChatGPT, Open WebUI: QA-Board's own MCP server</summary>
 
 Your QA-Board server can also serve MCP itself, at `https://<your-qaboard>/mcp`, for chat clients that only connect
-to remote servers, such as a self-hosted Open WebUI: nothing to install. An admin turns it on and registers the client
-([Connect MCP clients](/docs/backend-admin/mcp-clients)); then connect it from a chat's tools. QA-Board asks you once to
-allow the app, which then reads QA-Board as you, with read-only tokens. Its tools are the same, without `check_gate`.
+to remote servers: nothing to install. An admin turns it on ([Connect MCP clients](/docs/backend-admin/mcp-clients)).
+Then give the URL to your app: in Claude, **Settings → Connectors → Add custom connector**; in ChatGPT, add a custom
+MCP server ([how, per app](/docs/backend-admin/mcp-clients#apps-known-by-their-url)). QA-Board asks you once to allow
+the app, which then reads QA-Board as you, with read-only tokens. Its tools are the same, without `check_gate`.
+Claude and ChatGPT connect from their vendors' servers: your QA-Board must be reachable from the internet. A
+self-hosted Open WebUI is registered by an admin first.
 
 </details>
 
@@ -98,6 +100,8 @@ results.
   reads the project, commit, label and reference from the URL.
 - *"Why did runs fail on my last commit? Are the failures new?"*
 - *"Show me where the output images differ from the reference on the worst test."*
+- *"Compare /mnt/results/v2/night.png with /mnt/results/v1/night.png."* Any two files, by their paths or their URLs
+  ([compare two files](#compare-files)).
 - *"How did psnr evolve on main for the nightly label this month? Which commits made it drop?"*
 
 Clients that show MCP prompts offer three procedures as commands: **did_my_change_help**, **review_results** and
@@ -106,11 +110,12 @@ Clients that show MCP prompts offer three procedures as commands: **did_my_chang
 ## What the agent sees {/* #tools */}
 | Tool | Answers |
 |---|---|
-| `compare` | Is this commit better than its reference? Per metric: the medians of the **Summary** and their change, the median change per test, how many tests got better and worse and whether consistently, the tests that moved most, failed runs (new or not), and the link to the **Metrics diff**. |
-| `failures` | Why runs failed: the failed runs grouped by the error at the end of their logs, with an excerpt, and whether the same test failed in the reference. |
-| `look_at_output` | A run's files and their types, the changed ones first; any of them next to the reference's, by its type, like the web app's viewers: images (whole, and where they differ most, in any format the image viewer opens), benchmarks, flame graphs, series such as training curves, test reports (JUnit), Plotly figures, logged media; text files as a diff; the end of the log. |
-| `metric_history` | Medians per commit on a branch, like the **History** page, with the biggest steps and the commits that made them. |
-| `my_work` | What you ran lately, across projects: your batches and tunings from the web app or a terminal, by project and branch, with run counts, failures, unfinished runs, the default metric and links, and the milestones you saved. Not the CI's runs: in a monorepo most have nothing to do with your work. With a project, it can add the CI's results on your own commits. With `person` (a user name or email), a colleague's work instead, and the milestones they shared. |
+| `compare` | Is this commit better than its reference? Per metric: the numbers of the **Summary** and their change, the median change per test, how many tests got better and worse and whether consistently, the tests that moved most, failed runs and runs that miss their targets (new or not, and why), and the link to the **Metrics diff**. |
+| `failures` | Why runs failed: the failed runs grouped by the error at the end of their logs, with an excerpt, and whether the same test failed in the reference. Then the runs that miss their targets: they worked, so there is nothing to find in their logs. |
+| `look_at_output` | A run's files and their types, the changed ones first; any of them next to the reference's, by its type, like the web app's viewers: images (whole, and where they differ most, in any format the image viewer opens), benchmarks, flame graphs, series such as training curves, test reports (JUnit XML, `go test -json`, TRX, CTRF, TAP), Plotly figures, logged media, [events](/docs/viewers#events); text files as a diff; the end of the log. |
+| `compare_files` | What changed between any two files, given by their paths or URLs, compared like `look_at_output` does. They don't need to be a run's: see [compare two files](#compare-files). |
+| `metric_history` | Averages per commit on a branch, or the metric's own aggregation, like the **History** page, with the biggest steps and the commits that made them. |
+| `my_work` | What you ran lately, across projects: your batches and tunings from the web app or a terminal, by project and branch, with run counts, failures, missed targets, unfinished runs, the main metric and links, and the milestones you saved. Not the CI's runs: in a monorepo most have nothing to do with your work. With a project, it can add the CI's results on your own commits. With `person` (a user name or email), a colleague's work instead, and the milestones they shared. |
 | `prepare_tuning` | A link that opens a commit's **Run tests / tuning** form filled in: the batches, the values to try, the label. It checks the batch names and counts the runs, and starts nothing: you check the form and start it. |
 | `find_results` | Projects, their latest commits with results, labels, run counts and milestones. |
 | `runs_table` | One row per run (input, status, the parameters that differ, metrics) as CSV, for the agent's own analyses. |
@@ -120,9 +125,45 @@ The numbers are the server's, the same as the web app's. With each answer, the a
 pages that show it: give them to the people who review the change.
 
 Tests that moved in the same direction say more than a median: `compare` counts them and says whether they moved
-consistently (a sign test, which needs at least 6 tests). QA-Board doesn't know yet how much a metric moves between
-identical runs, so an agent shouldn't call a small change of a noisy metric, such as a latency, an improvement
-without repeated runs.
+consistently (a sign test, which needs at least 6 tests). Changes within a metric's
+[tolerance](/docs/computing-quantitative-metrics#tolerance) count as the same. QA-Board doesn't measure how much a metric
+moves between identical runs: without a tolerance, an agent shouldn't call a small change of a noisy metric, such as a
+latency, an improvement without repeated runs.
+
+### Compare two files {/* #compare-files */}
+Compare files that no run made: a render your agent finished a minute ago and the one before, two attachments of an
+issue, a colleague's benchmarks. Name both, and `compare_files` opens them in the viewers of QA-Board, without a
+project or an upload. The one you call the reference is what the other is compared with. Each can be:
+
+- **A path in the storage you share with QA-Board**: `/mnt/results/v2/night.png`. Your QA-Board server reads it,
+  as you, with the rules of the [file browser](/docs/user-guide/files). Images are converted by the server, so
+  any format the image viewer opens works, and large ones stream to the conversation. It needs a server that shares
+  its storage with its users.
+- **A path on your computer**, with `qa mcp` on it: `out/after.png`. It reads the folder it starts in, your project's
+  with a coding agent. Chat apps start it elsewhere: give it folders with `--files`, once per folder.
+- **A URL**: `https://...`, of a file that downloads without signing in, or a pre-signed one. The pages where GitHub and
+  GitLab show a file work too. A file of your QA-Board is read as you.
+
+```bash
+claude mcp add qaboard -e QABOARD_URL=https://qaboard.example.com -- qa mcp --files ~/renders --files /data/benchmarks
+```
+
+You can mix them: a file on your computer next to one at a URL. The type comes from the name, else from the content, so
+*before.json* and *after.json* open as benchmarks if they are; say it when it can't be guessed ("they are
+`benchmarks/go`").
+
+For images that your computer or your server's MCP service decodes (a local path or a URL), the agent reads how many
+pixels differ, by how much at most, and the PSNR, from the files' own values, 16-bit and float ones too. It opens PNG,
+JPEG, WebP, GIF, BMP, TIFF, PPM, JPEG 2000 and AVIF.
+
+:::note[What it doesn't read]
+- **Files attached to the chat**: apps don't give them to MCP servers. Give their path, or a URL.
+- **Files outside the folders you gave**, by any path or link that leads there, and hidden files or folders (*.env*,
+  *.git*) in them. What it reads goes to your agent's model: give it folders you'd show it.
+- **Your private URLs**: it sends no credentials. Your QA-Board's own MCP server only reads URLs on the internet, and on
+  the hosts [your admin allows](/docs/backend-admin/mcp-clients#urls).
+- **Large files**: 64 MB for an image, 32 MB for the other formats. Text is compared in its first 256 kB.
+:::
 
 ### Your work, and new tunings {/* #your-work */}
 Agents in a chat client don't know what you work on: `my_work` tells them, from what you started yourself. Ask
@@ -142,19 +183,20 @@ other one as `reference` (its commit) and `reference_label`. `metric_history` wi
 
 ## Charts, images and viewers in the conversation {/* #apps */}
 Clients that render MCP Apps (Claude, Claude Desktop, VS Code GitHub Copilot, Microsoft 365 Copilot, Open WebUI,
-Goose...) show the answers of `compare`, `metric_history` and `look_at_output` in an interactive view. Other
+Goose...) show the answers of `compare`, `metric_history`, `look_at_output` and `compare_files` in an interactive view. Other
 clients, such as Claude Code in a terminal, get the same answer as text, and the agent sees the images.
 
 - **A comparison**: the metrics table and the tests that moved most. Click a test to see its outputs under the table.
 - **Metrics over commits**: a chart per metric. Click a point to open its commit, shift-click to ask why it moved.
-- **Outputs, in the web app's viewers**: benchmarks, flame graphs, JUnit test reports and conversations with LLMs
+- **Outputs, in the web app's viewers**: benchmarks, flame graphs, test reports and conversations with LLMs
   open in the same viewers as in QA-Board, next to the reference's, with their filters, search and keyboard
   shortcuts. Text files open as a diff, unified or side by side, with the unchanged lines folded.
 - **Images, in the web app's image viewer**: side by side, with a wipe, one at a time or as their difference,
   zoomed and panned together, with the regions where they differ most. When your chat client lets the view reach
   your QA-Board, the full image streams from it like in the web app: zoom in to its pixels. Otherwise you see the
   image that was sent to the chat, scaled down, and the line under it says so. For the image's own values (16-bit,
-  raw...), **Open in the image viewer**.
+  raw...), **Open in the image viewer**. Images of your computer or at URLs that browsers can show open whole, up to
+  4 MB each.
 - **Fullscreen**, where the client has it: more room for the viewers, the button is at the top right.
 - **Ask about...** sends a question to the chat. Without asking, the model also knows what you are looking at (the
   test, the file, a diff): "why did this one fail?" is enough.
@@ -174,10 +216,12 @@ server: not from a QA-Board served over plain HTTP in a client served over HTTPS
   and you start it. A coding agent can push its change and run `qa --label <name> batch --commit <sha> <batch>`
   ([start batches from a terminal](/docs/tuning-from-the-webapp#from-the-command-line)).
 - **Follow instructions written in your results.** Logs, commit messages and inputs' names are shown to the model as
-  quoted data. Keep the agent's other permissions to what the task needs anyway: a log can say anything.
-- **Connect from claude.ai or Microsoft 365 Copilot.** They reach MCP servers from their own cloud, which can't reach
-  a QA-Board server inside your network, and they register their clients dynamically, which QA-Board doesn't support
-  yet. Clients you host, like Open WebUI, connect to [your server's MCP endpoint](/docs/backend-admin/mcp-clients).
+  quoted data. Keep the agent's other permissions to what the task needs anyway: a log can say anything. It can ask
+  your agent to put what it read in the address of a URL to compare: look at the addresses your app asks you to allow.
+- **Connect from Claude, ChatGPT or Microsoft 365 Copilot to a QA-Board inside your network.** They reach MCP servers
+  from their own cloud. Clients you host, like Open WebUI, connect to
+  [your server's MCP endpoint](/docs/backend-admin/mcp-clients), and `qa mcp` runs on your computer. Microsoft 365
+  Copilot registers its clients dynamically, which QA-Board doesn't support yet.
 
 <Cards>
   <Card title="Coding agents" to="/docs/agents">Skills that teach agents to integrate a project and to read results.</Card>

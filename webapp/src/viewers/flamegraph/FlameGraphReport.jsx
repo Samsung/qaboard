@@ -7,9 +7,7 @@ import {
   ButtonGroup,
   Callout,
   Classes,
-  Colors,
   HTMLSelect,
-  Icon,
   InputGroup,
   Intent,
   PopoverNext,
@@ -298,7 +296,7 @@ export const FlameGraphReport = ({ text_new, text_ref, path = '', path_ref, unit
           <p>And the <a rel="noopener noreferrer" href="http://www.brendangregg.com/blog/2014-11-09/differential-flame-graphs.html" target="_blank">Differential Flame Graphs</a> versions</p>
         </div>}
       >
-        <Icon icon="info-sign" tabIndex={0} role="img" aria-hidden={false} aria-label="About flame graphs" style={{ marginLeft: '8px', color: Colors.GRAY2 }}/>
+        <Button icon="info-sign" size="small" variant="minimal" aria-label="About flame graphs" style={{ marginLeft: 4 }}/>
       </PopoverNext>
     </div>
 

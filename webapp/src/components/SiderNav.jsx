@@ -59,6 +59,8 @@ export const NavDivider = ({ title }) => title
   ? <li className={Classes.MENU_HEADER}><h6 className={Classes.HEADING}>{title}</h6></li>
   : <li className={Classes.MENU_DIVIDER} aria-hidden/>;
 
+const not_wrapped = row => row;
+
 /**
  * An entry with pages under it.
  * - link: a NavLink to the entry's own page (Code, Admin...): the button is then a caret next to it, named
@@ -69,7 +71,7 @@ export const NavDivider = ({ title }) => title
  * - wrap(row, open): wraps the entry, not its panel (the sidebar's hints)
  * - other props: the entry's button's, when it's the button
  */
-export const NavDisclosure = ({ link, toggleLabel, icon, text, label, labelElement, intent, active, title, content, inline = false, isOpen, onOpenChange, onOpening, onClosed, wrap = row => row, panelClassName, className, ...props }) => {
+export const NavDisclosure = ({ link, toggleLabel, icon, text, label, labelElement, intent, active, title, content, inline = false, isOpen, onOpenChange, onOpening, onClosed, wrap = not_wrapped, panelClassName, className, ...props }) => {
   const [own_open, setOwnOpen] = useState(false);
   const open = isOpen ?? own_open;
   const setOpen = next => {

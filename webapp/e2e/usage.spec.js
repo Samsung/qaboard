@@ -18,7 +18,7 @@ const timeseries = url => {
     buckets.push({
       start: start.toISOString().slice(0, 10),
       web_users: n(18, 4), cli_users: n(6, 2), commits_viewed: n(45, 12), outputs_opened: n(120, 30),
-      batches_started: n(4, 3), cli_commands: n(30, 10),
+      batches_started: n(4, 3), cli_commands: n(30, 10), ci_runs: n(400, 80), people_runs: n(40, 15),
     });
   }
   return { buckets };
@@ -28,7 +28,8 @@ const api = {
   '/api/v1/config': {},
   '/api/v1/user/me/': admin,
   '/api/v1/admin/usage/summary': {
-    counts: { users: 42, web_users: 40, cli_users: 12, new_users: 3, commits_viewed: 1318, comparisons: 77, outputs_opened: 3204, image_viewer_uses: 96, batches_started: 125, batches_started_by_kind: { tuning: 60, run_tests: 40, cli: 25 }, cli_commands: 940, exports: 4, milestones: 6, ci_runs: 9000 },
+    counts: { users: 42, web_users: 40, cli_users: 12, new_users: 3, commits_viewed: 1318, comparisons: 77, outputs_opened: 3204, image_viewer_uses: 96, batches_started: 125, batches_started_by_kind: { tuning: 60, run_tests: 40, cli: 25 }, cli_commands: 940, exports: 4, milestones: 6, ci_runs: 9000,
+      runs: 9400, people_runs: 400, runs_by_origin: { ci: 9000, webapp: 300, local: 100 }, batches: 130, batches_by_origin: { ci: 100, webapp: 25, local: 5 } },
     previous_counts: { users: 38, web_users: 36, cli_users: 9, new_users: 1, commits_viewed: 1290, comparisons: 60, outputs_opened: 3000, image_viewer_uses: 80, batches_started: 120, cli_commands: 820, exports: 2, milestones: 4, ci_runs: 8000 },
   },
   '/api/v1/admin/usage/users': { users: [] },
@@ -64,7 +65,8 @@ test('read the usage charts on hover and with the keyboard', async ({ page }) =>
   await expect(users.locator('.main-svg').first()).toBeVisible();
   await expect(work.locator('.main-svg').first()).toBeVisible();
 
-  // the date and every series
+  // the date and every series. The charts are below the numbers
+  await users.scrollIntoViewIfNeeded();
   const box = await users.locator('.nsewdrag').first().boundingBox();
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
   await expect(label(users)).toContainText(/\w{3}, \w{3} \d+, \d{4}/);
@@ -98,6 +100,12 @@ test('read the usage charts on hover and with the keyboard', async ({ page }) =>
   }
   await page.keyboard.press('Escape');
   await expect(label(work)).toHaveCount(0);
+
+  // the runs, the CI's apart from people's
+  const runs = page.getByRole('img', { name: /^Runs, per day/ });
+  await runs.focus();
+  await page.keyboard.press('End');
+  await expect(page.getByTestId('chart-reading').nth(2)).toContainText(/Runs from the CI \d+, Runs started by people \d+/);
 });
 
 test.describe('on a phone', () => {

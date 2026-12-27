@@ -105,17 +105,18 @@ def human_size(size: float) -> str:
 ###############################################################################
 
 def latest_version() -> str | None:
-  """The latest qaboard version, from the cache `qa` keeps (see check_for_updates.py), else asked quickly."""
-  from .site_config import user_config_dir
-  try:
-    with (user_config_dir() / 'latest-version').open() as f:
-      return json.load(f)['version']
-  except Exception:
-    pass
+  """
+  The latest qaboard version, from the cache `qa` keeps (see check_for_updates.py). When its last check failed, or
+  there was none, asked now (1 s at most), and else the version an earlier check found.
+  """
+  from .check_for_updates import cache_path, read_cache, latest_qaboard_version
+  cached = read_cache(cache_path()) or {}
+  known = cached.get('version') if isinstance(cached.get('version'), str) else None
+  if known and not cached.get('failed'):
+    return known
   if 'QA_NO_CHECK_FOR_UPDATES' in os.environ:
-    return None
-  from .check_for_updates import latest_qaboard_version
-  return latest_qaboard_version(quiet=True)
+    return known
+  return latest_qaboard_version(quiet=True) or known
 
 
 def check_version(current: str, latest: str | None, python: tuple[int, ...] = tuple(sys.version_info[:3])) -> Check:
@@ -334,7 +335,7 @@ def check_git(is_in_git_repo: bool, commit_id: str | None, commit_branch: str | 
     return Check(name, WARNING, f"The git repository has no commit yet: QA-Board can't tell which commit results come from (they're all \"{placeholder}\").",
                  fix="git add -A && git commit -m \"First commit\"")
   where = " (from the CI)" if is_ci else ''
-  return Check(name, OK, f"{commit_id[:10]} on {commit_branch}{where}")
+  return Check(name, OK, f"{commit_id[:10]}{f' on {commit_branch}' if commit_branch else ', on no branch'}{where}")
 
 
 ###############################################################################
@@ -562,18 +563,20 @@ def check_server_sees(server, path: Path, token: str | None, verify: Any = True,
     return Check(name, OK, f"QA-Board reads {posix}")
   if reason == 'not-listable':
     return Check(name, WARNING, f"QA-Board doesn't read the files in {posix}: it's not in its storage folders.",
-                 fix=("Save the results where QA-Board reads them: set `storage` in qaboard.yaml (or QA_STORAGE),\n"
-                      "or send them to the server with `storage: upload` (check it accepts them: QA_STORAGE=upload qa doctor),\n"
+                 fix=(f"{SEND_RESULTS},\n"
+                      "or save them where QA-Board reads them: set `storage` (or QA_STORAGE) to one of its storage folders,\n"
                       f"or ask your QA-Board admins to mount {posix} on the server, at the same path, and add it to QABOARD_STORAGE_ROOTS.\n"
-                      f"Docs: {docs('storage/where-is-the-data')}, {docs('storage/uploads')}"))
+                      f"Docs: {docs('storage/uploads')}, {docs('storage/where-is-the-data')}"))
   if reason == 'not-found':
     return Check(name, WARNING, f"QA-Board doesn't see {posix}: the storage isn't mounted on the server at this path.",
-                 fix=(f"Ask your QA-Board admins to mount it on the server at {posix}, the same path as here.\n"
-                      f"Docs for them: {docs('deploy#2-create-the-results-storage')}"))
+                 fix=(f"{SEND_RESULTS},\n"
+                      f"or ask your QA-Board admins to mount this storage on the server at {posix}, the same path as here.\n"
+                      f"Docs: {docs('storage/uploads')}, and for them: {docs('deploy#2-create-the-results-storage')}"))
   if reason == 'permissions':
     return Check(name, WARNING, f"QA-Board can't read {posix}: the server's account doesn't have the permissions.",
                  fix=(f"Ask your QA-Board admins to give the server read access to {posix}\n"
-                      "(e.g. add its account to the folder's group, with chmod -R g+rX), or save the results in a folder it reads.\n"
+                      "(e.g. add its account to the folder's group, with chmod -R g+rX), or save the results in a folder it reads,\n"
+                      "or send them to the server: `storage: upload` in qaboard.yaml.\n"
                       f"Docs for them: {docs('backend-admin/storage')}"))
   if reason == 'forbidden':
     return Check(name, WARNING, f"QA-Board doesn't let your account read {posix}: {body.get('error')}",
@@ -587,8 +590,8 @@ def check_server_sees(server, path: Path, token: str | None, verify: Any = True,
     # it answered, and won't show these files: results saved there would have no files in the web app
     # (a 404 page is an older server, without folder listings)
     return Check(name, WARNING, f"QA-Board may not show the files in {posix}: {answer}.",
-                 fix=("Save the results where QA-Board reads them (`storage` in qaboard.yaml, or QA_STORAGE),\n"
-                      "or send them to the server with `storage: upload` (check it accepts them: QA_STORAGE=upload qa doctor).\n"
+                 fix=(f"{SEND_RESULTS},\n"
+                      "or save them where QA-Board reads them (`storage`, or QA_STORAGE).\n"
                       f"Docs: {docs('storage/uploads')}"))
   return Check(name, SKIPPED, f"Couldn't tell if QA-Board reads {posix}: {answer}.")
 
@@ -596,6 +599,11 @@ def check_server_sees(server, path: Path, token: str | None, verify: Any = True,
 ###############################################################################
 # Storage and inputs
 ###############################################################################
+
+# the default of new projects: a storage shared with the server is optional
+SEND_RESULTS = ("Send the results to the QA-Board server: set `storage: upload` in qaboard.yaml, or QA_STORAGE=upload for this machine only\n"
+                "(check that the server accepts them: QA_STORAGE=upload qa doctor)")
+
 
 def closest_existing(path: Path) -> Path | None:
   """The path, or its closest parent that exists."""
@@ -667,10 +675,11 @@ def check_folder(name: str, path: Path, required: bool = True, root: Path | None
   why = f" {purpose}." if purpose else ''
   existing = closest_existing(path)
   root_missing = root is not None and not root.exists()
-  storage_fix = ("The storage is where shared results go (`qa run`, `qa batch`, CI): a folder your QA-Board server reads too, often a shared drive.\n"
-                 f"Mount it at {root}, or create it:\n  mkdir -p {root}\n"
-                 "Or use another folder that your QA-Board server reads:\n  export QA_STORAGE=/path/to/storage   # or `storage:` in qaboard.yaml"
-                 f"{storage_help()}\nDocs: {docs('storage/where-is-the-data')}")
+  storage_fix = (f"`storage` in qaboard.yaml (or QA_STORAGE) saves shared results (`qa run`, `qa batch`, CI) in {root}, for the QA-Board server to read them there.\n"
+                 f"{SEND_RESULTS}.\n"
+                 f"Or mount the storage that the server reads at {root} (if the server runs on this machine: mkdir -p {root}).\n"
+                 "If it's elsewhere on this machine:\n  export QA_STORAGE=/path/to/storage"
+                 f"{storage_help()}\nDocs: {docs('storage/uploads')}, {docs('storage/where-is-the-data')}")
   if existing is None or not existing.is_dir():
     return Check(name, severity, f"Can't create {path}: {existing} is not a folder.{why}", fix=f"ls -ld {existing}")
   error = write_error(existing)
@@ -705,20 +714,21 @@ def check_uploads(site: dict[str, Any] | None, token: str | None) -> Check:
   """
   name = "Results sent to the server"
   if site is None:
-    return Check(name, SKIPPED, "Without a storage shared with the server, `qa run`, `qa batch` and CI runs send it their files. It didn't answer: fix that first.")
+    return Check(name, SKIPPED, "`qa run`, `qa batch` and CI runs send their files to the server. It didn't answer: fix that first.")
   uploads: dict[str, Any] = {}
   if isinstance(site.get('uploads'), dict):
     uploads = site['uploads']
   if not uploads.get('enabled'):
     why = f" ({uploads['off_reason']})" if isinstance(uploads.get('off_reason'), str) else ""
-    return Check(name, ERROR, f"qaboard.yaml sets no `storage` shared with the server (or `storage: upload`): `qa run`, `qa batch` and CI runs would send it their files, but this server doesn't accept files{why}.",
-                 fix=f"Save results in a folder that the server reads too, in qaboard.yaml:\nstorage:\n  linux: /mnt/qaboard\n  windows: \\\\server\\share\\qaboard\n"
-                     f"Or ask the server's administrators to accept files (QABOARD_UPLOAD_ROOT): {docs('backend-admin/uploads')}\nDocs: {docs('storage/uploads')}")
+    return Check(name, ERROR, f"`qa run`, `qa batch` and CI runs send their files to the server (`storage` in qaboard.yaml names no folder), but this server doesn't accept files{why}.",
+                 fix=f"Ask the server's administrators to accept files (QABOARD_UPLOAD_ROOT): {docs('backend-admin/uploads#enable')}\n"
+                     "Or, if this machine mounts a storage that the server reads, at the same path, save results there. In qaboard.yaml:\n"
+                     f"storage:\n  linux: /mnt/qaboard\n  windows: \\\\server\\share\\qaboard{storage_help()}\nDocs: {docs('storage/where-is-the-data')}")
   limit = f", up to {uploads['max_file_size'] // 1024 ** 2} MB per file" if isinstance(uploads.get('max_file_size'), int) else ''
   if not token:
-    return Check(name, ERROR, "Without a storage shared with the server, `qa run`, `qa batch` and CI runs send it their files: that always needs a token, and qa has none.",
+    return Check(name, ERROR, "`qa run`, `qa batch` and CI runs send their files to the server: that always needs a token, and qa has none.",
                  fix="Sign in: qa auth login\nIn CI: set QABOARD_TOKEN to a token with the ingest scope.")
-  return Check(name, OK, f"Without a storage shared with the server, `qa run`, `qa batch` and CI runs send it their files{limit}. They are saved in the project's output/ folder first.")
+  return Check(name, OK, f"`qa run`, `qa batch` and CI runs send their files to the server{limit}. They are saved in the project's output/ folder first.")
 
 
 def check_server_reads_folders(site: dict[str, Any] | None, config: dict[str, Any] | None = None, project: Path | None = None,
@@ -739,15 +749,12 @@ def check_server_reads_folders(site: dict[str, Any] | None, config: dict[str, An
     where = "`storage` in qaboard.yaml" + (" or your site's settings" if site_qaboard_config().get('storage') else "")
   folder = ''
   if config is not None and project is not None:
-    qaboard_config = config_module()
-    previous, qaboard_config.ignore_config_errors = qaboard_config.ignore_config_errors, True
+    from .config import storage_roots
     try:
-      outputs_root, _, _ = qaboard_config.storage_roots(dict(config), project, subproject or Path(), raise_errors=True)
+      outputs_root, _, _ = storage_roots(dict(config), project, subproject or Path())
       folder = f" ({outputs_root})" if str(outputs_root) not in ('', '.') else ''
-    except (ValueError, TypeError):
+    except (KeyError, ValueError, TypeError):
       pass
-    finally:
-      qaboard_config.ignore_config_errors = previous
   return Check("Results storage", ERROR, f"Shared results are saved in a folder{folder}, set by {where}, but this QA-Board server has no storage shared with runs: "
                "it refuses the results of `qa run`, `qa batch` and CI runs saved there.",
                fix=f"{storage_fix(Reason.NO_SHARED_STORAGE)}\nDocs: {docs('storage/uploads')}")
@@ -787,26 +794,51 @@ def check_bucket(server, token: str | None, project: str | None, verify: Any = T
 
 
 def check_storage_setting(config: dict[str, Any], project: Path, subproject: Path) -> Check | None:
-  """An ERROR if qaboard.yaml (or QA_STORAGE) doesn't say where to save shared results, None if it does."""
-  qaboard_config = config_module()
-  fix = (f"In qaboard.yaml, a folder that your QA-Board server reads too:\nstorage:\n  linux: /mnt/qaboard\n  windows: \\\\server\\share\\qaboard\n"
-         f"Or: export QA_STORAGE=/path/to/storage\nIf your organization has a site package, install it: it sets the storage.{storage_help()}\n"
-         f"Docs: {docs('storage/where-is-the-data')}")
-  if not os.environ.get('QA_STORAGE') and not config.get('storage') and not config.get('ci_root'):
-    return Check("Results storage", ERROR, "qaboard.yaml doesn't say where to save shared results (`storage`), and QA_STORAGE isn't set.", fix=fix)
-  # storage_roots prints errors, unless they're ignored
-  previous, qaboard_config.ignore_config_errors = qaboard_config.ignore_config_errors, True
+  """An ERROR if the `storage` of qaboard.yaml (or QA_STORAGE) has no folder for this machine. None otherwise: without one, runs send their files."""
+  from .config import storage_roots, uploads_files_with
+  fix = (f"{SEND_RESULTS}.\n"
+         "Or give a folder that the server reads too, at the same path, in qaboard.yaml:\nstorage:\n  linux: /mnt/qaboard\n  windows: \\\\server\\share\\qaboard\n"
+         f"If your organization has a site package, install it: it sets the storage.{storage_help()}\n"
+         f"Docs: {docs('storage/uploads')}, {docs('storage/where-is-the-data')}")
+  if uploads_files_with(config):
+    return None
   try:
-    outputs_root, artifacts_root, _ = qaboard_config.storage_roots(dict(config), project, subproject, raise_errors=True)
+    outputs_root, artifacts_root, _ = storage_roots(dict(config), project, subproject)
     if str(outputs_root) not in ('', '.') and str(artifacts_root) not in ('', '.'):
       return None
     problem = "The storage setting doesn't give a folder for the outputs and the artifacts."
+  except KeyError as e:
+    problem = f"The storage setting uses an unknown variable: {{{e.args[0]}}}."
   except (ValueError, TypeError) as e:
     flavor = 'windows' if os.name == 'nt' else 'linux'
     problem = f"The storage setting has no path for this machine ({flavor}): {e}" if isinstance(e, ValueError) else f"The storage setting is wrong: {e}"
-  finally:
-    qaboard_config.ignore_config_errors = previous
   return Check("Results storage", ERROR, problem, fix=fix)
+
+
+def check_retention_setting(config: dict[str, Any]) -> Check | None:
+  """A WARNING if qaboard.yaml still says how long to keep results: servers copy it once to the project's settings, then ignore it."""
+  storage = config.get('storage')
+  if not isinstance(storage, dict) or not storage.get('garbage'):
+    return None
+  return Check("Results retention", WARNING, "storage.garbage in qaboard.yaml no longer changes how long results are kept, once the server copied it to the project's settings.",
+               fix="Choose how long in the web app, in the project's Admin → Retention page, and remove storage.garbage from qaboard.yaml.\n"
+                   f"Servers older than June 2027 still read it: keep it until yours is upgraded.\nDocs: {docs('storage/deleting-old-data')}")
+
+
+def check_visualizations(config: dict[str, Any]) -> Check | None:
+  """A WARNING for visualizations whose `type` no viewer knows: the web app shows a message instead of the file"""
+  from .evidence_outputs import closest_viewer_type, has_viewer, visualizations_of
+  problems = []
+  for view in visualizations_of({'qatools_config': config}):
+    declared = view.get('type')
+    if not declared or (isinstance(declared, str) and has_viewer(declared)):
+      continue
+    close = closest_viewer_type(str(declared))
+    problems.append(f"  {view.get('name') or view.get('path') or 'a visualization'}: type: {declared}" + (f", did you mean {close}?" if close else ''))
+  if not problems:
+    return None
+  return Check("Visualizations", WARNING, "The web app has no viewer for these types, in outputs.visualizations:\n" + '\n'.join(problems),
+               fix=f"Fix `type` in qaboard.yaml, or remove it: the file's extension picks the viewer.\nTypes: {docs('visualizations')}#available-file-viewers")
 
 
 SLOW_LOCAL_CHANGES_MS = 3000
@@ -860,6 +892,19 @@ def check_database(database: Path, input_type: str = 'default', configured: bool
   if not configured:
     return Check(name, WARNING, f"inputs.database isn't set: input paths are relative to {Path(os.path.abspath(database))}.",
                  fix=f"If your inputs are elsewhere, in qaboard.yaml:\n{snippet}\nDocs: {docs('inputs')}")
+  from . import bucket_inputs
+  url = bucket_inputs.url_of(database)
+  if url and bucket_inputs.is_downloaded(database):
+    # in a bucket this machine downloads from: the folder fills as runs need inputs, the server must reach the bucket
+    try:
+      reached = bucket_inputs.connected(url)
+    except bucket_inputs.BucketInputsError as e:
+      return Check(name, ERROR, f"{url}: {e}", fix=f"Docs: {docs('inputs-in-buckets')}")
+    if not reached:
+      return Check(name, ERROR, f"{url}: no bucket connected to QA-Board for this project's inputs reaches it.",
+                   fix=f"A project owner connects it in the project's Admin → Storage, for \"Inputs\". Or, if this machine has the files: "
+                       f"QABOARD_INPUTS_MOUNTS=\"{url}=/path/to/them\"\nDocs: {docs('inputs-in-buckets')}")
+    return Check(name, OK, f"{url} (read through QA-Board from {reached}, downloaded to {database})")
   if not database.exists():
     return Check(name, ERROR, f"{database} doesn't exist, or isn't mounted here.",
                  fix=f"Mount it, or fix inputs.database in qaboard.yaml:\n{snippet}\nFor one command: qa --database /path/to/inputs batch <batch>\nDocs: {docs('inputs')}")
@@ -880,6 +925,27 @@ def runner_settings_key(runner: str, registry: dict[str, Any] | None = None) -> 
     from .runners import runners as registry
   assert registry is not None
   return getattr(registry.get(runner), 'settings_key', None) or runner
+
+
+# The options of `qa batch` that set a runner's job options, also read from $QA_BATCH_<RUNNER>_<OPTION> like `qa batch` does
+RUNNER_OPTIONS: dict[str, dict[str, type]] = {
+  'local': {'concurrency': int, 'timeout': float},
+  'lsf': {'queue': str, 'priority': int, 'max_threads': int, 'max_memory': int, 'resources': str, 'options': str, 'concurrency': int},
+  'dask': {'concurrency': int},
+}
+
+
+def options_from_environment(runner: str, environ=os.environ) -> dict[str, Any]:
+  """The job options set with $QA_BATCH_LSF_QUEUE and the like. What isn't a number stays as it is, for the runner's checks."""
+  options: dict[str, Any] = {}
+  for name, convert in RUNNER_OPTIONS.get(runner, {}).items():
+    value = environ.get(f'QA_BATCH_{runner}_{name}'.upper())
+    if value:
+      try:
+        options[name] = convert(value)
+      except ValueError:
+        options[name] = value
+  return options
 
 
 def runner_job_options(runner: str, config: dict[str, Any], project: Path | None, user: str, batch_dir: Path, cwd: Path,
@@ -919,6 +985,7 @@ def runner_job_options(runner: str, config: dict[str, Any], project: Path | None
       options['kubernetes'] = kubernetes_defaults(config)
   else:
     options.setdefault('project', default_project)
+  options.update(options_from_environment(runner, environ))
   return options
 
 
@@ -1094,6 +1161,9 @@ def run_doctor(obj: dict[str, Any], runner: str, test_job: bool = False, echo=cl
     if state['has_project']:
       yield from check_project(project, project_root, subproject, config, root)
       yield check_batches_files(list(qaboard_config.default_batches_files), root)
+      visualizations_check = check_visualizations(config)
+      if visualizations_check:
+        yield visualizations_check
       yield check_git(qaboard_config.is_in_git_repo, qaboard_config.commit_id, qaboard_config.commit_branch, is_ci, qaboard_config.local_commit_placeholder)
 
   def server_checks() -> Iterator[Check]:
@@ -1125,6 +1195,9 @@ def run_doctor(obj: dict[str, Any], runner: str, test_job: bool = False, echo=cl
     if not state['has_project']:
       yield Check("Storage", SKIPPED, "Fix qaboard.yaml first.")
       return
+    retention = check_retention_setting(config)
+    if retention is not None:
+      yield retention
     if offline:
       state['batch_dir'] = make_batch_dir(qaboard_config.outputs_commit, label, platform, configurations, extra_parameters, False)
       yield check_folder("Local results", root / 'output', purpose="Local runs save their results there")
@@ -1212,8 +1285,9 @@ def batch_names(batches_files: list[Any], root: Path) -> list[str]:
 
 def default_runner_name() -> str:
   try:
-    from .qa import default_runner
-    return default_runner
+    from .qa import runner_by_default
+    from .config import config
+    return runner_by_default(config)
   except Exception:
     return 'local'
 

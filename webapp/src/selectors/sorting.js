@@ -1,22 +1,26 @@
 // How runs are sorted on the commit page: by their name, batch, database, status, configuration, id, storage,
 // a metric, how much a metric changed vs the reference run (`change:<metric>`), or a tuning parameter. Ties are broken by name, then id, so the order is always the same.
-// Text sorts A to Z by default, numbers largest first: `sort_order` (1: ascending, -1: descending) is only
-// in the URL when users chose it.
+// By default what needs a look comes first (`attention`, see attention.js), when runs can be compared or some failed.
+// Text sorts A to Z by default, metrics worst first, other numbers largest first: `sort_order` (1: ascending,
+// -1: descending) is only in the URL when users chose it.
 import { get as _get } from "es-toolkit/compat";
 
 import { runName } from "../utils/runName";
 import { configurationSummary } from "../configurations/tokens";
-import { diff_cell } from "../utils/compare";
+import { diff_cell, is_absolute } from "../utils/compare";
+import { misses_targets } from "../missed";
+import { compare_attention } from "./attention";
 
 
 // e.g. frame_2 before frame_10, case-insensitive
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-// failed first when ascending: they're what users look for
-const status_rank = output => output.is_failed ? 0 : output.is_running ? 1 : output.is_pending ? 2 : 3;
+// failed first when ascending, then those that miss their targets: they're what users look for
+const status_rank = output => output.is_failed ? 0 : misses_targets(output) ? 1 : output.is_running ? 2 : output.is_pending ? 3 : 4;
 
 // What we sort by, besides metrics and tuning parameters. Metrics win over them: a project may have a "status" metric.
 export const run_sort_keys = {
+  attention: { label: 'What changed' },
   test_input_path: { label: 'Name', value: output => runName(output), text: true },
   'data.batch': { label: 'Batch', value: output => output.data?.batch, text: true },
   test_input_database: { label: 'Database', value: output => output.test_input_database, text: true },
@@ -33,10 +37,13 @@ export const change_key = metric => `${change_prefix}${metric}`;
 // the metric of a change key, else null
 export const changed_metric = sort_by => typeof sort_by === 'string' && sort_by.startsWith(change_prefix) ? sort_by.slice(change_prefix.length) : null;
 // How much a run's metric changed vs its reference run's: the size of the relative change the Metrics diff shows,
-// whichever way. Nothing without both values.
-export const change_size = (value, ref_value) => {
+// whichever way; from 0, any change is larger than all others (Infinity). In the metric's unit for those whose changes
+// are (`metric`: its definition). Nothing without both values.
+export const change_size = (value, ref_value, metric) => {
   if (typeof value !== 'number' || typeof ref_value !== 'number' || !Number.isFinite(value) || !Number.isFinite(ref_value)) return undefined;
-  return Math.abs(diff_cell(value, ref_value).delta_relative);
+  const { delta, delta_relative } = diff_cell(value, ref_value);
+  if (is_absolute(metric)) return Math.abs(delta);
+  return delta_relative === null ? Infinity : Math.abs(delta_relative);
 };
 
 // e.g. "Name", "PSNR", "Change of PSNR"
@@ -46,26 +53,39 @@ export const sort_label = (sort_by, available_metrics = {}) => {
   return run_sort_keys[sort_by]?.label ?? available_metrics[sort_by]?.label ?? sort_by;
 };
 
+// whether a metric says which way is better. Runs' own keys win nothing here: only metrics have a definition
+const direction_of = (sort_by, available_metrics) => available_metrics?.[sort_by]?.smaller_is_better;
+
 // [ascending, descending]
-export const order_labels = sort_by => {
+export const order_labels = (sort_by, available_metrics) => {
+  if (sort_by === 'attention') return ['Needs a look first', 'Needs a look last'];
   if (changed_metric(sort_by) !== null) return ['Smallest change first', 'Largest change first'];
   if (sort_by === 'status') return ['Failed first', 'Succeeded first'];
   if (sort_by === 'id') return ['Oldest first', 'Newest first'];
   if (sort_by === 'data.storage') return ['Smallest first', 'Largest first'];
   if (run_sort_keys[sort_by]?.text) return ['A to Z', 'Z to A'];
+  const smaller_is_better = direction_of(sort_by, available_metrics);
+  if (smaller_is_better === true) return ['Lowest (best) first', 'Highest (worst) first'];
+  if (smaller_is_better === false) return ['Lowest (worst) first', 'Highest (best) first'];
   return ['Lowest first', 'Highest first'];
 };
 
-// Text A to Z, failed first; numbers (metrics, ids, storage...) largest first
-export const default_sort_order = sort_by => run_sort_keys[sort_by]?.text || sort_by === 'status' ? 1 : -1;
-export const effective_sort_order = (sort_by, sort_order) => {
+// What needs a look and failed runs first, text A to Z; metrics worst first when they say which way is better; other
+// numbers (ids, storage...) largest first. available_metrics: the metrics' definitions
+export const default_sort_order = (sort_by, available_metrics) => {
+  if (direction_of(sort_by, available_metrics) === false) return 1;
+  return run_sort_keys[sort_by]?.text || sort_by === 'status' || sort_by === 'attention' ? 1 : -1;
+};
+export const effective_sort_order = (sort_by, sort_order, available_metrics) => {
   const order = Number(sort_order);
-  return order === 1 || order === -1 ? order : default_sort_order(sort_by);
+  return order === 1 || order === -1 ? order : default_sort_order(sort_by, available_metrics);
 };
 
-// Without a choice: the project's default metric. Else, when the runs come from several batches of qaboard.yaml,
-// by batch, like their names (see components/runNames.jsx); else by name.
-export const default_sort_by = (outputs, default_metric) => {
+// Without a choice: what needs a look first, when it says something (`has_attention`: some runs have a reference run,
+// or failed). Else the project's default metric. Else, when the runs come from several batches of qaboard.yaml, by
+// batch, like their names (see components/runNames.jsx); else by name.
+export const default_sort_by = (outputs, default_metric, has_attention = false) => {
+  if (has_attention) return 'attention';
   if (default_metric) return default_metric;
   const batches = new Set();
   for (const output of outputs) {
@@ -77,11 +97,11 @@ export const default_sort_by = (outputs, default_metric) => {
 
 // ref_outputs: the reference's runs, by id: runs' `reference_id` says which they're compared with
 // spread(output, output_ref, metric): with it, a change is how far apart the results shown are (src/comparison/sides.js)
-export const sort_value = (output, id, sort_by, ref_outputs, spread) => {
+export const sort_value = (output, id, sort_by, ref_outputs, spread, available_metrics) => {
   const changed = changed_metric(sort_by);
   if (changed !== null) {
     const output_ref = ref_outputs?.[output.reference_id];
-    return spread ? spread(output, output_ref, changed) : change_size(output.metrics?.[changed], output_ref?.metrics?.[changed]);
+    return spread ? spread(output, output_ref, changed) : change_size(output.metrics?.[changed], output_ref?.metrics?.[changed], available_metrics?.[changed]);
   }
   const metric = output.metrics?.[sort_by];
   if (metric !== undefined && metric !== null) return metric;
@@ -92,14 +112,15 @@ export const sort_value = (output, id, sort_by, ref_outputs, spread) => {
 
 const missing = value => value === undefined || value === null || value === '' || (typeof value === 'number' && Number.isNaN(value));
 export const compare_values = (a, b) => typeof a === 'number' && typeof b === 'number'
-  ? a - b
+  ? (a === b ? 0 : a - b)  // Infinity - Infinity is NaN
   : collator.compare(typeof a === 'object' ? JSON.stringify(a) : String(a), typeof b === 'object' ? JSON.stringify(b) : String(b));
 
 // The ids, sorted. Runs without a value come last, whatever the order, e.g. runs without a reference run when sorting
 // by a change. ref_outputs: the reference's runs, to sort by a change. spread: see sort_value.
-export const sorted_ids = (ids, outputs, sort_by, sort_order, ref_outputs, spread) => {
-  const order = effective_sort_order(sort_by, sort_order);
-  const values = new Map(ids.map(id => [id, sort_value(outputs[id], id, sort_by, ref_outputs, spread)]));
+// available_metrics: the metrics' definitions, for the default order.
+export const sorted_ids = (ids, outputs, sort_by, sort_order, ref_outputs, spread, available_metrics) => {
+  const order = effective_sort_order(sort_by, sort_order, available_metrics);
+  const values = new Map(ids.map(id => [id, sort_value(outputs[id], id, sort_by, ref_outputs, spread, available_metrics)]));
   const names = new Map(ids.map(id => [id, runName(outputs[id])]));
   return [...ids].sort((ka, kb) => {
     const a = values.get(ka);
@@ -109,4 +130,11 @@ export const sorted_ids = (ids, outputs, sort_by, sort_order, ref_outputs, sprea
     if (by_value !== 0) return by_value;
     return collator.compare(names.get(ka), names.get(kb)) || compare_values(Number(ka), Number(kb));
   });
+};
+
+// The ids, those that need a look first. `attention`: Map(id => attention_of). Ties: in the order of `ids`, which
+// callers sort first by what they'd show without a reference (the default metric, the batch, the name).
+export const sorted_by_attention = (ids, attention, sort_order) => {
+  const order = effective_sort_order('attention', sort_order);
+  return [...ids].sort((a, b) => order * compare_attention(attention.get(a), attention.get(b)));
 };

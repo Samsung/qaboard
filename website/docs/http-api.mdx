@@ -79,7 +79,7 @@ if any:
 | `read` | Read projects, commits, runs and files. |
 | `ingest` | Send results (`qa run`, `qa batch`), and [add metrics to runs](#add-metrics). |
 | `act` | Redo runs, start or delete batches, save milestones. |
-| `admin` | Use the admin API (admins only). |
+| `admin` | Use the admin API: the server's settings, users, storage (admins only). [Set up the server](#administration). |
 
 <details>
 <summary>When a token is refused: the reasons</summary>
@@ -99,6 +99,7 @@ Errors are JSON, with what went wrong in `error` and a stable code in `reason`:
 | 401 | `token_in_url` | Send the token in the `Authorization` header: `?token=` is only accepted to read. |
 | 403 | `missing_scope` | The token needs the scope in `required`. |
 | 403 | `token_project` | The token is restricted to other projects. |
+| 403 | `limited_token` | Tokens restricted to some projects can't change who has access to them (roles, visibility, access requests), nor read their user's activity: use one that isn't, like `qa auth login`'s, or the web app. |
 | 403 | `missing_role`, `forbidden_project` | You can't see or change this project. With `missing_role`, `owners` lists whom to ask. |
 | 403 | `cross_site_write` | A browser sent a change from another website, with your session: use a token. |
 
@@ -127,8 +128,9 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
   "$QABOARD_URL/api/v1/commit/7622c337?project=kitefin/detector&batch=default"
 ```
 
-The commit can be a sha or its first characters, a branch (its latest commit with results), or a tag. Without
-`batch`, you get all the commit's batches. The answer, shortened:
+The commit can be a sha or its first characters (at least 4), or a branch (its latest commit with results). A tag works
+when your CI [ran `qa` in the tag's pipeline](/docs/ci-integration#branches), or when the server
+[clones your repositories](/docs/backend-admin/git-hosts). Without `batch`, you get all the commit's batches. The answer, shortened:
 
 ```json
 {
@@ -171,7 +173,7 @@ Get a run's metrics with `.batches.default.outputs[] | {test_input_path, metrics
 
 :::tip[Big commits]
 A batch can have thousands of runs. `with_outputs=false` leaves them out: you get the batches' counts, and with
-`metrics={"mAP": 0.5}`, each batch's median, average and sum of these metrics (`aggregated_metrics.mAP_median`).
+`metrics={"mAP": 0.5}`, each batch's median, average, sum and geometric mean of these metrics (`aggregated_metrics.mAP_median`).
 :::
 
 ### 2. List a run's files {/* #run-files */}
@@ -204,7 +206,8 @@ On the machines that mount the storage, the same file is at the path after `/s`:
 `/mnt/qaboard/kitefin/detector/...`. Read it there instead of downloading large files.
 
 ### 4. Compare with the reference {/* #compare */}
-The numbers of the **Summary** and **Metrics diff** views: each metric's median against the reference's, and each run
+The numbers of the **Summary** and **Metrics diff** views: each metric's average (or its
+[`aggregation`](/docs/computing-quantitative-metrics#fields), here the median) against the reference's, input by input, and each run
 against the reference run of the same test. [`qa gate`](/docs/quality-gate) decides from them.
 
 ```bash
@@ -216,14 +219,16 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
 {
   "status": "complete",
   "messages": [],
-  "commit": {"id": "7622c337...", "batch": "default", "runs": {"total": 8, "valid": 7, "failed": 1, "pending": 0, "running": 0}},
-  "reference": {"requested": "main", "type": "branch", "id": "51f0e2a9...", "batch": "default", "runs": {"total": 8, "valid": 8, "failed": 0, "pending": 0, "running": 0}},
+  "commit": {"id": "7622c337...", "batch": "default", "runs": {"total": 8, "valid": 7, "failed": 1, "missed": 1, "pending": 0, "running": 0}},
+  "reference": {"requested": "main", "type": "branch", "id": "51f0e2a9...", "batch": "default", "runs": {"total": 8, "valid": 8, "failed": 0, "missed": 2, "pending": 0, "running": 0}},
   "metrics": {
     "mAP": {
       "smaller_is_better": false,
+      "reference_smaller_is_better": false,
       "target": 0.55,
-      "new": {"median": 0.612, "count": 7, "pass_rate": 0.86},
-      "ref": {"median": 0.598, "count": 8, "pass_rate": 0.75},
+      "aggregation": "median",
+      "new": {"value": 0.612, "median": 0.612, "count": 7, "pass_rate": 0.86},
+      "ref": {"value": 0.598, "median": 0.598, "count": 8, "pass_rate": 0.75},
       "delta": 0.014,
       "delta_relative": 0.023
     }
@@ -235,6 +240,7 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
       "reference_mismatch": null,
       "test_input_path": "slices/indoor",
       "is_failed": false,
+      "missed": null,
       "metrics": {"mAP": {"new": 0.612, "ref": 0.601, "delta": 0.011, "delta_relative": 0.018}}
     }
   ]
@@ -243,11 +249,16 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
 
 - **Check `status` first.** The numbers are final only when it's `complete`. `running` means some runs aren't done;
   `missing` means runs or the reference are missing, and `messages` says what.
+- `value` and `pass_rate` are the [Summary's](/docs/user-guide/metrics#summary), over the reference runs matched with the commit's.
+  `median`, `count` and `delta` are [`qa gate`'s](/docs/quality-gate), over all the reference's runs on the same inputs.
+  Failed runs aren't in these numbers, unless `count_failed_runs` is `true` in the answer. They are in `tests`, with `is_failed`.
 - `reference` is a branch (its latest commit with runs with the label), a commit sha, or a shared
   [milestone](/docs/references-and-milestones)'s name. Without it, the commit's `gate.reference` in *qaboard.yaml*,
   else the project's `reference_branch`.
 - Whether a change is better depends on `smaller_is_better`. When it's `null`, QA-Board doesn't know which way is
   better: don't call the change an improvement or a regression.
+- `within_tolerance` says that a change is too small to matter to the project: neither better nor worse. It's in each
+  metric, and in the tests' for metrics with a [`tolerance`](/docs/computing-quantitative-metrics#tolerance) (servers from June 2027).
 - `reference_mismatch` isn't `null` when the reference run isn't the same test (another input, configuration or
   platform): it says what differs.
 
@@ -262,10 +273,13 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
 | `reference_batch` | `batch` | The reference's label, to compare runs with two different labels. |
 | `metrics` | all | Metrics to compare, separated by commas. |
 | `bit_accuracy` | `false` | `true` compares the runs' output files. |
+| `count_failed_runs` | what the [project's owners chose](/docs/user-guide/project-gate#count-failed-runs), else `false` | Whether failed runs count in `metrics`, with what they returned before they failed (servers from August 2027: before, they always count). |
 
 Besides `status`, `messages`, `metrics` and `tests`, the answer has:
 - in `tests`, each run's `batch`, the name after `qa batch` that started it (servers from November 2026), and
   `attempts` when the run was [done again](/docs/storage/where-is-the-data#reruns);
+- in `tests`, `missed`, why the run [misses its targets](/docs/computing-quantitative-metrics#missed-targets), and `reference_missed`, why its reference run does
+  (`null` when they don't), and `reference_is_failed`, whether its reference run failed. `commit.runs.missed` counts them among the `valid` runs (servers from December 2026);
 - `commit.reruns`, the counts of runs that were done again;
 - `reference.gate`, the `gate:` section of the reference's *qaboard.yaml*, and `project_gate`, the
   [rules the project's owners set](/docs/user-guide/project-gate) in the web app.
@@ -327,6 +341,7 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
 | `platform` | Where it ran, e.g. `linux`. |
 | `metrics` | Its metrics: those it returned, and those [added by scripts](#add-metrics). |
 | `is_pending`, `is_running`, `is_failed` | Waiting or running; running; failed. |
+| `missed` | Why it [misses its targets](/docs/computing-quantitative-metrics#missed-targets): a list of `{reason}` or `{metric, value, target, smaller_is_better}`, or `null`. |
 | `deleted` | Its files were deleted. |
 | `output_type` | `optim_iteration` for the evaluations of an [automated tuning](/docs/auto-optimization). |
 | `output_dir_url` | Its folder, as a path on the server: see [Download a file](#download). |
@@ -344,7 +359,8 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
 | `commit_id` | Its commit's sha. |
 | `origin`, `user_name` | Where it was started (`ci`, `webapp` or `local`), and by whom. |
 | `valid_outputs`, `pending_outputs`, `running_outputs`, `failed_outputs`, `deleted_outputs` | How many runs succeeded, wait or run, run, failed, had their files deleted. |
-| `aggregated_metrics` | With `metrics={"<name>": <target>}`: `<name>_median`, `<name>_average`, `<name>_sum` over its successful runs. |
+| `missed_outputs` | Among those that succeeded, how many miss their targets. |
+| `aggregated_metrics` | With `metrics={"<name>": <target>}`: `<name>_median`, `<name>_average`, `<name>_sum`, and `<name>_geomean` if its values are all above 0, over its successful runs. |
 | `outputs` | Its runs, by id, when you ask for them. |
 | `batch_dir_url` | Where its runs are saved, as a path on the server. |
 | `created_date`, `latest_output_datetime` | When it was created, and got its latest run. |
@@ -387,11 +403,14 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
 - `GET /projects?summary=true`: the projects you can read, by id. `GET /project?project=<project>` for one's
   *qaboard.yaml* and metrics definitions.
 - `GET /batches?project=<project>`: the latest batches, each with its commit; `scope=mine` for yours in every
-  project.
+  project, `status=failed`, `missed` or `pending` for those with such runs.
 - `GET /runs?project=<project>&experiment=<experiment>`: the runs of an experiment and of those under it, whatever
-  their commit, the running first, each with its batch and commit; `since_days=`, `scope=mine`, `status=running,failed`,
-  `origin=webapp,local` and `q=` (the web app's filter) narrow them. `GET /experiments?project=<project>`: the
-  experiments, with their counts of runs: what the [Runs page](/docs/user-guide/runs) shows.
+  their commit, the running first, each with its batch and commit; `since_days=`, or `from=2026-12-01&to=2026-12-05` (both included), `scope=mine`, `status=running,failed`
+  (or `missed`, `pending`, `finished`),
+  `origin=webapp,local` and `q=` (the web app's filter) narrow them, and `sort=-metrics.val/mAP` gives the best first.
+  `GET /experiments?project=<project>`: the experiments, with their counts of runs: what the
+  [Runs page](/docs/user-guide/runs) shows. `POST /runs/delete` deletes several runs, or says what it would delete
+  (`dry_run`).
 
 ```bash
 curl -i "$QABOARD_URL/api/v1/commits?project=kitefin/detector&q=committer:arjun&limit=50&offset=50"
@@ -451,7 +470,7 @@ Sending a file again replaces it. `?offset=<the file's size>` adds the body at i
 when you send it (`422`), and refuses files larger than its limit (`413`). Files always need a token that can send
 results to the project. `qa`, [`qa upload`](/docs/upload-results) and
 [`qaboard.start_run()`](/docs/log-from-code) do all this: see
-[Send results without a shared storage](/docs/storage/uploads).
+[Send results to the server](/docs/storage/uploads).
 
 ### Send a commit's artifacts {/* #upload-artifacts */}
 `qa save-artifacts` sends the files runs started from the web app need, on servers that accept uploads, for a commit
@@ -499,6 +518,71 @@ curl -X POST -H "Authorization: Bearer $QABOARD_TOKEN" -H "Content-Type: applica
 
 Without a token, QA-Board only starts the jobs listed in the project's *qaboard.yaml*.
 
+## Set up the server and projects {/* #administration */}
+What admins change in the web app's admin pages, and owners in their [projects' settings](#project-settings),
+scripts and agents can do through the API too: settings, sign-in providers, users and groups, storage locations, data
+folders, buckets, quotas, project access, the gate, milestones, background jobs. Every one of these endpoints is in
+the [reference](#reference).
+
+`qa api` calls them with your sign-in, like `gh api` for GitHub. Projects' settings only need you to be an owner of
+the project; the server's admin endpoints need a token with the `admin` scope:
+
+```bash
+qa auth login --scope admin            # an admin approves it in the browser; it expires after a day
+qa api --list admin                    # the endpoints whose path, summary or tag has these words
+qa api --describe /admin/settings      # one endpoint: its parameters, body and answers, as JSON
+qa api admin/settings                  # every setting, its value and where it comes from
+qa api admin/settings -F tokens.cli_idle_expiry_days=90 -F 'auth.allowed_email_domains=["example.com"]'
+```
+
+- The admin token is saved next to your sign-in, not instead of it: `qa api` uses it, your other `qa` commands
+  keep using your sign-in. `qa auth logout --admin` revokes it when the setup is done. It lasts
+  `tokens.cli_admin_lifetime_hours` ([settings](/docs/backend-admin/settings)), a day by default.
+- `-f key=value` sends text, `-F key=value` JSON (numbers, `true`, `null`, lists, objects; `@file` reads a file),
+  `--input file.json` a whole body. Fields go in the query string of `GET` and `DELETE` requests, else in a JSON body.
+  The answer goes to stdout; `qa api` exits with 1 when the server answers an error.
+- `$QABOARD_TOKEN`, when set, is used instead, e.g. a token with the `admin` scope you created in
+  **Settings → Access tokens**.
+
+For example, connect a project's bucket ([bring your own bucket](/docs/storage/buckets)): test it first with
+`dry_run`, then save it:
+
+```bash
+cat > bucket.json <<'JSON'
+{"scope": "kitefin/detector", "provider": "aws", "bucket": "team-results", "region": "eu-west-1",
+ "credentials": "keys", "access_key_id": "AKIA...", "secret_access_key": "..."}
+JSON
+qa api project/storage --input bucket.json -F dry_run=true   # 422 with the step that failed, else 200
+qa api project/storage --input bucket.json
+```
+
+### A project's settings {/* #project-settings */}
+A project's owners change its settings with their usual sign-in, `qa auth login`: no admin scope. Each tab of the
+project's admin pages is a few endpoints (`qa api --describe <path>` for their fields):
+
+| Tab | Endpoints |
+|---|---|
+| **Access** | `GET project/access`, `POST project/access/visibility`, `POST project/access/grants`, `DELETE project/access/grants/<id>`, `POST project/access/requests/<id>` (approve or deny) |
+| **Quality** | `GET project/metrics` (its metrics and their latest values), `GET project/settings`, `POST project/settings/metrics` (key metrics, which way is better, tolerances), `POST project/settings/gate` (`null` removes it) |
+| **Retention** | `GET project/settings`, `POST project/settings/retention` (`null` to inherit), `POST project/settings/retention/preview` (what it would delete); admins: `POST project/settings/retention/override` |
+| **Storage** | `GET project/storage?scope=<project>`, `POST project/storage` (connect a bucket, `dry_run` first), `GET storage/quotas/project`, `POST storage/quotas/requests` |
+| **Audit log** | `GET project/audit` |
+| Milestones (saved references) | `GET milestones`, `POST milestones`, `POST milestones/<id>`, `DELETE milestones/<id>` |
+
+```bash
+qa api project/access/visibility -f project=kitefin/detector -f visibility=internal
+qa api project/settings/gate -f project=kitefin/detector -F 'gate={"rules": [{"metric": "loss", "max_regression": "5%"}]}'
+```
+
+The rest of a project's configuration is in its *qaboard.yaml*, in its repository: its reference branch, batches,
+metrics, runners ([project setup](/docs/project-init)).
+
+What stays out of the API, on purpose:
+- Creating credentials: access tokens, [service accounts](/docs/user-guide/project-access#service-accounts) and the
+  CI jobs they trust. Do it in the web app: tokens can't create tokens.
+- Settings set by environment variables: `qa api admin/settings` says which (`source: env`). Change them where the
+  server is deployed.
+
 ## API reference {/* #reference */}
 Your server describes its API at:
 
@@ -510,14 +594,18 @@ Your server describes its API at:
 
 Both are public, also when the server requires signing in: they describe the API, not your data.
 
-The reference covers the endpoints on this page: those to read results, to add metrics to runs, and to start batches
-on a commit. The others serve the web app and may change without notice. The document is written by hand for now; generating it from the backend's
+The reference covers the endpoints on this page: those to read results, to add metrics to runs, to start batches
+on a commit, and every setting of the admin pages, projects and accounts. The others serve the web app and may change
+without notice. The document is written by hand for now; generating it from the backend's
 code is on the [roadmap](/docs/roadmap#generated-api-reference).
 
 ## For coding agents {/* #agents */}
 Agents use the same API. What helps them get it right:
 
-- Fetch `<your-qaboard>/api/v1/openapi.json` first: it has every parameter and field, with descriptions.
+- Fetch `<your-qaboard>/api/v1/openapi.json` first: it has every parameter and field, with descriptions. From the
+  shell, `qa api --list <words>` and `qa api --describe <path>` read it for you.
+- To set up the server or a project, use [`qa api`](#administration), with `qa auth login --scope admin` for the admin
+  endpoints. Ask the person to approve the sign-in, and test buckets with `dry_run` before saving them.
 - To judge a change, use [`/commit/<sha>/compare`](#compare): check `status`, then read `smaller_is_better` before
   calling a change better. Report the tests that regressed, not only medians.
 - To get results for a commit without the local changes of a checkout, have QA-Board start the batch on the pushed

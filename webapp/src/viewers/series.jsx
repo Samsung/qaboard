@@ -11,8 +11,9 @@ import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { STEP_CURSOR_COLOR, plot_colors } from "../sideColors";
 import { useIsDark } from "../theme";
 import { useLabels } from "../hooks";
-import { axis_choices, format_duration, plot_axis, smooth, sorted_keys, x_values } from "./series/series";
+import { axis_choices, format_duration, is_curve, plot_axis, smooth, sorted_keys, x_values } from "./series/series";
 import { mediaStepFor } from "./media/media";
+import { moment_at, moment_of } from "./moment";
 import { useMediaModel } from "./media/useMediaModel";
 import { useWidth } from "./audio/hooks";
 import { SYSTEM_METRICS_FILE } from "./runView";
@@ -60,20 +61,32 @@ export const series_traces = (key, { model_new, model_ref, options, names, color
   return traces;
 };
 
-// media_step: the step the card's logged media show (media/LoggedMedia.jsx), a cursor on the plots. onStep: clicking
-// a plot moves the media there
+// cursor: where it is on the horizontal axis. onPick(x): clicking a plot moves it, and what the card shows with it:
+// - by step, the logged media (media/LoggedMedia.jsx)
+// - by time, for the topics of a recording, the recordings (moment.js)
 // Plots take the width of their column: as many columns as fit, at least PLOT_MIN_WIDTH wide
-const SeriesPlot = ({ name, traces, options, axis, media_step, onStep }) => {
+const SeriesPlot = ({ name, traces, options, axis, cursor, onPick }) => {
   const [cell, width] = useWidth(PLOT_WIDTH);
   const layout = plot_layout(name, options, { width, height: PLOT_HEIGHT, axis });
-  if (media_step !== undefined && media_step !== null)
-    layout.shapes = [{ type: 'line', xref: 'x', yref: 'paper', x0: media_step, x1: media_step, y0: 0, y1: 1, line: { color: STEP_CURSOR_COLOR, width: 1.5 } }];
-  const onClick = onStep ? event => {
+  if (cursor !== undefined && cursor !== null)
+    layout.shapes = [{ type: 'line', xref: 'x', yref: 'paper', x0: cursor, x1: cursor, y0: 0, y1: 1, line: { color: STEP_CURSOR_COLOR, width: 1.5 } }];
+  const onClick = onPick ? event => {
     const x = event?.points?.[0]?.x;
-    if (Number.isFinite(x)) onStep(Math.round(x));
+    if (Number.isFinite(x)) onPick(x);
   } : undefined;
   return <div ref={cell} style={{ minWidth: 0 }}><Plot data={traces} layout={layout} config={plot_config} onClick={onClick}/></div>;
 };
+
+// The series logged once: their values, one line for all
+const shown_value = value => value === null || value === undefined ? 'NaN' : `${Number(value.toPrecision(5))}`;
+const LoggedOnce = ({ keys, model_new, model_ref, reference_name }) => <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, margin: '6px 0 0', overflowWrap: 'anywhere' }} data-testid="logged-once">
+  Logged once, not plotted:{' '}
+  {keys.slice(0, SHOWN_AT_FIRST).map((key, index) => <span key={key}>
+    {index > 0 && ', '}{key} <strong>{shown_value(model_new.series[key].value[0])}</strong>
+    {model_ref?.series[key]?.value.length > 0 && ` (${reference_name}: ${shown_value(model_ref.series[key].value[0])})`}
+  </span>)}
+  {keys.length > SHOWN_AT_FIRST && ` and ${keys.length - SHOWN_AT_FIRST} more`}
+</p>;
 
 const toolbar_style = { display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', margin: '6px 0' };
 // contain: its width is the card's, not the plots' (they're drawn to the width of their column)
@@ -82,7 +95,7 @@ const grid_style = { display: 'grid', gridTemplateColumns: `repeat(auto-fill, mi
 // - series: the options people chose, the same for all the runs' cards (controls.series in the URL)
 // - fallback_to_text: the file was picked by its name (series.json...), without `type: series`: if it isn't a series
 //   file, it's shown as text, as before the viewer existed
-const SeriesViewer = ({ output_new, output_ref, path, path_ref, labels: labels_, series: chosen, onControlsChange, fallback_to_text, style, media_step, ...props }) => {
+const SeriesViewer = ({ output_new, output_ref, path, path_ref, labels: labels_, series: chosen, onControlsChange, fallback_to_text, style, media_step, moment, ...props }) => {
   const labels = useLabels(labels_);
   const is_dark = useIsDark();
   const [options, setOptions, preview] = useSeriesOptions(chosen, onControlsChange);
@@ -138,9 +151,12 @@ const SeriesViewer = ({ output_new, output_ref, path, path_ref, labels: labels_,
   const axis_of = key => plot_axis([model_new, model_ref], key, options.x);
   // what the media show: the step chosen (for all the cards), snapped to the runs' steps, by default the new run's last
   const cursor = media_new?.steps.length ? mediaStepFor(media_new, media_ref, media_step) : media_step;
+  const picked = moment_of(moment, { output: output_new, path });
   const needle = filter.trim().toLowerCase();
   const matching = needle ? keys.filter(key => key.toLowerCase().includes(needle)) : keys;
-  const shown = show_all ? matching : matching.slice(0, SHOWN_AT_FIRST);
+  const curves = matching.filter(key => is_curve(model_new.series[key]) || is_curve(model_ref?.series[key]));
+  const singles = matching.filter(key => !curves.includes(key));
+  const shown = show_all ? curves : curves.slice(0, SHOWN_AT_FIRST);
   const names = { new: labels?.new ?? 'new', ref: labels?.reference ?? 'reference' };
   const { new: color_new, reference: color_ref } = plot_colors(labels, is_dark);
   const colors = { new: color_new, ref: color_ref };
@@ -157,27 +173,32 @@ const SeriesViewer = ({ output_new, output_ref, path, path_ref, labels: labels_,
         <span style={{ color: colors.new, fontWeight: 600 }}>— {names.new}</span>{' '}
         <span style={{ color: colors.ref, fontWeight: 600 }}>- - {names.ref}</span>
       </span>}
-      <SeriesOptions options={options} setOptions={setOptions} preview={preview} axes={axes}/>
+      {keys.length > singles.length && <SeriesOptions options={options} setOptions={setOptions} preview={preview} axes={axes}/>}
       {keys.length > 6 && <InputGroup size="small" leftIcon="search" placeholder="Filter series" value={filter} onChange={e => setFilter(e.target.value)} style={{ width: 160 }}/>}
     </div>
     <div style={grid_style}>
       {shown.map(key => {
         const axis = axis_of(key);
         const linked = has_media && axis === 'step';
+        // the file says that its values are about a moment (SeriesWriter's by_time_since), not when they were logged
+        const timed = axis === 'time' && model_new.series[key].axis === 'time';
         return <SeriesPlot
           key={key}
           name={key}
           options={options}
           axis={axis}
           traces={series_traces(key, { model_new, model_ref, options, names, colors, axis })}
-          media_step={linked ? cursor : undefined}
-          onStep={linked ? step => onControlsChange({ media_step: step }) : undefined}
+          cursor={linked ? cursor : timed ? picked?.time : undefined}
+          onPick={linked ? x => onControlsChange({ media_step: Math.round(x) })
+            : timed && onControlsChange ? x => onControlsChange({ moment: moment_at(x, { output: output_new, path, manifest: manifests?.new }) })
+            : undefined}
         />;
       })}
     </div>
-    {matching.length > shown.length && <Button size="small" variant="minimal" icon="chevron-down" onClick={() => setShowAll(true)}>
-      Show the {matching.length - shown.length} other series
+    {curves.length > shown.length && <Button size="small" variant="minimal" icon="chevron-down" onClick={() => setShowAll(true)}>
+      Show the {curves.length - shown.length} other series
     </Button>}
+    {singles.length > 0 && <LoggedOnce keys={singles} model_new={model_new} model_ref={model_ref} reference_name={names.ref}/>}
     {needle && matching.length === 0 && <span className={Classes.TEXT_MUTED}>No series matches "{filter}".</span>}
   </div>;
 };

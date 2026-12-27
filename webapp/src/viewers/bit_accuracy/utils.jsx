@@ -1,4 +1,4 @@
-import { Classes, Colors, Button, Icon, PopoverNext, Switch, InputGroup, Tooltip } from "@blueprintjs/core";
+import { Classes, Colors, Button, Icon, PopoverNext, SegmentedControl, Switch, InputGroup, Tooltip } from "@blueprintjs/core";
 
 import { useIsDark } from "../../theme";
 import { file_states } from "./preview";
@@ -180,6 +180,7 @@ const state_colors = is_dark => ({
   removed: is_dark ? Colors.RED4 : Colors.RED3,
   removed_and_different: is_dark ? Colors.ROSE4 : Colors.ROSE3,
   added_and_different: is_dark ? Colors.TURQUOISE4 : Colors.TURQUOISE3,
+  unknown: is_dark ? Colors.VIOLET4 : Colors.VIOLET3,
   mixed: is_dark ? Colors.SEPIA4 : Colors.SEPIA3,
   not_checked: is_dark ? Colors.GRAY2 : Colors.GRAY4,
 })
@@ -189,6 +190,7 @@ const file_types = [
   {state: 'different', label: 'Different', icon: 'cross'},
   {state: 'added', label: 'Missing in the reference', icon: 'plus'},
   {state: 'removed', label: 'Present only in the reference', icon: 'minus'},
+  {state: 'unknown', label: "Can't tell: a run's list of files has no hash for it (e.g. it was killed), so it may be the same or not", icon: 'help'},
   {state: 'not_checked', label: 'Not checked for bit-accuracy (bit_accuracy.patterns in qaboard.yaml)', icon: 'document'},
 ]
 const folder_types = [
@@ -198,6 +200,7 @@ const folder_types = [
   {state: 'removed', label: 'Some files are only in the reference', icon: 'folder-close'},
   {state: 'removed_and_different', label: 'Some files are only in the reference and some are different', icon: 'folder-close'},
   {state: 'added_and_different', label: 'Some files are missing in the reference and some are different', icon: 'folder-close'},
+  {state: 'unknown', label: "Some files can't be compared (no hash), the others match", icon: 'folder-close'},
   {state: 'mixed', label: 'Some files are missing, some only in the reference, some different', icon: 'folder-close'},
 ]
 const bullet_style = {'listStyleType': 'none'};
@@ -234,7 +237,7 @@ const bit_accuracy_help = <PopoverNext content={<BitAccuracyHelp/>} placement="b
 // The options of the output files views. Users change them once in a while: they're in the commit page's
 // View options (or a popover elsewhere), while the filter, used all the time, stays above the files.
 const file_options = [
-  { name: 'show_all_files', label: 'Show all files', short: 'all files', help: 'All the files of every run, identical ones too. By default, only the checked files that are different, added or removed show, the first ones when there are many.' },
+  { name: 'show_all_files', label: 'Show all files', short: 'all files', help: "Identical files too, and those QA-Board writes (logs, metrics.json…). Otherwise, only the checked files that differ or may differ (no hash), were added or removed." },
   { name: 'hide_runs_without_files', label: 'Hide runs without files', short: 'runs without files hidden' },
   { name: 'expand_all', label: 'Expand all folders', short: 'folders expanded' },
   { name: 'collapse_runs', label: 'Collapse runs', short: 'runs collapsed', help: 'Each run says only how many files it has and how they differ, to scroll through many runs. Click to list them.' },
@@ -255,10 +258,33 @@ const FileOptionSwitches = ({ options, toggle }) => file_options.map(o => <Switc
 
 const files_toolbar = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px 8px', marginBottom: '12px' };
 
-// The files filter, and the files options: a button that opens them, in the View options with `onShowOptions`
+// Which files the views list: the changed ones, or all of them, QA-Board's own too (logs, metrics.json...).
+// Always above the files: people switch often. Also in the files options.
+const files_shown_options = [
+  { value: 'changed', label: 'Changed files' },
+  { value: 'all', label: 'All files' },
+];
+const FilesShown = ({ show_all_files, toggle }) => <Tooltip
+  content={<span style={{ display: 'block', maxWidth: 320 }}>
+    By default, only the files that are different, added or removed, or that can't be compared. All files: identical ones too, and the files
+    QA-Board writes in the run's folder (logs, metrics.json...).
+  </span>}
+  placement="bottom"
+>
+  <SegmentedControl
+    aria-label="Files to show"
+    size="small"
+    options={files_shown_options}
+    value={show_all_files ? 'all' : 'changed'}
+    onValueChange={value => { if ((value === 'all') !== !!show_all_files) toggle('show_all_files')(); }}
+  />
+</Tooltip>;
+
+// The files filter, which files show, and the files options: a button that opens them, in the View options with `onShowOptions`
 const BitAccuracyForm = ({ show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly, files_filter, toggle, update, onShowOptions }) => {
   const options = { show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly };
-  const on = file_options_summary(options);
+  // the button doesn't repeat what the toolbar shows
+  const on = file_options_summary({ ...options, show_all_files: false });
   const options_button = <Button
     icon="settings"
     variant="minimal"
@@ -269,6 +295,7 @@ const BitAccuracyForm = ({ show_all_files, hide_runs_without_files, expand_all, 
   </Button>;
   return <>
   <div style={files_toolbar}>
+    <FilesShown show_all_files={show_all_files} toggle={toggle}/>
     <InputGroup
       id="files-filter"
       value={files_filter}
@@ -282,7 +309,7 @@ const BitAccuracyForm = ({ show_all_files, hide_runs_without_files, expand_all, 
     />
     <Tooltip content={filter_help} placement="bottom">
       <span className={Classes.TEXT_MUTED} style={{ fontSize: 12, cursor: 'help' }} data-testid="files-filter-hint">
-        <code>diff:</code> only files that differ, <code>match:</code> only the others
+        <code>diff:</code> only files that differ, <code>match:</code> only identical ones
       </span>
     </Tooltip>
     {onShowOptions
@@ -300,7 +327,7 @@ const BitAccuracyForm = ({ show_all_files, hide_runs_without_files, expand_all, 
 const filter_help = <span style={{ display: 'block', maxWidth: 340 }}>
   Words match parts of the files' paths, all of them must match (regular expressions work).
   Add <code>diff:</code> to keep only the files that differ from the reference (e.g. <code>diff:png</code>),
-  {' '}<code>match:</code> for the others, and <code>-word</code> to hide paths with <em>word</em>.
+  {' '}<code>match:</code> for the identical ones, <code>unknown:</code> for those that can't be compared (no hash), and <code>-word</code> to hide paths with <em>word</em>.
 </span>;
 
 // One line that says what the views' icons and their colors mean, the same as the "N more files" rows' counts

@@ -40,8 +40,10 @@ PUBLIC_ENDPOINTS = {
   # signing in
   'get_current_user', 'auth_post', 'signup', 'logout', 'saml_auth', 'device_code', 'device_token', 'token_exchange',
   'sign_in_providers', 'oidc_start', 'oidc_callback', 'my_access_request',
+  # first sign-ins with public providers choosing their user name (backend/sign_in/pending_signup.py)
+  'pending_signup_info', 'check_pending_signup_name', 'create_pending_signup',
   # local sign-ups confirming their email (backend/sign_in/email_verification.py)
-  'verify_email', 'resend_verification_email',
+  'verify_email', 'resend_verification_email', 'continue_signup',
   # "Forgot your password?" (backend/sign_in/password_reset.py)
   'request_password_reset', 'check_password_reset', 'reset_password',
   # apps getting tokens for users (backend/oauth.py): the consent page needs a user, the apps authenticate themselves
@@ -103,8 +105,12 @@ BATCH_TOKEN_READS = {
   'get_runs', 'get_experiments',
   # files under /s/, as nginx asks (runs' files and manifests, a commit's artifacts), and the list of a commit's artifacts
   'authorize_files', 'object_location', 'get_commit_artifacts',
+  # qaboard.artifacts()
+  'get_project_artifacts',
   # qaboard.inputs(), input collections
   'list_inputs', 'get_input', 'list_collections', 'read_collection', 'collection_inputs', 'resolve_collection',
+  # inputs in the buckets the project connected for them: what is there, and URLs to download a run's input (qaboard/bucket_inputs.py)
+  'list_input_buckets', 'list_input_bucket_files', 'sign_input_bucket_files',
   # qa doctor
   'project_access', 'project_storage_destination',
 }
@@ -132,6 +138,14 @@ class Actor:
     from .admins import is_admin
     return self.user is not None and is_admin(self.user)
 
+  @property
+  def acts_as_admin(self) -> bool:
+    """
+    Whether to use admin powers beyond a project owner's (other users' things, the instance's settings): an admin's
+    session, or an admin's token with the "admin" scope. Their other tokens are their own, like anyone's.
+    """
+    return self.is_admin and self.has_scope('admin')
+
   def has_scope(self, scope: str) -> bool:
     """Sessions can do everything their user can, tokens only what their scopes say"""
     if self.user is None:
@@ -139,6 +153,11 @@ class Actor:
     if self.token is None:
       return True
     return scope in tokens_lib.scopes_of(self.token)
+
+  @property
+  def limited_to_projects(self) -> bool:
+    """Whether the request's token is restricted to some projects: it's not for what outlives it, or goes beyond them"""
+    return self.token is not None and bool(self.token.projects)
 
   def allows_project(self, project_id: Optional[str]) -> bool:
     """Tokens can be restricted to some projects. A project's service accounts never reach outside of it."""
@@ -231,10 +250,11 @@ def bearer_token() -> Optional[str]:
 
 def resolve_token(token_str: str):
   """(token, None) or (None, error response)"""
+  from sqlalchemy.orm import joinedload
   from .models import Token
   if not tokens_lib.is_well_formed(token_str):
     return None, error(401, 'token_invalid', "This token is not valid.")
-  token = Token.query.filter(Token.token_hash == tokens_lib.hash_token(token_str)).one_or_none()
+  token = Token.query.options(joinedload(Token.user)).filter(Token.token_hash == tokens_lib.hash_token(token_str)).one_or_none()
   if token is None:
     return None, error(401, 'token_invalid', "This token is unknown: it was deleted, or it's mistyped.")
   token_status = tokens_lib.status(token)

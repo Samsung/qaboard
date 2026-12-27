@@ -49,6 +49,63 @@ describe('GitHub Actions', () => {
 });
 
 
+describe('Jenkins builds', () => {
+  const job = { text: 'Windows', jenkins: { build_url: 'http://jenkins/job/x', params: { commit: 'abc123' } } };
+  const queued = { status: 'pending', url: 'http://jenkins/queue/item/7/api/json' };
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  // the server answers before Jenkins started the build, and people close the menu, which updates the statuses
+  test('are followed from the queue to their page, the menu closed', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json(queued))
+      .mockResolvedValueOnce(json({ ...queued, status: 'BLOCKED', why: 'Waiting for next available executor' }))
+      .mockResolvedValue(json({ status: 'running', web_url: 'http://jenkins/job/x/12/' }));
+    vi.stubGlobal('fetch', fetchMock);
+    // a link: only the menu checks it
+    const { result, unmount } = renderHook(() => useIntegrationStatuses({ ...context, integrations: [job, { text: 'Docs', href: 'https://docs.example.com' }] }));
+    const status = () => result.current.integrationStatuses.Windows;
+
+    act(() => result.current.triggerIntegration(job)());
+    await waitFor(() => expect(status()?.data).toEqual(queued));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await waitFor(() => expect(status().data).toMatchObject({ status: 'BLOCKED', why: 'Waiting for next available executor' }));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await waitFor(() => expect(status().data).toEqual({ status: 'running', web_url: 'http://jenkins/job/x/12/' }));
+    // it started: its page is known, the menu updates it
+    await act(() => vi.advanceTimersByTimeAsync(20000));
+    unmount();
+
+    expect(requests(fetchMock)).toEqual([
+      { url: '/api/v1/jenkins/build/trigger/', body: { ...job.jenkins, project: 'org/repo/sub', wait: false } },
+      { url: '/api/v1/jenkins/build/', body: queued },
+      { url: '/api/v1/jenkins/build/', body: { ...queued, status: 'BLOCKED', why: 'Waiting for next available executor' } },
+    ]);
+  });
+
+  test("that can't be followed anymore say so, once", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json(queued))
+      .mockImplementation(async () => new Response(JSON.stringify({ error: 'ERROR: malformed Jenkins response' }), { status: 500, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { result, unmount } = renderHook(() => useIntegrationStatuses({ ...context, integrations: [job] }));
+    act(() => result.current.triggerIntegration(job)());
+    await waitFor(() => expect(result.current.integrationStatuses.Windows?.data).toEqual(queued));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await waitFor(() => expect(result.current.integrationStatuses.Windows.error).toBeTruthy());
+    await act(() => vi.advanceTimersByTimeAsync(20000));
+    unmount();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+
 describe('Webhooks, links and GitLab CI jobs', () => {
   beforeEach(() => window.localStorage.clear());
   afterEach(() => vi.unstubAllGlobals());

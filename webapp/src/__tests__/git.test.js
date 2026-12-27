@@ -1,6 +1,6 @@
 // Links to the git hosts of projects
 import { queryClient } from '../api/queryClient';
-import { repo_url, host_url, host_type, commit_url, tree_url, blob_url, commits_url, image_url, default_integrations, git_hostname, hostname_of } from '../git';
+import { repo_url, has_web_page, host_url, host_type, commit_url, tree_url, blob_url, commits_url, image_url, default_integrations, git_hostname, hostname_of } from '../git';
 import { make_eval_templates_recursively } from '../utils';
 
 const project = git => ({ data: { git } });
@@ -43,6 +43,25 @@ describe('git host of projects', () => {
     expect(hostname_of('https://user@host:8080/a')).toBe('host');
     expect(hostname_of('git@host:a/b.git')).toBe('host');
     expect(hostname_of(null)).toBe(null);
+  });
+});
+
+
+describe('repositories on names that cannot exist', () => {
+  test('have no links', () => {
+    const fictional = project({ web_url: 'https://git.acme.example/a/b' });
+    expect(has_web_page(fictional)).toBe(false);
+    expect(commit_url(fictional, 'abc1234')).toBeUndefined();
+    expect(tree_url(fictional, 'main')).toBeUndefined();
+    expect(commits_url(fictional, 'main')).toBeUndefined();
+    expect(has_web_page(project({ web_url: 'https://git.invalid/a/b' }))).toBe(false);
+    expect(has_web_page({ data: { git: { path_with_namespace: 'a/b' }, qatools_config: { project: { url: 'git@git.acme.example:a/b.git' } } } })).toBe(false);
+  });
+
+  test('only the reserved top-level names', () => {
+    expect(has_web_page(project({ web_url: 'https://gitlab.example.com/a/b' }))).toBe(true);
+    expect(has_web_page(project({ web_url: 'https://example.org/a/b' }))).toBe(true);
+    expect(commit_url(project({ web_url: 'https://gitlab.example.com/a/b' }), 'abc1234')).toBe('https://gitlab.example.com/a/b/-/commit/abc1234');
   });
 });
 

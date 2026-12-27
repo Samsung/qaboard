@@ -19,9 +19,9 @@ sidebar) and sign in as `ines`, password `kitefin-demo`. Every person of the dem
 :::
 
 ## 1. Open the project {/* #step-1-open-the-project */}
-On Explore (**Explore** in the top bar, or the home page when you are signed out), click **camera-isp** in the **kitefin** group. You get its commits with results, on every branch, newest first,
-grouped by day. Signed in, the page starts with your own batches: click **Everyone** above the list to see every
-commit.
+On Explore (**Explore** in the top bar, or the home page when you are signed out), click **camera-isp** in the
+**kitefin** group. You get its commits with results, on every branch, newest first, grouped by day. When you're signed
+in, the page starts with your own batches: click **Everyone** above the list to see every commit.
 
 <Shot
   id="projects/explore"
@@ -43,28 +43,29 @@ The commit page opens. More in [Searching commits](/docs/user-guide/finding-resu
 ## 3. Compare it with the release {/* #step-3-compare-with-the-release */}
 The page has two bars at the top: the commit you opened, tagged **new**, and below it the reference it's compared
 with, tagged **ref**. By default, the reference is the latest commit with results on the project's reference branch,
-`main`. For a commit in the past, that's a later one. To judge the denoiser, compare it with the release before it,
-which the team saved as a milestone:
+`main`. Here, that commit is more recent than the denoiser. To judge the denoiser, compare it with the release that came
+before it, which the team saved as a milestone:
 
-1. In the reference's row, the second of the page's header, click **Change ▾**.
-2. Under **Shared with the project**, click **isp-4.1**.
+1. In the reference's row, the second of the page's header, click the commit.
+2. In the picker, under **Milestones**, click **isp-4.1**.
 
-The reference's row is now called **isp-4.1**, with a star and the milestone's notes: it's the release, *isp: release
-4.1, gaussian denoise and detail boost 1.2*, a milestone shared with the project. Tables and viewers now call it **isp-4.1**.
+The reference's row, the tables and the viewers now call it **isp-4.1**. The star and the notes in the row (*isp:
+release 4.1, gaussian denoise and detail boost 1.2*) tell you it's a milestone shared with the project.
 
 More in [Picking a reference](/docs/user-guide/comparing-results#picking-a-reference).
 
 ## 4. Read the metrics {/* #step-4-read-the-metrics */}
-The page opened on the **Summary**: each main metric's median over the runs, new against reference, with its change,
-green when it gets better and red when it gets worse. Medians say that something moved. To see which runs moved:
+The page opened on the **Summary**: each main metric's average over the runs, new against reference, with its change,
+green when it gets better and red when it gets worse. Averages say that something moved. To see which runs moved:
 
 1. Click **Metrics diff** in the sidebar: one row per run, the change of each metric.
 2. Type `base linux` in the **Filter runs…** box of the new commit's bar. The table keeps the 10 runs at ISO 100, on
    the float pipeline (the `hw-model` platform runs the camera chip's fixed-point model).
 
-On the facade photo, PSNR is up 1.34 dB (5%). On the slanted-edge chart, PSNR is up too, but **Overshoot** is up
-163%, in red: the sharpened edge now overshoots by 11% of its step, against about 4% in the release. That's what halos
-look like in numbers.
+The runs that need a look come first. At the top, the slanted-edge chart is tagged **Missed**: its **Overshoot** is up
+163%, in red. The sharpened edge now overshoots by 11% of its step, against about 4% in the release, and the team
+allows 5%. That's what halos look like in numbers. Yet PSNR is up on that chart too, and by 1.34 dB (5%) on
+the facade photo.
 
 <Clip
   id="landing/hero"
@@ -149,7 +150,7 @@ A milestone keeps these results, so that you can compare the fix with them later
 3. Name it, like `bilateral, with halos`, leave **Only me** selected, and click **Save milestone**.
 
 The star turns gold, and the name shows next to it. The milestone is saved in your account: you'll find it under
-**My milestones**, in the **Change** menus and in the sidebar's **Milestones**. More in
+**My milestones**, in the rows' pickers and in the sidebar's **Milestones**. More in
 [Milestones](/docs/user-guide/milestones#saving-a-milestone).
 
 ## 10. Share what you found {/* #step-10-share */}
@@ -166,7 +167,7 @@ pixels. Compare it with your milestone:
 
 1. Click the project's name, **camera-isp**, in the sidebar: its commits show again. Search for `halo-clamp`, and
    open the runs of **Merge branch 'isp/halo-clamp'**.
-2. In the reference's row, click **Change ▾**, then your milestone under **My milestones**.
+2. In the reference's row, click the commit, then your milestone under **Milestones**.
 
 The edge overshoot is back to about 5%, and on the facade, the dark rims around the leaves fade.
 
@@ -183,7 +184,7 @@ Each demo project has a story of its own. Its use case page says what to look fo
 
 <Cards>
   <Card title="An int8 model that misses small objects" to="/docs/use-cases/detection-eval" eyebrow="kitefin/detector">
-    The quantized detector is 72% smaller. Sort the Metrics diff to find the slice that paid for it.
+    The quantized detector is 72% smaller. The Metrics diff starts with the slice that paid for it.
   </Card>
   <Card title="A p99 regression on one load profile" to="/docs/use-cases/serving-latency" eyebrow="kitefin/inference-gateway">
     The median over all tests hid it. Follow one test's p99 in Trends to the commit that more than tripled it.
@@ -197,12 +198,12 @@ Each demo project has a story of its own. Its use case page says what to look fo
 </Cards>
 
 ## What else you can do {/* #what-else */}
-- **Compare with several references at once**, like isp-4.1 and the latest `main`: click **+** at the end of the
+- **Compare with several references at once**, like isp-4.1 and the latest `main`: click **+ Reference** at the end of the
   reference's row. See [Several references](/docs/user-guide/comparing-results#several-references).
 - **Run more tests, or tune parameters**, from the web app, on any commit: see
   [Running from the web app](/docs/user-guide/running-from-the-webapp#running-tests-and-tuning).
-- **Find why a run failed**: on the camera project, search `one tile`, open *isp: process frames in one tile*, then
-  its **Logs**: the 113 MP test wall's run was killed at its 3 GB memory limit. See
+- **Find why a run failed.** On the camera project, search `one tile`, open *isp: process frames in one tile*, then
+  its **Logs**. The run of the 113 MP test wall was killed at its 3 GB memory limit. See
   [Logs and failed runs](/docs/user-guide/logs#why-did-my-run-fail).
 - **Compare videos frame by frame**: on the merge commit, against isp-4.1, pick the **video** batch in both bars. See
   [The video viewer](/docs/user-guide/video-viewer).

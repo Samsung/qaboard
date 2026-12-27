@@ -35,15 +35,18 @@ Items have no dates. If one matters to your team, [tell us](#how-to-weigh-in).
 Most of what the 2026 roadmap listed under comparisons, cloud-native and enterprise has shipped. The highlights, by
 theme; every month's details are in the [release notes](/release-notes).
 
+<details>
+<summary>The highlights of 2026</summary>
+
 - **Compare more than two.** Stack references (commits, branches, milestones, or another batch of the same commit)
   and the commit page shows them all: [a column per result](/docs/user-guide/metrics#metrics-table) in the Metrics
   table, one line per run with matrices of metrics and settings, and the image viewer's tiles with synced zoom,
-  compared with an anchor you pick ([several references](/docs/user-guide/comparing-results#several-references)).
-  Compare an image with [another file of the same run](/docs/user-guide/image-viewer#compare-with-another-file-of-the-run),
+  compared with a baseline you pick ([several references](/docs/user-guide/comparing-results#several-references)).
+  Compare an image with [another file of its run or of a reference](/docs/user-guide/image-viewer#compare-with-another-file-of-the-run),
   like its input or ground truth, and run a [blind test](/docs/user-guide/image-viewer#blind-test).
 - **See what parameters do.** After a tuning, **By parameters** shows a card per test with a slider per parameter:
   move one and the output changes in place, at the same zoom
-  ([see what a parameter does](/docs/user-guide/running-from-the-webapp#by-parameters)). **Tuning analysis** says
+  ([see what a parameter does](/docs/user-guide/tuning#by-parameters)). **Tuning analysis** says
   which parameters matter, and `qa optimize` [searches for the best ones](/docs/user-guide/automated-tuning).
 - **More viewers.** Videos, point clouds and trajectories, benchmarks, differential flame graphs, test reports, LLM
   conversations, logged series and media ([other viewers](/docs/user-guide/other-viewers)).
@@ -69,6 +72,8 @@ theme; every month's details are in the [release notes](/release-notes).
   an OpenAPI description of the HTTP API, and `qa gate` in CI ([agents](/docs/agents)).
 - **Polish.** Dark mode, the `Ctrl+K` command palette, a commit page header with a row per result, the Summary as a
   table of metrics, shell completion for `qa`, and commit pages that stay fast with 1000 runs.
+
+</details>
 
 ## Interactive tuning {/* #interactive-tuning */}
 Tuning from the web app is where most of our users' tuning already happens: pick tests, give values, start, then
@@ -195,7 +200,7 @@ in chat. We want it next to the outputs, with who decided, on what evidence.
 <RoadmapItem status="experimental" title="Quality gate" id="quality-gate">
 `qa gate` fails CI when quality regresses against the reference: rules per metric, a summary in the CI job, a commit
 status that links to the Metrics diff, and a comment on the pull request, updated on each push. A project's owners
-add rules a commit can't loosen, in **Admin → Quality gate** ([quality gate](/docs/quality-gate),
+add rules a commit can't loosen, in **Admin → Quality** ([quality gate](/docs/quality-gate),
 [on pull requests](/docs/quality-gate-pull-requests), [project rules](/docs/user-guide/project-gate)).
 </RoadmapItem>
 
@@ -205,9 +210,9 @@ Teams channels a project's owners chose. Today QA-Board emails you when a batch 
 ([emails](/docs/user-guide/running-from-the-webapp#emails-when-batches-end)).
 </RoadmapItem>
 
-<RoadmapItem status="next" title="A noise floor per metric">
-A metric says how much it moves between identical runs (`noise: 2%`, or the spread a benchmark harness reported): the
-Metrics diff grays changes within it, and the gate doesn't fail on them.
+<RoadmapItem status="shipped" title="A tolerance per metric">
+Say [which changes are too small to matter](/docs/computing-quantitative-metrics#tolerance): the Metrics diff grays them,
+and they don't make a run regress.
 </RoadmapItem>
 
 <RoadmapItem status="exploring" title="Approve as a milestone or the new reference">
@@ -229,7 +234,7 @@ better, it should be checked like a person's change: same batches, same Metrics 
 
 <RoadmapItem status="experimental" title="An MCP server">
 `qa mcp` lets coding agents and chat clients find recent results, compare a commit with its reference, explain
-failures, follow metrics over commits and look at outputs next to the reference's, with the web app's viewers in
+failures, follow metrics over commits, look at outputs next to the reference's and compare any two files, with the web app's viewers in
 clients that render MCP Apps. Your server also serves the same tools at `/mcp`, for chat clients such as a
 self-hosted Open WebUI, read-only, as the user who allowed them ([MCP server](/docs/mcp),
 [connect MCP clients](/docs/backend-admin/mcp-clients)).
@@ -266,7 +271,7 @@ serve many teams with little admin work. Some of it is still experimental: we wa
 
 <RoadmapItem status="experimental" title="Results without a shared storage">
 `qa`, `qaboard.start_run()` and `qa upload` send runs' files to the server, or straight to a project's own S3 bucket,
-big files in parts. The server can run without any storage shared with runs, and starts batches from artifacts sent
+big files in parts. It's the default for new projects. The server can run without any storage shared with runs, and starts batches from artifacts sent
 to it ([uploads](/docs/storage/uploads), [your own bucket](/docs/storage/buckets),
 [servers without a shared storage](/docs/backend-admin/uploads)).
 </RoadmapItem>
@@ -296,9 +301,9 @@ Google Cloud Storage and Azure Blob with their own APIs (today through their S3-
 project's existing runs into its bucket.
 </RoadmapItem>
 
-<RoadmapItem status="exploring" title="Retention in the web app">
-Set how long a project's results are kept from the web app. Today it's set in *qaboard.yaml*, and admins schedule
-the cleanup ([deleting old data](/docs/storage/deleting-old-data)).
+<RoadmapItem status="shipped" title="Retention in the web app">
+Owners set how long a project's results and artifacts are kept from the web app, and see what the next cleanup deletes.
+Admins set a default and a maximum ([deleting old data](/docs/storage/deleting-old-data#retention)).
 </RoadmapItem>
 
 <RoadmapItem status="exploring" title="SCIM provisioning">
@@ -322,7 +327,7 @@ flame graphs compare new with one reference at a time.
 ## Log from your code {/* #log-from-your-code */}
 `qa run` and `qa batch` wrap your code. Training loops, notebooks and test suites log from inside instead.
 
-<RoadmapItem status="experimental" title="Create runs from Python, and log while they run">
+<RoadmapItem status="shipped" title="Create runs from Python, and log while they run">
 `qaboard.start_run(...)` from training loops, notebooks and scripts, without `qa run`: values and media (images,
 sounds, videos, tables, histograms) at each step, metrics, parameters and files. The web app plots them while the
 run goes on, next to the reference run's, and the runs of a batch on the same plots
@@ -335,7 +340,7 @@ Run your script with `python -m qaboard.integrations.wandb train.py`, or set `ML
 existing logging also goes to QA-Board ([from W&B](/docs/from-wandb), [from MLflow](/docs/from-mlflow)).
 </RoadmapItem>
 
-<RoadmapItem status="experimental" title="Experiments across commits">
+<RoadmapItem status="shipped" title="Experiments across commits">
 Name experiments with slashes, `start_run(experiment="backbone/lr-sweep")`: the **Runs** page shows them as a tree,
 plots their runs together whatever their commit, with each parameter value's mean and range over seeds, and opens any
 run against any other. `qaboard.runs(project=..., experiment=...)` reads the same runs

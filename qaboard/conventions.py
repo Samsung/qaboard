@@ -8,7 +8,17 @@ import string
 import hashlib
 from pathlib import Path
 
+from . import bucket_inputs
 from .git import git_show
+
+
+# Text of an input's metadata that filters read as a number ("800", " 1e-3 ", "-0.5"), as YAML and CSVs often give them:
+# batch files' comparisons (iterators.match), the server's (input_collections.match_sql), its facets and ranges.
+# A regular expression for Python (re.ASCII) and PostgreSQL. Exponents of 1-3 digits: PostgreSQL's numeric can't hold
+# "1e999999". Not NaN, Infinity, "1,000" or hex. Its spaces are ASCII's, written out: PostgreSQL's \s also matches
+# Unicode's in most locales, and its numeric then refuses the text. The database's triggers have a copy: changing it
+# needs a migration (backend/backend/metadata_sync.py).
+NUMERIC_TEXT = r"^[ \t\n\r\f\v]*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]{1,3})?[ \t\n\r\f\v]*$"
 
 
 # Which $VARIABLES of the environment paths in qaboard.yaml get: True for all of them, else the names allowed. The
@@ -55,7 +65,9 @@ def location_from_spec(spec: str | dict | os.PathLike, interpolation_vars: dict 
   location = expand_variables(os.fspath(location))
   if interpolation_vars:
     location = PathFormatter().format(str(location), **interpolation_vars)
-  return Path(location)
+  # a database of inputs in a bucket (s3://bucket/folder): the folder that stands for it here (qaboard/bucket_inputs.py)
+  from .bucket_inputs import location as bucket_location
+  return bucket_location(location) or Path(location)
 
 
 # `qa run` says where the run it is doing is saved, to the code it runs and what that code starts: qaboard.start_run()
@@ -147,6 +159,8 @@ class Reason:
   # --- the run's public id, that qa chooses (qaboard/public_ids.py) ---
   # not 16 characters of a-z and 2-7, only digits, or another run's: one answer for all, it says nothing of other runs. qa sends the run again without it
   INVALID_PUBLIC_ID = 'invalid_public_id'
+  # 409: `qa sync` sends a run later, and another attempt of it started since: the server keeps that one (backend/attempts.py)
+  NEWER_ATTEMPT = 'newer_attempt'
   NOT_UPLOADED = 'not_uploaded'                                # the run (or commit's artifacts) is in a shared storage, not sent
   # a commit's artifacts were sent by someone else: only they, the project's owners and its service accounts replace them
   ARTIFACTS_OWNED = 'artifacts_owned'
@@ -197,11 +211,14 @@ UPLOAD_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.UPLOADS_UNSUPPORTED_PROJECT, 
 # ...or runs that say where they saved them, to a server without a storage shared with runs (storage.shared_folders).
 # qa run, qa batch, start_run() and qa upload say it with what to do (storage_fix); in CI, `qa` fails
 STORAGE_REFUSALS = (*UPLOAD_REFUSALS, Reason.NO_SHARED_STORAGE)
+# For who runs the proxy in front of the server, when it refuses files for their size
+PROXY_LIMIT_DOCS = "https://samsung.github.io/qaboard/docs/backend-admin/uploads#limits"
 # Why the server takes no more file of a run: the uploader stops asking (qaboard/upload.py)
 RUN_FILES_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.NOT_UPLOADED, Reason.NOT_RUNNING, Reason.PROXY_MISCONFIGURED, Reason.QUOTA_EXCEEDED)
 # Why the server has no artifacts of a commit to give (qaboard/commit_artifacts.py): none to fetch, not an error
 NO_ARTIFACTS = (Reason.NOT_UPLOADED, Reason.DELETED, Reason.UNKNOWN_COMMIT)
-UPLOAD_FIX = ("Set `storage` in qaboard.yaml (or QA_STORAGE) to a folder the server reads too, or ask its administrators to accept files (QABOARD_UPLOAD_ROOT). "
+UPLOAD_FIX = ("Set `storage` in qaboard.yaml (or QA_STORAGE) to a folder the server reads too, at the same path as this machine: its administrators know which. "
+              "Or ask them to accept files (QABOARD_UPLOAD_ROOT: https://samsung.github.io/qaboard/docs/backend-admin/uploads#enable). "
               "If your organization has a site package (qaboard-site-...), install it: it says where results are saved.")
 
 
@@ -212,6 +229,9 @@ NO_SHARED_STORAGE_WHY = "This QA-Board server has no storage shared with runs: t
 
 def storage_refusal(reason: str | None, error: str | None) -> str | None:
   """The server's `error` of a refusal in STORAGE_REFUSALS, without a fix: storage_fix says it after"""
+  if reason == Reason.UPLOADS_DISABLED and error:
+    # backend/uploads.py disabled_message: "<why>. Save results in a storage shared with it, or ask..."
+    return error.partition(' Save results in a storage')[0]
   return NO_SHARED_STORAGE_WHY if reason == Reason.NO_SHARED_STORAGE else error
 
 
@@ -244,13 +264,19 @@ def namespace_for(project_config: dict, environ=None) -> str | None:
   return namespace or None
 
 
+def names_no_storage(storage) -> bool:
+  """Whether `storage` in qaboard.yaml only says how long results are kept (`garbage`), not where: they're then where they'd be without it"""
+  return isinstance(storage, dict) and set(storage) == {'garbage'}
+
+
 def storage_setting(config: dict | None, qa_storage: str | None = None):
   """
   The storage setting that applies to a project, for `qa` and the server alike: $QA_STORAGE, else `storage` in
   qaboard.yaml (or the site's), where `ci_root`, its former name, wins (like config.storage_roots). None if none.
   """
   config = config or {}
-  return qa_storage or config.get('ci_root') or config.get('storage') or None
+  storage = config.get('storage')
+  return qa_storage or config.get('ci_root') or (None if names_no_storage(storage) else storage) or None
 
 
 def sends_files(config: dict | None, qa_storage: str | None = None) -> bool:
@@ -427,7 +453,7 @@ def get_commit_dirs(commit, repo_root: Path | None=None) -> Path:
       commit_id = commit
     else:
       try:
-        commit_id = git_show(format='%H', reference=commit)
+        commit_id = git_show(format='%H', reference=f"{commit}^{{commit}}") # a tag's commit, not the tag
       except Exception:
         if repo_root is None:
           raise ValueError("Not enough information about the commit to know where to store its data.")
@@ -488,7 +514,11 @@ def output_dirs_for_input_part(input_path, database, config):
     input_dir = input_path.with_suffix('')
     input_dir = Path(slugify_hash(input_dir.as_posix(), maxlength=70))
     if config.get('outputs', {}).get('output_dir_uses_database'):
-        if not database.is_absolute():
+        url = bucket_inputs.url_of(database)
+        if url:
+            # in a bucket: named by the bucket and its folder, not by where this machine keeps them
+            input_dir = Path(*url[len(bucket_inputs.SCHEME):].split('/')) / input_dir
+        elif not database.is_absolute():
             input_dir = database / input_dir
         else:
             input_dir = database.relative_to(database.anchor) / input_dir

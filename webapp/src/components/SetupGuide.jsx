@@ -60,9 +60,9 @@ export const SetupGuideCallout = ({ project }) => {
     data-testid="setup-guide"
   >
     <p>
-      Your runs have no visualizations or metrics yet, so this page lists the files they created.
-      Declare visualizations in <em>qaboard.yaml</em> to compare images, plots or videos side by side with the reference,
-      and add metrics to summarize the results and catch regressions. If something looks wrong, the logs show what your code printed.
+      Your runs have no visualizations or metrics yet, so this page only lists their files.
+      Declare visualizations in <em>qaboard.yaml</em> to compare images, plots or videos with the reference,
+      and add metrics to summarize the results and catch regressions.
     </p>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
       <AnchorButton size="small" icon="media" text="Declare visualizations" href={docs(docs_root, 'visualizations')} style={{ textDecoration: 'none' }} {...external}/>

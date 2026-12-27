@@ -55,11 +55,12 @@ describe('BatchesComparison', () => {
     await waitFor(() => expect(screen.getByTestId('diff')).toHaveTextContent('a: {inputs: [1]} ➡️ a: {inputs: [1, 2]}'))
   })
 
-  it('says when the batches are the same, and shows nothing without two to compare', () => {
+  it('shows nothing when the batches are the same, or without two to compare', async () => {
     const same = { ...ref_batch, data: { commands: { c2: command(snapshot('a: {inputs: [1, 2]}\n'), '2026-11-10T08:00:00') } } }
-    renderWithProviders(<BatchesComparison batch={batch} ref_batch={same} />)
-    expect(screen.getByText('Same batches')).toBeInTheDocument()
-    expect(screen.queryByText('Show the changes')).toBeNull()
+    const { container: same_container } = renderWithProviders(<BatchesComparison batch={batch} ref_batch={same} />)
+    // once both are read
+    await waitFor(() => expect(same_container).toBeEmptyDOMElement())
+    expect(screen.queryByText('Same batches')).toBeNull()
     const { container } = renderWithProviders(<BatchesComparison batch={batch} ref_batch={batch} />)
     expect(container).toBeEmptyDOMElement()
   })

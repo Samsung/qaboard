@@ -61,7 +61,8 @@ website/
 - **Areas** (adding one means editing this list): `quickstart`, `cli`, `ci`, `projects`, `commits`, `integrations`,
   `commit`, `logs`, `history`, `tuning`, `files`, `whats-new`, `auth`, `landing`, `activity` (Runs activity),
   `storage` (Storage usage), `account` (Settings), `access` (a project's Access tab), `project-admin` (a project's
-  other Admin pages: Quality gate), `admin` (the admin panel), `runs` (a project's Runs page).
+  other Admin pages: Quality), `admin` (the admin panel), `runs` (a project's Runs page), `inputs` (a project's
+  Inputs and Collections pages).
   The area is where the shot is taken in the app (or `cli`/`quickstart`/`ci` for terminals and CI), not the doc page.
 - The subject names what's shown, not how: `commit/flame-diff`, not `commit/flame-graph-2`.
 - An id is permanent. If what it shows changes meaning, retire it (`status: retired` in `shots.yaml`) and pick a new id.
@@ -138,6 +139,16 @@ uv run docs-media/snapshot.py image --tag ghcr.io/samsung/qaboard:demo-data   # 
   doesn't move dates: captures freeze the clock at T0. With the Helm chart, the migrations Job restores the database
   and the backend's init container the results: each moves its dates to its own restore time, seconds or minutes
   apart. `demo_data_e2e.py` (below) checks that the commits' dates moved, once.
+- **Dates follow the time**: the database keeps the demo's T0 (`qaboard_demo.state`, the results their shift in
+  `.qaboard-demo/shift`). Each later run of `restore.sh` moves the demo projects' dates up to T0 to the present when
+  T0 is more than an hour old (`QABOARD_DEMO_REFRESH_AFTER`), so that a demo server running for weeks still shows
+  recent commits. Only the rows of the demo projects (in `metadata.json`) move: the projects, their commits,
+  batches, runs, and the rows with their `project_id`. Other projects, users and sessions stay as they are. Dates
+  after T0, what people did since the last move, move the next time: nothing ever moves past now. The Compose quickstart runs it at each `docker compose up`; the
+  Helm chart when the backend starts, at each upgrade (the migrations Job) and every day (`demoData.refresh`, a
+  CronJob). `QABOARD_DEMO_REFRESH=0` (`demoData.refresh.enabled: false`) turns it off. Databases restored before
+  T0 was kept get it from the time the restore saved their "Things to try" (`web.showcases`), if they have the demo
+  projects; other databases are never moved.
 - [`.github/workflows/docs-media.yml`](../.github/workflows/docs-media.yml) builds it from the snapshot it restores
   or seeds, tests it with the Compose quickstart (on port 5252, next to the demo stack) and this run's images, then
   pushes it from master (`demo-data`, `demo-data-<commit>`) and release tags (`demo-data-<version>`). Pull requests
@@ -496,20 +507,20 @@ fail on the planned shot. Once the shot is published in `website/media.json`, th
 files and its `standin:` key in the same pull request.
 
 ```yaml
-  - id: ci/pr-comment
+  - id: commit/recording
     status: planned
     standin:
-      light: standins/ci/pr-comment.webp      # relative to docs-media/: .webp or .png, at scale 2
-      dark: standins/ci/pr-comment-dark.webp  # optional
-      width: 880                              # CSS px (the image's pixels / 2)
-      height: 470
-      alt: ...                                # what this image shows, its own numbers included
+      light: standins/commit/recording.webp      # relative to docs-media/: .webp or .png, at scale 2
+      dark: standins/commit/recording-dark.webp  # optional
+      width: 1440                                # CSS px (the image's pixels / 2)
+      height: 662
+      alt: ...                                   # what this image shows, its own numbers included
       caption: ...
 ```
 
-The performance viewers' stand-ins come from a script, [`standins/make.py`](standins/make.py): it measures an example
-at two commits of its story and takes pictures of the viewer's playground on the two files, e.g.
-`uv run docs-media/standins/make.py commit/benchmarks`.
+The recording viewer's stand-in comes from a script, [`standins/make.py`](standins/make.py): it runs an example at two
+commits of its story and takes pictures of the viewer's playground on the two files:
+`uv run docs-media/standins/make.py commit/recording`.
 
 Say in a comment how it was made and how it differs from the capture (other numbers, mocked data). Stand-ins follow
 the same rules as captures: the demo world only, real outputs and measurements, never a made-up number.

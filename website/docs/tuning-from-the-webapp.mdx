@@ -178,7 +178,7 @@ One agent per site is usually enough: it only starts batches, and your scheduler
     setup: make -j8   # in the project's folder, in the agent's copy of the commit
   ```
 - **Runs that send their files.** The agent's disk isn't the server's: its batches run with `storage: upload`. The
-  server must accept files ([without a shared storage](/docs/storage/uploads), experimental), or your project
+  server must accept files ([by default](/docs/storage/uploads), experimental), or your project
   connects [its bucket](/docs/storage/buckets).
 - **Inputs where the runs execute**: your scheduler's nodes read them (`inputs.database`), not the server.
 - **Batches**: those of the commit's `inputs.batches`, and those people keep in QA-Board's **Test lists** (not with
@@ -187,8 +187,8 @@ One agent per site is usually enough: it only starts batches, and your scheduler
   starts, and of the agent's environment only `PATH`, `HOME`, the locale and the variables you list with
   `--pass-env`. Start the agent in your runs' Python environment.
 
-**No machine to keep running?** Your CI can be the agent: when no agent is online, QA-Board starts a GitHub Actions
-workflow or a GitLab pipeline of your repository, whose job runs `qa agent run --once`, runs the batch and ends. See
+**No machine to keep running?** Your CI can be the agent. When no agent is online, QA-Board starts a GitHub Actions
+workflow or a GitLab pipeline of your repository. Its job runs `qa agent run --once`, which runs the batch and ends. See
 [Run batches in your CI](/docs/backend-admin/agents#ci).
 
 Tokens, branches, security, every option, and agents on servers that also start batches themselves (the form's
@@ -203,9 +203,9 @@ For each request, the server writes a script in the batch's directory and runs i
 - runs `qa --label <label> batch --batches-file <the batches> --batch <the batch> --tuning-search ...`, or
   `qa optimize` for [automated tuning](/docs/auto-optimization).
 
-`<the batches>` is *batches.yaml*, next to the script: the batches that run, as they are defined when you start,
-with only them and the aliases that reach them, from the commit's `inputs.batches`, the shared and private batches
-and the files you send. It is what ran, even after the files change, and how to
+`<the batches>` is *batches.yaml*, next to the script. It has the batches that run, as they are defined when you start,
+with only them and the aliases that reach them. They come from the commit's `inputs.batches`, the shared and private
+batches and the files you send. The file says what ran, even after the files change, and lets you
 [run it again](/docs/user-guide/logs#run-again).
 
 When the batch doesn't start, the **Logs** view says why, with the end of that script's log: a
@@ -260,7 +260,7 @@ file listed in `inputs.batches` differs from the commit's, since the commit's is
 Tuning parameters are merged into `context.params`, and appended to `context.configs` as a dict: in most cases you
 have nothing to do. The detector's `run()` lets them override its defaults and the flags each commit builds with:
 
-<RepoFile path="examples/detection-eval/qa/main.py" title="qa/main.py" lines="50-56" />
+<RepoFile path="examples/detection-eval/qa/main.py" title="qa/main.py" lines="51-57" />
 
 The same parameters work from a terminal, with `--tuning` for one set of values:
 
@@ -303,7 +303,7 @@ People choose the tests from the batches files of the commit, and can add their 
   file you are editing.
 - Once runs are done, the **Tuning analysis** view says which parameter set is best, how much each parameter matters,
   where the best set loses test by test, and the trade-off between two metrics, with every set in parallel
-  coordinates. See the [user guide](/docs/user-guide/running-from-the-webapp#tuning-analysis). For an automated
+  coordinates. See the [user guide](/docs/user-guide/tuning#read). For an automated
   tuning, it reports what the search found and what to do next: see
   [Read the results](/docs/user-guide/automated-tuning#results).
 - Runs without metrics can be scored afterwards: Tuning analysis gives people a script to start from, which adds a

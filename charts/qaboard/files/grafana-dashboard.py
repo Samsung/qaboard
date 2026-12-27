@@ -103,7 +103,9 @@ timeseries("uWSGI workers", [(f'sum by (status) (qaboard_uwsgi_workers{{{JOB}}})
 timeseries("Database connections", [
   (f'sum(qaboard_db_pool_connections{{{JOB}, state="checked_out"}})', 'in use'),
   (f'sum(qaboard_db_pool_limit{{{JOB}}})', 'limit'),
-], 16, w=8, description="Of the backend's pools. PostgreSQL's max_connections must cover the limit of all the replicas, twice during rollouts")
+  (f'max(qaboard_database_connections{{{JOB}}})', 'PostgreSQL: all clients'),
+  (f'max(qaboard_database_max_connections{{{JOB}}})', 'PostgreSQL: max_connections'),
+], 16, w=8, description="Of the backend's pools, and PostgreSQL's from all its clients. max_connections must cover the limit of all the replicas, twice during rollouts")
 end_row()
 
 row("Runs")

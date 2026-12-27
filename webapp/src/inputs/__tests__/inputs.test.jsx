@@ -13,10 +13,10 @@ import { renderWithProviders, code } from '../../test-utils';
 import { toaster } from '../../toaster';
 import {
   inputsQuery, inputs_params, inputs_filters_from_query, collectionQuery, collectionInputsQuery, fetchMemberIds,
-  checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
+  checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, refetch_while_stale, stale_refetch_ms, max_stale_refetches, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
   python_snippet, yaml_snippet, batch_name, next_members, organize_collections, collections_tree, pin_key, pin_label,
   is_pinned_for, thumbnail_url, input_file_url, is_browser_image, input_name, collection_path, inputs_path, database_label, setPin,
-  selection_provenance, filters_key, fetchMatchingIds,
+  selection_provenance, filters_key, fetchMatchingIds, is_smart, looks_like_path,
 } from '../api';
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection, select_matching, selected_inputs } from '../gridSelection';
 import { grid_layout, default_input_meta, thumbnail_retry, Thumbnail, InputGrid, ThumbnailNotice } from '../InputGrid';
@@ -116,8 +116,24 @@ describe('the API', () => {
     expect([foldersQuery('p', filtered_filters, '/data/night').queryKey[3], facetsQuery('p', filtered_filters).queryKey[3]].map(k => [k.facets, k.folder, k.sort, k.limit])).toEqual([['folders', '/data/night', undefined, 1], ['metadata', '/data/night', undefined, 1]]);
   });
 
+  test('smart search: a text or an input ranks the matches, the sort and the metadata facets leave it out', () => {
+    const filters = inputs_filters_from_query({ ask: ' a cyclist at night ', similar: '7', sort: 'path', folder: '/data' });
+    expect(is_smart(filters)).toBe(true);
+    expect(is_smart(inputs_filters_from_query({ sort: 'path' }))).toBe(false);
+    // the text wins over the input, and the sort doesn't apply
+    expect(inputs_params('p', filters)).toMatchObject({ ask: 'a cyclist at night', similar: undefined, sort: undefined, folder: '/data' });
+    expect(inputs_params('p', { similar: 'abc', sort: 'path' })).toMatchObject({ ask: undefined, similar: 'abc', sort: undefined });
+    // the metadata facets count every match: the same request with or without a ranking
+    expect(facetsQuery('p', filters).queryKey[3]).toMatchObject({ ask: undefined, similar: undefined, facets: 'metadata' });
+    expect(foldersQuery('p', filters, '').queryKey[3]).toMatchObject({ ask: 'a cyclist at night', facets: 'folders' });
+    // a ranked selection isn't the same selection as the unranked one
+    expect(filters_key(filters)).not.toBe(filters_key({ ...filters, ask: '' }));
+    expect(describe_filters({ ask: 'lens flare', live: false })).toEqual(['smart search "lens flare"']);
+    expect(describe_filters({ similar: 'abc', live: false })).toEqual(['looking like input abc']);
+  });
+
   test('unknown sorts and folders are normalized from the URL', () => {
-    expect(inputs_filters_from_query({ sort: 'size', folder: ' a//b/ ', live: 'false', meta: 'not json' })).toEqual({ q: '', folder: 'a/b', database: '', meta: {}, live: false, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run', fact_set: '', label: '', has_facts: false });
+    expect(inputs_filters_from_query({ sort: 'size', folder: ' a//b/ ', live: 'false', meta: 'not json' })).toEqual({ q: '', folder: 'a/b', database: '', meta: {}, recorded: '', modified: '', live: false, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run', ask: '', similar: '', fact_set: '', label: '', has_facts: false });
     expect(inputs_filters_from_query({ meta: '{"iso": [800, true], "x": [], "w": "rain"}' }).meta).toEqual({ iso: ['800', 'true'], w: ['rain'] });
   });
 
@@ -182,6 +198,19 @@ describe('the API', () => {
 });
 
 
+describe('counts the server is still counting', () => {
+  it('are asked for again while the answer is stale, a few times at most', () => {
+    const query = (data, dataUpdateCount = 1) => ({ state: { data, dataUpdateCount } });
+    expect(facetsQuery('p', {}).refetchInterval).toBe(refetch_while_stale);
+    expect(refetch_while_stale(query({ stale: true, metadata: [] }))).toBe(stale_refetch_ms);
+    expect(refetch_while_stale(query({ stale: false, metadata: [] }))).toBe(false);
+    // an older server says nothing, a request that failed has no data
+    expect(refetch_while_stale(query({ metadata: [] }))).toBe(false);
+    expect(refetch_while_stale(query(undefined, 0))).toBe(false);
+    expect(refetch_while_stale(query({ stale: true }, max_stale_refetches + 1))).toBe(false);
+  });
+});
+
 describe('helpers', () => {
   test('inputs added before any run say so', () => {
     expect(default_input_meta({ runs: 0, database: '/data' })).toMatch(/^no runs yet · /);
@@ -206,6 +235,11 @@ describe('helpers', () => {
     expect(normalize_folder(' /data//night/ ')).toBe('/data/night');
     expect(normalize_folder('night//street/')).toBe('night/street');
     expect(normalize_folder('/')).toBe('');
+    // inputs in buckets keep their URL's scheme
+    expect(normalize_folder(' s3://frames//night/ ')).toBe('s3://frames/night');
+    expect(normalize_folder('s3://')).toBe('');
+    expect(folder_children('', { location: '', folders: [{ folder: 's3://frames', name: 's3://frames', count: 2 }] })).toEqual([{ folder: 's3://frames', name: 's3://frames', count: 2 }]);
+    expect(folder_children('s3://frames', { location: 's3://frames/drives', total: 2, folders: [] })).toEqual([{ folder: 's3://frames/drives', name: 'drives', count: 2 }]);
     // the tree's rows under a folder: its subfolders, named from it
     const night = { folder: '/mnt/x/night', name: 'night', count: 3 };
     expect(folder_children('', { location: '/mnt/x', folders: [night], total: 5 })).toEqual([night]);
@@ -466,6 +500,7 @@ describe('the Inputs page', () => {
     await waitFor(() => expect(query_of().missing).toBe('show'));
     const tile = await screen.findByRole('gridcell', { name: 'IMG_0007.raw' });
     expect(within(tile).getByText('file missing')).toBeInTheDocument();
+    expect(tile).toHaveAccessibleDescription(/^\.\/street · 3 runs file missing$/);
 
     fireEvent.click(screen.getByRole('button', { name: 'Check files' }));
     const status = await screen.findByText(/Checked 7 inputs: 2 files are missing \(2 newly hidden\)/);
@@ -494,6 +529,62 @@ describe('the Inputs page', () => {
     expect(screen.getByText('from runs')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     await waitFor(() => expect(query_of().origin).toBeUndefined());
+  });
+
+  test('smart search: the main box where the server has a model, the paths are searched above the folders', async () => {
+    const calls = stubApi({
+      'GET /api/v1/inputs?': url => {
+        const params = new URL(url, 'http://x').searchParams;
+        if (!params.get('ask')) return [200, inputs_answer(inputs)];
+        return [200, inputs_answer([inputs[2], inputs[0]], { total: 2, smart: { model: 'ViT-B-32', ranked: 2, matches: 6 } })];
+      },
+      'GET /api/v1/collections': { collections: [] },
+    });
+    renderAt('inputs', '/p/inputs?q=night', <InputsPage/>, { siteConfig: { smart_search: true } });
+    await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
+    // the path search keeps what the link searched
+    const paths = within(screen.getByRole('complementary', { name: 'Filters' })).getByRole('searchbox', { name: 'Search paths' });
+    expect(paths).toHaveValue('night');
+    fireEvent.change(paths, { target: { value: 'night/street' } });
+    await waitFor(() => expect(query_of().q).toBe('night/street'));
+    const box = screen.getByRole('searchbox', { name: 'Smart search: what the images show' });
+    fireEvent.change(box, { target: { value: 'a pedestrian at night' } });
+    await waitFor(() => expect(query_of().ask).toBe('a pedestrian at night'));
+    await waitFor(() => expect(calls.some(c => c.url.includes('ask=a+pedestrian+at+night') && c.url.includes('facets=0'))).toBe(true));
+    // ranked: no sort, and the matches not indexed yet are said
+    expect(await screen.findByText('4 matches not indexed yet')).toBeInTheDocument();
+    expect(screen.getByText('The most similar first')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Sort by' })).not.toBeInTheDocument();
+    // the metadata facets are those of every match
+    expect(calls.filter(c => c.url.includes('facets=metadata')).every(c => !c.url.includes('ask='))).toBe(true);
+    // a path typed in the smart search box: one click searches the paths
+    fireEvent.change(box, { target: { value: 'IMG_0042' } });
+    fireEvent.click(await screen.findByRole('button', { name: /“IMG_0042” looks like a path: search the paths instead/ }));
+    await waitFor(() => expect(query_of()).toMatchObject({ q: 'IMG_0042' }));
+    expect(query_of().ask).toBeUndefined();
+    expect(box).toHaveValue('');
+  });
+
+  test('a path, not a description: what the smart search box offers to search in the paths', () => {
+    for (const text of ['night/street', 'C:\\data', 'frame.png', 'IMG_0042', 'cam-01', 'scene_003.raw']) expect(looks_like_path(text)).toBe(true);
+    for (const text of ['', 'tree', 'a pedestrian at night', 'lens flare', '3 cars', 'night']) expect(looks_like_path(text)).toBe(false);
+  });
+
+  test('no smart search in projects admins left out: one box, for the paths', async () => {
+    stubApi({ 'GET /api/v1/inputs?': { ...inputs_answer(inputs), smart_search: false }, 'GET /api/v1/collections': { collections: [] } });
+    renderAt('inputs', '/p/inputs', <InputsPage/>, { siteConfig: { smart_search: true } });
+    await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
+    await waitFor(() => expect(screen.queryByRole('searchbox', { name: 'Smart search: what the images show' })).not.toBeInTheDocument());
+    expect(screen.getByRole('searchbox', { name: 'Search inputs' })).toBeInTheDocument();
+    expect(screen.queryByRole('searchbox', { name: 'Search paths' })).not.toBeInTheDocument();
+  });
+
+  test('no smart search on servers without a model', async () => {
+    stubApi({ 'GET /api/v1/inputs?': inputs_answer(inputs), 'GET /api/v1/collections': { collections: [] } });
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
+    expect(screen.queryByRole('searchbox', { name: 'Smart search: what the images show' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('searchbox', { name: 'Search paths' })).not.toBeInTheDocument();
   });
 
   test("where people don't open the server's folders, all inputs are shown, without Check files", async () => {
@@ -686,6 +777,43 @@ describe('the Inputs page', () => {
     await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ iso: { min: 200, max: null }, scene: ['tunnel-015'] }));
   });
 
+  test('metadata: a value per input (capture ids) is only searched, the values ticked stay to be removed', async () => {
+    const ids = n => Array.from({ length: Math.min(n, 20) }, (_, i) => ({ value: `cap-${i}`, count: 1 }));
+    const metadata = [
+      { key: 'capture', count: 240, distinct: 240, type: 'string', values: ids(240) },
+      // all their values are listed: ticked like others
+      { key: 'station', count: 4, distinct: 4, type: 'string', values: ids(4) },
+      // most are different, not all
+      { key: 'scene', count: 241, distinct: 240, type: 'string', values: ids(240).map((v, i) => i ? v : { ...v, count: 2 }) },
+    ];
+    stubApi({
+      'GET /api/v1/inputs/metadata-values': { key: 'capture', count: 1, distinct: 1, type: 'string', values: [{ value: 'cap-137', count: 1 }] },
+      'GET /api/v1/inputs?': inputs_answer(inputs, { metadata }),
+      'GET /api/v1/collections': { collections: [] },
+    });
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    const region = () => screen.findByRole('region', { name: 'Metadata' });
+    const key = async name => within((await within(await region()).findByRole('button', { name })).closest('.qa-meta-key'));
+    fireEvent.click(await within(await region()).findByRole('button', { name: /^capture/ }));
+    expect((await key(/^capture/)).getByText('Each input has its own value: search them above')).toBeInTheDocument();
+    expect((await key(/^capture/)).queryByRole('checkbox')).not.toBeInTheDocument();
+    expect((await key(/^capture/)).queryByRole('button', { name: /more$/ })).not.toBeInTheDocument();
+    expect((await key(/^station/)).getAllByRole('checkbox')).toHaveLength(4);
+    fireEvent.click((await key(/^scene/)).getByRole('button', { name: /^scene/ }));
+    expect((await key(/^scene/)).getAllByRole('checkbox')).toHaveLength(5);
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search the values of capture' }), { target: { value: '137' } });
+    fireEvent.click(await screen.findByRole('checkbox', { name: /cap-137/ }));
+    await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ capture: ['cap-137'] }));
+    // not among the 20 the server lists: shown without the search, to remove it. Its name has no count then: until the
+    // typing pauses, the search's answer still shows, "cap-137 1"
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Search the values of capture' }), { target: { value: '' } });
+    await waitFor(async () => expect((await key(/^capture/)).getByRole('checkbox', { name: 'cap-137' })).toBeChecked());
+    expect((await key(/^capture/)).getAllByRole('checkbox')).toHaveLength(1);
+    fireEvent.click((await key(/^capture/)).getByRole('checkbox', { name: 'cap-137' }));
+    await waitFor(() => expect(query_of().meta).toBeUndefined());
+  });
+
   test('metadata: numbers written as text get a range, on a log scale when they span decades', async () => {
     usePrefsStore.setState({ metadataScales: {} });
     const log_histogram = Array.from({ length: 20 }, (_, i) => ({ start: 100 * 2 ** (i / 20 * 6), end: 100 * 2 ** ((i + 1) / 20 * 6), count: i % 4 ? 0 : 2 }));
@@ -730,7 +858,7 @@ describe('the Inputs page', () => {
 
     // the keys that tell inputs apart, both ways
     const sort = screen.getByRole('combobox', { name: 'Sort by' });
-    expect(within(sort).getAllByRole('option').map(o => o.textContent)).toEqual(['Last used', 'Newest', 'Most runs', 'Path, A to Z', 'Path, Z to A', 'File name', 'iso, lowest first', 'iso, highest first']);
+    expect(within(sort).getAllByRole('option').map(o => o.textContent)).toEqual(['Last used', 'Newest', 'Recorded last', 'Modified last', 'File owner', 'Most runs', 'Path, A to Z', 'Path, Z to A', 'File name', 'iso, lowest first', 'iso, highest first']);
     fireEvent.change(sort, { target: { value: 'meta_desc:iso' } });
     await waitFor(() => expect(query_of().sort).toBe('meta_desc:iso'));
     await waitFor(() => expect(calls.some(c => c.url.includes('sort=meta_desc%3Aiso'))).toBe(true));
@@ -990,11 +1118,11 @@ describe('a collection', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /Python/ }));
     await waitFor(() => expect(query_of().tab).toBe('python'));
-    expect(screen.getByLabelText('Python')).toHaveTextContent('collections.get("night/hard-cases@2")');
-    expect(screen.getByLabelText('Python')).toHaveTextContent('for item in collection:');
-    expect(screen.getByLabelText('Python')).toHaveTextContent('item.absolute_path');
+    expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('collections.get("night/hard-cases@2")');
+    expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('for item in collection:');
+    expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('item.absolute_path');
     fireEvent.click(screen.getByRole('radio', { name: /The latest/ }));
-    expect(screen.getByLabelText('Python')).toHaveTextContent('collections.get("night/hard-cases")');
+    expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('collections.get("night/hard-cases")');
 
     fireEvent.click(screen.getByRole('tab', { name: /Batch file/ }));
     expect(screen.getByLabelText('qa/batches.yaml')).toHaveTextContent('collections: - night/hard-cases@2');
@@ -1003,17 +1131,94 @@ describe('a collection', () => {
   });
 
   test('favorite', async () => {
+    let favorite = false;
     const calls = stubApi({
       'GET /api/v1/collections/7/inputs': { inputs: [], total: 0 },
-      'GET /api/v1/collections/7': collection_answer(),
-      'GET /api/v1/collections': { collections: [collection()] },
-      'PUT /api/v1/collections/7/favorite': { id: 7, favorite: true },
+      'GET /api/v1/collections/7': () => [200, collection_answer({ favorite })],
+      'GET /api/v1/collections': () => [200, { collections: [collection({ favorite })] }],
+      'PUT /api/v1/collections/7/favorite': () => { favorite = true; return [200, { id: 7, favorite }]; },
     });
     renderAt('collection', '/p/collections/7', <CollectionPage/>);
     fireEvent.click(await screen.findByRole('button', { name: 'Add to favorites' }));
     expect(await screen.findByRole('button', { name: 'Favorite' })).toHaveAttribute('aria-pressed', 'true');
     expect(calls.find(c => c.method === 'PUT').url).toBe('/api/v1/collections/7/favorite?project=p');
     expect(screen.getByText('This version has no inputs')).toBeInTheDocument();
+  });
+
+  test('archiving shows at once, with an Undo; it goes back if the server refuses', async () => {
+    let archived = false;
+    let refuses = false;
+    let answer;
+    const calls = stubApi({
+      'GET /api/v1/collections/7/inputs': { inputs: [], total: 0 },
+      'GET /api/v1/collections/7': () => [200, collection_answer({ archived })],
+      'GET /api/v1/collections': () => [200, { collections: [collection({ archived })] }],
+      'PATCH /api/v1/collections/7': (url, init) => {
+        if (refuses) return [403, { error: 'Developers only' }];
+        archived = JSON.parse(init.body).archived;
+        return [200, collection_answer({ archived })];
+      },
+    });
+    const send = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, init) => {
+      if (init?.method === 'PATCH') await new Promise(resolve => { answer = resolve; });
+      return send(url, init);
+    });
+    renderAt('collection', '/p/collections/7', <CollectionPage/>);
+    const archive = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }));
+      expect(await screen.findByText(/Archived: it's hidden from lists/)).toBeInTheDocument();
+    };
+    await archive();
+    expect(toaster.show).not.toHaveBeenCalled();
+    await act(async () => answer());
+    await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Archived night / hard-cases') })));
+    const { action } = vi.mocked(toaster.show).mock.lastCall[0];
+    expect(action.text).toBe('Undo');
+    await act(async () => { action.onClick(); });
+    await waitFor(() => expect(screen.queryByText(/Archived: it's hidden from lists/)).toBeNull());
+    await act(async () => answer());
+    expect(calls.filter(c => c.method === 'PATCH').map(c => c.body)).toEqual([{ archived: true }, { archived: false }]);
+    await waitFor(() => expect(toaster.show).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Unarchived night / hard-cases', action: undefined })));
+
+    refuses = true;
+    await archive();
+    await act(async () => answer());
+    await waitFor(() => expect(screen.queryByText(/Archived: it's hidden from lists/)).toBeNull());
+    expect(toaster.show).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Could not archive the collection: Developers only' }));
+  });
+
+  test('pins show at once: two quick ones, the first refused', async () => {
+    const groups = [{ id: 11, name: 'optics' }, { id: 12, name: 'isp' }];
+    let pinned_for = [];
+    const answers = {};
+    stubApi({
+      'GET /api/v1/collections/7/inputs': { inputs: [], total: 0 },
+      'GET /api/v1/collections/7': () => [200, collection_answer({ pinned_for })],
+      'GET /api/v1/collections': () => [200, { collections: [collection({ pinned_for })], my_groups: groups }],
+    });
+    const send = fetch.getMockImplementation();
+    fetch.mockImplementation((url, init) => init?.method === 'PUT'
+      ? new Promise(resolve => { answers[JSON.parse(init.body).group] = (status, body) => resolve(new Response(JSON.stringify(body), { status })); })
+      : send(url, init));
+    renderAt('collection', '/p/collections/7', <CollectionPage/>);
+    const pin = async name => {
+      if (!screen.queryByRole('menuitem', { name })) fireEvent.click(await screen.findByRole('button', { name: 'Pin' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name }));
+    };
+    const meta = () => document.querySelector('.qa-meta');
+    await pin('optics');
+    await waitFor(() => expect(meta()).toHaveTextContent('optics'));
+    await pin('isp');
+    await waitFor(() => expect(meta()).toHaveTextContent('isp'));
+    await act(async () => answers[11](403, { error: 'Not in this group' }));
+    await waitFor(() => expect(meta()).not.toHaveTextContent('optics'));
+    expect(meta()).toHaveTextContent('isp');
+    pinned_for = [groups[1]];
+    await act(async () => answers[12](200, collection_answer({ pinned_for })));
+    await waitFor(() => expect(toaster.show).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Pinned night / hard-cases for isp' })));
+    expect(meta()).toHaveTextContent('isp');
   });
 
   test('a personal collection: no pins, its creator shares it', async () => {
@@ -1238,6 +1443,20 @@ describe('thumbnails', () => {
     fetch.mockRestore();
   });
 
+  test('inputs the viewer opens without a picture say what they are', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => /inputs\/1\//.test(url)
+      ? { ok: false, status: 404, json: async () => ({ reason: 'no_thumbnail' }) }
+      : { ok: false, status: 404, json: async () => ({ reason: 'no_thumbnail', is_folder: true }) });
+    const first = renderWithProviders(<Thumbnail project="p" input={input(1, { path: 'calls/0001.wav' })}/>);
+    fireEvent.error(first.container.querySelector('img'));
+    expect(await screen.findByText('Audio · .wav')).toHaveAttribute('data-kind', 'audio');
+    first.unmount();
+    const second = renderWithProviders(<Thumbnail project="p" input={input(2, { path: 'slices/indoor' })}/>);
+    fireEvent.error(second.container.querySelector('img'));
+    expect(await screen.findByText('Folder')).toHaveAttribute('title', expect.stringContaining('its files'));
+    fetch.mockRestore();
+  });
+
   test('a decoder that failed, and a folder not on the server, are not "no preview for this format"', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => /inputs\/1\//.test(url)
       ? { ok: false, status: 422, json: async () => ({ reason: 'thumbnail_failed', decoder: 'raw', error: 'The thumbnail decoder `raw` failed on this file (out of memory).' }) }
@@ -1316,6 +1535,9 @@ describe('thumbnails', () => {
 
 
 describe('the viewer', () => {
+  // the viewers InputViewer loads when needed: on a busy machine their first import takes longer than findBy* waits
+  beforeAll(() => Promise.all([import('../InputImage'), import('../../viewers/audio-viewer'), import('../../viewers/text')]), 60_000);
+
   test('previous and next, and the runs that used the input', async () => {
     stubApi({ 'GET /api/v1/inputs/1': { ...input(1), runs: [{ id: 11, project: 'p/sub', batch: 'nightly', commit: 'abcdef123456', branch: 'main', user: 'bob', origin: 'ci', created_date: '2026-11-01T10:00:00Z', deleted: false, is_failed: true }] } });
     const onIndexChange = vi.fn();
@@ -1336,6 +1558,14 @@ describe('the viewer', () => {
     expect(file).toHaveAttribute('target', '_blank');
   });
 
+  test('find inputs that look like this one, on servers with smart search', async () => {
+    stubApi({ 'GET /api/v1/inputs/1': { ...input(1), runs: [] } });
+    const onFindSimilar = vi.fn();
+    renderAt('inputs', '/p/inputs', <InputViewer project="p" count={3} item_at={i => inputs[i]} index={0} onIndexChange={vi.fn()} onClose={vi.fn()} onFindSimilar={onFindSimilar}/>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Find similar' }));
+    expect(onFindSimilar).toHaveBeenCalledWith(inputs[0]);
+  });
+
   test("no File where people don't open the server's folders: it doesn't read their inputs", async () => {
     stubApi({ 'GET /api/v1/inputs/1': { ...input(1), runs: [] } });
     renderAt('inputs', '/p/inputs', <InputViewer project="p" count={3} item_at={i => inputs[i]} index={0} onIndexChange={vi.fn()} onClose={vi.fn()}/>,
@@ -1345,7 +1575,7 @@ describe('the viewer', () => {
   });
 
   test('what uses the input: its collections, the batches that ran it, and its latest runs, said to be partial', async () => {
-    const run = n => ({ id: n, project: 'p', batch: 'nightly', commit: `abcdef12345${n}`, branch: 'main', user: 'bob', origin: 'ci', created_date: '2026-11-01T10:00:00Z', deleted: false, is_failed: false });
+    const run = n => ({ id: n, project: 'p', batch: 'nightly', commit: `abcdef12345${n}`, branch: 'main', user: 'bob', origin: 'ci', created_date: '2026-11-01T10:00:00Z', deleted: false, is_failed: false, missed: n === 1 ? [{ reason: 'too dark' }] : null });
     stubApi({ 'GET /api/v1/inputs/1': {
       ...input(1), runs: [run(1), run(2)], runs_count: 1234, runs_limit: 50,
       batches: [{ batch: 'nightly', project: 'p', runs: 1200, last_run_at: '2026-11-01T10:00:00Z', commit: 'abcdef123451', branch: 'main' }, { batch: 'tune', project: 'p/sub', runs: 34, last_run_at: '2026-10-01T10:00:00Z', commit: 'fedcba', branch: 'dev' }],
@@ -1358,6 +1588,8 @@ describe('the viewer', () => {
     expect(about).toHaveTextContent('/data/captures/night/street/IMG_0001.raw');
     expect(within(about).getByText('Recent runs')).toBeInTheDocument();
     expect(await within(about).findByText('The 2 latest of 1,234 runs.')).toBeInTheDocument();
+    // the one that isn't good enough stands out, amber
+    expect(within(about).getByTitle('Misses its targets: too dark')).toHaveTextContent('Missed');
     const batches = within(about).getByRole('list', { name: 'Batches that ran it' });
     expect(within(batches).getByRole('link', { name: /nightly.*1,200 runs/ })).toHaveAttribute('href', '/p/commit/abcdef123451?batch=nightly&filter=night%2Fstreet%2FIMG_0001.raw');
     expect(within(batches).getByRole('link', { name: /tune.*p\/sub.*34 runs/ })).toHaveAttribute('href', expect.stringContaining('/p/sub/commit/fedcba'));
@@ -1405,6 +1637,73 @@ describe('the viewer', () => {
     expect(within(used).getByRole('link', { name: 'a__gt.raw' })).toHaveAttribute('href', '/p/inputs?input=in9');
     expect(screen.getByText(/The 1 latest of 7 inputs/)).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Made from' })).not.toBeInTheDocument();
+  });
+
+  test('a server busy making other thumbnails is asked again, and is not a format without a decoder', async () => {
+    vi.useFakeTimers();
+    try {
+      stubApi({
+        'GET /api/v1/inputs/1/thumbnail': () => [503, { reason: 'busy' }],
+        'GET /api/v1/inputs/1': { ...input(1), runs: [] },
+      });
+      // <img>s only tell that they failed
+      const asked = [];
+      vi.stubGlobal('Image', class extends EventTarget {
+        set src(url) {
+          asked.push(url);
+          queueMicrotask(() => this.dispatchEvent(new Event('error')));
+        }
+      });
+      const wait = ms => act(() => vi.advanceTimersByTimeAsync(ms));
+      renderAt('inputs', '/p/inputs', <InputViewer project="p" count={1} item_at={() => input(1)} index={0} onIndexChange={vi.fn()} onClose={vi.fn()}/>);
+      await wait(100);
+      expect(asked).toEqual(['/api/v1/inputs/1/thumbnail?project=p&size=1024']);
+      expect(screen.getByLabelText('Loading the image')).toBeInTheDocument();
+      expect(screen.queryByText(/has no decoder/)).not.toBeInTheDocument();
+      await wait(1000);
+      expect(asked.at(-1)).toBe('/api/v1/inputs/1/thumbnail?project=p&size=1024&attempt=1');
+      // still busy after a few times: it says so
+      for (const delay of [2000, 3000, 4000, 100]) await wait(delay);
+      expect(asked).toHaveLength(5);
+      expect(screen.getByText('No preview yet')).toBeInTheDocument();
+      expect(screen.getByText(/busy making thumbnails/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('audio, text and folder inputs open in the viewers of their kind', async () => {
+    const items = [
+      input(1, { path: 'calls/0001.wav', name: '0001.wav' }),
+      input(2, { path: 'tasks/refund.json', name: 'refund.json' }),
+      input(3, { path: 'slices/indoor', name: 'indoor' }),
+    ];
+    stubApi({
+      'GET /api/v1/inputs/1': { ...items[0], runs: [], file_url: '/s/data/calls/0001.wav', size: 1000 },
+      'GET /api/v1/inputs/2': { ...items[1], runs: [], file_url: '/s/data/tasks/refund.json', size: 9e6 },
+      'GET /api/v1/inputs/3': { ...items[2], runs: [], file_url: '/s/data/slices/indoor', is_folder: true, files_truncated: false, files: [
+        { name: 'labels.json', size: 20, url: '/s/data/slices/indoor/labels.json' },
+        { name: 'images/a.png', size: 2000, url: '/s/data/slices/indoor/images/a.png' },
+      ] },
+    });
+    const view = index => <InputViewer project="p" count={3} item_at={i => items[i]} index={index} onIndexChange={vi.fn()} onClose={vi.fn()}/>;
+    let shown_view = renderAt('inputs', '/p/inputs', view(0));
+    // the audio viewer, on the file browser's URL
+    expect(await screen.findByLabelText('Play 0001.wav')).toHaveAttribute('src', '/s/data/calls/0001.wav');
+    expect(screen.getByRole('button', { name: 'File' })).toHaveAttribute('href', '/s/data/calls/0001.wav');
+    expect(screen.queryByText(/full screen/)).not.toBeInTheDocument();
+    // a text file too big for the viewer: a link
+    shown_view.unmount();
+    shown_view = renderAt('inputs', '/p/inputs', view(1));
+    expect(await screen.findByText('Too big to show')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the file' })).toHaveAttribute('href', '/s/data/tasks/refund.json');
+    // a folder: its files, the first image shown first
+    shown_view.unmount();
+    renderAt('inputs', '/p/inputs', view(2));
+    const shown = await screen.findByRole('combobox', { name: 'File shown' });
+    expect(shown).toHaveValue('images/a.png');
+    expect(within(shown).getAllByRole('option').map(option => option.textContent)).toEqual(['labels.json', 'images/a.png']);
+    expect(screen.getByRole('button', { name: 'Folder' })).toHaveAttribute('href', '/s/data/slices/indoor/');
   });
 
   test('the files that come with the input', async () => {

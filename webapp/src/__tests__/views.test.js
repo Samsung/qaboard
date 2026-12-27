@@ -3,8 +3,15 @@
  */
 import { VIEWS, VIEW_ALIASES, normalize_view, normalize_views, shows_reference_bar, metrics_views, view_label } from '../views';
 import { batch_name, pretty_label } from '../utils';
+import schema from 'qaboard-schemas/qaboard.schema.json';
 
 describe('views', () => {
+  it('are the ones qaboard.yaml may name (outputs.default_tab_details, in its schema)', () => {
+    const allowed = schema.$defs.tab.enum;
+    expect(allowed).toEqual(expect.arrayContaining([...Object.keys(VIEWS), ...Object.keys(VIEW_ALIASES)]));
+    expect(allowed.filter(id => !Object.hasOwn(VIEWS, normalize_view(id)))).toEqual([]);
+  });
+
   it('reads older ids, and underscores, as the views\' ids', () => {
     expect(normalize_view('bit-accuracy')).toBe('output-files');
     expect(normalize_view('bit_accuracy')).toBe('output-files');
@@ -16,9 +23,17 @@ describe('views', () => {
     expect(normalize_view('parameters')).toBe('artifacts');
     expect(normalize_view('local_changes')).toBe('local-changes');
     expect(normalize_view('summary')).toBe('summary');
+    expect(normalize_view('metrics')).toBe('metrics-table');
     expect(normalize_view('unknown-view')).toBe('unknown-view');
     expect(normalize_views(undefined)).toBeUndefined();
     expect(normalize_views('output_list')).toEqual(['visualizations']);
+  });
+
+  it('leaves out ids that name no view: without any other, the page opens on its default view', () => {
+    expect(normalize_views(['unknown-view', 'logs'])).toEqual(['logs']);
+    expect(normalize_views('unknown-view')).toBeUndefined();
+    expect(normalize_views(['constructor', 3, null, ''])).toBeUndefined();
+    expect(normalize_views([])).toBeUndefined();
   });
 
   it('every alias names a view, and every view has a name, an icon and a hint', () => {
@@ -34,7 +49,8 @@ describe('views', () => {
   it('the metrics views, and the views about the new commit only', () => {
     expect(metrics_views).toEqual(['summary', 'metrics-table', 'metrics-diff']);
     expect(shows_reference_bar(['visualizations'])).toBe(true);
-    expect(shows_reference_bar(['logs'])).toBe(false);
+    // people compare a run's log with its reference's
+    expect(shows_reference_bar(['logs'])).toBe(true);
     expect(shows_reference_bar(['test-lists'])).toBe(false);
     expect(shows_reference_bar(['tuning'])).toBe(false);
   });

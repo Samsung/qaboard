@@ -419,9 +419,13 @@ def admin_overview_usage():
 @app.route('/api/v1/admin/users/', methods=['GET'])
 @admin_required
 def admin_users():
+  """?search=&status=&admin=true, paged (?limit=&offset=), sorted by ?sort=<column> or -<column> (USER_SORTS)"""
   limit, offset = pagination()
   if limit is None:
     return jsonify({"error": "limit and offset must be numbers"}), 400
+  order = users_order(request.args.get('sort'))
+  if order is None:
+    return jsonify({"error": f"sort must be one of {', '.join(USER_SORTS)}, maybe after a -"}), 400
   query = searched_users(User.query, request.args.get('search'))
   status = request.args.get('status')
   if status:
@@ -431,14 +435,64 @@ def admin_users():
   if request.args.get('admin') in ('true', '1'):
     # few admins: we check $QABOARD_ADMINS's rules in Python
     query = query.filter(or_(User.is_admin.is_(True), env_admin_candidates()))
-    users = [u for u in query.order_by(User.last_login_at.desc().nullslast(), User.id.desc()).all() if is_admin(u) or u.is_admin]
+    users = [u for u in query.order_by(*order).all() if is_admin(u) or u.is_admin]
     total = len(users)
     users = users[offset:offset + limit]
   else:
     total = query.count()
-    users = query.order_by(User.last_login_at.desc().nullslast(), User.id.desc()).offset(offset).limit(limit).all()
+    users = query.order_by(*order).offset(offset).limit(limit).all()
   counts = active_token_counts([u.id for u in users])
-  return jsonify({"users": [serialize_user(u, counts.get(u.id, 0)) for u in users], "total": total})
+  seen = last_seen([u.id for u in users])
+  return jsonify({"users": [{**serialize_user(u, counts.get(u.id, 0)), "last_seen_at": tokens_lib.iso(seen.get(u.id))} for u in users], "total": total})
+
+
+def last_seen_column():
+  """
+  When people were last seen: their last request in the web app (sessions note it every few minutes), with a token
+  (the CLI, scripts), or their last sign-in, whichever is the latest
+  """
+  from sqlalchemy import func, select
+  from ..models import UserSession
+  session = select(func.max(UserSession.last_seen_at)).where(UserSession.user_id == User.id).correlate(User).scalar_subquery()
+  token = select(func.max(Token.last_used_at)).where(Token.user_id == User.id).correlate(User).scalar_subquery()
+  # greatest() skips NULLs
+  return func.greatest(session, token, User.last_login_at)
+
+
+def last_seen(user_ids) -> dict:
+  if not user_ids:
+    return {}
+  return dict(db_session.query(User.id, last_seen_column()).filter(User.id.in_(user_ids)).all())
+
+
+# What Admin → Users sorts by: ?sort=created_date, or ?sort=-created_date for the latest first
+def name_column():
+  from sqlalchemy import func
+  return func.lower(func.coalesce(func.nullif(User.full_name, ''), User.user_name))
+
+
+USER_SORTS = {
+  'name': name_column,
+  'email': lambda: User.email,
+  'login_type': lambda: User.login_type,
+  'status': lambda: User.status,
+  'last_seen_at': last_seen_column,
+  'last_login_at': lambda: User.last_login_at,
+  'created_date': lambda: User.created_date,
+}
+
+
+def users_order(sort):
+  """The ORDER BY of ?sort=, None if it isn't one of USER_SORTS. By default: the last signed in first"""
+  if not sort:
+    return [User.last_login_at.desc().nullslast(), User.id.desc()]
+  descending = sort.startswith('-')
+  column = USER_SORTS.get(sort.lstrip('-'))
+  if column is None:
+    return None
+  column = column()
+  # empty values last, either way; ties: the newest accounts first, the pages stay stable
+  return [(column.desc() if descending else column.asc()).nullslast(), User.id.desc()]
 
 
 def searched_users(query, search):
@@ -617,15 +671,16 @@ def admin_update_user(user_id):
     if not identities.set_unlinked(user, body['allow_sign_in'], False):
       return jsonify({"error": f"{user.user_name} didn't unlink {body['allow_sign_in']}: they can sign in with it already."}), 400
   changes = diff(before, state())
+  meta = {}
+  if 'status' in changes and user.status == 'disabled':
+    from ..sign_in.sessions import revoke_all
+    meta["sessions_revoked"] = revoke_all(user.id)
   if changes:
-    audit('user.update', 'user', user.id, user.user_name, changes=changes)
+    audit('user.update', 'user', user.id, user.user_name, changes=changes, meta=meta)
   if 'status' in body and user.status != 'pending':
     from ..sign_in.access import decide
     # also when the status didn't change: an active user's stale request is decided, not left pending
     decide(user, user.status, by=me)
-  if 'status' in changes and user.status == 'disabled':
-    from ..sign_in.sessions import revoke_all
-    revoke_all(user.id)
   db_session.commit()
   counts = active_token_counts([user.id])
   return jsonify(serialize_user(user, counts.get(user.id, 0)))
@@ -639,10 +694,7 @@ def admin_revoke_user_tokens(user_id):
   user, error = get_user_or_404(user_id)
   if error:
     return error
-  revoked = 0
-  for token in Token.query.filter(Token.user_id == user.id).all():
-    if tokens_lib.revoke(token, by=g.actor.user, reason='admin'):
-      revoked += 1
+  revoked = tokens_lib.revoke_all(db_session, user, by=g.actor.user, reason='admin')
   db_session.commit()
   return jsonify({"revoked": revoked})
 

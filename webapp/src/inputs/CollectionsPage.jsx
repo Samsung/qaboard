@@ -24,6 +24,7 @@ import { collections_icon } from "./icons";
 import { Page, who_can_create } from "./InputsPage";
 import { ViewError, NonIdealState } from "../components/states";
 import { Callout } from "../components/headings";
+import { toRelative } from '../utils/dates';
 
 
 const Ways = styled.div`
@@ -91,7 +92,7 @@ export const EmptyCollections = ({ project, inherited = [] }) => <div style={{ m
   </Callout>}
 </div>;
 
-const relative = date => date ? DateTime.fromISO(date).toRelative() : '';
+const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
 // who saved the latest version, else who created it
 const updater_name = c => c?.updated_by?.full_name || c?.updated_by?.user_name || creator_name(c);
 const is_inherited = (c, project) => c.inherited ?? (!!c.project && c.project !== project);
@@ -111,7 +112,7 @@ const Row = ({ project, collection: c, full_name, depth = 0, is_logged, toggleFa
       {!!c.description && <span className={`qa-description ${Classes.TEXT_MUTED}`}>{c.description}</span>}
     </span>
     <span className={`qa-meta ${Classes.TEXT_MUTED}`}>
-      <span><span title="The latest version">@{c.latest_version}</span> · {(c.size ?? 0).toLocaleString()} input{c.size === 1 ? '' : 's'}</span>
+      <span><span title="The latest version">@{c.latest_version}</span> · {(c.size ?? 0).toLocaleString('en')} input{c.size === 1 ? '' : 's'}</span>
       <span style={{ display: 'block' }}>{[is_pinned(c) && `pinned for ${(c.pinned_for ?? []).map(pin_label).join(', ') || 'your team'}`, updated && `updated ${updated}`].filter(Boolean).join(' · ')}</span>
     </span>
     {is_logged && <Button
@@ -242,10 +243,10 @@ const CollectionsPage = () => {
   const is_searching = search.trim().length > 0;
   const { pinned, favorites, own: all, ancestors } = organize_collections(list.filter(c => matcher(collection_search_text(c))), project);
   const props = { project, is_logged: !!user?.is_logged, toggleFavorite };
-  return <Page aria-labelledby="collections-title">
+  return <Page>
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
       <div style={{ marginRight: 'auto', maxWidth: 720 }}>
-        <h1 id="collections-title" className={Classes.HEADING} style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Icon icon={collections_icon} size={20}/>Collections</h1>
+        <h1 className={Classes.HEADING} style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Icon icon={collections_icon} size={20}/>Collections</h1>
         <p className={`qa-lede ${Classes.TEXT_MUTED}`} style={{ margin: '6px 0 0' }}>
           Named, versioned sets of inputs that batches and scripts run on: those of {project} and of its parent projects.
           {' '}The inputs themselves are on the <Link to={inputs_path(project)}>Inputs</Link> page.

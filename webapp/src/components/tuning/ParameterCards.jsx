@@ -17,6 +17,7 @@ import { differences, initial_values, neighbours, profile, resolve, valid_values
 import { short_value } from "./analysis";
 import { distinct_label, distinct_labels, plural, value_text } from "./report";
 import { Callout } from "../headings";
+import { key_metrics } from "../../keyMetrics";
 
 const choice_text = (value, parameter) => value === undefined ? 'default' : value_text(value, parameter);
 const values_text = (values, parameters) => parameters.map(p => `${p.name}: ${choice_text(values[p.name], p)}`).join(', ');
@@ -107,7 +108,8 @@ const ParameterControl = ({ parameter, value, shown, onChange, points, metric_la
       value={index}
       onChange={i => onChange(choices[i])}
       labelRenderer={(i, opts) => opts?.isHandleTooltip ? choice_text(choices[i], parameter) : <span className={Classes.TEXT_SMALL}>{choice_text(choices[i], parameter)}</span>}
-      aria-label={parameter.name}
+      // its value is the choice's position
+      handleHtmlProps={{ 'aria-label': parameter.name, 'aria-valuetext': choice_text(choices[index], parameter) }}
     />;
   else if (choices.length <= 5 && fits_segments(choices.map(c => choice_text(c, parameter))))
     control = <SegmentedControl
@@ -253,9 +255,7 @@ export const ParameterCards = ({ explored, ref_batch, metrics, card_props }) => 
     setWanted(next);
     setMoved(name);
   };
-  const metric = metrics?.default_metric && explored.metrics.includes(metrics.default_metric)
-    ? metrics.default_metric
-    : (metrics?.main_metrics ?? []).find(m => explored.metrics.includes(m));
+  const [metric] = key_metrics(metrics, { used: new Set(explored.metrics) });
   const metric_label = metrics?.available_metrics?.[metric]?.label ?? metric;
 
   return <>
@@ -282,8 +282,7 @@ export const ParameterCards = ({ explored, ref_batch, metrics, card_props }) => 
       </span>
     </Toolbar>
     {coverage < 0.6 && <Callout compact icon="grid" intent={Intent.WARNING} style={{ marginBottom: 12 }}>
-      The tests didn't run with every parameter set ({Math.round(coverage * 100)}% of them): when a test has no run with the values chosen, its card
-      shows the closest and says so.
+      The tests ran with {Math.round(coverage * 100)}% of the parameter sets: a card without a run for the values chosen shows the closest.
     </Callout>}
     {tests.map(test => <ParameterCard
       key={test.test}

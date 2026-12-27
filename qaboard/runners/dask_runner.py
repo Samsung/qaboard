@@ -129,7 +129,7 @@ from dataclasses import dataclass, field, replace, fields
 from typing import Any
 from collections.abc import Iterable, Iterator
 
-from .. import ui
+from .. import stopped, ui
 from .base import BaseRunner
 from .job import Job
 from .labels import label_value
@@ -660,6 +660,7 @@ def run_tasks(tasks: list[dict[str, Any]], job_options: dict[str, Any], env: dic
   client = None
   in_flight: dict[Any, dict[str, Any]] = {}
   def abort(_signo=None, _stackframe=None):
+    stopped.note(_signo)
     ui.echo('Aborted.')
     if client is not None:
       client.cancel(list(in_flight))

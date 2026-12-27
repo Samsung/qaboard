@@ -117,8 +117,8 @@ describe('the Admin menu', () => {
   const admin = () => screen.findByRole('link', { name: /^Admin/ });
   // its pages are in a panel, that its caret opens
   const open = async () => {
-    const submenu = await openPanel(screen.getByRole('button', { name: 'Admin pages' }), 'Quality gate');
-    return { access: submenu.getByRole('link', { name: 'Access' }), gate: submenu.getByRole('link', { name: 'Quality gate' }) };
+    const submenu = await openPanel(screen.getByRole('button', { name: 'Admin pages' }), 'Quality');
+    return { access: submenu.getByRole('link', { name: 'Access' }), gate: submenu.getByRole('link', { name: 'Quality' }) };
   };
 
   test('links to the Access page, and its caret lists the Admin pages', async () => {
@@ -126,7 +126,7 @@ describe('the Admin menu', () => {
     const item = await admin();
     expect(item).toHaveAttribute('href', '/kitefin/camera-isp/access');
     expect(item).not.toHaveClass('bp6-active');
-    expect(screen.queryByRole('link', { name: 'Quality gate' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Quality' })).toBeNull();
     const { access, gate } = await open();
     expect(access).toHaveAttribute('href', '/kitefin/camera-isp/access');
     expect(gate).toHaveAttribute('href', '/kitefin/camera-isp/admin/gate');
@@ -142,7 +142,7 @@ describe('the Admin menu', () => {
     expect(window.location.pathname).toBe('/kitefin/camera-isp/access');
   });
 
-  test('on the Quality gate page, the project menu stays, with Admin and its page highlighted', async () => {
+  test('on the Quality page, the project menu stays, with Admin and its page highlighted', async () => {
     renderSider('/kitefin/camera-isp/admin/gate');
     expect(await admin()).toHaveClass('bp6-active');
     const { access, gate } = await open();
@@ -260,6 +260,27 @@ describe('the Code menu', () => {
     open();
     await screen.findByRole('link', { name: /Files on main/ });
     expect(screen.queryByRole('link', { name: /Changes in/ })).toBeNull();
+  });
+});
+
+describe("the commit's artifacts", () => {
+  test('are in the Code menu, and in the sidebar while they are shown', async () => {
+    renderSider('/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly');
+    await screen.findByRole('link', { name: 'Output files' });
+    expect(screen.queryByRole('link', { name: 'Artifacts' })).toBeNull();
+    const menu = await openPanel(screen.getByRole('button', { name: 'More links to the code' }), "The commit's artifacts");
+    const link = menu.getByRole('link', { name: "The commit's artifacts" });
+    expect(link).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly&selected_views=artifacts');
+    expect(fireEvent.click(link)).toBe(false);
+    expect(await screen.findByRole('link', { name: 'Artifacts' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('have their own entry when the code has no web page', async () => {
+    const { NavList } = await import('../components/SiderNav');
+    const { CodeMenu } = await import('../AppSider');
+    const artifacts = in_menu => <li>{in_menu ? 'in the menu' : 'alone'}</li>;
+    renderWithProviders(<NavList><CodeMenu project="a" project_data={{ data: { git: { web_url: 'https://git.example/a' } } }} commit={{ id: '0123456789abcdef' }} artifacts={artifacts}/></NavList>);
+    expect(screen.getByText('alone')).toBeInTheDocument();
   });
 });
 

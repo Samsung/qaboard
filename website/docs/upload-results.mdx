@@ -18,9 +18,9 @@ Use `qa run` when QA-Board starts your code on each input of a batch ([Running y
 are already files.
 
 ## Upload a test report from a CI job {/* #quick-start */}
-Before you start, you need a QA-Board server that takes files: one that [accepts uploads](/docs/storage/uploads), or
-a [storage shared with it](/docs/storage/where-is-the-data). In a project that keeps a shared storage, `qa upload` saves
-the files there where it is mounted, and sends them to the server where it isn't, e.g. on GitHub-hosted runners. The server asks who sends files: a token in the job's
+Before you start, you need a QA-Board server that [accepts files](/docs/storage/uploads), which servers do by default. In
+a project with a [shared storage](/docs/storage/where-is-the-data), `qa upload` saves the files there where it is
+mounted, and sends them to the server where it isn't, e.g. on GitHub-hosted runners. The server asks who sends files: a token in the job's
 `QABOARD_TOKEN` variable ([create one](/docs/user-guide/account#access-tokens), with the `read` and `ingest`
 scopes; [for CI](/docs/ci-integration#tokens)), or a job that
 [signs in as itself](/docs/ci-integration#ci-without-secrets), once a service account trusts the repository.
@@ -45,26 +45,50 @@ scopes; [for CI](/docs/ci-integration#tokens)), or a job that
 3. **Open it.** The run's card shows the tests as a tree, against the reference run's: new failures, fixed, added
    and removed tests ([test reports](/docs/user-guide/other-viewers#test-reports)). Its metrics count the tests:
    `tests`, `passed`, `failed`, `errors`, `skipped`, `flaky` and `test_time`. Follow them on the **Trends** page
-   ([Track tests and benchmarks over time](/docs/tests-and-benchmarks-over-time)), and let the
+   ([below](#over-time)), and let the
    [quality gate](/docs/quality-gate) fail the CI when tests disappear.
 
 This works in any repository: it doesn't need a *qaboard.yaml*. In a CI job, `qa` reads the project (the
 repository's name) and the commit from the CI's environment. Elsewhere, run it from a
 [project](/docs/project-init), or give `--project group/repo`.
 
-On your computer, sign in with `qa auth login`. `qa --dryrun upload ...` says what would be sent, without a server:
-the run's project, commit, batch and name, the folder it is saved in, its files and its metrics.
+On your computer, sign in once with `qa auth login --server https://qaboard.example.com`: it also says which server
+to send to. Outside a git repository, the run has no commit: it joins your other runs from this computer, shown as
+**Runs from alice's machine** for alice; `--commit <sha>` attaches it to a commit. `qa --dryrun upload ...` says what would
+be sent, without a server: the run's project, commit, batch and name, its files and its metrics.
+
+Guides for tools that write files of their own: [MATLAB](/docs/from-matlab), [DVC](/docs/from-dvc) and
+[OpenROAD-flow-scripts](/docs/from-openroad).
+
+Outside a project, `qa upload` writes nothing in the current folder: it sends a copy of the files from
+*~/.cache/qaboard/uploads*, removed once the server has them. If the server was away, the copy stays there and `qa`
+says how to send it later with `qa sync`. In a project, the copy is in its *output/* folder, like the runs of `qa run`.
 
 ## What you can upload {/* #files */}
 Any file. The web app opens each with the viewer its name picks ([viewers and file formats](/docs/viewers)).
-Three kinds show on the run's card without anything in *qaboard.yaml*, and two give the run its metrics:
+These show on the run's card without anything in *qaboard.yaml*, and four give the run its metrics:
 
 | Files | Named like | On the card | Metrics |
 |---|---|---|---|
-| [Test reports](/docs/viewers#test-reports) (JUnit XML) | *junit.xml*, *\*.junit.xml*, *\*-junit.xml*, *TEST-\*.xml* | The tests, against the reference's | The counts of tests, and their time |
-| [Benchmark files](/docs/benchmarks#harnesses) | *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json* | Each benchmark, against the reference's | One per benchmark |
-| [Profiles](/docs/flame-graphs) | *\*.folded*, *\*.speedscope.json*, *\*.cpuprofile* | A differential flame graph | |
+| [Test reports](/docs/viewers#test-reports): JUnit XML, `go test -json`, TRX, CTRF, TAP, Allure | *junit.xml*, *\*.junit.xml*, *TEST-\*.xml*, *go-test.json*, *\*.trx*, *ctrf-report.json*, *\*.tap*, the *allure-results/* folder | The tests, against the reference's | The counts of tests, and their time |
+| [Benchmark files](/docs/benchmarks#harnesses), and [load tests](/docs/benchmarks#load-tests) | *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json*, *\*.benchmarks.xml*, *locust_stats.csv* | Each benchmark, against the reference's | One per benchmark |
+| [Profiles](/docs/flame-graphs) | *\*.folded*, *\*.speedscope.json*, *\*.pb.gz*, *\*.cpuprofile* | A differential flame graph | |
+| [Events](/docs/viewers#events) | *events.jsonl*, *\*.events.jsonl* | What is new and gone, by time, against the reference's | The errors and warnings |
+| [Fields of numbers](/docs/viewers#fields) | *\*.npy*, *\*.npz*, *\*.nc*, *\*.fits*, when *qaboard.yaml* has no visualization | Their values as colors, next to the reference's, and their difference |
+| [3D volumes](/docs/viewers#volumes) | *\*.nii*, *\*.nii.gz*, with their label map (*\*label\**, *\*seg\**) and ground truth (*\*truth\**) next to them | Slices, next to the reference's, with the maps over them | |
+| [Robots' recordings](/docs/robot-recordings) | *\*.mcap*, *\*.bag*, *\*.db3* | The recording, next to the reference's, and its events | The errors and warnings of their logs |
+| [Trajectories](/docs/viewers#trajectories) | *\*.tum*, with their ground truth (*truth.tum*, *groundtruth.txt*, *gt.tum*...) next to them | Each axis over time and the path in 3D, with the reference's | |
+| [promptfoo's results](#promptfoo) | Any *.json* name | A run per test, with its conversation | The pass rate, score, cost, latency and tokens |
+| Images, videos, plots, HTML pages | *.png*, *.jpg*, *.tif*, *.mp4*, *.webp*, *\*.plotly.json*, *.html*... ([viewers](/docs/visualizations#available-file-viewers)) | Each next to the reference's, until [*qaboard.yaml* lists visualizations](/docs/visualizations) | |
 | Anything else | | In **Output files**; on the card if [*qaboard.yaml* lists it](/docs/visualizations) | |
+
+A folder of images shows on the card by itself:
+- files that differ by a number (*frame_001.png*...) are one visualization with a slider;
+- the same file in several folders is one visualization with a menu;
+- with more than 4 such groups, the images of a folder are one visualization with a menu of their names.
+
+The **View options** list them, to hide them or pick the file every card shows
+([files to show](/docs/visualizations#try-in-the-web-app)).
 
 ```bash
 pytest --junitxml=junit.xml --benchmark-json=pytest.benchmarks.json
@@ -77,18 +101,47 @@ qa upload --input codec junit.xml pytest.benchmarks.json cpu.folded build/covera
 - **`--as` renames** the only file given, e.g. when a tool writes *results.xml*:
   `qa upload results.xml --as junit.xml`.
 - **Add metrics** with `-m name=value`, or from a JSON file with `--metrics metrics.json`. They win over those read
-  from the files. `--no-read` reads none.
-- **Several test reports add up** in the metrics, like the report per class that Maven and Gradle write. The card
-  shows the first four files of each kind; the others are in **Output files**.
+  from the files. `--no-read` reads none. The file can say [how to show them](/docs/computing-quantitative-metrics#declaring-metrics),
+  `{"psnr": {"value": 31.2, "suffix": " dB"}}`, or be the *metrics.json* of a `qa run`.
+- **Allure's *allure-results/* folder** is saved as it is, with its results in one file next to it,
+  *allure-results.json*: the card shows that file as a test report, and the run gets the tests' metrics.
+- **Several test reports add up** in the metrics, like the report per class that Maven and Gradle write. A test in two
+  reports of a run, e.g. in *junit.xml* and *rerun.junit.xml*, counts once, as flaky when it failed in one and passed in
+  the other. The card shows the first four files of each kind; the others are in **Output files**.
 - **Metrics come grouped**: the tests' counts in `Tests`, the benchmarks in `Benchmarks/<family>`, so that **Trends**
   shows them over time without configuration. With several benchmark files, each file's name is a level, and a prefix
   of its metrics' keys: `Benchmarks/pytest/codec`, `pytest_...` ([grouping metrics](/docs/computing-quantitative-metrics#grouping-metrics)).
-- **In a folder**, hidden folders (*.git*, *.venv*) are left out, and so is *output/*, where `qa` keeps a copy of
-  the runs it shares from this computer.
+- **In a folder**, hidden folders (*.git*, *.venv*) are left out, and so is *output/*, where `qa run` keeps the
+  runs it shares from this computer.
 - **Some names are QA-Board's own** in every run: *metrics.json*, *metrics_definitions.json*, *run.json*,
   *manifest.outputs.json*, *manifest.inputs.json*, *series.json* and *series.jsonl*. Give metrics
   with `--metrics`, and save other files under another name with `--as`. A *log.txt* of yours is the run's log.
-- **A test report under another name** is saved as any file: `qa` tells you, and `--as junit.xml` fixes it.
+- **A test report under another name** is saved as any file: `qa` tells you, and `--as junit.xml` (or
+  `--as go-test.json`, `--as ctrf-report.json`) fixes it.
+
+## LLM evals: promptfoo's results {/* #promptfoo */}
+Give `qa upload` the JSON file that [promptfoo](https://www.promptfoo.dev/) writes. Each test is a run, so
+that you see which answers changed since the reference, not only the pass rate:
+
+```bash
+npx promptfoo eval -o results.json
+qa upload --input assistant results.json
+```
+
+- **A run is a test for a provider and a prompt.** Its name is the test's `description`, or its variables without one, after your
+  `--input`: `assistant/asks before a reboot`. With several providers or prompts in the file, they are the run's configurations.
+  Give your tests a description, and your prompts a `label`: a run whose name changes isn't compared with the reference's.
+- **Its card shows the conversation**, aligned with the reference's, and each assertion with why it failed
+  ([conversations](/docs/user-guide/other-viewers#transcripts)).
+- **Its metrics** are `pass_rate`, `score`, `cost` in dollars, `latency` in seconds, `tokens`, and your assertions' named
+  metrics (`metric: accuracy`). With `--repeat 5`, they are the means of the 5 answers: `pass_rate` says 80%.
+  If your [metrics file](/docs/computing-quantitative-metrics#declaring-metrics-in-a-metrics-file) declares one of them, its label, unit, target... win:
+  mind that its unit is the one above.
+- **A test that couldn't run**, e.g. the provider timed out, is a failed run without metrics: it doesn't count as a wrong answer.
+- **The test's `metadata`** describes the run, to [group runs](/docs/log-from-code#metadata), e.g. by category.
+
+`--each` takes the files of several evals. `--no-read` saves the file as it is, in one run. promptfoo's other formats
+(*.jsonl*, *.csv*, *.html*) are saved like any file.
 
 ## Name the run {/* #identity */}
 A run is identified like any run: a project, a commit, a batch, an input and configurations. Runs with the same
@@ -96,65 +149,133 @@ input and configurations are compared from a commit to the next, and with the re
 
 | | Option | Default |
 |---|---|---|
-| What was tested: the input | `--input codec` | In a CI job: the job's name, then the file's name without its extension (`unit-tests/junit`), or the job's name alone with several paths. Elsewhere: the file's name without its extension. In a GitHub matrix, give each job its own, e.g. `--input unit-tests-${{ matrix.os }}`: jobs of a matrix have the same name |
+| What was tested: the input | `--input codec` | In a CI job: the job's name, then the file's name without its extension (`unit-tests/junit`), or the job's name alone with several paths. Elsewhere: the file's name without its extension. Jobs of a GitHub matrix have the same name: give each its own `--input`, or [a configuration](#over-time) when they run the same tests |
 | How: the configurations | `qa -c O3 -c '{"threads": 4}' upload ...` | None |
 | The batch, in the web app | `qa --label nightly upload ...` | `default`: the CI's results. Outside the CI, your own batch, like `qa run` |
 | The group of tests, on the run's card | `--batch unit-tests` | None |
 | The project and the commit | `--project group/repo`, `--commit <id>` | The *qaboard.yaml*'s or the CI's repository; the git `HEAD` or the CI's commit |
 
+- **Describe the input** with `--metadata device=watch-6 --metadata activity=running`: the web app groups the runs by it, and
+  it doesn't identify the run ([what metadata is](/docs/log-from-code#metadata)).
 - **Name runs yourself for a history that lasts:** the default names change when a job is renamed, or uploads another
   file. `--input` doesn't.
 - **One run per file:** `qa upload --each 'build/test-results/*.xml'` names each run after its file.
+- **One run per row of a table:** `qa upload --each-row results.csv --input-from scene` ([below](#each-row)).
 - **Uploading the same run again replaces it**: the web app shows the latest, and remembers the earlier attempts.
 - **`--failed`** says that what made the files couldn't finish, e.g. the test runner crashed. Failing tests don't
   fail the run: the run measured them.
 
+## A table of results: a run per row {/* #each-row */}
+Many tools write one table: a benchmark with a row per scene, a sweep with a row per configuration. `--each-row` makes a run
+of each row, so that you compare them with the reference one by one, filter them, and gate them.
+
+Try it with a file of three rows:
+
+```bash
+cat > results.csv <<'EOF'
+scene,sensor,PSNR (dB),Latency (ms)
+night-street,imx766,30.5,12.1
+harbor,imx766,38.2,11.8
+portrait,imx800,41.0,
+EOF
+qa upload --each-row results.csv --input-from scene
+```
+
+This makes the runs `night-street`, `harbor` and `portrait`, each with its `PSNR` and `Latency`. `portrait` has no latency:
+empty cells, `NA`, `NaN`, `null`, `-` and `.` are missing values, never 0.
+
+| Columns | Become |
+|---|---|
+| Those of `--input-from Subset,Type` | The run's input, joined with `/`: `GC>70/SNP` |
+| Those of `--config-from lr,seed` | The run's configuration: `{"lr": 0.1, "seed": 3}`. Without `--input-from`, the input is the file's name, or `--input` |
+| Numbers, `true` and `false` | A metric. A unit in the header, like `Latency (ms)` or `size [MB]`, or the `%` of the values, shows after the metric's value |
+| Texts | [Metadata of the input](/docs/log-from-code#metadata), to group runs by. A text that changes between two rows of the same input is a parameter of the run instead |
+| Those of `--metadata-from age` | Metadata too, for numbers that describe the input |
+
+- **Two rows can't be the same run.** When they have the same input and configuration, `qa` stops before it sends anything,
+  and says which columns tell them apart.
+- **Keep some of the rows** with `--where Filter=PASS`. Repeat it for other columns, or for other values of a column.
+- **Check first** with `qa --dryrun upload --each-row ...`: it prints what the columns become, and the first runs.
+- **Thousands of rows are fine**: each is one small request, and `qa` sends several at a time. Uploading the table again
+  replaces the runs. They have no files: to keep the table, upload it as a run of its own, with `qa upload results.csv`.
+- CSV, TSV, and what spreadsheets save (semicolons, `0,93`). A column `compute_time`, in seconds, or `is_failed`, is the
+  run's own.
+
+**Variant calling, one run per stratum.** hap.py's *extended.csv* has a row per variant type, stratum, filter and genotype.
+This keeps the rows of the calls that pass the filters, and names the runs like `GC>70/SNP`:
+
+```bash
+qa upload --each-row happy.extended.csv --input-from Subset,Type \
+  --where Filter=PASS --where 'Subtype=*' --where 'Genotype=*'
+```
+
+**A sweep, one run per configuration:**
+
+```bash
+qa --label lr-sweep upload --each-row sweep.csv --input coco-mini --config-from lr,seed
+```
+
+Metrics are neither better up nor down until you say it, in the project's
+[metrics file](/docs/computing-quantitative-metrics#declaring-metrics).
+
 ## In your CI {/* #ci */}
+Upload the files after the tests, also when tests fail. `<your-qaboard>` is your server's address, like
+`qaboard.example.com`.
 
 <Tabs groupId="ci" queryString>
 <TabItem value="github-actions" label="GitHub Actions" default>
 
-```yaml title=".github/workflows/tests.yml"
-jobs:
-  unit-tests:
-    runs-on: ubuntu-latest
-    permissions:
-      id-token: write   # the job signs in to QA-Board as itself, without a stored secret
-      contents: read
-    env:
-      QABOARD_URL: https://qaboard.example.com
-      # until a service account trusts the repository, a token saved as a secret:
-      # QABOARD_TOKEN: ${{ secrets.QABOARD_TOKEN }}
-    steps:
-      - uses: actions/checkout@v4
-      - run: pip install qaboard pytest
-      - run: pytest --junitxml=junit.xml
-      - run: qa upload --input unit-tests junit.xml
-        if: always()   # also when tests failed
-```
+<RepoFile path="website/snippets/ci/github-actions-trends.yml" title=".github/workflows/tests.yml" highlight="27-30" untested />
 
 </TabItem>
 <TabItem value="gitlab-ci" label="GitLab CI">
 
-```yaml title=".gitlab-ci.yml"
-unit-tests:
-  variables:
-    QABOARD_URL: https://qaboard.example.com
-  id_tokens:
-    QABOARD_ID_TOKEN:
-      aud: https://qaboard.example.com
-  script:
-    - pip install qaboard pytest
-    # upload the report even when tests fail, and fail the job if it isn't sent (after_script can't)
-    - pytest --junitxml=junit.xml || status=$?
-    - qa upload --input unit-tests junit.xml
-    - exit ${status:-0}
-```
+<RepoFile path="website/snippets/ci/gitlab-ci-trends.yml" title=".gitlab-ci.yml" highlight="16-17" untested />
 
 </TabItem>
 </Tabs>
 
 How jobs sign in, as themselves or with a token: [CI integration](/docs/ci-integration#ci-without-secrets).
+
+### Find flaky pytest tests {/* #flaky-tests */}
+Run the tests that failed a second time, and write a second report. Then upload both:
+
+```bash
+pytest --junitxml=junit.xml || pytest --last-failed --junitxml=rerun.junit.xml
+qa upload --input unit-tests '*junit.xml'
+```
+
+A test that failed then passed counts as `flaky`, and **Trends** shows which tests are. One that failed twice counts as
+`failed`. The first command succeeds when all the tests pass the second time: the job passes with flaky tests, which stay
+visible in QA-Board.
+
+Don't use the `--reruns` option of [pytest-rerunfailures](https://github.com/pytest-dev/pytest-rerunfailures) for this: its report
+only has the last try, so a flaky test looks like one that passed.
+
+## Follow tests and benchmarks over time {/* #over-time */}
+With that job, there is nothing else to set up. Each commit shows its
+[tests](/docs/user-guide/other-viewers#test-reports) and [benchmarks](/docs/user-guide/other-viewers#benchmarks) against
+the reference's. After a few commits, **Trends** shows what broke and since when, which tests are flaky, and what got slower
+at which commit: see [Trends](/docs/user-guide/trends#tests-and-benchmarks). `qa` prints the link to the branch's Trends page.
+
+<Shot id="history/trends-tests" />
+
+- **In a matrix that runs the same tests**, like a job per Python version, give each upload a configuration rather than
+  another `--input`: `qa --configuration py3.13 upload ...`. Trends then knows they ran the same tests, and counts each
+  once per configuration.
+- **To fail the pull request when tests fail or disappear**, add rules to a [*qaboard.yaml*](/docs/project-init) and run
+  [`qa gate`](/docs/quality-gate) (experimental), which can also
+  [comment on the pull request](/docs/quality-gate-pull-requests):
+
+  ```yaml title="qaboard.yaml"
+  gate:
+    rules:
+      - {metric: failed, max: 0, aggregate: max}       # no failing test, in any run
+      - {metric: tests, per_test_max_regression: 0%}   # no run loses tests
+  ```
+
+- **To get benchmark numbers you can compare**, count instructions or measure on a quiet machine, because shared CI
+  runners are noisy: see [Stable benchmarks in CI](/docs/benchmarking-in-ci).
 
 ## From Python {/* #python */}
 `qa upload` is [`qaboard.start_run()`](/docs/log-from-code) from the shell. In a script, do the same and more:
@@ -172,13 +293,13 @@ with qb.start_run(input="codec", label="nightly", batch="unit-tests") as run:
 - **Start the runs again from the web app.** QA-Board doesn't know how the files were made. For runs it can redo
   and tune, wrap your code with [`qa run`](/docs/running-your-code).
 - **Add files to a run that ended.** Upload everything a run has at once, or make it two runs.
-- **Convert files.** The web app reads `perf script` output and pprof files once converted to folded stacks, and a
+- **Convert files.** The web app reads `perf script` output once converted to folded stacks, and a
   Criterion directory once written as one file: see [profiles](/docs/flame-graphs#flame-graph-recipes) and
   [benchmark suites](/docs/benchmarks#benchmarks-format).
 
 ## Where next
 <Cards>
-  <Card title="Track tests and benchmarks over time" to="/docs/tests-and-benchmarks-over-time">From the CI's files to each test and benchmark over a branch's commits.</Card>
+  <Card title="Trends" to="/docs/user-guide/trends" eyebrow="User guide">Each test and benchmark over a branch's commits, and the commit that changed them.</Card>
   <Card title="Tests and coverage over time" to="/docs/use-cases/software-quality" eyebrow="Use case">What a team sees once its test reports are runs.</Card>
   <Card title="Without a shared storage" to="/docs/storage/uploads">How files reach the server from any machine.</Card>
   <Card title="The quality gate" to="/docs/quality-gate">Fail the CI when tests disappear or benchmarks slow down.</Card>

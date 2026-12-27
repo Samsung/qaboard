@@ -294,11 +294,11 @@ test('sidebar panels open in view', async ({ page }) => {
   };
   // links to the commit on the git host
   await expect_submenu_in_view(nav.getByRole('button', { name: 'More links to the code' }), 'Repository');
-  await expect_submenu_in_view(nav.getByRole('button', { name: 'Integrations' }), /learn how to link/);
+  await expect_submenu_in_view(nav.getByRole('button', { name: 'Integrations' }), /Learn how to add links/);
   // collapsed to icons, the items keep their names
   await nav.getByRole('button', { name: 'Collapse the sidebar' }).click();
   await expect(nav.getByRole('button', { name: 'Expand the sidebar' })).toBeVisible();
-  for (const name of ['Visualizations', 'Artifacts & configs', 'Tuning analysis'])
+  for (const name of ['Visualizations', 'Output files', 'Tuning analysis'])
     await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
   // the entries with pages: their icon shows them
   for (const name of ['Metrics', 'Integrations', 'Code'])
@@ -318,6 +318,72 @@ test('the sidebar starts collapsed on narrow windows, before the app runs', asyn
     const sider_width = await page.evaluate(() => document.documentElement.style.getPropertyValue('--qa-sider-width'));
     expect(sider_width, `${width}px`).toBe(page_leaves);
   }
+});
+
+// Phones: project pages fit the screen, their bars on one row; drawers and dialogs too
+test('phones: project pages, their bars, drawers and dialogs fit the screen', async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
+  const with_runs = { ...commit, branch: 'feature/a-rather-long-branch-name', batches: { default: { id: 1, label: 'default', valid_outputs: 9, pending_outputs: 6, running_outputs: 0, failed_outputs: 3, aggregated_metrics: {}, outputs: {}, data: {} } } };
+  await page.route(url => /^\/api\/v1\/(commit|commits)\/?$/.test(url.pathname), route => route.fulfill({ json: /commits/.test(route.request().url()) ? [with_runs] : with_runs }));
+  const fits = async (what, width) => {
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `${what} at ${width}px`).toBeLessThanOrEqual(0);
+  };
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/${project}/commits`);
+    await expect(page.getByText('Hello world').first()).toBeVisible();
+    await fits('commits list', width);
+    // the bar's dates, refresh and search are all in view, the search an icon that takes the bar once focused
+    const bar = page.locator('.bp6-navbar').first();
+    expect(await bar.evaluate(element => element.scrollWidth - element.clientWidth), `commits bar at ${width}px`).toBeLessThanOrEqual(0);
+    const search = page.getByPlaceholder(/Search, or go to/);
+    await search.click();
+    expect((await search.boundingBox()).width, `focused search at ${width}px`).toBeGreaterThan(width / 2);
+    // focused, the search starts where the bar's content does and ends in the screen: nothing of the dates peeks out
+    const search_box = await search.boundingBox();
+    expect(search_box.x + search_box.width, `focused search at ${width}px`).toBeLessThanOrEqual(width);
+    await expect(page.locator('.bp6-navbar .bp6-navbar-group').first()).toHaveCSS('visibility', 'hidden');
+    await page.keyboard.press('Escape');
+
+    await page.goto(`/${project}/commit/abc123`);
+    await expect(page.getByRole('region', { name: 'What we compare' })).toBeVisible();
+    await fits('commit page', width);
+    // a row's filter takes the row once focused, without the help's tooltip, and stays in the screen
+    const filter = page.getByRole('textbox', { name: 'Filter runs', exact: true });
+    await filter.click();
+    const filter_box = await filter.boundingBox();
+    expect(filter_box.width, `focused filter at ${width}px`).toBeGreaterThan(width / 2);
+    expect(filter_box.x + filter_box.width, `focused filter at ${width}px`).toBeLessThanOrEqual(width);
+    await expect(page.getByRole('button', { name: 'How to filter runs' }).first()).toBeHidden();
+    await fits('commit page, filter focused', width);
+    await page.keyboard.press('Escape');
+    await page.locator('body').click({ position: { x: 5, y: 400 } });
+    // the header's rows end in the screen
+    for (const row of await page.locator('.qa-comparison-header .qa-row').all()) {
+      const box = await row.boundingBox();
+      expect(box.x + box.width, `a header row at ${width}px`).toBeLessThanOrEqual(width + 1);
+      for (const actions of await row.locator('.qa-row-actions').all()) {
+        const end = await actions.boundingBox();
+        expect(end.x + end.width, `a row's menus at ${width}px`).toBeLessThanOrEqual(width + 1);
+      }
+    }
+
+    await page.goto(`/${project}/trends/master`);
+    await expect(page.getByText('Performance over time').first()).toBeVisible();
+    await fits('trends', width);
+
+    await page.evaluate(() => { window.location.hash = '#whats-new'; });
+    const drawer = page.locator('.bp6-drawer').filter({ hasText: "What's new" });
+    // once it has slid in
+    await expect(drawer).toHaveClass(/overlay-enter-done/);
+    const box = await drawer.boundingBox();
+    expect(box.x, `What's new at ${width}px`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `What's new at ${width}px`).toBeLessThanOrEqual(width + 1);
+  }
+  await page.waitForLoadState('networkidle');
+  // the release notes' older highlights name their icons in data: they load when the panel opens
+  testInfo.errors_seen = testInfo.errors_seen.filter(error => !error.includes('blueprint-icons-loader'));
 });
 
 // Committers' avatars often can't be found or loaded
@@ -410,9 +476,18 @@ const user_management_api = {
     gate_updated: { at: '2026-09-01T10:00:00Z', by: 'alice' },
     reference: {
       exists: true, branch: 'master', has_config: true, has_gate: true, error: null, reference: 'master', batches: ['default'],
-      rules: [{ metric: 'psnr', kind: 'max_regression', limit: 0.01, aggregate: 'median' }],
+      rules: [{ metric: 'psnr', kind: 'max_regression', limit: 0.01, unit: '%', aggregate: 'median' }],
       max_failed_runs: 0, require_bit_accuracy: false,
     },
+  },
+  '/api/v1/project/metrics': {
+    project, branch: 'master', total: 2,
+    batch: { label: 'default', commit: 'a'.repeat(40), message: 'Faster decoder', branch: 'master', authored_datetime: '2026-09-01T10:00:00', is_reference: true, runs: 12, more_runs: false },
+    metrics: [
+      { metric: 'psnr', kind: 'number', runs: 12, aggregation: 'median', value: 31.2, definition: { label: 'PSNR', suffix: ' dB', smaller_is_better: false } },
+      { metric: 'latency_p99', kind: 'number', runs: 12, aggregation: 'median', value: 8, definition: null },
+    ],
+    default_key: { source: 'automatic', metrics: ['psnr'] },
   },
   '/api/v1/directory': { users: [{ id: 2, user_name: 'bob', full_name: 'Bob' }], groups: [{ id: 7, name: 'camera-team' }] },
   '/api/v1/admin/groups': { groups: [{ id: 7, name: 'camera-team', description: 'Camera algorithms', member_count: 4, rule_count: 1 }] },
@@ -467,16 +542,22 @@ test.describe('user management pages', () => {
     // from the sidebar's Admin pages
     const nav = page.getByRole('navigation', { name: 'Navigation' });
     await nav.getByRole('button', { name: 'Admin pages' }).click();
-    await nav.getByRole('link', { name: 'Quality gate' }).click();
+    await nav.getByRole('link', { name: 'Quality' }).click();
     await expect(page).toHaveURL(new RegExp(`/${project}/admin/gate$`));
-    await expect(page.getByRole('navigation', { name: 'Project admin' }).getByRole('link', { name: 'Quality gate' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('navigation', { name: 'Project admin' }).getByRole('link', { name: 'Quality' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('table', { name: 'Rules in qaboard.yaml' }).getByText('median may get worse by at most')).toBeVisible();
+    // what the project measures, the metrics owners star come first
+    const metrics = page.getByRole('table', { name: 'Metrics' });
+    await expect(metrics.getByRole('row', { name: /PSNR/ })).toContainText('31.2 dB');
+    await metrics.getByRole('button', { name: 'Key metric: latency_p99' }).click();
+    await expect(metrics.getByRole('row').nth(1)).toContainText('latency_p99');
+    await expect(page.getByRole('button', { name: 'Save the metrics' })).toBeEnabled();
     // owners edit the project rules
     const rule = page.getByRole('group', { name: 'Rule 1' });
     await expect(rule.getByLabel('Metric')).toHaveValue('latency_p99');
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
     await rule.getByLabel('Limit').fill('20%');
-    await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
     await page.waitForLoadState('networkidle');
   });
 

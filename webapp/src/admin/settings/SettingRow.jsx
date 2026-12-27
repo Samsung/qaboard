@@ -164,7 +164,7 @@ export const SettingRow = ({ setting, highlighted, wide }) => {
           variant="minimal"
           icon={setting.secret ? 'eraser' : 'reset'}
           text={reset_text}
-          aria-label={`Reset ${setting.key} to its default`}
+          aria-label={`${reset_text}: ${setting.key}`}
           disabled={saving}
           onClick={() => save(null)}
         />

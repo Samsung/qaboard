@@ -1,16 +1,18 @@
 // The home page's center: the user's batches that run, that need attention, that ended, then teammates'
+// Rows are quiet: the icon at their start is their only color, the rest is text (BatchRecap).
 import { useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Classes, Collapse, Icon, Intent, Spinner, Tag, Tooltip } from "@blueprintjs/core";
+import { Button, Classes, Collapse, Icon, Intent, Spinner, Tooltip } from "@blueprintjs/core";
 
 import { Link } from "../router";
-import { batch_name, batch_url, BatchStatus, DefaultMetric } from "../BatchList";
+import { batch_name, batch_url, BatchRecap, DefaultMetric } from "../BatchList";
 import { usePrefsStore } from "../stores/prefs";
-import { useSiteConfig, useUser } from "../hooks";
+import { useUser } from "../hooks";
 import { metrics_fill_defaults } from "../utils";
 import { runningQuery, failedQuery, recentQuery, othersQuery, recent_size, attention_days } from "./api";
 import { is_running, needs_attention } from "./logic";
 import { BatchRow, Empty, LoadError, Rows, Section, SkeletonRows } from "./parts";
+import { BatchEndIcon } from "../components/MissedTags";
 
 
 const logs_url = batch => {
@@ -36,7 +38,7 @@ export const RunningNow = ({ query }) => {
       ? <LoadError what="your running batches" error={query.error} onRetry={() => query.refetch()}/>
       : <Rows aria-label="Your running batches">
         {running.map(batch => <BatchRow key={batch.id} batch={batch} icon={<Spinner size={16} intent={Intent.PRIMARY}/>}>
-          <BatchStatus batch={batch}/>
+          <BatchRecap batch={batch}/>
           <RowLink to={logs_url(batch)} icon="console" text="Logs" label={`The logs of ${batch_name(batch)}`}/>
         </BatchRow>)}
       </Rows>}
@@ -59,8 +61,7 @@ export const NeedsAttention = ({ query }) => {
       ? <LoadError what="your failed batches" error={query.error} onRetry={() => query.refetch()}/>
       : <Rows aria-label="Your batches with failed runs">
         {batches.map(batch => <BatchRow key={batch.id} batch={batch} icon={<Icon icon="error" intent={Intent.DANGER}/>}>
-          <Tag minimal intent={Intent.DANGER}>{batch.failed_outputs} failed</Tag>
-          {batch.valid_outputs > 0 && <Tag minimal intent={Intent.SUCCESS} icon="tick-circle">{batch.valid_outputs}</Tag>}
+          <BatchRecap batch={batch}/>
           <RowLink to={logs_url(batch)} icon="console" text="Logs" label={`The logs of ${batch_name(batch)}`}/>
           <Tooltip content="Hide it from here. It comes back if it runs again and runs fail." hoverOpenDelay={300}>
             <Button variant="minimal" size="small" icon="cross" aria-label={`Dismiss ${batch_name(batch)}`} onClick={() => dismiss(batch.id, batch.failed_outputs, batch.latest_output_datetime)}/>
@@ -87,10 +88,11 @@ export const Recent = ({ query }) => {
       {finished.map(batch => <BatchRow
         key={batch.id}
         batch={batch}
-        icon={batch.failed_outputs > 0 ? <Icon icon="error" intent={Intent.DANGER}/> : <Icon icon="tick-circle" intent={Intent.SUCCESS}/>}
+        icon={<BatchEndIcon batch={batch}/>}
       >
-        <BatchStatus batch={batch}/>
-        {batch.default_metric && <DefaultMetric batch={batch} qatools_metrics={default_metric_of(batch)}/>}
+        <BatchRecap batch={batch}>
+          {batch.default_metric && <DefaultMetric quiet batch={batch} qatools_metrics={default_metric_of(batch)}/>}
+        </BatchRecap>
       </BatchRow>)}
     </Rows>}
   </Section>;
@@ -125,39 +127,11 @@ export const FromYourProjects = ({ projects }) => {
         {query.data && batches.length === 0 && <Empty>Nobody else ran batches in your projects lately.</Empty>}
         {batches.length > 0 && <Rows aria-label="Your teammates' batches">
           {batches.map(batch => <BatchRow key={batch.id} batch={batch} show_user icon={<Icon icon="person" className={Classes.TEXT_MUTED}/>}>
-            <BatchStatus batch={batch}/>
+            <BatchRecap batch={batch}/>
           </BatchRow>)}
         </Rows>}
       </div>
     </Collapse>
-  </Section>;
-};
-
-
-// Short commands: they don't break across lines
-const Command = ({ children }) => <code className={Classes.CODE} style={{ whiteSpace: 'nowrap' }}>{children}</code>;
-
-// New users: how their batches get here
-export const GetStarted = () => {
-  const { docs_root } = useSiteConfig();
-  const steps = [
-    { icon: 'key', title: 'Sign your runs', body: <>Run <Command>qa auth login</Command> in your terminal: the runs you send then show here, as yours. <a href={`${docs_root}docs/installation#signing-in`}>How to sign in</a></> },
-    { icon: 'play', title: 'Send your first results', body: <>Run your code on your inputs with <Command>qa batch</Command>, save the files your tools wrote with <Command>qa upload</Command>, log from Python with <Command>qaboard.start_run()</Command>, or use <strong>Run tests / tuning</strong> on a commit's page. <a href={`${docs_root}docs/running-your-code`}>Run your code</a> · <a href={`${docs_root}docs/upload-results`}>Upload results</a> · <a href={`${docs_root}docs/log-from-code`}>Log from code</a> · <a href={`${docs_root}docs/user-guide/running-from-the-webapp`}>Run from the web app</a></> },
-    { icon: 'projects', title: 'Explore the projects', body: <>See what your teammates run, and pin your projects with their star. <Link to="/projects">Explore all projects</Link></> },
-  ];
-  return <Section id="get-started" title="Get started" icon="flag">
-    <p className={Classes.TEXT_MUTED} style={{ margin: '4px 0 8px' }}>Your batches will show here: what runs now, what failed, what ended.</p>
-    <ol style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-      {steps.map(({ icon, title, body }, i) => <li key={title} style={{ display: 'flex', gap: 12, padding: '10px 0', borderTop: i ? '1px solid var(--qa-border)' : undefined }}>
-        <span style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: '50%', background: 'var(--qa-hover)', color: 'var(--qa-link)' }}>
-          <Icon icon={icon}/>
-        </span>
-        <div style={{ minWidth: 0 }}>
-          <strong>{i + 1}. {title}</strong>
-          <p style={{ margin: '2px 0 0' }}>{body}</p>
-        </div>
-      </li>)}
-    </ol>
   </Section>;
 };
 

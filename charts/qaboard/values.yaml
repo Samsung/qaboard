@@ -56,9 +56,9 @@ config:
   # QABOARD_GITHUB_CLIENT_ID: Ov23li...
   # QABOARD_GITHUB_ALLOWED_ORGANIZATIONS: my-company
 
-# The storage where runs save their results (outputs and artifacts), shared by the `qa` CLI and the server.
-# Runs tell the server the path of their results: everything must see the storage at the same absolute path,
-# mountPath, and your projects must save their results there (`storage` in qaboard.yaml, by default /mnt/qaboard).
+# The storage where the server keeps results (outputs and artifacts): the files that runs send it over HTTP.
+# Optional, for big outputs: the machines that run `qa` can mount it too, at the same absolute path, mountPath. Projects
+# whose qaboard.yaml sets `storage` to it then save their files there themselves.
 # The chart mounts it in:
 # - the backend, at mountPath: it lists, reads and deletes results, and QABOARD_STORAGE_ROOTS is set to mountPath
 # - the proxy, at /var/qaboard<mountPath>, read-only: nginx serves /s/<path> from /var/qaboard/<path>
@@ -67,9 +67,9 @@ config:
 results:
   enabled: false
   mountPath: /mnt/qaboard
-  # Also save there, under <mountPath>/<project>/-/, the files of runs that don't mount the storage: they send them
-  # over HTTP (projects without `storage` in qaboard.yaml, or `storage: upload`), always with a token. false: the
-  # server refuses them. See https://samsung.github.io/qaboard/docs/backend-admin/uploads
+  # Save there, under <mountPath>/<project>/-/, the files that runs send over HTTP, always with a token: projects
+  # without `storage` in qaboard.yaml (the default), or with `storage: upload`. false: the server refuses them, and
+  # every project needs a shared `storage`. See https://samsung.github.io/qaboard/docs/backend-admin/uploads
   uploads: true
   # Set one of existingClaim, nfs or hostPath. Else the chart creates a PersistentVolumeClaim.
   # An existing PersistentVolumeClaim, e.g. on a storage class for NFS, EFS, Filestore or Azure Files
@@ -94,6 +94,11 @@ results:
 #   the proxy and cantaloupe; results.mountPath must be another folder. If you set config.QABOARD_STORAGE_ROOTS,
 #   add /mnt/qaboard to it.
 # - their database, unless it already has QA-Board's tables: existing data is never touched.
+# Their files are where `qa` writes in a shared storage: servers without one (QABOARD_STORAGE_SHARED_FOLDERS=false, or
+# set up for several organizations) refuse them until you add /mnt/qaboard/kitefin as a data folder:
+# config.QABOARD_DATA_ROOTS=/mnt/qaboard/kitefin, then `qaboard-admin data-folders add /mnt/qaboard/kitefin` in the
+# backend. Anyone who can open QA-Board then reads them, whatever the projects' visibility
+# (website/docs/backend-admin/uploads.mdx, "Servers without a shared storage").
 demoData:
   enabled: false
   # Default: <image.repository>:demo-data-<version> ("latest": <image.repository>:demo-data), see image above.
@@ -104,6 +109,13 @@ demoData:
   storageClass: ""
   # ReadWriteMany: pods can run on several nodes
   accessMode: ReadWriteMany
+  # The demo's dates follow the time: when the backend starts, and on this schedule (a CronJob; "" for none), they
+  # move to the present if they're more than an hour behind: only the demo projects' commits, batches and runs, never
+  # other projects'. What people did in them since the last move moves the next time, never past now.
+  # false: the dates stay those of the restore.
+  refresh:
+    enabled: true
+    schedule: "17 3 * * *"
 
 # Secret backend settings: SECRET_KEY (signs sessions, must be the same for all replicas),
 # QABOARD_DB_PASSWORD (unless database.cnpg.enabled), GITLAB_ACCESS_TOKEN, GITHUB_ACCESS_TOKEN, QABOARD_LDAP_PASSWORD,
@@ -117,6 +129,8 @@ secret:
   # Or let the chart create it (a random SECRET_KEY, QABOARD_ENCRYPTION_KEY and QABOARD_IMAGE_SERVER_SECRET are
   # generated once and kept across upgrades). QABOARD_IMAGE_SERVER_SECRET lets cantaloupe show the images runs keep in
   # their project's bucket: add it to an existingSecret too (e.g. `openssl rand -hex 32`), else only the storage's show
+  # QABOARD_REDIS_PASSWORD is the cache's: made from SECRET_KEY unless set. In an existingSecret, add one: without it the
+  # cache has no password. Restart redis and the backend when you change it there
   values: {}
 
 database:
@@ -263,10 +277,13 @@ ingress:
   # - secretName: qaboard-files-tls  # for *.<filesHost>
   filesTls: []
 
-# Cache only, no persistence needed
+# Cache only, no persistence needed. Its password is the secret's QABOARD_REDIS_PASSWORD
 redis:
   enabled: true
   image: redis:7
+  # Only the backend and the migrations reach it. Takes effect when the cluster's network plugin enforces NetworkPolicies
+  networkPolicy:
+    enabled: true
 
 # IIIF image server, to serve images as tiles
 cantaloupe:
@@ -287,8 +304,50 @@ mcp:
   # Default: config.QABOARD_URL, else the ingress's host. Unless set, the backend's config.QABOARD_URL defaults to it:
   # the backend's OAuth issuer must be this URL
   publicUrl: ""
+  # `compare_files` reads files at URLs on the internet, and on these hosts of your network. [none]: it reads no URLs
+  urlHosts: []
   resources:
     requests: {cpu: 100m, memory: 256Mi}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Smart search of inputs: free text ("a pedestrian at night") and "Find similar" in the Inputs tab, with a CLIP-like
+# model in a service of its own (services/embeddings). The backend's jobs worker sends it the inputs' thumbnails at a
+# steady rate (the `index_inputs` job), and the chart sets the backend's QABOARD_EMBEDDINGS_URL (`config` wins: set it
+# to use a service of your own). See website/docs/backend-admin/smart-search.mdx
+embeddings:
+  enabled: false
+  # Default: <image.repository>:embeddings-<version>, CPU-only PyTorch. For GPUs, an image built with
+  # --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu124, and resources.limits."nvidia.com/gpu": 1
+  image: ""
+  # `<architecture>/<pretrained>` of open_clip, or `hf-hub:<repo>` (e.g. hf-hub:timm/ViT-B-16-SigLIP), downloaded from
+  # Hugging Face on first start. `toy/colors`: no weights, colors only, for tests. A new model is a new index: the job
+  # embeds every input again
+  model: ViT-B-32/laion2b_s34b_b79k
+  # cpu, cuda... Default: cuda when there is one
+  device: ""
+  # e.g. HF_ENDPOINT (a Hugging Face mirror), HTTPS_PROXY, HF_HUB_OFFLINE: "1" (models already in the volume).
+  # Behind a proxy that re-signs TLS: SSL_CERT_FILE and REQUESTS_CA_BUNDLE to a bundle with its CA (extraVolumes), and
+  # HF_HUB_DISABLE_XET: "1" (Hugging Face's Xet downloads may not use them)
+  env: {}
+  # e.g. a ConfigMap with a CA bundle
+  extraVolumes: []
+  extraVolumeMounts: []
+  replicas: 1
+  # How long the first start may take, downloading the model
+  startupMinutes: 20
+  models:
+    # Keep the downloaded models across restarts. Else an emptyDir: downloaded again when the pod moves
+    persistence:
+      enabled: true
+      existingClaim: ""
+      storageClass: ""
+      size: 5Gi
+  # ViT-B-32 on CPU: ~1.5 GB of memory, ~10 images/s per core
+  resources:
+    requests: {cpu: 500m, memory: 2Gi}
+    limits: {memory: 4Gi}
   nodeSelector: {}
   tolerations: []
   affinity: {}

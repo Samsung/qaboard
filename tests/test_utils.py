@@ -112,6 +112,45 @@ class TestTeeFileDescriptors(unittest.TestCase):
       if slave is not None:
         os.close(slave)
 
+  def test_plain_output_without_file_descriptors(self):
+    """The same on Windows, where we only see what Python prints (utils.RedirectStream)"""
+    import io
+    from unittest import mock
+    from qaboard.terminal import PLAIN_OUTPUT
+    from qaboard.utils import redirect_std_streams
+    class Terminal(io.StringIO):
+      def isatty(self): return True
+    for environ, stream, expected in (({PLAIN_OUTPUT: '1'}, io.StringIO(), 'red \x1b[2K'), ({}, io.StringIO(), '\x1b[1;31mred\x1b[0m \x1b[2K'),
+                                      ({PLAIN_OUTPUT: '1'}, Terminal(), '\x1b[1;31mred\x1b[0m \x1b[2K')):
+      with self.subTest(environ=environ, terminal=stream.isatty()), tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / 'log.txt'
+        with mock.patch('qaboard.fd_tee.supported', return_value=False), mock.patch.dict(os.environ, environ), mock.patch('sys.stdout', stream):
+          os.environ.pop('QA_NO_STREAM_REDIRECT', None)
+          with redirect_std_streams(log, color=True):
+            sys.stdout.write('\x1b[1;31mred\x1b[0m \x1b[2K')
+        self.assertEqual(stream.getvalue(), expected)
+        self.assertEqual(log.read_text(), '\x1b[1;31mred\x1b[0m \x1b[2K')
+
+  def test_plain_output(self):
+    """`qa batch 2> file`: the runs' output has no colors there, their logs keep them for QA-Board"""
+    import subprocess
+    from qaboard.terminal import PLAIN_OUTPUT
+    script = "import os, sys; from pathlib import Path; from qaboard.utils import redirect_std_streams\n" \
+             "with redirect_std_streams(Path(sys.argv[1])):\n" \
+             "  os.write(1, b'\\x1b[31mred\\x1b'); __import__('time').sleep(0.2); os.write(1, b'[0m, \\x1b[1;38;5;9mbold\\x1b[m \\x1b[2K\\x1b[3')\n" \
+             "  print(os.environ.get('" + PLAIN_OUTPUT + "'), file=sys.stderr)"
+    env = {k: v for k, v in os.environ.items() if k not in ('QA_NO_STREAM_REDIRECT', PLAIN_OUTPUT)}
+    env['PYTHONPATH'] = os.pathsep.join([str(Path(__file__).resolve().parent.parent), env.get('PYTHONPATH', '')])
+    colored = b'\x1b[31mred\x1b[0m, \x1b[1;38;5;9mbold\x1b[m \x1b[2K\x1b[3'
+    for plain, expected in (({PLAIN_OUTPUT: '1'}, b'red, bold \x1b[2K\x1b[3'), ({}, colored)):
+      with self.subTest(plain=plain), tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / 'log.txt'
+        result = subprocess.run([sys.executable, '-c', script, str(log)], capture_output=True, env={**env, **plain}, timeout=30, check=True)
+        self.assertEqual(result.stdout, expected)
+        self.assertIn(colored, log.read_bytes())
+        # not for the `qa` that the run may start
+        self.assertEqual(result.stderr, b'None\n')
+
   def test_background_processes_dont_block(self):
     """A process the run leaves running keeps the pipe open: we don't wait for it"""
     import subprocess
@@ -122,6 +161,67 @@ class TestTeeFileDescriptors(unittest.TestCase):
       duration = float(err.read_text().split('exited the block in')[-1])
       self.assertLess(duration, 5)
       subprocess.run(['pkill', '-f', r'^sleep 30\.0125$'])
+
+
+@unittest.skipIf(os.name == 'nt', "no SIGTERM")
+class TestInterruptedBySigterm(unittest.TestCase):
+  """qa run saves that a run failed when it's stopped, even when the signals that stop it come in twos"""
+  def setUp(self):
+    import signal
+    import threading
+    if threading.current_thread() is not threading.main_thread():
+      self.skipTest("signals are handled in the main thread")
+    handlers = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
+    self.addCleanup(lambda: [signal.signal(s, h) for s, h in handlers.items()])
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+  def stopped_twice(self, first):
+    """What happens when a second SIGTERM comes while we handle the interrupt `first` caused"""
+    import signal
+    from qaboard.utils import interrupted_by_sigterm
+    saved = []
+    with self.assertRaises(KeyboardInterrupt):
+      with interrupted_by_sigterm():
+        try:
+          signal.raise_signal(first)
+          self.fail("not interrupted")
+        except KeyboardInterrupt:
+          # in Kubernetes pods, timeout forwards the SIGTERM the pod's script sent to every process
+          signal.raise_signal(signal.SIGTERM)
+          saved.append('run failed') # mark_aborted
+          raise
+    return saved
+
+  def test_sigterm_twice(self):
+    import signal
+    self.assertEqual(self.stopped_twice(signal.SIGTERM), ['run failed'])
+    self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
+
+  def test_sigint_then_sigterm(self):
+    """Like LSF's bkill"""
+    import signal
+    self.assertEqual(self.stopped_twice(signal.SIGINT), ['run failed'])
+    self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler)
+
+  def test_second_sigint_still_interrupts(self):
+    import signal
+    from qaboard.utils import interrupted_by_sigterm
+    with self.assertRaises(KeyboardInterrupt):
+      with interrupted_by_sigterm():
+        try:
+          signal.raise_signal(signal.SIGTERM)
+        except KeyboardInterrupt:
+          signal.raise_signal(signal.SIGINT)
+          self.fail("Ctrl+C didn't interrupt")
+
+  def test_a_new_block_is_interrupted_again(self):
+    import signal
+    from qaboard.utils import interrupted_by_sigterm
+    for _ in range(2):
+      with self.assertRaises(KeyboardInterrupt):
+        with interrupted_by_sigterm():
+          signal.raise_signal(signal.SIGTERM)
 
 
 class TestFileInfo(unittest.TestCase):

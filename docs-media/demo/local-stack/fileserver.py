@@ -159,6 +159,9 @@ class Handler(BaseHTTPRequestHandler):
     if '/.qaboard-upload-' in path:
       return self.error(404, "Not found")
     real = Path(os.path.realpath(path))
+    if path.startswith('/qaboard-bucket-inputs/') and 'application/json' not in self.headers.get('Accept', ''):
+      # inputs in a bucket connected for them (backend/bucket_inputs.py): no file is there, the backend says where it is
+      return self.bucket_file(path)
     if not any(real == root or root in real.parents for root in self.roots):
       # like nginx, which asks the backend: it says why in JSON (`reason: not-listable`), and `qa doctor` reads it
       if 'application/json' in self.headers.get('Accept', ''):

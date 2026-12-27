@@ -60,7 +60,18 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: QA-Board uses almost all its database connections
-          description: More than 90% of the connections the backend may open are in use on {{ $labels.instance }}. Requests wait for one. Slow queries, or QABOARD_DB_POOL_SIZE too small for the load.
+          description: More than 90% of the connections the backend's processes (uWSGI's and the jobs worker) may open are in use on {{ $labels.instance }}. Requests wait for one, up to 30 s, then fail. Slow queries, or QABOARD_DB_POOL_SIZE too small for the load.
+
+      - alert: QABoardDatabaseConnectionsHigh
+        # every client of PostgreSQL, counted by the backend (pg_stat_activity): each replica sees the same database
+        expr: |
+          max by (namespace, job) (qaboard_database_connections)
+            / max by (namespace, job) (qaboard_database_max_connections) > 0.85
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: PostgreSQL has {{ $value | humanizePercentage }} of its max_connections
+          description: More than 85% of PostgreSQL's max_connections are used for 5 minutes. Beyond it, new connections are refused, e.g. by the backends a deploy starts. `SELECT usename, application_name, client_addr, count(*) FROM pg_stat_activity GROUP BY 1, 2, 3` says who holds them. Raise max_connections (it needs a restart of PostgreSQL) with QABOARD_UWSGI_PROCESSES, replicas, or the pools.
 
       - alert: QABoardStorageAlmostFull
         expr: qaboard_storage_free_bytes / qaboard_storage_size_bytes < 0.10

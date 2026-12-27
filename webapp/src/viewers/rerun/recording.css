@@ -1,0 +1,201 @@
+/* The recording viewer (RecordingViewer.jsx): only its own classes, qa-recording-* */
+.qa-recording {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.qa-recording-fullscreen {
+  height: 100vh;
+  padding: 8px;
+  background: var(--qa-recording-background, #fff);
+}
+
+.bp6-dark .qa-recording-fullscreen,
+.qa-recording-fullscreen.bp6-dark {
+  --qa-recording-background: #1c2127;
+}
+
+.qa-recording-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.qa-recording-spacer {
+  flex: 1;
+}
+
+.qa-recording-note,
+.qa-recording-size {
+  font-size: 12px;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+.qa-recording-panes {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  min-height: 240px;
+}
+
+.qa-recording-fullscreen .qa-recording-panes {
+  flex: 1;
+}
+
+.qa-recording-side-by-side {
+  grid-template-columns: 1fr 1fr;
+}
+
+.qa-recording-single {
+  grid-template-columns: 1fr;
+}
+
+/* A/B: both viewers stay loaded, one above the other */
+.qa-recording-flip {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+}
+
+.qa-recording-flip > .qa-recording-pane {
+  grid-area: 1 / 1;
+}
+
+.qa-recording-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid rgba(17, 20, 24, 0.15);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.bp6-dark .qa-recording-pane {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.qa-recording-hidden {
+  visibility: hidden;
+}
+
+.qa-recording-pane-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 8px;
+  min-height: 28px;
+  font-size: 13px;
+}
+
+.qa-recording-side {
+  border-bottom: 2px solid;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.qa-recording-file {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: monospace;
+}
+
+.qa-recording-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.qa-recording-rerun {
+  position: absolute !important; /* Rerun makes its parent relative */
+  inset: 0;
+}
+
+.qa-recording-rerun > canvas {
+  display: block;
+}
+
+.qa-recording-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px;
+  font-size: 13px;
+  text-align: center;
+  background: #fff;
+}
+
+.bp6-dark .qa-recording-loading {
+  background: #1c2127;
+}
+
+.qa-recording-progress {
+  width: min(240px, 80%);
+}
+
+.qa-recording-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  overflow: auto;
+  padding: 16px;
+  text-align: center;
+}
+
+.qa-recording-error p {
+  max-width: 420px;
+  margin: 0;
+}
+
+/* Over the panes: what opening them takes */
+.qa-recording-ask {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: min(420px, calc(100% - 32px));
+  padding: 16px;
+  border: 1px solid rgb(17 20 24 / 15%);
+  border-radius: 4px;
+  background: #fff;
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+
+/* over one pane, the other one says why it's not opened */
+.qa-recording-ask-new,
+.qa-recording-ask-reference {
+  left: 25%;
+  width: min(420px, calc(50% - 32px));
+}
+
+.qa-recording-ask-reference {
+  left: 75%;
+}
+
+.bp6-dark .qa-recording-ask {
+  border-color: rgb(255 255 255 / 20%);
+  background: #252a31;
+}
+
+.qa-recording-ask p {
+  margin: 0;
+}

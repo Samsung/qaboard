@@ -44,6 +44,11 @@ describe('New project', () => {
     renderWithProviders(<NewProjectDialog isOpen onClose={() => {}}/>, { user: alice });
     const input = screen.getByLabelText('Project');
     expect(input.value).toBe('alice/');
+    // their namespace, then the name: no error as the dialog opens, and nothing to check yet
+    expect(screen.getByText(/Now its name, after/)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/projects/check'))).toBe(false);
     fireEvent.change(input, { target: { value: 'camera/isp' } });
     expect(await screen.findByText(/Ask an owner of camera \(bob\)/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();

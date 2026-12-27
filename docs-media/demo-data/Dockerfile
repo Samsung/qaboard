@@ -6,6 +6,6 @@
 FROM postgres:16-alpine
 # The data first: a new script alone doesn't change the big layer
 COPY metadata.json demo-data.txt mtimes.txt db.sql results.tar /demo/
-COPY restore.sh shift-dates.sql /demo/
+COPY restore.sh shift-dates.sql showcases.json /demo/
 ENTRYPOINT ["/demo/restore.sh"]
 CMD []

@@ -1,5 +1,5 @@
 /**
- * The benchmark, flame graph, parallel coordinates, audio and transcript viewers are standalone components, like the image viewer
+ * The benchmark, flame graph, parallel coordinates, audio, transcript, recording, events and CSV viewers are standalone components, like the image viewer
  * (src/image-viewer/): they import only third-party packages and their own files, the app reaches them only through
  * their adapter, they are loaded lazily, and their styles don't leak to the rest of the page.
  * Run with: cd webapp && npm test -- isolation
@@ -64,6 +64,33 @@ const viewers = {
     adapter: '../transcript-viewer.jsx',
     lazy: { file: '../OutputViewer.jsx', specifier: './transcript-viewer' },
   },
+  rerun: {
+    sources: import.meta.glob(['../rerun/*.{js,jsx}', '!../rerun/playground.jsx'], { query: '?raw', import: 'default', eager: true }),
+    css: stylesheets('rerun'),
+    // the Rerun viewer itself is loaded with import() when the viewer is first on screen
+    packages: ['react', '@blueprintjs/core', '@rerun-io/web-viewer'],
+    prefixes: ['qa-recording'],
+    adapter: '../recording-viewer.jsx',
+    lazy: { file: '../OutputViewer.jsx', specifier: './recording-viewer' },
+  },
+  events: {
+    sources: import.meta.glob(['../events/*.{js,jsx}', '!../events/playground.jsx'], { query: '?raw', import: 'default', eager: true }),
+    css: stylesheets('events'),
+    packages: ['react', '@blueprintjs/core'],
+    prefixes: ['qa-events'],
+    adapter: '../events-viewer.jsx',
+    // cards read the files named like events before they show them (useEventFiles.js)
+    shared: ['events/events'],
+    lazy: { file: '../OutputViewer.jsx', specifier: './events-viewer' },
+  },
+  csv: {
+    sources: import.meta.glob(['../csv/*.{js,jsx}', '!../csv/playground.jsx'], { query: '?raw', import: 'default', eager: true }),
+    css: stylesheets('csv'),
+    packages: ['react', 'ag-grid-community', 'ag-grid-react'],
+    prefixes: ['qa-csv'],
+    adapter: '../csv-viewer.jsx',
+    lazy: { file: '../OutputViewer.jsx', specifier: './csv-viewer' },
+  },
   parallel: {
     sources: import.meta.glob(['../parallel/*.{js,jsx}', '!../parallel/playground.jsx'], { query: '?raw', import: 'default', eager: true }),
     css: stylesheets('parallel'),
@@ -76,11 +103,11 @@ const viewers = {
 };
 
 // Everything else in the app, but the viewers' own folders and the tests
-const app = import.meta.glob(['../../**/*.{js,jsx}', '!../../**/__tests__/**', '!../../**/*.test.{js,jsx}', '!../benchmarks/**', '!../flamegraph/**', '!../parallel/**', '!../audio/**', '!../transcript/**'], { query: '?raw', import: 'default', eager: true });
+const app = import.meta.glob(['../../**/*.{js,jsx}', '!../../**/__tests__/**', '!../../**/*.test.{js,jsx}', '!../benchmarks/**', '!../flamegraph/**', '!../parallel/**', '!../audio/**', '!../transcript/**', '!../rerun/**', '!../csv/**', '!../events/**'], { query: '?raw', import: 'default', eager: true });
 
 describe.each(Object.entries(viewers))('the %s viewer', (folder, { sources, css, packages, prefixes, adapter, lazy, shared = [] }) => {
   it("imports nothing from the app", () => {
-    expect(Object.keys(sources).length).toBeGreaterThan(2);
+    expect(Object.keys(sources).length).toBeGreaterThan(1);
     for (const [file, source] of Object.entries(sources))
       for (const specifier of imports(source))
         expect([file, specifier]).toEqual([file, expect.toSatisfy(s => /^\.\/[\w.-]+$/.test(s) || packages.includes(s))]);

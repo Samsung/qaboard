@@ -40,6 +40,9 @@ def pytest_configure():
     backend_mod.__path__ = [inner_backend_dir]
     backend_mod.__package__ = 'backend'  # Critical for relative imports
     backend_mod.app = MagicMock()
+    # a real one: it signs what's cached when Redis runs (backend/cache_values.py), and a mock's attribute doesn't
+    # survive being patched
+    backend_mod.app.secret_key = 'a-secret-key-for-the-tests'
     backend_mod.db_session = MagicMock()
     # Keep backend app routes to test them (@app.route)
     backend_mod.app.route = lambda *args, **kwargs: lambda f: f
@@ -96,6 +99,8 @@ def pytest_configure():
     models_mod.latest_successful_commit = MagicMock()
     models_mod.Batch = MagicMock()
     models_mod.ProjectView = MagicMock()
+    models_mod.ProjectSettings = MagicMock()
+    models_mod.DeletedBatch = MagicMock()
     models_mod.Milestone = MagicMock()
     models_mod.MilestoneFavorite = MagicMock()
     models_mod.MilestoneGroupFavorite = MagicMock()
@@ -115,16 +120,29 @@ def pytest_configure():
                  'FactSet', 'Fact', 'FactChange'):
         setattr(models_mod, name, MagicMock())
     sys.modules['backend.models'] = models_mod
+    # Mock 'backend.database': the real one connects when it's imported
+    database_mod = types.ModuleType('backend.database')
+    database_mod.db_session = backend_mod.db_session
+    database_mod.end_transaction = lambda session: session.commit()
+    sys.modules['backend.database'] = database_mod
     sys.modules['backend.backend'] = types.ModuleType('backend.backend')
 
     # Mock SQLAlchemy
     sa_mod = sys.modules.setdefault('sqlalchemy', types.ModuleType('sqlalchemy'))
     sa_orm = sys.modules.setdefault('sqlalchemy.orm', types.ModuleType('sqlalchemy.orm'))
     sa_orm.selectinload = MagicMock()
+    if not hasattr(sa_orm, 'object_session'):
+        sa_orm.object_session = MagicMock(return_value=None)
     if not hasattr(sa_mod, 'or_'):
         sa_mod.or_ = MagicMock()
     if not hasattr(sa_mod, 'insert'):
         sa_mod.insert = MagicMock()
+    # backend/git_refs.py, tested on a database (integration_tests/test_git_refs.py)
+    for name in ('and_', 'exists', 'false', 'func', 'not_', 'select'):
+        if not hasattr(sa_mod, name):
+            setattr(sa_mod, name, MagicMock())
+    if not hasattr(sa_mod, 'text'):
+        sa_mod.text = lambda sql: sql
 
     sa_attrs = types.ModuleType('sqlalchemy.orm.attributes')
     sa_attrs.flag_modified = MagicMock()
@@ -142,6 +160,8 @@ def pytest_configure():
 
     sa_exc = types.ModuleType('sqlalchemy.orm.exc')
     sa_exc.NoResultFound = MockNoResultFound
+    sa_exc.MultipleResultsFound = type('MultipleResultsFound', (Exception,), {})
+    sa_exc.UnmappedInstanceError = type('UnmappedInstanceError', (Exception,), {})
     sys.modules['sqlalchemy.orm.exc'] = sa_exc
 
     # used by backend/notifications/batches.py

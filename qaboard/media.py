@@ -78,9 +78,16 @@ class MediaError(ValueError):
   """A value we can't save as media: said to the user, the run goes on"""
 
 
+# Windows' devices: no file or folder can have these names there, in any case, nor followed by "." and anything
+WINDOWS_DEVICE = re.compile(r'^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?=\.|$)', re.IGNORECASE)
+
+
 def safe_key(key: str) -> str:
-  """A key as a path: "val/samples" stays, characters other than letters, digits, ".", "_" and "-" become "_"."""
-  parts = [re.sub(r'[^A-Za-z0-9._-]+', '_', p) for p in str(key).split('/')]
+  """
+  A key as a path: "val/samples" stays, characters other than letters, digits, ".", "_" and "-" become "_". Names
+  Windows reserves get a "_" (on every system, paths don't depend on it): "aux" is "aux_", "nul.txt" is "nul_.txt".
+  """
+  parts = [WINDOWS_DEVICE.sub(r'\1_', re.sub(r'[^A-Za-z0-9._-]+', '_', p)) for p in str(key).split('/')]
   return '/'.join(p for p in parts if p not in ('', '.', '..')) or 'media'
 
 
@@ -639,6 +646,45 @@ def _write(target: Path, source: Source) -> None:
   finally:
     if temporary.exists():
       temporary.unlink()
+
+
+def remove_logged(output_dir: str | Path) -> None:
+  """
+  Removes the files a previous attempt logged in this folder: those its index lists under the names MediaLog gives,
+  media/<key>/<step>_<index>.<ext>, and tables' cells. Whatever else is there may be the project's. Never raises.
+  """
+  output_dir = Path(output_dir)
+  root = output_dir / FOLDER
+  try:
+    text = (output_dir / INDEX).read_text(encoding='utf-8', errors='replace')
+    if root.is_symlink():
+      return
+    inside = root.resolve()
+  except (OSError, RuntimeError):
+    return
+  emptied: set[Path] = set()
+  # every line, not read_media(): an item logged again may have left a file with another extension
+  for row in text.splitlines():
+    try:
+      line = json.loads(row)
+      file, stem = output_dir / line['path'], f"{int(line[STEP])}_{int(line.get('index', 0))}"
+      if not file.name.startswith(f"{stem}.") or file.parent == root or not file.parent.resolve().is_relative_to(inside):
+        continue
+      file.unlink(missing_ok=True)
+      emptied.update(folder for folder in file.parents if folder.is_relative_to(root))
+      cells = file.with_name(f"{stem}.cells")
+      if line.get('kind') == 'table' and cells.is_dir() and not cells.is_symlink():
+        for cell in cells.iterdir():
+          if re.match(r'\d+_\d+\.', cell.name):
+            cell.unlink()
+        emptied.add(cells)
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError, OSError, RuntimeError):
+      continue
+  for folder in sorted(emptied, key=lambda f: len(f.parts), reverse=True):
+    try:
+      folder.rmdir()  # only when it is empty
+    except OSError:
+      pass
 
 
 class MediaLog:

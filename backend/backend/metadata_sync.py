@@ -16,14 +16,20 @@ inputs whose metadata (test_inputs.meta) changed, whoever writes it: runs (api/o
 SQL. New keys and values are inserted in order, so that concurrent writers wait for each other rather than deadlock.
 
 The same SQL creates them in new databases (models/InputMetadata.py, when the app creates the table) and in the
-migration c4e6a8b0d2f4 (a copy: migrations never change). Metadata per project ("sets", docs/data-plan.md) would add
+migrations c4e6a8b0d2f4 and b7d9f1a3c5e8 (copies: migrations never change). Metadata per project ("sets", docs/data-plan.md) would add
 a column to input_metadata; the dictionaries stay shared.
 """
 
-# Text the facets and the web app's ranges read as a number ("800", " 1e-3 ", "-0.5"), as YAML and CSVs often give them.
-# The stored metadata doesn't change. Exponents of 1-3 digits: PostgreSQL's numeric can't hold "1e999999".
-# Not NaN, Infinity, "1,000" or hex. Batch files' `only: {iso: '>=800'}` still compare JSON numbers only, like `qa batch`.
-NUMERIC_TEXT = r"^\s*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]{1,3})?\s*$"
+# NUMERIC_TEXT: text read as a number, the same in `qa batch`. The stored metadata doesn't change.
+from qaboard.conventions import NUMERIC_TEXT
+
+
+def numeric_sql(json_value: str, text_value: str) -> str:
+  """The value as a numeric when it's a JSON number or text that reads as one, else NULL"""
+  # only those are cast: CASE evaluates the cast after the test
+  return (f"(CASE WHEN jsonb_typeof({json_value}) = 'number' "
+          f"OR (jsonb_typeof({json_value}) = 'string' AND {text_value} ~ '{NUMERIC_TEXT}') THEN {text_value}::numeric END)")
+
 
 # input_metadata.type: the JSON type of an input's value
 METADATA_TYPES = {'number': 1, 'string': 2, 'boolean': 3, 'object': 4, 'array': 5}

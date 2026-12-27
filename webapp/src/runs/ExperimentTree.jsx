@@ -1,12 +1,13 @@
 // The experiments of a project as a tree, folded by the slashes of their names. Clicking a level shows its runs
-// and everything under it. Each level says how many runs it has, how many run or failed, and when it last ran.
+// and everything under it. Each level says how many runs it has, how many run, failed or miss their targets, and when it last ran.
 import { useState } from "react";
 import styled from "styled-components";
-import { Button, Classes, Icon, InputGroup, Menu, MenuItem, PopoverNext, Spinner, Tooltip } from "@blueprintjs/core";
+import { Button, Classes, Icon, InputGroup, Intent, Menu, MenuDivider, MenuItem, PopoverNext, Spinner, Tooltip } from "@blueprintjs/core";
 
 import { ExperimentsHelp } from "./help";
 
 import { Link } from "../router";
+import { missed_text } from "../missed";
 import { copyLink, copyWithToast } from "../utils/clipboard";
 import { ancestors, path_parts } from "./tree";
 import { runs_path } from "./state";
@@ -50,6 +51,7 @@ export const describe = totals => [
   totals.running > 0 && `${totals.running} running`,
   totals.pending > 0 && `${totals.pending} waiting`,
   totals.failed > 0 && `${totals.failed} failed`,
+  totals.missed > 0 && missed_text(totals.missed),
   totals.users.size > 0 && `by ${[...totals.users].slice(0, 3).join(', ')}${totals.users.size > 3 ? ` and ${totals.users.size - 3} more` : ''}`,
   totals.latest && `last ${relative(totals.latest)}`,
 ].filter(Boolean).join(' · ');
@@ -61,26 +63,32 @@ export const Counts = ({ totals }) => <span className="qa-tree-counts">
     </span>
   </Tooltip>}
   {totals.failed > 0 && <Tooltip content={`${totals.failed} failed`} hoverOpenDelay={300}>
-    <span style={{ color: 'var(--qa-intent-danger)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+    <span style={{ color: 'var(--qa-text-danger)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
       <Icon icon="cross" size={11}/>{totals.failed}
+    </span>
+  </Tooltip>}
+  {totals.missed > 0 && <Tooltip content={missed_text(totals.missed)} hoverOpenDelay={300}>
+    <span style={{ color: 'var(--qa-text-warning)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+      <Icon icon="warning-sign" size={10}/>{totals.missed}
     </span>
   </Tooltip>}
   <span className={Classes.TEXT_MUTED}>{totals.runs}</span>
 </span>;
 
 // What people do to a whole experiment
-const NodeMenu = ({ project, node, onPython }) => <PopoverNext
+const NodeMenu = ({ project, node, onPython, onDelete }) => <PopoverNext
   placement="bottom-end"
   content={<Menu>
     <MenuItem icon="link" text="Copy the link" onClick={() => copyLink({ url: `${window.location.origin}${runs_path(project, node.path)}`, text: node.path }, { what: 'the link to the experiment' })}/>
     <MenuItem icon="duplicate" text="Copy the name" label={<code style={{ fontSize: 11 }}>experiment=</code>} onClick={() => copyWithToast(node.path, { what: 'the name' })}/>
     <MenuItem icon="code" text="Read its runs from Python…" onClick={() => onPython(node.path)}/>
+    {onDelete && <><MenuDivider/><MenuItem icon="trash" intent={Intent.DANGER} text="Delete its runs…" onClick={() => onDelete(node.path)}/></>}
   </Menu>}
 >
   <Button size="small" variant="minimal" icon="more" className="qa-tree-menu" aria-label={`Actions on ${node.path}`}/>
 </PopoverNext>;
 
-const Node = ({ project, node, depth, selected, open, toggle, search, search_params, onPython }) => {
+const Node = ({ project, node, depth, selected, open, toggle, search, search_params, onPython, onDelete }) => {
   const has_children = node.children.length > 0;
   const is_open = open.has(node.path) || !!search;
   const active = node.path === selected;
@@ -98,10 +106,10 @@ const Node = ({ project, node, depth, selected, open, toggle, search, search_par
         {parts.length > 1 && <span className={Classes.TEXT_MUTED}>{parts.slice(0, -1).join('/')}/</span>}{parts.at(-1)}
       </Link>
       <Counts totals={node.totals}/>
-      <NodeMenu project={project} node={node} onPython={onPython}/>
+      <NodeMenu project={project} node={node} onPython={onPython} onDelete={onDelete}/>
     </div>
     {has_children && is_open && <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-      {node.children.map(child => <Node key={child.path} {...{ project, node: child, depth: depth + 1, selected, open, toggle, search, search_params, onPython }}/>)}
+      {node.children.map(child => <Node key={child.path} {...{ project, node: child, depth: depth + 1, selected, open, toggle, search, search_params, onPython, onDelete }}/>)}
     </ul>}
   </li>;
 };
@@ -114,7 +122,7 @@ const matching = (node, needle) => {
 };
 
 // search_params: the page's filters, kept when going to another level
-export const ExperimentTree = ({ project, tree, selected, loading, has_more, onPython, search_params = '' }) => {
+export const ExperimentTree = ({ project, tree, selected, loading, has_more, onPython, onDelete, search_params = '' }) => {
   // the levels people opened, and those that lead to the one selected
   const [open, setOpen] = useState(() => new Set(ancestors(tree, selected)));
   // ...also once the tree has it: the address can point deep in it. Not when the tree refreshes: people folded it.
@@ -149,7 +157,7 @@ export const ExperimentTree = ({ project, tree, selected, loading, has_more, onP
       <span style={{ width: 24 }}/>
     </div>
     <ul aria-label="Experiments" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-      {shown.children.map(node => <Node key={node.path} {...{ project, node, depth: 0, selected, open, toggle, search: needle, search_params, onPython }}/>)}
+      {shown.children.map(node => <Node key={node.path} {...{ project, node, depth: 0, selected, open, toggle, search: needle, search_params, onPython, onDelete }}/>)}
     </ul>
     {needle && shown.children.length === 0 && <p className={Classes.TEXT_MUTED} style={{ padding: '6px 4px' }}>No experiment matches “{search}”.</p>}
     {has_more && <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, padding: 4 }}>Only the most recent experiments: shorten the time window to see others.</p>}

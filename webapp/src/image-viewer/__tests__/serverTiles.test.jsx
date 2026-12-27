@@ -2,12 +2,22 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render } from '@testing-library/react';
 
 import { toneOf, filterPrimitives } from '../adjustments';
-import { renderDiff } from '../metrics';
+import { renderDiff, scaleAmount } from '../metrics';
 import { colorizeDifferences, DIFF_MIN, DIFFERENCES, drawTiles, scaleFor, STEPS_PER_OCTAVE, TileCache, tilesInView, sharedTiles } from '../serverTiles';
-import { TileLayer } from '../serverLayers';
+import { DiffValuesLayer, levelsCandidates, TileLayer } from '../serverLayers';
 
 // backend/backend/api/value_tiles.py encode_differences
 const encode = d => d === 0 ? 0 : Math.min(255, Math.max(1, 1 + Math.round(STEPS_PER_OCTAVE * Math.log2(Math.max(d, DIFF_MIN) / DIFF_MIN))));
+
+describe('which images get levels from their values', () => {
+  const size = { width: 100, height: 50 };
+  it('skips images whose display is not their values, e.g. raws an image server renders', () => {
+    const tiff = { iiif: '/iiif/2/out.tiff' };
+    const raw = { iiif: '/iiif/cde/out.raw', levelsFromValues: false };
+    expect(levelsCandidates({ a: raw, b: tiff }, { a: size, b: size })).toEqual([{ image: tiff, size, name: 'b' }]);
+    expect(levelsCandidates({ a: tiff }, { a: size })).toEqual([{ image: tiff, size, name: 'a' }]);
+  });
+});
 
 describe('the tiles in view', () => {
   it('picks the scale whose cells are no larger than a screen pixel', () => {
@@ -178,6 +188,77 @@ describe('the differences', () => {
     expect(fill[4 + 2]).toBe(0);
     expect(fill[8]).toBe(2);
     expect(Math.abs(fill[18] - 80)).toBeLessThanOrEqual(2);
+  });
+
+  it('shows them on the log scale, with scale log', () => {
+    const { fill } = colorizeDifferences(value, { method: 'absolute', gain: 4, scale: 'log' });
+    const linear = colorizeDifferences(value, { method: 'absolute', gain: 4 }).fill;
+    // nothing stays nothing, and what shows shows more
+    expect(fill[0]).toBe(0);
+    expect(fill[8]).toBeGreaterThan(linear[8]);
+    expect(fill[8]).toBe(Math.round(255 * scaleAmount(DIFFERENCES[encode(0.5)] * 4 / 255, 'log')));
+    expect(fill[18]).toBeGreaterThan(linear[18]);
+    // the mask of the other methods doesn't change
+    expect(alpha(colorizeDifferences(value, { method: 'perceptual', scale: 'log' }).mask)).toEqual([0, 255, 255, 255, 255]);
+  });
+});
+
+describe('the layer of the differences of the values', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    sharedTiles.clear();
+  });
+
+  // a 2D context that does nothing
+  const anyContext = new Proxy({}, { get: (target, key) => key in target ? target[key] : () => {} });
+  const controller = {
+    imageTransform: () => ({ origin: { x: 0, y: 0 }, scale: 1 }),
+    onDraw: () => () => {},
+  };
+  const first = { iiif: '/iiif/2/new' };
+  const second = { iiif: '/iiif/2/reference' };
+  const layer = (diff, getDiffTile) => <DiffValuesLayer
+    controller={controller} first={first} second={second} size={{ width: 300, height: 300 }} diff={diff} active
+    width={300} height={300} getDiffTile={getDiffTile}
+  />;
+  const asked = getDiffTile => getDiffTile.mock.calls.map(([, , options]) => options.aggregation);
+
+  it('asks for the aggregation picked in "Absolute", the largest difference otherwise', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(anyContext);
+    const getDiffTile = vi.fn(() => new Promise(() => {}));
+    const { rerender } = render(layer({ method: 'absolute', aggregation: 'rms' }, getDiffTile));
+    await act(async () => {});
+    expect(getDiffTile).toHaveBeenCalledTimes(4);
+    expect(getDiffTile.mock.calls[0][2]).toEqual({ scale: 1, x: 0, y: 0, aggregation: 'rms' });
+    expect(getDiffTile.mock.calls[0][3].signal).toBeInstanceOf(AbortSignal);
+
+    // the others show only where the values differ: the largest difference says it
+    getDiffTile.mockClear();
+    rerender(layer({ method: 'perceptual', aggregation: 'rms' }, getDiffTile));
+    await vi.waitFor(() => expect(asked(getDiffTile)).toEqual(['max', 'max', 'max', 'max']));
+
+    // another aggregation: other tiles
+    getDiffTile.mockClear();
+    rerender(layer({ method: 'absolute', aggregation: 'mean' }, getDiffTile));
+    await vi.waitFor(() => expect(asked(getDiffTile)).toEqual(['mean', 'mean', 'mean', 'mean']));
+  });
+
+  it('asks once for the methods that show the same tiles', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(anyContext);
+    vi.stubGlobal('ImageData', class {
+      constructor(data, width, height) { Object.assign(this, { data, width, height }); }
+    });
+    const getDiffTile = vi.fn(async () => ({ width: 1, height: 1, codes: new Uint8Array(3) }));
+    const { rerender } = render(layer({ method: 'absolute' }, getDiffTile));
+    await act(async () => {});
+    expect(asked(getDiffTile)).toEqual(['max', 'max', 'max', 'max']);
+    // "Absolute" with the largest, and the other methods whatever was picked: the same tiles
+    for (const diff of [{ method: 'perceptual', aggregation: 'mean' }, { method: 'exact' }, { method: 'absolute', gain: 16, scale: 'log' }]) {
+      rerender(layer(diff, getDiffTile));
+      await act(async () => {});
+    }
+    expect(getDiffTile).toHaveBeenCalledTimes(4);
   });
 });
 

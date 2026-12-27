@@ -72,6 +72,8 @@ ACTIONS = {
   'token.create': Action("Created a token", 'tokens'),
   'token.exchange': Action("Exchanged a CI job's identity for a token", 'tokens'),
   'token.revoke': Action("Revoked a token", 'tokens'),
+  # one token.revoke for each precedes it
+  'token.revoke_all': Action("Revoked all of a user's tokens", 'tokens'),
   'token.new_ip': Action("Token used from a new address", 'tokens'),
   # it creates a CLI token: its own token.create event follows
   'device.approve': Action("Approved a CLI sign-in", 'tokens'),
@@ -105,6 +107,7 @@ ACTIONS = {
   'groups.sync': Action("Synced groups from the directory", 'users'),
   'groups.refresh': Action("Read their groups again from the directory", 'users'),
   'service_account.create': Action("Created a service account", 'users'),
+  'service_account.update': Action("Changed a service account's role", 'users'),
   'service_account.delete': Action("Deleted a service account", 'users'),
   'service_account.ci_trust.create': Action("Trusted CI jobs for a service account", 'users'),
   'service_account.ci_trust.delete': Action("Stopped trusting CI jobs for a service account", 'users'),
@@ -122,6 +125,7 @@ ACTIONS = {
   'batch.redo': Action("Re-ran runs", 'runs', project=True),
   'batch.stop': Action("Stopped a batch", 'runs', project=True),
   'batch.claim': Action("An agent took a batch to run", 'runs', project=True),
+  'batch.expire': Action("A batch expired: no agent took it", 'runs', project=True),
   'batch.dispatch': Action("Started the CI workflow that runs a batch", 'runs', project=True),
   'agent_dispatch.set': Action("Set the CI workflow that runs batches", 'runs', project=True),
   'agent_dispatch.delete': Action("Removed the CI workflow that runs batches", 'runs', project=True),
@@ -135,6 +139,8 @@ ACTIONS = {
   'jenkins.build': Action("Started a Jenkins build", 'ci', project=True),
   'ci.gitlab_job_play': Action("Started a GitLab job", 'ci', project=True),
   'ci.github_workflow_dispatch': Action("Started a GitHub workflow", 'ci', project=True),
+  # a webhook or Jenkins build of the integrations that sent secrets (project_secrets.py)
+  'project_secret.use': Action("Sent the project's secrets with an integration", 'ci', project=True),
   # from the source code (git checkout && qa save-artifacts on the server) or by the CI (recreate_artifacts)
   'artifacts.restore': Action("Restored a commit's artifacts", 'ci', project=True),
   # Milestones
@@ -166,6 +172,9 @@ ACTIONS = {
   'fact.restore': Action("Restored a box", 'facts', project=True),
   # Project settings
   'project_settings.update': Action("Changed the project's settings", 'projects', project=True),
+  'project_secret.create': Action("Added a secret for the integrations", 'projects', project=True),
+  'project_secret.update': Action("Changed a secret of the integrations", 'projects', project=True),
+  'project_secret.delete': Action("Removed a secret of the integrations", 'projects', project=True),
   # Storage
   'storage.delete': Action("Deleted runs' files", 'storage'),
   'storage.delete_exports': Action("Deleted exports", 'storage'),
@@ -183,11 +192,13 @@ ACTIONS = {
   'quota_request.denied': Action("Denied a storage quota request", 'storage', project=True),
   'quota_request.cancelled': Action("Cancelled a storage quota request", 'storage', project=True),
   'storage.garbage_collect': Action("Deleted old results", 'storage', project=True),
+  'storage.delete_artifacts': Action("Deleted old artifacts", 'storage', project=True),
   'storage_location.create': Action("Added a storage location", 'storage'),
   'storage_location.update': Action("Changed a storage location", 'storage'),
   'storage_location.delete': Action("Removed a storage location", 'storage'),
   'bucket.create': Action("Connected a bucket", 'storage', project=True),
   'bucket.update': Action("Changed a bucket", 'storage', project=True),
+  'bucket.test': Action("Tested a bucket", 'storage', project=True),
   'bucket.delete': Action("Disconnected a bucket", 'storage', project=True),
   'data_folder.add': Action("Added a data folder", 'storage'),
   'data_folder.remove': Action("Removed a data folder", 'storage'),
@@ -196,6 +207,7 @@ ACTIONS = {
   # a Celery worker waits for an SSH connection (WebCDE remote sessions, api/tasks.py)
   'celery.ssh_session': Action("Reserved a worker for a remote session", 'jobs'),
   'job.cancel': Action("Cancelled a job", 'jobs'),
+  'job.delete': Action("Deleted a job, with its log and errors", 'jobs'),
   'job_schedule.create': Action("Scheduled a job", 'jobs'),
   'job_schedule.update': Action("Changed a job schedule", 'jobs'),
   'job_schedule.delete': Action("Removed a job schedule", 'jobs'),
@@ -206,6 +218,7 @@ ACTIONS = {
   'setting.test_notification': Action("Sent a test notification", 'settings'),
   'encryption.rotate': Action("Re-encrypted the stored secrets", 'settings'),
   'encryption.show_key': Action("Printed the encryption key", 'settings'),
+  'smart_search.retry': Action("Had smart search try again the inputs it skipped", 'settings'),
   # Audit log
   'audit.purge': Action("Deleted old audit events", 'audit'),
   # Feedback: what people tell the admins from the web app (backend/feedback.py). Admins are notified of it.
@@ -270,7 +283,7 @@ NOT_AUDITED = {
   'integrations.py:gitlab_job': "read-only: a GitLab job's status",
   'integrations.py:github_workflow_run': "read-only: a GitHub workflow's status",
   'integrations.py:jenkins_build': "read-only: a Jenkins build's status (POST for its URL in the body)",
-  'integrations.py:proxy_webook': "forwards a project's own webhook; what it starts is audited by its target",
+  'integrations.py:proxy_webook': "forwards a project's own webhook; what it starts is audited by its target. With the project's secrets: project_secret.use",
   'storage.py:storage_measure_export': "read-only: measures an export's size",
   # The user's own conveniences
   'users.py:update_preferences': "the user's own preferences",

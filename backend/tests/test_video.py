@@ -232,3 +232,57 @@ def test_diff_endpoint(api, clips, dummy_app):
   with dummy_app.test_request_context('/api/v1/output/video/diff', method='POST', json={**body, 'path_ref': 'nope.mkv'}):
     _, status = api.get_video_diff()
     assert status == 404
+
+
+# --- Files that name other files ---
+
+PLAYLISTS = {
+  'hls': "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:1,\n{path}\n#EXT-X-ENDLIST\n",
+  'hls-url': "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:1,\nfile://{path}\n#EXT-X-ENDLIST\n",
+  'concat': "ffconcat version 1.0\nfile '{path}'\n",
+  'dash': '<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT1S"><Period>'
+          '<AdaptationSet mimeType="video/mp4"><Representation id="1" bandwidth="1"><BaseURL>file://{path}</BaseURL></Representation></AdaptationSet></Period></MPD>',
+}
+
+
+@pytest.mark.parametrize('kind', PLAYLISTS)
+@pytest.mark.parametrize('name', ['playlist.m3u8', 'video.mp4', 'video.ts'])
+def test_playlists_dont_open_other_files(tmp_path, kind, name):
+  """Whatever its name, a file is only read as a format that holds its own frames"""
+  from backend import thumbnails
+  secret = tmp_path / 'secret.ts'
+  write_video(secret, frames=12, codec='mpeg2video')
+  assert videos.probe(secret)['width'] == WIDTH
+  playlist = tmp_path / name
+  playlist.write_text(PLAYLISTS[kind].format(path=secret))
+  with pytest.raises(Exception):
+    videos.probe(playlist)
+  with pytest.raises(Exception):
+    videos.FrameReader(playlist)
+  with pytest.raises(Exception):
+    videos.compare(playlist, playlist)
+  try:
+    assert thumbnails.with_av(str(playlist), 64) is None
+  except av.error.FFmpegError:
+    pass
+
+
+@pytest.mark.parametrize('extension, codec', [
+  ('mp4', 'libx264'), ('mov', 'libx264'), ('m4v', 'libx264'), ('mkv', 'ffv1'), ('avi', 'ffv1'), ('webm', 'libvpx-vp9'), ('ts', 'mpeg2video'),
+  ('mpg', 'mpeg2video'), ('wmv', 'wmv2'), ('flv', 'flv'), ('ogv', 'libtheora'), ('3gp', 'libx264'), ('mts', 'mpeg2video'), ('m2ts', 'mpeg2video'),
+])
+def test_videos_formats(tmp_path, extension, codec):
+  """The formats the viewer and the thumbnails show (thumbnails.VIDEO_EXTENSIONS)"""
+  if codec not in av.codecs_available:
+    pytest.skip(f"no {codec} encoder")
+  from backend import thumbnails
+  path = tmp_path / f'video.{extension}'
+  write_video(path, frames=5, codec=codec)
+  assert videos.probe(path)['width'] == WIDTH
+  assert thumbnails.with_av(str(path), 64).size == (WIDTH, HEIGHT)
+
+
+def test_users_files_are_opened_in_one_place():
+  from pathlib import Path
+  backend = Path(videos.__file__).parent
+  assert [p.name for p in backend.rglob('*.py') if 'av.open(' in p.read_text()] == ['ffmpeg.py']

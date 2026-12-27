@@ -29,6 +29,10 @@ const OSD_OPTIONS = {
   // we want to see the pixels
   imageSmoothingEnabled: false,
   smoothTileEdgesMinZoom: Infinity,
+  // PNG tiles go on whole pixels: OpenSeadragon clears a tile's place before it draws it, and at a fraction of a pixel
+  // it also clears a part of its neighbors' edges, which showed as thin lines across the images. It rounds the tiles to
+  // overlap, without gaps. 2: OpenSeadragon.SUBPIXEL_ROUNDING_OCCURRENCES.ALWAYS
+  subPixelRoundingForTransparency: 2,
   // to read the pixels, images from another origin need CORS headers
   crossOriginPolicy: 'Anonymous',
   ajaxWithCredentials: false,

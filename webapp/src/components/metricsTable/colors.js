@@ -26,8 +26,13 @@ export const neutral_cell = strength => ({
 // at 80% from it. Pass/fail targets (target_passfail): green or red.
 export const target_quality = (metric, value) => {
   if (metric.target_passfail)
-    return Number(metric.smaller_is_better ? metric.target >= value : metric.target < value);
-  const delta_relative = metric.target ? (metric.target - value) / (metric.target + 0.000001) : 0;
+    return Number(metric.smaller_is_better ? value <= metric.target : value >= metric.target);
+  // from a target of 0 (nothing lost, no rule broken), how far doesn't say much. Exactly 0 meets it, and is often the
+  // best there is: green, not yellow
+  if (metric.target === 0)
+    return value === 0 ? 0.75 : Number(metric.smaller_is_better ? value < 0 : value > 0);
+  // to the target's magnitude: targets can be negative
+  const delta_relative = (metric.target - value) / Math.abs(metric.target);
   return metric.smaller_is_better ? 0.5 + delta_relative / 2 : 0.5 - delta_relative / 2;
 };
 

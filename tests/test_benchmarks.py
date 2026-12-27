@@ -13,14 +13,14 @@ from pathlib import Path
 
 from qaboard.metrics import clean_definition
 from qaboard.benchmarks import (
-  Benchmark, benchmark_metrics, metric_group, metric_keys, parse_benchmarks, read_benchmarks, write_benchmarks,
+  Benchmark, benchmark_metrics, metric_group, metric_keys, parse_benchmarks, read_benchmarks, short_name, write_benchmarks,
 )
 
 fixtures = Path(__file__).parent / 'fixtures' / 'benchmarks'
 
 
 def expected_path(path: Path) -> Path:
-  return fixtures / (re.sub(r'(\.benchmarks)?\.(json|jsonl|txt)$', '', path.name) + '.expected.benchmarks.json')
+  return fixtures / (re.sub(r'(\.benchmarks)?\.(json|jsonl|txt|xml|csv)$', '', path.name) + '.expected.benchmarks.json')
 
 
 def harness_files():
@@ -48,7 +48,7 @@ class TestBenchmarks(unittest.TestCase):
 
   def test_fixtures(self):
     files = harness_files()
-    self.assertEqual(len(files), 9)
+    self.assertEqual(len(files), 16)
     for path in files:
       with self.subTest(path.name):
         expected = json.loads(expected_path(path).read_text())
@@ -57,13 +57,20 @@ class TestBenchmarks(unittest.TestCase):
   def test_detects_the_format(self):
     sources = {p.name: read_benchmarks(p).source for p in harness_files()}
     self.assertEqual(sources, {
+      'benchmarkdotnet.json': 'benchmarkdotnet',
       'cargo-criterion.jsonl': 'criterion',
+      'catch2.xml': 'catch2',
       'criterion': 'criterion',
       'go-bench.txt': 'go',
       'google-benchmark-repetitions.json': 'google-benchmark',
       'google-benchmark.json': 'google-benchmark',
       'hyperfine.json': 'hyperfine',
       'jmh.json': 'jmh',
+      'k6-handle-summary.json': 'k6',
+      'k6-machine-readable.json': 'k6',
+      'k6-summary-export.json': 'k6',
+      'locust_stats.csv': 'locust',
+      'vegeta.json': 'vegeta',
       'kitefin.benchmarks.json': 'kitefin-bench 2.3',
       'pytest-benchmark.json': 'pytest-benchmark',
     })
@@ -144,6 +151,72 @@ class TestBenchmarks(unittest.TestCase):
     self.assertEqual(encode.stats['rounds'], 3)
     self.assertEqual(benchmarks.context['cpu_count'], 8)
 
+  def test_benchmarkdotnet(self):
+    benchmarks = read_benchmarks(fixtures / 'benchmarkdotnet.json')
+    checksum = benchmarks[0]
+    self.assertEqual((checksum.name, checksum.group, checksum.params), ('Kitefin.Telemetry.CodecBenchmarks.Checksum(Size: 64)', 'Kitefin.Telemetry.CodecBenchmarks', {'Size': '64'}))
+    self.assertEqual(short_name(checksum), 'Checksum(Size: 64)')
+    self.assertAlmostEqual(checksum.value, 332.3557975292206e-9)
+    self.assertEqual(checksum.stats['rounds'], 3)
+    self.assertEqual({b.name.rsplit('.', 1)[1]: b.stats['bytes_per_op'] for b in benchmarks}['Encode(Size: 64)'], 88)
+    self.assertEqual(benchmarks.context['harness'], 'BenchmarkDotNet 0.15.8 (.NET 10.0.16)')
+    # one entry per job: names say which. One that threw has no statistics
+    data = json.loads((fixtures / 'benchmarkdotnet.json').read_text())
+    row = data['Benchmarks'][0]
+    data['Benchmarks'] = [
+      {**row, 'DisplayInfo': f'CodecBenchmarks.Checksum: {job}(Runtime={job}) [Size=64]'} for job in ('.NET 8.0', '.NET 10.0')
+    ] + [{**row, 'FullName': 'Threw', 'Statistics': None}]
+    self.assertEqual([b.name.split(')', 1)[1] for b in parse_benchmarks(json.dumps(data))], [' (.NET 8.0(Runtime=.NET 8.0))', ' (.NET 10.0(Runtime=.NET 10.0))'])
+
+  def test_catch2(self):
+    benchmarks = read_benchmarks(fixtures / 'catch2.xml')
+    self.assertEqual([b.name for b in benchmarks], ['Fibonacci/fib 10', 'Fibonacci/fib 15', 'Checksum/sum/sum 64', 'Checksum/sum/sum 4096'])
+    fib, checksum = benchmarks[0], benchmarks[2]
+    self.assertEqual((fib.group, short_name(fib), short_name(checksum)), ('Fibonacci', 'fib 10', 'sum/sum 64'))
+    self.assertAlmostEqual(checksum.value, 11.6318e-9)
+    self.assertAlmostEqual(checksum.stats['stddev'], 2.89841e-9)
+    self.assertEqual((checksum.stats['rounds'], checksum.stats['iterations']), (30, 5044))
+    self.assertEqual(benchmarks.context, {'harness': 'Catch2 3.16.1'})
+    # Catch2 v2's root and group. With --benchmark-no-analysis, the deviation of 0 isn't one
+    v2 = parse_benchmarks('<?xml version="1.0"?>\n<Catch name="b"><Group name="b"><TestCase name="T"><BenchmarkResults name="x" samples="10" iterations="2">'
+                          '<mean value="5" ci="0"/><standardDeviation value="0" ci="0"/></BenchmarkResults>'
+                          '<BenchmarkResults name="threw" samples="10" iterations="2"><failed message="no"/></BenchmarkResults></TestCase></Group></Catch>')
+    self.assertEqual([(b.name, b.stats) for b in v2], [('T/x', {'mean': 5e-9, 'rounds': 10, 'iterations': 2})])
+    with self.assertRaisesRegex(ValueError, 'not a catch2 file'):
+      parse_benchmarks('<Catch2TestRun><TestCase>')
+
+  def test_load_tests(self):
+    for name in ('k6-summary-export.json', 'k6-handle-summary.json', 'k6-machine-readable.json'):
+      with self.subTest(name):
+        k6 = {b.name: b for b in read_benchmarks(fixtures / name)}
+        # the scenarios with thresholds, not k6's {expected_response:true}
+        self.assertEqual(list(dict.fromkeys(b.group for b in k6.values())), ['all requests', 'browse', 'checkout'])
+        self.assertTrue(0.04 < k6['browse/p50'].value < 0.05 and 0.05 < k6['browse/p95'].value < 0.06)
+        # with a rate in the file, or from the test's duration
+        self.assertTrue(19 < k6['checkout/throughput'].value < 21)
+        self.assertEqual((k6['checkout/throughput'].unit, k6['checkout/throughput'].smaller_is_better), ('req/s', False))
+        self.assertTrue(50 < k6['checkout/failed'].value < 55)
+    # percentiles are those k6 was asked for (--summary-trend-stats)
+    self.assertIn('browse/p99', [b.name for b in read_benchmarks(fixtures / 'k6-summary-export.json')])
+    self.assertNotIn('browse/p99', [b.name for b in read_benchmarks(fixtures / 'k6-machine-readable.json')])
+
+    vegeta = {b.name: b.value for b in read_benchmarks(fixtures / 'vegeta.json')}
+    self.assertEqual(list(vegeta), [f'all requests/{x}' for x in ('p50', 'p90', 'p95', 'p99', 'throughput', 'failed')])
+    self.assertAlmostEqual(vegeta['all requests/p99'], 0.093875741)
+    self.assertAlmostEqual(vegeta['all requests/failed'], 2)
+
+    locust = {b.name: b.value for b in read_benchmarks(fixtures / 'locust_stats.csv')}
+    self.assertEqual((locust['GET /items/p95'], locust['GET /items/failed']), (0.076, 0))
+    self.assertAlmostEqual(locust['all requests/failed'], 100 / 364)
+    header = (fixtures / 'locust_stats.csv').read_text().splitlines()[0]
+    quoted = parse_benchmarks(f'{header}\n' + 'GET,"/a?x=1,2",2,1,N/A,5,1,9,0,1.5,0,N/A' + ',7' * 10 + '\nGET,/never,0,0' + ',N/A' * 18)
+    self.assertEqual([b.name for b in quoted], [f'GET /a?x=1,2/{x}' for x in ('p90', 'p95', 'p99', 'throughput', 'failed')])
+
+    metrics = benchmark_metrics(fixtures / 'k6-summary-export.json')
+    failed = metrics['checkout_failed'].definition
+    self.assertEqual((failed['suffix'], failed['group'], failed['smaller_is_better']), (' %', 'Benchmarks/checkout', True))
+    self.assertEqual(metrics['checkout_p99'].definition['suffix'], ' ms')
+
   def test_unique_names(self):
     text = json.dumps({'results': [{'command': 'sleep 0.1', 'mean': 0.1}, {'command': 'sleep 0.1', 'mean': 0.2}]})
     self.assertEqual([b.name for b in parse_benchmarks(text)], ['sleep 0.1', 'sleep 0.1 #2'])
@@ -191,6 +264,13 @@ class TestBenchmarks(unittest.TestCase):
     self.assertEqual(benchmark_metrics(fixtures / 'pytest-benchmark.json', unit='ms')['tests_test_frames_py_test_parse_frame'].definition['suffix'], ' ms')
     with self.assertRaises(ValueError):
       benchmark_metrics(fixtures / 'pytest-benchmark.json', unit='hours')
+
+  def test_metrics_of_load_tests_name_their_scenario(self):
+    shorts = [metric.definition['short_label'] for metric in benchmark_metrics(fixtures / 'k6-summary-export.json').values()]
+    self.assertEqual(len(set(shorts)), len(shorts))
+    self.assertIn('browse/p50', shorts)
+    # one scenario: the short name is enough
+    self.assertIn('p50', [metric.definition['short_label'] for metric in benchmark_metrics(fixtures / 'vegeta.json').values()])
 
   def test_metrics_options(self):
     benchmarks = read_benchmarks(fixtures / 'google-benchmark-repetitions.json')

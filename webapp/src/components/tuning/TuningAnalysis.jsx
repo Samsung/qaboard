@@ -72,7 +72,9 @@ const GetStarted = ({ batch, commit, project, commit_id, available_metrics, filt
             {inputs.length === 1 ? 'is' : 'are'} part of the test, not {inputs.length === 1 ? 'a parameter' : 'parameters'} to compare:{' '}
             {inputs.some(i => i.reason === 'per_test')
               ? 'the values change with the input, like a crop or a command line written for each image.'
-              : 'named like a region of the input (a crop, an ROI).'}
+              : inputs.some(i => i.reason === 'region')
+                ? 'named like a region of the input (a crop, an ROI).'
+                : 'they say which annotation each run is about.'}
           </p>}
           <p style={{ marginBottom: 0 }}>
             Tuning analysis compares runs that tried different parameters: which values are best, which parameters matter, and what to try next.
@@ -131,8 +133,8 @@ const GetStarted = ({ batch, commit, project, commit_id, available_metrics, filt
         <Card compact>
           <h4><span className="qa-tuning-step-number" aria-hidden="true">3</span>Read the results here</h4>
           <p>
-            Pick the new batch at the top of the page, and come back: this view shows the best parameters, how much each one matters,
-            where they lose, and what to try next.
+            Pick the new batch at the top of the page: this view then shows the best parameters, which ones matter, and what
+            to try next.
           </p>
           <div className="qa-tuning-step-actions">
             <a href={`${docs_root}docs/user-guide/tuning`} target="_blank" rel="noopener noreferrer">Tuning, step by step</a>
@@ -161,9 +163,9 @@ const TuningAnalysis = ({ batch, commit, project, commit_id, available_metrics, 
   if (!batch)
     return <ViewLoading label="Loading the runs"/>;
   if (automated)
-    return <OptimizationReport batch={batch} project={project} commit_id={commit_id} available_metrics={available_metrics}/>;
+    return <OptimizationReport batch={batch} commit={commit} project={project} commit_id={commit_id} available_metrics={available_metrics}/>;
   if (has_tuning)
-    return <TuningReport batch={batch} outputs={outputs} project={project} commit_id={commit_id} available_metrics={available_metrics} selected_metrics={selected_metrics}/>;
+    return <TuningReport batch={batch} commit={commit} outputs={outputs} project={project} commit_id={commit_id} available_metrics={available_metrics} selected_metrics={selected_metrics}/>;
   // the filter may hide what the batch tried
   const unfiltered = outputs.length < Object.keys(batch.outputs ?? {}).length ? tuning_kind(batch) : null;
   return <GetStarted batch={batch} commit={commit} project={project} commit_id={commit_id} available_metrics={available_metrics} filtered_out={unfiltered} inputs={analysis.inputs}/>;

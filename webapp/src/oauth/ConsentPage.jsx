@@ -1,4 +1,5 @@
-// /oauth/consent: users allow an app that admins registered (an MCP client like Open WebUI) to get tokens for them.
+// /oauth/consent: users allow an app that admins registered (an MCP client like Open WebUI), or that identifies itself
+// by a URL on a host admins accept (Claude, ChatGPT: backend/oauth_client_metadata.py), to get tokens for them.
 // QA-Board's authorization endpoint (backend/api/oauth.py) sends them here with the app's request in the URL; once they
 // answer, the browser goes back to the app, with a code or with access_denied.
 import { useState } from "react";
@@ -64,6 +65,8 @@ const Consent = ({ request, user }) => {
   };
 
   const { client, redirect_host, scopes, resource } = consent;
+  // apps like Claude identify themselves by a URL on their host: any document can say "Claude", the host can't lie
+  const known_by_url = client.kind === 'metadata_document';
   return <Card style={card_style}>
     <Heading look={4}>Allow {client.name} to use {app_name} as you?</Heading>
     <p>
@@ -77,13 +80,18 @@ const Consent = ({ request, user }) => {
     </ul>
     <table className={Classes.TEXT_MUTED} style={{ marginBottom: 12, borderSpacing: '12px 4px', marginLeft: -12 }}>
       <tbody>
+        {known_by_url && <tr><td>Identified by</td><td><strong>{client.host}</strong></td></tr>}
         {/* where the code goes: an app pretending to be another would send it elsewhere */}
         <tr><td>Sends you back to</td><td><strong>{redirect_host}</strong></td></tr>
         {resource && <tr><td>For</td><td><code>{resource}</code></td></tr>}
       </tbody>
     </table>
     <p className={Classes.TEXT_MUTED}>
-      It can't change anything. Your {app_name} admins registered this app. You can revoke its access anytime
+      It can't change anything.{' '}
+      {known_by_url
+        ? <>Your {app_name} admins accept apps from {client.host}: allow it only if you just connected {client.name} to {app_name}.</>
+        : <>Your {app_name} admins registered this app.</>}
+      {' '}You can revoke its access anytime
       in <Link to="/settings/apps">Settings → Connected apps</Link>.
     </p>
     {answer_error && <Callout intent={Intent.DANGER} style={{ marginBottom: 12 }} role="alert">{answer_error}</Callout>}

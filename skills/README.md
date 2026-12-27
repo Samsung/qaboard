@@ -8,6 +8,7 @@ the docs for the details.
 |---|---|
 | [`qaboard-integration/`](qaboard-integration/SKILL.md) | Wrapping a project with `qa`: *qaboard.yaml*, the entrypoint's `run()`, metrics, visualizations, batches, CI and the quality gate. Also for changing an existing integration. |
 | [`qaboard-results/`](qaboard-results/SKILL.md) | Reading results: the runs a web app page shows, from Python or the shell, comparing a commit with its reference, and checking a change before claiming it's better. |
+| [`qaboard-server-setup/`](qaboard-server-setup/SKILL.md) | Configuring a running server and its projects from the shell with `qa api`: settings, sign-in, users and groups, storage locations, buckets, quotas, a project's access, gate, bucket and milestones. |
 
 ## Install
 Copy a skill's folder into your project's `.claude/skills/` (Claude Code) or wherever your agent looks for skills, or

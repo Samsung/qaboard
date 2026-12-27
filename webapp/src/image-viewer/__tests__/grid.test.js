@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { distanceMatrix, formatDistance, gridLayout, hasSource, meanDifference, nextShown, tileColor, tileName } from '../grid';
+import { distanceMatrix, formatDistance, formatSize, gridLayout, hasSource, meanDifference, nextShown, sizesDiffer, tileColor, tileName } from '../grid';
 
 const view = (width, height, color) => {
   const data = new Uint8ClampedArray(4 * width * height);
@@ -76,5 +76,18 @@ describe('how far apart the images are', () => {
 
   it('says when images are the same', () => {
     expect([0, 0.01, 5.14, null].map(formatDistance)).toEqual(['same', '<0.1', '5.1', '–']);
+  });
+});
+
+describe('image sizes in labels', () => {
+  it('shows a size only when it differs from the other, once both are known', () => {
+    const hd = { width: 1920, height: 1080 };
+    expect(sizesDiffer(hd, { width: 1920, height: 1080 })).toBe(false);
+    expect(sizesDiffer(hd, { width: 960, height: 540 })).toBe(true);
+    expect(sizesDiffer(hd, { width: 1920, height: 1088 })).toBe(true);
+    // not loaded yet: nothing to say
+    expect(sizesDiffer(hd, { width: 0, height: 0 })).toBe(false);
+    expect(sizesDiffer(undefined, hd)).toBe(false);
+    expect([hd, { width: 0, height: 0 }, null].map(formatSize)).toEqual(['1920×1080', null, null]);
   });
 });

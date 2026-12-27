@@ -19,6 +19,7 @@ import { filters, organize, readSettingsUrl, settingsUrl } from "./settings/mode
 import { SettingRow, VariableRow, Rows, SettingsList, docsUrl } from "./settings/SettingRow";
 import { EncryptionPanel } from "./settings/EncryptionPanel";
 import { TestEmail } from "./settings/TestEmail";
+import { SmartSearchPanel } from "./settings/SmartSearchPanel";
 
 // Used by other admin pages
 export { SourceTag } from "./settings/Provenance";
@@ -141,9 +142,9 @@ export const Settings = ({ me }) => {
 
   return <section aria-label="Settings">
     <p className={Classes.TEXT_MUTED} style={{ marginTop: 0, maxWidth: 820 }}>
-      Change how this server works without a deploy: changes apply to every replica within a few seconds, and are kept
-      in the database, with its backups. A variable set in the server's environment wins, and is read-only here.
-      Secrets are encrypted, and never shown again. Click a setting's badge to see where its value comes from.
+      Changes apply within a few seconds, without a deploy. A variable set in the server's environment wins, and is
+      read-only here. Secrets are encrypted, and never shown again. Click a setting's badge to see where its value
+      comes from.
     </p>
 
     <Toolbar>
@@ -212,6 +213,7 @@ export const Settings = ({ me }) => {
             </div>
             {section.description && <p className={`group-description ${Classes.TEXT_MUTED}`}><WithCode text={section.description}/></p>}
             {section.id === 'security' && !url.query && <EncryptionPanel status={data.encryption}/>}
+            {section.id === 'smart_search' && !url.query && <SmartSearchPanel/>}
             {section.settings.length > 0 && <Rows>
               {section.settings.map(setting => <SettingRow key={setting.key} setting={setting} highlighted={highlighted === setting.key}/>)}
               {section.id === 'email' && <TestEmail enabled={email_enabled} me={me}/>}

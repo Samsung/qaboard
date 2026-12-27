@@ -72,6 +72,16 @@ class TestInput(Base):
   # page hides these inputs. NULL: found, or never checked. Cleared when the file is found again or a run records it.
   file_missing_since = Column(DateTime(), nullable=True)
 
+  # Its dates, for the Inputs page's filters (backend/input_dates.py): when it was recorded, as the clock said there (no
+  # time zone); when its file was created, at the latest (UTC), and last modified (UTC). NULL: unknown. Read by the input_dates job, at dates_checked_at:
+  # set to NULL to have them read again (its metadata, which may say when it was recorded, changed).
+  recorded_at = Column(DateTime(), nullable=True)
+  file_created_at = Column(DateTime(), nullable=True)
+  file_modified_at = Column(DateTime(), nullable=True)
+  dates_checked_at = Column(DateTime(), nullable=True)
+  # Who owns its file (a folder input's: the folder), their account's name. '': the server can't tell. NULL: the
+  # input_dates job hasn't looked yet, or the server doesn't know the account's name: tried again
+  file_owner = Column(Text(), nullable=True)
   # The size of the input's image as shown (EXIF orientation applied; a video's frames), when the server knows it:
   # recorded when it decodes the input for a thumbnail, or reads its header (backend/thumbnails.py image_size).
   # Annotations are in these pixels, whatever the size of the preview they were drawn on. Migration a6c8e0f2b4d6.

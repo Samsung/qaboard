@@ -6,10 +6,12 @@ import { queryOptions } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 
 import { http } from "../api/http";
+import { misses_targets, missed_text } from "../missed";
 import { commitQuery } from "../api/queries";
 import { path_segment, stringify_query, show_reference, add_reference, is_default_name, other_refs_to_query } from "../selection";
 import { pretty_label, match_query } from "../utils";
 import { ref, REF_PATTERN, parse_ref } from '../publicIds';
+import { toRelative } from '../utils/dates';
 
 
 // What lookups need, computed once per answer: by id, by commit, and those with a short commit id (rare)
@@ -78,7 +80,7 @@ export const milestone_name = m => m.label || [m.branch ?? m.commit?.slice(0, 8)
 
 export const owner_name = m => m.owner?.full_name || m.owner?.user_name || null;
 
-export const relative_date = (date, options) => date ? DateTime.fromISO(date).toRelative(options) : null;
+export const relative_date = (date, options) => date ? toRelative(DateTime.fromISO(date), options) : null;
 
 const same_commit = (a, b) => !!a && !!b && (a === b || (a.length >= 7 && b.startsWith(a)) || (b.length >= 7 && a.startsWith(b)));
 
@@ -171,13 +173,21 @@ export const milestone_selection_changes = (m, side, selected) => {
   return label && !is_default_name(label) ? { ...changes, [`label_${side}`]: '' } : changes;
 };
 
-// What to change in the selection to add a milestone to the references, and show it (shown if it's one already)
-export const stack_milestone_changes = (m, selected) => add_reference(selected, milestone_side(m));
+// What to change in the selection to add a milestone to the references, and show it (shown if it's one already).
+// `keep`: next to the one compared, that stays (add_reference)
+export const stack_milestone_changes = (m, selected, options) => add_reference(selected, milestone_side(m), options);
 
 // e.g. "tuning/denoiser" => ["tuning", "denoiser"]
 export const group_parts = group => (group ?? '').split('/').map(part => part.trim()).filter(Boolean);
 // " tuning / denoiser/" => "tuning/denoiser", like the server
 export const normalize_group = group => group_parts(group).join('/');
+
+// The groups of the milestones people see in their lists, by name: [{name, count}]
+export const groups_of = list => {
+  const counts = new Map();
+  for (const m of list) if (m.group && (m.is_mine || m.shared)) counts.set(m.group, (counts.get(m.group) ?? 0) + 1);
+  return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name));
+};
 
 
 // -- Changes. They answer the milestone as the server saved it.
@@ -191,7 +201,12 @@ export const importMilestones = async milestones => (await http.post('/api/v1/mi
 
 
 // -- What a milestone's runs used, saved with it (backend/milestones.py, summarize_runs):
-// {count, failed, inputs, databases: [{name, runs}], batches: [{name, runs}], platforms: [{name, runs}]}
+// {count, failed, missed, inputs, databases: [{name, runs}], batches: [{name, runs}], platforms: [{name, runs}]}
+// "120 runs, 3 failed, 2 miss their targets"
+export const runs_count_text = runs => !runs ? null
+  : !runs.count ? 'no runs'
+  : `${runs.count} run${runs.count > 1 ? 's' : ''}${runs.failed ? `, ${runs.failed} failed` : ''}${runs.missed ? `, ${missed_text(runs.missed)}` : ''}`;
+
 // "/data/indoor/2024" => "indoor/2024": the end of a database's path says which dataset it is
 export const dataset_label = database => {
   const parts = String(database).split(/[\\/]/).filter(Boolean);
@@ -245,6 +260,7 @@ export const summarize_loaded_runs = (outputs, ids) => {
   return {
     count: runs.length,
     failed: runs.filter(o => o.is_failed).length,
+    missed: runs.filter(misses_targets).length,
     databases: counts(o => o.test_input_database),
     batches: counts(o => o.data?.batch),
     platforms: counts(o => o.platform),

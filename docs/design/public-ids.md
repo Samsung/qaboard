@@ -227,7 +227,7 @@ Collections are project-scoped too, but named by their name in links and `qa` (`
 ## What still exposes integers
 - Without `api.hide_integer_ids`, `id` is in every answer next to `public_id`, for older `qa` and scripts.
 - With it: the ids of a job's errors (`job_errors`, Admin → Jobs) and admins' own tables, which have no public id.
-- Ids in bodies sent by older clients (`docs/warts.md`, Security): the server takes them, it doesn't send them.
+- Ids in bodies sent by older clients (`docs/todo/security.md`): the server takes them, it doesn't send them.
 
 ## Next steps
 1. Save the backfill as a scheduled job on new servers, or run it after the upgrade on its own.

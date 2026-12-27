@@ -15,7 +15,7 @@ const number = value => {
 };
 
 // The first line of a failure's message, else the last line of its text (pytest puts the assertion there)
-const summary = (message, text) => {
+export const summary = (message, text) => {
   const first = (message || '').trim().split('\n')[0];
   if (first) return first.slice(0, 500);
   const lines = (text || '').trim().split('\n');
@@ -34,10 +34,10 @@ const decode = text => text.indexOf('&') < 0 ? text : text.replace(/&(#x[0-9a-fA
 const TOKENS = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([A-Za-z_][\w:.-]*)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
 const ATTRIBUTES = /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
-class XmlError extends Error {}
+export class XmlError extends Error {}
 
 // Elements as {tagName, attrs, children, parent, text}: `text` is the text and CDATA directly in the element
-function parseXml(xml) {
+export function parseXml(xml) {
   const root = { tagName: '#document', attrs: {}, children: [], parent: null, text: '' };
   let node = root;
   let last = 0;
@@ -82,7 +82,7 @@ function parseXml(xml) {
 }
 
 // All the text in an element, its children's included, like the DOM's textContent
-const textContent = element => element.children.length
+export const textContent = element => element.children.length
   ? element.text + element.children.map(textContent).join('')
   : element.text;
 

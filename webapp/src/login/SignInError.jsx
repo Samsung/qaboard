@@ -40,9 +40,11 @@ const messages = {
     title: `You unlinked ${provider ?? 'this sign-in method'}`,
     text: "Sign in another way, then link it again in Settings → Sign-in, or ask an admin.",
   }),
-  account_exists: provider => ({
+  account_exists: (provider, app, { signup } = {}) => ({
     title: "This user name is already taken",
-    text: `A QA-Board account already has the user name ${provider ?? 'this sign-in method'} gives you. If it's yours, sign in the way you usually do, then link ${provider ?? 'it'} in Settings → Sign-in methods; otherwise ask an admin.`,
+    text: `A QA-Board account already has the user name ${provider ?? 'this sign-in method'} gives you. If it's yours, sign in the way you usually do, then link ${provider ?? 'it'} in Settings → Sign-in methods; ${signup
+      ? `otherwise create an account with another user name below, then link ${provider ?? 'it'} there.`
+      : 'otherwise ask an admin.'}`,
   }),
   // the server's limits on new accounts (auth.signups_per_day, auth.signups_per_address_per_day)
   rate_limited: (provider, app) => ({
@@ -64,13 +66,14 @@ const generic = () => ({
   text: "Try again; if it keeps failing, tell your admins.",
 });
 
-export const signInError = (code, provider, app = 'QA-Board') => (messages[code] ?? generic)(provider, app);
+// `signup`: whether people can create a local account here (auth.local_signup)
+export const signInError = (code, provider, app = 'QA-Board', { signup = false } = {}) => (messages[code] ?? generic)(provider, app, { signup });
 
 const intents = { user_pending: Intent.WARNING, sso_expired: Intent.WARNING, sign_in_required: Intent.WARNING, rate_limited: Intent.WARNING };
 
 
-export const SignInError = ({ code, reference, provider, app_name, style }) => {
-  const { title, text } = signInError(code, provider, app_name);
+export const SignInError = ({ code, reference, provider, app_name, signup, style }) => {
+  const { title, text } = signInError(code, provider, app_name, { signup });
   return <Callout intent={intents[code] ?? Intent.DANGER} title={title} role="alert" style={style}>
     <p style={{ marginBottom: reference ? 6 : 0 }}>{text}</p>
     {reference && <p className={Classes.TEXT_MUTED} style={{ margin: 0, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>

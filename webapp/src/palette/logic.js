@@ -231,6 +231,8 @@ export const settings_tabs = [
 export function app_items({ user, docs_root = '/', is_dark = false, project = null, has_runs = false }) {
   const logged = !!user?.is_logged;
   const pages = [
+    project && { key: 'commits', title: 'Commits and batches', subtitle: project, icon: 'git-commit', url: `/${path_segment(project)}/commits`, keywords: 'project results all list latest' },
+    project && { key: 'trends', title: 'Trends', subtitle: project, icon: 'timeline-line-chart', url: `/${path_segment(project)}/trends`, keywords: 'history evolution metrics tests benchmarks over time' },
     // the project's runs across commits, for projects whose code creates runs (src/runs/)
     // its data (src/inputs/): the sidebar's Data entry
     project && { key: 'inputs', title: 'Inputs', subtitle: project, icon: 'layers', url: inputs_path(project), keywords: 'data images files captures search folders metadata' },
@@ -257,17 +259,19 @@ export function app_items({ user, docs_root = '/', is_dark = false, project = nu
   return [...pages, ...actions];
 }
 
-// Pages and actions that match the query, or the suggested ones
-export function rank_app_items(items, query) {
+// Pages and actions that match the query, or the suggested ones. What the page people are on can do comes first among
+// similar matches (`bonus`).
+export function rank_app_items(items, query, { bonus = 0, limit = 6 } = {}) {
   if (!query?.trim()) return items.filter(item => item.suggested).map(item => ({ ...item, positions: [], score: 0 }));
   return items.map(item => {
     const match = match_title_or(query, item.title, `${item.subtitle ?? ''} ${item.keywords ?? ''}`);
-    return match ? { ...item, positions: match.positions, score: match.score } : null;
-  }).filter(Boolean).sort(by_score).slice(0, 6);
+    return match ? { ...item, positions: match.positions, score: match.score + bonus } : null;
+  }).filter(Boolean).sort(by_score).slice(0, limit);
 }
 
 
 export const section_titles = {
+  page_commands: 'On this page',
   commits: 'Commits',
   projects: 'Projects',
   branches: 'Branches',

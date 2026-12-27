@@ -1,6 +1,7 @@
 // The metrics tables as tab-separated values, that paste into spreadsheets: the numbers in full, not rounded
 import { diff_cell, is_number } from "../../utils/compare";
 import { configurationSummary } from "../../configurations/tokens";
+import { misses_targets } from "../../missed";
 import { clean_number, raw_value, to_tsv } from "./stats";
 
 
@@ -10,9 +11,11 @@ const column_name = metric => `${metric.label}${metric.suffix?.trim() ? ` [${met
 // rows: [{ output, output_ref }], name(output): the run's name as the table shows it
 const run_columns = rows => {
   const with_configurations = rows.some(({ output }) => configurationSummary(output));
+  // a column more only when some runs miss their targets
+  const with_missed = rows.some(({ output }) => misses_targets(output));
   return {
-    header: ['Run', ...(with_configurations ? ['Configuration'] : []), 'Failed'],
-    cells: (output, name) => [name(output), ...(with_configurations ? [configurationSummary(output)] : []), output.is_failed ? 'yes' : ''],
+    header: ['Run', ...(with_configurations ? ['Configuration'] : []), 'Failed', ...(with_missed ? ['Misses its targets'] : [])],
+    cells: (output, name) => [name(output), ...(with_configurations ? [configurationSummary(output)] : []), output.is_failed ? 'yes' : '', ...(with_missed ? [misses_targets(output) ? 'yes' : ''] : [])],
   };
 };
 
@@ -60,9 +63,9 @@ export const diff_tsv = ({ rows, metrics, labels, name }) => {
       const value_ref = output_ref?.metrics?.[m.key];
       if (!is_number(value) || !is_number(value_ref))
         return [raw_value(value, m), raw_value(value_ref, m), '', ''];
-      const { delta } = diff_cell(value, value_ref);
-      // exactly, not with the cells' epsilon: none from 0
-      const relative = value_ref === 0 ? '' : clean_number(100 * delta / Math.abs(value_ref));
+      const { delta, delta_relative } = diff_cell(value, value_ref);
+      // none from 0, even without a change
+      const relative = value_ref === 0 ? '' : clean_number(100 * delta_relative);
       return [raw_value(value, m), raw_value(value_ref, m), clean_number(delta * (m.scale ?? 1)), relative];
     }),
   ]);

@@ -90,7 +90,7 @@ def set_grant(actor, subject: dict, role: str, resource_type: str, resource_id: 
   else:
     check_keeps_an_owner(grant, actor, role)
   grant.role, grant.expires_at, grant.source = role, expires_at, source
-  grant.granted_by_id = actor.user.id if actor.user is not None else None
+  grant.granted_by_id = actor.user.id if actor is not None and actor.user is not None else None
   return grant, created
 
 

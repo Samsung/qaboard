@@ -36,8 +36,8 @@ would wait forever. Our branches' pull requests get CI from the push; their `pul
 From the repository's root. The end-to-end jobs need docker, and kind, kubectl and helm for Kubernetes.
 
 - **python**: `uv sync --extra dev`, then `green tests`, `uv run ruff check backend qaboard`, `uv run ty check` (both configured in `pyproject.toml`),
-  `uv run website/release-notes/release_notes.py check --strict`; SIRC's site package:
-  `uv run --with pytest python -m pytest deployments/sirc/cli/tests` (its windows runner's tests run `pwsh` when it's there)
+  `uv run website/release-notes/release_notes.py check --strict`. (The sites' packages and their tests live in the site
+  repositories, qaboard-site-sirc and qaboard-site-dsk: their CI checks them against the qaboard commit they deploy with.)
   To find tests that depend on each other or on time: `uv run python .github/scripts/shuffled_tests.py --repeat 3`
   (`--load 4` alongside busy processes; a failure prints the seed to run again with `--seed`)
 - **webapp**: `cd webapp && npm ci && npm run lint && npm run typecheck && npm test -- --run && npm run build && npm run e2e`
@@ -73,7 +73,7 @@ cd webapp && npm test -- --run --sequence.shuffle --sequence.seed=N --shard=K/2 
 ```
 
 A test that fails in some orders only usually reads state an earlier test left: in Python a module global of `qa`
-(`docs/warts.md`, CLI), in the web app a module-level store or registry (reset after each test by
+(`docs/todo/cli-sdk.md`), in the web app a module-level store or registry (reset after each test by
 `webapp/src/setupTests.js`: register new ones with `resetAfterEachTest`, `webapp/src/testState.js`).
 - **helm**: `helm lint charts/qaboard -f charts/qaboard/quickstart.yaml`, and `helm template` piped to `kubeconform`, as in the job
 - **docker**: `QABOARD_VERSION=dev docker compose build`, `./deployments/deploy.py deployments/production.env up --no-pull --init`,
@@ -94,14 +94,27 @@ A test that fails in some orders only usually reads state an earlier test left: 
   (`.github/scripts/demo_data_fixture.sh "$QABOARD_IMAGE:demo-data-$QABOARD_VERSION"`), start
   `deployments/quickstart/compose.yml`, then `uv run .github/scripts/demo_data_e2e.py http://localhost:5151`
 
+## Actions
+
+Workflows name actions by their commit, with the version as a comment (`actions/checkout@<sha> # v7.0.1`): a tag can be
+moved to other code, which would run with our jobs' tokens. A test checks it. To pin an action you add, or update them
+all, use [pinact](https://github.com/suzuki-shunsuke/pinact) and read what changed:
+
+```bash
+pinact run            # tags to commits
+pinact run --update   # latest versions
+```
+
 ## Changing the mapping
 
 Edit `JOBS` in `.github/scripts/ci_changes.py`, and its cases in `tests/test_ci_changes.py`. When in doubt, run the
 job: a file the mapping doesn't know runs the Python tests. A new job in `ci.yaml` needs an output of `changes`,
 an `if:` on it, and a place in `ci-ok`'s `needs` (the test checks it).
 
-GitLab (`.gitlab-ci.yml`): merge requests skip `lint`, `type-check` and `webapp-tests` when they don't change their
-inputs; master, which deploys, runs everything. Its `unit-tests` asks this mapping (`ci_changes.py --check python`):
-off master, a change the Python tests don't read (the web app, the chart...) runs none. The tests that send real jobs
+The sites' pipelines (in their site repositories, e.g. SIRC's `sirc/qaboard.gitlab-ci.yml`, set as the mirror's
+`ci_config_path`): merge requests skip `lint`, `type-check` and `webapp-tests` when they don't change their
+inputs; their default branch, which deploys, runs everything. Its `unit-tests` check asks this mapping
+(`ci_changes.py --check python`): off the default branch, a change the Python tests don't read (the web app, the
+chart...) runs none. The tests that send real jobs
 to LSF (`QA_TESTS_LSF=1`, `tests/sample_project.py`) run on master, and elsewhere only for changes to what they
 protect (`SITE_CHECKS["lsf"]`, `--check lsf`); without them the sample projects' copies stay off the NFS checkout.

@@ -31,6 +31,7 @@ from qaboard.conventions import deserialize_config, location_from_spec, Reason
 from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
 
 from backend import app, db_session
+from ..commit_ids import id_filter
 from ..models import CiCommit, Project, Batch
 from ..config import qaboard_data_shared_dir
 from ..shell_utils import safe_user_name, lsf_bridge_command
@@ -320,8 +321,8 @@ def batches_warnings(name, files, defined, aliases, tests, missing_inputs, artif
 
 
 def missing_inputs_from_logs(logs):
-  """The inputs `qa batch` warned it didn't find, like recording_missing_inputs()."""
-  pattern = r'No inputs found (?:for the batch|matching) "(.*?)".*? under "?(.*?)"?\.?$'
+  """The inputs `qa batch` warned it didn't find, like recording_missing_inputs() (messages: qaboard/iterators.py, "for the batch" before 2027-05)."""
+  pattern = r'[Nn]o inputs found (?:for the batch|matching) "(.*?)".*? under "?(.*?)"?\.?$'
   return [{"input": m.group(1), "database": m.group(2)} for m in re.finditer(pattern, logs, re.MULTILINE)]
 
 
@@ -490,7 +491,7 @@ def get_group():
       try:
           ci_commit = CiCommit.query.filter(
               CiCommit.project_id == project_id,
-              CiCommit.hexsha.startswith(commit_id),
+              id_filter(CiCommit.hexsha, commit_id),
           ).one()
       except NoResultFound:
           return jsonify("Sorry, the commit id was not found"), 404
@@ -558,7 +559,7 @@ def get_group():
         cwd = ci_commit.artifacts_dir
         # We run code from this folder, which comes from unauthenticated API calls
         try:
-            check_storage_path(cwd)
+            ci_commit.check_artifacts_dir()
         except UnsafePathError as e:
             return jsonify({"error": str(e)}), 400
         parent_including_cwd = [*list(reversed(list(cwd.parents))), cwd]
@@ -591,6 +592,10 @@ def get_group():
                 Path(collections_file).unlink(missing_ok=True)
         if process.stderr:
             logger.debug("Listing the tests of %s %s %s: stderr: %s", project_id, commit_id, name, process.stderr)
+        if process.returncode and re.search(r'^error: ".*" (?:is not a batch|matches no batch)', process.stderr, re.MULTILINE):
+            # `qa batch` refuses names that are neither batches nor inputs (iter_inputs in qaboard/iterators.py):
+            # we explain them like when we list the tests ourselves
+            return response([], missing_inputs_from_logs(process.stderr))
         try:
             process.check_returncode()
             runs = json.loads(process.stdout)
@@ -618,7 +623,11 @@ def get_group():
         default_database = commit_database(get_default_database(input_settings, commit_interpolation_vars(project)), ci_commit)
         # batches' `collections` resolve here, not with a request to our own API (api/collections.py)
         from .collections import in_process_resolver
-        with recording_missing_inputs() as missing, resolving_collections_with(in_process_resolver(project_id)):
+        # databases in buckets connected for inputs (s3://...): listed here, with the project's bucket (bucket_inputs.py)
+        from qaboard.bucket_inputs import listing_with
+        from .. import bucket_inputs
+        with recording_missing_inputs() as missing, resolving_collections_with(in_process_resolver(project_id)), \
+             listing_with(lambda url, prefix: bucket_inputs.listing(project_id, url, prefix)):
             tests = list(
                 iter_inputs(
                     names,                   # batches
@@ -735,7 +744,7 @@ def list_batches():
     artifacts_dir = None
     if commit_id:
         try:
-            ci_commit = CiCommit.query.filter(CiCommit.project_id == project_id, CiCommit.hexsha.startswith(commit_id)).one()
+            ci_commit = CiCommit.query.filter(CiCommit.project_id == project_id, id_filter(CiCommit.hexsha, commit_id)).one()
         except NoResultFound:
             return jsonify({"error": "The commit was not found"}), 404
         artifacts_dir = ci_commit.repo_artifacts_dir
@@ -949,7 +958,7 @@ def _dispatch_kubernetes(qa_batch_path, log_dir, user_info, ci_commit, do_optimi
 
 def find_commit(project_id, hexsha):
     return (CiCommit.query
-            .filter(CiCommit.project_id == project_id, CiCommit.hexsha.startswith(hexsha))
+            .filter(CiCommit.project_id == project_id, id_filter(CiCommit.hexsha, hexsha))
             .order_by(CiCommit.id)
             .first())
 
@@ -963,7 +972,7 @@ def lookup_commit(project_id, hexsha):
     if exact is not None:
         return exact, None
     matches = (CiCommit.query
-               .filter(CiCommit.project_id == project_id, CiCommit.hexsha.startswith(hexsha))
+               .filter(CiCommit.project_id == project_id, id_filter(CiCommit.hexsha, hexsha))
                .order_by(CiCommit.id)
                .limit(3)
                .all())
@@ -1358,7 +1367,7 @@ def start_tuning(hexsha):
     # We write scripts in the batch's folder, and run code from the artifacts folder
     try:
         check_storage_path(batch_dir)
-        check_storage_path(ci_commit.artifacts_dir)
+        ci_commit.check_artifacts_dir()
     except UnsafePathError as e:
         return jsonify({"error": str(e)}), 400
     if not batch.batch_dir_override:

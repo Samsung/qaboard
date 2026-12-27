@@ -56,6 +56,15 @@ describe('side_runs', () => {
     expect(runs.map(side_warning)).toEqual([null, '≠ config', 'no run', '≠ settings', null]);
   });
 
+  test('for runs started from code, other settings are no warning: trying some is their point', () => {
+    const from_code = { ...new_run, data: { sdk: {} } };
+    const warned = side_runs(sides, from_code, run('r1', { psnr: 30 }));
+    expect(warned.map(side_warning)).toEqual([null, null, 'no run', '≠ platform', null]);
+    const new_batch = { outputs: { n1: { ...from_code, reference_id: 'r1' } }, filtered: { outputs: ['n1'] } };
+    const counts = sides.slice(1, 4).map(side => match_counts(side, new_batch, { outputs: { r1: run('r1', {}) } }));
+    expect(counts.map(match_summary)).toEqual(['', '1 no run', '1 ≠ platform']);
+  });
+
   test("a reference's row in the header counts the same runs, and says it in the cards' words", () => {
     const new_batch = { outputs: { n1: new_run, n2: run('n2', {}) }, filtered: { outputs: ['n1', 'n2'] } };
     const ref_batch = { outputs: { r1: run('r1', {}) } };
@@ -105,6 +114,15 @@ describe('metric_cells', () => {
     expect(missing.map(cell => cell.is_best)).toEqual([false, false, true, false]);
     expect(missing.every(cell => cell.change === undefined)).toBe(true);
   });
+
+  test('from a base of 0, changes have no relative size but go one way', () => {
+    const skipped = { key: 'skipped', smaller_is_better: true };
+    const cells = metric_cells(with_values([2, 0, 0, 1], 'skipped'), skipped);
+    expect(cells.map(cell => cell.change)).toEqual(['worse', undefined, 'same', 'worse']);
+    expect(cells.map(cell => cell.delta_relative)).toEqual([null, undefined, 0, null]);
+    expect(cells[0].delta).toBe(2);
+    expect(metric_cells(with_values([2, 0], 'x'), { key: 'x', smaller_is_better: null })[0].change).toBe('changed');
+  });
 });
 
 describe('sorting by a change', () => {
@@ -135,10 +153,10 @@ describe('sorting by a change', () => {
 });
 
 test('changes in words, for tooltips', () => {
-  expect(delta_words('v2.3 release', -0.03, 'develop')).toBe('v2.3 release is 3% lower than develop, the anchor');
-  expect(delta_words('develop', 0.25, 'new')).toBe('develop is 25% higher than new, the anchor');
-  expect(delta_words('develop', 0.001, 'new')).toBe('develop is less than 0.5% higher than new, the anchor');
-  expect(delta_words('develop', 0, 'new')).toBe('develop is the same as new, the anchor');
+  expect(delta_words('v2.3 release', -0.03, 'develop')).toBe('v2.3 release is 3% lower than develop, the baseline');
+  expect(delta_words('develop', 0.25, 'new')).toBe('develop is 25% higher than new, the baseline');
+  expect(delta_words('develop', 0.001, 'new')).toBe('develop is less than 0.5% higher than new, the baseline');
+  expect(delta_words('develop', 0, 'new')).toBe('develop is the same as new, the baseline');
 });
 
 test('the metrics matrix puts the longer list down the rows, unless users chose', () => {

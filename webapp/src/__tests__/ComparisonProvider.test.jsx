@@ -55,6 +55,35 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+test('while a batch runs its runs hold still, until people ask for the new order', async () => {
+  const run = (id, input, rest) => ({ id, test_input_path: input, test_input_database: '/', configurations: [], metrics: {}, ...rest });
+  const local = {
+    '/api/v1/commit/abcdef': commit('abcdef', { 1: run(1, 'a', { metrics: { psnr: 1 } }), 2: run(2, 'b', { is_pending: true, is_running: true }) }),
+    '/api/v1/commit/fff000': commit('fff000', { 5: run(5, 'a', { metrics: { psnr: 1 } }), 6: run(6, 'b', { metrics: { psnr: 1 } }) }),
+  };
+  const fetch_all = fetch.getMockImplementation();
+  fetch.mockImplementation(async url => {
+    const { pathname } = new URL(url, 'http://localhost');
+    const key = Object.keys(local).find(k => pathname.startsWith(k));
+    return key ? new Response(JSON.stringify(local[key])) : fetch_all(url);
+  });
+  act(() => history.replace('/group/repo/commit/abcdef?reference=fff000'));
+  const client = makeQueryClient();
+  render(<QueryClientProvider client={client}><HistoryRouter history={history}><Page/></HistoryRouter></QueryClientProvider>);
+  // the running run is before those where nothing changed
+  await waitFor(() => expect(comparison.grouping.sections?.map(s => [s.kind, s.ids])).toEqual([['pending', ['2']], ['same', ['1']]]));
+  expect(comparison.moved).toBe(0);
+  // it finishes, worse than its reference run
+  local['/api/v1/commit/abcdef'].batches.default.outputs[2] = run(2, 'b', { is_failed: true });
+  await act(() => client.invalidateQueries());
+  await waitFor(() => expect(comparison.moved).toBe(1));
+  expect(comparison.attention['2'].kind).toBe('failed');
+  expect(comparison.grouping.sections.map(s => s.kind)).toEqual(['pending', 'same']);
+  act(() => comparison.reorder());
+  expect(comparison.grouping.sections.map(s => s.kind)).toEqual(['failed', 'same']);
+  expect(comparison.moved).toBe(0);
+});
+
 test('a commit opened by its short id gets its full id in the URL, without fetching it again', async () => {
   act(() => history.replace('/group/repo/commit/abc'));
   render(<QueryClientProvider client={makeQueryClient()}><HistoryRouter history={history}><Page/></HistoryRouter></QueryClientProvider>);
@@ -73,19 +102,18 @@ describe('references shown together with the one compared', () => {
     render(<QueryClientProvider client={makeQueryClient()}><HistoryRouter history={history}><Page/></HistoryRouter></QueryClientProvider>);
   };
   const requests = () => fetch.mock.calls.map(([url]) => new URL(url, 'http://localhost')).filter(url => url.pathname.startsWith('/api/v1/commit/'));
-  // the preference is persisted: each test starts with the default
-  beforeEach(() => usePrefsStore.setState({ referencesTogether: true }));
 
   test('by default they all are: they come with their runs, and find the run that matches a new run', async () => {
     open('compare[0]=ccc111&compare[1][commit]=ddd222&compare[1][together]=0');
     expect(comparison.together_mode).toBe('all');
-    // there at once, before their runs, called by their commit (not "ref 2")
-    expect(comparison.together).toMatchObject([{ id: 'group/repo/ccc111/default/', key: 'reference-2', index: 1, number: 2, label: 'ccc111', project: 'group/repo', loading: true }]);
+    // there at once, before their runs. Their name comes with their commit (comparison/names.js)
+    expect(comparison.together).toMatchObject([{ id: 'group/repo/ccc111/default/', key: 'reference-2', index: 1, number: 2, label: 'ref 2', project: 'group/repo', loading: true }]);
     expect(comparison.together[0].match(comparison.new_batch.outputs[1])).toBeUndefined();
     await waitFor(() => expect(comparison.together[0].loading).toBe(false));
     await waitFor(() => expect(comparison.new_batch.outputs[1]?.reference_id).toBe(5));
     const [entry] = comparison.together;
     expect(entry.commit.id).toBe('ccc111');
+    expect(entry.label).toBe('master · ccc111');
     expect(entry.color).toBe(comparison.references[1].color);
     expect(Object.keys(entry.batch.outputs)).toEqual(['7', '8']);
     // the same input, like the reference compared
@@ -175,7 +203,7 @@ describe('references shown together with the one compared', () => {
     expect(comparison.new_batch).toBe(new_batch);
   });
 
-  test('sorting by the change of a metric: vs the reference compared, or by the spread of the results when new is the anchor', async () => {
+  test('sorting by the change of a metric: vs the reference compared, or by the spread of the results when new is the baseline', async () => {
     const run = (id, input, psnr) => ({ id, test_input_path: input, test_input_database: '/', configurations: [], metrics: { psnr } });
     const by_id = runs => Object.fromEntries(runs.map(r => [r.id, r]));
     const local = {

@@ -192,6 +192,10 @@ def save(args):
   cache.mkdir(parents=True, exist_ok=True)
   archive = cache / f"{key}.tar.zst"
   start = time.time()
+  # The jobs worker rebuilds the storage usage in full only on a database without storage_usage jobs (its "first
+  # start", backend/jobs/worker.py `defaults`): that was the empty database seeded, dated before the seeded runs.
+  # Without their rows, the restored stacks (and the quickstarts' demo-data) rebuild it when their worker starts.
+  stack.psql("DELETE FROM jobs WHERE kind = 'storage_usage'")
   log(f"Dumping the database...", 'blue')
   with tempfile.TemporaryDirectory() as tmp:
     dump = Path(tmp) / 'db.sql'
@@ -441,6 +445,7 @@ def demo_data_context(archive: Path, metadata: Dict, context: Path) -> Dict:
   shutil.copy(DEMO_DATA / 'restore.sh', context / 'restore.sh')
   (context / 'restore.sh').chmod(0o755)
   shutil.copy(DEMO_DATA / 'shift-dates.sql', context / 'shift-dates.sql')
+  shutil.copy(DEMO_DATA / 'showcases.json', context / 'showcases.json')
   stats = {'files': 0, 'bytes': 0, 'links': 0, 'linked_bytes': 0}
   seen: Dict[tuple, str] = {}
   mtimes: List[tuple] = []

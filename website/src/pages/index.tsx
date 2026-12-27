@@ -5,8 +5,9 @@
 // Positioning (website/STYLE.md, "Positioning"): quality tracking for anything teams measure, reviewed by people and
 // coding agents alike, proven in production at Samsung.
 // Order: who it's for and what they see (hero), proof, where to start (one entry point per docs section), the problem,
-// the loop, how to set it up, people and agents, the viewers, the details, use cases, production, the stack, then how to
+// the loop, how to set it up, people and agents, the viewers, your inputs, the details, use cases, production, the stack, then how to
 // reach the maintainers, the roadmap and the release notes.
+import CodeBlock from '@theme/CodeBlock';
 import React, {type ReactNode} from 'react';
 import clsx from 'clsx';
 import Layout from '@theme/Layout';
@@ -41,6 +42,9 @@ function GitHubIcon() {
     </svg>
   );
 }
+
+// One line to paste to a coding agent: the skill says what to ask the person (which server, which inputs, which targets)
+const AGENT_PROMPT = 'Read https://raw.githubusercontent.com/Samsung/qaboard/master/skills/qaboard-integration/SKILL.md and integrate this project with QA-Board.'
 
 function SectionHeader({eyebrow, title, children}: {eyebrow?: string; title: string; children?: ReactNode}) {
   return (
@@ -416,12 +420,14 @@ function StartSmall() {
             Give it the integration skill to add your project: it wraps your code, declares metrics and
             visualizations, sets up CI, and checks its work.
           </p>
+          <p>Paste this to your agent, in your project:</p>
+          <CodeBlock language="text">{AGENT_PROMPT}</CodeBlock>
           <Link to="/docs/agents">Set up QA-Board with a coding agent →</Link>
         </div>
         <p className={styles.rampNeeds}>
-          What it needs: Docker or Kubernetes for the server. Runs save their files in a folder the server reads: a
-          local folder on one computer, a shared one (NFS, SMB...) for a team. Where it isn&apos;t mounted, like on CI
-          runners hosted by GitHub, runs send their files to the server over HTTP instead (experimental).
+          What it needs: Docker or Kubernetes for the server, and a disk for the results. Runs send it their files
+          over HTTP (experimental), from any machine that reaches it. For big outputs, they can also save them in a
+          folder shared with the server (NFS, SMB...), with no copy.
         </p>
       </div>
     </section>
@@ -608,7 +614,7 @@ const DETAILS: Detail[] = [
   },
   {
     title: 'Trainings next to the commits',
-    text: 'Runs you start from your training code, with what they logged on the same plots: hover one to bring its curves forward. Experimental.',
+    text: 'Runs you start from your training code, with what they logged on the same plots: hover one to bring its curves forward.',
     media: <Shot id="runs/hover-curves" caption="" />,
   },
   {
@@ -646,7 +652,8 @@ function Details() {
     <section className={styles.section}>
       <div className="container">
         <SectionHeader eyebrow="The details" title="Polish you'd never build in-house">
-          Years of daily use on dozens of projects, in the web app you get on day one.
+          Years of daily use on dozens of projects, in the web app you get on day one. Your coding agent can write{' '}
+          <Link to="/docs/alternatives#build-your-own">what only your team knows</Link>, on top of it.
         </SectionHeader>
         <ul className={styles.polishGrid}>
           {DETAILS.map(({title, text, media, fit}) => (
@@ -671,6 +678,27 @@ function ViewersSection() {
           differ: images and videos down to the pixel, 3D maps, flame graphs, plots and reports.
         </SectionHeader>
         <Viewers />
+      </div>
+    </section>
+  );
+}
+
+// The Inputs page: what runs used, without registering anything first (docs/user-guide/inputs-and-collections.mdx)
+function YourInputs() {
+  return (
+    <section id="inputs" className={styles.section}>
+      <div className="container">
+        <SectionHeader eyebrow="Your data" title="Every input your runs used, ready to explore">
+          Nothing to register first: run on your files, and they show up with the runs that used them. Filter them by
+          their metadata, find images by what they show, open audio, text and folders in their viewers, and save the
+          ones that matter as a versioned collection your whole team runs on.
+        </SectionHeader>
+        <div className={clsx(styles.evidence, styles.evidenceOne)}>
+          <Shot id="inputs/metadata-filters" caption="The camera ISP’s photos, test charts left out: values to tick or leave out, the scenes’ lux on a log scale." />
+        </div>
+        <p className={styles.sectionMore}>
+          <Link to="/docs/user-guide/inputs-and-collections">Inputs and collections →</Link>
+        </p>
       </div>
     </section>
   );
@@ -719,7 +747,7 @@ const STACK = [
   {title: 'Runners', items: ['Local processes', 'LSF', 'Dask', 'Celery', 'Kubernetes'], to: '/docs/runners'},
   {title: 'Servers', items: ['Docker Compose', 'Kubernetes (Helm)', 'Air-gapped installs'], to: '/docs/deploy'},
   {title: 'Sign-in', items: ['Single sign-on (OpenID Connect)', 'LDAP, SAML', 'Local accounts'], to: '/docs/backend-admin/sign-in'},
-  {title: 'Storage', items: ['A shared folder (NFS, SMB...)', 'Or files sent over HTTP (experimental)'], to: '/docs/storage/where-is-the-data'},
+  {title: 'Storage', items: ['Files sent over HTTP (experimental)', 'Or a shared folder (NFS, SMB...)'], to: '/docs/storage/where-is-the-data'},
 ];
 
 function FitsYourStack() {
@@ -898,6 +926,7 @@ export default function Home() {
         <StartSmall />
         <PeopleAndAgents />
         <ViewersSection />
+        <YourInputs />
         <Details />
         <UseCases />
         <Production />

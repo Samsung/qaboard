@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="5c1d6a1e-3f0c-4d7e-9a0a-8f2c6f9d3b11" name="ci@build-agent 2026-12-18 21:04:12" runUser="ci" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-18T21:04:12.0115221+00:00" queuing="2026-12-18T21:04:12.0115223+00:00" start="2026-12-18T21:04:10.4211170+00:00" finish="2026-12-18T21:04:12.0232407+00:00" />
+  <TestSettings name="default" id="0b3b2d55-8f6e-4f0b-a2a2-7d1d9d0c4a21">
+    <Deployment runDeploymentRoot="ci_build-agent_2026-12-18_21_04_12" />
+  </TestSettings>
+  <!-- xUnit.net names its results "Namespace.Class.Method", MSTest "Method" alone: both are read as the class's Method -->
+  <Results>
+    <UnitTestResult executionId="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c01" testId="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d001" testName="Kitefin.Tests.CodecTests.Crc_MatchesKnownValues" computerName="build-agent" duration="00:00:00.0123450" startTime="2026-12-18T21:04:11.2101230+00:00" endTime="2026-12-18T21:04:11.2224680+00:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c01" />
+    <UnitTestResult executionId="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c02" testId="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d002" testName="Kitefin.Tests.CodecTests.Varint_Encodes(value: 300)" computerName="build-agent" duration="00:00:00.0045210" startTime="2026-12-18T21:04:11.2301110+00:00" endTime="2026-12-18T21:04:11.2346320+00:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c02">
+      <Output>
+        <ErrorInfo>
+          <Message>Assert.Equal() Failure: Collections differ
+           ↓ (pos 1)
+Expected: [172, 2]
+Actual:   [172]
+           ↑ (pos 1)</Message>
+          <StackTrace>   at Kitefin.Tests.CodecTests.Varint_Encodes(Int32 value) in /src/Kitefin.Tests/CodecTests.cs:line 27</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c03" testId="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d003" testName="Kitefin.Tests.CodecTests.Varint_Encodes(value: 1)" computerName="build-agent" duration="00:00:00.0001020" startTime="2026-12-18T21:04:11.2347000+00:00" endTime="2026-12-18T21:04:11.2348020+00:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c03" />
+    <UnitTestResult executionId="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c04" testId="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d004" testName="Kitefin.Tests.CodecTests.Decode_FuzzCorpus" computerName="build-agent" duration="00:00:00" startTime="2026-12-18T21:04:11.2350000+00:00" endTime="2026-12-18T21:04:11.2350000+00:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="NotExecuted" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c04">
+      <Output>
+        <StdOut>Corpus not downloaded</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c05" testId="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d005" testName="Connect_RetriesOnReset" computerName="build-agent" duration="00:00:01.5000000" startTime="2026-12-18T21:04:10.5000000+00:00" endTime="2026-12-18T21:04:12.0000000+00:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Timeout" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c05">
+      <Output>
+        <StdOut>connecting to 127.0.0.1:7000
+retrying after reset</StdOut>
+        <ErrorInfo>
+          <Message>Test 'Connect_RetriesOnReset' exceeded execution timeout period.</Message>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c06" testId="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d006" testName="Connect_SendsHello" computerName="build-agent" duration="00:00:00.0210000" startTime="2026-12-18T21:04:10.4300000+00:00" endTime="2026-12-18T21:04:10.4510000+00:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c06" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="Kitefin.Tests.CodecTests.Crc_MatchesKnownValues" storage="/src/kitefin.tests/bin/release/net8.0/kitefin.tests.dll" id="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d001">
+      <Execution id="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c01" />
+      <TestMethod codeBase="/src/Kitefin.Tests/bin/Release/net8.0/Kitefin.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Kitefin.Tests.CodecTests" name="Crc_MatchesKnownValues" />
+    </UnitTest>
+    <UnitTest name="Kitefin.Tests.CodecTests.Varint_Encodes(value: 300)" storage="/src/kitefin.tests/bin/release/net8.0/kitefin.tests.dll" id="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d002">
+      <Execution id="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c02" />
+      <TestMethod codeBase="/src/Kitefin.Tests/bin/Release/net8.0/Kitefin.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Kitefin.Tests.CodecTests" name="Varint_Encodes" />
+    </UnitTest>
+    <UnitTest name="Kitefin.Tests.CodecTests.Varint_Encodes(value: 1)" storage="/src/kitefin.tests/bin/release/net8.0/kitefin.tests.dll" id="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d003">
+      <Execution id="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c03" />
+      <TestMethod codeBase="/src/Kitefin.Tests/bin/Release/net8.0/Kitefin.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Kitefin.Tests.CodecTests" name="Varint_Encodes" />
+    </UnitTest>
+    <UnitTest name="Kitefin.Tests.CodecTests.Decode_FuzzCorpus" storage="/src/kitefin.tests/bin/release/net8.0/kitefin.tests.dll" id="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d004">
+      <Execution id="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c04" />
+      <TestMethod codeBase="/src/Kitefin.Tests/bin/Release/net8.0/Kitefin.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="Kitefin.Tests.CodecTests" name="Decode_FuzzCorpus" />
+    </UnitTest>
+    <UnitTest name="Connect_RetriesOnReset" storage="/src/kitefin.client.tests/bin/release/net8.0/kitefin.client.tests.dll" id="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d005">
+      <Execution id="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c05" />
+      <TestMethod codeBase="/src/Kitefin.Client.Tests/bin/Release/net8.0/Kitefin.Client.Tests.dll" adapterTypeName="executor://mstestadapter/v2" className="Kitefin.Client.Tests.ClientTests" name="Connect_RetriesOnReset" />
+    </UnitTest>
+    <UnitTest name="Connect_SendsHello" storage="/src/kitefin.client.tests/bin/release/net8.0/kitefin.client.tests.dll" id="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d006">
+      <Execution id="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c06" />
+      <TestMethod codeBase="/src/Kitefin.Client.Tests/bin/Release/net8.0/Kitefin.Client.Tests.dll" adapterTypeName="executor://mstestadapter/v2" className="Kitefin.Client.Tests.ClientTests" name="Connect_SendsHello" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d001" executionId="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c01" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d002" executionId="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c02" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d003" executionId="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c03" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d004" executionId="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c04" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d005" executionId="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c05" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="b7f4e2b0-4c33-4e3b-a5a6-1f0f4bb5d006" executionId="0f6a3b8e-1a1f-4a52-8f53-1c6c1e0b6c06" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Failed">
+    <Counters total="6" executed="5" passed="3" failed="2" error="0" timeout="1" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="1" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+  </ResultSummary>
+</TestRun>

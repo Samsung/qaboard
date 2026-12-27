@@ -49,6 +49,12 @@ const names = () => within(table()).getAllByRole('row').filter(r => !r.classList
   .map(r => r.querySelector('.qa-bench-name').textContent);
 
 describe('BenchmarksReport', () => {
+  it('says a failure rate that was 0 went up by points', () => {
+    const failed = value => JSON.stringify({ qaboard_benchmarks: 1, benchmarks: [{ name: 'checkout/failed', value, unit: '%', smaller_is_better: true }] });
+    renderWithProviders(<BenchmarksReport text={failed(51.5)} ref_text={failed(0)} path="load.benchmarks.json"/>);
+    expect(table()).toHaveTextContent('+51.5 pts');
+  });
+
   it('summarizes the changes against the reference', () => {
     render();
     const summary = screen.getByRole('toolbar', { name: 'Summary' });

@@ -263,3 +263,170 @@ def test_integer_images_are_compared_as_integers_like_floats(monkeypatch):
         monkeypatch.setattr(vt, '_bands', lambda height, width, factor: ((start, min(height, start + 16)) for start in range(0, height, 16)))
         assert np.array_equal(vt.encode_differences(expected), vt.diff_level(a, b)), (dtype, shape_a, shape_b, threads)
         assert np.allclose(vt.mean_level(a), vt.block_reduce(a.astype(np.float32), 16, np.mean))
+
+
+# --- What a cell keeps of its pixels' differences: max, rms, mean ---
+
+def noise(shape=(300, 520, 3), dtype=np.uint16, seed=2):
+  """An image and the same with noise on every pixel, like a codec's residuals"""
+  rng = np.random.default_rng(seed)
+  a = rng.integers(1000, 60000, size=shape).astype(dtype)
+  return a, (a + rng.integers(-200, 201, size=shape)).astype(dtype)
+
+
+def test_noise_zoomed_out_is_lower_by_rms_and_lower_still_by_mean():
+  # noise against zeros: by the largest every cell is lit like the strongest pixel
+  noisy = np.random.default_rng(3).integers(0, 256, size=(64, 96, 3)).astype(np.uint8)
+  zeros = np.zeros_like(noisy)
+  for scale in (16, 32):
+    by = {name: vt.decode_differences(vt.diff_tile(noisy, zeros, scale, 0, 0, aggregation=name)) for name in vt.AGGREGATIONS}
+    assert by['max'].shape == by['rms'].shape == by['mean'].shape == (64 // scale, 96 // scale, 3)
+    assert (by['rms'] < by['max']).all() and (by['mean'] < by['rms']).all()
+    # uniform values from 0 to 255: about 255, 255 / sqrt(3) and 255 / 2
+    assert by['max'].min() > 240
+    assert by['rms'].mean() == pytest.approx(255 / 3 ** 0.5, rel=0.05)
+    assert by['mean'].mean() == pytest.approx(127.5, rel=0.05)
+  # the default is the largest
+  assert np.array_equal(vt.diff_tile(noisy, zeros, 16, 0, 0), vt.diff_tile(noisy, zeros, 16, 0, 0, aggregation='max'))
+
+
+def test_at_scale_1_a_cell_is_a_pixel_whatever_the_aggregation():
+  for dtype in (np.uint16, np.float32):
+    a, b = noise((40, 50, 3), dtype)
+    codes = vt.diff_tile(a, b, 1, 0, 0)
+    assert codes.any()
+    for name in ('rms', 'mean'):
+      assert np.array_equal(codes, vt.diff_tile(a, b, 1, 0, 0, aggregation=name))
+
+
+def test_rms_and_mean_are_those_of_the_cells_pixels():
+  for dtype, shape_b in [(np.uint16, (70, 90, 3)), (np.int16, (70, 90)), (np.uint8, (70, 90, 3)), (np.float32, (70, 90, 3)), (np.uint64, (70, 90, 3))]:
+    rng = np.random.default_rng(4)
+    a = rng.integers(0, 120, size=(70, 90, 3)).astype(dtype)
+    b = rng.integers(0, 120, size=shape_b).astype(dtype)
+    scales = vt.check_pair(a, b)
+    d = vt.differences(a, b, *scales).astype(np.float64)
+    for scale in (2, 16, 32):
+      h, w = -(-70 // scale), -(-90 // scale)
+      # the cells at the edges (70 and 90 aren't multiples of the scales): of the pixels they have
+      cells = [[d[i * scale:(i + 1) * scale, j * scale:(j + 1) * scale].reshape(-1, 3) for j in range(w)] for i in range(h)]
+      expected = {
+        'max': np.array([[c.max(axis=0) for c in row] for row in cells]),
+        'rms': np.array([[np.sqrt((c ** 2).mean(axis=0)) for c in row] for row in cells]),
+        'mean': np.array([[c.mean(axis=0) for c in row] for row in cells]),
+      }
+      for name in vt.AGGREGATIONS:
+        codes = vt.diff_tile(a, b, scale, 0, 0, aggregation=name)
+        assert codes.shape == (h, w, 3)
+        assert np.abs(codes.astype(int) - vt.encode_differences(expected[name])).max() <= 1, (dtype, scale, name)
+
+
+def test_the_cells_at_the_edges_average_the_pixels_they_have():
+  # 20 x 40 pixels at scale 16: the last row of cells has 4 rows of pixels, the last column 8 columns
+  a = np.zeros((20, 40), np.uint8)
+  b = np.full((20, 40), 10, np.uint8)
+  ten = int(vt.encode_differences(np.float32(10)))
+  for name in vt.AGGREGATIONS:
+    codes = vt.diff_tile(a, b, 16, 0, 0, aggregation=name)
+    assert codes.shape == (2, 3, 3)
+    # the same difference everywhere: not less where pixels are missing
+    assert (codes == ten).all(), name
+    level = vt.diff_level(a, b, aggregation=name)
+    assert (vt.diff_tile(a, b, 32, 0, 0, level, aggregation=name) == ten).all(), name
+
+
+def test_a_cell_with_a_difference_never_reads_as_none():
+  # one value of a 16-bit image, in 4096 x 4096 pixels... here 64 x 64, with the smallest difference
+  a = np.zeros((64, 64), np.uint16)
+  b = a.copy()
+  b[40, 3] = 1
+  for name in vt.AGGREGATIONS:
+    codes = vt.diff_tile(a, b, 32, 0, 0, aggregation=name)
+    assert (codes[1, 0] > 0).all() and codes[0].sum() == 0 and codes[1, 1].sum() == 0, name
+    level = vt.diff_level(a, b, aggregation=name)
+    assert (vt.diff_tile(a, b, 64, 0, 0, level, aggregation=name) > 0).all(), name
+  assert vt.diff_tile(a, b, 32, 0, 0, aggregation='mean')[1, 0, 0] < vt.diff_tile(a, b, 32, 0, 0)[1, 0, 0]
+  # under the smallest coded difference: the smallest code
+  assert vt.encode_differences(np.float64(1e-12)) == 1
+
+
+def test_rms_and_mean_from_the_cached_level_are_those_from_the_images(monkeypatch):
+  for dtype in (np.uint16, np.float32, np.uint8):
+    # 300 x 520: not multiples of 16, 32, 64, the cells at the edges have fewer pixels
+    a, b = noise(dtype=dtype)
+    b[:100, :200] = a[:100, :200]
+    b[150:170, 300:340] += 40
+    for name in ('rms', 'mean'):
+      for threads in (1, 4):
+        monkeypatch.setattr(vt, 'LEVEL_THREADS', threads)
+        level = vt.diff_level(a, b, aggregation=name)
+        assert level.dtype == np.float32 and level.shape == (19, 33, 3)
+        for scale in (16, 32, 64, 256):
+          direct = vt.diff_tile(a, b, scale, 0, 0, aggregation=name)
+          cached = vt.diff_tile(a, b, scale, 0, 0, level, aggregation=name)
+          assert direct.shape == cached.shape
+          assert np.abs(direct.astype(int) - cached).max() <= 1, (dtype, name, scale)
+  # the next tile, from its part of the level
+  a, b = noise((40, 16 * 256 + 100), np.uint8)
+  for name in ('rms', 'mean'):
+    level = vt.diff_level(a, b, aggregation=name)
+    for scale in (16, 32):
+      tx = 16 // scale if scale == 16 else 0
+      direct, cached = (vt.diff_tile(a, b, scale, tx, 0, l, aggregation=name) for l in (None, level))
+      assert direct.shape == cached.shape and np.abs(direct.astype(int) - cached).max() <= 1
+  assert vt.diff_tile(a, b, 16, 1, 0, level, aggregation='mean').shape == (3, 7, 3)
+
+
+def test_nan_against_a_number_is_the_largest_code_with_any_aggregation():
+  a = np.zeros((300, 520), np.float32)
+  b = a.copy()
+  b[299, 519] = np.nan
+  b[5, 5] = 0.25
+  # NaN in both: no difference
+  a[100, 100] = b[100, 100] = np.nan
+  for name in vt.AGGREGATIONS:
+    level = vt.diff_level(a, b, aggregation=name)
+    for scale in (1, 2, 16, 32):
+      # the tile with the last pixel
+      tx, ty = 519 // (256 * scale), 299 // (256 * scale)
+      for codes in [vt.diff_tile(a, b, scale, tx, ty, aggregation=name)] + ([vt.diff_tile(a, b, scale, tx, ty, level, aggregation=name)] if scale >= 16 else []):
+        assert codes[-1, -1].tolist() == [255, 255, 255], (name, scale)
+        assert (codes.reshape(-1, 3)[:-1] < 255).all(), (name, scale)
+        if (tx, ty) == (0, 0):
+          assert codes[100 // scale, 100 // scale].sum() == 0, (name, scale)
+  # values too large for their squares: not an error, the largest code
+  huge = np.full((32, 32), 1e30, np.float32)
+  assert (vt.diff_tile(huge, np.zeros_like(huge), 16, 0, 0, aggregation='rms') == 255).all()
+
+
+def test_aggregations_have_names():
+  a = np.zeros((4, 4), np.uint8)
+  assert vt.AGGREGATIONS == ('max', 'rms', 'mean')
+  with pytest.raises(ValueError, match='aggregation is one of max, rms, mean'):
+    vt.diff_tile(a, a, 1, 0, 0, aggregation='median')
+  with pytest.raises(ValueError, match='aggregation is one of max, rms, mean'):
+    vt.diff_level(a, a, aggregation='')
+
+
+def test_diff_tile_s_aggregation(images, call):
+  query = f"image_url=/s{images['ramp']}&image_url_ref=/s{images['gray']}&x=0&y=0"
+  def codes_of(rest):
+    response = call('get_diff_tile', f"{query}&{rest}")
+    assert status(response) == 200
+    h, w = map(int, response.headers['X-Tile-Shape'].split(','))
+    return np.frombuffer(zlib.decompress(response.data), np.uint8).reshape(h, w, 3)
+  # the largest by default
+  assert np.array_equal(codes_of('scale=32'), codes_of('scale=32&aggregation=max'))
+  # the decoded images, and the level of the largest differences
+  assert len(list(call.cache.glob('*.dat'))) == 3
+  largest, rms, mean = (codes_of(f'scale=32&aggregation={name}') for name in vt.AGGREGATIONS)
+  assert largest.shape == rms.shape == mean.shape == (2, 10, 3)
+  # a ramp: its mean is under its root mean square, under its largest
+  assert (mean <= rms).all() and (rms <= largest).all() and mean[0, 0, 0] < rms[0, 0, 0] < largest[0, 0, 0]
+  # a level of each
+  assert len(list(call.cache.glob('*.dat'))) == 5
+  # the same from the images, and at scale 1 with any of them
+  assert np.array_equal(rms, codes_of('scale=32&aggregation=rms'))
+  assert np.array_equal(codes_of('scale=1'), codes_of('scale=1&aggregation=mean'))
+  response = call('get_diff_tile', f"{query}&scale=32&aggregation=median")
+  assert status(response) == 400 and 'aggregation is one of max, rms, mean' in response[0].get_json()['error']

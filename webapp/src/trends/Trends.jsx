@@ -2,13 +2,14 @@
 // - totals and their parts (tests: passed, failed, skipped...) as columns per commit, and each test over the commits,
 // - groups of metrics (benchmarks) as a summary per group, on the same scope, and the metrics that moved the most.
 // Standalone: it knows nothing of the app. The app gives the commits as points (model.js), a way to read a
-// commit's test reports (`loadTests`), and where a click on a commit goes (`onSelect`, `point.href`).
+// commit's test reports (`loadTests`), and where a click on a commit goes (`onSelect`, `point.href`). It can keep what
+// people see of the list of tests (`tests`, `onTestsChange`: TestsSection), e.g. in the page's link.
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, HTMLSelect, Icon, InputGroup, ProgressBar, Switch, Tag } from '@blueprintjs/core';
 
 import {
   findGroup, movers, countDirections, groupIndex, groupDirection, changeOf,
-  formatNumber, formatValue, formatRatio, formatDelta, plural, samplePoints, trendsOf, hasTrends, anchorOf, MIN_CHANGE,
+  formatNumber, formatValue, formatRatio, formatChange, formatDelta, plural, samplePoints, trendsOf, hasTrends, anchorOf, MIN_CHANGE,
   byConfiguration, formatConfigurations,
 } from './model';
 import { buildTestHistory, mergeReports, VIEWS, STATUS_NAMES, packagesOf, inPackage, commonPackage } from './testHistory';
@@ -80,9 +81,9 @@ const CommitLink = ({ point }) => {
 };
 
 // better, worse or only different, with an arrow: never color alone
-// `delta`, with its unit, when there is no ratio to speak of (from or to zero, negative values)
+// `delta`, with its unit, when there is no ratio to speak of (from or to zero, negative values, dB...)
 const Change = ({ ratio, direction, delta, definition }) => {
-  const text = ratio === null || ratio === undefined ? `${delta > 0 ? '+' : '−'}${formatValue(Math.abs(delta), definition)}` : formatRatio(ratio);
+  const text = ratio === null || ratio === undefined ? formatChange(delta, definition) : formatRatio(ratio);
   if (direction === 'same' || !direction) return <span className="qa-trends-muted">{text}</span>;
   const up = ratio === null || ratio === undefined ? delta > 0 : ratio >= 1;
   return <span className={`qa-trends-change qa-trends-${direction}`}>
@@ -203,7 +204,8 @@ function useReports(points, loadTests) {
     let done = 0, next = 0;
     const worker = async () => {
       while (!cancelled && next < points.length) {
-        const i = next++;
+        const i = next;
+        next += 1;
         try {
           reports[i] = await loadTests(points[i]);
         } catch {
@@ -235,15 +237,20 @@ const TestFact = ({ view, test, points, loaded }) => {
   return <>{seconds(test.last_time)}</>;
 };
 
+// A name whose folders are cut before it is, from their start: rows that share a prefix are still told apart
+// (a plain space at the end would move to the left, with the text's direction)
+const Name = ({ folders, name }) => <span className="qa-trends-name">
+  {folders && <span className="qa-trends-name-folders qa-trends-muted"><bdi>{folders.replace(/ $/, '\u00a0')}</bdi></span>}
+  <span className="qa-trends-name-last">{name}</span>
+</span>;
+
 const PAGE = 25;
-function TestHistory({ points: all_points, loadTests }) {
+function TestHistory({ points: all_points, loadTests, list, onChange }) {
   const points = useMemo(() => samplePoints(all_points, MAX_REPORTS), [all_points]);
   const { reports, done } = useReports(points, loadTests);
   const ready = done === points.length && points.length > 0;
   const history = useMemo(() => ready ? buildTestHistory(mergeReports(reports)) : null, [ready, reports]);
-  const [view_id, setView] = useState(null);
-  const [chosen_prefix, setPrefix] = useState(null);
-  const [search, setSearch] = useState('');
+  const { view: view_id, search = '', path: chosen_prefix } = list;
   const [limit, setLimit] = useState(PAGE);
   // without a choice: the deepest package all the tests share ("tests" for tests.codec..., tests.maps...)
   const shared_prefix = useMemo(() => history ? commonPackage(history.tests) : [], [history]);
@@ -262,8 +269,9 @@ function TestHistory({ points: all_points, loadTests }) {
   const packages = packagesOf(history.tests, prefix);
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const rows = in_package.filter(view.is).filter(t => words.every(w => t.id.toLowerCase().includes(w))).sort(view.sort);
-  const select = id => { setView(id); setLimit(PAGE); };
-  const open = path => { setPrefix(path); setLimit(PAGE); };
+  const change = changes => { onChange({ ...list, ...changes }); setLimit(PAGE); };
+  const select = id => change({ view: id });
+  const open = path => change({ path: path === shared_prefix ? undefined : path });
 
   return <div className="qa-trends-tests">
     <div className="qa-trends-toolbar">
@@ -272,7 +280,7 @@ function TestHistory({ points: all_points, loadTests }) {
           {v.label} <span className="qa-trends-chip-count">{counts[v.id].toLocaleString('en')}</span>
         </button>)}
       </div>
-      <InputGroup small leftIcon="search" placeholder="Filter tests" value={search} onChange={e => { setSearch(e.target.value); setLimit(PAGE); }} className="qa-trends-search"/>
+      <InputGroup small leftIcon="search" placeholder="Filter tests" value={search} onChange={e => change({ search: e.target.value })} className="qa-trends-search"/>
     </div>
     <div className="qa-trends-path">
       <button type="button" className="qa-trends-crumb" onClick={() => open(shared_prefix)} disabled={prefix.length === shared_prefix.length}>All tests</button>
@@ -302,7 +310,7 @@ function TestHistory({ points: all_points, loadTests }) {
         </tr></thead>
         <tbody>{rows.slice(0, limit).map(test => <tr key={test.id}>
           <td className="qa-trends-test-name" title={test.id}>
-            <span className="qa-trends-muted">{test.path.slice(prefix.length, -1).join('.')}{test.path.length - 1 > prefix.length ? '.' : ''}</span>{test.name}
+            <Name folders={test.path.slice(prefix.length, -1).map(folder => `${folder}.`).join('')} name={test.name}/>
           </td>
           <td><StatusStrip statuses={test.statuses} colors={STRIP_COLORS} names={STATUS_NAMES} points={points} width={280}/></td>
           <td className="qa-trends-fact"><TestFact view={view.id} test={test} points={points} loaded={history.loaded}/></td>
@@ -315,18 +323,21 @@ function TestHistory({ points: all_points, loadTests }) {
 }
 
 
-// The commits' reports are read when asked: a request or more per commit, and reports can be big
-function TestsSection({ points, loadTests }) {
-  const [asked, setAsked] = useState(false);
+// The commits' reports are read when asked: a request or more per commit, and reports can be big.
+// What people see of the list: null while it's closed, else { view: a view's id (VIEWS), else the first with tests,
+// search, path: the package they opened, as a list }. Ours, or the app's when it gives it with `onChange`.
+function TestsSection({ points, loadTests, list: given, onChange: onGivenChange }) {
+  const [own, setOwn] = useState(null);
+  const [list, onChange] = onGivenChange ? [given, onGivenChange] : [own, setOwn];
   const count = Math.min(points.length, MAX_REPORTS);
   return <section className="qa-trends-section" id="trends-each-test">
     <header className="qa-trends-header">
       <h3>Each test over the commits</h3>
       <span className="qa-trends-muted">which tests fail and since when, which are flaky, slower, new or gone</span>
     </header>
-    {asked
-      ? <TestHistory points={points} loadTests={loadTests}/>
-      : <Button icon="history" onClick={() => setAsked(true)}>Read the test reports of {plural(count, 'commit')}</Button>}
+    {list
+      ? <TestHistory points={points} loadTests={loadTests} list={list} onChange={onChange}/>
+      : <Button icon="history" onClick={() => onChange({})}>Read the test reports of {plural(count, 'commit')}</Button>}
   </section>;
 }
 
@@ -458,7 +469,8 @@ function GroupSection({ node, points, onSelect }) {
     {index.members.length > 0 && <>
       <div className="qa-trends-chart-title">
         Geometric mean against the first commit
-        <span className="qa-trends-muted"> · {same_scope ? `the ${formatNumber(index.members.length)} in every commit` : 'whatever each commit measured'}</span>
+        <span className="qa-trends-muted"> · {same_scope ? `the ${formatNumber(index.members.length)} in every commit` : 'whatever each commit measured'}
+          {index.left_out > 0 && <span title="A ratio means nothing for values in dB, zero or negative, or whose definition says change: absolute."> · without {formatNumber(index.left_out)} whose changes aren't ratios</span>}</span>
       </div>
       <Line
         {...shared} values={index.values} height={130} reference={1} name="Mean change" formatValue={formatRatio}
@@ -473,7 +485,7 @@ function GroupSection({ node, points, onSelect }) {
           <span className="qa-trends-muted" title={plural(child.node.all.length, noun)}>{formatNumber(child.node.all.length)}</span>
           {child.ratio !== null && <Change ratio={child.ratio} direction={directionOfRatio(child.ratio, child.direction)}/>}
         </span>
-        <Sparkline values={child.index.values} width={200} height={44} domain={[child_domain[0] - pad, child_domain[1] + pad]}/>
+        {child.ratio !== null && <Sparkline values={child.index.values} width={200} height={44} domain={[child_domain[0] - pad, child_domain[1] + pad]}/>}
       </button>)}
     </div>}
     <div className="qa-trends-toolbar">
@@ -504,7 +516,7 @@ function GroupSection({ node, points, onSelect }) {
         </tr></thead>
         <tbody>{rows.slice(0, limit).map(({ series, change }) => <tr key={series.key}>
           <td className="qa-trends-test-name" title={series.label}>
-            <span className="qa-trends-muted">{series.path.slice(node.path.length + path.length).join(' / ')}{series.path.length > node.path.length + path.length ? ' / ' : ''}</span>{series.short_label}
+            <Name folders={series.path.slice(node.path.length + path.length).map(folder => `${folder} / `).join('')} name={series.short_label}/>
           </td>
           <td><Sparkline values={series.values} width={140} height={22} mark={change?.stepped ? change.step.index : undefined}/></td>
           {change ? <>
@@ -514,7 +526,7 @@ function GroupSection({ node, points, onSelect }) {
             {/* a commit to look at only when one move stands out: a drift has no culprit */}
             {whole_range && <td className="qa-trends-fact">
               {change.stepped
-                ? <>{change.step.ratio === null ? `${change.step.delta > 0 ? '+' : '−'}${formatValue(Math.abs(change.step.delta), series.definition)}` : formatRatio(change.step.ratio)} at <CommitLink point={points[change.step.index]}/></>
+                ? <>{change.step.ratio === null ? formatChange(change.step.delta, series.definition) : formatRatio(change.step.ratio)} at <CommitLink point={points[change.step.index]}/></>
                 : <span className="qa-trends-muted" title="No single commit stands out: the change built up over several.">over {plural(change.points, 'commit')}</span>}
             </td>}
           </> : <>
@@ -531,18 +543,17 @@ function GroupSection({ node, points, onSelect }) {
     </p>}
     {all_movers.quiet > 0 && <p className="qa-trends-muted qa-trends-note">
       {plural(all_movers.quiet, `other ${noun}`)} changed by less than 3 times what {all_movers.quiet === 1 ? 'it usually moves' : 'they usually move'} from a commit to the next: not listed.
-      QA-Board doesn't know how noisy the machine is, this only keeps wobble out of the list.
     </p>}
   </section>;
 }
 
 
 // Everything the commits' metrics describe: totals with their parts, then groups
-export function TrendsReport({ points, trends, loadTests, onSelect }) {
+export function TrendsReport({ points, trends, loadTests, onSelect, tests, onTestsChange }) {
   if (!hasTrends(trends)) return null;
   return <SelectContext.Provider value={onSelect}><div className="qa-trends">
     {trends.composed.map(composition => <CompositionSection key={composition.key} composition={composition} points={points} onSelect={onSelect}/>)}
-    {loadTests && trends.composed.length > 0 && <TestsSection points={points} loadTests={loadTests}/>}
+    {loadTests && trends.composed.length > 0 && <TestsSection points={points} loadTests={loadTests} list={tests} onChange={onTestsChange}/>}
     {trends.tree.children.map(node => <GroupSection key={node.name} node={node} points={points} onSelect={onSelect}/>)}
   </div></SelectContext.Provider>;
 }

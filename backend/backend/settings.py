@@ -134,6 +134,9 @@ class Group(NamedTuple):
   docs: Optional[str] = None
 
 
+# a year: more is "forever", 0
+MAX_AGENTS_WAIT_MINUTES = 365 * 24 * 60
+
 GROUPS = [
   Group('sign_in', "Sign-in", "log-in", "Who can sign in, who gets an account, and how long sessions last.", "/docs/backend-admin/sign-in"),
   Group('access', "Projects and access", "people", "Who sees projects, and what signed-in users can do on them.", "/docs/backend-admin/project-access"),
@@ -146,6 +149,7 @@ GROUPS = [
   Group('maintenance', "Maintenance", "wrench", "A banner on every page, e.g. to announce maintenance, and read-only mode while it happens.", "/docs/backend-admin/maintenance"),
   Group('analytics', "Usage analytics", "timeline-line-chart", "What QA-Board records about how people use it (Admin → Usage).", "/docs/backend-admin/usage-analytics"),
   Group('storage', "Storage and performance", "database", "Where exports go, and caches and shortcuts for large projects.", "/docs/backend-admin/storage"),
+  Group('smart_search', "Smart search", "search", "Finding inputs by what the images show (an embeddings service, QABOARD_EMBEDDINGS_URL): on or off, and for which projects.", "/docs/backend-admin/smart-search"),
   Group('actions', "Server actions", "play", "What the server does for projects beyond storing and showing their results. Batches started from the web app follow QABOARD_TUNING_RUNNER, under Server.", "/docs/backend-admin/server-actions"),
   Group('security', "Security", "shield", "Encryption of the secrets stored here, cross-origin requests, and the audit log.", "/docs/backend-admin/settings#secrets-and-the-encryption-key"),
   Group('server', "Server", "server", "How this server is deployed. These only come from its environment.", "/docs/deploy#optional-environment-variables"),
@@ -244,6 +248,12 @@ def _check_hosts(values):
     _check_not_local(urlparse(f"//{value}").hostname or value)
 
 
+def _check_client_metadata_hosts(values):
+  for value in values:
+    if value != '*' and (not isinstance(value, str) or not re.fullmatch(r'[a-z0-9.-]+(:\d+)?', value.lower()) or '.' not in value):
+      raise ValueError(f"{value!r} isn't a host name, e.g. claude.ai, or * for any host on the internet")
+
+
 def _check_timezone(value):
   import pytz
   try:
@@ -276,6 +286,14 @@ def _check_price(value):
     raise ValueError("must be a number, e.g. 23 or 4.5")
   if not 0 <= price < 1e9:
     raise ValueError("must be a positive number")
+
+
+def _check_retention(value):
+  from .retention import RetentionError, clean_duration
+  try:
+    clean_duration(value, '')
+  except RetentionError:
+    raise ValueError("must be a duration like 1month, 2weeks or 1year, or forever")
 
 
 def _check_data_folders(value):
@@ -356,6 +374,41 @@ def _check_project_ids(values):
       raise ValueError(f"{value!r} isn't a project's id, e.g. acme/examples")
 
 
+def _check_project_patterns(values):
+  if len(values) > 100:
+    raise ValueError("must list at most 100 patterns")
+  for value in values:
+    pattern = value[1:] if isinstance(value, str) and value.startswith('!') else value
+    if not isinstance(pattern, str) or not re.fullmatch(r"[A-Za-z0-9_.*/-]{1,200}", pattern):
+      raise ValueError(f"{value!r} isn't a project or a pattern, e.g. algo/* or !synthetic/*")
+
+
+def _parse_showcases(raw):
+  """QABOARD_SHOWCASES: a JSON list, e.g. [{"project": "acme/isp", "title": "Compare two denoisers", "link": "/acme/isp/commit/..."}]"""
+  try:
+    value = json.loads(raw)
+  except ValueError as e:
+    raise ValueError(f"must be a JSON list of {{project, title, text, link}}: {e}")
+  if not isinstance(value, list):
+    raise ValueError("must be a JSON list of {project, title, text, link}")
+  return value
+
+
+def _check_showcases(records):
+  if len(records) > 60:
+    raise ValueError("must list at most 60 views")
+  for record in records:
+    _check_project_ids([record['project']])
+    title, text, link = record['title'], record.get('text') or '', record['link']
+    if len(title) > 80 or any(c in title for c in '\n\r<>'):
+      raise ValueError(f"{title[:80]!r}: titles are one line of at most 80 characters, without < or >")
+    if len(text) > 240:
+      raise ValueError(f"{title!r}: its text must be at most 240 characters")
+    # a page of this server: links work on any of its hostnames, and never leave it
+    if not link.startswith('/') or link.startswith('//') or '\\' in link or any(c.isspace() for c in link) or len(link) > 2000:
+      raise ValueError(f"{title!r}: its link must be a path on this server, e.g. /acme/isp/commit/<sha>?selected_views=visualizations")
+
+
 # The open-source project's footer, on servers that use its name
 CREDITS = "Made with ❤️ at Samsung · [Apache License 2.0](https://github.com/Samsung/qaboard/blob/master/LICENSE)"
 
@@ -430,7 +483,7 @@ DEFINITIONS = {
   'auth.captcha': Definition(
     "A captcha on the sign-up form: \"off\", \"turnstile\" (Cloudflare), \"hcaptcha\" or \"recaptcha\" (Google's v2 checkbox). Needs the site's keys below, from the provider.",
     'off', str, env='QABOARD_CAPTCHA', choices=('off', 'turnstile', 'hcaptcha', 'recaptcha'),
-    label="Captcha on sign-up", group='sign_in', docs="/docs/backend-admin/sign-in#captcha",
+    label="Captcha on sign-up", group='sign_in', docs="/docs/backend-admin/sign-in#local-sign-up",
   ),
   'auth.captcha_site_key': Definition(
     "The captcha's site key (public: the sign-up page shows it).",
@@ -493,6 +546,12 @@ DEFINITIONS = {
     'developer', str, env='QABOARD_SIGNED_IN_ROLE', choices=('viewer', 'developer'),
     label="Role of signed-in users", group='access',
   ),
+  'projects.configuration_from': Definition(
+    "Whose results update a project's configuration (integrations, reference branch, metrics...) when they come from its reference branch: \"anyone\" who can send it results, or \"verified\": its owners, service accounts, and CI jobs that sign in with their ID token. With \"verified\", a CI that sends results with people's own tokens doesn't update it: qa warns in the job's logs. Commits always keep their own qaboard.yaml.",
+    'anyone', str, env='QABOARD_CONFIGURATION_FROM', choices=('anyone', 'verified'),
+    label="Who updates projects' configuration", group='access', docs="/docs/backend-admin/project-access#who-updates-configurations",
+    default_text="\"anyone\", but the setup of new servers chooses \"verified\"",
+  ),
   'projects.create': Definition(
     "Who creates new projects, explicitly or with their first results: \"anywhere\" (anyone who can send results, in any namespace: as before namespaces), \"namespace-members\" (developers and owners of the namespace, e.g. `camera-algo` for camera-algo/isp, or its owner for a personal namespace), \"admins\". Existing projects aren't affected.",
     'anywhere', str, env='QABOARD_PROJECTS_CREATE', choices=('anywhere', 'namespace-members', 'admins'),
@@ -516,7 +575,7 @@ DEFINITIONS = {
     default_text="Off, but the setup of new servers turns it on",
   ),
   'users.directory': Definition(
-    "Whom signed-in users find in the member pickers (users and groups): \"everyone\", or \"shared\": the people and groups who share a project, namespace or group with them, and anyone else only by their exact user name, email or group name. Admins find everyone.",
+    "Whom signed-in users find in the member pickers (users and groups): \"everyone\", or \"shared\": the people and groups who share a project, namespace or group with them, and anyone else only by their exact user name, verified email or group name. Admins find everyone.",
     'everyone', str, env='QABOARD_USERS_DIRECTORY', choices=('everyone', 'shared'),
     label="Who users find in the directory", group='access', docs="/docs/backend-admin/project-access#servers-shared-by-several-organizations",
     default_text="\"everyone\", but the setup of new servers chooses \"shared\"",
@@ -586,6 +645,10 @@ DEFINITIONS = {
     "Tokens created by `qa auth login` expire after this many days without being used.",
     180, int, minimum=1, label="Unused CLI tokens expire after", group='tokens', unit='days',
   ),
+  'tokens.cli_admin_lifetime_hours': Definition(
+    "Tokens created by `qa auth login --scope admin` (for scripts and coding agents that set up the server) expire this many hours after they're created.",
+    24, int, minimum=1, maximum=720, label="CLI admin tokens last", group='tokens', unit='hours',
+  ),
   'tokens.ci_lifetime_minutes': Definition(
     "How long the tokens that CI jobs get without a stored secret (trusted CI jobs of service accounts) work.",
     360, int, minimum=5, maximum=1440, label="CI jobs' tokens last", group='tokens', unit='minutes',
@@ -594,6 +657,12 @@ DEFINITIONS = {
     "The apps users allow (MCP clients like Open WebUI) must ask again after this many days without getting a token: users then allow them again.",
     90, int, minimum=1, label="Unused connected apps expire after", group='tokens', unit='days',
     docs="/docs/backend-admin/mcp-clients",
+  ),
+  'oauth.client_metadata_hosts': Definition(
+    "Apps that identify themselves by a URL on these hosts connect to QA-Board's MCP server without being registered: users give them QA-Board's MCP URL, then allow them. claude.ai: Claude (web, Desktop, mobile) and Claude Code; chatgpt.com: ChatGPT; vscode.dev: VS Code. * allows any host on the internet. Empty: only the apps registered in Admin → Connected apps.",
+    ['claude.ai', 'chatgpt.com', 'vscode.dev'], list, env='QABOARD_OAUTH_CLIENT_METADATA_HOSTS', parse_env=env_list,
+    label="Apps that connect without registration, from", group='tokens', placeholder="claude.ai", check=_check_client_metadata_hosts,
+    docs="/docs/backend-admin/mcp-clients#apps-known-by-their-url",
   ),
 
   # ---- Git hosts
@@ -617,6 +686,11 @@ DEFINITIONS = {
     "The secret push webhooks must send (GitLab's \"Secret token\", GitHub's \"Secret\"...), for git hosts without their own. Without it, anyone who can reach the server can send fake push events.",
     None, str, env='QABOARD_WEBHOOK_SECRET', nullable=True, secret=True,
     label="Webhook secret", group='git', docs="/docs/backend-admin/git-hosts",
+  ),
+  'git.clones': Definition(
+    "The server clones the repositories projects are named after, with the git hosts' tokens, and fetches them on pushes: to read qaboard.yaml on the reference branch, the commits of tags in links, the commits that project.milestones protect from cleanups, and to restore artifacts from the source code. Off: it never reaches git hosts for repositories, and relies on what qa sends with results.",
+    False, bool, env='QABOARD_GIT_CLONES', parse_env=env_flag,
+    label="Clone repositories", group='git', docs="/docs/backend-admin/git-hosts#clones",
   ),
   'git.gitlab_web_logins': Definition(
     "Accounts QA-Board signs in to GitLab's web pages with, to show users the images of private repositories (projects' avatars and badges): GitLab's API can't serve them.",
@@ -676,6 +750,11 @@ DEFINITIONS = {
     "Projects' webhooks reach private networks: hosts on the server's own network, private addresses and loopback. Off: only addresses on the internet, except the hosts admins configured (web.proxy_hosts, git hosts, Jenkins servers, QA-Board's URL). Link-local addresses, e.g. cloud metadata services, are never reached. New servers save it off.",
     True, bool, env='QABOARD_WEBHOOKS_PRIVATE_NETWORKS', parse_env=env_flag,
     label="Webhooks reach private networks", group='actions', docs="/docs/backend-admin/server-actions#private-networks",
+  ),
+  'agents.wait_minutes': Definition(
+    "How long a batch waits when none of the project's agents (qa agent run) is there to take it, in minutes: then it expires, and who started it gets an email. Behind a busy agent, batches wait as long as needed. A project's owners set another value on its Access page. 0: batches wait until an agent comes.",
+    15, int, env='QABOARD_AGENTS_WAIT_MINUTES', minimum=0, maximum=MAX_AGENTS_WAIT_MINUTES,
+    label="Batches wait for an agent", group='actions', unit='minutes', docs="/docs/backend-admin/agents#wait",
   ),
   'actions.ssh_sessions': Definition(
     "Signed-in users start tasks on the Celery workers that wait for an SSH connection (WebCDE sessions).",
@@ -802,6 +881,19 @@ DEFINITIONS = {
     [], list, env='QABOARD_FEATURED_PROJECTS', parse_env=env_list, label="Featured projects", group='web_app', check=_check_project_ids,
     placeholder="acme/examples", docs="/docs/backend-admin/branding#the-first-page-visitors-see",
   ),
+  'web.showcases': Definition(
+    "Views worth opening first, e.g. in the example projects: shown with their project on Explore and on its page, as \"Things to try\". Visitors only see those of projects they can read.",
+    [], Records, env='QABOARD_SHOWCASES', parse_env=_parse_showcases, label="Things to try", group='web_app',
+    record_noun="view", check=_check_showcases, docs="/docs/backend-admin/branding#things-to-try",
+    fields=(
+      Field('title', "Title", required=True, placeholder="Compare two denoisers pixel by pixel"),
+      Field('project', "Project", required=True, placeholder="acme/isp", help="Its id. The view is listed with this project."),
+      Field('link', "Link", required=True, placeholder="/acme/isp/commit/<sha>?selected_views=visualizations",
+            help="A page of this server: copy its address from the browser, without https:// and the hostname."),
+      Field('text', "Text", placeholder="The new denoiser next to the reference's, with their difference: notice the edges.",
+            help="One or two sentences: what people see, and what to notice."),
+    ),
+  ),
   'web.support_url': Definition(
     "Where users report bugs and send feedback: a web page, or a mailto: link.",
     'https://github.com/Samsung/qaboard/issues', str, env='QABOARD_SUPPORT_URL',
@@ -889,6 +981,19 @@ DEFINITIONS = {
     check=_check_url,
   ),
 
+  # ---- Smart search (backend/embeddings.py)
+  'smart_search.enabled': Definition(
+    "Find inputs by what the images show in the Inputs tab, and index them in the background. Off: the web app hides it, the job stops, the backend frees the vectors' memory; the vectors stay in the database. Needs an embeddings service (QABOARD_EMBEDDINGS_URL).",
+    True, bool, env='QABOARD_SMART_SEARCH', parse_env=env_flag, label="Smart search", group='smart_search',
+    docs="/docs/backend-admin/smart-search",
+  ),
+  'smart_search.projects': Definition(
+    "The projects whose inputs are indexed and searched, e.g. algo/* or isp/denoise; !<pattern> leaves projects out, e.g. !synthetic/*. Empty: every project. Each backend process keeps the vectors of these projects' inputs in memory (~550 bytes each): leave out projects with many inputs nobody searches, like generated images.",
+    [], list, env='QABOARD_SMART_SEARCH_PROJECTS', parse_env=env_list, check=_check_project_patterns,
+    label="Projects", group='smart_search', placeholder="algo/*", docs="/docs/backend-admin/smart-search#projects",
+    default_text="Every project",
+  ),
+
   # ---- Storage and performance
   'storage.exports_root': Definition(
     "Where \"Export to a shared folder\" puts exports: <this folder>/<user>/<project>/<date>-<id>, all in one place where users find and delete them (Storage usage > Exports). Empty: in a share/ folder next to the commit's runs, as before. It must be in the storage (QABOARD_STORAGE_ROOTS).",
@@ -923,9 +1028,20 @@ DEFINITIONS = {
     label="Email when a storage quota fills", group='storage', docs="/docs/backend-admin/storage-quotas#emails",
   ),
   'storage.quota_warn_at': Definition(
-    "From how full a storage quota is shown as nearly full, to those it limits and those who can raise it.",
+    "From how full a storage quota is shown as nearly full, to those it limits and those who can raise it. `qa` also says what is left once it sent files.",
     80, int, env='QABOARD_STORAGE_QUOTA_WARN_AT', parse_env=lambda v: max(1, min(100, round(float(v)))), minimum=1, maximum=100,
     label="Warn when a quota is this full", group='storage', unit='%', docs="/docs/backend-admin/storage-quotas",
+  ),
+  # no environment variable: a typo there would be ignored, and results deleted after the default
+  'retention.default': Definition(
+    "How long the results of projects that don't choose are kept, once their commits get no new runs: e.g. 1month, 2weeks, 1year, or forever. They're deleted when Admin → Storage runs or schedules Delete old results. Projects choose in their Admin → Retention page.",
+    '1month', str, check=_check_retention,
+    label="Keep results, by default", group='storage', placeholder="1month", docs="/docs/storage/deleting-old-data",
+  ),
+  'retention.max': Definition(
+    "The longest projects can keep their results and artifacts, milestones aside: e.g. 1year. What's older is deleted at the next cleanup, also in projects that chose longer before. Empty: no limit, they can keep them forever. For exceptions, override the retention of a project in its Admin → Retention page.",
+    None, str, nullable=True, check=_check_retention,
+    label="Keep results, at most", group='storage', placeholder="1year", default_text="No limit.", docs="/docs/storage/deleting-old-data",
   ),
   'storage.price_per_tb_month': Definition(
     "What a terabyte (1000 GB) costs you per month in the storage the server provides, to show projects and people an estimate of what their files cost. Empty: no estimate. Buckets that projects connect have their own price.",
@@ -1087,7 +1203,7 @@ SERVER_VARIABLES = [
                  BOOTSTRAP, _env('QABOARD_URL'), default_text="http://qaboard"),
   ServerVariable('QABOARD_DB_*', "Database", 'server', "The PostgreSQL database: QABOARD_DB_HOST, QABOARD_DB_PORT, QABOARD_DB_NAME, QABOARD_DB_USER and QABOARD_DB_PASSWORD.",
                  BOOTSTRAP, _database),
-  ServerVariable('REDIS_HOST', "Cache", 'server', "The Redis cache shared by the replicas (REDIS_HOST, REDIS_PORT). The server still works without it, slower.",
+  ServerVariable('REDIS_HOST', "Cache", 'server', "The Redis cache shared by the replicas (REDIS_HOST, REDIS_PORT, REDIS_PASSWORD). The server still works without it, slower.",
                  BOOTSTRAP, lambda: f"{os.environ.get('REDIS_HOST') or 'localhost'}:{os.environ.get('REDIS_PORT') or '6379'}"),
   ServerVariable('CELERY_BROKER_URL', "Task queue", 'server', "The RabbitMQ broker of the Celery workers that run batches.",
                  BOOTSTRAP, lambda: _redact_url(os.environ.get('CELERY_BROKER_URL'))),
@@ -1107,11 +1223,11 @@ SERVER_VARIABLES = [
   ServerVariable('QABOARD_VERSION', "Version", 'server', "The deployed version.", "Set by the deployment.", _env('QABOARD_VERSION')),
 
   ServerVariable('QABOARD_LOGIN_TYPE', "Sign-in method", 'sign_in', "LOCAL, LDAP or SAML. Single sign-on providers (Admin → Sign-in) come on top of any of them.",
-                 BOOTSTRAP, lambda: login_type(), docs="/docs/backend-admin/user-management#authentication-providers"),
+                 BOOTSTRAP, lambda: login_type(), docs="/docs/backend-admin/sign-in#authentication-providers"),
   ServerVariable('QABOARD_ADMINS', "Admins from the environment", 'sign_in', "User names, verified emails or single sign-on identities (<provider id>:<subject>) that are admins whatever the database says: the way back in if no admin can sign in.",
                  BOUNDARY, _env('QABOARD_ADMINS'), docs="/docs/backend-admin/user-management#admins-and-the-admin-panel"),
   ServerVariable('QABOARD_LDAP_HOST', "LDAP", 'sign_in', "The LDAP server and its service account (QABOARD_LDAP_*), with QABOARD_LOGIN_TYPE=LDAP.",
-                 BOOTSTRAP, _env('QABOARD_LDAP_HOST'), docs="/docs/backend-admin/user-management#environment-variables"),
+                 BOOTSTRAP, _env('QABOARD_LDAP_HOST'), docs="/docs/backend-admin/sign-in#environment-variables"),
   ServerVariable('QABOARD_OIDC_ISSUER', "Single sign-on from the environment", 'sign_in', "An OpenID Connect provider configured with QABOARD_OIDC_*. Providers added in Admin → Sign-in need none of it.",
                  BOOTSTRAP, _env('QABOARD_OIDC_ISSUER'), docs="/docs/backend-admin/sign-in"),
 
@@ -1139,13 +1255,16 @@ SERVER_VARIABLES = [
   ServerVariable('QABOARD_SILENT_RUN_TIMEOUT_MINUTES', "Silent runs fail after", 'storage', "Runs that say they report every few minutes are failed when they stay silent this long, e.g. their machine was killed. 0: never.",
                  BOUNDARY, _env('QABOARD_SILENT_RUN_TIMEOUT_MINUTES'), default_text="15 minutes", docs="/docs/backend-admin/storage#silent-runs"),
   ServerVariable('QABOARD_FILES_UNIX_PERMISSIONS', "Folders with Unix permissions", 'storage', "Folders where users only read the files their Unix account can read.",
-                 BOUNDARY, _env('QABOARD_FILES_UNIX_PERMISSIONS'), docs="/docs/backend-admin/user-management#unix-permissions"),
+                 BOUNDARY, _env('QABOARD_FILES_UNIX_PERMISSIONS'), docs="/docs/backend-admin/project-access#unix-permissions"),
   ServerVariable('QABOARD_ACCOUNTS_COMMAND', "Accounts command", 'storage', "Prints the users' Unix accounts, like /etc/passwd (and QABOARD_GROUPS_COMMAND the groups), for file owners and Unix permissions.",
-                 RUNS_COMMANDS, _env('QABOARD_ACCOUNTS_COMMAND'), docs="/docs/backend-admin/user-management#users-accounts"),
+                 RUNS_COMMANDS, _env('QABOARD_ACCOUNTS_COMMAND'), docs="/docs/backend-admin/project-access#users-accounts"),
   ServerVariable('QABOARD_DATA_DIR', "Data folder", 'storage', "Where the server keeps its own files: clones of the repositories, caches, generated keys.",
                  BOOTSTRAP, _env('QABOARD_DATA_DIR'), default_text="/var/qaboard"),
   ServerVariable('QABOARD_IMAGE_SERVERS', "Image servers", 'storage', "The IIIF image servers of each file extension.",
                  "The proxy and the image servers are configured with it.", _env('QABOARD_IMAGE_SERVERS'), default_text='{"default": "/iiif/2/"}'),
+  ServerVariable('QABOARD_EMBEDDINGS_URL', "Embeddings service", 'storage', "A CLIP-like model's service (services/embeddings/): the Inputs page finds images by what they show, and inputs that look alike. A job sends it the inputs' thumbnails in the background.",
+                 "The server sends it every input's thumbnail: who sets it decides where they go.", _env('QABOARD_EMBEDDINGS_URL'),
+                 default_text="Off: no smart search", docs="/docs/backend-admin/smart-search"),
   ServerVariable('QABOARD_IMAGE_SERVER_SECRET', "Image server's secret", 'storage', "Lets the image server read the images runs keep in their project's bucket. The image server has the same one.",
                  "The image server is configured with it too.",
                  lambda: "set" if (os.environ.get('QABOARD_IMAGE_SERVER_SECRET') or '').strip() else None, secret=True,
@@ -1163,7 +1282,8 @@ class SettingError(ValueError):
 
 
 CACHE_SECONDS = 5
-_cache = {"rows": None, "loaded_at": 0.0, "version": 0, "signature": None}
+# saves: how many times it was emptied (invalidate_cache)
+_cache = {"rows": None, "loaded_at": 0.0, "version": 0, "signature": None, "saves": 0}
 _lock = threading.Lock()
 # held by the thread that reads the settings again: one at a time per process
 _refreshing = threading.Lock()
@@ -1181,8 +1301,10 @@ def _database_rows() -> dict:
   """
   if (rows := _fresh_rows()) is not None:
     return rows
-  if not _refreshing.acquire(blocking=_cache["rows"] is None):
-    return _cache["rows"]
+  # (read once: a save empties the cache at any time)
+  rows = _cache["rows"]
+  if not _refreshing.acquire(blocking=rows is None):
+    return rows
   try:
     if (rows := _fresh_rows()) is not None:
       return rows
@@ -1193,7 +1315,7 @@ def _database_rows() -> dict:
 
 def _read_rows() -> dict:
   from .models import Setting
-  now = time.monotonic()
+  now, saves = time.monotonic(), _cache["saves"]
   try:
     from .database import side_engine
     # On a connection of our own, not the caller's session: reading settings must never open, keep or roll back the
@@ -1206,11 +1328,11 @@ def _read_rows() -> dict:
       rows = {key: {"value": (value or {}).get('value'), "updated_by_id": by, "updated_at": at} for key, value, by, at in result}
   except Exception as e:
     logger.warning("Could not read the settings: %s", type(e).__name__)
-    if _cache["rows"] is not None:
+    if (last := _cache["rows"]) is not None:
       # those read last, until the next try: the defaults would undo what admins set (e.g. actions they turned off)
       with _lock:
         _cache["loaded_at"] = now
-      return _cache["rows"]
+      return last
     # never read, e.g. before the migrations ran: the defaults are safe
     rows = {}
   try:
@@ -1218,6 +1340,9 @@ def _read_rows() -> dict:
   except (TypeError, ValueError):
     signature = None
   with _lock:
+    if saves != _cache["saves"]:
+      # a setting was saved while we read: we may have the old value, the next read asks again
+      return rows
     if signature != _cache["signature"]:
       _cache["version"] += 1
     _cache.update(rows=rows, loaded_at=now, signature=signature)
@@ -1232,7 +1357,7 @@ def version() -> int:
 
 def invalidate_cache():
   with _lock:
-    _cache.update(rows=None, loaded_at=0.0)
+    _cache.update(rows=None, loaded_at=0.0, saves=_cache["saves"] + 1)
 
 
 def default(key: str):

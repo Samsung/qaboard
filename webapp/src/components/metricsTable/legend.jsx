@@ -4,6 +4,7 @@ import { Fragment } from "react";
 
 import { quality_cell, neutral_cell } from "./colors";
 import { Legend } from "./styles";
+import { has_tolerance } from "../../utils/tolerance";
 import { has_target, is_direction_unknown } from "./columns";
 
 
@@ -51,12 +52,13 @@ export const DiffLegend = ({ metrics, label_ref }) => {
   return <LegendLine items={[
     known && ['better', diff_scale, `Vs the matching ${label_ref} run: green better, red worse, yellow little change; darkest past ±10%`],
     unknown && ['changed', blues, 'Blue: no known direction, darker for larger changes'],
+    metrics.some(has_tolerance) && ['tolerated', null, 'Gray: within the metric\'s tolerance'],
     ['same', null, '“=”: no change'],
   ]}/>;
 };
 
 // The Metrics table with a column per result (metric_cells in src/comparison/sides.js)
-export const SidesLegend = ({ anchor_label }) => <LegendLine items={[
+export const SidesLegend = ({ baseline_label }) => <LegendLine items={[
   ['best', null, <><strong>Bold</strong>: each run's best value</>],
-  ['delta', null, <>Under values, their change vs {anchor_label}: <span className="better">green</span> is better, <span className="worse">red</span> worse (beyond 1%)</>],
+  ['delta', null, <>Under values, their change vs {baseline_label}: <span className="better">green</span> is better, <span className="worse">red</span> worse (beyond the metric's tolerance, else 1%)</>],
 ]}/>;

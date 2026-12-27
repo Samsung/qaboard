@@ -17,12 +17,30 @@ export interface ImageDescriptor {
    * `{ Authorization: 'Bearer …' }`: sent with info.json and every tile. A function is called for each request
    */
   headers?: Record<string, string> | (() => Record<string, string>);
+  /**
+   * An image the app draws, e.g. numbers through a colormap: `load` resolves to a canvas of at most 256×256 cells, each of
+   * scale×scale pixels (a power of 2), the tile (x, y) starting at pixel (256·scale·x, 256·scale·y)
+   */
+  tiles?: {
+    width: number;
+    height: number;
+    load: (tile: { scale: number; x: number; y: number }, options: { signal: AbortSignal }) => Promise<HTMLCanvasElement>;
+  };
+  /** With `tiles`: what identifies what they show. Another key loads the image again */
+  key?: string;
   /** Shown on the image, e.g. "new" or "reference" */
   label?: string;
+  /** Which file it is, e.g. "out.png": shown after its label when users also look at another file (compareWith) */
+  name?: string;
   /** A link to the original file, offered in the copy menu */
   href?: string;
-  /** With more than two images: false when users can't make it the anchor by clicking its name */
+  /** With more than two images: false when users can't make it the baseline by clicking its name */
   canAnchor?: boolean;
+  /**
+   * false when what the viewer shows isn't the image's values (e.g. a raw image an image server renders into RGB):
+   * the app's `getLevelsTile` isn't asked for it, the adjustments apply to what shows
+   */
+  levelsFromValues?: boolean;
   [key: string]: unknown;
 }
 
@@ -32,12 +50,21 @@ export interface CompareWithItem {
   image: ImageSource;
   /** Shown on the image and in the menu. Default: the image's label, else the id. Folders (before a /) are muted in the menu. */
   label?: string;
+  /**
+   * Whose image it is, e.g. the new run or the reference: shown before the label, in its color. With several sources,
+   * the menu asks whose images to list
+   */
+  source?: { id: string; label: string; color?: string; textColor?: string };
   /** The menu lists the items by group, in the order the groups first appear, e.g. "Suggested", "This run" */
   group?: string;
   /** Under the label in the menu, e.g. why it's suggested */
   detail?: string;
   /** On hover in the menu */
   title?: string;
+  /** Listed, but can't be picked: `detail` says why */
+  unavailable?: boolean;
+  /** Unavailable because the app is still looking for it */
+  loading?: boolean;
 }
 
 /** In `more`: an image that keeps its tile while the app looks for it, or when there is none */
@@ -55,12 +82,22 @@ export type Mode = 'side-by-side' | 'wipe' | 'single' | 'difference';
 
 export type DiffMethod = 'absolute' | 'signed' | 'perceptual' | 'deltaE' | 'exact';
 
+/** What a cell of getDiffTile keeps of its pixels' differences: the largest, their root mean square, or their mean */
+export type DiffAggregation = 'max' | 'rms' | 'mean';
+
+/** With a reference, what the image picked in compareWith is: in its place, next to it, or what both are compared with */
+export type ComparedAs = 'image' | 'beside' | 'target';
+
 export interface DiffSettings {
   method: DiffMethod;
   /** "absolute" and "signed": how much the difference is amplified */
   gain?: number;
   /** "perceptual" (a fraction, e.g. 0.05) and "deltaE" (e.g. 5): the difference shown with the colormap's last color */
   max?: number;
+  /** "log": small differences get more of the colors (1% of the setting shows like 15% on the linear scale). Linear without it. For the methods with a setting */
+  scale?: 'log';
+  /** With getDiffTile, in "absolute": what a point shows zoomed out of the differences of the pixels under it. "max" by default */
+  aggregation?: DiffAggregation;
   /** "between": the images on each side of the difference (the default), or "alone" */
   layout?: 'between' | 'alone';
 }
@@ -334,7 +371,7 @@ export interface ImageViewerProps {
   /** What it's compared with. Without it, the viewer shows the image alone. Its `detail` says what it is in the "vs" menu. */
   reference?: ImageSource | null;
   /**
-   * More images to compare, after the reference: with them, each image shows in a tile, compared with the anchor.
+   * More images to compare, after the reference: with them, each image shows in a tile, compared with the baseline (`anchor`).
    * Their `color` and `textColor` color their names. A placeholder keeps its tile while its image loads, or is missing.
    */
   more?: Array<ImageSource | ImagePlaceholder>;
@@ -352,6 +389,8 @@ export interface ImageViewerProps {
   onDetailsChange?: (shown: boolean) => void;
   /** With `more`, the images in one row. The toolbar shows when users ask for it: e.g. for the rows of a contact sheet */
   compact?: boolean;
+  /** With `compact`: a button on the images to leave it calls this with `false` */
+  onCompactChange?: (compact: boolean) => void;
   /** The secondary tools (zoom, regions, adjustments, copy...) and the hints show only while the pointer is over the
    * viewer or it has the focus; the comparison modes, full screen and what's on (e.g. adjusted colors) always show.
    * E.g. for pages with many viewers. Not in full screen */
@@ -363,6 +402,15 @@ export interface ImageViewerProps {
   compared?: string | null;
   defaultCompared?: string | null;
   onComparedChange?: (id: string | null) => void;
+  /**
+   * With a reference, what the image picked is: 'image' (the default) shows it instead of the reference, 'beside'
+   * next to the image and its reference (with more than two images, 'image' does too), 'target'
+   * compares both images with it, e.g. their input or a ground truth: in "difference", each shows as its difference
+   * with it, and the middle shows which is further. Controlled with onComparedAsChange, or not
+   */
+  comparedAs?: ComparedAs;
+  defaultComparedAs?: ComparedAs;
+  onComparedAsChange?: (as: ComparedAs) => void;
   /** Where a pick applies, e.g. every run of a page or one: shown under "Apply to" in the menu when there are several */
   compareScopes?: { value: string; label: string; title?: string; phrase?: string }[];
   /** Controlled with onCompareScopeChange, or not: the first scope by default */
@@ -490,10 +538,21 @@ export interface ImageViewerProps {
    */
   getLevelsTile?: (image: ImageDescriptor, tile: { scale: number; x: number; y: number; tone: Tone }, options: { signal: AbortSignal }) => Promise<CanvasImageSource>;
   /**
-   * The largest difference of two images' own values in each cell of a tile (as getLevelsTile's), per RGB channel (gray
-   * repeated), coded in 8 bits on a log scale (serverTiles.js DIFFERENCES). For images of the same size.
+   * The difference of two images' own values in each cell of a tile (as getLevelsTile's), per RGB channel (gray
+   * repeated), coded in 8 bits on a log scale (serverTiles.js DIFFERENCES). For images of the same size. aggregation:
+   * what a cell keeps of its pixels' differences, the largest ('max', asked unless users pick another in "absolute"),
+   * their root mean square, or their mean.
    */
-  getDiffTile?: (image: ImageDescriptor, other: ImageDescriptor, tile: { scale: number; x: number; y: number }, options: { signal: AbortSignal }) => Promise<{ width: number; height: number; codes: Uint8Array }>;
+  getDiffTile?: (image: ImageDescriptor, other: ImageDescriptor, tile: { scale: number; x: number; y: number; aggregation: DiffAggregation }, options: { signal: AbortSignal }) => Promise<{ width: number; height: number; codes: Uint8Array }>;
+  /** For images drawn from numbers (`tiles`): their difference is your app's, or `refused` says why there's none. See README.md */
+  numeric?: {
+    getDifferenceTile: (first: ImageDescriptor, second: ImageDescriptor, tile: { scale: number; x: number; y: number }, options: { signal: AbortSignal }) => Promise<HTMLCanvasElement>;
+    /** What the difference depends on besides the images, e.g. its scale */
+    differenceKey: string;
+    refused?: string | null;
+    /** Above the images, instead of the values under the pointer */
+    renderHeader?: (props: Record<string, unknown>) => ReactNode;
+  } | null;
   /** Without getPixels: why the images' own values aren't available, e.g. "Sign in to read the images' own values" */
   imageValuesUnavailable?: string;
   /** Told when users use a feature: 'pixel_pin', 'flip' (through more than two images), 'histogram' or 'analysis' (the panel opens). Apps count usage with it */
@@ -532,6 +591,8 @@ export declare const DIFF_METHODS: Record<DiffMethod, {
   format: (value: number) => string;
 }>;
 export declare const DEFAULT_DIFF: DiffSettings;
+/** The aggregations of getDiffTile users pick from, in "absolute" */
+export declare const AGGREGATIONS: Record<DiffAggregation, { label: string; title: string; description: string }>;
 export declare function normalizeDiff(diff?: Partial<DiffSettings>): DiffSettings;
 /** The difference of two displayed pixels ([r, g, b, a?], 0-255) */
 export declare function diffAt(diff: Partial<DiffSettings> | undefined, a: number[], b: number[]): {
