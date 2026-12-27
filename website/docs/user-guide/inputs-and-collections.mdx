@@ -151,7 +151,11 @@ qa inputs add 'night/*.raw'
 qa --dryrun inputs add night-captures   # only lists them
 ```
 
-From Python: `qaboard.inputs.add(["night/0001.raw"], database="/mnt/data", metadata={"sensor": "imx766"})`. Adding
+Inputs get the [metadata](/docs/metadata-integration-external-databases) your entrypoint's `metadata()` returns, so you
+can read it next to the image and filter by it at once. Add inputs again to update it. `--no-metadata` skips it, when
+your `metadata()` is slow or your inputs are in a bucket: they're downloaded for it.
+
+From Python, you give the metadata: `qaboard.inputs.add(["night/0001.raw"], database="/mnt/data", metadata={"sensor": "imx766"})`. Adding
 inputs needs the [developer role](/docs/user-guide/project-access). When runs use them later, they show next to them.
 
 <details>
