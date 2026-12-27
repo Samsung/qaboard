@@ -30,6 +30,13 @@ describe('the list', () => {
     expect((await query.queryFn({})).map(run => run.id)).toEqual(['bbcdefghijklmnop']);
     expect(http.get.mock.calls[0][1].params).toMatchObject({ project, ids: 'bbcdefghijklmnop' });
   });
+
+  it('finds as many runs as people ticked: the server takes 200 ids at once', async () => {
+    http.get.mockImplementation(async (url, { params }) => ({ data: params.ids.split(',').map(id => ({ id: 1, public_id: id })) }));
+    const ids = Array.from({ length: 450 }, (_, i) => `a${String(i).padStart(15, '0')}`);
+    expect((await runsByIdQuery({ project, ids }).queryFn({})).map(run => run.id)).toEqual(ids);
+    expect(http.get.mock.calls.map(call => call[1].params.ids.split(',').length)).toEqual([200, 200, 50]);
+  });
 });
 
 describe('deleting', () => {

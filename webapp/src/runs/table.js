@@ -99,6 +99,10 @@ export const best_values = (runs, keys, available_metrics) => {
 const SHOWN_PARAMS = 3;
 // The parameters a filter is about, "lr>0.001 seed=0": they stay in the names, also when it leaves one value
 export const filtered_params = q => [...(q ?? '').matchAll(/(?:^|\s)([\w./-]+?)(?:<=|>=|[=<>:])/g)].map(match => match[1]).filter(key => !key.startsWith('-'));
+// Those compared with a value, without what every run has (its user, its commit...): what a filter finds nothing for when
+// it's a metric's name
+const FIELDS = new Set(['user', 'branch', 'commit', 'experiment', 'status', 'id', 'platform']);
+export const compared_names = q => filtered_params(q).filter(name => !FIELDS.has(name.toLowerCase()));
 export const display_labels = (runs, { q } = {}) => {
   const labels = run_labels(runs);
   // the same configuration on several commits: named by them, rather than by the runs' ids
