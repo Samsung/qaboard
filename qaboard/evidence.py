@@ -776,7 +776,7 @@ def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, referen
                    top: int = 10) -> Answer:
   """
   A run's file next to the reference run's, by its type, like the web app's viewers: images as PNG (crops of where
-  they differ), benchmarks, flame graphs, series, test reports, Plotly figures and logged media compared
+  they differ), benchmarks, flame graphs, series, test reports, Plotly figures, logged media and events compared
   (evidence_outputs.py: `top` rows), text as a diff, logs' end. Without `path`, the run's files and their types.
   """
   try:

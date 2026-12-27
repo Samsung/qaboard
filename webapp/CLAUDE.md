@@ -50,7 +50,7 @@ what's selected (`src/selection.js`), Blueprint 6, React Router 8, D3, Plotly.js
 ## Standalone viewers
 They import only third-party packages and their own files (never the app), the app reaches them only through an adapter,
 loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the playgrounds use them alone.
-- Checked: `src/image-viewer/` (its `core.test.js`), `src/viewers/{benchmarks,flamegraph,parallel,audio,transcript,rerun}/`
+- Checked: `src/image-viewer/` (its `core.test.js`), `src/viewers/{benchmarks,events,flamegraph,parallel,audio,transcript,rerun}/`
   (`src/viewers/__tests__/isolation.test.js`: add a new viewer there), `src/trends/`. Also `viewers/junit/JunitReport.jsx`.
 - **Playgrounds**: each shows one with generated data. `npm start`, then open `/<name>.html` for the `*.html` files here (e.g.
   `/image-viewer.html?images=5`, `/metrics-table.html?runs=2000&metrics=30`); the parameters are at the top of its `playground.jsx`.
