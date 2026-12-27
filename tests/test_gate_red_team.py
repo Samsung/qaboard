@@ -214,3 +214,10 @@ class TestReports(RedTeam):
       result = check(changed(ref), ref, [{'metric': 'm*', 'max_regression': '1%', 'configuration': 'hard'}], {name: {'smaller_is_better': False} for name in names})
     self.assertEqual(len([c for c in checks_of(result) if c['metric']]), 30)
     self.assertLess(len(calls), 30 * len(ref))
+
+  def test_the_commits_status_says_that_rules_were_loosened(self):
+    """Pull requests list the statuses: people don't always open the comment"""
+    from qaboard.gate_report import status_description
+    reversed = {**DEFINITIONS, 'psnr': {'smaller_is_better': True}}
+    self.assertEqual(status_description(check(self.worse, self.ref, [MEDIAN], reversed, DEFINITIONS)), 'pass: 2 checks vs main, the commit loosens its rules')
+    self.assertEqual(status_description(check(changed(self.ref), self.ref, [MEDIAN])), 'pass: 2 checks vs main')

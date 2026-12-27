@@ -118,6 +118,7 @@ def status_description(result: dict[str, Any]) -> str:
   missing = sum((b.get('missing_tests') or {}).get('count') or 0 for b in result['batches'])
   # what green alone would hide
   more = [text for text in (accepted_count(result), *(own_branch_note(b) for b in result['batches'])) if text]
+  more += ["the commit loosens its rules"] if any(change['looser'] for change in result.get('rules_changes') or []) else []
   more += [f"{missing} test{'s' if missing > 1 else ''} of the reference didn't run"] if missing else []
   more += [f"warning: {describe_check(c)}" for b in result['batches'] for c in b['checks'] if c['status'] == 'warn'][:1]
   return ', '.join([f"pass: {checks} checks vs {result['reference'] or 'the reference'}", *more])[:140]
