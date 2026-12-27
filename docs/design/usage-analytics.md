@@ -132,6 +132,8 @@ holding a zoom key doesn't send 200 events):
 - `commit_compare` (same_branch) when a reference commit is chosen or changed
 - `output_open` (viewer: images | video | plotly | text | html | pointcloud | flame_graph | junit | bit_accuracy | tof | slam | ...)
 - `image_viewer_use` (feature: compare | pixel_pin | flip | region | histogram | analysis | annotations | colormap | adjustments)
+- `recording_open` (outcome, format, a range of sizes, whether opened anyway), once per recording and outcome: do people have recordings that
+  don't fit in a browser's memory? If so, see `docs/todo/webapp.md`
 - `batch_start` (kind: tuning | automated_tuning | run_tests | redo, n_runs) when the web app starts one
 - `batch_stop`, `batch_delete`, `export_start`, `milestone_save`
 - kept: `command_palette_open`, `command_palette_select`, `release_notes_popup`, `release_notes_open`
