@@ -102,7 +102,7 @@ def set_project_metrics():
   if forbidden := may_manage(project_id):
     return forbidden
   if 'metrics' not in body:
-    return jsonify({"error": "`metrics` is required: {key, definitions}, or null to remove them"}), 400
+    return jsonify({"error": "`metrics` is required: {key, definitions, count_failed_runs}, or null to remove them"}), 400
   try:
     metrics = clean_metrics(body['metrics'])
   except SettingsError as e:

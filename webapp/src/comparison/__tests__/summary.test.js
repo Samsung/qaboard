@@ -70,6 +70,23 @@ test("each new run is compared with its own run in each result; those that didn'
   expect(third.nb_matched).toBe(1);
 });
 
+test("failed runs are left out of each result's numbers, unless they count", () => {
+  const run = (id, psnr, more) => ({ id, metrics: { psnr }, ...more });
+  const batch = runs => ({ outputs: Object.fromEntries(runs.map(r => [r.id, r])), filtered: { outputs: runs.map(r => r.id) } });
+  const new_batch = batch([run(1, 30, { reference_id: 'a' }), run(2, 40, { reference_id: 'b' }), run(3, 5, { reference_id: 'c', is_failed: true })]);
+  const ref_batch = batch([run('a', 30), run('b', 10, { is_failed: true }), run('c', 20)]);
+  const sides = [{ key: 'new', is_new: true }, { key: 'reference', is_compared: true, is_base: true }];
+  // the page's (compute_batches)
+  new_batch.reference_of = output => ref_batch.outputs[output.reference_id];
+  const outputs_new = [new_batch.outputs[1], new_batch.outputs[2]];
+  const [on_new, reference] = summary_sides(sides, outputs_new, ref_batch, { new_batch });
+  expect([on_new, reference].map(side => side.counted.map(run => run.id))).toEqual([[1, 2], ['a']]);
+  expect([on_new, reference].map(side => side.failed.map(run => run.id))).toEqual([[3], ['b']]);
+  expect(reference.nb_others).toBe(0);
+  const all = summary_sides(sides, Object.values(new_batch.outputs), ref_batch, { new_batch, count_failed: true });
+  expect(all.map(side => side.counted.length)).toEqual([3, 3]);
+});
+
 test("the runs of a reference that no new run matches are left out, until people count all of them", () => {
   const run = (id, psnr) => ({ id, metrics: { psnr } });
   const batch = runs => ({ outputs: Object.fromEntries(runs.map(r => [r.id, r])), filtered: { outputs: runs.map(r => r.id) } });

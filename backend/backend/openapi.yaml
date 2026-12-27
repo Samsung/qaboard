@@ -1583,7 +1583,7 @@ paths:
         reference's, and each run against its reference run. `qa gate` uses it.
 
         The reference's `value` and `pass_rate` are over its runs matched with the commit's, its `median` and `count` over all its
-        runs on the same inputs.
+        runs on the same inputs. Failed runs aren't in these numbers, unless `count_failed_runs`: they are in `tests`.
 
         Check `status` first: the numbers are final only when it is `complete`.
       parameters:
@@ -1619,6 +1619,12 @@ paths:
           in: query
           description: "`true` also compares the runs' files, like `qa check-bit-accuracy`."
           schema: {type: boolean, default: false}
+        - name: count_failed_runs
+          in: query
+          description: >-
+            Whether failed runs count in `metrics`, with what they returned before they failed. Default: `count_failed_runs` in the
+            project's metrics settings, else `false`.
+          schema: {type: boolean}
       responses:
         "200":
           description: The comparison.
@@ -9628,6 +9634,7 @@ components:
               configurations: {type: array, items: {}}
               extra_parameters: {type: object, additionalProperties: true}
               is_failed: {type: boolean}
+              reference_is_failed: {type: [boolean, "null"], description: "`null` without a reference run."}
               missed:
                 type: [array, "null"]
                 items: {type: object, additionalProperties: true}
@@ -9680,6 +9687,7 @@ components:
             checked: {type: integer}
             mismatched: {type: integer}
             unavailable: {type: integer}
+        count_failed_runs: {type: boolean, description: Whether failed runs are in the numbers of `metrics`.}
         project_gate:
           type: [object, "null"]
           description: >-
@@ -11018,6 +11026,7 @@ components:
             properties:
               smaller_is_better: {type: [boolean, "null"], description: "`null`: neither way is better."}
               tolerance: {type: [number, string], description: "How much it may change before it matters: `2%` of the reference's value, `0.1 dB` in the unit QA-Board shows, or a number, a value like those runs return. The gate only uses its own limits."}
+        count_failed_runs: {type: boolean, description: "Failed runs count in comparisons and in the gate's rules on all the runs, with what they returned before they failed. Left out when `false`."}
     ProjectMetrics:
       type: object
       properties:

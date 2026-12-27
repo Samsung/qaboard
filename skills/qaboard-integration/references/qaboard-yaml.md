@@ -79,7 +79,8 @@ CI's is `default`; `batches` is its older name), `expect_batches` (the `qa batch
 the gate decides: a list, or a list per label), `rules` (`metric` with `max_regression`, `per_test_max_regression`,
 `max_change` and `per_test_max_change` (up or down, for results that shouldn't move), each as `5%`, or `1 dB` in the metric's unit,
 `min`, `max`, `aggregate`: median (default), mean, geomean, sum, min, max or a percentile like p99; and optionally `batch`, `label` and `input`: a name, a list or patterns, to check only those runs),
-`max_failed_runs` (default 0), `max_missed_runs` (runs that miss their targets: not checked by default, and needs a
+`max_failed_runs` (default 0; failed runs aren't in the medians and other aggregates, unless the project's owners turn on **Count failed runs** in
+**Admin → Quality**), `max_missed_runs` (runs that miss their targets: not checked by default, and needs a
 server from December 2026), `require_bit_accuracy`. https://samsung.github.io/qaboard/docs/quality-gate
 
 ## bit_accuracy

@@ -149,6 +149,20 @@ def save_metrics(client, metrics):
   return client.post('/api/v1/project/settings/metrics', json={"project": PROJECT, "metrics": metrics})
 
 
+def test_owners_choose_whether_failed_runs_count(team):
+  alice, bob = team['alice'], team['bob']
+  assert ingest(bob, rel_input_path="inputs/ok.txt", metrics={"score": 2.0}).status_code == 200
+  assert ingest(bob, rel_input_path="inputs/crashed.txt", metrics={"score": 10.0}, is_failed=True).status_code == 200
+  def score(query=''):
+    answer = bob.get(f'/api/v1/commit/{SHA}/compare?project={PROJECT}{query}').get_json()
+    return answer["count_failed_runs"], answer["metrics"]["score"]["new"]["count"], answer["metrics"]["score"]["new"]["value"]
+  assert score() == (False, 1, 2.0)
+  assert score('&count_failed_runs=true') == (True, 2, 6.0)
+  assert save_metrics(alice, {"count_failed_runs": True}).get_json()["metrics"]["count_failed_runs"] is True
+  assert score() == (True, 2, 6.0)
+  assert score('&count_failed_runs=false') == (False, 1, 2.0)
+
+
 def test_owners_choose_the_metrics(team):
   alice, bob, carol = team['alice'], team['bob'], team['carol']
   # the code has PSNR the wrong way around

@@ -1,9 +1,9 @@
 // What the Summary (MetricsSummary, metrics.jsx) says about its numbers. A line above them only for what changes how to read
 // them: which runs they count, and that they mix parameters. How to set metrics up is a hover away: readers rarely own the code.
-import { Button, Icon, Intent, PopoverNext, SegmentedControl } from "@blueprintjs/core";
+import { Button, Icon, Intent, PopoverNext, SegmentedControl, Switch } from "@blueprintjs/core";
 
 import { useSiteConfig } from "../hooks";
-import { aggregation_name, is_number } from "../utils/compare";
+import { aggregation_name } from "../utils/compare";
 import { plural } from "../utils/plural";
 import { started_from_code } from "../viewers/runView";
 import { direction_glyph } from "./metricsTable/stats";
@@ -63,17 +63,23 @@ export const MixedParameters = ({ aggregation, sides, onCompare }) => {
   </p>;
 };
 
-// Failed runs count in the numbers with the metrics they sent before they failed, like in the quality gate's medians
-// sides: [{ label, runs }]
-export const FailedRuns = ({ sides, metrics }) => {
-  const failed = sides
-    .map(({ label, runs }) => ({ label, count: runs.filter(run => run.is_failed && metrics.some(({ key }) => is_number(run.metrics?.[key]))).length }))
-    .filter(({ count }) => count > 0);
-  if (failed.length === 0) return null;
-  const total = failed.reduce((sum, { count }) => sum + count, 0);
-  return <p className={styles.line} title="With the metrics they sent before they failed. Filter them out to compare the others.">
-    <span><Icon icon="warning-sign" size={12} className={styles.warning}/> Counts {plural(total, 'failed run')}: {failed.map(({ label, count }) => `${count} of ${label}`).join(', ')}</span>
-  </p>;
+// Which runs, per result that has some ({ label, count }): ["2 runs of main", ""], ["3 runs", " (2 of main, 1 of new)"]
+const runs_of = (sides, noun) => {
+  const total = plural(sides.reduce((sum, { count }) => sum + count, 0), noun);
+  return sides.length === 1 ? [`${total} of ${sides[0].label}`, ''] : [total, ` (${sides.map(({ label, count }) => `${count} of ${label}`).join(', ')})`];
+};
+
+// Whether the numbers count the runs that failed, with the metrics they sent before. Only when some did.
+// failed: [{ label, count }], per result that has some
+export const FailedRuns = ({ failed, counts, onChange }) => {
+  const [runs, which] = runs_of(failed, 'failed run');
+  return <span>
+    {!!onChange && <Switch inline className={styles.switch} checked={counts} onChange={e => onChange(e.currentTarget.checked)} label="Count failed runs"/>}
+    <span className={counts ? undefined : styles.counted} title={counts ? "With the metrics they sent before failing" : "What a run sent before failing isn't its result"}>
+      {counts && <><Icon icon="warning-sign" size={12} className={styles.warning}/>{" "}</>}
+      {counts ? `Includes ${runs}${which}` : `${runs} left out${which}`}
+    </span>
+  </span>;
 };
 
 // Which runs the numbers count: the new ones and the reference's matched with them, or all of them. Only when it matters:
@@ -82,9 +88,7 @@ export const FailedRuns = ({ sides, metrics }) => {
 export const CountedRuns = ({ not_matched, nb_new_alone, new_label, reference_label, counts_all, onChange }) => {
   const alone = [...not_matched, ...(nb_new_alone > 0 ? [{ label: new_label, count: nb_new_alone }] : [])];
   if (alone.length === 0) return null;
-  const total = plural(alone.reduce((sum, { count }) => sum + count, 0), 'run');
-  // "2 runs of main", "3 runs (2 of main, 1 of new)"
-  const [runs, which] = alone.length === 1 ? [`${total} of ${alone[0].label}`, ''] : [total, ` (${alone.map(({ label, count }) => `${count} of ${label}`).join(', ')})`];
+  const [runs, which] = runs_of(alone, 'run');
   const why = [not_matched.length > 0 && `Some of the reference's runs match none of ${new_label}.`, nb_new_alone > 0 && `Some of ${new_label}'s have no match in ${reference_label}.`,
     counts_all && 'Part of the change can come from them.'].filter(Boolean).join(' ');
   return <>

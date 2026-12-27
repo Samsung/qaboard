@@ -323,13 +323,51 @@ describe('MetricsSummary', () => {
     expect(screen.getByText('No finished run to summarize yet')).toBeInTheDocument();
   });
 
-  it('says when its numbers count failed runs', () => {
+  it('leaves failed runs out of its numbers, until people count them', () => {
     const metrics = { available_metrics, summary_metrics: ['loss'] };
     const failing = { ...new_batch, outputs: { ...new_batch.outputs, b: { ...new_batch.outputs.b, is_failed: true } } };
-    const { container, unmount } = renderWithProviders(<MetricsSummary metrics={metrics} new_batch={failing} ref_batch={ref_a}/>);
-    expect(container).toHaveTextContent('Counts 1 failed run: 1 of new');
+    const onCountFailed = vi.fn();
+    const summary = props => renderWithProviders(<MetricsSummary metrics={metrics} new_batch={failing} ref_batch={ref_a} onCountFailed={onCountFailed} {...props}/>);
+    const { container, unmount } = summary();
+    expect(container).toHaveTextContent('1 failed run of new left out');
+    fireEvent.click(screen.getByLabelText('Count failed runs'));
+    expect(onCountFailed).toHaveBeenCalledWith(true);
     unmount();
-    // one that sent no metric before it failed isn't in the numbers
+    const counted = 'Includes 1 failed run of new';
+    const { container: asked, unmount: unmount_asked } = summary({ count_failed: true });
+    expect(asked).toHaveTextContent(counted);
+    unmount_asked();
+    // the project's owners count them: people can still leave them out
+    const owners = { ...metrics, count_failed_runs: true };
+    const { container: by_owners, unmount: unmount_owners } = summary({ metrics: owners });
+    expect(by_owners).toHaveTextContent(counted);
+    unmount_owners();
+    const { container: left_out, unmount: unmount_left_out } = summary({ metrics: owners, count_failed: false });
+    expect(left_out).toHaveTextContent('1 failed run of new left out');
+    unmount_left_out();
+    // a reference that failed isn't "without a match"
+    const failed_ref = { ...ref_a, outputs: Object.fromEntries(Object.entries(ref_a.outputs).map(([id, run], i) => [id, i === 0 ? { ...run, is_failed: true } : run])) };
+    const { container: with_ref, unmount: unmount_ref } = summary({ new_batch, ref_batch: failed_ref, onCountsAll: () => {} });
+    expect(with_ref).toHaveTextContent('1 failed run of reference left out');
+    expect(with_ref).not.toHaveTextContent(/without a match|\d runs? of/);
+    unmount_ref();
+    // the rows stay when people count them, though the failed run's loss moved more than the time
+    const crashed = { ...failing, outputs: { ...failing.outputs, b: { ...failing.outputs.b, metrics: { loss: 1000, time: 1 } } } };
+    const rows = count_failed => {
+      const { unmount } = summary({ metrics: { available_metrics, summary_metrics: [] }, new_batch: crashed, count_failed });
+      const names = screen.getAllByRole('rowheader').map(row => row.textContent);
+      unmount();
+      return names;
+    };
+    expect(rows(false).length).toBeGreaterThan(1);
+    expect(rows(true)).toEqual(rows(false));
+    // nothing but failed runs: it says so, and can count them
+    const all_failed = { ...new_batch, outputs: Object.fromEntries(Object.entries(new_batch.outputs).map(([id, run]) => [id, { ...run, is_failed: true }])) };
+    const { container: none, unmount: unmount_none } = summary({ new_batch: all_failed });
+    expect(none).toHaveTextContent('All the finished runs failed');
+    expect(screen.getByLabelText('Count failed runs')).not.toBeChecked();
+    unmount_none();
+    // one that sent no metric before it failed can't be in the numbers
     const silent = { ...new_batch, outputs: { ...new_batch.outputs, b: { ...new_batch.outputs.b, is_failed: true, metrics: {} } } };
     expect(renderWithProviders(<MetricsSummary metrics={metrics} new_batch={silent} ref_batch={ref_a}/>).container).not.toHaveTextContent('failed run');
   });

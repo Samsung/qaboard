@@ -560,6 +560,8 @@ const CiCommitResults = () => {
                   sides={comparison.sides}
                   counts_all={controls.summary_runs === 'all'}
                   onCountsAll={all => updateControls({ summary_runs: all ? 'all' : undefined })}
+                  count_failed={controls.summary_failed}
+                  onCountFailed={count => updateControls({ summary_failed: count === (metrics?.count_failed_runs === true) ? undefined : count })}
                   aggregation={controls.summary_aggregation}
                   onAggregation={aggregation => updateControls({ summary_aggregation: aggregation })}
                   unrelated_reference={comparison.unrelated_reference}

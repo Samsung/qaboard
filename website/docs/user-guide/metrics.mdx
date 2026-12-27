@@ -68,13 +68,14 @@ each. It needs values above 0, and shows *–* otherwise.
   [it's matched with](/docs/user-guide/comparing-results#how-runs-are-matched). If a sweep ran 20 settings on an easy input and 5 on a hard
   one, the reference's runs weigh the same: when no run changed, the average doesn't either. A line above the table says how
   many of your runs have no reference run, and are left out. Totals are over all the runs, each once.
-- **Failed runs count**, with the metrics they sent before they failed: a line above the table says how many. Filter them out to
-  compare the others.
+- <Anchor id="failed-runs-left-out" />**Failed runs are left out**, and so are runs whose reference run failed: what a run sent before it crashed
+  isn't its result. A line above the table says how many. Turn on **Count failed runs** there to count them; the link keeps it. The project's owners can
+  [count them by default](/docs/user-guide/project-gate#count-failed-runs). An average over the runs that worked says nothing of those that crashed: check
+  the **N failed** message above the views before you trust it.
 - **All the runs, if you want them**: when some of the reference's match none of your commit's, or the reverse, the same line says how
   many are left out. Pick **All runs** there to count them, e.g. to read a release's own average. The change then also
   comes from tests that only one of them ran. The link keeps your choice. When none match, the page
   [says it once](/docs/user-guide/comparing-results#same-inputs), above.
-- **Failed runs count only for the metrics they saved.** Check the **N failed** message above the views before you trust an average.
 - **A metric you don't see can still get worse.** A line under the table names those that changed: **Show them** adds them.
 - **When the project doesn't choose its metrics**, you see up to 8: those with targets first, those that say
   which way is better, then those that changed the most. Hover the ⓘ next to them to know why, or see [the order](/docs/computing-quantitative-metrics#what-qa-board-shows-by-default).

@@ -225,11 +225,19 @@ def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
 
 # ---------------------------------------------------------------------------- the comparison
 
-def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict]) -> Tuple[List[Dict], List[Dict]]:
-  """The runs `qa gate`'s medians are over: finished runs, and all the reference's runs on the same inputs"""
-  new = [o for o in new_outputs if not o.get('is_pending') and o.get('output_type') != 'optim_iteration']
+def finished_outputs(outputs: List[Dict]) -> List[Dict]:
+  return [o for o in outputs if not o.get('is_pending') and o.get('output_type') != 'optim_iteration']
+
+
+def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], count_failed: bool = False) -> Tuple[List[Dict], List[Dict]]:
+  """
+  The runs `qa gate`'s medians are over: finished runs, and all the reference's runs on the same inputs. Not those that
+  failed, whose metrics are what they sent before, unless the project counts them.
+  """
+  counts = lambda o: not o.get('is_pending') and (count_failed or not o.get('is_failed'))  # noqa: E731
+  new = [o for o in finished_outputs(new_outputs) if counts(o)]
   new_inputs = {o.get('test_input_path') for o in new}
-  ref = [o for o in ref_outputs if not o.get('is_pending') and o.get('test_input_path') in new_inputs]
+  ref = [o for o in ref_outputs if counts(o) and o.get('test_input_path') in new_inputs]
   return new, ref
 
 
@@ -252,22 +260,28 @@ def compared_values(new_values: List[float], matched_values: List[float], paired
   return [new for new, _ in paired], [ref for _, ref in paired]
 
 
-def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_metrics: Optional[Dict] = None, metrics: Optional[List[str]] = None) -> Dict[str, Any]:
+def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_metrics: Optional[Dict] = None, metrics: Optional[List[str]] = None, count_failed: bool = False) -> Dict[str, Any]:
   """
   Per metric, {value, median, count, pass_rate} of the new and reference runs.
   - `value`: the Summary's, by `aggregation`. Each new run counts against the reference run it's matched with (`compared`: how
     many): see compared_values. `pass_rate`: over all the new runs, and the reference runs matched, each once.
   - `median`, `count`, and the medians' `delta` and `delta_relative`: for `qa gate`, over all the reference's runs on the same
-    inputs. They decide merges: they didn't change when the Summary's did.
+    inputs.
+  Failed runs aren't in those numbers, unless `count_failed` (`count_failed_runs` in the project's settings). They are in `tests`.
   Per run, the Metrics diff's: its reference run, how they differ, and the change of each metric.
   `metrics` restricts the metrics, by default all those with numbers in the new runs.
   """
   new_all = sorted((prepare_output(o) for o in new_outputs), key=lambda o: o['id'])
   ref_all = sorted((prepare_output(o) for o in ref_outputs), key=lambda o: o['id'])
-  new, ref = summary_outputs(new_all, ref_all)
+  new = finished_outputs(new_all)
+  new_counted, ref = summary_outputs(new_all, ref_all, count_failed)
   reference_runs = ReferenceRuns(ref_all)
   matches = [matching_output(o, reference_runs.candidates(o)) for o in new]
-  matched = list({output_ref['id']: output_ref for output_ref, _ in matches if output_ref}.values())
+  # the runs in the numbers, each with its reference run if that one counts too
+  counted_ids = {o['id'] for o in new_counted}
+  counted = [(o, output_ref if output_ref and (count_failed or not output_ref.get('is_failed')) else None)
+             for o, (output_ref, _) in zip(new, matches) if o['id'] in counted_ids]
+  matched = list({output_ref['id']: output_ref for _, output_ref in counted if output_ref}.values())
 
   if metrics is None:
     keys = []
@@ -280,12 +294,12 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   summary = {}
   for key in keys:
     m = info[key]
-    new_values = [o['metrics'][key] for o in new if is_number((o.get('metrics') or {}).get(key))]
+    new_values = [o['metrics'][key] for o in new_counted if is_number((o.get('metrics') or {}).get(key))]
     ref_values = [o['metrics'][key] for o in ref if is_number((o.get('metrics') or {}).get(key))]
     matched_values = [o['metrics'][key] for o in matched if is_number((o.get('metrics') or {}).get(key))]
     new_median, ref_median = median(new_values), median(ref_values)
     aggregation = aggregation_of(m)
-    paired = [pair for pair in ((number_of(o, key), number_of(output_ref, key)) for o, (output_ref, _) in zip(new, matches)) if None not in pair]
+    paired = [pair for pair in ((number_of(o, key), number_of(output_ref, key)) for o, output_ref in counted) if None not in pair]
     new_compared, ref_compared = compared_values(new_values, matched_values, paired, aggregation)
     new_value, ref_value = aggregate(new_compared, aggregation), aggregate(ref_compared, aggregation)
     summary[key] = {
@@ -326,6 +340,7 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       'configurations': o.get('configurations'),
       'extra_parameters': o.get('extra_parameters'),
       'is_failed': bool(o.get('is_failed')),
+      'reference_is_failed': bool(output_ref.get('is_failed')) if output_ref else None,
       # the targets it misses, and its reference run's (backend/missed.py): null for none
       'missed': o.get('missed'),
       'reference_missed': output_ref.get('missed') if output_ref else None,

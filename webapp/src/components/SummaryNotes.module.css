@@ -12,4 +12,5 @@
 
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 10px 0 0; color: var(--qa-text-muted); }
 .counted { color: var(--qa-text-muted); }
+.switch:global(.bp6-control) { margin: 0 10px 0 0; }
 .warning { color: var(--qa-text-warning); }

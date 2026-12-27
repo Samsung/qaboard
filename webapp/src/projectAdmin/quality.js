@@ -9,18 +9,19 @@ import { default_aggregate, is_change_kind, limit_change, limit_text, rule_rows,
 
 // What owners edit. key: the metrics shown first, in order, null when they leave it to the code.
 // directions: { metric: true | false | null (neither is better) }, tolerances: { metric: "2%" or "0.05", as typed },
-// for those they decide
+// for those they decide. count_failed_runs: failed runs count in comparisons and the gate, with the metrics they sent
 const set_by_owners = (metrics, field) => Object.entries(metrics?.definitions ?? {}).filter(([, definition]) => definition?.[field] !== undefined);
 export const form_from_metrics = metrics => ({
   key: metrics?.key?.length > 0 ? metrics.key : null,
   directions: Object.fromEntries(set_by_owners(metrics, 'smaller_is_better').map(([key, { smaller_is_better }]) => [key, smaller_is_better])),
   tolerances: Object.fromEntries(set_by_owners(metrics, 'tolerance').map(([key, { tolerance }]) => [key, String(tolerance)])),
+  count_failed_runs: metrics?.count_failed_runs === true,
 });
-export const metrics_from_form = ({ key, directions, tolerances }) => {
+export const metrics_from_form = ({ key, directions, tolerances, count_failed_runs }) => {
   const definitions = Object.fromEntries(Object.entries(directions).map(([metric, smaller_is_better]) => [metric, { smaller_is_better }]));
   for (const [metric, text] of Object.entries(tolerances))
     definitions[metric] = { ...definitions[metric], tolerance: clean_tolerance(text) };
-  return { key: key ?? [], definitions };
+  return { key: key ?? [], definitions, ...(count_failed_runs ? { count_failed_runs } : {}) };
 };
 // Whether owners must fix a row's tolerance before they save: it doesn't read, or they just gave it another unit than the
 // metric's, and it would do nothing. One saved before the code changed the unit only shows a problem.

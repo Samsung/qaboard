@@ -36,11 +36,12 @@ const expectClose = (actual, expected) => {
 
 
 describe('the Summary', () => {
-  it('gives the numbers of the fixture', () => {
+  it.each([['summary', false], ['summary_with_failed', true]])('gives the numbers of the fixture: %s', (expected_summary, count_failed) => {
     const { new_batch, ref_batch, available_metrics } = load();
-    const summary = summary_outputs(new_batch, ref_batch);
+    const summary = summary_outputs(new_batch, ref_batch, { count_failed });
     const { outputs_new, outputs_ref } = summary;
-    Object.entries(fixture.expected.summary).forEach(([key, expected]) => {
+    expect(summary.failed_new.map(o => o.id)).toEqual([104]);
+    Object.entries(fixture.expected[expected_summary]).forEach(([key, expected]) => {
       const new_values = metric_values(outputs_new, key);
       const ref_values = metric_values(outputs_ref, key);
       expect(new_values.length).toBe(expected.new.count);
@@ -55,6 +56,16 @@ describe('the Summary', () => {
       expectClose(stats.new_pc_good, expected.new.pass_rate);
       expectClose(stats.ref_pc_good, expected.ref.pass_rate);
     });
+  });
+
+  it("leaves out runs whose reference failed, unless failed runs count", () => {
+    const batch = outputs => ({ outputs: Object.fromEntries(outputs.map(o => [o.id, o])), filtered: { outputs: outputs.map(o => o.id) } });
+    const new_batch = batch([{ id: 1, reference_id: 11, metrics: { m: 1 } }, { id: 2, reference_id: 12, metrics: { m: 2 } }]);
+    const ref_batch = batch([{ id: 11, is_failed: true, metrics: { m: 9 } }, { id: 12, metrics: { m: 4 } }]);
+    const summary = summary_outputs(new_batch, ref_batch);
+    expect(compared_values(summary, { key: 'm' })).toEqual({ new_values: [2], ref_values: [4] });
+    expect(summary.failed_ref.map(o => o.id)).toEqual([11]);
+    expect(compared_values(summary_outputs(new_batch, ref_batch, { count_failed: true }), { key: 'm' })).toEqual({ new_values: [1, 2], ref_values: [9, 4] });
   });
 
   it('only counts the reference runs matched, each once', () => {

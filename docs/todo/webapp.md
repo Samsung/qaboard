@@ -138,9 +138,6 @@ What each section means: [README.md](README.md).
 - Tuning ideas: a Pareto frontier that accounts for noisy metrics, and initial guesses (e.g. clustered from past runs) for the Bayesian optimization.
 - **Point clouds, next**: picking a point for its coordinates and values (a GPU picking pass: raycasting millions of points is slow), LAZ files (laz-perf, WebAssembly), distances with several workers (2 clouds of 5M points against a ground truth of 5M: ~17 s of computing in one worker in Node, ~25 s in headless Chromium), and an option to read every point of clouds over `MAX_POINTS` (`pointcloud/cloud.js`). Frame times were only measured in headless Chromium, where WebGL runs on the CPU (`e2e/perf/pointcloud.bench.js`): measure on a GPU.
 - **Flame graphs on a canvas**: d3-flame-graph 5 still renders SVG recursively, so `viewers/flamegraph/profile.js` drops narrow and deep frames. Our own canvas renderer, like `viewers/parallel/`, would lift those limits (3-4 days).
-- **Failed runs count in averages** with the metrics they sent before they failed: in the Summary (it says so), `qa mcp` and the gate's medians
-  (`backend/backend/compare.py`). The Runs page and the tuning analysis leave them out. To leave them out everywhere, change all of them
-  together: verdicts of the gate can change.
 
 ### The app of qa mcp
 - **Series, Plotly figures and logged media show a table and thinned curves**, not their viewers, which draw with
@@ -200,6 +197,8 @@ What each section means: [README.md](README.md).
 ### Pages and viewers
 - **The reference branch's own commits** are compared with its latest one: the latest with itself, older ones with a newer one, so that changes
   read backwards. Decided in December 2026: not for now. Pick the commit before as the reference.
+- **Projects that count failed runs** (`count_failed_runs` in their metrics settings) do in comparisons and the gate only: Trends, lists, emails and
+  the Runs page still leave them out, since their numbers are aggregated in SQL and cached for everyone.
 - **The gate's medians aren't input by input** (`compare_outputs` in `backend/backend/compare.py`): they are over all the reference's runs on the
   same inputs, unlike the Summary. A sweep with more runs on some inputs can move them. CI batches run each input as often.
 - **Local changes** (`components/LocalChanges/`): what differs between two runs' code leaves out what changed between their commits, and

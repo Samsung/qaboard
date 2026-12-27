@@ -302,10 +302,10 @@ export const facts_of = ({ new_batch, ref_batch, attention, metrics, reference =
     metrics: [], others_worse: 0, slices: [], first: [],
   };
 
-  const compared = outputs.filter(o => !o.is_failed && !unlike.has(o) && reference_of(o));
+  const compared = outputs.filter(o => !o.is_failed && !unlike.has(o) && reference_of(o) && !reference_of(o).is_failed);
   const pairs = compared.map(output => [output.metrics ?? {}, reference_of(output).metrics ?? {}]);
   const traits = shared_traits(compared);
-  const summary = summary_outputs(new_batch, ref_batch);
+  const summary = summary_outputs(new_batch, ref_batch, { count_failed: metrics.count_failed_runs });
   const main = new Set(main_metrics_of(metrics));
   const worst_runs = new Map(), slices = [];
   for (const key of metrics_to_read(metrics, new_batch.used_metrics, outputs)) {
