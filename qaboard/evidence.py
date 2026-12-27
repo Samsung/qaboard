@@ -20,12 +20,12 @@ import zlib
 import datetime
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 from urllib.parse import quote, unquote
 
 from . import evidence_outputs
 from .evidence_base import (Answer, Api, EvidenceError, TooLarge, DIRECT_IMAGES, EPSILON, MAX_ITEMS, MIN_SIGN_TEST, TEXTS,
-                            code, consistency, extension, format_bytes, format_change, format_delta, format_number, one_line, verdict, run_ref, reference_ref, RunRef,
+                            code, consistency, extension, files_line, format_bytes, format_change, format_delta, format_number, one_line, verdict, run_ref, reference_ref, RunRef,
                             is_public_id)
 from .evidence_base import sign_test  # noqa: F401 (imported from here)
 from .metric_directions import undeclared_definition
@@ -759,6 +759,77 @@ def padded(region: Dict[str, Any], size: Optional[Tuple[int, int]], minimum: int
   return max(0, x0), max(0, y0), side, side
 
 
+# What the image servers do to images, said with them
+CONVERTED = ("Images are converted to 8-bit PNG by the image server: small differences of high bit-depth outputs may not "
+             "show; check them in the web app's image viewer.")
+
+
+class AnImage(Protocol):
+  """An image that images_answer shows: QA-Board's image server has it (Image), or we read it (evidence_images.py)"""
+  def size(self) -> Optional[Tuple[int, int]]: ...
+  def png(self, region: Optional[Tuple[int, int, int, int]] = None, max_size: int = 1024) -> Tuple[bytes, str]: ...
+
+
+def images_answer(header: str, notes: Sequence[str], data: Dict[str, Any], new: AnImage, reference: Optional[AnImage],
+                  differences: Callable[[], List[Dict[str, Any]]], where: str, region: Optional[Sequence[int]], max_size: int,
+                  converted: str = CONVERTED, measure: str = 'perceptual difference, 0-1', same: str = 'The image server finds no visible difference.') -> Answer:
+  """
+  An image next to the reference's: whole, then crops of where they differ most. `data`: what the answer's data has
+  besides (ids, path, links). `differences()`: the regions where they differ, the largest difference first. The rest
+  is what the answer says of who made the images: how they were `converted`, what the regions' `value` measures.
+  """
+  size = new.size()
+  links = data['links']
+  # the image's own size: the regions are in its pixels
+  data = {**data, 'view': 'images', 'regions': [], 'size': list(size) if size else None}
+  images: List[Tuple[str, bytes, str]] = []
+  lines = [header, *notes]
+  if size:
+    lines.append(f"{size[0]}x{size[1]} pixels; shown at most {max_size} px. {converted}".rstrip())
+  crops: List[Tuple[str, Optional[Tuple[int, int, int, int]]]] = []
+  if region:
+    x, y, w, h = (int(v) for v in list(region)[:4])
+    crops.append((f"region {list(region)}", (x, y, w, h)))
+  elif where == 'differences' and reference:
+    try:
+      regions = differences()
+    except ResultsError as e:
+      regions = []
+      lines.append(f"Could not find where they differ ({e}); showing the whole images.")
+    data['regions'] = regions
+    if regions:
+      lines.append(f"Where they differ most ({measure}): " + ', '.join(f"x={r['x']} y={r['y']} {r['w']}x{r['h']}: {r.get('value', 0):.3g}" for r in regions))
+      crops.append(('whole image', None))
+      crops += [(f"difference #{i} around x={r['x']} y={r['y']} ({r['w']}x{r['h']})", padded(r, size)) for i, r in enumerate(regions[:3], 1)]
+    elif same and not lines[-1].startswith('Could not'):
+      lines.append(same)
+  if not crops:
+    crops.append(('whole image', None))
+  for caption, crop in crops:
+    for side, image in (('new', new), ('reference', reference)):
+      if image is None:
+        continue
+      try:
+        content, mime = image.png(crop, max_size if crop is None else max(128, max_size // 2))
+      except EvidenceError as e:
+        lines.append(str(e))
+        continue
+      images.append((f"{side} — {caption}", content, mime))
+  lines.append(f"Images, in order: {'; '.join(c for c, _, _ in images)}.")
+  lines += files_line(links)
+  data['crops'] = [{'caption': c, 'region': r} for c, r in crops]
+  return Answer('\n'.join(lines), data, images)
+
+
+def text_diff(new_text: str, ref_text: str, new_name: str, ref_name: str, truncated: bool) -> List[str]:
+  """What two texts have different, for the model: a unified diff, cut"""
+  diff = list(difflib.unified_diff(ref_text.splitlines(), new_text.splitlines(), ref_name, new_name, lineterm='', n=2))
+  if not diff:
+    return ["Same text as the reference's" + (" (in their first 256 kB)." if truncated else ".")]
+  return [f"Diff with the reference's ({len(diff)} lines{', first 300' if len(diff) > 300 else ''}{', of the files first 256 kB' if truncated else ''}):",
+          fenced('\n'.join(diff[:300]), 'diff')]
+
+
 def find_reference_run(api: Api, run: Dict[str, Any], reference: Optional[str]) -> Optional[int]:
   """The reference's run for this run, paired like the web app's Metrics diff (and like `compare`)"""
   if not (run.get('project') and run.get('commit_id')):
@@ -880,50 +951,9 @@ def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, referen
       notes.append(f"{e}: shown as text.")
   data: Dict[str, Any] = {**base, 'view': 'images', 'regions': []}
   if kind.kind == 'image':
-    new_image = Image(api, run, path)
-    ref_image = Image(api, ref_run, path) if ref_run else None
-    size = new_image.size()
-    # the image's own size: the regions are in its pixels
-    data['size'] = list(size) if size else None
-    images: List[Tuple[str, bytes, str]] = []
-    lines = [header] + notes
-    if size:
-      lines.append(f"{size[0]}x{size[1]} pixels; shown at most {max_size} px. Images are converted to 8-bit PNG by the image server: "
-                   "small differences of high bit-depth outputs may not show; check them in the web app's image viewer.")
-    crops: List[Tuple[str, Optional[Tuple[int, int, int, int]]]] = []
-    if region:
-      x, y, w, h = (int(v) for v in list(region)[:4])
-      crops.append((f"region {list(region)}", (x, y, w, h)))
-    elif where == 'differences' and ref_image:
-      try:
-        regions = api.post('output/image/diff', {'output_dir_url_new': run['output_dir_url'], 'output_dir_url_ref': ref_run['output_dir_url'], 'path': path, 'count': 3})  # ty: ignore[not-subscriptable]: ref_image comes from ref_run
-      except ResultsError as e:
-        regions = []
-        lines.append(f"Could not find where they differ ({e}); showing the whole images.")
-      data['regions'] = regions
-      if regions:
-        lines.append(f"Where they differ most (perceptual difference, 0-1): " + ', '.join(f"x={r['x']} y={r['y']} {r['w']}x{r['h']}: {r.get('value', 0):.3g}" for r in regions))
-        crops.append(('whole image', None))
-        crops += [(f"difference #{i} around x={r['x']} y={r['y']} ({r['w']}x{r['h']})", padded(r, size)) for i, r in enumerate(regions[:3], 1)]
-      elif not lines[-1].startswith('Could not'):
-        lines.append("The image server finds no visible difference.")
-        crops.append(('whole image', None))
-    if not crops:
-      crops.append(('whole image', None))
-    for caption, crop in crops:
-      for side, image in (('new', new_image), ('reference', ref_image)):
-        if image is None:
-          continue
-        try:
-          content, mime = image.png(crop, max_size if crop is None else max(128, max_size // 2))
-        except EvidenceError as e:
-          lines.append(str(e))
-          continue
-        images.append((f"{side} — {caption}", content, mime))
-    lines.append(f"Images, in order: {'; '.join(c for c, _, _ in images)}.")
-    lines.append(f"File: {links['file']}" + (f" — in the web app: {links['run']}" if links.get('run') else ''))
-    data['crops'] = [{'caption': c, 'region': r} for c, r in crops]
-    return Answer('\n'.join(lines), data, images)
+    def differences() -> List[Dict[str, Any]]:
+      return api.post('output/image/diff', {'output_dir_url_new': run['output_dir_url'], 'output_dir_url_ref': ref_run['output_dir_url'], 'path': path, 'count': 3})  # ty: ignore[not-subscriptable]: asked with a ref_run only
+    return images_answer(header, notes, data, Image(api, run, path), Image(api, ref_run, path) if ref_run else None, differences, where, region, max_size)
 
   file_size: int = meta.get('st_size') or 0
   if ext in TEXTS or file_size < 64_000:
@@ -940,13 +970,7 @@ def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, referen
         ref_text = decode_text(api.fetch(api.file_path(ref_run['output_dir_url'], path), max_bytes=TEXT_BYTES)) or ''
       except ResultsError:
         ref_text = ''
-      diff = list(difflib.unified_diff(ref_text.splitlines(), new_text.splitlines(), f"reference/{path}", f"new/{path}", lineterm='', n=2))
-      if not diff:
-        lines.append("Same text as the reference's" + (" (in their first 256 kB)." if truncated else "."))
-      else:
-        shown = diff[:300]
-        lines.append(f"Diff with the reference's ({len(diff)} lines{', first 300' if len(diff) > 300 else ''}{', of the files first 256 kB' if truncated else ''}):")
-        lines.append(fenced('\n'.join(shown), 'diff'))
+      lines += text_diff(new_text, ref_text, f"new/{path}", f"reference/{path}", truncated)
     else:
       text_lines = new_text.splitlines()
       lines.append(f"{len(text_lines)} lines{', first 300' if len(text_lines) > 300 else ''}:")
@@ -1039,8 +1063,16 @@ def image_access(api: Api, run_id: RunRef, path: str, reference_run_id: Optional
   keeps the images look_at_output sent.
   """
   runs = {'new': run_with_files(api, run_id), **({'reference': run_with_files(api, reference_run_id)} if reference_run_id is not None else {})}
+  return Answer(
+    f"Access to {code(path)} of run {run_id} for QA-Board's app, in this answer's data. To look at an image, call `look_at_output`.",
+    {'view': 'image_access', 'version': 1, 'run_id': run_id, 'reference_run_id': reference_run_id, 'path': path,
+     **image_services(api, {side: (run, path) for side, run in runs.items()})})
+
+
+def image_services(api: Api, images: Dict[str, Tuple[Dict[str, Any], str]]) -> Dict[str, Any]:
+  """The IIIF services of images by side (`new`, `reference`: a run's, or its folder's, and the file), and the token that reads them"""
   services = {}
-  for side, run in runs.items():
+  for side, (run, path) in images.items():
     base = Image(api, run, path).base
     url = base if base.startswith('http') else f"{api.public_url}{base}"
     # the token is QA-Board's: an image server on another host wouldn't know it, and must not see it
@@ -1048,13 +1080,10 @@ def image_access(api: Api, run_id: RunRef, path: str, reference_run_id: Optional
       raise EvidenceError(f"The images are served by another host ({url.split('/')[2]}): the app shows them as they were sent.")
     services[side] = url
   try:
-    access = api.post('output/image/access', {'images': [{'output_dir_url': run['output_dir_url'], 'path': path} for run in runs.values()]})
+    access = api.post('output/image/access', {'images': [{'output_dir_url': run['output_dir_url'], 'path': path} for run, path in images.values()]})
   except ResultsError as e:
-    raise EvidenceError(f"The server doesn't let the app stream {path} ({e}): the app shows the images as they were sent.") from e
-  return Answer(
-    f"Access to {code(path)} of run {run_id} for QA-Board's app, in this answer's data. To look at an image, call `look_at_output`.",
-    {'view': 'image_access', 'version': 1, 'run_id': run_id, 'reference_run_id': reference_run_id, 'path': path,
-     'new': services['new'], 'reference': services.get('reference'), 'token': access['token'], 'expires_at': access.get('expires_at')})
+    raise EvidenceError(f"The server doesn't let the app stream {images['new'][1]} ({e}): the app shows the images as they were sent.") from e
+  return {'new': services['new'], 'reference': services.get('reference'), 'token': access['token'], 'expires_at': access.get('expires_at')}
 
 
 # ---------------------------------------------------------------------------- history

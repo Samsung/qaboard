@@ -77,6 +77,11 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
 
 ## Known limits
 
+- **`compare_files` of `qa mcp` reads URLs a model writes** (`qaboard/public_hosts.py`, `evidence_files.py`): text in a
+  log can ask the model to put what it read in a URL's query. What guards against it: chat apps show a tool's arguments
+  and ask, tools' answers are quoted as data, and admins turn URLs off for the remote server
+  (`QABOARD_MCP_URL_HOSTS=none`). On a person's computer it also reads what their network shows without signing in. Through an
+  `HTTPS_PROXY`, the addresses are checked before the request, and the proxy resolves the host again. [S, MCP]
 - The gate takes which way is better, and the targets of the project's limit, from the reference commit. Whoever runs that commit with other definitions in their
   code, e.g. local changes, changes them (`save_metrics_definitions`: a commit has the last definitions sent), until its
   runs are sent again. Owners who choose the direction in Admin → Quality aren't affected; targets have no such setting.

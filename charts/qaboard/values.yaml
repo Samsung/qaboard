@@ -304,6 +304,8 @@ mcp:
   # Default: config.QABOARD_URL, else the ingress's host. Unless set, the backend's config.QABOARD_URL defaults to it:
   # the backend's OAuth issuer must be this URL
   publicUrl: ""
+  # `compare_files` reads files at URLs on the internet, and on these hosts of your network. [none]: it reads no URLs
+  urlHosts: []
   resources:
     requests: {cpu: 100m, memory: 256Mi}
   nodeSelector: {}
