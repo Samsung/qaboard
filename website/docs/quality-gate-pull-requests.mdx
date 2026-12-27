@@ -42,7 +42,7 @@ on each push. Then you choose [what blocks the merge](#block-the-merge).
    **Metrics diff**. Later runs edit it: reviewers read one comment, about the latest results.
 
 A commit without an open pull request, like a push to your main branch, gets no comment and no warning. Failing to
-comment never changes the exit code. The first comment notifies the people who follow the pull request; its updates don't.
+comment never changes the exit code. The first comment notifies the people who follow the pull request; its updates don't, so an email can say *fail* after the gate passes.
 
 ## Block the merge {/* #block-the-merge */}
 A comment asks people to look, a required check stops them. Block rarely: a gate that blocks good changes gets removed.
@@ -132,8 +132,9 @@ accepted unless the owners allow it: `accept` in the project's gate settings, wh
 - When the comments or the permissions can't be read, nothing is accepted, and the output says why.
 
 ## What the comment says {/* #what-the-comment-says */}
-The comment has the verdict, the gate's table, and the link to the Metrics diff, like the terminal's output and the
-GitHub Actions job summary. It also says what a reviewer should know and that doesn't change the verdict:
+The comment starts with the verdict and what failed: GitHub and GitLab send it by email too, and it's what an inbox shows. Then come the
+link to the Metrics diff, and a table of the checks that failed or that need a look. Those that passed are folded below it. The GitHub
+Actions job summary is the same. It also says what a reviewer should know and that doesn't change the verdict:
 
 <Shot id="ci/pr-comment" caption="The comment on a pull request whose p99 latency regressed: the verdict, the link to the Metrics diff, and each check against its limit." />
 

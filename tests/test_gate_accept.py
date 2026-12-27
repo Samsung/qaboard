@@ -114,7 +114,7 @@ class TestTheFlow(Worse):
     self.assertEqual(check['accepted'], {'by': 'alice', 'reason': 'needed for the denoiser', 'up_to': '5%', 'url': 'https://github.com/o/r/pull/12#issuecomment-100', 'at': '2026-12-01T10:00:40Z'})
     self.assertIn('accepted up to 5% by alice: needed for the denoiser', render_text(result))
     self.assertIn('Quality gate: PASS, with 1 regression accepted', render_text(result))
-    self.assertIn('### Quality gate: pass, with 1 regression accepted', render_markdown(result))
+    self.assertIn('### ✅ Quality gate: pass, with 1 regression accepted', render_markdown(result))
     self.assertIn('1 regression accepted by alice', status_description(result))
     json.dumps(json_safe(result), allow_nan=False)
     self.assertIn('accepted up to 5% by alice', self.junit(result))
@@ -160,12 +160,12 @@ class TestTheFlow(Worse):
     g = gate_module()
     result = self.decide('/qa accept psnr up to 5%: the denoiser')
     body = g.comment_body(result, 'qaboard/gate')
-    self.assertIn('### Quality gate: pass, with 1 regression accepted\n', body)
-    self.assertIn('| accepted up to 5% by alice: the denoiser |', body)
+    self.assertIn('### ✅ Quality gate: pass, with 1 regression accepted\n', body)
+    self.assertIn('<br>accepted up to 5% by alice: the denoiser |', body)
     # another job keeps it, with its count
     other = self.decide(rules=[MEDIAN], labels=['nightly'], new=changed(self.ref))
     both = g.comment_body(other, 'qaboard/gate', existing=body)
-    self.assertIn('### Quality gate: pass, with 1 regression accepted\n', both)
+    self.assertIn('### ✅ Quality gate: pass, with 1 regression accepted\n', both)
     self.assertIn('by alice: the denoiser', both)
 
 
@@ -834,7 +834,7 @@ class TestTheCommand(unittest.TestCase):
       (_, _, status), = self.server.statuses
       self.assertEqual((process.returncode, status['state']), (code, state))
       self.assertTrue(status['description'].startswith(says), status)
-      self.assertIn('### Quality gate: undecidable', self.server.comments[0]['body'])
+      self.assertIn('### ⏳ Quality gate: undecidable', self.server.comments[0]['body'])
 
   def test_backtest_and_explain_ignore_them(self):
     """They're about the rules: neither reads the pull request"""

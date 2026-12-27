@@ -649,7 +649,7 @@ def markdown_table(checks: list[dict[str, Any]]) -> list[str]:
 def markdown_section(batch: dict[str, Any], project: str, details: bool = True) -> list[str]:
   """The Markdown of one label's results: what failed, the table, what reviewers should know, then the checks that pass. `details`:
   the lists of tests, which a long comment leaves out first"""
-  links = [f"**[See what changed]({batch['url']})**"] if batch.get('url') else []
+  links = [f"**[Open the Metrics diff]({batch['url']})**"] if batch.get('url') else []
   links += [f"[vs {markdown_text(name)}]({reference['url']})" for name, reference in (batch.get('references') or {}).items() if reference.get('url')]
   lines = [*markdown_summary(batch), *([' · '.join(links), ''] if links else []), f"<sub>{markdown_text(batch_title(batch, project))}</sub>", '']
   for note in branch_notes(batch):
