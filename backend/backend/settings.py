@@ -1282,7 +1282,8 @@ class SettingError(ValueError):
 
 
 CACHE_SECONDS = 5
-_cache = {"rows": None, "loaded_at": 0.0, "version": 0, "signature": None}
+# saves: how many times it was emptied (invalidate_cache)
+_cache = {"rows": None, "loaded_at": 0.0, "version": 0, "signature": None, "saves": 0}
 _lock = threading.Lock()
 # held by the thread that reads the settings again: one at a time per process
 _refreshing = threading.Lock()
@@ -1300,8 +1301,10 @@ def _database_rows() -> dict:
   """
   if (rows := _fresh_rows()) is not None:
     return rows
-  if not _refreshing.acquire(blocking=_cache["rows"] is None):
-    return _cache["rows"]
+  # (read once: a save empties the cache at any time)
+  rows = _cache["rows"]
+  if not _refreshing.acquire(blocking=rows is None):
+    return rows
   try:
     if (rows := _fresh_rows()) is not None:
       return rows
@@ -1312,7 +1315,7 @@ def _database_rows() -> dict:
 
 def _read_rows() -> dict:
   from .models import Setting
-  now = time.monotonic()
+  now, saves = time.monotonic(), _cache["saves"]
   try:
     from .database import side_engine
     # On a connection of our own, not the caller's session: reading settings must never open, keep or roll back the
@@ -1325,11 +1328,11 @@ def _read_rows() -> dict:
       rows = {key: {"value": (value or {}).get('value'), "updated_by_id": by, "updated_at": at} for key, value, by, at in result}
   except Exception as e:
     logger.warning("Could not read the settings: %s", type(e).__name__)
-    if _cache["rows"] is not None:
+    if (last := _cache["rows"]) is not None:
       # those read last, until the next try: the defaults would undo what admins set (e.g. actions they turned off)
       with _lock:
         _cache["loaded_at"] = now
-      return _cache["rows"]
+      return last
     # never read, e.g. before the migrations ran: the defaults are safe
     rows = {}
   try:
@@ -1337,6 +1340,9 @@ def _read_rows() -> dict:
   except (TypeError, ValueError):
     signature = None
   with _lock:
+    if saves != _cache["saves"]:
+      # a setting was saved while we read: we may have the old value, the next read asks again
+      return rows
     if signature != _cache["signature"]:
       _cache["version"] += 1
     _cache.update(rows=rows, loaded_at=now, signature=signature)
@@ -1351,7 +1357,7 @@ def version() -> int:
 
 def invalidate_cache():
   with _lock:
-    _cache.update(rows=None, loaded_at=0.0)
+    _cache.update(rows=None, loaded_at=0.0, saves=_cache["saves"] + 1)
 
 
 def default(key: str):
