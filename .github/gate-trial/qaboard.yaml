@@ -1,0 +1,9 @@
+# A trial of `qa gate` on a real pull request, with made-up results (server.py). Not to be merged
+project:
+  name: trial/gate
+  reference_branch: main
+gate:
+  rules:
+    - {metric: latency_p99, max_regression: 2%}
+    - {metric: latency_p99, per_test_max_regression: 10%, on_fail: warn}
+    - {metric: psnr, max_regression: 1%}

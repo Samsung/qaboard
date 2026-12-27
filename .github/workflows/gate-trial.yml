@@ -1,0 +1,28 @@
+# A trial of `qa gate`'s status, comment and `/qa accept` on a real pull request, with made-up results. Not to be merged
+name: Gate trial
+on:
+  pull_request:
+    paths: ['.github/gate-trial/**', '.github/workflows/gate-trial.yml']
+permissions:
+  contents: read
+  statuses: write
+  pull-requests: write
+jobs:
+  gate:
+    # not for releases or forks: only the trial's pull request
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: uv sync --extra dev
+      - name: Quality gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          QABOARD_URL: http://127.0.0.1:5987
+        run: |
+          uv run python .github/gate-trial/server.py &
+          curl -s --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:5987/ > /dev/null
+          cd .github/gate-trial
+          uv run qa gate --post-status github --post-comment github
