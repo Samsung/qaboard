@@ -27,8 +27,8 @@ from ..models import Project, CiCommit, Batch, Output, ProjectSettings, ProjectV
 from ..search import parse_query, commits_search_filter, escape_like
 from ..metrics_aggregation import parse_metrics_arg
 from ..metrics_definitions import available_metrics
+from ..date_args import date_arg
 from .auth import is_authorized_user, get_current_user, forbidden_project
-from .runs import date_arg
 from ..mine import identity_of, identity_named, commit_is_mine, commit_has_origins, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
 from ..project_settings import metrics_settings

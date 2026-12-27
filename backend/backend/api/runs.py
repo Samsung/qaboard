@@ -17,6 +17,7 @@ from qaboard.filters import searched_text_of
 from backend import app, db_session
 from ..models import CiCommit, Output, Batch
 from ..mine import identity_of, parse_origins, BATCH_SCOPES
+from ..date_args import date_arg
 from ..runs_list import RunsFilter, STATUSES, count_older, experiments, parse_sort, run_ids, experiment_of
 from ..run_filters import FilterError, match_query
 from ..public_ids import parse_ref, ref_of
@@ -56,23 +57,6 @@ def _int(name, default, low, high, args=None):
   if value < low or value > high:
     raise ValueError(f"{name} must be between {low} and {high}")
   return value
-
-
-def date_arg(name, args, end=False):
-  """
-  ?from= or ?to=, as naive UTC like the database's dates: a day (its end for ?to=), or a date and time, in UTC unless it says.
-  Browsers send the reader's midnight, with its offset.
-  """
-  value = (args.get(name) or '').strip()
-  if not value:
-    return None
-  try:
-    date = datetime.datetime.fromisoformat(value)
-    if date.tzinfo is not None:
-      date = date.astimezone(datetime.timezone.utc).replace(tzinfo=None)
-    return date + datetime.timedelta(days=1) if end and len(value) == len('2026-12-05') else date
-  except (ValueError, OverflowError) as e:
-    raise ValueError(f"{name}={value!r} isn't a date: use 2026-12-05 or 2026-12-05T10:00:00Z") from e
 
 
 def runs_filter(args=None):
