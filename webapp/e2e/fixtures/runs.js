@@ -223,7 +223,7 @@ export const mockRunsApi = async (page, { runs = make_runs(), user = 'alice', ha
     if (pathname.startsWith('/api/v1/projects')) return json({ [project]: { data: { qatools_config: config }, latest_commit_datetime: new Date().toISOString(), total_commits: 4 } });
     if (pathname === '/api/v1/project' || pathname === '/api/v1/project/') return json({ qatools_config: config, has_runs_from_code: true });
     if (pathname.startsWith('/api/v1/experiments'))
-      return route.fulfill({ json: experiments_of(select(runs, searchParams)), headers: { 'X-Has-More': 'false', 'Access-Control-Expose-Headers': 'X-Has-More' } });
+      return route.fulfill({ json: experiments_of(select(runs, searchParams).filter(run => prefix_of(run.batch.experiment, searchParams.get('experiment')))), headers: { 'X-Has-More': 'false', 'Access-Control-Expose-Headers': 'X-Has-More' } });
     if (pathname === '/api/v1/runs/delete') {
       const body = route.request().postDataJSON();
       const params = new URLSearchParams(Object.entries(body).filter(([, value]) => typeof value !== 'object').map(([key, value]) => [key, String(value)]));

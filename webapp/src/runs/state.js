@@ -12,6 +12,10 @@ export const MAX_DAYS = 3650;
 // The time windows offered, in days. Any number in the URL works.
 export const WINDOWS = [1, 7, 30, 90, 365, MAX_DAYS];
 export const DEFAULT_DAYS = 30;
+// With the CI's runs, the server answers for at most this many days
+export const MAX_DAYS_WITH_CI = 90;
+// Unless people choose: a project's latest runs, and all those of an experiment, or it would look like some are missing
+const default_days = (experiment, ci) => !experiment ? DEFAULT_DAYS : ci ? MAX_DAYS_WITH_CI : MAX_DAYS;
 export const STATUSES = ['running', 'pending', 'failed', 'finished', 'missed'];
 
 // runs, by their public id (or integer id, on servers and rows from before them): what src/runs/api.js calls `id`
@@ -27,15 +31,21 @@ export const runs_path = (project, experiment = '') => {
   return `/${path_segment(project)}/runs${node ? `/${node}` : ''}`;
 };
 
-// { scope, days, from, to, status, ci, q, user, hidden, selected, group_by, lines, metrics, sort, run, compare, series }
-export const runs_state = search => {
+// The experiment in the page's path. Like the routes, the project is everything before the last "runs"
+const experiment_in = pathname => /^.*\/runs(?:\/(.*))?$/.exec(pathname ?? '')?.[1]?.replace(/\/+$/, '') ?? '';
+
+// experiment: the one opened, '' for all.
+// { scope, days, has_days (people chose them), from, to, status, ci, q, user, hidden, selected, group_by, lines, metrics, sort, run, compare, series }
+export const runs_state = (search, experiment = '') => {
   const query = parse_query(search);
   const days = Number(query.days);
+  const has_days = Number.isInteger(days) && days > 0;
   const sort = text(query.sort);
   const smoothing = Number(query.smoothing);
   return {
     scope: query.scope === 'mine' ? 'mine' : 'all',
-    days: Number.isInteger(days) && days > 0 ? Math.min(days, MAX_DAYS) : DEFAULT_DAYS,
+    days: has_days ? Math.min(days, MAX_DAYS) : default_days(experiment, query.ci === '1'),
+    has_days,
     // exact dates, both included, instead of the last days
     from: day(query.from),
     to: day(query.to),
@@ -69,7 +79,8 @@ export const runs_state = search => {
 };
 
 // The URL values of changes to the state: undefined removes a key, defaults are left out so that links stay short
-const as_query = changes => {
+// default_days_: the days that aren't written
+const as_query = (changes, default_days_ = DEFAULT_DAYS) => {
   const query = {};
   for (const [key, value] of Object.entries(changes)) {
     if (key === 'series') {
@@ -90,7 +101,7 @@ const as_query = changes => {
     } else if (key === 'scope') {
       query.scope = value === 'mine' ? 'mine' : undefined;
     } else if (key === 'days') {
-      query.days = value && value !== DEFAULT_DAYS && !changes.from && !changes.to ? String(value) : undefined;
+      query.days = value && value !== default_days_ && !changes.from && !changes.to ? String(value) : undefined;
       // the last days replace exact dates, and the reverse
       if (!('from' in changes)) query.from = query.to = undefined;
     } else if (key === 'from' || key === 'to') {
@@ -110,7 +121,9 @@ const as_query = changes => {
 // The address with changes to the state: { pathname, search }. `experiment` changes the path.
 export const runs_url = ({ pathname, search }, changes, { project } = {}) => {
   const { experiment: new_experiment, ...rest } = changes;
-  const query = { ...parse_query(search), ...as_query(rest) };
+  const now = parse_query(search);
+  const ci = rest.ci ?? now.ci === '1';
+  const query = { ...now, ...as_query(rest, default_days(new_experiment ?? experiment_in(pathname), ci)) };
   for (const key of Object.keys(query))
     if (query[key] === undefined) delete query[key];
   const path = new_experiment !== undefined && project ? runs_path(project, new_experiment) : pathname;
@@ -136,7 +149,8 @@ export const has_runs_page = project_data => !!project_data?.data?.has_runs_from
 // What people choose for a project and find again when they come back, unless a link says otherwise. Not exact dates,
 // nor filters: they are about one question.
 const REMEMBERED = ['scope', 'days', 'ci', 'metrics'];
-export const remembered_query = changes => Object.fromEntries(REMEMBERED.filter(key => key in changes).map(key => [key, as_query({ [key]: changes[key] })[key]]));
+// experiment: the one opened. The days chosen there are about it
+export const remembered_query = (changes, experiment = '') => Object.fromEntries(REMEMBERED.filter(key => key in changes && !(key === 'days' && experiment)).map(key => [key, as_query({ [key]: changes[key] })[key]]));
 // The page as people left it. `remembered`: the query saved from remembered_query()
 export const runs_home_url = (project, remembered) => {
   const query = Object.fromEntries(Object.entries(remembered ?? {}).filter(([, value]) => value !== undefined && value !== null));

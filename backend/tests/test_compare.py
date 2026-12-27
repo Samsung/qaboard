@@ -33,6 +33,7 @@ def fixture_outputs(side):
 
 def check_summary(metrics, expected):
   for key, numbers in expected.items():
+    assert metrics[key]['compared'] == numbers['compared'], key
     for side in ('new', 'ref'):
       assert metrics[key][side]['count'] == numbers[side]['count'], (key, side)
       assert metrics[key][side]['median'] == approx(numbers[side]['median']), (key, side)
@@ -141,7 +142,21 @@ def test_the_summary_aggregates_metrics_as_their_definition_says(case):
   outputs = lambda values: [{'id': i, 'test_input_path': str(i), 'metrics': {'m': value}} for i, value in enumerate(values)]
   definition = {'aggregation': case['aggregation']} if case['aggregation'] else {}
   metric = compare_outputs(outputs(case['new']), outputs(case['ref']), {'m': definition}, metrics=['m'])['metrics']['m']
-  assert (metric['aggregation'], metric['new']['value'], metric['ref']['value']) == (case['used'], case['new_value'], case['ref_value'])
+  assert metric['aggregation'] == case['used']
+  for side in ('new', 'ref'):
+    value = case[f'{side}_value']
+    assert metric[side]['value'] == (None if value is None else approx(value)), side
+
+
+@pytest.mark.parametrize('aggregation', ['average', 'median', 'geomean', 'sum'])
+def test_the_summary_compares_a_sweep_input_by_input(aggregation):
+  sweep = FIXTURE['expected']['sweep']
+  outputs = lambda side: [{'id': i, 'test_input_path': path, 'metrics': {'m': value}} for i, (path, value) in enumerate(zip(sweep[f'inputs_{side}'], sweep[side]))]
+  metric = compare_outputs(outputs('new'), outputs('ref'), {'m': {'aggregation': aggregation}})['metrics']['m']
+  assert {side: metric[side]['value'] for side in ('new', 'ref')} == approx(sweep['values'][aggregation])
+  assert metric['compared'] == 4
+  # nobody has a reference: the numbers are over all the new runs
+  assert compare_outputs(outputs('new'), [], {'m': {}})['metrics']['m']['new']['value'] == 46
 
 
 def test_the_summary_uses_matched_runs_and_the_gate_all_those_on_the_same_inputs():

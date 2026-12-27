@@ -7,14 +7,13 @@ bgcolor attributes, no flexbox, grid, CSS variables, background images or web fo
 """
 import math
 import json
-import statistics
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from qaboard.key_metrics import chosen_metrics, key_metrics
 from qaboard.metric_directions import undeclared_definition
-from qaboard.metrics import aggregation_of
+from qaboard.metrics import aggregate as aggregate_numbers, aggregation_of
 
 
 MAX_FAILED_RUNS = 8
@@ -33,7 +32,7 @@ colors = {
 def aggregate(values, aggregation='average'):
   """The numbers among `values`, as one: None without any"""
   values = [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
-  return {'average': statistics.fmean, 'median': statistics.median, 'sum': sum}[aggregation](values) if values else None
+  return aggregate_numbers(values, aggregation)
 
 
 def format_number(x) -> str:
@@ -150,7 +149,7 @@ def summarize(runs, metrics_config=None) -> dict:
       'name': name,
       'label': info.get('short_label') or info.get('label') or name,
       # said next to the metrics that aren't averaged
-      'aggregation': {'sum': 'total', 'median': 'median'}.get(aggregation),
+      'aggregation': {'sum': 'total', 'median': 'median', 'geomean': 'geometric mean'}.get(aggregation),
       'value': format_metric(value, info),
       'target': format_metric(target, info) if isinstance(target, (int, float)) and not isinstance(target, bool) else None,
       'meets_target': meets_target(value, info) if aggregation != 'sum' else None,
@@ -169,7 +168,7 @@ def summarize(runs, metrics_config=None) -> dict:
     name = ranked[0]
     info = definition_of(name)
     # not totals: combinations may not have as many successful runs
-    aggregation = 'median' if aggregation_of(info) == 'median' else 'average'
+    aggregation = aggregation_of(info) if aggregation_of(info) != 'sum' else 'average'
     rows = []
     for key, combination_runs in combinations.items():
       ok = [r for r in combination_runs if not r.get('is_failed')]

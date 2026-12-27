@@ -1,6 +1,6 @@
 // Metrics over a branch's commits, from what their definitions say (qaboard/metrics.py):
 // - `group`, a path like "Benchmarks/codec": metrics of a group are shown together, filtered and summarized at each level,
-// - `aggregation`: how a commit's value comes from its runs (average by default, median, sum),
+// - `aggregation`: how a commit's value comes from its runs (average by default, median, sum, geomean),
 // - `part_of` and `intent`: the parts of a total (passed, failed... of tests), stacked, and their color.
 // Nothing here knows about tests or benchmarks: `qa upload` describes their metrics that way, projects can do the same.
 //
@@ -12,6 +12,8 @@ const is_number = value => typeof value === 'number' && Number.isFinite(value);
 export const AGGREGATIONS = {
   sum: values => values.reduce((a, b) => a + b, 0),
   average: values => values.reduce((a, b) => a + b, 0) / values.length,
+  // null with zeros or negative values: it has no meaning
+  geomean: values => values.every(value => value > 0) ? Math.exp(values.reduce((a, b) => a + Math.log(b), 0) / values.length) : null,
   median: values => {
     const sorted = [...values].sort((a, b) => a - b);
     const middle = sorted.length >> 1;

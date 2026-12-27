@@ -10,7 +10,7 @@ import { metrics_fill_defaults, metric_info, with_undeclared_metrics } from '../
 import { normalize_commit } from '../../api/normalize';
 import { compute_batches } from '../../selectors/batches';
 import { rules_from_query } from '../../matching/rules';
-import { summary_outputs, metric_values, summary_stats, diff_cell, change_direction, reads_as_percent, mixed_parameters, pass_rate, metric_changes } from '../compare';
+import { summary_outputs, metric_values, compared_values, summary_stats, diff_cell, change_direction, reads_as_percent, mixed_parameters, pass_rate, metric_changes } from '../compare';
 import { TableCompare } from '../../components/tables';
 import fixture from '../../../../tests/fixtures/metrics-compare.json';
 
@@ -38,13 +38,16 @@ const expectClose = (actual, expected) => {
 describe('the Summary', () => {
   it('gives the numbers of the fixture', () => {
     const { new_batch, ref_batch, available_metrics } = load();
-    const { outputs_new, outputs_ref } = summary_outputs(new_batch, ref_batch);
+    const summary = summary_outputs(new_batch, ref_batch);
+    const { outputs_new, outputs_ref } = summary;
     Object.entries(fixture.expected.summary).forEach(([key, expected]) => {
       const new_values = metric_values(outputs_new, key);
       const ref_values = metric_values(outputs_ref, key);
       expect(new_values.length).toBe(expected.new.count);
       expect(ref_values.length).toBe(expected.ref.matched);
-      const averages = summary_stats(new_values, ref_values, available_metrics[key]);
+      const compared = compared_values(summary, available_metrics[key]);
+      expect(compared.new_values.length).toBe(expected.compared);
+      const averages = summary_stats(compared.new_values, compared.ref_values, available_metrics[key]);
       expectClose(averages.new_value, expected.new.value);
       expectClose(averages.ref_value, expected.ref.value);
       const stats = summary_stats(new_values, ref_values, { ...available_metrics[key], aggregation: 'median' });
@@ -64,8 +67,29 @@ describe('the Summary', () => {
   });
 
   it('aggregates metrics as their definition says, else by their average', () => {
-    fixture.expected.aggregations.forEach(({ aggregation, new: new_values, ref: ref_values, used, new_value, ref_value }) =>
-      expect(summary_stats(new_values, ref_values, { aggregation })).toMatchObject({ aggregation: used, new_value, ref_value }));
+    fixture.expected.aggregations.forEach(({ aggregation, new: new_values, ref: ref_values, used, new_value, ref_value }) => {
+      const stats = summary_stats(new_values, ref_values, { aggregation });
+      expect(stats.aggregation).toBe(used);
+      expectClose(stats.new_value, new_value);
+      expectClose(stats.ref_value, ref_value);
+    });
+  });
+
+  it("compares a sweep input by input: the reference's run counts as often as it's matched", () => {
+    const { inputs_new, inputs_ref, values, ...sides } = fixture.expected.sweep;
+    const batch = runs => ({ outputs: Object.fromEntries(runs.map(run => [run.id, run])), filtered: { outputs: runs.map(run => run.id) } });
+    const reference_of = input => inputs_ref.includes(input) ? `ref-${input}` : undefined;
+    const new_batch = batch(inputs_new.map((input, i) => ({ id: i, reference_id: reference_of(input), metrics: { m: sides.new[i] } })));
+    const ref_batch = batch(inputs_ref.map((input, i) => ({ id: `ref-${input}`, metrics: { m: sides.ref[i] } })));
+    for (const [aggregation, expected] of Object.entries(values)) {
+      const metric = { key: 'm', aggregation };
+      const { new_values, ref_values } = compared_values(summary_outputs(new_batch, ref_batch), metric);
+      const { new_value, ref_value } = summary_stats(new_values, ref_values, metric);
+      expectClose(new_value, expected.new);
+      expectClose(ref_value, expected.ref);
+    }
+    // nobody has a reference: the numbers are over all the new runs
+    expect(compared_values(summary_outputs(new_batch, batch([])), { key: 'm' })).toEqual({ new_values: sides.new, ref_values: [] });
   });
 
   it('shows the change relative to the magnitude of the reference', () => {
@@ -204,18 +228,22 @@ describe('metrics that were not declared', () => {
 
   it('are summarized by how much they changed vs the reference', () => {
     const outputs = values => values.map(metrics => ({ metrics }));
-    const outputs_new = outputs([{ a: 1, b: 10, c: 5, d: 'x' }, { a: 1, b: 12, c: 5 }]);
-    const outputs_ref = outputs([{ a: 2, b: 10, c: 5 }]);
+    // each new run with the reference run at its place, else the first
+    const changes_of = (news, refs, ...args) => {
+      const outputs_ref = outputs(refs);
+      return metric_changes({ outputs_new: outputs(news), outputs_ref, refs: news.map((_, i) => outputs_ref[i] ?? outputs_ref[0]) }, ...args);
+    };
+    const refs = [{ a: 2, b: 10, c: 5 }];
     const by_change = changes => [...changes].sort((a, b) => b[1] - a[1]).map(([key]) => key);
     // a: -50%, b: +10%, c: 0%, d is not a number, e has no values
-    const changes = metric_changes(outputs_new, outputs_ref, ['c', 'e', 'b', 'a', 'd']);
+    const changes = changes_of([{ a: 1, b: 10, c: 5, d: 'x' }, { a: 1, b: 12, c: 5 }], refs, ['c', 'e', 'b', 'a', 'd']);
     expect(by_change(changes)).toEqual(['a', 'b', 'c']);
     expect(changes.get('c')).toBe(0);
     // without values in the reference
-    expect([...metric_changes(outputs([{ e: 1 }]), outputs_ref, ['e', 'a'])]).toEqual([['e', -1]]);
+    expect([...changes_of([{ e: 1 }], refs, ['e', 'a'])]).toEqual([['e', -1]]);
     // of the number the Summary shows: the total goes from 2 to 3, the median doesn't change
-    expect(metric_changes(outputs([{ n: 1 }, { n: 1 }, { n: 1 }]), outputs([{ n: 1 }, { n: 1 }]), ['n'], { n: { aggregation: 'sum' } }).get('n')).toBeCloseTo(1 / 3);
+    expect(changes_of([{ n: 1 }, { n: 1 }, { n: 1 }], [{ n: 1 }, { n: 1 }], ['n'], { n: { aggregation: 'sum' } }).get('n')).toBeCloseTo(1 / 3);
     // a reference at 0 doesn't make the change infinite: 0 → 1 (1) is ranked with 1 → 4 (0.75) and 10 → 20 (0.5)
-    expect(by_change(metric_changes(outputs([{ x: 1, y: 4, z: 20 }]), outputs([{ x: 0, y: 1, z: 10 }]), ['z', 'y', 'x']))).toEqual(['x', 'y', 'z']);
+    expect(by_change(changes_of([{ x: 1, y: 4, z: 20 }], [{ x: 0, y: 1, z: 10 }], ['z', 'y', 'x']))).toEqual(['x', 'y', 'z']);
   });
 });

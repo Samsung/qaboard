@@ -9,7 +9,7 @@ from collections import Counter
 from typing import Any, Dict, Iterable, List, Optional
 
 from qaboard.key_metrics import key_metrics, marked_metrics, chosen_metrics, with_key_metrics
-from qaboard.metrics import aggregation_of
+from qaboard.metrics import aggregate, aggregation_of
 
 from .compare import is_number
 
@@ -36,7 +36,7 @@ def describe_metric(key: str, values: List[Any], definition: Optional[Dict[str, 
   numbers = [v for v in values if is_number(v)]
   if numbers:
     aggregation = aggregation_of(definition)
-    value = {'sum': sum, 'average': statistics.fmean, 'median': statistics.median}[aggregation](numbers)
+    value = aggregate(numbers, aggregation)
     return {**described, 'kind': 'number', 'runs': len(numbers), 'aggregation': aggregation, 'value': value if is_number(value) else None}
   checks = [v for v in values if isinstance(v, bool)]
   if checks:

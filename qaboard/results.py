@@ -154,6 +154,8 @@ def _runs_page(url: str, server: str | None = None) -> dict[str, Any] | None:
     return None
   query = parse_qs(parts.query, keep_blank_values=True)
   days = _text(query, 'days')
+  experiment = '/'.join(segments[index + 1:]) or None
+  include_ci = _text(query, 'ci') == '1'
   start, end = _day(_text(query, 'from')), _day(_text(query, 'to'))
   statuses = [s for s in (_text(query, 'status') or '').split(',') if s in STATUSES]
   # the runs' public ids, or integer ids in links from before them
@@ -163,15 +165,17 @@ def _runs_page(url: str, server: str | None = None) -> dict[str, Any] | None:
   return {
     'server': (server or f"{parts.scheme}://{parts.netloc}").rstrip('/'),
     'project': '/'.join(segments[:index]),
-    'experiment': '/'.join(segments[index + 1:]) or None,
+    'experiment': experiment,
     # like the web app (webapp/src/runs/state.js): what it doesn't know is the default
     'scope': 'mine' if _text(query, 'scope') == 'mine' else 'all',
-    'since': start or (min(int(days), MAX_DAYS) if days and days.isdigit() and int(days) > 0 else 30),
+    'since': start or (min(int(days), MAX_DAYS) if days and days.isdigit() and int(days) > 0
+                       # a project's latest runs, all those of an experiment
+                       else 30 if not experiment else MAX_DAYS_WITH_CI if include_ci else MAX_DAYS),
     'until': end,
     'status': statuses or None,
     'filter': _text(query, 'q'),
     'user': _text(query, 'user'),
-    'include_ci': _text(query, 'ci') == '1',
+    'include_ci': include_ci,
     'selected': [opened] if opened and RUN_REF.fullmatch(opened) else selected,
   }
 
@@ -179,6 +183,8 @@ def _runs_page(url: str, server: str | None = None) -> dict[str, Any] | None:
 # How many runs the server takes by their ids, and the longest time window (backend/backend/api/runs.py)
 MAX_IDS = 200
 MAX_DAYS = 3650
+# With the CI's runs
+MAX_DAYS_WITH_CI = 90
 # The web app's project routes matched before the Runs page (webapp/src/route_paths.js)
 FIRST_ROUTES = ('committer', 'commits', 'commit', 'dashboard', 'trends', 'history', 'milestone')
 # a run in the Runs page's address: its public id, or its integer id

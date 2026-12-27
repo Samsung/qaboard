@@ -30,10 +30,10 @@ export const isGrouped = (definitions, key) => !!definitions?.[key]?.group || !!
 
 // The one number lists of batches show for the default metric: the batch's total for metrics that add up
 // (`aggregation: sum`, e.g. JUnit's test counts: "13 Tests"), the median over its runs for those that ask for it
-// (`aggregation: median`, "44 dB median PSNR"), else their average ("43.1 dB avg PSNR").
-// {value, aggregation, sum, prefix} or null, from a batch's `aggregated_metrics` ({key}_average, {key}_median, {key}_sum:
-// backend/backend/metrics_aggregation.py). `prefix` goes before the metric's name.
-const headline_prefixes = { sum: '', median: 'median ', average: 'avg ' };
+// (`aggregation: median`, "44 dB median PSNR", or `geomean`), else their average ("43.1 dB avg PSNR").
+// {value, aggregation, sum, prefix} or null, from a batch's `aggregated_metrics` ({key}_average, {key}_median, {key}_sum, {key}_geomean:
+// _aggregate in backend/backend/models/Batch.py). `prefix` goes before the metric's name.
+const headline_prefixes = { sum: '', median: 'median ', average: 'avg ', geomean: 'geomean ' };
 export const headlineAggregate = (info, aggregated = {}) => {
   const aggregation = summary_aggregation(info);
   const value = aggregated?.[`${info?.key}_${aggregation}`];

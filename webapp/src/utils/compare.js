@@ -25,13 +25,32 @@ export const finished_runs = batch => (batch?.filtered?.outputs ?? [])
   .filter(o => !o.is_pending && o.output_type !== "optim_iteration");
 
 // The runs the Summary aggregates: the finished runs, and the reference runs they are matched with (`reference_id`, see
-// src/matching/match.js), like the Metrics diff. A reference run matched with several new runs, e.g. a sweep's, counts once.
+// src/matching/match.js), like the Metrics diff. refs: for each new run, its own, or undefined. outputs_ref: those, each once.
+// The numbers are over them input by input: compared_values.
 // People can count all the reference's runs instead: `counts_all` in src/comparison/summary.js.
 // The quality gate's medians are over all the reference's runs on the same inputs: `median` in backend/backend/compare.py.
 export const summary_outputs = (new_batch, ref_batch) => {
   const outputs_new = finished_runs(new_batch);
-  const outputs_ref = [...new Set(outputs_new.map(o => ref_batch.outputs[o.reference_id]))].filter(o => o && !o.is_pending);
-  return { outputs_new, outputs_ref };
+  const refs = outputs_new.map(o => ref_batch.outputs[o.reference_id]).map(o => o && !o.is_pending ? o : undefined);
+  return { outputs_new, outputs_ref: [...new Set(refs)].filter(Boolean), refs };
+};
+
+// The values of a metric that the Summary's numbers are over: { new_values, ref_values }. Input by input, each new run and the
+// reference run it's matched with. When a sweep has more runs on some inputs, the reference's count as often: if each run
+// equals its reference, nothing changed. New runs without one are left out, unless none has one.
+// Totals are over all the runs, each once: counts of tests add up.
+// Like compared_values in backend/backend/compare.py.
+export const compared_values = ({ outputs_new, outputs_ref, refs }, metric) => {
+  const { key } = metric;
+  if (summary_aggregation(metric) === 'sum') return { new_values: metric_values(outputs_new, key), ref_values: metric_values(outputs_ref, key) };
+  const new_values = [], ref_values = [];
+  outputs_new.forEach((output, i) => {
+    const value = output.metrics?.[key], ref_value = refs[i]?.metrics?.[key];
+    if (!is_number(value) || !is_number(ref_value)) return;
+    new_values.push(value);
+    ref_values.push(ref_value);
+  });
+  return new_values.length > 0 ? { new_values, ref_values } : { new_values: metric_values(outputs_new, key), ref_values };
 };
 
 
@@ -109,11 +128,17 @@ export const change_direction = ({ delta, delta_relative, tolerated }, metric, t
 // Like aggregation_of in qaboard/metrics.py. Not the quality gate's default, the median: its rules have their own `aggregate`.
 export const summary_aggregation = metric => Object.hasOwn(aggregations, metric?.aggregation ?? '') ? metric.aggregation : 'average';
 const sum = values => values.reduce((total, value) => total + value, 0);
+// The geometric mean: the average of ratios. It has no meaning with zeros or negative values: null
+export const geomean = values => values.length > 0 && values.every(value => value > 0) ? Math.exp(sum(values.map(Math.log)) / values.length) : null;
 const aggregations = {
   median,
   average: values => values.length > 0 ? sum(values) / values.length : null,
   sum: values => values.length > 0 ? sum(values) : null,
+  geomean,
 };
+export const AGGREGATIONS = ['average', 'median', 'geomean', 'sum'];
+// In words, for people
+export const aggregation_name = aggregation => aggregation === 'geomean' ? 'geometric mean' : aggregation;
 
 // The Summary's numbers for a metric: each side's value over its runs, their change, and the share of runs that meet the target
 export const summary_stats = (new_values, ref_values, metric) => {
@@ -133,16 +158,15 @@ export const summary_stats = (new_values, ref_values, metric) => {
 
 // How much the Summary's number of each metric changed vs the reference, relative to the larger one: from 0 to 2.
 // Map(key => change), -1 without reference values, only for metrics with values. Orders those the Summary picks (keyMetrics.js).
-// metrics: their definitions
-export const metric_changes = (outputs_new, outputs_ref, keys, metrics = {}) => {
+// summary: summary_outputs(), metrics: their definitions
+export const metric_changes = (summary, keys, metrics = {}) => {
   const changes = new Map();
   for (const key of keys) {
-    const new_values = metric_values(outputs_new, key);
+    const { new_values, ref_values } = compared_values(summary, { ...metrics[key], key });
     if (new_values.length === 0) continue;
-    const ref_values = metric_values(outputs_ref, key);
     const { new_value, ref_value, delta } = ref_values.length > 0 ? summary_stats(new_values, ref_values, metrics[key] ?? {}) : {};
     // relative to the larger of both: also when the reference is 0
-    changes.set(key, ref_values.length === 0 ? -1 : delta === 0 ? 0 : Math.abs(delta) / Math.max(Math.abs(new_value), Math.abs(ref_value)));
+    changes.set(key, ref_values.length === 0 ? -1 : !delta ? 0 : Math.abs(delta) / Math.max(Math.abs(new_value), Math.abs(ref_value)));
   }
   return changes;
 };

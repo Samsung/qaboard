@@ -288,6 +288,26 @@ test('deleting runs: those ticked, one from its menu, an experiment', async ({ p
   expect(runs.some(run => run.batch.experiment === 'detector/backbone')).toBe(false);
 });
 
+test('an experiment opens on all its runs, a project on its latest', async ({ page }) => {
+  const runs = await mockRunsApi(page);
+  // this experiment is older than the project's window
+  const old = runs.filter(run => run.batch.experiment === 'detector/lr-sweep' && !run.is_running);
+  for (const run of old.slice(2)) run.started_at = run.created_date = new Date(Date.now() - 60 * 24 * 3600 * 1000).toISOString();
+  await page.goto(`/${project}/runs`);
+  const rows = page.getByRole('table', { name: 'Runs' }).locator('tbody tr.qa-run');
+  await expect(rows).toHaveCount(runs.length - old.slice(2).length);
+  await page.goto(`/${project}/runs/detector/lr-sweep`);
+  await expect(rows).toHaveCount(11);
+  await expect(page.getByRole('combobox', { name: 'Time window' })).toHaveValue('3650');
+  // the tree counts them too
+  await expect(page.getByText(/^Runs of detector\/lr-sweep and of the experiments under it, whatever their commit: 11 runs/)).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('experiment.png') });
+  await page.getByRole('combobox', { name: 'Time window' }).selectOption('30');
+  await expect(page).toHaveURL(/days=30/);
+  await expect(rows).toHaveCount(11 - old.slice(2).length);
+  await page.waitForLoadState('networkidle');
+});
+
 test('runs older than the time window: how many, and a link to one', async ({ page }) => {
   const runs = await mockRunsApi(page);
   const old = runs.find(run => run.batch.experiment === 'detector/backbone');

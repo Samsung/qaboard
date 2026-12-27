@@ -12,6 +12,7 @@ import {
   Tooltip,
   Icon,
   SegmentedControl,
+  HTMLSelect,
 } from "@blueprintjs/core";
 import { MultiSelect } from "@blueprintjs/select";
 
@@ -21,8 +22,8 @@ import { RunBadge, badge_text } from "./tags";
 import { AddedMetricMark } from "./AddedMetricMark";
 import { format, plotly_palette, match_query, metric_info } from "../utils";
 import {
-  summary_outputs, metric_values, summary_stats, summary_aggregation, mixed_parameters, metric_changes, is_number, is_same_value,
-  diff_cell, change_direction, reads_as_percent, is_absolute, misses_target,
+  summary_outputs, metric_values, summary_stats, summary_aggregation, pass_rate, mixed_parameters, metric_changes, is_number, is_same_value,
+  diff_cell, change_direction, reads_as_percent, is_absolute, misses_target, compared_values, aggregation_name, AGGREGATIONS,
 } from "../utils/compare";
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed, unshown_changes } from "./metricsTable/stats";
@@ -387,25 +388,28 @@ const configured_summary = (selected_metrics, metrics, used_metrics) => {
   return chosen.length > 0 ? chosen : null;
 };
 const max_automatic_summary = 8;
-const automatic_summary = (metrics, outputs_new, outputs_ref, used_metrics) => {
-  const changes = metric_changes(outputs_new, outputs_ref, used_metrics ?? [], metrics?.available_metrics);
+const automatic_summary = (metrics, summary, used_metrics) => {
+  const changes = metric_changes(summary, used_metrics ?? [], metrics?.available_metrics);
   return key_metrics(metrics, { used: new Set(changes.keys()), changes }).slice(0, max_automatic_summary);
 };
 
 // labels: what the commit page calls the new and reference results, and their colors (useComparison().labels)
 // sides: the results shown (useComparison().sides). With 2 references or more, a row per result instead of a row per metric
-// counts_all, onCountsAll(bool): count all the runs of the references, not only those matched (comparison/summary.js)
-const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selected_metrics: selected_metrics_, labels: labels_, sides, counts_all: counts_all_ = false, onCountsAll }) => {
+// counts_all, onCountsAll(bool): count all the runs, not only those matched (comparison/summary.js)
+// aggregation, onAggregation(name or undefined): how to make one number of the runs', instead of what each metric's definition says
+const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selected_metrics: selected_metrics_, labels: labels_, sides, counts_all: counts_all_ = false, onCountsAll, aggregation: aggregation_, onAggregation }) => {
   const counts_all = counts_all_ && !!onCountsAll;
+  const forced_aggregation = onAggregation && AGGREGATIONS.includes(aggregation_) ? aggregation_ : undefined;
   const labels = useLabels(labels_);
   const { available_metrics = {} } = metrics ?? {};
   const used_metrics = new_batch?.used_metrics;
 
   // The same runs as GET /api/v1/commit/<sha>/compare, see utils/compare.js
-  const { outputs_new, outputs_ref } = useMemo(
-    () => new_batch?.filtered ? summary_outputs(new_batch, ref_batch?.filtered ? ref_batch : no_runs) : { outputs_new: [], outputs_ref: [] },
+  const summary = useMemo(
+    () => new_batch?.filtered ? summary_outputs(new_batch, ref_batch?.filtered ? ref_batch : no_runs) : { outputs_new: [], outputs_ref: [], refs: [] },
     [new_batch, ref_batch],
   );
+  const { outputs_new, outputs_ref } = summary;
   const several = useMemo(
     () => several_shown(sides) && !breakdown_by_tag ? summary_sides(sides, outputs_new, ref_batch, { counts_all, new_batch }) : null,
     [sides, breakdown_by_tag, outputs_new, ref_batch, counts_all, new_batch],
@@ -419,20 +423,23 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
   const not_matched = several
     ? several.filter(side => side.nb_others > 0).map(side => ({ label: side.label, count: side.nb_others }))
     : others.length > 0 ? [{ label: labels.reference, count: others.length }] : [];
+  // the averages are over the new runs that have a run in the reference: input by input
+  const nb_new_alone = breakdown_by_tag || several || outputs_ref.length === 0 ? 0 : summary.refs.filter(ref => !ref).length;
   // By default we show the metrics we were given, or the project's: its summary metrics, else those it chose elsewhere.
   // Else the first ones (keyMetrics.js), and among those as important, those that changed the most vs the reference.
   const configured_keys = configured_summary(selected_metrics_, metrics, used_metrics);
   const is_automatic = configured_keys === null;
   const changed_keys = useMemo(
-    () => is_automatic ? automatic_summary(metrics, outputs_new, outputs_ref, used_metrics) : [],
-    [is_automatic, outputs_new, outputs_ref, metrics, used_metrics],
+    () => is_automatic ? automatic_summary(metrics, summary, used_metrics) : [],
+    [is_automatic, summary, metrics, used_metrics],
   );
   const default_keys = is_automatic ? changed_keys : configured_keys;
   // Users can change the selection, until the configuration changes: not when runs finish or are filtered.
   const default_signature = is_automatic ? '(automatic)' : configured_keys.join('\n');
   const [user_selection, setUserSelection] = useState(null);
   const selected_keys = user_selection?.default_signature === default_signature ? user_selection.keys : default_keys;
-  const selected_metrics = selected_keys.map(k => metric_info(available_metrics, k));
+  const defined_metrics = selected_keys.map(k => metric_info(available_metrics, k));
+  const selected_metrics = forced_aggregation ? defined_metrics.map(m => ({ ...m, aggregation: forced_aggregation })) : defined_metrics;
   const setSelectedKeys = keys => setUserSelection({ default_signature, keys });
   // Metrics not shown whose runs changed, as the Metrics Diff counts them: e.g. the runtime, worse in a few runs
   const shown_signature = selected_keys.join('\n');
@@ -467,7 +474,7 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
     .filter(([, values]) => values.length > 0)
     .map(([m]) => summary_aggregation(m)))];
   const aggregation = aggregations.length === 1 ? aggregations[0] : null;
-  const number_title = side => aggregation ? `The ${aggregation} of ${side}'s runs` : `Over ${side}'s runs`;
+  const number_title = side => aggregation ? `The ${aggregation_name(aggregation)} of ${side}'s runs` : `Over ${side}'s runs`;
   // the same columns on every row. Broken down by tag, the reference isn't shown
   const columns = {
     reference: !breakdown_by_tag && counted_ref.length > 0,
@@ -497,12 +504,17 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
         count={default_keys.length}
         has_reference={outputs_ref.length > 0}
       />}
-      {!no_runs_state && !!onCountsAll && !breakdown_by_tag && selected_metrics.length > 0 && not_matched.length > 0 && <CountedRuns
-        not_matched={not_matched}
-        new_label={several?.[0].label ?? labels.new}
-        counts_all={counts_all}
-        onChange={onCountsAll}
-      />}
+      {!no_runs_state && !breakdown_by_tag && selected_metrics.length > 0 && <SummaryOptions>
+        {!!onAggregation && <AggregationSelect metrics={defined_metrics} value={forced_aggregation} onChange={onAggregation}/>}
+        {!!onCountsAll && (not_matched.length > 0 || nb_new_alone > 0) && <CountedRuns
+          not_matched={not_matched}
+          nb_new_alone={selected_metrics.every(m => summary_aggregation(m) === 'sum') ? 0 : nb_new_alone}
+          new_label={several?.[0].label ?? labels.new}
+          reference_label={labels.reference}
+          counts_all={counts_all}
+          onChange={onCountsAll}
+        />}
+      </SummaryOptions>}
       {!no_runs_state && <FailedRuns metrics={selected_metrics} sides={several?.map(({ label, counted }) => ({ label, runs: counted }))
         ?? [{ label: labels.new, runs: outputs_new }, { label: labels.reference, runs: counted_ref }]}/>}
       {!no_runs_state && selected_metrics.length > 0 && !!several && <SidesSummary sides={several} metrics={selected_metrics} counts_all={counts_all}/>}
@@ -511,12 +523,12 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
           <tr>
             <th scope="col">Metric</th>
             <th scope="col" className="number" title={number_title(labels.new)}>
-              <span aria-hidden style={swatch(labels.colors.new.css)}/>{labels.new}{aggregation && ` ${aggregation}`}
+              <span aria-hidden style={swatch(labels.colors.new.css)}/>{labels.new}{aggregation && ` ${aggregation_name(aggregation)}`}
             </th>
             {columns.reference && <>
               <th scope="col">Change</th>
               <th scope="col" className="number" title={number_title(labels.reference)}>
-                <span aria-hidden style={swatch(labels.colors.reference.css)}/>{labels.reference}{aggregation && ` ${aggregation}`}
+                <span aria-hidden style={swatch(labels.colors.reference.css)}/>{labels.reference}{aggregation && ` ${aggregation_name(aggregation)}`}
               </th>
             </>}
             {columns.target && <th scope="col">Target</th>}
@@ -528,8 +540,9 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
             <MetricSummary
               key={m.key}
               metric={m}
-              outputs_new={outputs_new}
-              outputs_ref={counted_ref}
+              summary={summary}
+              counted_ref={counted_ref}
+              counts_all={counts_all}
               outputs_by_tag={breakdown_by_tag ? outputs_by_tag : undefined}
               columns={columns}
               sides={labels}
@@ -577,16 +590,40 @@ const MixedParameters = ({ sides }) => {
   </Callout>;
 };
 
-// Which of the references' runs the numbers count: those matched with the new ones, or all of them. Only when it matters:
-// some reference has runs that no new run matches. It says which, whatever people pick.
-// not_matched: [{ label, count }], per reference that has some
-const CountedRuns = ({ not_matched, new_label, counts_all, onChange }) => {
+// How to make one number of the runs': as each metric's definition says, or the same way for all. The page's link keeps it.
+const AggregationSelect = ({ metrics, value, onChange }) => {
+  const own = common_aggregation(metrics);
+  const name = aggregation => capitalized(aggregation_name(aggregation));
+  return <HTMLSelect
+    minimal
+    aria-label="How to combine the runs"
+    title="How the runs' values make one number, for each metric. The geometric mean suits runs of very different sizes: 10% faster counts the same on a short and a long one."
+    value={value ?? ''}
+    onChange={e => onChange(e.target.value || undefined)}
+    options={[
+      { value: '', label: own ? name(own) : "As each metric says" },
+      ...AGGREGATIONS.filter(aggregation => aggregation !== own).map(aggregation => ({ value: aggregation, label: name(aggregation) })),
+      // a link can ask for the metrics' own
+      ...(value && value === own ? [{ value, label: name(value) }] : []),
+    ]}
+  />;
+};
+
+// Which runs the numbers count: the new ones and the reference's matched with them, or all of them. Only when it matters:
+// some have no match. It says which, whatever people pick.
+// not_matched: [{ label, count }], per reference that has some. nb_new_alone: how many new runs aren't compared
+const CountedRuns = ({ not_matched, nb_new_alone, new_label, reference_label, counts_all, onChange }) => {
+  if (not_matched.length === 0 && nb_new_alone === 0) return null;
   const one = not_matched.length === 1 ? not_matched[0] : null;
   const total = not_matched.reduce((sum, { count }) => sum + count, 0);
   const which = not_matched.map(({ label, count }) => `${count} of ${label}`).join(', ');
   const runs = one ? `${one.count} run${one.count === 1 ? '' : 's'} of ${one.label}` : `runs (${which})`;
-  const name = one ? `Runs of ${one.label} to count` : "Runs of the references to count";
-  return <CountedRunsLine>
+  const name = nb_new_alone > 0 ? "Runs to count" : one ? `Runs of ${one.label} to count` : "Runs of the references to count";
+  const alone = [
+    not_matched.length > 0 && `${runs} without a match in ${new_label}`,
+    nb_new_alone > 0 && `${nb_new_alone} run${nb_new_alone === 1 ? '' : 's'} of ${new_label} without a match in ${reference_label}`,
+  ].filter(Boolean).join(' and ');
+  return <>
     <SegmentedControl
       size="small"
       aria-label={name}
@@ -595,16 +632,17 @@ const CountedRuns = ({ not_matched, new_label, counts_all, onChange }) => {
       options={[{ value: 'matched', label: 'Matched runs' }, { value: 'all', label: 'All runs' }]}
     />
     <span className={Classes.TEXT_MUTED}>{counts_all
-      ? `Includes ${runs} without a match in ${new_label}: part of the change can come from ${total === 1 ? 'it' : 'them'}.`
-      : `Leaves out ${runs} without a match in ${new_label}.`}</span>
-  </CountedRunsLine>;
+      ? `Includes ${alone}: part of the change can come from ${total + nb_new_alone === 1 ? 'it' : 'them'}.`
+      : `Leaves out ${alone}.`}</span>
+  </>;
 };
-const CountedRunsLine = styled.div`
+const SummaryOptions = styled.div`
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
   margin: 12px 0;
+  &:empty { display: none; }
 `;
 
 const SidesTable = styled(SummaryTable)`
@@ -646,7 +684,7 @@ const SidesSummary = ({ sides, metrics, counts_all }) => {
   const runs = count => `${count} run${count === 1 ? '' : 's'}`;
   return <>
     <p className={Classes.TEXT_MUTED} style={note_style}>
-      {aggregation ? `The ${aggregation} over each result's runs` : "Over each result's runs"}, the best in bold. Under it, the change vs <b>{baseline.label}</b>, the baseline.
+      {aggregation ? `The ${aggregation_name(aggregation)} over each result's runs` : "Over each result's runs"}, the best in bold. Under it, the change vs <b>{baseline.label}</b>, the baseline.
     </p>
     <SummaryScroll><SidesTable aria-label="Summary of the metrics, for each result">
       <thead>
@@ -656,7 +694,7 @@ const SidesSummary = ({ sides, metrics, counts_all }) => {
           {metrics.map(m => <th scope="col" key={m.key} className="number metric-name">
             <SummaryMetricName metric={m}/>
             <small>{[
-              !aggregation && summary_aggregation(m),
+              !aggregation && aggregation_name(summary_aggregation(m)),
               has_target(m) ? `target ${m.smaller_is_better ? '≤' : '≥'} ${format_metric(m.target, m)}` : is_direction_unknown(m) ? null : `${m.smaller_is_better ? 'lower' : 'higher'} is better${m.direction_guessed ? ' (a guess)' : ''}`,
             ].filter(Boolean).join(', ')}</small>
           </th>)}
@@ -693,12 +731,12 @@ const SummaryMetricName = ({ metric: { key: _key, ...metric } }) => <MetricHeade
 const SummaryCell = ({ cell, metric: m, side, baseline, runs, is_partial_side, counts_all }) => {
   if (cell.count === 0) return <td className="number" aria-label="No value"><span className={Classes.TEXT_MUTED} aria-hidden>–</span></td>;
   return <td className={`number ${cell.is_best ? 'is-best' : ''}`}>
-    <span className="value" title={`${m.label}, ${side.label}: ${summary_aggregation(m)} of ${runs(cell.count)}${cell.is_best ? ', the best' : ''}`}>{format_metric(cell.value, m)}</span>
+    <span className="value" title={`${m.label}, ${side.label}: ${aggregation_name(summary_aggregation(m))} of ${runs(cell.count)}${cell.is_best ? ', the best' : ''}`}>{is_number(cell.value) ? format_metric(cell.value, m) : <NoGeomean/>}</span>
     {cell.is_best && <span className="qa-sr-only"> (the best)</span>}
     <BaselineDelta cell={cell} metric={m} label={side.label} baseline_label={baseline.label}/>
     {/* the row says it already when its runs are missing for every metric */}
     {cell.is_partial && !is_partial_side && <small className="is-partial">{counts_all ? `matches ${cell.covered} of ${cell.most}` : `over ${runs(cell.count)} only`}</small>}
-    {!!cell.worse && <small className="is-bad" title={`On ${runs(cell.worse)}, ${side.label} is worse than ${baseline.label}: the ${summary_aggregation(m)} doesn't show it`}>{runs(cell.worse)} worse</small>}
+    {!!cell.worse && <small className="is-bad" title={`On ${runs(cell.worse)}, ${side.label} is worse than ${baseline.label}: the ${aggregation_name(summary_aggregation(m))} doesn't show it`}>{runs(cell.worse)} worse</small>}
     {cell.misses > 0 && <small className="is-bad">{cell.misses} of {cell.count} miss{cell.misses === 1 ? 'es' : ''} the target</small>}
   </td>;
 };
@@ -850,6 +888,9 @@ const BaselineDelta = ({ cell, metric, label, baseline_label, className = 'delta
   </span>;
 };
 
+// Values that aren't all above 0 have no geometric mean
+const NoGeomean = () => <span title="No geometric mean: some values aren't above 0">–</span>;
+
 const change_intent = (change, metric) => ({ better: Intent.SUCCESS, worse: Intent.DANGER })[change_direction(change, metric)] ?? Intent.DEFAULT;
 
 // A side's color in the plots, next to its numbers
@@ -857,15 +898,21 @@ const swatch = color => ({ display: 'inline-block', width: 8, height: 8, borderR
 
 // sides: the names and colors of what we compare (useComparison().labels). columns: those of the table, the same on
 // every row
-const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, columns, sides, is_new }) => {
+// summary: summary_outputs(), counted_ref: the reference's runs to count, each once
+const MetricSummary = ({ metric: m, summary, counted_ref, counts_all, outputs_by_tag, columns, sides, is_new }) => {
   const breakdown_by_tag = outputs_by_tag !== undefined;
-  // The same numbers as GET /api/v1/commit/<sha>/compare, see utils/compare.js
-  const new_values = metric_values(outputs_new, m.key);
+  // The runs in the plots and the targets' counts
+  const new_values = metric_values(summary.outputs_new, m.key);
   if (new_values.length === 0) return null;
-  const ref_values = breakdown_by_tag ? [] : metric_values(outputs_ref, m.key);
-  const { aggregation, new_value, ref_value, delta, delta_relative, tolerated, new_pc_good, ref_pc_good } = summary_stats(new_values, ref_values, m);
+  const ref_values = breakdown_by_tag ? [] : metric_values(counted_ref, m.key);
+  // The numbers are over those compared, input by input: the same as GET /api/v1/commit/<sha>/compare, see utils/compare.js
+  const compared = breakdown_by_tag || counts_all ? { new_values, ref_values } : compared_values(summary, m);
+  const { aggregation: aggregation_, new_value, ref_value, delta, delta_relative, tolerated } = summary_stats(compared.new_values, compared.ref_values, m);
+  const aggregation = aggregation_name(aggregation_);
+  const new_pc_good = pass_rate(new_values, m), ref_pc_good = pass_rate(ref_values, m);
+  const over = count => count < new_values.length ? `${count} of ${runs(new_values.length)}, those with a value in ${sides.reference} too` : runs(count);
   // e.g. 100 tests in 10 runs against 80 in 8: more, neither better nor worse
-  const other_runs = aggregation === 'sum' && new_values.length !== ref_values.length;
+  const other_runs = aggregation_ === 'sum' && new_values.length !== ref_values.length;
   const runs = count => `${count} run${count === 1 ? '' : 's'}`;
   const { key: _key, ...header } = m;
   const direction = is_direction_unknown(m) ? undefined : better_when(m);
@@ -880,8 +927,8 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
       </th>
       {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the value is in the tooltip's target */}
       <td className="new number">
-        <Tooltip content={`${m.label}: ${aggregation} ${m.scale * new_value}${m.suffix ?? ''} over ${runs(new_values.length)}`}>
-          <span className="value">{format_metric(new_value, m)}</span>
+        <Tooltip content={`${m.label}: ${aggregation} ${new_value === null ? `needs values above 0` : `${m.scale * new_value}${m.suffix ?? ''}`} over ${over(compared.new_values.length)}`}>
+          <span className="value">{new_value === null ? <NoGeomean/> : format_metric(new_value, m)}</span>
         </Tooltip>
         {columns.aggregation && <span className="aggregation">{aggregation}</span>}
       </td>
@@ -900,8 +947,8 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
           </Tooltip>}
         </td>
         <td className="reference number">
-          {ref_values.length > 0 && <Tooltip content={`${sides.reference}'s ${aggregation}: ${m.scale * ref_value}${m.suffix ?? ''} over ${runs(ref_values.length)}`}>
-            <span className="value">{format_metric(ref_value, m)}</span>
+          {ref_values.length > 0 && <Tooltip content={`${sides.reference}'s ${aggregation}: ${ref_value === null ? `needs values above 0` : `${m.scale * ref_value}${m.suffix ?? ''}`} over ${runs(ref_values.length)}`}>
+            <span className="value">{ref_value === null ? <NoGeomean/> : format_metric(ref_value, m)}</span>
           </Tooltip>}
           {ref_values.length > 0 && columns.aggregation && <span className="aggregation">{aggregation}</span>}
         </td>

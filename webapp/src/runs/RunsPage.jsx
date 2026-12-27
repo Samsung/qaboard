@@ -32,8 +32,8 @@ import { useHighlight } from "../viewers/series/plots";
 import { MAX_RUNS } from "../viewers/SeriesComparison";
 import { started_from_code } from "../viewers/runView";
 import { MAX_IDS, experiment_params, experimentsQuery, filter_params, is_sorted_by_server, runsByIdQuery, runsPagesQuery, runs_of } from "./api";
-import { build_tree, find_node, path_parts } from "./tree";
-import { MAX_DAYS, WINDOWS, has_runs_page, level_search, remembered_query, runs_path, runs_state, updateRuns } from "./state";
+import { build_tree, find_node, path_parts, with_opened } from "./tree";
+import { DEFAULT_DAYS, MAX_DAYS, MAX_DAYS_WITH_CI, WINDOWS, has_runs_page, level_search, remembered_query, runs_path, runs_state, updateRuns } from "./state";
 import { window_label } from "./format";
 import { GROUPINGS, MAX_PARAM_COLUMNS, best_values, display_labels, first_sort, group_runs, group_title, group_value, metric_columns, metric_keys, param_columns, python_snippet, sort_runs, start_snippet } from "./table";
 import { ExperimentTree, describe } from "./ExperimentTree";
@@ -99,8 +99,6 @@ const Page = styled.div`
   }
 `;
 
-// With the CI's runs, the server answers for at most this many days
-const MAX_DAYS_WITH_CI = 90;
 // Grouped, the page loads its runs without waiting for people to scroll, up to this many
 const MAX_GROUPED = 1000;
 
@@ -154,7 +152,7 @@ const default_dates = () => ({ from: DateTime.now().minus({ days: 6 }).toISODate
 // Projects have many more runs from their CI: the server gives those of the last 90 days. What to change to see them
 const first_ci_day = () => DateTime.now().minus({ days: MAX_DAYS_WITH_CI - 1 }).toISODate();
 const with_ci = state => {
-  if (!state.from && !state.to) return { ci: true, days: Math.min(state.days, MAX_DAYS_WITH_CI) };
+  if (!state.from && !state.to) return { ci: true, ...(state.has_days ? { days: Math.min(state.days, MAX_DAYS_WITH_CI) } : {}) };
   const first = first_ci_day();
   // dates that are all too old: the last days
   if (state.to && state.to < first) return { ci: true, days: MAX_DAYS_WITH_CI };
@@ -199,7 +197,7 @@ const RunsPage = () => {
   const { project } = useSelected();
   const { match, location } = useRouter();
   const experiment = path_parts(match?.params?.name ? (() => { try { return decodeURIComponent(match.params.name); } catch { return match.params.name; } })() : '').join('/');
-  const state = useMemo(() => runs_state(location.search), [location.search]);
+  const state = useMemo(() => runs_state(location.search, experiment), [location.search, experiment]);
   const project_data = useProjectData(project);
   const user = useUser();
   const { docs_root } = useSiteConfig();
@@ -210,13 +208,21 @@ const RunsPage = () => {
   // what people find again when they come back
   const choose = (changes, options = { replace: false }) => {
     updateRuns(changes, options);
-    rememberRunsView(project, remembered_query(changes));
+    rememberRunsView(project, remembered_query(changes, experiment));
   };
   usePageTitle(join_title(experiment || 'Runs', project_name(project)));
   const [python, setPython] = useState(null);
 
-  const experiments = useQuery(experimentsQuery({ project, state }));
-  const tree = useMemo(() => build_tree(experiments.data?.experiments ?? []), [experiments.data]);
+  // An experiment shows all its runs. The tree keeps the project's latest: it would fill with old experiments, and move
+  // under the pointer, when people open one
+  const shows_all = !!experiment && !state.has_days && !state.from && !state.to;
+  const tree_state = useMemo(() => shows_all ? { ...state, days: DEFAULT_DAYS } : state, [state, shows_all]);
+  const experiments = useQuery(experimentsQuery({ project, state: tree_state }));
+  const opened = useQuery(experimentsQuery({ project, state, experiment, enabled: shows_all }));
+  const tree = useMemo(
+    () => build_tree(with_opened(experiments.data?.experiments, shows_all ? opened.data?.experiments : null, experiment)),
+    [experiments.data, opened.data, shows_all, experiment],
+  );
   const node = find_node(tree, experiment);
   const runs_query = useInfiniteQuery(runsPagesQuery({ project, experiment, state }));
   const loaded = useMemo(() => runs_of(runs_query.data), [runs_query.data]);

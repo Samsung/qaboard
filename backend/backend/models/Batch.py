@@ -271,8 +271,8 @@ max_aggregated_metrics = 20
 
 def batches_stats(session, batch_ids, metrics_to_aggregate=None):
   """
-  For many batches at once: their number of outputs per status, and the median, average
-  and sum of some metrics over their valid outputs (`metrics_to_aggregate`: {name: target}).
+  For many batches at once: their number of outputs per status, and the median, average, sum
+  and geometric mean of some metrics over their valid outputs (`metrics_to_aggregate`: {name: target}).
   Returns {batch_id: {'valid_outputs': 10, ..., 'aggregated_metrics': {'loss_median': 0.1, 'loss_average': 0.2, 'loss_sum': 2}}}
   Batches without outputs are missing.
 
@@ -320,6 +320,8 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
 
 # Fingerprints say when aggregates are outdated: this only bounds what Redis keeps
 AGGREGATES_TTL = 24 * 3600
+# changes with what we compute, or servers would use the aggregates of the version before
+AGGREGATES_VERSION = 2
 
 
 def fingerprint_columns():
@@ -335,7 +337,7 @@ def fingerprint_columns():
 def _cached_aggregates(session, fingerprints, metrics):
   """{batch_id: aggregated metrics}, computed only for the batches ({batch_id: fingerprint}) whose runs changed"""
   # the ids, transactions and metrics are those of this database: others may use the same Redis
-  of = hashlib.sha256(repr((str(session.get_bind().url), metrics)).encode()).hexdigest()
+  of = hashlib.sha256(repr((str(session.get_bind().url), AGGREGATES_VERSION, metrics)).encode()).hexdigest()
   keys = {batch_id: f"batch-aggregates:{of}:{batch_id}:{':'.join(map(str, fingerprint))}" for batch_id, fingerprint in fingerprints.items()}
   cached = hybrid_cache.get_many(list(keys.values()))
   aggregates = {batch_id: cached[key] for batch_id, key in keys.items() if key in cached}
@@ -352,7 +354,7 @@ def _cached_aggregates(session, fingerprints, metrics):
 
 
 def _aggregate(session, batch_ids, metrics):
-  """{batch_id: {'loss_median': 0.1, 'loss_average': 0.2, 'loss_sum': 2}} in one query, None if it fails"""
+  """{batch_id: {'loss_median': 0.1, 'loss_average': 0.2, 'loss_sum': 2, 'loss_geomean': 0.15}} in one query, None if it fails"""
   # Output.metrics is JSONB. While a rolling deploy still has it as JSON (text), the cast parses it, once per output.
   # We read each metric once per output too: OFFSET 0 keeps postgres from inlining subqueries, it would read them
   # again for each use.
@@ -393,6 +395,8 @@ def _aggregate(session, batch_ids, metrics):
     # adds them in the same order as avg(): the same float.
     columns.append(func.sum(value) / cast(func.count(value), Float))
     columns.append(func.sum(value))
+    # the geometric mean, null if a value isn't above 0. ln() is only given those above
+    columns.append(case((func.min(value) > 0, func.exp(func.avg(func.ln(case((value > 0, value))))))))
   try:
     # if anything still fails: we'd rather show batches without metrics than an error
     with session.begin_nested():
@@ -405,11 +409,13 @@ def _aggregate(session, batch_ids, metrics):
   for batch_id, *numbers in rows:
     aggregated = aggregates[batch_id] = {}
     for index, metric in enumerate(metrics):
-      median, average, total = numbers[3 * index:3 * index + 3]
+      median, average, total, geomean = numbers[4 * index:4 * index + 4]
       if median is not None:
         aggregated[f'{metric}_median'] = median
       if average is not None:
         aggregated[f'{metric}_average'] = average
       if total is not None:
         aggregated[f'{metric}_sum'] = total
+      if geomean is not None:
+        aggregated[f'{metric}_geomean'] = geomean
   return aggregates
