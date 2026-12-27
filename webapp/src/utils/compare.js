@@ -27,12 +27,24 @@ export const finished_runs = batch => (batch?.filtered?.outputs ?? [])
 // The runs the Summary aggregates: the finished runs, and the reference runs they are matched with (`reference_id`, see
 // src/matching/match.js), like the Metrics diff. refs: for each new run, its own, or undefined. outputs_ref: those, each once.
 // The numbers are over them input by input: compared_values.
+// Runs that failed are left out, on both sides, unless count_failed: their metrics are what they sent before. failed_new,
+// failed_ref: those runs, each once, counted or not.
 // People can count all the reference's runs instead: `counts_all` in src/comparison/summary.js.
 // The quality gate's medians are over all the reference's runs on the same inputs: `median` in backend/backend/compare.py.
-export const summary_outputs = (new_batch, ref_batch) => {
-  const outputs_new = finished_runs(new_batch);
-  const refs = outputs_new.map(o => ref_batch.outputs[o.reference_id]).map(o => o && !o.is_pending ? o : undefined);
-  return { outputs_new, outputs_ref: [...new Set(refs)].filter(Boolean), refs };
+export const summary_outputs = (new_batch, ref_batch, { count_failed = false } = {}) => {
+  const finished = finished_runs(new_batch);
+  const reference_of = o => {
+    const run = ref_batch.outputs[o.reference_id];
+    return run && !run.is_pending ? run : undefined;
+  };
+  const counts = o => count_failed || !o.is_failed;
+  const outputs_new = finished.filter(counts);
+  const refs = outputs_new.map(reference_of).map(o => o && counts(o) ? o : undefined);
+  return {
+    outputs_new, outputs_ref: [...new Set(refs)].filter(Boolean), refs,
+    failed_new: finished.filter(o => o.is_failed),
+    failed_ref: [...new Set(finished.map(reference_of))].filter(o => o?.is_failed),
+  };
 };
 
 // The values of a metric that the Summary's numbers are over: { new_values, ref_values }. Input by input, each new run and the

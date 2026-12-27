@@ -30,11 +30,14 @@ def gate_module():
   return gate
 
 
-def fixture_comparison(status='complete'):
-  """What GET /api/v1/commit/<sha>/compare returns for the fixture (see backend/backend/compare.py)"""
+def fixture_comparison(status='complete', count_failed=True):
+  """
+  What GET /api/v1/commit/<sha>/compare returns for the fixture (see backend/backend/compare.py). By default as servers did
+  before they left failed runs out, and as they do when the project counts them.
+  """
   expected = FIXTURE['expected']
   metrics = {}
-  for key, numbers in expected['summary'].items():
+  for key, numbers in expected['summary_with_failed' if count_failed else 'summary'].items():
     definition = FIXTURE['available_metrics'][key]
     metrics[key] = {
       'label': definition['label'], 'short_label': definition['label'], 'suffix': definition['suffix'], 'scale': 1.0,
@@ -58,7 +61,7 @@ def fixture_comparison(status='complete'):
     'commit': {'id': SHA, 'branch': 'feature', 'batch': 'default', 'runs': {'total': 8, 'valid': 6, 'failed': 1, 'pending': 0, 'running': 0}},
     'reference': {'requested': 'main', 'type': 'branch', 'milestone': None, 'id': REF_SHA, 'branch': 'main', 'batch': 'default',
                   'runs': {'total': 9, 'valid': 8, 'failed': 0, 'pending': 0, 'running': 0}},
-    'metrics': metrics, 'tests': tests, 'bit_accuracy': None,
+    'metrics': metrics, 'tests': tests, 'bit_accuracy': None, **({} if count_failed else {'count_failed_runs': False}),
   }
 
 
@@ -347,6 +350,39 @@ class TestGateRules(unittest.TestCase):
     # run 104 failed
     self.assertEqual(self.checks(evaluate([], max_failed_runs=0)), [('max_failed_runs', None, 'fail')])
     self.assertEqual(evaluate([], max_failed_runs=1)['verdict'], 'pass')
+
+  def test_failed_runs_are_left_out_of_the_rules_on_all_the_runs(self):
+    # run 104 failed, after it returned a psnr of 20
+    rules = [{'metric': 'psnr', 'min': 30}, {'metric': 'psnr', 'min': 25, 'aggregate': 'min'}, {'metric': 'psnr', 'max_regression': '1%', 'aggregate': 'mean'}]
+    found = evaluate(rules, fixture_comparison(count_failed=False))['checks'][:3]
+    self.assertEqual([(c['new'], c['status']) for c in found], [(31, 'pass'), (29, 'pass'), (31, 'pass')])
+    self.assertEqual(found[2]['ref'], 30.8)
+    # it counts when the project says so, and with servers that don't say
+    counting = {**fixture_comparison(), 'count_failed_runs': True}
+    for comparison in (counting, fixture_comparison()):
+      found = evaluate(rules, comparison)['checks'][:3]
+      self.assertEqual([(c['new'], c['status']) for c in found][:2], [(30.5, 'pass'), (20, 'fail')])
+      self.assertEqual(found[2]['status'], 'fail')
+    # the rules on each test check it either way
+    per_test = {'metric': 'psnr', 'per_test_max_regression': '10%'}
+    self.assertEqual(evaluate([per_test], fixture_comparison(count_failed=False))['checks'][0]['worst']['id'], 104)
+
+  def test_failed_reference_runs_are_left_out(self):
+    comparison = fixture_comparison(count_failed=False)
+    next(t for t in comparison['tests'] if t['id'] == 101)['reference_is_failed'] = True
+    check = evaluate([{'metric': 'psnr', 'max_regression': '1%', 'aggregate': 'max'}, {'metric': 'psnr', 'max_regression': '1%', 'aggregate': 'min'}], comparison)['checks']
+    # 30 is the failed reference's: 29.5, 33, 32.5 and 29 are left
+    self.assertEqual([c['ref'] for c in check[:2]], [33, 29])
+    comparison['tests'] = [{**t, 'reference_is_failed': True} for t in comparison['tests']]
+    self.assertEqual(evaluate([{'metric': 'psnr', 'max_regression': '1%', 'aggregate': 'mean'}], comparison)['checks'][0]['status'], 'skip')
+
+  def test_says_when_only_failed_runs_have_values(self):
+    comparison = fixture_comparison(count_failed=False)
+    comparison['tests'] = [{**t, 'is_failed': True} for t in comparison['tests']]
+    comparison['metrics']['psnr']['new'] = {'value': None, 'median': None, 'count': 0, 'pass_rate': None}
+    for rule in ({'min': 30}, {'min': 30, 'aggregate': 'mean'}):
+      check = evaluate([{'metric': 'psnr', **rule}], comparison)['checks'][0]
+      self.assertEqual((check['status'], check['message']), ('fail', "no values of psnr in the new runs, but those of failed runs, that don't count"))
 
   def test_runs_that_miss_their_targets(self):
     g = gate_module()

@@ -77,14 +77,23 @@ const with_owners_definitions = (available_metrics, definitions) => {
 // Those the code marks, in the automatic order: the server doesn't keep the code's
 const marked_metrics = available_metrics => ordered(Object.keys(available_metrics).filter(key => available_metrics[key]?.is_key), available_metrics);
 
+const with_count_failed_runs = (metrics, count_failed_runs) => {
+  if (count_failed_runs) return metrics?.count_failed_runs === true ? metrics : { ...metrics, count_failed_runs };
+  if (metrics?.count_failed_runs === undefined) return metrics;
+  const { count_failed_runs: _not_theirs, ...rest } = metrics;
+  return rest;
+};
+
 /**
  * The metrics file with those declared in code (normalize_metrics in api/normalize.js), as the project's owners set it:
  * the metrics they chose, else those the code marks, replace all the file's lists, so that pages need no other rule.
- * - settings: { key: [metrics, in order], definitions: { metric: { smaller_is_better, tolerance } } }, the project's data.metrics_settings
+ * - settings: { key: [metrics, in order], definitions: { metric: { smaller_is_better, tolerance } }, count_failed_runs }, the project's
+ *   data.metrics_settings. Only the owners say whether failed runs count: a commit can't change what the gate counts.
  * - project_metrics: the project's, for the pages of a commit. Metrics that only the commit marks come after those the
  *   owners chose, in new_key_metrics: people see them before owners decide.
  */
-export const with_key_metrics = (metrics, settings, project_metrics) => {
+export const with_key_metrics = (file, settings, project_metrics) => {
+  const metrics = with_count_failed_runs(file, settings?.count_failed_runs === true);
   const available_metrics = with_owners_definitions(metrics?.available_metrics ?? no_metrics, settings?.definitions);
   const chosen = names(settings?.key);
   const marked = marked_metrics(available_metrics);

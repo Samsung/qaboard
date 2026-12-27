@@ -10,22 +10,29 @@ import { metric_cells, side_runs } from "./sides";
 // outputs_new: the finished runs the Summary aggregates (summary_outputs)
 // => [{ ...side, runs, counted, nb_matched, nb_others }], runs: for each new run, the side's finished run or undefined.
 //    counted: the runs in the numbers, each once: those, or with counts_all all of the side's.
+//    failed: the side's failed runs, each once: left out of all these unless count_failed
 //    compared: those the averages are over, one per new run that has one. With counts_all, counted.
 //    nb_matched: how many new runs have one. nb_others: how many of the side's runs no new run matches
 // new_batch: to know the runs matched by new runs we don't count (unmatched_runs)
-export const summary_sides = (sides, outputs_new, ref_batch, { counts_all = false, new_batch } = {}) => {
+export const summary_sides = (sides, outputs_new, ref_batch, { counts_all = false, count_failed = false, new_batch } = {}) => {
   const uncounted = uncounted_runs(new_batch, outputs_new);
+  const counts = run => count_failed || !run.is_failed;
   const rows = outputs_new.map(output => side_runs(sides, output, ref_batch?.outputs?.[output.reference_id])
     .map(({ output }) => output && !output.is_pending ? output : undefined));
   return sides.map((side, index) => {
-    const runs = rows.map(row => row[index]);
+    const finished = rows.map(row => row[index]);
+    const runs = finished.map(run => run && counts(run) ? run : undefined);
     const matched = runs.filter(Boolean);
     const distinct = new Set(matched);
-    const others = side.is_new ? [] : side.is_compared
-      ? unmatched_runs(ref_batch, distinct, uncounted, new_batch?.reference_of)
-      : unmatched_runs(side.batch, distinct, uncounted, output => side.find(output).output);
+    const unmatched = side.is_new ? [] : side.is_compared
+      ? unmatched_runs(ref_batch, finished, uncounted, new_batch?.reference_of)
+      : unmatched_runs(side.batch, finished, uncounted, output => side.find(output).output);
+    const others = unmatched.filter(counts);
+    const failed = side.is_new
+      ? finished_runs(new_batch).filter(run => run.is_failed)
+      : [...new Set([...finished, ...(counts_all ? unmatched : [])])].filter(run => run?.is_failed);
     const counted = counts_all ? [...distinct, ...others] : [...distinct];
-    return { ...side, runs, counted, compared: counts_all ? counted : matched, nb_matched: matched.length, nb_others: others.length };
+    return { ...side, runs, counted, failed, compared: counts_all ? counted : matched, nb_matched: matched.length, nb_others: others.length };
   });
 };
 

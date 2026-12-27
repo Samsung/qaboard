@@ -13,6 +13,7 @@ import {
   Icon,
   SegmentedControl,
   HTMLSelect,
+  Switch,
 } from "@blueprintjs/core";
 import { MultiSelect } from "@blueprintjs/select";
 
@@ -396,9 +397,11 @@ const automatic_summary = (metrics, summary, used_metrics) => {
 // labels: what the commit page calls the new and reference results, and their colors (useComparison().labels)
 // sides: the results shown (useComparison().sides). With 2 references or more, a row per result instead of a row per metric
 // counts_all, onCountsAll(bool): count all the runs, not only those matched (comparison/summary.js)
+// count_failed, onCountFailed(bool): count the runs that failed too. undefined: as the project's owners said (metrics.count_failed_runs)
 // aggregation, onAggregation(name or undefined): how to make one number of the runs', instead of what each metric's definition says
-const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selected_metrics: selected_metrics_, labels: labels_, sides, counts_all: counts_all_ = false, onCountsAll, aggregation: aggregation_, onAggregation }) => {
+const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selected_metrics: selected_metrics_, labels: labels_, sides, counts_all: counts_all_ = false, onCountsAll, count_failed: count_failed_, onCountFailed, aggregation: aggregation_, onAggregation }) => {
   const counts_all = counts_all_ && !!onCountsAll;
+  const count_failed = count_failed_ ?? metrics?.count_failed_runs === true;
   const forced_aggregation = onAggregation && AGGREGATIONS.includes(aggregation_) ? aggregation_ : undefined;
   const labels = useLabels(labels_);
   const { available_metrics = {} } = metrics ?? {};
@@ -406,33 +409,36 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
 
   // The same runs as GET /api/v1/commit/<sha>/compare, see utils/compare.js
   const summary = useMemo(
-    () => new_batch?.filtered ? summary_outputs(new_batch, ref_batch?.filtered ? ref_batch : no_runs) : { outputs_new: [], outputs_ref: [], refs: [] },
-    [new_batch, ref_batch],
+    () => summary_outputs(new_batch?.filtered ? new_batch : no_runs, ref_batch?.filtered ? ref_batch : no_runs, { count_failed }),
+    [new_batch, ref_batch, count_failed],
   );
-  const { outputs_new, outputs_ref } = summary;
+  const { outputs_new, outputs_ref, failed_new, failed_ref } = summary;
   const several = useMemo(
-    () => several_shown(sides) && !breakdown_by_tag ? summary_sides(sides, outputs_new, ref_batch, { counts_all, new_batch }) : null,
-    [sides, breakdown_by_tag, outputs_new, ref_batch, counts_all, new_batch],
+    () => several_shown(sides) && !breakdown_by_tag ? summary_sides(sides, outputs_new, ref_batch, { counts_all, count_failed, new_batch }) : null,
+    [sides, breakdown_by_tag, outputs_new, ref_batch, counts_all, count_failed, new_batch],
   );
-  const others = useMemo(
-    () => breakdown_by_tag || several ? [] : unmatched_runs(ref_batch, outputs_ref, uncounted_runs(new_batch, outputs_new), new_batch?.reference_of),
-    [breakdown_by_tag, several, ref_batch, outputs_ref, new_batch, outputs_new],
+  const unmatched = useMemo(
+    () => breakdown_by_tag || several ? [] : unmatched_runs(ref_batch, [...outputs_ref, ...failed_ref], uncounted_runs(new_batch, outputs_new), new_batch?.reference_of),
+    [breakdown_by_tag, several, ref_batch, outputs_ref, failed_ref, new_batch, outputs_new],
   );
+  const others = useMemo(() => unmatched.filter(run => count_failed || !run.is_failed), [unmatched, count_failed]);
   // the reference's runs in the numbers. Which metrics show doesn't depend on it: rows stay when people switch
   const counted_ref = useMemo(() => counts_all ? [...outputs_ref, ...others] : outputs_ref, [counts_all, outputs_ref, others]);
   const not_matched = several
     ? several.filter(side => side.nb_others > 0).map(side => ({ label: side.label, count: side.nb_others }))
     : others.length > 0 ? [{ label: labels.reference, count: others.length }] : [];
   // the averages are over the new runs that have a run in the reference: input by input
-  const nb_new_alone = breakdown_by_tag || several || outputs_ref.length === 0 ? 0 : summary.refs.filter(ref => !ref).length;
+  const nb_new_alone = breakdown_by_tag || several || outputs_ref.length === 0 ? 0 : outputs_new.filter((output, i) => !summary.refs[i] && !ref_batch.outputs[output.reference_id]?.is_failed).length;
   // By default we show the metrics we were given, or the project's: its summary metrics, else those it chose elsewhere.
   // Else the first ones (keyMetrics.js), and among those as important, those that changed the most vs the reference.
   const configured_keys = configured_summary(selected_metrics_, metrics, used_metrics);
   const is_automatic = configured_keys === null;
-  const changed_keys = useMemo(
-    () => is_automatic ? automatic_summary(metrics, summary, used_metrics) : [],
-    [is_automatic, summary, metrics, used_metrics],
-  );
+  const changed_keys = useMemo(() => {
+    if (!is_automatic) return [];
+    // rows stay when people count the failed runs, unless there are no others
+    const worked = count_failed && failed_new.length < outputs_new.length ? summary_outputs(new_batch, ref_batch?.filtered ? ref_batch : no_runs) : summary;
+    return automatic_summary(metrics, worked, used_metrics);
+  }, [is_automatic, count_failed, failed_new, outputs_new, new_batch, ref_batch, summary, metrics, used_metrics]);
   const default_keys = is_automatic ? changed_keys : configured_keys;
   // Users can change the selection, until the configuration changes: not when runs finish or are filtered.
   const default_signature = is_automatic ? '(automatic)' : configured_keys.join('\n');
@@ -451,8 +457,8 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
       .map(k => metric_info(available_metrics, k));
     if (hidden.length === 0) return [];
     if (several) return hidden_changes_of(several, hidden);
-    return unshown_changes(outputs_new, outputs_new.map(o => ref_batch.outputs[o.reference_id]), hidden);
-  }, [breakdown_by_tag, ref_batch, shown_signature, available_metrics, used_metrics, new_batch, outputs_new, several]);
+    return unshown_changes(outputs_new, summary.refs, hidden);
+  }, [breakdown_by_tag, ref_batch, shown_signature, available_metrics, used_metrics, new_batch, outputs_new, summary, several]);
   const { tags, outputs_by_tag } = useMemo(
     () => breakdown_by_tag ? tags_breakdown(outputs_new) : { tags: {}, outputs_by_tag: {} },
     [breakdown_by_tag, outputs_new],
@@ -463,11 +469,20 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
   const batch_data = new_batch.data || {};
   const has_runs = new_batch.filtered?.outputs?.length > 0;
   const is_filtered = Object.keys(new_batch.outputs ?? {}).length > (new_batch.filtered?.outputs?.length ?? 0);
-  const no_runs_state = outputs_new.length === 0 && <NonIdealState
-    icon={is_filtered && !has_runs ? "filter" : "inbox"}
-    title={is_filtered && !has_runs ? "No finished run matches the filter" : "No finished run to summarize yet"}
-    description={has_runs ? "The summary appears once runs finish." : undefined}
-  />;
+  // the failed runs that sent one of these metrics: the others can't be in the numbers
+  const has_metrics = run => selected_metrics.some(({ key }) => is_number(run.metrics?.[key]));
+  const failed = (several?.map(({ label, failed }) => ({ label, runs: failed }))
+    ?? [{ label: labels.new, runs: failed_new }, { label: labels.reference, runs: breakdown_by_tag ? [] : counts_all ? [...failed_ref, ...unmatched.filter(run => run.is_failed)] : failed_ref }])
+    .map(({ label, runs }) => ({ label, count: runs.filter(has_metrics).length }))
+    .filter(({ count }) => count > 0);
+  const failed_runs = failed.length > 0 && <FailedRuns failed={failed} counts={count_failed} onChange={onCountFailed}/>;
+  const no_runs_state = outputs_new.length === 0 && (failed_new.length > 0
+    ? <NonIdealState icon="error" title="All the finished runs failed" description="The summary is over the runs that succeed.">{failed_runs}</NonIdealState>
+    : <NonIdealState
+      icon={is_filtered && !has_runs ? "filter" : "inbox"}
+      title={is_filtered && !has_runs ? "No finished run matches the filter" : "No finished run to summarize yet"}
+      description={has_runs ? "The summary appears once runs finish." : undefined}
+    />);
   // the header says what the numbers are ("new average"), unless metrics have different ones: then each says its own
   const aggregations = [...new Set(selected_metrics
     .map(m => [m, metric_values(outputs_new, m.key)])
@@ -504,7 +519,7 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
         count={default_keys.length}
         has_reference={outputs_ref.length > 0}
       />}
-      {!no_runs_state && !breakdown_by_tag && selected_metrics.length > 0 && <SummaryOptions>
+      {!no_runs_state && selected_metrics.length > 0 && <SummaryOptions>
         {!!onAggregation && <AggregationSelect metrics={defined_metrics} value={forced_aggregation} onChange={onAggregation}/>}
         {!!onCountsAll && (not_matched.length > 0 || nb_new_alone > 0) && <CountedRuns
           not_matched={not_matched}
@@ -514,9 +529,8 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
           counts_all={counts_all}
           onChange={onCountsAll}
         />}
+        {failed_runs}
       </SummaryOptions>}
-      {!no_runs_state && <FailedRuns metrics={selected_metrics} sides={several?.map(({ label, counted }) => ({ label, runs: counted }))
-        ?? [{ label: labels.new, runs: outputs_new }, { label: labels.reference, runs: counted_ref }]}/>}
       {!no_runs_state && selected_metrics.length > 0 && !!several && <SidesSummary sides={several} metrics={selected_metrics} counts_all={counts_all}/>}
       {!no_runs_state && selected_metrics.length > 0 && !several && <SummaryScroll><SummaryTable aria-label="Summary of the metrics">
         <thead>
@@ -573,14 +587,23 @@ const hidden_changes_of = (sides, metrics) => {
   return [...by_metric.values()].sort((a, b) => (b.worse ?? 0) - (a.worse ?? 0));
 };
 
-// Failed runs count in the numbers with the metrics they sent before they failed, like in the quality gate's medians
-const FailedRuns = ({ sides, metrics }) => {
-  const failed = sides
-    .map(({ label, runs }) => ({ label, count: runs.filter(run => run.is_failed && metrics.some(({ key }) => is_number(run.metrics?.[key]))).length }))
-    .filter(({ count }) => count > 0);
-  return failed.length > 0 && <Callout intent={Intent.WARNING} style={{ margin: '8px 0' }}>
-    The numbers below <strong>count failed runs</strong> ({failed.map(({ label, count }) => `${count} of ${label}`).join(', ')}), with the metrics they sent before they failed.
-  </Callout>;
+// Whether the numbers count the runs that failed, with the metrics they sent before. Only when some did.
+// failed: [{ label, count }], per result that has some
+const FailedRuns = ({ failed, counts, onChange }) => {
+  const which = `${failed.map(({ label, count }) => `${count} of ${label}`).join(', ')}`;
+  const one = failed.length === 1 && failed[0].count === 1;
+  return <span>
+    {!!onChange && <Switch
+      inline
+      checked={counts}
+      onChange={e => onChange(e.currentTarget.checked)}
+      label="Count failed runs"
+      style={{ margin: '0 10px 0 0' }}
+    />}
+    <span className={counts ? undefined : Classes.TEXT_MUTED}>{counts
+      ? `Counts ${one ? 'a failed run' : 'failed runs'} (${which}), with what ${one ? 'it' : 'they'} sent before failing.`
+      : `Leaves out ${one ? 'a failed run' : 'failed runs'} (${which}).`}</span>
+  </span>;
 };
 
 const MixedParameters = ({ sides }) => {

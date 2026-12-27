@@ -279,6 +279,9 @@ and when you split your code between `run()` and `postprocess()`, `qa` doesn't c
 If `run()` raises an exception, or doesn't return a dict, `qa` marks the run failed. If it returns metrics without
 `is_failed`, `qa` adds `"is_failed": False`.
 
+A failed run can have metrics: those it returned, or logged before it crashed. You see them on the run, and averages
+[leave them out](/docs/user-guide/metrics#failed-runs-left-out), unless the project's owners [count them](/docs/user-guide/project-gate#count-failed-runs).
+
 <Anchor id="stopped-runs" />
 
 **When a scheduler kills a run** (time limit, `scancel`, a preempted node), it sends SIGTERM first. `qa run`, `qa batch` and

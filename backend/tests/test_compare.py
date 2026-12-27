@@ -106,6 +106,34 @@ def test_metrics_definitions():
   assert metrics_info({'m': {'smaller_is_better': None}}, ['m'])['m']['smaller_is_better'] is None
 
 
+def test_failed_runs_count_only_when_asked():
+  definitions = FIXTURE['available_metrics']
+  comparison = compare_outputs(fixture_outputs('new'), fixture_outputs('ref'), definitions, count_failed=True)
+  check_summary(comparison['metrics'], FIXTURE['expected']['summary_with_failed'])
+  # they are in the tests either way
+  check_diff(comparison['tests'], FIXTURE['expected']['diff'])
+  assert [t['id'] for t in comparison['tests'] if t['is_failed']] == [104]
+  assert {t['reference_is_failed'] for t in comparison['tests'] if t['reference_id'] is None} == {None}
+
+
+def test_failed_reference_runs_are_left_out():
+  ref = [{**o, 'is_failed': o['id'] == 201} for o in fixture_outputs('ref')]
+  comparison = compare_outputs(fixture_outputs('new'), ref, FIXTURE['available_metrics'])
+  psnr = comparison['metrics']['psnr']
+  # 29, 33, 32, 30 against 29.5, 33, 32.5, 29: neither 101 nor its failed reference count in the averages
+  assert (psnr['compared'], psnr['new']['value'], psnr['ref']['value']) == (4, approx(31), approx(31))
+  # the gate's medians: over all the new runs that worked, and the reference's that did
+  assert (psnr['new']['count'], psnr['ref']['count']) == (5, 4)
+  test = next(t for t in comparison['tests'] if t['id'] == 101)
+  assert (test['is_failed'], test['reference_is_failed'], test['metrics']['psnr']['delta']) == (False, True, approx(1))
+
+
+def test_when_every_run_failed_there_are_no_numbers():
+  new = [{**o, 'is_failed': True} for o in fixture_outputs('new')]
+  psnr = compare_outputs(new, fixture_outputs('ref'), FIXTURE['available_metrics'])['metrics']['psnr']
+  assert (psnr['compared'], psnr['new']['value'], psnr['new']['median'], psnr['new']['count'], psnr['new']['pass_rate']) == (0, None, None, 0, None)
+
+
 def test_undeclared_metrics_are_compared():
   # all the metrics with numbers, declared or not; without a direction there is no pass rate
   comparison = compare_outputs(fixture_outputs('new'), fixture_outputs('ref'), {'psnr': {'smaller_is_better': None, 'target': 30}})
@@ -467,7 +495,7 @@ def test_ci_names_the_ci_batch(compare_api, dummy_app):
   ref = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2)
   data = call(compare_api, dummy_app, {HEXSHA: new}, 'project=p&batch=ci', branch_commit=ref).get_json()
   assert data['commit']['batch'] == 'default' and data['reference']['batch'] == 'default'
-  assert data['metrics']['psnr']['new']['count'] == 6
+  assert data['metrics']['psnr']['new']['count'] == 5
 
 
 def test_missing_reference(compare_api, dummy_app):
@@ -477,7 +505,7 @@ def test_missing_reference(compare_api, dummy_app):
   assert data['reference']['id'] is None
   assert 'no commit on the branch "main" has runs in the batch "default"' in data['messages'][0]
   # what can be computed without a reference still is
-  assert data['metrics']['psnr']['new']['median'] == 30.5 and data['metrics']['psnr']['ref']['median'] is None
+  assert data['metrics']['psnr']['new']['median'] == 31 and data['metrics']['psnr']['ref']['median'] is None
 
 
 def test_reference_without_runs(compare_api, dummy_app):

@@ -251,6 +251,7 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
   `missing` means runs or the reference are missing, and `messages` says what.
 - `value` and `pass_rate` are the [Summary's](/docs/user-guide/metrics#summary), over the reference runs matched with the commit's.
   `median`, `count` and `delta` are [`qa gate`'s](/docs/quality-gate), over all the reference's runs on the same inputs.
+  Failed runs aren't in these numbers, unless `count_failed_runs` is `true` in the answer. They are in `tests`, with `is_failed`.
 - `reference` is a branch (its latest commit with runs with the label), a commit sha, or a shared
   [milestone](/docs/references-and-milestones)'s name. Without it, the commit's `gate.reference` in *qaboard.yaml*,
   else the project's `reference_branch`.
@@ -272,12 +273,13 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
 | `reference_batch` | `batch` | The reference's label, to compare runs with two different labels. |
 | `metrics` | all | Metrics to compare, separated by commas. |
 | `bit_accuracy` | `false` | `true` compares the runs' output files. |
+| `count_failed_runs` | what the [project's owners chose](/docs/user-guide/project-gate#count-failed-runs), else `false` | Whether failed runs count in `metrics`, with what they returned before they failed (servers from August 2027: before, they always count). |
 
 Besides `status`, `messages`, `metrics` and `tests`, the answer has:
 - in `tests`, each run's `batch`, the name after `qa batch` that started it (servers from November 2026), and
   `attempts` when the run was [done again](/docs/storage/where-is-the-data#reruns);
 - in `tests`, `missed`, why the run [misses its targets](/docs/computing-quantitative-metrics#missed-targets), and `reference_missed`, why its reference run does
-  (`null` when they don't). `commit.runs.missed` counts them among the `valid` runs (servers from December 2026);
+  (`null` when they don't), and `reference_is_failed`, whether its reference run failed. `commit.runs.missed` counts them among the `valid` runs (servers from December 2026);
 - `commit.reruns`, the counts of runs that were done again;
 - `reference.gate`, the `gate:` section of the reference's *qaboard.yaml*, and `project_gate`, the
   [rules the project's owners set](/docs/user-guide/project-gate) in the web app.

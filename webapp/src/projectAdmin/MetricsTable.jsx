@@ -3,7 +3,7 @@
 // is better and how much change is tolerated, and start a gate rule from a row.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Classes, HTMLSelect, HTMLTable, InputGroup, Intent } from "@blueprintjs/core";
+import { Button, Classes, HTMLSelect, HTMLTable, InputGroup, Intent, Switch } from "@blueprintjs/core";
 import { DateTime } from "luxon";
 
 import { Link } from "../router";
@@ -249,6 +249,14 @@ const MetricsEditor = ({ project, settings, recap, onAddRule }) => {
       <ChosenBy {...{ form, default_key, can_manage }}/>{' '}
       {form.key && can_manage && <Button variant="minimal" size="small" text={default_key.source === 'automatic' ? "Let QA-Board choose" : `Use the ${default_key.source === 'code' ? "code's" : "metrics file's"} choice`} onClick={() => setForm({ ...form, key: null })}/>}
     </p>
+    <Switch
+      checked={form.count_failed_runs}
+      disabled={!can_manage}
+      onChange={e => setForm({ ...form, count_failed_runs: e.currentTarget.checked })}
+      label="Count failed runs, with the metrics they returned before they failed"
+      style={{ margin: '12px 0 0' }}
+    />
+    <p className={`${Classes.TEXT_MUTED} qa-note`}>Otherwise comparisons, and the gate's rules on all the runs, leave them out.</p>
     {error && <Callout intent={Intent.DANGER} role="alert" compact style={{ marginTop: 12, maxWidth: 720 }}>{error}</Callout>}
     {can_manage && <div className={styles.actions}>
       <Button type="submit" intent={Intent.PRIMARY} text="Save the metrics" loading={saving} disabled={!changed || invalid}/>
