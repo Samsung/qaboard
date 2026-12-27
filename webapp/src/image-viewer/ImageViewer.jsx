@@ -1119,7 +1119,6 @@ export const ImageViewer = ({
       onToggleBase={() => setBase(b => b === 10 ? 16 : 10)}
       distances={distances}
       onPair={(i, j) => setPair([imageKey(list[i]), imageKey(list[j])])}
-      unavailable={getPixels ? null : imageValuesUnavailable}
     />}
     {numeric && numeric.renderHeader?.({ controller, tiles, images, sizes, names, order: [first, second], comparing, mode, neutral: hidden, active: visible })}
     {!numeric && !n_way && show_details && <Readout
@@ -1137,7 +1136,6 @@ export const ImageViewer = ({
       hint={touch_first ? `${single ? 'Tap to show the other image' : 'Tap a pixel for its values'} · pinch to zoom · ${cooperative ? 'two fingers to move' : 'drag to move'}` : undefined}
       sizes={{ a: size_a, b: size_b }}
       labeled={!single && comparing}
-      unavailable={getPixels ? null : imageValuesUnavailable}
     />}
     {names_above && <div className="qiv-names" style={{ width: stage_width }}>
       {[first, second].map(name => label(name, 'left', { left: paneStyle(name).left, maxWidth: pane_width }))}

@@ -12,7 +12,7 @@ import unittest
 import click
 from pathlib import Path
 
-from .test_active_run import ActiveRunTestCase, ROOT, git
+from .test_active_run import ActiveRunTestCase, NEARLY_FULL, ROOT, git
 
 REPORT = """<?xml version="1.0"?>
 <testsuites>
@@ -57,6 +57,23 @@ class TestReadMetrics(unittest.TestCase):
 
 
 class TestUpload(QaTestCase):
+  def test_a_nearly_full_quota_is_said_once_for_all_the_runs(self):
+    server = self.server(storage_quota=NEARLY_FULL)
+    for name in ('a.bin', 'b.bin'):
+      (self.work / name).write_bytes(b'x')
+    result = self.qa('upload', '--each', 'a.bin', 'b.bin', server=server, NO_COLOR='1')
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(len([body for body in server.outputs() if not body.get('is_pending')]), 2)
+    self.assertEqual(result.stderr.count(f"warning: {NEARLY_FULL['message']}"), 1, result.stderr)
+    self.assertEqual(result.stderr.count(NEARLY_FULL['message']), 1, result.stderr)
+
+  def test_a_full_quota_is_said_by_the_refusal_only(self):
+    full = (507, {'error': 'alice can store 50 GB: no room for 1 B more.', 'reason': 'quota_exceeded'})
+    result = self.qa('upload', 'junit.xml', server=self.server(storage_quota=NEARLY_FULL, file_errors={'junit.xml': [full]}))
+    self.assertEqual(result.returncode, 1, result.stderr)
+    self.assertIn('no room for 1 B more', result.stderr)
+    self.assertNotIn(NEARLY_FULL['message'], result.stderr)
+
   def test_a_test_report_from_a_ci_job_without_a_project(self):
     server = self.server()
     result = self.qa('upload', 'junit.xml', server=server)
@@ -784,6 +801,36 @@ class TestQaRunWithoutASharedStorage(QaTestCase):
     finished = [body for body in server.outputs() if not body.get('is_pending')]
     self.assertEqual(sorted(body['metrics']['length'] for body in finished), [2, 5])
     self.assertEqual(len([1 for path, _, content in server.puts('result.txt')]), 2)
+
+  def test_a_nearly_full_quota_is_said_once_per_command(self):
+    said = f"warning: {NEARLY_FULL['message']}"
+    server = self.server(storage_quota=NEARLY_FULL, batch_info=True)
+    result = self.qa_in_project('--share', 'run', '-i', 'inputs/a.txt', server=server, NO_COLOR='1')
+    self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+    self.assertEqual((result.stderr.count(said), result.stdout.count(said)), (1, 0), result.stderr)
+    # no request more
+    self.assertFalse([url for method, url, _, _ in server.requests if method == 'GET' and '/output/' in url])
+    # once for a batch, not once per run: it asks when they ended
+    server = self.server(storage_quota=NEARLY_FULL, batch_info=True)
+    (self.project / 'inputs' / 'b.txt').write_text('hi')
+    (self.project / 'batches.yaml').write_text("texts:\n  inputs:\n    - inputs/a.txt\n    - inputs/b.txt\n")
+    batch = ('--share', 'batch', '--batches-file', 'batches.yaml', 'texts', '--runner=local')
+    result = self.qa_in_project(*batch, server=server, NO_COLOR='1')
+    self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+    self.assertEqual((result.stderr.count(said), result.stdout.count(said)), (1, 0), result.stderr)
+    self.assertEqual([url for method, url, _, _ in server.requests if method == 'GET' and '/output/' in url], ['/api/v1/output/42?storage_quota=1'])
+    result = self.qa_in_project(*batch, '--json', server=self.server(storage_quota=NEARLY_FULL, batch_info=True), NO_COLOR='1')
+    self.assertEqual(json.loads(result.stdout)['storage_quota'], NEARLY_FULL)
+    self.assertEqual(result.stderr.count(said), 1, result.stderr)
+
+  def test_servers_that_say_nothing_of_quotas_change_nothing(self):
+    # an older server, or no quota nearly full; one that fails to say
+    (self.project / 'batches.yaml').write_text("texts:\n  inputs:\n    - inputs/a.txt\n")
+    for server in (self.server(batch_info=True), self.server()):
+      result = self.qa_in_project('--share', 'batch', '--batches-file', 'batches.yaml', 'texts', '--runner=local', '--json', server=server)
+      self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+      self.assertIsNone(json.loads(result.stdout)['storage_quota'])
+      self.assertNotIn('quota', result.stderr)
 
   def test_files_that_cant_be_sent_fail_the_ci_job(self):
     too_large = (413, {'error': 'result.txt is larger than what this server accepts', 'reason': 'too_large'})

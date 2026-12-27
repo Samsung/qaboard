@@ -192,6 +192,7 @@
       "benchmarks",
       "benchmarks/jmh",
       "series",
+      "events",
       "media",
       "transcript",
       "transcript/inspect",
@@ -220,6 +221,22 @@
       "6dof",
       "text/markdown",
       "Text"
+    ]
+  },
+  "trajectory": {
+    "yes": [
+      "estimate.tum",
+      "out/run.TUM",
+      "KeyFrameTrajectory.tum"
+    ],
+    "no": [
+      "estimate.tum.json",
+      "tum.txt",
+      "tum",
+      "poses.txt",
+      "poses.tsv",
+      "KITTI/00.txt",
+      ""
     ]
   }
 }

@@ -4,6 +4,7 @@
 // file lists them: with_key_metrics applies the first two. What isn't here: which of them decide whether a run regressed
 // (attention_metrics in selectors/attention.js). Design: docs/rfcs/metrics.md
 import { compositionKeys } from "./metricGroups";
+import { guessed_direction } from "./metricDirections";
 import { metric_info } from "./utils";
 
 // Every run has them: they say nothing about its results
@@ -53,7 +54,9 @@ const no_metrics = {};
 const ordered = (keys, available_metrics, changes) => {
   const tier = tiers_of(available_metrics);
   const rank = key => tier.get(key) ?? tiers.undeclared;
-  return [...keys].sort((a, b) => rank(a) - rank(b) || (changes?.get(b) ?? 0) - (changes?.get(a) ?? 0) || interest(a) - interest(b)
+  // among undeclared ones, those whose name says which way is better: evo's `rmse` before its `max` and `mean`
+  const unknown = key => rank(key) === tiers.undeclared && guessed_direction(key) === null;
+  return [...keys].sort((a, b) => rank(a) - rank(b) || unknown(a) - unknown(b) || (changes?.get(b) ?? 0) - (changes?.get(a) ?? 0) || interest(a) - interest(b)
     || compare_names(group(a), group(b)) || compare_names(a, b));
 };
 
@@ -65,7 +68,7 @@ const with_owners_definitions = (available_metrics, definitions) => {
   return { ...available_metrics, ...Object.fromEntries(owners.map(([key, { smaller_is_better, tolerance }]) =>
     [key, {
       ...metric_info(available_metrics, key),
-      ...(smaller_is_better === undefined ? {} : { smaller_is_better }),
+      ...(smaller_is_better === undefined ? {} : { smaller_is_better, direction_guessed: undefined }),
       ...(tolerance === undefined ? {} : { tolerance }),
       declared: true,
     }])) };

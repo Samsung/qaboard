@@ -23,6 +23,17 @@ is used, of how much.
 A limit turns orange when it is nearly full (80% unless your administrators chose otherwise), red when it is full.
 Storage usage also shows a notice at the top when one of your limits is nearly full.
 
+### In your terminal {/* #in-your-terminal */}
+When a limit is nearly full, `qa run`, `qa batch`, `qa upload` and [`start_run()`](/docs/log-from-code) say what is left
+once they sent the files, once per command:
+
+```
+warning: alice can store 50 GB in team-a/camera (QA-Board's storage) and uses 44 GB (88%), 6 GB left. To make room, ...
+```
+
+They tell you about the limit with the least room left. They say nothing when there is enough room, or when your runs
+save files in a storage shared with the server. `qa batch --json` has it in `storage_quota`.
+
 What counts is the size of your runs' files, and what runs you deleted left behind. Runs count for the account that
 sent them: the one whose token `qa` used.
 

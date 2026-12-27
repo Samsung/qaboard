@@ -8,6 +8,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,15 @@ def maintenance(reason='maintenance', retry_after=1, message=None):
 
 # what the server keeps of runs in buckets: backend/buckets.py INDEX_FILES
 INDEX_FILES = ('log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'system.series.json', 'run.json', 'metrics.json', 'manifest.outputs.json', 'manifest.inputs.json')
+
+
+# what the server says of a storage quota at 88% (backend/backend/quotas.py left)
+NEARLY_FULL = {
+  'scope': 'member', 'id': 'alice in kitefin/detector', 'place': 'server', 'limit': 50_000_000_000, 'used': 44_000_000_000, 'left': 6_000_000_000,
+  'state': 'warning', 'mode': 'enforce',
+  'message': "alice can store 50 GB in kitefin/detector (QA-Board's storage) and uses 44 GB (88%), 6 GB left. To make room, delete runs you don't need "
+             "(https://qa/storage), or ask the project's owners for more (https://qa/storage/quotas).",
+}
 
 
 class FakeServer:
@@ -69,12 +79,17 @@ class FakeServer:
   - rate_limits: [body, ...]: the next requests that would create the run are refused like backend/limits.py does,
     429 rate_limited with the body ({error, limit, per, retry_after}) and its Retry-After
   - index_files: what the server keeps when the project has a bucket, fewer for older servers
+  - max_file_size: the largest file the server takes, for a project without a bucket (bucket_min_size=False): the plan
+    says it, and bigger files are `refused`, with why. None: a server from before it said so
+  - storage_quota: a storage quota is nearly full (backend/quotas.py left): what it answers in `storage_quota` when a run
+    that sent its files ends, and to GET /api/v1/output/<id>?storage_quota=1. None: none is, or an older server
+  - batch_info: once runs ended, GET /api/v1/commit/<commit> has them, as `qa batch` reads them
   """
   def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, shared_folders=True, file_errors=None, end_errors=None,
                local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None, bucket_max_size=None,
                part_min_size=None, part_size=4, part_page=2, parts_errors=None, input_preview=None, public_id='runpublicidqqqqq',
                client_ids=True, known=False, refuse_public_id=False, hide_integer_ids=False, rate_limits=None, index_files=INDEX_FILES, newer_attempt=False,
-               start_errors=None):
+               start_errors=None, max_file_size=None, storage_quota=None, batch_info=False):
     self.public_id = public_id
     self.rate_limits = list(rate_limits or [])
     # the run's, once it created it
@@ -105,11 +120,12 @@ class FakeServer:
         pass
 
       def answer(self, status, body, headers=None):
-        payload = json.dumps(body).encode() if body is not None else b''
+        # bytes: the HTML page of a proxy in front of the server
+        payload = body if isinstance(body, bytes) else json.dumps(body).encode() if body is not None else b''
         self.send_response(status)
         for name, value in (headers or {}).items():
           self.send_header(name, value)
-        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Type', 'text/html' if isinstance(body, bytes) else 'application/json')
         self.send_header('Content-Length', str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
@@ -159,7 +175,14 @@ class FakeServer:
           return self.answer(200, {'id': run_id(), **({'public_id': server.run_public_id} if server.public_id else {}),
                                    'started_at': '2026-12-22T09:00:00.123456Z',
                                    **({'local_changes_level': local_changes_level} if local_changes_level else {}),
-                                   **({'input_preview': {'input_id': input_preview}} if wants_preview else {})})
+                                   **({'input_preview': {'input_id': input_preview}} if wants_preview else {}),
+                                   **({'storage_quota': storage_quota} if storage_quota and server.finished and body.get('storage') == 'upload' else {})})
+        if self.command == 'GET' and batch_info and urlsplit(self.path).path.startswith('/api/v1/commit/'):
+          label = parse_qs(urlsplit(self.path).query)['batch'][0]
+          return self.answer(200, {'id': 1, 'batches': {label: {'id': 7, 'label': label, 'outputs': server.runs()}}})
+        if self.command == 'GET' and re.fullmatch(r'/api/v1/output/\w+/?', urlsplit(self.path).path):
+          asked = 'storage_quota' in parse_qs(urlsplit(self.path).query)
+          return self.answer(200, {'id': run_id(), 'is_pending': False, 'is_failed': False, **({'storage_quota': storage_quota} if storage_quota and asked else {})})
         if self.path.endswith('/upload-plan') and bucket_min_size is not None:
           error = server.plan_errors.pop(0) if server.plan_errors else None
           if error is not None:
@@ -167,7 +190,10 @@ class FakeServer:
           if server.finished:
             return self.answer(409, {'error': 'The run has ended', 'reason': 'not_running'})
           if bucket_min_size is False:
-            return self.answer(200, {'direct': False})
+            too_large = {f['path']: {'error': f"{f['path']} is {f['size']} bytes: this server takes files up to {max_file_size} bytes, so it wasn't kept.",
+                                     'reason': 'too_large', 'max_file_size': max_file_size}
+                         for f in body.get('files', []) if max_file_size is not None and f['size'] > max_file_size}
+            return self.answer(200, {'direct': False, **({'max_file_size': max_file_size} if max_file_size is not None else {}), **({'refused': too_large} if too_large else {})})
           server.plans += 1
           files = {f['path']: {'url': f"{server.url}/bucket/{quote(f['path'])}?X-Amz-Signature={server.plans}&size={f['size']}",
                                'headers': {'Content-Type': 'application/octet-stream', 'x-amz-checksum-sha256': base64.b64encode(bytes.fromhex(f['sha256'])).decode()}}
@@ -288,6 +314,10 @@ class FakeServer:
     return [{'number': n, 'headers': {},
              'url': f"{self.url}/bucket/{quote(upload['path'])}?uploadId={upload_id}&partNumber={n}&X-Amz-Signature=x&size={min(self.part_size, upload['size'] - (n - 1) * self.part_size)}"}
             for n in range(first, min(count, first + self.part_page - 1) + 1)]
+
+  def runs(self):
+    """The runs that ended, as the commit's results list them. They all have the id 42"""
+    return {'42': {'id': 42, 'output_dir_url': '/s/uploads/42', 'is_pending': False, 'is_failed': False, 'metrics': {}}} if self.finished else {}
 
   def close(self):
     self.httpd.shutdown()
@@ -1636,11 +1666,32 @@ with qb.start_run(input="slow") as run:
     result = self.python(server=server)
     self.assertEqual(result.returncode, 0, result.stderr)
     self.assertIn("the server doesn't have all the run's files", result.stderr)
-    self.assertIn("model.onnx: ", result.stderr)
+    self.assertIn("model.onnx is larger than what this server accepts (1 MB).", result.stderr)
     self.assertNotIn('model.onnx', server.files)
     self.assertFalse(server.outputs()[-1]['is_pending'])
     # the run's page can say so
     self.assertEqual(server.outputs()[-1]['data']['files_missing'], 1)
+
+  def test_a_nearly_full_quota_is_said_once_after_the_files(self):
+    two_runs = "import qaboard as qb\nfor name in ('a', 'b'):\n  with qb.start_run(name, share=True) as run:\n    (run.output_dir / 'x.bin').write_bytes(b'x')\n    run.log({'loss': 1})\n"
+    server = self.server(storage_quota=NEARLY_FULL)
+    result = self.python(code=two_runs, server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(result.stderr.count(f"qaboard: WARNING: {NEARLY_FULL['message']}\n"), 1, result.stderr)
+    self.assertLess(result.stderr.index('qaboard: finished:'), result.stderr.index(NEARLY_FULL['message']))
+    self.assertEqual(result.stdout, '')
+    # in a batch's runs, `qa batch` says it
+    result = self.python(code=two_runs, server=self.server(storage_quota=NEARLY_FULL), QA_BATCH='true')
+    self.assertNotIn(NEARLY_FULL['message'], result.stderr)
+    # nothing nearly full, or a server that doesn't say it
+    result = self.python(code=two_runs, server=self.server())
+    self.assertNotIn('storage and uses', result.stderr)
+
+  def test_an_answer_without_words_about_the_quota_says_nothing(self):
+    from qaboard.storage_quota import quota_in
+    self.assertEqual(quota_in({'storage_quota': NEARLY_FULL}), NEARLY_FULL)
+    for answer in (None, [], {}, {'storage_quota': None}, {'storage_quota': 'full'}, {'storage_quota': {'left': 3}}, {'storage_quota': {'message': ''}}):
+      self.assertIsNone(quota_in(answer), answer)
 
   def test_a_resumed_run_keeps_what_it_sent(self):
     server = self.server()

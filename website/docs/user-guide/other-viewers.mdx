@@ -25,6 +25,7 @@ trajectories. Each viewer puts the reference's result next to the new one, or ov
 | 2D fields of numbers: a simulation's temperature, a weather forecast, elevations, a telescope's image, any NumPy array | [Fields of numbers](#fields): the same colors as the reference's, and the difference in the field's own unit |
 | 3D volumes: CT, MRI and ultrasound scans, microscopy stacks, cryo-EM maps, with their segmentations | [Volumes](#volumes): the slices through a point, next to the reference's at the same point |
 | Robotics recordings: MCAP files with ROS 2 or Foxglove messages, Rerun's *.rrd* | [Recordings](#recordings), replayed in the Rerun viewer next to the reference's, at the same time |
+| What happened during a run and when: a robot's collisions, its planner's errors, timeouts | [Events](#events): what is new and what is gone, by time |
 | Many files per run: an ISP's stages, the frames of a sequence, the images of a test set | [A slider](#pipeline-stages-and-frames) that picks the file every card shows |
 | Images and videos | The [image viewer](/docs/user-guide/image-viewer) and the [video viewer](/docs/user-guide/video-viewer) |
 
@@ -368,7 +369,8 @@ maps is wrong.
 Clouds of more than 5 million points show every Nth point, and say so next to their number of points.
 
 **Trajectories** (6DoF: the position and orientation over time) show each value of the pose over time, on the left,
-and the path in 3D, on the right, with x and y at the same scale.
+and the path in 3D, on the right, with x and y at the same scale. They're drawn as they are in the files: when a tool
+aligned a trajectory with the ground truth to measure its error, you may see a gap that the metric doesn't count.
 
 <Shot
   id="commit/trajectory-6dof"
@@ -443,6 +445,26 @@ medical viewer.
 
 The values are the file's: Hounsfield units for CT scans. Integrators: see [Volumes](/docs/viewers#volumes) for the files it
 reads (NIfTI, MRC) and their largest size.
+
+## Events {/* #events */}
+When a run says what happened and when, like a robot's collisions, its planner's errors or a lidar's timeouts, its card starts
+with what changed: the events that are **new**, those that are **gone** since the reference, and the errors that **changed**.
+
+<Shot
+  id="commit/events"
+  caption="After a change of the planner, no path was found, then the robot hit a pallet. The lidar's timeout is gone, and the robot didn't dock."
+/>
+
+- **Click an event** to mark it and read all its text. The page's link keeps it: send it to show someone what you mean.
+- **Changed** is an error of the same name that says something else: a collision with a person, where the reference's was with a pallet.
+  What it was is under it, with its time. Texts that differ only by their numbers are the same.
+- **In both** has the events the reference also has, and the line above the list says how many are errors. Events of the same name and
+  severity are paired, those with the same text first, then the closest in time: when one moved by a second or more, it says when it *was*.
+- **Warnings** are counted, and hidden until you switch them on: robots log many.
+- **An event that repeats** more than three times is one line, with how many times (×14) and until when. Click it to see each.
+
+<kbd>↑</kbd> <kbd>↓</kbd> move between events, <kbd>Enter</kbd> picks one. When the reference has no such file, the list shows what
+happened, and nothing is called new. Integrators: see [the file's format](/docs/viewers#events).
 
 ## Robotics recordings {/* #recordings */}
 A run can save what the robot saw and did, as an MCAP or a Rerun *.rrd* file. Its card then replays the recording in the

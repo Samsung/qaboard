@@ -56,7 +56,8 @@ error of one sequence across commits, so the step where the fast figure-8 starte
 
 ## How it's set up {/* #the-configuration */}
 Each sequence is a folder with a `sequence.yaml`: the path and the warehouse's seed. The 6DoF viewer reads tab-separated
-poses, with the ground truth in `GT_final.txt`; the point cloud viewer reads PCD files, with an optional ground truth. The recording is an MCAP file written with the
+poses, with the ground truth in `GT_final.txt`, and the *.tum* files most SLAM tools write
+([formats](/docs/viewers#trajectories)); the point cloud viewer reads PCD files, with an optional ground truth. The recording is an MCAP file written with the
 Foxglove SDK (`qa/recording.py`).
 
 <RepoFile path="examples/robotics-3d/qaboard.yaml" title="qaboard.yaml" section="inputs,outputs,gate" />

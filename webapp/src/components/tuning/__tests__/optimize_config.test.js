@@ -182,7 +182,9 @@ describe('check', () => {
     } };
     const choices = metrics_to_choose(metrics, commit);
     expect(Object.keys(choices)).toEqual(['map', 'model_mb', 'latency', 'psnr']);
-    expect(choices.psnr).toMatchObject({ label: 'psnr', smaller_is_better: null, declared: false });
+    // a direction guessed from its name isn't enough for `qa optimize`: people say it
+    expect(choices.psnr).toMatchObject({ label: 'psnr', direction_guessed: true, declared: false });
+    expect(metric_direction('psnr', { available_metrics: choices })).toBe('undeclared');
   });
 
   it('checks Pareto mode', () => {

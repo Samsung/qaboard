@@ -66,6 +66,10 @@ def reset_process_state() -> None:
     http_client._maintenance.update(since=None, said=False, interrupted=False)
     http_client._answered.clear()
 
+  storage_quota = _module('qaboard.storage_quota')
+  if storage_quota is not None:
+    storage_quota._said = False
+
   auth = _module('qaboard.auth')
   if auth is not None:
     auth._warnings_shown.clear()

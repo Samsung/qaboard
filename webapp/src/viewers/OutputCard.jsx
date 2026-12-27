@@ -19,6 +19,7 @@ import DynamicOptionControl from "../components/DynamicOptionControl";
 import { KeepHeight } from "../components/KeepHeight";
 import { config_visualizations } from "./controls";
 import { is_visualization_shown, run_shown, with_run_files } from "./runView";
+import { useEventFiles } from "./useEventFiles";
 import { view_options_of } from "./viewOptions";
 import { added_view, suggest_views } from "./addedViews";
 import { MetricsTags, card_metric_keys } from "../components/metrics";
@@ -312,7 +313,9 @@ const OutputCard = memo(function OutputCard(props) {
   const lists_reference = manifest_ref === undefined && query_ref.isFetching;
   const [opened_files, setOpenedFiles] = useState(false);
   if (!opened_files && manifest_new !== undefined && !lists_reference) setOpenedFiles(true);
-  const is_opening = lists_files || (!opened_files && lists_reference);
+  // projects' own files can be named like the events' too: we show those that are events, once we read them
+  const { not_events, reads_events } = useEventFiles({ outputs: config?.outputs, manifest: viewable ? manifest_new : undefined, output: output_new, show: controls.show });
+  const is_opening = lists_files || (!opened_files && lists_reference) || reads_events;
 
   // The references shown together with the one compared, for the viewers that show them (images and plots): their run
   // that matches this one, and its files. They are there before their runs and files, so that viewers keep their place.
@@ -360,8 +363,8 @@ const OutputCard = memo(function OutputCard(props) {
   // Runs created from code show the series they logged, their test reports, benchmarks and profiles, and without
   // visualizations of the project their images..., without anything in qaboard.yaml, before the project's visualizations
   const views = useMemo(
-    () => with_run_files(config_visualizations(outputs_config), manifest_new, output_new),
-    [outputs_config, manifest_new, output_new],
+    () => with_run_files(config_visualizations(outputs_config), manifest_new, output_new, not_events),
+    [outputs_config, manifest_new, output_new, not_events],
   );
   const { options, parse_errors, should_register } = useMemo(
     () => compute_options(views, with_options ? manifest_new : undefined),

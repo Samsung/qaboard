@@ -30,7 +30,7 @@ qaboard: finished: https://qaboard.example.com/...
 The first time, `qa upload` needs a [server and a token](/docs/upload-results#quick-start). The run has:
 - **The recording**, that the web app [replays next to the reference's](/docs/user-guide/other-viewers#recordings).
 - **Two metrics**, `events/errors` and `events/warnings`.
-- ***drive.events.jsonl***, with each event and its time.
+- ***drive.events.jsonl***, with each event and its time. The web app lists [what is new, gone or changed](/docs/user-guide/other-viewers#events) since the reference.
 
 It reads MCAP files with ROS 1, ROS 2, protobuf or JSON messages. ROS bags (*.bag*, *.db3*) are converted to MCAP, that the web app
 can open: `qa upload` sends the MCAP, not the bag.
@@ -99,8 +99,8 @@ for those of *drive.mcap*. This needs no extra install, and gives the same metri
 {"time": 12.4, "name": "collision", "severity": "error", "text": "with pallet_3"}
 {"time": 31.0, "name": "planner", "severity": "warning", "text": "no path found", "duration": 3.2, "count": 14}
 ```
-`time`, in seconds since the start, and `name` are required. `severity` is `info` when it's missing. For Rerun's *.rrd* files, that
-`qa` doesn't read, write this file next to them.
+`time`, in seconds since the start, and `name` are required ([all the fields](/docs/viewers#events)). For Rerun's *.rrd* files, that `qa` doesn't
+read, write this file next to them.
 
 ## From Python {/* #sdk */}
 To compute more than the metrics above, read the values:

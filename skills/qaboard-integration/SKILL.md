@@ -125,7 +125,8 @@ def run(context):
 - `qa/main.py`'s folder is on the import path: keep helpers next to it, import the project's own code.
 - Return a flat dict of numbers. Wrap them in `Metric(...)` where they're returned (the default), or call
   `define_metric("psnr", ...)` once at module level for a metric returned from many places: the web app then knows the
-  unit, the target and which way is better, and the gate can use them. Only the metrics a run returns get definitions:
+  unit, the target and which way is better, and the gate can use them. Without it, QA-Board guesses the direction of a few
+  names only (`rmse`, `psnr`...) and says it's a guess: declare them. Only the metrics a run returns get definitions:
   `define_metric` for a metric the run doesn't return does nothing. Don't write `metrics_definitions.json` from
   Python: `qa` writes it at the end of the run. Strings become tags; `"params": {...}` adds configuration tags (e.g.
   the model evaluated), `"badges": [...]` links (model card, training run).
@@ -171,7 +172,8 @@ graphs (profilers' files as they are: `*.folded`, `*.speedscope.json`, pprof's `
 `qaboard.flamegraphs.save_flame_graph`, https://samsung.github.io/qaboard/docs/flame-graphs), benchmark files
 (`*.benchmarks.json`, `*-bench.json`...), LLM conversations (`transcript.json`: `{"messages": [...]}` in OpenAI's, Anthropic's or Inspect's shape; Inspect
 JSON logs with `type: transcript`; promptfoo's `results.json`: `qa upload results.json` makes a run per test, with its pass rate and cost), HTML reports (no scripts), point clouds (`.pcd`, `.ply`, `.las`), 2D fields of numbers (`.npy`, `.npz`, NetCDF `.nc`, `.fits`, float or georeferenced `.tif`: save the array, not a PNG of it), 3D volumes (NIfTI `.nii`, MRC `.mrc` and `.map`, gzipped too; `unit: Å` when the file can't say it; `path_labels: labels.nii.gz` draws a label map over them), robotics recordings
-(`.mcap`, `.rrd`: the Rerun viewer, https://samsung.github.io/qaboard/docs/viewers#recordings), CSV and TSV (`.csv`, `.tsv`; other names with `type: csv`: signals over time open as curves on the reference's axes, lists as a table; `key: peak` matches rows, https://samsung.github.io/qaboard/docs/viewers#csv), S-parameters (`.s2p`...) and ngspice's or LTspice's `.raw` as curves (`columns: [V(out)]` picks the signals, https://samsung.github.io/qaboard/docs/viewers#signals), text (diffed; `path_groundtruth: truth.txt` marks the words of transcripts and translations that are wrong).
+(`.mcap`, `.rrd`: the Rerun viewer, https://samsung.github.io/qaboard/docs/viewers#recordings), what happened during the run and when
+(`events.jsonl`, `*.events.jsonl`: a JSON object per line, `{"time": 12.4, "name": "collision", "severity": "error", "text": "with pallet_3"}`, shown without configuration as what is new and gone against the reference; write the file even when it's empty, https://samsung.github.io/qaboard/docs/viewers#events), CSV and TSV (`.csv`, `.tsv`; other names with `type: csv`: signals over time open as curves on the reference's axes, lists as a table; `key: peak` matches rows, https://samsung.github.io/qaboard/docs/viewers#csv), S-parameters (`.s2p`...) and ngspice's or LTspice's `.raw` as curves (`columns: [V(out)]` picks the signals, https://samsung.github.io/qaboard/docs/viewers#signals), text (diffed; `path_groundtruth: truth.txt` marks the words of transcripts and translations that are wrong).
 `path: "frames/:frame.png"` makes one visualization with a slider over the files; `default_hidden: true` for debug
 files. https://samsung.github.io/qaboard/docs/visualizations
 

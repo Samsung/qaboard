@@ -97,7 +97,9 @@ def run(context):
   `np.save(output_dir / "temperature.npy", array)`, or NetCDF for units and coordinates: https://samsung.github.io/qaboard/docs/viewers#fields. Volumes (3D scans, stacks): NIfTI `.nii` or `.nii.gz`, from an array with `write_volume(output_dir / "volume.nii.gz", stack, spacing=(dz, dy, dx))` (`from qaboard.volumes import write_volume`; `run.log_volume(name, stack, spacing=)` with `start_run()`: shown without a qaboard.yaml, with the `*label*`, `*seg*` and `*truth*` files next to it), shown slice by slice
   (`path_labels: labels.nii.gz` for the run's label map, `path_groundtruth` for the true one, same grid; `label_names: {1: Lesion, 2: Liver}` names the labels:
   https://samsung.github.io/qaboard/docs/viewers#volumes). Trajectories:
-  text with a `type: 6dof/txt` visualization. Sounds: `.wav`, `.flac`, `.mp3`... (`view: spectrogram`, `mode: difference` for
+  TUM's format in a `*.tum` file (`t x y z qx qy qz qw`, spaces), shown without a qaboard.yaml with a `truth.tum` next to it; other names, KITTI poses and
+  tab-separated values with a header need a `type: 6dof/txt` visualization (`path_groundtruth` for the truth). Nothing is aligned:
+  https://samsung.github.io/qaboard/docs/viewers#trajectories. Sounds: `.wav`, `.flac`, `.mp3`... (`view: spectrogram`, `mode: difference` for
   what shows first, moments to loop as `roi: [{label, start, end}]` in seconds in the input's metadata:
   https://samsung.github.io/qaboard/docs/viewers#audio). Robotics recordings: `.mcap` (ROS 2 or Foxglove messages, e.g. written with
   the `foxglove-sdk` package) or Rerun's `.rrd`, shown in the Rerun viewer next to the reference's
@@ -106,9 +108,12 @@ def run(context):
   metrics `events/errors` and `events/warnings` of its log and diagnostics, and lists them in `drive.events.jsonl`. `qa run` does it for
   the recordings under `output_dir` with `outputs: {recordings: true}`; `recordings: {events: [collision], topics: {error: {topic:
   /control/debug.cross_track_error, metrics: [max, p95, {time_over: 0.5}]}}}` adds always-present counts, plots and metrics. No log in the
-  recording: no count. Simulators can write `events.jsonl` themselves, a line per event: `{"time": 12.4, "name": "collision", "severity":
-  "error", "text": "with pallet_3"}`. For more, `qaboard.read_recording(path, topics={...}).values(name)`:
+  recording: no count. For more, `qaboard.read_recording(path, topics={...}).values(name)`:
   https://samsung.github.io/qaboard/docs/robot-recordings.
+- Events that your code or simulator writes, like collisions and errors: `events.jsonl` or `*.events.jsonl`, a line each with `time`
+  (seconds since the start) and `name`, and optionally `severity` (`error`, `warning`, `info`), `text`, `duration` and `count`. They give the
+  same metrics, without the extra install. Keep names stable, and write the file even when nothing happened:
+  https://samsung.github.io/qaboard/docs/viewers#events.
 - Formats and viewer options: https://samsung.github.io/qaboard/docs/viewers
 
 ## Another language or process

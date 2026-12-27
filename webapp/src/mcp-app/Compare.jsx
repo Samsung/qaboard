@@ -12,8 +12,8 @@ function Metric({ m }) {
   const total = t ? t.better + t.worse + t.same : 0;
   const consistency = text(m.consistency);
   return <tr>
-    <td className="qa-name" title={text(m.label)}>{text(m.metric)} <span className="qa-muted" title={`better when ${m.smaller_is_better ? "lower" : "higher"}`}>
-      {m.smaller_is_better === true ? "↓" : m.smaller_is_better === false ? "↑" : "?"}{m.aggregation && m.aggregation !== "average" && ` ${text(m.aggregation)}`}</span></td>
+    <td className="qa-name" title={text(m.label)}>{text(m.metric)} <span className="qa-muted" title={`better when ${m.smaller_is_better ? "lower" : "higher"}${m.direction_guessed === true ? ": a guess from its name" : ""}`}>
+      {m.smaller_is_better === true ? "↓" : m.smaller_is_better === false ? "↑" : "?"}{m.direction_guessed === true && "?"}{m.aggregation && m.aggregation !== "average" && ` ${text(m.aggregation)}`}</span></td>
     <td className="qa-num">{number(m.ref, m.suffix, m.scale)}</td><td className="qa-num">{number(m.new, m.suffix, m.scale)}</td>
     <td className={`qa-num ${verdictClass(m.median)}`}>{m.change === "absolute" ? delta(m.delta, m) : change(m.delta_relative)}</td>
     <td className="qa-num">{m.change === "absolute" ? delta(m.paired_delta, m) : change(m.paired_change)}</td>

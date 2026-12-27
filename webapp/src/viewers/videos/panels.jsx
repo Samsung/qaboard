@@ -72,7 +72,7 @@ const notes = info => {
   return list;
 };
 
-export const InfoPanel = ({ infos, names, comparing, loading, error, elements }) => {
+export const InfoPanel = ({ infos, names, comparing, loading, error, unavailable, elements }) => {
   // the browser's counts change as the videos play
   const [, redraw] = useState(0);
   useEffect(() => {
@@ -92,6 +92,7 @@ export const InfoPanel = ({ infos, names, comparing, loading, error, elements })
   return <div className="qiv-panel video-info-panel">
     <div className="qiv-panel-title"><span>What's in the {comparing ? 'files' : 'file'}</span>{loading && <Spinner size={12} label="Reading the files" />}</div>
     {error && <div className="qiv-warning-text">{error}</div>}
+    {unavailable && <div className="qiv-hint">{unavailable}</div>}
     <table className="qiv-shortcuts video-info">
       {comparing && <thead><tr><th><span className="qa-sr-only">Property</span></th><th>{names.new}</th><th>{names.reference}</th></tr></thead>}
       <tbody>
@@ -149,7 +150,7 @@ const PixelOf = ({ label, intent, display, decoded, pixel, base, why, showMode =
 
 // The pixel under the pointer (point: { u, v } in [0, 1] of the frames), for the videos in the order they show
 // labeled: the videos' labels already say their sizes. hint: the gestures, for touch screens (no tooltips)
-export const Readout = ({ controller, point, videos, sizes, frames, why, unavailable, order, comparing, names, neutral, diff, base, onToggleBase, tiles, pinned = false, onUnpin, pinHint = 'click a pixel to pin it', labeled = false, hint }) => {
+export const Readout = ({ controller, point, videos, sizes, frames, why, order, comparing, names, neutral, diff, base, onToggleBase, tiles, pinned = false, onUnpin, pinHint = 'click a pixel to pin it', labeled = false, hint }) => {
   'use no memo';
   const pixel = which => {
     const size = sizes[which];
@@ -172,11 +173,12 @@ export const Readout = ({ controller, point, videos, sizes, frames, why, unavail
   const intent = which => neutral ? 'neutral' : which === 'new' ? 'primary' : 'warning';
   if (!point) {
     // Until a pixel is hovered, like the image viewer: the sizes when they tell something (one video, or sizes that
-    // differ), and what can't be shown. The gestures are in the tooltips and the shortcuts, but on touch screens.
+    // differ). The gestures are in the tooltips and the shortcuts, but on touch screens. Not that the decoded values need
+    // an account: the menu of the pixels' values says so to those who ask for them.
     const show_sizes = !labeled && (!comparing || sizesDiffer(sizes.new, sizes.reference));
     return <div className="qiv-readout qiv-muted">
       {show_sizes && <span>{shown.map(which => comparing ? `${names[which]} ${formatSize(sizes[which]) ?? '…'}` : formatSize(sizes[which]) ?? '…').join(' · ')}</span>}
-      {(hint || unavailable) && <span className="qiv-readout-hint">{hint}{hint && unavailable && ' · '}{unavailable && <span className="qiv-warning-text">{unavailable}</span>}</span>}
+      {hint && <span className="qiv-readout-hint">{hint}</span>}
     </div>;
   }
   const { method } = normalizeDiff(diff);

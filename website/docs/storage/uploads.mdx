@@ -61,8 +61,10 @@ outputs:
 - **A run that fails or is interrupted** still sends what it wrote, with its log.
 - **A run that is done again** replaces the files the server had.
 - **Files the server can't take**, e.g. larger than its limit (1 GB by default): `qa` names them, and the run still
-  shows with its other files. In CI the command fails; elsewhere it prints the error and goes on. Save big outputs
-  in a shared storage.
+  shows with its other files. In CI the command fails; elsewhere it prints the error and goes on. For a file that is too
+  large, it says what you can do [on this server](#too-large).
+- **A storage quota nearly full**: `qa` [says what is left](/docs/user-guide/storage-quotas#in-your-terminal) once it sent
+  the files.
 - **`qa batch`** names the runs the server doesn't have entirely, with any [runner](/docs/runners): in CI, it fails,
   even when all the runs passed. `--action-on-existing=skip` does those runs again.
 - **Links to folders**, and links to files outside the run's folder, aren't sent: `qa` lists them. Copy what you want
@@ -115,7 +117,8 @@ A project can mix both: machines that mount the shared storage save in it, and t
 | `login_required`, `sign_in_required`, `token_invalid`, `token_expired`, `token_revoked` | Files always need a token: `qa auth login`, or `QABOARD_TOKEN` in CI ([create one](/docs/user-guide/account#access-tokens) with the `read` and `ingest` scopes) |
 | `missing_scope`, `token_project`, `missing_role` | The token lacks the `ingest` scope, is restricted to other projects, or its user can't send this project's results: ask the project's owners |
 | `uploads_disabled`, `uploads_unsupported_project` | The server takes no files, or not this project's: ask its [administrators](/docs/backend-admin/uploads) |
-| `too_large`, `storage_full` | The file is over the server's limit (1 GB by default), or its disk is full: save big outputs in a shared storage, or ask its administrators |
+| `too_large` | The file is over the limit (1 GB by default): see [below](#too-large) |
+| `storage_full` | The server's disk is full: ask its administrators |
 | none: *QA-Board didn't confirm that it saved the file* | Something in front of QA-Board answered in its place, often a proxy with a limit on the size of requests: ask its [administrators](/docs/backend-admin/uploads#limits) |
 | `not_running` | The run already ended: its files don't change anymore. Run it again |
 | `invalid_path`, `path_conflict` | A file's name can't be saved, e.g. a file where the run has a folder of the same name |
@@ -123,6 +126,22 @@ A project can mix both: machines that mount the shared storage save in it, and t
 | `batch_token_limited` | A batch QA-Board started only changes its own batch |
 
 Refusals of tokens: [the HTTP API](/docs/http-api#authentication); the files' endpoint: [Send a run's files](/docs/http-api#upload-files).
+
+### Files that are too large {/* #too-large */}
+`qa` says the file's size, the limit, and what you can do on your server. For example:
+
+```
+core.4242 is 1.4 GB: this server takes files up to 1 GB, so it wasn't kept. Files this big are often there by mistake
+(a core dump, a cache): remove it or write it outside the run's folder. If it belongs with the results, ...
+```
+
+- **It's there by mistake**: delete it before the run ends, or write it outside the run's folder.
+- **You need it, and the project has a [bucket](/docs/storage/buckets#largest-file)**: a project owner raises the limit in
+  **Admin → Storage**. If the bucket came from the server's administrators, ask them.
+- **You need it, and there's no bucket**: a project owner can [connect one](/docs/storage/buckets), where files can be up
+  to 5 TB. Or ask the administrators to raise [the server's limit](/docs/backend-admin/uploads#limits).
+- **`qa` says that something in front of QA-Board refused it**: a proxy or a CDN has a lower limit. Send that message to
+  your administrators.
 
 ## Where next
 <Cards>

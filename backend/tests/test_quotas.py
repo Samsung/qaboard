@@ -98,3 +98,25 @@ def test_nothing_is_read_or_refused_without_quotas(monkeypatch):
   monkeypatch.setattr(quotas, 'quotas', lambda: ())
   monkeypatch.setattr(quotas, 'used', lambda *a, **k: pytest.fail("usage is read only when something limits"))
   assert quotas.admit('team/a', 'alice', 10 ** 15, 'server') is None
+  assert quotas.left('team/a', 'alice', 'server', batch_id=1) is None
+
+
+@pytest.mark.parametrize("scope, user, who, ask", [
+  ('member', 'alice', "alice can store 100 GB in team/a", "owners for more"),
+  ('user', 'alice', "alice", "administrators"),
+  ('project', None, "The project team/a can store 100 GB", "administrators"),
+  ('group', None, "team/", "administrators"),
+])
+def test_what_is_left_is_said_like_refusals(scope, user, who, ask, monkeypatch):
+  monkeypatch.setenv('QABOARD_URL', 'https://qa.example.com')
+  row = Quota(1, scope, 'team/' if scope == 'group' else 'team/a', user or '', 'server', 100 * GB)
+  said = quotas.left_message(scope, 'team/a', user, row, 'server', 90 * GB, True)
+  assert who in said and "(90%), 10 GB left. To make room, delete runs" in said and ask in said and "refused" not in said
+  # the same ways out as a refusal's
+  refusal = quotas.refusal_message(scope, 'team/a', user, row, 'server', 90 * GB, 20 * GB)
+  assert said.split("To make room, ")[1] == refusal.split("To continue, ")[1]
+  # nearly full isn't 100%
+  assert "(99%)" in quotas.left_message(scope, 'team/a', user, row, 'server', 100 * GB - 1, True)
+  assert "will be refused" in quotas.left_message(scope, 'team/a', user, row, 'server', 100 * GB, True)
+  reported = quotas.left_message(scope, 'team/a', user, row, 'server', 100 * GB, False)
+  assert "it's full. This server only reports it, and still takes files" in reported and "refused" not in reported

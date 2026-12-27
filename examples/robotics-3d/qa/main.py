@@ -43,8 +43,11 @@ DEFAULT_FLAGS = {
 }
 VERSION = 1   # bump when the outputs change without the code that computes them
 
-# The first time qa imports this file, it generates the sequences' ground truth (about 20 s, see make_sequences.py)
-ensure_sequences(INPUTS)
+# The first time qa imports this file, it generates the sequences' ground truth (about 20 s, see make_sequences.py).
+# Not in the processes that generate it: where they start by importing this file (macOS, Python 3.14), they would wait
+# for their parent, which waits for them.
+if __name__ != '__mp_main__':
+    ensure_sequences(INPUTS)
 
 
 def read_flags(params=None):

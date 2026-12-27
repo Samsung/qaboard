@@ -1,5 +1,5 @@
 {
-  "_": "What readers make of the .events.jsonl files here, in Python and in the web app. Format: docs/design/recordings.md. `events`: sorted by time, the fields we know, `info` when the severity is missing or unknown; lines that aren't events are skipped. null: the file isn't ours. `compare`: per name and severity, the events closest in time are pairs, and what is left is new or gone.",
+  "_": "What readers make of the .events.jsonl files here, in Python and in the web app. Format: docs/design/recordings.md. `events`: sorted by time, the fields we know, `info` when the severity is missing or unknown; lines that aren't events are skipped. null: the file isn't ours. `compare`: per name and severity, the events with the same text (numbers aside) then the others are pairs, the closest in time first, and what is left is new or gone. `compare_texts`: the same for events given here, as [time, text], each named collision; `changed`: the pairs that are another error.",
   "events": {
     "new.events.jsonl": [
       {
@@ -89,5 +89,16 @@
         "docked"
       ]
     ]
-  }
+  },
+  "compare_texts": [
+    {"case": "another error", "severity": "error", "new": [[300, "with a person"]], "reference": [[10, "with pallet_3"]], "pairs": [[300, 10]], "changed": [[300, 10]]},
+    {"case": "in another order", "severity": "error", "new": [[10, "with a person"], [50, "with pallet_3"]], "reference": [[11, "with pallet_3"], [49, "with a person"]], "pairs": [[10, 49], [50, 11]], "changed": []},
+    {"case": "only the numbers differ", "severity": "error", "new": [[10, "with pallet_12 at 3 m/s"]], "reference": [[12, "with pallet_3 at 0.25 m/s"]], "pairs": [[10, 12]], "changed": []},
+    {"case": "the same text far apart, and another one close", "severity": "error", "new": [[10, "with a person"], [300, "with pallet_3"]], "reference": [[10, "with pallet_3"]], "pairs": [[300, 10]], "changed": [], "added": [10]},
+    {"case": "what is left once the same texts are paired", "severity": "error", "new": [[10, "with pallet_3"], [20, "with a person"], [90, null]], "reference": [[12, "with pallet_3"], [30, "with a shelf"], [80, "with a door"], [200, "with a wall"]], "pairs": [[10, 12], [20, 30], [90, 80]], "changed": [[20, 30], [90, 80]], "gone": [200]},
+    {"case": "a text on one side only", "severity": "error", "new": [[10, null]], "reference": [[10, "with pallet_3"]], "pairs": [[10, 10]], "changed": [[10, 10]]},
+    {"case": "no texts", "severity": "error", "new": [[10, null]], "reference": [[20, null]], "pairs": [[10, 20]], "changed": []},
+    {"case": "a warning", "severity": "warning", "new": [[10, "with a person"]], "reference": [[10, "with pallet_3"]], "pairs": [[10, 10]], "changed": []},
+    {"case": "an info", "severity": "info", "new": [[10, "with a person"]], "reference": [[10, "with pallet_3"]], "pairs": [[10, 10]], "changed": []}
+  ]
 }

@@ -141,7 +141,7 @@ const Side = ({ side }) => <SideLabel color={side.color.css} label={side.label} 
 
 const direction_text = metric => metric.smaller_is_better === null || metric.smaller_is_better === undefined
   ? null
-  : metric.smaller_is_better ? 'lower is better' : 'higher is better';
+  : `${metric.smaller_is_better ? 'lower' : 'higher'} is better${metric.direction_guessed ? ' (a guess)' : ''}`;
 // The baseline's icon, after its name
 const BaselineMark = ({ side }) => side.is_base
   ? <span className="qa-baseline-mark" role="img" aria-label="the baseline" title={`${side.label} is the baseline: the other results are compared to it`}><Icon icon="alignment-bottom" size={10}/></span>

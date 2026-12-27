@@ -98,7 +98,7 @@ worse than in the reference.
 - **Worse** comes from your metrics' definitions, in your code or your metrics file (see
   [Declaring metrics](/docs/computing-quantitative-metrics#declaring-metrics)): with `smaller_is_better: false`, a
   smaller value is worse. Regression rules need to know which way is better: they fail with an error for metrics that
-  were not declared, declared in code without `smaller_is_better`, or with `smaller_is_better: null`. In a metrics
+  were not declared (but for a few [well-known names](/docs/computing-quantitative-metrics#guessed), like `rmse`: the report then says it's a guess), declared in code without `smaller_is_better`, or with `smaller_is_better: null`. In a metrics
   file, metrics without `smaller_is_better` are "smaller is better". `min`, `max` and the limits on changes work with
   any metric.
 - Percentages, like `5%`, are relative to the magnitude of the reference's value.
