@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { createContext, use, useState } from "react";
 import {
   Alert,
   AnchorButton,
@@ -118,8 +118,15 @@ const RunBadge = ({badge}) => {
 
 // What users can do with a run: redo it, mark it as failed, delete it...
 // `children`: menu items shown before the actions, e.g. what we know about the run (see RunInfoMenu)
+// A page that lists runs its own way says how to delete one: `onDelete(output, { soft })` opens its confirmation
+export const RunDeletionContext = createContext(null)
+
 const RunActionsMenu = ({ output, project, commit, children }) => {
-  const is_logged = useUser().is_logged
+  const { is_logged, user_name } = useUser()
+  const onDelete = use(RunDeletionContext)
+  // developers can delete anyone's runs: the confirmation says whose it is
+  const ran_by = output.data?.user
+  const others = !!ran_by && !!user_name && ran_by !== user_name
   const [waiting, setWaiting] = useState(false)
   // deletes need confirming: 'delete' or 'delete-files', and redoing a run that ran local changes: 'redo'
   const [confirming, setConfirming] = useState(null)
@@ -192,8 +199,8 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
         intent={Intent.DANGER}
         minimal
         disabled={waiting || !is_logged}
-        shouldDismissPopover={false}
-        onClick={() => setConfirming('delete')}
+        shouldDismissPopover={!!onDelete}
+        onClick={() => onDelete ? onDelete(output, { soft: false }) : setConfirming('delete')}
       />}
       {id && !deleted && <MenuItem
         icon="trash"
@@ -202,8 +209,8 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
         intent={Intent.DANGER}
         minimal
         disabled={waiting || !is_logged}
-        shouldDismissPopover={false}
-        onClick={() => setConfirming('delete-files')}
+        shouldDismissPopover={!!onDelete}
+        onClick={() => onDelete ? onDelete(output, { soft: true }) : setConfirming('delete-files')}
       />}
       {/* rendered in a portal; while it's open, the menu's popover stays open */}
       <Alert
@@ -234,6 +241,7 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
           : confirming === 'delete-files'
           ? <><p><strong>Delete the files of {name}?</strong></p><p>Its metrics are kept.</p></>
           : <><p><strong>Delete {name}?</strong></p><p>Its output files and metrics will be deleted. This can't be undone.</p></>}
+        {confirming !== 'redo' && others && <p>It was run by <strong>{ran_by}</strong>.</p>}
       </Alert>
     </Menu>
   )

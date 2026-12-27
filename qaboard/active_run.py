@@ -548,6 +548,9 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
   )
 
 
+# What we say of a run that failed or diverged: the server keeps as much (backend/api/outputs.py)
+MAX_ERROR = 300
+MAX_NOT_FINITE = 100
 DOCS = 'https://samsung.github.io/qaboard/docs/log-from-code'
 # in the run.json of the runs start_run() starts
 STARTED_WITH = 'qaboard.start_run'
@@ -661,7 +664,8 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
       raise TypeError(f"start_run(experiment={experiment!r}, label={label!r}): they are the same argument, give one of them")
     if batch == experiment:
       batch = None
-    label = experiment
+    # "a//b/" is the level "b" of "a" in the web app: one name, one folder
+    label = '/'.join(part for part in experiment.split('/') if part.strip()) or experiment
   # which run, and where: no side effects, `qa upload --dryrun` prints the same
   plan = plan_run(input, configs=configs, batch=batch, label=label, project=project, commit=commit, output_dir=output_dir,
                   share=share, resume=resume, summary=summary, database=database, platform=platform, server=server,
@@ -683,11 +687,31 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
   for active in _same_run(plan.output_dir):
     _say(f"the run in {active.output_dir} was not finished: finishing it before starting it again")
     active.finish()
+  replaced = None if _from_upload else _replaces(plan)
   run = _planned_run(plan, _make_run_dir(plan), token=token, capture_output=capture_output, axes=axes, input_metadata=metadata)
+  if replaced:
+    attempt = attempts.attempt_of(run.output_dir)
+    _say(f"WARNING: {f'attempt {attempt} of the same run' if attempt > 1 else 'the same run again'}: it replaces the earlier one, that ended well. {replaced}")
   run._start()
   if _from_upload:
     _explain_defaults(plan)
   return run
+
+
+def _replaces(plan: RunPlan) -> str | None:
+  """
+  What to do to keep both, when the run takes the place of one that ended well: people who start their script twice, to
+  see the noise, otherwise lose the first result without a word. Not after a failure: then they do want to replace it.
+  """
+  if plan.resume or plan.custom_output:
+    return None
+  try:
+    before = json.loads((plan.output_dir / METRICS_FILE).read_text(encoding='utf-8'))
+  except (OSError, ValueError):
+    return None
+  if not isinstance(before, dict) or before.get('is_failed') is not False:
+    return None
+  return "The same experiment, input and configs on the same commit are one run: to keep both, add what differs, e.g. {'seed': 1}, to configs=."
 
 
 def _make_run_dir(plan: RunPlan) -> Path:
@@ -1326,6 +1350,17 @@ class ActiveRun:
         metrics[MISSED] = list(self._missed)
     return metrics
 
+  def _not_finite(self) -> dict[str, int]:
+    """
+    The metrics that are the last value of a series that ended NaN or infinite, and since which step: the metric is the
+    last finite value, and the web app says that it isn't the run's result, nor the best one.
+    """
+    if self._series is None:
+      return {}
+    diverged = {key: step for key, step in self._series.not_finite.items()
+                if key not in self._metrics and self._summary_of(key) in ('last', 'mean')}
+    return dict(list(diverged.items())[:MAX_NOT_FINITE])
+
   def _misses(self, metrics: Mapping[str, Any]) -> list[dict[str, Any]]:
     """What the server will say the run misses (qaboard/targets.py)"""
     return misses({**metrics, MISSED: self._missed} if self._missed else metrics, self._all_definitions(metrics))
@@ -1583,6 +1618,12 @@ class ActiveRun:
     with self._lock:
       metrics = self._current_metrics(final=final)
       data = {**self._data, 'params': dict(self._params), **kept_logs, **resources, **({'artifacts': artifacts} if artifacts else {})}
+      if final:
+        # why it failed in a line, for lists, and the metrics not to trust
+        if self.is_failed and self.error:
+          data['error'] = self.error.strip()[:MAX_ERROR]
+        if not_finite := self._not_finite():
+          data['not_finite'] = not_finite
       if final and self._uploads_files:
         # None when the server has them all: it keeps the `data` of an earlier end
         data['files_missing'] = self._reporter.files_missing

@@ -474,6 +474,7 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
             exc_type, exc_value, exc_traceback = sys.exc_info()
             # the traceback of the project's code: it says where to fix it
             ui.error(f"Your `run` function raised an exception: {e!r}")
+            run_context.error = f"{type(e).__name__}: {e}"
             try:
               exc_type, exc_value, exc_traceback = sys.exc_info()
               ui.echo(''.join(traceback.format_exception(exc_type, exc_value, exc_traceback)), fg='red')
@@ -878,6 +879,9 @@ def send_results(run_context, **kwargs):
   if getattr(run_context, 'results', None) is None and (kwargs.get('is_failed') or (kwargs.get('metrics') or {}).get('is_failed')):
     if why := stopped.reason(getattr(run_context, 'started_at', None)):
       kwargs['data'] = {**(kwargs.get('data') or {}), 'stopped': why}
+    elif error := getattr(run_context, 'error', None):
+      # in a line, for lists of runs: the log has the traceback
+      kwargs['data'] = {**(kwargs.get('data') or {}), 'error': error.strip()[:300]}
   # if it's interrupted, mark_aborted ends it with those
   run_context.results = kwargs
   shared = is_ci or obj.get('share')

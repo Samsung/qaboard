@@ -77,6 +77,7 @@ export const make_runs = (now = Date.now()) => {
       id, platform: 'linux', configurations: ['configs/detector.yaml', configs], extra_parameters: {},
       data: {
         sdk: { script: 'train.py', qaboard_version: '1.9.0' }, user, origin, ...(commit === 'c2' && user === 'bob' ? { dirty: true } : {}),
+        ...(failed ? { error: 'FloatingPointError: the loss is NaN at step 500', not_finite: { 'train/loss': 510, 'val/loss': 600, 'val/mAP': 600 } } : {}),
         // what run.log_params() and run.log_link() reported
         params: {
           device: 'cuda:0', world_size: 1, weights: 25_557_032, optimizer: { name: 'adamw', betas: [0.9, 0.999], weight_decay: 0.05 },
@@ -153,8 +154,16 @@ const select = (runs, params) => runs.filter(run =>
   && (!params.get('user') || run.batch.user_name === params.get('user'))
   && (!params.get('status') || params.get('status').split(',').some(status => status === status_of(run) || (status === 'missed' && run.missed)))
   && (!params.get('origin') || params.get('origin').split(',').includes(run.batch.origin))
-  && (!params.get('since_days') || Date.parse(run.started_at) > Date.now() - Number(params.get('since_days')) * 24 * HOUR)
+  && (!params.get('since_days') || run.is_running || Date.parse(run.started_at) > Date.now() - Number(params.get('since_days')) * 24 * HOUR)
 );
+
+// Metrics of the runs that diverged come last, like the server's (backend/backend/runs_list.py)
+const sorted_by = (runs, sort) => {
+  if (!sort) return [...runs].sort((a, b) => (b.is_running - a.is_running) || b.started_at.localeCompare(a.started_at));
+  const [desc, key] = [sort.startsWith('-'), sort.replace(/^-/, '')];
+  const value = run => key.startsWith('metrics.') ? (run.data.not_finite?.[key.slice(8)] === undefined ? run.metrics[key.slice(8)] : null) : Date.parse(run.started_at);
+  return [...runs].sort((a, b) => (value(a) == null) - (value(b) == null) || (desc ? -1 : 1) * (value(a) - value(b)));
+};
 
 const experiments_of = runs => {
   const rows = new Map();
@@ -186,16 +195,39 @@ export const mockRunsApi = async (page, { runs = make_runs(), user = 'alice', ho
     if (pathname === '/api/v1/project' || pathname === '/api/v1/project/') return json({ qatools_config: config, has_runs_from_code: true });
     if (pathname.startsWith('/api/v1/experiments'))
       return route.fulfill({ json: experiments_of(select(runs, searchParams)), headers: { 'X-Has-More': 'false', 'Access-Control-Expose-Headers': 'X-Has-More' } });
+    if (pathname === '/api/v1/runs/delete') {
+      const body = route.request().postDataJSON();
+      const params = new URLSearchParams(Object.entries(body).filter(([, value]) => typeof value !== 'object').map(([key, value]) => [key, String(value)]));
+      const targets = body.ids ? runs.filter(run => body.ids.includes(run.id)) : select(runs, params).filter(run => prefix_of(run.batch.experiment, params.get('experiment')));
+      const going = targets.filter(run => !run.is_pending);
+      if (!body.dry_run) {
+        if (body.soft) going.forEach(run => { run.deleted = true; });
+        else going.forEach(run => runs.splice(runs.indexOf(run), 1));
+        return json({ deleted: going.map(run => run.id), kept: [], files_kept: 0 });
+      }
+      const users = {};
+      for (const run of going) if (run.batch.user_name !== user) users[run.batch.user_name] = (users[run.batch.user_name] ?? 0) + 1;
+      const dates = going.map(run => run.started_at).sort();
+      return json({
+        total: targets.length, ids: going.map(run => run.id), others: { count: Object.values(users).reduce((a, b) => a + b, 0), users }, ci: 0,
+        running: targets.length - going.length, milestones: { count: 0, names: [] }, files_already_deleted: 0, bytes: going.length * 512_000_000,
+        oldest: dates[0] ?? null, newest: dates.at(-1) ?? null, more: false,
+      });
+    }
     if (pathname.startsWith('/api/v1/runs')) {
+      const ids = searchParams.get('ids')?.split(',');
+      if (ids) return json(runs.filter(run => ids.includes(String(run.id))).map(public_run));
       const node = searchParams.get('experiment');
       const q = (searchParams.get('q') ?? '').toLowerCase();
-      const found = select(runs, searchParams)
-        .filter(run => prefix_of(run.batch.experiment, node))
-        .filter(run => !q || q.split(/\s+/).every(word => JSON.stringify(public_run(run)).toLowerCase().replace(/[{}"]/g, '').replace(/:/g, '=').includes(word)))
-        .sort((a, b) => (b.is_running - a.is_running) || b.started_at.localeCompare(a.started_at));
+      const all_time = new URLSearchParams(searchParams);
+      all_time.delete('since_days');
+      const in_node = list => list.filter(run => prefix_of(run.batch.experiment, node));
+      const older = in_node(select(runs, all_time)).length - in_node(select(runs, searchParams)).length;
+      const found = sorted_by(in_node(select(runs, searchParams))
+        .filter(run => !q || q.split(/\s+/).every(word => JSON.stringify(public_run(run)).toLowerCase().replace(/[{}"]/g, '').replace(/:/g, '=').includes(word))), searchParams.get('sort'));
       const offset = Number(searchParams.get('offset') ?? 0), limit = Number(searchParams.get('limit') ?? 100);
       const page_runs = found.slice(offset, offset + limit).map(public_run);
-      return route.fulfill({ json: page_runs, headers: { 'X-Has-More': String(found.length > offset + limit), 'Access-Control-Expose-Headers': 'X-Has-More' } });
+      return route.fulfill({ json: page_runs, headers: { 'X-Has-More': String(found.length > offset + limit), ...(offset === 0 ? { 'X-Older': String(older) } : {}), 'Access-Control-Expose-Headers': 'X-Has-More, X-Older' } });
     }
     const commit = Object.values(commits).find(c => pathname.startsWith(`/api/v1/commit/${c.id}`));
     if (commit) {

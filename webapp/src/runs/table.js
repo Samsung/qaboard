@@ -61,6 +61,12 @@ export const metric_direction = (key, info) => {
   return { smaller: null, guessed: true };
 };
 
+// Since which step a metric is NaN or infinite, undefined when it isn't: its value is the last finite one, from before the
+// run diverged. It isn't the run's result, and must not be the best (qaboard/active_run.py _not_finite)
+export const diverged_at = (run, key) => run.data?.not_finite?.[key];
+// A metric's value to compare runs by
+const metric_value = (run, key) => diverged_at(run, key) === undefined ? run.metrics?.[key] : undefined;
+
 // The best value of each metric among the runs: { [key]: value }. Only for metrics with a known direction, and
 // when more than one run has a value: one run alone is not "the best".
 export const best_values = (runs, keys, available_metrics) => {
@@ -68,7 +74,7 @@ export const best_values = (runs, keys, available_metrics) => {
   for (const key of keys) {
     const { smaller } = metric_direction(key, available_metrics?.[key]);
     if (smaller === null) continue;
-    const values = runs.map(run => run.metrics?.[key]).filter(is_number);
+    const values = runs.map(run => metric_value(run, key)).filter(is_number);
     if (values.length < 2) continue;
     best[key] = smaller ? Math.min(...values) : Math.max(...values);
   }
@@ -128,7 +134,7 @@ const sort_value = (run, key, labels) => {
   if (key === 'duration') return duration_seconds(run);
   if (key === 'commit') return run.commit?.authored_datetime ?? '';
   if (key === 'status') return status_order.indexOf(run_status(run));
-  if (key.startsWith('metrics.')) return run.metrics?.[key.slice('metrics.'.length)];
+  if (key.startsWith('metrics.')) return metric_value(run, key.slice('metrics.'.length));
   if (key.startsWith('params.')) return run_params(run)[key.slice('params.'.length)];
   return undefined;
 };
@@ -214,3 +220,9 @@ export const start_snippet = experiment => [
   '    for step in range(1000):',
   '        run.log({"train/loss": loss}, step=step)',
 ].join('\n');
+
+// The rows between two, in the order shown: what shift-click ticks. Only the second when the first isn't shown anymore.
+export const ids_between = (ids, from, to) => {
+  const [a, b] = [ids.indexOf(from), ids.indexOf(to)];
+  return a < 0 || b < 0 ? [to] : ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+};

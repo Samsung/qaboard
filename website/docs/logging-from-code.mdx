@@ -69,7 +69,8 @@ If you come from an experiment tracker:
 | Summary | Metrics | `run.log_metrics({...})`, and each series' last value |
 
 Two runs with other configurations are two runs, shown side by side in the batch. Starting the same run again is a
-new attempt of it: see [run again, or resume](#attempts).
+new attempt of it: see [run again, or resume](#attempts). When the earlier one ended well, `start_run()` warns you that it
+replaces it.
 
 **There are no run ids to generate or keep track of.** Trackers that name runs with a random id can't tell that
 Tuesday's run and today's are the same training on two commits. QA-Board can, because the configuration names the

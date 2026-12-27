@@ -49,11 +49,12 @@ export const useHighlight = () => {
   // for those still waiting, some for a run the pointer left, and the page freezes for seconds.
   const waiting = useRef(new Set());
   const restyle_all = () => plots.current.forEach(element => {
-    if (waiting.current.has(element) || is_highlighted(element.data, shown())) return;
+    // (a plot that was removed has no data anymore)
+    if (!element.data || waiting.current.has(element) || is_highlighted(element.data, shown())) return;
     waiting.current.add(element);
     restylePlot(element, () => {
       waiting.current.delete(element);
-      return is_highlighted(element.data, shown()) ? null : highlight_update(element.data, shown());
+      return !element.data || is_highlighted(element.data, shown()) ? null : highlight_update(element.data, shown());
     });
   });
   const highlight = id => {

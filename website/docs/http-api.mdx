@@ -405,8 +405,10 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
 - `GET /runs?project=<project>&experiment=<experiment>`: the runs of an experiment and of those under it, whatever
   their commit, the running first, each with its batch and commit; `since_days=`, `scope=mine`, `status=running,failed`
   (or `missed`, `pending`, `finished`),
-  `origin=webapp,local` and `q=` (the web app's filter) narrow them. `GET /experiments?project=<project>`: the
-  experiments, with their counts of runs: what the [Runs page](/docs/user-guide/runs) shows.
+  `origin=webapp,local` and `q=` (the web app's filter) narrow them, and `sort=-metrics.val/mAP` gives the best first.
+  `GET /experiments?project=<project>`: the experiments, with their counts of runs: what the
+  [Runs page](/docs/user-guide/runs) shows. `POST /runs/delete` deletes several runs, or says what it would delete
+  (`dry_run`).
 
 ```bash
 curl -i "$QABOARD_URL/api/v1/commits?project=kitefin/detector&q=committer:arjun&limit=50&offset=50"

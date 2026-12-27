@@ -2,7 +2,7 @@ import { Classes, Icon, Intent, Spinner, Tag } from "@blueprintjs/core";
 
 import { missed_reason_text } from "../attention/text";
 import { missed_of } from "../missed";
-import { run_status } from "../runStatus";
+import { run_status, why_failed } from "../runStatus";
 
 // A run's status, quiet when it went fine. The same width for all statuses: the names next to it line up.
 const status_style = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', width: 26 };
@@ -20,6 +20,6 @@ export const StatusTag = ({ output, style, available_metrics }) => {
   const status = run_status(output);
   const title = status === 'missed'
     ? `Misses its targets: ${missed_of(output).map(reason => missed_reason_text(reason, available_metrics)).join(' · ')}`
-    : status_titles[status];
+    : why_failed(output) ? `Failed: ${why_failed(output)}` : status_titles[status];
   return <span title={title} style={{ ...status_style, ...style }}>{status_icons[status]}</span>;
 };

@@ -218,7 +218,8 @@ and the **?** icon in the box recalls the syntax.
 | `low-light facade` | matching **both** words |
 | `-gradient` | **not** matching "gradient" |
 | `facade\|foliage` | matching either word |
-| `denoise_strength:1.6` | with the tuning parameter `denoise_strength` equal to 1.6 (also `denoise_strength=1.6`) |
+| `denoise_strength:1.6` | with the tuning parameter `denoise_strength` equal to 1.6 (also `denoise_strength=1.6`), as a number: not 1.65 |
+| `denoise_strength>1.6` | with a larger one. Also `>=`, `<`, `<=`, and numbers like `lr<1e-3` |
 | `status:failed` | that failed. `-status:failed` keeps the others. (`fail` or `crash` work too, but also match inputs named like that) |
 | `pending` or `running` | that are not finished |
 | `status:success` | that succeeded (not failed, pending or running). `-status:success` keeps the others |

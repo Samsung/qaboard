@@ -802,6 +802,8 @@ class TestRunsPageUrl(unittest.TestCase):
     self.assertEqual(get.call_args.kwargs['params'], {
       'project': 'kitefin/detector', 'experiment': 'backbone/lr-sweep', 'since_days': 7, 'scope': 'mine',
       'status': 'running,failed', 'q': 'lr=0.01', 'limit': 500, 'offset': 0,
+      # a link's run is found when it is older than the page's time window
+      'ids': '11',
     })
     # the run open in the page: its link gives that run
     self.assertEqual([r.id for r in found], [11])
@@ -822,12 +824,20 @@ class TestRunsPageUrl(unittest.TestCase):
 
   def test_defaults_and_overrides(self):
     with mock_get([]) as get:
-      runs("https://qaboard/kitefin/detector/runs", since=3)
+      runs("https://qaboard/kitefin/detector/runs?selected=11&days=99999", since=3)
     params = get.call_args.kwargs['params']
+    # what the arguments narrow isn't asked by id: the server would ignore them
+    self.assertNotIn('ids', params)
     self.assertEqual((params['project'], params['since_days'], params['scope'], params['origin']), ('kitefin/detector', 3, 'all', 'webapp,local'))
     self.assertNotIn('experiment', params)
     with self.assertRaisesRegex(ValueError, 'Runs page'):
       runs("https://qaboard/kitefin/detector/runs", commit='abc')
+
+  def test_the_longest_time_window(self):
+    with mock_get([]) as get:
+      runs("https://qaboard/kitefin/detector/runs/a//b/?days=99999")
+    params = get.call_args.kwargs['params']
+    self.assertEqual((params['since_days'], params['experiment']), (3650, 'a/b'))
 
   def test_commit_pages_stay_commit_pages(self):
     with mock_get(commit_response()) as get:

@@ -7,8 +7,10 @@ import { parse_query, path_segment, stringify_query } from "../selection";
 import { default_options } from "../viewers/series/series";
 import { parse_ref } from "../publicIds";
 
+// The longest time window the server takes, for "All time" (backend/backend/api/runs.py)
+export const MAX_DAYS = 3650;
 // The time windows offered, in days. Any number in the URL works.
-export const WINDOWS = [1, 7, 30, 90, 365];
+export const WINDOWS = [1, 7, 30, 90, 365, MAX_DAYS];
 export const DEFAULT_DAYS = 30;
 export const STATUSES = ['running', 'pending', 'failed', 'finished', 'missed'];
 
@@ -31,7 +33,7 @@ export const runs_state = search => {
   const smoothing = Number(query.smoothing);
   return {
     scope: query.scope === 'mine' ? 'mine' : 'all',
-    days: Number.isInteger(days) && days > 0 ? days : DEFAULT_DAYS,
+    days: Number.isInteger(days) && days > 0 ? Math.min(days, MAX_DAYS) : DEFAULT_DAYS,
     status: list(query.status).filter(s => STATUSES.includes(s)),
     // the CI's runs are left out unless asked: they are not experiments
     ci: query.ci === '1',

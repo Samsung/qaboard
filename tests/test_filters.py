@@ -21,6 +21,12 @@ class TestLikeTheWebApp(unittest.TestCase):
         kept = filter_runs(case['filter'], outputs.values())
         self.assertEqual([str(o['id']) for o in kept], case['matches'])
 
+  def test_numbers_are_compared_as_numbers(self):
+    fixture = FIXTURE['on_numbers']
+    for case in fixture['cases']:
+      with self.subTest(filter=case['filter']):
+        self.assertEqual([str(o['id']) for o in filter_runs(case['filter'], fixture['outputs'].values())], case['matches'])
+
   def test_searched_text_is_the_web_apps(self):
     # what filter_batch builds in webapp/src/utils.js, for the first run of the fixture
     text = searched_text_of(FIXTURE['outputs']['1'])
