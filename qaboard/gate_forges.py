@@ -14,7 +14,7 @@ from urllib.parse import quote
 from .gate_accept import Discussion, apply_acceptances, find_commands
 from .gate_checks import overall_verdict, verdict_of
 from .gate_config import EXIT_CODES, EXPERIMENTAL_NOTICE, GateConfig, section_label
-from .gate_report import count_accepted, markdown_refused, markdown_rules_changes, markdown_section, markdown_text, status_description, verdict_title
+from .gate_report import ICONS, count_accepted, markdown_refused, markdown_rules_changes, markdown_section, markdown_text, markdown_title, status_description
 from .http_client import LOG_HOOKS, credentials_stay_on_host
 
 
@@ -146,7 +146,8 @@ def cut_text(text: str, length: int) -> str:
   fence = ''
   for ticks in re.findall(r'^(`{3,})$', kept, re.M):
     fence = '' if ticks == fence else fence or ticks
-  return kept + (f'\n{fence}' if fence else '') + '\n\n…the rest is in the Metrics diff.\n\n'
+  is_folded = kept.count('<details') > kept.count('</details>')
+  return kept + (f'\n{fence}' if fence else '') + ('\n\n</details>' if is_folded else '') + '\n\n…the rest is in the Metrics diff.\n\n'
 
 
 def comment_body(result: dict[str, Any], context: str, existing: str | None = None) -> str:
@@ -165,11 +166,10 @@ def comment_body(result: dict[str, Any], context: str, existing: str | None = No
   verdict = overall_verdict([s['verdict'] for s in sections])
 
   # the marker comes first: it's how we tell our comment from those that quote it (find_comments)
-  head = [comment_marker(context), f"### Quality gate: {verdict_title(verdict, sum(s.get('accepted', 0) for s in sections))}", '']
+  head = [comment_marker(context), markdown_title(verdict, sum(s.get('accepted', 0) for s in sections)), '']
   if len(sections) > 1:
-    head += [' · '.join(f"**{markdown_text('CI' if s['label'] == 'default' else s['label'])}**: {s['verdict']}" for s in sections), '']
-  tail = [*markdown_refused(result), *markdown_rules_changes(result), f"<sub>{EXPERIMENTAL_NOTICE}</sub>", '',
-          f"<sub>For commit {markdown_text(sha[:10])}. `qa gate` updates this comment when new results come in.</sub>"]
+    head += [' · '.join(f"{ICONS[s['verdict']]} **{markdown_text('CI' if s['label'] == 'default' else s['label'])}**: {s['verdict']}" for s in sections), '']
+  tail = [*markdown_refused(result), *markdown_rules_changes(result), f"<sub>For commit {markdown_text(sha[:10])}. `qa gate` updates this comment when new results come in. {EXPERIMENTAL_NOTICE}</sub>"]
 
   def render(details: bool) -> list[str]:
     return [s['body'] if 'body' in s else '\n'.join(markdown_section(s['batch'], project, details=details)) + '\n' for s in sections]
