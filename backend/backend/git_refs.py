@@ -191,16 +191,32 @@ def is_on_branch(session, commit, branch: str) -> bool:
 
 
 def branches_query(session, project_id: str):
-  """The branches of a project's commits: a query of (name, date of its latest commit)"""
+  """The branches of a project's commits: a query of (name, date of its latest commit), and those two columns"""
   from sqlalchemy import func
   from .models import CiCommit, CommitRef, GitRef
   if all_saved(session, [project_id]):
-    name = GitRef.name
-    query = (session.query(name, func.max(CiCommit.authored_datetime))
-             .select_from(GitRef).join(CommitRef, CommitRef.ref_id == GitRef.id).join(CiCommit, CiCommit.id == CommitRef.ci_commit_id)
-             .filter(CiCommit.project_id == project_id, GitRef.repo.in_(possible_repos(project_id)), GitRef.kind == BRANCH))
+    # Each ref's latest commit, then their names: joining the names to every commit takes 3 times longer
+    refs = (session.query(CommitRef.ref_id, func.max(CiCommit.authored_datetime).label('latest'))
+            .join(CiCommit, CiCommit.id == CommitRef.ci_commit_id)
+            .filter(CiCommit.project_id == project_id)
+            .group_by(CommitRef.ref_id)
+            .subquery())
+    # (a parent repository can have a branch of the same name)
+    name, latest = GitRef.name, func.max(refs.c.latest)
+    query = (session.query(name, latest)
+             .select_from(refs).join(GitRef, GitRef.id == refs.c.ref_id)
+             .filter(GitRef.repo.in_(possible_repos(project_id)), GitRef.kind == BRANCH))
   else:
-    name = func.regexp_replace(CiCommit.branch, '^origin/', '')
-    query = (session.query(name, func.max(CiCommit.authored_datetime))
+    name, latest = func.regexp_replace(CiCommit.branch, '^origin/', ''), func.max(CiCommit.authored_datetime)
+    query = (session.query(name, latest)
              .filter(CiCommit.project_id == project_id, CiCommit.branch.isnot(None), CiCommit.branch != ''))
-  return query.group_by(name), name
+  return query.group_by(name), name, latest
+
+
+def analyze(session):
+  """
+  After fill() saved many: until PostgreSQL knows how many commits each branch has (autovacuum: minutes later, or never when
+  it's off), it can read all of a server's commits to find a branch's
+  """
+  session.execute(text("ANALYZE git_refs, commit_refs"))
+  session.commit()
