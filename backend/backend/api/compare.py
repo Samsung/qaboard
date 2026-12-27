@@ -330,6 +330,10 @@ def compare_commit(commit_id):
   bit_accuracy = None
   if request.args.get('bit_accuracy', '').lower() in ('1', 'true', 'yes'):
     bit_accuracy = compare_bit_accuracy(comparison['tests'], batch.outputs if batch else [], ref_batch.outputs if ref_batch else [], commit_config(commit))
+    # Which files count is in the commit's qaboard.yaml: `qa gate` says when it's not what the reference's says
+    ref_config = (ref_commit.data or {}).get('qatools_config') if ref_commit else None
+    if isinstance(ref_config, dict):
+      bit_accuracy['checked_files'] = {'commit': commit_config(commit).get('bit_accuracy') or {}, 'reference': ref_config.get('bit_accuracy') or {}}
 
   # Runs that were done again: reviewers want to know when a result took several attempts (backend/attempts.py)
   compared_dicts = [o for o in new_dicts if o.get('output_type') != 'optim_iteration']

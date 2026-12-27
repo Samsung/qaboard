@@ -124,3 +124,18 @@ class TestPatterns(RedTeam):
     # the reference has it: it's a name
     result = check(named(self.worse), named(self.ref), [{'metric': 'ps*', 'max_regression': '1%'}], definitions)
     self.assertEqual([(c['metric'], c['status']) for c in checks_of(result) if c['metric']], [('ps*', 'pass')])
+
+
+class TestBitAccuracy(RedTeam):
+  def test_a_commit_that_ignores_the_files_that_changed(self):
+    def result(commit, reference, required=True, **project):
+      files = {'commit': commit, 'reference': reference}
+      return check(changed(self.ref), self.ref, [], project={'require_bit_accuracy': required, **project}, bit_accuracy={'checked': 6, 'mismatched': 0, 'unavailable': 0, 'checked_files': files})
+    ignored = result({'ignore': ['*.png']}, {})
+    self.assertEqual((ignored['verdict'], said(ignored)), ('pass', [('files that bit accuracy ignores: none → *.png', True)]))
+    self.assertEqual(result({'ignore': '*.png'}, {}, on_looser_rules='fail')['verdict'], 'fail')
+    self.assertEqual(said(result({'patterns': 'a.json'}, {'patterns': ['a.json', '*.png']})), [('files compared for bit accuracy: a.json, *.png → a.json', True)])
+    self.assertEqual(said(result({'patterns': ['a.json']}, {})), [('files compared for bit accuracy: all → a.json', True)])
+    self.assertEqual(said(result({}, {'patterns': ['a.json'], 'ignore': ['b']})), [('files compared for bit accuracy: a.json → all', False), ('files that bit accuracy ignores: b → none', False)])
+    self.assertEqual(said(result({'ignore': ['b']}, {'ignore': 'b'})), [])
+    self.assertEqual(said(result({'ignore': ['b']}, {}, required=False)), [])

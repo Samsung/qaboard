@@ -789,6 +789,18 @@ def test_bit_accuracy_of_files_that_only_one_run_has(compare_api, dummy_app, tmp
   assert data['bit_accuracy'] == {'checked': 3, 'mismatched': 1, 'unavailable': 0, 'missing_files': 2, 'added_files': 2}
 
 
+def test_compare_says_which_files_count_for_bit_accuracy(compare_api, dummy_app):
+  """For `qa gate`: a commit's qaboard.yaml can ignore the files that changed"""
+  compare_api.read_manifest = lambda output: None
+  new = make_commit(HEXSHA, {'default': fixture_outputs('new')}, data={'qatools_config': {'bit_accuracy': {'ignore': ['*.png']}}})
+  def files(ref_data):
+    ref = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2, data=ref_data)
+    return call(compare_api, dummy_app, {HEXSHA: new}, 'project=p&bit_accuracy=true', branch_commit=ref).get_json()['bit_accuracy'].get('checked_files')
+  assert files({'qatools_config': {}}) == {'commit': {'ignore': ['*.png']}, 'reference': {}}
+  # we don't know what the reference's was
+  assert files({}) is None
+
+
 def test_compare_says_the_reference_branches(compare_api, dummy_app):
   """For `qa gate`: a commit that changes `project.reference_branch` chooses what it's compared with"""
   project = SimpleNamespace(id='kitefin/camera-isp', data={'qatools_config': {'project': {'reference_branch': 'develop'}}, 'git': {'default_branch': 'trunk'}})

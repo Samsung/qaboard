@@ -130,6 +130,24 @@ def unit_changes(data: dict[str, Any], gate: GateConfig, label: str | None = Non
   return list(changes.values())
 
 
+def checked_files_changes(data: dict[str, Any], gate: GateConfig) -> list[dict[str, Any]]:
+  """When the commit's `bit_accuracy:` compares other files than the reference's, like rules_changes. Older servers don't say"""
+  configs = (data.get('bit_accuracy') or {}).get('checked_files')
+  if not gate.needs_bit_accuracy or not configs:
+    return []
+  def files(side: str, key: str) -> list[str]:
+    value = configs[side].get(key) if isinstance(configs[side], dict) else None
+    return [str(pattern) for pattern in (value if isinstance(value, list) else [value] if value else [])]
+  changes = []
+  for key, what, none in (('patterns', 'files compared for bit accuracy', 'all'), ('ignore', 'files that bit accuracy ignores', 'none')):
+    before, now = files('reference', key), files('commit', key)
+    if set(before) != set(now):
+      # comparing all the files, or more of them, isn't looser. Nor is ignoring fewer
+      looser = bool(now) and (not before or not set(before) <= set(now)) if key == 'patterns' else not set(now) <= set(before)
+      changes.append({'text': f"{what}: {', '.join(before) or none} → {', '.join(now) or none}", 'looser': looser})
+  return changes
+
+
 def target_changes(data: dict[str, Any], gate: GateConfig) -> list[dict[str, Any]]:
   """
   The reference's pass/fail targets that the commit changes, like rules_changes, when a limit on missed targets
@@ -912,7 +930,7 @@ def check_bit_accuracy(data: dict[str, Any], required: bool | str, source: str |
   that people run on their own changes, is stricter.
   """
   strict, counts, tests = required == 'strict', data.get('bit_accuracy') or {}, data.get('tests') or []
-  check: dict[str, Any] = {'kind': 'require_bit_accuracy', 'metric': None, 'limit': None, **counts, 'message': '',
+  check: dict[str, Any] = {'kind': 'require_bit_accuracy', 'metric': None, 'limit': None, **{k: v for k, v in counts.items() if k != 'checked_files'}, 'message': '',
                            **({'strict': True} if strict else {}), **({'source': source} if source else {})}
   if only_reference_missing(data):
     return {**check, 'status': 'unknown', 'message': NO_REFERENCE}
