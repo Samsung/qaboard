@@ -95,10 +95,11 @@ One row per run, the running first, then the latest:
 | Run | What tells it apart from the others: its input when they differ, its configurations and the parameters that vary |
 | Started | When, the latest first |
 | Metrics | The project's main metrics, else those it declared, then the validation metrics. **Metrics** at the top right picks them |
+| Changes | What its code changed since its commit, like `train.py +3 −1`: the file that matters most. Hover it for the others. Only there when a run had [uncommitted changes](/docs/user-guide/local-changes) |
 | Experiment | Its experiment under the level you opened, when it's a deeper one |
 | Parameters | One column per parameter whose value differs between the runs |
 | Who, Duration | Who ran it (click the name to see only their runs), how long it ran or has been running (**live**) |
-| Commit | Its commit, a link to its page. `*` when the code had changes that were not committed |
+| Commit | Its commit, a link to its page |
 
 - **Runs have no random ids**: a run is named by what it ran, its experiment, input and configuration. The same
   configuration on another commit is the same run, compared with it. Several runs of one configuration differ by a
@@ -114,14 +115,15 @@ One row per run, the running first, then the latest:
   [miss their targets](/docs/computing-quantitative-metrics#missed-targets), marked in amber: hover the mark to read
   why) and **Hide failed** are one click away.
 
-### Group runs: by commit, experiment, person, day {/* #groups */}
-**Group by** above the table puts together the runs of a commit, an experiment, a person, a day, or with the same value
+### Group runs: by commit, code, experiment, person, day {/* #groups */}
+**Group by** above the table puts together the runs of a commit, of the same code, an experiment, a person, a day, or with the same value
 of a parameter. Each group has a row with:
 
 - **Each metric's mean ± standard deviation** over its runs, in the metric's column, with the best mean in bold: does this
   commit beat the previous one, over 3 seeds? Runs that failed, diverged or still run don't count.
 - How many runs it has and how many failed, the parameters they share, when the last one started.
 - For a commit, its message, a link to its page.
+- For the **code**, what was changed since the commit. You edit, run, edit again without committing? Each version is a group.
 
 Fold a group with its arrow, tick it to select all its runs, or click **Only these** to plot them alone.
 Groups have the runs loaded: the page says when there are more.
@@ -161,6 +163,8 @@ viewer, as on its commit's page. <kbd>Esc</kbd> or the browser's Back closes it.
 - **Compare with…** picks another run of the table as the reference: its curves are dashed, its images next to the
   run's, its metrics' changes in percent. Any two runs, whatever their commits and experiments.
 - **Tick two rows** and click **Compare the 2 selected** for the same: the second you ticked is the reference.
+- **Code** shows the lines it changed and didn't commit, those that matter most first. Compared with another run, it shows
+  what differs between their code ([what code a run ran](/docs/user-guide/local-changes#compare)).
 - **Logs** has what it printed. A run that failed opens on it.
 - **Open on the commit page** goes to the run's commit, filtered to the run (and compared with the other run): the batch's
   other runs and views.
