@@ -309,20 +309,27 @@ def by_status(checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
   return sorted(checks, key=lambda check: STATUS_ORDER.index(check['status']))
 
 
+def check_reasons(check: dict[str, Any]) -> list[str]:
+  """What the numbers of a check don't say"""
+  reasons = [check['message']] if check.get('message') else []
+  if check['kind'] in PER_TEST_KINDS and (check.get('over_limit') or 0) > 1:
+    reasons.append(f"{check['over_limit']} of {check['tests_compared']} tests are over")
+  return [*reasons, *[text for text in [lost_text(check)] if text]]
+
+
+def check_reference(check: dict[str, Any]) -> str:
+  return '' if check['kind'] in (*ABSOLUTE_KINDS, 'require_bit_accuracy', 'rules', 'expect_batches') else format_value(check.get('ref'), check)
+
+
 def table_rows(batch: dict[str, Any]) -> list[list[str]]:
   rows = []
   for check in by_status(batch['checks']):
     result = {'pass': 'pass', 'fail': 'FAIL', 'warn': 'warning', 'skip': 'skipped', 'unknown': 'unknown', 'accepted': 'accepted'}[check['status']]
     if check['status'] == 'accepted':
       result = accepted_text(check)
-    reasons = [check['message']] if check.get('message') else []
-    if check['kind'] in PER_TEST_KINDS and (check.get('over_limit') or 0) > 1:
-      reasons.append(f"{check['over_limit']} of {check['tests_compared']} tests are over")
-    reasons += [text for text in [lost_text(check)] if text]
-    if reasons:
+    if reasons := check_reasons(check):
       result = f"{', '.join(reasons)}. {result[0].upper()}{result[1:]}" if check['status'] == 'accepted' else f"{result}: {', '.join(reasons)}"
-    ref = '' if check['kind'] in (*ABSOLUTE_KINDS, 'require_bit_accuracy', 'rules', 'expect_batches') else format_value(check.get('ref'), check)
-    rows.append([check_label(check), check_new(check), ref, check_change(check), check_limit(check), result])
+    rows.append([check_label(check), check_new(check), check_reference(check), check_change(check), check_limit(check), result])
   return rows
 
 
@@ -606,13 +613,45 @@ def markdown_text(text: Any) -> str:
   return ''.join(parts)
 
 
+ICONS = {'pass': '✅', 'fail': '❌', 'undecidable': '⏳', 'warn': '⚠️', 'unknown': '❔', 'accepted': '☑️', 'skip': '➖'}
+
+
+def markdown_title(verdict: str, accepted: int) -> str:
+  return f"### {ICONS[verdict]} Quality gate: {verdict_title(verdict, accepted)}"
+
+
+def markdown_summary(batch: dict[str, Any]) -> list[str]:
+  """What failed, in a line: it's what the inbox shows of the forge's email"""
+  failed = [check for check in batch['checks'] if check['status'] == 'fail']
+  if not failed:
+    return []
+  names = [f"**{markdown_text(check['metric'] or check_label(check))}** {markdown_text(check_change(check) or ', '.join(check_reasons(check)) or check_new(check))}".strip() for check in failed[:3]]
+  more = f" and {len(failed) - 3} more" if len(failed) > 3 else ''
+  return [f"{len(failed)} of {plural(len(batch['checks']), 'check')} failed: {', '.join(names)}{more}", '']
+
+
+def markdown_table(checks: list[dict[str, Any]]) -> list[str]:
+  """Few columns, with lines in the cells: people read it on phones, and in emails"""
+  lines = ['| | Check | Result | Limit |', '|---|---|---|---|']
+  for check in checks:
+    metric, label = check['metric'] or '', check_label(check)
+    about = label.removeprefix(metric).removeprefix(', ') if metric else ''
+    new, ref, change = check_new(check), check_reference(check), check_change(check)
+    result = [change or new, f"{ref} → {new}" if change and ref else '', *check_reasons(check), accepted_text(check) if check['status'] == 'accepted' else '']
+    result = [markdown_text(text) for text in result if text]
+    if check['status'] in ('fail', 'warn') and result:
+      result[0] = f"**{result[0]}**"
+    cells = [ICONS[check['status']], '<br>'.join([f"**{markdown_text(metric or label)}**", *([markdown_text(about)] if about else [])]), '<br>'.join(result), markdown_text(check_limit(check))]
+    lines.append(f"| {' | '.join(cells)} |")
+  return [*lines, '']
+
+
 def markdown_section(batch: dict[str, Any], project: str, details: bool = True) -> list[str]:
-  """The Markdown of one label's results: its title, the table, then what reviewers should know. `details`: the
-  lists of tests, which a long comment leaves out first"""
-  title = batch_title(batch, project)
-  links = [f"[Metrics diff]({batch['url']})"] if batch.get('url') else []
+  """The Markdown of one label's results: what failed, the table, what reviewers should know, then the checks that pass. `details`:
+  the lists of tests, which a long comment leaves out first"""
+  links = [f"**[See what changed]({batch['url']})**"] if batch.get('url') else []
   links += [f"[vs {markdown_text(name)}]({reference['url']})" for name, reference in (batch.get('references') or {}).items() if reference.get('url')]
-  lines = [' · '.join([f"**{markdown_text(title)}**", *links]), '']
+  lines = [*markdown_summary(batch), *([' · '.join(links), ''] if links else []), f"<sub>{markdown_text(batch_title(batch, project))}</sub>", '']
   for note in branch_notes(batch):
     lines += [markdown_text(sentence(note)), '']
   lines += [f"- {markdown_text(message)}" for message in batch.get('messages') or []]
@@ -624,16 +663,10 @@ def markdown_section(batch: dict[str, Any], project: str, details: bool = True) 
     # Before the table: it may be cut. A commit that returns many metrics, for a rule on a pattern, doesn't hide that most tests didn't run
     more = [f"and {len(about_tests) - MAX_NOTES} more"] if len(about_tests) > MAX_NOTES else []
     lines += [*[f"- {markdown_text(line)}" for line in [*about_tests[:MAX_NOTES], *more]], '']
-  rows = table_rows(batch)
-  if rows:
-    lines.append('| ' + ' | '.join(HEADER) + ' |')
-    lines.append('|' + '---|' * len(HEADER))
-    for row in rows:
-      cells = [markdown_text(cell) for cell in row]
-      if cells[-1].startswith('FAIL'):
-        cells[-1] = f"**FAIL**{cells[-1].removeprefix('FAIL')}"
-      lines.append('| ' + ' | '.join(cells) + ' |')
-  lines.append('')
+  checks = by_status(batch['checks'])
+  passed = [check for check in checks if check['status'] in ('pass', 'skip')]
+  if len(passed) < len(checks):
+    lines += markdown_table([check for check in checks if check not in passed])
   # always which tests are missing: no limit may be there to say it
   if details and (about_tests := [*details_lines(batch), *tests_lines(batch)]):
     lines += [*[f"- {markdown_text(line)}" for line in about_tests], '']
@@ -642,6 +675,11 @@ def markdown_section(batch: dict[str, Any], project: str, details: bool = True) 
     lines += [f"🔁 {markdown_text(reruns[0])}", *([f"- {markdown_text(line)}" for line in reruns[1:]] if details else []), '']
   for who, commands in proposals(batch):
     lines += [markdown_text(who), *markdown_code_block(commands), '']
+  if passed:
+    # last: when the comment is too long, it's what is cut
+    skipped = sum(check['status'] == 'skip' for check in passed)
+    summary = f"{ICONS['pass']} {plural(len(passed) - skipped, 'check')} passed{f', {skipped} skipped' if skipped else ''}"
+    lines += [f"<details{' open' if len(passed) == len(checks) else ''}><summary>{summary}</summary>", '', *markdown_table(passed), '</details>', '']
   return lines
 
 
@@ -659,7 +697,7 @@ def markdown_refused(result: dict[str, Any]) -> list[str]:
 
 
 def render_markdown(result: dict[str, Any]) -> str:
-  lines = [f"### Quality gate: {verdict_title(result['verdict'], count_accepted(result['batches']))}", '']
+  lines = [markdown_title(result['verdict'], count_accepted(result['batches'])), '']
   lines += [f"- {markdown_text(error)}" for error in other_errors(result)]
   for batch in result['batches']:
     lines += markdown_section(batch, result['project'])
