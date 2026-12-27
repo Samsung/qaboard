@@ -59,6 +59,7 @@ def postgres():
   connection = psycopg2.connect(url)
   try:
     cursor = connection.cursor()
+    # the columns' types are those of the real tables: outputs.data is json, not jsonb like the others
     cursor.execute("""
       CREATE TEMPORARY TABLE ci_commits (id serial PRIMARY KEY, project_id text, hexsha text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE batches (
@@ -68,7 +69,7 @@ def postgres():
       CREATE TEMPORARY TABLE outputs (
         id serial PRIMARY KEY, batch_id integer, output_type text, created_date timestamp, started_at timestamp,
         queued_at timestamp, finished_at timestamp, is_pending boolean, is_running boolean, is_failed boolean, deleted boolean,
-        missed jsonb, metrics jsonb NOT NULL DEFAULT '{}', data jsonb NOT NULL DEFAULT '{}'
+        missed jsonb, metrics jsonb NOT NULL DEFAULT '{}', data json NOT NULL DEFAULT '{}'
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE projects (id text PRIMARY KEY, data jsonb NOT NULL DEFAULT '{}') ON COMMIT DROP;
     """)

@@ -12,3 +12,7 @@ export const run_status = output => {
   if (misses_targets(output)) return 'missed';
   return 'succeeded';
 };
+
+// Why it failed, in a line: why the server ended it (it stopped reporting...), why the run says it was stopped
+// (qaboard/stopped.py), or its error (qaboard/active_run.py). undefined when nobody said.
+export const why_failed = output => output?.is_failed ? output.data?.failed_reason ?? output.data?.stopped ?? output.data?.error : undefined;

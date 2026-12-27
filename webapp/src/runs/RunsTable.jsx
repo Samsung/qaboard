@@ -5,20 +5,22 @@
 // - ticking rows plots only them, and the best values are those of the selected rows;
 // - the row under the pointer comes forward in the plots.
 // Clicking a row opens the run in a panel, with its visualizations (RunPanel.jsx).
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { Button, Checkbox, Classes, HTMLTable, Icon, Intent, Tag, Tooltip } from "@blueprintjs/core";
 
 import { RunNamesHelp } from "./help";
 
 import { Link } from "../router";
+import { RunMenuButton } from "../components/tags";
 import { StatusTag } from "../components/StatusTag";
+import { why_failed } from "../runStatus";
 import { commit_message, format, is_placeholder_commit, metric_info, placeholder_hint, placeholder_title } from "../utils";
 import { run_params } from "../viewers/series/comparison";
 import { started_from_code } from "../viewers/runView";
 import { relative_experiment } from "./tree";
 import { format_metric } from "../components/metrics";
-import { commit_page_url, duration_seconds, format_duration, metric_direction, started } from "./table";
+import { commit_page_url, diverged_at, duration_seconds, format_duration, ids_between, metric_direction, started } from "./table";
 import { absolute, relative, value_text } from "./format";
 
 
@@ -38,6 +40,9 @@ const Table = styled(HTMLTable)`
   .qa-name { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .qa-experiment, .qa-commit-message { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   td.qa-number, th.qa-number { text-align: right; }
+  .qa-why { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--qa-text-danger); }
+  .qa-diverged { color: var(--qa-text-danger); font-size: 12px; }
+  td.qa-tick { user-select: none; }
   .qa-best { font-weight: 700; color: var(--qa-intent-success); }
   tr.qa-group td { background: var(--qa-surface-alt); font-weight: 600; }
 `;
@@ -49,7 +54,9 @@ const swatch = (style, shown) => ({
 });
 
 
-const MetricValue = ({ value, info, best }) => {
+// diverged: since which step it is NaN or infinite
+const MetricValue = ({ value, info, best, diverged }) => {
+  if (diverged !== undefined) return <span className="qa-diverged" title={`NaN or infinite since step ${diverged}${typeof value === 'number' ? `. The last value before was ${value * (info.scale ?? 1)}${info.suffix ?? ''}` : ''}`}>diverged</span>;
   if (value === undefined || value === null) return <span className={Classes.TEXT_MUTED}>—</span>;
   if (typeof value !== 'number') return <span>{String(value)}</span>;
   // rounded like on commit pages, in full on hover. Whole numbers of metrics that don't say how: as they are (12345 steps)
@@ -73,7 +80,7 @@ const MetricHeader = ({ metric, available_metrics }) => {
   const info = metric_info(available_metrics, metric);
   const { smaller, guessed } = metric_direction(metric, available_metrics?.[metric]);
   const direction = smaller === null ? "We don't know if lower is better: declare the metric to highlight the best runs."
-    : `${smaller ? 'Lower' : 'Higher'} is better${guessed ? ' (guessed from its name: declare the metric to be sure)' : ''}. The best value is in bold.`;
+    : `${smaller ? 'Lower' : 'Higher'} is better${guessed ? ' (guessed from its name: declare the metric to be sure)' : ''}. The best value is in bold, runs that diverged aside.`;
   return <Tooltip content={<span><strong>{info.label ?? metric}</strong>{info.description ? <> {info.description}</> : null}<br/>{direction}</span>} hoverOpenDelay={400}>
     <span>{info.short_label ?? info.label ?? metric}{info.suffix ? <span className={Classes.TEXT_MUTED}> [{info.suffix}]</span> : null}</span>
   </Tooltip>;
@@ -88,7 +95,7 @@ const Duration = ({ run }) => {
   </>;
 };
 
-const Row = ({ run, project, label, node, style, plotted, hidden, selected, open, best, contenders, metrics, params, available_metrics, onOpen, onToggleHidden, onToggleSelected, onHover, onUser }) => {
+const Row = ({ run, project, label, node, style, plotted, hidden, selected, open, best, contenders, metrics, params, available_metrics, onOpen, onToggleHidden, onToggleSelected, onTick, onHover, onUser }) => {
   const run_param_values = run_params(run);
   const experiment = relative_experiment(run.batch?.experiment, node);
   const when = started(run);
@@ -110,8 +117,8 @@ const Row = ({ run, project, label, node, style, plotted, hidden, selected, open
     onFocus={() => plotted && !hidden && onHover(run.id)}
     onBlur={() => onHover(null)}
   >
-    <td className="qa-keep" style={{ width: 28 }}>
-      <Checkbox checked={selected} onChange={() => onToggleSelected(run.id)} aria-label={`Select ${label}`} style={{ margin: 0 }}/>
+    <td className="qa-keep qa-tick" style={{ width: 28 }}>
+      <Checkbox checked={selected} onChange={event => onTick(run.id, event.target.checked, event.nativeEvent.shiftKey)} aria-label={`Select ${label}`} style={{ margin: 0 }}/>
     </td>
     <td className="qa-keep" style={{ width: 52, whiteSpace: 'nowrap' }}>
       <Tooltip content={!plotted ? (started_from_code(run) ? 'Not plotted: only the first runs are' : 'Logged no series: started by qa run') : hidden ? 'Show in the plots (h)' : 'Hide from the plots (h)'} hoverOpenDelay={400}>
@@ -127,10 +134,17 @@ const Row = ({ run, project, label, node, style, plotted, hidden, selected, open
       <span style={swatch(style, plotted && !hidden)}/>
     </td>
     <td style={{ width: 24 }}><StatusTag output={run} available_metrics={available_metrics}/></td>
-    <td><div className="qa-name" title={label}>{label}</div></td>
+    <td>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+        <div className="qa-name" title={label}>{label}</div>
+        <span className="qa-keep"><RunMenuButton output={run} project={project} commit={run.commit} type="output" style={{ minWidth: 22, minHeight: 22, padding: 2 }}/></span>
+      </div>
+      {!!why_failed(run) && <div className="qa-why" title={why_failed(run)}>{why_failed(run).split('\n')[0]}</div>}
+      {run.deleted && <Tag minimal icon="trash" title="Its metrics are still there">files deleted</Tag>}
+    </td>
     {node !== null && <td><div className="qa-experiment" title={run.batch?.label}>{experiment || <span className={Classes.TEXT_MUTED}>—</span>}</div></td>}
     {metrics.map(metric => <td key={metric} className="qa-number">
-      <MetricValue value={run.metrics?.[metric]} info={metric_info(available_metrics, metric)} best={contenders.has(run.id) && best[metric] !== undefined && run.metrics?.[metric] === best[metric]}/>
+      <MetricValue value={run.metrics?.[metric]} info={metric_info(available_metrics, metric)} diverged={diverged_at(run, metric)} best={contenders.has(run.id) && best[metric] !== undefined && run.metrics?.[metric] === best[metric]}/>
     </td>)}
     {params.map(param => <td key={param} style={{ whiteSpace: 'nowrap' }}>
       {param in run_param_values ? value_text(run_param_values[param]) : <span className={Classes.TEXT_MUTED}>—</span>}
@@ -181,13 +195,21 @@ const useNow = interval => {
 
 // groups: [{ value, runs, style }] when grouped by a parameter, else null
 export const RunsTable = props => {
-  const { runs, groups, group_by, labels, styles, plotted, hidden, selected, open_id, metrics, params, node, sort, onSort, onSetHidden, onSetSelected } = props;
+  const { runs, groups, group_by, labels, styles, plotted, hidden, selected, open_id, metrics, params, node, sort, onSort, onSetHidden, onSelect, onClearSelection, onSelectOnly } = props;
+  // shift-click ticks (or unticks) from the last row ticked
+  const last_ticked = useRef(null);
+  const onTick = (id, ticked, range) => {
+    const shown = groups ? groups.flatMap(group => group.runs.map(run => run.id)) : runs.map(run => run.id);
+    onSelect(range && last_ticked.current !== null ? ids_between(shown, last_ticked.current, id) : [id], ticked);
+    last_ticked.current = id;
+  };
   const all_selected = runs.length > 0 && runs.every(run => selected.includes(run.id));
   const some_selected = selected.length > 0 && !all_selected;
   const row = run => <Row
     {...props}
     key={run.id}
     run={run}
+    onTick={onTick}
     label={labels[run.id]}
     style={styles[run.id]}
     plotted={plotted.has(run.id)}
@@ -204,7 +226,7 @@ export const RunsTable = props => {
             <Checkbox
               checked={all_selected} indeterminate={some_selected} style={{ margin: 0 }}
               aria-label={all_selected ? 'Unselect all the runs' : 'Select all the runs'}
-              onChange={() => onSetSelected(all_selected || some_selected ? [] : runs.map(run => run.id))}
+              onChange={() => all_selected || some_selected ? onClearSelection() : onSelect(runs.map(run => run.id), true)}
             />
           </th>
           <th style={{ width: 52 }}>
@@ -235,7 +257,7 @@ export const RunsTable = props => {
                   {group_by} = {group.value}
                   <span className={Classes.TEXT_MUTED} style={{ fontWeight: 'normal', marginLeft: 8 }}>{group.runs.length} run{group.runs.length === 1 ? '' : 's'}</span>
                   <Button size="small" variant="minimal" style={{ marginLeft: 8 }} text="Only these"
-                    onClick={() => onSetSelected(group.runs.map(run => run.id))}/>
+                    onClick={() => onSelectOnly(group.runs.map(run => run.id))}/>
                 </td>
               </tr>
               {group.runs.map(row)}

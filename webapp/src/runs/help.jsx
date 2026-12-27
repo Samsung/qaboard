@@ -5,12 +5,12 @@ import { Button, Classes, PopoverNext } from "@blueprintjs/core";
 import { Heading } from "../components/headings";
 import { useSiteConfig } from "../hooks";
 
-const Help = ({ label, title, children, anchor }) => {
+const Help = ({ label, title, children, anchor, page = 'log-from-code', width = 380 }) => {
   const { docs_root } = useSiteConfig();
-  return <PopoverNext placement="bottom-start" content={<div style={{ padding: 12, maxWidth: 380, fontSize: 13, lineHeight: 1.5 }}>
+  return <PopoverNext placement="bottom-start" content={<div style={{ padding: 12, maxWidth: width, fontSize: 13, lineHeight: 1.5 }}>
     <Heading look={5} style={{ marginBottom: 6 }}>{title}</Heading>
     {children}
-    <a href={`${docs_root ?? '/'}docs/log-from-code#${anchor}`} target="_blank" rel="noopener noreferrer">Learn more</a>
+    <a href={`${docs_root ?? '/'}docs/${page}#${anchor}`} target="_blank" rel="noopener noreferrer">Learn more</a>
   </div>}>
     <Button size="small" variant="minimal" icon="help" className={Classes.TEXT_MUTED} aria-label={label} style={{ minHeight: 18, minWidth: 18, padding: 1 }}/>
   </PopoverNext>;
@@ -34,4 +34,24 @@ export const ExperimentsHelp = () => <Help label="How to group runs" title="Expe
     <strong>lr-sweep</strong> › <strong>warmup</strong>. Each level lists and plots every run under it: there are no
     groups or tags to set up, a new name is a new group.
   </p>
+</Help>;
+
+const examples = [
+  ['resnet lr=0.001', 'both words: anywhere in the input, configurations, parameters'],
+  ['lr>0.001 seed=0', 'numbers are compared as numbers: = > >= < <='],
+  ['-warmup', 'without the word'],
+  ['adamw|sgd', 'one or the other (a regular expression)'],
+  ['user:alice branch:main', 'who ran it, its branch'],
+  ['experiment:detector commit:1f2e3d', 'its experiment, its commit'],
+  ['status:failed', 'also success, missed'],
+];
+
+export const FilterHelp = () => <Help label="How to filter the runs" title="Filter the runs" page="user-guide/runs" anchor="filter" width={520}>
+  <p>Every word must match. The filter looks at every run of the time window, not only at those loaded.</p>
+  <table style={{ borderSpacing: '0 4px', marginBottom: 8 }}><tbody>
+    {examples.map(([code, what]) => <tr key={code}>
+      <td style={{ whiteSpace: 'nowrap', paddingRight: 10, verticalAlign: 'top' }}><code>{code}</code></td>
+      <td>{what}</td>
+    </tr>)}
+  </tbody></table>
 </Help>;

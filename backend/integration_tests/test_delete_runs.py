@@ -146,6 +146,16 @@ def test_who_can_delete(sweep, make_client):
   assert exists(Output, runs['mine'].id)
 
 
+def test_viewers_can_not_delete_nor_preview(sweep, monkeypatch):
+  from backend.models import Output
+  alice, runs = sweep
+  monkeypatch.setenv('QABOARD_SIGNED_IN_ROLE', 'viewer')
+  for body in ({"ids": refs(runs['mine'])}, {"ids": refs(runs['mine']), "soft": True}, {"dry_run": True, "experiment": "lr-sweep"}):
+    refused = alice.post(URL, json={"project": PROJECT, **body})
+    assert (refused.status_code, refused.get_json()['reason'], refused.get_json()['required']) == (403, 'missing_role', 'developer')
+  assert exists(Output, runs['mine'].id) and runs['mine'].output_dir.exists()
+
+
 @pytest.mark.parametrize('body', [
   {}, {"ids": []}, {"ids": "all"}, {"ids": [1] * 101},
   # deleting takes ids: not what a selection matches by then
@@ -177,3 +187,20 @@ def test_deleting_the_last_run_alone_deletes_its_batch(sweep):
     assert exists(Batch, runs['mine'].batch_id)
     assert alice.delete(f"/api/v1/output/{refs(runs[name])[0]}/").status_code == 200
   assert not exists(Batch, runs['mine'].batch_id)
+
+
+def test_the_list_sorts_by_what_people_measure(sweep, world):
+  """On the real schema: GET /runs?sort=, a run that diverged last whatever the direction"""
+  from backend.models import Output
+  alice, runs = sweep
+  for name, loss, data in [('mine', 0.3, {}), ('mine-2', 0.01, {'not_finite': {'loss': 12}}), ('bobs', 0.2, {'not_finite': {'other': 3}})]:
+    output = Output.query.filter_by(id=runs[name].id).one()
+    output.metrics, output.data = {'loss': loss}, {**(output.data or {}), **data}
+  world.commit()
+  def sorted_by(sort):
+    answer = alice.get('/api/v1/runs', query_string={'project': PROJECT, 'origin': 'webapp,local', 'sort': sort, 'since_days': 30})
+    assert answer.status_code == 200, answer.get_json()
+    return [run['id'] for run in answer.get_json() if 'loss' in run['metrics']]
+  assert sorted_by('metrics.loss') == [runs['bobs'].id, runs['mine'].id, runs['mine-2'].id]
+  assert sorted_by('-metrics.loss') == [runs['mine'].id, runs['bobs'].id, runs['mine-2'].id]
+  assert len(sorted_by('-duration')) == len(sorted_by('started')) == 3

@@ -5,7 +5,7 @@
 import { DEFAULT_DAYS, has_runs_page, level_search, project_home, runs_path, runs_state, runs_url } from '../state';
 import { ancestors, build_tree, experiment_of, find_node, relative_experiment } from '../tree';
 import {
-  best_values, by_interest, commit_page_url, display_labels, duration_seconds, first_sort, format_duration, group_runs, metric_columns,
+  best_values, by_interest, commit_page_url, display_labels, duration_seconds, first_sort, format_duration, group_runs, ids_between, metric_columns,
   metric_direction, metric_keys, python_snippet, sort_runs,
 } from '../table';
 import { group_band, group_traces, highlight_update, runs_axis } from '../../viewers/series/comparison';
@@ -59,6 +59,7 @@ describe('the address', () => {
   });
 
   it('ignores what makes no sense', () => {
+    expect(runs_state('?days=5000').days).toBe(3650);
     expect(runs_state('?status=missed').status).toEqual(['missed']);
     expect(runs_state('?days=-3&status=done&run=abc&smoothing=2&scope=team')).toMatchObject({ days: DEFAULT_DAYS, status: [], run: null, scope: 'all', series: { smoothing: 0 } });
   });
@@ -159,6 +160,23 @@ describe('the table', () => {
     expect(sort_runs([...runs, { id: 4, is_failed: true }, { id: 5, missed: [{ reason: 'too dark' }] }], { key: 'status', desc: true }).map(r => r.id)).toEqual([4, 5, 1, 2, 3]);
     expect(first_sort('metrics.val/mAP')).toEqual({ key: 'metrics.val/mAP', desc: true });
     expect(first_sort('name')).toEqual({ key: 'name', desc: false });
+  });
+
+  it('never says that a run that diverged is the best, nor first', () => {
+    const run = (id, loss, not_finite) => ({ id, metrics: { loss }, data: { not_finite } });
+    const diverged = run('a', 0.01, { loss: 120 });
+    const runs = [diverged, run('b', 0.3), run('c', 0.2, { other: 3 })];
+    expect(best_values(runs, ['loss'])).toEqual({ loss: 0.2 });
+    expect(sort_runs(runs, { key: 'metrics.loss', desc: false }).map(r => r.id)).toEqual(['c', 'b', 'a']);
+    expect(sort_runs(runs, { key: 'metrics.loss', desc: true }).map(r => r.id)).toEqual(['b', 'c', 'a']);
+  });
+
+  it('ticks the rows between two', () => {
+    const ids = ['a', 'b', 'c', 'd'];
+    expect(ids_between(ids, 'b', 'd')).toEqual(['b', 'c', 'd']);
+    expect(ids_between(ids, 'd', 'b')).toEqual(['b', 'c', 'd']);
+    // the first was filtered out since
+    expect(ids_between(ids, 'z', 'c')).toEqual(['c']);
   });
 
   it('says how long runs ran, and still run', () => {

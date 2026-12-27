@@ -429,8 +429,14 @@ export const invalidateOutputFiles = (queryClient, output_dir_url) => queryClien
   predicate: ({ queryKey: [kind, url] }) => ['manifest', 'file'].includes(kind) && typeof url === 'string' && url.startsWith(`${output_dir_url}/`),
 });
 
+// The Runs page's lists (runs/api.js): its runs are those of the commits
+export const invalidateRuns = (queryClient, project) => queryClient.invalidateQueries({
+  predicate: ({ queryKey: [kind, params] }) => (kind === 'runs' || kind === 'experiments') && params?.project === project,
+});
+
 // After acting on a commit (deleting a batch, a redo...), refresh everything that shows it
 export const invalidateCommit = (queryClient, project, id) => Promise.all([
   queryClient.invalidateQueries({ queryKey: ['commit', project, id] }),
   queryClient.invalidateQueries({ queryKey: ['commits', project] }),
+  invalidateRuns(queryClient, project),
 ]);

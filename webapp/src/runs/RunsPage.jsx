@@ -27,13 +27,16 @@ import { run_styles, varying_params } from "../viewers/series/comparison";
 import { useHighlight } from "../viewers/series/plots";
 import { MAX_RUNS } from "../viewers/SeriesComparison";
 import { started_from_code } from "../viewers/runView";
-import { experimentsQuery, runsPagesQuery, runs_of } from "./api";
+import { MAX_IDS, experiment_params, experimentsQuery, filter_params, is_sorted_by_server, runsByIdQuery, runsPagesQuery, runs_of } from "./api";
 import { build_tree, find_node, path_parts } from "./tree";
-import { WINDOWS, has_runs_page, level_search, runs_path, runs_state, updateRuns } from "./state";
+import { MAX_DAYS, WINDOWS, has_runs_page, level_search, runs_path, runs_state, updateRuns } from "./state";
 import { window_label } from "./format";
 import { MAX_PARAM_COLUMNS, best_values, display_labels, first_sort, group_runs, metric_columns, metric_keys, param_columns, python_snippet, sort_runs, start_snippet } from "./table";
 import { ExperimentTree, describe } from "./ExperimentTree";
 import { RunsTable } from "./RunsTable";
+import { DeleteRunsDialog, runs_text } from "./DeleteRuns";
+import { FilterHelp } from "./help";
+import { RunDeletionContext } from "../components/tags";
 import { Callout } from "../components/headings";
 import { NonIdealState } from "../components/states";
 
@@ -70,6 +73,17 @@ const Page = styled.div`
     margin-bottom: 12px;
   }
   .qa-toolbar .${Classes.CONTROL} { margin-bottom: 0; }
+  .qa-table-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 46px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--qa-border);
+  }
+  /* what to do with the rows ticked, also far down the table: under the navbar */
+  .qa-table-bar.qa-selection { position: sticky; top: 50px; z-index: 5; background: var(--qa-surface-alt); }
   pre.qa-snippet {
     margin: 0;
     padding: 10px 12px;
@@ -125,14 +139,21 @@ const ColumnsMenu = ({ keys, shown, onChange }) => {
   </PopoverNext>;
 };
 
+// How many runs the time window hides: the server counts them up to 1000
+const older_text = older => older > 1000 ? 'more than 1,000' : older.toLocaleString('en-US');
+
 // When the page has nothing to show: say why, and how to get runs here
-const Empty = ({ state, experiment, docs_root, user, has_runs }) => {
-  const when = state.days === 1 ? 'in the last 24 hours' : state.days === 365 ? 'in the last year' : `in the last ${state.days} days`;
+const Empty = ({ state, experiment, docs_root, user, has_runs, older }) => {
+  const when = state.days >= MAX_DAYS ? 'yet' : state.days === 1 ? 'in the last 24 hours' : state.days === 365 ? 'in the last year' : `in the last ${state.days} days`;
   const filtered = state.status.length > 0 || !!state.q || !!state.user;
   if (filtered)
     return <NonIdealState icon="filter" title="No run matches the filters"
-      action={<Button icon="cross" text="Clear the filters" onClick={() => updateRuns({ status: [], q: '', user: '' })}/>}/>;
-  const wider = WINDOWS.find(days => days > state.days && (!state.ci || days <= MAX_DAYS_WITH_CI));
+      description={older > 0 ? `It looked at the runs ${when}: ${older_text(older)} are older.` : undefined}
+      action={<span style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+        <Button icon="cross" text="Clear the filters" onClick={() => updateRuns({ status: [], q: '', user: '' })}/>
+        {older > 0 && <Button icon="history" text="Look at older runs too" onClick={() => updateRuns({ days: MAX_DAYS }, { replace: false })}/>}
+      </span>}/>;
+  const wider = older > 0 ? MAX_DAYS : WINDOWS.find(days => days > state.days && (!state.ci || days <= MAX_DAYS_WITH_CI));
   return <NonIdealState
     icon="lab-test"
     title={`No runs${state.scope === 'mine' ? ' of yours' : ''}${experiment ? ` in ${experiment}` : ''}${state.ci ? '' : ' outside the CI'} ${when}`}
@@ -145,7 +166,7 @@ const Empty = ({ state, experiment, docs_root, user, has_runs }) => {
       </p>}
     </div>}
     action={<span style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
-      {wider && <Button icon="history" text={window_label(wider)} onClick={() => updateRuns({ days: wider })}/>}
+      {wider && <Button icon="history" text={older > 0 ? `Show ${older_text(older)} older` : window_label(wider)} onClick={() => updateRuns({ days: wider })}/>}
       {state.scope === 'mine' && user.is_logged && <Button icon="people" text="Everyone's" onClick={() => updateRuns({ scope: 'all' })}/>}
       {!state.ci && <Button icon="build" intent={has_runs ? Intent.PRIMARY : undefined} text="With the CI's runs" onClick={() => updateRuns({ ci: true, days: Math.min(state.days, MAX_DAYS_WITH_CI) })}/>}
     </span>}
@@ -169,17 +190,28 @@ const RunsPage = () => {
   const runs_query = useInfiniteQuery(runsPagesQuery({ project, experiment, state }));
   const loaded = useMemo(() => runs_of(runs_query.data), [runs_query.data]);
   const scanned = runs_query.data?.pages?.at(-1)?.scanned;
+  const older = runs_query.data?.pages?.[0]?.older ?? 0;
+
+  // Runs of the address that aren't among those loaded: a link to an older run, rows ticked before the filters changed.
+  // They open, compare and plot like the others, without a row in the table.
+  const loaded_ids = new Set(loaded.map(run => run.id));
+  const elsewhere = [...new Set([state.run, state.compare, ...state.selected])].filter(id => id !== null && !loaded_ids.has(id)).slice(0, MAX_IDS);
+  const elsewhere_query = useQuery(runsByIdQuery({ project, ids: runs_query.isSuccess && !runs_query.isPlaceholderData ? elsewhere : [] }));
+  const others = useMemo(() => elsewhere_query.data ?? [], [elsewhere_query.data]);
+  const known = useMemo(() => [...new Map([...others, ...loaded].map(run => [run.id, run])).values()], [others, loaded]);
+  const find_run = id => id === null ? null : known.find(run => run.id === id) ?? null;
 
   // what tells the runs apart: their names, the parameters' columns, the groups
-  const labels = useMemo(() => display_labels(loaded), [loaded]);
+  const labels = useMemo(() => display_labels(known), [known]);
   const varying = useMemo(() => varying_params(loaded), [loaded]);
   const params = param_columns(varying, loaded).slice(0, MAX_PARAM_COLUMNS);
   const group_by = varying.includes(state.group_by) ? state.group_by : '';
   const runs = useMemo(() => sort_runs(loaded, state.sort, labels), [loaded, state.sort, labels]);
 
   // The plots: the runs started from code (only they log series), the selected ones if any, at most MAX_RUNS
-  const selected = state.selected.filter(id => loaded.some(run => run.id === id));
-  const candidates = runs.filter(run => started_from_code(run) && !run.deleted && run.output_dir_url);
+  const selected = state.selected.filter(id => find_run(id));
+  const not_shown = selected.filter(id => !loaded_ids.has(id));
+  const candidates = [...runs, ...others.filter(run => not_shown.includes(run.id))].filter(run => started_from_code(run) && !run.deleted && run.output_dir_url);
   const pool = selected.length > 0 ? candidates.filter(run => selected.includes(run.id)) : candidates;
   const plottable = pool.slice(0, MAX_RUNS);
   const plotted = new Set(plottable.map(run => run.id));
@@ -208,16 +240,29 @@ const RunsPage = () => {
   const [q, onQ] = useUrlText(state.q, value => updateRuns({ q: value }));
 
   const toggle_in = (key, id) => {
-    const values = new Set(key === 'hidden' ? state.hidden : state.selected);
+    // from the address, not from the last render: people tick faster than the page renders
+    const values = new Set(runs_state(window.location.search)[key]);
     if (!values.delete(id)) values.add(id);
     updateRuns({ [key]: [...values] });
   };
-  const open_run = runs.find(run => run.id === state.run) ?? null;
-  const compare_run = runs.find(run => run.id === state.compare) ?? null;
+  const set_selected = (ids, ticked) => {
+    const values = new Set(runs_state(window.location.search).selected);
+    for (const id of ids) values[ticked ? 'add' : 'delete'](id);
+    updateRuns({ selected: [...values] });
+  };
+  const open_run = find_run(state.run);
+  const compare_run = find_run(state.compare);
   // two selected runs: compare them, the first ticked with the second
-  const selected_runs = selected.map(id => runs.find(run => run.id === id)).filter(Boolean);
-  // a run in the address that isn't in the runs loaded, e.g. a link to an older one
-  const missing_run = state.run !== null && runs_query.isSuccess && !open_run;
+  const selected_runs = selected.map(find_run).filter(Boolean);
+  // a link to a run that isn't there anymore, or that we couldn't ask for
+  const missing_run = state.run !== null && runs_query.isSuccess && !open_run && (elsewhere_query.isError || (elsewhere_query.isSuccess && !elsewhere_query.isPlaceholderData));
+
+  // The deletion people confirm: { target, title, soft, hidden_count, experiment }
+  const [deleting, setDeleting] = useState(null);
+  const delete_selected = () => setDeleting({ target: { project, ids: selected }, hidden_count: not_shown.length });
+  const delete_matching = () => setDeleting({ target: filter_params({ project, experiment, state }), title: 'every run that matches the filters' });
+  const delete_experiment = path => setDeleting({ target: experiment_params({ project, experiment: path }), title: <>the experiment <code>{path}</code></>, experiment: path });
+  const delete_run = (run, { soft }) => setDeleting({ target: { project, ids: [run.id] }, soft });
 
   const live = loaded.some(run => run.is_running);
   const node_totals = node?.totals ?? tree.totals;
@@ -251,6 +296,24 @@ const RunsPage = () => {
       history.back();
     } else updateRuns({ run: null, compare: null });
   };
+  const compare_selected = () => {
+    opened_here.current = true;
+    const [run, compare] = selected_runs;
+    updateRuns({ run: run?.id, compare: compare?.id }, { replace: false });
+  };
+  const onDeleted = ({ ids, soft }) => {
+    if (soft) return;
+    const now = runs_state(window.location.search);
+    const left = values => [...values].filter(id => !ids.includes(id));
+    updateRuns({
+      selected: left(now.selected), hidden: left(now.hidden),
+      ...(ids.includes(now.run) ? { run: null, compare: null } : ids.includes(now.compare) ? { compare: null } : {}),
+    });
+    if (ids.includes(now.run)) opened_here.current = false;
+    // the experiment is empty, but for the runs kept: the level above
+    const gone = deleting?.experiment;
+    if (gone && (experiment === gone || experiment.startsWith(`${gone}/`))) go_to(path_parts(gone).slice(0, -1).join('/'));
+  };
   const close_ref = useRef(close);
   useEffect(() => { close_ref.current = close; });
   const has_open_run = state.run !== null;
@@ -266,7 +329,7 @@ const RunsPage = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [has_open_run]);
 
-  return <Page>
+  return <RunDeletionContext value={user.is_logged ? delete_run : null}><Page>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 6 }}>
       <h1 className={`${Classes.HEADING} qa-h2`} style={{ margin: 0, fontSize: 22 }}>Runs</h1>
       {crumbs && <Breadcrumbs items={crumbs} minVisibleItems={2}/>}
@@ -285,9 +348,11 @@ const RunsPage = () => {
     </div>
 
     <div className="qa-toolbar">
-      <InputGroup leftIcon="filter" placeholder="Filter: lr=0.001 resnet -failed…" value={q} onChange={onQ} style={{ width: 220 }} aria-label="Filter the runs"
-        rightElement={q ? <Button variant="minimal" icon="cross" aria-label="Clear the filter" onClick={() => onQ('')}/> : undefined}
-        title="Words must all match the run's input, configurations, parameters, experiment, who ran it or its commit. -word excludes, id:123 a run"/>
+      <InputGroup leftIcon="filter" placeholder="Filter: resnet lr>0.001 -warmup…" value={q} onChange={onQ} style={{ width: 290 }} aria-label="Filter the runs"
+        rightElement={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, paddingRight: 4, height: 30 }}>
+          {q && <Button size="small" variant="minimal" icon="cross" aria-label="Clear the filter" onClick={() => onQ('')}/>}
+          <FilterHelp/>
+        </span>}/>
       {user.is_logged && <SegmentedControl
         aria-label="Whose runs"
         size="small"
@@ -328,6 +393,7 @@ const RunsPage = () => {
           loading={experiments.isFetching && !experiments.data}
           has_more={experiments.data?.has_more}
           onPython={path => setPython(path)}
+          onDelete={user.is_logged ? delete_experiment : null}
           search_params={tree_search}
         />
       </Card>
@@ -337,8 +403,8 @@ const RunsPage = () => {
           {query.error.response?.status === 404 && <p>The server may be older than the web app: ask your admins to update it.</p>}
           <Button icon="refresh" text="Retry" onClick={() => query.refetch()}/>
         </Callout>)}
-        {missing_run && <Callout icon="search" style={{ marginBottom: 12 }} title={`Run ${state.run} isn't in this view`}>
-          <p>It may be older than the time window, in another experiment, or filtered out.</p>
+        {missing_run && <Callout icon="search" style={{ marginBottom: 12 }} title={elsewhere_query.isError ? `Could not load the run ${state.run}` : `Run ${state.run} isn't in this project`}>
+          <p>{elsewhere_query.error ? errorMessage(elsewhere_query.error) : 'It may have been deleted since you got its link.'}</p>
           <Button text="Close" onClick={() => updateRuns({ run: null, compare: null })}/>
         </Callout>}
         <div aria-busy={runs_query.isPlaceholderData} style={{ opacity: runs_query.isPlaceholderData ? 0.6 : 1, transition: 'opacity 150ms' }}>
@@ -365,17 +431,31 @@ const RunsPage = () => {
           </Suspense>
         </SectionErrorBoundary>}
         <Card compact style={{ padding: 0 }}>
-          {runs.length > 0 && <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderBottom: '1px solid var(--qa-border)', flexWrap: 'wrap' }}>
-            <span className={Classes.TEXT_MUTED}>{runs.length}{runs_query.hasNextPage ? '+' : ''} run{runs.length === 1 ? '' : 's'}{selected.length > 0 ? `, ${selected.length} selected` : ''}</span>
-            <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+          {(runs.length > 0 || selected.length > 0) && <div className={`qa-table-bar${selected.length > 0 ? ' qa-selection' : ''}`} {...(selected.length > 0 ? { role: 'group', 'aria-label': 'Selected runs' } : {})}>
+            {selected.length > 0
+              ? <>
+                <strong>{selected.length} selected</strong>
+                {not_shown.length > 0 && <span className={Classes.TEXT_MUTED}>{not_shown.length} not shown in the table</span>}
+                <Button size="small" variant="minimal" icon="cross" text="Clear" title="Untick them all" onClick={() => updateRuns({ selected: [] })}/>
+              </>
+              : <span className={Classes.TEXT_MUTED}>{runs.length}{runs_query.hasNextPage ? '+' : ''} run{runs.length === 1 ? '' : 's'}</span>}
+            {older > 0 && selected.length === 0 && <Button size="small" variant="minimal" icon="history" title="Show the runs of any date" onClick={() => updateRuns({ days: MAX_DAYS }, { replace: false })}
+              text={`${older_text(older)} older ${older === 1 ? "isn't" : "aren't"} shown`}/>}
+            <span style={{ marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               {selected_runs.length === 2 && <Tooltip content={<span>Open <strong>{labels[selected_runs[0].id]}</strong> with <strong>{labels[selected_runs[1].id]}</strong>, ticked second, as its reference</span>}>
-                <Button icon="comparison" intent={Intent.PRIMARY} text="Compare the 2 selected" onClick={() => { opened_here.current = true; updateRuns({ run: selected_runs[0].id, compare: selected_runs[1].id }, { replace: false }); }}/>
+                <Button icon="comparison" intent={Intent.PRIMARY} text="Compare the 2 selected" onClick={compare_selected}/>
               </Tooltip>}
+              {selected.length > 0 && user.is_logged && <Button icon="trash" intent={Intent.DANGER} variant="outlined" text={`Delete ${selected.length}…`} title="Asks you to confirm, with what goes and whose runs they are" onClick={delete_selected}/>}
               <ColumnsMenu keys={all_metric_keys} shown={metrics} onChange={chosen => updateRuns({ metrics: chosen })}/>
             </span>
           </div>}
+          {/* every row is ticked, and there are more: their ids don't fit in an address */}
+          {runs.length > 0 && runs_query.hasNextPage && user.is_logged && runs.every(run => selected.includes(run.id)) && <div className={Classes.TEXT_MUTED} style={{ padding: '6px 12px', borderBottom: '1px solid var(--qa-border)' }}>
+            The {runs_text(runs.length)} loaded are selected, and there are more.
+            <Button size="small" variant="minimal" intent={Intent.DANGER} icon="trash" text="Delete every run that matches the filters…" onClick={delete_matching} style={{ marginLeft: 6 }}/>
+          </div>}
           {runs_query.isPending && <NonIdealState icon={<Spinner/>} title="Loading the runs…"/>}
-          {runs_query.isSuccess && runs.length === 0 && <Empty state={state} experiment={experiment} docs_root={docs_root} user={user} has_runs={has_runs}/>}
+          {runs_query.isSuccess && runs.length === 0 && <Empty state={state} experiment={experiment} docs_root={docs_root} user={user} has_runs={has_runs} older={older}/>}
           {runs.length > 0 && <RunsTable
             runs={runs}
             groups={table_groups}
@@ -400,7 +480,9 @@ const RunsPage = () => {
             onToggleHidden={id => toggle_in('hidden', id)}
             onToggleSelected={id => toggle_in('selected', id)}
             onSetHidden={ids => updateRuns({ hidden: ids })}
-            onSetSelected={ids => updateRuns({ selected: ids })}
+            onSelect={set_selected}
+            onClearSelection={() => updateRuns({ selected: [] })}
+            onSelectOnly={ids => updateRuns({ selected: ids })}
             onHover={onHover}
           />}
         </Card>
@@ -415,7 +497,8 @@ const RunsPage = () => {
           <Icon icon="info-sign" size={12}/> The filter looked at the {scanned} latest runs. Open an experiment or shorten the time window to search older ones.
         </p>}
         {runs.length > 0 && <p className={Classes.TEXT_MUTED} style={{ marginTop: 8, fontSize: 12 }}>
-          Click a run to open it. On the focused row, <kbd className={Classes.KEY}>Space</kbd> selects it and <kbd className={Classes.KEY}>h</kbd> hides it from the plots. Sorting orders the runs loaded.
+          Click a run to open it. On the focused row, <kbd className={Classes.KEY}>Space</kbd> selects it and <kbd className={Classes.KEY}>h</kbd> hides it from the plots. <kbd className={Classes.KEY}>Shift</kbd>-click ticks every row since the last one.
+          {state.sort && runs_query.hasNextPage && !is_sorted_by_server(state.sort) && <> <strong>This column only orders the {runs.length} runs loaded</strong>: metrics, dates and durations order them all.</>}
         </p>}
       </div>
     </div>
@@ -433,7 +516,8 @@ const RunsPage = () => {
       />
     </Suspense>}
     {python !== null && <PythonDialog project={project} experiment={python} state={state} onClose={() => setPython(null)}/>}
-  </Page>;
+    {deleting && <DeleteRunsDialog {...deleting} labels={labels} onDeleted={onDeleted} onClose={() => setDeleting(null)}/>}
+  </Page></RunDeletionContext>;
 };
 
 export default RunsPage;

@@ -1,7 +1,7 @@
 // A run of the Runs page, opened in place: the same card as on its commit's page, with its metrics, its series and
 // visualizations with every viewer, its files and logs. "Compare with…" picks another run as its reference: two runs
 // as new and reference, whatever their commits. From there, the run's commit page has the rest.
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AnchorButton, Button, Classes, Drawer, Icon, MenuItem, Spinner, Tab, Tabs, Tag, Tooltip } from "@blueprintjs/core";
 import { Select } from "@blueprintjs/select";
@@ -22,6 +22,8 @@ import { absolute } from "./format";
 import { file_url } from "./files";
 import { RunConfiguration, RunFiles, RunLinks, useRunFiles, useRunLinks } from "./RunDetails";
 import { RunNamesHelp } from "./help";
+import { RunLogsPane } from "../components/logs/RunLogs";
+import { run_status, why_failed } from "../runStatus";
 import { useUser } from "../hooks";
 import { commit_message, is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils";
 import { formatBytes } from "../storage/format";
@@ -79,13 +81,16 @@ export const RunPanel = ({ project, project_data, run, compare, runs, labels, on
     reference: compare ? (labels?.[compare.id] ?? `run ${compare.id}`) : 'reference',
     colors: { new: side_color(0), reference: side_color(1) },
   }), [labels, run?.id, compare]);
-  // the tab shown: back to the run's results when another run opens
-  const [tab, setTab] = useState('results');
+  // the tab shown when a run opens: its results, or its logs when it failed, to see why. Not when people compare it: they want
+  // both runs' curves
+  const first_tab = run && !compare && run_status(run) === 'failed' ? 'logs' : 'results';
+  const [tab, setTab] = useState(first_tab);
   const [tab_for, setTabFor] = useState(run?.id);
   if (tab_for !== run?.id) {
     setTabFor(run?.id);
-    setTab('results');
+    setTab(first_tab);
   }
+  const open_logs = useCallback(() => setTab('logs'), []);
   const user = useUser();
   const { files } = useRunFiles(run);
   const links = useRunLinks({ run, commit, batch, project, project_data, user });
@@ -120,6 +125,8 @@ export const RunPanel = ({ project, project_data, run, compare, runs, labels, on
         </Tooltip>
       </div>
       <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 14px', margin: '0 0 12px', fontSize: 13 }}>
+        {!!why_failed(run) && <><dt className={Classes.TEXT_MUTED}>Failed</dt>
+          <dd style={{ margin: 0, color: 'var(--qa-text-danger)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{why_failed(run)}</dd></>}
         {misses_targets(run) && <><dt className={Classes.TEXT_MUTED}>Missed</dt>
           <dd style={{ margin: 0, color: 'var(--qa-text-warning)' }}>{missed_of(run).map(reason => missed_reason_text(reason, available_metrics)).join(' · ')}</dd></>}
         <dt className={Classes.TEXT_MUTED}>Experiment</dt><dd style={{ margin: 0 }}><code>{run.batch?.experiment}</code></dd>
@@ -167,16 +174,18 @@ export const RunPanel = ({ project, project_data, run, compare, runs, labels, on
               controls={controls}
               onControlsChange={changes => setControls(controls => ({ ...controls, ...changes }))}
               labels={labels_card}
+              onOpenLogs={open_logs}
               style={{ width: '100%' }}
             />
           </SectionErrorBoundary>}
         </div>}/>
+        <Tab disabled={false} id="logs" title="Logs" panel={<SectionErrorBoundary><RunLogsPane key={run.id} output={run}/></SectionErrorBoundary>}/>
         <Tab disabled={false} id="files" title={<span>Files{files?.checkpoints.length > 0 && <Tag minimal round icon="cube" style={{ marginLeft: 6 }}>{files.checkpoints.length}</Tag>}</span>} panel={<RunFiles run={run} page_url={link}/>}/>
         <Tab disabled={false} id="configuration" title="Configuration" panel={<RunConfiguration run={run}/>}/>
         <Tab disabled={false} id="links" title={<span>Links{links.count > 0 && <Tag minimal round style={{ marginLeft: 6 }}>{links.count}</Tag>}</span>} panel={<RunLinks commit={commit} links={links}/>}/>
       </Tabs>
       <p className={Classes.TEXT_MUTED} style={{ marginTop: 12, fontSize: 12 }}>
-        <Icon icon="info-sign" size={12}/> <kbd className={Classes.KEY}>Esc</kbd> closes the run, Back too. Its logs and attempts are on <Link to={commit_page_url(project, run)}>its commit's page</Link>.
+        <Icon icon="info-sign" size={12}/> <kbd className={Classes.KEY}>Esc</kbd> closes the run, Back too. Its batch's other runs are on <Link to={commit_page_url(project, run)}>its commit's page</Link>.
       </p>
     </div>
   </Drawer>;

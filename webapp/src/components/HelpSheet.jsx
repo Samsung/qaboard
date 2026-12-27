@@ -173,7 +173,7 @@ const HelpSheet = ({ isOpen, onClose }) => {
           <h3>Filtering runs</h3>
           <p>
             <code>night indoor</code> both words, <code>-night</code> excludes, <code>2X5|GW1</code> regular expression,{" "}
-            <code>threshold:0.5</code> tuning parameter, <code>fail</code>, <code>running</code>, <code>id:1234</code>.{" "}
+            <code>threshold=0.5</code> or <code>threshold&gt;0.5</code> tuning parameter, <code>fail</code>, <code>running</code>, <code>id:1234</code>.{" "}
             <Doc page="user-guide/finding-results#filter-syntax">Filter syntax</Doc>
           </p>
           <h3>Searching commits</h3>

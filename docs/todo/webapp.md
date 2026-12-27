@@ -10,6 +10,10 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### Pages and viewers
+- **Runs page**: the ids of the rows ticked are in the address. Over about 400, it's longer than nginx takes (8 KB) and the
+  page can't be reloaded, nor its link shared: keep them elsewhere from some number on. [S, behaviour]
+- **Runs that diverged** (`data.not_finite`, sent by `start_run()`): only the Runs page and its sort know them. The commit
+  page's metrics, Trends, `qa gate` and `qa mcp` still take the last finite value as the run's result. [M, behaviour]
 - **The commit page's header** (December 2026, reviews by four personas), left to do:
   - At 200% zoom, the end of a row's ⋯ menu can be below the window (its submenus can't scroll with it: Blueprint renders
     them inside).

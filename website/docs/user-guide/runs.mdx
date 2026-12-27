@@ -45,8 +45,8 @@ experiment under it**; **All runs** shows everything.
   ran them: the **Who** column and the **Yours** / **Everyone** switch tell them apart.
 - **Every level has its address**: copy it from the level's **⋯** menu, or with the link button at the top right,
   to share exactly what you see.
-- **The time window** (*Last 30 days* by default) keeps the page fast on big projects: pick a longer one to find
-  older experiments.
+- **The time window** (*Last 30 days* by default) keeps the page fast on big projects. When it hides runs, the table
+  says how many are older: click it to show them, or pick **All time**. Runs that are still running always show.
 - **The CI's runs are hidden**: experiments are what people run. Turn off **Hide the CI** to see them too, over at
   most 90 days.
 
@@ -78,7 +78,8 @@ what a learning rate gives over several seeds, rather than what one seed gave.
 <summary>Which runs are plotted</summary>
 
 The runs started from code, since only they log series, and at most 40 at a time: the first ones of the table, or
-the ticked ones. Runs without a curve have a disabled eye. A run that diverged stops where its values became NaN.
+the ticked ones. Runs without a curve have a disabled eye. A run that diverged stops where its values became NaN, and
+the table says **diverged** instead of its last good value.
 
 </details>
 
@@ -97,14 +98,44 @@ One row per run, the running first, then the latest:
 - **Runs have no random ids**: a run is named by what it ran, its experiment, input and configuration. The same
   configuration on another commit is the same run, compared with it. Several runs of one configuration differ by a
   seed in their configuration. To point someone to a run, open it and copy its link.
-- **Sort** by any column, e.g. a metric: the first click puts its best value first. Sorting orders the runs loaded.
-- **The best value** of each metric is in bold. QA-Board knows which way is better from the metric's definition,
+- **Sort** by any column: the first click on a metric puts its best value first. Metrics, dates and durations sort
+  every run of the time window, names and parameters only those loaded.
+- **The best value** of each metric is in bold. Runs whose metric ended NaN or infinite are never the best, and sort last:
+  hover **diverged** to see since which step. QA-Board knows which way is better from the metric's definition,
   else guesses it from its name (`loss`, `error`, `mAP`, `accuracy`...): hover the column's name to see which.
   [Declare the metric](/docs/computing-quantitative-metrics) to be sure.
-- **Filter** with words that must all match the run's input, configurations, parameters, experiment, who ran it or
-  its commit: `lr=0.001`, `resnet -failed`, `id:1043`. **Only running**, **Only failed**, **Only missed**
-  (the runs that worked and [miss their targets](/docs/computing-quantitative-metrics#missed-targets), marked in amber:
-  hover the mark to read why) and **Hide failed** are one click away.
+- **Failed runs say why** under their name: the error your code raised, or what stopped them.
+- **Only running**, **Only failed**, **Only missed** (the runs that worked and
+  [miss their targets](/docs/computing-quantitative-metrics#missed-targets), marked in amber: hover the mark to read
+  why) and **Hide failed** are one click away.
+
+### Filter {/* #filter */}
+Type words in **Filter**: they must all match the run's input, configurations, parameters, experiment, who ran it or
+its commit. The **?** in the box reminds you of these:
+
+| Type | To keep |
+|---|---|
+| `resnet lr=0.001` | Runs with both |
+| `lr>0.001 seed=0` | Numbers are compared as numbers, with `=`, `>`, `>=`, `<`, `<=`: `seed=0` isn't `seed=0.5`, and `lr=1e-3` finds `0.001` |
+| `-warmup` | Runs without the word |
+| `adamw\|sgd` | One or the other: words are regular expressions |
+| `user:alice branch:main` | Who ran it, its branch. Also `experiment:`, `commit:` and `id:` |
+| `status:failed` | Failed runs. Also `status:success` and `status:missed` |
+
+### Delete runs {/* #delete */}
+Delete what you don't need, like the runs of a typo or a sweep that crashed:
+
+- **One run**: **Delete…** in its row's **⋯** menu, or in its card's when it's open.
+- **Several**: tick them (<kbd>Shift</kbd>-click ticks every row since the last one), then **Delete…** above the table. When
+  every row is ticked and there are more to load, it offers to delete every run that matches the filters.
+- **An experiment**: **Delete its runs…** in its **⋯** menu, on the left: all its runs and those of the experiments under
+  it, whenever they ran, but the CI's.
+
+Before anything goes, QA-Board lists what would be deleted, from when to when, and **whose runs they are**: developers
+of a project can delete anyone's. Runs still running, and runs in [milestones](/docs/user-guide/milestones), are kept.
+Turn on **Only delete their files** to free the storage and keep the metrics. **There is no undo.**
+
+To delete old runs regularly, use the [storage rules](/docs/storage/deleting-old-data).
 
 ## Open a run, compare two {/* #open-a-run */}
 **Click a row** to open the run on the right: its metrics, its curves, its visualizations and files with every
@@ -113,8 +144,10 @@ viewer, as on its commit's page. <kbd>Esc</kbd> or the browser's Back closes it.
 - **Compare with…** picks another run of the table as the reference: its curves are dashed, its images next to the
   run's, its metrics' changes in percent. Any two runs, whatever their commits and experiments.
 - **Tick two rows** and click **Compare the 2 selected** for the same: the second you ticked is the reference.
-- **Open on the commit page** goes to the run's commit, filtered to the run (and compared with the other run): its
-  logs, its attempts, the batch's other views.
+- **Logs** has what it printed. A run that failed opens on it.
+- **Open on the commit page** goes to the run's commit, filtered to the run (and compared with the other run): the batch's
+  other runs and views.
+- **A link to a run always opens it**, also when it's older than the time window or doesn't match the filters.
 
 <Shot id="runs/compare" />
 
@@ -175,11 +208,8 @@ project:
 away, under it.
 
 ## What it doesn't do yet {/* #limits */}
-- **Delete an experiment's files** from its level: delete batches from their commit's page, or with the
-  [storage rules](/docs/storage/deleting-old-data).
 - **Pin a set of runs as a milestone**, to make it a reference with a name and notes.
-- **Sort across every run**: sorting orders the runs loaded, the latest first. Open a level, or shorten the time
-  window, to sort the runs you care about.
+- **Sort by a name or a parameter across every run**: it orders the runs loaded. Filter them first, e.g. `lr>0.01`.
 
 <Cards>
   <Card title="Logged series and media" to="/docs/user-guide/other-viewers#logged-series" eyebrow="User guide">

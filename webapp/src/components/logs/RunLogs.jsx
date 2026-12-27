@@ -266,6 +266,12 @@ const ReferenceLogsContent = ({ output, ...props }) => {
   return <RunLogsContent output={output} {...logs} {...props} />
 }
 
+// A run's logs alone, where it is already open: the Runs page's panel
+export const RunLogsPane = ({ output }) => {
+  const [file, setFile] = useState('log.txt')
+  return <ReferenceLogsContent output={output} file={file} onFileChange={setFile} />
+}
+
 const RunLogsDiff = ({ side, new_side, files, ...props }) => {
   const reference_logs = useRunLogFiles(side.output, { expanded: true })
   const as_side = ({ label, color, output }) => ({ label, color: color.css, url: output.output_dir_url, live: !!output.is_pending })

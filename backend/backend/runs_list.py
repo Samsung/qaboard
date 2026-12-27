@@ -196,7 +196,7 @@ SORTS = {
 # A metric as a number, null for the runs that don't have it. Not for those whose last value was NaN or infinite
 # (data.not_finite, sent by the SDK): the last finite value of a training that diverged isn't its result.
 METRIC_SQL = """CASE WHEN jsonb_typeof(o.metrics -> CAST(:sort_metric AS text)) = 'number'
-        AND NOT coalesce((o.data -> 'not_finite') ? CAST(:sort_metric AS text), false)
+        AND (o.data -> 'not_finite' ->> CAST(:sort_metric AS text)) IS NULL
       THEN (o.metrics ->> CAST(:sort_metric AS text))::numeric END"""
 
 
