@@ -18,7 +18,6 @@ from ..audit import capped
 from ..database import db_session
 from ..models import Export, Output, TestInput, StorageScanEntry, Batch
 from ..storage import check_storage_path
-from ..clean import GarbageEvent
 from ..fs_utils import rmtree, rm_empty_parents
 from qaboard.attempts import split as split_attempt, latest_attempt
 from .. import input_scopes, locations, storage_usage, accounts
@@ -109,6 +108,7 @@ class DeletePaths:
   @staticmethod
   def record(events: dict, projects: dict, params, report: Reporter):
     """In the audit log of each project it had files of, for people who look for them. An event per project and job."""
+    from ..clean import GarbageEvent
     for project_id, paths in projects.items():
       if project_id not in events:
         events[project_id] = GarbageEvent(project_id, {
