@@ -24,8 +24,6 @@ change with it.
 - The web app shows one branch per commit and no tags; the search's `branch:` only looks at that branch (`search.py`). [S]
 - `git_refs` keeps the names of branches whose commits were all deleted. Deleting them must not race with results
   that arrive on the same branch (foreign key). [S]
-- **Push webhooks read a subproject's metrics file from the repository's root** (`parsed_content(commit_id, metrics_path)`
-  in `update_project`, models/Project.py): `outputs.metrics` is relative to the project's folder. [S, behaviour]
 - Lists of commits aggregate at most 20 metrics (`max_aggregated_metrics`, models/Batch.py) and drop the others without
   saying so: the charts of a project with more are empty for some. Say which ones in the answer. [S, API]
 - **`hard_delete` and `delete_paths` don't say in the projects' audit logs what they deleted**: only `job.create`, on no
