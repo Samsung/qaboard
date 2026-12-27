@@ -403,13 +403,13 @@ test('analyzes the view: histogram, row and column profiles, statistics, and rem
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.keyboard.press('a');
   await expect(page.getByRole('radio', { name: 'Histogram' })).toBeChecked();
+  // opening the panel scrolls the page to it
+  await inView(page.locator('.qiv-analysis-wrap'));
 
   // the values along the row and column under the pointer: blue is 128, away from the square
   await page.getByRole('radio', { name: 'Row / column' }).click();
   await expect(page.locator('.qiv-profile')).toHaveCount(2);
   await page.getByLabel('Profiles of').selectOption('pointer');
-  // opening the panel scrolls the page to it
-  await inView(page.locator('.qiv-analysis-wrap'));
   const here = await settledBox(page.locator('.qiv-pane').first());
   await page.mouse.move(here.x + here.width * 300 / 512, here.y + here.height * 300 / 384);
   await expect(page.locator('.qiv-profile-title').first()).toContainText(/Row (29\d|30[0-4])(?!\d)/);
