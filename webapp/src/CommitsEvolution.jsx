@@ -178,11 +178,12 @@ const commit_line = (x, color) => ({
 const NEW_LINE = "rgba(217, 130, 43, 0.6)";
 const REF_LINE = "rgba(19, 124, 189, 0.6)";
 
-// The target's line, null without one. It's each run's: it means nothing for a sum over the runs
+// The target's line, null without one. It's each run's: it means nothing for a sum over the runs, nor for the tests'
+// lines when they are relative to their first commit (`relative` changes only those: they have no `aggregation`)
 const target_line = ({ metric, aggregation, relative }) => {
   // 0 is a target, e.g. of failed tests
   const target = typeof metric.target === 'number' ? metric.target * metric.scale : NaN;
-  return !relative && Number.isFinite(target) && aggregation !== 'sum' ? target : null;
+  return !(relative && !aggregation) && Number.isFinite(target) && aggregation !== 'sum' ? target : null;
 };
 
 const make_layout = ({ metric = {}, aggregation, relative, sorted, position, shown_commit, shown_commit_ref, y_range }) => {

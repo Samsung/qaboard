@@ -22,7 +22,7 @@ const commit = (id, date, tests, base = 0) => ({
   id, message: id, authored_datetime: date,
   batches: { default: { label: 'default', outputs: Object.fromEntries(Array.from({ length: tests }, (_, i) => [i, output(base + i, `input-${i}.jpg`, 40 + i)])) } },
 });
-const project_data = { data: { qatools_metrics: { available_metrics: { psnr: { key: 'psnr', label: 'PSNR', suffix: ' dB', scale: 1 } }, main_metrics: ['psnr'] } } };
+const project_data = { data: { qatools_metrics: { available_metrics: { psnr: { key: 'psnr', label: 'PSNR', suffix: ' dB', scale: 1, target: 41 } }, main_metrics: ['psnr'] } } };
 
 const commits = tests => [commit('cccccccc3', '2026-12-09T10:00:00Z', tests, 200), commit('bbbbbbbb2', '2026-12-08T10:00:00Z', tests, 100), commit('aaaaaaaa1', '2026-12-07T10:00:00Z', tests, 1)];
 const renderChart = (tests, onSelect, url = '/p/trends') => renderWithProviders(
@@ -123,6 +123,22 @@ describe("a branch's chart: a metric over its commits, aggregated", () => {
     renderBranch([0.004, 0.005], { target: 0 }, '?relative=false');
     await screen.findByTestId('plot');
     expect(JSON.stringify(plot.props.layout.shapes)).toContain('"y0":0');
+  });
+
+  it("shows the target: relative, on by default, is about the tests' lines, which don't have it", async () => {
+    const { unmount } = renderBranch([0.004, 0.005], { target: 0.003 });
+    await screen.findByTestId('plot');
+    expect(plot.props.layout.shapes).toEqual([expect.objectContaining({ y0: 3, y1: 3 })]);
+    unmount();
+    // a line per test
+    const tests = renderChart(1);
+    await screen.findByTestId('plot');
+    expect(plot.props.layout.shapes).toEqual([expect.objectContaining({ y0: 41 })]);
+    tests.unmount();
+    renderChart(1, undefined, '/p/trends?relative=true');
+    await screen.findByTestId('plot');
+    expect(plot.props.data[0].y).toEqual([100, 100, 100]);
+    expect(plot.props.layout.shapes).toEqual([]);
   });
 
   it("keeps the first commits' extreme values out of its scale, says so, and shows them on demand", async () => {
