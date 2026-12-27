@@ -294,7 +294,7 @@ The other keys of the `gate:` section:
 | `expect_batches` | none | The batches, as named after `qa batch`, that must have at least one run before the gate decides: e.g. `[ci, perf]`, when a job runs the gate between `qa batch ci` and `qa batch perf`. Until then the gate is undecidable, and `--wait` waits. Per label: `{default: [ci, perf], nightly: [all]}`. |
 | `max_failed_runs` | `0` | How many runs may fail in each label's results. `null` doesn't check. |
 | `max_missed_runs` | none | How many runs may [miss their targets](/docs/computing-quantitative-metrics#missed-targets) in each label's results: they worked, and the result isn't good enough. Failed runs don't count here. Without it, the gate says how many there are and doesn't fail for them. |
-| `require_bit_accuracy` | `false` | Fail when a run's output files differ from its reference run's, like [`qa check-bit-accuracy`](/docs/bit-accuracy): files that match `bit_accuracy.patterns`, ignoring the logs. Runs without a *manifest.outputs.json*, or whose manifest lists [files without a hash](/docs/bit-accuracy#files-without-a-hash), make the gate undecidable. |
+| `require_bit_accuracy` | `false` | Fail when a run's output files differ from its reference run's, like [`qa check-bit-accuracy`](/docs/bit-accuracy): files that match `bit_accuracy.patterns`, ignoring the logs. Runs without a *manifest.outputs.json*, or whose manifest lists [files without a hash](/docs/bit-accuracy#files-without-a-hash), make the gate undecidable. So does a reference run whose manifest lists no file at all, when the new run made files to check. |
 
 <details>
 <summary>Which numbers the gate compares</summary>
@@ -354,7 +354,7 @@ and the comment say why:
 | no runs on the input \`beams/trapezoid*\` yet | A [rule with `input`](#inputs) needs a run on such an input: run the batch that has it before the gate, or fix the name. |
 | QA-Board's server doesn't say which batch each run comes from | Rules with `batch` and `expect_batches` need a server from November 2026: ask your admins to upgrade it. |
 | QA-Board's server doesn't say which runs miss their targets | `max_missed_runs` needs a server from December 2026: ask your admins to upgrade it. |
-| some runs have no manifest.outputs.json to compare, or it has no hashes for some files | `require_bit_accuracy` compares the hashes in the runs' *manifest.outputs.json*: some runs, new or reference, don't have one, or were killed before they saved the hashes. Run them again. |
+| some runs have no manifest.outputs.json to compare, or it has no hashes for some files, or the reference's lists no file | `require_bit_accuracy` compares the hashes in the runs' *manifest.outputs.json*: some runs, new or reference, don't have one, were killed before they saved the hashes, or the reference's is empty. Run them again. |
 | QA-Board doesn't have the reference's qaboard.yaml to compare the rules with | The project [fails commits that loosen their rules](#project-rules), and the reference's results came without a *qaboard.yaml*, or with a `gate:` section `qa gate` can't read: run the reference's CI again. |
 | could not reach QA-Board, or a sign-in error | Check `QABOARD_URL` or `--server`, and the CI's token (see [CI integration](/docs/ci-integration#tokens)). |
 | QA-Board's server doesn't have the comparisons `qa gate` needs | The gate needs a server from October 2026: ask your admins to upgrade it. |

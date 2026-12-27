@@ -470,8 +470,8 @@ def fetched_manifests(run: dict) -> Path | None:
   return fetch(run, qaboard_url)
 
 
-def is_bit_accurate(dir_new, dir_ref, run_context: RunContext, strict=False, manifest_name='manifest.outputs.json'):
-    """Compares the results of a run versus a reference"""
+def is_bit_accurate(dir_new, dir_ref, run_context: RunContext, strict=False, manifest_name='manifest.outputs.json', reference_fix="Run the reference again."):
+    """Compares the results of a run versus a reference. `reference_fix`: what to do when the reference's list of files is empty"""
     from .config import config
     run_identifier = describe(run_context)
 
@@ -514,7 +514,8 @@ def is_bit_accurate(dir_new, dir_ref, run_context: RunContext, strict=False, man
       reason = "QA_BITACCURACY_CMP compares files" if custom_cmp else f"both runs need their {manifest_name}"
       ui.error(f"{run_identifier}: the reference's files are on the QA-Board server, qa compares only manifests, and {reason}.")
       return False
-    if (dir_new / manifest_name).exists() and (dir_ref / manifest_name).exists() and not custom_cmp:
+    from_manifests = (dir_new / manifest_name).exists() and (dir_ref / manifest_name).exists() and not custom_cmp
+    if from_manifests:
       comparison = cmpmanifests(
         manifest_path_1 = dir_new / manifest_name,
         manifest_path_2 = dir_ref / manifest_name,
@@ -536,6 +537,11 @@ def is_bit_accurate(dir_new, dir_ref, run_context: RunContext, strict=False, man
     run_identifier = f"{run_identifier}  @{manifest_name}"
 
     bit_accurate = True
+    # The reference's list of files is empty (it was interrupted, or its files went) and this run made some: nothing says
+    # they are the same. backend/backend/compare.py compare_manifests does the same
+    if from_manifests and manifest_name == 'manifest.outputs.json' and comparison['only_in_1'] and not json.loads((dir_ref / manifest_name).read_text()):
+      ui.error(f"{run_identifier}: the reference's {manifest_name} lists no file, can't compare the {len(comparison['only_in_1'])} file(s) of this run\nin {dir_ref}\n{reference_fix}")
+      return False
     if strict:
       if comparison['only_in_1']:
         ui.error(f"{run_identifier}: {len(comparison['only_in_1'])} file(s) are not in the reference run\nin {dir_new}")
@@ -626,7 +632,8 @@ def check_bit_accuracy_manifest(ctx, batches, batches_files, strict):
         if inputs_manifest_exists:
           all_bit_accurate = is_bit_accurate(new_dir, reference_dir, run_context, strict=strict, manifest_name='manifest.inputs.json') and all_bit_accurate
         if outputs_manifest_exists:
-          all_bit_accurate = is_bit_accurate(new_dir, reference_dir, run_context, strict=strict) and all_bit_accurate
+          all_bit_accurate = is_bit_accurate(new_dir, reference_dir, run_context, strict=strict,
+                                             reference_fix="Save it again: qa batch <batch> --save-manifests-in-database") and all_bit_accurate
 
     if missing_runs:
       ui.fail(f"{missing_runs} runs are missing!")

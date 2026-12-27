@@ -50,6 +50,7 @@ def ci_commit_model(monkeypatch):
   # avatars are looked up on the git hosts
   monkeypatch.setattr(module, "committer_avatar_url", lambda name, git=None, project_url=None: "")
   monkeypatch.setattr(module, "git_refs", MagicMock()) # tested on a database, integration_tests/test_git_refs.py
+  monkeypatch.setattr(module, "project_config", MagicMock()) # same, integration_tests/test_project_config.py
   return module
 
 
