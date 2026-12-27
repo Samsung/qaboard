@@ -23,9 +23,12 @@ What each section means: [README.md](README.md).
   a file sent twice (overwritten, or sent again after the connection dropped mid-file) counts twice until the run
   starts again or some of its files are deleted. Measuring the run's folder when it ends would be exact, at the cost
   of a walk of its files. [S]
-- **A run done again counts twice until the jobs worker counts its batch** (5 minutes at most): `storage_usage` still
-  has the previous attempt, whose files were deleted. Pages show too much, and `enforce` can refuse files that fit.
-  `quotas.left` corrects it for what `qa` prints (`_not_counted`), `admit` doesn't. [S]
+- **A run that goes on after it ended (`--keep-previous`, `resume=True`) can count twice until it ends again**: before
+  the jobs worker counted its end, what it sent is in `storage_admissions` and in the size it said (`data.storage`);
+  after its files were deleted, it counts the size it said before. [S]
+- **A file refused after its run started again can hide another**: `quotas.release` takes its size off what the new
+  attempt sent, though `starts_again` had already forgotten it. It takes a run started again in the middle of an
+  upload that then fails; the run counts the size it says once it ends. Release only what the attempt sent. [S]
 - **Emails when a quota fills** (`backend/quota_alerts.py`) are sent after the storage usage job only (not when a
   running run fills it), for the 500 biggest projects and people, not for members' quotas, and to the users who
   own a project (groups with the owner role aren't expanded). No Prometheus metric. [S]

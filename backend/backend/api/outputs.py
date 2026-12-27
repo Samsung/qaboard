@@ -23,6 +23,7 @@ from backend import app, db_session
 from backend.database import end_transaction
 from ..models import TestInput, CiCommit, Output
 from ..origins import run_origin, run_user, claim_batch
+from ..fs_utils import measure
 from ..storage import check_storage_path, UnsafePathError, shared_folders, shared_paths, NO_SHARED_FOLDERS
 from ..run_folders import SharedFolderError, describe
 from .. import buckets, bucket_files, heartbeats, input_previews, input_scopes, limits, local_changes, locations, quotas, uploads, tokens
@@ -664,13 +665,39 @@ def bucket_url_for(project_id: str, upload_dir: Path) -> Optional[str]:
   return buckets.run_storage_url(bucket, relative.as_posix())
 
 
-def clean_bucket_files(project_id: str, storage_urls) -> None:
-  """Removes what a run that starts again left in its project's bucket, like clean_run_dir in the server's storage. Never raises"""
+def clean_bucket_files(project_id: str, storage_urls) -> set:
+  """
+  Removes what a run that starts again left in its project's bucket, like clean_run_dir in the server's storage. Never
+  raises. Returns the URLs where files may be left: QA-Board may not delete there, or the bucket didn't answer.
+  """
+  left = set()
   for storage_url in filter(None, storage_urls):
     try:
-      buckets.delete_run_files(storage_url, project_id)
+      bucket = buckets.of_url(storage_url, project_id)
+      if bucket is None or not bucket.deletes:
+        left.add(storage_url)
+      else:
+        buckets.delete_run_files(storage_url, project_id)
     except Exception as e:
+      left.add(storage_url)
       logger.warning("Could not remove the previous files in %s: %s", storage_url, e)
+  return left
+
+
+def empty_for_new_attempt(output, project_id: str, upload_dir: Path, storage_url: Optional[str], user_name: Optional[str]) -> None:
+  """
+  A run that sends its files starts: what its previous attempt sent is deleted, and doesn't count in quotas anymore. What
+  couldn't be deleted still does.
+  """
+  uploads.clean_run_dir(upload_dir, project_id)
+  bucket_kept = output.storage_url in clean_bucket_files(project_id, {output.storage_url, storage_url})
+  data = output.data or {}
+  in_bucket = data.get('storage_bucket') if bucket_kept else None
+  quotas.starts_again(db_session, getattr(output, 'id', None), project_id, user_name,
+                      left=measure(upload_dir)["bytes"] + (in_bucket if isinstance(in_bucket, int) else 0))
+  # the size it said, and what we measured in its bucket: until it says how much it stores now
+  if not bucket_kept and data.get('uploads_files') and output.output_dir_override == locations.location_of(upload_dir):
+    output.data = {k: v for k, v in data.items() if k not in ('storage', 'storage_bucket', 'storage_bucket_files')}
 
 
 def too_large_files(body) -> dict:
@@ -1159,13 +1186,9 @@ def save_output(data):
       output_directory = locations.location_of(upload_dir)
       # The run starts: what its previous attempt uploaded goes, like `qa run` cleans the folder it starts in.
       # Not when `qa batch` only says the run is pending, nor for runs that continue (--keep-previous, resume=True)
-      if starts:
-        uploads.clean_run_dir(upload_dir, ci_commit.project_id)
-        # what it sent before is gone: its quotas count what this attempt sends
-        quotas.measured(db_session, getattr(output, 'id', None), 0)
       storage_url = bucket_url_for(ci_commit.project_id, upload_dir)
       if starts:
-        clean_bucket_files(ci_commit.project_id, {output.storage_url, storage_url})
+        empty_for_new_attempt(output, ci_commit.project_id, upload_dir, storage_url, (submitted_by or {}).get('user_name'))
   # A run that is done again, in a new directory or in place: we remember the attempt it replaces
   record_attempt(output, output_directory, is_pending=bool(data.get('is_pending') or data.get('is_running')), same_attempt=same_attempt)
 
