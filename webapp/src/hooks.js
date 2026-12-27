@@ -210,7 +210,7 @@ export function useListScope(selected) {
   const own_results = useOwnResults(state => state.keys[`${user.user_id}|${selected.project}`]);
   const { route, branch } = selected;
   const has_scope = route.is_commits && !branch;
-  const hide_ci_info = useHideCi(selected, has_scope);
+  const hide_ci_info = useHideCi(selected, has_scope, user);
   const info = { has_scope, ready: !user_pending && hide_ci_info.ready, user_id: user.user_id ?? null, hide_ci: hide_ci_info.hide_ci, user: null };
   // without them, their list would be empty
   const hide_ci = info.hide_ci && !(hide_ci_info.is_default && own_results === 'ci');
@@ -227,21 +227,44 @@ export function useListScope(selected) {
 }
 
 // Whether lists of commits leave out the CI's batches: the URL says, else, on the project's page, what users last
-// picked there, else yes, unless nobody ran anything there outside the CI (then the list would be empty).
+// picked there, else yes for those who ran something there outside the CI: they look for it. What colleagues ran
+// doesn't hide the CI's results from people who never did.
 // Branch and committer pages show the CI's unless the URL says otherwise: their CI's results are what they're about.
-function useHideCi(selected, has_scope) {
+// The project's page lists batches or commits: the URL says, else what users last picked, else batches for those who ran
+// something in the project (deleted batches count), commits for the others. That doesn't depend on whose or on hiding
+// the CI: picking those never changes the view. Searches list commits.
+// view: 'batches', 'commits', or null on pages without the choice. view_known: we know the default
+export const useListView = ({ selected, has_scope }) => {
+  const user = useUser();
+  const { project } = selected;
+  const remembered_view = usePrefsStore(state => state.listView);
+  const default_view_needed = has_scope && !selected.list_view && !remembered_view && user.is_logged;
+  // the same request as the fallback to everyone's (useCommitsListState)
+  const { data: my_batches, isPending: finding_my_batches } = useInfiniteQuery({
+    ...anyBatchQuery({ project, scope: 'mine', viewer: user.user_id ?? null }),
+    enabled: default_view_needed && !!project,
+  });
+  const default_view = (my_batches?.pages[0]?.batches?.length ?? 0) > 0 ? 'batches' : 'commits';
+  return {
+    view: has_scope ? (selected.list_view ?? remembered_view ?? (user.is_logged ? default_view : 'commits')) : null,
+    view_known: !default_view_needed || !finding_my_batches,
+  };
+};
+
+function useHideCi(selected, has_scope, user) {
   const { route, project } = selected;
   const remembered = usePrefsStore(state => state.listHideCi?.[project]);
   const applies = route.is_commits || route.is_committer;
-  const wants_default = applies && has_scope && selected.hide_ci === null && remembered === undefined;
+  const wants_default = applies && has_scope && selected.hide_ci === null && remembered === undefined && user.is_logged;
   const { data, isPending } = useInfiniteQuery({
-    ...anyBatchQuery({ project, origin: 'webapp,local' }),
+    ...anyBatchQuery({ project, scope: 'mine', origin: 'webapp,local', viewer: user.user_id ?? null }),
     enabled: wants_default && !!project,
   });
   if (!applies) return { hide_ci: false, ready: true };
   if (selected.hide_ci !== null) return { hide_ci: selected.hide_ci, ready: true };
   if (!has_scope) return { hide_ci: false, ready: true };
   if (remembered !== undefined) return { hide_ci: remembered, ready: true };
+  if (!user.is_logged) return { hide_ci: false, ready: true };
   // servers that don't know this endpoint answer with something else: we show the CI's
   const batches = data?.pages[0]?.batches;
   return { hide_ci: Array.isArray(batches) && batches.length > 0, is_default: true, ready: !isPending || !project };

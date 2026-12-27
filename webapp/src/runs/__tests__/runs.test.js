@@ -2,10 +2,10 @@
  * The Runs page's logic: its address, the experiments' tree, the table's columns, sorting and best values, and the
  * groups' mean and range. Run with: cd webapp && npm test -- runs
  */
-import { DEFAULT_DAYS, has_runs_page, level_search, project_home, runs_path, runs_state, runs_url } from '../state';
+import { DEFAULT_DAYS, has_runs_page, level_search, remembered_query, runs_home_url, runs_path, runs_state, runs_url } from '../state';
 import { ancestors, build_tree, experiment_of, find_node, relative_experiment } from '../tree';
 import {
-  best_values, by_interest, commit_page_url, display_labels, duration_seconds, first_sort, format_duration, group_runs, ids_between, metric_columns,
+  best_groups, best_values, by_interest, commit_page_url, display_labels, duration_seconds, first_sort, format_duration, group_metric, group_runs, group_title, ids_between, metric_columns,
   metric_direction, metric_keys, python_snippet, sort_runs,
 } from '../table';
 import { group_band, group_traces, highlight_update, runs_axis } from '../../viewers/series/comparison';
@@ -53,9 +53,24 @@ describe('the address', () => {
 
   it('says which projects have the page', () => {
     expect(has_runs_page({ data: { has_runs_from_code: true } })).toBe(true);
-    expect(has_runs_page({ data: { qatools_config: { project: { home: 'runs' } } } })).toBe(true);
     expect(has_runs_page({ data: {} })).toBe(false);
-    expect(project_home({ data: { qatools_config: { project: { home: 'runs' } } } })).toBe('runs');
+  });
+
+  it('takes exact dates instead of the last days, and the reverse', () => {
+    expect(runs_state('?from=2026-12-01&to=2026-12-05')).toMatchObject({ from: '2026-12-01', to: '2026-12-05', days: DEFAULT_DAYS });
+    expect(runs_state('?from=soon&to=2026-13-45')).toMatchObject({ from: '', to: '' });
+    const at = search => ({ pathname: '/a/runs', search });
+    expect(runs_url(at('?days=7&q=lr'), { from: '2026-12-01', to: '2026-12-05' }).search).toBe('?q=lr&from=2026-12-01&to=2026-12-05');
+    expect(runs_url(at('?from=2026-12-01&to=2026-12-05'), { days: 7 }).search).toBe('?days=7');
+    expect(runs_url(at('?from=2026-12-01&to=2026-12-05'), { days: DEFAULT_DAYS }).search).toBe('');
+  });
+
+  it('comes back as people left it, without the filters of one question', () => {
+    const remembered = { ...remembered_query({ scope: 'mine' }), ...remembered_query({ days: 7, q: 'lr', selected: [1] }) };
+    expect(runs_home_url('a/b', remembered)).toBe('/a/b/runs?scope=mine&days=7');
+    // back to the defaults
+    expect(runs_home_url('a/b', { ...remembered, ...remembered_query({ scope: 'all', days: DEFAULT_DAYS }) })).toBe('/a/b/runs');
+    expect(runs_home_url('a/b', undefined)).toBe('/a/b/runs');
   });
 
   it('ignores what makes no sense', () => {
@@ -197,6 +212,46 @@ describe('the table', () => {
     expect(group_runs([...runs, run(4, { lr: 0.1 }, {})], 'lr').map(g => [g.value, g.runs.map(r => r.id)])).toEqual([['0.1', [1, 4]], ['0.01', [2]], ['0.001', [3]]]);
   });
 
+  it('groups runs by commit, experiment, person or day', () => {
+    const some = [
+      { ...run(1, {}, {}), batch: { experiment: 'a/b', user_name: 'alice' }, commit: { id: 'a'.repeat(40), message: 'Try a warmup\n\ndetails' } },
+      { ...run(2, {}, {}), batch: { experiment: 'a/b', user_name: 'bob' }, commit: { id: 'b'.repeat(40), message: '' } },
+    ];
+    expect(group_runs(some, '@commit').map(g => g.value)).toEqual(['a'.repeat(40), 'b'.repeat(40)]);
+    expect(group_runs(some, '@experiment').map(g => [g.value, g.runs.length])).toEqual([['a/b', 2]]);
+    expect(group_runs(some, '@user').map(g => g.value)).toEqual(['alice', 'bob']);
+    expect(group_title('@commit', 'a'.repeat(40), some[0])).toBe('aaaaaaa · Try a warmup');
+    expect(group_title('@day', '2026-12-05')).toBe('Dec 5, 2026');
+    expect(group_title('lr', '0.1')).toBe('lr = 0.1');
+    expect(group_title('@user', '—')).toBe('No person');
+  });
+
+  it("gives a group's mean and spread, without the runs that failed, diverged or still run", () => {
+    const group = [
+      run(1, {}, { loss: 1 }), run(2, {}, { loss: 3 }),
+      run(3, {}, { loss: 100 }, { is_failed: true }), run(4, {}, { loss: 100 }, { is_pending: true }),
+      run(5, {}, { loss: 100 }, { data: { not_finite: { loss: 7 } } }),
+    ];
+    expect(group_metric(group, 'loss')).toEqual({ mean: 2, spread: Math.SQRT2, count: 2, diverged: 1 });
+    // one run has no spread, none no mean
+    expect(group_metric(group.slice(0, 1), 'loss')).toMatchObject({ mean: 1, spread: null });
+    expect(group_metric(group.slice(2, 3), 'loss')).toMatchObject({ mean: null, count: 0 });
+    const groups = [{ value: 'a', runs: group }, { value: 'b', runs: [run(6, {}, { loss: 1.5 })] }];
+    expect(best_groups(groups, ['loss'])).toEqual({ loss: 1.5 });
+    expect(best_groups(groups.slice(0, 1), ['loss'])).toEqual({});
+  });
+
+  it('leaves where the training is out of the columns, unless there is nothing else', () => {
+    expect(metric_columns([run(1, {}, { epoch: 3, lr: 0.1, loss: 1 })])).toEqual(['loss']);
+    expect(metric_columns([run(1, {}, { epoch: 3 })])).toEqual(['epoch']);
+  });
+
+  it('keeps what people filter on in the names, also when all the runs share it', () => {
+    const some = [run(1, { lr: 0.1, seed: 0 }, {}), run(2, { lr: 0.1, seed: 1 }, {})];
+    expect(Object.values(display_labels(some))[0]).not.toContain('lr');
+    expect(Object.values(display_labels(some, { q: 'lr>=0.1 -warmup' })).every(label => label.includes('lr=0.1'))).toBe(true);
+  });
+
   it('links to the run on its commit page, compared with another', () => {
     expect(commit_page_url('kitefin/detector', runs[0])).toBe('/kitefin/detector/commit/11111111?batch=%40alice%7C%20sweep&filter=id%3A1&selected_views=visualizations');
     expect(commit_page_url('p', runs[0], runs[1])).toContain('reference=22222222&batch_ref=%40alice%7C%20sweep&filter_ref=id%3A2');
@@ -214,6 +269,9 @@ describe('the table', () => {
     expect(code).toContain('qb.runs(project="kitefin/detector", experiment="backbone/lr-sweep", since=7, scope="mine", status="failed", filter="lr")');
     // the CI's runs, only when the page shows them, like qaboard.runs()
     expect(python_snippet({ project: 'p', experiment: '', state: runs_state('?ci=1') })).toContain('include_ci=True');
+    const dates = python_snippet({ project: 'p', experiment: '', state: runs_state('?from=2026-12-01&to=2026-12-05') });
+    expect(dates).toContain('import datetime');
+    expect(dates).toContain('since=datetime.date(2026, 12, 1), until=datetime.date(2026, 12, 5)');
   });
 });
 

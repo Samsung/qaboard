@@ -58,7 +58,7 @@ def _int(name, default, low, high, args=None):
   return value
 
 
-def _date(name, args, end=False):
+def date_arg(name, args, end=False):
   """
   ?from= or ?to=, as naive UTC like the database's dates: a day (its end for ?to=), or a date and time, in UTC unless it says.
   Browsers send the reader's midnight, with its offset.
@@ -96,7 +96,7 @@ def runs_filter(args=None):
   with_ci = not origins or 'ci' in origins
   days = _int('since_days', DEFAULT_DAYS, 1, MAX_DAYS, args)
   now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
-  start, until = _date('from', args), _date('to', args, end=True)
+  start, until = date_arg('from', args), date_arg('to', args, end=True)
   since = start or (until or now) - datetime.timedelta(days=days)
   if until and until <= since:
     raise ValueError("`to` is before `from`")

@@ -1405,7 +1405,7 @@ shots:
   - id: runs/mean-and-range
     kind: still
     project: detection-eval
-    shows: 'detector/lr-sweep grouped by lr, as Mean and range: a line per learning rate with a band over its 3 seeds; 0.001 ends highest, 0.003 rises faster then lower, its loss spikes where one seed diverged. The table below in 3 groups, the diverged run failed.'
+    shows: 'detector/lr-sweep grouped by lr, as Mean and range: a line per learning rate with a band over its 3 seeds; 0.001 ends highest, 0.003 rises faster then lower, its loss spikes where one seed diverged. The table above in 3 groups with their mean and spread, the diverged run failed.'
     pages: [user-guide/runs, use-cases/detection-eval, deep-learning, landing]
     needs: the trainings of docs-media/demo/training_runs.py
     phase: 3
@@ -1414,7 +1414,7 @@ shots:
   - id: runs/hover-curves
     kind: still
     project: detection-eval
-    shows: 'A 16:10 crop of detector/lr-sweep sorted by mAP: the val/mAP and val/mAP_small plots, the best run hovered in the table below, its curves bold and the others faded.'
+    shows: 'A 16:10 crop of detector/lr-sweep sorted by mAP: the val/mAP and val/mAP_small plots, the best run hovered in the table above, its curves bold and the others faded.'
     pages: [user-guide/runs, landing]
     needs: the trainings of docs-media/demo/training_runs.py
     phase: 3

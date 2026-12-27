@@ -1,28 +1,41 @@
 // The Runs page's data: a project's experiments, and its runs across commits (backend/backend/api/runs.py)
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { DateTime } from "luxon";
 
 import { http } from "../api/http";
 import { normalize_output } from "../api/normalize";
 import { ref } from "../publicIds";
 import { DEFAULT_DAYS, MAX_DAYS } from "./state";
 
+// Exact dates: the reader's days, both included, as moments. Without a first day: everything until the last one.
+const dates_params = ({ from, to }) => ({
+  since_days: MAX_DAYS,
+  from: from ? DateTime.fromISO(from).startOf('day').toUTC().toISO() : undefined,
+  to: to ? DateTime.fromISO(to).plus({ days: 1 }).startOf('day').toUTC().toISO() : undefined,
+});
+
 // What both endpoints select, from the page's state (state.js)
 export const selection_params = ({ project, state }) => ({
   project,
   scope: state.scope === 'mine' ? 'mine' : undefined,
-  since_days: state.days,
+  ...(state.from || state.to ? dates_params(state) : { since_days: state.days }),
   // the CI's runs are not experiments: left out unless asked
   origin: state.ci ? undefined : 'webapp,local',
   user: state.user || undefined,
+});
+const experiments_params = ({ project, state }) => ({
+  ...selection_params({ project, state }),
+  // the tree counts the runs the table shows. (The text filter reads the runs one by one: the tree doesn't follow it)
+  status: state.status.length > 0 ? state.status.join(',') : undefined,
 });
 
 // While runs go on, the page follows them
 const LIVE_INTERVAL = 15 * 1000;
 
 export const experimentsQuery = ({ project, state }) => queryOptions({
-  queryKey: ['experiments', selection_params({ project, state })],
+  queryKey: ['experiments', experiments_params({ project, state })],
   queryFn: async ({ signal }) => {
-    const { data, headers } = await http.get('/api/v1/experiments', { params: selection_params({ project, state }), signal });
+    const { data, headers } = await http.get('/api/v1/experiments', { params: experiments_params({ project, state }), signal });
     return { experiments: data, has_more: headers?.get('X-Has-More') === 'true' };
   },
   enabled: !!project,

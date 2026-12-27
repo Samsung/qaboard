@@ -54,7 +54,7 @@ const pages = {
   inputs: InputsPage,
   collection: CollectionPage,
   collections: CollectionsPage,
-  // the commits, or the runs for projects that train (qaboard.yaml's project.home)
+  // the commits, or the runs for projects that only have those (src/runs/home.js)
   project: ProjectHome,
 };
 

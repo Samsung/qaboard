@@ -96,6 +96,13 @@ export const usePrefsStore = create()(persist(
     listHideCi: {},
     // what the project pages list, as users last picked: "batches" or "commits". null: the default (see CiCommitList)
     listView: null,
+    // project => 'runs' or 'commits': what its page opens on, as users last picked with the switch on top of it. Others: the
+    // default (src/runs/home.js)
+    projectHome: {},
+    // project => { scope, days, ci, metrics }: how users last looked at its runs (remembered_query in src/runs/state.js)
+    runsView: {},
+    // the Runs page's plots are folded
+    runsPlotsFolded: false,
     // other emails in users' git config: their commits are theirs too (the server reads it, see backend/mine.py)
     git_emails: [],
     // batch id => {failed, at}: the batches users dismissed from the home page's "Needs attention", with how many
@@ -195,6 +202,9 @@ export const usePrefsStore = create()(persist(
     dismissSetupGuide: project => set(state => ({ setupGuideDismissed: { ...state.setupGuideDismissed, [project]: true } })),
     setListScope: (project, scope) => set(state => ({ listScope: { ...state.listScope, [project]: scope } })),
     setListHideCi: (project, hide) => set(state => ({ listHideCi: { ...state.listHideCi, [project]: !!hide } })),
+    setProjectHome: (project, page) => set(state => ({ projectHome: { ...state.projectHome, [project]: page === 'runs' ? 'runs' : 'commits' } })),
+    rememberRunsView: (project, query) => set(state => ({ runsView: { ...state.runsView, [project]: { ...state.runsView?.[project], ...query } } })),
+    setRunsPlotsFolded: folded => set({ runsPlotsFolded: !!folded }),
     setListView: view => set({ listView: ['batches', 'commits'].includes(view) ? view : null }),
     setExportLast: (project, settings) => set(state => ({ exportLast: { ...state.exportLast, [project]: settings } })),
     // a preset with the same name, for the same projects, is replaced

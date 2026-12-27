@@ -10,12 +10,13 @@ import { misses_targets } from "../missed";
 import { chosen_metrics, with_key_metrics } from "../keyMetrics";
 
 
-// The batch to show: the selected one if the commit has it, else its only/first batch
+// The batch to show: the selected one if the commit has it, else its only batch, the CI's or the first. Someone's experiment
+// is often not on the reference's commit: it's compared with the CI's results rather than another experiment's
 export const available_batch = (commit, label) => {
   if (!commit?.batches) return label;
   const labels = Object.keys(commit.batches);
   if (labels.length === 1 || !commit.batches[label])
-    return labels[0] ?? label;
+    return commit.batches.default ? 'default' : labels[0] ?? label;
   return label;
 };
 

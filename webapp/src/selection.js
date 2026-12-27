@@ -658,6 +658,8 @@ export const selection_from_url = (match, search) => {
     // null without one, or when it's no id. Steps from run to run are there first, then here: useCurrentRun (src/currentRun.js)
     current_run: parse_ref(query.run),
     date_range: date_range_from_query(query),
+    // people picked them: the list of batches has no dates otherwise
+    has_dates: !!(date_from_query(query.from) || date_from_query(query.to)),
     // several references together in the image viewer ('all'), or one at a time ('one'). null: what users last chose
     together_mode: query.together === '1' || query.together === 'true' ? 'all' : query.together === '0' || query.together === 'false' ? 'one' : null,
     // The base, with several references shown together: what the image viewers compare the other images with, and what
@@ -717,7 +719,8 @@ export const url_for_selection = (selected, { pathname, search }, defaults = {})
     else if (branch)
       pathname = `${project_path}/commits/${path_segment(branch)}`;
     else
-      pathname = project_path;
+      // not the project's page: it may open on its runs
+      pathname = `${project_path}/commits`;
     selected = rest;
   }
 

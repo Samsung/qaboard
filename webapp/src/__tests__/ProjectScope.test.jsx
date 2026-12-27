@@ -37,8 +37,6 @@ const deleted_batch = { ...batch('@alice| old', { id: 'deleted-1', origin: 'loca
 const json = (data, headers = {}) => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json', ...headers } });
 let has_mine = true;
 let has_my_commits = true;
-// whether anyone ran anything outside the CI
-let has_others = true;
 // her commits only have batches from the CI
 let only_ci = false;
 let with_deleted = [];
@@ -46,7 +44,7 @@ const fetchMock = vi.fn(async url => {
   const { pathname, searchParams } = new URL(url, 'http://localhost');
   if (pathname === '/api/v1/commit-counts') return json({ all: 2, mine: has_mine ? 1 : 0, without_ci: 1, mine_without_ci: has_mine ? 1 : 0 });
   if (pathname === '/api/v1/batches') {
-    if (searchParams.get('scope') !== 'mine') return json(has_others ? my_batches : [], { 'X-Has-More': 'false' });
+    if (searchParams.get('scope') !== 'mine') return json(my_batches, { 'X-Has-More': 'false' });
     const deleted = searchParams.get('with_deleted') === 'true' ? with_deleted : [];
     return json(has_mine && !only_ci ? [...my_batches, ...deleted] : [], { 'X-Has-More': 'false' });
   }
@@ -74,7 +72,6 @@ describe('the project page for signed-in users', () => {
   beforeEach(() => {
     has_mine = true;
     has_my_commits = true;
-    has_others = true;
     only_ci = false;
     with_deleted = [];
     fetchMock.mockClear();
@@ -236,12 +233,23 @@ describe('the project page for signed-in users', () => {
     expect(await screen.findByText(/2 commits|1 commit with batches outside the CI/)).toHaveTextContent('1 commit with batches outside the CI');
   });
 
-  it("shows the CI's by default when nobody ran anything else", async () => {
-    has_others = false;
+  it("shows the CI's by default to those who ran nothing else, also when others did", async () => {
+    has_mine = false;
     renderPage(`/${project}?scope=all&view=commits`);
     expect(await screen.findByText('Bob on master')).toBeInTheDocument();
     expect(screen.getByLabelText('Hide the CI')).not.toBeChecked();
     expect(requests('/api/v1/commits/').every(url => url.searchParams.get('origin') === null)).toBe(true);
+  });
+
+  it('lists the batches of the dates people picked, else all of them', async () => {
+    const { unmount } = renderPage(`/${project}?scope=all&view=batches`);
+    expect(await screen.findByRole('list', { name: 'Batches' })).toBeInTheDocument();
+    const lists = () => requests('/api/v1/batches').filter(url => url.searchParams.get('limit') !== '1');
+    expect(lists().every(url => url.searchParams.get('from') === null)).toBe(true);
+    unmount();
+    renderPage(`/${project}?scope=all&view=batches&from=2026-09-01&to=2026-09-03`);
+    await waitFor(() => expect(lists().at(-1).searchParams.get('from')).toBe(new Date(2026, 8, 1).toISOString()));
+    expect(lists().at(-1).searchParams.get('to')).toBe(new Date(2026, 8, 3, 23, 59, 59, 999).toISOString());
   });
 
   it("remembers showing the CI's, and the link can say so", async () => {

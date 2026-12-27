@@ -1443,9 +1443,21 @@ class ActiveRun:
         raise RunRefused(self._refused_error, self.server or '', self.output_dir)
       if self.id is not None and not from_upload:
         _say(f"results: {self.url}")
+        self._say_experiment()
     self._save_local_changes()
     self._thread = threading.Thread(target=self._loop, name='qaboard-run', daemon=True)
     self._thread.start()
+
+  def _say_experiment(self) -> None:
+    """
+    The web app's page of the experiment: its runs on every commit, what people compare the run with. Once per process:
+    a sweep's runs share it. Not the CI's, which the page hides by default
+    """
+    from urllib.parse import quote as url_quote
+    url = f"{self.server}/{url_quote(self.project)}/runs/{url_quote(self.experiment)}"
+    if self.batch != self.experiment and ('experiment', url) not in _explained:
+      _explained.add(('experiment', url))
+      _say(f"all the runs of {self.experiment}: {url}")
 
   def _save_local_changes(self) -> None:
     """The patches, in the run's folder, as far as the server allows"""

@@ -1,7 +1,4 @@
-// A project's page, /<project>: its commits, or for projects that train, its runs. qaboard.yaml says so:
-//   project:
-//     home: runs
-// Docs: /docs/user-guide/runs
+// A project's page, /<project>: its commits and batches, or its runs (home.js decides)
 import { useEffect } from "react";
 
 import { history } from "../router";
@@ -9,26 +6,26 @@ import { useProjectData, useSelected } from "../hooks";
 import EmptyLoading from "../components/EmptyLoading";
 // not on demand: the page would load after this one, and most projects' home is their commits
 import CiCommitList from "../CiCommitList";
-import { project_home, runs_path } from "./state";
+import { useProjectHome, useRunsHomeUrl } from "./home";
 
 const decoded = path => {
   try { return decodeURIComponent(path); } catch { return path; }
 };
 
-const ToRuns = ({ project }) => {
-  useEffect(() => {
-    history.replace({ pathname: runs_path(project), search: window.location.search });
-  }, [project]);
+const ToRuns = ({ url }) => {
+  useEffect(() => { history.replace(url); }, [url]);
   return <EmptyLoading/>;
 };
 
 const ProjectHome = () => {
   const { project, route, branch, committer } = useSelected();
   const project_data = useProjectData(project);
-  // only the bare /<project>: /<project>/commits stays the commits
-  const is_bare = decoded(window.location.pathname).replace(/\/+$/, '') === `/${project}` && !branch && !committer && route.is_commits;
-  if (is_bare && !project_data.is_loaded) return <EmptyLoading/>;
-  if (is_bare && project_home(project_data) === 'runs') return <ToRuns project={project}/>;
+  // only the bare /<project>: /<project>/commits, and links that say whose commits or which dates, stay the commits
+  const is_bare = decoded(window.location.pathname).replace(/\/+$/, '') === `/${project}` && !window.location.search && !branch && !committer && route.is_commits;
+  const { home, ready } = useProjectHome(project, project_data, { enabled: is_bare });
+  const runs_url = useRunsHomeUrl(project);
+  if (is_bare && !ready) return <EmptyLoading/>;
+  if (is_bare && home === 'runs') return <ToRuns url={runs_url}/>;
   return <CiCommitList/>;
 };
 

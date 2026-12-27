@@ -18,6 +18,8 @@ export const STATUSES = ['running', 'pending', 'failed', 'finished', 'missed'];
 const ids = value => String(value ?? '').split(',').map(s => parse_ref(s.trim())).filter(id => id !== null);
 const list = value => String(value ?? '').split(',').map(s => s.trim()).filter(Boolean);
 const text = value => typeof value === 'string' ? value : '';
+// a day, 2026-12-05
+const day = value => /^\d{4}-\d{2}-\d{2}$/.test(text(value)) && !Number.isNaN(Date.parse(value)) ? value : '';
 
 // The page's address for a project and an experiment (a node of the tree, '' for all)
 export const runs_path = (project, experiment = '') => {
@@ -25,7 +27,7 @@ export const runs_path = (project, experiment = '') => {
   return `/${path_segment(project)}/runs${node ? `/${node}` : ''}`;
 };
 
-// { scope, days, status, ci, q, user, hidden, selected, group_by, lines, metrics, sort, run, compare, series }
+// { scope, days, from, to, status, ci, q, user, hidden, selected, group_by, lines, metrics, sort, run, compare, series }
 export const runs_state = search => {
   const query = parse_query(search);
   const days = Number(query.days);
@@ -34,6 +36,9 @@ export const runs_state = search => {
   return {
     scope: query.scope === 'mine' ? 'mine' : 'all',
     days: Number.isInteger(days) && days > 0 ? Math.min(days, MAX_DAYS) : DEFAULT_DAYS,
+    // exact dates, both included, instead of the last days
+    from: day(query.from),
+    to: day(query.to),
     status: list(query.status).filter(s => STATUSES.includes(s)),
     // the CI's runs are left out unless asked: they are not experiments
     ci: query.ci === '1',
@@ -85,7 +90,12 @@ const as_query = changes => {
     } else if (key === 'scope') {
       query.scope = value === 'mine' ? 'mine' : undefined;
     } else if (key === 'days') {
-      query.days = value && value !== DEFAULT_DAYS ? String(value) : undefined;
+      query.days = value && value !== DEFAULT_DAYS && !changes.from && !changes.to ? String(value) : undefined;
+      // the last days replace exact dates, and the reverse
+      if (!('from' in changes)) query.from = query.to = undefined;
+    } else if (key === 'from' || key === 'to') {
+      query[key] = value || undefined;
+      if (value) query.days = undefined;
     } else if (key === 'compare') {
       query.vs = value ? String(value) : undefined;
     } else if (key === 'lines') {
@@ -119,7 +129,17 @@ export const updateRuns = (changes, { replace = true, project } = {}) => {
 // What a level's links keep: the filters and the view, not what was opened or selected in the current level
 export const level_search = location => runs_url(location, { run: null, compare: null, selected: [], hidden: [] }).search;
 
-// The project's code creates runs (the server says so), or the project says it trains: the page is in the sidebar
-// and the command palette
-export const project_home = project_data => project_data?.data?.qatools_config?.project?.home === 'runs' ? 'runs' : 'commits';
-export const has_runs_page = project_data => !!project_data?.data?.has_runs_from_code || project_home(project_data) === 'runs';
+// The project's code creates runs (the server says so): the page is in the sidebar, the command palette and the switch
+// between the project's pages
+export const has_runs_page = project_data => !!project_data?.data?.has_runs_from_code;
+
+// What people choose for a project and find again when they come back, unless a link says otherwise. Not exact dates,
+// nor filters: they are about one question.
+const REMEMBERED = ['scope', 'days', 'ci', 'metrics'];
+export const remembered_query = changes => Object.fromEntries(REMEMBERED.filter(key => key in changes).map(key => [key, as_query({ [key]: changes[key] })[key]]));
+// The page as people left it. `remembered`: the query saved from remembered_query()
+export const runs_home_url = (project, remembered) => {
+  const query = Object.fromEntries(Object.entries(remembered ?? {}).filter(([, value]) => value !== undefined && value !== null));
+  const search = stringify_query(query);
+  return `${runs_path(project)}${search ? `?${search}` : ''}`;
+};

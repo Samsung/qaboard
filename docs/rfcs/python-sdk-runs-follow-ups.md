@@ -129,9 +129,9 @@ that opens with its outputs in full viewers and against a reference.
 
 ### Open questions
 1. **Which projects "train"?** The page shows when a project has runs started from code. Putting it first in the
-   sidebar and opening the project on it needs a stronger signal: a share of recent runs started from code, or a
-   project setting (`project.home: runs` in *qaboard.yaml*, or in the project's admin page). Lean: automatic for
-   showing it, a setting for making it the home.
+   sidebar and opening the project on it needs a stronger signal. Decided in December 2026: automatic, when the CI
+   never sent a batch, and what each person last picked with the **Runs / Batches / Commits** switch wins
+   (`webapp/src/runs/home.js`). No setting.
 2. **Three units in one sidebar.** Commits, batches and runs are three lists of the same results. The home and
    project pages already mix commits and batches (`docs/rfcs/home-and-project-pages.md`): decide whether
    **Batches** stays a tab of the commits list while **Runs** is its own page, and say in one sentence each what
@@ -170,8 +170,8 @@ User docs: `website/docs/user-guide/runs.mdx`.
 - **Which projects get the page**: the server marks a batch (`data.sdk`) and its project (`data.has_runs_from_code`)
   when it gets a run started from code; the migration `204d9e088ffa` marks those of the runs since October. The
   sidebar shows **Runs** under **Trends** (once named History), and so does the command palette; other projects reach
-  the page by its address, or from a batch's Summary (**All the runs of …, across commits**). Open question 1:
-  `project.home: runs` in *qaboard.yaml* puts it first and opens the project on it. No share-of-runs heuristic.
+  the page by its address, or from a batch's Summary (**All the runs of …, across commits**). Open question 1: projects
+  that only have such runs open on it.
 - **Python**: `start_run(experiment=)`, `batch=` its alias; `qaboard.runs(project=, experiment=, since=, scope=,
   status=, user=, filter=)` and the Runs page's address in `qaboard.runs(url)` / `qa runs` (also `--experiment`,
   `--since`, `--mine`); `run.experiment`.

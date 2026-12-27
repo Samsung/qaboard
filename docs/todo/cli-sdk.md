@@ -211,8 +211,8 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   succeeded, and one whose program catches a `sys.exit(1)` and goes on, as failed: only 3.12's `sys.monitoring` sees
   which exits end the program (`qaboard/process_exit.py`). Goes away with 3.11. [S, behaviour]
 - The **Runs** page is in the sidebar and the command palette only for projects with runs from code
-  (`data.has_runs_from_code`, set when such runs arrive; the migration back-filled runs since October 2026) or with
-  `project.home: runs` (`has_runs_page` in `webapp/src/runs/state.js`). Projects whose runs all come from `qa run` reach
+  (`data.has_runs_from_code`, set when such runs arrive; the migration back-filled runs since October 2026;
+  `has_runs_page` in `webapp/src/runs/state.js`). Projects whose runs all come from `qa run` reach
   it only by its address or the Summary's "All the runs of ..., across commits" link, though it lists their runs too.
   By design; the docs say it (`user-guide/runs.mdx`). [S, behaviour]
 - The web app shows cards in **Visualizations** for projects without visualizations only when a run of the batch

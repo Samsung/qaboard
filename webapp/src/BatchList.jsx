@@ -12,7 +12,7 @@ import {
 
 import { Link, history } from "./router";
 import { person_url } from "./people/api";
-import { path_segment } from "./selection";
+import { format_local_date, path_segment, updateSelected } from "./selection";
 import { batchesPagesQuery } from "./api/queries";
 import { aggregation_metrics, useUser } from "./hooks";
 import { LoadMore } from "./components/LoadMore";
@@ -300,7 +300,7 @@ const BatchesCard = styled(Card)`
 `;
 
 // The project's batches, shared by the list and the page that decides whether to show it
-export const useBatchesList = ({ project, project_data, branch, scope, hide_ci, user, with_deleted = true, enabled = true }) => {
+export const useBatchesList = ({ project, project_data, branch, scope, hide_ci, user, dates, with_deleted = true, enabled = true }) => {
   const viewer = useUser().user_id ?? null;
   const qatools_metrics = project_data?.data?.qatools_metrics;
   const metrics = useMemo(() => aggregation_metrics(qatools_metrics), [qatools_metrics]);
@@ -314,6 +314,9 @@ export const useBatchesList = ({ project, project_data, branch, scope, hide_ci, 
       viewer: scope === 'mine' ? viewer : undefined,
       // someone else's (?user=)
       user: scope === 'mine' && user ? user : undefined,
+      // only the dates people picked: by default, all the batches
+      from: dates?.[0].toISOString(),
+      to: dates?.[1].toISOString(),
       with_deleted,
     }),
     enabled: enabled && !!project,
@@ -331,8 +334,8 @@ const PlainList = styled.ul`
 
 const BatchListRow = ({ density, ...props }) => density === 'compact' ? <CompactBatchRow {...props}/> : <BatchRow {...props}/>;
 
-export const BatchList = ({ project, project_data, branch, scope, hide_ci, user, density = 'comfortable', onShowEveryone, onShowCi, onShowCommits, waiting = false }) => {
-  const { query, batches, qatools_metrics } = useBatchesList({ project, project_data, branch, scope, hide_ci, user });
+export const BatchList = ({ project, project_data, branch, scope, hide_ci, user, dates, density = 'comfortable', onShowEveryone, onShowCi, onShowCommits, waiting = false }) => {
+  const { query, batches, qatools_metrics } = useBatchesList({ project, project_data, branch, scope, hide_ci, user, dates });
   // ids of the batches users picked to compare, in the order they picked them
   const [picked, setPicked] = useState([]);
   const toggle = id => setPicked(ids => ids.includes(id) ? ids.filter(i => i !== id) : [...ids, id].slice(-2));
@@ -344,6 +347,12 @@ export const BatchList = ({ project, project_data, branch, scope, hide_ci, user,
     return <ViewLoading label="Loading the batches"/>;
   if (query.error)
     return <ViewError error={query.error} refetch={query.refetch} what="the batches"/>;
+  if (batches.length === 0 && dates)
+    return <NonIdealState
+      icon="search"
+      title={`No batches with runs from ${format_local_date(dates[0])} to ${format_local_date(dates[1])}`}
+      action={<Button icon="calendar" text="Show all dates" onClick={() => updateSelected({ from: undefined, to: undefined })}/>}
+    />;
   if (batches.length === 0)
     return <NonIdealState
       icon="search"

@@ -33,7 +33,9 @@ import { useHelpSheet, is_typing } from "./components/HelpSheet"
 import { PaletteButton } from "./palette/CommandPalette"
 import { LogsMenuItem, logs_hint_class } from "./AppSiderLogsItem"
 import { project_admin_pages } from "./projectAdmin/ProjectAdminTabs"
-import { has_runs_page, project_home, runs_path } from "./runs/state"
+import { has_runs_page, runs_path } from "./runs/state"
+import { experiment_of } from "./runs/tree"
+import { useProjectHome, useRunsHomeUrl } from "./runs/home"
 
 import { useCommitsList, useComparison, useProjects, useSiteConfig, useUser } from "./hooks"
 import { path_segments } from "./explore/tree"
@@ -496,7 +498,7 @@ const ProjectSideAvatar = ({ project, project_data = {} }) => {
   return (
     <SiderProjectAvatar>
       <ProjectBreadcrumbs project={project}/>
-      <Link to={project_url(project)} title={`${project}: all its commits`}>
+      <Link to={project_url(project)} title={`${project}: its page`}>
         <ProjectAvatar
           className="avatar"
           project={project}
@@ -809,11 +811,12 @@ const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_co
   const branch = selected.branch ?? reference_branch;
   const commits_url = branch ? `/${path_segment(project)}/commits/${path_segment(branch)}` : `/${path_segment(project)}/commits`;
   const history_url = branch ? `/${path_segment(project)}/trends/${path_segment(branch)}` : `/${path_segment(project)}/trends`;
-  // Runs across commits: for projects with runs started from code, first for those that train (project.home: runs)
+  // Runs across commits: for projects with runs started from code, first for those that open on them
   const is_runs = selected.route.is_runs;
-  const runs_first = project_home(project_data) === 'runs';
+  const runs_first = useProjectHome(project, project_data).home === 'runs';
+  const runs_url = useRunsHomeUrl(project);
   const runs_item = (is_runs || has_runs_page(project_data)) && <SiderItem name="Runs" hint="Every run of the project across commits, by experiment: their curves on the same plots, the best ones, each run opened in place.">
-    <NavRouterLink to={runs_path(project)} active={is_runs} icon="lab-test" text="Runs"/>
+    <NavRouterLink to={runs_url} active={is_runs} icon="lab-test" text="Runs"/>
   </SiderItem>;
   return <>
     <NavList>
@@ -914,6 +917,9 @@ const ProjectSideResults = ({ project, project_data = {}, commit, ref_commit, ne
   // Back to the list of commits the commit page was opened from: its branch's, else the project's
   const branch = commit?.branch ?? reference_branch_of(project_data, null) ?? null;
   const back_text = branch ? `Commits on ${branch}` : 'All commits';
+  // ...or the project's runs across commits: those of the experiment shown, for what people ran outside the CI
+  const runs_url = useRunsHomeUrl(project);
+  const is_experiment = !!new_batch?.label && experiment_of(new_batch.label) !== new_batch.label;
   return <>
     {/* On a commit, the project's pages (Trends, Data, Runs activity...) give way to the views of its results:
         the way back to its branch's commits comes first */}
@@ -925,6 +931,9 @@ const ProjectSideResults = ({ project, project_data = {}, commit, ref_commit, ne
           text={back_text}
         />
       </SiderItem>
+      {has_runs_page(project_data) && <SiderItem name="Runs" hint={is_experiment ? "The runs of this experiment, on every commit." : "Every run of the project across commits, by experiment."}>
+        <NavRouterLink to={is_experiment ? runs_path(project, experiment_of(new_batch.label)) : runs_url} icon="lab-test" text={is_experiment ? `Runs of ${experiment_of(new_batch.label)}` : 'Runs'}/>
+      </SiderItem>}
     </NavList>
 
     {/* What the runs gave */}
