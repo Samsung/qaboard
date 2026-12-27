@@ -2,8 +2,9 @@
 // with fake viewers. Run with: cd webapp && npm test -- rerun
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CameraSync, TimeSync, eyesOf, sameEye, withEyes, activeTimelineOf, boundsOf, eyeAbove, followerTime, initialTime, rootFrames, showDataFrames,
-  timelinesOf, unionOf, viewsMissingFrame, withEye, withMain3D, withTargetFrame,
+  CameraSync, TimeSync, eyesOf, sameEye, withEyes, activeTimelineOf, aspectOf, boundsOf, canAlignTimestamps, eyeSeeing, followerTime, initialTime,
+  rootFrames, sceneBounds, secondsAfterStart, showDataFrames, timelinesOf, transformBetween, unionOf, viewsMissingFrame, withEye, withMain3D,
+  withTargetFrame,
 } from '../sync';
 
 const state = (timelines, current = 'log_time', time = 0n) => ({
@@ -130,23 +131,140 @@ describe('the frames of the data', () => {
   });
 });
 
-describe('the camera above', () => {
-  it('sees the points without the 1% farthest', () => {
+describe('seconds after the start', () => {
+  const timelines = { log_time: { type: 'timestamp', start: 1_000_000_000n, end: 3_000_000_000n }, frame: { type: 'sequence', start: 0n, end: 599n } };
+  it('is on the log time, whatever the active timeline', () => {
+    expect(secondsAfterStart(timelines, 'frame', 1.5)).toEqual({ timeline: 'log_time', timestampNanos: 2_500_000_000n, playState: 'paused' });
+    const mcap = { ...timelines, message_log_time: { type: 'timestamp', start: 0n, end: 1n } };
+    expect(secondsAfterStart(mcap, 'log_time', 0.25)).toEqual({ timeline: 'message_log_time', timestampNanos: 250_000_000n, playState: 'paused' });
+  });
+  it("isn't limited to the end: the rest may be loading", () => {
+    expect(secondsAfterStart(timelines, 'log_time', 60).timestampNanos).toBe(61_000_000_000n);
+    expect(secondsAfterStart(timelines, 'log_time', -5).timestampNanos).toBe(1_000_000_000n);
+  });
+  it("is undefined when we don't know where the recording starts", () => {
+    expect(secondsAfterStart({}, undefined, 3)).toBeUndefined();
+    expect(secondsAfterStart({ frame: timelines.frame }, 'frame', 3)).toBeUndefined();
+    expect(secondsAfterStart(timelines, 'log_time', NaN)).toBeUndefined();
+  });
+});
+
+describe('"the same timestamps"', () => {
+  const at = (start, end) => ({ log_time: { type: 'timestamp', start, end } });
+  it('is a choice when recordings overlap, and start at different times', () => {
+    expect(canAlignTimestamps(at(0n, 100n), at(10n, 90n), 'log_time')).toBe(true);
+    // the same either way
+    expect(canAlignTimestamps(at(0n, 100n), at(0n, 90n), 'log_time')).toBe(false);
+    // two days
+    expect(canAlignTimestamps(at(0n, 100n), at(500n, 600n), 'log_time')).toBe(false);
+    expect(canAlignTimestamps(at(0n, 100n), undefined, 'log_time')).toBe(false);
+  });
+});
+
+describe('the first camera', () => {
+  it('sees the points without the strays', () => {
     const points = Array.from({ length: 1000 }, (_, i) => [i / 100, -i / 200, i % 3]);
     points.push([1e6, 1e6, 1e6]);
     const box = boundsOf([points, [[0, 0, 0]]]);
-    expect(box.min).toEqual([expect.closeTo(0.1, 1), expect.closeTo(-4.95, 1), 0]);
-    expect(box.max[0]).toBeLessThan(10);
+    expect(box.min).toEqual([expect.closeTo(0, 1), expect.closeTo(-4.99, 1), 0]);
+    expect(box.max[0]).toBeGreaterThanOrEqual(9.99);
+    expect(box.max[0]).toBeLessThan(14);
     expect(boundsOf([[]])).toBeUndefined();
   });
-  it('is above the center, looking down, z up', () => {
-    const eye = eyeAbove({ min: [0, 0, 0], max: [10, 4, 2] });
-    expect(eye.look_target).toEqual([5, 2, 0]);
-    expect(eye.position[0]).toBe(5);
+
+  // where a point is in the view: 1 is its edge
+  const seen = ({ position, look_target, eye_up }, aspect, point) => {
+    const minus = (a, b) => a.map((x, i) => x - b[i]);
+    const dot = (a, b) => a.reduce((sum, x, i) => sum + x * b[i], 0);
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const unit = a => a.map(x => x / Math.hypot(...a));
+    const forward = unit(minus(look_target, position)), right = unit(cross(forward, eye_up)), up = cross(right, forward);
+    const p = minus(point, position), depth = dot(p, forward) * Math.tan(27.5 * Math.PI / 180);
+    return Math.max(Math.abs(dot(p, right)) / (depth * aspect), Math.abs(dot(p, up)) / depth);
+  };
+  const box = { min: [-3, 2, 0], max: [37, 14, 3] };
+  const corners = Array.from({ length: 8 }, (_, i) => [0, 1, 2].map(a => (i >> a & 1 ? box.max[a] : box.min[a])));
+  it.each([['wide', 3], ['square', 1], ['tall', 0.4]])('shows the whole scene, and fills the view: %s', (_, aspect) => {
+    for (const camera of ['above', undefined]) {
+      const eye = eyeSeeing(box, { aspect, camera });
+      const farthest = Math.max(...corners.map(corner => seen(eye, aspect, corner)));
+      expect(farthest).toBeLessThan(1);
+      expect(farthest).toBeGreaterThan(0.85);
+    }
+  });
+  it('is above the center, z up', () => {
+    const eye = eyeSeeing({ min: [0, 0, 0], max: [10, 4, 2] }, { camera: 'above' });
+    expect(eye.look_target).toEqual([5, 2, 1]);
+    expect(eye.position[0]).toBeCloseTo(5);
     expect(eye.position[1]).toBeLessThan(2);
-    expect(eye.position[2]).toBeGreaterThan(10);
+    expect(eye.position[2]).toBeGreaterThan(8);
     expect(eye.eye_up).toEqual([0, 0, 1]);
   });
+
+  // map -> odom (10 m along x) -> robot (turned by 90 degrees)
+  const graph = {
+    frames: ['map', 'odom', 'robot', 'camera'].map(id => ({ id, kind: 'named' })),
+    edges: [
+      { parent: 'map', child: 'odom', source: { kind: 'transform', parent_from_child: [[1, 0, 0, 10], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] } },
+      { parent: 'odom', child: 'robot', source: { kind: 'transform', parent_from_child: [[0, -1, 0, 0], [1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]] } },
+      { parent: 'robot', child: 'camera', source: { kind: 'pinhole' } },
+    ],
+  };
+  const at = (m, p) => m.map(row => row[0] * p[0] + row[1] * p[1] + row[2] * p[2] + row[3]);
+  it('follows the transforms between frames', () => {
+    expect(at(transformBetween(graph, 'robot', 'map'), [1, 0, 0])).toEqual([10, 1, 0]);
+    expect(at(transformBetween(graph, 'map', 'robot'), [10, 1, 0]).map(x => x + 0)).toEqual([1, 0, 0]);
+    // Rerun's entities, without a transform of their own
+    const entities = { edges: [{ parent: 'tf#/', child: 'tf#/map', source: { kind: 'implicit_hierarchy' } }] };
+    expect(at(transformBetween(entities, 'tf#/map', 'tf#/'), [1, 2, 3])).toEqual([1, 2, 3]);
+    expect(transformBetween(graph, 'camera', 'map')).toBeUndefined();
+    expect(transformBetween(graph, 'other', 'map')).toBeUndefined();
+  });
+
+  const viewerOf = (entities, { end = {} } = {}) => ({
+    getState: async () => ({ ...state({ log_time: ['timestamp', 0n, 10n] }), views: [{ viewId: 'v', class: '3D', origin: '/' }] }),
+    getRecordingSchema: async () => ({ entities: Object.entries(entities).map(([entityPath, c]) => ({ entityPath, components: Object.keys(c).map(component => ({ component })) })) }),
+    getTransformGraph: async () => ({ graph }),
+    getBlueprint: async () => ({ blueprint: {} }),
+    viewContext: () => ({ latestAt: async (path, names, time) => ({ components: Object.fromEntries(Object.entries(time ? end[path] ?? {} : entities[path]).filter(([name]) => names.includes(name))) }) }),
+  });
+  it('sees what the 3D view shows: in its frame, at the time cursor and at the end', async () => {
+    const viewer = viewerOf({
+      '/map': { 'Points3D:positions': [[0, 0, 0]], 'CoordinateFrame:frame': ['map'] },
+      '/scan': { 'Points3D:positions': [[5, 0, 0]], 'CoordinateFrame:frame': ['robot'] },
+      '/path': { 'LineStrips3D:strips': [[[0, 0, 0], [0, 0, 2]]], 'CoordinateFrame:frame': ['map'] },
+      '/hidden': { 'Points3D:positions': [[500, 500, 500]], 'CoordinateFrame:frame': ['camera'] },
+      '/image': { 'Image:buffer': [] },
+    }, { end: { '/map': { 'Points3D:positions': [[-4, 0, 0]] } } });
+    expect(await sceneBounds(viewer)).toEqual({ min: [-4, 0, 0], max: [10, 5, 2] });
+  });
+  it("is Rerun's own when the data has no points or lines", async () => {
+    expect(await sceneBounds(viewerOf({ '/image': { 'Image:buffer': [] } }))).toBeUndefined();
+  });
+  it("reads the view's shape in a screenshot", async () => {
+    const png = new Uint8Array(40);
+    new DataView(png.buffer).setUint32(16, 256);
+    new DataView(png.buffer).setUint32(20, 128);
+    const viewer = { getState: async () => ({ views: [{ viewId: 'v', class: '3D' }] }), takeScreenshot: async () => png };
+    expect(await aspectOf(viewer)).toBe(2);
+  });
+
+  it("supposes the view's shape when Rerun never answers with a screenshot, and doesn't ask again", async () => {
+    vi.useFakeTimers();
+    try {
+      const takeScreenshot = vi.fn(() => new Promise(() => {}));
+      const views = [{ viewId: 'v', class: '3D' }, { viewId: 'w', class: '2D' }];
+      const viewer = { getState: async () => ({ views }), takeScreenshot, canvas: { clientWidth: 900, clientHeight: 370 } };
+      const aspect = aspectOf(viewer);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await aspect).toBe(2);
+      expect(await aspectOf(viewer)).toBe(2);
+      expect(takeScreenshot).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is the same for both recordings: their union', () => {
     expect(unionOf({ min: [0, 0, 0], max: [1, 1, 1] }, { min: [-1, 0, 0], max: [0, 2, 1] })).toEqual({ min: [-1, 0, 0], max: [1, 2, 1] });
     expect(unionOf(undefined, { min: [0, 0, 0], max: [1, 1, 1] })).toEqual({ min: [0, 0, 0], max: [1, 1, 1] });
@@ -224,14 +342,21 @@ describe('TimeSync', () => {
     expect(v_new.setTime.mock.calls.length).toBe(sent);
   });
 
-  it('follows the viewer people use', async () => {
+  it('follows the viewer whose time people change, not the one they only look around in', async () => {
     const sync = new TimeSync();
     const v_new = fakeViewer(timelines_new), v_ref = fakeViewer(timelines_ref);
     await sync.attach('new', v_new);
     await sync.attach('reference', v_ref);
-    sync.setLeader('reference');
+    v_new.emit('time_update', { time: 3_000 });
+    await settle();
+    sync.touch('reference');
+    // its time is still the one we gave it
+    v_ref.emit('time_update', { time: 103_000 });
+    await settle();
+    expect(sync.leader).toBe('new');
     v_ref.emit('time_update', { time: 108_000 });
     await settle();
+    expect(sync.leader).toBe('reference');
     expect(v_new.calls.at(-1)).toEqual({ timeline: 'log_time', timestampNanos: 8_000n, playState: 'paused' });
   });
 
@@ -252,6 +377,73 @@ describe('TimeSync', () => {
     await settle();
     await settle();
     expect(v_ref.setTime.mock.calls.map(([o]) => o.timestampNanos)).toEqual([2_000n, 4_000n]);
+  });
+
+  it('is ahead while the leader plays by the time the follower takes to draw, and exact when it stops', async () => {
+    let now = 0;
+    const sync = new TimeSync({ align: 'same', now: () => now });
+    const ms = 1_000_000n;
+    const v_new = fakeViewer({ log_time: ['timestamp', 0n, 10_000n * ms] }), v_ref = fakeViewer({ log_time: ['timestamp', 0n, 10_000n * ms] });
+    await sync.attach('new', v_new);
+    await sync.attach('reference', v_ref);
+    // it draws 80 ms later
+    v_ref.setTime.mockImplementation(async options => {
+      v_ref.calls.push(options);
+      now += 80;
+      v_ref.emit('time_update', { time: Number(options.timestampNanos) });
+    });
+    v_new.emit('play');
+    for (let t = 1000; t <= 2000; t += 100) {
+      now = t;
+      v_new.emit('time_update', { time: t * 1e6 });
+      await settle();
+    }
+    expect(Number(v_ref.calls.at(-1).timestampNanos) / 1e6).toBeCloseTo(2080, 0);
+    v_new.time = 2_000n * ms;
+    v_new.emit('pause');
+    await settle();
+    await settle();
+    expect(v_ref.calls.at(-1).timestampNanos).toBe(2_000n * ms);
+    // paused, it follows as is
+    now = 5000;
+    v_new.emit('time_update', { time: 4_000 * 1e6 });
+    await settle();
+    expect(v_ref.calls.at(-1).timestampNanos).toBe(4_000n * ms);
+  });
+
+  it('seeks: the new recording, and the reference with it', async () => {
+    const sync = new TimeSync();
+    const v_new = fakeViewer({ log_time: ['timestamp', 0n, 9_000_000_000n] }), v_ref = fakeViewer({ log_time: ['timestamp', 100n, 9_000_000_100n] });
+    await sync.attach('new', v_new);
+    await sync.attach('reference', v_ref);
+    expect(await sync.seek(2)).toBe(true);
+    await settle();
+    expect(v_new.calls.at(-1)).toEqual({ timeline: 'log_time', timestampNanos: 2_000_000_000n, playState: 'paused' });
+    expect(v_ref.calls.at(-1)).toEqual({ timeline: 'log_time', timestampNanos: 2_000_000_100n, playState: 'paused' });
+  });
+
+  it('seeks once the recording is loaded, to the last time asked', async () => {
+    const sync = new TimeSync();
+    expect(await sync.seek(1)).toBe(false);
+    const timelines = {};
+    const v_new = fakeViewer(timelines);
+    await sync.attach('new', v_new);
+    expect(await sync.seek(3)).toBe(false);
+    timelines.log_time = ['timestamp', 0n, 1_000n];
+    const options = { timeline: 'log_time', timestampNanos: 3_000_000_000n, playState: 'paused' };
+    expect(await sync.loaded('new', await v_new.getState())).toEqual(options);
+    // once
+    expect(await sync.loaded('new', await v_new.getState())).toBeUndefined();
+  });
+
+  it('starts the second recording loaded where the first one is', async () => {
+    const sync = new TimeSync();
+    const v_new = fakeViewer(timelines_new), v_ref = fakeViewer(timelines_ref);
+    await sync.attach('new', v_new);
+    await sync.attach('reference', v_ref);
+    v_new.time = 9_000n;
+    expect(await sync.loaded('reference', await v_ref.getState(), true)).toEqual({ timeline: 'log_time', timestampNanos: 109_000n, playState: 'paused' });
+    expect(sync.leader).toBe('new');
   });
 
   it('does nothing when not synced, and stops listening when disposed', async () => {
@@ -344,6 +536,33 @@ describe('CameraSync', () => {
     await sync.sending.new;
     expect(reads).toBeGreaterThanOrEqual(6);
     expect(eyeOf(a, 'a')).toEqual({ position: [6, 6, 6] });
+  });
+
+  it('ends with the same cameras when the zoom goes on after the wheel', async () => {
+    const { now, sleep } = clock();
+    const a = fakeViewer('a', { position: [0, 0, 100] });
+    const b = fakeViewer('b', { position: [0, 0, 100] });
+    // Rerun eases the zoom for two seconds, much longer than the tail
+    const sync = new CameraSync({ now, sleep: async ms => {
+      await sleep(ms);
+      if (now() <= 2000) a.blueprint = { ...a.blueprint, '/view/a/EyeControls3D': { EyeControls3D: { position: [0, 0, 100 - now() / 50] } } };
+    }, interval: 100, tail: 300 });
+    sync.attach('new', a);
+    sync.attach('reference', b);
+    await sync.touch('new');
+    expect(eyeOf(a, 'a')).toEqual({ position: [0, 0, 60] });
+    expect(eyeOf(b, 'b')).toEqual(eyeOf(a, 'a'));
+  });
+
+  it('stops when a viewer keeps its own camera', async () => {
+    const { now, sleep } = clock();
+    const sync = new CameraSync({ now, sleep, interval: 100, tail: 300 });
+    const b = fakeViewer('b', { position: [5, 5, 5] });
+    b.setBlueprint = async () => undefined;
+    sync.attach('new', fakeViewer('a', { position: [1, 1, 1] }));
+    sync.attach('reference', b);
+    await sync.touch('new');
+    expect(now()).toBeLessThan(10_000);
   });
 
   it('does nothing when not synced, with one viewer, or once disposed', async () => {

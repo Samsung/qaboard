@@ -959,7 +959,7 @@ outputs:
     align: start             # start (default): the same time since the start of each recording; same: the same timestamps
     time: end                # start paused at: start, end, or seconds since the start. Default: playing from the start
     camera: above            # see the 3D views from above, both from the same place
-    default_hidden: true     # recordings are large: people switch them on in the View options
+    default_hidden: true     # people switch it on in the View options
 ```
 
 Without a blueprint, the 3D view takes two thirds of the width and the other views are stacked next to it.
@@ -981,7 +981,17 @@ camera, the transforms, the estimated and true paths and the map it built, in
 - The viewer is WebAssembly: 75 MB, 19 MB compressed, downloaded the first time a recording shows on screen, then
   cached by the browser. It needs WebGL 2 or WebGPU; without them, the card offers to download the file.
 - It sends no usage data and doesn't check for updates: it works on servers without Internet access.
-- With two recordings, each viewer keeps up to 1.5 GiB of data in memory: Rerun drops the oldest data past that.
+- Rerun keeps all of a recording in the browser's memory: files opened from a server aren't read in parts, *.rrd* neither.
+  An MCAP or an *.rrd* takes about 4 times its size, more when its data compresses very well.
+- Recordings above 100 MB together, or that take more than about 1 GB of memory, open on a click. When both don't fit,
+  they open one at a time, with **A/B**.
+- Past about 500 MB, the card says that a recording may be too large and offers the download, or to **Open anyway**. From
+  about 900 MB for an MCAP, 1.6 GB for an *.rrd*, there's only the download: the viewer runs out of memory before it shows
+  anything. When an *.rrd* doesn't fit, Rerun keeps its end, and the card says so.
+- Recordings off screen are closed to free their memory: when another one opens, or after a minute. They come back at the
+  same time, seen from the same place.
+- **To keep recordings small**: record only the topics people look at, compress images, and send point clouds at 1 or 2 Hz
+  rather than each scan. Writing *.rrd* instead of MCAP doesn't help: ours were 30% to 55% larger, and no faster to open.
 - If your own nginx serves QA-Board's web app, serve *.wasm* files as `application/wasm`: browsers then compile the
   viewer while it downloads.
 

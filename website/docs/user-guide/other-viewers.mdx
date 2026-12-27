@@ -476,17 +476,22 @@ share one timeline.
   caption="New and reference at the end of the run, seen from the same place: false loop closures twist the new map and path away from the ground truth, in green."
 />
 
-Time and camera are synced: play, or orbit a 3D view, and the other recording follows. In the 3D view, **drag** to orbit,
-**right-drag** to pan, **scroll** to zoom, **double-click** to go back.
+Time and camera are **Synced**: play, or orbit a 3D view, and the other recording follows. In the 3D view, **drag** to
+orbit, **right-drag** to pan, **scroll** to zoom, **double-click** to go back.
 
 - **To see if two maps line up**, use **From above**, or **A/B**, which shows one recording at a time in the same place.
-- **For two replays of the same log**, pick **Same timestamps**. By default, both show the same time since their start.
+- **For two replays of the same log** that start at different times, pick **Same timestamps**. By default, both show the
+  same time since their start.
 - **To hide or show streams**, or see everything in the recording, open **Show panels**.
 - **To look closer in your own tools**, download the file: it opens in Rerun or Foxglove.
 
+Large recordings wait for a click: the card says how much memory they take, and opens them one at a time when both don't
+fit. Past about 500 MB, download the file and open it in Rerun or Foxglove on your computer. **Open anyway** tries in the
+page when it has a chance: it may be slow or stop, or show only the recording's end.
+
 The viewer downloads once, the first time a recording shows on screen (19 MB). It needs WebGL 2 or WebGPU. Integrators: see
-[Robotics recordings](/docs/viewers#recordings) for the layout and the coordinate frame, and [how to count the errors of a robot's
-log](/docs/robot-recordings).
+[Robotics recordings](/docs/viewers#recordings) for the layout, the coordinate frame and what fits in a browser, and [how to count the
+errors of a robot's log](/docs/robot-recordings).
 
 ## Step through pipeline stages and frames {/* #pipeline-stages-and-frames */}
 Some visualizations have several files per run: one per stage of a camera pipeline, per frame of a sequence, per image
