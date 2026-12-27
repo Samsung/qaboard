@@ -3,6 +3,9 @@ What the home page needs (webapp/src/home/): my running and failed batches, my r
 metric, teammates' batches in my projects (?projects=, ?scope=others), and my projects (my_latest_activity)
 """
 import datetime
+
+import pytest
+
 from backend import clock
 
 from .test_ingest import output_payload, PROJECT
@@ -115,8 +118,8 @@ def test_each_projects_default_metric(logged_in, client):
   batches = alice.get('/api/v1/batches', query_string={"scope": "mine", "metrics": "default"}).get_json()
   metrics = {b['label']: (b['default_metric'], b['default_metric_info'], b['aggregated_metrics'], b['valid_outputs']) for b in batches}
   assert metrics == {
-    'a': ('loss', None, {'loss_median': 2.0, 'loss_average': 2.0, 'loss_sum': 2.0}, 1),
-    'b': ('psnr', {'label': 'PSNR', 'suffix': 'dB'}, {'psnr_median': 30.0, 'psnr_average': 30.0, 'psnr_sum': 30.0}, 1),
+    'a': ('loss', None, {'loss_median': 2.0, 'loss_average': 2.0, 'loss_sum': 2.0, 'loss_geomean': pytest.approx(2.0)}, 1),
+    'b': ('psnr', {'label': 'PSNR', 'suffix': 'dB'}, {'psnr_median': 30.0, 'psnr_average': 30.0, 'psnr_sum': 30.0, 'psnr_geomean': pytest.approx(30.0)}, 1),
     'c': (None, None, {}, 1),
   }
 

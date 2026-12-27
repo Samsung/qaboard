@@ -72,7 +72,7 @@ What each section means: [README.md](README.md).
 - **Images show 3 to 4 s after opening a commit's link** (December 2026, a public server measured from a cloud machine; "good"
   is 2.5 s). The commit, the run's manifest, `info.json`, then tiles are asked one after the other: sending the first runs'
   manifests with the commit would save a round trip. [M, no change]
-- **First load, next** (December 2026, `npm run bench -- startup`): the entry is 10 files instead of 71, but the commit and commits pages still add ~15 each, half of them under 5 kB (they're asked for early, together, so they cost less). Then the API: a page starts with 6-8 requests, and over HTTP/1.1 browsers send 6 at a time. HTTP/2 needs TLS: where a proxy in front of nginx serves it, both matter less.
+- **First load, next** (December 2026, `npm run bench -- startup`): the entry is 10 files instead of 71, but the commit and commits pages still add ~15 each, half of them under 5 kB (they're asked for early, together, so they cost less). Then the API: `index.html` asks early for what doesn't depend on another answer (`earlyLoad.js`). Lists of commits still wait for the app to ask for the commits: their URL has the dates and the project's metrics. A page starts with 6-8 requests, and over HTTP/1.1 browsers send 6 at a time. HTTP/2 needs TLS: where a proxy in front of nginx serves it, both matter less.
 - **Commit page polling**: refreshes send back the commit's ETag and keep their data on a `304` (`get_unless_unchanged` in `src/api/queries.js`): nothing is downloaded when nothing changed (2.3 MB per refresh for 5000 outputs before). The main-thread cost of a refresh didn't change measurably (55-70 ms in `npm run bench`, "commit page: refresh, nothing changed"), and the server still serializes the whole commit to hash it (`conditional_json` in `backend/backend/api/commit.py`). Next, if servers are busy: a cheap fingerprint from SQL, or the summary first (`with_outputs=false`), to answer `304` without serializing. The intervals (`pendingRefetchInterval`) could then be shorter for big commits.
 - `src/api/queryClient.js`: TanStack's persister dehydrates the whole cache on every cache event (we skip writing when nothing persisted changed, not the dehydration). Each output card adds 2 manifest queries, so it grows with the Visualizations.
 - **Blueprint's icons** (`blueprintIcons.js`): both sizes are registered for every name (`blueprint-icons` 55 kB gzip, of which ~20 kB is Blueprint's own code); only icons drawn at 20px or more need the 20px paths, about half of it.
@@ -141,11 +141,6 @@ What each section means: [README.md](README.md).
 - **Failed runs count in averages** with the metrics they sent before they failed: in the Summary (it says so), `qa mcp` and the gate's medians
   (`backend/backend/compare.py`). The Runs page and the tuning analysis leave them out. To leave them out everywhere, change all of them
   together: verdicts of the gate can change.
-- **A sweep's average against the CI's** weighs inputs differently: a reference run matched with several new ones counts once
-  (`summary_outputs`), so more runs on easy inputs look like an improvement when each run equals its reference. Count it once per match?
-- **The reference branch's own commits** are compared with its latest one: the latest with itself, older ones with a newer one, so that changes
-  read backwards. Compare them with the commit before?
-- **An experiment people open shows the last 30 days**: "6 older aren't shown", and a sweep's other seeds may be among them. All its runs instead?
 
 ### The app of qa mcp
 - **Series, Plotly figures and logged media show a table and thinned curves**, not their viewers, which draw with
@@ -203,6 +198,10 @@ What each section means: [README.md](README.md).
   When only one of two files says its unit, they're still subtracted. Zoomed out in the difference, a value only one side has hides the differences
   around it. [M, behaviour]
 ### Pages and viewers
+- **The reference branch's own commits** are compared with its latest one: the latest with itself, older ones with a newer one, so that changes
+  read backwards. Decided in December 2026: not for now. Pick the commit before as the reference.
+- **The gate's medians aren't input by input** (`compare_outputs` in `backend/backend/compare.py`): they are over all the reference's runs on the
+  same inputs, unlike the Summary. A sweep with more runs on some inputs can move them. CI batches run each input as often.
 - **Local changes** (`components/LocalChanges/`): what differs between two runs' code leaves out what changed between their commits, and
   their unpushed commits: we only have patches, not the files. A version of the code without a saved patch can't be compared.
   Patches over 256 KB wait for a click. Which files matter is guessed from their names: a project can't say it. `/api/v1/runs` sends each run's list of

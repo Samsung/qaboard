@@ -350,6 +350,34 @@ describe('MetricsSummary', () => {
     expect([...screen.getAllByRole('row')[1].querySelectorAll('td')].slice(0, 3).map(td => td.textContent)).toEqual(['1.5', '-25%', '2']);
   });
 
+  it("compares input by input, over the runs with a value on both sides", () => {
+    const metrics = { available_metrics, summary_metrics: ['loss'] };
+    const run = (id, loss, more) => output(id, { loss }, more);
+    const batch = runs => ({ used_metrics: new Set(['loss']), outputs: Object.fromEntries(runs.map(r => [r.id, r])), filtered: { outputs: runs.map(r => r.id) } });
+    // 3 runs on r1, 1 on r2, and one without a reference
+    const sweep = batch([...['a', 'b', 'c'].map(id => run(id, 4, { reference_id: 'r1' })), run('d', 1, { reference_id: 'r2' }), run('e', 100)]);
+    const reference = batch([run('r1', 4), run('r2', 1)]);
+    const cells = () => [...screen.getAllByRole('row')[1].querySelectorAll('td')].slice(0, 3).map(td => td.textContent);
+    const onAggregation = vi.fn();
+    const summary = props => renderWithProviders(<MetricsSummary metrics={metrics} new_batch={sweep} ref_batch={reference} onCountsAll={() => {}} onAggregation={onAggregation} {...props}/>);
+    const { unmount } = summary();
+    expect(cells()).toEqual(['3.25', '0%', '3.25']);
+    expect(screen.getByText('1 run of new left out')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'How to combine the runs' }), { target: { value: 'geomean' } });
+    expect(onAggregation).toHaveBeenCalledWith('geomean');
+    unmount();
+    const { unmount: unmount_geomean } = summary({ aggregation: 'geomean' });
+    expect(screen.getByRole('columnheader', { name: 'new geometric mean' })).toBeInTheDocument();
+    expect(cells()).toEqual(['2.83', '0%', '2.83']);
+    unmount_geomean();
+    const { unmount: unmount_all } = summary({ counts_all: true });
+    expect(cells()[0]).toBe('22.6');
+    unmount_all();
+    // values that aren't all above 0
+    summary({ aggregation: 'geomean', new_batch: batch([run('a', 0, { reference_id: 'r1' })]) });
+    expect(cells()).toEqual(['–', '', '4']);
+  });
+
   it("says which of the reference's runs it leaves out, and can count them", () => {
     const metrics = { available_metrics, summary_metrics: ['loss'] };
     const with_extra = { outputs: { ...ref_a.outputs, r2: output('r2', { loss: 6 }, { test_input_path: 'z.jpg' }) }, filtered: { outputs: ['r1', 'r2'] } };
@@ -358,13 +386,13 @@ describe('MetricsSummary', () => {
     const summary = props => renderWithProviders(<MetricsSummary metrics={metrics} new_batch={new_batch} ref_batch={with_extra} onCountsAll={onCountsAll} {...props}/>);
     const { unmount } = summary();
     expect(reference_average()).toBe('2');
-    expect(screen.getByText('1 run left out')).toBeInTheDocument();
+    expect(screen.getByText('1 run of reference left out')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'All runs' }));
     expect(onCountsAll).toHaveBeenCalledWith(true);
     unmount();
     const { unmount: unmount_all } = summary({ counts_all: true });
     expect(reference_average()).toBe('4');
-    expect(screen.getByText('Includes 1 run without a match')).toBeInTheDocument();
+    expect(screen.getByText('Includes 1 run of reference without a match')).toBeInTheDocument();
     unmount_all();
     // nothing to choose when all of them are matched
     const { unmount: unmount_matched } = summary({ ref_batch: ref_a });

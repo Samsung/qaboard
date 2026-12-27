@@ -1,6 +1,7 @@
 // The Metrics' Summary with several results shown: one number per result and metric, over the result's runs.
 // Each new run is compared with its own run in each reference (side_runs), like on the cards and in the Metrics table: a
-// reference's runs that no new run matches don't count, and one that several match counts once in the numbers.
+// reference's runs that no new run matches don't count, and one that several match counts as often in the averages: if each
+// run of a sweep equals its reference, nothing changed. Once in the totals, that add up (compared_values in utils/compare.js).
 // People can count all the runs of the references instead (counts_all): e.g. to know a release's own average. What's said
 // of runs one by one, like how many got worse, is always of the runs matched.
 import { change_direction, diff_cell, finished_runs, is_number, metric_values, misses_target, summary_aggregation, summary_stats } from "../utils/compare";
@@ -9,6 +10,7 @@ import { metric_cells, side_runs } from "./sides";
 // outputs_new: the finished runs the Summary aggregates (summary_outputs)
 // => [{ ...side, runs, counted, nb_matched, nb_others }], runs: for each new run, the side's finished run or undefined.
 //    counted: the runs in the numbers, each once: those, or with counts_all all of the side's.
+//    compared: those the averages are over, one per new run that has one. With counts_all, counted.
 //    nb_matched: how many new runs have one. nb_others: how many of the side's runs no new run matches
 // new_batch: to know the runs matched by new runs we don't count (unmatched_runs)
 export const summary_sides = (sides, outputs_new, ref_batch, { counts_all = false, new_batch } = {}) => {
@@ -22,7 +24,8 @@ export const summary_sides = (sides, outputs_new, ref_batch, { counts_all = fals
     const others = side.is_new ? [] : side.is_compared
       ? unmatched_runs(ref_batch, distinct, uncounted, new_batch?.reference_of)
       : unmatched_runs(side.batch, distinct, uncounted, output => side.find(output).output);
-    return { ...side, runs, counted: counts_all ? [...distinct, ...others] : [...distinct], nb_matched: matched.length, nb_others: others.length };
+    const counted = counts_all ? [...distinct, ...others] : [...distinct];
+    return { ...side, runs, counted, compared: counts_all ? counted : matched, nb_matched: matched.length, nb_others: others.length };
   });
 };
 
@@ -53,9 +56,10 @@ export const summary_cells = (sides, metric) => {
   // for how many of the new runs
   const covered = sides.map(side => metric_values(side.runs.filter(Boolean), metric.key).length);
   const most = Math.max(...covered);
+  const adds_up = summary_aggregation(metric) === 'sum';
   const aggregated = sides.map((side, i) => ({
     ...side,
-    output: { metrics: { [metric.key]: values[i].length > 0 ? summary_stats(values[i], [], metric).new_value : undefined } },
+    output: { metrics: { [metric.key]: summary_stats(adds_up ? values[i] : metric_values(side.compared, metric.key), [], metric).new_value ?? undefined } },
   }));
   const is_partial = i => covered[i] < most;
   // the best of those with all their runs

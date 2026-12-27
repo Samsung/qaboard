@@ -269,8 +269,8 @@ test('with several references shown, run cards compare the results on one line, 
   await header(page).getByRole('button', { name: 'Make new the baseline' }).click();
   await expect(matrix.locator('tbody tr')).toHaveText(['new32.6', 'ref31.4-4%', 'old30.6-6%', 'alt31.7-3%']);
   // a reference unchecked leaves the metrics too; with one reference shown, cards are as with one reference
-  // (the button's tooltip covers the checkboxes while the pointer is on it)
-  await page.mouse.move(800, 600);
+  // (the pointer is still on the baseline's button: its tooltip covers the checkboxes once it opens)
+  await page.mouse.move(900, 600);
   await expect(page.locator('.bp6-tooltip')).toHaveCount(0);
   await header(page).getByRole('checkbox', { name: 'Show old' }).click();
   await expect(matrix.locator('tbody tr')).toHaveCount(3);

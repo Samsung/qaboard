@@ -20,7 +20,7 @@ import { OutputCard } from "./viewers/OutputCard";
 import { useViewerControls, config_visualizations } from "./viewers/controls";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
 import { hash_color, average, median, metric_info, make_output_filter } from "./utils";
-import { summary_aggregation } from "./utils/compare";
+import { aggregation_name, geomean, summary_aggregation } from "./utils/compare";
 import { matching_output } from "./matching/match";
 import { yAxisSuffix, hasAllMetrics, sum, commitsInOrder, commitTicks, commitHoverText, testName, rangeWithoutEarlyOutliers } from "./evolutionAxis";
 import { full_date } from "./trends/dates";
@@ -88,7 +88,7 @@ const traces_per_batch = ({ commits, position, metrics, aggregation, available_m
       if (!per_output_granularity) {
         y = commits_with_batch.map(c => c.batches[label].aggregated_metrics[`${metric.key}_${shown_aggregation}`])
       } else {
-        let aggregation_func = { median, average, sum }[shown_aggregation] || average;
+        let aggregation_func = { median, average, sum, geomean }[shown_aggregation] || average;
         y = commits_with_batch
               .map(c => Object.values(c.batches[label].outputs || {}).filter(output_filter_))
               .map(outputs => aggregation_func(outputs.map(o => o.metrics[metric.key])))
@@ -471,7 +471,7 @@ const CommitsEvolutionPerTest = props => {
     panel = <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>
       <Icon icon="hand-up" size={12} style={{ marginRight: 6 }}/>
       {!!aggregation
-        ? <>Each point is a commit: the {aggregation} over its runs, which may not be the same tests in every commit. Hover a point to see its commit.</>
+        ? <>Each point is a commit: the {aggregation_name(aggregation)} over its runs, which may not be the same tests in every commit. Hover a point to see its commit.</>
         : <>Hover a point to see that test's {what} at its commit next to the commit before. Click a point to compare the other commits with it.</>}
     </p>;
   } else {
@@ -631,6 +631,7 @@ const CommitsEvolution = ({ project, project_data, commits = [], new_commit, ref
           >
             <option key="average" value="average">average</option>
             <option key="median" value="median">median</option>
+            <option key="geomean" value="geomean">geometric mean</option>
             <option key="sum" value="sum">sum</option>
           </HTMLSelect>
         )}

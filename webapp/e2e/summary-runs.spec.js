@@ -18,11 +18,13 @@ const commit = (hexsha, branch, runs) => ({
     outputs: Object.fromEntries(runs.map(run => [run.id, run])),
   } },
 });
-const [a, b, c] = ['a', 'b', 'c'].map(letter => letter.repeat(40));
+const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(letter => letter.repeat(40));
 const commits = {
   [a]: commit(a, 'feat/denoise', [output(1, 'day', 40), output(2, 'dusk', 36)]),
   // two inputs more than the new results
   [b]: commit(b, 'master', [output(11, 'day', 38), output(12, 'dusk', 34), output(13, 'night', 24), output(14, 'fog', 20)]),
+  // a sweep on day, and an input that master doesn't have: each run is its reference's
+  [d]: commit(d, 'sweep', [output(31, 'day', 38, 'x1'), output(32, 'day', 38, 'x2'), output(33, 'day', 38, 'x3'), output(34, 'fog', 20), output(35, 'rain', 90)]),
   [c]: commit(c, 'tuning', [output(21, 'day', 39), output(22, 'dusk', 35), output(23, 'night', 25)]),
 };
 
@@ -53,7 +55,7 @@ const average_of = (page, name) => page.getByRole('table', { name: 'Summary of t
 test('the Summary says which runs of the reference it leaves out, and counts them all if asked', async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 700 });
   await page.goto(`/${project}/commit/${a}?reference=${b}&selected_views=summary`);
-  await expect(page.getByText('2 runs left out')).toBeVisible();
+  await expect(page.getByText('2 runs of master · Sep 1 left out')).toBeVisible();
   await expect(average_of(page, 'master')).toHaveText('36dB');
   await page.screenshot({ path: test.info().outputPath('matched.png') });
 
@@ -63,12 +65,35 @@ test('the Summary says which runs of the reference it leaves out, and counts the
   await expect(page).toHaveURL(/summary_runs/);
   await page.reload();
   await expect(average_of(page, 'master')).toHaveText('29dB');
-  await expect(page.getByText('Includes 2 runs without a match')).toBeVisible();
+  await expect(page.getByText('Includes 2 runs of master · Sep 1 without a match')).toBeVisible();
 
   // filtering the new runs doesn't bring back what it hides: dusk isn't "left out"
   await page.getByRole('textbox', { name: 'Filter runs', exact: true }).fill('day');
   await expect(average_of(page, 'new')).toHaveText('40dB');
-  await expect(page.getByText('Includes 2 runs without a match')).toBeVisible();
+  await expect(page.getByText('Includes 2 runs of master · Sep 1 without a match')).toBeVisible();
+  await page.waitForLoadState('networkidle');
+});
+
+test('a sweep is compared input by input, and people choose how to combine the runs', async ({ page }) => {
+  await page.setViewportSize({ width: 1300, height: 700 });
+  await page.goto(`/${project}/commit/${d}?reference=${b}&selected_views=summary`);
+  const change = page.getByRole('table', { name: 'Summary of the metrics' }).getByRole('row').nth(1).getByRole('cell').nth(1);
+  // (3 x 38 + 20) / 4 on both sides
+  await expect(average_of(page, 'new')).toHaveText('33.5dB');
+  await expect(average_of(page, 'master')).toHaveText('33.5dB');
+  await expect(change).toHaveText('0%');
+  await expect(page.getByText('3 runs left out (2 of master · Sep 1, 1 of new)')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('sweep.png') });
+
+  await page.getByRole('combobox', { name: 'How to combine the runs' }).selectOption({ label: 'Geometric mean' });
+  await expect(page.getByRole('columnheader', { name: 'new geometric mean' })).toBeVisible();
+  await expect(average_of(page, 'new')).toHaveText('32.4dB');
+  await expect(page).toHaveURL(/summary_aggregation.*geomean/);
+  await page.reload();
+  await expect(average_of(page, 'master')).toHaveText('32.4dB');
+  await page.screenshot({ path: test.info().outputPath('geomean.png') });
+  await page.getByRole('combobox', { name: 'How to combine the runs' }).selectOption({ label: 'Average' });
+  await expect(page).not.toHaveURL(/summary_aggregation/);
   await page.waitForLoadState('networkidle');
 });
 

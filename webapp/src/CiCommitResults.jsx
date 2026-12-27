@@ -560,6 +560,8 @@ const CiCommitResults = () => {
                   sides={comparison.sides}
                   counts_all={controls.summary_runs === 'all'}
                   onCountsAll={all => updateControls({ summary_runs: all ? 'all' : undefined })}
+                  aggregation={controls.summary_aggregation}
+                  onAggregation={aggregation => updateControls({ summary_aggregation: aggregation })}
                   unrelated_reference={comparison.unrelated_reference}
                   // (the message above the results has the same button)
                   onCompareSets={tuning_result(new_batch, selected_metrics_keys, available_metrics) ? undefined : open_tuning_analysis}

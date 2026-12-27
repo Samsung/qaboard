@@ -5,7 +5,7 @@
 // change the other. Here so that it follows filters: with everything in the page already, nothing to ask the server.
 // It's computed each time the runs shown change, for thousands of runs: loop over them once per metric, no more.
 import { key_metrics, automatic_metrics } from "../keyMetrics";
-import { is_number, metric_values, misses_target, summary_outputs, summary_stats } from "../utils/compare";
+import { compared_values, is_number, misses_target, summary_outputs, summary_stats } from "../utils/compare";
 import { has_tolerance, within_tolerance } from "../utils/tolerance";
 import { previousAttempts } from "../utils/attempts";
 import { metric_info, run_ref } from "../utils";
@@ -333,7 +333,8 @@ export const facts_of = ({ new_batch, ref_batch, attention, metrics, reference =
     // by more than the tolerance: a value next to its target crosses it by chance
     const newly_missed = worse.filter(c => misses_target(c.value, info) && !misses_target(c.ref, info)).length;
     const newly_met = better.filter(c => misses_target(c.ref, info) && !misses_target(c.value, info)).length;
-    const { new_value, ref_value, aggregation } = summary_stats(metric_values(summary.outputs_new, key), metric_values(summary.outputs_ref, key), info);
+    const { new_values, ref_values } = compared_values(summary, { ...info, key });
+    const { new_value, ref_value, aggregation } = summary_stats(new_values, ref_values, info);
     const change = relative_change(new_value, ref_value);
     const text_of = c => c && change_text(c.value, c.ref, info);
     const is_main = main.has(key);

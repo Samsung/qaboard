@@ -3,7 +3,7 @@
 import { Button, Icon, Intent, PopoverNext, SegmentedControl } from "@blueprintjs/core";
 
 import { useSiteConfig } from "../hooks";
-import { is_number } from "../utils/compare";
+import { aggregation_name, is_number } from "../utils/compare";
 import { plural } from "../utils/plural";
 import { started_from_code } from "../viewers/runView";
 import { direction_glyph } from "./metricsTable/stats";
@@ -55,7 +55,8 @@ export const parameter_sets = outputs => {
 export const MixedParameters = ({ aggregation, sides, onCompare }) => {
   const mixed = sides.filter(({ sets }) => sets > 0);
   if (mixed.length === 0) return null;
-  const what = aggregation ? `${aggregation.charAt(0).toUpperCase()}${aggregation.slice(1)}` : 'Numbers';
+  const name = aggregation ? aggregation_name(aggregation) : 'numbers';
+  const what = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
   return <p className={styles.line}>
     <span>{what} over {mixed.length === 1 ? `${mixed[0].sets} parameter sets` : 'several parameter sets'}{sides.length > 1 && ` (${mixed.map(({ label, sets }) => mixed.length === 1 ? label : `${label}: ${sets}`).join(', ')})`}</span>
     {!!onCompare && <Button size="small" variant="minimal" intent={Intent.PRIMARY} text="Compare them" onClick={onCompare}/>}
@@ -75,23 +76,25 @@ export const FailedRuns = ({ sides, metrics }) => {
   </p>;
 };
 
-// Which of the references' runs the numbers count: those matched with the new ones, or all of them. Only when it matters:
-// some reference has runs that no new run matches. It says which, whatever people pick.
-// not_matched: [{ label, count }], per reference that has some
-export const CountedRuns = ({ not_matched, new_label, counts_all, onChange }) => {
-  const one = not_matched.length === 1 ? not_matched[0] : null;
-  const runs = plural(not_matched.reduce((sum, { count }) => sum + count, 0), 'run');
-  const which = not_matched.map(({ label, count }) => `${count} of ${label}`).join(', ');
-  return <div className={styles.line}>
+// Which runs the numbers count: the new ones and the reference's matched with them, or all of them. Only when it matters:
+// some have no match. It says which, whatever people pick.
+// not_matched: [{ label, count }], per reference that has some. nb_new_alone: how many new runs aren't compared
+export const CountedRuns = ({ not_matched, nb_new_alone, new_label, reference_label, counts_all, onChange }) => {
+  const alone = [...not_matched, ...(nb_new_alone > 0 ? [{ label: new_label, count: nb_new_alone }] : [])];
+  if (alone.length === 0) return null;
+  const total = plural(alone.reduce((sum, { count }) => sum + count, 0), 'run');
+  // "2 runs of main", "3 runs (2 of main, 1 of new)"
+  const [runs, which] = alone.length === 1 ? [`${total} of ${alone[0].label}`, ''] : [total, ` (${alone.map(({ label, count }) => `${count} of ${label}`).join(', ')})`];
+  const why = [not_matched.length > 0 && `Some of the reference's runs match none of ${new_label}.`, nb_new_alone > 0 && `Some of ${new_label}'s have no match in ${reference_label}.`,
+    counts_all && 'Part of the change can come from them.'].filter(Boolean).join(' ');
+  return <>
     <SegmentedControl
       size="small"
-      aria-label={one ? `Runs of ${one.label} to count` : "Runs of the references to count"}
+      aria-label={nb_new_alone > 0 ? "Runs to count" : alone.length === 1 ? `Runs of ${alone[0].label} to count` : "Runs of the references to count"}
       value={counts_all ? 'all' : 'matched'}
       onValueChange={value => onChange(value === 'all')}
       options={[{ value: 'matched', label: 'Matched runs' }, { value: 'all', label: 'All runs' }]}
     />
-    <span title={`Without a match in ${new_label}: ${which}.${counts_all ? ' Part of the change can come from them.' : ''}`}>
-      {counts_all ? `Includes ${runs} without a match` : `${runs} left out`}{!one && ` (${which})`}
-    </span>
-  </div>;
+    <span className={styles.counted} title={why}>{counts_all ? `Includes ${runs} without a match${which}` : `${runs} left out${which}`}</span>
+  </>;
 };

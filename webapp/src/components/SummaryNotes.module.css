@@ -11,4 +11,5 @@
 .muted:global(.bp6-button.bp6-minimal):not(:hover), .muted:not(:hover) :global(.bp6-icon) { color: var(--qa-text-muted); }
 
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 10px 0 0; color: var(--qa-text-muted); }
+.counted { color: var(--qa-text-muted); }
 .warning { color: var(--qa-text-warning); }

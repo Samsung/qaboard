@@ -858,6 +858,12 @@ class TestRunsPageUrl(unittest.TestCase):
     params = get.call_args.kwargs['params']
     self.assertEqual((params['since_days'], params['experiment']), (3650, 'a/b'))
 
+  def test_an_experiment_page_has_all_its_runs(self):
+    for url, days in (('runs', 30), ('runs/a/b', 3650), ('runs/a?ci=1', 90), ('runs/a?days=30', 30)):
+      with mock_get([]) as get:
+        runs(f"https://qaboard/kitefin/detector/{url}")
+      self.assertEqual(get.call_args.kwargs['params']['since_days'], days, url)
+
   def test_commit_pages_stay_commit_pages(self):
     with mock_get(commit_response()) as get:
       runs("https://qaboard/ml/runs/commit/abc?batch=ci")

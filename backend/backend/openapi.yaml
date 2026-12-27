@@ -8716,7 +8716,7 @@ components:
       in: query
       description: >-
         Metrics to aggregate over each batch's valid runs, as JSON `{"<metric>": <target>}`: each batch's
-        `aggregated_metrics` gets `<metric>_median`, `<metric>_average` and `<metric>_sum`. At most 20.
+        `aggregated_metrics` gets `<metric>_median`, `<metric>_average`, `<metric>_sum`, and `<metric>_geomean` (the geometric mean) if its values are all above 0. At most 20.
       schema: {type: string}
       example: '{"mAP": 0.5}'
     scope:
@@ -9158,7 +9158,7 @@ components:
         scale: {type: number, description: Values are multiplied by it before they're shown.}
         group: {type: string, description: "Metrics shown together, levels separated by `/`, e.g. `Tests` or `Benchmarks/codec`."}
         change: {type: string, enum: [relative, absolute], description: "How changes are shown: in percent, or in the metric's unit. Default: relative."}
-        aggregation: {type: string, enum: [sum, average, median], description: "How a commit's value comes from its runs'. Default: average."}
+        aggregation: {type: string, enum: [sum, average, median, geomean], description: "How a commit's value comes from its runs'. Default: average."}
         part_of: {type: string, description: "The key of the metric this one is a part of, e.g. `passed` of `tests`."}
         intent: {type: string, enum: [success, warning, danger, none], description: The color of a part in stacked charts.}
       additionalProperties: true
@@ -9375,7 +9375,7 @@ components:
         deleted_outputs: {type: integer, description: Runs whose files were deleted.}
         aggregated_metrics:
           type: object
-          description: "With the `metrics` parameter: `<metric>_median`, `<metric>_average` and `<metric>_sum`."
+          description: "With the `metrics` parameter: `<metric>_median`, `<metric>_average`, `<metric>_sum` and `<metric>_geomean`."
           additionalProperties: {type: number}
         outputs:
           type: object
@@ -9581,11 +9581,12 @@ components:
               within_tolerance: {type: boolean, description: "The change of the medians is within `tolerance`: neither better nor worse. The gate's limits don't use it."}
               change: {type: [string, "null"], enum: [relative, absolute, null], description: "absolute: its changes make sense in its unit, not in percent."}
               declared: {type: boolean, description: Whether the metric has a definition.}
+              compared: {type: integer, description: "How many new runs have a value, and a reference run with one."}
               new: {$ref: "#/components/schemas/MetricStats"}
               ref: {$ref: "#/components/schemas/MetricStats"}
               aggregation:
                 type: string
-                enum: [sum, average, median]
+                enum: [sum, average, median, geomean]
                 description: >-
                   How the **Summary** makes one number (`value`) of the runs' values: as the metric's definition says, by
                   default the average.
@@ -9690,7 +9691,7 @@ components:
     MetricStats:
       type: object
       properties:
-        value: {type: [number, "null"], description: "What the **Summary** shows: the metric's `aggregation` over the runs."}
+        value: {type: [number, "null"], description: "What the **Summary** shows: the metric's `aggregation`, input by input: over the new runs that have a value on both sides, each against its reference run (all the new runs when none has; totals: all the runs, each once). null for the geometric mean of values that aren't all above 0."}
         median: {type: [number, "null"]}
         count: {type: integer, description: Runs with a number for this metric.}
         pass_rate: {type: [number, "null"], description: Share of runs that meet the target (0 to 1).}
@@ -11044,7 +11045,7 @@ components:
               definition: {type: [object, "null"], description: "What the code and the metrics file say about it, without what the owners set. `null`: nothing."}
               kind: {type: string, enum: [number, check, label]}
               runs: {type: integer, description: How many runs have it.}
-              aggregation: {type: string, enum: [median, average, sum]}
+              aggregation: {type: string, enum: [median, average, sum, geomean]}
               value: {type: [number, "null"], description: "Numbers: over the runs, by `aggregation`. Checks: the share of the runs that pass."}
               usual_change:
                 type: [object, "null"]
