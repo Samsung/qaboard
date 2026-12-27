@@ -320,6 +320,8 @@ def compare_commit(commit_id):
   ref_info_of = metrics_info(ref_definitions, comparison['metrics'])
   for key, metric in comparison['metrics'].items():
     metric['reference_smaller_is_better'] = None if ref_info_of[key]['direction_guessed'] else ref_info_of[key]['smaller_is_better']
+    # ...and its unit: with a `scale` 1000 times smaller, a limit of `1 dB` is 1000 times higher
+    metric['reference_unit'] = {field: ref_info_of[key][field] for field in ('suffix', 'scale')} if ref_info_of[key]['declared'] else None
   # ...and which of its targets the runs miss: `missed` was saved with the commit's own, which it can lower
   metrics_by_id = {o['id']: o.get('metrics') or {} for o in new_dicts}
   for test in comparison['tests']:

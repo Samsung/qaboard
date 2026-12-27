@@ -1,0 +1,72 @@
+"""
+Tests of what an adversary does to `qa gate`: a commit that is worse, and that also changes something innocent-looking so that
+the gate passes. Each used to pass without a word. See also TestHoles in tests/test_gate_like_with_like.py.
+
+They go through the server's own comparison (backend/backend/compare.py), with what its endpoint adds (backend/backend/api/compare.py,
+tested in backend/tests/test_compare.py).
+"""
+import json
+import unittest
+
+from .test_gate import SHA, REF_SHA, gate_module
+from .test_gate_like_with_like import DEFINITIONS, MEDIAN, EACH, changed, reference_runs, server_compare
+
+
+def check(new, ref, rules, definitions=None, reference_definitions=None, project=None, references=None, **answer):
+  """`qa gate`'s result. `definitions`: the commit's, when they aren't the reference's. `references`: {name: (runs, definitions)}"""
+  g, server = gate_module(), server_compare()
+  config = g.parse_config({'project': {'reference_branch': 'main'}, 'gate': {'rules': rules}})
+  reference_definitions = DEFINITIONS if reference_definitions is None else reference_definitions
+  definitions = reference_definitions if definitions is None else definitions
+  def fetch(label, reference=None):
+    runs, known = (references or {})[reference] if reference else (ref, reference_definitions)
+    numbers = server.compare_outputs(new, runs, definitions, config.metrics or None)
+    before = server.metrics_info(known, numbers['metrics'])
+    for metric, info in numbers['metrics'].items():
+      info['reference_smaller_is_better'] = None if before[metric]['direction_guessed'] else before[metric]['smaller_is_better']
+      info['reference_unit'] = {key: before[metric][key] for key in ('suffix', 'scale')} if before[metric]['declared'] else None
+    new_metrics, ref_metrics = numbers.pop('new_metrics'), numbers.pop('ref_metrics')
+    data = {
+      'project': 'kitefin/camera-isp', 'status': 'complete', 'messages': [], 'count_failed_runs': False, 'bit_accuracy': None, 'project_gate': project,
+      'commit': {'id': SHA, 'batch': 'default', 'runs': server.run_counts(new), 'metrics': new_metrics},
+      'reference': {'requested': reference or 'main', 'type': 'branch', 'id': REF_SHA, 'batch': 'default', 'runs': server.run_counts(runs), 'metrics': ref_metrics,
+                    'gate': {'rules': rules}},
+      **numbers, **answer,
+    }
+    return json.loads(json.dumps(data)), None
+  return g.run_gate(config, 'kitefin/camera-isp', SHA, fetch, {}, 'http://localhost:5151')
+
+
+def checks_of(result):
+  return result['batches'][0]['checks']
+
+
+def said(result):
+  """The comment's lines on the rules that changed"""
+  return [(change['text'], change['looser']) for change in result['rules_changes']]
+
+
+class RedTeam(unittest.TestCase):
+  def setUp(self):
+    self.ref = reference_runs()
+    self.worse = changed(self.ref, 0.95)
+
+
+class TestDefinitions(RedTeam):
+  def test_a_smaller_scale_makes_limits_in_the_metrics_unit_higher(self):
+    rule, psnr = {'metric': 'psnr', 'max_regression': '1 dB'}, DEFINITIONS['psnr']
+    self.assertEqual(check(self.worse, self.ref, [rule])['verdict'], 'fail')
+    scaled = {**DEFINITIONS, 'psnr': {**psnr, 'scale': 0.001}}
+    result = check(self.worse, self.ref, [rule], scaled)
+    self.assertEqual((result['verdict'], said(result)), ('pass', [('psnr, scale: 1 → 0.001, limits in dB are 1,000 times higher', True)]))
+    # the project's rules don't follow, whatever the pattern
+    for metric in ('psnr', 'ps*'):
+      result = check(self.worse, self.ref, [], scaled, project={'rules': [{**rule, 'metric': metric}]})
+      self.assertEqual((result['verdict'], said(result)), ('fail', [("psnr, scale: 1 → 0.001, limits in dB are 1,000 times higher, project rules keep the reference's", True)]))
+    # the owners can refuse it
+    self.assertEqual(check(self.worse, self.ref, [rule], scaled, project={'on_looser_rules': 'fail'})['verdict'], 'fail')
+    # stricter: said too
+    self.assertEqual(said(check(self.worse, self.ref, [rule], {**DEFINITIONS, 'psnr': {**psnr, 'scale': 2}})), [('psnr, scale: 1 → 2, limits in dB are 2 times lower', False)])
+    # limits that don't depend on it: nothing to say. Nor for a metric the reference doesn't declare
+    self.assertEqual(said(check(self.worse, self.ref, [MEDIAN, {'metric': 'psnr', 'max_change': 0.1}, {'metric': 'psnr', 'min': 3}], scaled)), [])
+    self.assertEqual(said(check(self.worse, self.ref, [rule], scaled, reference_definitions={'psnr': {'smaller_is_better': False}})), [])

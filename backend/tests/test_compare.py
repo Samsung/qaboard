@@ -510,6 +510,16 @@ def test_compare_says_which_way_was_better_at_the_reference(compare_api, dummy_a
   assert metrics['psnr']['reference_smaller_is_better'] is None
 
 
+def test_compare_says_the_metrics_unit_at_the_reference(compare_api, dummy_app):
+  """For `qa gate`: a commit that changes a metric's scale changes what limits like `1 dB` are"""
+  def unit(ref_data):
+    new = make_commit(HEXSHA, {'default': fixture_outputs('new')}, branch='feature', data={'metrics_definitions': {'psnr': {'suffix': ' dB', 'scale': 0.001}}})
+    ref = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2, data=ref_data)
+    return call(compare_api, dummy_app, {HEXSHA: new}, 'project=kitefin/camera-isp&reference=main', branch_commit=ref).get_json()['metrics']['psnr']['reference_unit']
+  assert unit({'metrics_definitions': {'psnr': {'suffix': ' dB'}}}) == {'suffix': ' dB', 'scale': 1.0}
+  assert unit({}) is None
+
+
 def test_compare_says_what_misses_the_references_targets(compare_api, dummy_app):
   """For `qa gate`: `missed` was saved with the commit's own targets, that it can lower"""
   target = lambda value, **kwargs: {'metrics_definitions': {'psnr': {'label': 'PSNR', 'smaller_is_better': False, 'target': value, 'target_passfail': True, **kwargs}}}

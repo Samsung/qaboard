@@ -93,6 +93,25 @@ def direction_changes(data: dict[str, Any], gate: GateConfig, local_metrics: dic
   return changes
 
 
+def unit_changes(data: dict[str, Any], gate: GateConfig, label: str | None = None) -> list[dict[str, Any]]:
+  """
+  The metrics whose `scale` makes limits like `1 dB` higher or lower than with the reference's, like rules_changes: the
+  rule reads the same, and so do the numbers. The project's rules don't follow (absolute_limit).
+  """
+  names = names_of_label(label, (data.get('commit') or {}).get('batch'))
+  changes: dict[str, dict[str, Any]] = {}
+  for rules, kept in ((gate.project.rules if gate.project else [], ", project rules keep the reference's"), (gate.rules, '')):
+    for rule in (r for rule in rules if rule.applies_to(names) for r in expand_rule(rule, data)):
+      info = (data.get('metrics') or {}).get(rule.metric) or {}
+      before, now = reference_limit(rule, info), in_own_unit(rule.limit, rule.unit, info)
+      if before and now and not math.isclose(before, now, rel_tol=EPSILON):
+        times = max(now / before, before / now)
+        changes.setdefault(rule.metric, {
+          'text': f"{rule.metric}, scale: {info['reference_unit']['scale']:g} → {info.get('scale') or 1:g}, limits in {rule.unit} are "
+                  f"{times:{',.0f' if times >= 100 else '.3g'}} times {'higher' if now > before else 'lower'}{kept}", 'looser': now > before})
+  return list(changes.values())
+
+
 def target_changes(data: dict[str, Any], gate: GateConfig) -> list[dict[str, Any]]:
   """
   The reference's pass/fail targets that the commit changes, like rules_changes, when a limit on missed targets
@@ -133,9 +152,20 @@ def plain_limits_warning(gate: GateConfig, data: dict[str, Any], definitions: di
           f"If you meant a percentage, write it: {rules[0].kind}: {format_percent(rules[0].limit)}")
 
 
-def absolute_limit(rule: Rule, info: dict[str, Any]) -> float:
-  """The limit as runs return the metric: plain numbers are, like `min`, numbers with a unit are as QA-Board shows them"""
-  limit = in_own_unit(rule.limit, rule.unit, info)
+def reference_limit(rule: Rule, info: dict[str, Any]) -> float | None:
+  """`1 dB` as runs return the metric, with the unit and the scale the reference declares. None if it doesn't, or if the server is too old to say"""
+  unit = info.get('reference_unit')
+  return in_own_unit(rule.limit, rule.unit, unit) if unit and rule.unit not in ('', '%') else None
+
+
+def absolute_limit(rule: Rule, info: dict[str, Any], from_project: bool = False) -> float:
+  """
+  The limit as runs return the metric: plain numbers are, like `min`, numbers with a unit are as QA-Board shows them.
+  `from_project`: the project's rules keep the reference's unit, like its direction
+  """
+  limit = reference_limit(rule, info) if from_project else None
+  if limit is None:
+    limit = in_own_unit(rule.limit, rule.unit, info)
   if limit is None:
     unit = (info.get('suffix') or '').strip()
     expected = f"its unit is {'pts' if unit == '%' else unit}" if unit else 'it has no unit: declare its `suffix`'
@@ -679,7 +709,7 @@ def check_changes(rule: Rule, check: dict[str, Any], counted: list[dict[str, Any
   absolute = is_absolute(rule)
   limit, tolerance = rule.limit, EPSILON
   if absolute:
-    limit = absolute_limit(rule, info)
+    limit = absolute_limit(rule, info, from_project)
     check.update(limit=limit, absolute=True)
   if absolute or both_ways:
     # they can be tiny
