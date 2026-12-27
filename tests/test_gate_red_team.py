@@ -114,6 +114,85 @@ class TestScopes(RedTeam):
     self.assertEqual((result['verdict'], checks_of(result)[0]['moved_tests']['count']), ('undecidable', 3))
 
 
+class TestNewTests(RedTeam):
+  """A run that's a new test has no limit on its change: a regression must not pass for one"""
+  def verdict(self, new, rules=(EACH,), ref=None, **kwargs):
+    result = check(new, ref or self.ref, list(rules), **kwargs)
+    # None while runs are still to come
+    return result['verdict'], (result['batches'][0]['new_tests'] or {}).get('count')
+
+  def test_a_run_with_its_own_reference_is_always_compared(self):
+    added = [{**r, 'id': r['id'] + 500, 'configurations': [name]} for name in ('easy2', 'harder', 'x') for r in changed(self.ref)]
+    for i in range(len(self.ref)):
+      new = changed(self.ref)
+      new[i]['metrics']['psnr'] *= 0.95
+      self.assertEqual(self.verdict(new + added), ('fail', 18))
+      # it ran twice, and one of them is good
+      self.assertEqual(self.verdict([*new, {**changed(self.ref)[i], 'id': 9999}]), ('fail', 0))
+
+  def test_a_renamed_configuration_stays_paired(self):
+    easy, hard = [[r for r in self.worse if r['configurations'] == [name]] for name in ('easy', 'hard')]
+    # its reference run didn't run under its name: whatever the name it's now the closest to
+    for name in ('hard2', 'easy2', 'x'):
+      renamed = [{**r, 'configurations': [name]} for r in hard]
+      self.assertEqual(self.verdict([*changed(easy, 1 / 0.95), *renamed]), ('fail', 0), name)
+      # on one input only
+      self.assertEqual(self.verdict([*changed(easy, 1 / 0.95), *changed(hard[1:], 1 / 0.95), renamed[0]])[0], 'fail', name)
+    # a good run in place of the bad one, under its name
+    self.assertEqual(self.verdict([*easy, *[{**r, 'id': r['id'] + 500, 'configurations': ['easy']} for r in changed(self.ref) if r['configurations'] == ['easy']]])[0], 'fail')
+
+  def test_renamed_and_its_name_crashed_or_returned_nothing(self):
+    good = changed(self.ref)
+    renamed = {**self.worse[1], 'id': 9999, 'configurations': ['easy2']}
+    crashed = [*good[:1], {**good[1], 'is_failed': True, 'metrics': {}}, *good[2:], renamed]
+    self.assertEqual(self.verdict(crashed), ('fail', 0))
+    # it returned something else: the rule could ignore it
+    empty = [*good[:1], {**good[1], 'metrics': {'other': 1.}}, *good[2:], renamed]
+    result = check(empty, self.ref, [{**EACH, 'missing_values': 'ignore'}])
+    self.assertEqual((result['verdict'], checks_of(result)[0]['tests_compared']), ('fail', 6))
+
+  def test_what_isnt_a_setting(self):
+    """Viewers read `badges`, and the order of the keys doesn't matter: it's the same test, that ran twice"""
+    ref = [{**r, 'configurations': [*r['configurations'], {'gain': 1, 'iso': 2}]} for r in self.ref]
+    for configurations in (['easy', {'iso': 2, 'gain': 1}], ['easy', {'gain': 1, 'iso': 2, 'badges': [{'text': 'x'}]}]):
+      twin = {**ref[0], 'id': 9999, 'configurations': configurations, 'metrics': {'psnr': 30.}}
+      self.assertEqual(self.verdict([*changed(ref), twin], ref=ref), ('fail', 0), configurations)
+
+  def test_copies_dont_dilute(self):
+    copies = [{**r, 'id': r['id'] + 500 * i, 'extra_parameters': {'seed': i}} for i in range(1, 20) for r in changed(self.ref[:1])]
+    bad = [*self.worse[:4], *changed(self.ref[4:])]
+    for rule in (MEDIAN, {**EACH, 'allowed_tests': '20%'}):
+      self.assertEqual(self.verdict([*bad, *copies], [rule]), ('fail', 19))
+
+  def test_tuning_iterations_and_runs_still_to_come(self):
+    """They aren't compared: with the reference's settings, they aren't its test's run either"""
+    for changes, status, verdict in (({'output_type': 'optim_iteration'}, 'complete', 'fail'), ({'is_pending': True}, 'running', 'undecidable')):
+      new = [*changed(self.ref[:1]), {**changed(self.ref)[1], 'id': 9999, **changes}, *changed(self.ref[2:]), {**self.worse[1], 'configurations': ['easy2']}]
+      self.assertEqual(self.verdict(new, status=status)[0], verdict, changes)
+
+  def test_two_databases(self):
+    other = [{**r, 'id': r['id'] + 100, 'test_input_database': '/data2'} for r in changed(self.ref, 2)]
+    ref = [*self.ref, *other]
+    # its own database's didn't run: it may be the one that moved
+    moved = [{**r, 'test_input_database': '/data3'} for r in self.worse]
+    self.assertEqual(self.verdict([*moved, *changed(other)], ref=ref)[0], 'fail')
+    self.assertEqual(self.verdict([*self.worse, *changed(other)], ref=ref), ('fail', 0))
+
+  def test_an_input_that_was_renamed(self):
+    """By its metadata.id: it can be any of the inputs that didn't run"""
+    named = lambda runs: [{**r, 'test_input_metadata': {'id': 'same'}} for r in runs]
+    ref = named(self.ref)
+    new = named([*changed(self.ref[:4]), *[{**r, 'test_input_path': 'renamed.jpg'} for r in self.worse[4:]]])
+    self.assertEqual(self.verdict(new, ref=ref), ('fail', 0))
+
+  def test_runs_that_leave_a_rules_scope_behind_a_new_one(self):
+    """The rule's bad runs change their configuration, and a new test takes their place in its scope"""
+    ref = self.ref[:3]
+    new = [changed(ref)[0], {**self.worse[1], 'configurations': ['harder']}, changed(ref)[2], {**changed(ref)[2], 'id': 9999, 'configurations': ['hard']}]
+    result = check(new, ref, [{**EACH, 'configuration': 'hard'}])
+    self.assertEqual((result['verdict'], checks_of(result)[0]['moved_tests']['count']), ('undecidable', 1))
+
+
 class TestPatterns(RedTeam):
   def test_a_metric_named_like_the_pattern(self):
     named = lambda runs: [{**r, 'metrics': {**r['metrics'], 'ps*': 50.}} for r in runs]

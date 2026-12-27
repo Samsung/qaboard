@@ -95,7 +95,8 @@ comment on the pull request, with how far it may go and why. The rules don't cha
    ```
 
    The bound and the reason are both required. Write one line per check, several in a comment if you like. For a limit on each
-   test, the bound is for the worst one, with how many are over: `up to 12% on 3 tests`.
+   test, the bound is for the worst one, with how many are over: `up to 12% on 3 tests`. For `max_change`, it says which way: `up to 5% lower` doesn't accept
+   that it's higher.
 3. **The gate runs again**, reads the comments, and passes. The title says *pass, with 1 regression accepted*, and the table what was
    accepted, up to where, by whom and why.
 

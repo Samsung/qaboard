@@ -103,11 +103,9 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 
 ### Quality gate
 - A limit on the median hides a minority of runs that collapse, 2 of 5 at -80%, and so does accepting it. Say it in a note? [S, behaviour]
-- `/qa accept` of a `max_change` rule doesn't say which way: 5% higher accepted is 5% lower too. Write `up to 5% lower`? [S, behaviour]
-- One new metric that a pattern matches, without a direction, is a configuration error for the whole gate. Only skip it, or make only its check
-  undecidable? [S, behaviour]
-- When a run is compared with other settings and its reference run also has its own same test, it's a test that's added: count it as new, not as
-  a regression? The web app matches the same way. [M, behaviour]
+- A configuration that's renamed is compared with the closest name, even when that run already has its own same test. Match by elimination, with the
+  reference runs that no other run is? When one configuration is renamed, the gate then compares the right ones. When all are at once, names
+  still say little. It changes the web app's matching too (`matching_output`, `match.js`). [M, behaviour]
 
 ### Runs created from code
 - Every logged series is a metric by default (its last value), the learning rate too: projects with hundreds of
@@ -185,11 +183,9 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 ### Quality gate
 - **A value returned as NaN arrives as `null`**: a rule with only `min` or `max` says that the run lost its value, and doesn't fail for it.
   A limit on changes does, and so does a logged series that ended NaN.
-- **Matching doesn't prefer the same database** (`matching_output` in `backend/backend/compare.py`): with the same path in two databases, a
-  run can be compared with the other's.
 - **A rule's own `reference` that changes isn't "looser"** (`rules_changes`): it's listed, and doesn't fail projects that refuse looser rules.
-- **A new configuration is compared with the closest one of the reference**, e.g. int8 with fp32: a rule can fail on the commit that adds it.
-  The gate says how many runs are.
+- **A new configuration is compared with the closest one of the reference** when a test of the reference on the same input didn't run, or failed: it may be
+  that one, renamed (`with_new_tests` in `qaboard/gate_checks.py`). The gate says how many runs are compared with other settings.
 - **What `/qa accept` doesn't stop**: `docs/rfcs/gate-accept.md`, "What it doesn't stop".
 - **`qa gate` trusts its CI job and the code it checks**: a commit can remove the step, add `--reference`, or measure otherwise.
 

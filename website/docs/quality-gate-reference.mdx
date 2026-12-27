@@ -43,9 +43,11 @@ runs alone, and don't need a reference.
 - **Plain numbers** are values like those the runs return, before `scale` is applied: `max_regression: 0.05`, `min: 0.42`. They
   are never percentages.
 - **Which way is better** comes from your metrics' [definitions](/docs/computing-quantitative-metrics#declaring-metrics), or from
-  what the project's owners [chose in the web app](/docs/user-guide/project-gate#metrics). Limits on regressions fail with an error when
+  what the project's owners [chose in the web app](/docs/user-guide/project-gate#metrics). A rule on regressions that names a metric stops with an error when
   nothing says it, but for a few [well-known names](/docs/computing-quantitative-metrics#guessed), like `rmse`: the report then
   says it's a guess. In a metrics file, metrics without `smaller_is_better` are "smaller is better". The other limits don't need it.
+- **A metric that a pattern matches** and that nothing says it of has its own check *unknown*, once it moves more than the limit either way.
+  The other checks are decided. The same goes for a limit in another unit than the metric's, `1 dB` for one in `ms`.
 - **A metric's [tolerance](/docs/computing-quantitative-metrics#tolerance)** doesn't change the verdict: a commit could raise it to
   pass. The gate only says that a change is *within tolerance*.
 
@@ -133,8 +135,11 @@ Limits on values, like `max`, don't fail when a run lost its value: they say it.
 <summary>Which numbers the gate compares</summary>
 
 - **Limits on changes** are over the runs that return the metric and are paired with a reference run that has it: the same
-  input, then the closest configuration and tuning parameters, then the same platform. When several runs are paired with one reference run,
+  input, in the same database if possible, then the closest configuration and tuning parameters, then the same platform. When several runs are paired with one reference run,
   it counts as often. The **Summary** pairs runs the same way, and shows averages: for its numbers, use `aggregate: mean`.
+- **New tests** aren't paired. A run is one when the reference run closest to it is already the same test as another of the commit's runs, that
+  worked, and when every test of the reference on this input ran. Otherwise it may be one of them, renamed: it stays paired. The **Metrics diff** still
+  compares new tests with the closest run.
 - **`min`, `max` and the other limits on values** are over all the commit's runs, with or without a reference run.
 - **Failed runs** don't count in medians and other aggregates: `max_failed_runs` is about them. The project's owners can
   [count them](/docs/user-guide/project-gate#count-failed-runs), with the metrics they returned before they failed. The per-test limits
@@ -221,6 +226,8 @@ Each entry of `batches` has its `verdict`, `messages`, `url` (the Metrics diff),
 - `over_limit` and `over_limit_tests`: how many runs break a per-test limit, and the 10 worst. `allowed_count`: how many may.
 - `worst_tests`, when a median or another aggregate fails: the runs to open first.
 - `lost_values`: the runs that no longer return the metric, `count` and `tests`. `diverged`: those whose series ended NaN or infinite.
+- `over_limit_ways`, for `per_test_max_change`: how many runs are over, `lower` and `higher`, and by how much.
+- `direction_unknown`: nothing says which way is better for this metric, that a pattern matches. It then has a `change`, and no `regression`.
 - `compared_with_others`: how many runs are paired with a run that has other settings.
 - `batch`, `label`, `input`, `configuration`, `platform`, `reference`, `pattern`: from the rule, when it has them.
 - `"source": "project"`: the rule is the [project's](/docs/quality-gate#project-rules).

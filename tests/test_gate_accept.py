@@ -267,11 +267,21 @@ class TestLimits(unittest.TestCase):
       more = 1.0011
       self.assert_round_trip(self.check('max_regression', regression=value, **shown), [{'regression': value * 2 + 0.001}, {'regression': math.inf, 'ref': 0, 'new': value}])
       self.assert_round_trip(self.check('max_regression', regression=value, absolute=True, **shown), [{'regression': value * more}])
-      self.assert_round_trip(self.check('max_change', delta=-value, absolute=True, **shown), [{'delta': value * more}, {'delta': -value * more}])
-      self.assert_round_trip(self.check('max_change', change=-value, **shown), [{'change': value * 2 + 0.001}])
+      # limits both ways: more, or as much the other way
+      for way in (1, -1):
+        if value:
+          self.assert_round_trip(self.check('max_change', delta=way * value, absolute=True, **shown), [{'delta': -way * value}, {'delta': way * value * more}])
+          self.assert_round_trip(self.check('max_change', change=way * value, **shown), [{'change': -way * value}, {'change': way * (value * 2 + 0.001)}])
+          self.assert_round_trip(self.check('max_change', change=None, ref=0, new=way * value, **shown), [{'new': way * value * more}, {'new': -way * value}, {'change': way * value, 'ref': 1}])
+      moves = lambda **ways: {'over_limit_ways': ways}
+      size, tests = random.choice(['change', 'delta']), random.randint(1, 60)
+      # limits in the metric's unit don't need percentages of 0
+      lower, higher = {'count': tests, size: value}, {'count': 2, size: value / 2, **({'from_zero': value} if size == 'change' else {})}
+      each = self.check('per_test_max_change', absolute=size == 'delta', over_limit=tests, **moves(lower=lower), **shown)
+      self.assert_round_trip(each, [moves(higher=lower), moves(lower=lower, higher={'count': 1, size: 0.}), moves(lower={**lower, 'count': tests + 1}), moves(lower={**lower, size: value * 2 + 0.001}), moves(lower={**lower, 'from_zero': 0.1})])
+      self.assert_round_trip({**each, **moves(lower=lower, higher=higher)}, [moves(lower=higher, higher=lower), moves(lower=lower, higher={**higher, 'from_zero': value * 2 + 0.001}), moves(lower=lower, higher={**higher, size: value + 0.001}), moves(lower=lower, higher={**higher, 'count': 3})])
       # from a reference of 0
       self.assert_round_trip(self.check('max_regression', regression=math.inf, ref=0, new=-value, **shown), [{'new': value * more}, {'regression': value, 'ref': 1}])
-      self.assert_round_trip(self.check('max_change', change=None, ref=0, new=value, **shown), [{'new': value * more}])
       count = random.randint(1, 60)
       over = {'over_limit': count}
       self.assert_round_trip(self.check('per_test_max_regression', regression=value, **over, **shown), [{'over_limit': count + 1}, {'regression': value * 2 + 0.001}])
@@ -299,6 +309,12 @@ class TestLimits(unittest.TestCase):
       (self.check('max_regression', regression=2.0, suffix='%', absolute=True), 'up to 2 pts'),
       (self.check('per_test_max_regression', regression=0.12, over_limit=3, lost_values={'count': 2}), 'up to 12% on 3 tests and 2 lost values'),
       (self.check('per_test_max_regression', regression=math.inf, over_limit=3, from_zero={'delta': 0.0005, 'others': 0.12}, **ms), 'up to 12% and 0.5 ms (0.0005) from 0 on 3 tests'),
+      (self.check('max_change', change=-0.05), 'up to 5% lower'),
+      (self.check('max_change', change=0.05, lost_values={'count': 1}), 'up to 5% higher and 1 lost value'),
+      (self.check('max_change', delta=0.0032, absolute=True, **ms), 'up to 3.2 ms (0.0032) higher'),
+      (self.check('max_change', change=None, ref=0, new=0.0005, **ms), 'up to 0.5 ms (0.0005) higher from 0'),
+      (self.check('per_test_max_change', over_limit=5, over_limit_ways={'lower': {'count': 3, 'change': 0.05}, 'higher': {'count': 2, 'change': 0.04, 'from_zero': 1.5}}),
+       'up to 5% lower on 3 tests and 4% higher and 1.5 higher from 0 on 2 tests'),
       (self.check('max', new=0.0125, aggregate='median', **ms), 'up to 12.5 ms (0.0125)'),
       (self.check('per_test_min', new=28.14, over_limit=1, suffix=' dB'), 'down to 28.14 dB on 1 test'),
       (self.check('min', new=97.123, aggregate='mean', suffix='%'), 'down to 97.12%'),
@@ -320,12 +336,17 @@ class TestLimits(unittest.TestCase):
     """Written by hand, or for something else: never read as more than what they say"""
     relative, unit = self.check('max_regression', regression=0.032, suffix=' ms', scale=1000), self.check('max_regression', regression=0.0032, suffix=' ms', scale=1000, absolute=True)
     each = self.check('per_test_max_regression', regression=0.032, over_limit=2)
+    both, each_both = self.check('max_change', change=-0.032), self.check('per_test_max_change', over_limit=2, over_limit_ways={'lower': {'count': 2, 'change': 0.032}})
     floor = self.check('min', new=20, suffix=' dB', aggregate='median')
     for check, direction, text in (
       *((relative, 'up', text) for text in ('nan%', 'inf%', '', '%', '3,2%', '3.2', '3.2 ms', '1e9999%', '٣%', '3.2%%', '3/2%', '1_000%', '5% on 3 tests', '3% and 5%', '0x9%', '3.2% or 99%', '.5%', '+5%', '9' * 31 + '%', '5% 1')),
       (relative, 'down', '5%'), (each, 'up', '5%'), (each, 'up', '5% on 2'), (each, 'up', '5% on 2 tests on 3 tests'),
       # the unit, and the number as runs return it: a commit that changes the scale doesn't change what was accepted
       *((unit, 'up', text) for text in ('3.2', '3.2 s', '3.2 ms', '0.0032', '3.2%', '3.2 ms (x)')),
+      # nor which way
+      *((both, 'up', text) for text in ('5%', '-5%', '5% LOWER', '5% lower or higher', '5% lower and 4% lower', 'lower', '5% lower higher', '5% from 0 lower', '5 lower', '5% lower on 2 tests')), (both, 'down', '5% lower'),
+      *((each_both, 'up', text) for text in ('5% on 2 tests', '5% lower', '5% lower on 2 tests and 5% higher', '5% lower on 2 tests and 5% lower on 2 tests', '5% on 2 tests lower')),
+      (relative, 'up', '5% higher'), (each, 'up', '5% lower on 2 tests'),
       (floor, 'up', '20 dB'), (floor, 'down', '20'),
     ):
       with self.subTest(text), self.assertRaises(CannotAccept):
@@ -343,6 +364,39 @@ class TestLimits(unittest.TestCase):
       read_limit({**was, 'scale': 1}, 'up', '3.2 ms (0.0032)')
     with self.assertRaises(CannotAccept):
       read_limit(was, 'up', '3.2 ms')
+
+
+class TestLimitsBothWays(Worse):
+  """`max_change`: who accepts that it's lower doesn't accept that it's higher"""
+  def test_which_way(self):
+    for rule in ({'metric': 'psnr', 'max_change': '1%'}, {'metric': 'psnr', 'max_change': '0.1 dB', 'aggregate': 'mean'}, {'metric': 'psnr', 'per_test_max_change': '1%'}):
+      for moved, back in ((0.95, 1.05), (1.05, 0.95)):
+        way = 'lower' if moved < 1 else 'higher'
+        with self.subTest(rule=rule, way=way):
+          result = self.decide(rules=[rule], new=changed(self.ref, moved))
+          line, = commands_of(result)
+          self.assertIn(f' {way}', line)
+          accept = line.replace('<why>', 'a new tone curve')
+          result = self.decide(accept, rules=[rule], new=changed(self.ref, moved))
+          self.assertEqual((result['verdict'], statuses(result)), ('pass', ['accepted']))
+          self.assertIn(f'{way}', render_text(result))
+          result = self.decide(accept, rules=[rule], new=changed(self.ref, back))
+          self.assertEqual((result['verdict'], len(refused(result))), ('fail', 1))
+          self.assertIn("is not what they accepted, up to", refused(result)[0])
+
+  def test_each_test_its_way(self):
+    rule = {'metric': 'psnr', 'per_test_max_change': '1%'}
+    mixed = [*changed(self.ref[:1], 0.95), *changed(self.ref[1:], 1.03)]
+    line, = commands_of(self.decide(rules=[rule], new=mixed))
+    self.assertEqual(line, f"/qa accept psnr [each test, change] up to 5% lower on 1 test and 3% higher on {len(self.ref) - 1} tests: <why>")
+    line = line.replace('<why>', 'because')
+    self.assertEqual(self.decide(line, rules=[rule], new=mixed)['verdict'], 'pass')
+    # the others are lower too
+    self.assertEqual(self.decide(line, rules=[rule], new=changed(self.ref, 0.97))['verdict'], 'fail')
+
+  def test_an_older_line_says_how_to_write_it(self):
+    result = self.decide('/qa accept psnr [change] up to 5%: because', rules=[{'metric': 'psnr', 'max_change': '1%'}])
+    self.assertEqual((result['verdict'], refused(result)), ('fail', ["its limit isn't written like `up to 5% lower`"]))
 
 
 class TestComments(Worse):

@@ -149,6 +149,7 @@ NUMBER = r'-?[0-9]{1,30}(?:\.[0-9]{1,30})?(?:[eE][+-]?[0-9]{1,3})?'
 COUNT = r'[0-9]{1,9}'
 # Units come from the commit too. When they could be taken for something else, limits are numbers like those runs return
 UNIT = re.compile(r"[^\W\d_][^\s:;,\"'`()\[\]<>{}@#*\\|&_-]{0,15}|[%°$€£¥‰]")
+PER_TEST_CHANGES = tuple(kind for kind in CHANGE_KINDS if kind in PER_TEST_KINDS)
 NOUNS = {'max_failed_runs': 'run', 'max_missed_runs': 'run', 'max_missing_tests': 'test', 'require_bit_accuracy': 'run'}
 
 
@@ -236,6 +237,9 @@ class Limit:
   tests: int | None = None
   count: int | None = None
   lost: int | None = None
+  # limits on changes both ways: each way has its own, as numbers are returned
+  lower: 'Limit | None' = None
+  higher: 'Limit | None' = None
 
 
 def limit_needed(check: Mapping[str, Any]) -> Limit:
@@ -261,18 +265,45 @@ def limit_needed(check: Mapping[str, Any]) -> Limit:
   if check.get('message'):
     # no values, no metric with this name, no geometric mean: nothing measures it
     raise CannotAccept(f"there's nothing to put a limit on: {check['message']}")
-  if counts_tests(check):
-    need.tests = int(number(check.get('over_limit')))
 
   def amounts(raw: Fraction) -> tuple[Fraction, Fraction | None]:
     if not in_scale(check):
       return raw, None
     scale = number(scale_of(check))
     return raw * (scale if kind in ABSOLUTE_KINDS else abs(scale)), raw
+  if kind in PER_TEST_CHANGES:
+    ways = check.get('over_limit_ways') or {}
+    if not ways:
+      raise CannotAccept("nothing says which way the tests moved")
+    for way, moved in ways.items():
+      limit = Limit(tests=int(number(moved['count'])))
+      if 'delta' in moved:
+        limit.amount, limit.raw = amounts(number(moved['delta']))
+      if 'change' in moved:
+        limit.percent = number(moved['change']) * 100
+      if 'from_zero' in moved:
+        limit.from_zero, limit.from_zero_raw = amounts(number(moved['from_zero']))
+      setattr(need, way, limit)
+    return need
+  if kind in CHANGE_KINDS:
+    moved, limit = check.get('delta' if check.get('absolute') else 'change'), Limit()
+    if moved is None and check.get('ref') == 0:
+      size = number(check.get('new'))
+      limit.from_zero, limit.from_zero_raw = amounts(abs(size))
+    else:
+      size = number(moved)
+      if check.get('absolute'):
+        limit.amount, limit.raw = amounts(abs(size))
+      else:
+        limit.percent = abs(size) * 100
+    setattr(need, 'lower' if size < 0 else 'higher', limit)
+    return need
+  if counts_tests(check):
+    need.tests = int(number(check.get('over_limit')))
   if kind in ABSOLUTE_KINDS:
     need.amount, need.raw = amounts(number(check.get('new')))
     return need
-  moved = check.get('delta' if check.get('absolute') else 'change') if kind in CHANGE_KINDS else check.get('regression')
+  moved = check.get('regression')
   if check.get('absolute'):
     need.amount, need.raw = amounts(abs(number(moved)))
   elif moved is not None and not math.isinf(moved):
@@ -300,14 +331,17 @@ def write_limit(check: Mapping[str, Any]) -> str:
     return text if raw is None else f"{text} ({write_number(nearly(raw, raw_up), raw_up)})"
   if need.count is not None:
     parts.append(plural(need.count, NOUNS[check['kind']]))
-  if need.percent is not None:
-    parts.append(f"{write_number(nearly(need.percent), digits=2, decimals=1)}%")
-  if need.amount is not None:
-    parts.append(amount(need.amount, need.raw))
-  if need.from_zero is not None:
-    parts.append(f"{amount(need.from_zero, need.from_zero_raw)} from 0")
-  if need.tests is not None:
-    parts[-1] += f" on {plural(need.tests, 'test')}"
+  for limit, way in ((need, ''), (need.lower, ' lower'), (need.higher, ' higher')):
+    if limit is None:
+      continue
+    if limit.percent is not None:
+      parts.append(f"{write_number(nearly(limit.percent), digits=2, decimals=1)}%{way}")
+    if limit.amount is not None:
+      parts.append(f"{amount(limit.amount, limit.raw)}{way}")
+    if limit.from_zero is not None:
+      parts.append(f"{amount(limit.from_zero, limit.from_zero_raw)}{way} from 0")
+    if limit.tests is not None:
+      parts[-1] += f" on {plural(limit.tests, 'test')}"
   if need.lost is not None:
     parts.append(plural(need.lost, 'lost value'))
   return f"{'up' if up or need.amount is None else 'down'} to {' and '.join(parts)}"
@@ -319,15 +353,24 @@ def read_limit(check: Mapping[str, Any], direction: str, text: str) -> Limit:
   amount = rf"({NUMBER}){' ?' + re.escape(unit) if unit else ''}" + (rf" ?\(({NUMBER})\)" if in_scale(check) else '()')
   example = write_limit(check)
   misread = CannotAccept(f"its limit isn't written like `{example}`")
-  def assign(**values: Any) -> None:
-    for key, value in values.items():
-      if getattr(limit, key) is not None:
-        raise misread
-      setattr(limit, key, value)
   for part in text.split(' and '):
+    of, tests = limit, None
     if counts_tests(check) and (on_tests := re.fullmatch(rf'(.+) on ({COUNT}) tests?', part)):
-      part = on_tests[1]
-      assign(tests=int(on_tests[2]))
+      part, tests = on_tests[1], int(on_tests[2])
+    if check['kind'] in CHANGE_KINDS and not re.fullmatch(rf'{COUNT} lost values?', part):
+      if not (way := re.fullmatch(r'(.+) (lower|higher)( from 0)?', part)):
+        raise misread
+      part = f"{way[1]}{way[3] or ''}"
+      if (of := getattr(limit, way[2])) is None:
+        of = Limit()
+        setattr(limit, way[2], of)
+    def assign(**values: Any) -> None:
+      for key, value in values.items():
+        if getattr(of, key) is not None:
+          raise misread
+        setattr(of, key, value)
+    if tests is not None:
+      assign(tests=tests)
     if check['kind'] in COUNT_NAMES:
       if not (match := re.fullmatch(rf"({COUNT}) {NOUNS[check['kind']]}s?", part)):
         raise misread
@@ -345,20 +388,27 @@ def read_limit(check: Mapping[str, Any], direction: str, text: str) -> Limit:
   expected = 'down' if check['kind'] in ABSOLUTE_KINDS and is_down(check) and limit.amount is not None else 'up'
   if direction != expected:
     raise CannotAccept(f"it says `{direction} to`, and what's worse is `{expected} to`")
-  if counts_tests(check) and limit.tests is None and (limit.percent, limit.amount, limit.from_zero) != (None, None, None):
+  if counts_tests(check) and any(of.tests is None and (of.percent, of.amount, of.from_zero) != (None, None, None) for of in (limit, limit.lower, limit.higher) if of):
     raise CannotAccept(f"it doesn't say on how many tests, like `{example}`")
   return limit
 
 
 def covers(check: Mapping[str, Any], accepted: Limit) -> bool:
   """Whether what people accepted covers all that the check found"""
-  need = limit_needed(check)
+  return is_within(check, limit_needed(check), accepted)
+
+
+def is_within(check: Mapping[str, Any], need: Limit, accepted: Limit) -> bool:
   for part in fields(Limit):
     value, limit = getattr(need, part.name), getattr(accepted, part.name)
     if value is None:
       continue
     if limit is None:
       return False
+    if isinstance(value, Limit):
+      if not is_within(check, value, limit):
+        return False
+      continue
     down = check['kind'] in ABSOLUTE_KINDS and ((part.name == 'amount' and is_down(check)) or (part.name == 'raw' and check['kind'] in FLOOR_KINDS))
     if nearly(Fraction(value), False) < limit if down else nearly(Fraction(value)) > limit:
       return False
@@ -635,7 +685,7 @@ def apply_acceptances(result: dict[str, Any], gate: GateConfig, discussion: Disc
   for named, limit, command, comment in accepted.values():
     by, url = login_of(comment), comment_url(comment)
     if not covers(named.check, limit):
-      refused.append(Refusal(by, url, f"{plain_text(named.name, 100)} is worse than what they accepted, {command.direction} to {command.limit}", [named]))
+      refused.append(Refusal(by, url, f"{plain_text(named.name, 100)} is {'not' if named.check['kind'] in CHANGE_KINDS else 'worse than'} what they accepted, {command.direction} to {command.limit}", [named]))
       continue
     named.check['status'] = 'accepted'
     named.check['accepted'] = {'by': by, 'reason': command.reason, 'up_to': command.limit, **({'direction': 'down'} if command.direction == 'down' else {}),

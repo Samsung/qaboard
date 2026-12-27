@@ -224,6 +224,14 @@ class TestExplain(unittest.TestCase):
 
   def test_the_projects_rules(self):
     self.data['project_gate'] = {'rules': [{'metric': 'psnr', 'min': 10}], 'max_failed_runs': 0, 'on_looser_rules': 'fail'}
+    # a pattern's metric without a direction, or with another unit, is only a check that can't be decided
+    undirected = comparison([{**r, 'metrics': {'psnugget': 1.}} for r in changed(reference_runs())], [{**r, 'metrics': {'psnugget': 1.}} for r in reference_runs()])
+    for limit, said in (('1%', 'Nothing says which way is better for psnugget'), ('1 dB', 'it has no unit')):
+      for metric, count in (('psn*', 'warnings'), ('psnugget', 'errors')):
+        result, problems = explained({'rules': [{'metric': metric, 'max_regression': limit}]}, undirected)
+        self.assertTrue(any(said in p for p in problems), problems)
+        self.assertGreater(result[count], 0)
+        self.assertEqual(result['errors'] > 0, count == 'errors', problems)
     result, problems = explained({'rules': [{'metric': 'psnr', 'max_regression': '1%'}]}, self.data)
     self.assertEqual(problems, [])
     text = gate_explain.render_explained(result)

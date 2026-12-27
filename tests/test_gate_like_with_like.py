@@ -265,6 +265,69 @@ class TestPairs(unittest.TestCase):
     self.assertEqual((result['verdict'], checks_of(result)[0]['message']), ('pass', 'the reference has no values of psnr in the runs from `qa batch perf`'))
 
 
+class TestNewTests(unittest.TestCase):
+  """Runs matched with a reference run that another run of the commit already is. How that could hide a regression: test_gate_red_team.py"""
+  def setUp(self):
+    self.ref = reference_runs()
+    self.new = changed(self.ref)
+
+  def check_new(self, added, rules=(MEDIAN, EACH), new=None, **kwargs):
+    result = check_gate([*(new or self.new), *added], self.ref, list(rules), **kwargs)
+    return result, [(c['status'], c.get('tests_compared')) for c in checks_of(result) if c['metric']]
+
+  def test_a_new_configuration(self):
+    g = gate_module()
+    added = [run(100 + i, f'{scene}.jpg', 'harder', psnr=10.) for i, scene in enumerate(SCENES)]
+    result, checks = self.check_new(added)
+    self.assertEqual((result['verdict'], checks), ('pass', [('pass', 6), ('pass', 6)]))
+    for check in checks_of(result):
+      self.assertNotIn('compared_with_others', check)
+    self.assertEqual(result['batches'][0]['new_tests']['count'], 3)
+    self.assertIn("3 tests are new (street.jpg (linux, harder), park.jpg (linux, harder), beach.jpg (linux, harder)): limits on changes don't check them", g.render(result, 'text'))
+    # limits on values check them
+    _, [(status, _)] = self.check_new(added, [{'metric': 'psnr', 'per_test_min': 15}])
+    self.assertEqual(status, 'fail')
+    # the others are still compared
+    result, checks = self.check_new(added, new=changed(self.ref, 0.95))
+    self.assertEqual((result['verdict'], checks), ('fail', [('fail', 6), ('fail', 6)]))
+
+  def test_whatever_differs(self):
+    for changes in ({'platform': 'arm'}, {'extra_parameters': {'gain': 3}}, {'configurations': ['easy', {'gain': 3}]}, {'test_input_path': 'moved.jpg'}):
+      with self.subTest(changes):
+        ref = [{**r, 'test_input_metadata': {'id': r['test_input_path']}} for r in self.ref]
+        added = {**ref[0], 'id': 99, 'metrics': {'psnr': 1.}, **changes}
+        result = check_gate([*changed(ref), added], ref, [MEDIAN, EACH])
+        self.assertEqual((result['verdict'], checks_of(result)[1]['tests_compared'], result['batches'][0]['new_tests']['count']), ('pass', 6, 1))
+
+  def test_a_rule_for_new_tests_only(self):
+    added = [run(100, 'street.jpg', 'harder', psnr=10.)]
+    result, _ = self.check_new(added, [{**EACH, 'configuration': 'harder'}])
+    self.assertEqual((result['verdict'], checks_of(result)[0]['status'], checks_of(result)[0]['message']),
+                     ('pass', 'skip', 'the reference has no values of psnr in the runs with the configuration `harder`'))
+
+  def test_a_new_test_has_no_value_to_lose(self):
+    added = [run(100, 'street.jpg', 'harder', other=10.)]
+    result, checks = self.check_new(added)
+    self.assertEqual((result['verdict'], checks), ('pass', [('pass', 6), ('pass', 6)]))
+
+  def test_an_older_server_doesnt_say_enough(self):
+    added = [run(100, 'street.jpg', 'harder', psnr=10.)]
+    result, checks = self.check_new(added, [EACH], older_server=True)
+    self.assertEqual((result['verdict'], checks), ('fail', [('fail', 7)]))
+
+  def test_two_databases(self):
+    """The same paths in both: each is compared with its own"""
+    ref = [run(1, 'a.jpg', psnr=20.), {**run(2, 'a.jpg', psnr=40.), 'test_input_database': '/data2'}]
+    result = check_gate(changed(ref), ref, [EACH])
+    self.assertEqual((result['verdict'], checks_of(result)[0]['tests_compared'], checks_of(result)[0]['regression']), ('pass', 2, 0))
+    # a database that wasn't there has new tests
+    result = check_gate(changed(ref), ref[1:], [EACH])
+    self.assertEqual((result['verdict'], checks_of(result)[0]['tests_compared'], result['batches'][0]['new_tests']['count']), ('pass', 1, 1))
+    # one that moved has the same ones
+    result = check_gate(changed(ref[:1], 0.95), ref[1:], [EACH])
+    self.assertEqual((result['verdict'], checks_of(result)[0]['tests_compared']), ('fail', 1))
+
+
 class TestDivergedRuns(unittest.TestCase):
   """The series of a training ended NaN: the SDK sends the last finite value as the metric, and `data.not_finite`"""
   def setUp(self):
@@ -363,6 +426,24 @@ class TestBitAccuracy(unittest.TestCase):
     self.assertEqual(len(notes), 1)
     # new files never fail it
     self.assertEqual(self.bit_accuracy('strict', counts={'added_files': 1}, changes={0: {'bit_accuracy_added': ['new.png']}})[0]['status'], 'pass')
+
+  def test_new_tests_have_no_files_to_compare(self):
+    """The server compared them with another configuration's"""
+    ref, g = reference_runs(), gate_module()
+    added = run(100, 'street.jpg', 'harder', psnr=10.)
+    for required, files in ((True, {'bit_accurate': False, 'bit_accuracy_mismatch': ['out.png']}), ('strict', {'bit_accurate': False, 'bit_accuracy_mismatch': ['out.png'], 'bit_accuracy_missing': ['a'], 'bit_accuracy_added': ['b']}),
+                            ('strict', {'bit_accurate': None})):
+      for same in (True, False):
+        data = comparison([*changed(ref), added], ref)
+        for test in data['tests']:
+          test.update({'bit_accurate': True, 'bit_accuracy_mismatch': []} if test['id'] != 100 else files)
+        if not same:
+          next(t for t in data['tests'] if t['id'] != 100).update(bit_accurate=False, bit_accuracy_mismatch=['out.png'])
+        count = lambda is_it: sum(1 for t in data['tests'] if is_it(t))
+        data['bit_accuracy'] = {'checked': count(lambda t: t['bit_accurate'] is not None), 'mismatched': count(lambda t: t['bit_accurate'] is False), 'unavailable': count(lambda t: t['bit_accurate'] is None),
+                                'missing_files': count(lambda t: t.get('bit_accuracy_missing')), 'added_files': count(lambda t: t.get('bit_accuracy_added'))}
+        check = g.evaluate_batch(data, g.parse_config({'gate': {'require_bit_accuracy': required}}), {})['checks'][-1]
+        self.assertEqual((check['status'], check['checked'], len(check.get('differing_tests') or [])), ('pass', 6, 0) if same else ('fail', 6, 1), (required, files, same))
 
   def test_strict_with_an_older_server(self):
     check, _, _ = self.bit_accuracy('strict', counts={'missing_files': None, 'added_files': None})
@@ -542,6 +623,50 @@ class TestRules(unittest.TestCase):
     result = check_gate(self.new[1:], [*self.ref[1:], run(1, '1.jpg', latency_max=3.)], [{'metric': 'latency_m*', 'per_test_max_regression': '10%'}])
     self.assertEqual([(c['metric'], c['message']) for c in checks_of(result)[:2]], [('latency_mean', ''), ('latency_max', "no values of latency_max in the new runs: only tests that didn't run return it")])
     self.assertEqual(result['verdict'], 'fail')
+
+  def test_a_pattern_matches_a_metric_without_a_direction(self):
+    """Only its own check can't be decided. Named, it's an error: test_gate.py"""
+    g = gate_module()
+    rules = [{'metric': 'psn*', 'per_test_max_regression': '1%'}, {'metric': 'psn*', 'max_regression': '1%'}]
+    def check(factor, rules=rules, ref=self.ref, new=None):
+      result = check_gate(new or [{**r, 'metrics': {**r['metrics'], 'psnugget': r['metrics']['psnr'] * factor}} for r in changed(ref)],
+                          [{**r, 'metrics': {**r['metrics'], 'psnugget': r['metrics']['psnr']}} for r in ref], rules)
+      return result, [(c['metric'], c['status']) for c in checks_of(result) if c['metric']]
+    for factor in (0.95, 1.05):
+      result, checks = check(factor)
+      self.assertEqual((result['verdict'], checks), ('undecidable', [('psnr', 'pass'), ('psnugget', 'unknown')] * 2))
+      message = "it moved more than the limit, and nothing says whether smaller values of psnugget are better: declare it, qaboard.Metric(value, smaller_is_better=...)"
+      for output in ('text', 'markdown', 'json'):
+        self.assertIn(message, g.render(result, output))
+      self.assertIn(f"5% {'lower' if factor < 1 else 'higher'}", g.render(result, 'text'))
+    # it moved less: whichever way is better, it's within the limit
+    result, checks = check(0.995)
+    self.assertEqual((result['verdict'], {status for _, status in checks}), ('pass', {'pass'}))
+    self.assertIn('nothing says which way is better: it moved less than the limit', g.render(result, 'text'))
+    # another check still fails
+    result, checks = check(0.95, [*rules, {'metric': 'psnr', 'min': 99}])
+    self.assertEqual(result['verdict'], 'fail')
+    # like for a limit in another unit
+    result, checks = check(1, [{'metric': 'psn*', 'max_regression': '1 dB'}])
+    self.assertEqual((result['verdict'], checks), ('undecidable', [('psnr', 'pass'), ('psnugget', 'unknown')]))
+    self.assertIn('1 dB for psnugget, but it has no unit', checks_of(result)[1]['message'])
+    with self.assertRaises(g.GateConfigError):
+      check(1, [{'metric': 'psnugget', 'max_regression': '1 dB'}])
+    # a new metric is skipped, like the others
+    rules.append({'metric': 'psn*', 'max_regression': '1 dB'})
+    new = [{**r, 'metrics': {**r['metrics'], 'psnew': 3.}} for r in changed(self.ref)]
+    result = check_gate(new, self.ref, rules)
+    self.assertEqual((result['verdict'], [c['status'] for c in checks_of(result) if c['metric'] == 'psnew']), ('pass', ['skip'] * 3))
+
+  def test_lost_values_of_a_metric_without_a_direction_arent_all_that_is_wrong(self):
+    from qaboard.gate_accept import CannotAccept, limit_needed
+    ref = [{**r, 'metrics': {**r['metrics'], 'psnugget': 10.}} for r in self.ref]
+    new = [{**r, 'metrics': {**r['metrics'], 'psnugget': 5.}} for r in changed(ref)]
+    del new[0]['metrics']['psnugget']
+    check = next(c for c in checks_of(check_gate(new, ref, [{'metric': 'psn*', 'max_regression': '1%'}])) if c['metric'] == 'psnugget')
+    self.assertEqual((check['status'], check['lost_values']['count']), ('fail', 1))
+    with self.assertRaises(CannotAccept):
+      limit_needed(check)
 
   def test_patterns_that_match_nothing(self):
     result = check_gate(self.new, self.ref, [{'metric': 'speed_*', 'min': 1}])

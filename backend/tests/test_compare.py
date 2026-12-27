@@ -19,6 +19,7 @@ from backend.compare import compare_outputs, js_stringify, compare_manifests, on
 
 
 FIXTURE = json.loads((Path(__file__).resolve().parents[2] / 'tests' / 'fixtures' / 'metrics-compare.json').read_text())
+MATCHING = json.loads((Path(__file__).resolve().parents[2] / 'tests' / 'fixtures' / 'matching.json').read_text())
 HEXSHA = "0123456789abcdef0123456789abcdef01234567"
 REF_HEXSHA = "fedcba9876543210fedcba9876543210fedcba98"
 
@@ -311,6 +312,17 @@ def run(id, path='a', config=(), value=1.0, **fields):
 
 def missing(new, ref, **kwargs):
   return [o['id'] for o in compare_outputs(new, ref, **kwargs)['reference_only']]
+
+
+@pytest.mark.parametrize('case', MATCHING['cases'], ids=lambda case: case['name'])
+def test_matching_like_the_web_app(case):
+  def output(id=100, database='/a', path='night/street.png', metadata=None, **more):
+    return {'id': id, 'test_input_database': database, 'test_input_path': path, 'test_input_metadata': metadata or {}, 'configurations': ['base'],
+            'extra_parameters': {}, 'platform': 'linux', 'metrics': {}, 'is_pending': False, **more}
+  for order in (1, -1):
+    [test] = compare_outputs([output(**case['run'])], [output(**r) for r in case['references']][::order])['tests']
+    assert test['reference_id'] == case['reference_id']
+    assert [key for key, value in (test['reference_mismatch'] or {}).items() if value is not None] == case['differs']
 
 
 def test_the_references_tests_that_did_not_run():

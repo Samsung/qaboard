@@ -106,6 +106,8 @@ def direction_problems(rule: Rule, known: Known) -> list[dict[str, str]]:
     return [] if guessed_direction(rule.metric) is not None or not known.local_metrics else \
       [problem('warning', f"Your metrics file doesn't say which way is better for {rule.metric}: if your code doesn't either, the gate stops with an error.", declare)]
   better = smaller_is_better(rule.metric, known.local_metrics, server)
+  if better is None and rule.pattern:
+    return [problem('warning', f"Nothing says which way is better for {rule.metric}, that `{rule.pattern}` matches: if it moves more than the limit, the gate can't decide.", declare)]
   if better is None:
     return [problem('error' if known.data is not None else 'warning', f"Nothing says which way is better for {rule.metric}: the gate stops with an error.", declare)]
   if is_guessed(rule.metric, known.local_metrics, server):
@@ -121,7 +123,8 @@ def unit_problems(rule: Rule, known: Known) -> list[dict[str, str]]:
   try:
     absolute_limit(rule, info)
   except GateConfigError as e:
-    return [problem('error', str(e).removeprefix('gate: '), 'Write the limit in the unit QA-Board shows, or as a percentage of the reference, like 5%')]
+    # a metric that a pattern matches only has its own check unknown
+    return [problem('warning' if rule.pattern else 'error', str(e).removeprefix('gate: '), 'Write the limit in the unit QA-Board shows, or as a percentage of the reference, like 5%')]
   return []
 
 

@@ -185,7 +185,7 @@ def format_change(change: float | None) -> str:
 def check_change(check: dict[str, Any], test: dict[str, Any] | None = None) -> str:
   """The Change column, or how much a test over the limit changed"""
   changed = check if test is None else test
-  if check['kind'] not in CHANGE_KINDS:
+  if check['kind'] not in CHANGE_KINDS and not check.get('direction_unknown'):
     text = format_regression(changed.get('regression'), check)
   elif delta := changed.get('delta'):
     text = f"{format_in_unit(delta, check)} {'higher' if delta > 0 else 'lower'}"
@@ -216,7 +216,7 @@ def check_label(check: dict[str, Any]) -> str:
     label = 'batches with runs'
   elif kind in PER_TEST_KINDS:
     worst = check.get('worst')
-    label = f"{check['metric']}, each test" + (f" ({'moved most' if kind in CHANGE_KINDS else 'worst'}: {worst['test']})" if worst else '')
+    label = f"{check['metric']}, each test" + (f" ({'moved most' if kind in CHANGE_KINDS or check.get('direction_unknown') else 'worst'}: {worst['test']})" if worst else '')
   else:
     label = f"{check['metric']}, {check.get('aggregate') or 'median'}"
   # Rules for some labels only are in those labels' tables: they don't need saying

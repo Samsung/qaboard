@@ -17,7 +17,7 @@ import fnmatch
 import statistics
 from typing import Any, Dict, List, Optional, Tuple
 
-from qaboard.matching import config_distance, config_tokens
+from qaboard.matching import config_distance, settings_key
 from qaboard.metric_directions import undeclared_definition
 from qaboard.metrics import aggregate, aggregation_of
 from qaboard.same_content import same_content
@@ -74,7 +74,8 @@ class Distances:
 
 def matching_output(output: Dict, ref_outputs: List[Dict], distances: Optional[Distances] = None) -> Tuple[Optional[Dict], Optional[Dict]]:
   """
-  The reference run that matches a run best, and how they differ (None if they're the same test).
+  The reference run that matches a run best, and how they differ (None if they're the same test). The same path in two databases is
+  two inputs: a run goes with its own database's when the reference has one, whatever its settings.
   Both must have gone through prepare_output(), and ref_outputs be sorted by id (the web app's order).
   """
   distances = distances or Distances()
@@ -91,6 +92,7 @@ def matching_output(output: Dict, ref_outputs: List[Dict], distances: Optional[D
     same_input = o['input_path'] == output['input_path'] or o.get('test_input_path') == output.get('test_input_path')
     return (
       0 if same_input else 1,
+      1 if same_input and o['input_path'] != output['input_path'] else 0,
       distances.between(o, output, 'configurations'),
       distances.between(o, output, 'extra_parameters'),
       0 if o.get('platform') == output.get('platform') else 1,
@@ -143,15 +145,6 @@ class ReferenceRuns:
     except TypeError:
       return self.outputs
     return [self.outputs[position] for position in sorted(positions)]
-
-
-def settings_key(value: Any) -> Tuple:
-  """
-  The same for configurations (or tuning parameters) that are the same: config_distance() is 0, or their objects list their
-  keys in another order. The order of the items counts, as the last ones usually win.
-  """
-  items = value if isinstance(value, list) else [value]
-  return tuple(key for key in (tuple(sorted(token.full for token in config_tokens([item]))) for item in items if item is not None) if key)
 
 
 def reference_only_runs(new_outputs: List[Dict], matched: List[Dict], ref_outputs: List[Dict]) -> List[Dict]:

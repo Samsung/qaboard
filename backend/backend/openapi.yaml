@@ -1580,7 +1580,8 @@ paths:
       summary: Compare a commit's runs with a reference
       description: |
         The numbers of the commit page's **Summary** and **Metrics diff**: each metric's average (or its `aggregation`) against the
-        reference's, and each run against its reference run. `qa gate` uses it.
+        reference's, and each run against its reference run: on the same input, in the same database if the reference has it there, with
+        the closest settings. `qa gate` uses it, but doesn't compare the runs that are new tests.
 
         The reference's `value` and `pass_rate` are over its runs matched with the commit's, its `median` and `count` (for `qa` from
         before August 2027) over all its runs on the same inputs. Failed runs aren't in these numbers, unless `count_failed_runs`: they are in `tests`.

@@ -1,5 +1,6 @@
 """backend/api/export_to_folder.py: exports runs next to their reference's"""
 import sys
+import json
 import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
@@ -69,6 +70,17 @@ def test_matching_output_like_the_web_app(export_api):
   same_platform, other_platform = run('a.jpg'), run('a.jpg')
   other_platform.platform = 'windows'
   assert export_api.matching_output(run('a.jpg'), [other_platform, same_platform]) is same_platform
+
+
+def test_same_path_in_two_databases(export_api):
+  fixture = json.loads((Path(__file__).resolve().parents[2] / 'tests' / 'fixtures' / 'matching.json').read_text())
+  def output(id=100, database='/a', path='night/street.png', metadata=None, configurations=('base',), platform='linux', is_pending=False):
+    test_input = SimpleNamespace(abs_path=Path(database) / path, path=Path(path), data=metadata or {})
+    return SimpleNamespace(id=id, test_input=test_input, configurations=list(configurations), extra_parameters={}, platform=platform, is_pending=is_pending)
+  for case in fixture['cases']:
+    references = [output(**r) for r in case['references']]
+    for order in (1, -1):
+      assert export_api.matching_output(output(**case['run']), references[::order]).id == case['reference_id'], case['name']
 
 
 def test_folders_are_real_folders(export_api, tmp_path):

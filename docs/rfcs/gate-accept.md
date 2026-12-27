@@ -27,6 +27,8 @@ forge or to lose. An acceptance is a limit for this pull request only: it never 
   hidden or would do something in a comment escaped.
 - **Checks that count** (failed runs, missing tests, bit accuracy) take a count, `up to 2 runs`. Lost values are apart: `up to 5% and 2 lost values`.
 - **Limits on each test**: the bound is for the worst test, and how many are over: `up to 12% on 3 tests`.
+- **Limits both ways** (`max_change`) say which: `up to 5% lower`, `up to 5% lower on 3 tests and 4% higher on 2 tests`. Who accepts that it's lower
+  doesn't accept that it's higher. A line without it isn't read, and the refusal says how to write it.
 - **Limits on values** say the value: `down to 28.1 dB` for a `min`. **From a reference of 0** there's no percentage: `up to 0.5 ms from 0`.
 - **A metric with a scale has both numbers**, `up to 3.2 ms (0.0032)`: else a commit could change the scale, and 3.2 ms would be 3.2 s.
 - **Another reference is another check**: when the commit's qaboard.yaml says to compare with something else than the project's reference branch,

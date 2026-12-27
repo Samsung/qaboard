@@ -288,12 +288,12 @@ def matching_run(run_context: RunContext, runs, match='exact') -> dict | None:
   or with match='closest' the closest ones"""
   settings = run_settings(run_context)
   same_input = [r for r in runs if Path(r['test_input_path']).as_posix() == run_context.rel_input_path.as_posix()]
-  # the same input can be in different databases
-  other_database = lambda r: Path(r['test_input_database']) != Path(run_context.database)
+  # The same path in two databases is two inputs: another database's is for those that moved, like in the web app
+  own_database = [r for r in same_input if Path(r['test_input_database']) == Path(run_context.database)]
+  same_input = own_database or same_input
   if match == 'closest':
-    return min(same_input, key=lambda r: (run_distance(settings, run_settings(r)), other_database(r)), default=None)
-  matches = [r for r in same_input if is_same_run(settings, run_settings(r))]
-  return min(matches, key=other_database, default=None)
+    return min(same_input, key=lambda r: run_distance(settings, run_settings(r)), default=None)
+  return next((r for r in same_input if is_same_run(settings, run_settings(r))), None)
 
 
 @dataclass

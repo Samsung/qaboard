@@ -159,7 +159,9 @@ paired with, and compares the two. So adding easy tests or removing hard ones do
 | stops returning a metric in every test | Fails all the metric's rules. |
 | returns a new metric, that the reference doesn't have | Skips its limits on changes. |
 | renames inputs | Can't match them: they count as dropped tests and new ones. When no test is left in common, the gate is [undecidable](#undecidable). |
-| adds a configuration | Compares it with the closest one of the reference, and says so: *3 of 40 runs are compared with other settings*. |
+| adds a configuration, a platform or a parameter's value | The reference's tests still run under their own settings: the added runs are new tests, like above. |
+| renames a configuration, or changes one | Compares it with the closest one of the reference, and says so: *3 of 40 runs are compared with other settings*. When several are renamed at once, the closest name can be another test's: [accept it](/docs/quality-gate-pull-requests#accept) if the results are the same. |
+| has the same input path in two databases | Compares each run with its own database's. |
 | has runs that crash | Fails, as `max_failed_runs` is `0` by default, and leaves them out of the medians and other aggregates. |
 | points `gate.reference` elsewhere | Uses it, and lists it with the [loosened rules](#project-rules). |
 
@@ -248,7 +250,8 @@ gate:
     - {metric: drag_coefficient, max_change: 0.5%, aggregate: mean}  # on average
 ```
 
-These limits don't need `smaller_is_better`. When a change is expected, raise the limit in the same commit, and put it back in
+These limits don't need `smaller_is_better`. If someone [accepts a change](/docs/quality-gate-pull-requests#accept) that is lower,
+a higher one still fails. When a change is expected, raise the limit in the same commit, and put it back in
 the next one: the gate says that the rule is looser, so reviewers see both.
 
 ### A limit for each input {/* #inputs */}
@@ -396,6 +399,7 @@ still fail the gate without one. The table, the job's summary and the comment sa
 | No runs in the batch "default" of this commit. | Run `qa batch` before `qa gate`, with the same label: the gate checks `gate.labels` (`default` in CI), or `--label`. |
 | Some runs are still running: the numbers may change. | Wait for them: `--wait`. |
 | no test in common with the reference | Inputs were renamed, or this commit ran other tests. Compare the results yourself in the web app. Once the commit is on the reference branch, the next ones are compared with it. |
+| it moved more than the limit, and nothing says whether smaller values of blur_radius are better | A pattern, `"blur_*"`, matches a metric that doesn't say it. [Declare it](/docs/computing-quantitative-metrics#declaring-metrics), or use `max_change`. |
 | no runs from \`qa batch perf\` yet | A [rule with `batch`](#scopes), or `expect_batches`, needs `qa batch perf`'s runs: run it before the gate, or `--wait` when another job runs it. |
 | no runs on the input \`beams/trapezoid*\` yet, no runs on the platform \`jetson-*\` yet | A rule for [some inputs](#inputs) or [platforms](#platforms) needs such a run: run the batch that has it before the gate, or fix the name. |
 | some runs have no manifest.outputs.json to compare, or it has no hashes for some files | `require_bit_accuracy` compares the hashes in the runs' *manifest.outputs.json*: some runs, new or reference, don't have one, or were killed before they saved the hashes. Run them again. |

@@ -103,6 +103,25 @@ class TestMatchingRun(unittest.TestCase):
   def test_prefers_the_same_database(self):
     runs = [qaboard_run('/in-db1', database='/db1'), qaboard_run('/in-db2', database='/db2')]
     self.assertEqual(matching_run(run_context(database='/db2'), runs)['output_dir_url'], dir_to_url(Path('/in-db2')))
+    # it's another input than the other database's: a run that isn't there has no identical reference run
+    other_settings = [runs[0], qaboard_run('/in-db2', database='/db2', configurations=['other'])]
+    self.assertIsNone(matching_run(run_context(database='/db2'), other_settings))
+    # a database that moved
+    self.assertEqual(matching_run(run_context(database='/db2'), runs[:1])['output_dir_url'], dir_to_url(Path('/in-db1')))
+
+  def test_closest_like_the_web_app(self):
+    cases = json.loads((Path(__file__).parent / 'fixtures' / 'matching.json').read_text())['cases']
+    self.assertGreater(len(cases), 5)
+    for case in cases:
+      if 'metadata' in case['run']:
+        continue
+      with self.subTest(case['name']):
+        settings = lambda run: {'database': '/a', 'configurations': ['base'], **{k: v for k, v in run.items() if k in ('database', 'platform', 'configurations')}}
+        # `qa` only compares with runs that ended
+        references = [qaboard_run(f"/{r['id']}", input=r.get('path', 'night/street.png'), **settings(r)) for r in case['references'] if not r.get('is_pending')]
+        for order in (1, -1):
+          found = matching_run(run_context(input='night/street.png', **settings(case['run'])), references[::order], 'closest')
+          self.assertEqual(found['output_dir_url'], dir_to_url(Path(f"/{case['reference_id']}")))
 
   def test_closest(self):
     runs = [

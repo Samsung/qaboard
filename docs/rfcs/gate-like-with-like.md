@@ -100,6 +100,19 @@ What the code does that the sections above don't say, or say otherwise:
   infinite (`not_finite` in `/compare`), whatever the last finite value.
 - **`missing_values: ignore`** and no run with a value on both sides: `unknown`, not a pass.
 - **New tests** are said too, with how many (`new_tests` in the JSON).
+- **Added runs are new tests** (`with_new_tests` in `qaboard/gate_checks.py`), not pairs with other settings: the run's reference run is
+  already the same test as another run of the commit, that worked. Only `qa` does it: the Metrics diff compares them with the closest run.
+  To hide a regression, a commit could rename its bad runs. So they stay paired when one test of the reference on this input has no run of its
+  own that worked (it may be the renamed one), and for the metrics that one of those runs lost. With an older server, which doesn't say
+  which tests are missing, they stay paired. Bit accuracy and lost values follow the same pairs. A run that is the same test as its reference run
+  is always compared.
+- **The same path in two databases**: a run goes with its own database's, in `/compare` as in the web app (`tests/fixtures/matching.json`), even with other
+  settings. With another's when its own has none: databases move.
+- **Renamed configurations** go with the closest name, that can be another test's when several are renamed at once: `a`, `b` → `x`, `y` say nothing of which is
+  which. The gate then fails, or passes, for the difference between two tests, and says how many runs have other settings. We don't guess from the
+  results: a regression would choose its reference.
+- **A metric without a direction, that a pattern matches**: its check is `unknown` when it moved more than the limit either way, else a pass. An
+  error, as when a rule names it, would stop every rule for a metric that nobody thought of. Same for a limit in another unit.
 - **`require_bit_accuracy: strict`**: also fails when one of the reference's files is missing. `true` only says it, unless none is left. New files
   never fail.
 - **Looser**: a changed `project.reference_branch` counts like `gate.reference`. A rule that goes because a pattern as strict covers its metric

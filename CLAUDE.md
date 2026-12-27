@@ -82,6 +82,8 @@ Pieces in different directories that must agree. The modules' docstrings say wha
   `qa mcp`) / `webapp/src/metricDirections.js`, tested on `tests/fixtures/metric-directions.json`. Always with `direction_guessed`.
 - **Which changes are too small to matter**: `qaboard/tolerance.py` (comparisons, the gate's words, `qa mcp`) /
   `webapp/src/utils/tolerance.js`, tested on `tests/fixtures/tolerance.json`.
+- **Which reference run a run is compared with**: `matching_output` in `backend/backend/compare.py` / `webapp/src/matching/match.js`, tested on
+  `tests/fixtures/matching.json`, with `api/export_to_folder.py` and `qaboard/bit_accuracy.py` (`--reference-match closest`).
 - **How runs make one number** (a metric's `aggregation`, else the average): `aggregation_of` in `qaboard/metrics.py` /
   `summary_aggregation` in `webapp/src/utils/compare.js` and `webapp/src/trends/model.js`, tested on
   `tests/fixtures/metrics-compare.json`. The gate's own default is the median (`aggregate_of`, `qaboard/gate_checks.py`).
