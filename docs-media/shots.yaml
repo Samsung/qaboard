@@ -40,6 +40,7 @@ features:
   video-properties: What's in two video files, side by side, with what differs highlighted
   pointcloud: Point clouds in 3D against the reference's and a ground truth
   recording: Robotics recordings (MCAP, .rrd) in the Rerun viewer, the new run's next to the reference's at the same time
+  events: What happened during a run and when, new and gone against the reference
   trajectory-6dof: 6DoF trajectories against ground truth
   bit-accuracy-tree: Bit-accuracy tree of output files with in-place diff
   live-log-tail: Live log tail, error count, jump to next error
@@ -857,6 +858,23 @@ shots:
       height: 662
       alt: "The recording viewer on the fast figure-8's recording.mcap, merge-loop-closure on the left, main on the right, both paused at 39.9 s and seen from above. On the left, the map the robot built, in orange, is twisted away from the true walls and shelves, in green, and the estimated path, in orange, leaves the true figure-8, in green. On the right, the map and the path lie on the ground truth. Next to each 3D view, the depth camera's last image."
       caption: "The robot's recording, new and reference at the same time, seen from the same place: false loop closures twist the new map away from the true walls."
+  - id: commit/events
+    kind: still
+    project: null
+    shows: The list of a robot's events, a new planner error and collision marked, a lidar timeout that is gone, and what both have folded.
+    pages: [user-guide/other-viewers]
+    features: [events]
+    phase: 3
+    status: planned
+    standin:
+      # `uv run docs-media/standins/make.py commit/events`: the list's playground, on its own made-up mission. No demo project writes
+      # events yet
+      light: standins/commit/events.webp
+      dark: standins/commit/events-dark.webp
+      width: 960
+      height: 267
+      alt: "The list of a mission's events, 3 new and 2 gone vs main. A lidar timeout, struck through, is gone. The planner found no path to C-04, 14 times in 3.2 seconds, at 1:58; at 2:01 the robot hit pallet_3, the line that is selected, and its safety stop lasted 22.5 seconds: these are new. It didn't dock: gone. 4 events in both, one an error, are folded, and 38 warnings are hidden, one of them new."
+      caption: "After a change of the planner, the robot hit a pallet: what is new and what is gone, by time."
   - id: commit/trajectory-6dof
     kind: still
     project: robotics-3d
