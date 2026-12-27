@@ -249,6 +249,22 @@ describe('the first camera', () => {
     expect(await aspectOf(viewer)).toBe(2);
   });
 
+  it("supposes the view's shape when Rerun never answers with a screenshot, and doesn't ask again", async () => {
+    vi.useFakeTimers();
+    try {
+      const takeScreenshot = vi.fn(() => new Promise(() => {}));
+      const views = [{ viewId: 'v', class: '3D' }, { viewId: 'w', class: '2D' }];
+      const viewer = { getState: async () => ({ views }), takeScreenshot, canvas: { clientWidth: 900, clientHeight: 370 } };
+      const aspect = aspectOf(viewer);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(await aspect).toBe(2);
+      expect(await aspectOf(viewer)).toBe(2);
+      expect(takeScreenshot).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is the same for both recordings: their union', () => {
     expect(unionOf({ min: [0, 0, 0], max: [1, 1, 1] }, { min: [-1, 0, 0], max: [0, 2, 1] })).toEqual({ min: [-1, 0, 0], max: [1, 2, 1] });
     expect(unionOf(undefined, { min: [0, 0, 0], max: [1, 1, 1] })).toEqual({ min: [0, 0, 0], max: [1, 1, 1] });

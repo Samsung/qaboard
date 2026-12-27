@@ -560,11 +560,29 @@ export const sceneBounds = async viewer => {
   return boundsOf(clouds);
 };
 
-// The shape of a viewer's 3D view (width / height): only a screenshot says it, whatever the layout
+// `promise`'s value, or undefined if it isn't there after `ms`
+export const within = (promise, ms) => {
+  let timer;
+  return Promise.race([promise, new Promise(resolve => { timer = setTimeout(resolve, ms); })]).finally(() => clearTimeout(timer));
+};
+
+// The shape of a viewer's 3D view (width / height): only a screenshot says it, whatever the layout. On some machines
+// (seen in CI) takeScreenshot never answers: we don't ask this viewer again, and suppose our layout (withMain3D).
+const SCREENSHOT_TIMEOUT = 5000;
+const TITLE_AND_TIME = 70; // pixels of the view's title and the collapsed time panel
+const no_screenshots = new WeakSet();
 export const aspectOf = async viewer => {
-  const view = views3dOf(await viewer.getState())[0];
+  const { views = [] } = await viewer.getState() ?? {};
+  const view = views3dOf({ views })[0];
   if (!view) return undefined;
-  const png = await viewer.takeScreenshot({ viewId: view.viewId, maxSize: 256 });
+  const png = no_screenshots.has(viewer) ? undefined
+    : await within(viewer.takeScreenshot({ viewId: view.viewId, maxSize: 256 }), SCREENSHOT_TIMEOUT);
+  if (!png) {
+    no_screenshots.add(viewer);
+    const { clientWidth = 0, clientHeight = 0 } = viewer.canvas ?? {};
+    const width = views.length > 1 ? clientWidth * 2 / 3 : clientWidth;
+    return width / Math.max(clientHeight - TITLE_AND_TIME, 1) || undefined;
+  }
   const header = new DataView(png.buffer, png.byteOffset, png.byteLength);
   return header.getUint32(16) / header.getUint32(20) || undefined;
 };

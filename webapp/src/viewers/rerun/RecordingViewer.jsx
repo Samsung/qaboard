@@ -18,8 +18,10 @@ import { SIDES, colorOf, formatSize, nameOf } from './format';
 import { openCards } from './openCards';
 import { RerunPane } from './RerunPane';
 import {
-  CameraSync, TimeSync, activeTimelineOf, aspectOf, canAlignTimestamps, eyeOf, eyeSeeing, initialTime, lookFrom, sameEye, sceneBounds, timelinesOf, unionOf,
+  CameraSync, TimeSync, activeTimelineOf, aspectOf, canAlignTimestamps, eyeOf, eyeSeeing, initialTime, lookFrom, sameEye, sceneBounds, timelinesOf, unionOf, within,
 } from './sync';
+
+const FIRST_VIEW_TIMEOUT = 15_000;
 
 // The app's dark theme, from the closest .bp6-dark
 const useDark = ref => {
@@ -228,8 +230,8 @@ export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, tar
   };
   const onLoaded = async (side, viewer) => {
     viewers.current[side] = viewer;
-    if (place.current?.eye) await lookFrom(viewer, place.current.eye).catch(() => undefined);
-    else await showAll().catch(() => undefined);
+    // the other recording waits for this one: a first view that takes too long doesn't stop it
+    await within((place.current?.eye ? lookFrom(viewer, place.current.eye) : showAll()).catch(() => undefined), FIRST_VIEW_TIMEOUT);
     setCanAlign(canAlignTimestamps(sync.timelines.new, sync.timelines.reference, sync.timeline.new));
     setDone(d => ({ ...d, [side]: true }));
   };
