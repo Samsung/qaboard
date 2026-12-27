@@ -12,7 +12,7 @@ from .database import db_session
 AREAS = {
   'scans': ('storage_scans', 'storage_scan_entries'),
   'jobs': ('jobs', 'job_errors'),
-  'runs': ('outputs', 'batches', 'ci_commits', 'batch_requests', 'deleted_batches', 'storage_usage', 'storage_received'),
+  'runs': ('outputs', 'batches', 'ci_commits', 'commit_refs', 'git_refs', 'batch_requests', 'deleted_batches', 'storage_usage', 'storage_received'),
   'inputs': ('test_inputs', 'input_projects', 'input_metadata', 'metadata_keys', 'metadata_values', 'collections',
              'collection_members', 'collection_versions'),
   'search': ('input_embeddings',),

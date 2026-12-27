@@ -49,6 +49,7 @@ metrics:
 mcp:
   enabled: true
   replicas: 2
+  urlHosts: [files.example.com, git.example.com]
 backup:
   enabled: true
 # A new PersistentVolumeClaim, next to the extraVolumes above

@@ -2,6 +2,8 @@
 // JUnit reports, conversations) and text open in it, from the files' content (the server's `read_output`, a tool for
 // the app). The others, and those when it fails (too large, a host without tool calls): what `look_at_output` answers,
 // like the model: images, or a table and curves.
+// `compare_files` answers the same views for two files that aren't a run's: `data.compared` has what it was asked, for
+// `read_files`, and `data.names` how to call them.
 import { useEffect, useState } from "react";
 
 import { BenchmarksReport } from "../viewers/benchmarks/BenchmarksReport";
@@ -11,7 +13,7 @@ import { TranscriptReport } from "../viewers/transcript/TranscriptReport";
 import { is_transcript } from "../viewers/fileTypes";
 
 import { callTool, openLink, useHost, useLooking } from "./host";
-import { images, quoted, runId, text, texts } from "./format";
+import { images, quoted, runId, shortNames, text, texts } from "./format";
 import { Curves } from "./charts";
 import { Images } from "./images";
 import { TextDiff } from "./TextDiff";
@@ -57,14 +59,24 @@ function useViewerHeight() {
 const Links = ({ links, viewer = "the web app" }) => <div className="qa-row qa-links">
   {links?.run && <button type="button" className="qa-button" onClick={() => openLink(links.run)}>Open in {viewer}</button>}
   {links?.file && <button type="button" className="qa-button" onClick={() => openLink(links.file)}>Open the file</button>}
+  {links?.reference_file && <button type="button" className="qa-button" onClick={() => openLink(links.reference_file)}>Open the reference</button>}
 </div>;
 
-const Title = ({ data }) => <h2>{text(data.path)} <span className="qa-muted">· run {text(data.run_id)}{data.reference_run_id ? ` vs ${text(data.reference_run_id)}` : ""}</span></h2>;
+function FilesTitle({ names }) {
+  const short = shortNames(names);
+  return <>
+    <h2>{short.new} <span className="qa-muted">vs {short.reference}</span></h2>
+    {(short.new !== names.new || short.reference !== names.reference) && <div className="qa-muted qa-small qa-places">{text(names.new)}<br/>{text(names.reference)}</div>}
+  </>;
+}
+
+const Title = ({ data }) => data.names ? <FilesTitle names={data.names}/> : <h2>{text(data.path)} <span className="qa-muted">· run {text(data.run_id)}{data.reference_run_id ? ` vs ${text(data.reference_run_id)}` : ""}</span></h2>;
 
 // The file in its viewer, from its content
 export function Content({ data }) {
   const height = useViewerHeight();
-  const labels = { new: `run ${text(data.run_id)}`, reference: data.reference_run_id ? `reference run ${text(data.reference_run_id)}` : "the reference", colors: COLORS };
+  const labels = data.names ? { ...shortNames(data.names), colors: COLORS }
+    : { new: `run ${text(data.run_id)}`, reference: data.reference_run_id ? `reference run ${text(data.reference_run_id)}` : "the reference", colors: COLORS };
   const path = text(data.path), declared = text(data.declared);
   const content = { text: text(data.new), ref_text: typeof data.reference === "string" ? data.reference : null };
   const as_text = <TextDiff {...content} labels={labels} truncated={!!data.truncated} height={height ?? 480}/>;
@@ -83,8 +95,9 @@ export function Content({ data }) {
 }
 
 // summary: what to show meanwhile, and instead when the content can't be had (else `fallback`, rendered only then)
-function Viewer({ run_id, reference_run_id, path, summary, fallback, title = true }) {
-  const { result, error } = useTool("read_output", { run_id, path, ...(reference_run_id ? { reference_run_id } : {}) });
+// compared: two files that aren't a run's, as `compare_files` was asked for them
+function Viewer({ run_id, reference_run_id, path, compared, summary, fallback, title = true }) {
+  const { result, error } = useTool(compared ? "read_files" : "read_output", compared ?? { run_id, path, ...(reference_run_id ? { reference_run_id } : {}) });
   const data = result?.structuredContent;
   if (error) return <>
     <div className="qa-sub">The viewer can't open this file ({error.message}): its summary instead.</div>
@@ -130,10 +143,10 @@ export function OutputResult({ result, nested = false, plain = false }) {
   const data = result.structuredContent || {};
   const said = texts(result);
   // nested: the view above said it
-  useLooking(2, data.path && !nested ? `the file ${quoted(data.path)} of run ${runId(data.run_id)}${data.reference_run_id ? `, next to reference run ${runId(data.reference_run_id)}'s` : ""}` : "");
+  useLooking(2, !data.path || nested ? "" : data.names ? `the file ${quoted(data.names.new)}, next to the reference ${quoted(data.names.reference)}` : `the file ${quoted(data.path)} of run ${runId(data.run_id)}${data.reference_run_id ? `, next to reference run ${runId(data.reference_run_id)}'s` : ""}`);
   if (result.isError) return <pre>{said.join("\n")}</pre>;
   if (data.view === "files") return <Files data={data} nested={nested}/>;
-  const file = { run_id: data.run_id, reference_run_id: data.reference_run_id, path: data.path };
+  const file = { run_id: data.run_id, reference_run_id: data.reference_run_id, path: data.path, compared: data.compared };
   if (data.view === "table") {
     const summary = <><Links links={data.links}/><Table data={data}/></>;
     return <>
@@ -144,6 +157,7 @@ export function OutputResult({ result, nested = false, plain = false }) {
   if (data.view === "images") return <>
     {!nested && <Title data={data}/>}
     <Links links={data.links} viewer="the image viewer"/>
+    {data.names && (Array.isArray(data.notes) ? data.notes : []).map((note, i) => <div className="qa-sub" key={i}>{inline(note)}</div>)}
     {images(result).length ? <Images images={images(result)} data={data}/> : <pre>{said[0]}</pre>}
   </>;
   // text, and logs (read alone)

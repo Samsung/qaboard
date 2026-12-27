@@ -77,6 +77,11 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
 
 ## Known limits
 
+- **`compare_files` of `qa mcp` reads URLs a model writes** (`qaboard/public_hosts.py`, `evidence_files.py`): text in a
+  log can ask the model to put what it read in a URL's query. What guards against it: chat apps show a tool's arguments
+  and ask, tools' answers are quoted as data, and admins turn URLs off for the remote server
+  (`QABOARD_MCP_URL_HOSTS=none`). On a person's computer it also reads what their network shows without signing in. Through an
+  `HTTPS_PROXY`, the addresses are checked before the request, and the proxy resolves the host again. [S, MCP]
 - The gate takes which way is better, and the targets of the project's limit, from the reference commit. Whoever runs that commit with other definitions in their
   code, e.g. local changes, changes them (`save_metrics_definitions`: a commit has the last definitions sent), until its
   runs are sent again. Owners who choose the direction in Admin → Quality aren't affected; targets have no such setting.
@@ -94,13 +99,14 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
   WebCDE) starts a task that holds a Celery worker for any signed-in user: the task has no project to check a role
   against. New servers save `actions.ssh_sessions` off; older ones keep it on until admins turn it off. [S]
 - **Who speaks for a project** (`backend/sender_trust.py`, December 2026: a commit's uploaded artifacts belong to
-  their sender, the project's configuration follows the reference branch only from owners, service accounts and CI
-  jobs verified on that branch). What is left: a developer can still send the artifacts of a commit before its CI
+  their sender; with `projects.configuration_from: verified`, that new servers choose, the project's configuration follows
+  the reference branch only from owners, service accounts and CI jobs verified on that branch). What is left: existing
+  servers keep "anyone", since their CIs run as people; which commits are on the reference branch is what CI jobs'
+  environment variables say, so a developer can move one there, which references, trends and cleanups follow; a developer can still send the artifacts of a commit before its CI
   does, and batches started in between run them (only the Artifacts view says who sent them, not the form that starts
   batches); artifacts in a storage shared with clients are the filesystem's to protect; a project
   without a configuration takes its first from whoever sends one; servers that accept results without a token
-  (`ingest.auth`) have nobody to tell apart; a CI that sends with a developer's personal token silently stops
-  updating the project's configuration (the server logs it, `qa` isn't told); when the CI replaces a developer's
+  (`ingest.auth`) have nobody to tell apart; when the CI replaces a developer's
   artifacts, their objects in a bucket stay (unlisted). [M]
 - **Batch tokens read the project's results, not only their commit's** (`actor.BATCH_TOKEN_READS`: commits, runs,
   files, inputs, collections): who reads the environment of a batch's runs reads what the requester reads there in the

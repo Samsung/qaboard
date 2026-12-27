@@ -41,6 +41,7 @@ body, body.bp6-dark { margin: 0; padding: 12px 14px; font: 13px/1.45 var(--qa-fo
 .qa-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .qa-spread { justify-content: space-between; }
 .qa-links { margin: 6px 0 8px; }
+.qa-places { overflow-wrap: anywhere; }
 .qa-badge { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11px; border: 1px solid var(--qa-border); }
 .qa-scroll { overflow-x: auto; }
 .qa-output { margin-top: 12px; }

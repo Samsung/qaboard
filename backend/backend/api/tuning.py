@@ -31,6 +31,7 @@ from qaboard.conventions import deserialize_config, location_from_spec, Reason
 from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
 
 from backend import app, db_session
+from ..commit_ids import id_filter
 from ..models import CiCommit, Project, Batch
 from ..config import qaboard_data_shared_dir
 from ..shell_utils import safe_user_name, lsf_bridge_command
@@ -490,7 +491,7 @@ def get_group():
       try:
           ci_commit = CiCommit.query.filter(
               CiCommit.project_id == project_id,
-              CiCommit.hexsha.startswith(commit_id),
+              id_filter(CiCommit.hexsha, commit_id),
           ).one()
       except NoResultFound:
           return jsonify("Sorry, the commit id was not found"), 404
@@ -743,7 +744,7 @@ def list_batches():
     artifacts_dir = None
     if commit_id:
         try:
-            ci_commit = CiCommit.query.filter(CiCommit.project_id == project_id, CiCommit.hexsha.startswith(commit_id)).one()
+            ci_commit = CiCommit.query.filter(CiCommit.project_id == project_id, id_filter(CiCommit.hexsha, commit_id)).one()
         except NoResultFound:
             return jsonify({"error": "The commit was not found"}), 404
         artifacts_dir = ci_commit.repo_artifacts_dir
@@ -957,7 +958,7 @@ def _dispatch_kubernetes(qa_batch_path, log_dir, user_info, ci_commit, do_optimi
 
 def find_commit(project_id, hexsha):
     return (CiCommit.query
-            .filter(CiCommit.project_id == project_id, CiCommit.hexsha.startswith(hexsha))
+            .filter(CiCommit.project_id == project_id, id_filter(CiCommit.hexsha, hexsha))
             .order_by(CiCommit.id)
             .first())
 
@@ -971,7 +972,7 @@ def lookup_commit(project_id, hexsha):
     if exact is not None:
         return exact, None
     matches = (CiCommit.query
-               .filter(CiCommit.project_id == project_id, CiCommit.hexsha.startswith(hexsha))
+               .filter(CiCommit.project_id == project_id, id_filter(CiCommit.hexsha, hexsha))
                .order_by(CiCommit.id)
                .limit(3)
                .all())

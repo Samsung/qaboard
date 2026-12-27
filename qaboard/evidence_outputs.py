@@ -38,7 +38,7 @@ from .test_reports import is_test_report, parse_test_report
 from .media import INDEX as MEDIA_INDEX, parse_media_index
 from .series import is_series, parse_series
 from .trajectories import Trajectory, at_times, from_start, is_trajectory, parse_trajectory
-from .evidence_base import (Answer, Api, EvidenceError, TooLarge, EPSILON, IMAGES, TEXTS, MAX_ITEMS, code, consistency, extension, format_bytes,
+from .evidence_base import (Answer, Api, EvidenceError, TooLarge, EPSILON, IMAGES, TEXTS, MAX_ITEMS, code, consistency, extension, files_line, format_bytes,
                             format_change, format_number, one_line, verdict, run_ref)
 from .http_client import ResultsError
 
@@ -241,6 +241,12 @@ def look_at(api: Api, kind: OutputType, run: Dict[str, Any], ref_run: Optional[D
       ref = parsed(api, form, ref_run, context)
     except (EvidenceError, ValueError) as e:
       notes = [*notes, f"Can't read the reference's file ({one_line(str(e), 200)}): no comparison."]
+  return compared(kind, new, ref, context, header, notes, data, top)
+
+
+def compared(kind: OutputType, new: Any, ref: Optional[Any], context: Context, header: str, notes: Sequence[str], data: Dict[str, Any], top: int) -> Answer:
+  """The answer that compares two files' contents, parsed"""
+  form = FORMATS[kind.kind]
   table = form.compare(new, ref, context)
   links = data['links']
   shown = table.rows[:top]
@@ -250,7 +256,7 @@ def look_at(api: Api, kind: OutputType, run: Dict[str, Any], ref_run: Optional[D
   if len(table.rows) > len(shown):
     lines.append(f"… and {len(table.rows) - len(shown)} more (`top` shows more).")
   lines += table.footer
-  lines.append(f"File: {links['file']}" + (f" — in the web app: {links['run']}" if links.get('run') else ''))
+  lines += files_line(links)
   charts = [{**chart, 'new': thinned(chart['new']), 'reference': thinned(chart['reference'])} for chart in table.charts[:MAX_CHARTS]]
   return Answer('\n'.join(lines), {
     **data, 'view': 'table', 'kind': kind.kind, 'title': table.title, 'summary': [*notes, *table.summary, *table.footer],
@@ -270,13 +276,21 @@ def parsed(api: Api, form: Format, run: Dict[str, Any], context: Context) -> Any
   """
   path = context.path
   try:
-    return form.parse(api.fetch(api.file_path(run['output_dir_url'], path), max_bytes=FORMAT_BYTES, truncate=False), context)
+    return in_format(form, api.fetch(api.file_path(run['output_dir_url'], path), max_bytes=FORMAT_BYTES, truncate=False), context)
   except TooLarge as e:
     size = f"larger than {format_bytes(FORMAT_BYTES)}" + (' once decompressed' if isinstance(e, Expanded) else '')
     raise EvidenceError(f"{code(path)} of run {run_ref(run)} is {size}: too large to compare here, open it from "
                         f"{api.file_url(run['output_dir_url'], path)}") from e
   except ResultsError as e:
     raise EvidenceError(f"Can't read {path} of run {run_ref(run)}: {e}") from e
+
+
+def in_format(form: Format, content: bytes, context: Context) -> Any:
+  """A file's content in a format, or ValueError, whatever the parser raised. TooLarge: too large once decompressed"""
+  try:
+    return form.parse(content, context)
+  except TooLarge:
+    raise
   except MALFORMED as e:
     raise ValueError(f"{type(e).__name__}: {e}") from e
 

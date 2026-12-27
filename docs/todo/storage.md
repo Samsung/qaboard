@@ -113,8 +113,8 @@ What each section means: [README.md](README.md).
     where the network plugin enforces NetworkPolicies (CI renders it; nothing checks it is enforced); ingress
     controllers other than ingress-nginx (whose request buffering the chart turns off) may buffer bodies before nginx
     checks tokens [S];
-  - commit ids aren't normalised: `CiCommit.get_or_create` looks them up case-sensitively and by prefix, so an
-    upper-case or short id from a project token creates another commit (batch tokens need the exact full id, and
+  - commit ids aren't normalised: `CiCommit.get_or_create` looks them up case-sensitively, so an upper-case id, or a
+    short id sent before the full one (`qa` completes them, scripts may not), creates another commit (batch tokens need the exact full id, and
     never create commits or projects). Lowercasing for everyone would move shared-storage folders, which both the
     server and `qa` derive from the id as given, and orphan existing upper-case rows [S, behaviour];
   - a SIGKILL (or uWSGI's harakiri) during a write leaves a `.qaboard-upload-*` file next to it: not served, and

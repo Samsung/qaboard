@@ -28,6 +28,21 @@ can't be reached to check a token, clients get a 503.
 It keeps no state: add replicas as you need. It calls QA-Board with each user's own token, so users see exactly what
 they can see in the web app.
 
+### Files at URLs {/* #urls */}
+With [`compare_files`](/docs/mcp#compare-files), users compare two files that aren't a run's. Paths are read by
+QA-Board's file server, as the user, when your server shares its storage (`storage.shared_folders`, on by default).
+URLs are read by the MCP server, without credentials:
+- **On the internet**, by default: addresses of your network, of the machine and of cloud metadata services are refused,
+  also when a public host redirects or resolves to them.
+- **On hosts of your network** that you list in `QABOARD_MCP_URL_HOSTS` (Helm: `mcp.urlHosts`), e.g.
+  `files.example.com, git.example.com`. Every user of the MCP server then reads what these hosts show without signing
+  in.
+- **Nowhere**, with `QABOARD_MCP_URL_HOSTS=none`: users can still compare paths. Choose it when nothing should leave your
+  network: a request for a URL can carry what the model read in its address.
+
+When the MCP server reaches the internet through a proxy (`HTTPS_PROXY`), the proxy decides which addresses it connects
+to: have it refuse your network's.
+
 ## Apps known by their URL: Claude, ChatGPT, VS Code {/* #apps-known-by-their-url */}
 Claude (web, Desktop, mobile), Claude Code, ChatGPT and VS Code identify themselves by the URL of a document that
 describes them (a Client ID Metadata Document, e.g. `https://claude.ai/oauth/mcp-oauth-client-metadata`). QA-Board

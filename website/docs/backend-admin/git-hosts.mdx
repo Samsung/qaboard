@@ -119,7 +119,7 @@ The server doesn't need to clone your repositories: `qa` sends each commit's mes
 |---|---|---|
 | Cleanups | Keep the commits of the branches and tags in *qaboard.yaml*'s `project.milestones` | Skip the projects that set `project.milestones`: their old results stay |
 | Artifacts restored from the source code | The server checks the commit out and runs `qa save-artifacts` | Send them with `qa save-artifacts`, or set [`recreate_artifacts`](/docs/storage/deleting-old-data) |
-| Links with a tag in place of a commit | Work | Only branches do: they find the latest commit with results |
+| Links with a branch or tag in place of a commit | Work for all of them | Work for those your CI [runs `qa` on](/docs/ci-integration#branches) |
 | A new *qaboard.yaml* on the reference branch | Read at each push | Read when `qa` next sends results from that branch |
 | Commits sent by clients that don't describe them | Read from the repository | Refused |
 

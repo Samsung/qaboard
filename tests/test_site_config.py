@@ -227,6 +227,25 @@ class TestRequestsVerify(unittest.TestCase):
       self.assertIs(as_requests_verify(value), False, value)
     self.assertEqual(as_requests_verify('/etc/ssl/certs/internal-ca.pem'), '/etc/ssl/certs/internal-ca.pem')
 
+  def test_tls_warnings(self):
+    # as urllib3 warns behind a proxy: about the proxy's host, not the server's
+    code = '''
+import warnings
+from urllib3.exceptions import InsecureRequestWarning
+import qaboard.api
+warnings.warn("Unverified HTTPS request is being made to host 'webproxy'. Adding...", InsecureRequestWarning)
+warnings.warn("something else")
+'''
+    for value, shown in ((None, True), ('true', True), ('false', False)):
+      env = {**os.environ, 'QABOARD_API_VERIFY': 'false', 'QABOARD_URL': 'https://qa.test'}
+      env.pop('PYTHONWARNINGS', None)
+      if value:
+        env['QABOARD_TLS_WARNINGS'] = value
+      out = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, encoding='utf-8')
+      self.assertEqual(out.returncode, 0, out.stderr)
+      self.assertEqual('Unverified HTTPS request' in out.stderr, shown, (value, out.stderr))
+      self.assertIn('something else', out.stderr)
+
 
 if __name__ == '__main__':
   unittest.main()

@@ -3,7 +3,7 @@ Serves a test MCP Apps host (host.html: the official AppBridge of @modelcontextp
 (webapp/build/mcp-app.html: cd webapp && npm run build:mcp-app), and /call: the tools of `qa mcp`, in-process, against the fake QA-Board (tests/fake_qaboard.py).
 check.js drives it with Playwright. See README.md.
 """
-import sys, json, asyncio, threading
+import os, sys, json, asyncio, tempfile, threading
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,11 +14,18 @@ from qaboard.mcp_server import create_server
 
 HERE = Path(__file__).parent
 _, FAKE = fake.start()
+# The person's files, for compare_files: a folder of this computer, or yours to see them in the app
+FILES = Path(os.environ.get('MCP_APP_FILES') or tempfile.mkdtemp(prefix='qa-mcp-files-'))
+if 'MCP_APP_FILES' not in os.environ:
+  for name, changed in (('before.png', False), ('after.png', True)):
+    (FILES / name).write_bytes(fake.pattern(0, 0, *fake.IMAGE_SIZE, *fake.IMAGE_SIZE, changed=changed))
+  (FILES / 'before.json').write_text(fake.fixture('benchmarks/kitefin.benchmarks.json'))
+  (FILES / 'after.json').write_text(fake.benchmarks_of_new())
 loop = asyncio.new_event_loop()
 threading.Thread(target=loop.run_forever, daemon=True).start()
 
 async def call(name, args):
-  async with Client(create_server(FAKE)) as c:
+  async with Client(create_server(FAKE, folders=[FILES])) as c:
     r = await c.call_tool(name, args)
     return r.model_dump(by_alias=True, exclude_none=True, mode='json')
 

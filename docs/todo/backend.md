@@ -13,6 +13,18 @@ change with it.
   it for new commits): after a fast-forward merge, or when a developer's runs came before the CI's, the project keeps the
   old *qaboard.yaml*, gate and metrics file until the next commit. Update it from the reference branch's latest commit
   only: re-running an old commit must not bring its old configuration back. [M, behaviour]
+- **Read the branches of commits only from `commit_refs`** (`backend/git_refs.py`): the release after the one with migration
+  a4c6e8b0d2f5, once every server's worker has filled the history (`refs_saved` is null for no commit). Drop the fallback to
+  `ci_commits.branch` in `on_branch`, `branches_query` and `outside_protected_branches`. Keep the column: it's the branch
+  shown. [S]
+- **Where branches and tags are now isn't known**, only which commits were tested on them. Opt-in, because names of branches
+  say what people work on: a server setting, then one per repository (its root project's owners), a filter of the names to
+  save, everything deleted when it's turned off. From push webhooks (they receive the ref and its commit, and drop them) and
+  `git ls-remote`. Then `project.milestones` can protect tags without `git.clones` (today those cleanups skip the project). [M, behaviour]
+- The web app shows one branch per commit and no tags; the search's `branch:` only looks at that branch (`search.py`). [S]
+- `git_refs` keeps the names of branches whose commits were all deleted. Deleting them must not race with results
+  that arrive on the same branch (foreign key). [S]
+- `POST /api/v1/output` answers 500 without a `user` (`data['user']`, api/outputs.py): a 400 that says so. [S, API]
 - **Push webhooks read a subproject's metrics file from the repository's root** (`parsed_content(commit_id, metrics_path)`
   in `update_project`, models/Project.py): `outputs.metrics` is relative to the project's folder. [S, behaviour]
 - Lists of commits aggregate at most 20 metrics (`max_aggregated_metrics`, models/Batch.py) and drop the others without

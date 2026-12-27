@@ -31,7 +31,7 @@ print(json.dumps({'calls': len(calls), 'dsn': kwargs.get('dsn'),
                   'scrubs': kwargs.get('before_send') is not None and kwargs.get('before_send_transaction') is not None}))
 """
 
-SENTRY_ENV = ('CI', 'QABOARD_SENTRY_DSN', 'QABOARD_SENTRY_VERIFY', 'SENTRY_CA_CERTS', 'SENTRY_ENVIRONMENT', 'SENTRY_RELEASE',
+SENTRY_ENV = ('CI', 'QABOARD_TLS_WARNINGS', 'QABOARD_SENTRY_DSN', 'QABOARD_SENTRY_VERIFY', 'SENTRY_CA_CERTS', 'SENTRY_ENVIRONMENT', 'SENTRY_RELEASE',
               'SENTRY_TRACES_SAMPLE_RATE', 'SENTRY_SAMPLE_RATE', 'SENTRY_PROFILES_SAMPLE_RATE',
               'SENTRY_PROFILE_SESSION_SAMPLE_RATE', 'SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE')
 
@@ -89,6 +89,9 @@ class TestSentry(unittest.TestCase):
     result = self.init({'CI': 'true', 'QABOARD_SENTRY_DSN': 'https://k@s/1', 'QABOARD_SENTRY_VERIFY': 'false'})
     self.assertTrue(result['custom_transport'])
     self.assertIn("not checking the server's TLS certificate", result['stderr'])
+    result = self.init({'CI': 'true', 'QABOARD_SENTRY_DSN': 'https://k@s/1', 'QABOARD_SENTRY_VERIFY': 'false', 'QABOARD_TLS_WARNINGS': 'false'})
+    self.assertTrue(result['custom_transport'])
+    self.assertNotIn("TLS certificate", result['stderr'])
 
 
 class TestSentryUtils(unittest.TestCase):

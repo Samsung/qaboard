@@ -210,5 +210,6 @@ from qaboard.config import config, project, commit_id, commit_branch, is_ci
 
 - `config`: the project's *qaboard.yaml*, merged with the [site defaults](/docs/project-init#site-defaults), as a dict.
 - `project`: the project's name, as a path, e.g. `kitefin/camera-isp`.
-- `commit_id`, `commit_branch`: the commit and branch being run.
-- `is_ci`: whether `qa` runs in CI (the `CI` or `GIT_COMMIT` environment variable is set).
+- `commit_id`, `commit_branch`: the commit and branch being run. The branch is `''` when nothing says it, e.g. in a CI
+  checkout without a branch.
+- `is_ci`: whether `qa` runs in CI (the `CI`, `GIT_COMMIT` or `TF_BUILD` environment variable is set).

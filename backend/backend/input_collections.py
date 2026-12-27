@@ -36,7 +36,7 @@ THUMBNAIL_SIZES = (64, 128, 256, 512, 1024)
 DEFAULT_THUMBNAIL_SIZE = 256
 
 NAME_SEGMENT = re.compile(r'^[A-Za-z0-9._ -]+$')
-SORTS = ('last_run', 'first_run', 'runs', 'path', 'path_desc', 'name', 'recorded', 'modified')
+SORTS = ('last_run', 'first_run', 'runs', 'path', 'path_desc', 'name', 'recorded', 'modified', 'owner')
 # ...and by a key of the metadata: `meta:iso`, `meta_desc:iso` (input_catalog.order_sql)
 META_SORTS = ('meta', 'meta_desc')
 MAX_SORT_KEY_LENGTH = 200
@@ -578,6 +578,8 @@ def serialize_input(row, project_id: str) -> dict:
     'recorded_at': row['recorded_at'].isoformat() if row.get('recorded_at') else None,
     'file_created_at': iso(row.get('file_created_at')),
     'file_modified_at': iso(row.get('file_modified_at')),
+    # who owns its file, None when the server can't tell or hasn't looked yet
+    'file_owner': row.get('file_owner') or None,
     'thumbnail_url': thumbnail_url(row.get('public_id') or row['id'], project_id),
     # the file, under /s/ like runs' output_dir_url: the image viewer and file browser read it from there
     'url': quote(f"/s{absolute}") if absolute else None,

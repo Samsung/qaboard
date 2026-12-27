@@ -218,6 +218,13 @@ def one_line(text: Optional[str], length: int = 90) -> str:
   return text if len(text) <= length else text[:length - 1] + '…'
 
 
+def files_line(links: Dict[str, str]) -> List[str]:
+  """Where people open what an answer shows. No line for files on this computer: they have no link"""
+  shown = [text for text in (f"File: {links['file']}" if links.get('file') else '', f"Reference: {links['reference_file']}" if links.get('reference_file') else '',
+                             f"in the web app: {links['run']}" if links.get('run') else '') if text]
+  return [' — '.join(shown)] if shown else []
+
+
 def format_number(value: Optional[float], suffix: str = '', scale: float = 1.0) -> str:
   if value is None or not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
     return '-'
