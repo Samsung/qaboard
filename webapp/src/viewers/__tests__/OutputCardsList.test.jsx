@@ -45,6 +45,9 @@ vi.mock('../images/QaboardImageViewer', () => ({
   },
 }));
 
+// loaded when a card first shows it: here, so that findBy* waits for it to render, not for a busy machine to transform its modules
+beforeAll(() => import('../media/LoggedMedia'), 30_000);
+
 const render_list = props => renderWithProviders(<MemoryRouter><OutputCardsList {...props} /></MemoryRouter>);
 const cards = container => container.querySelectorAll('div.output-card:not(.bp6-card)');
 
