@@ -134,6 +134,29 @@ const RUN2 = 'runcqqqqqqqqqqqq';
     if (setup) await fetch(`${HOST}/fake-set?has_image_access=1`);
   }
 
+  // two files that aren't a run's: on the person's computer, the app gets the files themselves; in the storage shared
+  // with the server, the images it streams
+  ({ page, frame, errors, calls, looking } = await open('compare_files', { new: 'after.png', reference: 'before.png' }));
+  await frame.waitForSelector('text=/The files themselves/', { timeout: 30000 });
+  assert.deepStrictEqual(await calls(), [['read_files', { new: 'after.png', reference: 'before.png' }]]);
+  await frame.waitForSelector('.qiv-label[title*="640×480"]');
+  assert.deepStrictEqual((await frame.locator('.qiv-label').allInnerTexts()).map(label => label.trim()).slice(0, 2), ['new · after.png', 'reference · before.png']);
+  assert.match(await frame.locator('h2').innerText(), /after\.png vs before\.png/);
+  assert.match(await looking(), /the file "after.png", next to the reference "before.png"; the images side by side/);
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: 'screenshots/files-images.png', fullPage: true });
+  assert.deepStrictEqual(errors, []);
+  ({ page, frame, errors, calls } = await open('compare_files', { new: '/mnt/shared/crème brûlée/after.png', reference: '/mnt/shared/crème brûlée/before.png' }));
+  await frame.waitForSelector('text=/streamed from QA-Board/', { timeout: 30000 });
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: 'screenshots/files-images-storage.png', fullPage: true });
+  assert.deepStrictEqual(errors, []);
+  ({ page, frame, errors, calls } = await open('compare_files', { new: 'after.json', reference: 'before.json' }));
+  await frame.waitForSelector('.qa-bench', { timeout: 30000 });
+  assert.deepStrictEqual(await calls(), [['read_files', { new: 'after.json', reference: 'before.json' }]]);
+  await page.screenshot({ path: 'screenshots/files-benchmarks.png', fullPage: true });
+  assert.deepStrictEqual(errors, []);
+
   // outputs without a viewer here: the table of what changed, and the curves of new and reference
   ({ page, frame, errors, calls } = await open('look_at_output', { run_id: 2, path: 'series.json' }));
   assert.match(await frame.locator('table').innerText(), /train\/loss/);

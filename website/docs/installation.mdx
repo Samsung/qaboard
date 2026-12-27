@@ -112,6 +112,10 @@ export QABOARD_API_VERIFY=/etc/ssl/certs/internal-ca.pem
 export QABOARD_API_VERIFY=false
 ```
 
+Without the checks, Python warns about "Unverified HTTPS requests". Set `QABOARD_TLS_WARNINGS=false`, e.g. in your site
+package, to hide these warnings, also those of your own code's requests when it uses `qaboard`, and the one about
+[Sentry's certificate](/docs/backend-admin/monitoring#certificates). It changes what is printed, not what is checked.
+
 ## Sign in {/* #signing-in */}
 Sign in once per server, so that the results you send are signed with your name, and so that `qa` can do what needs
 a signed-in user (e.g. start tuning or redo runs from scripts):

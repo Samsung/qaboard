@@ -35,6 +35,7 @@ from sqlalchemy import text
 
 from ..database import db_session, engine, make_engine
 from .. import locations, uploads
+from ..commit_ids import starts_with
 from ..models import Project, CiCommit, Batch, Output, Export, StorageScan
 from ..storage import check_storage_path, UnsafePathError
 from ..exports import MARKERS, owner_name, found
@@ -219,10 +220,7 @@ class Known:
   def commit_info(self, prefix: str) -> dict:
     if prefix not in self.commits:
       info = {"batch_dirs": {}, "artifacts_dirs": {}, "commits": []}
-      commits = (self.session.query(CiCommit).filter(CiCommit.hexsha >= prefix, CiCommit.hexsha < prefix + 'g').all())
-      for commit in commits:
-        if not commit.hexsha.startswith(prefix):
-          continue
+      for commit in self.session.query(CiCommit).filter(starts_with(CiCommit.hexsha, prefix)).all():
         info["commits"].append(commit.id)
         # no `except`: if QA-Board can't tell where a commit's files are, the folder fails (an error of the scan)
         # rather than its runs and artifacts looking untracked, and deletable

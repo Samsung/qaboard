@@ -17,7 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # on the reference branch, commits are compared with their parents
+          # on the reference branch, commits are compared with their parents. On others, with the
+          # commit they started from: GitHub tells qa which, with GITHUB_TOKEN
           fetch-depth: 2
       - uses: actions/setup-python@v5
         with:

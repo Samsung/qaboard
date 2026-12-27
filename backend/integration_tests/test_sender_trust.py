@@ -85,7 +85,8 @@ def reference_commit(client, token, sha, **config):
                 qaboard_config={"project": {"name": PROJECT, "reference_branch": "master"}, **config})
 
 
-def test_the_projects_configuration_follows_who_speaks_for_it(team, client):
+def test_the_projects_configuration_follows_who_speaks_for_it(team, client, monkeypatch):
+  monkeypatch.setenv('QABOARD_CONFIGURATION_FROM', 'verified')
   from backend.models import Project
   from backend.database import db_session
 
@@ -111,7 +112,42 @@ def test_the_projects_configuration_follows_who_speaks_for_it(team, client):
   assert integrations() == [{"text": "owner"}]
 
 
-def test_a_ci_job_speaks_for_the_branch_it_ran_on():
+def test_cis_that_run_as_people_update_the_configuration(team, client):
+  """
+  The default of existing servers: their CIs send results with people's tokens, or `qa` finds one in their home. No one
+  has to create a service account for the project to follow its reference branch.
+  """
+  from backend.models import Project
+  from backend.database import db_session
+
+  def integrations():
+    db_session.remove()
+    return ((Project.query.filter(Project.id == PROJECT).one().data or {}).get('qatools_config') or {}).get('integrations')
+  bob, dave = new_token(team['bob'])["token"], developer(team, 'dave')
+  assert reference_commit(client, bob, 'a' * 40, integrations=[{"text": "bob's push"}]).status_code == 200
+  answer = reference_commit(client, dave, 'b' * 40, integrations=[{"text": "dave's push"}])
+  assert answer.status_code == 200 and 'X-QABoard-Warning' not in answer.headers
+  assert integrations() == [{"text": "dave's push"}]
+
+
+def test_the_ci_is_told_when_the_configuration_isnt_updated(team, client, monkeypatch):
+  monkeypatch.setenv('QABOARD_CONFIGURATION_FROM', 'verified')
+  ci, bob = service_token(team['alice']), new_token(team['bob'])["token"]
+  assert reference_commit(client, ci, 'a' * 40, integrations=[]).status_code == 200
+
+  def warning(sha, branch="master", job_type="ci", integrations=[{"text": "new"}]):
+    answer = ingest(client, headers=bearer(bob), commit_sha=sha, commit_branch=branch, job_type=job_type,
+                    qaboard_config={"project": {"name": PROJECT, "reference_branch": "master"}, "integrations": integrations})
+    assert answer.status_code == 200
+    return answer.headers.get('X-QABoard-Warning')
+  assert "service account" in warning('b' * 40)
+  # nothing to say when nothing changed, on other branches, nor to people who try something on their computer
+  assert warning('c' * 40, integrations=[]) is None
+  assert warning('d' * 40, branch="feature") is None
+  assert warning('e' * 40, job_type="local") is None
+
+
+def test_a_ci_job_speaks_for_the_branch_it_ran_on(monkeypatch):
   from types import SimpleNamespace as N
   from backend import sender_trust
   service = N(kind='service', user_name='ci[bot]')
@@ -129,6 +165,13 @@ def test_a_ci_job_speaks_for_the_branch_it_ran_on():
   # a service account's own token; and requests without an identity, as before
   assert sender_trust.speaks_for_branch(PROJECT, 'main', N(user=service, token=N(kind='service', data={})))
   assert sender_trust.speaks_for_branch(PROJECT, 'main', N(user=None, token=None))
+  # whoever else admins believe
+  monkeypatch.setenv('QABOARD_CONFIGURATION_FROM', 'anyone')
+  assert not sender_trust.speaks_for_branch(PROJECT, 'main', ci_job('refs/heads/feature'))
+  assert sender_trust.ran_elsewhere('main', ci_job('refs/heads/feature'))
+  # tokens that don't say where the job ran
+  assert not any(sender_trust.ran_elsewhere('main', actor) for actor in
+                 (ci_job('refs/heads/main'), ci_job(None), N(user=service, token=N(kind='service', data={})), N(user=None, token=None)))
 
 
 def test_the_list_of_artifacts_says_who_sent_them_and_serves_a_shared_storage_when_asked(team, client, uploads_root, storage):
@@ -162,8 +205,9 @@ def test_the_list_of_artifacts_says_who_sent_them_and_serves_a_shared_storage_wh
   assert client.get(url, headers=bearer(bob)).get_json()["sent_by"] == {"user_name": "bob", "trusted": False}
 
 
-def test_the_projects_metrics_declared_in_code_follow_who_speaks_for_it(team, client):
+def test_the_projects_metrics_declared_in_code_follow_who_speaks_for_it(team, client, monkeypatch):
   """Like its configuration: a developer sends any branch, and the reference_branch they want"""
+  monkeypatch.setenv('QABOARD_CONFIGURATION_FROM', 'verified')
   from backend.models import CiCommit, Project
   from backend.database import db_session
 

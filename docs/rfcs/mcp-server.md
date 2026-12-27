@@ -79,13 +79,14 @@ results do reach the model in Claude Code.
 | `compare` | "Is this commit better than the reference?" Per metric: medians, change, direction, tests better/worse (sign test); new failures; runs that miss their targets, why, new or not; worst regressions and best improvements; reruns; links. Takes a web app URL as is. | `/commit/<sha>/compare`, `/commit/<sha>` |
 | `failures` | "Why did runs fail?" Failed runs grouped by the error at the end of their logs, with an excerpt, and whether the same test failed in the reference. The runs that miss their targets are listed apart: they aren't failures. | `/compare`, `/commit/<sha>`, `log.txt` tails |
 | `look_at_output` | "Show me what changed." An image output (any format the image servers read) as a PNG, next to the reference's, or crops of where they differ most; benchmarks, flame graphs, series, JUnit reports, Plotly figures and logged media compared with the reference's by their format (`evidence_outputs.py`, with the parsers the web app's formats share; types recognized like the web app's viewers: qaboard.yaml's visualizations, then file names); a text output as a diff with the reference's; without a path, the run's files and their types. | `/output/<id>`, `/output/<id>/manifest`, `/project`, IIIF, `/output/image/diff` |
+| `compare_files` | "What changed between these two?" Any two files, not a run's: a path in the storage shared with the server, a path on the person's computer (`qa mcp` over stdio, in the folders of `--files`), a URL. Compared like `look_at_output` (`evidence_files.py`; images the server doesn't have: `evidence_images.py`). See "Files that aren't a run's". | `/s/<path>`, IIIF, `/output/image/diff`; `public_hosts.py` for URLs |
 | `metric_history` | "How did the nightly do?" / "Am I making progress?" Medians per commit on a branch for a batch label, the biggest steps and the commits that made them. | `/commits?metrics=` (the History page's numbers) |
 | `runs_table` | Ad-hoc analysis: one row per run (input, configs, parameters, metrics, status), as CSV, for the agent to compute or plot what the tools don't. | `/commit/<sha>` |
 | `check_gate` | The project's gate verdict on a commit, when the server runs in a project checkout. | `qa gate --json` |
 
 Prompts: `did_my_change_help`, `review_results`, `nightly_report`.
 
-App: one `ui://qaboard/results.html` resource, bound to `compare`, `metric_history` and `look_at_output`: a metrics
+App: one `ui://qaboard/results.html` resource, bound to `compare`, `metric_history`, `look_at_output` and `compare_files`: a metrics
 table with the regressions, a line chart with the step changes, images side by side or swapped in place, and the web
 app's viewers for the outputs that have a standalone one (see "The app, second version"). Clicking opens the web app
 page (`ui/open-link`); "Ask about this" posts a question to the chat (`ui/message`); a click on a test asks the server
@@ -266,7 +267,31 @@ way for pixels to come, slower; worth it if those cases turn out to be common.
 Checked in a host that applies the specification's policy (`tests/mcp_app/`, in CI's `webapp` job): the stream with
 the token, a host that doesn't open the frame, a server that doesn't give access.
 
+## Files that aren't a run's
+`compare_files` takes two files, each a path or a URL, and answers like `look_at_output`. Agents make files all the time,
+and people ask about two they were sent: sending them as runs first is too much for a question. Who reads a file decides
+what may be read:
+
+- **QA-Board, for the storage it shares with people** (`storage.shared_paths`), with the caller's token: through `/s/`, the
+  image server and `output/image/diff`, whose access rules (`check_read_access`) apply as in the file browser. The MCP
+  server never opens a path itself over HTTP: its own disk isn't the caller's.
+- **`qa mcp`, for the person's computer** (stdio only). Not the whole disk: the model reads text written by others, and
+  one line in a log can ask it for `~/.ssh/id_rsa`. So the folders of `--files`, by default the one it starts in (unless
+  that's `/` or the home, where chat apps start it), hidden files left out, symbolic links followed before the check.
+- **The internet, for URLs** (`public_hosts.py`), without credentials. The remote server is inside a network its callers
+  may not be in: public addresses only, checked where the connection is made (redirects, DNS rebinding), and the hosts
+  in `QABOARD_MCP_URL_HOSTS`. On the person's computer private addresses are theirs, but link-local ones (cloud
+  metadata) are refused there too.
+
+The app opens the same viewers, from `read_files` (only the app sees it): the texts whole; the images' files, as `data:`
+URLs, when browsers show them; or, for the server's images, the services and the token of `image_access`. The answer's
+`data.compared` has what to ask it.
+
+What it can't do: files attached to a chat (hosts don't give them to servers), and folders.
+
 ## Left for later
+- `compare_files`: folders (match the files by name, list what changed), more than two files, MCP roots instead of
+  `--files` where clients send them.
 - The app: viewers for series, Plotly figures and logged media without Plotly; Blueprint's stylesheet is a third of
   the file, most of it unused; a test of an old `qa` with a new app; the image's own values in the image viewer
   (a tool like the web app's `output/image/pixels`); tiles through a tool for frames that can't reach QA-Board.

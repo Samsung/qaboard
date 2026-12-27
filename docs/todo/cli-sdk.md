@@ -49,8 +49,7 @@ What each section means: [README.md](README.md).
   and parents from the local clone (`_use_commit` in `qaboard/active_run.py`), so its date is right, but not its branch: the server
   creates the commit without one, and Trends filters on the branch (checked in December 2026: a commit of 2024 got its date, and
   an empty branch). Without a clone, the date is now. Missing: `--branch`, or finding it: a commit that `git merge-base
-  --is-ancestor` finds in the reference branch belongs to it. The server must also fill the branch of commits it already knows without
-  one. [S, behaviour]
+  --is-ancestor` finds in the reference branch belongs to it. [S, behaviour]
 - Then, a reader for airspeed velocity's history, `qa upload .asv/results/`: one run per `results/<machine>/<commit>-<env>.json`, the
   machine and the environment as configurations, the benchmarks in the benchmark viewer. What the files need: `commit_hash`,
   `result_columns` (names the values of each entry of `results`), a value per combination of parameters, and the units, that
@@ -147,6 +146,12 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   (`docs/rfcs/python-sdk-runs-follow-ups.md` D). [L, decide]
 
 ## To check
+
+### CI
+- The branch, tag and commit of Azure Pipelines, Buildkite, Bitbucket Pipelines, Travis CI, Jenkins multibranch and GitLab's
+  merged results come from their documentation (`qaboard/ci_commit.py`), never from a real job.
+- `lastest_successful_ci_commit` (git_hosts.py) asks GitLab for the reference commit's statuses with `ref=` *our* branch: GitLab
+  may answer none, which counts as "the CI passed", and `qa check-bit-accuracy` wouldn't wait for it.
 
 ### Runs created from code
 - Verified end to end only without a shared storage (CI's `docker` job, `.github/scripts/uploads_e2e.py`); with a

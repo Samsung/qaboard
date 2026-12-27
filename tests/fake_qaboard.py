@@ -299,6 +299,14 @@ def without_integer_ids(value):
   return scrubbed
 
 
+# Files people have in the storage they share with the server, outside of any run: path -> content
+SHARED = {
+  '/mnt/shared/crème brûlée/before.png': png(8, 6), '/mnt/shared/crème brûlée/after.png': png(8, 6, 200),
+  '/mnt/shared/v1/timings.json': fixture('benchmarks/kitefin.benchmarks.json'), '/mnt/shared/v2/timings.json': benchmarks_of_new(),
+  '/mnt/shared/v1/notes.txt': 'threshold: 0.1\n', '/mnt/shared/v2/notes.txt': 'threshold: 0.2\n',
+}
+
+
 class Handler(BaseHTTPRequestHandler):
   requests_seen: list = []
   signed_in = True
@@ -308,6 +316,8 @@ class Handler(BaseHTTPRequestHandler):
   has_image_access = True
   # api.hide_integer_ids (backend/integer_ids.py): ids are public ids, and older qa are refused
   hide_integer_ids = False
+  # storage.shared_paths of /api/v1/config: whether people have the server's storage
+  shared_paths = True
 
   def log_message(self, *args):
     pass
@@ -357,7 +367,7 @@ class Handler(BaseHTTPRequestHandler):
     width = asked[0] or round(w * asked[1] / h)
     height = (asked[1] if len(asked) > 1 else None) or round(h * width / w)
     # the reference's image differs in a square
-    return self.answer(200, pattern(x, y, w, h, width, height, changed=REF[:8] in unquote(identifier)), 'image/png', headers=CORS)
+    return self.answer(200, pattern(x, y, w, h, width, height, changed=REF[:8] in unquote(identifier) or 'before' in identifier), 'image/png', headers=CORS)
 
   def do_POST(self):
     parts = urlsplit(self.path)
@@ -379,7 +389,7 @@ class Handler(BaseHTTPRequestHandler):
       # the web app's build has the app; without it, the web app answers its page for any path
       return self.answer(200, (APP if Handler.has_app else '<html><div id="root"></div></html>').encode(), 'text/html')
     if path == '/api/v1/config':
-      return self.answer(200, {'image_servers': {'default': '/iiif/2/'}, 'storage': {'shared_folders': True, 'shared_paths': True}, 'exports': {'destinations': ['folder']}})
+      return self.answer(200, {'image_servers': {'default': '/iiif/2/'}, 'storage': {'shared_folders': True, 'shared_paths': Handler.shared_paths}, 'exports': {'destinations': ['folder']}})
     if path == '/api/v1/project':
       return self.answer(200, PROJECT_DATA)
     if path == '/api/v1/projects':
@@ -429,6 +439,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.answer(200, {name: {**meta, 'md5': meta['md5'] if name == 'same.txt' else f"{meta['md5']}{run_id}"} for name, meta in FILES.items()})
       sha = NEW if run_id in NEW_OUTPUTS else REF
       return self.answer(200, {**run, 'project': PROJECT, 'commit_id': sha, 'batch_label': 'default', 'batch_id': 1})
+    if path.startswith('/s/') and path[2:] in SHARED:
+      content = SHARED[path[2:]]
+      return self.answer(200, content if isinstance(content, bytes) else content.encode(), 'application/octet-stream')
     if path.startswith('/s/'):
       run = next((o for o in [*NEW_OUTPUTS.values(), *REF_OUTPUTS.values()] if path.startswith(o['output_dir_url'] + '/')), None)
       if run is None:

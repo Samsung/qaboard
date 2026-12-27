@@ -269,8 +269,8 @@ What each section means: [README.md](README.md).
   nothing tests an old `qa` with a new app. With `npm start` there is no app until `npm run build:mcp-app`. The file
   is asked for without a token: a proxy that wants a login for the web app's files hides it, and the tools come
   without an app. [M, MCP]
-- **`read_output` is listed to models by clients without MCP Apps** (they ignore `_meta.ui.visibility`). Its text says
-  to call `look_at_output` and the files are only in `structuredContent`; a client that hands that to the model puts
+- **`read_output` and `read_files` are listed to models by clients without MCP Apps** (they ignore `_meta.ui.visibility`). Its text says
+  to call `look_at_output` or `compare_files` and the files are only in `structuredContent`; a client that hands that to the model puts
   up to 8 MB in its context. No client capability says reliably that a host renders apps. [S, MCP]
 - **The image viewer streams only where the frame reaches QA-Board**: not from servers on plain HTTP under an HTTPS
   host, nor in hosts that ignore the domains the app declares (`_meta.ui.csp`). There: the images sent to the chat,

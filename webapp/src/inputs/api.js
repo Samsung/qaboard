@@ -29,6 +29,7 @@ export const inputs_sorts = [
   { value: 'first_run', label: 'Newest', title: 'The inputs first used, or added, most recently first' },
   { value: 'recorded', label: 'Recorded last', title: 'The inputs recorded most recently first: by the date of their file or first run when they don’t say' },
   { value: 'modified', label: 'Modified last', title: 'The inputs whose file was modified most recently first, those without the date last' },
+  { value: 'owner', label: 'File owner', title: 'By the name of who owns the file, the most recently used first for each, those without a known owner last' },
   { value: 'runs', label: 'Most runs', title: 'The inputs with the most runs first' },
   { value: 'path', label: 'Path, A to Z', title: 'In alphabetical order of their full path' },
   { value: 'path_desc', label: 'Path, Z to A', title: 'In reverse alphabetical order of their full path' },

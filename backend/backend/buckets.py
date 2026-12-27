@@ -26,7 +26,6 @@ Design, threat model and what's next (quotas): docs/design/bring-your-own-bucket
 """
 import base64
 import datetime
-import ipaddress
 import logging
 import mimetypes
 import os
@@ -38,6 +37,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 from urllib.parse import quote, unquote, urlsplit
+
+from qaboard.public_hosts import is_public_address
 
 from . import clock, encryption
 
@@ -193,27 +194,6 @@ def is_public_host(host: str) -> bool:
   except (OSError, KeyError):
     return False
   return bool(addresses) and all(is_public_address(a) for a in addresses)
-
-
-# NAT64 prefixes: they reach IPv4 addresses, those of the server's own network too
-NAT64 = (ipaddress.ip_network('64:ff9b::/96'), ipaddress.ip_network('64:ff9b:1::/48'))
-
-
-def is_public_address(address: str) -> bool:
-  """A global address, also when it is IPv6 that carries an IPv4 one (mapped, 6to4, Teredo): then that one must be too"""
-  try:
-    ip = ipaddress.ip_address(address.split('%')[0])
-  except ValueError:
-    return False
-  if not ip.is_global:
-    return False
-  if isinstance(ip, ipaddress.IPv6Address):
-    if any(ip in network for network in NAT64):
-      return False
-    embedded = [ip.ipv4_mapped, ip.sixtofour, *(ip.teredo or ())]
-    if any(v4 is not None and not v4.is_global for v4 in embedded):
-      return False
-  return True
 
 
 def check_endpoint(endpoint: str) -> str:
