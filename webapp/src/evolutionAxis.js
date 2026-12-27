@@ -64,6 +64,23 @@ export const testName = (test_input_path, configurations) => {
   return parts.length > 0 ? `${test_input_path} (${parts.join(' ')})` : `${test_input_path}`;
 };
 
+// Whether a target can be drawn without flattening the values: they keep a fifth of the height. The chart makes room for
+// its line, and a target far from the values says less than how they move. When they're all the same, there is nothing to flatten.
+// `range`: rangeWithoutEarlyOutliers' if any. is_log: what is far depends on the scale.
+export const targetFits = (series, target, { range, is_log = false } = {}) => {
+  if (is_log && target <= 0) return false;
+  const scaled = value => is_log ? Math.log10(value) : value;
+  let [min, max] = range ?? [Infinity, -Infinity];
+  if (!range)
+    for (const [, value] of series.flat())
+      if (typeof value === 'number' && Number.isFinite(value) && (!is_log || value > 0)) {
+        min = Math.min(min, scaled(value));
+        max = Math.max(max, scaled(value));
+      }
+  const at = scaled(target);
+  return !(max > min) || Math.max(max, at) - Math.min(min, at) <= 5 * (max - min);
+};
+
 // The range of the y axis, when the first commits have a few extreme values that would flatten all the others: a
 // benchmark that took a second before it was fixed, then a few ms for years. {range, left_out}: how many commits have
 // values outside of it, and the farthest one: the chart says so. null: every value fits, or is worth its room.

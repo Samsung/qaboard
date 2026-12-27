@@ -141,6 +141,26 @@ describe("a branch's chart: a metric over its commits, aggregated", () => {
     expect(plot.props.layout.shapes).toEqual([]);
   });
 
+  it("doesn't flatten the values for a target far from them: it says where it is", async () => {
+    // plotly's range has room for the shapes
+    const { unmount } = renderBranch([1.18, 1.24, 1.2], { target: 0.01 });
+    expect(await screen.findByText('The target, 10 ms, is off the chart')).toBeInTheDocument();
+    expect(plot.props.layout.shapes).toEqual([]);
+    unmount();
+    // the first commits' extreme values don't make room for it
+    const early = renderBranch([1.24, 0.9, ...steady], { target: 1 });
+    expect(await screen.findByText('The target, 1,000 ms, is off the chart')).toBeInTheDocument();
+    expect(yaxis().range[1]).toBeCloseTo(4.76);
+    // unless they are shown
+    fireEvent.click(screen.getByRole('button', { name: 'Show them' }));
+    expect(plot.props.layout.shapes).toEqual([expect.objectContaining({ y0: 1000 })]);
+    early.unmount();
+    // values that don't change have nothing to flatten
+    renderBranch([1.2, 1.2], { target: 0.01 });
+    await screen.findByTestId('plot');
+    expect(plot.props.layout.shapes).toEqual([expect.objectContaining({ y0: 10 })]);
+  });
+
   it("keeps the first commits' extreme values out of its scale, says so, and shows them on demand", async () => {
     renderBranch([1.24, 0.9, ...steady]);
     expect(await screen.findByText(/2 of the first commits are off the chart, up to 1,240 ms/)).toBeInTheDocument();
