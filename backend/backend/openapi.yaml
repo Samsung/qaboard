@@ -103,7 +103,7 @@ paths:
       summary: List the projects you can read
       description: >-
         The projects with results, and those created before their first results, sorted by name, as an object keyed
-        by project id. Archived projects only with `archived=true`.
+        by project id. Archived projects only with `archived=true`. `total_commits` and the activity can be a minute old.
       parameters:
         - name: archived
           in: query

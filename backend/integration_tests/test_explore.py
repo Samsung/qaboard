@@ -3,6 +3,9 @@ What Explore needs from /api/v1/projects (who uses which project: human activity
 views (/api/v1/project/view), and that signed-out visitors only see the projects they may read.
 """
 import datetime
+
+import pytest
+
 from backend import clock
 
 from .conftest import make_projects
@@ -126,3 +129,62 @@ def test_views_need_read_access(client, logged_in, monkeypatch):
   # anonymous: a no-op, it doesn't tell whether the project exists
   assert client.post('/api/v1/project/view', json={"project": "group/secret"}).status_code == 204
   assert views('group/secret') == [('group/secret', 1)]
+
+
+def set_data(project_id, data):
+  from sqlalchemy import text
+  from backend.database import db_session
+  db_session.execute(text("UPDATE projects SET data = CAST(:data AS jsonb) WHERE id = :id"), {"id": project_id, "data": data})
+  db_session.commit()
+
+
+@pytest.mark.parametrize('data', ['null', '[]', '"text"', '{"git": null, "qatools_config": null}', '{"git": [], "qatools_config": []}', '{"qatools_config": {"project": null}}'])
+def test_a_project_with_odd_data_doesnt_break_the_list(client, data):
+  """It was an error for everyone, scripts included: one project was enough"""
+  make_projects('odd', 'repo')
+  set_data('repo', '{"git": {"name": "repo", "secret": 1}, "qatools_config": {"project": {"name": "repo"}, "inputs": {}}, "qatools_metrics": {}, "milestones": {}, "legacy": true}')
+  set_data('odd', data)
+  for url, git in (('/api/v1/projects', {"name": "repo", "secret": 1}), ('/api/v1/projects?summary=true', {"name": "repo"})):
+    response = client.get(url)
+    assert response.status_code == 200
+    projects = response.get_json()
+    assert set(projects) == {'odd', 'repo'} and isinstance(projects['odd']['data'], dict)
+    assert projects['odd']['data'].get('qatools_config', {}).get('project') in (None, {})
+    assert projects['repo']['data'] == {"git": git, "qatools_config": {"project": {"name": "repo"}}, "legacy": True}
+
+
+def test_a_projects_first_commit_shows_at_once(client):
+  """How many commits projects have is kept for a minute: not whether they have some"""
+  from backend.database import db_session
+  from backend.models import CiCommit
+  make_projects('repo', 'repo/sub')
+  projects = lambda: {id: p['total_commits'] for id, p in client.get('/api/v1/projects').get_json().items()}
+  assert projects() == {'repo': 1, 'repo/sub': 1}
+  make_projects('new')
+  assert projects() == {'repo': 1, 'repo/sub': 1, 'new': 1}
+  CiCommit.query.filter(CiCommit.project_id == 'repo/sub').delete()
+  db_session.commit()
+  assert projects() == {'repo': 1, 'new': 1}
+
+
+def test_processes_share_the_usage(client, monkeypatch):
+  from backend import hybrid_cache
+  from backend.api import api
+  saved = {}
+  monkeypatch.setattr(hybrid_cache, 'get_many', lambda keys: {key: saved[key] for key in keys if key in saved})
+  monkeypatch.setattr(hybrid_cache, 'set_many', lambda values, ttl: saved.update(values))
+  make_projects('repo')
+  add_batch('repo', 'tuning', 'webapp', utcnow())
+  before = client.get('/api/v1/projects').get_json()
+  assert before['repo']['latest_human_activity'] and len(saved) == 1
+  # another process: it has nothing yet, and doesn't read the batches
+  api._usage_cache.update(at=None, value=None)
+  monkeypatch.setattr(api, 'commit_counts', lambda *args: pytest.fail("read again"))
+  assert client.get('/api/v1/projects').get_json() == before
+  # it isn't kept for a minute more than where it comes from
+  monkeypatch.undo()
+  shared, = saved.values()
+  monkeypatch.setattr(hybrid_cache, 'get_many', lambda keys: {key: {**shared, 'at': utcnow() - datetime.timedelta(seconds=61)} for key in keys})
+  api._usage_cache.update(at=None, value=None)
+  add_batch('repo', 'more', 'webapp', utcnow())
+  assert sum(client.get('/api/v1/projects').get_json()['repo']['activity']) == 2

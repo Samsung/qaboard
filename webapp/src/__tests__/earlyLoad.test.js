@@ -17,7 +17,7 @@ describe('index.html asks early for', () => {
   test("the page's files", () => {
     expect(hints('/group/repo/commits').map(h => h.href)).toEqual(['/assets/list.js']);
     expect(hints('/group/repo/commits/feat/x').map(h => h.href)).toEqual(['/assets/list.js']);
-    expect(hints('/group/repo/commit').map(h => h.href)).toEqual(['/assets/commit.js', '/assets/commit.css', '/api/v1/config', '/api/v1/project?project=group%2Frepo']);
+    expect(hints('/group/repo/commit').map(h => h.href)).toEqual(['/assets/commit.js', '/assets/commit.css', '/api/v1/config', '/api/v1/project?project=group%2Frepo', '/api/v1/commit/?project=group%2Frepo']);
   });
 
   test('nothing on the other pages', () => {
@@ -41,10 +41,13 @@ describe('index.html asks early for', () => {
         client.clear();
         await client.fetchQuery(siteConfigQuery);
         await client.fetchQuery(projectQuery(project));
-        for (const id of ['0a1b2c3', 'fffe'])
+        for (const id of ['0a1b2c3', 'fffe', undefined])
           await client.fetchQuery(commitQuery({ project, id }));
+        const [config, project_data, commit, given_reference, default_reference] = asked;
         const path = project.split('/').map(encodeURIComponent).join('/');
-        expect(requests(`/${path}/commit/0a1b2c3?reference=fffe&batch=ci`)).toEqual(asked);
+        expect(requests(`/${path}/commit/0a1b2c3?reference=fffe&batch=ci`)).toEqual([config, project_data, commit, given_reference]);
+        // without a reference in the link, the page compares with the default one
+        expect(requests(`/${path}/commit/0a1b2c3?batch=ci`)).toEqual([config, project_data, commit, default_reference]);
       }
     } finally {
       vi.unstubAllGlobals();
@@ -53,7 +56,11 @@ describe('index.html asks early for', () => {
 
   test('no commit it could name differently from the app', () => {
     const commits = url => requests(url).filter(asked => asked.startsWith('/api/v1/commit/'));
-    expect(commits('/group/repo/commit')).toEqual([]);
+    // the page's commit and its reference: the latest of the reference branch
+    expect(commits('/group/repo/commit')).toEqual(['/api/v1/commit/?project=group%2Frepo']);
+    expect(commits('/group/repo/commit/main')).toEqual(['/api/v1/commit/?project=group%2Frepo']);
+    // no reference
+    expect(commits('/group/repo/commit/0a1b?reference=')).toEqual(['/api/v1/commit/0a1b?project=group%2Frepo']);
     expect(commits('/group/repo/commit/main?reference=v1.2')).toEqual([]);
     expect(commits('/group/repo/commit/0a1b?ref_project=other')).toEqual([]);
     expect(commits('/group/repo/commit/0a1b?reference=0a1b')).toHaveLength(1);
@@ -84,5 +91,5 @@ test('index.html only, with a script that runs by itself', () => {
   // as the browser runs it: without this module
   new Function(children)();
   window.history.pushState({}, '', '/');
-  expect([...document.head.querySelectorAll('link')].map(link => link.getAttribute('href'))).toEqual(['/commit.js', '/api/v1/config', '/api/v1/project?project=group%2Frepo', '/api/v1/commit/0a1b?project=group%2Frepo']);
+  expect([...document.head.querySelectorAll('link')].map(link => link.getAttribute('href'))).toEqual(['/commit.js', '/api/v1/config', '/api/v1/project?project=group%2Frepo', '/api/v1/commit/0a1b?project=group%2Frepo', '/api/v1/commit/?project=group%2Frepo']);
 });

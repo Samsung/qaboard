@@ -30,6 +30,23 @@ test('what index.html asks for early is what the page uses, downloaded once', as
   expect(warnings).toEqual([]);
 });
 
+test('the default reference is asked early too, once', async ({ page }) => {
+  const commit = id => ({ id, hexsha: id, branch: 'main', message: `Commit ${id}`, data: {}, authored_datetime: '2026-09-01T10:00:00Z', parents: [], batches: {} });
+  await page.route('**/api/**', route => {
+    const id = /\/api\/v1\/commit\/([0-9a-f]*)\?/.exec(route.request().url())?.[1];
+    return route.fulfill({ json: id === undefined ? {} : commit(id || '0c2d') });
+  });
+  const asked = [];
+  page.on('request', request => asked.push(request.url().replace(/^https?:\/\/[^/]+/, '')));
+  const { warnings } = await visit(page, '/group/repo/commit/0a1b');
+  await expect(page.getByText('Commit 0a1b').first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  // with their outputs: the page also asks for summaries of other commits
+  expect(asked.filter(url => url.startsWith('/api/v1/commit/') && !url.includes('with_outputs=false')))
+    .toEqual(['/api/v1/commit/0a1b?project=group%2Frepo', '/api/v1/commit/?project=group%2Frepo']);
+  expect(warnings).toEqual([]);
+});
+
 test('the file browser shows a folder, without the web app', async ({ page }) => {
   await page.route('**/api/**', route => route.fulfill({ json: {} }));
   const { requests } = await visit(page, '/s/outputs/run/');

@@ -2,16 +2,20 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
-#   "flask==3.1.3",
+#   # the backend's (backend/pyproject.toml), without python-ldap and python3-saml
+#   "flask",
 #   "flask-cors",
-#   "flask-login==0.6.3",
-#   "sqlalchemy==2.0.48",
-#   "sqlalchemy-utils==0.42.1",
+#   "flask-login",
+#   "flask-swagger-ui",
+#   "sqlalchemy>=2.1",
+#   "sqlalchemy-utils>=0.43",
+#   "alembic",
 #   "psycopg2-binary",
 #   "greenlet",
 #   "ujson",
 #   "numpy",
 #   "pytz",
+#   "tzdata",
 #   "pyyaml",
 #   "requests",
 #   "simplejson",
@@ -21,11 +25,16 @@
 #   "rich",
 #   "joblib",
 #   "psutil",
-#   "sentry-sdk",
+#   "sentry-sdk[flask]",
+#   "prometheus-client",
 #   "celery",
 #   "scipy",
 #   "scikit-image",
 #   "pillow",
+#   "av",
+#   "boto3",
+#   "joserfc",
+#   "google-re2",
 # ]
 # ///
 """
@@ -329,6 +338,9 @@ def cases(latest_sha):
   return [
     ('projects', '/api/v1/projects', {}),
     ('projects?summary', '/api/v1/projects', {'summary': 'true'}),
+    # what's kept for a minute was forgotten
+    ('projects, after a minute', '/api/v1/projects', {}, 'cold'),
+    ('projects?summary, after a minute', '/api/v1/projects', {'summary': 'true'}, 'cold'),
     ('commits: last 3 days', '/api/v1/commits', {**project, **default_range}),
     ('commits: last 3 days + metrics', '/api/v1/commits', {**project, **default_range, 'metrics': metrics}),
     ('commits: page 1 (50)', '/api/v1/commits', {**project, **default_range, 'metrics': metrics, 'limit': 50}),
@@ -343,6 +355,7 @@ def cases(latest_sha):
     ('commit: refresh, unchanged', '/api/v1/commit/', {**project, 'branch': 'master'}, 'revalidate'),
     ('commit: compare', f'/api/v1/commit/{latest_sha}/compare', {**project, 'reference': 'master'}),
     ('commit-counts', '/api/v1/commit-counts', project),
+    ('commit-counts: branch master', '/api/v1/commit-counts', {**project, 'branch': 'master'}),
     ('batches: project, metrics', '/api/v1/batches', {**project, 'metrics': 'default', 'limit': 20}),
     ('batches: mine', '/api/v1/batches', {'scope': 'mine', 'metrics': 'default', 'limit': 20}),
     ('project', '/api/v1/project', project),
@@ -351,6 +364,7 @@ def cases(latest_sha):
     # nginx asks it for each file and image of a page
     ('files/authorize', '/api/v1/files/authorize', {'path': f'/mnt/qaboard/{BIG_PROJECT}/aa/bbbbbb/output/default/1/image.png'}),
     ('branches', '/api/v1/project/branches', project),
+    ('branches: the pickers open', '/api/v1/project/branches', {**project, 'q': '', 'limit': 50}),
     ('branches?q&limit', '/api/v1/project/branches', {**project, 'q': 'speed', 'limit': 50}),
   ]
 
@@ -407,6 +421,29 @@ def ingest_steps(sha, authored, i):
   ]
 
 
+def forget_usage():
+  from backend.api import api
+  if hasattr(api, 'forget_usage'):
+    api.forget_usage()
+  else:  # older versions
+    api._usage_cache.update(at=None, value=None)
+
+
+def fill_refs():
+  """The branches each commit was seen on, as the worker does: without them, the backend reads them more slowly from the commits"""
+  try:
+    from backend import git_refs
+  except ImportError:  # older versions
+    return
+  from backend.database import db_session
+  from sqlalchemy import text
+  while git_refs.fill(db_session):
+    pass
+  db_session.execute(text("ANALYZE git_refs, commit_refs, ci_commits"))
+  db_session.commit()
+  db_session.remove()
+
+
 def delete_ingested():
   """The runs the benchmark sent: the database is as it was"""
   from sqlalchemy import text
@@ -461,6 +498,8 @@ def run(args):
       headers = {'If-None-Match': etag} if etag else {}
     timings = []
     for i in range(args.repeat + 1): # the first run warms caches
+      if 'cold' in options:
+        forget_usage()
       nb_queries = 0
       start = time.perf_counter()
       response = client.get(full_url, headers=headers)
@@ -505,4 +544,5 @@ if __name__ == '__main__':
     reset_database(args)
     import backend # creates the tables
     seed(args)
+    fill_refs()
   run(args)
