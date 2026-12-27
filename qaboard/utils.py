@@ -606,6 +606,9 @@ TEMPORARY_MANIFEST = '.manifest.outputs.json.'
 
 
 def outputs_manifest(output_directory: Path, config=None, compute_hashes=True) -> dict:
+  from . import left_out
+  # the server won't have them
+  not_sent = left_out.paths(output_directory)
   def should_be_in_manifest(path):
     # backward-compat with manifests created by run_tv.py,
     # which doesn't copy the TV folder in the output directory
@@ -617,6 +620,7 @@ def outputs_manifest(output_directory: Path, config=None, compute_hashes=True) -
     illegal_file = path.name in ('log.txt', 'latest_attempt.txt') or path.name.startswith(('.nfs00000', TEMPORARY_MANIFEST))
     # what qa saves about the run, e.g. its local changes (qaboard/local_changes.py): not outputs, not compared
     illegal_file = illegal_file or path.relative_to(output_directory).parts[0] == '.qaboard'
+    illegal_file = illegal_file or path.relative_to(output_directory).as_posix() in not_sent
     # avoid source-controled files and logs in HW_ALG
     if config is not None and config.get("project", {}).get("name", "").startswith("CDE-Users/HW_ALG"):
       illegal_file = illegal_file or \

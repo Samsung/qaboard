@@ -202,7 +202,7 @@ const sidebars: SidebarsConfig = {
           type: 'category',
           label: 'Visualizations',
           link: {type: 'doc', id: 'visualizations'},
-          items: ['viewers', 'benchmarks', 'benchmarking-in-ci', 'flame-graphs'],
+          items: ['viewers', 'benchmarks', 'benchmarking-in-ci', 'flame-graphs', 'robot-recordings'],
         },
         // What runs use of their machine: memory, CPU, GPUs
         'system-metrics',

@@ -165,6 +165,54 @@
           "enum": ["new-directory", "in-place"],
           "description": "Where results saved in the storage (CI, --share) go when a run is done again. new-directory (default): in <run>_attempt2, _attempt3..., and <run>/latest_attempt.txt has the latest attempt's number. in-place: in the same directory. $QA_RERUNS overrides it."
         },
+        "recordings": {
+          "description": "What to read from robots' recordings (.mcap, .bag, .db3) among the runs' files: the errors and warnings of their logs, plots and metrics of their topics. `qa upload` reads the events without it; `qa run` only reads recordings when it's there. `true`: only the events. Docs: https://samsung.github.io/qaboard/docs/robot-recordings",
+          "anyOf": [
+            {"type": "boolean"},
+            {
+              "type": "object",
+              "properties": {
+                "events": {"type": "array", "items": {"type": "string"}, "description": "Names of events to always count in a metric, events/<name>, 0 included: [collision, disengagement]"},
+                "topics": {
+                  "type": "object",
+                  "description": "{name: the topic and its field}, e.g. `speed: /odom.twist.twist.linear.x`. Each gives a plot.",
+                  "additionalProperties": {
+                    "anyOf": [
+                      {"type": "string"},
+                      {
+                        "type": "object",
+                        "properties": {
+                          "topic": {"type": "string", "description": "The topic and its field: /odom.twist.twist.linear.x, /imu.covariance[0]"},
+                          "metrics": {
+                            "type": "array",
+                            "description": "Metrics of its values, named <name>/max, <name>/p95...",
+                            "items": {
+                              "anyOf": [
+                                {"type": "string", "description": "min, max, mean, rms, last, or a percentile: p95"},
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "time_over": {"type": "number", "description": "How many seconds its value is over this one"},
+                                    "time_under": {"type": "number", "description": "How many seconds its value is under this one"}
+                                  },
+                                  "minProperties": 1,
+                                  "additionalProperties": false
+                                }
+                              ]
+                            }
+                          },
+                          "abs": {"type": "boolean", "description": "Metrics of the absolute values, for errors with a sign. Default: false."}
+                        },
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
         "system_metrics": {
           "anyOf": [{"type": "boolean"}, {"type": "array", "items": {"enum": ["peak_memory", "peak_gpu_memory"]}}],
           "description": "Measure what runs use of their machine (memory, CPU, GPUs): a summary sent to QA-Board, and system.series.json in their output directory. Default: true. A list also makes those measures metrics of the runs, in MiB, for tables, Trends and the quality gate: [peak_memory, peak_gpu_memory]. $QA_SYSTEM_METRICS=0 turns it off."
