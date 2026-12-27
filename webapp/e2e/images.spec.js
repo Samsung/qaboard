@@ -179,7 +179,8 @@ const settledZoom = async page => {
   return last;
 };
 
-// The panel comes into view when it opens, smoothly: on a busy machine, it starts late, and its box looks settled before
+// The panel comes into view when it opens, smoothly: on a busy machine, it starts late, and its box looks settled before.
+// Wait for it before anything else: Playwright's clicks scroll too, which stops it halfway (people's clicks don't)
 const inView = panel => expect(panel).toBeInViewport({ ratio: 0.99 });
 
 // The box of an element once it stopped moving (e.g. the page scrolling)
@@ -436,6 +437,7 @@ test('fits each curve on its own, counts the pixels at a value, and makes the hi
   await expect(loadedLabel(page, 'new')).toBeVisible();
   await page.getByRole('button', { name: /analysis of the view/ }).click();
   await expect(page.getByRole('radio', { name: 'Histogram' })).toBeChecked();
+  await inView(page.locator('.qiv-analysis-wrap'));
   const plot = page.locator('.qiv-histogram-plot');
   const drawn = () => plot.locator('canvas').evaluate(canvas => canvas.toDataURL());
   await expect.poll(async () => (await drawn()).length).toBeGreaterThan(2000);
@@ -447,9 +449,6 @@ test('fits each curve on its own, counts the pixels at a value, and makes the hi
   await expect.poll(drawn).not.toBe(shared);
 
   // hovering a value: the share of the pixels drawn at it, and how many
-  // on a slow machine, the panel can open before it knows its height, and stay partly out of the window
-  await plot.scrollIntoViewIfNeeded();
-  await inView(page.locator('.qiv-analysis-wrap'));
   const box = await settledBox(plot);
   await page.mouse.move(box.x + box.width * 128.5 / 256, box.y + box.height / 2);
   await expect(page.locator('.qiv-histogram-readout')).toContainText(/^128/);
