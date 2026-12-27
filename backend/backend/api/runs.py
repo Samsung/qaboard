@@ -58,6 +58,23 @@ def _int(name, default, low, high, args=None):
   return value
 
 
+def _date(name, args, end=False):
+  """
+  ?from= or ?to=, as naive UTC like the database's dates: a day (its end for ?to=), or a date and time, in UTC unless it says.
+  Browsers send the reader's midnight, with its offset.
+  """
+  value = (args.get(name) or '').strip()
+  if not value:
+    return None
+  try:
+    date = datetime.datetime.fromisoformat(value)
+    if date.tzinfo is not None:
+      date = date.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+    return date + datetime.timedelta(days=1) if end and len(value) == len('2026-12-05') else date
+  except (ValueError, OverflowError) as e:
+    raise ValueError(f"{name}={value!r} isn't a date: use 2026-12-05 or 2026-12-05T10:00:00Z") from e
+
+
 def runs_filter(args=None):
   """
   The selection from the query string, shared by /runs and /experiments, or from `args`, the same keys in a body.
@@ -78,16 +95,23 @@ def runs_filter(args=None):
   origins = parse_origins(args.get('origin'))
   with_ci = not origins or 'ci' in origins
   days = _int('since_days', DEFAULT_DAYS, 1, MAX_DAYS, args)
-  if with_ci and days > MAX_DAYS_WITH_CI:
-    raise ValueError(f"With the CI's runs, ask for at most {MAX_DAYS_WITH_CI} days (since_days), or leave them out with origin=webapp,local")
+  now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+  start, until = _date('from', args), _date('to', args, end=True)
+  since = start or (until or now) - datetime.timedelta(days=days)
+  if until and until <= since:
+    raise ValueError("`to` is before `from`")
+  # (from the morning of the first day)
+  if with_ci and (days > MAX_DAYS_WITH_CI if start is None else now - since > datetime.timedelta(days=MAX_DAYS_WITH_CI + 1)):
+    raise ValueError(f"With the CI's runs, ask for at most {MAX_DAYS_WITH_CI} days (since_days, from), or leave them out with origin=webapp,local")
   statuses = [s.strip() for s in (args.get('status') or '').split(',') if s.strip()]
   unknown = [s for s in statuses if s not in STATUSES]
   if unknown:
     raise ValueError(f"Unknown status {', '.join(unknown)}: use {', '.join(STATUSES)}")
   return RunsFilter(
     project=project,
-    # naive UTC, like the database's dates
-    since=datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) - datetime.timedelta(days=days),
+    since=since,
+    until=until,
+    exact=start is not None or until is not None,
     experiment=(args.get('experiment') or '').strip('/') or None,
     identity=identity,
     scope=scope,
@@ -137,7 +161,7 @@ def get_experiments():
   """
   A project's experiments: its batches' labels without the "@user| " prefix of runs made outside the CI, with
   how many runs each has, how many run or failed, and when it last got a run. The web app folds them by their slashes.
-  ?project= (required), ?since_days= (default 30), ?scope=mine|others|all, ?origin=webapp,local,ci, ?user=,
+  ?project= (required), ?since_days= (default 30) or ?from= and ?to=, ?scope=mine|others|all, ?origin=webapp,local,ci, ?user=, ?status=,
   ?from_code=1 (only runs started with qaboard.start_run()). X-Has-More: more experiments than we list.
   """
   try:
@@ -214,8 +238,9 @@ def get_runs():
     selection. Runs without the metric, or whose last value was NaN, are last.
   - Pages: ?limit= (default 100, at most 500) &offset= (at most 100000). X-Has-More says if there are more.
   - ?ids=a,b: those runs of the project, whatever the rest of the selection says (at most 200).
-  With the CI's runs (no ?origin=, or with ci), ?since_days= is at most 90. Runs that run now are listed whenever they started.
-  X-Older, on the first page: how many runs of the selection (but ?q=) are older than ?since_days=. 1001: more than 1000.
+  - ?from=2026-12-01&to=2026-12-05, instead of ?since_days=: the runs that started then, the last day included.
+  With the CI's runs (no ?origin=, or with ci), only the last 90 days. With ?since_days=, runs that run now are listed whenever they started.
+  X-Older, on the first page: how many runs of the selection (but ?q=) are older than ?since_days= or ?from=. 1001: more than 1000.
   """
   try:
     selection = runs_filter()

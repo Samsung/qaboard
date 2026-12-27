@@ -223,6 +223,32 @@ def test_runs_that_run_are_listed_whenever_they_started(postgres):
   assert ids(postgres, since=long_ago) != [training] and ended in ids(postgres, since=long_ago)
 
 
+def test_exact_dates(postgres):
+  data = Data(postgres)
+  day = lambda n: NOW - datetime.timedelta(days=n)
+  batch = data.batch('@alice| sweep')
+  runs = {n: data.run(batch, started=day(n), status='failed' if n == 3 else 'finished') for n in (1, 3, 5, 20)}
+  # it runs now, but didn't start then
+  data.run(batch, started=day(30), status='running')
+  dates = dict(since=day(6), until=day(2), exact=True)
+  assert ids(postgres, **dates) == [runs[3], runs[5]]
+  assert tree(postgres, **dates)['sweep']['runs'] == 2
+  # what is older, not what is later
+  assert older(postgres, **dates) == 2
+  # a run logged offline then, that the server got today
+  late = data.run(data.batch('@alice| offline'), started=day(4), created=NOW)
+  assert late in ids(postgres, **dates)
+
+
+def test_the_tree_counts_the_statuses_shown(postgres):
+  data = Data(postgres)
+  data.run(data.batch('@alice| good'))
+  bad = data.batch('@alice| bad')
+  data.run(bad, status='failed')
+  data.run(bad)
+  assert {name: row['runs'] for name, row in tree(postgres, statuses=['failed']).items()} == {'bad': 1}
+
+
 def test_an_experiment_without_runs_is_not_listed(postgres):
   data = Data(postgres)
   data.batch('@alice| deleted')
@@ -329,6 +355,9 @@ def call(dummy_app, handler, url, user=None):
   ('project=p&status=done', 'Unknown status'),
   ('project=p&origin=laptop', 'Unknown origin'),
   ('project=p&since_days=0', 'since_days'),
+  ('project=p&from=yesterday', "isn't a date"),
+  ('project=p&to=2026-13-01', "isn't a date"),
+  ('project=p&origin=local&from=2026-12-05&to=2026-12-01', '`to` is before `from`'),
 ])
 def test_bad_selections_are_refused(runs_api, dummy_app, query, error):
   status, body, _ = call(dummy_app, runs_api.get_runs, f'/api/v1/runs?{query}')
@@ -393,10 +422,25 @@ def test_text_filter_says_when_it_did_not_see_every_run(runs_api, dummy_app, fak
   ('offset=100001', 'offset must be between'),
   ('since_days=365', 'at most 90 days'),
   ('since_days=365&origin=ci,local', 'at most 90 days'),
+  ('from=2020-01-01&to=2020-01-02', 'at most 90 days'),
 ])
 def test_wide_selections_are_refused(runs_api, dummy_app, query, error):
   status, body, _ = call(dummy_app, runs_api.get_runs, f'/api/v1/runs?project=p&{query}')
   assert status == 400 and error in body['error']
+
+
+def test_dates_are_days_or_times_in_any_zone(runs_api, dummy_app):
+  def window(query):
+    with dummy_app.test_request_context(f'/api/v1/runs?project=p&origin=local&{query}'):
+      selection = runs_api.runs_filter()
+      return selection.since, selection.until, selection.exact
+  day = datetime.datetime
+  # the last day is included
+  assert window('from=2026-12-01&to=2026-12-05') == (day(2026, 12, 1), day(2026, 12, 6), True)
+  assert window('from=2026-12-01T00:00:00%2B02:00') == (day(2026, 11, 30, 22), None, True)
+  # without a start, the days before the end
+  assert window('to=2026-12-05T10:00:00Z&since_days=2') == (day(2026, 12, 3, 10), day(2026, 12, 5, 10), True)
+  assert window('since_days=2')[1:] == (None, False)
 
 
 def test_long_windows_without_the_ci(runs_api, dummy_app, fake_db):
