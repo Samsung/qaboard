@@ -785,6 +785,41 @@ with qb.start_run(input="train/coco-mini") as run:
     self.assertIn('model.onnx', server.files)
 
 
+class TestWhatRunsSayForLists(ActiveRunTestCase):
+  """What the Runs page needs to be right without opening each run"""
+  def test_a_run_that_ended_well_is_not_replaced_without_a_word(self):
+    server = self.server()
+    script = ("import qaboard as qb\n"
+              "with qb.start_run(experiment='sweep', configs=[{'lr': 0.1}], capture_output=False) as run:\n"
+              "  run.log({'loss': 1})\n"
+              "  if False: raise ValueError('no such dataset')\n")
+    said = "it replaces the earlier one, that ended well"
+    self.assertNotIn(said, self.python(code=script, server=server).stderr)
+    again = self.python(code=script, server=server)
+    self.assertEqual(again.returncode, 0, again.stderr)
+    self.assertIn(said, again.stderr)
+    self.assertIn("{'seed': 1}", again.stderr)
+    # other parameters: another run
+    self.assertNotIn(said, self.python(code=script.replace('0.1', '0.2'), server=server).stderr)
+    # a run that failed is there to be done again
+    self.python(code=script.replace('False', 'True'), server=server)
+    self.assertNotIn(said, self.python(code=script, server=server).stderr)
+
+  def test_why_it_failed_and_which_metrics_diverged(self):
+    server = self.server()
+    result = self.python(code="import qaboard as qb\n"
+                         "with qb.start_run(experiment='a//b/', summary={'best': 'min'}, capture_output=False) as run:\n"
+                         "  for step, loss in enumerate([0.5, 0.1, float('nan'), float('inf')]):\n"
+                         "    run.log({'loss': loss, 'best': loss, 'recovers': 1 if step == 3 else loss})\n"
+                         "  raise ValueError('no such dataset\\nmore')\n", server=server)
+    self.assertNotEqual(result.returncode, 0)
+    last = server.outputs()[-1]
+    self.assertEqual(last['data']['error'], 'ValueError: no such dataset\nmore')
+    # the last finite value is the metric, and isn't its result
+    self.assertEqual((last['metrics']['loss'], last['data']['not_finite']), (0.1, {'loss': 2}))
+    self.assertEqual(last['batch_label'].split('| ')[-1], 'a/b')
+
+
 class TestWhenTheServerIsAway(ActiveRunTestCase):
   """Logging never fails, or waits, because of the server: the files have everything."""
   def test_no_server(self):

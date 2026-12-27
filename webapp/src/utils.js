@@ -152,6 +152,29 @@ const safe_regex = s => {
   }
 }
 
+// Numbers are compared as numbers: "wd=0" doesn't keep wd=0.05, "lr=1e-3" keeps lr=0.001, and "lr>0.01", "lr<=1e-3" work
+// ("lr<:1e-3" once "=" is ":"). A value that isn't a number still matches by its start: "version=1" keeps version=1.2.3.
+// The same as _number_matcher in qaboard/filters.py
+const on_number = /^([a-z0-9_./@-]+)(:|[<>]:?)([+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:e[+-]?[0-9]+)?)$/;
+const is_number_text = /^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:e[+-]?[0-9]+)?$/;
+const compare_numbers = {
+  ':': (a, b) => a === b, '<': (a, b) => a < b, '>': (a, b) => a > b, '<:': (a, b) => a <= b, '>:': (a, b) => a >= b,
+};
+const number_matcher = token => {
+  const parsed = token.match(on_number);
+  if (!parsed || /^id:\d+$/.test(token)) return null;
+  const [, key, operator, text] = parsed;
+  const start = `${key}:`;
+  return searched => {
+    for (let at = searched.indexOf(start); at >= 0; at = searched.indexOf(start, at + start.length)) {
+      const value = searched.slice(at + start.length).match(/^[^\s,}\]]*/)[0];
+      if (is_number_text.test(value) ? compare_numbers[operator](Number(value), Number(text)) : operator === ':' && value.startsWith(text))
+        return true;
+    }
+    return false;
+  };
+};
+
 const match_query = pattern => {
   if (pattern === undefined || pattern === null)
     return () => true
@@ -171,10 +194,12 @@ const match_query = pattern => {
   const positive_tokens = tokens.filter(t => t[0] !== "-");
   // id:12 is run 12, not 123
   const token_regex = t => /^id:\d+$/.test(t) ? new RegExp(`${t}(?!\\d)`) : safe_regex(t)
-  const positive_regexps = positive_tokens.map(token_regex)
-  const negative_matchers = negative_tokens.map(t => /^id:\d+$/.test(t) ? s => token_regex(t).test(s) : s => s.includes(t))
+  const positive_matchers = positive_tokens.map(t => {
+    const regex = number_matcher(t) ?? token_regex(t)
+    return typeof regex === 'function' ? regex : s => regex.test(s)
+  })
+  const negative_matchers = negative_tokens.map(t => number_matcher(t) ?? (/^id:\d+$/.test(t) ? s => token_regex(t).test(s) : s => s.includes(t)))
   // console.log(positive_tokens, negative_tokens)
-  // console.log(pattern, positive_regexps)
   return query => {
     // console.log("query", query)
     const searched = query.toLowerCase().replace(/(=+|: )/g, ":").replace(/"/g, "");
@@ -183,7 +208,7 @@ const match_query = pattern => {
       return false;
     if (positive_tokens.length === 0)
       return true;
-    return positive_regexps.every(r => searched.match(r))
+    return positive_matchers.every(matches => matches(searched))
   }
 }
 

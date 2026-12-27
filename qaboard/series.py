@@ -391,6 +391,7 @@ class SeriesWriter:
     self.history = history
     self.series: dict[str, Downsampled] = {}
     self.last: dict[str, float] = {}       # the last finite value of each series
+    self.not_finite: dict[str, int] = {}   # the series that are NaN or infinite now, and since which step
     self.stats: dict[str, list[float]] = {}  # of its finite values: [min, max, sum, how many]
     self.last_step = -1
     self.started_at: float | None = by_time_since
@@ -481,7 +482,10 @@ class SeriesWriter:
         if x is None or not math.isfinite(x):
           x = self.last.get(series.axis)
       series.add(step, value, time, x)
-      if math.isfinite(value):
+      if not math.isfinite(value):
+        self.not_finite.setdefault(key, step)
+      else:
+        self.not_finite.pop(key, None)
         self.last[key] = value
         stats = self.stats.get(key)
         if stats is None:

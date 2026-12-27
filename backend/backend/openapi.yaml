@@ -597,10 +597,24 @@ paths:
           in: query
           description: >-
             The web app's filter on runs (inputs, configurations, parameters, `id:`...), that also matches the
-            experiment, who ran it and the commit. It reads at most the 5000 latest runs: the `X-Scanned` header
+            experiment, who ran it and the commit (`user:alice`, `branch:main`). Numbers are compared as numbers:
+            `lr=1e-3`, `lr<=0.01`. It reads at most the 5000 latest runs (or first, with `sort`): the `X-Scanned` header
             says when it stopped there. Words are RE2 regular expressions: others (lookarounds, backreferences) get a 400.
           schema: {type: string}
           example: lr=0.001
+        - name: sort
+          in: query
+          description: >-
+            `metrics.<name>`, `started` or `duration`, with a `-` before for the largest first, over all the runs of the
+            selection. Runs without the metric come last, and those whose last value was NaN or infinite
+            (`data.not_finite`). By default, the running first, then the latest.
+          schema: {type: string}
+          example: -metrics.val/mAP
+        - name: ids
+          in: query
+          description: >-
+            Comma-separated, at most 200: only these runs of the project, whatever the rest of the selection says.
+          schema: {type: string}
         - name: limit
           in: query
           schema: {type: integer, minimum: 1, maximum: 500, default: 100}
@@ -614,6 +628,10 @@ paths:
             X-Has-More: {$ref: "#/components/headers/X-Has-More"}
             X-Scanned:
               description: With `q`, when the filter only looked at this many runs, the latest of the selection.
+              schema: {type: string}
+            X-Older:
+              description: >-
+                On the first page, without the CI's runs: how many runs `since_days` leaves out (1001: more than 1000).
               schema: {type: string}
           content:
             application/json:
@@ -641,6 +659,71 @@ paths:
                             message: {type: string, nullable: true}
                             committer_name: {type: string, nullable: true}
                             authored_datetime: {type: string, format: date-time, nullable: true}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
+  /runs/delete:
+    post:
+      tags: [Runs]
+      operationId: deleteRuns
+      summary: Delete several runs
+      description: >-
+        Deletes runs of a project and their files, whoever ran them. Needs the developer role. There is no undo.
+        Runs that didn't end are kept, and those of milestones (but the failed ones). Each deletion is in the audit log
+        (`run.delete`).
+
+
+        First ask what would go, with `dry_run: true`, for a list of `ids` or for a selection, with the keys of
+        `GET /runs` (`experiment`, `since_days`, `origin`, `scope`, `user`, `status`, `q`). Then send the `ids` it
+        answered, at most 100 per request: a run that started since isn't deleted by surprise.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project]
+              properties:
+                project: {type: string}
+                ids: {type: array, maxItems: 5000, items: {type: [string, integer]}, description: "At most 100, or 5000 with `dry_run`."}
+                soft: {type: boolean, default: false, description: "Delete only their files: their metrics stay."}
+                dry_run: {type: boolean, default: false, description: "Delete nothing, say what would go."}
+                experiment: {type: string, description: "With `dry_run`: this experiment and those under it."}
+                since_days: {type: integer, default: 30, description: "With `dry_run`: use 3650 for all the runs."}
+                origin: {type: string, description: "With `dry_run`: `webapp,local` leaves out the CI's runs."}
+                scope: {type: string, enum: [all, mine, others], description: "With `dry_run`."}
+                user: {type: string, description: "With `dry_run`."}
+                status: {type: string, description: "With `dry_run`."}
+                q: {type: string, description: "With `dry_run`."}
+            example: {project: kitefin/detector, experiment: backbone/lr-sweep, since_days: 3650, origin: "webapp,local", dry_run: true}
+      responses:
+        "200":
+          description: What was deleted, or with `dry_run`, what would be.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    title: Deleted
+                    properties:
+                      deleted: {type: array, items: {type: [string, integer]}}
+                      kept: {type: array, description: "Those that weren't deleted, and why.", items: {type: object, properties: {id: {type: [string, integer]}, label: {type: string}, error: {type: string}}}}
+                      files_kept: {type: integer, description: "Runs whose files were kept, because other runs' files are in the same folder."}
+                  - type: object
+                    title: Dry run
+                    properties:
+                      total: {type: integer, description: Runs that match.}
+                      ids: {type: array, description: Those that would be deleted., items: {type: [string, integer]}}
+                      others: {type: object, description: "How many of them other people ran.", properties: {count: {type: integer}, users: {type: object, additionalProperties: {type: integer}}}}
+                      ci: {type: integer, description: How many of them the CI ran.}
+                      running: {type: integer, description: "Kept: they didn't end."}
+                      milestones: {type: object, description: "Kept: they are in milestones.", properties: {count: {type: integer}, names: {type: array, items: {type: string}}}}
+                      files_already_deleted: {type: integer, description: "With `soft`: nothing to delete."}
+                      bytes: {type: integer, description: The size of their files.}
+                      oldest: {type: string, format: date-time, nullable: true}
+                      newest: {type: string, format: date-time, nullable: true}
+                      more: {type: boolean, description: The selection has more than 5000 runs.}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}

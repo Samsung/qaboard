@@ -17,6 +17,12 @@ describe('filter_batch', () => {
     }
   });
 
+  it('compares numbers as numbers', () => {
+    const outputs = Object.fromEntries(Object.entries(fixture.on_numbers.outputs).map(([id, o]) => [id, normalize_output(o)]));
+    for (const { filter, matches } of fixture.on_numbers.cases)
+      expect(filter_batch({ outputs }, filter).outputs, `filter: ${filter}`).toEqual(matches);
+  });
+
   it('status:missed: the runs that worked and miss their targets, also counted', () => {
     const run = fields => ({ test_input_path: 'a', configurations: [], metrics: {}, is_failed: false, is_pending: false, is_running: false, missed: null, ...fields });
     const missed = [{ reason: 'no face found' }];

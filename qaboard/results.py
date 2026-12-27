@@ -165,7 +165,7 @@ def _runs_page(url: str, server: str | None = None) -> dict[str, Any] | None:
     'experiment': '/'.join(segments[index + 1:]) or None,
     # like the web app (webapp/src/runs/state.js): what it doesn't know is the default
     'scope': 'mine' if _text(query, 'scope') == 'mine' else 'all',
-    'since': int(days) if days and days.isdigit() and int(days) > 0 else 30,
+    'since': min(int(days), MAX_DAYS) if days and days.isdigit() and int(days) > 0 else 30,
     'status': statuses or None,
     'filter': _text(query, 'q'),
     'user': _text(query, 'user'),
@@ -174,6 +174,9 @@ def _runs_page(url: str, server: str | None = None) -> dict[str, Any] | None:
   }
 
 
+# How many runs the server takes by their ids, and the longest time window (backend/backend/api/runs.py)
+MAX_IDS = 200
+MAX_DAYS = 3650
 # The web app's project routes matched before the Runs page (webapp/src/route_paths.js)
 FIRST_ROUTES = ('committer', 'commits', 'commit', 'dashboard', 'trends', 'history', 'milestone')
 # a run in the Runs page's address: its public id, or its integer id
@@ -609,7 +612,7 @@ def _since_days(since: int | datetime.timedelta | datetime.datetime | datetime.d
 def _project_runs(project: str, *, experiment: str | None, since: Any, scope: str | None, user: str | None,
                   status: str | Sequence[str] | None, include_ci: bool | None, filter: str | None,
                   limit: int | None, server: str | None, token: str | None, include_deleted: bool,
-                  include_hidden: bool, dry_run: bool) -> Runs:
+                  include_hidden: bool, dry_run: bool, ids: Sequence[str] = ()) -> Runs:
   """A project's runs across commits, from GET /api/v1/runs: what the Runs page lists"""
   if scope is not None and scope not in SCOPES:
     raise ValueError(f"scope={scope!r}: expected one of {', '.join(map(repr, SCOPES))}")
@@ -622,7 +625,7 @@ def _project_runs(project: str, *, experiment: str | None, since: Any, scope: st
   server_url = (server or default_server()[0]).rstrip('/')
   params: dict[str, Any] = {'project': project}
   if experiment:
-    params['experiment'] = experiment.strip('/')
+    params['experiment'] = '/'.join(part for part in experiment.split('/') if part)
   days = _since_days(since)
   if days:
     params['since_days'] = days
@@ -637,6 +640,9 @@ def _project_runs(project: str, *, experiment: str | None, since: Any, scope: st
   # like the Runs page: the CI's runs are left out unless asked
   if not include_ci:
     params['origin'] = 'webapp,local'
+  if ids:
+    # those of a link, also when they are older than its time window. Older servers ignore it, and answer the page
+    params['ids'] = ','.join(ids)
   rows: list[dict[str, Any]] = []
   seen: set = set()
   offset = 0
@@ -706,8 +712,10 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
     # the Runs page's address: what it lists, unless arguments say otherwise
     if side != 'new' or commit is not None or branch is not None or batch is not None:
       raise ValueError(f"{url} is a Runs page: it lists runs across commits, without commit=, branch=, batch= or side=")
+    narrowed = any(value is not None for value in (experiment, since, scope, user, status, include_ci, filter, limit))
     found = _project_runs(
       project or page['project'],
+      ids=() if narrowed or len(page['selected']) > MAX_IDS else page['selected'],
       experiment=experiment if experiment is not None else page['experiment'],
       since=since if since is not None else page['since'],
       scope=scope if scope is not None else page['scope'],

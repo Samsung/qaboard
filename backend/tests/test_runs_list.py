@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from backend.mine import Identity
-from backend.runs_list import RunsFilter, experiment_of, experiments_sql, experiment_rows, run_ids_sql, escape_like
+from backend.runs_list import MAX_OLDER, RunsFilter, count_older_sql, experiment_of, experiments_sql, experiment_rows, parse_sort, run_ids_sql, escape_like
 
 
 NOW = datetime.datetime(2026, 11, 17, 12, 0)
@@ -67,7 +67,8 @@ def postgres():
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE outputs (
         id serial PRIMARY KEY, batch_id integer, output_type text, created_date timestamp, started_at timestamp,
-        queued_at timestamp, is_pending boolean, is_running boolean, is_failed boolean, deleted boolean, missed jsonb
+        queued_at timestamp, finished_at timestamp, is_pending boolean, is_running boolean, is_failed boolean, deleted boolean,
+        missed jsonb, metrics jsonb NOT NULL DEFAULT '{}', data jsonb NOT NULL DEFAULT '{}'
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE projects (id text PRIMARY KEY, data jsonb NOT NULL DEFAULT '{}') ON COMMIT DROP;
     """)
@@ -115,8 +116,12 @@ def tree(cursor, **kwargs):
   return {row['experiment']: row for row in rows}
 
 
-def ids(cursor, limit=100, offset=0, **kwargs):
-  return [row[0] for row in execute(cursor, *run_ids_sql(selection(**kwargs), limit, offset))]
+def ids(cursor, limit=100, offset=0, sort=None, **kwargs):
+  return [row[0] for row in execute(cursor, *run_ids_sql(selection(**kwargs), limit, offset, parse_sort(sort)))]
+
+
+def older(cursor, **kwargs):
+  return execute(cursor, *count_older_sql(selection(**kwargs)))[0][0]
 
 
 def test_experiments_and_runs(postgres):
@@ -201,6 +206,71 @@ def test_old_runs_done_again_and_stale_flags(postgres):
   assert tree(postgres)['sweep']['running'] == 0
 
 
+def test_runs_that_run_are_listed_whenever_they_started(postgres):
+  data = Data(postgres)
+  long_ago = NOW - datetime.timedelta(days=60)
+  batch = data.batch('@alice| long', latest=long_ago)
+  training = data.run(batch, started=long_ago, status='running')
+  ended = data.run(batch, started=long_ago)
+  # one that waits since then never started: its batch isn't recent either
+  data.run(data.batch('@alice| stuck', latest=long_ago), started=None, created=long_ago, status='pending')
+  assert ids(postgres) == [training]
+  assert {name: row['runs'] for name, row in tree(postgres).items()} == {'long': 1}
+  # what the window leaves out, to say so
+  assert older(postgres) == 2 and older(postgres, experiment='long') == 1
+  assert older(postgres, statuses=['failed']) == 0 and older(postgres, user='bob') == 0
+  assert ids(postgres, since=long_ago) != [training] and ended in ids(postgres, since=long_ago)
+
+
+def test_an_experiment_without_runs_is_not_listed(postgres):
+  data = Data(postgres)
+  data.batch('@alice| deleted')
+  data.run(data.batch('@alice| only/old', latest=NOW), started=NOW - datetime.timedelta(days=30))
+  data.run(data.batch('@alice| kept'))
+  assert set(tree(postgres)) == {'kept'}
+
+
+def test_slashes_of_experiments_are_normalized(postgres):
+  assert experiment_of('@alice| a//b/') == 'a/b'
+  data = Data(postgres)
+  runs = [data.run(data.batch(label), started=NOW - datetime.timedelta(hours=i)) for i, label in enumerate(['@alice| a//b', 'a/b', '/a/b/', 'a///b//c'])]
+  assert {name: row['runs'] for name, row in tree(postgres).items()} == {'a/b': 3, 'a/b/c': 1}
+  assert ids(postgres, experiment='a/b') == runs == ids(postgres, experiment='a//b/')
+
+
+def test_sorted_by_a_metric_over_every_run(postgres):
+  data = Data(postgres)
+  batch = data.batch('@alice| sweep')
+  def run(hours, metrics, status='finished', data_='{}'):
+    id = data.run(batch, started=NOW - datetime.timedelta(hours=hours), status=status)
+    postgres.execute("UPDATE outputs SET metrics = %s, data = %s, finished_at = started_at + %s * interval '1 minute' WHERE id = %s", (metrics, data_, hours, id))
+    return id
+  # the best is the oldest
+  live = run(1, '{"val/loss": 0.5}', status='running')
+  none = run(2, '{}')
+  # not a number: texts, and numbers too large for a float don't break the page
+  text = run(3, '{"val/loss": "0.1"}')
+  huge = run(4, '{"val/loss": 1e400}')
+  # its last value was NaN: the finite one before isn't its result
+  diverged = run(5, '{"val/loss": 0.0001}', data_='{"not_finite": {"val/loss": 120}}')
+  best = run(6, '{"val/loss": 0.01}')
+  assert ids(postgres, sort='metrics.val/loss') == [best, live, huge, none, text, diverged]
+  assert ids(postgres, sort='-metrics.val/loss') == [huge, live, best, none, text, diverged]
+  assert ids(postgres, sort='metrics.val/loss', limit=1) == [best]
+  # equal: the latest first
+  assert ids(postgres, sort='metrics.unknown') == [live, none, text, huge, diverged, best]
+  assert ids(postgres, sort='started') == [best, diverged, huge, text, none, live]
+  assert ids(postgres, sort='-duration')[:2] == [best, diverged]
+  # a metric's name is data
+  assert len(ids(postgres, sort="metrics.x' OR 1=1 --")) == 6
+
+
+@pytest.mark.parametrize('sort', ['user', 'metrics.', '-', 'o.id', 'started; DROP TABLE outputs'])
+def test_unknown_sorts_are_refused(sort):
+  with pytest.raises(ValueError, match="Can't sort by"):
+    parse_sort(sort)
+
+
 def test_runs_from_code_are_marked_once(postgres, monkeypatch):
   from backend.runs_list import mark_runs_from_code
   data = Data(postgres)
@@ -282,7 +352,7 @@ def fake_db(runs_api, monkeypatch):
   reads = {'run_ids': [], 'loaded': 0}
   def setup(n):
     everything = fake_runs(n)
-    def run_ids(session, selection, limit, offset):
+    def run_ids(session, selection, limit, offset, sort=None):
       reads['run_ids'].append((limit, offset))
       return [r['id'] for r in everything[offset:offset + limit]]
     def load(ids):
@@ -290,6 +360,7 @@ def fake_db(runs_api, monkeypatch):
       return [everything[i] for i in ids]
     monkeypatch.setattr(runs_api, 'run_ids', run_ids)
     monkeypatch.setattr(runs_api, '_load', load)
+    monkeypatch.setattr(runs_api, 'count_older', lambda session, selection: 0)
     monkeypatch.setattr(runs_api, '_bounded', lambda: None)
     return reads
   return setup
@@ -340,3 +411,23 @@ def test_slow_selections_say_what_to_do(runs_api, dummy_app, monkeypatch):
   monkeypatch.setattr(runs_api, 'experiments', slow)
   status, body, _ = call(dummy_app, runs_api.get_experiments, '/api/v1/experiments?project=p')
   assert status == 503 and body['reason'] == 'too_long'
+
+
+def test_what_the_window_leaves_out_is_said_once(runs_api, dummy_app, fake_db, monkeypatch):
+  fake_db(3)
+  monkeypatch.setattr(runs_api, 'count_older', lambda session, selection: 12)
+  _, _, headers = call(dummy_app, runs_api.get_runs, '/api/v1/runs?project=p&origin=webapp,local')
+  assert headers['X-Older'] == '12' and 'X-Older' in headers['Access-Control-Expose-Headers']
+  # not on the next pages, nor with the CI's runs: a project always has older ones
+  for query in ('origin=webapp,local&offset=1', 'origin=', 'origin=ci,local'):
+    _, _, headers = call(dummy_app, runs_api.get_runs, f'/api/v1/runs?project=p&{query}')
+    assert 'X-Older' not in headers
+
+
+def test_filters_name_what_they_look_at(runs_api):
+  matches = runs_api.match_query
+  text = runs_api.searched_text(fake_runs(1)[0])
+  for q in ('user:alice', 'user=alice', 'branch:main', 'experiment:sweep', 'alice', 'main', 'commit:abc'):
+    assert matches(q)(text), q
+  for q in ('user:bob', 'branch:alice', '-user:alice'):
+    assert not matches(q)(text), q

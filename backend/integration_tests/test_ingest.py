@@ -392,3 +392,16 @@ def test_results_read_each_row_once(client):
   answer.pop('local_changes_level')
   saved = client.get(f"/api/v1/output/{run['id']}").get_json()
   assert answer == {key: saved[key] for key in answer}
+
+
+def test_why_a_run_failed_and_what_diverged_are_its_last_end_s(client, make_client):
+  """data.error and data.not_finite: a line for lists, forgotten when the run is done again"""
+  from backend.models import Output
+  def ends(**fields):
+    assert client.post("/api/v1/output/", json=output_payload(is_pending=False, is_running=False, **fields)).status_code == 200
+    return Output.query.order_by(Output.id.desc()).first().data
+  data = ends(is_failed=True, data={"error": f" ValueError: {'x' * 1000}", "not_finite": {"val/loss": 12, "bad": "x"}})
+  assert data["error"].startswith("ValueError: x") and len(data["error"]) == 300
+  assert data["not_finite"] == {"val/loss": 12}
+  data = ends(is_failed=False, data={"error": "not of a run that worked"})
+  assert "error" not in data and "not_finite" not in data

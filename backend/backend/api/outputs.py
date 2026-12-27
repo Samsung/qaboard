@@ -274,6 +274,48 @@ def run_meta(output) -> dict:
   }, items=20)
 
 
+def delete_run(output, soft: bool, also=(), **meta):
+  """
+  Deletes a run and its files (with `soft`, only its files), records it in the audit log, and commits. The callers checked
+  who asks, that it ended, and its milestones. Returns the runs whose files are in its folder, when it was kept for them.
+  `also`: the ids of the runs deleted with it. `meta`: more for the audit log. Raises SharedFolderError, UnsafePathError.
+  """
+  # which folder is deleted: with it, admins can tell what else was in it. Only where people see the server's paths
+  folder = {"folder": str(output.output_dir)} if shared_paths() else {}
+  others = output.delete(soft=soft, also=also)
+  audit('run.delete', 'run', output.id, run_label(output), project_id=output.batch.ci_commit.project_id,
+        meta={**run_meta(output), "soft": soft, **folder, **({"files_kept": True} if others else {}), **meta})
+  if not soft:
+    db_session.delete(output)
+  # soft deletes mark the run as deleted
+  db_session.commit()
+  return others
+
+
+def delete_empty_batches(batch_ids) -> None:
+  """
+  The batches whose last run was deleted go too: else their commit's page keeps listing an experiment without runs.
+  Not the CI's, nor those that remember commands (`qa batch`, tunings): they still say what was started, and with
+  what log. People delete those from the batch's menu.
+  """
+  from .. import deleted_batches
+  from ..models import Batch
+  for batch_id in sorted(set(batch_ids)):
+    # locked: a run that starts in it now waits, then is refused, and `start_run()` tells the server about it again
+    batch = db_session.query(Batch).filter(Batch.id == batch_id).with_for_update().one_or_none()
+    data = (batch.data or {}) if batch is not None else {}
+    if (batch is None or batch.origin in (None, 'ci') or data.get('commands') or data.get('submissions')
+        or db_session.query(Output.id).filter(Output.batch_id == batch_id).first() is not None):
+      db_session.rollback()
+      continue
+    # lists still say people ran there (models/DeletedBatch.py)
+    deleted = deleted_batches.snapshot(db_session, batch)
+    db_session.delete(batch)
+    db_session.flush()
+    deleted_batches.record(db_session, deleted, deleted_by=g.user.get('user_name'))
+    db_session.commit()
+
+
 # What run.update events say changed
 AUDITED_STATUS = ('is_failed', 'is_pending', 'is_running')
 
@@ -354,20 +396,14 @@ def update_output(output_id):
       if names := milestone_names(output.batch, g.user.get('user_id')):
         return jsonify({"error": f"This run is in a milestone ({', '.join(names)}): it is kept. Delete the milestone first, or delete only its files."}), 403
     batch_id = output.batch_id
-    # which folder is deleted: with it, admins can tell what else was in it. Only where people see the server's paths
-    folder = {"folder": str(output.output_dir)} if shared_paths() else {}
     try:
-      others = output.delete(soft=soft)
+      others = delete_run(output, soft=soft)
     except SharedFolderError as e:
       return jsonify({"error": f"Its files were kept: {describe(e.others)} saved theirs in the same folder. Delete those first."}), 409
     except UnsafePathError as e:
       return jsonify({"error": f"{e}"}), 400
-    audit('run.delete', 'run', output.id, run_label(output), project_id=output.batch.ci_commit.project_id,
-          meta={**run_meta(output), "soft": soft, **folder, **({"files_kept": True} if others else {})})
     if not soft:
-      db_session.delete(output)
-    # soft deletes mark the run as deleted
-    db_session.commit()
+      delete_empty_batches([batch_id])
     from ..storage_usage import refresh_soon
     refresh_soon([batch_id])
     if others:
@@ -1266,7 +1302,16 @@ def save_output(data):
     # False when the metrics don't say: batches count NULL as neither valid nor failed
     output.is_failed = bool(data.get('is_failed', False) or metrics.get('is_failed'))
   # why the run says it was stopped (qaboard/stopped.py), shown on its card: only what this end says
-  output.data.pop('stopped', None)
+  # ...the error it failed with, in a line, and its metrics that ended NaN or infinite: {name: since which step}
+  # (qaboard/active_run.py, qa.py)
+  for key in ('stopped', 'error', 'not_finite'):
+    output.data.pop(key, None)
+  error, not_finite = sent_data.get('error'), sent_data.get('not_finite')
+  if output.is_failed and isinstance(error, str) and error.strip():
+    output.data['error'] = error.strip()[:MAX_STOPPED_TEXT]
+  if isinstance(not_finite, dict) and not_finite:
+    output.data['not_finite'] = {str(name)[:MAX_KEY_LENGTH]: step for name, step in list(not_finite.items())[:100]
+                                 if isinstance(step, int) and not isinstance(step, bool)}
   why = sent_data.get('stopped')
   if output.is_failed and isinstance(why, str) and why.strip():
     output.data['stopped'] = why.strip()[:MAX_STOPPED_TEXT]
