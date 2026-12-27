@@ -139,3 +139,27 @@ class TestBitAccuracy(RedTeam):
     self.assertEqual(said(result({}, {'patterns': ['a.json'], 'ignore': ['b']})), [('files compared for bit accuracy: a.json → all', False), ('files that bit accuracy ignores: b → none', False)])
     self.assertEqual(said(result({'ignore': ['b']}, {'ignore': 'b'})), [])
     self.assertEqual(said(result({'ignore': ['b']}, {}, required=False)), [])
+
+
+class TestCrashes(RedTeam):
+  def test_values_that_no_float_can_be(self):
+    """JSON has integers of any size. The comparison failed, for the commit and for those compared with it later"""
+    for metric in ('psnr', 'other'):
+      new = [{**r, 'metrics': {**r['metrics'], metric: 10**400}} if i == 0 else r for i, r in enumerate(changed(self.ref))]
+      result = check(new, self.ref, [MEDIAN, EACH])
+      self.assertEqual(result['verdict'], 'fail' if metric == 'psnr' else 'pass')
+      self.assertEqual(check(changed(self.ref), new, [MEDIAN, EACH])['verdict'], 'pass')
+    from qaboard.targets import missed_targets
+    self.assertEqual(missed_targets({'psnr': 10**400}, {'psnr': {'target': 1, 'target_passfail': True}}), [])
+
+  def test_a_scale_that_is_a_text(self):
+    result = check(self.worse, self.ref, [{'metric': 'psnr', 'max_regression': '1 dB'}, {'metric': 'psnr', 'min': 3}], {**DEFINITIONS, 'psnr': {'smaller_is_better': False, 'suffix': ' dB', 'scale': 'x'}})
+    self.assertEqual([c['status'] for c in checks_of(result)], ['fail', 'pass', 'pass'])
+
+  def test_a_configuration_that_cant_be_read_says_why(self):
+    g = gate_module()
+    for kind in ('max', 'max_regression'):
+      with self.assertRaisesRegex(g.GateConfigError, rf'rules\[0\]\.{kind}: expected'):
+        g.parse_config({'gate': {'rules': [{'metric': 'psnr', kind: 10**400}]}})
+    for project in ('kitefin', ['kitefin'], 3):
+      self.assertIsNone(g.parse_config({'project': project, 'gate': {}}).reference)

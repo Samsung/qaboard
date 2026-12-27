@@ -180,7 +180,11 @@ def is_number(value) -> bool:
   """Metrics that are numbers. Not booleans like is_failed: failed runs have their own counts."""
   if isinstance(value, bool) or not isinstance(value, (int, float)):
     return False
-  return math.isfinite(value)
+  try:
+    return math.isfinite(value)
+  except OverflowError:
+    # JSON has integers of any size, and computing with those that no float can be fails
+    return False
 
 
 def finite(value: Optional[float]) -> Optional[float]:
@@ -259,8 +263,9 @@ def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
     info[key] = {
       'label': label,
       'short_label': m.get('short_label') or label,
-      'suffix': m.get('suffix') or '',
-      'scale': m.get('scale') or 1.0,
+      # metrics files can have anything: a text can't be multiplied
+      'suffix': str(m.get('suffix') or ''),
+      'scale': m['scale'] if is_number(m.get('scale')) and m['scale'] else 1.0,
       'smaller_is_better': smaller_is_better(m),
       'direction_guessed': m.get('direction_guessed') is True,
       'target': m.get('target'),
