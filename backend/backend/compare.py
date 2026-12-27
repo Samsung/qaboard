@@ -293,7 +293,32 @@ def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], count_fail
 
 def metrics_with_numbers(outputs: List[Dict]) -> List[str]:
   """The names of the metrics that some of those runs have a number for, in the order they first appear"""
-  return list(dict.fromkeys(key for o in outputs for key, value in (o.get('metrics') or {}).items() if is_number(value)))
+  return list(dict.fromkeys(key for o in outputs for key in numbers_of(o, None)))
+
+
+def metrics_with_results(outputs: List[Dict]) -> List[str]:
+  """...and those that some have a result for: see results_of"""
+  return list(dict.fromkeys(key for o in outputs for key in results_of(o, None)))
+
+
+def diverged_metrics(output: Optional[Dict], metrics: Optional[List[str]] = None) -> Dict[str, int]:
+  """
+  {metric: since which step} for those whose series ended NaN or infinite (`data.not_finite`, sent by the SDK), among `metrics` if
+  given. The run's metric is then the last finite value: it isn't its result (`_not_finite` in qaboard/active_run.py).
+  """
+  data = (output or {}).get('data')
+  not_finite = data.get('not_finite') if isinstance(data, dict) else None
+  if not isinstance(not_finite, dict):
+    return {}
+  # a value that a script gave the run since is one
+  added = data.get('added_metrics')
+  return {key: step for key, step in not_finite.items() if (metrics is None or key in metrics) and not (isinstance(added, dict) and key in added)}
+
+
+def results_of(output: Dict, metrics: Optional[List[str]]) -> Dict[str, float]:
+  """A run's metrics that are its results: numbers, and not the last one before it diverged"""
+  diverged = diverged_metrics(output)
+  return {key: value for key, value in numbers_of(output, metrics).items() if key not in diverged}
 
 
 def numbers_of(output: Dict, metrics: Optional[List[str]]) -> Dict[str, float]:
@@ -345,14 +370,15 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
     inputs.
   Failed runs aren't in those numbers, unless `count_failed` (`count_failed_runs` in the project's settings). They are in `tests`.
   Per run, the Metrics diff's: its reference run, how they differ, and the change of each metric. `lost_metrics`, only when
-  there are some: {metric: the reference run's number} when the new run has none (not returned, null, NaN, infinite, text),
-  failed runs included.
+  there are some: {metric: the reference run's result} when the new run has none (not returned, null, NaN, infinite, text, or its
+  series ended NaN), failed runs included. `not_finite`, `reference_not_finite`, only when there are some: the metrics whose series
+  ended NaN or infinite, and since which step. The numbers and the cells still have their last finite value, like the web app.
   `metrics` restricts the metrics, by default all those with numbers in the new runs (in the reference's, for `lost_metrics` and
   `reference_only`).
 
   For the gate, also:
   - `reference_only`: the reference's tests that didn't run, with their numbers. See reference_only_runs.
-  - `new_metrics`, `ref_metrics`: the names of the metrics that the runs that count have numbers for, whatever `metrics` asks.
+  - `new_metrics`, `ref_metrics`: the names of the metrics that the runs that count have results for, whatever `metrics` asks.
   """
   new_all = sorted((prepare_output(o) for o in new_outputs), key=lambda o: o['id'])
   ref_all = sorted((prepare_output(o) for o in ref_outputs), key=lambda o: o['id'])
@@ -408,7 +434,8 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
         cells[key] = {**cell, 'within_tolerance': within_tolerance(new_value, cell['ref'], info[key])} if info[key]['tolerance'] is not None else cell
       elif is_number(new_value):
         cells[key] = {'new': new_value, 'ref': None, 'delta': None, 'delta_relative': None}
-    lost_metrics = {key: value for key, value in numbers_of(output_ref or {}, metrics).items() if number_of(o, key) is None}
+    not_finite, reference_not_finite = diverged_metrics(o, metrics), diverged_metrics(output_ref, metrics)
+    lost_metrics = {key: value for key, value in results_of(output_ref or {}, metrics).items() if number_of(o, key) is None or key in not_finite}
     tests.append({
       'id': o['id'],
       'reference_id': output_ref['id'] if output_ref else None,
@@ -425,13 +452,15 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       'metrics': cells,
       # apart from `metrics`, whose cells always have a `new` number for the clients that read them
       **({'lost_metrics': lost_metrics} if lost_metrics else {}),
+      **({'not_finite': not_finite} if not_finite else {}),
+      **({'reference_not_finite': reference_not_finite} if reference_not_finite else {}),
       # filled in by compare_bit_accuracy()
       'bit_accurate': None,
     })
 
   matched_all = [output_ref for output_ref, _ in matches_by_id.values() if output_ref]
   reference_only = [
-    {'id': o['id'], 'public_id': o.get('public_id'), **test_fields(o), 'metrics': numbers_of(o, metrics)}
+    {'id': o['id'], 'public_id': o.get('public_id'), **test_fields(o), 'metrics': results_of(o, metrics)}
     for o in reference_only_runs(runs, matched_all, ref_all)
   ]
   counts = lambda o: count_failed or not o.get('is_failed')  # noqa: E731
@@ -439,8 +468,8 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
     'metrics': summary,
     'tests': tests,
     'reference_only': reference_only,
-    'new_metrics': metrics_with_numbers(new_counted),
-    'ref_metrics': metrics_with_numbers([o for o in finished_outputs(ref_all) if counts(o)]),
+    'new_metrics': metrics_with_results(new_counted),
+    'ref_metrics': metrics_with_results([o for o in finished_outputs(ref_all) if counts(o)]),
   }
 
 
@@ -490,26 +519,44 @@ def run_counts(outputs: List[Dict]) -> Dict[str, int]:
 IGNORED_FILES = ['manifest.inputs.json', 'manifest.outputs.json', 'run.json', 'log.txt', 'log.lsf.txt', 'log.attempt', 'metrics.json', 'metrics_definitions.json', 'latest_attempt.txt', 'system.series.json', '.system.series.json.', '.nfs000*']
 
 
+# the logs of the runners (qaboard/attempts.py): a run done elsewhere hasn't the same
+RUNNER_LOG = re.compile(r'log\.(lsf|dask|k8s|pending)\.txt')
+
+
+def _as_list(value: Any) -> List:
+  return list(value) if isinstance(value, (list, tuple)) else [value]
+
+
+def checked_files(manifest: Dict, bit_accuracy_config: Optional[Dict] = None) -> List[str]:
+  """The files of a manifest that count for bit accuracy: those that `bit_accuracy.patterns` and `ignore` say, but QA-Board's own"""
+  config = bit_accuracy_config or {}
+  patterns = [f'*{pattern}' for pattern in _as_list(config.get('patterns') or ['*'])]
+  ignored = [f'{i}*' for i in [*_as_list(config.get('ignore') or []), *IGNORED_FILES]]
+  return [filename for filename in manifest
+          if any(fnmatch.fnmatch(filename, p) for p in patterns) and not any(fnmatch.fnmatch(filename, i) for i in ignored)]
+
+
+def one_sided_files(manifest_new: Dict, manifest_ref: Dict, bit_accuracy_config: Optional[Dict] = None) -> Tuple[List[str], List[str], bool]:
+  """
+  The checked files that only the reference run has, those that only the new run has, and whether nothing is left of the
+  reference's: no checked file in common. `qa check-bit-accuracy` only fails for one-sided files with --strict.
+  """
+  new, ref = [{f for f in checked_files(manifest, bit_accuracy_config) if not RUNNER_LOG.fullmatch(f)} for manifest in (manifest_new, manifest_ref)]
+  return sorted(ref - new), sorted(new - ref), bool(ref) and not (ref & new)
+
+
 def compare_manifests(manifest_new: Dict, manifest_ref: Dict, bit_accuracy_config: Optional[Dict] = None) -> Tuple[List[str], List[str]]:
   """
   The files that differ between two output manifests, and those they can't compare: a manifest lists them without a
-  hash (e.g. the run was killed). Files in only one of them are not compared.
+  hash (e.g. the run was killed). Files in only one of them are not compared: see one_sided_files.
   """
-  config = bit_accuracy_config or {}
-  patterns = config.get('patterns') or ['*']
-  patterns = patterns if isinstance(patterns, (list, tuple)) else [patterns]
-  ignore = config.get('ignore') or []
-  ignore = [*(ignore if isinstance(ignore, (list, tuple)) else [ignore]), *IGNORED_FILES]
   mismatch, unknown = set(), set()
-  for pattern in patterns:
-    for filename, meta in manifest_new.items():
-      if not fnmatch.fnmatch(filename, f'*{pattern}') or any(fnmatch.fnmatch(filename, f'{i}*') for i in ignore):
-        continue
-      if filename not in manifest_ref:
-        continue
-      is_same = same_content(filename, meta, manifest_ref[filename])
-      if is_same is None:
-        unknown.add(filename)
-      elif not is_same:
-        mismatch.add(filename)
+  for filename in checked_files(manifest_new, bit_accuracy_config):
+    if filename not in manifest_ref:
+      continue
+    is_same = same_content(filename, manifest_new[filename], manifest_ref[filename])
+    if is_same is None:
+      unknown.add(filename)
+    elif not is_same:
+      mismatch.add(filename)
   return sorted(mismatch), sorted(unknown)

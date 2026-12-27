@@ -53,6 +53,27 @@ def test_what_the_commit_does_not_run_or_return(client):
   assert [('lost_metrics' in t, t['is_failed']) for t in comparison['tests']] == [(False, False), (True, True)]
 
 
+def test_trainings_that_diverged(client):
+  """`start_run()` sends the last finite value of a series that ended NaN, and `data.not_finite`"""
+  send(client, 'a', {"loss": 0.1}, REFERENCE)
+  send(client, 'a', {"loss": 0.1}, data={"not_finite": {"loss": 12}})
+  [test] = compared(client)['tests']
+  assert (test['not_finite'], test['lost_metrics'], test['metrics']['loss']['new']) == ({"loss": 12}, {"loss": 0.1}, 0.1)
+  # done again, it converged
+  send(client, 'a', {"loss": 0.1})
+  [test] = compared(client)['tests']
+  assert 'not_finite' not in test and 'lost_metrics' not in test
+
+
+def test_the_reference_branch_that_a_commit_changes(client):
+  config = lambda branch: {"project": {"name": PROJECT, "reference_branch": branch}}
+  send(client, 'a', {"loss": 0.1}, REFERENCE, qaboard_config=config("main"), project_default_branch="trunk")
+  send(client, 'a', {"loss": 0.1}, qaboard_config=config("worse"))
+  reference = compared(client)['reference']
+  assert {key: reference[key] for key in ('reference_branch', 'default_branch', 'project_reference_branch')} == {
+    'reference_branch': 'main', 'default_branch': 'trunk', 'project_reference_branch': 'main'}
+
+
 def test_with_public_ids_only(client, monkeypatch):
   """What runs returned stays as they sent it, even metrics named like our ids"""
   send_reference(client)

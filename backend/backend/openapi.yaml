@@ -9538,7 +9538,7 @@ components:
           items: {type: string}
           description: >-
             The names of the metrics its runs have numbers for, whatever `metrics` asks for. Finished runs, and not those that
-            failed unless they count (`count_failed_runs`).
+            failed unless they count (`count_failed_runs`), nor those whose metric ended NaN (`not_finite`).
 
     Comparison:
       type: object
@@ -9577,6 +9577,17 @@ components:
                     The `gate:` section of the *qaboard.yaml* the reference's results were sent with, `{}` if it had
                     none, `null` if QA-Board doesn't have it. `qa gate` says when a commit loosens the rules.
                   additionalProperties: true
+                reference_branch:
+                  type: [string, "null"]
+                  description: >-
+                    `project.reference_branch` in that *qaboard.yaml*. `null` if it sets none, if QA-Board doesn't have it (`gate` is
+                    then `null` too), or if the reference is another project's commit.
+                default_branch: {type: [string, "null"], description: "The repository's default branch, `null` if QA-Board doesn't know it. It applies without `reference_branch`."}
+                project_reference_branch:
+                  type: [string, "null"]
+                  description: >-
+                    The reference branch QA-Board uses for the project, whatever the commit is compared with: a commit that changes
+                    `project.reference_branch` can be compared with a branch that says the same. `null` if QA-Board wasn't told.
         metrics:
           type: object
           description: The **Summary**'s numbers, by metric.
@@ -9688,8 +9699,21 @@ components:
                 additionalProperties: {type: number}
                 description: >-
                   Only when there are some: the metrics the reference run has a number for and this run doesn't, with the
-                  reference's value. The run didn't return them, or returned `null`, NaN, infinity or a text. In failed runs too.
-              bit_accurate: {type: [boolean, "null"], description: "With `bit_accuracy=true`: whether the files are the same, `null` if they can't be compared."}
+                  reference's value. The run didn't return them, or returned `null`, NaN, infinity or a text, or their series ended
+                  NaN or infinite (`not_finite`). In failed runs too.
+              not_finite:
+                type: object
+                additionalProperties: {type: integer}
+                description: >-
+                  Only when there are some: the metrics whose series ended NaN or infinite, e.g. a training that diverged, and since
+                  which step. In `metrics`, they have their last finite value, that isn't the run's result.
+              reference_not_finite:
+                type: object
+                additionalProperties: {type: integer}
+                description: The same for its reference run.
+              bit_accurate: {type: [boolean, "null"], description: "With `bit_accuracy=true`: whether the files are the same, `null` if they can't be compared. Files that only one run has don't count, unless none of the reference's is left."}
+              bit_accuracy_missing: {type: array, items: {type: string}, description: "Only when there are some: the checked files that the reference run has and this run doesn't, at most 20."}
+              bit_accuracy_added: {type: array, items: {type: string}, description: "Only when there are some: the checked files that only this run has, at most 20."}
               bit_accuracy_mismatch: {type: array, items: {type: string}, description: The files that differ.}
               bit_accuracy_unknown:
                 type: array
@@ -9727,6 +9751,8 @@ components:
             checked: {type: integer}
             mismatched: {type: integer}
             unavailable: {type: integer}
+            missing_files: {type: integer, description: How many runs don't have some files of their reference run.}
+            added_files: {type: integer, description: How many runs have files that their reference run doesn't.}
         count_failed_runs: {type: boolean, description: Whether failed runs are in the numbers of `metrics`.}
         project_gate:
           type: [object, "null"]

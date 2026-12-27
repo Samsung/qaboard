@@ -15,7 +15,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from backend.compare import compare_outputs, js_stringify, compare_manifests, run_counts, metrics_info, matching_output, prepare_output, ReferenceRuns
+from backend.compare import compare_outputs, js_stringify, compare_manifests, one_sided_files, run_counts, metrics_info, matching_output, prepare_output, ReferenceRuns
 
 
 FIXTURE = json.loads((Path(__file__).resolve().parents[2] / 'tests' / 'fixtures' / 'metrics-compare.json').read_text())
@@ -254,6 +254,16 @@ def test_compare_manifests():
   assert compare_manifests({'metrics_definitions.json': {'md5': 'a'}}, {'metrics_definitions.json': {'md5': 'b'}}) == ([], [])
 
 
+def test_one_sided_files():
+  new = {'out.png': {}, 'new.txt': {}, 'log.txt': {}, 'log.k8s.txt': {}, 'debug/a.png': {}}
+  ref = {'out.png': {}, 'gone.txt': {}, 'log.dask.txt': {}, 'metrics.json': {}, 'debug/b.png': {}}
+  assert one_sided_files(new, ref) == (['debug/b.png', 'gone.txt'], ['debug/a.png', 'new.txt'], False)
+  assert one_sided_files(new, ref, {'patterns': '*.txt', 'ignore': ['new']}) == (['gone.txt'], [], True)
+  assert one_sided_files(new, ref, {'ignore': 'debug/'}) == (['gone.txt'], ['new.txt'], False)
+  # the reference has nothing to check: nothing is gone
+  assert one_sided_files(new, {'log.txt': {}}) == ([], ['debug/a.png', 'new.txt', 'out.png'], False)
+
+
 def test_files_without_hashes_are_never_the_same():
   """e.g. the run was killed: its manifest lists the sizes only"""
   sizes = {'out.png': {'st_size': 1}, 'a.hex': {'st_size': 1}, 'a.raw': {'st_size': 1}, 'run.json': {'st_size': 1}, 'manifest.outputs.json': {'st_size': 1}}
@@ -370,6 +380,28 @@ def test_lost_metrics_only_when_there_are_some():
                           [run(11), run(13, 'c')])['tests']
   assert [t.get('lost_metrics') for t in tests] == [None, None, {'m': 1.0}]
   assert ['lost_metrics' in t for t in tests] == [False, False, True]
+
+
+def test_series_that_ended_nan():
+  """The SDK sends the last finite value of a training that diverged, and `data.not_finite`"""
+  diverged = lambda id, path, metrics, **data: run(id, path, metrics=metrics, data={'not_finite': {'loss': 12}, **data})
+  new = [diverged(1, 'a', {'loss': 0.1, 'psnr': 30}), run(2, 'b', metrics={'loss': 0.2}), diverged(3, 'c', {'loss': 0.3}), diverged(4, 'new', {})]
+  ref = [run(11, 'a', metrics={'loss': 0.1, 'psnr': 30}), diverged(12, 'b', {'loss': 0.2}), diverged(13, 'c', {'loss': 0.3}), diverged(14, 'd', {'loss': 0.4, 'psnr': 1})]
+  comparison = compare_outputs(new, ref)
+  tests = comparison['tests']
+  assert [(t.get('not_finite'), t.get('reference_not_finite'), t.get('lost_metrics')) for t in tests] == [
+    ({'loss': 12}, None, {'loss': 0.1}), (None, {'loss': 12}, None), ({'loss': 12}, {'loss': 12}, None), ({'loss': 12}, None, None)]
+  assert ['not_finite' in t for t in tests] == [True, False, True, True]
+  # the Metrics diff and the Summary show the last finite values
+  assert [t['metrics']['loss']['delta'] for t in tests[:3]] == [0, 0, 0] and comparison['metrics']['loss']['new']['count'] == 3
+  # they aren't the reference's results
+  assert [o['metrics'] for o in comparison['reference_only']] == [{'psnr': 1}]
+  assert (comparison['new_metrics'], comparison['ref_metrics']) == (['psnr', 'loss'], ['loss', 'psnr'])
+  assert 'loss' not in compare_outputs(new[:1], ref)['new_metrics']
+  # only the metrics asked, and a script can give it a value since
+  assert 'not_finite' not in compare_outputs(new, ref, metrics=['psnr'])['tests'][0]
+  [test] = compare_outputs([diverged(1, 'a', {'loss': 5}, added_metrics={'loss': {'value': 5}})], ref[:1])['tests']
+  assert 'not_finite' not in test and test['lost_metrics'] == {'psnr': 30}
 
 
 def test_the_metrics_each_side_has():
@@ -709,7 +741,7 @@ def test_bit_accuracy(compare_api, dummy_app, tmp_path, monkeypatch):
       output.output_dir = tmp_path / str(output.id)
   data = call(compare_api, dummy_app, {HEXSHA: new}, 'project=p&bit_accuracy=true', branch_commit=ref).get_json()
   # 109 has no reference run
-  assert data['bit_accuracy'] == {'checked': 5, 'mismatched': 1, 'unavailable': 1}
+  assert data['bit_accuracy'] == {'checked': 5, 'mismatched': 1, 'unavailable': 1, 'missing_files': 0, 'added_files': 0}
   tests = {t['id']: t for t in data['tests']}
   assert (tests[101]['bit_accurate'], tests[101]['bit_accuracy_mismatch']) == (False, ['out.png'])
   assert (tests[102]['bit_accurate'], tests[103]['bit_accurate'], tests[109]['bit_accurate']) == (None, True, None)
@@ -717,6 +749,50 @@ def test_bit_accuracy(compare_api, dummy_app, tmp_path, monkeypatch):
   # without the hash of a file, we can't say the run is the same
   (tmp_path / '103' / 'manifest.outputs.json').write_text(json.dumps({'out.png': {'st_size': 3}}))
   data = call(compare_api, dummy_app, {HEXSHA: new}, 'project=p&bit_accuracy=true', branch_commit=ref).get_json()
-  assert data['bit_accuracy'] == {'checked': 4, 'mismatched': 1, 'unavailable': 2}
+  assert data['bit_accuracy'] == {'checked': 4, 'mismatched': 1, 'unavailable': 2, 'missing_files': 0, 'added_files': 0}
   tests = {t['id']: t for t in data['tests']}
   assert (tests[103]['bit_accurate'], tests[103]['bit_accuracy_unknown']) == (None, ['out.png'])
+
+
+def test_bit_accuracy_of_files_that_only_one_run_has(compare_api, dummy_app, tmp_path, monkeypatch):
+  monkeypatch.setattr(compare_api, 'is_storage_path', lambda path: True)
+  done = {'is_pending': False, 'is_failed': False}
+  new = make_commit(HEXSHA, {'default': [run(1, 'a', **done), run(2, 'b', **done), run(3, 'c', **done)]})
+  ref = make_commit(REF_HEXSHA, {'default': [run(11, 'a', **done), run(12, 'b', **done), run(13, 'c', **done)]}, id=2)
+  files = {1: ['out.png', 'new.png'], 11: ['out.png', 'debug.png'], 2: ['log.txt'], 12: ['log.txt', 'out.png'], 3: ['out.png'], 13: ['log.txt']}
+  for commit in (new, ref):
+    for output in commit.batches[0].outputs:
+      output.output_dir = tmp_path / str(output.id)
+      output.output_dir.mkdir()
+      (output.output_dir / 'manifest.outputs.json').write_text(json.dumps({f: {'md5': 'same'} for f in files[output.id]}))
+  data = call(compare_api, dummy_app, {HEXSHA: new}, 'project=p&bit_accuracy=true', branch_commit=ref).get_json()
+  keys = ('bit_accurate', 'bit_accuracy_mismatch', 'bit_accuracy_missing', 'bit_accuracy_added')
+  assert [tuple(t.get(key) for key in keys) for t in data['tests']] == [
+    # like `qa check-bit-accuracy` without --strict
+    (True, [], ['debug.png'], ['new.png']),
+    # none of the files to check is left
+    (False, [], ['out.png'], None),
+    (True, [], None, ['out.png']),
+  ]
+  assert data['bit_accuracy'] == {'checked': 3, 'mismatched': 1, 'unavailable': 0, 'missing_files': 2, 'added_files': 2}
+
+
+def test_compare_says_the_reference_branches(compare_api, dummy_app):
+  """For `qa gate`: a commit that changes `project.reference_branch` chooses what it's compared with"""
+  project = SimpleNamespace(id='kitefin/camera-isp', data={'qatools_config': {'project': {'reference_branch': 'develop'}}, 'git': {'default_branch': 'trunk'}})
+  new = make_commit(HEXSHA, {'default': fixture_outputs('new')}, project=project, data={'qatools_config': {'project': {'reference_branch': 'worse'}}})
+  def branches(ref):
+    reference = call(compare_api, dummy_app, {HEXSHA: new}, 'project=kitefin/camera-isp&reference=x', branch_commit=ref).get_json()['reference']
+    return tuple(reference[key] for key in ('reference_branch', 'default_branch', 'project_reference_branch'))
+  ref_with = lambda config: make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2, project=project, data={'qatools_config': config} if config is not None else {})
+  assert branches(ref_with({'project': {'reference_branch': 'release'}})) == ('release', 'trunk', 'develop')
+  assert branches(ref_with({'project': {}})) == branches(ref_with({'project': None})) == branches(ref_with(None)) == branches(None) == (None, 'trunk', 'develop')
+  # a milestone of another project
+  other = ref_with({'project': {'reference_branch': 'release'}})
+  other.project_id = 'another/project'
+  assert branches(other) == (None, 'trunk', 'develop')
+  # nobody said: not a guess
+  project.data = {'git': {'default_branch': 'trunk'}}
+  assert branches(None) == (None, 'trunk', 'trunk')
+  project.data = None
+  assert branches(None) == (None, None, None)

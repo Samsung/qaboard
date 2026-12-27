@@ -4,7 +4,7 @@ GET /api/v1/commit/<sha>/compare?project=&reference=&batch=
 A commit's runs against a reference, with the numbers of the commit page's Summary and Metrics diff views:
 the average of each metric (or its `aggregation`) and its change, each run next to its reference run, and how many runs failed.
 What the numbers can't say is there too: the reference's tests that didn't run (`reference_only`), and the values its runs have
-and the commit's don't (`tests[].lost_metrics`).
+and the commit's don't (`tests[].lost_metrics`), or that ended NaN (`tests[].not_finite`).
 `qa gate` uses it, and so can scripts and agents. See backend/backend/compare.py for the numbers.
 
 Query parameters:
@@ -31,7 +31,7 @@ from ..commit_ids import id_filter
 from ..git_refs import on_branch, is_on_branch
 from ..models import CiCommit, Batch, Milestone, Output, outputs_of_batches
 from ..reference_branch import reference_branch_of
-from ..compare import compare_outputs, metrics_info, run_counts, compare_manifests, target_changes
+from ..compare import compare_outputs, metrics_info, run_counts, compare_manifests, one_sided_files, target_changes
 from ..missed import definitions_of
 from ..storage import is_storage_path
 from ..milestone_numbers import find as find_by_ref
@@ -135,6 +135,31 @@ def own_gate_config(commit) -> Optional[dict]:
   return gate if isinstance(gate, dict) else {}
 
 
+def reference_branches(commit, ref_commit) -> dict:
+  """
+  What tells `qa gate` that the commit changes `project.reference_branch`: a commit chooses what it's compared with.
+  - `reference_branch`: the one in the qaboard.yaml of the reference's results. None if it sets none, if we don't have its
+    configuration (`gate` is then None too), or if the reference is another project's commit.
+  - `default_branch`: the repository's, None if we don't know it. It's what applies without `reference_branch`.
+  - `project_reference_branch`: the one the server uses for the project, whatever the reference is: when the commit is compared
+    with a branch of its own, that branch's qaboard.yaml says the same as the commit's. None if nobody told the server.
+  """
+  def configured(config) -> Optional[str]:
+    project = config.get('project') if isinstance(config, dict) else None
+    branch = project.get('reference_branch') if isinstance(project, dict) else None
+    return str(branch) if branch else None
+  same_project = ref_commit is not None and ref_commit.project_id == commit.project_id
+  project_data = commit.project.data or {}
+  git = project_data.get('git')
+  default_branch = git.get('default_branch') if isinstance(git, dict) else None
+  default_branch = default_branch if isinstance(default_branch, str) and default_branch else None
+  return {
+    'reference_branch': configured((ref_commit.data or {}).get('qatools_config')) if same_project else None,
+    'default_branch': default_branch,
+    'project_reference_branch': configured(project_data.get('qatools_config')) or default_branch,
+  }
+
+
 def default_reference(commit) -> str:
   config = commit_config(commit)
   reference = (config.get('gate') or {}).get('reference') or (config.get('project') or {}).get('reference_branch')
@@ -189,10 +214,12 @@ def read_manifest(output):
 def compare_bit_accuracy(tests, new_outputs, ref_outputs, config) -> dict:
   """
   Fills each test's bit_accurate: whether its output files are the same as its reference run's, None if we can't tell
-  (no manifest, or files without a hash)
+  (no manifest, or files without a hash).
+  Files that only one of them has are listed, `bit_accuracy_missing` (the reference's) and `bit_accuracy_added`, and don't count,
+  like for `qa check-bit-accuracy` without --strict. But when no checked file of the reference is left, it isn't the same.
   """
   by_id = {o.id: o for o in [*new_outputs, *ref_outputs]}
-  counts = {'checked': 0, 'mismatched': 0, 'unavailable': 0}
+  counts = {'checked': 0, 'mismatched': 0, 'unavailable': 0, 'missing_files': 0, 'added_files': 0}
   for test in tests:
     if test['reference_id'] is None:
       continue
@@ -203,15 +230,23 @@ def compare_bit_accuracy(tests, new_outputs, ref_outputs, config) -> dict:
       counts['unavailable'] += 1
       continue
     mismatch, unknown = compare_manifests(manifest_new, manifest_ref, config.get('bit_accuracy'))
+    missing, added, nothing_left = one_sided_files(manifest_new, manifest_ref, config.get('bit_accuracy'))
+    if missing:
+      test['bit_accuracy_missing'] = missing[:20]
+      counts['missing_files'] += 1
+    if added:
+      test['bit_accuracy_added'] = added[:20]
+      counts['added_files'] += 1
     if unknown:
       test['bit_accuracy_unknown'] = unknown[:20]
     if unknown and not mismatch:
       counts['unavailable'] += 1
       continue
-    test['bit_accurate'] = not mismatch
+    differs = bool(mismatch) or nothing_left
+    test['bit_accurate'] = not differs
     test['bit_accuracy_mismatch'] = mismatch[:20]
     counts['checked'] += 1
-    counts['mismatched'] += bool(mismatch)
+    counts['mismatched'] += differs
   return counts
 
 
@@ -317,6 +352,7 @@ def compare_commit(commit_id):
       # The gate's rules at the reference, as its qaboard.yaml had them: `qa gate` says when a change loosens them.
       # Only the commit's own configuration: the project's latest would be someone else's rules.
       'gate': own_gate_config(ref_commit),
+      **reference_branches(commit, ref_commit),
     },
     'metrics': comparison['metrics'],
     # `qa gate` and `qa mcp` compute other numbers from `tests`: they count the same runs
