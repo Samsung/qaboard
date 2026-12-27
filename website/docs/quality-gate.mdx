@@ -362,7 +362,9 @@ in the project's sidebar (see [Set a project's gate rules](/docs/user-guide/proj
   commit's own rules, and marks them `[project rule]`. A metric can have a rule in both: each is checked.
 - **Failed runs, missed targets, missing tests and bit accuracy**: the stricter of the commit's and the project's settings applies.
 - **When a commit loosens its own rules**, compared with the reference's *qaboard.yaml*, owners can make the gate fail: the
-  looser rules then reach the reference branch when people decide to merge them, not with the commit that needs them.
+  looser rules then reach the reference branch when people decide to merge them, not with the commit that needs them. So are changes to what the
+  rules rely on: a metric's direction, `scale` or target, and the files that `bit_accuracy` ignores. Project rules keep the reference's
+  direction, unit and targets.
 
 There is nothing to add to the CI job: `qa gate` gets the project's settings from the server.
 
