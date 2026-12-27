@@ -26,19 +26,26 @@ const Best = ({ best, analysis, available_metrics }) => {
     another && ` ${short_label(available_metrics, another)} prefers others.`}</>;
 };
 
-// metrics: the project's, the most important first
-const TuningBanner = ({ batch, metrics = no_metrics, available_metrics }) => {
+// What the banner says, null when there's nothing to: { kind, best }. metrics: the project's, the most important first
+export const tuning_result = (batch, metrics, available_metrics) => {
   const kind = tuning_kind(batch);
   if (!kind || is_from_code(batch)) return null;
   const best = kind.kind === 'manual' ? best_of(kind.analysis, metrics, key => goal_of(metric_info(available_metrics, key))) : null;
-  if (kind.kind === 'manual' && !best) return null;
+  return kind.kind === 'manual' && !best ? null : { kind, best };
+};
+export const open_tuning_analysis = () => updateSelected({ selected_views: 'tuning-analysis' });
+
+const TuningBanner = ({ batch, metrics = no_metrics, available_metrics }) => {
+  const result = tuning_result(batch, metrics, available_metrics);
+  if (!result) return null;
+  const { kind, best } = result;
   return <Callout compact intent={Intent.PRIMARY} icon="predictive-analysis" data-testid="tuning-banner" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 12px' }}>
     <span style={{ flex: 1, minWidth: 240 }}>
       {kind.kind === 'automated'
         ? <>This batch is an <strong>automated tuning</strong>: {plural(kind.evaluations, 'evaluation')}. The runs below are those of its best parameters.</>
         : <>This batch tried <strong>{plural(kind.sets, 'parameter set')}</strong> of {kind.parameters.slice(0, 3).map((name, i) => <span key={name}>{i > 0 && ', '}<code>{name}</code></span>)}{kind.parameters.length > 3 && ` and ${kind.parameters.length - 3} more`}{kind.tests > 1 && <> on {plural(kind.tests, 'test')}</>}.<Best best={best} analysis={kind.analysis} available_metrics={available_metrics}/></>}
     </span>
-    <Button size="small" intent={Intent.PRIMARY} endIcon="arrow-right" text={kind.kind === 'automated' ? 'See what it found' : 'Compare them'} onClick={() => updateSelected({ selected_views: 'tuning-analysis' })}/>
+    <Button size="small" intent={Intent.PRIMARY} endIcon="arrow-right" text={kind.kind === 'automated' ? 'See what it found' : 'Compare them'} onClick={open_tuning_analysis}/>
   </Callout>;
 };
 

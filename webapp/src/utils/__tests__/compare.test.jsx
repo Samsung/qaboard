@@ -10,7 +10,7 @@ import { metrics_fill_defaults, metric_info, with_undeclared_metrics } from '../
 import { normalize_commit } from '../../api/normalize';
 import { compute_batches } from '../../selectors/batches';
 import { rules_from_query } from '../../matching/rules';
-import { summary_outputs, metric_values, summary_stats, diff_cell, change_direction, reads_as_percent, mixed_parameters, pass_rate, metric_changes } from '../compare';
+import { summary_outputs, metric_values, summary_stats, diff_cell, change_direction, reads_as_percent, pass_rate, metric_changes } from '../compare';
 import { TableCompare } from '../../components/tables';
 import fixture from '../../../../tests/fixtures/metrics-compare.json';
 
@@ -156,24 +156,6 @@ describe('the Metrics diff', () => {
     expect(cells[2]).toEqual(['=', '1 (10%)']);
     // run 109 has no reference run: dashes
     expect(cells[6]).toEqual(['–', '–']);
-  });
-});
-
-
-describe('mixed_parameters', () => {
-  it('ignores the parameters every run shares', () => {
-    const runs = [{ params: { model: 'kd-1.2-int8-320' } }, { params: { model: 'kd-1.2-int8-320' } }];
-    expect(mixed_parameters(runs)).toEqual([]);
-    expect(mixed_parameters([])).toEqual([]);
-    expect(mixed_parameters([{}, { params: {} }])).toEqual([]);
-  });
-
-  it('lists the parameters with several values, or missing in some runs', () => {
-    const runs = [
-      { params: { model: 'fp32', nms: { iou: 0.5 }, seed: 1 } },
-      { params: { model: 'int8', nms: { iou: 0.7 }, seed: 1, extra: true } },
-    ];
-    expect(mixed_parameters(runs).sort()).toEqual(['extra', 'model', 'nms.iou']);
   });
 });
 

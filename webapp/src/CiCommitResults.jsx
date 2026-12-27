@@ -25,7 +25,7 @@ import { useComparison, useHasSiteConfig, useRefreshCommit, useSelected, useSite
 import { useDynamicOptions } from "./useDynamicOptions";
 
 
-import TuningBanner from "./components/tuning/TuningBanner";
+import TuningBanner, { open_tuning_analysis, tuning_result } from "./components/tuning/TuningBanner";
 import { UnrelatedReference } from "./matching/UnrelatedReference";
 import { explorable } from "./components/tuning/explore";
 import { usePrefillLink } from "./components/tuning/LinkPrefill";
@@ -560,6 +560,9 @@ const CiCommitResults = () => {
                   sides={comparison.sides}
                   counts_all={controls.summary_runs === 'all'}
                   onCountsAll={all => updateControls({ summary_runs: all ? 'all' : undefined })}
+                  unrelated_reference={comparison.unrelated_reference}
+                  // (the message above the results has the same button)
+                  onCompareSets={tuning_result(new_batch, selected_metrics_keys, available_metrics) ? undefined : open_tuning_analysis}
                 />
               </Card>}
               {/* what the runs logged while they ran (qaboard.start_run()): all the runs on the same plots */}

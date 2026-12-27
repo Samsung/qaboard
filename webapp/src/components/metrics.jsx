@@ -11,7 +11,6 @@ import {
   CompoundTag,
   Tooltip,
   Icon,
-  SegmentedControl,
 } from "@blueprintjs/core";
 import { MultiSelect } from "@blueprintjs/select";
 
@@ -21,7 +20,7 @@ import { RunBadge, badge_text } from "./tags";
 import { AddedMetricMark } from "./AddedMetricMark";
 import { format, plotly_palette, match_query, metric_info } from "../utils";
 import {
-  summary_outputs, metric_values, summary_stats, summary_aggregation, mixed_parameters, metric_changes, is_number, is_same_value,
+  summary_outputs, metric_values, summary_stats, summary_aggregation, metric_changes, is_number, is_same_value,
   diff_cell, change_direction, reads_as_percent, is_absolute, misses_target,
 } from "../utils/compare";
 import { useLabels, useSiteConfig } from "../hooks";
@@ -30,7 +29,7 @@ import { delta_words, several_shown } from "../comparison/sides";
 import { common_aggregation, summary_cells, summary_sides, uncounted_runs, unmatched_runs } from "../comparison/summary";
 import { SideLabel } from "./SideLabel";
 import { NonIdealState } from "./states";
-import { Callout } from "./headings";
+import { ChosenMetrics, CountedRuns, FailedRuns, MetricName, MixedParameters, parameter_sets } from "./SummaryNotes";
 import { chosen_metrics, key_metrics, shown_metric_keys } from "../keyMetrics";
 
 
@@ -395,7 +394,8 @@ const automatic_summary = (metrics, outputs_new, outputs_ref, used_metrics) => {
 // labels: what the commit page calls the new and reference results, and their colors (useComparison().labels)
 // sides: the results shown (useComparison().sides). With 2 references or more, a row per result instead of a row per metric
 // counts_all, onCountsAll(bool): count all the runs of the references, not only those matched (comparison/summary.js)
-const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selected_metrics: selected_metrics_, labels: labels_, sides, counts_all: counts_all_ = false, onCountsAll }) => {
+// unrelated_reference: the reference ran none of the inputs. onCompareSets(): opens what compares the parameter sets
+const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selected_metrics: selected_metrics_, labels: labels_, sides, counts_all: counts_all_ = false, onCountsAll, unrelated_reference = false, onCompareSets }) => {
   const counts_all = counts_all_ && !!onCountsAll;
   const labels = useLabels(labels_);
   const { available_metrics = {} } = metrics ?? {};
@@ -451,9 +451,16 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
     [breakdown_by_tag, outputs_new],
   );
 
+  // only the runs we aggregate: e.g. not after filtering on one configuration
+  const is_optimization = !!new_batch?.data?.optimization;
+  const mixed = useMemo(
+    () => several ? several.map(({ label, counted }) => ({ label, sets: parameter_sets(counted) }))
+      : [{ label: labels.new, sets: is_optimization ? 0 : parameter_sets(outputs_new) }],
+    [several, outputs_new, is_optimization, labels.new],
+  );
+
   if (new_batch === null) return <span />;
 
-  const batch_data = new_batch.data || {};
   const has_runs = new_batch.filtered?.outputs?.length > 0;
   const is_filtered = Object.keys(new_batch.outputs ?? {}).length > (new_batch.filtered?.outputs?.length ?? 0);
   const no_runs_state = outputs_new.length === 0 && <NonIdealState
@@ -468,6 +475,9 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
     .map(([m]) => summary_aggregation(m)))];
   const aggregation = aggregations.length === 1 ? aggregations[0] : null;
   const number_title = side => aggregation ? `The ${aggregation} of ${side}'s runs` : `Over ${side}'s runs`;
+  // when nothing matches the page says it already (matching/UnrelatedReference.jsx). Not once people count all the runs: they can go back
+  const shows_counted_runs = !no_runs_state && !!onCountsAll && !breakdown_by_tag && selected_metrics.length > 0 && not_matched.length > 0
+    && !(unrelated_reference && !several && !counts_all);
   // the same columns on every row. Broken down by tag, the reference isn't shown
   const columns = {
     reference: !breakdown_by_tag && counted_ref.length > 0,
@@ -476,15 +486,9 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
   };
   return (
     <div>
-      {/* only the runs we aggregate: e.g. not after filtering on one configuration */}
-      {!!several && <MixedParameters sides={several}/>}
-      {(!several && !batch_data.optimization && mixed_parameters(outputs_new).length > 0) && (
-        <Callout intent={Intent.WARNING}>
-          The aggregation below contains all runs, possibly with tuning <strong>parameters mixed together.</strong>
-        </Callout>
-      )}
-      <MetricSelect available_metrics={available_metrics} used_metrics={new_batch.used_metrics} selected={selected_keys} onChange={setSelectedKeys}/>
-      <br/>
+      <ChosenMetrics count={is_automatic && !no_runs_state ? default_keys.length : 0} has_reference={outputs_ref.length > 0}>
+        <MetricSelect available_metrics={available_metrics} used_metrics={new_batch.used_metrics} selected={selected_keys} onChange={setSelectedKeys}/>
+      </ChosenMetrics>
       {breakdown_by_tag &&
         Object.entries(tags).map(([tag, count], idx) =>
           <Tag style={{ margin: '5px', background: plotly_palette(idx) }} key={tag}>
@@ -493,16 +497,13 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
         )}
       {no_runs_state}
       {!no_runs_state && is_automatic && default_keys.length === 0 && selected_metrics.length === 0 && <NoSummaryMetrics/>}
-      {!no_runs_state && is_automatic && default_keys.length > 0 && selected_keys === default_keys && <AutomaticSummaryNote
-        count={default_keys.length}
-        has_reference={outputs_ref.length > 0}
-      />}
-      {!no_runs_state && !!onCountsAll && !breakdown_by_tag && selected_metrics.length > 0 && not_matched.length > 0 && <CountedRuns
+      {shows_counted_runs && <CountedRuns
         not_matched={not_matched}
         new_label={several?.[0].label ?? labels.new}
         counts_all={counts_all}
         onChange={onCountsAll}
       />}
+      {!no_runs_state && selected_metrics.length > 0 && <MixedParameters aggregation={aggregation} sides={mixed} onCompare={onCompareSets}/>}
       {!no_runs_state && <FailedRuns metrics={selected_metrics} sides={several?.map(({ label, counted }) => ({ label, runs: counted }))
         ?? [{ label: labels.new, runs: outputs_new }, { label: labels.reference, runs: counted_ref }]}/>}
       {!no_runs_state && selected_metrics.length > 0 && !!several && <SidesSummary sides={several} metrics={selected_metrics} counts_all={counts_all}/>}
@@ -539,7 +540,6 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
         </tbody>
       </SummaryTable></SummaryScroll>}
       {!no_runs_state && <HiddenChanges changes={hidden_changes} onShow={keys => setSelectedKeys([...selected_keys, ...keys])}/>}
-      {!no_runs_state && <UndeclaredMetricsNote metrics={selected_metrics}/>}
     </div>
   );
 };
@@ -559,53 +559,6 @@ const hidden_changes_of = (sides, metrics) => {
   }
   return [...by_metric.values()].sort((a, b) => (b.worse ?? 0) - (a.worse ?? 0));
 };
-
-// Failed runs count in the numbers with the metrics they sent before they failed, like in the quality gate's medians
-const FailedRuns = ({ sides, metrics }) => {
-  const failed = sides
-    .map(({ label, runs }) => ({ label, count: runs.filter(run => run.is_failed && metrics.some(({ key }) => is_number(run.metrics?.[key]))).length }))
-    .filter(({ count }) => count > 0);
-  return failed.length > 0 && <Callout intent={Intent.WARNING} style={{ margin: '8px 0' }}>
-    The numbers below <strong>count failed runs</strong> ({failed.map(({ label, count }) => `${count} of ${label}`).join(', ')}), with the metrics they sent before they failed.
-  </Callout>;
-};
-
-const MixedParameters = ({ sides }) => {
-  const mixed = sides.filter(side => mixed_parameters(side.counted).length > 0);
-  return mixed.length > 0 && <Callout intent={Intent.WARNING}>
-    {mixed.map(side => side.label).join(', ')}: the numbers below are over all the runs, possibly with tuning <strong>parameters mixed together.</strong>
-  </Callout>;
-};
-
-// Which of the references' runs the numbers count: those matched with the new ones, or all of them. Only when it matters:
-// some reference has runs that no new run matches. It says which, whatever people pick.
-// not_matched: [{ label, count }], per reference that has some
-const CountedRuns = ({ not_matched, new_label, counts_all, onChange }) => {
-  const one = not_matched.length === 1 ? not_matched[0] : null;
-  const total = not_matched.reduce((sum, { count }) => sum + count, 0);
-  const which = not_matched.map(({ label, count }) => `${count} of ${label}`).join(', ');
-  const runs = one ? `${one.count} run${one.count === 1 ? '' : 's'} of ${one.label}` : `runs (${which})`;
-  const name = one ? `Runs of ${one.label} to count` : "Runs of the references to count";
-  return <CountedRunsLine>
-    <SegmentedControl
-      size="small"
-      aria-label={name}
-      value={counts_all ? 'all' : 'matched'}
-      onValueChange={value => onChange(value === 'all')}
-      options={[{ value: 'matched', label: 'Matched runs' }, { value: 'all', label: 'All runs' }]}
-    />
-    <span className={Classes.TEXT_MUTED}>{counts_all
-      ? `Includes ${runs} without a match in ${new_label}: part of the change can come from ${total === 1 ? 'it' : 'them'}.`
-      : `Leaves out ${runs} without a match in ${new_label}.`}</span>
-  </CountedRunsLine>;
-};
-const CountedRunsLine = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  margin: 12px 0;
-`;
 
 const SidesTable = styled(SummaryTable)`
   width: auto;
@@ -654,7 +607,8 @@ const SidesSummary = ({ sides, metrics, counts_all }) => {
           <th scope="col">Result</th>
           <th scope="col" className="number" title={counts_all ? 'The finished runs of each result' : `The finished runs that match those of ${sides[0].label}`}>Runs</th>
           {metrics.map(m => <th scope="col" key={m.key} className="number metric-name">
-            <SummaryMetricName metric={m}/>
+            {/* (a guess is said below) */}
+            {is_direction_unknown(m) ? <MetricName metric={m}><SummaryMetricName metric={m}/></MetricName> : <SummaryMetricName metric={m}/>}
             <small>{[
               !aggregation && summary_aggregation(m),
               has_target(m) ? `target ${m.smaller_is_better ? '≤' : '≥'} ${format_metric(m.target, m)}` : is_direction_unknown(m) ? null : `${m.smaller_is_better ? 'lower' : 'higher'} is better${m.direction_guessed ? ' (a guess)' : ''}`,
@@ -717,18 +671,6 @@ const NoSummaryMetrics = () => {
 
 const note_style = { margin: '12px 0 0' };
 
-// The project didn't choose which metrics to summarize
-const AutomaticSummaryNote = ({ count, has_reference }) => {
-  const { docs_root } = useSiteConfig();
-  return <p className={Classes.TEXT_MUTED} style={note_style}>
-    {has_reference
-      ? `The ${count} metrics to look at first: those with targets, those that say which way is better, then those that changed the most.`
-      : `The first ${count} metrics.`}{" "}
-    Pick others above. To choose those shown by default, mark them with <code>key=True</code>, or star them in Admin → Quality.{" "}
-    <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default`}>Learn more</a>
-  </p>;
-};
-
 // e.g. "4 of 8 runs worse", in the Metrics Diff's words
 const change_words = c => {
   const total = c.changed + c.unchanged;
@@ -768,20 +710,6 @@ const HiddenChanges = ({ changes, onShow }) => {
       onClick={() => onShow(changes.map(c => c.metric.key))}
     />
   </HiddenChangesNote>;
-};
-
-// Helps declare metrics: the web app can't tell good from bad without knowing which way is better
-const UndeclaredMetricsNote = ({ metrics }) => {
-  const { docs_root } = useSiteConfig();
-  const unknown = metrics.filter(is_direction_unknown), guessed = metrics.filter(m => m.direction_guessed);
-  if (unknown.length === 0 && guessed.length === 0) return null;
-  const names = list => list.slice(0, 3).map(m => m.label).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
-  return <p className={Classes.TEXT_MUTED} style={note_style}>
-    Higher or lower is better?{" "}
-    {guessed.length > 0 && <>For {names(guessed)}, QA-Board guesses it from the name. </>}
-    {unknown.length > 0 && <>{guessed.length > 0 ? 'It' : 'QA-Board'} doesn't know for {names(unknown)}: it shows their changes in neutral colors. </>}
-    <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/computing-quantitative-metrics#declaring-metrics`}>Declare them</a> where your code computes them.
-  </p>;
 };
 
 const filterMetric = (query, metric) => match_query(query)(`${metric.key} ${metric.label} ${metric.short_label}`);
@@ -873,7 +801,7 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
   return (
     <tr>
       <th scope="row" className="metric-name">
-        <MetricHeader condensed {...header} hint={direction}/>
+        <MetricName metric={m}><MetricHeader condensed {...header} hint={direction}/></MetricName>
         {is_new && <Tooltip content="This commit's code marks it as a key metric. The project's owners haven't chosen it.">
           <Tag minimal round intent={Intent.PRIMARY} style={{ marginLeft: 6 }}>new</Tag>
         </Tooltip>}

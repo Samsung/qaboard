@@ -5,7 +5,7 @@ import { Classes, Colors, Tooltip } from "@blueprintjs/core";
 import { better_when, metric_formatter, delta_text, tolerance_text } from "../metrics";
 import { default_sort_order, order_labels } from "../../selectors/sorting";
 import { is_number, reads_as_percent } from "../../utils/compare";
-import { format_fixed } from "./stats";
+import { direction_glyph, format_fixed } from "./stats";
 import CouldBeChance from "../CouldBeChance";
 
 
@@ -19,7 +19,6 @@ export const with_unit = (value, metric) => `${metric_formatter(value * (metric.
 // e.g. "≥ 30 dB"
 export const target_text = metric => `${is_direction_unknown(metric) ? '' : metric.smaller_is_better ? '≤ ' : '≥ '}${with_unit(metric.target, metric)}`;
 
-const direction_glyph = metric => is_direction_unknown(metric) ? '?' : `${metric.smaller_is_better ? '↓' : '↑'}${metric.direction_guessed ? '?' : ''}`;
 const direction_text = metric => is_direction_unknown(metric)
   ? "Higher or lower is better? QA-Board doesn't know: declare it where your code computes the metric, to color cells green or red."
   : better_when(metric);

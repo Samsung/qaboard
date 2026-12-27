@@ -327,11 +327,11 @@ describe('MetricsSummary', () => {
     const metrics = { available_metrics, summary_metrics: ['loss'] };
     const failing = { ...new_batch, outputs: { ...new_batch.outputs, b: { ...new_batch.outputs.b, is_failed: true } } };
     const { container, unmount } = renderWithProviders(<MetricsSummary metrics={metrics} new_batch={failing} ref_batch={ref_a}/>);
-    expect(container).toHaveTextContent('count failed runs (1 of new)');
+    expect(container).toHaveTextContent('Counts 1 failed run: 1 of new');
     unmount();
     // one that sent no metric before it failed isn't in the numbers
     const silent = { ...new_batch, outputs: { ...new_batch.outputs, b: { ...new_batch.outputs.b, is_failed: true, metrics: {} } } };
-    expect(renderWithProviders(<MetricsSummary metrics={metrics} new_batch={silent} ref_batch={ref_a}/>).container).not.toHaveTextContent('failed runs');
+    expect(renderWithProviders(<MetricsSummary metrics={metrics} new_batch={silent} ref_batch={ref_a}/>).container).not.toHaveTextContent('failed run');
   });
 
   it('names the reference after what we compare, in its color', () => {
@@ -358,30 +358,63 @@ describe('MetricsSummary', () => {
     const summary = props => renderWithProviders(<MetricsSummary metrics={metrics} new_batch={new_batch} ref_batch={with_extra} onCountsAll={onCountsAll} {...props}/>);
     const { unmount } = summary();
     expect(reference_average()).toBe('2');
-    expect(screen.getByText('Leaves out 1 run of reference without a match in new.')).toBeInTheDocument();
+    expect(screen.getByText('1 run left out')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'All runs' }));
     expect(onCountsAll).toHaveBeenCalledWith(true);
     unmount();
     const { unmount: unmount_all } = summary({ counts_all: true });
     expect(reference_average()).toBe('4');
-    expect(screen.getByText(/^Includes 1 run of reference/)).toBeInTheDocument();
+    expect(screen.getByText('Includes 1 run without a match')).toBeInTheDocument();
     unmount_all();
     // nothing to choose when all of them are matched
-    summary({ ref_batch: ref_a });
+    const { unmount: unmount_matched } = summary({ ref_batch: ref_a });
     expect(screen.queryByRole('radio', { name: 'All runs' })).toBeNull();
+    unmount_matched();
+    // the page says it when none is matched, unless people count them: they can go back
+    const none = { outputs: { r2: with_extra.outputs.r2 }, filtered: { outputs: ['r2'] } };
+    const { unmount: unmount_none } = summary({ ref_batch: none, unrelated_reference: true });
+    expect(screen.queryByText(/left out/)).toBeNull();
+    unmount_none();
+    summary({ ref_batch: none, unrelated_reference: true, counts_all: true });
+    expect(screen.getByRole('radio', { name: 'Matched runs' })).toBeInTheDocument();
   });
 
-  it("shows the first metrics, then those that changed the most, when projects don't choose", () => {
+  it('says how many parameter sets its numbers are over, and offers to compare them', () => {
+    const metrics = { available_metrics, summary_metrics: ['loss'] };
+    const tuned = (values, extra) => {
+      const outputs = Object.fromEntries(values.map((params, i) => [`t${i}`, output(`t${i}`, { loss: i }, { params, ...extra })]));
+      return { ...new_batch, outputs, filtered: { outputs: Object.keys(outputs) } };
+    };
+    const onCompareSets = vi.fn();
+    const text = (batch, props) => {
+      const { container, unmount } = renderWithProviders(<MetricsSummary metrics={metrics} new_batch={batch} ref_batch={ref_batch} {...props}/>);
+      const said = container.textContent.match(/Average over \d+ parameter sets(Compare them)?/)?.[0];
+      if (props?.onCompareSets) fireEvent.click(screen.getByRole('button', { name: 'Compare them' }));
+      unmount();
+      return said;
+    };
+    expect(text(tuned([{ lr: 1 }, { lr: 2 }, { lr: 2 }]))).toBe('Average over 2 parameter sets');
+    expect(text(tuned([{ lr: 1 }, { lr: 2 }]), { onCompareSets })).toBe('Average over 2 parameter setsCompare them');
+    expect(onCompareSets).toHaveBeenCalledTimes(1);
+    // the same parameters, or runs started from code: trying others is their point
+    expect(text(tuned([{ lr: 1 }, { lr: 1 }]))).toBeUndefined();
+    expect(text(tuned([{ lr: 1 }, { lr: 2 }], { data: { sdk: {} } }))).toBeUndefined();
+  });
+
+  it("shows the first metrics, then those that changed the most, when projects don't choose", async () => {
     // loss changed, time has no reference, status is not a number
     renderWithProviders(<MetricsSummary metrics={{ available_metrics, summary_metrics: [] }} new_batch={new_batch} ref_batch={ref_a}/>, { siteConfig: {} });
     expect(screen.getAllByRole('rowheader').map(th => th.textContent)).toEqual(['loss', 'time']);
-    expect(screen.getByText(/The 2 metrics to look at first: .* those that changed the most/)).toBeInTheDocument();
+    // why, only for those who ask
+    expect(screen.queryByText(/metrics to look at first/)).toBeNull();
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Why these metrics?' }));
+    expect(await screen.findByText(/the 2 metrics to look at first: .* those that changed the most/)).toBeInTheDocument();
   });
 
   it("shows the project's main metrics when it doesn't say what to summarize", () => {
     renderWithProviders(<MetricsSummary metrics={{ available_metrics, main_metrics: ['time', 'missing'] }} new_batch={new_batch} ref_batch={ref_a}/>, { siteConfig: {} });
     expect(screen.getAllByRole('rowheader').map(th => th.textContent)).toEqual(['time']);
-    expect(screen.queryByText(/metrics to look at first/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Why these metrics?' })).toBeNull();
   });
 
   it('keeps the metrics users pick while runs finish, and when nothing is configured', () => {
@@ -401,11 +434,13 @@ describe('MetricsSummary', () => {
     expect(screen.queryByText('No metrics to summarize')).not.toBeInTheDocument();
   });
 
-  it("helps declare the metrics that don't say which way is better", () => {
+  it("helps declare the metrics that don't say which way is better", async () => {
     const metrics = { available_metrics: { ...available_metrics, loss: metric('loss', { smaller_is_better: null }) }, summary_metrics: ['loss'] };
     renderWithProviders(<MetricsSummary metrics={metrics} new_batch={new_batch} ref_batch={ref_a}/>, { siteConfig: {} });
-    expect(screen.getByText(/Higher or lower is better\? QA-Board doesn't know for loss/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Declare them' })).toHaveAttribute('href', expect.stringContaining('#declaring-metrics'));
+    const mark = screen.getByRole('button', { name: 'loss: higher or lower is better?' });
+    expect(mark).toHaveTextContent('?');
+    fireEvent.mouseEnter(mark);
+    expect(await screen.findByRole('link', { name: 'Declare it' })).toHaveAttribute('href', expect.stringContaining('#declaring-metrics'));
     // the change is neutral: neither green nor red
     expect(screen.getByText('-25%').closest(`.${Classes.TAG}`)).not.toHaveClass(Classes.INTENT_SUCCESS);
     expect(screen.getByText('-25%').closest(`.${Classes.TAG}`)).not.toHaveClass(Classes.INTENT_DANGER);

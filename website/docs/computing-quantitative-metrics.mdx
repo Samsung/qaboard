@@ -261,13 +261,13 @@ colors**:
 `ate`, `rpe`, `wer` and `lpips`, and higher for `psnr`, `ssim`, `iou`, `miou`, `auc` and `ndcg`:
 - the last word of the name counts, before words like `mean`, `p95`, `val`, `x`, `rot` or `cm`: `ate_rmse`, `val/psnr` and `rpe_rot_deg` are
   guessed, `psnr_loss`, `1-ssim`, `rmse_std` and `error_count` aren't;
-- it says so: with `↓?` or `↑?` in tables, when you hover the name, in the gate's report, emails and `qa mcp`;
+- it says so: with `↓?` or `↑?` in tables and the Summary, when you hover the name, in the gate's report, emails and `qa mcp`;
 - to correct it, declare the metric, with `smaller_is_better=None` when neither is better, or choose it
   in [**Admin → Quality**](/docs/user-guide/project-gate#metrics). What you say always wins;
 - `qa optimize` doesn't guess: its objective needs a declared direction.
 
-Hovering a metric's name says when QA-Board doesn't know which way is better, and the Summary lists those metrics with
-a link to this page. How people read the metrics: [Reading metrics](/docs/user-guide/metrics).
+When QA-Board doesn't know which way is better, a metric has a **?** next to its name: hover it. In the Summary, it links to this
+page. How people read the metrics: [Reading metrics](/docs/user-guide/metrics).
 
 ## Failed runs {/* #failed-runs */}
 Return `"is_failed": True` when a run didn't work: it crashed, or its output is unusable. For a result that isn't good
