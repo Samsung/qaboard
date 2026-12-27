@@ -82,9 +82,6 @@ What each section means: [README.md](README.md).
 - **One class component is left** (besides `ErrorBoundary`): `TofOutputCard` (`src/viewers/tof/`, three.js). Convert it when someone can check it visually. The upgrade to three.js 0.188 (December 2026) left it as is, so that before/after screenshots had one cause of change; they used synthetic frames and software WebGL. Its `PointerLockControls.js` is an old copy with a yaw/pitch rig that `setControls` relies on: three.js's own turns the camera itself.
 - The React Compiler skips 36 components/hooks in 30 files (December 2026, `REACT_COMPILER_LOG=1 npm run build`, a line per reason; it was 60 in 53). They render as before, unmemoized. By cause: `'use no memo'` on purpose (10: `VirtualTbody`, `InputGrid`, `loadable`, the image and video viewers' panels; three of them are logged with another reason, before the directive is read), `finally` or a `try` without `catch` (10, mostly dialogs that save: `CollectionDialogs.jsx`, `CollectionPage.jsx`, `InputsPage.jsx`, `CheckFiles.jsx`, `Feedback.jsx`, `SecretsPage.jsx`, `FileBrowser.jsx`, `BatchPicker.jsx`, `RecordingViewer.jsx`), existing `useMemo`s it can't preserve (5: `metrics.jsx`, `runNames.jsx`, `OutputCard.jsx`, `useCrops.js`, `RegionsTriage.jsx`), libraries it won't touch (4: TanStack Table/Virtual in `JunitReport`, `BenchmarksReport`, `TableView`, `EvolutionStrip`), conditions inside try/catch (4: `useLogTail.js`, `LegacyTuningForm.jsx`, `ExportDialog.jsx`, `analysisPanel.jsx`), `import()` (1: `RecordingViewer.jsx`). Check these before turning them on, memoizing could make them stale: `Profiles` in `analysisPanel.jsx` reads the viewer's zoom from its controller as it renders, `ParametersTable.jsx` numbers its rows from a module counter as it renders, `VideoCompare.jsx` (an arrow function as a default value) renders the `'use no memo'` panels. Rewrite the hot ones (`OutputCard.jsx`, `metrics.jsx` on the commit page) when profiling shows them; revisit the rest with newer compiler versions.
 - styled-components is in maintenance mode: prefer CSS modules for new code. The v5 prop-forwarding layer (`StyleSheetManager` in `src/App.jsx`) is gone: new styled components must use transient props (`$isExpanded`, checked by `src/__tests__/styledProps.test.js`).
-- **The image viewer's analysis panel can open partly out of the window** on a slow machine: `useRevealAnalysis` (`ImageViewer.jsx`) decides whether to
-  scroll 60 ms after the panel opens, and it may not have its height yet. Seen in e2e tests under load, about 1 time in 20: the histogram stayed below
-  the window. Decide again when the panel's height changes, until people scroll. [S, behaviour]
 
 - **Experiments and their reference**: the page picks an experiment's previous runs when it opens (`comparison/defaultReference.js`). Picking
   another batch of the commit in the header keeps that reference, the other experiment's: it could follow. [S, behaviour]
@@ -145,11 +142,14 @@ What each section means: [README.md](README.md).
 ## To check
 
 ### Pages and viewers
-- The e2e test `command palette` (`e2e/smoke.spec.js`) fails now and then on a loaded machine: Enter closes the palette and stays on the page. Its items come from a deferred value (`palette/CommandPalette.jsx`): is it only the test, or can people who type fast and press Enter open the wrong item?
-- **A link to a run (`&run=1`) can lose its run on a loaded machine**: the card is marked as the current one, then no card is. The
-  e2e test `j and k go from run to run` (`e2e/attention.spec.js`) fails there about 1 time in 20 with 5 workers
-  (`--repeat-each=40 --workers=5`), never alone. Something clears `run` in `src/currentRun.js` after the page loads, or the test's
-  earlier typing in the filter reaches the next page: not found yet. [S]
+- **A link to a run (`&run=1`) that loses its run** on a loaded machine: reported once from the e2e test `j and k go from run to run`
+  (`e2e/attention.spec.js`), as "a card is the current one, then no card is". Not reproduced in December 2026: with 4 workers, 70 loads of the link
+  right after typing in the filter, 30 of them with the CPU slowed 4 times, all kept their run; nor when the commit, the reference or the project
+  answers late. What does fail that way is the test's step before: it looked for the current card after typing in the filter, which hides
+  the runs 200 ms later. It's fixed: if the test fails again at the link, it's the page. [S]
+- **`e2e/accessibility.spec.js` can miss a violation**: when axe can't tell (`incomplete` in its results), the page passes. The milestones picker's link,
+  told from its text by its color alone, failed most times and passed twice in CI, before it was underlined. Without the underline today, axe never
+  reports it (`elmPartiallyObscuring`): not the time it's given, nor the list loading late. List what is `incomplete` on each page, and decide what to do with it. [S]
 - **Commits page**: `from=2026-09-17` showed 9/18 while `from=2026-09-10` showed 9/10: a time zone off-by-one?
   Not reproduced. The URL is read as local days (`date_range_from_query`), and the picker now reads typed dates in
   the browser's locale (`parse_local_date`, it used `new Date(str)`, US order only). If it's seen again, note the

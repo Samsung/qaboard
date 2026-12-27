@@ -179,6 +179,10 @@ const settledZoom = async page => {
   return last;
 };
 
+// The panel comes into view when it opens, smoothly: on a busy machine, it starts late, and its box looks settled before.
+// Wait for it before anything else: Playwright's clicks scroll too, which stops it halfway (people's clicks don't)
+const inView = panel => expect(panel).toBeInViewport({ ratio: 0.99 });
+
 // The box of an element once it stopped moving (e.g. the page scrolling)
 const settledBox = async locator => {
   let last = null;
@@ -399,12 +403,13 @@ test('analyzes the view: histogram, row and column profiles, statistics, and rem
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.keyboard.press('a');
   await expect(page.getByRole('radio', { name: 'Histogram' })).toBeChecked();
+  // opening the panel scrolls the page to it
+  await inView(page.locator('.qiv-analysis-wrap'));
 
   // the values along the row and column under the pointer: blue is 128, away from the square
   await page.getByRole('radio', { name: 'Row / column' }).click();
   await expect(page.locator('.qiv-profile')).toHaveCount(2);
   await page.getByLabel('Profiles of').selectOption('pointer');
-  // opening the panel scrolled the page to it
   const here = await settledBox(page.locator('.qiv-pane').first());
   await page.mouse.move(here.x + here.width * 300 / 512, here.y + here.height * 300 / 384);
   await expect(page.locator('.qiv-profile-title').first()).toContainText(/Row (29\d|30[0-4])(?!\d)/);
@@ -432,6 +437,7 @@ test('fits each curve on its own, counts the pixels at a value, and makes the hi
   await expect(loadedLabel(page, 'new')).toBeVisible();
   await page.getByRole('button', { name: /analysis of the view/ }).click();
   await expect(page.getByRole('radio', { name: 'Histogram' })).toBeChecked();
+  await inView(page.locator('.qiv-analysis-wrap'));
   const plot = page.locator('.qiv-histogram-plot');
   const drawn = () => plot.locator('canvas').evaluate(canvas => canvas.toDataURL());
   await expect.poll(async () => (await drawn()).length).toBeGreaterThan(2000);
@@ -443,8 +449,6 @@ test('fits each curve on its own, counts the pixels at a value, and makes the hi
   await expect.poll(drawn).not.toBe(shared);
 
   // hovering a value: the share of the pixels drawn at it, and how many
-  // on a slow machine, the panel can open before it knows its height, and stay partly out of the window
-  await plot.scrollIntoViewIfNeeded();
   const box = await settledBox(plot);
   await page.mouse.move(box.x + box.width * 128.5 / 256, box.y + box.height / 2);
   await expect(page.locator('.qiv-histogram-readout')).toContainText(/^128/);
@@ -510,6 +514,8 @@ test('analyzes raw images by channel of their CFA, from their metadata or guesse
   await expect(page.getByRole('radio', { name: 'Image values' })).toBeChecked();
   await expect(card.locator('.qiv-sensor-title')).toContainText('GBRG · Bayer');
   await expect(card.locator('.qiv-sensor-title .qiv-source')).toHaveText('yours');
+  // the panel opened small, while it read the images' values: it's in view with what it shows now
+  await inView(page.locator('.qiv-analysis-wrap'));
   await expect(card.locator('.qiv-sensor-facts')).toContainText('black 60');
 });
 

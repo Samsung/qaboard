@@ -460,6 +460,18 @@ const CommitsEvolutionPerTest = props => {
     // pages say already when there are no commits
     if (commits.length === 0) return null;
     const metric_label = available_metrics[metrics[0]]?.label ?? metrics[0];
+    // the server aggregates a limited number of metrics per list (max_aggregated_metrics, models/Batch.py)
+    const left_out = !!aggregation && !per_output_granularity
+      && commits.some(c => shown_batches.some(label => c.batches?.[label]?.metrics_not_aggregated?.includes(metrics[0])));
+    if (left_out)
+      return <NonIdealState
+        icon="timeline-line-chart"
+        title="Nothing to plot"
+        description={<span>
+          QA-Board only sums up the project's first metrics here, and <strong>{metric_label}</strong> comes after them.
+          {" "}To see it, move it up in the project's main metrics.
+        </span>}
+      />;
     return <NonIdealState
       icon="timeline-line-chart"
       title="Nothing to plot"

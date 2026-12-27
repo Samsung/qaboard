@@ -71,6 +71,24 @@ def test_huge_values_dont_hide_other_batches_metrics(client, caplog):
   assert by_label['normal'] == {'loss_median': 2.5, 'loss_average': 4.0, 'loss_sum': 16.0, 'loss_geomean': pytest.approx(60 ** 0.25)}
 
 
+def test_the_metrics_we_dont_aggregate_are_named(client):
+  """At most 20 at once: charts of the others would say that no run has them"""
+  import json
+  names = [f'm{i:02}' for i in range(23)]
+  run(client, 'default', {name: 1.0 for name in names}, 'inputs/a.txt')
+
+  def batches(asked):
+    query = {"project": output_payload()['project'], "metrics": json.dumps({name: 0 for name in asked})}
+    commits = client.get('/api/v1/commits', query_string=query).get_json()
+    [listed] = client.get('/api/v1/batches', query_string=query).get_json()
+    commit = client.get(f"/api/v1/commit/{output_payload()['commit_sha']}", query_string=query).get_json()
+    return [commits[0]['batches']['default'], listed, commit['batches']['default']]
+  for batch in batches(names):
+    assert batch['metrics_not_aggregated'] == names[20:]
+    assert 'm19_average' in batch['aggregated_metrics'] and 'm20_average' not in batch['aggregated_metrics']
+  assert all(batch['metrics_not_aggregated'] == [] for batch in batches(names[:20]))
+
+
 class FakeRedis:
   """CI's tests share a Redis: this one is the test's"""
   def __init__(self):

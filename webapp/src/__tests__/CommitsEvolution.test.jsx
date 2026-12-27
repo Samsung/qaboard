@@ -94,14 +94,14 @@ describe('a metric over commits, a line per test', () => {
 describe("a branch's chart: a metric over its commits, aggregated", () => {
   const available_metrics = { p99: { key: 'p99', label: 'p99 latency', suffix: ' ms', scale: 1000, smaller_is_better: true } };
   // in seconds, oldest first
-  const renderBranch = (values, definition = {}, search = '') => renderWithProviders(
+  const renderBranch = (values, definition = {}, search = '', batch = {}) => renderWithProviders(
     <MemoryRouter initialEntries={[`/p/commits/main${search}`]}>
       <CommitsEvolution
         project="p"
         project_data={{ data: { qatools_metrics: { available_metrics: { p99: { ...available_metrics.p99, ...definition } }, main_metrics: ['p99'] } } }}
         commits={values.map((p99, i) => ({
           id: `${i}`.padStart(9, 'c'), message: `commit ${i}`, authored_datetime: new Date(Date.UTC(2026, 10, 1 + i)).toISOString(),
-          batches: { default: { label: 'default', outputs: {}, aggregated_metrics: { p99_median: p99, p99_average: p99 } } },
+          batches: { default: { label: 'default', outputs: {}, aggregated_metrics: { p99_median: p99, p99_average: p99 }, ...batch } },
         })).reverse()}
         shown_batches={['default']}
       />
@@ -169,6 +169,13 @@ describe("a branch's chart: a metric over its commits, aggregated", () => {
     expect(yaxis().range).toBeUndefined();
     fireEvent.click(screen.getByRole('button', { name: 'Zoom on the others' }));
     expect(yaxis().range[1]).toBeCloseTo(4.76);
+  });
+
+  it('says when the server left the metric out, not that no commit has it', async () => {
+    renderBranch([0.004, 0.005], {}, '', { aggregated_metrics: { loss_average: 1 }, metrics_not_aggregated: ['p99'] });
+    expect(await screen.findByText(/QA-Board only sums up the project's first metrics here/)).toBeInTheDocument();
+    expect(screen.queryByText(/No commit in this range has/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('plot')).not.toBeInTheDocument();
   });
 
   it('shows a recent spike in full', async () => {

@@ -31,7 +31,7 @@ from ..git_utils import find_branch, named_after
 from ..reference_branch import reference_branch_of
 from ..artifacts import UPLOADED_ARTIFACTS, MAX_CHECKED_FILES, artifacts_status, protected_by_siblings, is_kept, read_manifest, rmtree_except, ArtifactsUnavailable
 from ..artifacts import normalize as normalize_path
-from .. import git_refs, recreate_artifacts, locations, uploads
+from .. import git_refs, project_config, recreate_artifacts, locations, uploads
 
 logger = logging.getLogger(__name__)
 
@@ -592,6 +592,9 @@ class CiCommit(Base):
       if ci_commit.data is None:
         ci_commit.data = {}
       return ci_commit
+    if data and data.get('qaboard_config') and not project_config.is_usable(data['qaboard_config']):
+      logger.warning("Ignoring the configuration sent with %s of %s: it isn't a qaboard.yaml", hexsha, project_id)
+      data = {key: value for key, value in data.items() if key not in ('qaboard_config', 'qaboard_metrics')}
     try:
       ci_commit =(session.query(CiCommit)
                          .filter(
@@ -607,7 +610,7 @@ class CiCommit(Base):
         from backend.models import Project
         project = Project.get_or_create(session=session, id=project_id)
         if data and data.get('qaboard_config'):
-          project_config = data["qaboard_config"].get('project') or {}
+          sent_project = data["qaboard_config"].get('project') or {}
           # The project's configuration comes from its reference branch, or from the first commit we see
           is_initialization = not project.data or 'qatools_config' not in project.data
           reference_branch = reference_branch_of(project.data, data["qaboard_config"])
@@ -624,8 +627,8 @@ class CiCommit(Base):
             # FIXME: We should really have Project.data.gitlab/github/...
             if "git" not in project.data:
               project.data["git"] = {}
-            if "path_with_namespace" not in project.data["git"] and "name" in project_config: # FIXME: it really should be Project.root
-              root = data.get('project_root') or project_config["name"]
+            if "path_with_namespace" not in project.data["git"] and "name" in sent_project: # FIXME: it really should be Project.root
+              root = data.get('project_root') or sent_project["name"]
               if named_after(project_id, root):
                 project.data["git"]["path_with_namespace"] = root
             project.data.update({'qatools_config': data['qaboard_config']})
@@ -725,6 +728,8 @@ class CiCommit(Base):
     if sent_email and not getattr(ci_commit, 'author_email', None) and \
        (data.get("commit_committer_name") or '').strip().lower() == (ci_commit.committer_name or '').strip().lower():
       ci_commit.author_email = normalize_email(sent_email)
+    # its project's configuration, when we knew the commit already
+    project_config.follow_reference(session, ci_commit, data)
     return ci_commit
 
   def update_branch(self, data):

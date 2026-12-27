@@ -12,10 +12,6 @@ change with it.
 - **The app of `qa mcp` can't open images with `%`, `#` or `?` in their name** (from reading the code, not tried): `image_access`
   (`api/image.py`) joins `output_dir_url`, which is encoded, with the file's path, which isn't, before `path_from_url` decodes
   both: the token is for another file. Encode the path first. [S]
-- **The project's configuration isn't updated when the server already knows the commit** (`CiCommit.get_or_create` only does
-  it for new commits): after a fast-forward merge, or when a developer's runs came before the CI's, the project keeps the
-  old *qaboard.yaml*, gate and metrics file until the next commit. Update it from the reference branch's latest commit
-  only: re-running an old commit must not bring its old configuration back. [M, behaviour]
 - **Read the branches of commits only from `commit_refs`** (`backend/git_refs.py`): the release after the one with migration
   a4c6e8b0d2f5, once every server's worker has filled the history (`refs_saved` is null for no commit). Drop the fallback to
   `ci_commits.branch` in `on_branch`, `branches_query` and `outside_protected_branches`. Keep the column: it's the branch
@@ -27,23 +23,14 @@ change with it.
 - The web app shows one branch per commit and no tags; the search's `branch:` only looks at that branch (`search.py`). [S]
 - `git_refs` keeps the names of branches whose commits were all deleted. Deleting them must not race with results
   that arrive on the same branch (foreign key). [S]
-- `POST /api/v1/output` answers 500 without a `user` (`data['user']`, api/outputs.py): a 400 that says so. [S, API]
-- **Push webhooks read a subproject's metrics file from the repository's root** (`parsed_content(commit_id, metrics_path)`
-  in `update_project`, models/Project.py): `outputs.metrics` is relative to the project's folder. [S, behaviour]
-- Lists of commits aggregate at most 20 metrics (`max_aggregated_metrics`, models/Batch.py) and drop the others without
-  saying so: the charts of a project with more are empty for some. Say which ones in the answer. [S, API]
-- `POST /api/v1/output` answers 500 when metrics have a bare `NaN` (other clients than `qa`: PostgreSQL's JSON refuses it).
-  Save null, like `qa` sends. [S, API]
-- **`hard_delete` and `delete_paths` don't say in the projects' audit logs what they deleted**: only `job.create`, on no
-  project, so people looking for lost files see nothing. Record an event per project, like `storage.garbage_collect`. [S]
+- **Files deleted from a scan outside of batches' folders aren't in any project's audit log** (`in_projects`,
+  jobs/storage_actions.py): folders next to the commits' in a project's storage, or in a commit's folder but not in a batch's.
+  Projects can share a storage root, and sub-projects are in their parents' folders, so their path isn't enough to say
+  whose they are. Say it when only one project saves there. Smaller folders than the scan's `min_size_mb` aren't known either. [S]
 - **Transactions open during slow work** block the migrations of the tables they read (`end_transaction`, `backend/database.py`).
   Fixed in `hard_delete`, `delete_runs` (one run at a time: `Output.delete` still reads, then deletes), `measure_deleted`
   and `artifacts` (one commit at a time). Not checked: `delete_paths`, `delete_exports`, `index_inputs`, and the requests that
   read or write files after a query. The migrations' logs now name them ("waits for a lock held by session"). [M]
-- `tests/test_input_catalog.py` alone, with `QABOARD_TEST_DATABASE_URL`: `test_added_inputs_are_those_of_their_scope` fails
-  ("cannot import name 'create_engine'"). It passes with the whole suite, thanks to what other tests import. [S]
-- An empty *manifest.outputs.json* (`{}`) as the reference makes `qa check-bit-accuracy` pass without `--strict`, with
-  "0 files compared" (`is_bit_accurate`), and the server's comparison too: a missing folder fails. [S]
 - `trigger_jenkins_build` holds a uwsgi worker for 5-30 s (sleeps, then polls Jenkins' queue), but for clients that send
   `wait: false` and follow the queue item (the web app). Left: the windows runner, once per run (in qaboard 1.2 it takes
   "pending" for a build that ended, and only knows the queue item, which Jenkins forgets ~5 minutes after the build
@@ -67,6 +54,11 @@ change with it.
   (~0.4 s) and `ujson.dumps` (~0.15 s), and ~0.7 s to aggregate 6 metrics the first time (then only for batches whose
   runs changed: `_cached_aggregates` in models/Batch.py). Trimming what's sent, or
   paginating outputs, needs the web app's history to change. [M, API]
+- **Bit accuracy with nothing to compare**: a reference whose *manifest.outputs.json* lists no file fails
+  `qa check-bit-accuracy` (undecidable for the gate). These still pass without `--strict`, with "0 files compared": the
+  reference lists only files that aren't checked (*run.json*: a run that crashed before it made any), the new run's
+  manifest is the empty one, or the folders are compared without manifests and one is empty. Failing them also fails
+  commits that add their first checked file, or remove the last. [S, behaviour]
 - Project ids and clones are not qualified by host: two hosts with the same `group/repo` share a project. Tokens are
   shared by all users (no per-user OAuth). See docs/git-hosts-roadmap.md. [L, behaviour]
 - **Namespaces aren't tied to the git host's groups**: whoever first creates `group/repo` in QA-Board has the server clone
@@ -145,6 +137,13 @@ change with it.
   page are). [M, behaviour]
 - Commit search uses `ILIKE` over the project's commits (~40 ms for 5k commits). For projects with 100k+ commits, add
   `pg_trgm` GIN indexes on `message`/`branch` (needs `CREATE EXTENSION pg_trgm`). [S]
+- **The project's configuration follows the commit the server saw last on the reference branch** (`backend/project_config.py`),
+  not git's order: the server has no clone to ask. An old commit tested for the first time on the reference branch (a bisect in
+  the CI) brings its *qaboard.yaml* until the next commit, and so do late results after a push webhook brought a newer one. A
+  commit first tested, on another branch, before one the project already follows isn't followed. On a project that didn't
+  follow any commit yet, a commit someone made on their own reference branch and didn't push can count as the latest:
+  the CI's older ones aren't followed, the next new one is. Projects without any
+  configuration only take their first from a commit the server didn't know. [M, behaviour]
 - **Milestones the cleanups can't see**: personal milestones that versions before the milestones table kept in
   browsers are moved to the database (`POST /api/v1/milestones/import`) only once their owner opens the web app in that
   browser: until then, *Delete old results* doesn't know them. Deleting a user leaves their personal milestones without
