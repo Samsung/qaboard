@@ -1,6 +1,7 @@
 """
 Describes a project
 """
+import datetime
 import logging
 import os
 import re
@@ -10,9 +11,9 @@ from pathlib import Path
 from functools import lru_cache
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import Any
 
-from sqlalchemy.orm import relationship
-from sqlalchemy import Column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy import String, DateTime, Integer, ForeignKey
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import or_, and_, literal, func
@@ -60,22 +61,22 @@ def protected_ref_commits_cache():
 
 class Project(Base):
   __tablename__ = 'projects'
-  id = Column(String(), primary_key=True)
-  data = Column(JSONB(), nullable=False, default=dict, server_default='{}')
-  latest_output_datetime = Column(DateTime())
+  id: Mapped[str] = mapped_column(String(), primary_key=True)
+  data: Mapped[dict[str, Any]] = mapped_column(JSONB(), nullable=False, default=dict, server_default='{}')
+  latest_output_datetime: Mapped[datetime.datetime | None] = mapped_column(DateTime())
   # Its lifecycle (backend/projects.py). Projects from before have none of these but namespace_id.
   # the namespace of the id's first segment
-  namespace_id = Column(Integer, ForeignKey('namespaces.id', ondelete='SET NULL'), nullable=True, index=True)
-  created_at = Column(DateTime(), nullable=True)
-  created_by_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+  namespace_id: Mapped[int | None] = mapped_column(Integer, ForeignKey('namespaces.id', ondelete='SET NULL'), nullable=True, index=True)
+  created_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(), nullable=True)
+  created_by_id: Mapped[int | None] = mapped_column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
   # api (POST /api/v1/projects, listed before its first commit), ingest (the first results), webhook (a push)
-  created_via = Column(String(), nullable=True)
+  created_via: Mapped[str | None] = mapped_column(String(), nullable=True)
   # archived projects are hidden from lists and refuse new results, until owners unarchive them
-  archived_at = Column(DateTime(), nullable=True)
-  archived_by_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+  archived_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(), nullable=True)
+  archived_by_id: Mapped[int | None] = mapped_column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
   # the highest number its milestones got (backend/milestone_numbers.py): only grows, so that numbers are never given
   # twice. Null until the project's first milestone, or for projects created by an older server.
-  last_milestone_number = Column(Integer, nullable=True)
+  last_milestone_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
   ci_commits = relationship("CiCommit", order_by=CiCommit.authored_datetime, back_populates="project")
 

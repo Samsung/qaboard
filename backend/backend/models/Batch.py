@@ -2,16 +2,18 @@
 Represents runs belonging to the same commit.
 It might by a CI job, or tuning experiments.
 """
+import datetime
 import hashlib
 import logging
 from backend import clock
 from backend import hybrid_cache
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import ForeignKey, Integer, String, DateTime, Float, Numeric, text, literal_column
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy import UniqueConstraint, Column, Index
-from sqlalchemy.orm import relationship
+from sqlalchemy import UniqueConstraint, Index
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy import func, case, and_, cast
 from sqlalchemy.exc import DataError
 
@@ -60,11 +62,11 @@ def with_log_dir_url(submission, batch_id=None):
 
 class Batch(Base):
   __tablename__ = 'batches'
-  id = Column(Integer, primary_key=True)
+  id: Mapped[int] = mapped_column(Integer, primary_key=True)
   # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
-  public_id = public_id_column()
-  created_date = Column(DateTime, default=clock.utcnow, nullable=False)
-  data = Column(
+  public_id: Mapped[str | None] = public_id_column()
+  created_date: Mapped[datetime.datetime] = mapped_column(DateTime, default=clock.utcnow, nullable=False)
+  data: Mapped[dict[str, Any]] = mapped_column(
     JSONB(),
     nullable=False,
     default=dict,
@@ -76,20 +78,20 @@ class Batch(Base):
     # server_default=text("'{}'::jsonb"),
   )
 
-  ci_commit_id = Column(Integer(), ForeignKey('ci_commits.id'), index=True)
+  ci_commit_id: Mapped[int | None] = mapped_column(Integer(), ForeignKey('ci_commits.id'), index=True)
   ci_commit = relationship("CiCommit", back_populates="batches", foreign_keys=[ci_commit_id])
 
   # identifies eg whether it is the default CI job, or a tuning experiment...
-  label = Column(String(), default="default")
+  label: Mapped[str | None] = mapped_column(String(), default="default")
 
   # Where it comes from: webapp, local or ci, and who started it (backend/origins.py). NULL for batches from before,
   # until the migration e9b1c3d5f7a2 fills them in.
-  origin = Column(String())
-  user_name = Column(String())
+  origin: Mapped[str | None] = mapped_column(String())
+  user_name: Mapped[str | None] = mapped_column(String())
   # the verified user, when it was sent with a token or started from the web app
-  user_id = Column(Integer(), ForeignKey('users.id', ondelete='SET NULL', name='fk_batches_user_id'))
+  user_id: Mapped[int | None] = mapped_column(Integer(), ForeignKey('users.id', ondelete='SET NULL', name='fk_batches_user_id'))
   # when it last got a run: lists of recent batches
-  latest_output_datetime = Column(DateTime())
+  latest_output_datetime: Mapped[datetime.datetime | None] = mapped_column(DateTime())
 
   __table_args__ = (
     UniqueConstraint('ci_commit_id', 'label', name='_ci_commit__label'),
@@ -101,7 +103,7 @@ class Batch(Base):
     Index('ix_batches_latest_output_datetime', 'latest_output_datetime'),
   )
 
-  batch_dir_override = Column(String())
+  batch_dir_override: Mapped[str | None] = mapped_column(String())
 
   outputs = relationship("Output",
                          back_populates="batch",

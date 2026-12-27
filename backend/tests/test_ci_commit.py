@@ -23,11 +23,11 @@ def ci_commit_model(monkeypatch):
   """Loads the real backend/models/CiCommit.py, with SQLAlchemy and the other models mocked"""
   # conftest.py replaces sqlalchemy with an empty module
   sa = sys.modules['sqlalchemy']
-  for name in ('Column', 'Boolean', 'Integer', 'String', 'DateTime', 'JSON', 'ForeignKey', 'or_', 'UniqueConstraint', 'Index'):
+  for name in ('Boolean', 'Integer', 'String', 'DateTime', 'JSON', 'ForeignKey', 'or_', 'UniqueConstraint', 'Index'):
     monkeypatch.setattr(sa, name, MagicMock(), raising=False)
   sa_orm = sys.modules['sqlalchemy.orm']
   monkeypatch.setattr(sa, 'orm', sa_orm, raising=False)
-  for name in ('relationship', 'joinedload', 'selectinload'):
+  for name in ('Mapped', 'mapped_column', 'relationship', 'joinedload', 'selectinload'):
     monkeypatch.setattr(sa_orm, name, MagicMock(), raising=False)
   monkeypatch.setattr(sa_orm, 'reconstructor', lambda f: f, raising=False)
   postgresql = types.ModuleType('sqlalchemy.dialects.postgresql')
