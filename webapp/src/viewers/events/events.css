@@ -1,0 +1,99 @@
+/* The list of events (EventsList.jsx). Colors are those of the test reports (junit/junit.css), and follow the theme. */
+.qa-events {
+  --events-error: #ac2f33;
+  --events-warning: #935610;
+  --events-muted: var(--qa-text-muted, #5f6b7c);
+  --events-border: var(--qa-border, rgba(17, 20, 24, 0.15));
+  --events-hover: var(--qa-hover, rgba(45, 114, 210, 0.08));
+  --events-marked: rgba(45, 114, 210, 0.16);
+  --events-primary: var(--qa-intent-primary, #2d72d2);
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--qa-text, #1c2127);
+}
+.bp6-dark .qa-events {
+  --events-error: #ffa1a4;
+  --events-warning: #fbb360;
+  --events-marked: rgba(76, 144, 240, 0.25);
+}
+.qa-events-muted { color: var(--events-muted); }
+.qa-events-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  min-height: 24px;
+}
+.qa-events-warnings.bp6-control { margin: 0; font-size: 12px; color: var(--events-muted); font-variant-numeric: tabular-nums; }
+.qa-events-side { display: inline-flex; align-items: center; gap: 4px; }
+.qa-events-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+/* One grid for all the rows: times, names and texts are aligned, as wide as they need */
+.qa-events-list {
+  display: grid;
+  grid-template-columns: auto auto fit-content(220px) minmax(0, 1fr) auto;
+  overflow-y: auto;
+  position: relative;
+  border: 1px solid var(--events-border);
+  border-radius: 4px;
+  background: var(--qa-surface, #ffffff);
+}
+.qa-events-list ul, .qa-events-item { display: contents; }
+.qa-events-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  column-gap: 10px;
+  padding: 5px 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.qa-events-row:hover { background: var(--events-hover); }
+/* the app outlines all that has the focus, also after a click */
+.qa-events .qa-events-row:focus:not(:focus-visible) { outline: none; }
+.qa-events .qa-events-row:focus-visible { outline: 2px solid var(--events-primary); outline-offset: -2px; }
+.qa-events-marked, .qa-events-marked:hover { background: var(--events-marked); box-shadow: inset 3px 0 0 var(--events-primary); --events-muted: var(--qa-text, #1c2127); }
+.qa-events-time { font-variant-numeric: tabular-nums; text-align: right; color: var(--events-muted); }
+/* on the first line of the name */
+.qa-events-severity { align-self: start; margin-top: 2px; color: var(--events-muted); }
+.qa-events-error .qa-events-severity { color: var(--events-error); }
+.qa-events-warning .qa-events-severity { color: var(--events-warning); }
+.qa-events-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qa-events-info .qa-events-name { font-weight: 400; }
+.qa-events-what { grid-column: 4; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.qa-events-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qa-events-text:empty { display: none; }
+.qa-events-facts { flex: none; color: var(--events-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qa-events-was { grid-column: 4 / -1; grid-row: 2; min-width: 0; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--events-muted); }
+.qa-events-caret { flex: none; align-self: center; color: var(--events-muted); }
+.qa-events-change { grid-column: 5; }
+.qa-events-change .qa-events-dot { margin-right: 5px; }
+.qa-events-change .qa-events-dot + .qa-events-dot { margin-left: -2px; }
+/* it didn't happen this time: quieter than what is new, like the tests that were removed */
+.qa-events-gone, .qa-events-gone .qa-events-severity { color: var(--events-muted); }
+.qa-events-gone .qa-events-name { text-decoration: line-through; }
+/* under the line of events folded together: their name is there. Screen readers say it */
+.qa-events-inside .qa-events-severity, .qa-events-inside .qa-events-name { opacity: 0; }
+/* the event people picked says all it has to say */
+.qa-events-marked .qa-events-name, .qa-events-marked .qa-events-text, .qa-events-marked .qa-events-was { white-space: normal; overflow-wrap: anywhere; }
+.qa-events-both { grid-column: 1 / -1; justify-self: start; margin: 2px 4px; font-size: 13px; }
+
+/* Narrow cards, phones: what an event says goes under its name */
+@container (max-width: 560px) {
+  .qa-events-list { grid-template-columns: auto auto minmax(0, 1fr) auto; }
+  .qa-events-change { grid-column: 4; grid-row: 1; }
+  .qa-events-what { grid-column: 3 / -1; }
+  .qa-events-was { grid-column: 3 / -1; grid-row: auto; }
+  .qa-events-inside .qa-events-name { display: none; }
+  .qa-events-what:empty { display: none; }
+}
