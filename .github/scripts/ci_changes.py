@@ -75,7 +75,7 @@ JOBS: Dict[str, List[str]] = {
     "website/package.json", "website/yarn.lock", "website/release-notes/**",
     "deployments/*", "deployments/example/**", *DOCKERFILES, ".github/site-directory.docker-bake.hcl",
   ],
-  "helm": ["charts/**", "deployments/example/values.yaml"],
+  "helm": ["charts/**", "deployments/example/values.yaml", ".github/scripts/validate_chart.py"],
   # E2E: the Docker Compose quickstart, with its demo data
   "quickstart": ["deployments/quickstart/**", *DEMO_DATA, *DOCKERFILES],
   # E2E: the chart on kind, demo data, `qa batch` in the cluster, batches the server starts on Kubernetes, smart search
