@@ -39,6 +39,7 @@ an output of `changes`, an `if:` on it, and a place in `ci-ok`'s `needs`.
 ```bash
 uv run green tests                                      # qaboard tests (unittest, green runner)
 uv run ruff check backend qaboard && uv run ty check    # lint; types of qaboard/
+uv run ty check --project backend                       # types of backend/, once `uv sync` ran there
 cd backend && uv run python -m pytest -q -p no:cacheprovider tests   # needs C headers: backend/tests/TESTING.md
 cd webapp && npm run lint && npm run typecheck && npm test -- --run  # oxlint, tsc, vitest
 cd webapp && npm run build && npm run e2e               # Playwright, on the production build
