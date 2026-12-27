@@ -97,6 +97,10 @@ def compute(folder, flags, seed, output_dir):
         'rejected': [{k: v for k, v in c.items()} for c in odo.rejected],
     }, indent=1))
 
+    # when the odometry corrected itself: a false loop closure bends the whole map
+    events = [{'time': round(c['frame'] / sensors.FPS, 3), 'name': 'loop closure', 'text': f"with keyframe {c['matched']}, {c['overlap']:.0%} overlap"} for c in odo.closures]
+    (output_dir / 'recording.events.jsonl').write_text(''.join(json.dumps(event) + '\n' for event in events))
+
     metrics = {**result['metrics'], 'is_failed': False}
     alignment = evaluate.align(estimate, frames)
     print(f"{len(odo.keyframes)} keyframes, {len(odo.closures)} loop closures ({len(odo.rejected)} candidates rejected), "

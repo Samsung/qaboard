@@ -98,8 +98,8 @@ jobs:
           python-version: ${{ matrix.python }}
           enable-cache: true
       - name: Install dependencies
-        # 3.14 also gets the optional dependencies (runners, mlflow, qa mcp), so their tests run; 3.11 checks qa works without them
-        run: uv sync --locked --extra dev ${{ matrix.python == '3.14' && '--extra celery --extra dask --extra kubernetes --extra dask-kubernetes --extra mlflow --extra mcp' || '' }}
+        # 3.14 also gets the optional dependencies (runners, mlflow, qa mcp, recordings), so their tests run; 3.11 checks qa works without them
+        run: uv sync --locked --extra dev ${{ matrix.python == '3.14' && '--extra celery --extra dask --extra kubernetes --extra dask-kubernetes --extra mlflow --extra mcp --extra recordings' || '' }}
       - name: Lint with ruff
         # syntax errors, undefined names, unused imports and variables ([tool.ruff] in pyproject.toml)
         run: uv run --no-sync ruff check backend qaboard --output-format=github

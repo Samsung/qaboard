@@ -45,6 +45,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from .conventions import Reason, RUN_FILES_REFUSALS
 from .http_client import ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, file_body, put_file, put_to_storage, request, request_json
 from .unsent import FILE as UNSENT_FILE
+from . import left_out
 
 # Files runs add to, at the root of their folder: we send what was added
 APPENDED_FILES = ('log.txt', 'series.jsonl', 'media.jsonl')
@@ -359,6 +360,7 @@ class Uploader:
         if stat is not None:
           yield name, stat
       return
+    not_sent = {*APPENDED_FILES, UNSENT_FILE, left_out.FILE, *left_out.paths(self.directory)}
     for root, dirs, names in os.walk(self.directory):
       for name in dirs:
         # os.walk doesn't follow them: they may link to a whole dataset, or to a folder they are in
@@ -367,8 +369,8 @@ class Uploader:
       for name in names:
         file = Path(root) / name
         path = file.relative_to(self.directory).as_posix()
-        # what `qa sync` sends later (qaboard/unsent.py): not one of the run's files
-        if path in APPENDED_FILES or path == UNSENT_FILE or is_temporary(name):
+        # what `qa sync` sends later (qaboard/unsent.py) isn't one of the run's files. Those that grow: `_append`
+        if path in not_sent or is_temporary(name):
           continue
         if not final and path not in (*LIVE_FILES, SYSTEM_SERIES) and not any(fnmatchcase(path, pattern) for pattern in self.live):
           continue

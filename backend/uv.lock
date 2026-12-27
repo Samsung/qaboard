@@ -3448,6 +3448,8 @@ requires-dist = [
     { name = "joblib" },
     { name = "jsonschema", marker = "extra == 'dev'" },
     { name = "kubernetes", marker = "extra == 'kubernetes'", specifier = ">=29" },
+    { name = "mcap", marker = "extra == 'recordings'", specifier = ">=1.2" },
+    { name = "mcap-protobuf-support", marker = "extra == 'recordings'", specifier = ">=0.5" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3" },
     { name = "mlflow-skinny", marker = "extra == 'mlflow'", specifier = ">=2.10" },
     { name = "optuna", specifier = ">=4.5" },
@@ -3458,6 +3460,7 @@ requires-dist = [
     { name = "pyyaml" },
     { name = "requests" },
     { name = "rich", specifier = ">=13" },
+    { name = "rosbags", marker = "extra == 'recordings'", specifier = ">=0.11" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.17.6" },
     { name = "scipy" },
     { name = "sentry-sdk" },
@@ -3465,7 +3468,7 @@ requires-dist = [
     { name = "types-pyyaml", marker = "extra == 'dev'" },
     { name = "types-requests", marker = "extra == 'dev'" },
 ]
-provides-extras = ["dev", "celery", "dask", "kubernetes", "dask-kubernetes", "mlflow", "mcp", "coco"]
+provides-extras = ["dev", "celery", "dask", "kubernetes", "dask-kubernetes", "mlflow", "mcp", "recordings", "coco"]
 
 [[package]]
 name = "redis"

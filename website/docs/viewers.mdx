@@ -891,14 +891,63 @@ write_volume("volume.nii.gz", image.get_fdata(), spacing=image.header.get_zooms(
 
 </details>
 
+## Events {/* #events */}
+**Files:** *events.jsonl*, *\*.events.jsonl*, or any file with `type: events`.
+
+What happened during a run, and when: collisions, a planner's errors, timeouts, a robot that docked. The card lists what is
+[new, gone or changed](/docs/user-guide/other-viewers#events) against the reference, without anything in *qaboard.yaml*. Write a line of
+JSON per event, from any language:
+
+```json title="drive.events.jsonl"
+{"time": 12.4, "name": "collision", "severity": "error", "text": "with pallet_3"}
+{"time": 31.0, "duration": 3.2, "count": 14, "name": "planner", "severity": "error", "text": "no path found"}
+{"time": 58.1, "name": "docked"}
+```
+
+| Field | |
+|---|---|
+| `time` | Required. Seconds since the start of the run, or of its recording. |
+| `name` | Required. What happened, or what it happened to. Events are matched with the reference's by name and severity: keep names stable, and put what varies in `text`. |
+| `severity` | `error`, `warning` or `info` (default). Warnings are hidden until people ask for them. |
+| `text` | A sentence, e.g. the message in the log. When an error's differs from the reference's by more than its numbers, the error shows as changed: leave out random ids. |
+| `duration` | How long it lasted, in seconds. |
+| `count` | How many times it happened, when you write a repeated message once. |
+
+```python title="qa/main.py"
+import json
+
+def run(context):
+    # --snip--
+    with (context.output_dir / "drive.events.jsonl").open("w") as file:
+        for hit in simulation.collisions:
+            event = {"time": hit.time, "name": "collision", "severity": "error", "text": f"with {hit.object}"}
+            file.write(json.dumps(event) + "\n")
+```
+
+- **Write the file even when nothing happened.** An empty file says that the run had no events: the next run's collision is then new.
+  Without the file, nothing is called new.
+- **Lines and fields it doesn't know are skipped.** A file where no line has a `time` and a `name` is shown as text.
+- **Keep it readable**: the list shows up to 1,000 lines, where events that repeat take one.
+- To name the list, or show a file with another name, add it to *qaboard.yaml*:
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Faults
+    path: log/faults.jsonl
+    type: events
+```
+
 ## Robotics recordings {/* #recordings */}
 **Files:** *.mcap* and Rerun's *.rrd*, or any file with `type: recording`.
 
 The [Rerun](https://rerun.io) viewer (open source, MIT or Apache 2.0) shows the new run's recording next to the
 reference's: 3D views, images, transforms and time series on one timeline, at the same time in both. It reads MCAP
 files with ROS 2 messages (CDR) or Foxglove's schemas: point clouds, transforms, raw and compressed images, camera
-calibrations, compressed video, GPS fixes, logs. ROS 1 bags and ROS 2 *.db3* files need converting first, for instance
-with the [`mcap` CLI](https://mcap.dev/guides/cli): `mcap convert input.bag output.mcap`.
+calibrations, compressed video, GPS fixes, logs. ROS 1 bags and ROS 2 *.db3* files need converting first: `qa upload` does it.
+
+`qa` also reads the errors in a recording's log, and makes plots and metrics of its topics: see
+[robots' recordings](/docs/robot-recordings).
 
 ```yaml title="qaboard.yaml"
 outputs:

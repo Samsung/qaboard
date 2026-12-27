@@ -140,6 +140,7 @@ What each section means: [README.md](README.md).
   browser's locale and time zone.
 - **Check the viewers on staging after the state migration**: images (OpenSeadragon/IIIF, auto-ROIs, crops), ToF point clouds, SLAM, flame graphs, bit-accuracy trees, the tuning forms. They now fetch files with TanStack Query and `fetch` instead of axios, and most were rewritten as function components. Unit tests cover their logic, not their rendering. The ToF viewer also draws on demand since October 2026, checked with synthetic point clouds in Chromium only: try orbiting (it keeps moving a little after a drag), zooming, changing frames, the mesh/points switch and reopening.
 - **Lazy tooltips** (`src/components/LazyPopover.jsx`, the commit lists' rows): checked in Chromium only. Check in Firefox and Safari that a tooltip created under the pointer closes when it leaves, and on a real touch screen that tapping a tag shows its tooltip.
+- **List of events** (`src/viewers/events/`): checked in Chromium with made-up missions only. Try it on a real robot's log, with a screen reader, and in Firefox and Safari (its columns use `subgrid`).
 - **Recording viewer** (`src/viewers/rerun/`, prototype). The 3D cameras are synced by polling: Rerun's JS API has no camera event, so while people use a viewer, `CameraSync` (`sync.js`) reads its blueprint's `EyeControls3D` every 60 ms and writes the other's whole blueprint with `setBlueprint()`. With CPU rendering (SwiftShader) a `setBlueprint()` takes ~180 ms, so the follower lags a few frames: measure it on a GPU, and ask Rerun for a camera event or a partial blueprint write if it's not smooth. Views are paired in order, not by what they show; layouts people rearrange in one viewer aren't copied. Checked in Chromium only (SwiftShader and a real GPU through xvfb): try Firefox and Safari, and a 100 MB+ recording with two viewers (each `memoryLimit: '1500MiB'`). Upgrading `@rerun-io/web-viewer` (pinned) can break what `sync.js` relies on: `getState()`'s shape, `setBlueprint` replacing the whole blueprint, `EyeControls3D` written while people drag, the "No transform path" text of a 3D view's report, `viewContext().latestAt`. The docs' picture `commit/recording` is a stand-in (`docs-media/standins/make.py`): a capture on the demo needs a real device scale factor of 2 (a headful browser with `--force-device-scale-factor=2`), and the demo's snapshot recomputed so its runs have *recording.mcap*.
 
 ### Accessibility
@@ -171,6 +172,9 @@ What each section means: [README.md](README.md).
   When only one of two files says its unit, they're still subtracted. Zoomed out in the difference, a value only one side has hides the differences
   around it. [M, behaviour]
 ### Pages and viewers
+- **Events** (`viewers/events/`): events of the same name and severity are paired however far apart, so a collision at 0:10 and another at 5:00
+  are "in both" when they say the same. It says when it *was* once unfolded. A threshold would call slower runs' events new. Only numbers are
+  ignored in texts: errors that quote a hexadecimal id are "changed" at each run.
 - **CSV files** (`viewers/csv/`): the first 64 MB are read (`MAX_BYTES`). Curves keep the lowest and highest value of 2,000
   steps, and zooming doesn't read more points. A table compares with one reference. The filter above the table is for up to
   200,000 rows; the columns' own filters have no limit. Sorting a million rows freezes the page for a few seconds. The columns' menus can't list values nor group rows: AG Grid sells these.
