@@ -94,7 +94,8 @@ const Ask = ({ plan, labels, side, over, onOpen }) => {
 // - align: how times match: 'start' (the same time since the start of each recording) or 'same' (the same timestamps)
 // - time: where the viewers start, paused: 'start', 'end', or seconds since the start. Else they play from the start
 // - camera: 'above' to see the 3D views from above, both from the same place. Else Rerun's default
-// - ref: { seek(seconds) }: goes to this time since the start of the new recording, paused, once it's loaded
+// - ref: { seek(seconds, side) }: goes to this time since the start of the new recording (or of side: 'reference'),
+//   paused, once it's loaded. It opens nothing by itself
 // - onOutcome: ({ side, size, outcome, anyway }) => {}, once per recording and outcome: opened, failed, crashed, out_of_memory, or
 //   what heldBack (files.js) says. anyway: people opened it although it may not fit
 // - loader: () => import('@rerun-io/web-viewer'), for tests
@@ -146,7 +147,11 @@ export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, tar
   const [fullscreen, setFullscreen] = useState(false);
   const [sync] = useState(() => new TimeSync({ align: align_ }));
   const [cameras] = useState(() => new CameraSync());
-  useImperativeHandle(ref, () => ({ seek: seconds => sync.seek(seconds) }), [sync]);
+  useImperativeHandle(ref, () => ({ seek: (seconds, side = 'new') => {
+    // A/B shows the recording where it happened. Not when it would have to open it
+    if (both) setFlip(side);
+    return sync.seek(seconds, side).catch(() => false);
+  } }), [sync, both]);
 
   useEffect(() => () => { sync.dispose(); cameras.dispose(); }, [sync, cameras]);
   useEffect(() => { sync.setEnabled(synced); cameras.setEnabled(synced); }, [sync, cameras, synced]);

@@ -140,7 +140,7 @@ What each section means: [README.md](README.md).
   browser's locale and time zone.
 - **Check the viewers on staging after the state migration**: images (OpenSeadragon/IIIF, auto-ROIs, crops), ToF point clouds, SLAM, flame graphs, bit-accuracy trees, the tuning forms. They now fetch files with TanStack Query and `fetch` instead of axios, and most were rewritten as function components. Unit tests cover their logic, not their rendering. The ToF viewer also draws on demand since October 2026, checked with synthetic point clouds in Chromium only: try orbiting (it keeps moving a little after a drag), zooming, changing frames, the mesh/points switch and reopening.
 - **Lazy tooltips** (`src/components/LazyPopover.jsx`, the commit lists' rows): checked in Chromium only. Check in Firefox and Safari that a tooltip created under the pointer closes when it leaves, and on a real touch screen that tapping a tag shows its tooltip.
-- **List of events** (`src/viewers/events/`): checked in Chromium with made-up missions only. Try it on a real robot's log, with a screen reader, and in Firefox and Safari (its columns use `subgrid`).
+- **List of events** (`src/viewers/events/`): checked in Chromium, with made-up missions and the log of two simulated Nav2 runs. Try it on a real robot's log, with a screen reader, and in Firefox and Safari (its columns use `subgrid`).
 - **Recording viewer** (`src/viewers/rerun/`): its loading, sizes and first view were only tried in Chromium, with CPU rendering (SwiftShader). Try a real GPU, Firefox and Safari: the sizes in `files.js` (when it asks, what's too large) were measured in Chromium on Linux, with point clouds, raw images and JPEG images. In CI, `takeScreenshot` never answers (not reproduced elsewhere, cause unknown): after 5 s `aspectOf` (`sync.js`) estimates the view's shape. See if it happens in people's browsers. **S**
 
 ### Accessibility
@@ -175,6 +175,10 @@ What each section means: [README.md](README.md).
 - **Events** (`viewers/events/`): events of the same name and severity are paired however far apart, so a collision at 0:10 and another at 5:00
   are "in both" when they say the same. It says when it *was* once unfolded. A threshold would call slower runs' events new. Only numbers are
   ignored in texts: errors that quote a hexadecimal id are "changed" at each run.
+- **The moment people pick** (`viewers/moment.js`): both recordings go to the same time, also for an event that both have at different times: "was at" is
+  only a text. When the recordings only open one at a time, an event that is gone doesn't switch to the reference's: that would open it. Playing
+  a recording doesn't move the plots' line. An *.rrd* without `log_time` nor another timeline of times doesn't move, and nothing says why. Videos, Plotly figures, CSV
+  files and trajectories don't follow: we don't know that their time is the recording's.
 - **CSV files** (`viewers/csv/`): the first 64 MB are read (`MAX_BYTES`). Curves keep the lowest and highest value of 2,000
   steps, and zooming doesn't read more points. A table compares with one reference. The filter above the table is for up to
   200,000 rows; the columns' own filters have no limit. Sorting a million rows freezes the page for a few seconds. The columns' menus can't list values nor group rows: AG Grid sells these.

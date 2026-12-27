@@ -161,7 +161,7 @@ def test_runs_count_at_least_what_the_server_received_whatever_size_they_say(tea
 
   # the run starts again: its folder is emptied, what the previous attempt sent doesn't count anymore
   start_run(team['bob'], token)
-  assert received(run["id"]) is None
+  assert received(run["id"]) == 0
   assert send(team['bob'], token, run["id"]).status_code == 200
   end_run(team['bob'], token, 0)
   assert received(run["id"]) == len(BIG)
@@ -372,6 +372,190 @@ def test_what_is_left_counts_what_other_processes_received_and_each_run_once(tea
   # and it agrees with what the jobs worker then counts
   end_run(team['bob'], token, 90 * KB)
   assert project_quotas(team['alice'])["limits"]["server"]["used"] == 90 * KB == finish(team['bob'], token, 90 * KB)["used"]
+
+
+def count_batches():
+  """What the jobs worker does every few minutes. What this process admitted is written at most every 2 s: it runs later"""
+  from backend import quotas, storage_usage
+  quotas.flush(force=True)
+  storage_usage.refresh_range(0, storage_usage.max_batch_id() + 1)
+
+
+def project_used(client, place='server'):
+  return project_quotas(client)["limits"][place]["used"]
+
+
+def test_a_run_done_again_isnt_refused_for_what_its_previous_attempt_stored(team, s3):
+  assert set_quota(team['root'], 'project', 3 * KB).status_code == 200
+  assert set_quota(team['root'], 'user', 3 * KB, scope='', user_name='*').status_code == 200
+  setting('storage.quota_warn_at', 50)
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  assert send(team['bob'], token, run["id"]).status_code == 200
+  end_run(team['bob'], token, len(BIG))
+  # again, and again: the files of the attempt before were deleted, the jobs worker didn't count the batch since
+  for attempt in (2, 3):
+    start_run(team['bob'], token)
+    assert project_used(team['alice']) == 0, attempt
+    response = send(team['bob'], token, run["id"])
+    assert response.status_code == 200, (attempt, response.get_json())
+    assert project_used(team['alice']) == len(BIG), attempt
+    # it stores as much as any other run: no more
+    response = send(team['bob'], token, run["id"], 'more.bin')
+    assert response.status_code == 507 and response.get_json()["used"] == len(BIG), attempt
+    # the jobs worker counts the batch while the run runs: nothing changes
+    count_batches()
+    assert project_used(team['alice']) == len(BIG), attempt
+    assert send(team['bob'], token, run["id"], 'more.bin').status_code == 507, attempt
+    # nor once it ended, before and after it's counted
+    assert finish(team['bob'], token, len(BIG))["used"] == len(BIG)
+    assert project_used(team['alice']) == len(BIG), attempt
+    if attempt == 3:
+      count_batches()
+      assert project_used(team['alice']) == len(BIG)
+
+
+def on_disk():
+  """What the runs' folders have on the server's disk: {who sent the run: {run id: bytes}}"""
+  from backend.database import db_session
+  from backend.fs_utils import measure
+  from backend.models import Output
+  db_session.remove()
+  found = {}
+  for output in Output.query.all():
+    if sender := (output.data.get('submitted_by') or {}).get('user_name'):
+      found.setdefault(sender, {})[output.id] = measure(output.output_dir)["bytes"]
+  return found
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_quotas_count_what_is_on_disk_whatever_runs_do(team, s3, seed):
+  """Runs of two people in two batches start, send, end, go on, start again, are deleted, and are counted in any order"""
+  import random
+  random = random.Random(seed)
+  assert set_quota(team['root'], 'project', 1000 * KB).status_code == 200
+  tokens = {name: new_token(team[name])["token"] for name in ('alice', 'bob')}
+  runs = {(label, name): None for label in ('default', 'tuning') for name in 'ab'}
+  history = []
+  for step in range(60):
+    key = random.choice(list(runs))
+    named, run = dict(batch_label=key[0], rel_input_path=f"inputs/{key[1]}.txt"), runs[key]
+    # the last one, going on, isn't for runs whose files were deleted
+    choices = ['start', 'count'] if run is None else ['send', 'send', 'send', 'end', 'end', 'start', 'count'] if run["pending"] else ['start', 'start', 'count', 'delete', 'go on']
+    action = random.choice(choices[:-1] if run is not None and run.get("deleted") else choices)
+    history.append(' '.join([action, *key]))
+    if action == 'count':
+      count_batches()
+    elif action == 'start':
+      sender = random.choice(list(tokens))
+      runs[key] = {"id": start_run(team[sender], tokens[sender], **named)["id"], "sender": sender, "pending": True}
+    elif action == 'go on':
+      # before its end was counted, it counts twice until it ends (docs/todo/storage.md)
+      count_batches()
+      start_run(team[run["sender"]], tokens[run["sender"]], keep_previous=True, **named)
+      run["pending"] = True
+    elif action == 'send':
+      assert send(team[run["sender"]], tokens[run["sender"]], run["id"], f'{step}.bin', b'x' * random.randint(1, 3000)).status_code == 200
+    elif action == 'end':
+      # the size it says is right, or it says that it stores nothing
+      size = 0 if random.random() < 0.3 else on_disk()[run["sender"]][run["id"]]
+      finish(team[run["sender"]], tokens[run["sender"]], size, **named)
+      run["pending"] = False
+    else:
+      assert team['alice'].delete(f'/api/v1/output/{run["id"]}', query_string={"soft": "true"}).status_code == 200
+      run["deleted"] = True
+    report, stored = project_quotas(team['alice']), {name: sum(sizes.values()) for name, sizes in on_disk().items() if any(sizes.values())}
+    assert report["limits"]["server"]["used"] == sum(stored.values()), history
+    assert {m["user_name"]: m["server"]["used"] for m in report["members"] if m["server"]["used"]} == stored, history
+
+
+def test_a_batch_done_again_while_the_jobs_worker_counts_it_is_counted_once(team, s3, monkeypatch):
+  from backend import quotas
+  assert set_quota(team['root'], 'project', 100 * KB).status_code == 200
+  token = new_token(team['bob'])["token"]
+  named = [dict(rel_input_path=f"inputs/{name}.txt") for name in 'abc']
+  for run in named:
+    assert send(team['bob'], token, start_run(team['bob'], token, **run)["id"]).status_code == 200
+    finish(team['bob'], token, len(BIG), **run)
+  count_batches()
+  assert send(team['bob'], token, start_run(team['bob'], token, **named[0])["id"]).status_code == 200
+  finish(team['bob'], token, len(BIG), **named[0])
+  # it ended: the jobs worker counts the batch right after we found that it must be counted from its runs
+  text, counts = quotas.text, []
+  def counted_meanwhile(sql):
+    if 'WITH storage_received' in sql and not counts:
+      counts.append(True)
+      count_batches()
+    return text(sql)
+  quotas.flush(force=True)
+  monkeypatch.setattr(quotas, 'text', counted_meanwhile)
+  assert quotas.used('project', PROJECT, fresh=True).server == 3 * len(BIG) and counts
+  assert quotas.used('project', PROJECT, fresh=True).server == 3 * len(BIG)
+
+
+def test_what_couldnt_be_deleted_of_a_previous_attempt_still_counts(team, s3, monkeypatch):
+  from backend import buckets, uploads
+  assert set_quota(team['root'], 'project', 3 * KB).status_code == 200
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  assert send(team['bob'], token, run["id"], 'old.bin').status_code == 200
+  end_run(team['bob'], token, len(BIG))
+  with monkeypatch.context() as patched:
+    patched.setattr(uploads, 'clean_run_dir', lambda *args: None)
+    start_run(team['bob'], token)
+  for _ in range(2):
+    assert project_used(team['alice']) == len(BIG)
+    assert send(team['bob'], token, run["id"], 'new.bin').status_code == 507
+    count_batches()
+
+  # in a bucket admins provide, where QA-Board may not delete
+  assert connect(team['root'], scope='group/', prefix='shared').status_code == 200
+  other = dict(rel_input_path="inputs/other.txt")
+  assert set_quota(team['root'], 'project', 5 * KB).status_code == 200
+  run = start_run(team['bob'], token, **other)
+  assert plan(team['bob'], token, run["id"], [described('a.bin', BIG)]).status_code == 200
+  finish(team['bob'], token, len(BIG), **other)
+  count_batches()
+  monkeypatch.setattr(buckets.Bucket, 'deletes', property(lambda self: False))
+  start_run(team['bob'], token, **other)
+  for _ in range(2):
+    assert project_used(team['alice']) == 2 * len(BIG)
+    assert plan(team['bob'], token, run["id"], [described('b.bin', BIG)]).status_code == 507
+    count_batches()
+
+
+def test_a_run_done_again_in_the_projects_own_bucket(team, s3):
+  assert connect(team['alice']).status_code == 200
+  assert set_quota(team['alice'], 'project', 3 * KB, place='bucket').status_code == 200
+  assert set_quota(team['root'], 'project', 100 * KB).status_code == 200
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  assert plan(team['bob'], token, run["id"], [described('a.bin', BIG)]).status_code == 200
+  end_run(team['bob'], token, len(BIG))
+  for _ in range(2):
+    start_run(team['bob'], token)
+    assert project_used(team['alice'], 'bucket') == 0
+    assert plan(team['bob'], token, run["id"], [described('a.bin', BIG)]).status_code == 200
+    count_batches()
+    assert project_used(team['alice'], 'bucket') == len(BIG) and project_used(team['alice']) == 0
+    assert plan(team['bob'], token, run["id"], [described('b.bin', BIG)]).status_code == 507
+    finish(team['bob'], token, len(BIG))
+    assert project_used(team['alice'], 'bucket') == len(BIG) and project_used(team['alice']) == 0
+
+
+def test_someone_elses_run_done_again_leaves_their_quota(team, s3):
+  assert set_quota(team['root'], 'user', 3 * KB, scope='', user_name='*').status_code == 200
+  tokens = {name: new_token(team[name])["token"] for name in ('alice', 'bob')}
+  run = start_run(team['bob'], tokens['bob'])
+  assert send(team['bob'], tokens['bob'], run["id"]).status_code == 200
+  end_run(team['bob'], tokens['bob'], len(BIG))
+  start_run(team['alice'], tokens['alice'])
+  assert send(team['alice'], tokens['alice'], run["id"]).status_code == 200
+  # what bob sent was deleted: their other runs have room for it, once
+  other = start_run(team['bob'], tokens['bob'], rel_input_path="inputs/other.txt")
+  assert send(team['bob'], tokens['bob'], other["id"]).status_code == 200
+  assert send(team['bob'], tokens['bob'], other["id"], 'more.bin').status_code == 507
+  assert send(team['alice'], tokens['alice'], run["id"], 'more.bin').status_code == 507
 
 
 def test_qa_batch_asks_once_for_all_its_runs(team, s3):

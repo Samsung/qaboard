@@ -356,7 +356,7 @@ maps is wrong.
   caption="The reference hidden, the new map against where the points really are: false loop closures put shelves meters away."
 />
 
-- **Drag** to orbit, **right-drag** to pan, **scroll** to zoom.
+- **Drag** to orbit, **right-drag** to pan, **scroll** to zoom. On a touch screen, one finger orbits, two pan and zoom.
 - **See how far a map is off** with **Color: Distance to the ground truth**. The legend gives each map's median, 95th percentile,
   RMSE and largest distance. Without a ground truth, use the distance to the reference. Type bounds next to the colorbar, for
   instance to see the points more than 5 cm off.
@@ -455,7 +455,9 @@ with what changed: the events that are **new**, those that are **gone** since th
   caption="After a change of the planner, no path was found, then the robot hit a pallet. The lidar's timeout is gone, and the robot didn't dock."
 />
 
-- **Click an event** to mark it and read all its text. The page's link keeps it: send it to show someone what you mean.
+- **Click an event** to see it: the [recording](#recordings) and the reference's go to that time, paused, and so does the line on the plots of
+  the recording's topics. Click it again to go back there. The page's link keeps it: send it to show someone what you mean.
+- For an event that is **gone**, the time is the reference's: look at its recording, the new one is at the same time since its start.
 - **Changed** is an error of the same name that says something else: a collision with a person, where the reference's was with a pallet.
   What it was is under it, with its time. Texts that differ only by their numbers are the same.
 - **In both** has the events the reference also has, and the line above the list says how many are errors. Events of the same name and
@@ -475,6 +477,8 @@ share one timeline.
   id="commit/recording"
   caption="New and reference at the end of the run, seen from the same place: false loop closures twist the new map and path away from the ground truth, in green."
 />
+
+To go to a moment, **click an [event](#events)** or a point on the plots of the topics.
 
 Time and camera are **Synced**: play, or orbit a 3D view, and the other recording follows. In the 3D view, **drag** to
 orbit, **right-drag** to pan, **scroll** to zoom, **double-click** to go back.

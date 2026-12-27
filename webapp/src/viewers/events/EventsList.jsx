@@ -5,7 +5,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, Icon, Switch, Tag } from "@blueprintjs/core";
 
-import { HOUR, compare_events, format_duration, format_time, group_by, is_changed, parse_events, with_repeats_folded, words_of } from "./events";
+import { HOUR, SEVERITIES, compare_events, format_duration, format_time, group_by, is_changed, parse_events, with_repeats_folded, words_of } from "./events";
 import "./events.css";
 
 // each has its shape: severity isn't said by the color alone
@@ -63,9 +63,10 @@ const Row = ({ row, open, marked, inside, with_hours, labels, focusable, onClick
 
 // labels: what the new and reference results are called, and their colors: { new, reference, colors: { new, reference } }
 // ref_text: the reference's file, null when there is nothing to compare with. missing_reference: say that it has no such file
-// moment: the time picked, in seconds. onMoment(time): when people pick another one, or none (undefined)
+// moment: the time picked, in seconds. onMoment(time, side): when people pick another one, or none (undefined). side: whose
+// time it is, 'reference' for what is gone. can_return: picking it again goes back there, instead of forgetting it
 // fallback(message): what to show when it isn't a file of events
-export function EventsList({ text, ref_text, labels, moment, onMoment, missing_reference = false, height = 440, fallback }) {
+export function EventsList({ text, ref_text, labels, moment, onMoment, missing_reference = false, can_return = false, height = 440, fallback }) {
   const events = useMemo(() => parse_events(text), [text]);
   const events_ref = useMemo(() => typeof ref_text === 'string' ? parse_events(ref_text) : null, [ref_text]);
   const compared = useMemo(() => events && events_ref ? compare_events(events, events_ref) : null, [events, events_ref]);
@@ -81,16 +82,18 @@ export function EventsList({ text, ref_text, labels, moment, onMoment, missing_r
     };
   }, [events, compared]);
 
-  // Until people choose, a link to an event shows it, wherever it is
-  const is_marked = row => moment !== undefined && moment !== null && row.event.time === moment;
+  // Until people choose, a link to an event shows it, wherever it is. Logs have several at the same time ("goal failed", and a
+  // warning that says it's aborting): one is marked, the one people clicked, else the most serious
+  const [clicked, setClicked] = useState(null);
+  const at_moment = [...rows.shown, ...rows.both].filter(row => row.event.time === moment);
+  const marked_row = at_moment.find(row => row.event === clicked) ?? SEVERITIES.map(severity => at_moment.find(row => row.event.severity === severity)).find(Boolean);
+  const is_marked = row => row.event === marked_row?.event;
   const is_warning = row => row.event.severity === 'warning';
-  const marked_shown = rows.shown.find(is_marked);
-  const marked_row = marked_shown ?? rows.both.find(is_marked);
   const [warnings_choice, setWarnings] = useState(null);
   const [both_choice, setBoth] = useState(null);
   const [opened, setOpened] = useState({});
   const with_warnings = warnings_choice ?? (!!marked_row && is_warning(marked_row));
-  const with_both = both_choice ?? (!!marked_row && !marked_shown);
+  const with_both = both_choice ?? (!!marked_row && rows.both.includes(marked_row));
 
   const list = useRef(null);
   const [active, setActive] = useState(null);
@@ -146,7 +149,10 @@ export function EventsList({ text, ref_text, labels, moment, onMoment, missing_r
     focusable={index === active_index} onKeyDown={onKeyDown}
     onClick={() => {
       setActive(index);
-      if (toggle) toggle(); else onMoment?.(is_marked(row) ? undefined : row.event.time);
+      if (toggle) return toggle();
+      if (is_marked(row) && !can_return) return onMoment?.(undefined);
+      setClicked(row.event);
+      onMoment?.(row.event.time, row.change === 'gone' ? 'reference' : 'new');
     }}
   />;
 
