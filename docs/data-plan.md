@@ -91,7 +91,7 @@ Nothing here is built. This section is the guidance to start from; expect an RFC
 
 ### Today
 An input has one JSON, `test_inputs.data.metadata`, shared by every project that uses the input. Runs **replace**
-it with what their entrypoint's `metadata()` returns; `qaboard.inputs.add(metadata=)` **merges** into it. So the
+it with what their entrypoint's `metadata()` returns; `qaboard.inputs.add(metadata=)` and `qa inputs add` (what `metadata()` returns) **merge** into it. So the
 last writer wins, across projects, with no record of who said what.
 
 ### An example of why one JSON isn't enough

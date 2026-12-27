@@ -141,6 +141,7 @@ def metadata(context):
     info = json.loads((context.input_path / "info.json").read_text())
     return {"scene": info["scene"], "lux": info["lux"], "tags": info.get("tags", [])}
 ```
+`qa inputs add <batch or paths>` adds inputs to the web app's Inputs page before any run, with this metadata.
 
 ## Checking an integration
 ```bash

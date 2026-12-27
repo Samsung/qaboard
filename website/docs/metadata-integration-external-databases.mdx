@@ -17,8 +17,8 @@ a *.metadata.yaml* file next to each input, when there is one:
 <RepoFile path="examples/image-quality/qa/main.py" title="qa/main.py" lines="57-60" />
 
 `context` is the same as `run(context)` gets: `context.input_path`, `context.rel_input_path`, `context.database`,
-`context.configurations`, `context.params`, `context.platform`, `context.batch`... When `qa batch` filters inputs,
-the runs don't exist yet: `context.output_dir` isn't set, and `context.input_metadata` is empty.
+`context.configurations`, `context.params`, `context.platform`, `context.batch`... When `qa batch` filters inputs, or
+[`qa inputs add`](/docs/user-guide/inputs-and-collections#add-inputs) adds them, the runs don't exist yet: `context.output_dir` isn't set, and `context.input_metadata` is empty.
 
 <details>
 <summary>Older projects: <code>metadata(absolute_input_path, database, input_path)</code></summary>
