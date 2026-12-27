@@ -1,10 +1,14 @@
 /**
  * What the Runs page says when it can't do as people expect: a link without their selection, a filter on a metric.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { fireEvent, render, screen } from '@testing-library/react';
 
 import { history } from '../../router';
 import { LinkNotice, MetricFilterHint } from '../notices';
+import { FILTER_FIELDS } from '../table';
 import { current_runs_state, runs_state, updateRuns } from '../state';
 
 describe('a selection too large for a link', () => {
@@ -57,11 +61,19 @@ describe('a filter that finds nothing', () => {
   it('says that it only reads parameters', () => {
     expect(said('resnet val/mAP>0.5', ['val/mAP'])).toMatch(/^val\/mAP is a metric: filters only read parameters\. To find the best runs/);
     // metrics that aren't declared: we don't know which it is
-    expect(said('val/mAP>0.5')).toMatch(/^Filters only read parameters, not metrics: val\/mAP was looked for among the parameters\./);
+    expect(said('val/mAP>0.5')).toBe('val/mAP was looked for among the parameters: filters don\'t read metrics.');
   });
   it("doesn't when it compares nothing, or what every run has", () => {
     expect(said('resnet -warmup')).toBe('');
-    expect(said('user:alice status:failed')).toBe('');
+    expect(said('user:alice status:failed changes:local')).toBe('');
     expect(said('')).toBe('');
+  });
+  it('knows what the server writes for every run, as key:value (searched_text)', () => {
+    const read = path => readFileSync(join(import.meta.dirname, '../../../..', path), 'utf8');
+    const between = (code, start, end) => code.slice(code.indexOf(start), code.indexOf(end));
+    const written = between(read('qaboard/filters.py'), 'def searched_text(', 'def searched_text_of(') + between(read('backend/backend/api/runs.py'), 'def searched_text(', '@app.route("/api/v1/runs")');
+    const keys = [...written.matchAll(/[\s'"]([a-z]+):(?=[a-z{])/g)].map(match => match[1]);
+    expect(new Set(keys)).toEqual(FILTER_FIELDS);
+    expect(keys).toContain('experiment');
   });
 });

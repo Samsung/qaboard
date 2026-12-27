@@ -212,7 +212,7 @@ best = max(runs, key=lambda run: run.metrics.get("val/mAP", 0))
 print(best.params, best.output_dir, best.series("val/loss")[-1])
 ```
 
-The page's address works too: `qb.runs("<the page's address>")` gives what it shows, down to the ticked rows (unless they are [too many for an address](#share): it says so), or
+The page's address works too: `qb.runs("<the page's address>")` gives what it shows, down to the ticked rows (when they are [too many for an address](#share), it fails and says so; `qa` 2.2 and older read every run), or
 the run open in it, and `qa runs "<address>" --json` from a shell. To load a checkpoint of the run you look at:
 
 ```python

@@ -123,7 +123,9 @@ const PythonDialog = ({ project, experiment, state, onClose }) => <Dialog isOpen
   <DialogBody>
     <p>The same runs, in a notebook or a script, as <code>Run</code> objects with their parameters, metrics, folder and logged series:</p>
     <Snippet code={python_snippet({ project, experiment, state })} what="the code"/>
-    <p style={{ marginTop: 12 }}>Or give this page's address: <code>qb.runs(url)</code> reads what it shows, {state.not_in_link.selected > 0 ? "but not the selected rows: they are too many for the address" : 'down to the selected rows'}. From a shell: <code>qa runs "&lt;url&gt;" --json</code>.</p>
+    {state.not_in_link.selected > 0
+      ? <p style={{ marginTop: 12 }}>This page's address doesn't work in <code>qb.runs(url)</code> now: it can't name the {state.not_in_link.selected.toLocaleString('en-US')} rows selected, they are too many. Clear the selection, and it gives every run the page lists.</p>
+      : <p style={{ marginTop: 12 }}>Or give this page's address: <code>qb.runs(url)</code> reads what it shows, down to the selected rows. From a shell: <code>qa runs "&lt;url&gt;" --json</code>.</p>}
   </DialogBody>
   <DialogFooter actions={<Button text="Close" onClick={onClose}/>}/>
 </Dialog>;
@@ -245,8 +247,9 @@ const RunsPage = () => {
   const elsewhere = [...new Set([state.run, state.compare, ...state.selected])].filter(id => id !== null && !loaded_ids.has(id));
   const elsewhere_query = useQuery(runsByIdQuery({ project, ids: runs_query.isSuccess && !runs_query.isPlaceholderData ? elsewhere : [] }));
   const others = useMemo(() => elsewhere_query.data ?? [], [elsewhere_query.data]);
-  const known = useMemo(() => [...new Map([...others, ...loaded].map(run => [run.id, run])).values()], [others, loaded]);
-  const find_run = id => id === null ? null : known.find(run => run.id === id) ?? null;
+  const by_id = useMemo(() => new Map([...others, ...loaded].map(run => [run.id, run])), [others, loaded]);
+  const known = useMemo(() => [...by_id.values()], [by_id]);
+  const find_run = id => by_id.get(id) ?? null;
 
   // what tells the runs apart: their names, the parameters' columns, the groups
   const labels = useMemo(() => display_labels(known, { q: state.q }), [known, state.q]);
@@ -257,9 +260,10 @@ const RunsPage = () => {
 
   // The plots: the runs started from code (only they log series), the selected ones if any, at most MAX_RUNS
   const selected = state.selected.filter(id => find_run(id));
+  const is_selected = new Set(selected);
   const not_shown = selected.filter(id => !loaded_ids.has(id));
-  const candidates = [...runs, ...others.filter(run => not_shown.includes(run.id))].filter(run => started_from_code(run) && !run.deleted && run.output_dir_url);
-  const pool = selected.length > 0 ? candidates.filter(run => selected.includes(run.id)) : candidates;
+  const candidates = [...runs, ...others.filter(run => is_selected.has(run.id) && !loaded_ids.has(run.id))].filter(run => started_from_code(run) && !run.deleted && run.output_dir_url);
+  const pool = selected.length > 0 ? candidates.filter(run => is_selected.has(run.id)) : candidates;
   const plottable = pool.slice(0, MAX_RUNS);
   const plotted = new Set(plottable.map(run => run.id));
   const { styles, groups: color_groups } = run_styles(plottable, group_by && (run => group_value(run, group_by)));
@@ -278,7 +282,7 @@ const RunsPage = () => {
   const available_metrics = metrics_config.available_metrics ?? {};
   const all_metric_keys = metric_keys(loaded, metrics_config);
   const metrics = metric_columns(loaded, { chosen: state.metrics, metrics: metrics_config, params: varying });
-  const looked_at = selected.length > 0 ? runs.filter(run => selected.includes(run.id)) : runs.filter(run => !state.hidden.has(run.id));
+  const looked_at = selected.length > 0 ? runs.filter(run => is_selected.has(run.id)) : runs.filter(run => !state.hidden.has(run.id));
   const best = best_values(looked_at, metrics, available_metrics);
   // only the runs looked at are in bold, not others with the same value
   const contenders = new Set(looked_at.map(run => run.id));
@@ -504,7 +508,7 @@ const RunsPage = () => {
             </span>
           </div>}
           {/* every row is ticked, and there are more: their ids don't fit in an address */}
-          {runs.length > 0 && runs_query.hasNextPage && user.is_logged && runs.every(run => selected.includes(run.id)) && <div className={Classes.TEXT_MUTED} style={{ padding: '6px 12px', borderBottom: '1px solid var(--qa-border)' }}>
+          {runs.length > 0 && runs_query.hasNextPage && user.is_logged && runs.every(run => is_selected.has(run.id)) && <div className={Classes.TEXT_MUTED} style={{ padding: '6px 12px', borderBottom: '1px solid var(--qa-border)' }}>
             The {runs_text(runs.length)} loaded are selected, and there are more.
             <Button size="small" variant="minimal" intent={Intent.DANGER} icon="trash" text="Delete every run that matches the filters…" onClick={delete_matching} style={{ marginLeft: 6 }}/>
           </div>}
@@ -524,7 +528,7 @@ const RunsPage = () => {
             styles={styles}
             plotted={plotted}
             hidden={state.hidden}
-            selected={selected}
+            selected={is_selected}
             open_id={state.run}
             metrics={metrics}
             params={params}

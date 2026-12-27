@@ -33,8 +33,7 @@ export const MetricFilterHint = ({ q, metric_keys = [] }) => {
   const names = compared_names(q);
   if (names.length === 0) return null;
   const metric = names.find(name => metric_keys.some(key => key.toLowerCase() === name.toLowerCase()));
-  return <p>
-    {metric ? <><code>{metric}</code> is a metric: filters only read parameters.</> : <>Filters only read parameters, not metrics: <code>{names[0]}</code> was looked for among the parameters.</>}
-    {" "}To find the best runs, clear the filter and click the title of the metric&apos;s column.
-  </p>;
+  return metric
+    ? <p><code>{metric}</code> is a metric: filters only read parameters. To find the best runs, clear the filter and click the title of the metric&apos;s column.</p>
+    : <p><code>{names[0]}</code> was looked for among the parameters: filters don&apos;t read metrics.</p>;
 };

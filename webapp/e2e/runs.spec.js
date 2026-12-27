@@ -389,5 +389,5 @@ test('a filter on a metric says that filters only read parameters', async ({ pag
   await mockRunsApi(page);
   await page.goto(`/${project}/runs?q=${encodeURIComponent('val/mAP>0.5')}`);
   await expect(page.getByText('No run matches the filters')).toBeVisible();
-  await expect(page.getByText(/Filters only read parameters, not metrics/)).toBeVisible();
+  await expect(page.getByText('val/mAP was looked for among the parameters')).toBeVisible();
 });
