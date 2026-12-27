@@ -5,7 +5,7 @@
 rewriting the table.
 
 Revision ID: a9c1e3f5b7d2
-Revises: 928ba1f0b313
+Revises: a4c6e8b0d2f5
 Create Date: 2026-12-27 10:00:00.000000
 """
 from alembic import op
@@ -13,7 +13,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = 'a9c1e3f5b7d2'
-down_revision = '928ba1f0b313'
+down_revision = 'a4c6e8b0d2f5'
 branch_labels = None
 depends_on = None
 

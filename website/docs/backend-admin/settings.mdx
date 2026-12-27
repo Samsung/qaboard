@@ -128,6 +128,8 @@ older servers keep off so that upgrades change nothing. Whatever access defaults
   ([private networks](/docs/backend-admin/server-actions#private-networks)).
 - `projects.hide_from_outsiders: true`: people who can't see a project don't learn whether it exists, nor who owns
   it. They can still ask for access: the request reaches its owners if it exists.
+- `projects.configuration_from: verified`: a project's configuration only follows results sent by its owners, service
+  accounts or CI jobs that sign in as themselves ([who updates configurations](/docs/backend-admin/project-access#who-updates-configurations)).
 - `users.directory: shared`: the member pickers find the people and groups who share a project, namespace or group
   with you, and others by their exact user name or verified email. A team whose members should find each other by name
   chooses `everyone`.
@@ -218,6 +220,7 @@ write to. Runs that send their files to the server can't get around it.
 |---|---|---|---|
 | `projects.default_visibility` | `QABOARD_DEFAULT_VISIBILITY` | `public` | Who can see the projects whose owners didn't choose: "public" (anyone who can open QA-Board), "internal" (signed-in users), "private" (only their members). |
 | `projects.signed_in_role` | `QABOARD_SIGNED_IN_ROLE` | `developer` | The role of signed-in users on public and internal projects: "developer" (they can send results and act on runs, as before project roles) or "viewer". Members of a project, and private projects, follow their grants. |
+| `projects.configuration_from` | `QABOARD_CONFIGURATION_FROM` | `anyone`, `verified` on [new servers](#new-servers) | Whose results update a project's configuration when they come from its reference branch: "anyone" who can send it results, or "verified": its owners, service accounts, and CI jobs that sign in with their ID token ([more](/docs/backend-admin/project-access#who-updates-configurations)). |
 | `projects.create` | `QABOARD_PROJECTS_CREATE` | `anywhere` | Who creates new projects, explicitly or with their first results: "anywhere" (anyone who can send results, in any namespace: as before namespaces), "namespace-members" (developers and owners of the namespace, or its owner for a personal namespace), "admins". Existing projects aren't affected. New servers' setup page chooses "namespace-members". |
 | `namespaces.create` | `QABOARD_NAMESPACES_CREATE` | `anyone` | Who claims new top-level names (namespaces, the first part of project ids): "anyone" signed in (they become its owner), or "admins". Signed-in users always have their own namespace, named like their user name. |
 | `namespaces.reserved` | `QABOARD_RESERVED_NAMES` | none | Names only admins give to namespaces, and nobody gets as a user name by signing up or with a public sign-in method (GitHub, Google...), any case: e.g. your organizations' names, before you open sign-in. Names like admin, root, support or security are always reserved: [more](/docs/backend-admin/project-access#reserved-names). |

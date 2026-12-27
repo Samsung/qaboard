@@ -264,28 +264,31 @@ def test_skip_metrics_aggregation_setting(monkeypatch):
 
 
 class TestBranches:
-  def test_all_branches_by_default(self, dummy_app, api):
-    query = query_chain([('master',), ('dev',)])
-    api.db_session.query.return_value = query
+  """The query itself is tested on a database: integration_tests/test_git_refs.py"""
+  def mock_branches(self, monkeypatch, api, results):
+    query, name = query_chain(results), MagicMock()
+    monkeypatch.setattr(api, 'branches_query', MagicMock(return_value=(query, name)))
+    return query, name
+
+  def test_all_branches_by_default(self, dummy_app, api, monkeypatch):
+    query, name = self.mock_branches(monkeypatch, api, [('dev', latest_commit_date), ('master', latest_commit_date)])
     with dummy_app.test_request_context('/api/v1/project/branches?project=p'):
       response = api.get_branches()
-    assert response.get_json() == ['master', 'dev']
-    query.distinct.assert_called_once()
+    assert response.get_json() == ['dev', 'master']
+    query.order_by.assert_called_once_with(name)
     query.limit.assert_not_called()
 
-  def test_search_branches(self, dummy_app, api):
-    query = query_chain([('feature/a', latest_commit_date), ('feature/b', latest_commit_date)])
-    api.db_session.query.return_value = query
+  def test_search_branches(self, dummy_app, api, monkeypatch):
+    query, name = self.mock_branches(monkeypatch, api, [('feature/a', latest_commit_date), ('feature/b', latest_commit_date)])
     with dummy_app.test_request_context('/api/v1/project/branches?project=p&q=feat%_'):
       response = api.get_branches()
     assert response.get_json() == ['feature/a', 'feature/b']
     query.limit.assert_called_with(50)
     # users search for text, not LIKE patterns, in the names we show (without origin/)
-    api.func.regexp_replace.return_value.ilike.assert_called_with('%feat\\%\\_%', escape='\\')
+    name.ilike.assert_called_with('%feat\\%\\_%', escape='\\')
 
-  def test_branches_limit(self, dummy_app, api):
-    query = query_chain([])
-    api.db_session.query.return_value = query
+  def test_branches_limit(self, dummy_app, api, monkeypatch):
+    query, name = self.mock_branches(monkeypatch, api, [])
     with dummy_app.test_request_context('/api/v1/project/branches?project=p&limit=10'):
       api.get_branches()
     query.limit.assert_called_with(10)

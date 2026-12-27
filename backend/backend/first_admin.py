@@ -178,6 +178,9 @@ NEW_SERVER_SETTINGS = {
   # the member pickers find the people who share a project, namespace or group with you, others by their exact name
   # or email: signed-in users can't list the server's users (backend/directory.py)
   'users.directory': 'shared',
+  # developers could change what the server does for a project (integrations...) by saying they're on its reference
+  # branch. Existing servers' CIs may send results with people's tokens (backend/sender_trust.py)
+  'projects.configuration_from': 'verified',
   # any signed-in user would start tasks on the Celery workers that wait for an SSH connection (WebCDE, api/tasks.py)
   'actions.ssh_sessions': False,
 }

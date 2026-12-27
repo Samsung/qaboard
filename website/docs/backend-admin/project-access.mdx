@@ -108,6 +108,23 @@ it's reserved.
 
 </details>
 
+## Who updates projects' configuration {/* #who-updates-configurations */}
+QA-Board takes a project's configuration (integrations, reference branch, metrics...) from the *qaboard.yaml* that `qa`
+sends with new commits of its reference branch. Every commit also keeps its own, for its own page.
+`projects.configuration_from` (**Admin → Settings → Projects and access**, or `QABOARD_CONFIGURATION_FROM`) says whose
+word is enough:
+
+- `anyone` who can send results to the project. It's the default: CIs often run as people, with their tokens. A developer
+  could send a commit as if it were on the reference branch, and change the project's integrations.
+- `verified`: the project's owners, [service accounts](/docs/user-guide/project-access#service-accounts), and CI jobs that
+  [sign in as themselves](/docs/ci-integration#ci-without-secrets). [New servers](/docs/backend-admin/settings#new-servers) choose it. Results sent with other tokens are saved
+  as usual, but the project keeps its configuration, and `qa` warns in the CI's logs. Give those CIs a service account's
+  token before you choose it.
+
+Whatever you choose, a CI job that signed in as itself on another branch doesn't update it. Results sent without a token,
+on servers that accept them, do. A server that [clones repositories](/docs/backend-admin/git-hosts#clones) also reads
+*qaboard.yaml* itself when your git host tells it about a push.
+
 ## Groups
 Create groups in **Admin → Groups**, then grant them roles on projects.
 

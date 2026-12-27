@@ -275,6 +275,10 @@ CHECKS = [
         why="\"developer\" lets every signed-in user send results to public and internal projects and act on their runs: "
             "redo, stop, rename, delete them, start tuning.",
         docs="/docs/backend-admin/project-access#give-projects-owners-then-tighten"),
+  Check('configuration_from', 'medium', setting='projects.configuration_from', recommended='verified',
+        why="\"anyone\" lets every developer of a project change its integrations and reference branch, by sending a commit "
+            "as if it were on the reference branch. First give the CIs that use people's tokens a service account's.",
+        docs="/docs/backend-admin/project-access#who-updates-configurations"),
   Check('projects_create', 'medium', setting='projects.create', recommended='namespace-members', ok=lambda value: value != 'anywhere',
         recommended_text="\"namespace-members\" or \"admins\"",
         why="\"anywhere\" lets anyone who can send results create projects in any namespace, also in other teams'.",

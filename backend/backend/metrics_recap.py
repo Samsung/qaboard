@@ -121,11 +121,11 @@ def latest_batch(session, project_id: str, branch: Optional[str]):
   The latest finished CI batch of the branch, else its latest with results, else the project's latest with results. Is it
   the branch's? And the branch's latest finished CI batches, the most recent first.
   """
-  from sqlalchemy import or_
+  from .git_refs import on_branch
   from .models import Batch, CiCommit
   from .models.Batch import batches_stats
   batches = session.query(Batch).join(CiCommit, Batch.ci_commit_id == CiCommit.id).filter(CiCommit.project_id == project_id)
-  on_branch = batches.filter(or_(CiCommit.branch == branch, CiCommit.branch == f'origin/{branch}'), Batch.label == 'default')
+  on_branch = batches.filter(on_branch(session, branch, project_id), Batch.label == 'default')
   for query, is_reference in [(on_branch, True), (batches, False)] if branch else [(batches, False)]:
     candidates = query.order_by(CiCommit.authored_datetime.desc(), Batch.id.desc()).limit(MAX_BATCHES).all()
     stats = batches_stats(session, [b.id for b in candidates])
