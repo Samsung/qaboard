@@ -944,8 +944,10 @@ outputs:
 The [Rerun](https://rerun.io) viewer (open source, MIT or Apache 2.0) shows the new run's recording next to the
 reference's: 3D views, images, transforms and time series on one timeline, at the same time in both. It reads MCAP
 files with ROS 2 messages (CDR) or Foxglove's schemas: point clouds, transforms, raw and compressed images, camera
-calibrations, compressed video, GPS fixes, logs. ROS 1 bags and ROS 2 *.db3* files need converting first, for instance
-with the [`mcap` CLI](https://mcap.dev/guides/cli): `mcap convert input.bag output.mcap`.
+calibrations, compressed video, GPS fixes, logs. ROS 1 bags and ROS 2 *.db3* files need converting first: `qa upload` does it.
+
+`qa` also reads the errors in a recording's log, and makes plots and metrics of its topics: see
+[robots' recordings](/docs/robot-recordings).
 
 ```yaml title="qaboard.yaml"
 outputs:

@@ -66,16 +66,17 @@ says how to send it later with `qa sync`. In a project, the copy is in its *outp
 
 ## What you can upload {/* #files */}
 Any file. The web app opens each with the viewer its name picks ([viewers and file formats](/docs/viewers)).
-These show on the run's card without anything in *qaboard.yaml*, and three give the run its metrics:
+These show on the run's card without anything in *qaboard.yaml*, and four give the run its metrics:
 
 | Files | Named like | On the card | Metrics |
 |---|---|---|---|
 | [Test reports](/docs/viewers#test-reports): JUnit XML, `go test -json`, TRX, CTRF, TAP, Allure | *junit.xml*, *\*.junit.xml*, *TEST-\*.xml*, *go-test.json*, *\*.trx*, *ctrf-report.json*, *\*.tap*, the *allure-results/* folder | The tests, against the reference's | The counts of tests, and their time |
 | [Benchmark files](/docs/benchmarks#harnesses), and [load tests](/docs/benchmarks#load-tests) | *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json*, *\*.benchmarks.xml*, *locust_stats.csv* | Each benchmark, against the reference's | One per benchmark |
 | [Profiles](/docs/flame-graphs) | *\*.folded*, *\*.speedscope.json*, *\*.pb.gz*, *\*.cpuprofile* | A differential flame graph | |
-| [Events](/docs/viewers#events) | *events.jsonl*, *\*.events.jsonl* | What is new and gone, by time, against the reference's | |
+| [Events](/docs/viewers#events) | *events.jsonl*, *\*.events.jsonl* | What is new and gone, by time, against the reference's | The errors and warnings |
 | [Fields of numbers](/docs/viewers#fields) | *\*.npy*, *\*.npz*, *\*.nc*, *\*.fits*, when *qaboard.yaml* has no visualization | Their values as colors, next to the reference's, and their difference |
 | [3D volumes](/docs/viewers#volumes) | *\*.nii*, *\*.nii.gz*, with their label map (*\*label\**, *\*seg\**) and ground truth (*\*truth\**) next to them | Slices, next to the reference's, with the maps over them | |
+| [Robots' recordings](/docs/robot-recordings) | *\*.mcap*, *\*.bag*, *\*.db3* | The recording, next to the reference's, and its events | The errors and warnings of their logs |
 | [Trajectories](/docs/viewers#trajectories) | *\*.tum*, with their ground truth (*truth.tum*, *groundtruth.txt*, *gt.tum*...) next to them | Each axis over time and the path in 3D, with the reference's | |
 | [promptfoo's results](#promptfoo) | Any *.json* name | A run per test, with its conversation | The pass rate, score, cost, latency and tokens |
 | Images, videos, plots, HTML pages | *.png*, *.jpg*, *.tif*, *.mp4*, *.webp*, *\*.plotly.json*, *.html*... ([viewers](/docs/visualizations#available-file-viewers)) | Each next to the reference's, until [*qaboard.yaml* lists visualizations](/docs/visualizations) | |

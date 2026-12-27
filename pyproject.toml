@@ -86,6 +86,12 @@ mlflow = [
 mcp = [
     "mcp>=2.3",
 ]
+# What robots' recordings say: events, plots and metrics (qaboard/recordings.py). rosbags reads ROS messages and converts .bag and .db3
+recordings = [
+    "mcap>=1.2",
+    "mcap-protobuf-support>=0.5",
+    "rosbags>=0.11",
+]
 # coco_metrics(): AP and recall from COCO files (qaboard/scoring.py)
 coco = [
     "pycocotools>=2.0.8",
@@ -191,7 +197,7 @@ include = ["qaboard"]
 allowed-unresolved-imports = [
     "anyio.**", "billiard.**", "cde.**", "celery.**", "celeryconfig", "dask.**", "dask_jobqueue.**",
     "dask_kubernetes.**", "distributed.**", "faster_coco_eval.**", "git.**", "idb_client.**", "jsonschema.**", "kombu.**", "kubernetes.**",
-    "mcp.**", "mcp_types", "mlflow.**", "pandas.**", "PIL.**", "pycocotools.**", "pydantic.**", "pynvml", "referencing.**",
+    "mcap.**", "mcap_protobuf.**", "mcp.**", "mcp_types", "mlflow.**", "pandas.**", "PIL.**", "pycocotools.**", "pydantic.**", "pynvml", "referencing.**", "rosbags.**",
     "starlette.**", "torch.**", "uvicorn.**", "wandb.**",
 ]
 

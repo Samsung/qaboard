@@ -3,7 +3,7 @@
 **Goal.** `qa upload log.mcap` gives a list of what went wrong and when, compared with the reference, next to the two
 recordings. Three lines of qaboard.yaml add plots and metrics of the topics you name.
 
-Written in December 2026. The list of events (B) is built; the rest isn't yet. It comes from a study of Rerun, Foxglove and SignalFlag.
+Written in December 2026. A (`qa` reads recordings, in `qaboard/recordings.py`, but for `qa recordings read`) and B (the list of events) are built; C isn't yet. It comes from a study of Rerun, Foxglove and SignalFlag.
 **Checked** means read in the code or tried. The experiments used small made-up files on a machine without a GPU.
 
 ## What a person sees
@@ -42,7 +42,8 @@ whose lines have no numeric `time` and no `name` isn't one of ours, and opens as
 | `diagnostic_msgs/DiagnosticArray` | One event from the first bad status to the next change, with its duration |
 | `foxglove.Event` | `name`, `severity` and `text` from its metadata, else the first pair as the name |
 
-The same message repeated within a second is one event with a `count`. Numbers in the text are ignored to compare it.
+The same message repeated within 5 seconds is one event with a `count` (on real logs, what is throttled to once a second comes back a bit
+later than that). Numbers in the text are ignored to compare it.
 A file keeps 1,000 events, errors first; the metrics count all of them.
 
 A `.rrd` isn't read: Python needs `rerun-sdk` for it, a download of 160 MB or more. Its users write the file above.
@@ -81,15 +82,20 @@ times, values = rec.values("speed")          # for your own computation
 ```
 - **Where**: in `qa`, on the machine that has the file. The server never decodes logs. It runs in `qa upload`, and at the
   end of `qa run` when `outputs.recordings` is there. So a project gets it without code changes.
+- `abs: true` takes the metrics of the absolute values: errors to a path have a sign, and `max` would only see one side.
 - **Cost** (checked): 1 GB of messages, 0.5 GB on disk, read in under a second with 30 MB of memory. Cached disk and
   repeated data: expect slower on real logs. `--no-read` turns it off.
-- **Install**: `pip install "qaboard[recordings]"`: `mcap`, `mcap-ros2-support`, `mcap-protobuf-support` (MIT), and
-  `rosbags` (Apache 2.0). About 40 MB installed, on top of the numpy that `qa` already brings. Without it, `qa upload`
+- **Install**: `pip install "qaboard[recordings]"`: `mcap`, `mcap-protobuf-support` (MIT), and
+  `rosbags` (Apache 2.0), that also decodes ROS 1 and ROS 2 messages. About 40 MB installed, on top of the numpy that `qa` already brings. Without it, `qa upload`
   still sends the file, and prints that command.
 
 **`.bag` and `.db3`**: converted by `rosbags` when the extra is there, and the MCAP is what we save (both conversions
-checked; the one from `.bag` opened in the viewer). The original isn't uploaded; the run's log says so. Old `.db3` files don't
-hold their message types: custom types should then fail (not tried), and we print the `rosbags-convert` command to finish by hand.
+checked; the one from `.bag` opened in the viewer). Old `.db3` files don't hold their message types: the topics with custom types are
+left out, and `qa` names them. What happens to the original:
+- `qa upload` doesn't send it, unless topics were left out: then the run has both files.
+- `qa run` never deletes or moves it: it can be a link to the input, or a file that the project's code reads later. When the run's files
+  are sent to the server, it isn't sent, nor in the manifest (`qaboard/left_out.py`), unless topics were left out or `outputs.live` lists it.
+  In a storage shared with the server, the run has both files. The run's log says which it is.
 
 **Runs already on the server**: `qa recordings read <url>` downloads each run's file, computes, and adds the metrics
 (`run.log_metrics`, checked: it works over HTTP, and says who added them). It can't add the events or the plots on
@@ -138,11 +144,11 @@ around an event. Decoding on the server. Foxglove's API. Offsets moved by hand.
 **Order.** The format and its fixtures first (this document, `tests/fixtures/events/`). Then A and B in any order. C last, after the recording
 viewer's own changes: it needs `seek(seconds)` there. B is useful without C: a click already sets the time in the link.
 
-**Before A is done**, try it on three public logs: a Nav2 one, a ROS 1 `.bag`, a Foxglove one. We only used made-up files.
+**A was tried** on public logs: Nav2 in simulation, drones, a mobile manipulator (ROS 2), three ROS 1 bags. See `docs/todo/cli-sdk.md` for what wasn't.
 
 ## Choices to confirm
 1. **"Events"**, the word robotics teams, Foxglove and SignalFlag use, rather than a word of ours.
 2. **An optional install.** It adds protobuf, which many robots' environments pin. `qa` prints the command.
 3. **Errors in a log don't fail the gate by default.** We show the count, and the project writes the rule.
-4. **`.bag` and `.db3` are converted**, and only the MCAP is saved: the viewer can't open the original.
+4. **`.bag` and `.db3` are converted**, and only the MCAP is sent: the viewer can't open the original. With a shared storage, `qa run` leaves both.
 5. **Events and plots on past runs, without a shared storage**: later, with re-scoring (`docs/evals-and-reviews-plan.md`). Metrics alone answer most of it now.
