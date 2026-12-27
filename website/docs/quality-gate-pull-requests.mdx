@@ -124,7 +124,8 @@ accepted unless the owners allow it: `accept` in the project's gate settings, wh
 - It can't accept a gate that is undecidable, a `gate:` section with an error, or a commit that loosens its rules when the project
   fails those. Nor a metric that no run returns anymore: there's nothing to put a bound on.
 - It can't accept a change against an earlier commit of the same branch: each commit could be a bit worse than the one before.
-- What's accepted for a rule doesn't count for another one: a commit that changes the rule, not only its limit, needs a new line.
+- What's accepted for a rule doesn't count for another one: a commit that changes the rule, not only its limit, needs a new line. So does one
+  that changes `gate.reference`: the line then has it, like `psnr [vs develop]`.
 - Edited comments don't count, as someone else could have changed them: write a new one. Nor do quotes and code blocks.
 - QA-Board doesn't record the decision: it's the comment on the pull request.
 - When the comments or the permissions can't be read, nothing is accepted, and the output says why.

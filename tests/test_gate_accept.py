@@ -196,6 +196,10 @@ class TestNames(unittest.TestCase):
     self.assertEqual(self.names([{**MEDIAN, 'label': ['default', 'nightly-*']}]), ['psnr [for the label default or nightly-*]'])
     # rules that only their limit tells apart
     self.assertEqual(self.names([MEDIAN, {'metric': 'psnr', 'max_regression': '1 dB'}]), ['psnr [limit 1%]', 'psnr [limit 1 dB]'])
+    # ...or how many tests may be over
+    each_test = {'metric': 'psnr', 'per_test_max_regression': '1%'}
+    self.assertEqual(self.names([each_test, {**each_test, 'allowed_tests': 2}, {**each_test, 'allowed_tests': '5%'}]),
+                     ['psnr [each test, limit 1%]', 'psnr [each test, limit 1% on 2 tests]', 'psnr [each test, limit 1% on 5% of tests]'])
     # one that only warns isn't accepted
     self.assertEqual(self.names([MEDIAN, {**MEDIAN, 'max_regression': '0%', 'on_fail': 'warn'}]), ['psnr'])
 
@@ -545,6 +549,32 @@ class TestAnotherCheck(Worse):
     for rule in (EACH, {**MEDIAN, 'aggregate': 'min'}, {**MEDIAN, 'input': '*'}, {'metric': 'psnr', 'max_change': '1%'}, {'metric': 'psnr', 'min': 50}):
       self.assertEqual(self.decide(line, rules=[rule])['verdict'], 'fail', rule)
     self.assertEqual(self.decide(line, rules=[MEDIAN, EACH])['verdict'], 'fail')
+
+  def test_a_commit_that_changes_its_reference(self):
+    """5% worse than main was accepted, not 5% worse than a commit that is itself bad"""
+    line = '/qa accept psnr up to 5%: the denoiser needs it'
+    data = comparison(self.worse, self.ref)
+    def decide(reference, project='main', from_ci=None, rules=(MEDIAN,), line=line, **more):
+      config = parse_config({'project': {'reference_branch': 'main'}, 'gate': {'rules': list(rules), 'reference': reference}})
+      config.reference = from_ci or config.reference
+      answer = {**data, 'reference': {**data['reference'], 'project_reference_branch': project}, **more}
+      result = gate_module().run_gate(config, 'kitefin/camera-isp', SHA, lambda label, reference=None: (answer, None), {}, 'http://localhost:5151')
+      with mock.patch.dict(os.environ, PULL_REQUEST, clear=True), mock.patch('requests.Session', return_value=github([comment(line)])):
+        gate_forges.read_acceptances(result, config, 'o/r')
+      return result
+    self.assertEqual(decide(None)['verdict'], 'pass')
+    result = decide('bad')
+    self.assertEqual((result['verdict'], refused(result)), ('fail', ['no check is named psnr. Did you mean psnr [vs bad]?']))
+    self.assertEqual(commands_of(result), ['/qa accept psnr [vs bad] up to 5%: <why>'])
+    self.assertEqual(decide('bad', line=commands_of(result)[0].replace('<why>', 'ok'))['verdict'], 'pass')
+    # the owners' rules are compared with it too
+    result = decide('bad', rules=[], project_gate={'rules': [MEDIAN], 'accept': 'write'}, line='/qa accept psnr [project rule] up to 5%: ok')
+    self.assertEqual((result['verdict'], commands_of(result)), ('fail', ['/qa accept psnr [vs bad, project rule] up to 5%: <why>']))
+    # the same branch, what the CI's job says, and servers that don't know
+    for same in (decide('origin/main'), decide('main', from_ci=REF_SHA), decide('bad', project=None), decide('bad', from_ci=REF_SHA)):
+      self.assertEqual(same['verdict'], 'pass')
+    # what needs no reference
+    self.assertEqual(decide('bad', rules=[{'metric': 'psnr', 'min': 50}], line='/qa accept psnr [min] down to 28 dB: ok')['verdict'], 'pass')
 
   def test_values_that_are_gone(self):
     """A regression was accepted. Then the commit returns NaN where it's bad"""

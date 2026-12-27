@@ -314,7 +314,7 @@ def parse_change(value: Any, where: str) -> tuple[float, str]:
     if isinstance(value, bool):
       raise ValueError
     number, unit = split_unit(value) if isinstance(value, str) else (float(value), '')
-  except (TypeError, ValueError):
+  except (TypeError, ValueError, OverflowError):
     raise GateConfigError(f"{where}: expected a percentage like 5%, or a number in the metric's unit, like 1 dB or 0.05, got {value!r}")
   if number < 0 or not math.isfinite(number):
     raise GateConfigError(f"{where}: must be a positive number, got {value!r}")
@@ -326,7 +326,7 @@ def parse_number(value: Any, where: str) -> float:
     if isinstance(value, bool):
       raise ValueError
     number = float(value)
-  except (TypeError, ValueError):
+  except (TypeError, ValueError, OverflowError):
     raise GateConfigError(f"{where}: expected a number, got {value!r}")
   if not math.isfinite(number):
     raise GateConfigError(f"{where}: expected a number, got {value!r}")
@@ -374,7 +374,8 @@ def parse_config(config: dict[str, Any]) -> GateConfig:
     raise GateConfigError(unknown_keys('gate', unknown, sorted(GATE_KEYS), RULE_KEYS, "in a rule, under `rules:`"))
 
   yaml_reference = str(gate['reference']) if gate.get('reference') else None
-  default_reference = str((config.get('project') or {}).get('reference_branch') or '') or None
+  project = config.get('project')
+  default_reference = str((project if isinstance(project, dict) else {}).get('reference_branch') or '') or None
   if 'labels' in gate and 'batches' in gate:
     raise GateConfigError("gate: give `labels`, or `batches`, its older name, not both")
   labels_key = 'labels' if 'labels' in gate else 'batches'

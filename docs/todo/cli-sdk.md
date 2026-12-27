@@ -101,6 +101,14 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   run and changes the folders runs are saved in (`{user}` in storage paths), so existing local batches would split.
   Found by an agent integrating a project from the docs only (November 2026). [M, behaviour]
 
+### Quality gate
+- A limit on the median hides a minority of runs that collapse, 2 of 5 at -80%, and so does accepting it. Say it in a note? [S, behaviour]
+- `/qa accept` of a `max_change` rule doesn't say which way: 5% higher accepted is 5% lower too. Write `up to 5% lower`? [S, behaviour]
+- One new metric that a pattern matches, without a direction, is a configuration error for the whole gate. Only skip it, or make only its check
+  undecidable? [S, behaviour]
+- When a run is compared with other settings and its reference run also has its own same test, it's a test that's added: count it as new, not as
+  a regression? The web app matches the same way. [M, behaviour]
+
 ### Runs created from code
 - Every logged series is a metric by default (its last value), the learning rate too: projects with hundreds of
   series get hundreds of metrics (`summary="none"`, or per series), and a cosine schedule's run shows `lr 0` in its

@@ -86,6 +86,8 @@ def test_each_test_says_its_batch():
   batches = {t['test_input_path']: t['batch'] for t in comparison['tests']}
   assert batches['photos/night.jpg'] == 'perf' and batches['charts/edge.png'] is None
   assert all('batch' in t for t in comparison['tests'])
+  # the reference run's, when it's another one
+  assert {t['test_input_path'].split('/')[0]: t['reference_batch'] for t in comparison['tests'] if 'reference_batch' in t} == {'photos': None}
   # the numbers don't change
   check_summary(comparison['metrics'], FIXTURE['expected']['summary'])
   check_diff(comparison['tests'], FIXTURE['expected']['diff'])
@@ -510,6 +512,16 @@ def test_compare_says_which_way_was_better_at_the_reference(compare_api, dummy_a
   assert metrics['psnr']['reference_smaller_is_better'] is None
 
 
+def test_compare_says_the_metrics_unit_at_the_reference(compare_api, dummy_app):
+  """For `qa gate`: a commit that changes a metric's scale changes what limits like `1 dB` are"""
+  def unit(ref_data):
+    new = make_commit(HEXSHA, {'default': fixture_outputs('new')}, branch='feature', data={'metrics_definitions': {'psnr': {'suffix': ' dB', 'scale': 0.001}}})
+    ref = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2, data=ref_data)
+    return call(compare_api, dummy_app, {HEXSHA: new}, 'project=kitefin/camera-isp&reference=main', branch_commit=ref).get_json()['metrics']['psnr']['reference_unit']
+  assert unit({'metrics_definitions': {'psnr': {'suffix': ' dB'}}}) == {'suffix': ' dB', 'scale': 1.0}
+  assert unit({}) is None
+
+
 def test_compare_says_what_misses_the_references_targets(compare_api, dummy_app):
   """For `qa gate`: `missed` was saved with the commit's own targets, that it can lower"""
   target = lambda value, **kwargs: {'metrics_definitions': {'psnr': {'label': 'PSNR', 'smaller_is_better': False, 'target': value, 'target_passfail': True, **kwargs}}}
@@ -530,6 +542,14 @@ def test_compare_says_what_misses_the_references_targets(compare_api, dummy_app)
   assert compared(target(1000, target_passfail=False), target(1000))['target_changes'][0]['commit'] is None
   assert compared({}, target(1000))['target_changes'][0]['commit'] is None
   assert compared(target(1000), target(1000))['target_changes'] == []
+  # a run that doesn't return the metric can't miss its target: said where its reference run does
+  assert not any('targets_not_returned' in t for t in data['tests'])
+  # (the fixture is shared)
+  outputs[:] = json.loads(json.dumps(outputs))
+  lost = {o['id']: o for o in outputs}[data['tests'][0]['id']]
+  assert isinstance(lost['metrics'].pop('psnr'), (int, float))
+  data = compared(target(1), target(1000))
+  assert {t['id']: t['targets_not_returned'] for t in data['tests'] if 'targets_not_returned' in t} == {lost['id']: ['psnr']}
   data = compared(target(1), {})
   assert data['target_changes'] == [] and not any(t['missed_by_reference'] for t in data['tests'])
 
@@ -775,6 +795,18 @@ def test_bit_accuracy_of_files_that_only_one_run_has(compare_api, dummy_app, tmp
     (True, [], None, ['out.png']),
   ]
   assert data['bit_accuracy'] == {'checked': 3, 'mismatched': 1, 'unavailable': 0, 'missing_files': 2, 'added_files': 2}
+
+
+def test_compare_says_which_files_count_for_bit_accuracy(compare_api, dummy_app):
+  """For `qa gate`: a commit's qaboard.yaml can ignore the files that changed"""
+  compare_api.read_manifest = lambda output: None
+  new = make_commit(HEXSHA, {'default': fixture_outputs('new')}, data={'qatools_config': {'bit_accuracy': {'ignore': ['*.png']}}})
+  def files(ref_data):
+    ref = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2, data=ref_data)
+    return call(compare_api, dummy_app, {HEXSHA: new}, 'project=p&bit_accuracy=true', branch_commit=ref).get_json()['bit_accuracy'].get('checked_files')
+  assert files({'qatools_config': {}}) == {'commit': {'ignore': ['*.png']}, 'reference': {}}
+  # we don't know what the reference's was
+  assert files({}) is None
 
 
 def test_compare_says_the_reference_branches(compare_api, dummy_app):

@@ -118,6 +118,7 @@ def status_description(result: dict[str, Any]) -> str:
   missing = sum((b.get('missing_tests') or {}).get('count') or 0 for b in result['batches'])
   # what green alone would hide
   more = [text for text in (accepted_count(result), *(own_branch_note(b) for b in result['batches'])) if text]
+  more += ["the commit loosens its rules"] if any(change['looser'] for change in result.get('rules_changes') or []) else []
   more += [f"{missing} test{'s' if missing > 1 else ''} of the reference didn't run"] if missing else []
   more += [f"warning: {describe_check(c)}" for b in result['batches'] for c in b['checks'] if c['status'] == 'warn'][:1]
   return ', '.join([f"pass: {checks} checks vs {result['reference'] or 'the reference'}", *more])[:140]
@@ -496,6 +497,8 @@ def markdown_code_block(lines: list[str]) -> list[str]:
   return [fence, *lines, fence]
 
 
+# What reviewers should know, in a comment that is too long for its lists of tests
+MAX_NOTES = 10
 HEADER = ['Check', 'New', 'Reference', 'Change', 'Limit', 'Result']
 
 
@@ -617,6 +620,10 @@ def markdown_section(batch: dict[str, Any], project: str, details: bool = True) 
     lines.append('')
   if batch.get('glance'):
     lines += [f"What changed: {markdown_text(batch['glance'])}", '']
+  if not details and (about_tests := tests_lines(batch) + note_lines(by_status(batch['checks']))):
+    # Before the table: it may be cut. A commit that returns many metrics, for a rule on a pattern, doesn't hide that most tests didn't run
+    more = [f"and {len(about_tests) - MAX_NOTES} more"] if len(about_tests) > MAX_NOTES else []
+    lines += [*[f"- {markdown_text(line)}" for line in [*about_tests[:MAX_NOTES], *more]], '']
   rows = table_rows(batch)
   if rows:
     lines.append('| ' + ' | '.join(HEADER) + ' |')
@@ -628,8 +635,7 @@ def markdown_section(batch: dict[str, Any], project: str, details: bool = True) 
       lines.append('| ' + ' | '.join(cells) + ' |')
   lines.append('')
   # always which tests are missing: no limit may be there to say it
-  about_tests = [*(details_lines(batch) if details else []), *tests_lines(batch)]
-  if about_tests:
+  if details and (about_tests := [*details_lines(batch), *tests_lines(batch)]):
     lines += [*[f"- {markdown_text(line)}" for line in about_tests], '']
   reruns = describe_reruns(batch.get('reruns'))
   if reruns:
