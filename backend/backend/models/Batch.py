@@ -274,7 +274,7 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
   For many batches at once: their number of outputs per status, and the median, average, sum
   and geometric mean of some metrics over their valid outputs (`metrics_to_aggregate`: {name: target}).
   Returns {batch_id: {'valid_outputs': 10, ..., 'aggregated_metrics': {'loss_median': 0.1, 'loss_average': 0.2, 'loss_sum': 2}}}
-  Batches without outputs are missing.
+  Batches without outputs are missing. The metrics past max_aggregated_metrics are named: {'metrics_not_aggregated': [...]}
 
   Aggregating metrics costs several times more than counting, and most batches don't change anymore: the processes share
   the aggregates in Redis, saved with a fingerprint of the batch's rows that we read with the counts. Whatever changes
@@ -283,7 +283,8 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
   if not batch_ids:
     return {}
   # e.g. {"loss": 0.1}, a list of names, or anything clients send
-  metrics = metric_names(metrics_to_aggregate)[:max_aggregated_metrics]
+  metrics = metric_names(metrics_to_aggregate)
+  metrics, not_aggregated = metrics[:max_aggregated_metrics], metrics[max_aggregated_metrics:]
   is_valid = and_(~Output.is_failed, ~Output.is_pending)
   def count(condition):
     return func.count().filter(condition)
@@ -304,6 +305,7 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
   for batch_id, valid, pending, running, failed, missed, deleted, *fingerprint in rows:
     stats[batch_id] = {
       'aggregated_metrics': {},
+      **({'metrics_not_aggregated': not_aggregated} if not_aggregated else {}),
       'valid_outputs': valid,
       'pending_outputs': pending,
       'running_outputs': running,

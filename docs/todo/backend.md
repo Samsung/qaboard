@@ -20,8 +20,6 @@ change with it.
 - The web app shows one branch per commit and no tags; the search's `branch:` only looks at that branch (`search.py`). [S]
 - `git_refs` keeps the names of branches whose commits were all deleted. Deleting them must not race with results
   that arrive on the same branch (foreign key). [S]
-- Lists of commits aggregate at most 20 metrics (`max_aggregated_metrics`, models/Batch.py) and drop the others without
-  saying so: the charts of a project with more are empty for some. Say which ones in the answer. [S, API]
 - **Transactions open during slow work** block the migrations of the tables they read (`end_transaction`, `backend/database.py`).
   Fixed in `hard_delete`, `delete_runs` (one run at a time: `Output.delete` still reads, then deletes), `measure_deleted`
   and `artifacts` (one commit at a time). Not checked: `delete_paths`, `delete_exports`, `index_inputs`, and the requests that
