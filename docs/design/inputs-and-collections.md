@@ -442,7 +442,8 @@ the platform's path (`platform_path`: on Windows through `compat.linux_to_window
 
 `qaboard/inputs.py` (`qaboard.inputs`): `add(paths, database=, project=, metadata=)` over `POST /inputs`, and
 `qa inputs add <batches or paths>`, which adds the inputs `qa batch` would run on (same `iter_inputs`, so the same
-databases and globs as the runs that use them later), without running. `qa --dryrun inputs add` lists them.
+databases and globs as the runs that use them later), without running, with what the entrypoint's `metadata()` says of
+them, as runs send it (`--no-metadata`: without calling it). `qa --dryrun inputs add` lists them.
 
 ## Decisions
 

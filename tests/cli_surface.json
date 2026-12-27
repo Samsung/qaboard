@@ -1971,6 +1971,21 @@
                 "required": false,
                 "secondary_opts": []
               },
+              "no_metadata": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_INPUTS_ADD_NO_METADATA",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--no-metadata"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
               "project": {
                 "choices": null,
                 "count": false,
