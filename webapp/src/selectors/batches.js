@@ -1,7 +1,8 @@
 // Derived data about the batches we compare. Pure functions: they never modify their inputs,
 // so the cached server data stays intact and React sees changes.
 import { filter_batch } from "../utils";
-import { matching_output, index_outputs } from "../matching/match";
+import { can_have_reference, matching_output, index_outputs } from "../matching/match";
+import { suggest_pairs } from "../matching/names";
 import { empty_batch } from "../defaults";
 import { default_sort_by, effective_sort_order, sorted_by_attention, sorted_ids } from "./sorting";
 import { attention_metrics, attention_of } from "./attention";
@@ -127,6 +128,30 @@ const reference_finder = (runs, rules) => {
   };
 };
 
+// Whether a reference has nothing to do with the new results: none of its runs is on their inputs, whatever the filters. Each
+// run without a reference isn't worth a word then: the page says it once (matching/UnrelatedReference.jsx), or compares with
+// something else (comparison/defaultReference.js).
+const unrelated = new WeakMap();
+export const is_unrelated = (new_batch, raw_ref) => {
+  if (!new_batch?.outputs || !raw_ref?.outputs) return false;
+  const runs = reference_runs(raw_ref);
+  let by_new = unrelated.get(runs);
+  if (!by_new) unrelated.set(runs, by_new = new WeakMap());
+  if (!by_new.has(new_batch.outputs)) {
+    const outputs = Object.values(new_batch.outputs).filter(can_have_reference);
+    const find_reference = reference_finder(runs);
+    by_new.set(new_batch.outputs, outputs.length > 0 && runs.index.outputs.length > 0
+      && outputs.every(output => find_reference(output).match === null));
+  }
+  return by_new.get(new_batch.outputs);
+};
+// ...unless they're the same inputs, renamed: { rule, pairs }, the change of name that pairs the most runs. Or other scenes named
+// alike, "day/001" and "night/001": we can't tell, people do. A change that pairs a single run is often another scene
+export const likely_rename = (new_batch, ref_batch, index = reference_runs(ref_batch).index) => {
+  const outputs = Object.values(new_batch.outputs).filter(can_have_reference);
+  return suggest_pairs({ unmatched: outputs, outputs, index, labels: { new: new_batch.label, reference: ref_batch.label } }).find(({ pairs }) => pairs > 1);
+};
+
 // A reference shown together with the one compared: { batch, match, find }. `batch` is its selected batch, filtered,
 // like ref_batch. `match` finds the run a new run is compared with in it, like compute_batches does for the reference
 // compared: undefined without one. `find` says how it differs too. The same object for the same batch, filter and rules, and `match` remembers what
@@ -241,5 +266,7 @@ export const compute_batches = ({ new_commit, ref_commit, selected, metrics }) =
   const sorting = { by: sort_by, order: sort_order, default_by };
   const grouping = { by: group_by, default_by: default_group, sections };
   // ref_lookup: the reference runs by input, for the reference picker (index_outputs)
-  return { selected_batch_new, selected_batch_ref, new_batch, ref_batch, ref_lookup: index, sorting, grouping, attention };
+  // unrelated_reference: the reference ran none of these inputs. Not when people chose which runs to compare
+  const unrelated_reference = !selected.filter_batch_ref && !selected.rules?.custom && is_unrelated(raw_new, raw_ref);
+  return { selected_batch_new, selected_batch_ref, new_batch, ref_batch, ref_lookup: index, sorting, grouping, attention, unrelated_reference };
 };

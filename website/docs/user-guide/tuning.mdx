@@ -63,9 +63,9 @@ Whichever you choose:
   faster than all of them. Keep the others for step 5.
 
 ## 3. Read the results {/* #read */}
-Pick the new batch in the batch selector at the top of the commit page. A message above the results says how many
-parameter sets it tried and, once its runs are done, which is best for the project's first metric, and whether the next one prefers
-others. Click **See which is best**, or open **Tuning analysis** in the sidebar.
+Pick the new batch in the batch selector at the top of the commit page. Once its runs are done, a message above the results says
+which parameter set is best for the project's first metric, and whether the next one prefers others. Click **Compare them**, or
+open **Tuning analysis** in the sidebar: it's there while the batch runs, and when QA-Board doesn't know which way is better.
 
 A **parameter set** is the runs that share the same values of the parameters that change. The page combines each set's
 metric over its tests, with their average or their median. Read it from the top:
@@ -132,8 +132,8 @@ For the inference gateway, a sweep tried the batching settings of the sharded ca
 </details>
 
 ### See what a parameter does to the outputs {/* #by-parameters */}
-Metrics don't show everything. To look at the images themselves, click **See each test with sliders**, in the message
-above the results or at the top of Tuning analysis. Or open **Visualizations** on the tuning batch, and switch its
+Metrics don't show everything. To look at the images themselves, click **See each test with sliders**, at the
+top of Tuning analysis. Or open **Visualizations** on the tuning batch, and switch its
 title's **Each run** to **By parameters**. The page then shows one card per test instead of one per run, with a slider for
 each parameter that changes, or a picker for a choice between words.
 
@@ -166,7 +166,7 @@ each parameter that changes, or a picker for a choice between words.
   - settings other than numbers whose values are each used by a single test, like a command line written for each image
     with its crop.
 
-  If nothing else changes, there are no sliders, no blue message, and Tuning analysis says the runs differ only by what
+  If nothing else changes, there are no sliders, no message above the results, and Tuning analysis says the runs differ only by what
   they run on.
 - Long values, like command lines or paths, show what tells them apart (`…--crop 0,0,640,480 …`, `…/scene_0001/…`),
   in full in their tooltip. Tuning analysis shows them the same way, in its tables, plots and parallel coordinates.

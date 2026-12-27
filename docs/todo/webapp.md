@@ -101,6 +101,10 @@ What each section means: [README.md](README.md).
   reads runs one by one for it. [M, feature]
 
 ## To decide
+- **Runs started from code are compared with an arbitrary run of a sweep**: all share their input, so `lr=0.002` is compared with
+  the closest settings, `lr=0.003`, and its card says "+326%". The cards don't say it was one of several (`describe_match` in
+  `matching/ReferenceMatchTag.jsx`). Not comparing them when no reference run has the same settings would be more honest. The
+  matching is shared with `qa gate` and `qa mcp` (`matching/match.js`, `backend/backend/compare.py`): decide for all. [M, behaviour]
 
 ### Pages and viewers
 - **The commit page's "At a glance" box moves the results down when it arrives** (`pointOfView/PointOfView.jsx`): the page

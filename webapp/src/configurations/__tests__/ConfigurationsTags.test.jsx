@@ -134,6 +134,17 @@ describe('ConfigurationOverview', () => {
     expect(screen.getByRole('checkbox', { name: /Hide them/ })).toBeChecked();
   });
 
+  it("doesn't list the changes of runs started from code: trying other settings is their point", () => {
+    const from_code = { data: { sdk: {} } };
+    const outputs = {
+      1: { ...runs[1], ...from_code, reference_id: 10, reference_mismatch: { configurations: runs[2].configurations } },
+      2: { ...runs[2], ...from_code, reference_id: 11, reference_mismatch: null },
+    };
+    withShared(<ConfigurationOverview new_batch={batch(outputs)} />);
+    expect(screen.getByText('All 2 runs')).toBeInTheDocument();
+    expect(screen.queryByText(/1 of 2 runs/)).toBeNull();
+  });
+
   it('says when runs are filtered', () => {
     withShared(<ConfigurationOverview new_batch={batch({ ...runs, 3: { id: 3, configurations: ['other'] } }, ['1', '2'])} />);
     expect(screen.getByText('All 2 filtered runs')).toBeInTheDocument();

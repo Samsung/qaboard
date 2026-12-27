@@ -492,6 +492,12 @@ paths:
             `@ada| loss/focal`, not the experiments under it.
           schema: {type: string}
           example: loss/focal
+        - name: same_inputs_as
+          in: query
+          description: >-
+            A batch's id, with its `project` and without other filters: the earlier batches that ran the same inputs, those that
+            ran the most of them first, among the project's latest 300. Each says how many in `same_inputs`.
+          schema: {type: string}
         - name: person
           in: query
           description: >-
@@ -9390,6 +9396,12 @@ components:
                 message: {type: string}
                 committer_name: {type: string}
                 authored_datetime: {type: [string, "null"], format: date-time}
+            same_inputs:
+              description: "With `same_inputs_as`: it ran `shared` of the `total` inputs of that batch."
+              type: object
+              properties:
+                shared: {type: integer, example: 8}
+                total: {type: integer, example: 8}
             default_metric: {type: [string, "null"], description: "With `metrics=default`: the project's `default_metric`, else its first main or summary metric, else the first that QA-Board picks: with a target, then a direction."}
             default_metric_info:
               description: "With `metrics=default`: how to show it."

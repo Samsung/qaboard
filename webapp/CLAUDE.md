@@ -70,6 +70,9 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
 - **Who is compared**: which results are shown, which one is the baseline and which run of a reference matches come from
   `useComparison().sides` (`src/comparison/sides.js`), never decided elsewhere. The UI and docs say "baseline"
   (not "anchor", its name until December 2026: still the image viewer's props; the URL says `base=`).
+- **What a page compares with when nobody chose**: `src/comparison/defaultReference.js`, and `sameInputs.js` for the batches that ran
+  the same inputs. A reference that ran none of them is `unrelated_reference` (`compute_batches`): the page says it once
+  (`matching/UnrelatedReference.jsx`), so what warns about each run stays quiet.
 - **What references are called** when people didn't name them ("main", "main · Sep 2", "nightly"): `src/comparison/names.js`,
   its rules and a table of situations in its test. Read `useComparison().references` and `labels`; until `name_pending` is
   false, show a placeholder. Never write these names in links.
