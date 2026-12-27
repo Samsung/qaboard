@@ -219,7 +219,7 @@ def test_registration_failures_keep_the_files(setup, monkeypatch):
   monkeypatch.setattr(export_collections.input_lineage, 'record_edges', broken)
   result = alice.post('/api/v1/exports?project=proj', json=body(runs)).get_json()
   assert result["nb_files_exported"] == 6 and os.path.isfile(os.path.join(result["folder"], "scene-0__scene_gt.raw"))
-  assert result["collection"]["reason"] == "registration_failed" and "the database is gone" in result["collection"]["error"]
+  assert result["collection"]["reason"] == "registration_failed" and "the database is gone" not in result["collection"]["error"]
   # rolled back: no inputs, no collection
   assert alice.get('/api/v1/inputs?project=proj').get_json()["total"] == 2
   assert alice.get('/api/v1/collections?project=proj').get_json()["collections"] == []

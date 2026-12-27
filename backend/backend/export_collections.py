@@ -198,10 +198,12 @@ def save(spec: CollectionSpec, *, project_id: str, items, exported, export_dir, 
     taken = name_taken_error(project_id, spec.name, user_id) or f"{project_id} already has a collection named {spec.name}."
     return {"error": f"{taken} It was saved meanwhile. The files are exported: add them with qa inputs add, or export again "
                      "with another name.", "reason": "name_taken", "name": spec.name}
-  except Exception as e:
+  except Exception:
     db_session.rollback()
+    # not in the answer: a database error says its SQL and values
     logger.exception("Could not save the export %s as the collection %s", export_dir, spec.name)
-    return {"error": f"The files are exported, but QA-Board could not save them as a collection: {e}", "reason": "registration_failed", "name": spec.name}
+    return {"error": "The files are exported, but QA-Board could not save them as a collection: the server's logs say why. "
+                     "Add them with qa inputs add, or export again into a new folder.", "reason": "registration_failed", "name": spec.name}
   # the Inputs page's cached facets: new inputs, and inputs made from runs
   catalog.metadata_changed(project_id)
   try:
